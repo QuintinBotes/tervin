@@ -30,6 +30,8 @@ const PICTURE_FILE = "lib/terminalimage.ts";
 const COLOUR_DATA = new Set([
   // The terminal palettes a person picks from, and xterm's 256-colour table.
   "design/themes.ts",
+  // Black and white, which a colour is moved toward until it can be read.
+  "design/ground.ts",
   "terminal/wellc.ts",
   // A contact sheet and a measurement page. Neither is in the app's build.
   "design/themesheet.testkit.ts",

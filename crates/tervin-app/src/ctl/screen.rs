@@ -124,7 +124,7 @@ pub const NOT_ATTACHED: &str = "The person has not attached this pane's screen, 
 /// `read-screen`: the attached screen of `pane_id`, rated and audited as itself.
 pub(super) fn read(deps: &CtlDeps, pane_id: &str, tool: &str) -> Value {
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return error(format!("No pane {pane_id} in this window."));
+        return error(super::no_terminal(deps, pane_id));
     };
     let action = crate::cli::VERB_READ_SCREEN;
     // Placed as every other verb is, so it meets the project's file as it is now (#938).

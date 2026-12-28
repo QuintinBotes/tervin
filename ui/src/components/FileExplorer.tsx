@@ -107,6 +107,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HostNote } from "./HostNote";
 import * as api from "../lib/api";
 import { handOver } from "../lib/attach";
+import { openFileInSplit } from "../lib/filepane";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
@@ -128,7 +129,7 @@ interface Node {
  * border reserved in `transparent` so selecting a row moves no text; the call site owns
  * `paddingLeft`, because it is the indent and changes per row.
  */
-const TREE_ROW =
+export const TREE_ROW =
   "flex w-full min-w-0 cursor-pointer items-center gap-1 border-l-2 border-transparent py-0.5 pr-4 text-left outline-none hover:bg-accent focus-visible:bg-accent aria-selected:border-primary aria-selected:bg-accent";
 
 /** The one-line-of-mono face every name in the tree is drawn in. */
@@ -1109,6 +1110,11 @@ function RowMenu({
       testid: "explorer-menu-open",
       run: () => onOpen(state.path),
     });
+    items.push({
+      label: t("viewer.split"),
+      testid: "explorer-menu-split",
+      run: () => openFileInSplit(state.path),
+    });
   }
   items.push(
     {
@@ -1458,7 +1464,7 @@ function SearchResults({
   );
 }
 
-function Chevron({ open }: { open: boolean }) {
+export function Chevron({ open }: { open: boolean }) {
   return (
     <svg
       className="m-auto block size-2.5 flex-none text-muted-foreground"
@@ -1480,7 +1486,7 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
-function TreeMark({ isDir, open }: { isDir: boolean; open: boolean }) {
+export function TreeMark({ isDir, open }: { isDir: boolean; open: boolean }) {
   // 13px box, 1.25px strokes, drawn on a 16-unit grid and scaled — the same weight as
   // the hairlines around it, so the marks sit in the panel rather than on top of it.
   const path = isDir

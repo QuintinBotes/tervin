@@ -9398,6 +9398,7 @@ mod tests {
             "tervin ctl open-tab /tmp",
             "tervin ctl frobnicate",
             "tervin attach",
+            "tervin attach --prefix C-a",
             "tervin attach 019a2b",
             "/Applications/Tervin.app/Contents/MacOS/tervin attach 019a2b",
             "script -q /dev/null 'tervin attach 019a2b'",
@@ -9592,6 +9593,8 @@ mod tests {
             // Sidecar-only verbs. Neither is among the shell reads reviewed for FR-037.
             "contribute",
             "read-form",
+            // Tervin's stand-in for tmux (#1027): any other word given it runs the real one.
+            "agent-team",
         ];
         let named: HashSet<&str> = crate::git::CTL_READS
             .iter()

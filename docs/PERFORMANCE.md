@@ -2453,3 +2453,36 @@ coloured text; `docs/DESIGN.md`, "The one picture", has where WebGL does not.
 
 **What this does not cover**: Tervin's own window and the Blocks in it, a quiet machine, battery use, and
 Chromium.
+
+## A process that holds an agent (#911)
+
+What keeping a Codex Thread when Tervin closes costs. Taken on 28 December 2026 on an M5 Max with 64 GB and macOS
+27.3.1, with a release build. **The agent was a scripted stand-in, never a real Codex**: the app-server the tests drive, in
+Python, which answers at once. From `crates/tervin-app`, with the test binary the first command names:
+
+```sh
+cargo test --release -p tervin-app --test thread_held --no-run
+TERVIN_MEASURE_HOLD=1 <that binary> what_a_holder_costs --nocapture
+```
+
+**Memory**, by the kernel's own count (`proc_pid_rusage`), 30 holders in each of two runs, 300 ms after their
+launch:
+
+| | Physical footprint, which Activity Monitor calls Memory | Resident size |
+| --- | --- | --- |
+| One holder, its agent quiet | 3.4 MiB (3.4 to 3.5) | 9.1 MiB (9.0 to 9.1) |
+| One holder at its bound, 64 MiB of output nobody has read | 71 and 72 MiB | 77 and 78 MiB |
+
+**A Thread's launch**, from the request to the session being ready: its worktree, the agent's start and its
+handshake, and for a held one the holder's start and its record on disk. Thirty of each a run, turn about.
+
+| | Without a holder, median | With one, median | More |
+| --- | --- | --- | --- |
+| First run | 293 ms (258 to 589) | 320 ms (259 to 633) | 27 ms |
+| Second run | 256 ms (224 to 432) | 272 ms (230 to 475) | 16 ms |
+
+The runs overlap and the machine was at a load of 21 to 33, so this says some tens of milliseconds and not which.
+
+**What this does not cover**: a real Codex, whose start is most of a real launch; the agent's own memory, which is
+the same held or not; a holder after hours of a long Thread; the window; a quiet machine; and the time a take-back
+adds to opening Tervin.

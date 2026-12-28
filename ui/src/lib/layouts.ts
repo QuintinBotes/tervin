@@ -159,7 +159,8 @@ export function fromWorkspace(
     ...(meta.projectRoot ? { projectRoot: meta.projectRoot } : {}),
     panes: snapshot.panes.map((pane) => {
       const command = meta.commands?.[pane.id]?.trim();
-      return command ? { ...pane, command } : pane;
+      // A file has no prompt for it, and a template would wait for one for good.
+      return command && !pane.content ? { ...pane, command } : pane;
     }),
   };
 }
@@ -206,6 +207,16 @@ export function rebase(cwd: string, from: string | undefined, to: string | null 
   if (!from || !to || from === to) return cwd;
   if (cwd === from) return to;
   return cwd.startsWith(`${from}/`) ? `${to}${cwd.slice(from.length)}` : cwd;
+}
+
+/** A pane with its folder, and the file it shows, at the same place under another root. */
+export function rebasePane(pane: SavedPane, from: string | undefined, to: string | null | undefined): SavedPane {
+  const { content } = pane;
+  return {
+    ...pane,
+    cwd: rebase(pane.cwd, from, to),
+    ...(content?.kind === "file" ? { content: { ...content, path: rebase(content.path, from, to) } } : {}),
+  };
 }
 
 /**
@@ -280,10 +291,7 @@ export function toTabs(
   /** The window's project root now: a pane under the saved root opens under this one. */
   projectRoot: string | null = null,
 ): LaunchPlan {
-  const panes = config.panes.map((pane) => ({
-    ...pane,
-    cwd: rebase(pane.cwd, config.projectRoot, projectRoot),
-  }));
+  const panes = config.panes.map((pane) => rebasePane(pane, config.projectRoot, projectRoot));
   return {
     ...planRestore({ ...config, panes }, freshId),
     missingProfiles: unavailableProfiles(config, knownProfileIds),
@@ -367,6 +375,9 @@ export const COMMITTED_PANE_FIELDS = {
   name: "kept",
   command: "kept",
   cwd: "directory",
+  // A clone does not choose which file or whose conversation opens: the pane is a terminal in its
+  // directory.
+  content: "dropped",
   program: "dropped",
   args: "dropped",
   env: "dropped",
@@ -585,6 +596,7 @@ export function fromCommitted(
   // and counted before anything is pruned, across every tab. Nodes are checked before depth,
   // so a node past both is refused for the count (review round 4, E).
   const leaves: string[][] = tabs.map(() => []);
+  const behind = new Set<number>();
   let nodes = 0;
   for (const [index, tab] of tabs.entries()) {
     const stack: [unknown, number][] = [[tab.shape, 0]];
@@ -601,6 +613,7 @@ export function fromCommitted(
       if (!isRecord(node)) continue;
       if (node.type === "leaf" && typeof node.paneId === "string") leaves[index]!.push(node.paneId);
       else if (node.type === "split" && Array.isArray(node.children)) {
+        if (typeof node.front === "string") behind.add(index);
         for (let child = node.children.length - 1; child >= 0; child--) {
           stack.push([node.children[child], depth + 1]);
         }
@@ -665,6 +678,12 @@ export function fromCommitted(
       if (windows.indexOf(windowOf(tab.raw.window)) > 0) {
         const number = windows.indexOf(windowOf(tab.raw.window)) + 1;
         notes.push([...tabAt(index, title), ` opens in another window, number ${number} of this layout.`]);
+      }
+      if (behind.has(index)) {
+        notes.push([
+          ...tabAt(index, title),
+          " puts panes behind one another in one split, so not every pane listed here is seen when it opens.",
+        ]);
       }
       for (let i = 0; i < unevenSplits(tab.shape, index, owner); i++) {
         notes.push([

@@ -413,6 +413,7 @@ const SHAPE: Record<ArrangePreset, { columns: number; rows: number }> = {
   grid: { columns: 2, rows: 2 },
   // The focused pane on the left half, three stacked on the right: its top is the first's.
   "main-and-stack": { columns: 2, rows: 3 },
+  columns: { columns: 4, rows: 1 },
 };
 
 /**
@@ -803,6 +804,7 @@ describe("Pane layouts in the real window (spec 051)", () => {
     );
     const model = "e2e-fixture";
     await ipc("agents_save_profiles", {
+      was: { profiles, default_profile },
       profiles: profiles.map((p) => (p.id === profileIdFor(name) ? { ...p, model } : p)),
       defaultProfile: default_profile,
     });

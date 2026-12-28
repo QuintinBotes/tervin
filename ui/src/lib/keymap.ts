@@ -211,6 +211,10 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "space.new", label: "New space", keys: "mod+ctrl+n", when: "global" },
   { id: "space.next", label: "Next space", keys: "mod+ctrl+]", when: "global" },
   { id: "space.prev", label: "Previous space", keys: "mod+ctrl+[", when: "global" },
+  // Tabs in one split (#1030). No default chords: ⌘] and ⌘[ step through them as through any panes.
+  { id: "pane.tab.new", label: "New tab in this split", keys: "", when: "global" },
+  { id: "pane.tab.join", label: "Join another split's tabs", keys: "", when: "global" },
+  { id: "pane.tab.leave", label: "Leave this split's tabs", keys: "", when: "global" },
   // No default chord for either: ⌥⌘T and ⇧⌘N, the two they are nearest to, are taken (#980).
   { id: "pane.window", label: "Move pane to new window", keys: "", when: "global" },
   { id: "tab.window", label: "Move tab to new window", keys: "", when: "global" },
@@ -298,6 +302,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⇧⌘H is iTerm2's own chord for this list, which is where the feature comes from, and
   // it is unclaimed both here and by macOS — ⌘H hides the application and Hide Others is
   // ⌥⌘H, so the shifted pair belongs to whatever is in front.
+  // Beside the microphone's M, and no Command chord reaches a shell, vim or emacs (#1037).
+  { id: "dictation.toggle", label: "Dictate, or stop", keys: "mod+shift+m", when: "global" },
   { id: "paste.history", label: "Paste history", keys: "mod+shift+h", when: "global" },
   { id: "search.next", label: "Find next", keys: "mod+g", when: "global" },
   { id: "search.prev", label: "Find previous", keys: "mod+shift+g", when: "global" },
@@ -596,6 +602,9 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.dock.right": { where: "window" },
   "pane.dock.bottom": { where: "window" },
   "pane.focus.beside": { where: "window" },
+  "pane.tab.new": { where: "window" },
+  "pane.tab.join": { where: "window" },
+  "pane.tab.leave": { where: "window" },
   "space.new": { where: "window" },
   "space.next": { where: "window" },
   "space.prev": { where: "window" },
@@ -623,6 +632,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "commands.history": { where: "window" },
   "commands.describe": { where: "window" },
   "paste.history": { where: "window" },
+  "dictation.toggle": { where: "window" },
   // Both reasons dropped a trailing restatement of their own first sentence — "and this
   // chord does nothing whether that overlay is open or not" says again what "Nothing
   // dispatches it" already said, and the row is read in a list where every other entry

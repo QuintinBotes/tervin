@@ -227,7 +227,7 @@ From the review of the built part (`reviews/round2.md`), where it still holds:
 
 - Whether Codex gives up on a request left for hours, and whether a real turn goes on with no Tervin:
   T016, live and paid, the owner's.
-- Whether macOS ends a holder whose app bundle was replaced: slice 2. Until then Settings does not say an
-  update keeps the agent.
+- Whether macOS ends a holder whose app bundle was replaced: it did not, for an unsigned copy
+  (`../held-update-911/plan.md`). A signed bundle and a real update were not tried.
 - Whether an agent asks macOS for folder access differently once the app is gone: T016.
 - What one holder costs in memory: T015.

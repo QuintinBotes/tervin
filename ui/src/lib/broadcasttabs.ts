@@ -22,9 +22,9 @@ const focusedPane = (s: State): string | null =>
 const tabHolding = (s: State, paneId: string): Tab | undefined =>
   s.tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId));
 
-/** An agent's pane or a full-screen program's, which nothing but its own row adds. */
+/** An agent's pane or a full-screen program's, which nothing but its own row adds; and a file's, which nothing does. */
 const leftOut = (s: State, paneId: string): boolean =>
-  !!s.panes[paneId]?.threadId || isOnAltScreen(paneId);
+  !!s.panes[paneId]?.content || !!s.panes[paneId]?.threadId || isOnAltScreen(paneId);
 
 /** A pane as a person can tell it from the others of its tab. */
 function paneName(s: State, tab: Tab, paneId: string): string {
@@ -90,10 +90,10 @@ export function joinBroadcast(store: Store, paneIds: string[]): void {
   const before = s.broadcast;
   const focused = focusedPane(s);
   const from: Broadcast | null =
-    before ?? (focused && s.activeTabId ? { tabId: s.activeTabId, paneIds: [focused] } : null);
+    before ?? (focused && !s.panes[focused]?.content && s.activeTabId ? { tabId: s.activeTabId, paneIds: [focused] } : null);
   if (!from) return;
   const joining = paneIds.flatMap((id) => {
-    const tab = from.paneIds.includes(id) ? undefined : tabHolding(s, id);
+    const tab = from.paneIds.includes(id) || s.panes[id]?.content ? undefined : tabHolding(s, id);
     return tab ? [{ id, tab }] : [];
   });
   if (joining.length === 0) return;

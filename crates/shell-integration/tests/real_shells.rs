@@ -1746,6 +1746,39 @@ fn posix_and_fish_probes() -> Vec<Probe> {
     probes
 }
 
+/// After the startup files, which set PATH outright, and gone from what the shell hands on (#1027).
+#[test]
+fn the_folder_for_agent_teams_is_first_on_path_and_the_variable_naming_it_is_gone() {
+    for probe in posix_and_fish_probes() {
+        for (named, want) in [
+            ("/for agents/bin", "[/for agents/bin] []"),
+            ("", "[/usr/bin] []"),
+        ] {
+            let (rc, set) = match probe.shell {
+                Shell::Fish => ("fish/config.fish", "set -gx PATH /usr/bin /bin\n"),
+                Shell::Bash => (".bash_profile", "PS1='$ '\nPATH=/usr/bin:/bin\n"),
+                _ => (".zshrc", "PROMPT='%# '\nPATH=/usr/bin:/bin\n"),
+            };
+            std::fs::write(probe._config.0.join(rc), set).unwrap();
+            let mut env = probe.env.clone();
+            env.push(("TERVIN_AGENT_TEAMS", named.to_string()));
+            let observed = observe_with_env(
+                probe.shell,
+                &probe.program,
+                probe.args,
+                r#"/bin/sh -c 'echo "[${PATH%%:*}] [$TERVIN_AGENT_TEAMS]"'"#,
+                &env,
+            );
+            assert!(
+                observed.text.contains(want),
+                "{}: {}",
+                probe.program.display(),
+                observed.text
+            );
+        }
+    }
+}
+
 /// `text` as an expression `shell` evaluates to exactly those bytes, typed in printable ASCII.
 ///
 /// A control byte typed raw through the PTY is read by the line editor before the shell
@@ -2737,7 +2770,7 @@ fn alias_reports(live: &Live) -> Vec<std::collections::HashMap<String, String>> 
         .iter()
         .filter_map(|mark| mark.strip_prefix("7373;aliases="));
     said.map(|said| {
-        let encoded = said.split(";sig=").next().unwrap();
+        let encoded = said.split(';').next().unwrap();
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .expect("base64");
@@ -2777,6 +2810,47 @@ fn a_zsh_says_its_aliases_again_only_when_they_changed() {
     live.run("setopt no_aliases; alias ll1008='ls -l'");
     let last = alias_reports(&live).pop().unwrap();
     assert!(!last.contains_key("ll1008"), "aliases are off");
+}
+
+/// #1043: what a submitted line is read with. A change made after the prompt was drawn is said when
+/// the line is emptied, before the shell answers that it is.
+#[test]
+fn a_zsh_says_every_name_of_its_own_and_says_them_again_as_its_line_is_emptied() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    let names = |live: &Live| {
+        let mut told = live.told.iter().rev();
+        shell_integration::ShellAliases::reported(told.find(|m| m.starts_with("7373;aliases="))?)
+    };
+    live.run("alias ll1043='ls -l'; alias -g G1043='| sh'; alias -s md1043=cat; f1043() { :; }");
+    let said = names(&live).expect("zsh says its names");
+    assert_eq!(said.aliases["ll1043"], "ls -l");
+    assert!(said.is_function("f1043"));
+    for other in ["G1043", "*.md1043"] {
+        assert!(said.global_aliases.contains_key(other), "{other}");
+    }
+
+    live.run("zle-line-init() { alias ll1043='print NEW' }; zle -N zle-line-init");
+    let from = live.raw.len();
+    live.session.write(b"half a line\x1b[7373~").unwrap();
+    live.run("true");
+    let after = String::from_utf8_lossy(&live.raw[from..]).into_owned();
+    assert_eq!(names(&live).unwrap().aliases["ll1043"], "print NEW");
+    let (named, emptied) = (after.find("7373;aliases="), after.find("7373;clear=done"));
+    assert!(named.is_some() && named < emptied, "{after}");
+}
+
+/// #1043: a NUL in an alias would make its text read as other names, so then none are said.
+#[test]
+fn a_zsh_with_a_nul_in_an_alias_says_none_of_its_names() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run("alias ll1043='ls -l'");
+    assert!(alias_reports(&live).pop().unwrap().contains_key("ll1043"));
+    live.run("aliases[z1043]=$'\\0ll1043\\0true\\0'");
+    assert!(alias_reports(&live).pop().unwrap().is_empty());
 }
 
 /// From the review of #1008: `visual` stands over the keymaps the key is bound in, and a binding of

@@ -254,7 +254,7 @@ pub(super) fn wait(
         Some((ctx, answer))
     };
     let Some((ctx, answer)) = judged() else {
-        return error(format!("No pane {pane_id} in this window."));
+        return error(super::no_terminal(deps, pane_id));
     };
     let refuse = |why: &str| {
         audit(

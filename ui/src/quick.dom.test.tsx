@@ -14,9 +14,10 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as api from "./lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
+import { t } from "./lib/strings";
 
 vi.mock("./App", () => {
   throw new Error("the quick terminal's window imported App");
@@ -127,6 +128,23 @@ describe("the quick terminal's window", () => {
     // and never bootstrapped, so `saveSession` refuses to write over the workspace's.
     expect(state.tabs).toEqual([]);
     expect(state.bootstrapped).toBe(false);
+  });
+
+  it("a_file_link_offers_no_split_in_a_window_that_has_no_tab_to_split", async () => {
+    let say!: (bytes: Uint8Array) => void;
+    vi.mocked(api.ptySpawn).mockImplementation(async (request, out) => {
+      spawned.push(request);
+      say = out;
+      return { pane_id: "backend-quick", shell: "zsh", integration_installed: true, integration_note: null };
+    });
+    const paneId = await mountQuick();
+    const { selectAllInPane, serialisePane } = await import("./components/TerminalPane");
+    act(() => say(new TextEncoder().encode("/Users/someone/notes.md:3")));
+    await settle(() => serialisePane(paneId)?.includes("notes.md:3") ?? false);
+    act(() => void selectAllInPane(paneId));
+    fireEvent.contextMenu(document.querySelector(".terminal-surface")!);
+    expect(screen.getByText(t("pane.link.openInEditor"))).toBeTruthy();
+    expect(screen.queryByText(t("viewer.split"))).toBeNull();
   });
 
   it("it_answers_only_its_own_panes_events", async () => {

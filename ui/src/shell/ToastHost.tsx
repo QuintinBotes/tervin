@@ -31,6 +31,7 @@
 import { useEffect, useState } from "react";
 import { Toast } from "../design/tervin/Toast";
 import { ClipboardRequestRow } from "../App";
+import { ClipboardReadRow } from "./ClipboardReadRow";
 import { makeTaskFromBlock } from "../lib/blocktask";
 import { dwellFor } from "../lib/dwell";
 import { t } from "../lib/strings";
@@ -58,6 +59,15 @@ export function ToastHost() {
           className="pointer-events-auto max-w-full overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-md"
         >
           <ClipboardRequestRow request={request} />
+        </div>
+      ))}
+      {s.clipboardReads.map((read) => (
+        <div
+          key={read.id}
+          data-slot="toast-question"
+          className="pointer-events-auto max-w-full overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-md"
+        >
+          <ClipboardReadRow read={read} />
         </div>
       ))}
       {s.notices.map((notice, i) => (

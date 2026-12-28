@@ -210,6 +210,34 @@ fn reading_unechoed_line(fd: std::os::unix::io::RawFd) -> Option<bool> {
     }
 }
 
+/// Whether a line is read unshown at the terminal `tty`, whose master another program holds, as
+/// tmux does. `None` where that cannot be told, as of a terminal that belongs to another account.
+/// One that is not there has nobody reading.
+///
+/// Opened and closed each time: that program sees its pane end only once nothing has this open.
+pub fn reads_unechoed_line(tty: &std::path::Path) -> Option<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::OpenOptionsExt;
+        let opened = std::fs::OpenOptions::new()
+            .read(true)
+            // Never this process's own terminal, and never a wait for one that is gone.
+            .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+            .open(tty);
+        match opened {
+            Ok(tty) => reading_unechoed_line(tty.as_raw_fd()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+            Err(_) => None,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tty;
+        None
+    }
+}
+
 /// Longest a synchronized-output frame may hold back a flush.
 ///
 /// An application that sets DEC 2026 and then blocks — or crashes before
@@ -529,6 +557,34 @@ impl ChunkAssembler {
     #[doc(hidden)]
     pub fn believing_every_mark() -> Self {
         Self::with_marks(Marks::believing_every_mark())
+    }
+
+    /// For a shell somebody else's terminal runs, a tmux's: its secret is left in a new private
+    /// file in `dir`, whose path is for [`MARK_KEY_VAR`] in that shell's environment.
+    pub fn signing(dir: &std::path::Path) -> std::io::Result<(Self, std::path::PathBuf)> {
+        let (marks, path) = Marks::issue(dir)?;
+        Ok((Self::with_marks(marks), path))
+    }
+
+    /// Output was missed from here on. A half-read sequence is dropped, and the secret and the
+    /// count are kept, so no mark that was read counts again.
+    pub fn resume(&mut self) {
+        *self = Self::with_marks(std::mem::take(&mut self.marks));
+    }
+
+    /// Look for the secret in text that is not read for marks.
+    pub fn watch(&mut self, text: &[u8]) {
+        self.marks.watch(text);
+    }
+
+    /// Whether the shell given the secret ever signed a mark that came through here.
+    pub fn heard(&self) -> bool {
+        self.marks.heard()
+    }
+
+    /// Whether the shell signed marks that never came through here, since this was last asked.
+    pub fn take_skipped(&mut self) -> bool {
+        self.marks.take_skipped()
     }
 
     fn with_marks(marks: Marks) -> Self {

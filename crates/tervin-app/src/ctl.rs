@@ -144,6 +144,8 @@ pub mod parity;
 pub mod screen;
 pub mod screen_wait;
 pub mod splits;
+pub mod stand_in;
+pub mod teams;
 mod tmux_words;
 pub mod watch;
 pub mod windows;
@@ -378,7 +380,7 @@ enum Taken {
 }
 
 const NOT_TAKEN: &str = "the shell could not run exactly that line: it did not arrive whole, a \
-     widget of yours changed it, or a readonly variable of yours is in the way. Nothing ran";
+     widget of yours changed it or an alias, or a readonly variable of yours is in the way. Nothing ran";
 
 const UNKNOWN: &str = "the shell did not answer that it took the command, so Tervin cannot tell \
      whether it ran. Read the pane before you send it again";
@@ -503,6 +505,72 @@ pub struct PaneRow {
     /// `block_engine::BlockBuilder::line_taken`, for [`taken`]. Not listed either.
     #[serde(skip)]
     pub taken: Option<String>,
+    /// `block_engine::BlockBuilder::names`, for [`reading`]. Not listed either: what an alias
+    /// stands for is the person's.
+    #[serde(skip)]
+    pub names: Option<Arc<str>>,
+}
+
+/// What a shell with one function, `tidy`, says of its names.
+#[cfg(test)]
+const NAMES_SAID: &str = "7373;aliases=dGlkeQAA;other=;sig=1.2.3";
+
+const NAMES_UNKNOWN: &str =
+    "The shell in this pane has not told Tervin its aliases and functions, \
+     so what this line runs is not known: it is shown as it was sent.";
+
+/// A line as the rules read it.
+#[derive(Clone, PartialEq)]
+struct Reading {
+    /// With the aliases of the pane put in: the risk of `deploy` is entirely the risk of what
+    /// `deploy` is aliased to. As it was sent where that is not certainly what runs.
+    line: String,
+    /// Why it is not. Then no rule and no earlier approval says yes for the person, who reads this
+    /// beside the line, and a rule that denies still denies (#1043).
+    unread: Option<String>,
+    /// What the aliases Tervin does know make of an unread line, for a rule that denies that.
+    also: Option<String>,
+}
+
+/// `text` as the shell in `pane` would read it now.
+fn reading(deps: &CtlDeps, pane: &PaneRow, text: &str) -> Reading {
+    let (names, unread) = pane_names(deps, pane, text);
+    let line = names.expand_command_line(text).expanded;
+    if unread.is_none() {
+        return Reading {
+            line,
+            unread,
+            also: None,
+        };
+    }
+    Reading {
+        also: (line != text).then_some(line),
+        line: text.to_string(),
+        unread,
+    }
+}
+
+/// The names `pane` said it has, or else the ones Tervin read when it started, and [`Reading`]'s
+/// `unread` for `text`.
+fn pane_names(deps: &CtlDeps, pane: &PaneRow, text: &str) -> (ShellAliases, Option<String>) {
+    match pane.names.as_deref().and_then(ShellAliases::reported) {
+        Some(names) => {
+            let unread = names.unread_in(text);
+            (names, unread)
+        }
+        None => ((deps.aliases)(), Some(NAMES_UNKNOWN.to_string())),
+    }
+}
+
+/// Why a line read as `read` is not written to `pane_id` now, as the end of a sentence: its shell
+/// would read `text` as another.
+fn reads_otherwise(deps: &CtlDeps, pane_id: &str, text: &str, read: &Reading) -> Option<String> {
+    let pane = (deps.panes)().into_iter().find(|p| p.id == pane_id)?;
+    let now = reading(deps, &pane, text);
+    let known = now.unread.is_none() || read.unread.is_some();
+    (now.line != read.line || now.also != read.also || !known).then(|| {
+        format!("the aliases or functions of pane {pane_id} changed after Tervin read the line")
+    })
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -677,10 +745,13 @@ pub type Driver = Arc<dyn Fn(&str, String) -> Option<ActionContext> + Send + Syn
 pub struct CtlDeps {
     pub store: Arc<Store>,
     pub rules: Arc<RulesEngine>,
-    /// The alias snapshot at the moment of the request — the risk of `deploy` is the
-    /// risk of what `deploy` expands to, so the gate reads the expansion.
+    /// The aliases Tervin read at launch, for a line that names no pane and for a pane whose
+    /// shell has not said its own ([`reading`]).
     pub aliases: Arc<dyn Fn() -> ShellAliases + Send + Sync>,
     pub panes: Arc<dyn Fn() -> Vec<PaneRow> + Send + Sync>,
+    /// The panes that show a file, as `list-panes` prints them. Apart from `panes`, so no verb
+    /// that sends to a pane or reads one can find them.
+    pub files: Arc<dyn Fn() -> Vec<Value> + Send + Sync>,
     pub pane_write: PaneDoor,
     /// Whether a pane is reading input its pty does not echo, from the host's own
     /// record — [`AppState::is_secure_input`], the same answer every other gate in the
@@ -744,6 +815,8 @@ pub struct CtlDeps {
     /// The pane the caller's own process lineage was traced to, set the same way. The one answer
     /// to "which pane is asking": an id a request states is never read as it.
     pub caller_pane: Option<String>,
+    /// Whether this is an agent team's request (#1027), which its own switch ends as well.
+    pub team: bool,
     /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
     /// it the window's app, which a launched Thread is registered with.
     pub launch_task: TaskLauncher,
@@ -833,8 +906,11 @@ pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a program t
 
 impl CtlDeps {
     /// Why nothing may be done for a request now, as the end of a sentence: external control was
-    /// switched off while it was being answered.
+    /// switched off while it was being answered, or, for an agent team's, its own switch was.
     pub(crate) fn off(&self) -> Option<String> {
+        if self.team && !teams::is_enabled(&self.store) {
+            return Some("opening agent teams as splits was switched off".to_string());
+        }
         self.stopped
             .load(Ordering::Acquire)
             .then(|| "external control was switched off".to_string())
@@ -847,6 +923,7 @@ impl CtlDeps {
     /// `AppHandle`, and a test passes recorders instead.
     pub fn for_state(state: &Arc<AppState>, open_tab: OpenTab, resolved: Resolved) -> Self {
         let panes = Arc::clone(state);
+        let files = Arc::clone(state);
         let writer = Arc::clone(state);
         let secure = Arc::clone(state);
         let root = Arc::clone(state);
@@ -861,6 +938,7 @@ impl CtlDeps {
             rules: state.rules.clone(),
             aliases: Arc::new(crate::aliases_snapshot),
             panes: Arc::new(move || panes.ctl_pane_rows()),
+            files: Arc::new(move || files.window_files.rows()),
             pane_write: Arc::new(move |pane_id, bytes| {
                 let pane = tervin_core::PaneId::from_external(pane_id);
                 writer.pane_write_now(&writer.pane_order(), &pane, bytes)
@@ -918,6 +996,7 @@ impl CtlDeps {
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
             caller_pane: None,
+            team: false,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
             previews: Arc::clone(&state.previews),
             driver: {
@@ -1412,6 +1491,8 @@ enum Request {
     ListAgents(Map<String, Value>),
     ProposeSplit(Map<String, Value>),
     ProposeStop(Map<String, Value>),
+    /// Tervin's stand-in for `tmux`, for an agent team (#1027).
+    AgentTeam(Map<String, Value>),
     ReadForm(Map<String, Value>),
 }
 
@@ -1589,6 +1670,8 @@ pub struct CtlStatus {
     pub socket: Option<String>,
     /// Who the surface answers, read back from the stored row: `spawned` or `same-user`.
     pub mode: &'static str,
+    /// Whether Claude Code may open its agent teams' members as splits, through this surface.
+    pub agent_teams: teams::TeamsStatus,
 }
 
 /// The status as the running process knows it.
@@ -1603,6 +1686,7 @@ pub fn status(state: &Arc<AppState>) -> CtlStatus {
         listening: socket.is_some(),
         socket,
         mode: Mode::read(&state.store).word(),
+        agent_teams: teams::status(&state.store),
     }
 }
 
@@ -2148,7 +2232,7 @@ fn error(reason: impl Into<String>) -> Value {
 /// Decide and act on one request. Synchronous, tested directly and over the socket.
 fn handle(request: Request, deps: &CtlDeps) -> Value {
     match request {
-        Request::ListPanes => json!({ "ok": true, "panes": (deps.panes)() }),
+        Request::ListPanes => list_panes(deps),
         Request::ReadBlock { block_id } => read_block(deps, &block_id),
         Request::WaitBlock {
             block_id,
@@ -2189,6 +2273,7 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::ProposeStop(fields) => {
             agents::answer(deps, crate::cli::VERB_PROPOSE_STOP, &fields)
         }
+        Request::AgentTeam(fields) => teams::answer(deps, fields),
         Request::ListThreads => list_threads(deps),
         Request::ReadThread { thread_id } => read_thread(deps, &thread_id),
         Request::ReadPlan { thread_id } => read_plan(deps, &thread_id),
@@ -2820,6 +2905,9 @@ fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
         }
     }
     if rows.is_empty() && !(deps.panes)().iter().any(|p| p.id == pane_id) {
+        if (deps.files)().iter().any(|row| row["id"] == pane_id) {
+            return error(no_terminal(deps, pane_id));
+        }
         // Refused rather than answered empty, so a mistyped id is not read as a quiet pane.
         return error(format!(
             "No pane {pane_id} in this window, and no Block recorded from one."
@@ -2928,14 +3016,18 @@ pub(crate) fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) 
 /// the open project, the same [`crate::commands::preview_line`] Settings answers with. A read:
 /// nothing is sent, held or recorded, so it is ungated like `read-block`.
 fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str) -> Value {
-    let (cwd, host) = match pane_id {
+    let (cwd, host, (names, unread)) = match pane_id {
         Some(pane_id) => match (deps.panes)().into_iter().find(|p| p.id == pane_id) {
-            Some(pane) => (pane.cwd, pane.host),
-            None => return error(format!("No pane {pane_id} in this window.")),
+            Some(pane) => {
+                let names = pane_names(deps, &pane, command);
+                (pane.cwd, pane.host, names)
+            }
+            None => return error(no_terminal(deps, pane_id)),
         },
         None => (
             (deps.project_root)().display().to_string(),
             "local".to_string(),
+            ((deps.aliases)(), None),
         ),
     };
     // What `send-text --submit` would refuse before the rules are asked, it answers here too.
@@ -2943,7 +3035,19 @@ fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str)
         return error(reason);
     }
     let ctx = submit_context(deps, tool, &cwd, &host);
-    let preview = crate::commands::preview_line(&deps.rules, &(deps.aliases)(), command, &ctx);
+    let mut preview = crate::commands::preview_line(&deps.rules, &names, command, &ctx);
+    // As the submit answers it: put to the person whatever a rule allows, and denied where either
+    // the line as sent or what is known of it is (#1043).
+    if let (Some(why), "allow" | "ask") = (unread, preview.decision) {
+        let sent = deps
+            .rules
+            .preview(command, &ctx, tervin_core::Answering::Policy);
+        if let Decision::Deny { reason, .. } = sent.decision {
+            (preview.decision, preview.reason, preview.rule) = ("deny", reason, sent.rule);
+        } else if preview.decision == "allow" {
+            (preview.decision, preview.reason, preview.rule) = ("ask", why, None);
+        }
+    }
     // An alias is the person's, and what it expands to can carry what they keep out of an
     // agent's sight; the answer is given, the expanded text and its reading are not.
     let alias = preview.expansion.is_some();
@@ -3073,27 +3177,86 @@ fn unplaced_refusal(pane_id: &str, why: Unplaced) -> String {
     )
 }
 
-fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            text,
-            format!("No pane {pane_id} in this window."),
+/// Every pane and what it holds. A terminal's row says so too, so a caller has one field to read.
+fn list_panes(deps: &CtlDeps) -> Value {
+    let mut rows: Vec<Value> = (deps.panes)()
+        .into_iter()
+        .map(|pane| {
+            let mut row = json!(pane);
+            row["kind"] = json!("terminal");
+            row
+        })
+        .collect();
+    rows.extend((deps.files)());
+    json!({ "ok": true, "panes": rows })
+}
+
+/// Why `pane_id` is no terminal here: none has that id, or the pane shows something else (#1029).
+pub(crate) fn no_terminal(deps: &CtlDeps, pane_id: &str) -> String {
+    if let Some(row) = (deps.files)().iter().find(|row| row["id"] == pane_id) {
+        let shows = if row["kind"] == "thread" {
+            "an agent's conversation"
+        } else {
+            "a file"
+        };
+        return format!(
+            "Pane {pane_id} shows {shows} and not a terminal: there is no shell to send to and no \
+             screen to read."
         );
+    }
+    format!("No pane {pane_id} in this window.")
+}
+
+fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
+    if submit {
+        return submit_as(
+            deps,
+            pane_id,
+            text,
+            tool,
+            tervin_core::Answering::Policy,
+            "",
+        );
+    }
+    typed(deps, pane_id, text, tool, None)
+}
+
+/// `send-text --submit`, answered as `answering` says: under `HumanOnce` the person decides each
+/// one, whatever a rule allows, and a rule that denies still denies. `note` is added to what the
+/// approval says will happen.
+fn submit_as(
+    deps: &CtlDeps,
+    pane_id: &str,
+    text: &str,
+    tool: &str,
+    answering: tervin_core::Answering,
+    note: &str,
+) -> Value {
+    typed(deps, pane_id, text, tool, Some((answering, note)))
+}
+
+fn typed(
+    deps: &CtlDeps,
+    pane_id: &str,
+    text: &str,
+    tool: &str,
+    submit: Option<(tervin_core::Answering, &str)>,
+) -> Value {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return refused_unread(deps, tool, text, no_terminal(deps, pane_id));
     };
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
     let ctx = deps.context(tool, pane.cwd.as_str());
-    if let Some(reason) = refusal(deps, Some(pane_id), text, submit) {
+    if let Some(reason) = refusal(deps, Some(pane_id), text, submit.is_some()) {
         audit(deps, &ctx.actor, text, "denied", &reason);
         return error(reason);
     }
 
-    if !submit {
+    let Some((answering, note)) = submit else {
         return fill(deps, &ctx, pane_id, text);
-    }
+    };
 
     // Before the rules, so nobody is asked about a line that could run anywhere (#922).
     let pane = placed(deps, pane);
@@ -3114,24 +3277,28 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     }
     let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
 
-    // The gate reads what would actually run: aliases expanded first, exactly as the
-    // trigger path expands them, because the risk of `deploy` is entirely the risk of
-    // what `deploy` is aliased to.
-    let aliases = (deps.aliases)();
-    let expansion = aliases.expand_command_line(text);
-    let effective = if expansion.changed() {
-        expansion.expanded.as_str()
-    } else {
-        text
+    let read = reading(deps, &pane, text);
+    let effective = read.line.as_str();
+    if let Some(also) = &read.also {
+        let answer = deps.rules.preview(also, &ctx, answering);
+        if let Decision::Deny { reason, .. } = answer.decision {
+            audit(deps, &ctx.actor, also, "denied", &reason);
+            return error(reason);
+        }
+    }
+    let (answering, said) = match &read.unread {
+        Some(why) => (tervin_core::Answering::HumanOnce, format!("{why} ")),
+        None => (answering, String::new()),
     };
 
-    let (decision, held) = ask::evaluate(
+    let (decision, held) = ask::evaluate_as(
         deps,
         &ctx,
         effective,
         rules_engine::ActionKind::Command,
         None,
-        Some(ask::where_it_runs(&pane)),
+        Some(format!("{said}{}{note}", ask::where_it_runs(&pane))),
+        answering,
     );
     match decision {
         Decision::Allow { reason, .. } => {
@@ -3177,6 +3344,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 // Asked in order, because another dispatch's write can move the shell (#922).
                 if let Some(why) = ask::line_unfit(deps, pane_id, &pane.cwd, &pane.host)
                     .or_else(|| emptied.gone(deps, pane_id))
+                    .or_else(|| reads_otherwise(deps, pane_id, text, &read))
                 {
                     drop(order);
                     let said = format!(
@@ -3286,6 +3454,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     host: pane.host.clone(),
                     what: ask::What::Line {
                         text: text.to_string(),
+                        read: read.clone(),
                     },
                 },
             ),
@@ -4604,6 +4773,7 @@ mod tests {
             rules: Arc::new(RulesEngine::new()),
             aliases: Arc::new(ShellAliases::default),
             panes: Arc::new(Vec::new),
+            files: Arc::new(Vec::new),
             pane_write: Arc::new(|_, _| panic!("an answer wrote to a pane")),
             secure_input: Arc::new(|_| false),
             project_root: Arc::new(std::env::temp_dir),
@@ -4647,6 +4817,7 @@ mod tests {
             )),
             origin: None,
             caller_pane: None,
+            team: false,
         };
         (deps, calls)
     }
@@ -4742,6 +4913,7 @@ mod tests {
             clear_key: None,
             cleared: 0,
             taken: None,
+            names: Some(NAMES_SAID.into()),
         };
         deps.panes = Arc::new(move || vec![row.clone()]);
         let (wt, rp) = (at.clone(), repo.display().to_string());
@@ -4774,6 +4946,8 @@ mod tests {
                 clear_key: None,
                 cleared: 0,
                 taken: None,
+                // It said none, so the ones of launch are read.
+                names: None,
             }]
         });
         deps.secure_input = Arc::new(|_| true);
@@ -4953,6 +5127,7 @@ mod tests {
                 clear_key: None,
                 cleared: 0,
                 taken: None,
+                names: Some(NAMES_SAID.into()),
             }]
         });
         deps.origins = origins;
@@ -5071,6 +5246,7 @@ mod tests {
                 clear_key: None,
                 cleared: 0,
                 taken: None,
+                names: Some(NAMES_SAID.into()),
             }]
         });
         let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
@@ -5172,6 +5348,7 @@ mod tests {
             clear_key: None,
             cleared: 0,
             taken: None,
+            names: Some(NAMES_SAID.into()),
         }
     }
 

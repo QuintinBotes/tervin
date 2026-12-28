@@ -737,8 +737,16 @@ impl GitService {
     fn run_stored(&self, cwd: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
         let mut contained = contained(cwd, args, &[cwd], GIT_LIMIT)?;
         contained.command.envs(AS_STORED);
-        contained.command.env("GIT_LITERAL_PATHSPECS", "1");
+        literal_paths(&mut contained.command);
         self.answer(cwd, args, contained, input, GIT_LIMIT)
+    }
+
+    /// [`Self::run`] where each path is the one file of that name: `*.txt` is a name a file can have.
+    fn run_literal(&self, root: &Path, args: &[&str]) -> Result<()> {
+        let mut contained = contained(root, args, &[root], GIT_LIMIT)?;
+        literal_paths(&mut contained.command);
+        self.answer(root, args, contained, None, GIT_LIMIT)?;
+        Ok(())
     }
 
     /// A contained command that reads and writes `index` in place of the checkout's own.
@@ -855,82 +863,8 @@ impl GitService {
             ],
             &[root],
         )?;
-
-        let mut status = RepoStatus {
-            root: root.display().to_string(),
-            ..Default::default()
-        };
-
-        // Records are NUL-separated; a rename record is followed by a second
-        // NUL-terminated field holding the original path.
-        let mut records = utf8_records(&raw)?.into_iter().peekable();
-        while let Some(record) = records.next() {
-            if record.is_empty() {
-                continue;
-            }
-
-            if let Some(header) = record.strip_prefix("# ") {
-                parse_branch_header(header, &mut status);
-                continue;
-            }
-
-            let mut chars = record.chars();
-            let tag = chars.next().unwrap_or(' ');
-            let rest = chars.as_str().trim_start();
-
-            match tag {
-                '1' => {
-                    if let Some(file) = parse_ordinary_entry(rest) {
-                        status.files.push(file);
-                    }
-                }
-                '2' => {
-                    // Rename or copy: the original path is the next record.
-                    let original = records.next().map(|s| s.to_string());
-                    if let Some(mut file) = parse_ordinary_entry(rest) {
-                        file.original_path = original;
-                        status.files.push(file);
-                    }
-                }
-                'u' => {
-                    // `<XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`: the path is the
-                    // tenth field and the rest of the record, spaces included.
-                    if let Some(path) = rest.splitn(10, ' ').nth(9) {
-                        status.files.push(FileStatus {
-                            path: path.to_string(),
-                            original_path: None,
-                            stage: StageState::Conflicted,
-                            index_change: Some(ChangeKind::Unmerged),
-                            worktree_change: Some(ChangeKind::Unmerged),
-                        });
-                    }
-                }
-                '?' => status.files.push(FileStatus {
-                    path: rest.to_string(),
-                    original_path: None,
-                    stage: StageState::Untracked,
-                    index_change: None,
-                    worktree_change: Some(ChangeKind::Untracked),
-                }),
-                '!' => status.files.push(FileStatus {
-                    path: rest.to_string(),
-                    original_path: None,
-                    stage: StageState::Ignored,
-                    index_change: None,
-                    worktree_change: None,
-                }),
-                _ => {}
-            }
-        }
-
-        // Dirty means tracked changes exist. Untracked files alone are not
-        // "dirty" — reporting them as such makes the indicator useless in repos
-        // with build output lying around.
-        status.dirty = status
-            .files
-            .iter()
-            .any(|f| !matches!(f.stage, StageState::Untracked | StageState::Ignored));
-
+        let mut status = parse_status(&raw)?;
+        status.root = root.display().to_string();
         status.operation_in_progress = self.detect_operation(root);
         Ok(status)
     }
@@ -950,15 +884,7 @@ impl GitService {
             .ok()
             .map(|s| PathBuf::from(s.trim()))?;
 
-        const CHECKS: [(&str, &str, &str); 6] = [
-            ("rebase-merge", "rebase", "Rebase in progress"),
-            ("rebase-apply", "rebase", "Rebase in progress"),
-            ("MERGE_HEAD", "merge", "Merge in progress"),
-            ("CHERRY_PICK_HEAD", "cherry-pick", "Cherry-pick in progress"),
-            ("REVERT_HEAD", "revert", "Revert in progress"),
-            ("BISECT_LOG", "bisect", "Bisect in progress"),
-        ];
-        CHECKS
+        OPERATIONS
             .iter()
             .find(|(marker, _, _)| git_dir.join(marker).exists())
             .map(|(_, command, label)| (*command, *label))
@@ -2101,6 +2027,15 @@ impl GitService {
         // `add` runs a submodule's own programs to see whether it changed (see [`contained`]);
         // `update-index` only reads which commit it is at.
         let top = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        // A tracked file that is gone, and a folder has its name: `status` lists what is in that
+        // folder under other names, and `add` would take all of it.
+        let (replaced, paths): (Vec<&String>, Vec<&String>) = paths.iter().partition(|path| {
+            let at = root.join(path);
+            !path.ends_with('/')
+                && at.symlink_metadata().is_ok_and(|at| at.is_dir())
+                && !at.join(".git").exists()
+                && at.canonicalize().is_ok_and(|at| at != top)
+        });
         let (links, files): (Vec<&str>, Vec<&str>) = paths
             .iter()
             // `status` names an embedded repository `sub/`, which `update-index` ignores.
@@ -2113,9 +2048,13 @@ impl GitService {
         for (verb, paths) in [
             (&["add", "--"][..], files),
             (&["update-index", "--add", "--"], links),
+            (
+                &["update-index", "--remove", "--"],
+                replaced.into_iter().map(String::as_str).collect(),
+            ),
         ] {
             if !paths.is_empty() {
-                self.run(root, &[verb, &paths].concat())?;
+                self.run_literal(root, &[verb, &paths].concat())?;
             }
         }
         Ok(())
@@ -2124,8 +2063,7 @@ impl GitService {
     pub fn unstage(&self, root: &Path, paths: &[String]) -> Result<()> {
         let mut args = vec!["restore", "--staged", "--"];
         args.extend(paths.iter().map(|s| s.as_str()));
-        self.run(root, &args)?;
-        Ok(())
+        self.run_literal(root, &args)
     }
 
     /// Apply a patch, used for hunk-level staging and reverting.
@@ -2469,6 +2407,104 @@ fn none_if_empty(s: &str) -> Option<String> {
     }
 }
 
+/// Each path names one file. Git refuses this beside the other three, which a person's shell can set.
+fn literal_paths(command: &mut Command) {
+    command
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS");
+}
+
+/// What a git directory holds during an operation, git's own command for it, and the words for it.
+pub const OPERATIONS: [(&str, &str, &str); 6] = [
+    ("rebase-merge", "rebase", "Rebase in progress"),
+    ("rebase-apply", "rebase", "Rebase in progress"),
+    ("MERGE_HEAD", "merge", "Merge in progress"),
+    ("CHERRY_PICK_HEAD", "cherry-pick", "Cherry-pick in progress"),
+    ("REVERT_HEAD", "revert", "Revert in progress"),
+    ("BISECT_LOG", "bisect", "Bisect in progress"),
+];
+
+/// What `git status --porcelain=v2 --branch -z` printed, here or on another machine. `root` and the
+/// operation in progress are the caller's to fill in: git does not print them.
+pub fn parse_status(raw: &[u8]) -> Result<RepoStatus> {
+    let mut status = RepoStatus::default();
+
+    // Records are NUL-separated; a rename record is followed by a second
+    // NUL-terminated field holding the original path.
+    let mut records = utf8_records(raw)?.into_iter().peekable();
+    while let Some(record) = records.next() {
+        if record.is_empty() {
+            continue;
+        }
+
+        if let Some(header) = record.strip_prefix("# ") {
+            parse_branch_header(header, &mut status);
+            continue;
+        }
+
+        let mut chars = record.chars();
+        let tag = chars.next().unwrap_or(' ');
+        // One space and no more: a file's name can begin with another.
+        let rest = chars.as_str();
+        let rest = rest.strip_prefix(' ').unwrap_or(rest);
+
+        match tag {
+            '1' => {
+                if let Some(file) = parse_ordinary_entry(rest, false) {
+                    status.files.push(file);
+                }
+            }
+            '2' => {
+                // Rename or copy: the original path is the next record.
+                let original = records.next().map(|s| s.to_string());
+                if let Some(mut file) = parse_ordinary_entry(rest, true) {
+                    file.original_path = original;
+                    status.files.push(file);
+                }
+            }
+            'u' => {
+                // `<XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`: the path is the
+                // tenth field and the rest of the record, spaces included.
+                if let Some(path) = rest.splitn(10, ' ').nth(9) {
+                    status.files.push(FileStatus {
+                        path: path.to_string(),
+                        original_path: None,
+                        stage: StageState::Conflicted,
+                        index_change: Some(ChangeKind::Unmerged),
+                        worktree_change: Some(ChangeKind::Unmerged),
+                    });
+                }
+            }
+            '?' => status.files.push(FileStatus {
+                path: rest.to_string(),
+                original_path: None,
+                stage: StageState::Untracked,
+                index_change: None,
+                worktree_change: Some(ChangeKind::Untracked),
+            }),
+            '!' => status.files.push(FileStatus {
+                path: rest.to_string(),
+                original_path: None,
+                stage: StageState::Ignored,
+                index_change: None,
+                worktree_change: None,
+            }),
+            _ => {}
+        }
+    }
+
+    // Dirty means tracked changes exist. Untracked files alone are not
+    // "dirty" — reporting them as such makes the indicator useless in repos
+    // with build output lying around.
+    status.dirty = status
+        .files
+        .iter()
+        .any(|f| !matches!(f.stage, StageState::Untracked | StageState::Ignored));
+    Ok(status)
+}
+
 /// `# branch.oid …`, `# branch.head …`, `# branch.upstream …`, `# branch.ab …`
 fn parse_branch_header(header: &str, status: &mut RepoStatus) {
     if let Some(rest) = header.strip_prefix("branch.oid ") {
@@ -2497,8 +2533,9 @@ fn parse_branch_header(header: &str, status: &mut RepoStatus) {
 }
 
 /// Porcelain v2 ordinary/rename entry:
-/// `<XY> <sub> <mH> <mI> <mW> <hH> <hI> [<X><score> ]<path>`
-fn parse_ordinary_entry(rest: &str) -> Option<FileStatus> {
+/// `<XY> <sub> <mH> <mI> <mW> <hH> <hI> [<X><score> ]<path>`, the score only where the record is a
+/// rename or a copy: a changed file can be called `R100 notes`.
+fn parse_ordinary_entry(rest: &str, scored: bool) -> Option<FileStatus> {
     let mut fields = rest.split(' ');
     let xy = fields.next()?;
     let x = xy.chars().next()?;
@@ -2509,17 +2546,10 @@ fn parse_ordinary_entry(rest: &str) -> Option<FileStatus> {
         fields.next()?;
     }
 
-    let remainder: Vec<&str> = fields.collect();
-    let mut remainder = remainder.join(" ");
-
-    // Rename and copy entries carry a score field such as `R100` before the path.
-    if remainder.starts_with('R') || remainder.starts_with('C') {
-        if let Some((score, path)) = remainder.split_once(' ') {
-            if score.len() > 1 && score[1..].chars().all(|c| c.is_ascii_digit()) {
-                remainder = path.to_string();
-            }
-        }
+    if scored {
+        fields.next()?;
     }
+    let remainder = fields.collect::<Vec<&str>>().join(" ");
 
     if remainder.is_empty() {
         return None;
@@ -2662,6 +2692,86 @@ mod tests {
     /// A contributor without git installed should not see a red suite.
     pub(crate) fn have_git() -> bool {
         svc().is_available()
+    }
+
+    #[test]
+    fn status_names_a_file_that_starts_with_a_space_or_looks_like_a_rename_score() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.write("R100 notes", "one\n");
+        repo.commit_file("C1 x", "one\n", "first");
+        repo.write("R100 notes", "two\n");
+        repo.write("C1 x", "two\n");
+        repo.write(" new", "x");
+        let status = svc().status(repo.path()).unwrap();
+        let mut paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
+        paths.sort_unstable();
+        assert_eq!(paths, [" new", "C1 x", "R100 notes"]);
+    }
+
+    #[test]
+    fn a_file_named_like_a_pattern_is_staged_and_unstaged_alone() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("*.txt", "one\n", "first");
+        repo.write("*.txt", "two\n");
+        repo.write("private.txt", "not to be staged\n");
+        let named = ["*.txt".to_string()];
+        let staged = || -> Vec<String> {
+            let status = svc().status(repo.path()).unwrap();
+            let staged = status.files.into_iter();
+            let staged = staged.filter(|f| f.stage == StageState::Staged);
+            staged.map(|f| f.path).collect()
+        };
+
+        svc().stage(repo.path(), &named).unwrap();
+        assert_eq!(staged(), ["*.txt"]);
+
+        svc()
+            .stage(repo.path(), &["private.txt".to_string()])
+            .unwrap();
+        svc().unstage(repo.path(), &named).unwrap();
+        assert_eq!(staged(), ["private.txt"]);
+    }
+
+    #[test]
+    fn a_deleted_file_is_staged_without_the_folder_that_took_its_name() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("config", "one\n", "first");
+        std::fs::remove_file(repo.path().join("config")).unwrap();
+        repo.write("config/private.txt", "not to be staged\n");
+        svc().stage(repo.path(), &["config".to_string()]).unwrap();
+        let files = svc().status(repo.path()).unwrap().files;
+        let staged: Vec<_> = files
+            .iter()
+            .filter(|f| f.stage == StageState::Staged)
+            .map(|f| (f.path.as_str(), f.index_change))
+            .collect();
+        assert_eq!(staged, [("config", Some(ChangeKind::Deleted))]);
+    }
+
+    #[test]
+    fn a_name_is_one_file_whatever_pathspec_settings_the_shell_had() {
+        let mut command = Command::new("git");
+        command
+            .env("GIT_GLOB_PATHSPECS", "1")
+            .env("GIT_ICASE_PATHSPECS", "1");
+        literal_paths(&mut command);
+        let set: Vec<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_some())
+            .collect();
+        assert_eq!(
+            set,
+            [("GIT_LITERAL_PATHSPECS".as_ref(), Some("1".as_ref()))]
+        );
     }
 
     #[test]

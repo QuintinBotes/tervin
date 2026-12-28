@@ -29,6 +29,7 @@ import {
 import { EXTENSION_HANDLE, PALETTES, findPalette, terminalSurface } from "../../design/themes";
 import type { TerminalPalette } from "../../design/themes";
 import { weakestPair } from "../../design/contrast";
+import { surfaceFor } from "../../design/ground";
 import { PaletteEditor } from "../../components/ThemeEditor";
 import {
   Select,
@@ -50,6 +51,7 @@ import { NewTabRows, TabStripRows } from "./newtabs";
 import { TerminalImage } from "./terminalimage";
 import { TerminalLook, TerminalMouse } from "./terminallook";
 import { FromGhostty } from "./ghostty";
+import { Dictation } from "./dictation";
 import { HideSecrets } from "./hidesecrets";
 import {
   RENDERER_NAMES,
@@ -109,8 +111,9 @@ export function AppearanceSection() {
   useEffect(() => void refresh(), [refresh]);
   /** Every palette that can be applied. */
   const choices = [...PALETTES, ...s.customPalettes, ...s.extensionPalettes];
-  // The terminal surface every swatch below is drawn on, which is the one in force.
-  const surface = terminalSurface(terminalIsDark(a, s.systemAppearance));
+  // The terminal surface every swatch below is drawn on, which is the one in force, except where
+  // the palette brings its own.
+  const terminal = terminalSurface(terminalIsDark(a, s.systemAppearance));
 
   // In place of the section rather than over it. Settings is already a dialog holding
   // the keyboard, and a second overlay inside the first would need its own answer to
@@ -142,6 +145,7 @@ export function AppearanceSection() {
             // it is drawn on, and it excludes `ansi black`, a fill that measures near
             // 1:1 in every palette and so ranked all fifteen cards identically while it
             // was in.
+            const surface = surfaceFor(p, terminal);
             const weakest = weakestPair(p, surface);
             return (
               <button
@@ -194,9 +198,8 @@ export function AppearanceSection() {
                   </span>
                   <div className="min-h-0 min-w-0 flex-1" />
                   {/* The measurement, not a verdict, and in the position the light/dark
-                      tag used to hold. A palette has no light or dark of its own any
-                      more, because it is always drawn on a dark well, so the honest thing to
-                      put here is the number that says how it fares there. */}
+                      tag used to hold: the number that says how it fares on the ground it
+                      would be drawn on. */}
                   <span
                     className="text-xs text-muted-foreground tabular-nums"
                     data-testid={`palette-weakest-${p.id}`}
@@ -543,6 +546,7 @@ export function AppearanceSection() {
       </Group>
 
       <HideSecrets />
+      <Dictation />
 
       <Group
         label={t("settings.label.ligaturesInTheInterface")}

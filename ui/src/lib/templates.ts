@@ -7,7 +7,7 @@
  */
 
 import * as api from "./api";
-import { rebase, visibleRuns, type LaunchConfiguration } from "./layouts";
+import { rebasePane, visibleRuns, type LaunchConfiguration } from "./layouts";
 import { buildSnapshot, MAX_LAYOUT_WINDOWS, SESSION_VERSION, type SavedPane, type SessionSnapshot, type SnapshotSource } from "./session";
 import { deserialise, listPanes } from "./panes";
 
@@ -145,7 +145,7 @@ export function answered(
 /** `config` with the folders of its project at `project`, and no project left to move them again. */
 export function pinned(config: LaunchConfiguration, project: string | null): LaunchConfiguration {
   const { projectRoot, ...rest } = config;
-  return { ...rest, panes: config.panes.map((pane) => ({ ...pane, cwd: rebase(pane.cwd, projectRoot, project) })) };
+  return { ...rest, panes: config.panes.map((pane) => rebasePane(pane, projectRoot, project)) };
 }
 
 /**

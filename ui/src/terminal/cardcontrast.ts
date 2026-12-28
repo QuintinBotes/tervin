@@ -7,6 +7,7 @@
  */
 
 import { contrastRatio, isHexColor, relativeLuminance } from "../design/contrast";
+import { terminalToken } from "../design/ground";
 import type { CellRun } from "./wellc";
 
 /** `fg` moved toward black or white by tenths until it reads at `ratio` on `bg`. */
@@ -35,15 +36,14 @@ function channels(hex: string): number[] {
   return [0, 2, 4].map((at) => parseInt(body.slice(at, at + 2), 16));
 }
 
-/** The colour a run is drawn in at `ratio`, or undefined at 1, where nothing is changed. */
-export function cardInk(asked: number): ((run: CellRun) => string | null) | undefined {
+/** The colour a run in `at`'s pane is drawn in at `ratio`, or undefined at 1, where nothing is changed. */
+export function cardInk(asked: number, at?: Element | null): ((run: CellRun) => string | null) | undefined {
   // To a tenth, as xterm rounds it.
   const ratio = Math.round(asked * 10) / 10;
   if (ratio <= 1) return undefined;
-  const style = getComputedStyle(document.documentElement);
   // `wellc` names the terminal's own colours as variables where a cell is inverse.
   const read = (colour: string) =>
-    colour.startsWith("var(") ? style.getPropertyValue(colour.slice(4, -1)).trim() : colour;
+    colour.startsWith("var(") ? terminalToken(colour.slice(4, -1), at) : colour;
   const seen = new Map<string, string | null>();
   return (run) => {
     const key = `${run.fg}|${run.bg}|${run.dim}`;

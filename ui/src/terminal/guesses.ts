@@ -10,7 +10,9 @@
  * anything that can have changed it (Return, a key that is not a letter, output nobody typed, a
  * wrong guess, an answer that did not come, a pause) the next letter goes out and is not drawn.
  * Once a letter or a digit has come back as itself, the ones after it are. A program that reads
- * without an echo never brings one back, and a mask of `*` or `•` is neither.
+ * without an echo never brings one back, and a mask of `*` or `•` is neither. A letter that was sent
+ * before its line was there proves nothing: the far terminal echoes the first few of a password typed
+ * too early, and of one typed twice the second looks like a line that echoes.
  *
  * What that cannot see is a program that turns its echo off in the middle of a line, prints
  * nothing, and is typed at within {@link PAUSE_MS} of the last echo: the letters of one
@@ -74,6 +76,11 @@ export const PAUSE_MS = 1_000;
 interface Key {
   ch: string;
   at: number;
+  /** Where the cursor was when it was typed. */
+  y: number;
+  x: number;
+  /** Typed before the line it was found on was there. */
+  ahead?: boolean;
 }
 
 export class Guesses {
@@ -104,7 +111,7 @@ export class Guesses {
       this.base = { y: row.y, x: row.x };
       this.held = "";
     }
-    this.keys.push({ ch: data, at: now });
+    this.keys.push({ ch: data, at: now, y: row.y, x: row.x });
     const after = this.states().at(-1);
     // Past what was typed here, or into the last cell, where the next letter's place is not known.
     if (after === undefined || (this.base && this.base.x + after.length >= row.cols - 1)) this.end();
@@ -205,7 +212,7 @@ export class Guesses {
 
   private confirm(at: number): void {
     this.held = this.states()[at]!;
-    const proof = this.keys.splice(0, at + 1).some(({ ch }) => PROOF.test(ch));
+    const proof = this.keys.splice(0, at + 1).some(({ ch, ahead }) => !ahead && PROOF.test(ch));
     // Not at the left edge: typed there is typed before a prompt, and the prompt may be sudo's.
     if (proof && this.base!.x > 0) this.echoes = true;
   }
@@ -223,6 +230,8 @@ export class Guesses {
       const text = states[at]!;
       if (text.length < (one ? 1 : 2) || text.length >= before.length || !before.endsWith(text)) continue;
       this.base = { y: row.y, x: row.x - text.length };
+      const first = this.keys[0]!;
+      if (first.y !== this.base.y || first.x !== this.base.x) for (const key of this.keys) key.ahead = true;
       return this.confirm(at);
     }
   }

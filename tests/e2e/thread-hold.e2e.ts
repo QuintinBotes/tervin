@@ -48,6 +48,7 @@ async function eventually(what: string, holds: () => boolean | Promise<boolean>)
 
 interface Overview {
   profiles: { id: string; keep_on_quit?: boolean }[];
+  default_profile: string | null;
 }
 
 const PROFILE = profileIdFor(NAME);
@@ -135,7 +136,9 @@ describe("a Codex Thread and the window it was started in", function () {
       `#!/bin/sh\nexec ${python} "${path.join(dir, "peer.py")}" "$@"\n`,
     );
     fs.chmodSync(path.join(dir, "codex"), 0o755);
+    const { profiles, default_profile } = await ipc<Overview>("agents_overview");
     await ipc("agents_save_profiles", {
+      was: { profiles, default_profile },
       profiles: [
         {
           id: PROFILE,

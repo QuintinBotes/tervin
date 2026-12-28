@@ -10,7 +10,7 @@ Every pane is started with three variables:
 
 | Variable | What it holds |
 | --- | --- |
-| `TERVIN_PANE` | This pane's id, exactly as `list-panes` prints it |
+| `TERVIN_PANE` | This pane's id, exactly as `list-panes` prints it. A row there whose `kind` is `file` or `thread` shows a file or an agent's conversation and takes no text |
 | `TERVIN_BIN` | The `tervin` binary that opened the pane; it may not be on `PATH` |
 | `TERVIN_CTL_SOCKET` | Where the control socket is served while external control is on |
 
@@ -139,7 +139,7 @@ or `deny`, the reason, the rule that decided (`rule`) or the classifier's check 
 (`check`) and Tervin's reading of its risk. For a line one of the person's aliases changed, it
 says `"alias": true` and gives the decision without the expansion. It refuses what `send-text`
 would refuse for its words, and still answers for a busy pane, for the last directory its shell reported. It is what the person sees under Settings, Approvals, "Try a command", except that a
-write outside the open project asks only for you. Nothing is sent, held for
+write outside the open project asks only for you, and so does a line that runs a function of that shell, or any line in a shell that is not zsh. Nothing is sent, held for
 the person or recorded, so it never needs an approval. A rule added or a grant given later can
 change the answer.
 
@@ -256,7 +256,7 @@ The number goes up when:
 It does not go up for a new verb, tool, field, optional argument, timeline event or word, so ignore
 what you do not know. The wording of a sentence is not part of the contract: `error`, `detail`,
 `does`, `usage`, `limits`, `note` and the text before the rows of an MCP answer are for reading.
-`contribute` and `read-form` are outside it, because they are unstable.
+`contribute`, `read-form` and `agent-team` are outside it, because they are unstable.
 
 Tests hold the fields and types of samples of every verb's and every tool's answers to a record of
 each version (`crates/tervin-app/tests/fixtures/`). The rest of the list is kept by review.

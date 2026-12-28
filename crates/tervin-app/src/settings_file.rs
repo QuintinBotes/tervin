@@ -89,6 +89,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("commandColours", Kind::Bool),
     ("hideSecrets", Kind::Bool),
     ("hideSecretPatterns", Kind::Strs),
+    ("dictationLanguage", Kind::Str),
     ("shellSuggestions", Kind::Bool),
     ("completions", Kind::OneOf(&["key", "tab", "typing"])),
     (
@@ -141,6 +142,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("keyHints", Kind::Bool),
     ("inactivePaneDim", Kind::Num(0.0, 0.5)),
     ("keepTerminals", Kind::Bool),
+    ("attachPrefix", Kind::Str),
     // Minutes, to a day; 0 is never.
     ("pauseAgentsAfter", Kind::Int(0, 1_440)),
     ("theme", Kind::OneOf(&["system", "dark", "light"])),
@@ -171,6 +173,7 @@ const SECTIONS: &[Section] = &[
                 "restoreSession",
                 "it decides whether pane output is saved to disk, and switching it off deletes what was",
             ),
+            ("dictation", "it decides whether a press may open the microphone"),
         ],
     },
     Section {
@@ -185,6 +188,10 @@ const SECTIONS: &[Section] = &[
             (
                 "agent.mode",
                 "a chord that changes what an agent may do must be one you chose in the window",
+            ),
+            (
+                "dictation.toggle",
+                "a chord that opens the microphone must be one you chose in the window",
             ),
         ],
     },
@@ -275,6 +282,7 @@ const KEPT_OUT: &[&str] = &[
     "bridge",
     "ctl",
     "external_control",
+    "agent_teams",
     "consent",
     "projects",
     "clipboard",

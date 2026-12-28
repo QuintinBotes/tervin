@@ -115,20 +115,19 @@ static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 /// The socket to serve on, if this process was started as the daemon.
 ///
 /// Shaped like `hook_socket_from_args` so the two dispatches in `main` read the same
-/// way. A flag with no value after it is not a daemon run: serving on a path nobody
-/// gave us would be inventing one.
+/// way. Only the first argument: `ctl send-text` takes any word as text, and serving on a
+/// path named there would delete the file at it (#1043). A flag with no value after it is not a
+/// daemon run: serving on a path nobody gave us would be inventing one.
 fn socket_from_args<I, S>(args: I) -> Option<PathBuf>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
     let mut iter = args.into_iter();
-    while let Some(arg) = iter.next() {
-        if arg.as_ref() == DAEMON_FLAG {
-            return iter.next().map(|s| PathBuf::from(s.as_ref()));
-        }
+    if iter.next()?.as_ref() != DAEMON_FLAG {
+        return None;
     }
-    None
+    iter.next().map(|s| PathBuf::from(s.as_ref()))
 }
 
 /// Serve, if these arguments say to. `None` means they do not.

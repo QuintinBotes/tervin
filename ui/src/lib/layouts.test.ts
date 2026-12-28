@@ -410,7 +410,7 @@ function hex(codePoint: number): string {
  */
 describe("A committed layout opens nothing it names to run (T040, T041)", () => {
   const ROOT = "/repos/shop";
-  const FORBIDDEN = ["agentSession", "args", "backendId", "env", "heldCommand", "profileId", "program", "remote", "variableSet"];
+  const FORBIDDEN = ["agentSession", "args", "backendId", "content", "env", "heldCommand", "profileId", "program", "remote", "variableSet"];
 
   /** A split of `ids` side by side, as `panes.serialise` writes one. */
   function rowOf(ids: string[]): string {
@@ -459,6 +459,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
           backendId: "pane_live",
           agentSession: { runtimeId: "claude-code", sessionId: "s1" },
           heldCommand: { program: "/usr/bin/touch", args: ["/tmp/ran"] },
+          content: { kind: "file", path: "/etc/hosts" },
         },
       ]),
       ROOT,
@@ -480,7 +481,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
     // parsed first could not say the file tried.
     const review = fromCommitted(
       committedText([
-        { id: "p", cwd: "", program: 7, args: "x", env: "evil", variableSet: 1, profileId: "", remote: false, backendId: null, agentSession: "x", heldCommand: "x" },
+        { id: "p", cwd: "", program: 7, args: "x", env: "evil", variableSet: 1, profileId: "", remote: false, backendId: null, agentSession: "x", heldCommand: "x", content: { kind: "file", path: "/etc/hosts" } },
       ]),
       ROOT,
     );
@@ -507,6 +508,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
       backendId: "b",
       agentSession: { runtimeId: "claude-code", sessionId: "s" },
       heldCommand: { program: "x", args: [] },
+      content: { kind: "file", path: "/f" },
     };
     const table: Record<string, string> = COMMITTED_PANE_FIELDS;
     expect(Object.keys(table).sort()).toEqual(Object.keys(every).sort());
@@ -1064,6 +1066,14 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
       q: ROOT,
       r: ROOT,
     });
+  });
+
+  it("the_review_says_that_a_pane_opens_behind_another", () => {
+    const panes = [{ id: "p", command: "make" }, { id: "q" }];
+    const tab = (front?: string) => [{ title: "shop", tree: JSON.stringify({ ...JSON.parse(rowOf(["p", "q"])), front }), activePaneId: "q" }];
+    const said = (front?: string) => JSON.stringify(fromCommitted(committedText(panes, tab(front)), ROOT).notes);
+    expect(said("q")).toContain("puts panes behind one another");
+    expect(said()).not.toContain("behind one another");
   });
 
   it("a_committed_panes_name_is_on_the_review_and_in_what_opens", () => {

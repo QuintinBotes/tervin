@@ -730,8 +730,8 @@ export interface AgentProfile {
    * Absent on a profile that names none, which is why every read of it is guarded.
    */
   secrets_from_env?: string[];
-  /** A secret its agent uses by a local address and is never given (#916). Names only. */
-  secret_address?: SecretAddress | null;
+  /** Secrets its agent uses by a local address and is never given (#916, #1028). Names only. */
+  secret_addresses?: SecretAddress[];
   /** Whether a new Thread under it goes on when Tervin closes (#911). Absent is off. */
   keep_on_quit?: boolean;
   model?: string | null;
@@ -1461,17 +1461,35 @@ export interface ClipboardWriteRequest {
   bytes: number;
 }
 
-/**
- * `clipboard://read-refused` — a program asked to *read* the system clipboard.
- *
- * Tervin never answers one, and this event is the entirety of what happens instead:
- * there is no field here that could become a reply.
- */
+/** `clipboard://read-asked`: a program asks to read the clipboard. The text stays in the host (#1025). */
+export interface ClipboardReadAsked {
+  id: number;
+  paneId: string;
+  host: string;
+  /** Null where the host may not ask yet, and the person may let it. */
+  bytes: number | null;
+}
+
+/** `clipboard://read-refused`: nothing was handed over, and why. `Refusal` in `clipboard_read.rs`. */
 export interface ClipboardReadRefusal {
   paneId: string;
   host: string;
-  selection: string;
+  reason:
+    | "not-in-front"
+    | "no-place-to-ask"
+    | "unknown-host"
+    | "no-command"
+    | "bad-request"
+    | "no-text"
+    | "too-large"
+    | "timed-out"
+    | "program-gone"
+    | "clipboard-changed";
 }
+
+/** Answer question `id`. A yes that hands nothing over fails, and says why. */
+export const clipboardReadAnswer = (id: number, allow: boolean) =>
+  invoke<void>("clipboard_read_answer", { id, allow });
 
 /** The kind of environment a command line handed a pane to — `NestedKind` in Rust. */
 export type NestedKind = "ssh" | "mosh" | "container" | "cluster" | "subshell" | "elevated";
@@ -1592,6 +1610,23 @@ export const farShellOffer = (paneId: string) => invoke<FarShellOffer>("far_shel
 /** Send the line that was shown, which the host compares, and wait for the shell to answer it. */
 export const farShellSetUp = (paneId: string, line: string) =>
   invoke<void>("far_shell_set_up", { paneId, line });
+
+/** What a shell that was set up offers for the line at its prompt (#1033). That machine's text. */
+export interface FarShellOffers {
+  /** The line as far as the cursor, as that shell has it. */
+  line: string;
+  /** Whole words, each going on from the line's last one. */
+  names: string[];
+  /** There were more than the host reads. */
+  cut: boolean;
+}
+
+/** Ask it. Rejects where its prompt does not have the keys, or it did not answer. */
+export const farShellComplete = (paneId: string) => invoke<FarShellOffers>("far_shell_complete", { paneId });
+
+/** Type the rest of a word it offered, with no Return. Rejects where the line changed since. */
+export const farShellFill = (paneId: string, rest: string) =>
+  invoke<void>("far_shell_fill", { paneId, rest });
 
 /** Everything one press of Copy does with a picture pasted into a pane that `ssh` took to a host (#979). */
 export interface PictureSheet {
@@ -1799,6 +1834,29 @@ export const noticeSoundSave = (change: { name?: string; volume?: number }) =>
 /** The host opens the dialog and copies the file; no path crosses. */
 export const noticeSoundChoose = () => invoke<NoticeSound>("notice_sound_choose");
 export const noticeSoundPlay = () => invoke<void>("notice_sound_play");
+/** Dictation (#1037), `dictation.rs`. The window names the session, and `dictation://said` answers it. */
+export type DictationSaid = { session: string } & (
+  | { kind: "heard"; text: string }
+  | { kind: "closed" }
+  | { kind: "ended"; why: DictationWhy; text: string | null }
+);
+export type DictationWhy =
+  | { kind: "done" | "limit" | "password" | "paneGone" | "window" | "microphone" }
+  | { kind: "failed"; reason: string };
+export interface DictationLanguage {
+  tag: string;
+  onThisMac: boolean;
+}
+/** Asks macOS's own questions, and answers with the language it will listen for. Nothing is open yet. */
+export const dictationStart = (session: string, paneId: string | null, language: string) =>
+  invoke<string>("dictation_start", { session, paneId, language });
+export const dictationOpen = (session: string) => invoke<void>("dictation_open", { session });
+/** Answers whether the host still had that session. */
+export const dictationStop = (session: string, keep: boolean) => invoke<boolean>("dictation_stop", { session, keep });
+/** Types `text` at the pane's prompt with no Return, or is refused where it is not at one. */
+export const dictationType = (paneId: string, text: string) => invoke<void>("dictation_type", { paneId, text });
+export const dictationLanguages = () => invoke<DictationLanguage[]>("dictation_languages");
+
 export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";
 
 /** The backend id of the pane this window's keyboard is in, or null for none (#1006). */
@@ -2639,29 +2697,36 @@ export const scfDecidingHeld = () => invoke<ScfDeciding>("scf_deciding_held");
 
 // --------------------------------------------- a secret by a local address (#916)
 
-/** Where the one secret goes, in names: never its value. */
+/** Where one secret goes, in names: never its value. */
 export interface SecretAddress {
   name: string;
   host: string;
   address_env: string;
 }
 
-/** Whether the host holds a value, and how many Threads can use it. Never the value. */
+/** One secret that is held or was used: `profile`'s for `host`. Never the value, a path or a query. */
 export interface SecretAddressState {
-  held_for: string | null;
+  profile: string;
+  host: string;
+  held: boolean;
   threads: number;
+  last: { at: string; thread: string; method: string; outcome: string | null } | null;
 }
 
-export const secretAddressState = () => invoke<SecretAddressState>("secret_address_state");
+export const secretAddressState = () => invoke<SecretAddressState[]>("secret_address_state");
 
-/** Put `route` on a profile and hold `value` in the host's memory. No command gives it back. */
-export const secretAddressSet = (profileId: string, route: SecretAddress, value: string) =>
-  invoke<SecretAddressState>("secret_address_set", { profileId, route, value });
+/**
+ * Put `route` on a profile and hold `value` in the host's memory. No command gives it back. `seen`
+ * is the profile as it was drawn, and one that has changed since is refused.
+ */
+export const secretAddressSet = (seen: AgentProfile, route: SecretAddress, value: string) =>
+  invoke<SecretAddressState[]>("secret_address_set", { seen, route, value });
 
-export const secretAddressForget = () => invoke<SecretAddressState>("secret_address_forget");
+export const secretAddressForget = (profileId: string, host: string) =>
+  invoke<SecretAddressState[]>("secret_address_forget", { profileId, host });
 
-export const secretAddressRemove = (profileId: string) =>
-  invoke<SecretAddressState>("secret_address_remove", { profileId });
+export const secretAddressRemove = (profileId: string, host: string) =>
+  invoke<SecretAddressState[]>("secret_address_remove", { profileId, host });
 
 // --------------------------------------------- the MCP servers in mcp.json (#1018)
 
@@ -3199,9 +3264,10 @@ export const gitLog = (limit: number) => invoke<Commit[]>("git_log", { limit });
 export const gitDiff = (mode: DiffMode, path?: string, root?: string) =>
   invoke<FileDiff[]>("git_diff", { mode, path: path ?? null, root: root ?? null });
 
-export const gitStage = (paths: string[]) => invoke<void>("git_stage", { paths });
+/** `drawn` is the `root` of the status the paths came from, and the host refuses any other. */
+export const gitStage = (drawn: string, paths: string[]) => invoke<void>("git_stage", { drawn, paths });
 
-export const gitUnstage = (paths: string[]) => invoke<void>("git_unstage", { paths });
+export const gitUnstage = (drawn: string, paths: string[]) => invoke<void>("git_unstage", { drawn, paths });
 
 /**
  * Stage or revert selected hunks, in the same tree the diff was read from. Each is named by
@@ -4630,11 +4696,17 @@ export const skillsList = () => invoke<SkillsView>("skills_list");
 export const projectInstructions = () =>
   invoke<ProjectInstructions>("project_instructions");
 
+/** `was` is what the save was made from: refused where Tervin holds something else by now (#1042). */
 export const agentsSaveProfiles = (
+  was: Pick<AgentsOverview, "profiles" | "default_profile">,
   profiles: AgentProfile[],
   defaultProfile: string | null,
 ) =>
-  invoke<string>("agents_save_profiles", { profiles, defaultProfile });
+  invoke<string>("agents_save_profiles", {
+    was: { profiles: was.profiles, default_profile: was.default_profile },
+    profiles,
+    defaultProfile,
+  });
 
 /**
  * Register an agent that speaks the Agent Client Protocol.
@@ -5894,9 +5966,10 @@ export const scrollbackLoad = (paneKey: string, program: string | null) =>
  *
  * Programs that enabled DEC mode 2031 are sent a report when this changes, and any
  * program asking `CSI ? 996 n` is answered with it. Returns how many panes were told.
+ * `own` is this window's panes with a palette of their own, by the backend's id.
  */
-export const colorSchemeSet = (dark: boolean) =>
-  invoke<number>("color_scheme_set", { dark });
+export const colorSchemeSet = (dark: boolean, own: Record<string, boolean>) =>
+  invoke<number>("color_scheme_set", { dark, own });
 
 /** What the operating system is set to. */
 export type SystemAppearance = "light" | "dark";
@@ -7320,9 +7393,23 @@ export interface CopyRequest {
   name: string;
 }
 
-/** The `scp` command that makes a copy, as words, and the folder to make first. Runs nothing and reaches no host. */
-export const hostCopyPlan = (request: CopyRequest) =>
-  invoke<{ make: string | null; argv: string[]; notes: string[] }>("host_copy_plan", { request });
+/** A copy as words, the folder to make first, and for a whole folder every name it brings and leaves. */
+export interface CopyPlan {
+  make: string | null;
+  argv: string[];
+  /** What gives a folder its own name once it is whole; empty for anything else. */
+  then: string[];
+  notes: string[];
+  names: string[];
+  left_out: string[];
+}
+
+/** The `scp` command that makes a copy. Runs nothing and reaches no host. */
+export const hostCopyPlan = (request: CopyRequest) => invoke<CopyPlan>("host_copy_plan", { request });
+
+/** The `sftp` command for a whole folder (#1026). Asks the host for its names, and copies nothing. */
+export const hostCopyFolder = (request: CopyRequest, leaveOut: boolean) =>
+  invoke<CopyPlan>("host_copy_folder", { request, leaveOut });
 
 /** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
 export interface TailscaleMachine {
@@ -7431,6 +7518,8 @@ export type TmuxCcEvent =
   | { kind: "windowAdd"; connectionId: string; window: string }
   | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
   | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
+  /** What was typed at a prompt that shows nothing may not have reached it. `reason` holds none of it. */
+  | { kind: "notTyped"; connectionId: string; paneId: string; reason: string }
   | {
       kind: "ended";
       connectionId: string;
@@ -7487,23 +7576,14 @@ export const tmuxHostSessions = (alias: string) =>
 
 /**
  * Bind where one control-mode pane's bytes go. The first thing the channel carries
- * is the pane's current screen, then the live stream — raw bytes both, exactly as
+ * is the pane's current screen, then the live stream: raw bytes both, exactly as
  * `ptySpawn`'s output channel is.
+ *
+ * Answers what is known of its shell (#991): null for one that has yet to speak, and for a pane
+ * that is not recorded, as one on a host is not.
  */
-export async function tmuxCcOpenPane(
-  paneId: string,
-  onOutput: (bytes: Uint8Array) => void,
-): Promise<void> {
-  const channel = new Channel<ArrayBuffer | number[]>();
-  channel.onmessage = (message) => {
-    onOutput(
-      message instanceof ArrayBuffer
-        ? new Uint8Array(message)
-        : Uint8Array.from(message as number[]),
-    );
-  };
-  return invoke<void>("tmux_cc_open_pane", { paneId, onOutput: channel });
-}
+export const tmuxCcOpenPane = (paneId: string, onOutput: OnOutput) =>
+  invoke<PaneIntegrationEvent | null>("tmux_cc_open_pane", { paneId, onOutput: outputChannel(onOutput) });
 
 /**
  * Detach one control-mode connection. The session keeps running under tmux; the
@@ -7557,6 +7637,66 @@ export const remoteShellEnd = (session: string) => invoke<string>("remote_shell_
 /** Take it off the list. Ends nothing on the host. */
 export const remoteShellForget = (session: string) =>
   invoke<void>("remote_shell_forget", { session });
+
+/** Mirrors `remote::read::ReadSheet`: everything a read of a kept shell's folder can send. */
+export interface HostReadSheet {
+  session: string;
+  alias: string;
+  folder: string;
+  resolved: string;
+  hostKeys: string[];
+  commandLine: string;
+  options: string;
+  start: string;
+  reads: { what: string; script: string }[];
+  crosses: string[];
+}
+
+/** One read there. A path is relative to the shell's folder, and a diff's to the repository's top. */
+export type HostAsk =
+  | { kind: "folder"; path: string }
+  | { kind: "file"; path: string }
+  | { kind: "status" }
+  | { kind: "diff"; path: string; from: string | null; staged: boolean }
+  | { kind: "text"; words: string }
+  | { kind: "names"; words: string };
+
+export interface HostEntry {
+  name: string;
+  is_dir: boolean;
+  symlink: boolean;
+  opens: boolean;
+}
+
+export interface HostHit {
+  path: string;
+  opens: boolean;
+  line: number | null;
+  text: string | null;
+}
+
+export type HostFound =
+  | { kind: "folder"; entries: HostEntry[] }
+  | { kind: "file"; text: string }
+  | { kind: "status"; status: RepoStatus; prefix: string }
+  | { kind: "diff"; files: FileDiff[] }
+  | { kind: "hits"; hits: HostHit[] };
+
+/** That machine's report. `notes` says what is missing from it. */
+export interface HostReadAnswer {
+  found: HostFound;
+  notes: string[];
+  at: string;
+}
+
+/** The sheet, and the name of the yes it was given since Tervin started, if any. Reaches no host. */
+export const remoteReadSheet = (session: string) =>
+  invoke<[HostReadSheet, string | null]>("remote_read_sheet", { session });
+/** The name of the yes, which each read sends back. */
+export const remoteReadAgree = (shown: HostReadSheet) => invoke<string>("remote_read_agree", { shown });
+/** One press, one connection. */
+export const remoteRead = (session: string, agreement: string, ask: HostAsk) =>
+  invoke<HostReadAnswer>("remote_read", { session, agreement, ask });
 
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });
@@ -10168,6 +10308,8 @@ export interface CtlStatus {
    * only programs started in a Tervin pane, or any program running as you.
    */
   mode: CtlMode;
+  /** Whether Claude Code may open its agent teams' members as splits (#1027), and how sure that is. */
+  agent_teams: { enabled: boolean; level: CapabilityLevel };
 }
 
 /** The two access modes; anything the host cannot read is `spawned`, the narrow one. */
@@ -10187,6 +10329,10 @@ export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
  * an error with the setting still off.
  */
 export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
+
+/** Let Claude Code open its agent teams' members as splits, or stop. Read by panes opened after. */
+export const agentTeamsSet = (enabled: boolean) =>
+  invoke<CtlStatus>("agent_teams_set", { enabled });
 
 /**
  * The person's permission covers one `tervin ctl read-screen` of this pane, of the screen they
@@ -10554,6 +10700,13 @@ export const paneMoveParcel = (id: number) => invoke<ArrayBuffer>("pane_move_par
 /** The panes are this window's from here on. Answers the ones reading a password. */
 export const paneMoveTake = (id: number, panes: [string, OutputChannel][]) =>
   invoke<string[]>("pane_move_take", { id, panes });
+
+/** A pane that shows a file or a Thread's conversation, as `tervin ctl` lists it (#1029). */
+export type ContentPane = { id: string; cwd: string } & ({ path: string } | { thread: string });
+
+/** Every pane of this window that is no terminal, and every file it holds unsaved text for. */
+export const windowFiles = (panes: ContentPane[], unsaved: string[]) =>
+  invoke<void>("window_files", { panes, unsaved });
 
 /** This window's last tab went to another one. */
 export const paneMoveEmptied = () => invoke<void>("pane_move_emptied");

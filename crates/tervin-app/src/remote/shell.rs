@@ -73,10 +73,10 @@ static ROWS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 static BUSY: parking_lot::Mutex<std::collections::BTreeSet<String>> =
     parking_lot::Mutex::new(std::collections::BTreeSet::new());
 
-struct Busy(String);
+pub(super) struct Busy(String);
 
 impl Busy {
-    fn with(session: &str) -> Result<Self> {
+    pub(super) fn with(session: &str) -> Result<Self> {
         match BUSY.lock().insert(session.to_string()) {
             true => Ok(Self(session.to_string())),
             false => Err(CommandError::new(
@@ -145,7 +145,7 @@ fn parsed(session: &str, raw: &str) -> std::result::Result<Kept, String> {
     }
 }
 
-fn kept(store: &Store, session: &str) -> Result<Kept> {
+pub(super) fn kept(store: &Store, session: &str) -> Result<Kept> {
     row(store, session)?
         .ok_or_else(|| CommandError::new("no_such_shell", "Tervin no longer lists that shell."))
 }

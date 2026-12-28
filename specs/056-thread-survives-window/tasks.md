@@ -81,14 +81,31 @@ lets anyone turn it on, waits for Q5.
 - [x] T013 [US1] The same with the setting off: the agent is gone and the Thread reads as it does today.
 - [x] T014 README's "A Thread does not survive the window", ARCHITECTURE.md, AGENTS.md (capability ledger,
   runtime table) and SECURITY.md (D5, in full), in the commits that make them true.
-- [ ] T015 Measure one holder's memory and the added time to launch. Record both in PERFORMANCE.md.
+- [x] T015 Measure one holder's memory and the added time to launch. Record both in PERFORMANCE.md.
+  `what_a_holder_costs_in_memory_and_at_a_launch`, behind `TERVIN_MEASURE_HOLD`.
 - [ ] T016 **Owner, live and paid (Q4)**: `TERVIN_LIVE_CODEX=1`,
   `a_real_codex_turn_goes_on_and_waits_with_no_tervin_running`, and a request left overnight.
   Until then the capability stays `Partial` and says so.
 
+## Slice 2: a newer build takes the agent back (`../held-update-911/plan.md`)
+
+- [x] T017 A form every later build can read, and what an unknown one does:
+  `an_agent_is_taken_by_another_build_that_speaks_as_its_holder_does`,
+  `a_holder_refuses_what_another_build_says_that_it_does_not_know_and_goes_on`,
+  `any_build_can_look_at_a_holder_and_stop_it_with_the_same_two_messages`,
+  `a_holder_of_another_protocol_or_state_is_asked_for_nothing_but_can_be_stopped`,
+  `what_an_older_build_left_with_an_agent_is_read_whole`,
+  `what_this_build_does_not_know_of_an_agent_leaves_it_held_and_whole`,
+  `a_record_another_build_wrote_keeps_what_this_one_does_not_know_and_can_be_stopped`.
+- [x] T018 The turn and the question across an update:
+  `a_newer_build_takes_an_agent_back_with_its_turn_running_and_its_question_waiting`,
+  `an_agent_whose_holder_was_killed_before_a_newer_build_opened_is_lost`.
+- [x] T019 A replaced program: `a_holder_whose_program_was_replaced_and_deleted_gives_its_agent_back`,
+  `an_agent_kept_for_a_tervin_elsewhere_is_left_alone_and_says_where`.
+- [ ] T020 **Owner**: an installed app updated in `/Applications` while an agent is kept, signed or not. With T016.
+
 ## Later slices: not planned here
 
-2. A new build takes the agent back.
 3. Claude Code. First task: the owner's live run of a `PreToolUse` hook held for hours. No code before it.
 4. Surviving a crash.
 5. Threads of a Task or a Role.

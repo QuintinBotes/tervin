@@ -230,12 +230,15 @@ pub(super) fn carry_out(
         Act::Keys { bytes, .. } => (deps.pane_write)(pane_id, bytes),
         // The place is taken here, where it is done, so one held for the person holds none.
         Act::Window {
-            act: WindowAct::SplitPane { down, cwd, .. },
+            act: WindowAct::SplitPane { down, cwd, token },
             ..
         } => {
+            // An agent team's pane is reached by the pane whose program asked, not the one split.
+            let owner = deps.caller_pane.as_deref().filter(|_| deps.team);
+            let team = owner.map(|owner| (token.as_str(), owner));
             let token = deps
                 .splits
-                .reserve(pane_id, || super::splits::open_panes(deps))
+                .reserve(pane_id, team, || super::splits::open_panes(deps))
                 .map_err(anyhow::Error::msg)?;
             let act = WindowAct::SplitPane {
                 down: *down,
@@ -273,12 +276,7 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
         _ => act.verb().to_string(),
     };
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            &action,
-            format!("No pane {pane_id} in this window."),
-        );
+        return refused_unread(deps, tool, &action, super::no_terminal(deps, pane_id));
     };
     // Where the pane stands, its host included: a project's rule speaks only on this machine.
     let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
@@ -377,12 +375,7 @@ pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &s
             .join(" ")
     );
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            &asked,
-            format!("No pane {pane_id} in this window."),
-        );
+        return refused_unread(deps, tool, &asked, super::no_terminal(deps, pane_id));
     };
     if names.is_empty() || names.len() > MOST_KEYS {
         return refused_unread(

@@ -132,6 +132,8 @@ pub const VERB_WATCH: &str = "watch";
 /// Only a sidecar holding the nonce of its current launch can use these (spec 041).
 pub const VERB_CONTRIBUTE: &str = "contribute";
 pub const VERB_READ_FORM: &str = "read-form";
+/// Tervin's stand-in for `tmux`, which the program of that name in a pane runs (#1027).
+pub const VERB_AGENT_TEAM: &str = "agent-team";
 
 /// The `ctl` verbs that only answer: nothing they do reaches a pane, the window or a request.
 /// Every other verb in [`CTL`] acts, and `disclosure` names those (spec 040 FR-009), so a verb
@@ -378,8 +380,10 @@ pub static DAEMON: WordSpec = WordSpec {
 /// No verbs: what follows it is the start of a terminal's id, which no table can list.
 pub static ATTACH: WordSpec = WordSpec {
     word: WORD_ATTACH,
-    sentence: "list the terminals that keep running, or show the one whose id starts with \
-               what follows in this terminal; Ctrl-Backslash and then d leaves it running",
+    sentence: "show the terminals that keep running in their tabs and splits; --prefix ctrl+a \
+               sets the key before each command, and that key and then ? lists them, d leaves. \
+               --list names them, and the start of an id shows one alone, which \
+               Ctrl-Backslash and then d leaves",
     verbs: &[],
 };
 
@@ -1018,6 +1022,18 @@ pub static CTL: WordSpec = WordSpec {
             }],
             sentence: "read the state and any answer to a form this sidecar asked for, using \
                        TERVIN_SIDECAR_TOKEN (unstable: may change without notice)",
+        },
+        VerbSpec {
+            verb: VERB_AGENT_TEAM,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<tmux-words>...",
+                required: true,
+            }],
+            sentence: "answer the tmux calls Claude Code makes for an agent team, as the program \
+                       named tmux that Tervin puts before claude when that is switched on: a member \
+                       opens beside the pane this runs in and starts once the person approves it; \
+                       any other call runs your own tmux (unstable: may change without notice)",
         },
     ],
 };
@@ -2352,7 +2368,8 @@ mod tests {
                 VERB_CAPABILITIES,
                 VERB_WATCH,
                 VERB_CONTRIBUTE,
-                VERB_READ_FORM
+                VERB_READ_FORM,
+                VERB_AGENT_TEAM
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();

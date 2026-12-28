@@ -342,7 +342,11 @@ describe("saving by itself", () => {
     await past(PAUSE);
     expect(write).not.toHaveBeenCalled();
     expect(screen.getByTestId("file-autosave")).toBeTruthy();
-    // The person's own Save is theirs to press, and it is saved by itself again after it.
+    // Nor by a press of Save, which said nothing of the other version (#1029): the question is asked.
+    fireEvent.click(screen.getByTestId("file-save"));
+    await waitFor(() => expect(write).toHaveBeenCalledOnce());
+    expect(readFileSync(path, "utf8")).toBe("theirs\n");
+    fireEvent.click(await screen.findByTestId("file-keep-mine"));
     fireEvent.click(screen.getByTestId("file-save"));
     await waitFor(() => expect(readFileSync(path, "utf8")).toBe("mine\n"));
     await waitFor(() => expect(screen.queryByTestId("file-autosave")).toBeNull());

@@ -50,6 +50,7 @@ import {
   type PaletteDraft,
 } from "../design/theme-file";
 import { WCAG, contrastGroups, wcagLevel, type ContrastPair } from "../design/contrast";
+import { surfaceFor } from "../design/ground";
 
 /**
  * What each of the palette's own two colours is for.
@@ -104,7 +105,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
   const palette = "palette" in built ? built.palette : null;
   // The terminal surface actually in force, so the colours are judged against the
   // background they will be read on rather than one chosen for the editor.
-  const surface = terminalSurface(terminalIsDark(s.appearance, s.systemAppearance));
+  // A draft with a background of its own is judged on that, once it is a whole colour.
+  const surface = surfaceFor(palette ?? {}, terminalSurface(terminalIsDark(s.appearance, s.systemAppearance)));
 
   const set = (patch: Partial<PaletteDraft>) => {
     setMessage(null);
@@ -192,7 +194,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         // Save and Delete act on and the heading names `base`, so taking the file's id
         // would point both at whichever saved palette shares it rather than the one on
         // screen (#390).
-        setDraft(editing ? (d) => ({ ...d, text: imported.text, ansi: imported.ansi }) : imported);
+        setDraft(editing ? (d) => ({ ...d, text: imported.text, background: imported.background, ansi: imported.ansi }) : imported);
         setMessage(
           // `carried` is present only for a file written before the split, or another
           // terminal's file with colours a palette has no place for, and then it is the
@@ -217,11 +219,9 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           </div>
           {/* "Every colour is a hex value" is what the eighteen fields below show, and
               "so a prompt framework follows this palette" is one instance of the clause
-              before it. The boundary is the half that stays: a palette does not reach the
-              background, which is the theme's. */}
+              before it. What stays is where the background comes from. */}
           <div className={`${NOTE} max-w-[68ch]`}>
-            These are what programs draw themselves with. The background behind them is the
-            theme's, and a palette cannot change it.
+            {t(draft.background === undefined ? "palette.background.theme" : "palette.background.own")}
           </div>
         </div>
         <div className="min-h-0 min-w-0 flex-1" />
@@ -331,6 +331,17 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         labels={PALETTE_ROLES}
         onChange={(key, value) => setColour("text", key, value)}
       />
+
+      {draft.background !== undefined && (
+        <ColourGroup
+          title={t("palette.title.background")}
+          hint={t("palette.background.hint")}
+          keys={["background"]}
+          values={{ background: draft.background }}
+          labels={{ background: t("palette.background.label") }}
+          onChange={(_, background) => set({ background })}
+        />
+      )}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Button variant="outline" data-testid="theme-export" onClick={exportToFile}>

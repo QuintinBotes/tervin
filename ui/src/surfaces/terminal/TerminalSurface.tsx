@@ -179,7 +179,8 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
   // What floats over the tab in front and what is docked beside it are drawn with it (#930).
   const drawn = front ? shownTabs({ tabs, activeTabId, fronts }) : [];
   for (const tab of drawn) everShown.current.add(tab.id);
-  const { floats } = stacked({ tabs, activeTabId, fronts });
+  const columnViews = useWorkspace((s) => s.columnViews);
+  const { floats } = stacked({ tabs, activeTabId, fronts, columnViews });
   // A pane drawn before stays drawn when it goes to a tab nobody has looked at, in a space out of
   // sight: what listens to its shell is the component.
   const everDrawn = useRef(new Set<string>());

@@ -37,6 +37,7 @@
 
 pub mod agent;
 pub mod copy;
+pub mod copy_folder;
 pub mod probe;
 pub mod ssh;
 // Test furniture, not product: a real throwaway sshd, feature-gated so that a

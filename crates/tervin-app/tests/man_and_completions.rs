@@ -284,6 +284,12 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 };
                 assert!(ran.stderr.contains(missing), "{}", ran.stderr);
             }
+            // Every word after it is tmux's, and with no `TMUX` of Tervin's each is the real one's.
+            "agent-team" => {
+                let ran = run(home.path(), &["ctl", "agent-team", "-V"]);
+                let real = tervin_core::binaries::which("tmux").is_some();
+                assert_eq!(ran.code == Some(0), real, "{}", ran.stderr);
+            }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \
                  decide what proves the parser accepts it without side effects"
@@ -591,7 +597,7 @@ fn the_fish_completion_is_a_file_a_real_fish_sources_and_registers() {
 /// added without the sentence moving is a document that has fallen a verb behind.
 #[test]
 fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
-    const WORDS: [&str; 48] = [
+    const WORDS: [&str; 49] = [
         "zero",
         "one",
         "two",
@@ -640,6 +646,7 @@ fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
         "forty-five",
         "forty-six",
         "forty-seven",
+        "forty-eight",
     ];
     let guide = include_str!("../../../docs/AGENTS.md");
     let stated = format!(

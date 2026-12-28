@@ -14,6 +14,19 @@ pub async fn host_copy_plan(request: CopyRequest) -> Result<CopyPlan> {
     .await
 }
 
+/// The line that brings a whole folder from a host (#1026), once per press. It reaches the host for
+/// the names in that folder, tries them on this Mac's disk, and writes the list the line names.
+/// `leave_out` is the tick that links may stay behind. It copies nothing.
+#[tauri::command]
+pub async fn host_copy_folder(request: CopyRequest, leave_out: bool) -> Result<CopyPlan> {
+    blocking(move || {
+        let home = dirs::home_dir();
+        session_manager::copy_folder::plan_folder(&request, leave_out, home.as_deref(), None)
+            .map_err(|why| CommandError::new("copy", why))
+    })
+    .await
+}
+
 /// The machines on the person's tailnet, once per press.
 #[tauri::command]
 pub async fn tailscale_machines() -> Result<session_manager::tailscale::Machines> {

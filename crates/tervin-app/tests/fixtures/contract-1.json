@@ -311,12 +311,17 @@
     "panes[]": "object",
     "panes[].alive": "boolean|null",
     "panes[].cwd": "string",
+    "panes[].file": "absent|string",
     "panes[].id": "string",
+    "panes[].kind": "string",
     "panes[].supervisor_lost": "absent|string",
+    "panes[].thread": "absent|string",
     "panes[].title": "absent|string",
     "panes[].window": "string",
-    "panes[]{alive,cwd,id,supervisor_lost,window}": "variant",
-    "panes[]{alive,cwd,id,title,window}": "variant"
+    "panes[]{alive,cwd,file,id,kind,window}": "variant",
+    "panes[]{alive,cwd,id,kind,supervisor_lost,window}": "variant",
+    "panes[]{alive,cwd,id,kind,thread,window}": "variant",
+    "panes[]{alive,cwd,id,kind,title,window}": "variant"
   },
   "ctl list-runs": {
     "capped": "boolean",

@@ -23,6 +23,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { unsavedHere } from "./drafts";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { leaf } from "../lib/panes";
@@ -834,7 +835,10 @@ describe("notebooks", () => {
     fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make three" } });
     fireEvent.click(getByTestId("notebook-cancel-edit"));
     expect(getByTestId("notebook-command").textContent).toBe("make two");
+    // The file does not hold it yet, so quitting now has to ask (#1025).
+    await vi.waitFor(() => expect(unsavedHere()).toEqual(["notebooks/a.md"]));
     await save.answer();
+    await vi.waitFor(() => expect(unsavedHere()).toEqual([]));
 
     expect(getByTestId("notebook-command").textContent).toBe("make two");
     expect(document.body.textContent).not.toContain("· unsaved");

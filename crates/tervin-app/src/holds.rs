@@ -27,16 +27,22 @@ use agent_runtime::AgentProfile;
 use block_engine::Store;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tervin_core::thread::{LaunchRecord, Thread};
 use tervin_core::ThreadId;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::agent_blocks::Carried;
 use crate::commands::{blocking, CommandError, Result, ThreadPlacement, ThreadStartRequest};
 use crate::state::{AppState, OnDrop, ThreadWorktree};
 
 /// Where one held agent is.
+///
+/// Every build of Tervin reads this file, so the fields without a default stay as they are for good:
+/// they are what a Stop needs. A new one has a default and its own name, and [`Self::more`] keeps
+/// it through a build that does not know it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Record {
     pub thread_id: ThreadId,
@@ -57,13 +63,16 @@ pub struct Record {
     /// The Thread's launch record while no Tervin has it, moved off its row so that a Tervin that
     /// knows nothing of this file cannot resume it. Its presence says a hand-over was begun.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub launch: Option<LaunchRecord>,
+    pub launch: Option<Value>,
     /// Why the last Tervin set out to end the agent rather than let it go on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_handed: Option<String>,
     /// Whether that Tervin saw it end.
     #[serde(default)]
     pub ended: bool,
+    /// What another build wrote here and this one does not know.
+    #[serde(flatten)]
+    pub more: serde_json::Map<String, Value>,
 }
 
 /// What a record's processes are now.
@@ -87,7 +96,30 @@ impl Record {
             socket: self.socket.clone(),
             unattended: hold::UNATTENDED,
             recorded: Some((self.holder.clone(), self.agent.clone())),
+            reads: Some(|host| hold::read_whole::<Carried>(host).map(drop)),
         }
+    }
+
+    /// How the Thread was launched, as [`Self::launch`] has it.
+    fn launched(&self) -> std::result::Result<Option<LaunchRecord>, String> {
+        let read = |launch| {
+            hold::read_whole(launch).map_err(|why| {
+                format!("how it was launched was written down by another build of Tervin: {why}")
+            })
+        };
+        self.launch.as_ref().map(read).transpose()
+    }
+
+    /// Why this Tervin cannot reach the agent, or end it: its holder lets in the program at one
+    /// path, where an update puts the new one.
+    fn elsewhere(&self) -> Option<String> {
+        (self.client != this_program()).then(|| {
+            format!(
+                "This agent is kept for the Tervin at {}. Open that one to go on with it or to \
+                 stop it.",
+                self.client.display()
+            )
+        })
     }
 
     fn at(&self) -> At {
@@ -210,7 +242,7 @@ pub fn threads() -> std::result::Result<Vec<ThreadId>, String> {
 /// The agent of `record` is gone: give its Thread back what a Resume reads, and drop the record.
 /// The record goes last, so a crash between the two leaves both.
 fn settle(store: &Store, record: &Record) -> std::result::Result<(), String> {
-    if let Some(launch) = &record.launch {
+    if let Some(launch) = &record.launched()? {
         let row = store
             .get_thread(&record.thread_id)
             .map_err(|e| e.to_string())?;
@@ -274,7 +306,8 @@ impl Held {
     }
 
     /// Which build of Tervin this is, by what its program holds: the version is the same for every
-    /// build between two releases, and what one of them wrote another cannot be relied on to read.
+    /// build between two releases. Said by its holders, and compared by a build from before
+    /// `hold::PROTOCOL` 2, which goes on with its own alone.
     /// **Blocking**, the first time: it reads the program once.
     fn build(&self) -> std::result::Result<String, String> {
         let read = || {
@@ -321,7 +354,7 @@ impl Held {
 
 /// Why a profile may not be kept running: its secret's address is Tervin's own, and ends with it.
 pub fn refuse_secret(profile: &AgentProfile) -> Result<()> {
-    if profile.keep_on_quit && profile.secret_address.is_some() {
+    if profile.keep_on_quit && !profile.secret_addresses.is_empty() {
         return Err(CommandError::new(
             "hold_secret",
             format!(
@@ -402,6 +435,7 @@ pub fn wanted(
         socket: sockets.join(format!("a-{short}.sock")),
         unattended: hold::UNATTENDED,
         recorded: None,
+        reads: None,
     })
 }
 
@@ -445,6 +479,7 @@ pub async fn begin(
         launch: None,
         not_handed: None,
         ended: false,
+        more: Default::default(),
     };
     let written = record.clone();
     tokio::task::spawn_blocking(move || turn().and_then(|_turn| written.write()))
@@ -576,7 +611,12 @@ fn still_there(
     if let Some(said) = said_of(&record.at(), record, what) {
         return refused(said);
     }
-    settle(store, record).or_else(|why| refused(unreadable(&why, what)))
+    settle(store, record).or_else(|why| {
+        refused(format!(
+            "The agent of this Thread is gone, and what a Resume needs could not be put back \
+             ({why}), so {what}."
+        ))
+    })
 }
 
 // ------------------------------------------------------------------ an answer
@@ -695,8 +735,9 @@ async fn let_go(
                 return Err("something it did could not be stored".to_string());
             }
             let launch = row.ok_or("its Thread is not in the record")?.launch;
+            let launch = launch.ok_or("how it was launched is not on record")?;
             let moved = Record {
-                launch: Some(launch.ok_or("how it was launched is not on record")?),
+                launch: Some(serde_json::to_value(launch).map_err(|e| e.to_string())?),
                 ..record.clone()
             };
             moved.write().map_err(|e| e.to_string())?;
@@ -885,6 +926,10 @@ where
             return told(Standing::Kept, said, false);
         }
     };
+    // Asked of one that is there: with its holder gone, what is said is what became of it.
+    if let (Some(why), Now::Running) = (record.elsewhere(), record.holder.now()) {
+        return told(Standing::Kept, why, false);
+    }
     let back = match one(state, &record).await {
         Ok(Some(back)) => back,
         Ok(None) => return gone(state, record).await,
@@ -967,11 +1012,11 @@ async fn one(
             )))
         }
     }
-    let mut hold = record.hold();
-    let (holder, welcome) = hold::look(&hold)
+    let hold = record.hold();
+    let (_, welcome) = hold::look(&hold)
         .await
         .map_err(|why| kept(format!("This agent could not be reached: {why}.")))?;
-    if holder != record.holder.pid || welcome.agent != record.agent {
+    if welcome.agent != record.agent {
         return Err(kept(
             "Another process answers for this agent than the one Tervin started.".into(),
         ));
@@ -982,19 +1027,9 @@ async fn one(
             format!("Another Tervin (process {owner}) has this agent. Go on with it there."),
         ));
     }
-    let host = state.clone();
-    let build = blocking(move || {
-        (host.held.build()).map_err(|why| CommandError::new("hold_build", format!("{why}.")))
-    });
-    if welcome.build != build.await.map_err(|e| kept(e.message))? {
-        return Err((
-            Standing::OtherBuild,
-            "Held by another build of Tervin. That build can go on with it; this one can only \
-             stop it."
-                .into(),
-        ));
+    if let Some(why) = welcome.out_of_reach() {
+        return Err((Standing::OtherBuild, why.into()));
     }
-    hold.build = welcome.build;
     let others = welcome.owners.saturating_sub(record.owners);
 
     let (host, stored) = (state.clone(), record.clone());
@@ -1003,8 +1038,12 @@ async fn one(
         let thread = (host.store.get_thread(id)?).ok_or_else(|| {
             CommandError::new("no_such_thread", "This Thread is not in Tervin's record.")
         })?;
-        let launch =
-            (stored.launch.clone().or_else(|| thread.launch.clone())).ok_or_else(|| {
+        let launch = (stored.launched())
+            .map_err(|why| {
+                CommandError::new("hold_unrecorded", format!("This agent is left: {why}."))
+            })?
+            .or_else(|| thread.launch.clone())
+            .ok_or_else(|| {
                 CommandError::new(
                     "hold_unrecorded",
                     "How this agent was launched is not on record.",
@@ -1065,7 +1104,7 @@ async fn one(
         Ok(Ok(taken)) => taken,
         Ok(Err(e)) => {
             undo();
-            return Err(kept(format!("This agent could not be taken back: {e}.")));
+            return not_taken(record, welcome.owners, e.to_string()).await;
         }
         // Its holder ends an agent whose Tervin goes without a word, as this one just did.
         Err(_) => {
@@ -1119,6 +1158,27 @@ async fn one(
     }))
 }
 
+/// What is known of an agent that was not taken back, for `why`. Only a holder that still answers,
+/// and that nobody has taken since it was looked at, has it as it was.
+async fn not_taken(
+    record: &Record,
+    owners: u32,
+    why: String,
+) -> std::result::Result<Option<Back>, (Standing, String)> {
+    let why = format!("This agent could not be taken back: {why}.");
+    match hold::look(&record.hold()).await {
+        Ok((_, now)) if now.owned_by.is_none() && now.owners == owners => Err((
+            Standing::Kept,
+            format!("{why} Its agent is left as it was."),
+        )),
+        _ if record.holder.now() == Now::Gone => Ok(None),
+        _ => Err((
+            Standing::Kept,
+            format!("{why} Tervin could not tell whether the agent goes on."),
+        )),
+    }
+}
+
 // ------------------------------------------------------------------ Stop
 
 /// Stop a held agent this window does not have, or cannot reach: any build's, but never one another
@@ -1147,6 +1207,9 @@ pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
         }
         At::Held if state.held.has(thread) => return Ok(()),
         At::Held => {
+            if let Some(why) = record.elsewhere() {
+                return Err(refused(why));
+            }
             let ended = hold::stop_unowned(&record.hold())
                 .await
                 .map_err(|why| refused(format!("This agent was not stopped: {why}.")))?;

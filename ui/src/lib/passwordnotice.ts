@@ -5,8 +5,7 @@
  * for a person who is in Tervin and looking at something else, and quiet hours do not reach it.
  * Tervin's own words and the tab's number: a title is the program's text.
  */
-import { listPanes } from "./panes";
-import { placeWords } from "./spaces";
+import { paneWords } from "./spaces";
 import { passwordWaits, useWorkspace } from "./store";
 import { t } from "./strings";
 
@@ -22,11 +21,8 @@ const said = new Map<string, string>();
 type State = ReturnType<typeof useWorkspace.getState>;
 
 function sentence(state: State, paneId: string): string | null {
-  for (const tab of state.tabs) {
-    const pane = tab.root ? listPanes(tab.root).indexOf(paneId) : -1;
-    if (pane !== -1) return t("app.notice.passwordAsked", { at: placeWords(state, tab, pane + 1) });
-  }
-  return null;
+  const at = paneWords(state, paneId);
+  return at && t("app.notice.passwordAsked", { at });
 }
 
 function say(paneId: string): void {

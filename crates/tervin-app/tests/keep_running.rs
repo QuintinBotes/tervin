@@ -504,6 +504,8 @@ fn a_terminal_opened_while_the_question_is_up_is_asked_about_and_not_ended_unnam
     assert!(!kept::list(&sandbox.socket).unwrap().is_empty());
 }
 
+// Which program is in front is read on macOS only; elsewhere every kept terminal is asked about.
+#[cfg(target_os = "macos")]
 #[test]
 fn quitting_and_ending_the_terminals_ends_the_ones_named_and_no_other() {
     use tervin_app::quit::{agreed, end_terminals, question, running, Answer};
@@ -511,7 +513,14 @@ fn quitting_and_ending_the_terminals_ends_the_ones_named_and_no_other() {
     let state = tervin_app::state::AppState::with_terminals(sandbox.open()).unwrap();
     let (first, _) = sandbox.shell(&state.terminals);
     let (second, _) = sandbox.shell(&state.terminals);
-    let asked = question(&running(&state)).expect("two terminals go on");
+    // #1025: both shells are at their prompt.
+    assert_eq!(question(&running(&state)), None);
+    state.terminals.write(&second, b"sleep 600\n").unwrap();
+    until("the command is in front", || {
+        question(&running(&state)).is_some()
+    });
+    let asked = question(&running(&state)).expect("a command runs in one");
+    assert_eq!(asked.ends_terminals.len(), 2);
     let (after, _) = sandbox.shell(&state.terminals);
 
     agreed(Answer::Quit, &asked);
@@ -596,9 +605,13 @@ struct Attached<'a> {
 
 impl<'a> Attached<'a> {
     fn to(sandbox: &'a Sandbox, pane: &PaneId) -> Self {
+        Self::with(sandbox, &[&pane.as_str().trim_start_matches("pane_")[..12]])
+    }
+
+    fn with(sandbox: &'a Sandbox, given: &[&str]) -> Self {
         let home = sandbox.home.path();
         let script =
-            "stty -g > before; sh -c 'echo $$ > pid; exec \"$0\" attach \"$1\"' \"$0\" \"$1\"; \
+            "stty -g > before; sh -c 'echo $$ > pid; exec \"$0\" attach \"$@\"' \"$0\" \"$@\"; \
                       code=$?; stty -g > after; echo \"left with $code\"; sleep 600";
         let said = Said::default();
         let id = PaneId::new();
@@ -606,12 +619,11 @@ impl<'a> Attached<'a> {
         let mut config = PtyConfig::command(
             id.clone(),
             "/bin/sh",
-            vec![
-                "-c".into(),
-                script.into(),
-                tervin().display().to_string(),
-                pane.as_str().trim_start_matches("pane_")[..12].to_string(),
-            ],
+            ["-c", script, tervin().to_str().unwrap()]
+                .iter()
+                .chain(given)
+                .map(|arg| arg.to_string())
+                .collect(),
             Some(home.display().to_string()),
         );
         // A pane tells its child which one it is, and this terminal is not one of Tervin's.
@@ -809,4 +821,376 @@ fn attach_ends_on_a_signal_while_its_terminal_reads_nothing() {
     assert!(ended, "it did not end");
     assert_eq!(settings(), before);
     assert_eq!(kept::list(&sandbox.socket).unwrap().len(), 1);
+}
+
+// ------------------------------------------------------- tervin attach, in tabs and splits
+
+/// The tabs a window would have saved: each a list of terminals side by side.
+#[cfg(target_os = "macos")]
+fn save_tabs(tabs: &[&[&PaneId]]) {
+    use serde_json::json;
+    let leaf = |id: &PaneId| json!({"type": "leaf", "id": "n", "paneId": format!("w-{id}")});
+    let saved: Vec<_> = tabs
+        .iter()
+        .enumerate()
+        .map(|(i, panes)| {
+            let tree = match panes {
+                [one] => leaf(one),
+                all => json!({
+                    "type": "split", "id": "s", "direction": "row",
+                    "sizes": all.iter().map(|_| 1.0 / all.len() as f64).collect::<Vec<_>>(),
+                    "children": all.iter().map(|id| leaf(id)).collect::<Vec<_>>(),
+                }),
+            };
+            json!({
+                "title": format!("tab-{i}"),
+                "tree": tree.to_string(),
+                "activePaneId": format!("w-{}", panes[0]),
+            })
+        })
+        .collect();
+    let panes: Vec<_> = tabs
+        .concat()
+        .iter()
+        .map(|id| json!({"id": format!("w-{id}"), "title": "sh", "cwd": "/", "backendId": id.as_str()}))
+        .collect();
+    let session = json!({"version": 1, "tabs": saved, "panes": panes, "activeTabIndex": 0});
+    block_engine::Store::open(&tervin_core::paths::workspace_db())
+        .unwrap()
+        .save_workspace("last-session", "Last session", &session.to_string())
+        .unwrap();
+}
+
+#[cfg(target_os = "macos")]
+impl Attached<'_> {
+    /// What a person sees: everything written so far, read by a real terminal of this size.
+    fn screen(&self, cols: u16, rows: u16) -> Vec<String> {
+        let mut view = terminal_core::daemon::view::View::new(cols, rows);
+        view.feed(&self.said.0.lock().unwrap());
+        // Without styles. A step over blanks is where another cell would be, so it is a space.
+        let plain = |row: String| {
+            let mut out = String::new();
+            let mut rest = row.as_str();
+            while let Some((before, after)) = rest.split_once("\x1b[") {
+                out += before;
+                let end = after.find(|c: char| c.is_ascii_alphabetic()).unwrap();
+                if after[end..].starts_with('C') {
+                    out += &" ".repeat(after[..end].parse().unwrap());
+                }
+                rest = &after[end + 1..];
+            }
+            out + rest
+        };
+        view.rows(0, rows, cols).into_iter().map(plain).collect()
+    }
+
+    fn sees(&self, what: &str, holds: impl Fn(&[String]) -> bool) -> Vec<String> {
+        self.sees_at((80, 24), what, holds)
+    }
+
+    fn sees_at(
+        &self,
+        (cols, rows): (u16, u16),
+        what: &str,
+        holds: impl Fn(&[String]) -> bool,
+    ) -> Vec<String> {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let screen = self.screen(cols, rows);
+            if holds(&screen) {
+                return screen;
+            }
+            assert!(Instant::now() < deadline, "{what}: {screen:#?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn shows(what: &str) -> impl Fn(&[String]) -> bool + '_ {
+    move |screen| screen.iter().any(|line| line.contains(what))
+}
+
+/// The size a terminal has, asked by its own shell.
+#[cfg(target_os = "macos")]
+fn size_of(terminals: &Terminals, pane: &PaneId, said: &Said, ask: &str) -> String {
+    let line = format!("echo {ask}''-$(stty size)-\n");
+    terminals.write(pane, line.as_bytes()).unwrap();
+    let from = format!("{ask}-");
+    let text = said.wait_for(&from);
+    until("the size is whole", || {
+        said.text()
+            .rsplit_once(&from)
+            .is_some_and(|(_, after)| after.contains('-'))
+    });
+    let text = if text.len() < said.text().len() {
+        said.text()
+    } else {
+        text
+    };
+    let (_, after) = text.rsplit_once(&from).unwrap();
+    after.split('-').next().unwrap().to_string()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn attach_draws_the_saved_tabs_and_splits_and_gives_each_terminal_its_size_back() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (left, said_left) = sandbox.shell(&terminals);
+    let (right, _) = sandbox.shell(&terminals);
+    let (other, _) = sandbox.shell(&terminals);
+    for (pane, mark) in [(&left, "left"), (&right, "right"), (&other, "other")] {
+        // What would act on the terminal it is shown in, were it passed on.
+        let line = format!(
+            "clear; printf '\\033]0;named\\007\\033]52;c;c2VjcmV0\\007\\033[?1000h\\033[c'; echo {mark}''-mark\n"
+        );
+        terminals.write(pane, line.as_bytes()).unwrap();
+    }
+    save_tabs(&[&[&left, &right], &[&other]]);
+
+    let attached = Attached::with(&sandbox, &[]);
+    let screen = attached.sees("two panes", |screen| {
+        shows("left-mark")(screen) && shows("right-mark")(screen)
+    });
+    assert!(!shows("other-mark")(&screen), "{screen:#?}");
+    let line = screen
+        .iter()
+        .find(|line| line.contains("right-mark"))
+        .unwrap();
+    assert_eq!(line.chars().position(|c| c == '│'), Some(40), "{screen:#?}");
+    assert!(line.find('│') < line.find("right-mark"), "{screen:#?}");
+
+    // The keyboard is in the first, and goes to the other with an arrow.
+    attached.type_in(b"echo to''-left\r");
+    attached.sees("typed on the left", |screen| {
+        screen.iter().any(|line| line.starts_with("to-left"))
+    });
+    attached.type_in(b"\x02\x1b[Cecho $(stty size)\r");
+    attached.sees("the size of the right part", shows("│23 39"));
+
+    attached.type_in(b"\x02n");
+    let screen = attached.sees("the second tab", shows("other-mark"));
+    assert!(
+        shows("[2 tab-1]")(&screen) && !shows("left-mark")(&screen),
+        "{screen:#?}"
+    );
+    attached.type_in(b"\x021");
+    attached.sees("the first tab again", shows("left-mark"));
+    attached.type_in(b"\x02z");
+    let screen = attached.sees("one pane alone", shows("zoomed"));
+    assert!(!shows("left-mark")(&screen), "{screen:#?}");
+
+    attached.type_in(b"\x02d");
+    let text = attached.ended(0);
+    assert!(text.contains("left 3 terminals, which go on"), "{text}");
+    for never in ["named", "]52", "\x1b[c", "\x1b[?1000h"] {
+        assert!(
+            !text.contains(never),
+            "{never:?} reached the terminal: {text:?}"
+        );
+    }
+    assert_eq!(size_of(&terminals, &left, &said_left, "after"), "24 80");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn attach_opens_and_ends_terminals_and_shows_a_split_made_there_the_next_time() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (first, _) = sandbox.shell(&terminals);
+    std::env::set_var("SHELL", "/bin/sh");
+
+    let attached = Attached::with(&sandbox, &["--prefix", "ctrl+a"]);
+    attached.sees("no arrangement is said", shows("saved no arrangement"));
+    attached.type_in(b"\x01\"");
+    until("a second terminal", || {
+        kept::list(&sandbox.socket).unwrap().len() == 2
+    });
+    attached.type_in(b"echo pane''-is-$TERVIN_PANE; pwd\r");
+    let home = sandbox.home.path().canonicalize().unwrap();
+    let screen = attached.sees("its own name", |screen| {
+        shows("pane-is-pane_")(screen) && shows(home.file_name().unwrap().to_str().unwrap())(screen)
+    });
+    assert!(
+        screen.iter().any(|line| line.starts_with("───")),
+        "{screen:#?}"
+    );
+    // It is one of Tervin's, so this does not run in it.
+    attached.type_in(format!("clear; {} attach\r", tervin().display()).as_bytes());
+    attached.sees("the list", shows("Show one with"));
+    attached.type_in(b"\x01c");
+    attached.sees("a tab", shows("[2 sh]"));
+    attached.type_in(b"\x01d");
+    attached.ended(0);
+    assert_eq!(kept::list(&sandbox.socket).unwrap().len(), 3);
+
+    save_tabs(&[&[&first]]);
+    let attached = Attached::with(&sandbox, &[]);
+    let screen = attached.sees("the split again", shows("Show one with"));
+    assert!(
+        screen.iter().any(|line| line.starts_with("───")),
+        "{screen:#?}"
+    );
+    // Asked first, and any other key keeps it.
+    attached.type_in(b"\x02x");
+    attached.sees("the question", shows("What runs in it ends too"));
+    attached.type_in(b"n");
+    attached.type_in(b"\x02&");
+    attached.sees("the question", shows("End the 2 terminals of this tab?"));
+    attached.type_in(b"y");
+    until("both ended", || {
+        kept::list(&sandbox.socket).unwrap().len() == 1
+    });
+    attached.sees("the tab that is left", shows("ended"));
+    attached.type_in(b"exit 3\r");
+    let text = attached.ended(0);
+    assert!(
+        text.contains("ended with status 3. No terminal is left"),
+        "{text}"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn attach_with_tabs_says_the_supervisor_was_lost_and_never_that_anything_ended() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let _ = sandbox.shell(&terminals);
+    let attached = Attached::with(&sandbox, &[]);
+    attached.sees("the pane", shows("ready> "));
+    signal(sandbox.pid(), libc::SIGKILL);
+    let text = attached.ended(1);
+    assert!(text.contains("cannot say whether"), "{text}");
+    assert!(!text.contains("ended"), "{text}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn attach_with_tabs_gives_the_size_back_when_its_terminal_goes_and_keeps_one_the_window_set() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (left, said_left) = sandbox.shell(&terminals);
+    let (right, said_right) = sandbox.shell(&terminals);
+    save_tabs(&[&[&left, &right]]);
+    let attached = Attached::with(&sandbox, &[]);
+    attached.sees("both", |screen| {
+        screen
+            .iter()
+            .any(|line| line.matches("ready> ").count() == 2)
+    });
+    // The window asked last, so its size stands, here and afterwards.
+    terminals.resize(&right, 100, 30).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(size_of(&terminals, &left, &said_left, "during"), "23 40");
+    // What a lost ssh does to it.
+    signal(attached.pid(), libc::SIGHUP);
+    attached.ended(0);
+    assert_eq!(size_of(&terminals, &left, &said_left, "after"), "24 80");
+    assert_eq!(size_of(&terminals, &right, &said_right, "after"), "30 100");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn attach_with_tabs_runs_vim_and_less_and_follows_a_resize() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (pane, _) = sandbox.shell(&terminals);
+    std::fs::write(
+        sandbox.home.path().join("text"),
+        (1..200).map(|n| format!("line-{n}.\n")).collect::<String>(),
+    )
+    .unwrap();
+    save_tabs(&[&[&pane]]);
+    let attached = Attached::with(&sandbox, &[]);
+    attached.sees("the pane", shows("ready> "));
+    if Path::new("/usr/bin/less").exists() {
+        attached.type_in(b"LESS= less text\r");
+        attached.sees("the first page", shows("line-22."));
+        attached.type_in(b"G");
+        attached.sees("the end", shows("line-199."));
+        attached.type_in(b"q");
+        attached.sees("the shell again", |screen| !shows("line-199.")(screen));
+    }
+    if Path::new("/usr/bin/vim").exists() {
+        attached.type_in(b"vim -u NONE -N text\r");
+        attached.sees("vim", shows("line-22."));
+        attached.terminal.resize(&attached.id, 60, 12).unwrap();
+        attached.sees_at((60, 12), "vim at the new size", |screen| {
+            shows("line-10.")(screen) && !shows("line-11.")(screen) && shows("tab-0")(screen)
+        });
+        // An arrow, as its cursor-key mode has it, and a paste with the prefix in it.
+        attached.type_in(b"\x1b[Bo\x1b[200~pasted-\x02&-text\x1b[201~");
+        attached.sees_at((60, 12), "the paste", shows("pasted-^B&-text"));
+        attached.type_in(b"\x1b");
+        std::thread::sleep(Duration::from_millis(300));
+        attached.type_in(b":q!\r");
+        attached.sees_at((60, 12), "the shell again", |screen| {
+            !shows("line-10.")(screen)
+        });
+    }
+    attached.type_in(b"\x02d");
+    attached.ended(0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn attach_with_tabs_answers_a_programs_question_only_when_nobody_else_is_there_to() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (pane, _) = sandbox.shell(&terminals);
+    save_tabs(&[&[&pane]]);
+    let ask = b"old=$(stty -g); stty raw -echo min 0 time 15; printf '\\033[6n'; \
+                a=$(dd bs=32 count=1 2>/dev/null); stty $old; echo; echo got''-${#a}-\r";
+    let attached = Attached::with(&sandbox, &[]);
+    attached.sees("the pane", shows("ready> "));
+    attached.type_in(ask);
+    attached.sees("no answer beside the window", shows("got-0-"));
+
+    drop(terminals);
+    std::thread::sleep(Duration::from_millis(1500));
+    attached.type_in(b"clear\r");
+    attached.type_in(ask);
+    attached.sees("one answer", |screen| {
+        shows("got-6-")(screen) || shows("got-7-")(screen)
+    });
+    attached.type_in(b"\x02d");
+    attached.ended(0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn attach_ends_nothing_that_was_not_asked_about_on_screen_and_a_paste_stays_with_its_pane() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (left, _) = sandbox.shell(&terminals);
+    let (right, _) = sandbox.shell(&terminals);
+    save_tabs(&[&[&left, &right]]);
+    let attached = Attached::with(&sandbox, &[]);
+    attached.sees("both", |screen| {
+        screen
+            .iter()
+            .any(|line| line.matches("ready> ").count() == 2)
+    });
+    // The key that agrees was typed before the question was drawn.
+    attached.type_in(b"\x02xy");
+    attached.sees("the question", shows("What runs in it ends too"));
+    assert_eq!(kept::list(&sandbox.socket).unwrap().len(), 2);
+    attached.type_in(b"n");
+
+    attached.type_in(b"\x1b[200~exit\r");
+    until("the left one ended", || {
+        kept::list(&sandbox.socket).unwrap().len() == 1
+    });
+    attached.sees("the right one alone", |screen| {
+        screen.iter().all(|line| !line.contains('│'))
+    });
+    attached.type_in(b"echo leaked\r\x1b[201~");
+    let screen = attached.sees("what became of it", shows("was sent nowhere"));
+    assert!(!shows("leaked")(&screen), "{screen:#?}");
+    attached.type_in(b"echo key''s\r");
+    let screen = attached.sees("keys go to the other", shows("keys"));
+    assert!(!shows("leaked")(&screen), "{screen:#?}");
+    attached.type_in(b"\x02d");
+    attached.ended(0);
 }

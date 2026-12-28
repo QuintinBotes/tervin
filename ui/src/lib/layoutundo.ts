@@ -52,7 +52,7 @@ interface Touched {
 interface Change {
   tabs: Touched[];
   /** The one pane a split made. */
-  made?: { paneId: string; cwd: string | undefined };
+  made?: { paneId: string; cwd: string | undefined; content?: Pane["content"] };
   /** A close, with what Reopen kept of it; null where it kept nothing. */
   closed?: ClosedArrangement | null;
   resizedAt?: number;
@@ -66,7 +66,7 @@ export interface LayoutHost {
   /** `after` runs once the pane has gone, and never when the question was answered with Cancel. */
   closePane: (paneId: string, after: () => void) => void;
   closeTab: (tabId: string, after: () => void) => void;
-  freshPane: (cwd: string | undefined) => Pane;
+  freshPane: (cwd: string | undefined, content?: Pane["content"]) => Pane;
   reopen: Parameters<WorkspaceState["reopenClosed"]>[0];
 }
 
@@ -83,6 +83,8 @@ function same(a: PaneNode | null | undefined, b: PaneNode | null | undefined): b
   }
   return (
     a.direction === b.direction &&
+    (a.front === undefined) === (b.front === undefined) &&
+    a.columns === b.columns &&
     a.children.length === b.children.length &&
     a.sizes.every((size, i) => sameSize(size, b.sizes[i] ?? -1)) &&
     a.children.every((child, i) => same(child, b.children[i]))
@@ -144,7 +146,7 @@ function record(store: Store, before: WorkspaceState, resize: boolean): void {
   const change: Change = { tabs };
   if (made) {
     const pane = now.panes[made];
-    change.made = { paneId: made, cwd: pane?.remote ? undefined : pane?.cwd };
+    change.made = { paneId: made, cwd: pane?.remote ? undefined : pane?.cwd, content: pane?.content };
   }
   if (lost.length > 0) {
     // Reopen's own record of this close, by the panes it holds, and never another's.
@@ -212,7 +214,11 @@ function renamed(change: Change, panes: Map<string, string>, tabs: Map<string, s
   const node = (root: PaneNode): PaneNode =>
     root.type === "leaf"
       ? { ...root, paneId: panes.get(root.paneId) ?? root.paneId }
-      : { ...root, children: root.children.map(node) };
+      : {
+          ...root,
+          ...(root.front !== undefined ? { front: panes.get(root.front) ?? root.front } : {}),
+          children: root.children.map(node),
+        };
   const tab = (one: Tab | null): Tab | null =>
     one && {
       ...one,
@@ -372,7 +378,7 @@ export function stepLayout(store: Store, forward: boolean, host: LayoutHost): vo
 
   if (change.made) {
     if (forward) {
-      const pane = host.freshPane(change.made.cwd);
+      const pane = host.freshPane(change.made.cwd, change.made.content);
       const map = new Map([[change.made.paneId, pane.id]]);
       const now = renamed(change, map, new Map());
       store.setState((w) => ({ panes: { ...w.panes, [pane.id]: pane } }));

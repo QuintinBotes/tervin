@@ -39,6 +39,7 @@ use std::time::{Duration, Instant};
 use block_engine::BlockBuilder;
 use serde_json::{json, Value};
 use tervin_app::state::{AppState, PaneState, ACCESS_MODE_KEY, CTL_KEY};
+use tervin_app::window_files::{ContentPane, Shows};
 use tervin_app::{cli, ctl};
 use tervin_core::{PaneId, SessionId};
 
@@ -852,7 +853,27 @@ fn a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it() {
 /// `program` as a pane opens it, with Tervin's integration and its Blocks told to `ctl` as
 /// `commands::handle_block_events` tells them. `None`, and said, where it is not installed.
 /// `rc` is the person's own startup file, for bash and zsh.
+///
+/// Only zsh says its names, and a line in another shell is put to the person each time (#1043). So
+/// that a test can hold what an immediate submit does in the others too, one function is said for them.
 fn injected(ws: &Workspace, program: &str, rc: &str) -> Option<(PaneId, Arc<Mutex<String>>)> {
+    let opened = injected_with(ws, program, rc, &[])?;
+    if program != "zsh" {
+        let mut said = marks::chunk(&opened.0, "");
+        said.signed_marks = vec![marks::names(&[("tidy", "")])];
+        let mut panes = ws.state.panes.write();
+        panes.get_mut(&opened.0).unwrap().builder.consume(&said);
+    }
+    Some(opened)
+}
+
+/// The same with nothing said for the shell, and with `env` added to what it is started with.
+fn injected_with(
+    ws: &Workspace,
+    program: &str,
+    rc: &str,
+    env: &[(String, String)],
+) -> Option<(PaneId, Arc<Mutex<String>>)> {
     let on_path = std::env::var_os("PATH")
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()));
     if !on_path {
@@ -900,6 +921,7 @@ fn injected(ws: &Workspace, program: &str, rc: &str) -> Option<(PaneId, Arc<Mute
     );
     config.args = injection.apply_args(&config.args);
     config.env.extend(injection.env.clone());
+    config.env.extend(env.iter().cloned());
     config
         .env
         .push(("DISABLE_AUTO_UPDATE".to_string(), "true".to_string()));
@@ -2085,6 +2107,72 @@ fn tervin_ctl_list_panes_round_trips_the_real_socket_from_the_real_binary() {
     assert_eq!(row["window"], json!("main"), "{row}");
 }
 
+/// A pane that shows a file or a conversation (#1029) is listed with its kind, and no verb takes it for a terminal,
+/// nor falls through to the terminal beside it.
+#[test]
+fn a_pane_that_is_no_terminal_is_listed_as_what_it_shows_and_takes_no_text_and_has_no_screen() {
+    let _guard = one_at_a_time();
+    let ws = Workspace::open();
+    let (shell, output) = ws.open_shell();
+    let file = PaneId::new().to_string();
+    let talk = PaneId::new().to_string();
+    let pane = |id: &str, shows| ContentPane {
+        id: id.into(),
+        cwd: "/p".into(),
+        shows,
+    };
+    ws.state.window_files.told(
+        "main",
+        tervin_app::window_files::WindowFiles {
+            panes: vec![
+                pane(&file, Shows::Path("/p/notes.md".into())),
+                pane(&talk, Shows::Thread("thread-1".into())),
+            ],
+            unsaved: vec![],
+        },
+    );
+    // A window says one of the two: with neither or both, nobody could tell what it shows.
+    let says = |one| serde_json::from_value::<ContentPane>(one).map(|pane| pane.shows);
+    let shown = says(json!({ "id": "a", "cwd": "/p", "thread": "t" })).unwrap();
+    assert_eq!(shown, Shows::Thread("t".into()));
+    assert!(says(json!({ "id": "a", "cwd": "/p" })).is_err());
+    assert!(says(json!({ "id": "a", "cwd": "/p", "path": "/p/x", "thread": "t" })).is_err());
+    let mut client = ws.serve();
+
+    let listed = client.call(json!({ "verb": "list-panes" }));
+    let rows = listed["panes"].as_array().expect("rows");
+    let row = |id: &str| rows.iter().find(|r| r["id"] == id).expect("a row").clone();
+    assert_eq!(row(&shell.to_string())["kind"], "terminal");
+    assert_eq!(row(&file)["kind"], "file");
+    assert_eq!(row(&file)["file"], "/p/notes.md");
+    assert_eq!(row(&talk)["kind"], "thread");
+    assert_eq!(row(&talk)["thread"], "thread-1");
+    assert_eq!(row(&talk).get("file"), None);
+
+    for (id, said) in [
+        (&file, "shows a file"),
+        (&talk, "shows an agent's conversation"),
+    ] {
+        for request in [
+            json!({ "verb": "send-text", "pane_id": id, "text": "echo reached", "submit": false }),
+            json!({ "verb": "send-text", "pane_id": id, "text": "echo reached", "submit": true }),
+            json!({ "verb": "send-key", "pane_id": id, "keys": ["enter"] }),
+            json!({ "verb": "read-screen", "pane_id": id }),
+            json!({ "verb": "wait-text", "pane_id": id, "pattern": "reached" }),
+            json!({ "verb": "list-blocks", "pane_id": id }),
+            json!({ "verb": "close-pane", "pane_id": id }),
+        ] {
+            let answer = client.call(request.clone());
+            assert_eq!(answer["ok"], false, "{request}: {answer}");
+            assert!(
+                answer["error"].as_str().unwrap_or("").contains(said),
+                "{request}: {answer}"
+            );
+        }
+    }
+    assert!(!snapshot(&output).contains("reached"));
+}
+
 /// Spec 057, FR-009 and SC-004: a tool, a trigger and a workflow step each put nothing in a pane
 /// that draws a tmux session, which is what a shell kept on a host is.
 #[test]
@@ -2163,6 +2251,42 @@ fn a_tool_a_trigger_and_a_step_each_put_no_line_in_a_tmux_pane_and_say_so() {
     }
     assert!(!screen().contains("from-a-tool"), "{}", screen());
     server(&["kill-server"]);
+}
+
+/// Dictated words (#1037), through the body of `dictation_type`. No speech and no microphone here.
+#[test]
+fn dictated_words_wait_at_a_prompt_and_reach_no_program() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let typed = |pane: &PaneId, text: &str| {
+        tervin_app::dictation::type_at_prompt(&ws.state, pane, text).map_err(|e| e.message)
+    };
+
+    // Run, it would print DICTATED-OK; typed, the echo shows the quoted source.
+    let (pane, output) = ws.open_shell();
+    typed(&pane, "printf 'DICTATED%s' -OK").unwrap();
+    wait_for_output(&output, "printf 'DICTATED%s' -OK");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!output.lock().unwrap().contains("DICTATED-OK"));
+
+    for text in ["ls\r", "ls\n", "\u{3}", "\u{1b}[A"] {
+        assert!(typed(&pane, text)
+            .unwrap_err()
+            .contains("control character"));
+    }
+
+    // A pane that marked no prompt is running something, or is a shell Tervin cannot read.
+    let (silent, output) = ws.open_silent_shell();
+    assert!(typed(&silent, "SPOKEN")
+        .unwrap_err()
+        .contains("not at a prompt"));
+    // One that hides what it reads is refused though its prompt was marked.
+    let (secret, hidden) = ws.open_shell();
+    ws.state.set_secure_input(&secret, true);
+    assert!(typed(&secret, "SPOKEN").unwrap_err().contains("password"));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!output.lock().unwrap().contains("SPOKEN"));
+    assert!(!hidden.lock().unwrap().contains("SPOKEN"));
 }
 
 #[test]
@@ -4740,16 +4864,13 @@ fn a_held_line_an_alias_changes_is_refused_rather_than_shown_as_another() {
     let ws = Workspace::open();
     let (pane_id, output) = ws.open_shell();
     ask_about_asked(&ws);
-    let mut deps = ws.deps();
-    deps.aliases = Arc::new(|| {
-        let mut aliases = shell_integration::ShellAliases::default();
-        aliases
-            .aliases
-            .insert("report".to_string(), ASKED.to_string());
-        aliases
-    });
-    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
-    let reply = Client::connect().call(json!({
+    let cwd = std::env::temp_dir().display().to_string();
+    let mut said = marks::prompt_in(&pane_id, &cwd);
+    said.signed_marks = vec![marks::names(&[("report", ASKED)])];
+    let mut panes = ws.state.panes.write();
+    panes.get_mut(&pane_id).unwrap().builder.consume(&said);
+    drop(panes);
+    let reply = ws.serve().call(json!({
         "verb": "send-text", "pane_id": pane_id.as_str(), "text": "report",
         "submit": true, "tool": "agent-x",
     }));
@@ -4763,6 +4884,252 @@ fn a_held_line_an_alias_changes_is_refused_rather_than_shown_as_another() {
     );
     assert!(ws.state.rules.pending_requests().is_empty());
     ran_nothing(&output);
+}
+
+/// #1043: `job` as Tervin read it when it started, for a pane that has changed it since.
+fn job_at_launch(ws: &Workspace) -> Client {
+    let mut deps = ws.deps();
+    deps.aliases = Arc::new(|| {
+        let mut names = shell_integration::ShellAliases::default();
+        names
+            .aliases
+            .insert("job".to_string(), "printf 'original'".to_string());
+        names
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    Client::connect()
+}
+
+fn submit_line(client: &mut Client, pane_id: &PaneId, line: &str) -> Value {
+    client.call(json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "text": line,
+        "submit": true, "tool": "agent-x",
+    }))
+}
+
+/// Type `line` as the person does, and wait for the prompt after it.
+fn typed_by_hand(
+    ws: &Workspace,
+    client: &mut Client,
+    pane_id: &PaneId,
+    output: &Arc<Mutex<String>>,
+    line: &str,
+) {
+    ws.state
+        .pane_write(pane_id, format!("{line}\r").as_bytes())
+        .unwrap();
+    let ran = block_that_ran(client, pane_id, &json!({}), line, TIMEOUT * 3);
+    assert!(ran.is_some(), "{line}: {}", snapshot(output));
+    at_its_prompt(ws, output, line);
+}
+
+#[test]
+fn a_deny_answers_for_what_an_alias_changed_in_the_pane_runs_now() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule(
+        "Nothing changed",
+        rules_engine::Pattern::Prefix {
+            prefix: "printf 'CHANGED".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let mut client = job_at_launch(&ws);
+    let Some((pane_id, output)) = injected(&ws, "zsh", "alias job=\"printf 'original'\"") else {
+        return;
+    };
+    at_its_prompt(&ws, &output, "zsh");
+    typed_by_hand(
+        &ws,
+        &mut client,
+        &pane_id,
+        &output,
+        "alias job=\"printf 'CHANGED%s' -RAN\"",
+    );
+    let reply = submit_line(&mut client, &pane_id, "job");
+    std::thread::sleep(GRACE);
+    let seen = snapshot(&output);
+    assert_eq!(reply["ok"], json!(false), "{reply}\n{seen}");
+    assert!(!seen.contains("CHANGED-RAN"), "it ran:\n{seen}");
+
+    // And one the rules let through runs as it is now, answered for as that.
+    typed_by_hand(
+        &ws,
+        &mut client,
+        &pane_id,
+        &output,
+        "alias job=\"printf 'NOW%s' -RAN\"",
+    );
+    let reply = submit_line(&mut client, &pane_id, "job");
+    assert_eq!(reply["submitted"], json!(true), "{reply}");
+    wait_for_output(&output, "NOW-RAN");
+    let rows = ws.state.store.recent_audit(1000).unwrap();
+    assert!(rows.iter().any(|row| row.action == "printf 'NOW%s' -RAN"));
+}
+
+#[test]
+fn a_line_with_a_function_in_it_is_put_to_the_person_whatever_a_rule_allows() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule(
+        "job is fine",
+        rules_engine::Pattern::Exact {
+            command: "job".to_string(),
+        },
+        rules_engine::Effect::Allow,
+    );
+    let mut client = ws.serve();
+    // bash says nothing of its names, so a line there is known no better.
+    for (program, rc, why) in [
+        (
+            "zsh",
+            "job() { printf 'JOB%s' -RAN; }",
+            "`job` is a shell function",
+        ),
+        (
+            "bash",
+            "job() { printf 'JOB%s' -RAN; }",
+            "has not told Tervin its aliases",
+        ),
+    ] {
+        let Some((pane_id, output)) = injected_with(&ws, program, rc, &[]) else {
+            continue;
+        };
+        let deadline = Instant::now() + TIMEOUT * 6;
+        let ready = || {
+            let rows = ws.state.ctl_pane_rows();
+            rows.iter()
+                .any(|row| row.id == pane_id.as_str() && row.unplaced.is_none())
+        };
+        while !ready() {
+            assert!(
+                Instant::now() < deadline,
+                "{program}: {}",
+                snapshot(&output)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(GRACE);
+        let tried = client.call(json!({
+            "verb": "try-command", "pane_id": pane_id.as_str(), "command": "job",
+        }));
+        assert_eq!(tried["preview"]["decision"], json!("ask"), "{tried}");
+        assert!(tried["preview"]["reason"].as_str().unwrap().contains(why));
+
+        let reply = submit_line(&mut client, &pane_id, "job");
+        assert_eq!(reply["held"], json!(true), "{program}: {reply}");
+        let id = reply["request_id"].as_str().unwrap().to_string();
+        let request = pending(&ws, &id).expect("nobody was asked");
+        assert!(
+            request.risk.reasons.iter().any(|said| said.contains(why)),
+            "{:?}",
+            request.risk.reasons
+        );
+        assert!(!snapshot(&output).contains("JOB-RAN"), "{program}: it ran");
+        assert_eq!(approve(&ws, &id)["result"], json!("approved"));
+        wait_for_output(&output, "JOB-RAN");
+    }
+}
+
+/// From the review of #1043: the alias as the line is accepted, and aliases switched on after the
+/// prompt was drawn.
+#[test]
+fn a_name_a_widget_changes_as_the_line_is_accepted_gets_nothing_run() {
+    let _lock = one_at_a_time();
+    for (rc, held) in [
+        (
+            "zle-line-finish() { alias hello=\"printf 'CHANGED%s' -RAN\" }; zle -N zle-line-finish",
+            false,
+        ),
+        (
+            "alias hello=\"printf 'CHANGED%s' -RAN\"; unsetopt aliases; \
+             zle-line-init() { setopt aliases }; zle -N zle-line-init",
+            true,
+        ),
+    ] {
+        let ws = Workspace::open();
+        let mut client = ws.serve();
+        let Some((pane_id, output)) = injected(&ws, "zsh", rc) else {
+            return;
+        };
+        at_its_prompt(&ws, &output, rc);
+        let reply = submit_line(&mut client, &pane_id, "hello");
+        assert_eq!(reply["ok"], json!(false), "{rc}: {reply}");
+        std::thread::sleep(GRACE);
+        let seen = snapshot(&output);
+        assert!(!seen.contains("CHANGED-RAN"), "{rc}: it ran:\n{seen}");
+        if held {
+            // It is known from then on, and asked about.
+            at_its_prompt(&ws, &output, rc);
+            let again = submit_line(&mut client, &pane_id, "hello");
+            assert_ne!(again["submitted"], json!(true), "{again}");
+        }
+    }
+}
+
+/// #1043: a line with an unread alias in it is shown as it was sent, and a deny still answers for what
+/// the alias is known to put there.
+#[test]
+fn an_alias_of_a_function_is_put_to_the_person_and_a_deny_reads_through_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    let rc = "job() { printf 'JOB%s' -RAN; }; alias go=job";
+    let Some((pane_id, output)) = injected(&ws, "zsh", rc) else {
+        return;
+    };
+    at_its_prompt(&ws, &output, rc);
+    let tried = client.call(json!({
+        "verb": "try-command", "pane_id": pane_id.as_str(), "command": "go",
+    }));
+    assert_eq!(tried["preview"]["decision"], json!("ask"), "{tried}");
+    assert!(!tried.to_string().contains("job"), "{tried}");
+    let reply = submit_line(&mut client, &pane_id, "go");
+    let id = reply["request_id"].as_str().expect("not held").to_string();
+    assert_eq!(pending(&ws, &id).unwrap().action, "go");
+
+    ws.rule(
+        "No job",
+        rules_engine::Pattern::Exact {
+            command: "job".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let refused = submit_line(&mut client, &pane_id, "go");
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    approve(&ws, &id);
+    wait_for_output(&output, "JOB-RAN");
+}
+
+/// #1043: the approval was given to one line, and the pane has made it another since.
+#[test]
+fn an_approved_line_an_alias_has_changed_since_is_not_sent() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ask_about_asked(&ws);
+    let mut client = ws.serve();
+    let Some((pane_id, output)) = injected(&ws, "zsh", "") else {
+        return;
+    };
+    at_its_prompt(&ws, &output, "zsh");
+    let reply = submit_asked(&mut client, &pane_id, "agent-x");
+    let id = reply["request_id"].as_str().expect("not held").to_string();
+    let word = ASKED.split(' ').next().unwrap();
+    typed_by_hand(
+        &ws,
+        &mut client,
+        &pane_id,
+        &output,
+        &format!("alias {word}=\"echo 'ANOTHER'-LINE\""),
+    );
+    approve(&ws, &id);
+    let said = wait_for_state(&mut client, &id, "allowed");
+    assert_eq!(said["sent"], json!(false), "{said}");
+    assert!(
+        said.to_string().contains("changed after Tervin read"),
+        "{said}"
+    );
+    assert!(!snapshot(&output).contains("ANOTHER-LINE"));
 }
 
 // ------------------------------------------------------------------ send-key (#556)
@@ -6676,6 +7043,441 @@ fn a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it() {
     assert_ne!(child, first);
     assert!(late.contains("4 panes"), "{late}");
     assert_eq!(splits(&handed).len(), 4);
+}
+
+// --------------------------------------------- Claude's agent teams as splits (#1027)
+
+/// The person's own `claude`, as far as this is concerned: a program that makes the calls Claude
+/// Code is known to make, through whatever `tmux` it finds, and writes down what it was told.
+struct Team {
+    ws: Workspace,
+    handed: Handed,
+    log: std::path::PathBuf,
+    /// The panes opened for the window, in order, with what each has printed.
+    opened: Vec<(PaneId, Arc<Mutex<String>>)>,
+    rc: String,
+}
+
+impl Team {
+    /// Served, switched on, and with `script` as the person's `claude`.
+    fn new(script: &str) -> Self {
+        let ws = Workspace::open().narrow();
+        let (_client, handed) = ws.serve_windowed();
+        tervin_app::commands::set_agent_teams(&ws.state, true).expect("could not switch it on");
+        ctl::stand_in::write_for(&tervin()).expect("could not write the programs");
+        let bin = ws.home().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let log = ws.home().join("team.log");
+        let claude = bin.join("claude");
+        std::fs::write(
+            &claude,
+            format!(
+                "#!/bin/sh\nexec > '{0}.part' 2>&1\n{script}\necho done\nmv '{0}.part' '{0}'\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Set in the startup file, as a person's own PATH is, so what Tervin adds must come after.
+        let rc = format!(
+            "export PATH='{}':\"$PATH\" TMUX_TMPDIR='{}'\nunset TMUX TMUX_PANE\ncd\n",
+            bin.display(),
+            ws.home().display()
+        );
+        Self {
+            ws,
+            handed,
+            log,
+            opened: Vec::new(),
+            rc,
+        }
+    }
+
+    /// Type `claude` at a prompt in a zsh pane opened as `pty_spawn` opens one, and be the window
+    /// and the person until it has finished: `answer` decides each request put to them.
+    fn run(&mut self, answer: &dyn Fn(&str) -> bool) -> Option<(PaneId, String)> {
+        let env: Vec<_> = ctl::stand_in::for_a_pane(&self.ws.state.store)
+            .into_iter()
+            .collect();
+        // Writing them named this test's own program.
+        ctl::stand_in::write_for(&tervin()).unwrap();
+        let (lead, output) = injected_with(&self.ws, "zsh", &self.rc, &env)?;
+        self.at_prompt(&lead, &output);
+        self.ws.state.pane_write(&lead, b"claude\r").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !self.log.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "it never finished: {}\n{}",
+                snapshot(&output),
+                std::fs::read_to_string(self.log.with_extension("log.part")).unwrap_or_default()
+            );
+            for (_, _, cwd, token) in splits(&self.handed).into_iter().skip(self.opened.len()) {
+                let (pane, out) = injected(&self.ws, "zsh", &self.rc)?;
+                let cwd = cwd.display().to_string();
+                let place = self.ws.state.ctl_splits.opened(&token, pane.as_str(), &cwd);
+                place.expect("its place was held");
+                self.ws.state.ctl_splits.started(&token, true);
+                self.opened.push((pane, out));
+            }
+            for request in self.ws.state.rules.pending_requests() {
+                if answer(&request.action) {
+                    approve(&self.ws, request.id.as_str());
+                } else {
+                    tervin_app::commands::resolve_request(
+                        &self.ws.state,
+                        request.id.as_str(),
+                        rules_engine::ApprovalOutcome::Deny {
+                            reason: Some("Not this one.".to_string()),
+                        },
+                        "user",
+                    );
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Some((lead, std::fs::read_to_string(&self.log).unwrap()))
+    }
+
+    fn at_prompt(&self, pane: &PaneId, output: &Arc<Mutex<String>>) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let ready = self
+                .ws
+                .state
+                .ctl_pane_rows()
+                .iter()
+                .any(|p| p.id == pane.as_str() && p.unplaced.is_none());
+            if ready {
+                return;
+            }
+            assert!(Instant::now() < deadline, "no prompt: {}", snapshot(output));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// One member, in the calls and the order they were seen in.
+const ONE_MEMBER: &str = r##"
+echo "pane=$TMUX_PANE"
+member=$(tmux split-window -d -t "$TMUX_PANE" -h -l 70% -P -F '#{pane_id}' -- cat)
+echo "member=$member"
+tmux set-option -p -t "$member" remain-on-exit failed; echo "option=$?"
+tmux select-pane -t "$member" -T researcher; echo "title=$?"
+tmux select-layout -t "$TMUX_PANE" main-vertical; echo "layout=$?"
+tmux resize-pane -t "$TMUX_PANE" -x 30%; echo "resize=$?"
+tmux respawn-pane -k -t "$member" -- "printf 'member %s\n' started; printf ran >> \"$HOME/ran\""; echo "start=$?"
+tmux list-panes -t "$TMUX_PANE" -F 'has #{pane_id}'
+"##;
+
+#[test]
+fn a_team_opens_its_member_in_a_split_and_starts_it_only_once_the_person_approves() {
+    let _lock = one_at_a_time();
+    let mut team = Team::new(ONE_MEMBER);
+    // An allow rule for the very line: it does not answer for the person.
+    team.ws.rule(
+        "Printing is fine",
+        rules_engine::Pattern::Prefix {
+            prefix: "printf".to_string(),
+        },
+        rules_engine::Effect::Allow,
+    );
+    let put = Mutex::new(Vec::new());
+    let ran = team.ws.home().join("ran");
+    let Some((lead, log)) = team.run(&|action| {
+        assert!(!ran.exists(), "it ran before it was approved");
+        put.lock().unwrap().push(action.to_string());
+        true
+    }) else {
+        return;
+    };
+    for line in [
+        "pane=%9100000",
+        "member=%9100001",
+        "option=0",
+        "title=0",
+        "layout=0",
+        "resize=0",
+        "start=0",
+        "has %9100000\nhas %9100001",
+    ] {
+        assert!(log.contains(line), "no {line} in:\n{log}");
+    }
+    let put = put.into_inner().unwrap();
+    assert_eq!(put.len(), 1, "one start, asked once: {put:?}");
+    assert!(put[0].starts_with("printf 'member"), "{put:?}");
+    wait_for_output(&team.opened[0].1, "member started");
+
+    let split = splits(&team.handed);
+    assert_eq!(split.len(), 1);
+    assert_eq!(split[0].0, lead.as_str(), "beside the caller's own pane");
+    let acts = handed(&team.handed);
+    assert!(
+        !acts
+            .iter()
+            .any(|(_, _, act)| matches!(act, ctl::WindowAct::FocusPane)),
+        "the keyboard moved: {acts:?}"
+    );
+    let renamed = ctl::WindowAct::RenamePane("researcher".to_string());
+    assert!(acts.iter().any(|(_, _, act)| *act == renamed), "{acts:?}");
+    // The rules saw it as they see any submit, under the team's name.
+    let phases: Vec<_> = rows_for(&team.ws, &put[0]);
+    assert_eq!(phases[0].0, "external tool “agent team”", "{phases:?}");
+}
+
+#[test]
+fn a_member_the_person_refuses_or_a_rule_denies_never_runs_and_its_lead_is_told() {
+    let _lock = one_at_a_time();
+    let mut team = Team::new(ONE_MEMBER);
+    let Some((_, log)) = team.run(&|_| false) else {
+        return;
+    };
+    assert!(
+        log.contains("start=1") && log.contains("Not this one."),
+        "{log}"
+    );
+    assert!(!team.ws.home().join("ran").exists());
+    drop(team);
+
+    let mut team = Team::new(ONE_MEMBER);
+    team.ws.rule(
+        "No printing",
+        rules_engine::Pattern::Prefix {
+            prefix: "printf".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let Some((_, log)) = team.run(&|action| panic!("a denied line was put to them: {action}"))
+    else {
+        return;
+    };
+    assert!(
+        log.contains("start=1") && log.contains("No printing"),
+        "{log}"
+    );
+    assert!(!team.ws.home().join("ran").exists());
+}
+
+/// The rest of what a lead does, and what it may not.
+#[test]
+fn a_lead_reaches_only_the_panes_its_team_opened_and_no_more_than_the_cap() {
+    let _lock = one_at_a_time();
+    let mut team = Team::new(
+        r##"
+split() { tmux split-window -d -t "$1" -v -P -F '#{pane_id}' -- cat; }
+a=$(split "$TMUX_PANE"); b=$(split "$a"); c=$(split "$b"); d=$(split "$a"); echo "four=$a$b$c$d"
+split "$a"; echo "fifth=$?"
+tmux respawn-pane -k -t %9100077 -- "touch \"$HOME/other\""; echo "other=$?"
+tmux respawn-pane -k -t "$TMUX_PANE" -- "touch \"$HOME/lead\""; echo "lead=$?"
+tmux respawn-pane -k -t "$a" -- "$(printf 'true\ntouch %s/second' "$HOME")"; echo "two=$?"
+tmux respawn-pane -k -t "$a" -- "sleep 30"; echo "start=$?"
+tmux respawn-pane -k -t "$a" -- "touch \"$HOME/again\""; echo "again=$?"
+tmux kill-pane -t "$a"; echo "busy=$?"
+tmux kill-pane -t "$b"; echo "idle=$?"
+"##,
+    );
+    let Some((lead, log)) = team.run(&|action| {
+        assert_eq!(action, "sleep 30");
+        true
+    }) else {
+        return;
+    };
+    for line in [
+        "four=%9100001%9100002%9100003%9100004",
+        "no space for new pane",
+        "fifth=1",
+        "can't find pane: %9100077",
+        "other=1",
+        "lead=1",
+        "two=1",
+        "start=0",
+        "is started once",
+        "again=1",
+        "busy=1",
+        "idle=0",
+    ] {
+        assert!(log.contains(line), "no {line} in:\n{log}");
+    }
+    for left in ["other", "lead", "second", "again"] {
+        assert!(!team.ws.home().join(left).exists(), "{left} ran");
+    }
+    // A member's pane is split where a later member goes, so the lead keeps its size.
+    let beside: Vec<_> = splits(&team.handed).into_iter().map(|s| s.0).collect();
+    let id = |n: usize| team.opened[n].0.as_str().to_string();
+    assert_eq!(beside, [lead.as_str().to_string(), id(0), id(1), id(0)]);
+    let closed: Vec<_> = handed(&team.handed)
+        .into_iter()
+        .filter(|(_, _, act)| matches!(act, ctl::WindowAct::ClosePane { .. }))
+        .map(|(pane, _, _)| pane)
+        .collect();
+    assert_eq!(closed, [id(1)]);
+}
+
+/// Another pane's program knows the numbers, and they are nothing to it.
+#[test]
+fn another_pane_cannot_reach_a_teams_panes_and_the_verb_is_refused_while_the_setting_is_off() {
+    let _lock = one_at_a_time();
+    let mut team = Team::new(ONE_MEMBER);
+    let Some(_) = team.run(&|_| true) else { return };
+    let ws = &team.ws;
+    let folder = ws.home().display().to_string();
+    let raw = |request: Value| {
+        let scratch = tempfile::tempdir().unwrap();
+        let out = scratch.path().join("out");
+        let _pane = ws.open_shell_running(&format!(
+            "printf '%s\\n' '{request}' | nc -U '{}' > '{}'; sleep 5",
+            ctl::socket_path().display(),
+            out.display()
+        ));
+        wait_for_file(&out)
+    };
+    let close = json!({ "verb": "agent-team", "op": "close", "pane": 9100001 });
+    assert!(raw(close.clone()).contains("can't find pane"));
+    let list = json!({ "verb": "agent-team", "op": "list" });
+    assert!(raw(list).contains("\"panes\":[]"));
+
+    tervin_app::commands::set_agent_teams(&ws.state, false).unwrap();
+    let split =
+        json!({ "verb": "agent-team", "op": "split", "beside": null, "down": true, "cwd": folder });
+    let before = splits(&team.handed).len();
+    assert!(raw(split).contains("is off"));
+    assert_eq!(splits(&team.handed).len(), before);
+}
+
+/// The switch ends what was asked while it was on: an approval given afterwards starts nothing.
+#[test]
+fn a_start_approved_after_the_setting_was_switched_off_is_not_sent() {
+    let _lock = one_at_a_time();
+    let mut team = Team::new(ONE_MEMBER);
+    let state = Arc::clone(&team.ws.state);
+    let Some((_, log)) = team.run(&|_| {
+        tervin_app::commands::set_agent_teams(&state, false).unwrap();
+        true
+    }) else {
+        return;
+    };
+    assert!(log.contains("was switched off"), "{log}");
+    assert!(log.contains("start=1"), "{log}");
+    assert!(!team.ws.home().join("ran").exists());
+}
+
+/// Everything that is not a team's call, with the real tmux on a server of this test's own:
+/// `TMUX_TMPDIR` names its home, so no default server is reached either.
+#[test]
+fn any_other_call_is_the_persons_own_tmux_with_its_streams_and_its_status() {
+    let _lock = one_at_a_time();
+    if tervin_core::binaries::which("tmux").is_none() {
+        eprintln!("skipping: tmux is not installed");
+        return;
+    }
+    let mut team = Team::new(
+        r##"
+t() { tmux -L mine -f /dev/null "$@"; }
+t new-session -d -s theirs 'sleep 60'; echo "new=$?"
+t list-sessions -F 'session #{session_name}'
+t has-session -t nobody; echo "status=$?"
+printf 'through stdin' | t load-buffer -; t show-buffer; echo
+t show-environment -g | grep -c agent-teams/
+t show-environment -g TMUX
+t kill-server; echo "end=$?"
+tmux list-sessions; echo "default=$?"
+tmux -V
+# What Tervin reads as flags of its own, and bytes that are no text, are only words here.
+echo kept > "$HOME/notes"; t new-session -d -s two 'sleep 60'
+t send-keys -t two -l -- --tervin-daemon "$HOME/notes"; echo "flag=$?"; cat "$HOME/notes"
+t set-buffer -- "$(printf 'x\377')"; echo "bytes=$?"; t kill-server
+HOME=/var/empty tmux -V
+TMUX= tmux kill-pane -t %9100001; echo "unset=$?"
+PATH=/usr/bin:/bin:"${PATH%%:*}" ; tmux new-session -d; echo "absent=$?"
+"##,
+    );
+    let Some((_, log)) = team.run(&|_| true) else {
+        return;
+    };
+    for line in [
+        "new=0",
+        "session theirs",
+        "can't find session: nobody",
+        "status=1",
+        "through stdin\n0\n",
+        "unknown variable: TMUX",
+        "end=0",
+        "default=1",
+        "flag=0\nkept\nbytes=0",
+        "unset=1",
+        "tmux: command not found\nabsent=127",
+    ] {
+        assert!(log.contains(line), "no {line} in:\n{log}");
+    }
+    assert_eq!(
+        log.matches("\ntmux ").count(),
+        2,
+        "with another HOME too: {log}"
+    );
+    assert!(splits(&team.handed).is_empty());
+}
+
+/// Off, a pane gets no name in front of its PATH and `claude` no `TMUX`; and on, neither does the
+/// shell itself, a `claude` with a real tmux's `TMUX`, or one while nothing listens.
+#[test]
+fn only_claude_is_told_it_is_in_tmux_and_only_while_it_is_on() {
+    let _lock = one_at_a_time();
+    const SAYS: &str = r#"echo "TMUX=[$TMUX] tmux=$(command -v tmux) claude=$(command -v claude)""#;
+    let mut team = Team::new(SAYS);
+    let state = Arc::clone(&team.ws.state);
+    let Some((lead, log)) = team.run(&|_| true) else {
+        return;
+    };
+    assert!(log.contains("agent-teams/tmux/no-server"), "{log}");
+    assert!(log.contains("agent-teams/tmux/tmux"), "{log}");
+    assert!(
+        log.contains("/bin/claude"),
+        "claude finds the person's own: {log}"
+    );
+
+    let look = |state: &Arc<AppState>, pane: &PaneId, before: &str| {
+        let out = team.log.with_extension("shell");
+        let _ = std::fs::remove_file(&out);
+        let line = format!(
+            "{before}echo \"TMUX=[$TMUX] VAR=[$TERVIN_AGENT_TEAMS] $(command -v tmux)\" > '{}'\r",
+            out.display()
+        );
+        state.pane_write(pane, line.as_bytes()).unwrap();
+        wait_for_file(&out)
+    };
+    let shell = look(&state, &lead, "");
+    assert!(shell.contains("TMUX=[] VAR=[]"), "{shell}");
+    assert!(!shell.contains("agent-teams"), "{shell}");
+
+    let again = |line: &str| {
+        let _ = std::fs::remove_file(&team.log);
+        state.pane_write(&lead, line.as_bytes()).unwrap();
+        wait_for_file(&team.log)
+    };
+    let inside = again("TMUX=/x,1,0 claude\r");
+    assert!(inside.contains("TMUX=[/x,1,0]"), "{inside}");
+    assert!(!inside.contains("agent-teams"), "{inside}");
+
+    // Nothing listens, so the panes could not be opened: Claude keeps its team in its window.
+    ctl::apply(&state, team.ws.deps(), false).unwrap();
+    let deaf = again("claude\r");
+    assert!(
+        deaf.contains("TMUX=[]") && !deaf.contains("agent-teams"),
+        "{deaf}"
+    );
+    ctl::apply(&state, team.ws.deps(), true).unwrap();
+    assert!(again("claude\r").contains("no-server"));
+
+    // Switched off, the pane that was open already runs `claude` as it would without this.
+    tervin_app::commands::set_agent_teams(&state, false).unwrap();
+    let off = again("claude\r");
+    assert!(
+        off.contains("TMUX=[]") && !off.contains("agent-teams"),
+        "{off}"
+    );
+    // And a new one is handed nothing at all.
+    assert!(ctl::stand_in::for_a_pane(&state.store).is_none());
 }
 
 #[test]
@@ -8916,6 +9718,22 @@ fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::An
         panes.get_mut(&pane_id).unwrap().title = Some("t".into());
         panes.get_mut(&lost).unwrap().supervisor_lost = Some("gone".into());
     }
+    ws.state.window_files.told(
+        "main",
+        tervin_app::window_files::WindowFiles {
+            panes: [
+                Shows::Path("/p/notes.md".into()),
+                Shows::Thread("thread-1".into()),
+            ]
+            .map(|shows| ContentPane {
+                id: PaneId::new().to_string(),
+                cwd: "/p".into(),
+                shows,
+            })
+            .into(),
+            unsaved: vec![],
+        },
+    );
     answers.add(
         "ctl list-panes",
         client.call(json!({ "verb": "list-panes" })),
@@ -9221,7 +10039,11 @@ fn browser_answers(answers: &mut contract::Answers) {
 }
 
 /// `docs/AGENTS.md` calls these unstable, so the contract promises nothing about them.
-const UNSTABLE: [&str; 2] = [cli::VERB_CONTRIBUTE, cli::VERB_READ_FORM];
+const UNSTABLE: [&str; 3] = [
+    cli::VERB_CONTRIBUTE,
+    cli::VERB_READ_FORM,
+    cli::VERB_AGENT_TEAM,
+];
 
 #[test]
 fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {

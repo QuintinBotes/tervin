@@ -189,6 +189,16 @@ pub fn waits_for_a_move(window: &tauri::Window) -> bool {
     let window = window.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if crate::pane_move::all_left(&state, window.label()) {
+            // The page lets go of the text that went along a moment after the host does.
+            for _ in 0..20 {
+                if state.window_files.unsaved(Some(window.label())).is_empty() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            if crate::quit::asks_to_close(&window) {
+                return;
+            }
             closed(&app, window.label());
             let _ = window.destroy();
         }
@@ -198,6 +208,7 @@ pub fn waits_for_a_move(window: &tauri::Window) -> bool {
 
 fn forget_window(state: &crate::state::AppState, label: &str) {
     state.pane_places.lock().remove(label);
+    state.color_scheme.lock().own.remove(label);
     state.agent_pause.looked_at(label, None);
     state.retained_scrollback.lock().remove(label);
     // Held across the read and the delete below, so no save of this window lands between.

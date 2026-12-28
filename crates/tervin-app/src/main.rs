@@ -23,6 +23,16 @@
 mod daemon;
 
 fn main() {
+    // Tervin's stand-in for tmux (#1027), before anything looks for a flag among the arguments: they
+    // are tmux's. Before the descriptors too, which the person's tmux is to be handed as they came.
+    #[cfg(unix)]
+    {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        if let Some(code) = tervin_app::ctl::stand_in::run_from_args(&args) {
+            std::process::exit(code);
+        }
+    }
+
     // First, so that no mode below hands one on. A descriptor this process inherited without
     // close-on-exec, one a launcher left open on fd 3 say, would otherwise reach every program
     // Tervin starts: agents, git, cargo, ssh. `std::process::Command` opens its own
@@ -41,6 +51,11 @@ fn main() {
     if let Some(socket) = agent_runtime::claude::hooks::hook_socket_from_args(&args) {
         std::process::exit(agent_runtime::claude::hooks::run_hook_client(&socket));
     }
+
+    // The stand-in's `TMUX`, where a `claude` that was given it started this. Anything that opens
+    // panes must not hand one on (#1027).
+    #[cfg(unix)]
+    tervin_app::ctl::stand_in::not_inherited();
 
     // The process that holds one agent's pipes while no window is open (#911). Here for the
     // reason the daemon below is: it must never reach a window or a database.

@@ -44,13 +44,15 @@
 //!   written somewhere none of them was talking about. It
 //!   replaces a file that already exists — `confined_to_project` canonicalises, so a path naming nothing is
 //!   refused before the question of creating it arises.
-//! - [`fs_watch_open`] and [`fs_watch_close`] — the same panel again, saying which files
-//!   it has on screen. The same helper for a fourth and fifth time and for the reason
-//!   the three above give: a path that could be watched but not read, or read but not
-//!   watched, would be a fourth answer to a question that has one. Neither writes
-//!   anything; what `fs_watch_open` takes besides the path is the text the panel already
+//! - [`fs_watch_open`] — the same panel again, saying which files it has on screen. The same
+//!   helper and for the reason the three above give: a path that could be watched but not
+//!   read, or read but not watched, would be a fourth answer to a question that has one. It
+//!   writes nothing; what `fs_watch_open` takes besides the path is the text the panel already
 //!   holds, and what it grants is a `stat` and a read of a file the same caller could
 //!   have read anyway.
+//! - [`fs_watch_close`] is not confined: it only ends a watch the calling window made, and the
+//!   project may be another one by the time the file is closed. `crate::window_files` keeps paths
+//!   a window names, to print in `list-panes` and in the quit question, and opens none.
 //! - [`fs_create`], [`fs_rename`] and [`fs_trash`] — the explorer's row menu. The folder above
 //!   the entry goes through the same helper and is then held open; the entry's own name is one
 //!   plain name and never followed (`crate::file_ops`).
@@ -91,7 +93,9 @@
 //!   checkouts too, or absent for the project, which must still be the `project` the window drew.
 //!
 //! [`remote_shell_preview`] and [`remote_shell_open`] take a `folder` that is the host's: it is
-//! written into the script the person reads and never opened here.
+//! written into the script the person reads and never opened here. The path in a [`remote_read`]'s
+//! `ask` is the host's too: one quoted word in a script `crate::remote::read` holds, relative to that
+//! shell's folder, with no `..`.
 //!
 //! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
 //! directory, and an id that is not plain letters, digits, `-` and `_` names none.
@@ -119,8 +123,9 @@
 //! duplication that later reads as the only protection:
 //!
 //! - [`git_stage`], [`git_unstage`] — every `path`
-//!   is a git pathspec run with the repository root as the working directory, and
-//!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike.
+//!   is one file's name to git, run with the repository root as the working directory, and
+//!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike. `drawn`
+//!   opens nothing: it is compared with the open project's repository.
 //! - [`path_complete`] — `relative_to` is a string prefix filter over an in-memory
 //!   snapshot whose entries are paths *relative to* the project root, produced by the
 //!   index walk. The command touches the filesystem not at all, so the index root is
@@ -505,6 +510,13 @@ pub async fn pty_spawn(
         integration_note = Some(managed_command_note(program));
     }
 
+    // Only for a shell whose hook puts it in front of PATH and takes the variable away (#1027).
+    if integration_active && matches!(shell, Some(Shell::Zsh | Shell::Bash | Shell::Fish)) {
+        config
+            .env
+            .extend(crate::ctl::stand_in::for_a_pane(&state.store));
+    }
+
     // Only for a shell that loads the hook, which is what takes the secret away again.
     config.mark_key_dir = integration_active.then(tervin_core::paths::runtime_dir);
 
@@ -577,6 +589,9 @@ pub async fn pty_spawn(
     } else {
         state.terminals.spawn(config, sink)
     };
+    if let Some(token) = &request.split_token {
+        state.ctl_splits.started(token, opened.is_ok());
+    }
     let not_kept = opened.map_err(|e| {
         // Nothing runs in it, and quitting would ask about it (#976).
         state.forget_pane(&pane_id);
@@ -1130,7 +1145,7 @@ pub fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChun
         } else {
             cs.subscribers.remove(&chunk.pane_id);
         }
-        cs.scheme
+        cs.of(&chunk.pane_id)
     };
 
     if has_query {
@@ -1148,8 +1163,27 @@ pub fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChun
 /// OS appearance reaches here by the same route as a click in Settings, so there is one
 /// path that reports to programs rather than two that could disagree.
 #[tauri::command]
-pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<usize> {
-    Ok(set_color_scheme(&state, dark))
+pub fn color_scheme_set(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    dark: bool,
+    own: std::collections::HashMap<String, bool>,
+) -> Result<usize> {
+    let own = own.into_iter();
+    let own = own.map(|(pane, dark)| (PaneId::from_external(pane), scheme_of(dark)));
+    let own = own.collect();
+    Ok(change_color_schemes(&state, |schemes| {
+        schemes.scheme = scheme_of(dark);
+        schemes.own.insert(window.label().to_string(), own);
+    }))
+}
+
+fn scheme_of(dark: bool) -> terminal_core::ColorScheme {
+    if dark {
+        terminal_core::ColorScheme::Dark
+    } else {
+        terminal_core::ColorScheme::Light
+    }
 }
 
 /// The body of [`color_scheme_set`], reachable without a Tauri `State`.
@@ -1162,25 +1196,29 @@ pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<u
 /// Returns how many panes were actually written to, which is the honest number: it
 /// counts writes that landed, not subscriptions on the books.
 pub fn set_color_scheme(state: &Arc<AppState>, dark: bool) -> usize {
-    let scheme = if dark {
-        terminal_core::ColorScheme::Dark
-    } else {
-        terminal_core::ColorScheme::Light
-    };
+    change_color_schemes(state, |schemes| schemes.scheme = scheme_of(dark))
+}
 
-    let subscribers = {
-        let mut cs = state.color_scheme.lock();
-        // Nothing to report when it has not actually changed. Programs redraw on this,
-        // so a spurious report is a visible flicker.
-        if cs.scheme == scheme {
-            return 0;
-        }
-        cs.scheme = scheme;
-        cs.subscribers.iter().cloned().collect::<Vec<_>>()
+/// Make `change`, and tell each subscribed pane it moved for. No other: programs redraw on this,
+/// so a spurious report is a visible flicker.
+pub fn change_color_schemes(
+    state: &Arc<AppState>,
+    change: impl FnOnce(&mut crate::state::ColorSchemeState),
+) -> usize {
+    let moved: Vec<_> = {
+        let mut schemes = state.color_scheme.lock();
+        let panes: Vec<_> = schemes.subscribers.iter().cloned().collect();
+        let before: Vec<_> = panes.iter().map(|pane| schemes.of(pane)).collect();
+        change(&mut schemes);
+        let now = panes.into_iter().zip(before).filter_map(|(pane, before)| {
+            let now = schemes.of(&pane);
+            (now != before).then_some((pane, now))
+        });
+        now.collect()
     };
 
     let mut told = 0;
-    for pane in subscribers {
+    for (pane, scheme) in moved {
         // A pane that has since exited simply fails to write; that is not an error worth
         // reporting, and the next chunk would have dropped it anyway.
         state.agent_pause.go_on(&pane);
@@ -1883,22 +1921,19 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 let _ = app.emit("pane://integration", integration_payload(&pane_id, &state));
             }
 
-            BlockEvent::ClipboardReadRefused {
+            BlockEvent::ClipboardReadRequested {
                 pane_id,
                 host,
                 selection,
+                block_id,
             } => {
-                // The whole of Tervin's response to an OSC 52 read: say so. Nothing is
-                // written back to the pane, here or anywhere — answering would hand the
-                // local clipboard to whatever asked, which over SSH is another machine.
-                let _ = app.emit(
-                    "clipboard://read-refused",
-                    serde_json::json!({
-                        "paneId": pane_id.as_str(),
-                        "host": host,
-                        "selection": selection,
-                    }),
-                );
+                let request = crate::clipboard_read::Request {
+                    pane: pane_id,
+                    host,
+                    selection,
+                    block: block_id,
+                };
+                crate::clipboard_read::requested(state, app, request);
             }
 
             BlockEvent::TriggerFired {
@@ -2497,6 +2532,7 @@ pub fn pty_resize(
 #[tauri::command]
 pub fn pty_close(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
     window: tauri::Window,
     pane_id: String,
 ) -> Result<()> {
@@ -2512,12 +2548,14 @@ pub fn pty_close(
     state.forget_pane(&id);
     // The builder is gone, so no end will be reported for a command still running here.
     state.blocks.pane_closed(id.as_str());
-    state
-        .pane_close(&id)
-        .map_err(|e| CommandError::new("pty_close", e))
+    let closed = state.pane_close(&id);
+    handle_block_events(&state, &app, cards::let_go(&state));
+    closed.map_err(|e| CommandError::new("pty_close", e))
 }
 
 // ============================================================ tmux control mode
+
+use crate::tmux_cc::cards;
 
 /// Attach to a tmux session in control mode: a tab per window, a split per pane, kept in step
 /// with what happens in tmux (#967).
@@ -2554,7 +2592,13 @@ pub async fn tmux_cc_attach(
         };
         state
             .tmux_cc
-            .attach_with(spec, cols, rows, tmux_cc_events(app))
+            .attach_hooked(
+                spec,
+                cols,
+                rows,
+                tmux_cc_events(app),
+                Some(&cards::Hooks::of(&state)),
+            )
             .map_err(|e| CommandError::new("tmux_cc_attach", e))
     })
     .await
@@ -2573,7 +2617,7 @@ pub async fn tmux_cc_run(
     blocking(move || {
         state
             .tmux_cc
-            .act(&pane_id, &act)
+            .act_hooked(&pane_id, &act, Some(&cards::Hooks::of(&state)))
             .map_err(|e| CommandError::new("tmux_cc_run", e))
     })
     .await
@@ -2593,25 +2637,33 @@ pub async fn tmux_host_sessions(
 /// `capture-pane` taken on the stream, so nothing between it and the live output is
 /// lost or doubled), then the live bytes. Raw on the channel, exactly as
 /// `pty_spawn`'s output is: terminal bytes never become JSON.
+///
+/// The answer is what is known of the pane's shell, as `pane://integration` says it (#991), or
+/// nothing: for one that has yet to speak, and for a pane that is not recorded.
 #[tauri::command]
 pub async fn tmux_cc_open_pane(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
     pane_id: String,
     on_output: Channel<InvokeResponseBody>,
-) -> Result<()> {
+) -> Result<Option<serde_json::Value>> {
     let state = state.inner().clone();
     blocking(move || {
-        let sink: crate::tmux_cc::ByteSink = Arc::new(move |bytes: &[u8]| {
-            let _ = on_output.send(InvokeResponseBody::Raw(bytes.to_vec()));
-        });
-        match state.tmux_cc.open_pane(&pane_id, sink) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(CommandError::new(
-                "tmux_cc_open_pane",
-                "this pane is not part of a live control-mode connection",
-            )),
-            Err(e) => Err(CommandError::new("tmux_cc_open_pane", e)),
-        }
+        let id = PaneId::from_external(pane_id);
+        let out = {
+            let (state, app) = (Arc::clone(&state), app.clone());
+            Arc::new(move |heard: cards::Heard| {
+                if !heard.marks.is_empty() {
+                    let marks = serde_json::json!({ "kind": "marks", "marks": heard.marks });
+                    let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
+                }
+                let _ = on_output.send(InvokeResponseBody::Raw(heard.bytes));
+                handle_block_events(&state, &app, heard.events);
+            })
+        };
+        let known =
+            cards::open(&state, &id, out).map_err(|e| CommandError::new("tmux_cc_open_pane", e))?;
+        Ok(known.map(|known| integration_payload(&id, &known)))
     })
     .await
 }
@@ -2633,6 +2685,7 @@ pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: Stri
 
 // ============================================================ a shell kept on a host
 
+use crate::remote::read;
 use crate::remote::shell::{self, Kept, Sheet};
 
 /// Where a control-mode connection says what it did: a window renamed, a split made, the stream
@@ -2641,6 +2694,10 @@ use crate::remote::shell::{self, Kept, Sheet};
 fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
     Arc::new(move |event| {
         let _ = app.emit("tmuxcc://event", &event);
+        // After it, so the window has let go of the pane's running command and does not announce it
+        // as finished.
+        let state = app.state::<Arc<AppState>>();
+        handle_block_events(&state, &app, cards::let_go(&state));
     })
 }
 
@@ -2719,6 +2776,44 @@ pub async fn remote_shell_end(state: State<'_, Arc<AppState>>, session: String) 
 pub async fn remote_shell_forget(state: State<'_, Arc<AppState>>, session: String) -> Result<()> {
     let state = state.inner().clone();
     blocking(move || shell::forget(&state.store, &session)).await
+}
+
+/// Everything a read of a kept shell's folder can send its host (spec 057, `remote/read.rs`), and
+/// the name of the yes it was given, where it was. Connects to nothing.
+#[tauri::command]
+pub async fn remote_read_sheet(
+    state: State<'_, Arc<AppState>>,
+    session: String,
+) -> Result<(read::ReadSheet, Option<String>)> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let sheet = read::sheet(&state.store, &session, &shell::ssh())?;
+        let agreed = read::agreed(&sheet);
+        Ok((sheet, agreed))
+    })
+    .await
+}
+
+/// The person agreed to the reads a sheet showed. Connects to nothing.
+#[tauri::command]
+pub async fn remote_read_agree(
+    state: State<'_, Arc<AppState>>,
+    shown: read::ReadSheet,
+) -> Result<String> {
+    let state = state.inner().clone();
+    blocking(move || read::agree(&state.store, shown, &shell::ssh())).await
+}
+
+/// One read from a kept shell's host: one press, one connection.
+#[tauri::command]
+pub async fn remote_read(
+    state: State<'_, Arc<AppState>>,
+    session: String,
+    agreement: String,
+    ask: read::Ask,
+) -> Result<read::Answer> {
+    let state = state.inner().clone();
+    blocking(move || read::read(&state.store, &session, &agreement, &ask, &shell::ssh())).await
 }
 
 // ============================================================ blocks
@@ -3345,24 +3440,50 @@ pub async fn git_log(
     .await
 }
 
+/// A press on what was drawn of a project that is no longer the open one.
+pub(crate) fn another_project() -> CommandError {
+    CommandError::new(
+        "another_project",
+        "Another project was opened since this was shown, so nothing was done. Refresh and read it again.",
+    )
+}
+
+/// The open project's repository, where it is still the one whose status was drawn. The open project
+/// is the process's, and another window can have moved it to one with a file of the same name.
+fn drawn_repo(git: &git_service::GitService, project: &Path, drawn: &Path) -> Result<PathBuf> {
+    match git.repo_root(project) {
+        Some(repo) if repo == drawn => Ok(repo),
+        Some(_) => Err(another_project()),
+        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    }
+}
+
 #[tauri::command]
-pub async fn git_stage(state: State<'_, Arc<AppState>>, paths: Vec<String>) -> Result<()> {
+pub async fn git_stage(
+    state: State<'_, Arc<AppState>>,
+    drawn: PathBuf,
+    paths: Vec<String>,
+) -> Result<()> {
     let git = state.git.clone();
     let root = state.project_root();
-    blocking(move || match git.repo_root(&root) {
-        Some(repo) => git.stage(&repo, &paths).map_err(CommandError::from),
-        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    blocking(move || {
+        let repo = drawn_repo(&git, &root, &drawn)?;
+        git.stage(&repo, &paths).map_err(CommandError::from)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn git_unstage(state: State<'_, Arc<AppState>>, paths: Vec<String>) -> Result<()> {
+pub async fn git_unstage(
+    state: State<'_, Arc<AppState>>,
+    drawn: PathBuf,
+    paths: Vec<String>,
+) -> Result<()> {
     let git = state.git.clone();
     let root = state.project_root();
-    blocking(move || match git.repo_root(&root) {
-        Some(repo) => git.unstage(&repo, &paths).map_err(CommandError::from),
-        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    blocking(move || {
+        let repo = drawn_repo(&git, &root, &drawn)?;
+        git.unstage(&repo, &paths).map_err(CommandError::from)
     })
     .await
 }
@@ -5297,7 +5418,7 @@ pub(crate) fn may_be_here(host: &str) -> bool {
 }
 
 /// A typed line as the person's aliases make it, for a pane's builder.
-fn aliases_in_a_line() -> block_engine::ExpandAliases {
+pub(crate) fn aliases_in_a_line() -> block_engine::ExpandAliases {
     Arc::new(|line| crate::aliases_snapshot().expand_command_line(line).expanded)
 }
 
@@ -7209,16 +7330,14 @@ pub fn add_acp_agent(
         ));
     }
 
-    {
-        let arbiter = state.arbiter();
-        state.agents.write().add_acp_agent(spec, arbiter);
-    }
-
     let _changing = state.secret_address.changing();
     let mut config = state.profiles.read().clone();
     config.profiles.retain(|p| p.id != profile.id);
     config.profiles.push(profile);
+    // Before it is registered, so a refused save leaves no agent behind (#1042).
     crate::secret_address::put_in_force(state, config)?;
+    let arbiter = state.arbiter();
+    state.agents.write().add_acp_agent(spec, arbiter);
     Ok(runtime_id)
 }
 
@@ -7268,7 +7387,7 @@ fn added_acp_agent(
         args,
         env: Default::default(),
         secrets_from_env: Vec::new(),
-        secret_address: None,
+        secret_addresses: Vec::new(),
         keep_on_quit: false,
         model: None,
         permission_mode: None,
@@ -7380,11 +7499,12 @@ pub async fn add_local_model(
             api_key,
             api_key_env,
         )?;
+        // Before it is registered, so a refused save leaves no endpoint behind (#1042).
+        crate::secret_address::put_in_force(state, added.config)?;
         state
             .agents
             .write()
             .add_saved_endpoint(&added.saved, added.api_key);
-        crate::secret_address::put_in_force(state, added.config)?;
         added.saved.id
     };
 
@@ -7491,9 +7611,28 @@ fn slug(name: &str) -> String {
     }
 }
 
+/// What a window showed when the person changed it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShownProfiles {
+    pub profiles: Vec<AgentProfile>,
+    pub default_profile: Option<String>,
+}
+
 #[tauri::command]
 pub fn agents_save_profiles(
     state: State<'_, Arc<AppState>>,
+    was: ShownProfiles,
+    profiles: Vec<AgentProfile>,
+    default_profile: Option<String>,
+) -> Result<String> {
+    save_profiles(&state, &was, profiles, default_profile)
+}
+
+/// `agents_save_profiles`'s body. The window sends the whole list, so one that has not heard of a
+/// change yet is refused (#1042): its list would undo it.
+pub fn save_profiles(
+    state: &AppState,
+    was: &ShownProfiles,
     profiles: Vec<AgentProfile>,
     default_profile: Option<String>,
 ) -> Result<String> {
@@ -7501,14 +7640,17 @@ pub fn agents_save_profiles(
     // only what it edits. Asking the live config for a copy of itself with new
     // profiles is what stops a profile save from erasing everything else in the file.
     for profile in &profiles {
-        crate::holds::refuse_profile(&state, profile)?;
+        crate::holds::refuse_profile(state, profile)?;
     }
     let _changing = state.secret_address.changing();
-    let config = state
-        .profiles
-        .read()
-        .replacing_profiles(profiles, default_profile);
-    let path = crate::secret_address::put_in_force(&state, config)?;
+    let config = {
+        let live = state.profiles.read();
+        if live.profiles != was.profiles || live.default_profile != was.default_profile {
+            return Err(crate::secret_address::profiles_changed());
+        }
+        live.replacing_profiles(profiles, default_profile)
+    };
+    let path = crate::secret_address::put_in_force(state, config)?;
     Ok(path.display().to_string())
 }
 
@@ -10097,10 +10239,17 @@ pub fn execution_identity(profile: &AgentProfile) -> String {
         profile.env,
         secrets,
     ]);
-    // Added only where there is one, so a Thread recorded before #916 still resumes.
-    let facts = match &profile.secret_address {
-        Some(route) => serde_json::json!([facts, route]),
-        None => facts,
+    // Added only where there is one, so a Thread recorded before #916 still resumes, and one after
+    // the other, so one recorded with a single route before #1028 does.
+    let facts = match profile.secret_addresses.is_empty() {
+        true => facts,
+        false => {
+            let routes = profile
+                .secret_addresses
+                .iter()
+                .map(|r| serde_json::json!(r));
+            std::iter::once(facts).chain(routes).collect()
+        }
     };
     Sha256::digest(facts.to_string().as_bytes())
         .iter()
@@ -13730,17 +13879,15 @@ pub struct WrittenFile {
 #[tauri::command]
 pub async fn fs_write_text(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     path: String,
     expected: String,
     text: String,
 ) -> Result<WrittenFile> {
     let root = state.project_root();
     let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || {
-        save_project_text(&files.open_files, path, &expected, &text, &root, &worktrees)
-    })
-    .await
+    let files = state.open_files_of(window.label());
+    blocking(move || save_project_text(&files, path, &expected, &text, &root, &worktrees)).await
 }
 
 /// All of [`fs_write_text`] but the state lookup: the write, and the watch baseline that
@@ -13761,7 +13908,13 @@ pub fn save_project_text(
     project_root: &Path,
     thread_worktrees: &[PathBuf],
 ) -> Result<WrittenFile> {
+    // Two windows can have one file open. Without this both could compare with the same version
+    // before either wrote, and the second would replace the first unseen.
+    // shortcut: one lock for every file, until saves are frequent enough to wait for each other.
+    static SAVING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let saving = SAVING.lock();
     let written = write_project_text(requested, expected, text, project_root, thread_worktrees)?;
+    drop(saving);
     files.note_written(Path::new(&written.path), text);
     Ok(written)
 }
@@ -13924,14 +14077,14 @@ fn lsp_refused(why: String) -> CommandError {
 #[tauri::command]
 pub async fn fs_watch_open(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     path: String,
     expected: String,
 ) -> Result<crate::open_files::WatchedFile> {
     let root = state.project_root();
     let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || watch_project_file(&files.open_files, path, &expected, &root, &worktrees))
-        .await
+    let files = state.open_files_of(window.label());
+    blocking(move || watch_project_file(&files, path, &expected, &root, &worktrees)).await
 }
 
 /// All of [`fs_watch_open`] but the state lookup, so a test drives what the command runs
@@ -13954,23 +14107,26 @@ pub fn watch_project_file(
 /// same way as one whose watch was established — and a caller that believed otherwise
 /// should be able to find out rather than be told nothing.
 #[tauri::command]
-pub async fn fs_watch_close(state: State<'_, Arc<AppState>>, path: String) -> Result<bool> {
-    let root = state.project_root();
-    let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || forget_project_file(&files.open_files, path, &root, &worktrees)).await
+pub async fn fs_watch_close(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+) -> Result<bool> {
+    let files = state.open_files_of(window.label());
+    blocking(move || Ok(forget_file(&files, &path))).await
 }
 
 /// All of [`fs_watch_close`] but the state lookup, so a test drives what the command runs
 /// rather than a second copy of it.
-pub fn forget_project_file(
-    files: &crate::open_files::OpenFiles,
-    requested: String,
-    project_root: &Path,
-    thread_worktrees: &[PathBuf],
-) -> Result<bool> {
-    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
-    Ok(files.forget(&target))
+///
+/// Not confined to the open project, which can be another one by now: refusing would leave the
+/// watch standing for good. It reads nothing and answers only about a watch this window made.
+pub fn forget_file(files: &crate::open_files::OpenFiles, requested: &str) -> bool {
+    let requested = Path::new(requested);
+    files.forget(requested)
+        || requested
+            .canonicalize()
+            .is_ok_and(|target| files.forget(&target))
 }
 
 /// All of [`fs_write_text`] but the state lookup, so a test drives what the command
@@ -14812,6 +14968,7 @@ fn setting_changed(window: &tauri::WebviewWindow, key: &str, empties_paste_histo
 /// is not here: anything that can call this is the window already.
 const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::state::CTL_KEY, "ctl_set"),
+    (crate::ctl::teams::KEY, "agent_teams_set"),
     (crate::state::TRIGGERS_KEY, "triggers_save"),
     (crate::state::RETENTION_KEY, "history_set_retention"),
     (crate::hotkey::HOTKEY_KEY, "hotkey_set"),
@@ -14948,6 +15105,26 @@ pub async fn ctl_set(
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await
+}
+
+/// Let Claude Code open its agent teams' members as splits, or stop (#1027).
+///
+/// On writes the two programs before the row says so, and off takes the stand-in away first: a
+/// pane opened meanwhile runs `claude` as if the setting were off.
+#[tauri::command]
+pub async fn agent_teams_set(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<crate::ctl::CtlStatus> {
+    let state = Arc::clone(&state);
+    blocking(move || set_agent_teams(&state, enabled)).await
+}
+
+/// [`agent_teams_set`] without a window, for the tests.
+pub fn set_agent_teams(state: &Arc<AppState>, enabled: bool) -> Result<crate::ctl::CtlStatus> {
+    crate::ctl::stand_in::switch(&state.store, enabled)
+        .map_err(|e| CommandError::new("agent_teams", e))?;
+    Ok(crate::ctl::status(state))
 }
 
 /// The person attaching a pane's screen from its menu, for one `tervin ctl read-screen`
@@ -20625,6 +20802,30 @@ mod tests {
     /// `Block` has its size at `output.total_bytes`, so every listener that read `output_total`
     /// got nothing, and no finished card was ever drawn from the store.
     #[test]
+    fn a_stage_drawn_from_one_project_is_refused_once_another_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = git_service::GitService::new();
+        let [here, there] = ["here", "there"].map(|name| {
+            let at = dir.path().join(name);
+            std::fs::create_dir_all(at.join("sub")).unwrap();
+            let made = std::process::Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(&at)
+                .status();
+            made.is_ok_and(|made| made.success()).then_some(at)
+        });
+        // No Git on this machine.
+        let (Some(here), Some(there)) = (here, there) else {
+            return;
+        };
+        let drawn = PathBuf::from(git.status(&git.repo_root(&here).unwrap()).unwrap().root);
+
+        assert_eq!(drawn_repo(&git, &here.join("sub"), &drawn).unwrap(), drawn);
+        let refused = drawn_repo(&git, &there, &drawn).unwrap_err();
+        assert_eq!(refused.code, "another_project");
+    }
+
+    #[test]
     fn a_block_event_carries_the_summary_the_window_reads() {
         let mut emits = 0;
         for source in [include_str!("commands.rs"), include_str!("agent_blocks.rs")] {
@@ -23214,6 +23415,7 @@ mod tests {
             "terminalDockOpen",
             "workflowRuns",
             "clipboardAllowedHosts",
+            "clipboardReadHosts",
             "disclosure.prompt_text",
         ] {
             write_setting(&store, key, "true").unwrap_or_else(|e| panic!("{key}: {e:?}"));

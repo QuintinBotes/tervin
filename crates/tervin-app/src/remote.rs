@@ -33,6 +33,7 @@ use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
 
 pub mod picture;
+pub mod read;
 pub mod sessions;
 pub mod shell;
 
@@ -1796,18 +1797,17 @@ pub fn preview(
 }
 
 /// What `ssh -G` says it would use for `alias`: a read of the person's config that opens no
-/// connection. `None` where it does not answer.
+/// connection. `None` where it does not answer. Asked with the options and a command, as a real
+/// connection has them, because a `Match sessiontype exec` can name another machine for those.
 fn resolve(alias: &str, ssh: &Ssh) -> Option<String> {
-    let program = tervin_core::binaries::locate("ssh").path()?.to_path_buf();
-    let mut resolve = Command::new(program);
-    resolve
+    let real = ssh.command(alias, &["sh", "-s"]).ok()?;
+    let resolved = Command::new(real.get_program())
         .env_clear()
         .envs(ssh_env(std::env::vars_os()))
-        .arg("-G");
-    if let Some(config) = &ssh.config {
-        resolve.arg("-F").arg(config);
-    }
-    let resolved = resolve.arg(alias).output().ok()?;
+        .arg("-G")
+        .args(real.get_args())
+        .output()
+        .ok()?;
     Some(String::from_utf8_lossy(&resolved.stdout).into_owned())
 }
 

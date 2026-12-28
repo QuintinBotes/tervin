@@ -32,6 +32,7 @@ pub mod checkpoints;
 pub mod circuit_breaker;
 pub mod clarify;
 pub mod cli;
+pub mod clipboard_read;
 pub mod code_map;
 pub mod command_file;
 pub mod commands;
@@ -43,6 +44,7 @@ pub mod containers;
 pub mod crash;
 pub mod ctl;
 pub mod deletions;
+pub mod dictation;
 pub mod disclosure;
 pub mod dock_icon;
 pub mod drive;
@@ -149,6 +151,7 @@ pub mod warden;
 pub mod web_links;
 mod web_page;
 pub mod window;
+pub mod window_files;
 pub mod work;
 
 use parking_lot::RwLock;
@@ -1270,6 +1273,7 @@ pub fn run() -> anyhow::Result<()> {
         // its own. Which chord is taken, and what pressing it does, is decided entirely
         // in `hotkey.rs` — none of this plugin's commands are granted to the webview.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .on_page_load(|webview, _| dictation::left(webview.label()))
         // The red button. Registered on the builder rather than on the window, because
         // this has to be in force before the first frame — a close request answered by
         // the default is the process ending, and there is no second chance to intercept
@@ -1278,11 +1282,20 @@ pub fn run() -> anyhow::Result<()> {
         .on_window_event(|window, event| {
             sleepy_mode::window_event(window, event);
             hand_over::window_event(window.label(), event);
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
+                dictation::left(window.label());
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 window
                     .state::<Arc<state::AppState>>()
                     .language_servers
                     .left(window.label());
+                let state = window.state::<Arc<state::AppState>>();
+                state.open_files.lock().remove(window.label());
+                state.window_files.window_closed(window.label());
             }
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
@@ -1308,7 +1321,7 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 // A later workspace window the person closed: only its own panes end (#330).
                 window::CloseIntent::LetItClose if window::is_workspace(window.label()) => {
-                    if window::waits_for_a_move(window) {
+                    if window::waits_for_a_move(window) || quit::asks_to_close(window) {
                         api.prevent_close();
                         return;
                     }
@@ -1504,7 +1517,11 @@ pub fn run() -> anyhow::Result<()> {
                 // Dropped rather than logged when the window is gone, for the config
                 // watcher's reason: the only failure this can have is that there is
                 // nothing left to tell.
-                let _ = open_files_handle.emit(open_files::CHANGED_EVENT, event);
+                let _ = open_files_handle.emit_to(
+                    event.window.clone(),
+                    open_files::CHANGED_EVENT,
+                    event,
+                );
             });
 
             // After the project is known and the window is there: a fire's Threads are drawn in it.
@@ -1540,13 +1557,21 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write_not_run,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
+            far_shell::far_shell_complete,
+            far_shell::far_shell_fill,
             runs_in::pane_runs_in,
             hand_over::dropped_image,
             hand_over::pane_image_offer,
             hand_over::pane_image_copy,
+            dictation::dictation_start,
+            dictation::dictation_open,
+            dictation::dictation_stop,
+            dictation::dictation_type,
+            dictation::dictation_languages,
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
+            clipboard_read::clipboard_read_answer,
             past_notices::notices_past,
             past_notices::notice_open,
             past_notices::notice_mutes,
@@ -1585,6 +1610,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::remote_shell_reconnect,
             commands::remote_shell_end,
             commands::remote_shell_forget,
+            commands::remote_read_sheet,
+            commands::remote_read_agree,
+            commands::remote_read,
             // blocks
             commands::blocks_query,
             commands::block_get,
@@ -1946,6 +1974,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::fs_write_text,
             commands::fs_watch_open,
             commands::fs_watch_close,
+            window_files::window_files,
             commands::fs_create,
             commands::fs_rename,
             commands::fs_trash,
@@ -1971,6 +2000,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::settings_merge,
             commands::ctl_status,
             commands::ctl_set,
+            commands::agent_teams_set,
             commands::ctl_attach_screen,
             commands::ctl_take_screen_back,
             commands::ctl_watched_screen,
@@ -2061,6 +2091,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::terminal_profile_launch_spec,
             commands::ssh_probe,
             hosts::host_copy_plan,
+            hosts::host_copy_folder,
             hosts::tailscale_machines,
             commands::ssh_key_status,
             commands::ssh_forward_start,

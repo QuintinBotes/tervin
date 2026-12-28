@@ -401,7 +401,8 @@ describe("Typed letters and a real shell behind a real ssh", () => {
     await command(term, "stty -echo; printf 'Password: '; cat");
     const seen = watched();
     for (const ch of "\rhunter2") term.input(ch);
-    await waitFor(() => expect(held(term)).toContain("Password:"), { timeout: 10_000 });
+    // The question itself, and not the command that prints it.
+    await waitFor(() => expect(line(term)).toMatch(/^\w*Password:/), { timeout: 10_000 });
     for (const ch of "hunter2") term.input(ch);
     await wait(2 * ONE_WAY + 400);
     expect(seen.join("")).toBe("");

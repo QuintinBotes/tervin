@@ -19,6 +19,117 @@ marked superseded. Each entry below says what a person who used one of them does
 - In Agents you can make one running Thread the assistant. It sees which agents run and what each waits on, and can propose a
   message, a split or a stop. You answer every proposal. There is no assistant until you choose one.
 
+### A password typed in a tmux tab stays out of tmux's log
+
+- tmux keeps what it is sent in its message log, so a password typed at `sudo` in a tmux tab could be read there afterwards. On this
+  Mac it no longer goes there (#1046). If tmux does not take it, Tervin says so and does not send it again.
+- Still in that log: what you type before the question appears, all you type in a tmux on a host, and a password asked behind an
+  `ssh` or a container in the pane, or with a star for each letter.
+
+### zsh in a pane uses your own history and your own folder
+
+- On a Mac, zsh in a pane kept its history in a file of Tervin's, unless your `.zshrc` names one. Ctrl-R and the up arrow did
+  not know what you ran in other terminals. It now uses the file they use. What Tervin's file holds is not deleted: it is
+  `shell/zdotdir/.zsh_history` in Tervin's folder in Application Support (#1045).
+- If your config asks for a shorter history in Tervin alone, take that out: it would now shorten the one file.
+- Where your `.zshenv` or `.zprofile` sets `ZDOTDIR`, your `.zshrc` there was not read in a pane. It is now.
+
+### `tervin attach` shows tabs and splits
+
+- `tervin attach`, in Terminal.app or over `ssh`, now draws your kept terminals in the tabs and splits Tervin last saved. It used to
+  only list them; `tervin attach --list` does that now, and `tervin attach <id>` is as it was.
+- Switch, make and close tabs and splits, and leave, with a prefix key: `--prefix`, or Settings, Shell, or your `tmux.conf`'s, or Ctrl-B.
+- Tervin's window does not show a tab or split made there, and there is no scrollback or mouse. macOS only (#1031).
+
+### Completions from the shell on the other machine
+
+- In a pane where you pressed "Show its commands as cards" for a shell inside `ssh`, a container or another shell,
+  ⌘E now lists what that shell itself completes. The menu says the choices come from there. Choosing one types the rest of the word
+  and presses no Return.
+- The line you are shown before that press is longer for it, about 4,100 characters instead of 1,450. It still works in that shell
+  only, until it ends, and creates no file there.
+- A completion that takes over three seconds there is stopped, and it says so. Nothing is asked with the cursor inside a word, or for a line
+  that holds a backquote, `(` or `${`. bash before 5.1 and other shells still cannot take the line.
+- Not yet: a pane of a tmux session Tervin attached to, where another client can change the line unseen; descriptions beside the names; and the settings "On Tab" and "while typing", which leave that shell's own Tab as it is.
+
+### Stage all stages only what is listed
+
+- A changed file called `*.txt` no longer brings every other `.txt` file with it, for Stage all and Unstage all. A deleted
+  file no longer brings the folder that took its name, and unstaging a rename unstages both names.
+- If another window has opened another project since the list was drawn, the press is refused and says so (#1041).
+
+### Read files, Git and text on a host
+
+- With a shell that stays on a host in focus, press "Read files on" that host in the Files column. Tervin shows every script it
+  can send there, and after you agree the column shows that machine's folder, what changed in Git, and a search.
+- Read only, one connection for each press, and nothing is installed or stored: what comes back is in memory until the pane goes.
+- Long files, large folders and large answers are cut off, and it says so. If the connection drops, nothing half-read is shown.
+- Git status on this Mac no longer misreads a changed file whose name starts with a space, or with `R` or `C`, digits and a
+  space. "Stage all" could name another file.
+- It needs Git 2.15 or newer there, and says so. A repository with a split index is not read, because Git writes to it at every read.
+- The machine a sheet names is now the one a command goes to, also where your ssh config has a `Match sessiontype`.
+- Not yet: Review itself, a plain `ssh` pane, a Task on a host, and that project's `.tervin/`. No host other than this Mac over
+  loopback has been tried.
+
+### Tabs inside a split, and columns that scroll
+
+- One split can hold several panes, with small tabs of its own: "New tab in this split" in a pane's menu or the command
+  palette. Two more rows there put a pane in the next split's tabs and take it out. None has a key until you give it one.
+- "Arrange panes: columns that scroll" gives every pane of a row the same width and lets the row scroll sideways.
+- A pane out of sight that waits on you is marked in the row above, with a glyph, and in words at its end.
+- Switching broadcast on leaves out panes you cannot see, and names them.
+- Closing a pane that has tabs beside it goes to the next of those.
+
+### An agent's conversation beside a terminal
+
+- A Thread can sit in a pane of its own: "Open in a split" in its menu, in the Threads column or on Agents, or in the command
+  palette. Read it as it streams, write to it, answer its approvals and stop it there. The pane moves, floats, docks and comes
+  back after a restart as any other does.
+- Closing the pane does not stop the agent, and a question about closing its tab says so.
+- A message typed while another one was being sent is no longer emptied with it.
+- `tervin ctl list-panes` calls such a pane a `thread`. A layout in `.tervin/` opens one as a terminal.
+
+### A file beside a terminal
+
+- A file can sit in a pane of its own: "Open in a split" in the file panel, the file list's menu, the menu of a file link in
+  a terminal, or the command palette. It is the same viewer and editor, and the pane moves, floats, docks and comes back after a
+  restart as any other does.
+- One file open twice in a window is one text. A save that would overwrite somebody else's change now asks what to do.
+- Tervin asks before a quit, a log out or a closed window would lose unsaved text, and names the files. It used to lose it.
+- `tervin ctl list-panes` says of each pane whether it is a `terminal` or a `file`. Nothing can be typed into a file pane from
+  outside, and a layout in `.tervin/` opens one as a terminal.
+
+### A Ghostty theme colours the whole terminal
+
+- A Ghostty theme, from your Ghostty config or imported as a palette, now also sets the terminal's background, text and cursor.
+  If you already use one, your terminal looks different from now on: like Ghostty. Pick another palette, or empty
+  Background in the palette's editor, for Tervin's own background again.
+- Only panes change. Text and marks that would be too close to the background to read are drawn lighter or darker.
+
+### A program can ask for the clipboard
+
+- When a program in a pane asks to read the clipboard (OSC 52), as an editor does to paste, Tervin now asks you each time. It names
+  the pane, the machine and the size, and hands nothing over without your yes. Before, it always refused.
+- It refuses at once while the window is not in front, and in a pane without shell integration. A program on another machine may not ask until you let its host, in the
+  row that says it was refused; Settings, Tervin Rules lists those hosts. That is apart from who may write the clipboard.
+- A question goes after 30 seconds, or when the command ends. After you refuse, that pane cannot ask again for a minute.
+
+### Quitting asks only when something runs
+
+- With only idle terminals open, Tervin quits at once. They go on, as before, unless you switched that off.
+- It still asks when a command or an agent runs, and when it cannot tell: a pane without shell integration, on another
+  machine, in tmux, or one it lost sight of. A script that starts no program of its own, in a kept terminal no window has
+  shown since Tervin started, is not seen. "Quit and End Terminals" is in that question; Settings, Shell ends idle ones.
+- It now also asks, and names them, when a file, a notebook or a spec has changes you have not saved. Before, those were lost.
+
+### Dictation on this Mac
+
+- Turn it on in Settings, Appearance, Dictation. ⇧⌘M, or Dictate in the composer, opens the microphone; press again to stop.
+  The words wait in the composer or at the pane's prompt. Nothing is sent and no Return is typed. Escape throws them away.
+- "Microphone on" stands at the top of the window while it is. It closes by itself after two minutes, at a password question and when you go elsewhere.
+- macOS recognises the speech on this Mac. A language it can only do by sending the sound to Apple is refused.
+- Once macOS lets Tervin use the microphone, programs in its panes can use it too. It does not work under `pnpm app`.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac
@@ -27,6 +138,50 @@ marked superseded. Each entry below says what a person who used one of them does
 - It never holds a path, a header, a token or any contents. It is kept in memory only, the newest 200 of each kind.
 - Where Tervin asked `git`, `ssh`, `gh` or another program, the row says so. What those programs, agents and shells
   send by themselves is not in it, and the group says that too.
+
+### Copy a whole folder from a host
+
+- Connections, Copy files: "Folder from" brings a folder with everything in it. Tervin first asks the host for the names,
+  shows them all, and refuses when two would become one file on this Mac, naming them.
+- Links are refused unless you choose to leave them out. It goes into a new folder, so nothing here is replaced.
+
+### Several secrets for an agent, each for one site
+
+- Settings, Agents, "Secrets by a local address" takes up to eight on a profile, each for its own site and for reading only. The one
+  you had stays. Adding another does not ask you to paste the first again.
+- Each row says what it was last used for since Tervin opened, with Forget and Remove.
+- An answer that holds any of the secrets Tervin holds is withheld from the agent.
+
+### Claude's agent teams as splits
+
+- Settings, Bridge, "Open Claude's agent teams as splits" lets the members of a Claude Code agent team open as Tervin's own splits,
+  beside the pane you started `claude` in. It is off until you turn it on, and needs external control on.
+- You approve each member's start once. At most four panes, and your keyboard stays where it is. Your own `tmux` works as before.
+- It was tested with a program that makes the calls Claude Code is known to make. No real team has been seen opening here yet.
+- Fixed with it: `split-pane` and `open-tab` no longer start an agent your default terminal profile runs, which waits for your press as at launch,
+  and `close-pane` no longer moves your keyboard into the pane that is left.
+
+### Command cards in tmux tabs
+
+- A tab or split you open in a tmux session on this Mac now has command cards: the command, its output, how it ended, how long
+  it took and where. So has the first window of a session you start here. It works for zsh and bash, and changes nothing in
+  your tmux settings.
+- A shell tmux already had is left alone. Its pane says it is not recording, and "Show its commands as cards" shows the one
+  line that sets it up. You press to send it.
+- Attach again and recording goes on. What ran in between is on the screen and not in the cards, and the next card says so.
+- fish and other shells, and a tmux on a host, have no cards in tmux tabs yet.
+
+### External control and agent profiles, made stricter
+
+- A line a tool submits is read with the aliases its pane has now, in zsh. Before, an alias you had changed in the pane was read as it was
+  when Tervin started, so a rule could answer for one line while another ran.
+- Where Tervin cannot know what a line runs, you are asked each time and told why, whatever a rule allows: a line that runs a shell
+  function, and **every line a tool submits in bash, fish, Nushell or PowerShell**, which do not tell Tervin their names. A deny still denies.
+- A word of a message that spells one of Tervin's own hidden flags is only a word: `tervin ctl send-text … -- --tervin-daemon notes.txt`
+  started a daemon and deleted the file.
+- Saving an agent profile no longer writes over an edit of `agents.toml` that Tervin has not read yet, or a change made in another
+  window. Nothing is saved, Tervin says so and reads the profiles again. An edit saved in the same instant
+  as the profile can still be lost.
 
 ### Model endpoints
 
@@ -606,7 +761,10 @@ marked superseded. Each entry below says what a person who used one of them does
 - **Any program that runs as you may be able to reach the agent meanwhile**, and approve what it asks.
   `SECURITY.md` says why, and it is why this is off.
 - A resumed or forked Thread, a Task's, one in your own files and every other agent end with Tervin, as before.
-  So does a kept one whose record could not be stored whole. Do not update Tervin while one is kept.
+  So does a kept one whose record could not be stored whole.
+- **Updating Tervin keeps the agent** when the new Tervin is put where the old one was, which was tried with two builds and not
+  with an installed app. An older Tervin may only be able to stop it. One in another folder can do neither, and says which can.
+- A kept agent whose program was replaced meanwhile, by an update of Codex say, is no longer called one that could not be checked.
 
 ### Settings lists Muse's plugins too
 

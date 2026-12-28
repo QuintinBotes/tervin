@@ -12,6 +12,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../../lib/api";
 import {
+  drawsThread,
   describeError,
   tabDisplayTitle,
   tabFullTitle,
@@ -186,8 +187,7 @@ function agentOf(tab: Tab, s: WorkspaceState): SideTabRow["agent"] {
   const [first, ...rest] = Object.values(s.threads)
     .filter(
       (thread) =>
-        panes.some((id) => s.panes[id]?.threadId === thread.id) ||
-        (thread.windowPaneId != null && panes.includes(thread.windowPaneId)),
+        panes.some((id) => s.panes[id]?.threadId === thread.id || drawsThread(s, id, thread)),
     )
     .sort((a, b) => URGENCY.indexOf(deckGroup(a.state)) - URGENCY.indexOf(deckGroup(b.state)));
   return first

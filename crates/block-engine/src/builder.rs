@@ -9,11 +9,11 @@
 //! command boundaries by scraping prompts guesses wrong on multi-line prompts,
 //! right-hand prompts, and reflow, and a wrong boundary is worse than none.
 
-use crate::far::{self, Far, FarAnswer, FarMark, FarRefusal};
+use crate::far::{self, Far, FarAnswer, FarMark, FarOffered, FarRefusal};
 use crate::model::{
     Block, BlockOutput, BlockStatus, GitContext, DEFAULT_MAX_SPILL, MAX_INLINE_OUTPUT,
 };
-use crate::nested::{self, NestedEnvironment};
+use crate::nested::{self, NestedEnvironment, NestedKind};
 use crate::parse;
 use crate::trigger::{
     CompiledTriggers, Fired, ProjectRead, Trigger, TriggerScanner, TriggerSource,
@@ -79,13 +79,15 @@ pub enum BlockEvent {
     },
     /// A program asked to *read* the system clipboard via OSC 52.
     ///
-    /// Carried so the refusal can be shown rather than being silent. Tervin never
-    /// answers a clipboard read, and this event is the only thing that happens as a
-    /// result: there is deliberately no field here a consumer could reply with.
-    ClipboardReadRefused {
+    /// Nothing is answered here. The app asks the person, and hands nothing over without a
+    /// yes (#1025).
+    ClipboardReadRequested {
         pane_id: PaneId,
         host: String,
         selection: String,
+        /// The command it was asked under, read as the request was: the next one can begin in
+        /// the same chunk, and must not get the answer.
+        block_id: Option<BlockId>,
     },
     /// An agent running inside the pane reported its own lifecycle.
     ///
@@ -416,6 +418,8 @@ pub struct BlockBuilder {
     clear_key: Option<String>,
     /// See [`BlockBuilder::line_taken`].
     taken: Option<String>,
+    /// See [`BlockBuilder::names`].
+    names: Option<std::sync::Arc<str>>,
     cleared: u64,
     cwd: String,
     /// Whether the shell has reported `cwd` since its last prompt began.
@@ -434,6 +438,8 @@ pub struct BlockBuilder {
     /// The command that led to it, once it was set up, and the redraws counted for that command.
     /// It is still running, and ends when this pane's own shell says so.
     outer: Option<(InFlight, u64)>,
+    /// What the next Block is told of what was missed before it.
+    next_note: Option<String>,
     /// Something was written to the pane after the last Return.
     typed: bool,
     /// True while a full-screen program owns the screen.
@@ -536,6 +542,7 @@ impl BlockBuilder {
             may_be_inside: false,
             clear_key: None,
             taken: None,
+            names: None,
             cleared: 0,
             cwd,
             told_cwd: false,
@@ -548,6 +555,7 @@ impl BlockBuilder {
             current: None,
             far: None,
             outer: None,
+            next_note: None,
             typed: false,
             alternate_screen: false,
             alt_screen_bytes: 0,
@@ -602,6 +610,57 @@ impl BlockBuilder {
         }
     }
 
+    /// The pane holds a shell that was running before Tervin saw it, in `inside`: a tmux. Its
+    /// `shell` is what that names, if a shell, and the rest is [`Far::found`]'s.
+    ///
+    /// Said at once and not on the next output: that no mark came with its screen was observed.
+    pub fn set_found_inside(
+        &mut self,
+        inside: &str,
+        shell: Option<String>,
+        line: &[u8],
+        reading: bool,
+    ) {
+        let env = NestedEnvironment {
+            kind: NestedKind::Subshell,
+            target: None,
+            shell,
+        };
+        let command = inside.to_string();
+        self.far = Some(Far::new(env.clone(), command.clone(), false).found(line, reading));
+        self.integration = PaneIntegration::Unreported { env, command };
+    }
+
+    pub fn integration(&self) -> &PaneIntegration {
+        &self.integration
+    }
+
+    /// The next Block carries `note`.
+    pub fn note_next(&mut self, note: impl Into<String>) {
+        self.next_note = Some(note.into());
+    }
+
+    /// Nothing more of this pane will be seen, though it may run on. An open Block closes with no
+    /// status and no duration, and with `note`.
+    pub fn lose_sight(&mut self, note: &str) -> Vec<BlockEvent> {
+        let open = self.current.as_mut().into_iter();
+        for flight in open.chain(self.outer.as_mut().map(|(flight, _)| flight)) {
+            let before = flight.block.note.take();
+            flight.block.note = Some(match before {
+                Some(before) => format!("{before} {note}"),
+                None => note.to_string(),
+            });
+        }
+        // The command's own end was not seen, even where it was `exit`.
+        let mut events = self.on_session_end(None);
+        for event in &mut events {
+            if let BlockEvent::Finished(block) | BlockEvent::FarFinished(block) = event {
+                block.duration_ms = None;
+            }
+        }
+        events
+    }
+
     /// `data` is about to be written to the pane, by whoever.
     pub fn written(&mut self, data: &[u8]) {
         self.typed = far::typed_after(self.typed, data);
@@ -652,6 +711,34 @@ impl BlockBuilder {
             Some(far) => far.answer(token),
             None => FarAnswer::Gone,
         }
+    }
+
+    /// The key that asks a set-up shell what completes its line is about to be sent (#1033).
+    pub fn ask_far(&mut self) -> Result<(), FarRefusal> {
+        self.far.as_mut().ok_or(FarRefusal::NotSetUp)?.ask()
+    }
+
+    /// It was not sent.
+    pub fn far_not_asked(&mut self) {
+        if let Some(far) = &mut self.far {
+            far.not_asked();
+        }
+    }
+
+    /// What that shell answered, or `None` while it has not.
+    pub fn far_offered(&self) -> Result<Option<&FarOffered>, FarRefusal> {
+        self.far
+            .as_ref()
+            .ok_or(FarRefusal::NotSetUp)?
+            .offered_names()
+    }
+
+    /// Whether `rest` is the rest of a word it offered for the line as it stands.
+    pub fn may_fill_far(&self, rest: &str) -> Result<(), FarRefusal> {
+        self.far
+            .as_ref()
+            .ok_or(FarRefusal::NotSetUp)?
+            .may_fill(rest)
     }
 
     /// [`Self::consume`], and the prompt marks in `chunk` that it believed of a set-up shell, as
@@ -809,6 +896,12 @@ impl BlockBuilder {
         self.taken.as_deref()
     }
 
+    /// The aliases and functions the pane's own shell last said it has, as its whole signed
+    /// `7373;aliases=` mark (#1043). `None` where it never said.
+    pub fn names(&self) -> Option<std::sync::Arc<str>> {
+        self.names.clone()
+    }
+
     /// A Return is about to be written to the pane, by whoever. See [`Self::standing`].
     ///
     /// shortcut: one typed ahead, before the prompt that reads it is drawn, is not counted;
@@ -857,6 +950,12 @@ impl BlockBuilder {
         outer.or(self.current.as_ref()).map(|f| f.block.id.clone())
     }
 
+    /// The command that runs now, as the innermost shell that reports one names it. Unlike
+    /// [`Self::open_block_id`], never the one that led to a shell which has the prompt.
+    pub fn command_id(&self) -> Option<BlockId> {
+        self.current.as_ref().map(|f| f.block.id.clone())
+    }
+
     /// Consume one coalesced chunk of terminal output.
     pub fn consume(&mut self, chunk: &PtyChunk) -> Vec<BlockEvent> {
         self.consume_with_marks(chunk).1
@@ -870,6 +969,10 @@ impl BlockBuilder {
         // will be governed by. Mid-chunk transitions are handled by the offsets
         // below.
         self.alternate_screen = chunk.alternate_screen;
+        let mut said = chunk.signed_marks.iter().rev();
+        if let Some(names) = said.find(|mark| mark.starts_with("7373;aliases=")) {
+            self.names = Some(names.as_str().into());
+        }
         // Where what the shell inside this pane's own printed begins.
         let mut far_from = 0;
 
@@ -1021,7 +1124,11 @@ impl BlockBuilder {
             }
             FarMark::Executed => self.start_far(events),
             FarMark::Finished(exit_code) => self.finish_command(exit_code, events),
-            FarMark::PromptEnd | FarMark::Command(_) | FarMark::Again(_) => {}
+            FarMark::PromptEnd
+            | FarMark::Command(_)
+            | FarMark::Again(_)
+            | FarMark::Asks
+            | FarMark::Offered(_) => {}
         }
         true
     }
@@ -1316,11 +1423,9 @@ impl BlockBuilder {
             }
 
             ShellSignal::ClipboardReadRequested { selection } => {
-                // No reply is prepared here or anywhere else. The event exists so the
-                // refusal reaches a person; the program is left unanswered, which is
-                // what OSC 52 reads get and what they will keep getting.
-                events.push(BlockEvent::ClipboardReadRefused {
+                events.push(BlockEvent::ClipboardReadRequested {
                     pane_id: self.pane_id.clone(),
+                    block_id: self.command_id(),
                     host: self.host().to_string(),
                     selection: selection.clone(),
                 });
@@ -1471,6 +1576,7 @@ impl BlockBuilder {
         block.project = self.project.clone();
         block.git = self.git.clone();
         block.thread_id = self.thread_id.clone();
+        block.note = self.next_note.take();
 
         // This Block's output starts here, and so does the only line numbering a hit
         // can be reported against — see [`TriggerScanner::restart_lines`].
@@ -2426,14 +2532,40 @@ mod tests {
     }
 
     #[test]
-    fn a_clipboard_read_is_reported_as_refused_rather_than_dropped() {
+    fn a_clipboard_read_is_the_command_s_that_asked_and_not_the_next_one_s() {
+        let (mut b, pane) = builder();
+        let run = |name: &str| format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64(name));
+        let all = format!(
+            "{}\x1b]52;c;?\x07\x1b]133;D;0\x07\x1b]133;A\x07{}",
+            run("first"),
+            run("second")
+        );
+        let events = b.consume(&chunk(&pane, all.as_bytes()));
+        let started: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::Started(block) => Some(block.id.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(started.len(), 2);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardReadRequested { block_id, .. }
+                if block_id.as_ref() == Some(&started[0])
+        )));
+        assert_eq!(b.command_id().as_ref(), Some(&started[1]));
+    }
+
+    #[test]
+    fn a_clipboard_read_is_reported_rather_than_dropped() {
         let (mut b, pane) = builder();
         let events = b.consume(&chunk(&pane, b"\x1b]52;c;?\x07"));
 
-        // Reported, so someone can be told why the program is waiting…
+        // Reported, so a person can be asked…
         assert!(events.iter().any(|e| matches!(
             e,
-            BlockEvent::ClipboardReadRefused { pane_id, selection, .. }
+            BlockEvent::ClipboardReadRequested { pane_id, selection, .. }
                 if pane_id == &pane && selection == "c"
         )));
         // …and never turned into a write, which is the shape that would put the local

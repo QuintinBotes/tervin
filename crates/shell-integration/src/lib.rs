@@ -265,12 +265,21 @@ pub struct IntegrationStatus {
     pub mechanism: InstallMechanism,
 }
 
+/// Have `path` hold `body`, so an upgraded Tervin ships an upgraded hook. Written only where it
+/// does not already: a shell of another pane may be reading it now, and half of a startup file
+/// would leave the secret for that person's own files to find.
+pub(crate) fn keep_written(path: &Path, body: &str) -> std::io::Result<()> {
+    if fs::read_to_string(path).is_ok_and(|now| now == body) {
+        return Ok(());
+    }
+    fs::write(path, body)
+}
+
 /// Write the script for `shell` into `dir`, returning its path.
 pub fn write_script(shell: Shell, dir: &Path) -> Result<PathBuf> {
     fs::create_dir_all(dir).map_err(io_err(dir))?;
     let path = dir.join(shell.script_name());
-    // Rewrite unconditionally so an upgraded Tervin ships an upgraded hook.
-    fs::write(&path, shell.script()).map_err(io_err(&path))?;
+    keep_written(&path, shell.script()).map_err(io_err(&path))?;
     Ok(path)
 }
 

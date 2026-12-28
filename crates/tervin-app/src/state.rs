@@ -137,6 +137,17 @@ pub struct ColorSchemeState {
     /// Panes that enabled mode 2031. A report sent to a pane that never asked would
     /// appear as stray characters on its command line.
     pub subscribers: std::collections::HashSet<PaneId>,
+    /// The panes of each window drawn with a palette of their own, whose background can be the
+    /// other way round (#1025). Whole per window, as `pane_places` is.
+    pub own: HashMap<String, HashMap<PaneId, terminal_core::ColorScheme>>,
+}
+
+impl ColorSchemeState {
+    /// What a program in `pane` is told.
+    pub fn of(&self, pane: &PaneId) -> terminal_core::ColorScheme {
+        let own = self.own.values().find_map(|panes| panes.get(pane));
+        own.copied().unwrap_or(self.scheme)
+    }
 }
 
 impl Default for ColorSchemeState {
@@ -146,6 +157,7 @@ impl Default for ColorSchemeState {
             // default, and guessing light would misreport for one frame at startup.
             scheme: terminal_core::ColorScheme::Dark,
             subscribers: std::collections::HashSet::new(),
+            own: HashMap::new(),
         }
     }
 }
@@ -850,7 +862,7 @@ const NOT_INHERITED_PREFIXES: [&str; 2] = ["npm_", "PNPM_"];
 /// is the set of variables the child would have inherited had the PTY been opened in
 /// this process, travelling over a socket in Tervin's own `0700` directory to reach the
 /// process that now opens it instead.
-fn app_environment() -> Vec<(String, String)> {
+pub(crate) fn app_environment() -> Vec<(String, String)> {
     std::env::vars_os()
         // A name or value that is not UTF-8 is left out rather than mangled. It crosses
         // as JSON, and a lossy conversion would hand the child a value this process does
@@ -987,6 +999,14 @@ impl Terminals {
         match self {
             Self::InProcess { notice, .. } => notice.clone(),
             Self::Daemon(_) => None,
+        }
+    }
+
+    /// The programs of the panes that end with this process.
+    pub fn children_here(&self) -> Vec<crate::peer::PaneChild> {
+        match self {
+            Self::InProcess { registry, .. } => children_of(registry),
+            Self::Daemon(daemon) => children_of(&daemon.here),
         }
     }
 
@@ -1214,6 +1234,9 @@ pub struct AppState {
     /// registry may not be here at all. See [`Terminals`].
     pub terminals: Terminals,
     pub panes: RwLock<HashMap<PaneId, PaneState>>,
+    /// What records the panes of the person's own tmux: see [`crate::tmux_cc::cards::Recording`]
+    /// for why they are not among [`Self::panes`].
+    pub tmux_panes: RwLock<HashMap<PaneId, crate::tmux_cc::cards::Recording>>,
     /// Panes reading input they do not echo — a `sudo` prompt, `ssh`, `read -s`.
     ///
     /// Reported by the pty's own termios watcher; see `terminal_core::PtyEvent`. A set
@@ -1344,6 +1367,9 @@ pub struct AppState {
     /// [`crate::config_watch`] when the file changes under a running Tervin — but only
     /// ever by a file that parsed. A failed reload leaves this exactly as it was.
     pub profiles: RwLock<ProfileConfig>,
+    /// Set where a save found the file saying something else (#1042), so that the watcher reads it
+    /// again though its time and size are the ones it has read.
+    pub profiles_again: std::sync::atomic::AtomicBool,
     /// The terminal profiles in force.
     ///
     /// The same arrangement as `profiles` above and for the same reasons — loaded from
@@ -1389,7 +1415,12 @@ pub struct AppState {
     /// Deliberately narrow, and the narrowness is the decision: see
     /// [`crate::open_files`], which opens with why this is not the file watching the
     /// explorer refuses to do.
-    pub open_files: crate::open_files::OpenFiles,
+    ///
+    /// One set for each window, by label: the same file open in two is two baselines, and closing
+    /// it in one must not stop the other from hearing of a change.
+    pub open_files: Mutex<HashMap<String, Arc<crate::open_files::OpenFiles>>>,
+    /// What each window says it holds in files. See [`crate::window_files`].
+    pub window_files: crate::window_files::AllFiles,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
@@ -1412,6 +1443,8 @@ pub struct AppState {
     /// Held here because the answer comes from the UI's theme while the question arrives
     /// on the PTY pump, and the two never meet otherwise.
     pub color_scheme: Mutex<ColorSchemeState>,
+    /// Programs asking to read the clipboard (#1025).
+    pub clipboard_reads: crate::clipboard_read::Reads,
     /// Commands agents ran, being turned into Blocks.
     pub agent_blocks: crate::agent_blocks::AgentBlocks,
     /// Background work this session: index walks and retention prunes.
@@ -1647,7 +1680,7 @@ impl AppState {
             ),
         }
 
-        let (profiles, profile_error) = ProfileConfig::load();
+        let (mut profiles, profile_error) = ProfileConfig::load();
         if let Some(err) = profile_error {
             notices.push(err);
         }
@@ -1655,8 +1688,9 @@ impl AppState {
         // there, not even a link whose target is missing: that is the person's file on a
         // disk that is not mounted, and `load` has said it cannot be read (#532).
         if ProfileConfig::path().symlink_metadata().is_err() {
-            if let Err(e) = profiles.save() {
-                notices.push(format!("Could not write the agent profile file: {e}"));
+            match profiles.save() {
+                Ok(_) => profiles = profiles.as_written(),
+                Err(e) => notices.push(format!("Could not write the agent profile file: {e}")),
             }
         }
 
@@ -1778,6 +1812,7 @@ impl AppState {
             recorder: Arc::new(Recorder::new(Arc::clone(&store))?),
             terminals: terminals(&store),
             panes: RwLock::new(HashMap::new()),
+            tmux_panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashMap::new()),
             pane_order: Mutex::new(()),
             program_banners: Mutex::new(HashMap::new()),
@@ -1827,6 +1862,7 @@ impl AppState {
             discovery: crate::providers::DiscoveryCache::default(),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
+            profiles_again: std::sync::atomic::AtomicBool::new(false),
             terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
             handoff_snapshots,
@@ -1834,13 +1870,15 @@ impl AppState {
             placing: RwLock::new(HashMap::new()),
             starting: RwLock::default(),
             unseen: Mutex::default(),
-            open_files: crate::open_files::OpenFiles::new(),
+            open_files: Mutex::new(HashMap::new()),
+            window_files: crate::window_files::AllFiles::default(),
             spill_dir,
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
             pane_agents: crate::pane_agents::PaneAgents::new(),
             agent_pause: Default::default(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
+            clipboard_reads: Default::default(),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
             tasks,
             completions: Arc::new(CompletionCache::new()),
@@ -2016,6 +2054,7 @@ impl AppState {
             self.screens
                 .watches
                 .end(pane_id.as_str(), crate::ctl::screen_wait::End::SecureInput);
+            crate::dictation::reads_password(pane_id);
             return began;
         }
         let ended = self.secure_input.write().remove(pane_id).is_some();
@@ -2467,15 +2506,7 @@ impl AppState {
         if self.moves.keep_typed(pane_id, data) {
             return Ok(());
         }
-        // Before the write, so that the prompt or command it brings is seen after it.
-        let runs =
-            data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
-        if let Some(pane) = self.panes.write().get_mut(pane_id) {
-            if runs {
-                pane.builder.return_written();
-            }
-            pane.builder.written(data);
-        }
+        let runs = self.note_written(pane_id, data);
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);
         }
@@ -2485,6 +2516,45 @@ impl AppState {
             self.agent_pause.given_a_line(pane_id);
         }
         Ok(self.terminals.write(pane_id, data)?)
+    }
+
+    /// Tell the pane's builder what is about to be written to it, and give back whether it runs a
+    /// line. Before the write, so that the prompt or command it brings is seen after it.
+    fn note_written(&self, pane_id: &PaneId, data: &[u8]) -> bool {
+        let runs =
+            data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
+        if let Some(pane) = self.panes.write().get_mut(pane_id) {
+            if runs {
+                pane.builder.return_written();
+            }
+            pane.builder.written(data);
+        }
+        if let Some(pane) = self.tmux_panes.write().get_mut(pane_id) {
+            if runs {
+                pane.builder.return_written();
+            }
+            pane.builder.written(data);
+        }
+        runs
+    }
+
+    /// [`Self::pane_write_now`], for a pane of the person's tmux, if it still stands as `front`
+    /// says. tmux checks that and types in one step, and what comes back says which it was.
+    pub fn tmux_write_if(
+        &self,
+        _order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        front: &crate::tmux_cc::cards::Front,
+        data: &[u8],
+    ) -> anyhow::Result<std::sync::mpsc::Receiver<bool>> {
+        if self.moves.is_held(pane_id) {
+            anyhow::bail!("This pane is moving to another window. Nothing was sent; try again.");
+        }
+        self.note_written(pane_id, data);
+        match self.tmux_cc.write_if(pane_id.as_str(), front, data) {
+            Some(result) => Ok(result?),
+            None => anyhow::bail!("This pane is not in a tmux session here any more."),
+        }
     }
 
     /// See [`AppState::pane_write`] for why the control-mode host is asked first.
@@ -2612,6 +2682,12 @@ impl AppState {
         })
     }
 
+    /// The files `window` has open and is watching.
+    pub fn open_files_of(&self, window: &str) -> Arc<crate::open_files::OpenFiles> {
+        let mut all = self.open_files.lock();
+        Arc::clone(all.entry(window.to_string()).or_default())
+    }
+
     pub fn ctl_pane_rows(&self) -> Vec<crate::ctl::PaneRow> {
         self.panes
             .read()
@@ -2633,6 +2709,7 @@ impl AppState {
                 clear_key: pane.builder.line_clearing().0.map(str::to_string),
                 cleared: pane.builder.line_clearing().1,
                 taken: pane.builder.line_taken().map(str::to_string),
+                names: pane.builder.names(),
             })
             .collect()
     }

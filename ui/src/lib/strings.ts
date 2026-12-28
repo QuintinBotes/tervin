@@ -89,6 +89,8 @@ export const STRINGS = {
   "app.tabClose.label": "Confirm closing a tab",
   "app.tabClose.running":
     "{n, plural, one {One command started in this tab and has not finished:} other {# commands started in this tab and have not finished:}}",
+  "app.tabClose.conversation":
+    "{n, plural, one {A pane here shows a conversation.} other {# panes here show a conversation.}} Closing one does not stop an agent, and removes no Thread.",
   "app.tabClose.endsInTmux":
     "tmux ends what runs in it. To leave it running, detach the session in Connections instead.",
   "tmux.new": "New session",
@@ -100,7 +102,7 @@ export const STRINGS = {
   "tmux.host.button": "tmux",
   "tmux.host.button.why": "List the tmux sessions on this host, to open one as tabs.",
   "tmux.host.why":
-    "Runs tmux list-sessions on {host} through ssh, once for each press. Nothing is started there.",
+    "Runs tmux list-sessions on {host} through ssh, once for each press. Nothing is started there. In a session you open, that tmux keeps what you type in its message log for a while, a password too.",
   "tmux.host.ask": "Ask {host}",
   "tmux.host.asking": "Asking…",
   "tmux.host.none": "tmux on {host} has no sessions.",
@@ -109,6 +111,8 @@ export const STRINGS = {
   "tmux.host.ours": "Kept by Tervin: open it from the Task's card or the shell's row",
   "tmux.host.live": "{session} on {host}, open as tabs",
   "tmux.host.lost": "Attach again from Connections, with the tmux button beside the host.",
+  "tmux.notTyped":
+    "Tervin cannot confirm that what you typed at a hidden prompt in {session} arrived: {reason}. It was not sent again, and what you typed right after it was not sent. Press Control-U to clear the line, then type it again.",
   "tmux.ended":
     "Tervin ended nothing in the session. If tmux still runs it, attach again from Connections.",
   // Spaces, and docked and floating panes (#930).
@@ -124,6 +128,12 @@ export const STRINGS = {
   "space.rename": "Name of this space",
   "space.waiting": "{n} waiting",
   "space.help": "Double-click to rename. Drop a tab here to move it to this space.",
+  "innerTabs.label": "Tabs in this split",
+  "innerTabs.columns": "Columns",
+  "innerTabs.new": "New tab in this split",
+  "innerTabs.toWaiting": "Go to a pane here that is waiting on you",
+  "innerTabs.none": "This pane has no tabs beside it in its split.",
+  "innerTabs.noNeighbour": "There is no other split in this tab to join.",
   "space.none": "There is one space. New space makes another.",
   "space.taken": "There is a space named “{name}” already.",
   "space.tmux": "tmux arranges this tab, so a pane cannot leave it. Move the whole tab to the space.",
@@ -161,6 +171,7 @@ export const STRINGS = {
   "tmux.shared": "size shared",
   "tmux.shared.why":
     "Another client shows this window too, and tmux makes it no larger there than it is drawn here. Detach the session here to let go of it.",
+  "tmux.unobserved": "tmux runs this pane, and anything else attached to it can start a command there.",
   "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",
@@ -251,6 +262,12 @@ export const STRINGS = {
   "broadcast.addTab": "Broadcast also to {at}, “{tab}”: {panes}",
   "broadcast.added.one": "{names} was added to the broadcast: what you type in any member reaches it too.",
   "broadcast.added.many": "{names} were added to the broadcast: what you type in any member reaches them too.",
+  "broadcast.leftOut.files":
+    "{n, plural, one {1 pane showing a file was left out} other {# panes showing a file were left out}}: {names}.",
+  "broadcast.leftOut.talks":
+    "{n, plural, one {1 pane showing a conversation was left out} other {# panes showing a conversation were left out}}: {names}.",
+  "broadcast.leftOut.unseen":
+    "{n, plural, one {1 pane out of sight was left out} other {# panes out of sight were left out}}: {names}.",
   "broadcast.otherTabs": "For a pane in another tab, search the palette for “Broadcast also to”.",
   "settings.label.tabCycle": "Ctrl+Tab",
   "settings.tabCycle.recent": "Last used",
@@ -273,7 +290,7 @@ export const STRINGS = {
   "farshell.title": "Show what the shell in here runs as cards",
   "farshell.sends": "Tervin types this line, all of it as you see it, and one Return into the shell inside",
   "farshell.changes":
-    "It changes that shell until the shell ends, and creates no file there. It works in bash 5.1 or later and in zsh.",
+    "It changes that shell until the shell ends, and creates no file there. It works in bash 5.1 or later and in zsh. The second half binds a key there, which Tervin presses only when you open completions.",
   "farshell.history.bash": "bash is told to drop the line from its history.",
   "farshell.history.zsh":
     "zsh keeps the line in its history, which it may save to its history file there, unless HIST_IGNORE_SPACE is set.",
@@ -286,6 +303,13 @@ export const STRINGS = {
   "farshell.close": "Close",
   "farshell.waiting": "Sent. Waiting up to {n} seconds for the shell to answer.",
   "farshell.seeing": "cards from the shell in here",
+  "farshell.asking": "Asking the shell inside `{command}`…",
+  "farshell.completes":
+    "The shell inside `{command}` offered these, on its machine. Tervin cannot check them. Asking sent it one key and typed nothing.",
+  "farshell.none": "The shell inside `{command}` offered nothing for this line.",
+  "farshell.cut": "There are more than Tervin reads, so some are missing.",
+  "farshell.left":
+    "{n, plural, one {# name needs quoting and is} other {# names need quoting and are}} not listed. That shell's own Tab can type it.",
   "farshell.reports":
     "The cards in this pane are what the shell inside `{command}` reports. Tervin cannot check it.",
   "pane.zoomed": "zoomed, {n, plural, one {# other pane} other {# other panes}} hidden",
@@ -641,6 +665,25 @@ export const STRINGS = {
   "app.remote.noHost":
     "No other host was reported for this pane. An ssh that a script or a shell inside this one started is not seen, so it counts as this machine.",
 
+  "clipboardRead.ask":
+    "A program in {at}, on {where}, asks to read the clipboard: {bytes, plural, one {# byte} other {# bytes}} of text. Handed over, the program has all of it.",
+  "clipboardRead.offer":
+    "A program in {at} asked to read the clipboard and was refused: it is on {where}, which may not ask. If you let it ask, you still answer each time.",
+  "clipboardRead.refuse": "Refuse",
+  "clipboardRead.handOver": "Hand over",
+  "clipboardRead.keepRefusing": "Keep refusing",
+  "clipboardRead.mayAsk": "Let that host ask",
+  "clipboardRead.refused": "A program in {at} asked to read the clipboard. Nothing was handed over: {why}",
+  "clipboardRead.why.not-in-front": "this window was not in front.",
+  "clipboardRead.why.no-place-to-ask": "Tervin cannot ask about a pane that tmux holds or the quick terminal.",
+  "clipboardRead.why.unknown-host": "it is on a machine Tervin cannot name.",
+  "clipboardRead.why.no-command": "its shell does not tell Tervin which command asked.",
+  "clipboardRead.why.bad-request": "it named a clipboard that does not exist.",
+  "clipboardRead.why.no-text": "the clipboard holds no text.",
+  "clipboardRead.why.too-large": "the text is larger than 256 KB.",
+  "clipboardRead.why.timed-out": "nobody answered within 30 seconds.",
+  "clipboardRead.why.program-gone": "the program ended.",
+  "clipboardRead.why.clipboard-changed": "the clipboard changed after the question.",
   "app.notice.noPaneToClose": "No pane is focused, so there is none to close.",
   "app.notice.noTabToClose": "No tab is open, so there is none to close.",
   "app.notice.nothingToReopen": "Nothing was closed in the last minute, so there is nothing to reopen.",
@@ -1660,6 +1703,7 @@ export const STRINGS = {
   "agents.group.finished": "Finished",
   "agents.flagged": "Flagged because {reason}",
   "agents.openTerminal": "Open in terminal",
+  "agents.openPane": "Open its pane",
   "agents.answerTerminal": "Answer in terminal",
   "agents.open": "Open",
   "agents.stop": "Stop",
@@ -1849,6 +1893,7 @@ export const STRINGS = {
   "threads.kebab.cleanup": "Clean up worktree",
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
+  "threads.kebab.split": "Open in a split",
   "threads.kebab.resume": "Resume",
   "threads.kept.back":
     "{n, plural, one {# agent} other {# agents}} went on while Tervin was closed. What {n, plural, one {it} other {they}} asked meanwhile was not answered, and is asked now.",
@@ -2212,6 +2257,18 @@ export const STRINGS = {
   "windowMove.pane.to": "Move pane to {window}",
   "windowMove.window": "window {n}",
   "windowMove.window.in": "window {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "That window has its own unsaved text of {path}. Save or discard one of the two first.",
+  "windowMove.typedSince":
+    "Text typed in {path} while it moved is kept in this window. Open the file here to see it.",
+  "windowMove.sending":
+    "A message to this Thread is on its way or held, and this window is what sends it. Move the pane once it has gone.",
+  "windowMove.typedThere":
+    "That window has a message of its own to this Thread that is not sent. Send or clear one of the two first.",
+  "windowMove.attached":
+    "Something is attached to the next message of this conversation, and it cannot go along. Send it or take it off first.",
+  "windowMove.unsentKept":
+    "This window stays open: a message that is not sent is kept in it. Open its Thread here to see it.",
   "windowMove.nothing": "There is no terminal here to move.",
   "windowMove.only": "Nothing to move: this is the only tab here, so a new window would look the same as this one.",
   "windowMove.tmux":
@@ -2320,6 +2377,8 @@ export const STRINGS = {
   // named when it is switched on (spec 051, US9).
   "palette.broadcast.start": "Broadcast input to this tab's panes",
   "palette.broadcast.stop": "Stop broadcasting input",
+  "palette.threadInSplit": "Open in a split, {title}",
+  "palette.openInSplit": "Open in a split: {path}",
   "palette.broadcast.add": "Add this pane to the broadcast",
   "palette.group.new": "Group this tab…",
   "palette.group.join": "Move this tab to group: {group}",
@@ -2563,6 +2622,44 @@ export const STRINGS = {
     "This changes what is drawn and nothing else. The program did print the value, it is still recorded in History, and agents and scripts read it as before. A value is found by its shape, so a pattern can miss one. Approvals, agent Threads, Review and the file editor are not covered.",
   "cover.settings.patterns":
     "Your own patterns · one regular expression per line, kept as plain text, so write the shape of a value and not the value",
+  "dictation.off": "Dictation is off, so the microphone was not opened. Turn it on in Settings, Appearance, Dictation.",
+  "dictation.nowhere": "Dictate from the Terminal surface, in the composer or at a pane's prompt.",
+  "dictation.noPrompt":
+    "This pane is not at a prompt Tervin can see, and a program reads words as keys, so nothing was typed. Dictate in the composer, read it, then press Type.",
+  "dictation.password":
+    "This pane is reading something it does not show, such as a password. The microphone is off and nothing was typed.",
+  "dictation.gone": "There is nothing there to dictate into, so nothing was typed.",
+  "dictation.paneGone": "The pane you dictated into has ended. The microphone is off and the words were not kept.",
+  "dictation.limit": "The microphone closes after two minutes. Press again to go on.",
+  "dictation.microphone": "The microphone stopped by itself, as when a headset is taken off.",
+  "dictation.failed": "macOS stopped listening: {reason}",
+  "dictation.nothing": "No words were heard.",
+  "dictation.unheard": "This window could not hear the recogniser's answers, so the microphone was not opened.",
+  "dictation.stillOn": "Tervin could not close the microphone: {reason}. It closes by itself two minutes after it opened.",
+  "dictation.mark.asking": "Opening the microphone",
+  "dictation.mark.on": "Microphone on",
+  "dictation.mark.closing": "Microphone off, last words",
+  "dictation.mark.composer": "for the composer",
+  "dictation.mark.pane": "for this pane's prompt",
+  "dictation.mark.stop": "Stop",
+  "dictation.mark.discard": "Discard",
+  "dictation.mark.cancel": "Cancel",
+  "dictation.button": "Dictate",
+  "dictation.button.stop": "Stop dictating",
+  "dictation.settings": "Dictation",
+  "dictation.settings.hint":
+    "macOS turns your speech into text on this Mac. A language it can only recognise by sending the sound to Apple is refused. Tervin keeps no sound and downloads nothing.",
+  "dictation.settings.programs":
+    "macOS asks you twice the first time. Once it lets Tervin use the microphone, a program in a pane, an agent included, can use it too, and macOS does not ask again.",
+  "dictation.settings.switch": "Offer dictation",
+  "dictation.settings.switch.hint":
+    "A press opens the microphone, and a second press, Escape or two minutes closes it. The words wait in the composer or at the prompt and are not sent.",
+  "dictation.settings.language": "Dictation language",
+  "dictation.settings.language.why": "Only the languages macOS recognises on this Mac. Add one in System Settings, Keyboard, Dictation.",
+  "dictation.settings.own": "This Mac's language",
+  "dictation.settings.absent": "{language} (not on this Mac)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {One more language is} other {# more languages are}} left out, because macOS would send the sound to Apple.",
   "pane.mouse.keep": "Keep the mouse from programs here",
   "pane.mouse.give": "Let programs here use the mouse",
   "pane.mouse.kept": "Programs in this pane no longer get the mouse: a drag selects text.",
@@ -2638,11 +2735,32 @@ export const STRINGS = {
   "viewer.picture": "Picture",
   "viewer.bytes": " · {n} bytes",
   "viewer.back": "Back",
+  "viewer.split": "Open in a split",
+  "viewer.split.why": "Show this file in a pane beside the one in focus. An unsaved edit goes with it.",
+  "viewer.save.otherView":
+    "it is open twice here, and the language server works with the other one",
+  "threadPane.name": "Conversation",
+  "threadPane.reading": "Reading this Thread…",
+  "threadPane.missing":
+    "This Thread is not here. It was forgotten, it aged out of the history, or it was recorded by another copy of Tervin. The pane is kept: close it when you are done with it.",
+  "threadPane.unread": "This Thread could not be read: {reason}",
+  "threadPane.again": "Read it again",
+  "threadPane.deaf":
+    "This Thread takes no message now: its agent is not running. What you type is kept here, and nothing is sent.",
+  "threadPane.astray":
+    "This is addressed to “{title}”, and this pane sends only to its own Thread. Send it from the box under the terminals, or take the @name out.",
+  "threadPane.notTerminal": "This pane shows an agent's conversation, not a terminal. Focus a terminal first.",
+  "threadPane.noFind": "Find works in a terminal or a file, and this pane shows a conversation.",
+  "filePane.unsaved": "Unsaved",
+  "filePane.kept": "The unsaved text of {path} is kept in this window until Tervin quits. Open the file again to save it.",
+  "filePane.notTerminal": "This pane shows a file, not a terminal. Focus a terminal first.",
+  "filePane.noFind": "This file is not open in an editor, so there is nothing to search here.",
   "viewer.closeAll": "{n, plural, one {Close} other {Close all #}}",
   "viewer.tabs.label": "Files open in this panel",
   "viewer.tabs.close": "Close {name}",
 
   "viewer.changed.reloaded": "This file changed on disk and the panel reloaded it.",
+  "viewer.changed.goneClean": "This file is no longer on disk. This is what it held.",
   "viewer.changed.gone": "This file is no longer on disk. Your edit is still here.",
   "viewer.changed.conflict": "This file changed on disk while you were editing it.",
   "viewer.changed.counts":
@@ -3035,13 +3153,48 @@ export const STRINGS = {
   "host.here.git": "This is Git on this Mac. The focused pane is on {host}.",
   "host.here.review":
     "Review reads this Mac's checkout. Fetch a branch from {host} to review it here.",
+  // Files, Git and text read on a host (spec 057, slice 2).
+  "hostRead.open.files": "Read files on {host}",
+  "hostRead.open.git": "Read Git on {host}",
+  "hostRead.open.review": "Show what changed on {host}",
+  "hostRead.sheet": "Read on {host}",
+  "hostRead.sheet.asking": "Reading your ssh config…",
+  "hostRead.folder": "Folder there",
+  "hostRead.start": "Each script starts with",
+  "hostRead.agree": "Nothing was sent yet. By pressing Agree you let each press here send one of these to {host}, until Tervin closes.",
+  "hostRead.press": "Agree and read",
+  "hostRead.back": "Show this Mac",
+  "hostRead.files": "Files",
+  "hostRead.changes": "Changes",
+  "hostRead.search": "Search",
+  "hostRead.says": "What {host} answered at {at}. Nothing there is watched.",
+  "hostRead.asking": "Asking {host}…",
+  "hostRead.busy": "Tervin is still reading from {host}. Press again once it has its answer.",
+  "hostRead.again": "Read again",
+  "hostRead.readFolder": "Read the folder",
+  "hostRead.readStatus": "Read Git status",
+  "hostRead.emptyFolder": "This folder is empty.",
+  "hostRead.clean": "Git there reports no changed file.",
+  "hostRead.unopened": "not a file Tervin can read",
+  "hostRead.link": "link",
+  "hostRead.words": "Search {host}",
+  "hostRead.inText": "In text",
+  "hostRead.inNames": "In names",
+  "hostRead.none": "Nothing found on {host}, in the folder this shell was opened in.",
+  "hostRead.untrackedFolder": "Git there does not track this folder. Open it under Files.",
+  "hostRead.outside": "This file is outside {folder}, where this shell was opened, and Git there does not track it. Use the shell to read it.",
+  "hostRead.close": "Close",
+  "hostRead.emptyFile": "This file is empty.",
+  "hostRead.noDiff": "Git there reports no change in the text of this file.",
+  "hostRead.binary": "{path} is not text, so there are no lines to draw.",
+  "hostRead.unmerged": "{path} is in a merge conflict. Settle it in the shell there.",
   "host.link.localhost":
     "In this pane localhost is {host}, not this Mac, so nothing was opened. Forward the port in Connections.",
   "host.reconnect": "Reconnect",
   "host.reconnecting": "Connecting…",
   "keptShell.label": "Shells that stay on a host",
   "keptShell.hint":
-    "Kept by the host's own tmux, so they outlive the connection and Tervin. Nothing is reached until you press Reconnect or End.",
+    "Kept by the host's own tmux, so they outlive the connection and Tervin. Nothing is reached until you press Reconnect or End. That tmux keeps what you type in its message log for a while, a password too.",
   "connections.mosh": "Open with mosh",
   "tailscale.label": "Tailscale",
   "tailscale.hint": "Read with your own tailscale when you press, and not before. A machine opens over ssh, as any host does.",
@@ -3055,15 +3208,22 @@ export const STRINGS = {
   "tailscale.none": "Tailscale knows no other machine on your tailnet.",
   "tailscale.unreadable": "Not listed, because their name and address could not be read: {n}",
   "hostCopy.open": "Copy files",
-  "hostCopy.open.why": "Shows the scp command first. You press Return on it yourself.",
+  "hostCopy.open.why": "Shows the command first. You press Return on it yourself.",
   "hostCopy.sheet": "Copy files: {host}",
-  "hostCopy.from": "From {host}",
+  "hostCopy.from": "File from {host}",
+  "hostCopy.folder": "Folder from {host}",
   "hostCopy.to": "To {host}",
   "hostCopy.remote.from": "File on {host}, one at a time. Without a leading / it starts at your home there.",
+  "hostCopy.remote.folder": "Folder on {host}. Without a leading / it starts at your home there.",
+  "hostCopy.leaveOut": "Leave out links and other things that are not files or folders",
+  "hostCopy.asks": "Show the command asks {host} for the names in that folder. Nothing is copied yet.",
+  "hostCopy.asking": "Asking {host} for the names…",
+  "hostCopy.names": "{n, plural, one {One name} other {# names}} to copy",
+  "hostCopy.leftOut": "{n, plural, one {One name} other {# names}} left out",
   "hostCopy.remote.to": "Where it goes on {host}: a folder, or a new name. Empty is your home there.",
   "hostCopy.local.into": "Where on this Mac the new folder goes",
   "hostCopy.local.what": "File or folder on this Mac",
-  "hostCopy.name": "Name of the new folder the file goes into. Empty names it after the file and the host.",
+  "hostCopy.name": "Name of the new folder it goes into. Empty names it after what is copied and the host.",
   "hostCopy.pick.file": "Choose a file",
   "hostCopy.pick.folder": "Choose a folder",
   "hostCopy.show": "Show the command",
@@ -3100,6 +3260,14 @@ export const STRINGS = {
   "palette.placeholder.hex": "#rrggbb",
   "palette.title.terminalPalette": "Terminal palette",
   "palette.title.textAndCursor": "Text and cursor",
+  "palette.title.background": "Background",
+  "palette.background.label": "Behind everything in the terminal",
+  "palette.background.hint":
+    "Empty puts the terminal back on the window theme's background, text and cursor. Text too close to it to read is drawn lighter or darker.",
+  "palette.background.own":
+    "These are what programs draw themselves with, and what the terminal behind them is drawn on. Nothing outside the terminal changes.",
+  "palette.background.theme":
+    "These are what programs draw themselves with. The background behind them is the window theme's.",
 
   "settings.field.action": "Action",
   "settings.field.argument": "Argument",
@@ -3694,7 +3862,7 @@ export const STRINGS = {
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
   "settings.label.keepRunning": "Keep running when Tervin closes",
-  "settings.label.secretAddress": "A secret by a local address",
+  "settings.label.secretAddress": "Secrets by a local address",
   "settings.label.mcpFile": "MCP servers for ACP agents",
   "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
@@ -3716,6 +3884,7 @@ export const STRINGS = {
   "settings.lookAgain.found":
     "Looked again: {observed} found, {absent} not found, {unproven} could not be checked. {names}",
   "settings.label.externalControl": "External control",
+  "settings.label.agentTeams": "Open Claude's agent teams as splits",
   "settings.label.ctlMode": "Who external control answers",
   "settings.ctlMode.spawned": "Programs started in a Tervin pane",
   "settings.ctlMode.sameUser": "Any program running as you",
@@ -4073,6 +4242,10 @@ export const STRINGS = {
     "Defined before Roles were per project, so it is offered in every project and Tasks in any of them may hold it. Saving it here binds it to this one.",
   "settings.clipboard.hint":
     "A program in a pane can ask for the clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here: it would cover every pane and host at once. An always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration is remembered as this machine rather than itself.",
+  "settings.label.clipboardReadsFromPrograms": "Clipboard reads from programs",
+  "settings.clipboardReads.hint":
+    "Tervin asks each time, with the size and not the text. After a no, a pane cannot ask for a minute. A host may ask once you let it; its name is the far shell's own, and an ssh a script started is missed.",
+  "settings.clipboardReads.asks": "may ask",
   "settings.acpAgent.hint":
     "Any agent speaking the Agent Client Protocol gets a real permission gate here, because it asks Tervin before it acts. Give the command that starts it in ACP mode.",
   "settings.registry.read": "Read the ACP registry from cdn.agentclientprotocol.com",
@@ -4113,6 +4286,10 @@ export const STRINGS = {
     "Only a program started in a Tervin pane, checked on each request, new tab and run workflow included. This is a narrowing, not a boundary: a program running as you can still type into a pane.",
   "settings.ctlMode.sameUser.why":
     "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included. Only a sidecar and the programs it starts can act under its name.",
+  "settings.agentTeams.why":
+    "Off by default. On, claude started at a prompt in a new pane is told it runs inside tmux and is given Tervin's stand-in for it, so each member of an agent team opens as a split, at most four. You approve each member before it starts, once each, whatever your rules allow. Any other tmux call runs your own tmux. Claude Code opens panes only with agent teams on and teammateMode set to auto in its settings. While this is on, its images, notifications and copies are wrapped for tmux and may not reach Tervin. A shell on another machine or in a container is given none of it.",
+  "settings.agentTeams.needs":
+    "External control is off, so claude keeps its team in its own window until you turn it on.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":
@@ -4154,14 +4331,14 @@ export const STRINGS = {
   "settings.keepRunning.risk":
     "The risk: any program that runs as you may be able to reach the agent while Tervin is closed, and approve what it asks. Tervin's checks make that harder and do not prevent it.",
   "settings.keepRunning.limits":
-    "Tervin has not been seen to do this with a real Codex turn. Do not update Tervin, or open an older one, while an agent is kept: another build can stop it and cannot go on with it.",
+    "Tervin has not been seen to do this with a real Codex turn, or across an update of an installed app. A newer Tervin put where this one is goes on with the agent. One in another folder can neither go on with it nor stop it. Do not open an older one while an agent is kept: it may only be able to stop it, or not know that it is there.",
   "settings.keepRunning.switch": "Keep {name} running when Tervin closes",
   "settings.keepRunning.secret":
     "This profile uses a secret by a local address, and that address closes with Tervin.",
   "settings.keepRunning.none":
     "None of your agent profiles can be kept: only Codex, through its app-server, can.",
   "settings.secretAddress.hint":
-    "Lets an agent read from one site with a secret, without Tervin handing it the secret. Off until you set it up here.",
+    "Lets an agent read from a site with a secret, without Tervin handing it the secret. Each secret is for one site. Off until you set one up here.",
   "settings.secretAddress.route":
     "{profile} is given a stand-in as {name}, and an address on this Mac as {address_env}. Requests to that address go to {host}.",
   "settings.secretAddress.profile": "Agent profile",
@@ -4169,6 +4346,12 @@ export const STRINGS = {
   "settings.secretAddress.host": "Site it goes to",
   "settings.secretAddress.address": "Variable for the address",
   "settings.secretAddress.value": "The secret itself",
+  "settings.secretAddress.valueFor": "The secret itself, for {host}",
+  "settings.secretAddress.add": "Add a secret",
+  "settings.secretAddress.row": "{host}, for {profile}",
+  "settings.secretAddress.last": "Last used: {method} at {time} by {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "No answer yet",
+  "settings.secretAddress.unused": "Not used since Tervin opened.",
   "settings.secretAddress.allows":
     "Tervin will send the secret to {host} only, over HTTPS, as Authorization: Bearer, and only to read (GET and HEAD). Some sites change things on a read, and Tervin cannot tell.",
   "settings.secretAddress.hold": "Hold it until Tervin closes",
@@ -4177,7 +4360,7 @@ export const STRINGS = {
   "settings.secretAddress.forget": "Forget the secret",
   "settings.secretAddress.remove": "Remove",
   "settings.secretAddress.partial":
-    "Tervin passes a stand-in under this name. A copy of the value elsewhere may still be found, and an agent can misuse what the secret allows. Only a Thread you start in the composer or resume may use it. Changing the profile forgets the secret.",
+    "Tervin passes a stand-in under each name. A copy of the value elsewhere may still be found, and an agent can misuse what the secret allows. Only a Thread you start in the composer or resume may use it. Changing the profile forgets its secrets; adding another does not.",
   "settings.mcp.hint":
     "Tervin hands these to agents that speak ACP as a session starts. Claude Code and Codex read their own configuration and do their own sign-in. Nothing is asked or opened here until you press for it.",
   "settings.mcp.none": "There are no servers in {path}.",
@@ -4300,7 +4483,10 @@ export const STRINGS = {
   "settings.keepTerminals.next": "Applies at the next launch. Off, new terminals end with Tervin, and ones already kept stay until you stop them.",
   "settings.keepTerminals.needsRestore": "Reopen last session is off, so no pane would come back to them.",
   "settings.keepTerminals.none": "No terminal is being kept.",
-  "settings.keepTerminals.attach": "Any other terminal can show one: tervin attach.",
+  "settings.keepTerminals.attach": "Any other terminal can show them: tervin attach.",
+  "settings.label.attachPrefix": "Prefix key of tervin attach",
+  "settings.attachPrefix.hint":
+    "Such as ctrl+a. Empty, it is the one in your tmux.conf, and otherwise Ctrl-b. A key given with --prefix goes before both.",
   "settings.keepTerminals.unnamed": "Terminal",
   "settings.keepTerminals.tab": "tab {n}",
   "settings.keepTerminals.notShown": "not in this window",
@@ -5798,6 +5984,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.mcpServer.hint",
   "settings.knowledge.hint",
   "settings.clipboard.hint",
+  "settings.clipboardReads.hint",
+  "clipboardRead.ask",
+  "clipboardRead.offer",
   "settings.helpCompletion.hint",
   // Caveats: an answer on screen that must not read as more than it is. A claim by an
   // adapter rather than an observation, a list of what a session reported rather than of
@@ -5867,6 +6056,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "host.here.files",
   "host.here.git",
   "host.here.review",
+  "hostRead.agree",
+  "hostRead.says",
+  "hostRead.outside",
   "keptShell.agree",
   "keptShell.forget.why",
   "connections.title.connectTime",

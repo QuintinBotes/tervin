@@ -369,6 +369,44 @@ mod menu_bar_extra {
         );
     }
 
+    /// #1025: idle is only what a shell on this Mac said of itself.
+    #[test]
+    fn quitting_asks_about_a_pane_it_cannot_judge_and_an_unsaved_file_and_not_about_an_idle_one() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let running = || tervin_app::quit::running(&ws.state);
+        let says = |pane: &PaneId, bytes: &[u8]| {
+            let mut read = terminal_core::ChunkAssembler::believing_every_mark();
+            read.push(bytes);
+            let chunk = read.take(pane.clone(), false, false);
+            let mut panes = ws.state.panes.write();
+            panes.get_mut(pane).unwrap().builder.consume(&chunk);
+        };
+        let pane = ws.open_pane("idle");
+        says(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
+        assert_eq!(tervin_app::quit::question(&running()), None);
+
+        says(&pane, b"\x1b]7;file://build-7/srv\x07");
+        assert_eq!(running().unseen, 1, "a pane on another machine");
+
+        let mut panes = ws.state.panes.write();
+        panes.get_mut(&pane).unwrap().supervisor_lost = Some("gone".into());
+        drop(panes);
+        assert_eq!((running().unseen, running().lost), (0, 1));
+
+        ws.state.forget_pane(&pane);
+        ws.state.panes.write().remove(&pane);
+        assert_eq!(tervin_app::quit::question(&running()), None);
+        let held = tervin_app::window_files::WindowFiles {
+            unsaved: vec!["/work/shop/src/lib.rs".into()],
+            ..Default::default()
+        };
+        ws.state.window_files.told("main", held.clone());
+        ws.state.window_files.told("main-2", held);
+        assert_eq!(running().unsaved, ["src/lib.rs"]);
+        assert!(tervin_app::quit::question(&running()).is_some());
+    }
+
     /// The claim the exit criterion makes: what is waiting, what is running, and nothing
     /// else at all.
     ///

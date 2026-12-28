@@ -38,6 +38,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** Agent teams as splits, as a fresh profile answers it (#1027). */
+const agent_teams: api.CtlStatus["agent_teams"] = {
+  enabled: false,
+  level: { level: "partial", note: "No real team has been seen here." },
+};
+
 /**
  * `crates/tervin-app/`, from this file.
  *
@@ -223,7 +229,7 @@ beforeEach(() => {
     enabled: false,
     listening: false,
     socket: null,
-    mode: "spawned",
+    mode: "spawned", agent_teams,
   });
 });
 
@@ -574,7 +580,7 @@ describe("who external control answers (spec 040 Part A)", () => {
       enabled: true,
       listening: true,
       socket: "/tmp/ctl.sock",
-      mode: "same-user",
+      mode: "same-user", agent_teams,
     });
     const view = await section("bridge");
     const text = view.getByRole("group", { name: "Who external control answers" }).parentElement
@@ -589,7 +595,7 @@ describe("who external control answers (spec 040 Part A)", () => {
       enabled: false,
       listening: false,
       socket: null,
-      mode: "same-user",
+      mode: "same-user", agent_teams,
     });
     await act(async () => {
       fireEvent.click(modeOption(view, /^Any program running as you/));
@@ -619,7 +625,7 @@ describe("who external control answers (spec 040 Part A)", () => {
       enabled: true,
       listening: true,
       socket: "/tmp/ctl.sock",
-      mode: "same-user",
+      mode: "same-user", agent_teams,
     });
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
@@ -660,7 +666,7 @@ describe("external control, off by default and switched in Bridge", () => {
       enabled: true,
       listening: false,
       socket: null,
-      mode: "spawned",
+      mode: "spawned", agent_teams,
     });
 
     const view = await section("bridge");
@@ -735,7 +741,7 @@ describe("external control, off by default and switched in Bridge", () => {
       enabled,
       listening: enabled,
       socket: enabled ? "/Users/dev/Library/Application Support/tervin/sock/ctl.sock" : null,
-      mode: "spawned" as const,
+      mode: "spawned" as const, agent_teams,
     }));
 
     const view = await section("bridge");
@@ -754,6 +760,34 @@ describe("external control, off by default and switched in Bridge", () => {
     );
     expect(api.ctlSet).toHaveBeenLastCalledWith(false);
     expect(view.queryByTestId("ctl-socket")).toBeNull();
+  });
+});
+
+describe("agent teams as splits, off by default (#1027)", () => {
+  it("is_off_says_no_real_team_was_seen_and_draws_what_the_host_answers", async () => {
+    const view = await section("bridge");
+    const toggle = () => view.getByTestId("agent-teams-toggle");
+    const note = view.getByTestId("agent-teams-note").textContent ?? "";
+    expect(note).toContain("Off by default");
+    expect(note).toContain("You approve each member before it starts");
+    // The capability's own note, from the host and not from this file.
+    expect(note).toContain("No real team has been seen here.");
+    expect(view.queryByTestId("agent-teams-needs")).toBeNull();
+
+    const set = vi.spyOn(api, "agentTeamsSet").mockResolvedValue({
+      enabled: false,
+      listening: false,
+      socket: null,
+      mode: "spawned",
+      agent_teams: { ...agent_teams, enabled: true },
+    });
+    const press = toggle().querySelector("[role=switch]") ?? toggle();
+    await act(async () => {
+      fireEvent.click(press);
+    });
+    expect(set).toHaveBeenCalledWith(true);
+    // On, with nothing listening behind it, it would do nothing, and says so.
+    expect(view.getByTestId("agent-teams-needs").textContent).toContain("External control is off");
   });
 });
 
