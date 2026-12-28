@@ -5189,6 +5189,286 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.work.about":
     "Ciò che gli agenti hanno dichiarato in questo progetto, dalla cronologia degli agenti conservata su questo Mac. Una conversazione è contata una volta sola, per quante volte sia stata ripresa: un totale progressivo con il suo report più grande, e solo i report di un singolo turno vengono sommati. Una pull request è quella che GitHub ha dichiarato per ultima per il branch di un Task, ed è esclusa quando il Task ha girato su più di una.",
   "usage.work.reading": "Lettura di ciò che gli agenti hanno dichiarato…",
+  "usage.work.unread": "Non è stato possibile leggere ciò che gli agenti hanno dichiarato: {problem}",
+  "usage.work.none":
+    "Nessuna conversazione nella cronologia conservata su questo Mac si è potuta contare per questo progetto.",
+  "usage.work.tasks": "Task",
+  "usage.work.branches": "Branch",
+  "usage.work.pullRequests": "Pull request",
+  "usage.work.conversations": "Conversazioni",
+  "usage.work.notLinked": "Non collegato",
+  "usage.work.more": "{titles} e altri {n}",
+  "usage.work.all": "dichiarato da {n, plural, one {l'agente} other {tutte le # conversazioni}}",
+  "usage.work.some": "incompleto: {reported} di {n} conversazioni dichiarate",
+  "usage.work.partial":
+    "incompleto: {partial, plural, one {# conversazione} other {# conversazioni}} potrebbero aver usato più di quanto dichiarato",
+  "usage.work.somePartial":
+    "incompleto: {reported} di {n} conversazioni dichiarate, e {partial} di queste potrebbero aver usato di più",
+  "usage.work.unplaced":
+    "{n, plural, one {# Thread non è} other {# Thread non sono}} contati qui, perché {n, plural, one {il suo} other {il loro}} progetto non è stato registrato.",
+  "usage.work.shared":
+    "{n, plural, one {# conversazione} other {# conversazioni}} ha girato anche fuori da questo progetto, o dove il progetto non è stato registrato, e {n, plural, one {non è contata} other {non sono contate}} qui: ciò che è stato dichiarato non si può dividere.",
+  "usage.work.forked":
+    "{n, plural, one {# conversazione} other {# conversazioni}} contate qui {n, plural, one {ha avuto un fork} other {hanno avuto un fork}}, sono passate a una nuova sessione o sono proseguite da un Thread non più nella cronologia. Non si sa se il totale progressivo successivo includa quello precedente, quindi i due non si sommano: si conta solo il più grande, e la cifra è contrassegnata come incompleta.",
+  "usage.work.unreadable":
+    "{n, plural, one {# Thread salvato} other {# Thread salvati}} non si sono potuti leggere.",
+  "usage.work.unreadableLinks":
+    "{n, plural, one {# registro di Task o pull request} other {# registri di Task o pull request}} non si sono potuti leggere, quindi qui nulla è collegato a {n, plural, one {esso} other {essi}}.",
+  "usage.gates": "Risultati dei gate",
+  "usage.gates.all":
+    "{n, plural, one {L'unico run} other {Tutti i # run}} nel Ledger di questa macchina, per ciò che stava tra ciascuno e la sua esecuzione.",
+  "usage.gates.newest":
+    "I {n} run più recenti nel Ledger di questa macchina, per ciò che stava tra ciascuno e la sua esecuzione. Eventuali run più vecchi sono nella Cronologia.",
+  "usage.gates.count": "{count} di {n}",
+  "usage.gates.unknown":
+    "Una parola di gate che questa build non conosce è contata come illeggibile, mai come uno dei gate sopra.",
+  "usage.gates.reading": "Lettura del Ledger…",
+  "usage.board": "Sulla board di questo progetto",
+  "usage.board.about":
+    "Gli ultimi 30 giorni locali, oggi compreso finora. Una riga che non registra un progetto è contata a parte, quando che sia stata scritta, perché non si può collocare in uno.",
+  "usage.board.reading": "Lettura della board…",
+  "usage.board.unread": "Non è stato possibile leggere la board: {problem}",
+  "usage.verdicts": "Esiti dei verdetti",
+  "usage.verdicts.total":
+    "{n, plural, one {# verdetto} other {# verdetti}} registrati nella finestra. Sono decisioni ancora salvate: un Task rimandato e poi approvato è uno di ciascuno, e i verdetti di un Task eliminato se ne vanno con esso.",
+  "usage.verdicts.none": "Nessun verdetto registrato nella finestra.",
+  "usage.verdicts.approve": "Approva",
+  "usage.verdicts.sendBack": "Rimanda indietro",
+  "usage.verdicts.reject": "Rifiuta",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# verdetto su questa board non si è potuto leggere e non è} other {# verdetti su questa board non si sono potuti leggere e non sono}} in alcun esito.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# verdetto su un Task che non registra un progetto non è contato, quando che sia stato dato: non si può} other {# verdetti su Task che non registrano un progetto non sono contati, quando che siano stati dati: non si possono}} collocare in un progetto.",
+  "usage.waits": "Quanto hanno aspettato i gate",
+  "usage.waits.about":
+    "I gate di review della board, ciascuno nella finestra per quando è stato richiesto. La richiesta di permesso di un agente non è uno di questi.",
+  "usage.waits.median":
+    "Attesa mediana {wait}, su {answered} risposte di {requests, plural, one {# richiesta di gate} other {# richieste di gate}} fatte nella finestra.",
+  "usage.waits.noMedian":
+    "{requests, plural, one {# richiesta di gate} other {# richieste di gate}} fatte nella finestra, nessuna con un'attesa con risposta, quindi non c'è mediana.",
+  "usage.waits.none": "Nessun gate è stato richiesto nella finestra.",
+  "usage.waits.open": "{n, plural, one {# è} other {# sono}} ancora aperti.",
+  "usage.waits.negative":
+    "{n, plural, one {# ha avuto risposta prima di essere richiesto e non è} other {# hanno avuto risposta prima di essere richiesti e non sono}} in alcuna mediana.",
+  "usage.waits.unreadable":
+    "{n, plural, one {# gate su questa board} other {# gate su questa board}} non si sono potuti leggere.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# gate non registra un progetto e non è contato, quando che sia stato richiesto: non si può} other {# gate non registrano un progetto e non sono contati, quando che siano stati richiesti: non si possono}} collocare in un progetto.",
+  "verdicts.title": "Verdetti",
+  "verdicts.reading": "Lettura dei verdetti della board…",
+  "verdicts.none":
+    "Nessun verdetto è salvato per la board di questo progetto. Un verdetto si dà in Review, su un Task in attesa lì.",
+  "verdicts.noneListed": "Nessun verdetto sulla board di questo progetto si è potuto elencare.",
+  "verdicts.total":
+    "{n, plural, one {# verdetto} other {# verdetti}} sulla board di questo progetto, dal più recente.",
+  "verdicts.capped": "I {shown} più recenti di {n} verdetti sulla board di questo progetto.",
+  "verdicts.unreadable":
+    "{n, plural, one {# verdetto non si è potuto leggere e non è} other {# verdetti non si sono potuti leggere e non sono}} elencati.",
+  "verdicts.unscoped":
+    "{n, plural, one {# verdetto è su un Task che non registra un progetto e non è} other {# verdetti sono su Task che non registrano un progetto e non sono}} elencati.",
+  "verdicts.search": "Cerca verdetti",
+  "verdicts.search.placeholder": "Cerca per Task, esito, nota o chi",
+  "verdicts.matching": "{k} di {n} corrispondono",
+  "verdicts.noMatch": "Nessun verdetto corrisponde a questa ricerca.",
+  "verdicts.noMatch.capped": "Nessuno dei {shown} verdetti più recenti corrisponde a questa ricerca.",
+  "verdicts.outcome.approve": "Approvato",
+  "verdicts.outcome.sendBack": "Rimandato indietro",
+  "verdicts.outcome.reject": "Rifiutato",
+  "verdicts.who.person": "Tu",
+  "verdicts.note.none": "nessuna nota",
+  "verdicts.column.task": "Task",
+  "verdicts.column.outcome": "Verdetto",
+  "verdicts.column.note": "Nota",
+  "verdicts.column.who": "Di",
+  "verdicts.column.when": "Quando",
+  "usage.cycles": "Quanto hanno richiesto i Task",
+  "usage.cycles.about":
+    "Ogni Task dal suo primo passaggio in In corso al suo primo passaggio in Fatto, nella finestra per quando è stato fatto la prima volta.",
+  "usage.cycles.median":
+    "Mediana {time} dal primo avvio alla prima conclusione, su {n, plural, one {# Task} other {# Task}} conclusi per la prima volta nella finestra. Un Rimanda indietro non riavvia il cronometro.",
+  "usage.cycles.none": "Nessun Task è stato concluso per la prima volta nella finestra.",
+  "usage.cycles.noMedian":
+    "{n, plural, one {# Task è stato} other {# Task sono stati}} conclusi per la prima volta nella finestra, nessuno dopo essere stato avviato, quindi non c'è mediana.",
+  "usage.cycles.unstarted":
+    "{n, plural, one {# è stato concluso senza essere prima avviato e non ha} other {# sono stati conclusi senza essere prima avviati e non hanno}} un tempo.",
+  "usage.cycles.unreadable":
+    "{n, plural, one {# Task su questa board ha} other {# Task su questa board hanno}} un passaggio che non si è potuto leggere.",
+  "usage.cycles.unscoped":
+    "{n, plural, one {# Task non registra un progetto e non è contato: non si può} other {# Task non registrano un progetto e non sono contati: non si possono}} collocare in un progetto.",
+  "usage.routines": "Cosa hanno fatto le routine",
+  "usage.routines.about":
+    "Per la data in cui una routine è scattata o mancata. Quanto di ciò che ha avviato è trattenuto per te o è fallito si legge ora, e una richiesta non si conserva oltre un riavvio.",
+  "usage.routines.none": "Nessuna routine è scattata in questa finestra.",
+  "usage.routines.some":
+    "{n, plural, one {# routine} other {# routine}} sono scattate o hanno mancato una data in questa finestra.",
+  "usage.routines.count":
+    "{fired} scattate, {missed} mancate; {launched} avviati, di cui {held} trattenuti per te e {failed} falliti; {refused} rifiutati, {notStarted} non partiti",
+  "usage.routines.unfinished":
+    "{n, plural, one {# scatto non ha} other {# scatti non hanno}} una fine registrata e {n, plural, one {non è} other {non sono}} contati come scattati.",
+  "usage.routines.unread":
+    "{n, plural, one {# Thread avviato} other {# Thread avviati}} non si sono potuti leggere, quindi non si sa se {n, plural, one {sia trattenuto o fallito} other {siano trattenuti o falliti}}.",
+  "usage.notDrawn": "Non ancora disegnato",
+  "usage.notDrawn.days": "Costo e token al giorno",
+  "usage.notDrawn.days.why":
+    "Non ogni report di utilizzo salvato dice se i suoi conteggi sono un totale progressivo o di un turno, e un totale progressivo non dice a quanto fosse quando è iniziato un giorno, quindi questi report non si possono sommare in modo affidabile per giorno.",
+  "usage.notDrawn.waits": "Quanto hanno aspettato le richieste di permesso degli agenti",
+  "usage.notDrawn.waits.why":
+    "L'attesa di approvazione non è registrata: nessuna risposta è legata al momento in cui la sua richiesta è stata posta.",
+  "usage.notDrawn.where":
+    "Perché ciascuna non è calcolata, e cosa lo cambierebbe, è in specs/011-overview-insights/review-gate.md.",
+  "app.terminal": "Terminale",
+  "app.board": "Board",
+  "app.agents": "Agenti",
+  "app.review": "Review",
+  "app.history": "Cronologia",
+  "app.graph": "Graph",
+  "app.usage": "Utilizzo",
+  "app.diagnostics": "Diagnostica",
+  "app.settings": "Impostazioni",
+  "app.thisShellEnds": "Questa shell termina:",
+  "app.theseShellsEnd": "Queste shell terminano:",
+  "app.cancel": "Annulla",
+  "app.closePane": "Chiudi riquadro",
+  "app.replaceTab": "Sostituisci scheda",
+  "app.repository": "Repository",
+  "app.connections": "Connessioni",
+  "app.close": "Chiudi",
+  "app.finishedInAPaneYou": "{command} è finito ({status}) in un riquadro che non stai guardando",
+  "app.andMore": ", e altri {others}",
+  "app.changeSetsToReview": "{n, plural, one {# set di modifiche} other {# set di modifiche}} da rivedere",
+  "app.commandsStillRunningOldest": "{n} comandi ancora in esecuzione, il più vecchio: {masked}",
+  "app.stillRunning": "Ancora in esecuzione: {masked}",
+  "app.aPaneInThisTab": "Un riquadro in questa scheda è uscito",
+  "app.expandGroup": "Espandi gruppo",
+  "app.collapseGroup": "Comprimi gruppo",
+  "app.tabs": "· {members} schede",
+  "app.groupName": "Nome del gruppo",
+  "app.tabName": "Nome della scheda",
+  "app.colour": "Colore: {colour}",
+  "app.renamed": "{shown} · rinominata",
+  "app.named": "con nome",
+  "app.close2": "Chiudi {shown}",
+  "app.closeTab": "Chiudi scheda",
+  "app.ownsTheGridNotRecording": "possiede la griglia: non registra",
+  "app.notFormingRuns": "non forma run",
+  "app.recordingRunsNotDrawingThem": "registra i run, non li disegna",
+  "app.recordingEveryLine": "registra ogni riga",
+  "app.moreForAllOfThem": "altri {dropped} · {referenceChord} per tutti",
+  "app.moreInSettingsUnderKeyboard": "altri {dropped} nelle Impostazioni, in Tastiera",
+  "app.hide": "Nascondi",
+  "app.cacheRead": "lettura cache",
+  "app.cacheWrite": "scrittura cache",
+  "app.theProgramNamedSelectionNot":
+    "Il programma ha nominato la selezione “{selection}”, non gli appunti; macOS ha un solo blocco appunti, quindi consentirlo scrive lì.",
+  "app.aProgramOnAskedTo": "Un programma su {where} ha chiesto di scrivere {bytes} byte negli appunti.",
+  "app.alwaysAllowFrom": "Consenti sempre da {where}",
+  "app.deny": "Nega",
+  "app.allow": "Consenti",
+  "app.aShell": "una shell",
+  "app.thisPane": "questo riquadro",
+  "app.newTab": "Nuova scheda",
+  "app.newPane": "Nuovo riquadro",
+  "app.newWindow": "Nuova finestra",
+  "app.noTabToGoTo": "Nessuna scheda {arg} a cui andare; la barra ne ha {n}.",
+  "app.theTurnWasNotInterrupted": "Il turno non è stato interrotto, quindi è ancora in esecuzione: {reason}",
+  "app.openAProject": "Apri un progetto",
+  "app.noProject": "nessun progetto",
+  "approvalSheet.thisLineHoldsCharactersThat":
+    "Questa riga contiene caratteri che non disegnano nulla, quindi non è esattamente ciò che sembra: {unseenIn}.",
+  "approvalSheet.whoAsked": "Chi ha chiesto",
+  "approvalSheet.itReaches": "Arriva a",
+  "approvalSheet.stoppable": "Si può fermare",
+  "approvalSheet.afterwards": "Dopo",
+  "approvalSheet.tervinCannotUndoItYour":
+    "Tervin non può annullarlo. La tua risposta va nel registro di audit, in Impostazioni sotto Regole.",
+  "approvalSheet.workingDirectory": "Directory di lavoro",
+  "approvalSheet.host": "Host",
+  "approvalSheet.whateverYouChooseGoesTo":
+    "Qualunque cosa tu scelga va nel registro di audit come tua decisione, e le Impostazioni elencano ciò che non è riuscito a scrivere. Consentire questo consente questa esatta azione e nessun'altra: un sì a",
+  "approvalSheet.isNeverAYesTo": "non è mai un sì a",
+  "approvalSheet.tervinDidNotWorkThis":
+    "Tervin non l'ha ricavato: questa richiesta non è una riga di comando.",
+  "approvalSheet.tervinCouldNotTellThe":
+    "Tervin non ha potuto capirlo. La riga è fatta di sostituzioni, quindi dove punta si decide quando viene eseguita.",
+  "approvalSheet.nothingThisBuildCouldName": "Nulla che questa build potesse nominare nella riga.",
+  "approvalSheet.pathsOutsideTheCopyOf": "Percorsi fuori dalla copia del repo data a questo Thread.",
+  "approvalSheet.pathsInsideTheCopyOf": "Percorsi dentro la copia del repo data a questo Thread.",
+  "blocksPanel.running": "In esecuzione",
+  "blocksPanel.commands": "{n} comandi",
+  "blocksPanel.noBlocksMatchThisFilter":
+    "Nessun Block corrisponde a questo filtro. Cancella la casella di ricerca sopra, o disattiva i filtri accanto; uno qualsiasi di essi può tenere vuoto questo elenco.",
+  "blocksPanel.noBlocksYet": "Ancora nessun Block.",
+  "blocksPanel.newTabInTheCommand": "Nuova scheda nella palette dei comandi",
+  "blocksPanel.opensAShellAndEach":
+    "apre una shell, e ogni comando che vi esegui diventa un Block. Serve l'integrazione della shell: Impostazioni → Integrazione della shell mostra l'unica riga che aggiunge.",
+  "blocksPanel.failing": "{failed} falliti",
+  "blocksPanel.passed": "{passed} passati",
+  "blocksPanel.runByAnAgentNot": "Eseguito da un agente, non digitato in un riquadro",
+  "blocksPanel.agent": "agente",
+  "blocksPanel.portsMentionedInOutput": "Porte menzionate nell'output",
+  "blocksPanel.exit": "uscita {exitCode}",
+  "blocksPanel.removeBookmark": "Rimuovi segnalibro",
+  "blocksPanel.bookmark": "Aggiungi ai segnalibri",
+  "blocksPanel.bookmarked": "Nei segnalibri",
+  "blocksPanel.copyCommand": "Copia comando",
+  "blocksPanel.copyOutput": "Copia output",
+  "blocksPanel.typeThisCommandAtThe":
+    "Digita questo comando al prompt del riquadro con il focus, senza Return",
+  "blocksPanel.noPaneIsFocusedSo": "Nessun riquadro ha il focus, quindi non c'è dove mettere il comando.",
+  "blocksPanel.theFocusedPaneHasNo":
+    "Il riquadro con il focus non ha una shell raggiungibile da questa finestra, quindi non è stato digitato nulla.",
+  "blocksPanel.reRun": "Riesegui",
+  "blocksPanel.note": "Nota",
+  "blocksPanel.addANoteSearchableIn": "Aggiungi una nota. Cercabile nella Cronologia.",
+  "blocksPanel.line": "riga {first}",
+  "blocksPanel.linesTo": "righe da {first} a {last}",
+  "blocksPanel.line2": "Riga {n}",
+  "blocksPanel.clickALineNumberTo":
+    "Fai clic su un numero di riga per annotarla. Shift-clic su un secondo per coprire un intervallo.",
+  "blocksPanel.annotate": "Annota {describeRange}",
+  "blocksPanel.annotation": "Annotazione",
+  "blocksPanel.whatThisShows": "Cosa mostra",
+  "blocksPanel.save": "Salva",
+  "blocksPanel.cancel": "Annulla",
+  "blocksPanel.keptAgainstTheseLinesOf":
+    "Conservata su queste righe dell'output salvato di questo Block, quindi resta dopo un riavvio ed è cercabile dalla Cronologia per ciò che dice.",
+  "blocksPanel.theFullOutputCouldNot":
+    "Non è stato possibile leggere l'output completo: {unreadable}. I numeri di riga si contano su di esso, quindi ciò che sta sopra è l'anteprima salvata e qui non c'è nulla da annotare.",
+  "blocksPanel.thisOutputIsLinesThe":
+    "Questo output è di {n} righe. La colonna dei numeri di riga si disegna fino a {aNNOTATABLELINES}, quindi qui non viene offerto di annotarne una zona.",
+  "blocksPanel.annotationsPointingPastTheEnd": "Annotazioni che puntano oltre la fine di questo output",
+  "blocksPanel.annotationsOnThisBlock": "Annotazioni su questo Block",
+  "blocksPanel.trigger": "Trigger",
+  "blocksPanel.removeTheAnnotationOn": "Rimuovi l'annotazione su {where}",
+  "blocksPanel.remove": "Rimuovi",
+  "blocksPanel.theProgramReportsDoneBy":
+    "Il programma dichiara {percent}% completato, secondo il suo conteggio",
+  "blocksPanel.theProgramReportsItsOperation": "Il programma dichiara che la sua operazione è fallita",
+  "blocksPanel.theProgramReportsItsOperation2":
+    "Il programma dichiara che la sua operazione è fallita al {percent}%",
+  "blocksPanel.theProgramReportsItIs": "Il programma dichiara di essere in pausa",
+  "blocksPanel.theProgramReportsItIs2": "Il programma dichiara di essere in pausa al {percent}%",
+  "blocksPanel.theProgramReportsActivityAnd":
+    "Il programma dichiara attività e non ha indicato alcuna quantità, quindi non si può mostrare una percentuale",
+  "codeBlock.thisFenceIsNotClosed":
+    "Questo blocco delimitato non è chiuso nel file, quindi tutto ciò che segue è mostrato come codice.",
+  "commandHistory.moreLines": "{n, plural, one {… # altra riga} other {… # altre righe}}",
+  "commandHistory.thereIsNoPaneTo": "Non c'è un riquadro a cui inviare un comando.",
+  "commandHistory.theFocusedPaneHasNo":
+    "Il riquadro con il focus non ha una shell raggiungibile da questa finestra, quindi non è stato digitato nulla.",
+  "commandHistory.commandHistory": "Cronologia dei comandi",
+  "commandHistory.searchEveryCommandYouHave": "Cerca in ogni comando che hai eseguito",
+  "commandHistory.searchCommandHistory": "Cerca nella cronologia dei comandi",
+  "commandHistory.noCommandYouRanIn":
+    "Nessun comando che hai eseguito in {project} corrisponde a “{query}”. Disattiva “Solo {project2}” qui sotto per cercare in ogni progetto.",
+  "commandHistory.noCommandYouHaveRun": "Nessun comando che hai eseguito corrisponde a “{query}”.",
+  "commandHistory.commandsAppearHereAsYou":
+    "I comandi compaiono qui mentre li esegui, in ogni riquadro e progetto.",
+  "commandHistory.closeBelow": "Chiudi sotto",
+  "commandHistory.returnsToThePane": "torna al riquadro.",
+  "commandHistory.commandHistoryResults": "Risultati della cronologia dei comandi",
+  "commandHistory.thisFailedTheLastTime": "Questo è fallito l'ultima volta che l'hai eseguito",
+  "commandHistory.failedLastTime": "fallito l'ultima volta",
 };
 
 export const READ: LanguageFile["READ"] = {};
