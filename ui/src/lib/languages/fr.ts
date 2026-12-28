@@ -2442,6 +2442,375 @@ export const LINES: LanguageFile["LINES"] = {
   "threadPane.again": "Le relire",
   "threadPane.deaf":
     "Ce Thread ne prend plus de message maintenant : son agent ne s’exécute pas. Ce que vous tapez est gardé ici, et rien n’est envoyé.",
+  "threadPane.astray":
+    "Ceci est adressé à « {title} », et ce volet n’envoie qu’à son propre Thread. Envoyez-le depuis la zone sous les terminaux, ou retirez le @nom.",
+  "threadPane.notTerminal":
+    "Ce volet affiche la conversation d’un agent, pas un terminal. Donnez d’abord le focus à un terminal.",
+  "threadPane.noFind":
+    "La recherche fonctionne dans un terminal ou un fichier, et ce volet affiche une conversation.",
+  "pagePane.name": "Page web",
+  "pagePane.bar": "Cette page",
+  "pagePane.back": "Retour",
+  "pagePane.forward": "Avancer",
+  "pagePane.reload": "Recharger",
+  "pagePane.stop": "Arrêter le chargement",
+  "pagePane.opening": "Ouverture…",
+  "pagePane.local": "Page web sur ce Mac",
+  "pagePane.internet": "Page internet",
+  "pagePane.keys": "Les touches vont à la page. ⌘L les ramène",
+  "pagePane.hidden":
+    "La page est masquée tant que quelque chose la recouvre, ou tant qu’une partie de ce volet est hors de vue. Appuyez sur Return ici pour y taper une fois qu’elle est revenue.",
+  "pagePane.gone": "La page est fermée. Rien n’en a été gardé.",
+  "pagePane.again": "La rouvrir",
+  "pagePane.notKept":
+    "Tervin ne note pas où vous êtes allé sur internet, l’adresse de cette page n’est donc plus ici. Saisissez-la pour rouvrir la page.",
+  "pagePane.address": "Adresse",
+  "pagePane.open": "Ouvrir",
+  "pagePane.notTerminal":
+    "Ce volet affiche une page web, pas un terminal. Donnez d’abord le focus à un terminal.",
+  "pagePane.noFind":
+    "La recherche fonctionne dans un terminal ou un fichier, et ce volet affiche une page web.",
+  "previews.split": "Ouvrir dans une division",
+  "previews.split.why":
+    "Ouvrir de nouveau cette adresse dans un volet à côté de celui qui a le focus. Cette fenêtre reste.",
+  "filePane.unsaved": "Non enregistré",
+  "filePane.kept":
+    "Le texte non enregistré de {path} est gardé dans cette fenêtre jusqu’à ce que Tervin se ferme. Rouvrez le fichier pour l’enregistrer.",
+  "filePane.notTerminal":
+    "Ce volet affiche un fichier, pas un terminal. Donnez d’abord le focus à un terminal.",
+  "filePane.noFind": "Ce fichier n’est pas ouvert dans un éditeur, il n’y a donc rien à chercher ici.",
+  "viewer.closeAll": "{n, plural, one {Fermer} other {Fermer les #}}",
+  "viewer.tabs.label": "Fichiers ouverts dans ce panneau",
+  "viewer.tabs.close": "Fermer {name}",
+  "viewer.changed.reloaded": "Ce fichier a changé sur le disque et le panneau l’a rechargé.",
+  "viewer.changed.goneClean": "Ce fichier n’est plus sur le disque. Voici ce qu’il contenait.",
+  "viewer.changed.gone": "Ce fichier n’est plus sur le disque. Votre modification est toujours ici.",
+  "viewer.changed.conflict": "Ce fichier a changé sur le disque pendant que vous le modifiiez.",
+  "viewer.changed.counts":
+    "{added, plural, one {# ligne} other {# lignes}} ajoutées et {removed, plural, one {# supprimée} other {# supprimées}} sur le disque.",
+  "viewer.changed.reading": "Lecture de la version sur le disque…",
+  "viewer.changed.others":
+    "{n, plural, one {# autre fichier ouvert a changé sur le disque} other {# autres fichiers ouverts ont changé sur le disque}} : {names}.",
+  "viewer.changed.notWatched":
+    "Tervin ne surveille pas ce fichier, il ne peut donc pas vous dire s’il change : {reason} Un enregistrement compare quand même le fichier entier et refuse toujours d’écraser la modification de quelqu’un d’autre.",
+  "viewer.keepMine": "Garder la mienne",
+  "viewer.keepMine.why":
+    "Garde votre modification et fait de la version sur le disque ce qu’un enregistrement remplacerait. Rien n’est écrit tant que vous n’appuyez pas sur Enregistrer.",
+  "viewer.takeTheirs": "Prendre la leur",
+  "viewer.takeTheirs.why":
+    "Remplace votre modification par la version sur le disque ; une confirmation vous sera demandée",
+  "viewer.takeTheirs.ask":
+    "Prendre la version sur le disque ? Votre modification disparaît, et Tervin ne peut pas la récupérer.",
+  "viewer.takeTheirs.confirm": "Prendre la leur",
+  "viewer.takeTheirs.cancel": "Garder la mienne",
+  "viewer.compare": "Comparer",
+  "viewer.compare.close": "Retour au fichier",
+  "viewer.compare.why":
+    "Affiche côte à côte votre modification et la version sur le disque. Ni l’une ni l’autre n’est écrite.",
+  "viewer.compare.mine": "Votre modification",
+  "viewer.compare.theirs": "Sur le disque",
+  "viewer.reading": "Lecture…",
+  "viewer.mode.label": "Comment ce fichier est affiché",
+  "viewer.mode.edit": "Modifier",
+  "viewer.mode.edit.why": "Les caractères du fichier, dans une zone où vous pouvez taper",
+  "viewer.mode.preview": "Aperçu",
+  "viewer.mode.preview.why":
+    "Le document que forment ces caractères, y compris votre modification non enregistrée",
+  "viewer.discard.ask": "Abandonner cette modification ? Tervin ne peut pas la récupérer.",
+  "viewer.discard.confirm": "Abandonner",
+  "viewer.discard.cancel": "La garder",
+  "viewer.discard": "Abandonner la modification",
+  "viewer.discard.why": "Jette cette modification ; une confirmation vous sera demandée",
+  "viewer.state.edited": "Cette modification n’est pas encore dans le fichier.",
+  "viewer.state.saved": "Le fichier correspond à ce qui est à l’écran.",
+  "viewer.save": "Enregistrer",
+  "viewer.saving": "Enregistrement…",
+  "viewer.save.why": "Écrire ceci dans {path}, en remplaçant ce qui s’y trouve",
+  "viewer.save.nothing": "Rien n’a encore été modifié",
+  "viewer.save.unformatted": "Il n’a pas été formaté : {why}",
+  "viewer.autosave.done": "Enregistré tout seul.",
+  "viewer.autosave.held":
+    "Il n’est pas enregistré tout seul, parce que le fichier n’est pas celui d’où partait cette modification ou que le dernier enregistrement a été refusé. Appuyez sur Enregistrer pour essayer.",
+  "viewer.picture.damaged": "L’image est endommagée ou d’un type que cette fenêtre ne peut pas dessiner.",
+  "viewer.pdf.page": "Page {page} sur {pages}",
+  "viewer.pdf.previous": "Page précédente",
+  "viewer.pdf.next": "Page suivante",
+  "viewer.code.prompt": "Mettre à l’invite",
+  "viewer.code.prompt.why":
+    "Tape ceci à l’invite du volet qui a le focus et ferme ce panneau. Aucun Return n’est envoyé avec ; les raccourcis de votre shell s’appliquent.",
+  "viewer.code.noPane": "Il n’y a aucun volet où taper ceci.",
+  "viewer.code.password":
+    "Le volet qui a le focus lit une saisie qu’il n’affiche pas, comme un mot de passe, rien n’y a donc été tapé.",
+  "viewer.code.noPrompt":
+    "Tervin ne voit aucune invite dans le volet qui a le focus : un programme y lit peut-être, ou son shell ne dit pas où est son invite. Rien n’a été tapé.",
+  "viewer.code.lines":
+    "Ce bloc fait plus d’une ligne, et un shell exécute chaque ligne terminée par un saut de ligne, rien n’a donc été tapé. Sélectionnez la ligne voulue et copiez-la.",
+  "viewer.diagram.alt": "Un diagramme dessiné à partir du texte Mermaid de ce fichier, que Modifier affiche",
+  "viewer.diagram.broken": "Non dessiné, son texte est donc affiché. {why}",
+  "viewer.editable.label": "{name}, modifiable",
+  "viewer.refused.copyPath": "Copier le chemin",
+  "viewer.refused.copyPath.why": "Copie {path} pour que vous puissiez l’ouvrir ailleurs",
+  "viewer.find": "Rechercher",
+  "viewer.vim.missing":
+    "Les touches vim sont activées dans les Réglages et n’ont pas été chargées, cet éditeur n’en a donc aucune.",
+  "viewer.find.why": "Rechercher et remplacer dans ce fichier",
+  "viewer.language.none": "Texte brut",
+  "viewer.language.none.why":
+    "Tervin n’a aucune grammaire pour ce type de fichier, il n’est donc pas coloré. Le fichier est inchangé dans les deux cas.",
+  "viewer.language.why":
+    "Analysé comme {name}, choisi d’après le nom de ce fichier. La couleur est cette analyse et rien d’autre n’a été vérifié.",
+  "viewer.footer.editor":
+    "Une modification non enregistrée est gardée pendant que vous regardez d’autres fichiers et pendant que ce panneau est fermé, et revient quand le fichier revient. La couleur est une analyse : le nom du fichier choisit une grammaire dans une table fixe, un nom sans entrée n’est pas coloré, et Tervin ne vérifie pas si le fichier compile. Ce que dit un serveur de langage que vous avez activé est dans la barre ci-dessus.",
+  "viewer.footer.editor.press": "Rien n’est écrit tant que vous n’appuyez pas sur Enregistrer.",
+  "viewer.footer.editor.autosave":
+    "Une modification est écrite une seconde après que vous cessez de taper, tant que ce fichier est à l’écran. Elle ne l’est pas là où le fichier a changé sur le disque.",
+  "viewer.footer.picture": "Lue à son ouverture. Un changement du fichier s’affiche quand vous le rouvrez.",
+  "viewer.footer.svg":
+    "L’image que dessine ce texte. Aucun script qu’il contient ne s’exécute, et rien qu’il nomme n’est récupéré.",
+  "viewer.footer.pdf":
+    "Chaque page est dessinée comme une image. Les liens, notes et champs de formulaire ne sont pas dessinés, rien dans le fichier ne s’exécute, et son texte ne peut pas être sélectionné ici.",
+  "viewer.footer.rendered.edit": "votre modification non enregistrée",
+  "viewer.footer.rendered.file": "le texte propre du fichier",
+  "viewer.footer.rendered":
+    "Rendu à partir de {from}. Le HTML est montré tel qu’écrit plutôt que dessiné, les images sont nommées plutôt que récupérées, et un lien s’ouvre par Tervin (dans votre navigateur, dans votre éditeur ou ici) et jamais dans cette fenêtre.",
+  "viewer.footer.plain":
+    "Rien n’est coloré par langage : dire dans quel langage est un fichier serait une supposition d’après son nom, et Tervin ne colore pas une supposition.",
+  "viewer.footer.noEditor":
+    " Il n’y a aucun éditeur ici : écrire dans ce fichier n’était pas possible, et la raison est ci-dessus.",
+  "viewer.noNewline": "Pas de saut de ligne à la fin du fichier.",
+  "lsp.label": "Serveur de langage",
+  "lsp.off": "Les erreurs, le survol et l’accès à la définition de {server} sont désactivés pour ce projet.",
+  "lsp.absent": "Ni erreurs, ni survol, ni définitions ici : {why}",
+  "lsp.idle": "{server} est activé pour ce projet et ne s’exécute pas.",
+  "lsp.starting": "{server} démarre.",
+  "lsp.stopped": "{server} s’est arrêté, rien ne vérifie donc ce fichier : {why}",
+  "lsp.waiting": "{server} s’exécute et n’a pas encore répondu au sujet de ce texte.",
+  "lsp.busy": "Il travaille encore : {what}.",
+  "lsp.nothing": "{server} n’a rien signalé sur ce texte.",
+  "lsp.nothingYet": "{server} n’a rien signalé sur ce texte jusqu’ici.",
+  "lsp.counts":
+    "{server} : {errors, plural, one {# erreur} other {# erreurs}}, {warnings, plural, one {# avertissement} other {# avertissements}}, {notes, plural, one {# note} other {# notes}} dans ce texte.",
+  "lsp.unnumbered":
+    "Il ne dit pas de quelle modification parlent ses rapports, ils peuvent donc porter sur une précédente.",
+  "lsp.notRead": "Le serveur de langage n’a pas encore lu ce texte. Réessayez dans un instant.",
+  "lsp.moved": "Le texte a changé pendant que le serveur de langage répondait.",
+  "lsp.said": "{server} dit : {words}",
+  "lsp.refused": "{server} a demandé à Tervin de {what}. Tervin a refusé.",
+  "lsp.severity.error": "Erreur",
+  "lsp.severity.warning": "Avertissement",
+  "lsp.severity.information": "Note",
+  "lsp.severity.hint": "Conseil",
+  "lsp.list.show": "Afficher la liste",
+  "lsp.list.hide": "Masquer la liste",
+  "lsp.list.more": "{n, plural, one {# de plus n’est pas listé} other {# de plus ne sont pas listés}}.",
+  "lsp.describe": "Décrire",
+  "lsp.describe.why": "Ce que le serveur de langage dit du nom au curseur",
+  "lsp.describe.none": "Le serveur de langage n’a rien à dire sur cet endroit.",
+  "lsp.define": "Aller à la définition",
+  "lsp.define.why": "Ouvre là où le nom au curseur est défini ({key} dans l’éditeur)",
+  "lsp.define.none": "Le serveur de langage n’a trouvé aucune définition pour cet endroit.",
+  "lsp.define.closed": "Non ouvert : {why}",
+  "lsp.format.none": "Tervin n’a aucun serveur de langage pour ce type de fichier.",
+  "lsp.format.notRunning": "{server} ne s’exécute pas pour ce projet.",
+  "lsp.format.cannot": "{server} dit qu’il ne formate pas.",
+  "lsp.format.notYet": "Tervin n’a pas encore cherché le serveur de langage de ce fichier.",
+  "lsp.format.outside": "{server} a demandé à modifier des lignes que ce fichier n’a pas.",
+  "lsp.format.large": "Formaté, il serait plus grand que ce que ce panneau enregistre.",
+  "lsp.format.slow": "{server} n’a pas répondu à temps.",
+  "lsp.look": "Regarder à nouveau",
+  "lsp.turnOn": "Activer…",
+  "lsp.turnOff": "Désactiver",
+  "lsp.turnOff.why": "L’arrête, et oublie votre oui pour ce projet",
+  "lsp.again": "Redémarrer",
+  "lsp.consent.what":
+    "Démarrer {server} pour ce projet ? Tervin le démarre maintenant, puis chaque fois que vous ouvrez ici un fichier qu’il lit, jusqu’à ce que vous le désactiviez.",
+  "lsp.consent.program": "Programme",
+  "lsp.consent.real": "Qui est",
+  "lsp.consent.args": "Arguments",
+  "lsp.consent.noArgs": "aucun",
+  "lsp.consent.folder": "Dossier",
+  "lsp.consent.can":
+    "Il s’exécute avec vos droits : il peut exécuter le code de ce projet et utiliser le réseau, et Tervin ne le surveille ni ne l’arrête. Il reçoit le texte des fichiers que vous ouvrez ici, modifications non enregistrées comprises.",
+  "lsp.consent.yes": "Le démarrer pour ce projet",
+  "lsp.consent.no": "Pas maintenant",
+  "viewer.link.external": "Ouvre {url} dans votre navigateur, ou dans l’app que vous avez choisie pour cela",
+  "viewer.link.here": "Ouvre {path} ici",
+  "viewer.link.anchor": "Se déplace à cet endroit de ce document",
+  "viewer.link.noOpener": "{url} n’a pas pu être ouvert : cette version n’a pas d’ouvreur.",
+  "review.count": "{n, plural, one {# ensemble de modifications} other {# ensembles de modifications}}",
+  "review.files": "{n, plural, one {# fichier} other {# fichiers}}",
+  "review.filesChanged": "{n, plural, one {# fichier modifié} other {# fichiers modifiés}}",
+  "review.position": "Fichier {i} sur {n}",
+  "review.more": "{n, plural, one {Afficher # fichier de plus} other {Afficher # fichiers de plus}}",
+  "review.scopeWord.uncommitted": "Non commité",
+  "review.refresh": "Actualiser",
+  "review.refresh.busy": "Actualisation",
+  "review.checkout.project": "Votre répertoire de projet",
+  "review.notice.noChangeInScope": "{path} n’a aucun changement non commité. Review affiche ce qui en a.",
+  "review.notice.worktreeGone":
+    "La copie du dépôt propre à cet agent n’est plus ouverte. Review affiche le répertoire du projet.",
+  "review.changedBy": "modifié par {who}",
+  "review.changedBy.none": "aucun agent n’a déclaré l’avoir modifié",
+  "review.empty.worktree":
+    "Aucun changement non commité dans {branch}. Le travail que l’agent a commité sur la branche n’est pas affiché ici.",
+  "review.empty.committed":
+    "Aucun changement non commité dans {branch}. Ce que sa branche a commité est ci-dessus.",
+  "review.empty.project":
+    "Aucune copie du dépôt listée ici n’en a non plus. La copie d’une Task n’est pas dans cette liste : elle s’affiche une fois que la Task est en revue et choisie ci-dessus. Tervin ne commite jamais en votre nom.",
+  "review.acceptFile": "Accepter le fichier",
+  "review.rejectFile": "Rejeter le fichier",
+  "review.acceptHunk": "Accepter le hunk",
+  "review.rejectHunk": "Rejeter le hunk",
+  "review.reject.hunk.confirm":
+    "Abandonner ce hunk de {path} ? Il n’est dans aucun commit ni dans l’index, Tervin ne peut donc pas le récupérer.",
+  "review.acceptAll": "{n, plural, one {Accepter # fichier} other {Accepter les # fichiers}}",
+  "review.rejectAll": "Tout rejeter",
+  "review.reject.file.confirm":
+    "Abandonner les changements de {path} qui ne sont pas acceptés ? Ils ne sont dans aucun commit ni dans l’index, Tervin ne peut donc pas les récupérer.",
+  "review.reject.all.confirm":
+    "Abandonner les changements non acceptés dans {n, plural, one {# fichier} other {# fichiers}} ? Ils ne sont dans aucun commit ni dans l’index, Tervin ne peut donc pas les récupérer.",
+  "review.reject.do": "Abandonner",
+  "review.reject.cancel": "Annuler",
+  "review.applying": "Application",
+  "review.applied": "{done} sur {n, plural, one {# fichier} other {# fichiers}} appliqués.",
+  "review.failed": "{path} n’a pas été appliqué : {reason}",
+  "review.changedSince":
+    "il a changé après que Review l’a lu. Regardez-le de nouveau avant de l’accepter ou de le rejeter.",
+  "review.nothingToAccept":
+    "Rien ici ne peut être accepté : chaque changement est indexé, ou est dans un fichier que Tervin ne peut pas indexer.",
+  "review.accepted": "Chaque changement de ce fichier est indexé.",
+  "review.cannot.untracked":
+    "git ne suit pas encore ce fichier, Tervin ne peut donc ni l’indexer ni l’abandonner. Utilisez git add, ou supprimez-le, dans un shell.",
+  "review.cannot.outside":
+    "Tervin n’a pas créé cette copie du dépôt, il n’y indexe et n’y abandonne donc rien. Utilisez git dans un shell.",
+  "review.cannot.binary":
+    "Tervin ne peut ni indexer ni abandonner un fichier binaire. Utilisez git dans un shell.",
+  "review.cannot.unmerged": "Ce fichier a un conflit de fusion. Réglez-le sous Conflits, ci-dessus.",
+  "review.binary": "{path} est un fichier binaire. Tervin montre qu’il a changé, pas comment.",
+  "review.tests": "Tests : {passed} réussis, {failed} échoués",
+  "review.tests.skipped": ", {n} ignorés",
+  "review.tests.from": "dernière exécution enregistrée par cet agent : {command}",
+  "review.tests.show": "Afficher le test échoué",
+  "review.attribution.noMerge": "Tervin ne fusionne pas ceux-ci.",
+  "review.attribution.fileLevel":
+    "L’attribution est au niveau du fichier : les événements nomment le fichier modifié, pas les lignes.",
+  "review.attribution.fileLevel.overlap":
+    "L’attribution est au niveau du fichier : les événements nomment le fichier modifié, pas les lignes, c’est donc le même fichier et pas forcément la même zone.",
+  "connections.forwards.idle":
+    "Démarrer ouvre une seule connexion ssh portant chaque redirection déclarée ci-dessus.",
+  "connections.shortcut.palette": "Connexions dans la palette de commandes",
+  "palette.id.fixed": "Fixe : c’est le nom du fichier et ce que l’espace de travail enregistre.",
+  "palette.id.new": "Le nom de fichier qu’un export écrit, et ce que l’espace de travail enregistre.",
+  "settings.acp.addedRunner":
+    "{name} ajouté. {runner} a été trouvé ; ajouter ce profil n’a pas exécuté {package}.",
+  "settings.acp.replaces":
+    "Vous avez déjà un profil auquel ce nom appartient, {name}. Ajouter le remplace, avec sa commande, son environnement et ses réglages.",
+  "settings.acp.thePackage": "le paquet qu’il nomme",
+  "settings.acp.unconfirmed": "Tervin n’a pas pu confirmer que la commande s’exécute.",
+  "settings.binding.noChord":
+    "Enregistrez d’abord un raccourci ou une séquence : le raccourci n’a rien sur quoi se déclencher.",
+  "settings.binding.pressChord": "Appuyez sur le raccourci. Escape annule.",
+  "settings.binding.pressFirst": "Appuyez sur le premier raccourci de la séquence. Escape annule.",
+  "settings.composer.emacs": "Emacs / readline",
+  "settings.composer.emacs.note":
+    "Les touches non reconnues atteignent quand même la plateforme, les touches mortes et la saisie IME continuent donc de fonctionner.",
+  "settings.composer.emacs.why": "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f : ce que fait votre shell.",
+  "settings.composer.native": "Natif",
+  "settings.composer.native.note":
+    "Aucun raccourci n’est réclamé. Choisissez un mode si vos mains en attendent un.",
+  "settings.composer.native.why": "Exactement ce que fait tout autre champ de texte de ce système.",
+  "settings.composer.vim": "Vim",
+  "settings.composer.vim.note":
+    "Escape quitte le mode insertion. La zone de saisie affiche NORMAL ou INSERTION, car un état modal invisible est pire que pas d’édition modale.",
+  "settings.composer.vim.why":
+    "Les modes normal et insertion, avec les mouvements et opérateurs qui comptent.",
+  "settings.discovered.found": "Trouvé",
+  "settings.discovered.runnerFound": "{runner} trouvé",
+  "settings.discovered.runnerFound.why":
+    "Tervin a trouvé {runner}, qui récupère et exécute {name}. Il n’a pas vérifié qu’il le peut.",
+  "settings.discovered.runnerAbsent.why":
+    "Tervin n’a pas trouvé {runner}, qui récupère et exécute {name}. La note ci-dessous dit ce qui a été cherché.",
+  "settings.tools.runner": "{runner}, pour {name}",
+  "settings.discovered.foundNotReady": "Trouvé, pas prêt",
+  "settings.discovered.notFound": "Introuvable",
+  "settings.discovered.unproven": "N’a pas pu être vérifié",
+  "settings.discovered.checked": "Vérifié {time}",
+  "settings.label.announcing": "Sortie du terminal annoncée",
+  "settings.label.notAnnouncing": "La sortie du terminal n’est pas annoncée",
+  "settings.notice.fallbackCleared":
+    "La trace du repli a été effacée. Les volets ouverts désormais réessaient WebGL ; ceux déjà ouverts gardent le moteur de rendu qu’ils ont attaché.",
+  "settings.notice.pasteHistoryEmptied": "L’historique de collage a été vidé. Rien de plus ne sera gardé.",
+  "settings.notice.rendererAutomatic":
+    "Le choix du moteur de rendu est revenu à automatique, et toute trace d’un repli antérieur a été effacée.",
+  "session.unread":
+    "Tervin n’a pas pu lire votre dernière session. Elle est gardée telle quelle, et les onglets de cette fenêtre ne sont pas enregistrés par-dessus. Pour l’abandonner et enregistrer de nouveau, désactivez Rouvrir la dernière session dans les Réglages, ce qui supprime la session enregistrée de chaque fenêtre, puis réactivez-le.",
+  "settings.notice.sessionDeleted":
+    "La disposition et la sortie des terminaux enregistrées ont été supprimées.",
+  "settings.notice.sessionNotDeleted":
+    "La disposition et la sortie des terminaux enregistrées n’ont pas toutes été supprimées, une partie peut donc encore être sur ce Mac. Tervin réessaie chaque fois qu’il aurait enregistré. La raison : {reason}",
+  "settings.notice.reopenNotStored":
+    "Rouvrir la dernière session n’a pas pu être enregistré, le prochain lancement peut donc suivre son réglage précédent. S’il était désactivé, le lancement supprime la disposition et la sortie des terminaux enregistrées. Basculez-le de nouveau pour réessayer. La raison : {reason}",
+  "settings.profile.loginShell": "votre shell de connexion",
+  "settings.profile.needsName": "Un profil de terminal a besoin d’un nom. C’est ce que le sélecteur affiche.",
+  "settings.profile.unreadable":
+    "Tervin n’a pas pu lire vos profils de terminal. La raison est dans le bandeau de notifications ; rien ici n’a été changé.",
+  "settings.renderer.auto": "Automatique",
+  "settings.renderer.auto.why": "WebGL, avec repli de lui-même si une exécution n’y survit pas.",
+  "settings.renderer.dom.why":
+    "Le moteur de rendu intégré de xterm. Le plus lent des deux et celui sans GPU sur le chemin.",
+  "settings.renderer.none":
+    "Aucun volet n’a encore attaché de moteur de rendu, il n’y a donc rien à signaler.",
+  "settings.renderer.webgl.why": "Le plus rapide, et celui qui peut emporter la fenêtre avec lui.",
+  "settings.newTab.terminal": "Terminal",
+  "settings.newTab.worktree": "Worktree git",
+  "settings.newTab.gone": "une disposition qui n’existe plus",
+  "settings.newTab.why":
+    "Ce qu’ouvre Nouvel onglet. Nouveau terminal et le bouton + ouvrent toujours un terminal. Une disposition de cette liste est une que vous avez enregistrée ; ses commandes sont d’abord tapées ou vous sont montrées, comme quand vous l’ouvrez vous-même.",
+  "settings.folder.default": "Par défaut",
+  "settings.folder.focused": "Là où vous travaillez",
+  "settings.folder.project": "Le projet ouvert",
+  "settings.folder.home": "Votre dossier personnel",
+  "settings.folder.choose": "Choisir un dossier…",
+  "settings.folder.why":
+    "Par défaut est le dossier de votre profil de terminal par défaut. Sans lui, un onglet et un volet démarrent là où vous travaillez, et une fenêtre dans le projet ouvert. Si un dossier choisi ici n’existe plus, le terminal démarre dans le projet ouvert.",
+  "settings.label.newTabOpens": "Nouvel onglet ouvre",
+  "settings.label.newWindowFolder": "Nouvelle fenêtre démarre dans",
+  "settings.label.newTabFolder": "Nouvel onglet démarre dans",
+  "settings.label.newPaneFolder": "Nouveau volet démarre dans",
+  "settings.newTerminal.tab": "Le bouton + et Nouveau terminal ouvrent un nouvel onglet avec un shell.",
+  "settings.newTerminal.pane": "Le bouton + et Nouveau terminal divisent le volet qui a le focus.",
+  "settings.newTerminal.window": "Le bouton + et Nouveau terminal ouvrent une autre fenêtre avec un shell.",
+  "settings.title.useAsDefault": "Utiliser par défaut",
+  "triggers.consent.given": "Le .tervin/ de ce projet est approuvé.",
+  "triggers.consent.none": "Le .tervin/ de ce projet n’a pas été approuvé.",
+  "triggers.consent.otherFiles":
+    "Le .tervin/ de ce projet est approuvé, et ces déclencheurs ont été lus dans d’autres fichiers que ceux approuvés.",
+  "triggers.consent.stale":
+    "Le .tervin/ de ce projet a été approuvé et a changé depuis, la réponse ne le couvre donc plus.",
+  "triggers.notOffered.highlight":
+    "Marquer la ligne trouvée dans le volet n’est effectué nulle part dans cette version. La marque que laisse une correspondance est le filet au-dessus de la note du Block, qui est l’action ci-dessus.",
+  "connections.field.arrangementName": "Nom de l’agencement",
+  "connections.field.connectionName": "Nom de la connexion",
+  "connections.field.workingDirectory": "Répertoire de travail",
+  "connections.label.launchConfigurations": "Configurations de lancement",
+  "connections.label.savedConnections": "Connexions enregistrées",
+  "connections.label.shells": "Shells",
+  "connections.label.sshHosts": "Hôtes SSH",
+  "connections.label.tmux": "tmux",
+  "connections.label.wsl": "WSL",
+  "connections.placeholder.commandToTypeHere": "Commande à taper ici (facultatif)",
+  "connections.placeholder.name": "Nom",
+  "connections.title.attachAsTabs":
+    "Attacher en mode contrôle : un onglet par fenêtre tmux, une division par volet. La note ci-dessus dit ce que cela couvre.",
+  "connections.title.check": "Vérifier si cet hôte répond sur son port SSH",
+  "connections.title.connectTime":
+    "Temps pour ouvrir une connexion TCP vers le port SSH, pas le temps d’aller-retour SSH, que SSH ne communique pas",
+  "connections.title.detach":
+    "Détacher la connexion en mode contrôle de cette fenêtre. La session et tout ce qu’elle contient continuent de tourner sous tmux.",
+  "connections.title.forgetArrangement": "Oublier cet agencement. Rien d’ouvert n’est touché.",
+  "connections.title.forgetConnection":
+    "Oublier cette connexion enregistrée. L’hôte lui-même n’est pas touché.",
+  "connections.title.launchArrangement": "Ouvrir cet agencement à côté de ce qui est déjà ouvert",
 };
 
 export const READ: LanguageFile["READ"] = {};
