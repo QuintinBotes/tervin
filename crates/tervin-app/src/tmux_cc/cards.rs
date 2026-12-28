@@ -231,7 +231,8 @@ pub(super) fn launch(control: &ControlMode, hooks: &Hooks, target: &str) -> Opti
         };
         env.push((
             "TERVIN_USER_ZDOTDIR".to_string(),
-            theirs("ZDOTDIR").or_else(|| theirs("HOME"))?,
+            // Empty where they name none, which is not the same as naming their home (#1045).
+            theirs("ZDOTDIR").unwrap_or_default(),
         ));
     } else {
         // tmux starts a login shell.
