@@ -8232,6 +8232,516 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.anotherActionIsRunning": "Azzjoni oħra għaddejja",
   "pullRequest.tickAFailedCheckOr": "Immarka kontroll li falla jew thread ta' reviżjoni biex tibagħtu",
   "pullRequest.readingTheLog": "Qed jinqara l-log",
+  "pullRequest.sentItemsToTheAgent":
+    "{n, plural, one {Intbagħtet ħaġa waħda} two {Intbagħtu # affarijiet} few {Intbagħtu # affarijiet} many {Intbagħtu #-il ħaġa} other {Intbagħtu # affarijiet}} lill-aġent fi {at}.",
+  "pullRequest.openingThePullRequest": "Qed tinfetaħ il-pull request",
+  "pullRequest.merging": "Qed isir merge",
+  "pullRequest.recordingTheVerdict": "Qed jiġi rreġistrat il-verdett",
+  "pullRequest.readingThePullRequest": "Qed tinqara l-pull request",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} kien f'{pushedHead} meta dan il-clone rah l-aħħar, u l-branch hawn jinsab f'{localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Dan il-clone ma rax {branch} fuq origin.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Agħmel push tiegħu taħt “Commit u push”, fil-kopja tar-repo ta' dan it-Task, jew b'git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Il-pull request ma setgħetx tinqara",
+  "pullRequest.theBranchIsOnOrigin":
+    "Il-branch jinsab fuq origin, u ma setax jinqara jekk għandux pull request miftuħa",
+  "pullRequest.theTasksBranchCouldNot": "Il-branch tat-Task ma setax jinqara",
+  "pullRequest.theBranchThePullRequest": "Il-branch li fih isir merge tal-pull request ma setax jinqara",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Il-pull request #{number} hija miftuħa. “Approva” jirreġistra l-verdett fuq il-commit {short} u jħalli l-branch kif inhu; “Merge” jinsab hawn taħt, ladarba dak il-commit jiġi approvat.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Bidliet mhux committed fil-worktree mhumiex parti minn dak il-commit. “Irrifjuta” u “Ibgħat lura” jħallu l-pull request miftuħa fuq GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub għamel merge tal-pull request #{number}. “Approva” jimmarka t-Task bħala Lest u ma jagħmel merge ta' xejn hawn; il-worktree u l-branch jinżammu.",
+  "pullRequest.theBranchHereIsAt":
+    "Il-branch hawn jinsab f'{localHead}, li mhux {head}, il-commit li GitHub għamel merge tiegħu.",
+  "pullRequest.refreshPullRequest": "Aġġorna l-pull request",
+  "pullRequest.readThroughGhAt": "Moqri permezz ta' gh fi {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Meta wieġeb l-aħħar, il-pull request #{number} kienet {state}: {url}",
+  "pullRequest.draft": ", abbozz",
+  "pullRequest.intoAt": "{state}{draft}, għal ġo {base}, f'{head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub ma jirrapporta l-ebda kontroll.",
+  "pullRequest.send": "Ibgħat {check}",
+  "pullRequest.readingTheLog2": "Qed jinqara l-log.",
+  "pullRequest.itsNameAndLinkAre": "{missing} L-isem u l-link tiegħu jintbagħtu.",
+  "pullRequest.moreReviewThreadsWereNot": "{threadsUnread} threads ta' reviżjoni oħra ma nqrawx.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub ma jirrapporta l-ebda thread ta' reviżjoni.",
+  "pullRequest.noAuthor": "L-ebda awtur",
+  "pullRequest.on": "{said} fi {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "{commentsUnread} kummenti oħra ma nqrawx.",
+  "pullRequest.sendTheThreadOn": "Ibgħat it-thread dwar {t}",
+  "pullRequest.sendTickedToTheAgent": "Ibgħat l-immarkati lill-aġent",
+  "pullRequest.composingTheDraft": "Qed jiġi kompost l-abbozz",
+  "pullRequest.runsThisWithTheTitle": "Iħaddem dan, bit-titlu u t-test ta' fuq:",
+  "pullRequest.draftThePullRequestTo": "Ikteb abbozz tal-pull request biex taqrah qabel toħolqha.",
+  "pullRequest.mergeIsNotOffered": "Il-merge mhux offrut. {reason}",
+  "reach.anUnnamedCommit": "commit bla isem",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {dipendent wieħed la nbidel u lanqas ġie ttestjat} two {# dipendenti la nbidlu u lanqas ġew ittestjati} few {# dipendenti la nbidlu u lanqas ġew ittestjati} many {#-il dipendent la nbidlu u lanqas ġew ittestjati} other {# dipendent la nbidlu u lanqas ġew ittestjati}}, minn {total} li {m, plural, one {s-simbolu mibdul wieħed għandu} two {s-# simboli mibdula għandhom} few {s-# simboli mibdula għandhom} many {l-#-il simbolu mibdul għandhom} other {l-# simbolu mibdul għandhom}}, skont Proofmesh fl-istampa {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Qed jistaqsi lil Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Iċċekkja sa fejn tilħaq din il-bidla (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh ma setax iwieġeb: {problem}",
+  "reach.commits": "Commits {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Ix-xogħol mhux committed hawn mhux kopert: Proofmesh jaqra commits, għalhekk jiġi ċċekkjat ladarba l-aġent jagħmel commit.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), li nbidel; la nbidel u lanqas ġie ttestjat. Bażi: {basis}.",
+  "reach.moreNotListed": "{n} oħra mhux elenkati.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh ma sab l-ebda test li jilħaq din il-bidla.",
+  "reach.testsThatReachThisChange": "Testijiet li jilħqu din il-bidla, skont Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Il-lista tista' tħalli barra xi testijiet: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "L-ebda folja, u ma ntbagħat xejn: {reason}",
+  "reviewVoice.itDidNotRun": "Ma ħadimx: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin m'għandu l-ebda tweġiba dwar din ir-reviżjoni, u setgħet ħadmet: {reason}",
+  "reviewVoice.stopDidNotReachThe": "“Waqqaf” ma laħaqx ir-reviżjoni.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} Fil-ħażna ta' review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice ma ta l-ebda rendikont tar-run {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Qed jinqraw il-commits…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Irrevedi commits b'Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Irrevedi {head} kontra {base} b'review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "bil-konfigurazzjoni f'{claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Jibgħat id-diff tal-commits minn {mergeBase} sa {head} ({length}) lil Claude, permezz ta' Claude Code fi {claude}{sheet}. Jiġi ffatturat lil liema kont dak ikun illoggjat fih, li Tervin ma ċċekkjax.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "L-aġenti tiegħu jistgħu jaqraw kull fajl ta' dak il-commit u kull ma review-voice jpoġġi fil-fowlder tar-reviżjoni: il-fajls mibdula kif kienu qablu, l-aħħar għaxar commits fuq kull wieħed, min kiteb il-commits, ir-rapporti tiegħu dwar il-bidla, u l-konfigurazzjoni tiegħu fil-commit bażi, ismijiet tar-reviżuri u kmandi inklużi. Dak li jaqraw imur lil Claude wkoll.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Siltiet minn reviżjonijiet tal-passat minn {store} jistgħu jmorru miegħu: tiegħek, u kwalunkwe minn nies oħra jew f'repositories oħra li review-voice sinkronizza hemm. Ir-reviżjoni tiġi rreġistrata hemm, taħt {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Il-bidliet mhux committed ma jiġux riveduti. Ma jintbagħat xejn lil GitHub, u l-kmandi tar-repository stess ma jitħaddmux. L-aġenti tiegħu jaħdmu taħt il-limiti ta' review-voice, mhux Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice ħalla barra dokument tal-konvenzjonijiet: {line}",
+  "reviewVoice.reviewingAgainst": "Qed jirrevedi {head} kontra {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} fuq {short} kontra {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice ma ħalla l-ebda diff x'titqabbel ma' dak tal-folja.",
+  "reviewVoice.theDiffReviewVoiceTook": "Id-diff li ħa review-voice mhux dak li wriet il-folja.",
+  "reviewVoice.heldBack": "Miżmum lura, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Run {runId} fil-ħażna ta' review-voice.",
+  "reviewVoice.thereIsNoReportTo": "M'hemm l-ebda rapport x'jitpinġa. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Imwaqqaf wara {stoppedAfterSecs} s, għalhekk dawn mhumiex reviżjoni sħiħa.",
+  "reviewVoice.onASignal": "fuq sinjal",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice ħareġ {exit}, għalhekk din mhix reviżjoni lesta. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice ma qajjem l-ebda sejba",
+  "reviewVoice.raised": "{n} imqajma",
+  "reviewVoice.heldBack2": ", {n} miżmuma lura",
+  "rewrite.yourProjectDirectory": "Id-direttorju tal-proġett tiegħek",
+  "rewrite.readingTheStashes": "Qed jinqraw l-istashes.",
+  "rewrite.thereIsNoStashIn": "M'hemm l-ebda stash f'dan ir-repository.",
+  "rewrite.stashesBelongToTheWhole":
+    "L-stashes jappartjenu lir-repository kollu, ikun liema checkout saru fih.",
+  "rewrite.apply": "Applika",
+  "rewrite.appliedToAndKept": "Applikat fuq {where}, u miżmum.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Applikat fuq {where}, u mneħħi mil-lista. git stash store {sha} jerġa' jpoġġih lura.",
+  "rewrite.drop": "Armi",
+  "rewrite.thisTakesOffTheList": "Dan ineħħi “{subject}” mil-lista mingħajr ma japplikah.",
+  "rewrite.droppedUntilGitCleansUp": "Mormi. Sakemm git inaddaf, git stash store {sha} jerġa' jpoġġih lura.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Agħżel liema kopja tar-repo tagħmel rebase fuq id-direttorju tal-proġett tiegħek.",
+  "rewrite.readingTheCommits": "Qed jinqraw il-commits.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {commit wieħed} two {# commits} few {# commits} many {#-il commit} other {# commit}} ta' {branch}, l-eqdem l-ewwel, fuq {target}, fejn jinsab id-direttorju tal-proġett tiegħek.",
+  "rewrite.thisCopyOfTheRepo":
+    "Din il-kopja tar-repo, jew id-direttorju tal-proġett tiegħek, imxiet minn mindu nqraw dawn il-commits. Aġġorna biex terġa' taqrahom.",
+  "rewrite.runTheRebase": "Ħaddem ir-rebase",
+  "rewrite.andLeavesOut": "u jħalli barra {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin l-ewwel jaħżen kull messaġġ ġdid f'git; il-kmand isemmih bl-id tiegħu.",
+  "rewrite.thisRewritesRunItWhen":
+    "Dan jikteb mill-ġdid {branch}{dropped}. Ħaddmu meta l-ebda aġent mhu jaħdem f'din il-kopja tar-repo. git branch <name> {headSha} iġib lura dak li ssostitwixxa.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle": "Ir-rebase waqaf f'nofs triq. Solvih taħt Kunflitti. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Ir-rebase waqaf f'nofs triq.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Sar rebase. git branch <name> {before} iġib lura dak li ssostitwixxa.",
+  "rewrite.chooseWhoseCopyOfThe2": "Agħżel liema kopja tar-repo tara l-checkpoints tagħha.",
+  "rewrite.readingTheCheckpoints": "Qed jinqraw il-checkpoints.",
+  "rewrite.noCheckpointYetOneIs":
+    "Għad m'hemm l-ebda checkpoint. Jittieħed wieħed qabel ma kull prompt imur għand l-aġent, u wara kull kmand li jispiċċa hawn.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Meħuda qabel ma kull prompt mar għand l-aġent u wara kull kmand li spiċċa hawn, l-aktar ġodda l-ewwel. Fajls li git jinjora, u repositories ikklonjati ġewwa dan, mhumiex fihom, u restawr iħallihom kif inhuma. Waqqaf l-aġent qabel tirrestawra.",
+  "rewrite.restore": "Restawra",
+  "rewrite.thisPutsTheFilesIn":
+    "Dan ipoġġi l-fajls f'din il-kopja tar-repo lura kif kienu hawn. Il-commits jibqgħu kif inhuma. Tervin l-ewwel jieħu checkpoint tal-fajls kif inhuma issa, għalhekk ma jintilef xejn.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Restawrat. Il-checkpoint {before} iżomm il-fajls kif kienu, u li tirrestawrah ipoġġihom lura.",
+  "verdict.currentRole": "{roleName} (Role kurrenti)",
+  "verdict.noRole": "L-ebda Role",
+  "verdict.runtimeNotRecorded": "runtime mhux irreġistrat",
+  "verdict.runtimeLastRecorded": "{runtimeName} (runtime irreġistrat l-aħħar)",
+  "verdict.testsReportedInTheOutput":
+    ", testijiet irrappurtati fl-output ta' {testsCommand}: {passed} għaddew, {failed} fallew",
+  "verdict.noTestRunObserved": ", l-ebda tħaddima ta' testijiet ma ġiet osservata",
+  "verdict.on": "{role} fuq {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Il-bidla tiegħu ma setgħetx tinqara",
+  "verdict.changedSinceTheBase": "{files} inbidlu minn mindu l-bażi",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} barra mid-direttorju ta' dan il-proġett, li approvazzjoni tagħmel merge tagħhom ukoll",
+  "verdict.notCommittedWhichAnApproval":
+    "{uncommitted} mhux committed, li approvazzjoni ma tagħmilx merge tagħhom",
+  "verdict.testsReportedInTheOutput2":
+    "Testijiet irrappurtati fl-output ta' {testsCommand}: {passed} għaddew, {failed} fallew",
+  "verdict.noTestRunObserved2": "L-ebda tħaddima ta' testijiet ma ġiet osservata",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Il-verdetti pendenti ma setgħux jiġu aġġornati: {reason}",
+  "verdict.approve": "Approva",
+  "verdict.approveAndMerge": "Approva u merge",
+  "verdict.pickedOnTheVerdictIs": "{title} magħżul fuq {key}. Il-verdett huwa dwar ix-xogħol tiegħu.",
+  "verdict.recordingTheVerdict": "Qed jiġi rreġistrat il-verdett",
+  "verdict.waitingForGithub": "Qed nistennew lil GitHub",
+  "verdict.readingPendingVerdicts": "Qed jinqraw il-verdetti pendenti",
+  "verdict.chooseTheTaskThisVerdict": "Agħżel it-Task li dan il-verdett huwa dwaru",
+  "verdict.pickALaneFirst": "L-ewwel agħżel korsija",
+  "verdict.thePickedLanesBranchCould": "Il-branch tal-korsija magħżula ma setax jinqara",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Irrikonċilja t-tnedija mhux kompluta qabel “Approva u merge”",
+  "verdict.writeANoteBeforeSend": "Ikteb nota qabel “Ibgħat lura” jew “Irrifjuta”",
+  "verdict.writeTheReasonForApproving": "Ikteb ir-raġuni għall-approvazzjoni minkejja Unknot fin-nota",
+  "verdict.approvedAtNothingIsMerged": "{key}: Approvat f'{head}. Ma sar merge ta' xejn.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Approvat. GitHub diġà kien għamel merge tiegħu; il-worktree u l-branch jinżammu.",
+  "verdict.approvedAndSquashMergedThe": "Approvat u sar squash merge; il-worktree u l-branch tħassru.",
+  "verdict.approvedNoWorktreeToDelete": "Approvat. L-ebda worktree x'tħassar u ma sar l-ebda merge.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Irrifjutat u kkanċellat; kwalunkwe worktree jinżamm sakemm jiġi arkivjat.",
+  "verdict.sentBackToInProgress": "Mibgħut lura għal Għaddej bin-nota bħala l-prompt li jmiss.",
+  "verdict.sentBackToReadyFor":
+    "Mibgħut lura għal Lest għall-aġent bin-nota mehmuża. L-ebda Thread x'tibgħatlu prompt f'din it-tieqa.",
+  "verdict.itsCardSaysWhatBecame": "Il-kard tiegħu tgħid x'sar mill-korsiji l-oħra.",
+  "verdict.pickTheLaneThisVerdict":
+    "Agħżel il-korsija li dan il-verdett huwa dwarha. Ix-xogħol tagħha jsir dak tat-Task u l-għażla ssir darba.",
+  "verdict.rejectNeedsNoPickIt":
+    "“Irrifjuta” ma jeħtieġ l-ebda għażla: iwaqqaf kull korsija u jżomm il-worktrees tagħhom sakemm it-Task jiġi arkivjat.",
+  "verdict.anyVerdictStopsTheOther":
+    "Kwalunkwe verdett iwaqqaf il-korsiji l-oħra. “Approva” mbagħad ineħħi l-worktrees tagħhom fejn xejn mhu mhux committed, u jżomm il-branches tagħhom. Fajls li git jinjora jmorru ma' worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Irrikonċilja t-tnedija mhux kompluta qabel “Approva u merge”; ir-reġistru tal-branch jew tal-worktree tiegħu jonqos.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. “Irrifjuta” jżommu sakemm jiġi arkivjat; “Approva u merge” iħassru hu u l-branch tiegħu wara li jinżel il-merge.",
+  "verdict.noWorktreeToDeleteApprove":
+    "L-ebda worktree x'tħassar. “Approva” jirreġistra l-verdett mingħajr ma jagħmel merge.",
+  "verdict.or": "{approveLabel} jew",
+  "verdict.aRunningThreadWasObserved":
+    "Thread għaddej ġie osservat f'din it-tieqa fl-aħħar aġġornament. “Ibgħat lura” jerġa' jiċċekkja qabel jibgħat din in-nota; {github}“Irrifjuta” jitlob li jieqaf.",
+  "verdict.noThreadToPromptWas":
+    "L-ebda Thread x'tibgħatlu prompt ma ġie osservat f'din it-tieqa fl-aħħar aġġornament. “Ibgħat lura” jerġa' jiċċekkja u jehmeż in-nota ma' Lest għall-aġent jekk ma jkun hemm l-ebda wieħed għaddej.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Il-ħajja tat-Threads tkopri din it-tieqa biss; Thread taħt daemon li din it-tieqa qatt ma bdiet mhux osservat hawn.",
+  "verdict.squashIntoAsReviewLast": "Squash ġo {landsOn}, kif Review qaraha l-aħħar",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash fil-branch tal-proġett, li jissemma hawn ladarba tinqara l-bidla tat-Task",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Settings ta' squash, merge jew rebase għal kull proġett għadhom ma nbnewx.",
+  "verdict.theCommitMessageUsesThe":
+    "Il-messaġġ tal-commit juża l-key, it-titlu u l-attribuzzjoni disponibbli tat-Task; l-editjar tiegħu hawn għadu ma nbeniex.",
+  "verdict.theLanesConvergedEveryOne":
+    "Il-korsiji kkonverġew: kull waħda li ħadmet għamlet commit tal-istess kontenut",
+  "verdict.taskAwaitingVerdict": "Task qed jistenna verdett",
+  "verdict.chooseATask": "Agħżel Task",
+  "verdict.tasksInReview": "Tasks fir-reviżjoni",
+  "verdict.noGateWasRecordedFor": "L-ebda gate ma ġie rreġistrat għal dan it-Task",
+  "verdict.sendBack": "Ibgħat lura",
+  "verdict.reject": "Irrifjuta",
+  "runs.theRunsCouldNotBe": "Ir-runs ma setgħux jinqraw",
+  "runs.readRunsAgain": "Erġa' aqra r-runs",
+  "runs.noRunsMatchThisPage": "L-ebda run ma taqbel ma' din il-paġna",
+  "runs.showNewestRuns": "Uri l-aktar runs ġodda",
+  "runs.newTabInTheCommand": "“Tab ġdida” fil-paletta tal-kmandi",
+  "runs.opensAShellItsFinished": "tiftaħ shell; il-kmandi lesti tagħha jidhru hawn.",
+  "runs.theTraceCouldNotBe": "It-traċċa ma setgħetx tinqara",
+  "runs.readTraceAgain": "Erġa' aqra t-traċċa",
+  "runCheckpoints.passed": "{passed} għaddew",
+  "runCheckpoints.failed": "{failed} fallew",
+  "runCheckpoints.theSameFilesAsThe": "L-istess fajls bħall-commit li sar checkout tiegħu",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Ma nbidilx minn mindu l-checkpoint ta' qabel",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} minn mindu l-checkpoint ta' qabel",
+  "runCheckpoints.checkpointsOnRun": "Checkpoints fuq run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Qed jinqraw il-checkpoints.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Għad m'hemm l-ebda checkpoint. Jittieħed wieħed wara kull kmand li jispiċċa fil-kopja tar-repo ta' dan it-Thread.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin ma jżomm l-ebda checkpoint tal-kmandi ta' dan it-Thread. Jittieħdu biss għal aġent li għandu kopja tar-repo tiegħu stess, u jmorru meta titneħħa dik il-kopja.",
+  "runs.you": "Inti",
+  "runs.sidecarTervinStarted": "{name} (sidecar li beda Tervin)",
+  "runs.extensionsProgram": "{id} (programm ta' estensjoni)",
+  "runs.notKnown": "mhux magħruf",
+  "runs.anActorThisBuildCannot": "attur li din il-build ma tistax taqra",
+  "runs.notObserved": "mhux osservat",
+  "runs.rowsCheckedEverySealAgreed": "{checked} ringieli ċċekkjati; kull siġill qabel.",
+  "runs.firstBrokenSealRowRun":
+    "L-ewwel siġill miksur: ringiela {atSeq}, Run {runId}; {checked} ringieli ċċekkjati. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Ma tistax tinqara r-ringiela {atSeq}, Run {runId}; {checked} ringieli ċċekkjati. {detail}",
+  "runs.theEndDoesNotMatch": "It-tmiem ma jaqbilx: {detail}; {checked} ringieli ċċekkjati.",
+  "runs.sealCannotDecideAtRow":
+    "Is-siġill ma jistax jiddeċiedi fir-ringiela {atSeq}, Run {runId}; {checked} ringieli ċċekkjati. {detail}",
+  "runs.theTraceCouldNotBe2": "It-traċċa ma setgħetx tiġi kkupjata: {reason}",
+  "runs.theChainCouldNotBe": "Il-katina ma setgħetx tiġi ċċekkjata: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Ir-runs jirreġistraw x'ġara; l-avvenimenti tat-Thread juru x'ġie osservat.",
+  "runs.thisPageReachedItsLimit": "; din il-paġna laħqet il-limitu tagħha, għalhekk jista' jkun fadal aktar",
+  "runs.rowsReadNewestFirst": "{n} ringieli moqrija, l-aktar ġodda l-ewwel{runs}.",
+  "runs.traceCopiedAsMarkdown": "It-traċċa kkupjata bħala Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Il-clipboard irrifjutat it-traċċa.",
+  "runs.copiedAsAnUnsignedIn":
+    "Ikkupjata bħala dikjarazzjoni in-toto mhux iffirmata. Din mhix firma: kull min jista' jikteb mill-ġdid il-fajl kollu jista' jikteb mill-ġdid il-katina miegħu.",
+  "runs.theClipboardRefusedTheStatement": "Il-clipboard irrifjutat id-dikjarazzjoni.",
+  "settings.typeACommandLineTo": "L-ewwel ittajpja linja ta' kmand x'tipprova.",
+  "about.theAgentNativeTerminalWorkspace": "Il-workspace tat-terminal imfassal għall-aġenti.",
+  "about.version": "Verżjoni {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Id-database tal-workspace, il-Blocks, l-avvenimenti u r-reġistru tal-awditjar jinħażnu lokalment.",
+  "about.noTelemetryNoCloudSync": "L-ebda telemetrija. L-ebda sinkronizzazzjoni fil-cloud. L-ebda kont.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin innifsu jilħaq in-netwerk biss fil-postijiet li jelenka SECURITY.md, kull wieħed b'dak li jġorr. Aġent li tħaddem huwa programm separat u jitqabbad mal-fornitur tiegħu stess. Għal kull server MCP HTTP li tattiva, Tervin jagħti lil aġent ACP kompatibbli l-URL u l-headers, inkluż kwalunkwe bearer token. L-aġent jitqabbad mas-server.",
+  "agents.tervinDidNotFindThe": "Tervin ma sabx {displayName}. In-nota hawn taħt tgħid kif tinstallah.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin sab {displayName} lest biex jibda. L-iskoperta ma tħaddem l-ebda dawra, għalhekk dik mhix prova li jaħdem.",
+  "agents.tervinFoundAndItIs": "Tervin sab {displayName}, u mhux lest. In-nota hawn taħt tgħid għaliex.",
+  "agents.duplicateId": "id dupplikat: {shadowedProfileNote}",
+  "agents.sharedAccount": "kont maqsum",
+  "agents.aVariableShownAs": "Varjabbli murija bħala",
+  "agents.isReadFromTheEnvironment":
+    "tinqara mill-ambjent li fih ġie mniedi Tervin; Tervin ma jaħżinx il-valur tagħha. Jekk mhix issettjata hemm, it-Thread ma jibdiex u jgħid liema tonqos.",
+  "agents.profilesLiveIn": "Il-profili jinsabu fi",
+  "agents.theTervinConfigDirectory": "id-direttorju tal-config ta' Tervin",
+  "agents.andAnEditThatDoes":
+    ", u editjar li ma jiġix analizzat jiġi rrappurtat bil-profili mtella' jibqgħu fl-użu.",
+  "agents.mcpServersForAcpAgents": "Is-servers MCP għal aġenti ACP jinsabu fi",
+  "agents.readByEachSessionAs": ", moqri minn kull sessjoni hekk kif tibda.",
+  "agents.addProfile": "Żid profil",
+  "agents.lookingForInstalledAgents": "Qed jiġu mfittxija aġenti installati…",
+  "agents.tervinGates": "Tervin jikkontrolla",
+  "agents.observed2": "Osservat",
+  "agents.theListsBelowAreThings":
+    "Il-listi hawn taħt huma affarijiet li ġraw, u runtime li m'għandu xejn minnhom ma jidhirx flok ma jintwera bħala żero.",
+  "agents.supportedWhereARuntimeSupports":
+    "Appoġġjat fejn runtime jappoġġjah, u mkien meħtieġ: il-gate tal-permess, il-pjan u l-avvenimenti tal-għodod ta' Tervin stess ma jgħaddux fuq MCP.",
+  "agents.channelRelay": "Relay tal-kanal {level}: {channelRelay}",
+  "agents.servers": "{n} servers",
+  "agents.n1ToolInTheSession": "Għodda waħda fis-sessjoni",
+  "agents.toolsInTheSession": "{tools} għodod fis-sessjoni",
+  "agents.mcpServersForAcpAgents2": "Is-servers MCP għal aġenti ACP jiġu kkonfigurati fi",
+  "agents.whichEachSessionReadsAs":
+    ", li kull sessjoni taqra hekk kif tibda; server jidher hawn fuq ladarba sessjoni tkun irrappurtatu.",
+  "agents.notSupported": "mhux appoġġjat",
+  "agents.askingTheHostWhetherThe": "Qed jistaqsi lill-host jekk is-server MCP hux mixgħul…",
+  "agents.add": "Żid",
+  "agents.asAnMcpServerIn":
+    "bħala server MCP fil-konfigurazzjoni tal-aġent tiegħek. Xejn ma jisma' sakemm aġent jibdih: l-ebda socket u l-ebda port, biss l-stdin u l-stdout ta' dak il-proċess.",
+  "agents.askingTheHostWhetherProject": "Qed jistaqsi lill-host jekk in-noti tal-proġett jiġux servuti…",
+  "agents.askingTheHostWhetherPassages":
+    "Qed jistaqsi lill-host jekk siltiet ta' fajls tal-proġett jiġux servuti…",
+  "agents.askingTheHostWhetherExternal": "Qed jistaqsi lill-host jekk il-kontroll estern hux mixgħul…",
+  "agents.noSocketIsBoundSo":
+    "L-ebda socket mhu marbut, għalhekk tervin ctl m'għandu ma' xiex jitqabbad. Iż-żewġ verbi AppleScript xorta jwieġbu lill-programmi li l-għażla ta' taħt tippermetti. Itfi dan biex tagħlaqhom, jew itfih u erġa' ixgħelu biex tipprova s-socket mill-ġdid.",
+  "agents.messages": "{n} messaġġi",
+  "agents.mostRecent": "L-aktar reċenti, {row}",
+  "agents.hideMessage": "Aħbi l-messaġġ",
+  "agents.showMessage": "Uri l-messaġġ",
+  "agents.noMessageBodyWasKept": "L-ebda body tal-messaġġ ma nżamm",
+  "agents.partsOfThisMessageWere":
+    "Partijiet ta' dan il-messaġġ tneħħew qabel inħażen. Dak li ġej mhux dak li bagħat ir-runtime, fl-intier tiegħu.",
+  "agents.reading": "Qed jinqara…",
+  "agents.nothingIsStoredUnderThis":
+    "Xejn mhu maħżun taħt il-pointer ta' dan l-avveniment. Jew l-adapter ma żamm l-ebda body miegħu, jew iż-żamma diġà neħħietu.",
+  "agents.checking": "Qed jiċċekkja…",
+  "agents.add2": "Żid",
+  "agents.theEndpointIsBeingChecked": "L-endpoint qed jiġi ċċekkjat.",
+  "agents.aNameAndAnAddress": "Huma meħtieġa isem u indirizz.",
+  "agents.theNameAndAddressAre": "L-isem u l-indirizz jinkitbu f'agents.toml, bi",
+  "agents.addedIfYouLeaveIt":
+    "miżjud jekk tħallih barra, għalhekk l-endpoint jibqa' wara li terġa' tibda. It-tielet qasam huwa l-isem ta' varjabbli tal-ambjent, mhux ċavetta: il-valur tiegħu jinqara mill-ambjent li fih ġie mniedi Tervin u qatt ma jinkiteb fuq id-diska. Jekk mhux issettjat, ir-ringiela Local taħt Fornituri tal-mudelli tgħid hekk u ssemmih.",
+  "agents.added": "Miżjud {displayName}{discovery}.",
+  "agents.adding": "Qed jiġi miżjud…",
+  "agents.theAgentIsBeingAdded": "L-aġent qed jiġi miżjud.",
+  "agents.aNameAndACommand": "Huma meħtieġa isem u kmand.",
+  "appearance.block": "Blokk",
+  "appearance.underline": "Sottolinja",
+  "appearance.bar": "Bar",
+  "appearance.full16ColourTerminalPalettes":
+    "{n} paletti sħaħ ta' 16-il kulur tat-terminal jiġu miegħu, flimkien ma' dawk li tikteb int. It-tema ta' fuq ma tibdilhomx.",
+  "appearance.weakest1": "l-aktar dgħajjef {ratio}:1",
+  "appearance.newPalette": "Paletta ġdida",
+  "appearance.edit": "Editja {name}",
+  "appearance.toChangeAPaletteYou": "Biex tibdel paletta li ktibt int, l-ewwel applikaha.",
+  "appearance.startsFromTheAppliedPalette":
+    "Jibda mill-paletta applikata; importa fajl ta' paletta minn ġewwa l-editur.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Jekk l-erba' glyphs wara l-vleġeġ jidhru bħala kaxxi, il-font magħżul mhux Nerd Font.",
+  "appearance.sizePx": "Daqs · {fontSize}px",
+  "appearance.lineHeight": "Għoli tal-linja · {lineHeight}",
+  "appearance.dimInactivePanes": "Dallam il-pannelli mhux attivi · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Pannelli mingħajr it-tastiera jitgħaddmu lejn l-isfond tat-terminal, u jieqfu fi {round}% biex il-marka ta' qanpiena fuq il-bordura tibqa' tidher.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} linja",
+  "appearance.rowsEachPaneKeepsIn":
+    "Ringieli li kull pannell iżomm fil-memorja matul ħajtu. “Sib” u “Fittex kullimkien” jaqrawhom kollha.",
+  "appearance.measuredByGraphemeCluster": "Imkejjel skont il-grapheme cluster",
+  "appearance.measuredOneCharacterAtA": "Imkejjel karattru karattru",
+  "appearance.drawsAFlagASkin":
+    "Ipinġi bandiera, ton tal-ġilda jew familja ZWJ bħala karattru wieħed ta' żewġ ċelloli.",
+  "appearance.commandColours": "Kuluri tal-kmandi",
+  "appearance.colourTheCommandAsYou": "Ikkulurja l-kmand hekk kif tittajpjah",
+  "appearance.inZshAndBashUnless":
+    "F'zsh u bash, sakemm ix-shell tiegħek diġà ma tikkulurjax il-linja. F'zsh programm li ma jeżistix jieħu sottolinja bit-tikek; fejn Tervin ma jistax jgħid, ma jitpinġa xejn. Ma jintbagħat xejn lix-shell.",
+  "appearance.onForInterfaceText": "Mixgħul għat-test tal-interface",
+  "appearance.off": "Mitfi",
+  "appearance.onInTheTerminalGrid": "Mixgħul fil-grid tat-terminal",
+  "appearance.offInTheTerminalGrid": "Mitfi fil-grid tat-terminal",
+  "appearance.joinsAndTheLikeIn":
+    "Jgħaqqad => != u bħalhom fil-pannelli, fejn il-font jpinġihom bħala glyph wieħed.",
+  "appearance.reopeningTheLastSession": "Jerġa' jiftaħ l-aħħar sessjoni",
+  "appearance.startingWithOneEmptyPane": "Jibda b'pannell vojt wieħed",
+  "appearance.inMemoryOnlyNeverOn":
+    "Fil-memorja biss, qatt fuq id-diska, limitat għal {pASTEHISTORYCAP} daħla u vvojtata fil-mument li titfi dan. Mhux l-istorja tal-clipboard tas-sistema: Tervin ma jistax jaqraha.",
+  "appearance.keepingTheLast": "Jinżammu l-aħħar {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Ma jinżamm xejn",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Il-moviment isegwi Issettjar tas-Sistema → Aċċessibbiltà → Display → Naqqas il-moviment. L-animazzjoni stess ta' programm fit-terminal mhix affettwata: Tervin ma jeditjax l-output tiegħu.",
+  "appearance.tabs": "Tabs",
+  "appearance.newTerminal": "Terminal ġdid",
+  "appearance.newTab": "Tab ġdida",
+  "appearance.newPane": "Pannell ġdid",
+  "appearance.newWindow": "Tieqa ġdida",
+  "appearance.fileExplorer": "Esploratur tal-fajls",
+  "appearance.left": "xellug",
+  "appearance.right": "lemin",
+  "appearance.clickingAFileOpensIt": "Meta tikklikkja fajl jinfetaħ f'pannell.",
+  "appearance.copyPath": "Ikkopja l-mogħdija",
+  "appearance.besideTheNameTypesThe":
+    "maġenb l-isem jittajpja l-mogħdija kkwotata għax-shell fil-prompt tal-pannell fil-fokus mingħajr Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Ir-rekord tal-fallback tnaddaf, iżda r-renderer għadu mwaħħal fuq {renderer}. Agħżel Awtomatiku hawn taħt biex tħalli lil Tervin jerġa' jipprova WebGL.",
+  "appearance.tryTheFastRendererAgain": "Erġa' pprova r-renderer malajr",
+  "appearance.use": "Uża",
+  "appearance.untilTheyHaveBeenOut": "sakemm ikunu ilhom ma jidhru għal minuta",
+  "appearance.rendererPinnedToPanesOpened":
+    "Renderer imwaħħal fuq {renderer}. Pannelli miftuħa minn issa jużawh; dawk diġà miftuħa jżommu r-renderer li qabbdu{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin ma setax jaqra r-regoli tal-Board ta' dan il-proġett, għalhekk l-ebda waħda mhi elenkata. {unread}",
+  "boardrules.noBoardRulesInThis": "L-ebda regola tal-Board f'dan il-proġett",
+  "boardrules.addRule": "Żid regola",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Agħżel iż-żewġ stati hawn taħt; “Żid regola” jissejvja dak il-par, mixgħul.",
+  "boardrules.board": "board",
+  "boardrules.whenATaskMovesInto": "Meta Task jiċċaqlaq fi",
+  "boardrules.moveItTo": "mexxih fi",
+  "boardrules.moveItTo2": "Mexxih fi",
+  "checks.checkName": "Kontroll {n}, isem",
+  "checks.checkCommand": "Kontroll {n}, kmand",
+  "checks.runCheckEarlier": "Ħaddem il-kontroll {n} aktar kmieni",
+  "checks.runEarlier": "Ħaddem aktar kmieni",
+  "checks.removeCheck": "Neħħi l-kontroll {n}",
+  "checks.remove": "Neħħi",
+  "checks.addCheck": "Żid kontroll",
+  "checks.saveChecks": "Issejvja l-kontrolli",
+  "fromotherterminals.on": "{name} fuq {keys}",
+  "hostdisconnect.wait": "Stenna",
+  "hostdisconnect.pauseTheRun": "Ippawża r-run",
+  "hostdisconnect.whileNoOneIsAttached": "Meta ħadd ma jkun imqabbad ma' run fuq {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Iwaqqaf l-aġent b'SIGSTOP meta l-aħħar client jaqla' u jkomplih meta jerġa' jqabbad; talba fit-triq tista' tintilef. Għatu magħluq jgħodd biss ladarba l-host jinduna: sigħat, forsi.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin ma jissettja xejn hemm: fejn il-CLI tal-aġent jistaqsi, il-mistoqsija tiegħu tistenna fil-pannell tagħha sakemm terġa' tqabbad. Is-settings tiegħu stess fuq il-host, li Tervin ma jaqrax, jistgħu jħalluh jaġixxi mingħajr ma jistaqsi.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Politika permanenti ta' rifjut biss fuq il-host mhix mibnija: teħtieġ disinn rivedut. Kienet tkun it-tieni evalwatur tar-regoli fuq magna li Tervin ma jikkontrollax.",
+  "integrations.gaveNoAnswer": "ma tax tweġiba",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Container",
+  "isolation.savingTheImagesIdIs": "Qed jissejvja: l-id tal-immaġni jinqara minn docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Qed jiċċekkja: containers qosra jinbdew u jitneħħew, fi żmien 75 sekonda.",
+  "isolation.noTerminalPaneIsOpen":
+    "L-ebda pannell tat-terminal mhu miftuħ fejn tittajpja l-linja tal-build.",
+  "isolation.theFocusedPaneIsOn":
+    "Il-pannell fil-fokus qiegħed fuq magna oħra, u l-fajl ta' dan il-proġett mhux hemm.",
+  "isolation.thisProjectsPathHoldsA":
+    "Il-mogħdija ta' dan il-proġett fiha virgoletta jew backslash, li x-shells jikkwotaw b'mod differenti, għalhekk ma tiġi ttajpjata l-ebda linja.",
+  "isolation.theFocusedPaneHasNo": "Il-pannell fil-fokus m'għandu l-ebda shell fejn tittajpja.",
+  "isolation.readingDockerNoContainerIs": "Qed jinqara docker. L-ebda container ma jinbeda.",
+  "isolation.defaultTier": "Livell prestabbilit",
+  "isolation.containerImage": "Immaġni tal-container",
+  "isolation.imageTag": "Tag tal-immaġni",
+  "isolation.mounts": "Mounts",
+  "isolation.dockerAndRunsc": "docker u runsc",
+  "isolation.save": "Issejvja",
+  "isolation.savedForThisProjectIn": "Salvat għal dan il-proġett f'isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Il-proġett miftuħ għadu mhux magħruf, għalhekk m'hemmx fejn tissejvja.",
+  "isolation.checkTheImage": "Iċċekkja l-immaġni",
+  "isolation.runsTheChosenProfilesAgent":
+    "Iħaddem l-aġent tal-profil magħżul b'--version, imbagħad container ta' osservazzjoni wieħed, kull wieħed bil-flags stess ta' tnedija. Ma jiġi miġbud xejn.",
+  "isolation.profileToCheck": "Profil x'jiġi ċċekkjat",
+  "isolation.selectAProfile": "Agħżel profil",
+  "isolation.profiles": "Profili",
+  "isolation.selectAProfileToCheck": "Agħżel profil biex tiċċekkja l-aġent tiegħu fl-immaġni.",
+  "isolation.check": "Iċċekkja",
+  "isolation.saveRecordsYourConsentTo":
+    "“Issejvja” jirreġistra l-kunsens tiegħek għat-test eżatt ta' taħt, SHA-256 {digest}, u jwaħħal l-immaġni {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Il-fajl ta' dan il-proġett stess, SHA-256 {digest}. Aqrah, ibnih, imbagħad użah. “Ibni l-immaġni” jittajpja l-linja docker fit-terminal tiegħek u ma jagħfasx Return.",
+  "isolation.buildImage": "Ibni l-immaġni",
+  "isolation.useThisFile": "Uża dan il-fajl",
+  "isolation.theTextOfTervinDockerfile": "It-test ta' .tervin/Dockerfile",
+  "keyboard.commandsYouStoppedTervinSuggesting":
+    "Kmandi li waqqaft lil Tervin milli jissuġġerixxi, f'kull proġett.",
+  "keyboard.commandsNotSuggested": "Kmandi mhux issuġġeriti",
+  "keyboard.suggestAgain": "Erġa' ssuġġerixxi {command}",
+  "keyboard.suggestAgain2": "Erġa' ssuġġerixxi",
+  "keyboard.eitherOptionKeySendsMeta":
+    "Kull wieħed mill-keys Option jibgħat Meta, għalhekk ⌥B imur lura kelma fix-shell.",
+  "keyboard.leftOptionSendsMetaRight":
+    "L-Option tax-xellug jibgħat Meta; l-Option tal-lemin jittajpja l-karattru li t-tqassim tiegħek ipoġġi hemm.",
+  "keyboard.rightOptionSendsMetaLeft":
+    "L-Option tal-lemin jibgħat Meta; l-Option tax-xellug jittajpja l-karattru li t-tqassim tiegħek ipoġġi hemm.",
+  "keyboard.optionTypesTheCharacterYour":
+    "Option jittajpja l-karattru li t-tqassim tiegħek ipoġġi hemm; l-ebda key ma jibgħat Meta.",
+  "keyboard.pressTheChordForThe": "Agħfas iċ-chord għall-hotkey globali. Escape jikkanċella.",
+  "keyboard.pressTheChordForThe2": "Agħfas iċ-chord għat-terminal malajr. Escape jikkanċella.",
+  "keyboard.isAlsoHereAChord":
+    "{chord} huwa wkoll {shadowed} hawn. Chord li tżomm is-sistema operattiva jitwassal lil Tervin bħala l-hotkey kull fejn jingħafas, għalhekk dak il-binding jieqaf iwieġbu.",
+  "keyboard.theHostCouldNotBe": "Il-host ma setax jiġi mistoqsi: {unreadable}",
+  "keyboard.readingTheSetting": "Qed jinqara s-setting…",
+  "keyboard.notSet": "Mhux issettjat",
+  "keyboard.isStoredAndThisBuild":
+    "{accelerator} maħżun u din il-build ma tistax taqrah. Naddfu, jew irreġistra chord ieħor.",
+  "keyboard.registeredWithTheSystem": "irreġistrat mas-sistema",
+  "keyboard.notRegistered": "mhux irreġistrat",
+  "keyboard.cancel": "Ikkanċella",
+  "keyboard.record": "Irreġistra",
+  "keyboard.clear": "Naddaf",
+  "keyboard.registeredMeansTheSystemTook":
+    "“Irreġistrat” tfisser li s-sistema ħadet ir-reġistrazzjoni; mhix prova li ċ-chord jasal. Agħfsu darba minn applikazzjoni oħra biex tkun taf.",
+  "keyboard.collidesWithALoneChord":
+    "{keys} jaħbat ma' {rivals}: chord waħdu jwieġeb qabel ma tista' tibda sekwenza li tibda bih, għalhekk wieħed mit-tnejn qatt ma kien jaħdem. Xejn ma nħażen. Irreġistra keys differenti, jew l-ewwel orbot mill-ġdid l-azzjoni l-oħra.",
+  "keyboard.isAlreadyTwoBindingsOn":
+    "{keys} huwa diġà {rivals}. Żewġ bindings fuq l-istess keys f'ambitu wieħed jiġu solvuti skont l-ordni tal-lista, li mhix xi ħaġa li tista' tara, għalhekk xejn ma nħażen. Irreġistra keys differenti, jew l-ewwel orbot mill-ġdid dik l-azzjoni.",
+  "keyboard.fallsThroughToTheProgram": "Jgħaddi għall-programm meta m'għandu xejn x'jagħmel.",
+  "keyboard.isNotAnActionThis":
+    "{action} mhix azzjoni li din il-build tibgħat, għalhekk dawn il-keys ma jagħmlu xejn. It-tneħħija tar-ringiela tibdel biss dak li hu maħżun.",
+  "keyboard.remove": "Neħħi",
+  "keyboard.takesAnArgument": "Jieħu argument",
+  "keyboard.stockActions": "Azzjonijiet standard",
+  "keyboard.scope": "Ambitu",
+  "keyboard.twoChordSequence": "Sekwenza ta' żewġ chords",
+  "keyboard.fallThroughWhenThereIs": "Għaddi meta m'hemm xejn x'jagħmel",
+  "keyboard.recordSequence": "Irreġistra sekwenza",
+  "keyboard.recordChord": "Irreġistra chord",
+  "keyboard.addBinding": "Żid binding",
+  "keyboard.pendingPressTheSecondChord":
+    "{firstChord} pendenti. Agħfas it-tieni chord: jista' jkun key waħdu, moqri biss sakemm l-ewwel huwa miżmum. Escape jikkanċella.",
+  "keyboard.optionAsMeta": "Option bħala Meta",
+  "keyboard.both": "It-tnejn",
+  "keyboard.left": "Xellug",
+  "keyboard.right": "Lemin",
+  "keyboard.neither": "L-ebda wieħed",
+  "keyboard.completions": "Tlestijiet",
 };
 
 export const READ: LanguageFile["READ"] = {};
