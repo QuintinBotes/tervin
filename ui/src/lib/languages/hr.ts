@@ -7040,6 +7040,10 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.palettePreviousChord": "Paleta, prethodna kombinacija tipki",
   "keymap.findInTerminal": "Traži u terminalu",
   "keymap.searchEverywhere": "Traži posvuda",
+  "keymap.isNotAnEscapeThis":
+    "\\{next} nije escape koji ovo polje čita. Cijeli popis: \\\\, \\r, \\n, \\t, \\xHH i \\uXXXX.",
+  "keymap.theTextAsItWill":
+    "Tekst kakav će biti poslan, sa svakim vidljivim bajtom: doslovni znakovi te \\\\, \\r, \\n, \\t, \\xHH (00-7F) i \\uXXXX. Ništa se ne dodaje, pa vezivanje koje treba pritisnuti Return završava s \\r.",
 };
 
 export const READ: LanguageFile["READ"] = {};

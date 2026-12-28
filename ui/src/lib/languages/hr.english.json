@@ -5798,5 +5798,7 @@
   "keymap.commandPalette": "1n6dh2p",
   "keymap.palettePreviousChord": "1yew1ib",
   "keymap.findInTerminal": "nicri7",
-  "keymap.searchEverywhere": "1jo7ll1"
+  "keymap.searchEverywhere": "1jo7ll1",
+  "keymap.isNotAnEscapeThis": "ie3it6",
+  "keymap.theTextAsItWill": "173r0gs"
 }
