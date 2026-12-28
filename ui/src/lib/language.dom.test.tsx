@@ -25,7 +25,7 @@ afterEach(async () => {
 describe("which language", () => {
   it("follows_the_mac_and_is_english_where_there_is_no_file_for_it", () => {
     expect(languageFor("system", "nl-BE")).toBe("nl");
-    expect(languageFor("system", "fr-FR")).toBe("en");
+    expect(languageFor("system", "eo")).toBe("en");
     expect(languageFor("en", "nl-NL")).toBe("en");
     expect(languageFor("nl", "en-US")).toBe("nl");
     expect(languageFor("toString", "en-US")).toBe("en");
