@@ -6943,7 +6943,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   restoreSession: async (freshPane) => {
     if (!get().appearance.restoreSession) return false;
-    if (get().tabs.length > 0) return false;
+    // Once a window, and not "while it has no tab": one opened before startup got here would
+    // keep the last session away, and the next save would write over it (#1050).
+    if (get().bootstrapped) return false;
 
     let snapshot;
     try {

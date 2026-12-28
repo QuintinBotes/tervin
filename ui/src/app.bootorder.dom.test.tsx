@@ -99,42 +99,68 @@ describe("what startup waits for", () => {
   });
 });
 
-describe("a terminal opened while the last session is read", () => {
-  it("a_terminal_opened_while_the_session_is_read_stays_in_front_beside_what_came_back", async () => {
-    const saved = {
-      version: 1,
-      savedAt: "2026-12-28T00:00:00Z",
-      projectRoot: "/repo",
-      activeTabIndex: 0,
-      panes: [{ id: "old", title: "Shell", cwd: "/yesterday" }],
-      tabs: [{ title: "yesterday", titlePinned: true, tree: serialise(leaf("old")), activePaneId: "old" }],
-    };
-    let answer!: (json: string) => void;
-    const load = vi
-      .spyOn(api, "workspaceLoad")
-      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    // Returns with no tab, which is a window still starting.
-    await mountApp();
-    const s = () => useWorkspace.getState();
-    expect(load).toHaveBeenCalled();
-    expect(s().tabs).toHaveLength(0);
+describe("a terminal opened while the window starts", () => {
+  const s = () => useWorkspace.getState();
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const saved = JSON.stringify({
+    version: 1,
+    savedAt: "2026-12-28T00:00:00Z",
+    activeTabIndex: 0,
+    panes: [{ id: "old", title: "Shell", cwd: "/yesterday" }],
+    tabs: [{ title: "yesterday", titlePinned: true, tree: serialise(leaf("old")), activePaneId: "old" }],
+  });
 
+  /** ⌘T now, `answer` after it, and both the new terminal and the last session are there. */
+  async function openThen(answer: () => void) {
+    const save = vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    const retain = vi.spyOn(api, "scrollbackRetain").mockResolvedValue(0);
+    // `mountApp` came back with no tab, which is a window still starting.
+    expect(s().tabs).toHaveLength(0);
     await act(async () => {
       pressKey(document.body, "t", { meta: true });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await settle();
     });
     const [opened] = s().tabs;
     const paneId = opened!.activePaneId!;
     expect(s().panes[paneId]).toBeDefined();
+    // A window closed or put away now flushes its save, which would be over the last session.
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"));
+      await settle();
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(retain).not.toHaveBeenCalled();
 
     await act(async () => {
-      answer(JSON.stringify(saved));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      answer();
+      await settle();
     });
     expect(s().bootstrapped).toBe(true);
     expect(s().tabs.map((tab) => tab.title)).toEqual(["yesterday", opened!.title]);
     expect(s().activeTabId).toBe(opened!.id);
     expect(s().panes[paneId]).toBeDefined();
     expect(api.ptyClose).not.toHaveBeenCalled();
+
+    await act(async () => s().saveSession(() => null));
+    const cwds = JSON.parse(save.mock.lastCall![2]).panes.map((pane: { cwd: string }) => pane.cwd);
+    expect(cwds).toHaveLength(2);
+    expect(cwds).toContain("/yesterday");
+  }
+
+  it("a_terminal_opened_while_the_session_is_read_stays_in_front_beside_what_came_back", async () => {
+    let answer!: (json: string) => void;
+    const load = vi.spyOn(api, "workspaceLoad").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await mountApp();
+    expect(load).toHaveBeenCalled();
+    await openThen(() => answer(saved));
+  });
+
+  it("a_terminal_opened_before_the_session_is_asked_for_does_not_keep_it_from_coming_back", async () => {
+    const load = vi.spyOn(api, "workspaceLoad").mockResolvedValue(saved);
+    let refuse!: (why: Error) => void;
+    vi.spyOn(api, "environment").mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    await mountApp();
+    expect(load).not.toHaveBeenCalled();
+    await openThen(() => refuse(new Error("no host")));
   });
 });
