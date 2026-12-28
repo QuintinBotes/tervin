@@ -2569,11 +2569,8 @@ fn alias_reports(live: &Live) -> Vec<std::collections::HashMap<String, String>> 
             .decode(encoded)
             .expect("base64");
         let text = String::from_utf8(bytes).unwrap();
-        let words: Vec<&str> = text.split('\0').collect();
-        let pairs = words.chunks_exact(2);
-        pairs
-            .map(|pair| (pair[0].to_string(), pair[1].to_string()))
-            .collect()
+        let mut words = text.split('\0').map(String::from);
+        std::iter::from_fn(|| Some((words.next()?, words.next()?))).collect()
     })
     .collect()
 }
