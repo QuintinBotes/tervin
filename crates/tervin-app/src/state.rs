@@ -5610,6 +5610,7 @@ impl TervinArbiter {
                             crate::notices::Kind::Approval,
                             &prefs,
                             &notify::approval::banner(&asked),
+                            &crate::past_notices::Source::request(&asked),
                         );
                     }
                     // Slack has its own cell, read inside; a request answered already

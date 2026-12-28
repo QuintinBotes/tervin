@@ -75,6 +75,7 @@ import { createPortal } from "react-dom";
 import { isOnAltScreen, publishAltScreen, subscribeAltScreen } from "../lib/altscreen";
 import { nextMarkLine } from "../lib/blocknav";
 import { copyText, holdsCopy, useMasked } from "../lib/cover";
+import { paneIsMuted } from "../lib/noticemutes";
 import { registerFileDropTarget, shellLineForPaths, shellQuote } from "../lib/filedrop";
 import { roleLabel } from "../lib/rolelevel";
 import { programStatusLabel, t } from "../lib/strings";
@@ -4824,7 +4825,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     const bellSub = term.onBell(() => {
       if (handles.disposed) return;
       const a = appearanceRef.current;
-      if (a.audibleBell) soundBell();
+      if (a.audibleBell && !paneIsMuted(paneId)) soundBell();
       if (!a.visualBell) return;
 
       const surface = surfaceRef.current;

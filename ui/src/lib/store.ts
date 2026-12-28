@@ -638,6 +638,8 @@ export interface Tab {
   groupCollapsed?: boolean;
   /** Kept at the front of the strip, and left by Close others (#975). Saved with the session. */
   pinned?: boolean;
+  /** No macOS banner, sound or bounce from this tab (#1011). Saved with the session. */
+  muted?: boolean;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -3887,6 +3889,8 @@ interface WorkspaceActions {
   moveTabs: (tabIds: string[], gap: number) => void;
   /** Keep tabs at the front of the strip, or let them go. A pinned tab is in no group. */
   setTabsPinned: (tabIds: string[], pinned: boolean) => void;
+  /** Hold back macOS's notices from these tabs, or let them through. What waits stays drawn. */
+  setTabsMuted: (tabIds: string[], muted: boolean) => void;
   /** Raise or dismiss the close question. Null dismisses; the tab stays. */
   setPendingClose: (pending: PendingClose | null) => void;
   /** Split the focused pane, returning the id the new pane should use. */
@@ -5318,6 +5322,7 @@ export function panePlaces(s: Pick<WorkspaceState, "tabs" | "panes">): api.PaneP
               tab: t + 1,
               pane: p + 1,
               ...(pane.sshProfile ? { sshProfile: pane.sshProfile } : {}),
+              ...(tab.muted ? { muted: true } : {}),
             },
           ]
         : [];
@@ -6767,6 +6772,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true } : {}),
       ...(tab.pinned ? { pinned: true } : {}),
+      ...(tab.muted ? { muted: true } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -7054,6 +7060,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           root: tab.root,
           activePaneId: tab.activePaneId,
           zoomedPaneId: tab.zoomedPaneId,
+          ...(tab.muted ? { muted: true } : {}),
         },
       ],
       panes: { ...s.panes, ...panes },
@@ -7095,6 +7102,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         }),
       ),
     })),
+
+  setTabsMuted: (tabIds, muted) =>
+    set((s) => ({ tabs: s.tabs.map((tab) => (tabIds.includes(tab.id) ? { ...tab, muted } : tab)) })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
   setPendingCopy: (pendingCopy) => set({ pendingCopy }),

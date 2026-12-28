@@ -5056,6 +5056,7 @@ impl Workspace {
                 tab: 1,
                 pane: n as u32 + 1,
                 ssh_profile: None,
+                muted: false,
             })
             .collect();
         self.state

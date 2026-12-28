@@ -1255,6 +1255,7 @@ pub fn dock_badge_set(window: tauri::Window, count: usize) -> Result<()> {
 /// the same reason: a decision about whether the user is watching is a decision about a
 /// window, and there is exactly one to ask. It lives in `window.rs`, which is where the
 /// decision about what closing that window means also lives.
+use crate::past_notices::Source;
 use crate::window::MAIN_WINDOW;
 
 /// Tell the user a long command finished, when they were not there to watch it.
@@ -1341,7 +1342,12 @@ fn notify_long_command(
         category: None,
         id: None,
     };
-    crate::notices::deliver(crate::notices::Kind::LongCommand, &prefs, &banner);
+    crate::notices::deliver(
+        crate::notices::Kind::LongCommand,
+        &prefs,
+        &banner,
+        &Source::block(block),
+    );
 }
 
 /// Say that a Thread has stopped, once, and only when it really has.
@@ -1416,24 +1422,35 @@ fn notify_thread_end(
         category: None,
         id: None,
     };
-    crate::notices::deliver(crate::notices::Kind::ThreadEnd, &prefs, &banner);
+    crate::notices::deliver(
+        crate::notices::Kind::ThreadEnd,
+        &prefs,
+        &banner,
+        &Source::thread(thread_id),
+    );
 }
 
 /// Where every open pane of the calling window sits, sent whenever that changes (#151).
 ///
 /// The whole list each time, so a closed pane leaves it and no attach path has to carry a
 /// place of its own. Kept per window (#330), so one window's list does not replace
-/// another's. Its one reader is [`notify_program`].
+/// another's. It also says which tabs are muted (#1011).
 #[tauri::command]
 pub fn pane_places(
     state: State<'_, Arc<AppState>>,
     window: tauri::Window,
     places: Vec<crate::macos::notify::program::Place>,
 ) {
+    let muted = places.iter().any(|place| place.muted);
     state
         .pane_places
         .lock()
         .insert(window.label().to_string(), places);
+    if muted {
+        let state = Arc::clone(&state);
+        // Off the main thread: it can ask git about a folder.
+        std::thread::spawn(move || crate::past_notices::take_back_muted(&state));
+    }
 }
 
 /// Raise a program's notification as a banner, when the person switched that on.
@@ -1444,9 +1461,17 @@ pub fn pane_places(
 /// pane arriving together cannot both pass the ten-second check.
 fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &str, body: &str) {
     use crate::macos::notify::program;
+    let place = state.pane_place(pane_id);
+    let banner = program::banner(pane_id.as_str(), place.as_ref(), title, body);
+    // Listed where no banner is due as well: the window's rail showed it whatever is decided here.
+    let only_listed = || {
+        let about = Source::pane(pane_id);
+        crate::past_notices::note(Some(state), crate::notices::Kind::Program, &banner, &about);
+    };
     if app.get_webview_window(MAIN_WINDOW).is_none() {
         // No window means nothing a click could bring forward, and nothing to have been
         // looking away from: `notify_long_command`'s reason.
+        only_listed();
         return;
     }
     // Every window, as `notify_long_command` asks it: a program notifying from the
@@ -1460,15 +1485,17 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     let since = last.get(pane_id).map(|at| at.elapsed());
     let prefs = state.notification_prefs();
     if !program::should_notify_program(prefs, focused, since) {
+        drop(last);
+        only_listed();
         return;
     }
     last.insert(pane_id.clone(), std::time::Instant::now());
     drop(last);
-    let place = state.pane_place(pane_id);
     crate::notices::deliver(
         crate::notices::Kind::Program,
         &prefs,
-        &program::banner(pane_id.as_str(), place.as_ref(), title, body),
+        &banner,
+        &Source::pane(pane_id),
     );
 }
 

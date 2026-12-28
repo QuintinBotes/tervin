@@ -69,6 +69,8 @@ import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
 import { NoticeOptions } from "./notices";
+import { NoticeSoundRows } from "./noticesound";
+import { MutedProjects, PastNotices } from "./pastnotices";
 import { NotificationContext, NotificationMatrix, useNotificationSettings } from "./notifications";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
@@ -611,8 +613,11 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
     case "notifications":
       return (
         <>
+          <PastNotices />
           <MacosSection only="notifications" onOpenAppearance={showAppearance} />
           <NoticeOptions />
+          <NoticeSoundRows />
+          <MutedProjects />
           <NotificationMatrix onOpenIntegrations={onOpenIntegrations} />
         </>
       );

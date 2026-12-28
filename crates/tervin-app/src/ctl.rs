@@ -1016,6 +1016,7 @@ pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
                         crate::notices::Kind::Approval,
                         &prefs,
                         &crate::macos::notify::approval::banner(request),
+                        &crate::past_notices::Source::request(request),
                     );
                 }
                 None

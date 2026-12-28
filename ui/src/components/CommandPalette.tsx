@@ -117,6 +117,7 @@ import {
 } from "../App";
 import { actingOn } from "../surfaces/terminal/pickedtabs";
 import { FOLDER_COLOURS, folderName } from "../lib/foldercolours";
+import { muteProject, showPastNotices, useNoticeMutes } from "../lib/noticemutes";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
 import { paneWriteRefusal, sendToWindow, writeToPane } from "./TerminalPane";
@@ -558,6 +559,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const keymap = keymapInForce(s);
   const windows = useOtherWindows(true);
 
+  const mutes = useNoticeMutes((m) => m.projects);
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];
     /**
@@ -1253,6 +1255,16 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     ] as const) {
       out.push({ id, label, category: "Show", run: () => s.setSurface("settings") });
     }
+    out.push({ id: "notices.past", label: t("palette.notices.past"), category: "Show", run: showPastNotices });
+    if (mutes) {
+      const project = folderName(mutes.open);
+      out.push({
+        id: "notices.project",
+        label: t(mutes.openMuted ? "palette.notices.unmute" : "palette.notices.mute", { project }),
+        category: "Show",
+        run: () => void muteProject(mutes.openMuted ? mutes.open : null),
+      });
+    }
     // One row per tab, under the name the strip shows it under rather than `tab.title`:
     // a tab wears the OSC title of the pane it is focused on, so a palette offering
     // "Shell" while the strip beside it reads "vim" would be naming a different tab.
@@ -1358,6 +1370,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       // The tab menu's other rows (#975).
       tabRow("pin", t(activeTab.pinned ? "palette.tab.unpin" : "palette.tab.pin"), () =>
         s.setTabsPinned([activeTab.id], !activeTab.pinned),
+      );
+      tabRow("mute", t(activeTab.muted ? "palette.tab.unmute" : "palette.tab.mute"), () =>
+        s.setTabsMuted([activeTab.id], !activeTab.muted),
       );
       const together = actingOn(activeTab.id);
       if (together.length > 1) {
@@ -1846,7 +1861,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, windows]);
+  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, windows, mutes]);
 
   const grouped = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of

@@ -1713,10 +1713,66 @@ export interface PanePlace {
   tab: number;
   pane: number;
   sshProfile?: string;
+  /** The person muted this pane's tab (#1011). */
+  muted?: boolean;
 }
 
 /** Every pane's place, replacing what the host last had. */
 export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
+
+/** One notice given since Tervin opened, in its own words. Mirrors `past_notices::Past`. */
+export interface PastNotice {
+  id: number;
+  kind: "approval" | "password" | "threadEnd" | "longCommand" | "program";
+  title: string;
+  body: string;
+  at: string;
+  /** Its tab or project was muted, so macOS was given nothing. */
+  muted: boolean;
+}
+
+/** Newest first. In the host's memory only, so it is empty at each launch. */
+export const noticesPast = () => invoke<PastNotice[]>("notices_past");
+
+/** Go to what a past notice was about. The host has moved to a pane; a Thread is this window's to open. */
+export const noticeOpen = (id: number) =>
+  invoke<{ to: "pane" | "gone" | "nowhere" } | { to: "thread"; id: string }>("notice_open", { id });
+
+/** The projects whose notices macOS is not given. Kept on this Mac, never in the project. */
+export interface NoticeMutes {
+  open: string;
+  openMuted: boolean;
+  muted: string[];
+}
+
+export const noticeMutes = () => invoke<NoticeMutes>("notice_mutes");
+/** Mutes the open project, which the host names. */
+export const noticeProjectMute = () => invoke<NoticeMutes>("notice_project_mute");
+export const noticeProjectUnmute = (project: string) =>
+  invoke<NoticeMutes>("notice_project_unmute", { project });
+/** The host's ids of the panes that are in a muted project. */
+export const noticeMutedPanes = () => invoke<string[]>("notice_muted_panes");
+export const NOTICE_MUTES_EVENT = "notice://mutes";
+
+/** The sound a notice makes. Mirrors `notice_sound::SoundRow`. */
+export interface NoticeSound {
+  /** `default` is macOS's own notification sound, `own` the copy of the person's file. */
+  name: string;
+  /** 10 to 100. Not used for `default`, whose volume Tervin cannot set. */
+  volume: number;
+  system: string[];
+  own: boolean;
+  /** Why the chosen one cannot be played, and what is heard in its place. */
+  problem: string | null;
+}
+
+export const noticeSound = () => invoke<NoticeSound>("notice_sound");
+export const noticeSoundSave = (sound: { name: string; volume: number }) =>
+  invoke<NoticeSound>("notice_sound_save", { sound });
+/** The host opens the dialog and copies the file; no path crosses. */
+export const noticeSoundChoose = () => invoke<NoticeSound>("notice_sound_choose");
+export const noticeSoundPlay = () => invoke<void>("notice_sound_play");
+export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";
 
 /**
  * Where a reattached pane's replay stopped and its live stream started.
@@ -2151,7 +2207,7 @@ export interface NotificationPrefs {
   program: boolean;
   /** A command asking for a password in a pane you are away from. */
   password: boolean;
-  /** Which kinds make macOS's own notification sound. All off until switched on. */
+  /** Which kinds make a sound. All off until switched on. */
   sounds: Record<"approval" | "password" | "threadEnd" | "longCommand" | "program", boolean>;
   /** The Dock icon bounces once with a notice. */
   dockBounce: boolean;
