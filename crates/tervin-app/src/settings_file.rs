@@ -130,7 +130,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     (
         "language",
         Kind::OneOf(&[
-            "system", "en", "af", "de", "es", "fr", "nl", "pl", "pt", "ro", "sv", "zh-Hans",
+            "system", "en", "af", "de", "es", "fr", "hu", "nl", "pl", "pt", "ro", "sv", "zh-Hans",
         ]),
     ),
     ("tabCycle", Kind::OneOf(&["recent", "position"])),
