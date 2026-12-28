@@ -1606,6 +1606,427 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.appliesToNext": " Baineann sé leis an gcéad Thread eile, ní leis an gceann atá ag rith.",
   "thread.vim.why": "Escape don ghnáthmhód, i chun ionsá",
   "thread.vim.normal": "GNÁTH",
+  "thread.vim.insert": "IONSÁ",
+  "thread.reasoning.show": "Taispeáin an réasúnaíocht",
+  "thread.reasoning.hide": "Folaigh an réasúnaíocht",
+  "thread.reasoning.why": "Coinnítear an réasúnaíocht fillte de réir réamhshocraithe",
+  "thread.reasoning.measured":
+    "Níl aon téacs réasúnaíochta sa Thread seo fós. Tá líon de tagtha, agus taispeántar os cionn an bhosca teachtaireachta é fad atá babhta ar siúl.",
+  "thread.reasoning.absent": "Níl réasúnaíocht sa Thread seo: níor tháinig téacs ná líon.",
+  "thread.reasoning.meter": "Réasúnaíocht · ",
+  "thread.reasoning.tokens": "~{n} token",
+  "thread.composer.terminal":
+    "Scríobh líne amháin. Clóscríobhann ⌘⏎ ag leid an phána í gan Return; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "thread.composer.reply": "Freagair an gníomhaire… ceanglaíonn @ comhad nó seolann sé chuig Thread beo",
+  "thread.composer.steer": "Stiúir an babhta atá ar siúl. Seolann ⌘⏎ é seo isteach ann.",
+  "thread.composer.joins":
+    "Tá an gníomhaire ag obair. Seolann ⌘⏎ é seo isteach sa chomhrá céanna gan an babhta a stopadh.",
+  "thread.composer.start":
+    "Déan cur síos ar task. Ceanglaíonn @ comhad nó seolann sé chuig Thread beo, seolann ⌘⏎.",
+  "thread.composer.label": "Leid",
+  "thread.composer.restReply": "Teachtaireacht chuig {handle}",
+  "thread.composer.restStart": "Déan cur síos ar task do ghníomhaire nua",
+  "thread.composer.restTerminal": "Scríobh líne do leid an phána seo",
+  "thread.composer.sends": "chun seoladh",
+  "thread.composer.interrupts": "chun idirbhriseadh",
+  "thread.attachments.clear": "Glan",
+  "thread.attachments.lead":
+    "{n, plural, one {Téann # cheangaltán leis an leid seo} two {Téann # cheangaltán leis an leid seo} few {Téann # cheangaltán leis an leid seo} many {Téann # gceangaltán leis an leid seo} other {Téann # ceangaltán leis an leid seo}}",
+  "thread.attachments.remove": "Bain",
+  "thread.held":
+    "{n, plural, one {Á choinneáil ag Tervin. Seoltar é nuair a chríochnaíonn an babhta seo.} two {Á gcoinneáil ag Tervin. Seoltar in ord iad, ceann in aghaidh an bhabhta, ag tosú nuair a chríochnaíonn an babhta seo. # ag feitheamh.} few {Á gcoinneáil ag Tervin. Seoltar in ord iad, ceann in aghaidh an bhabhta, ag tosú nuair a chríochnaíonn an babhta seo. # ag feitheamh.} many {Á gcoinneáil ag Tervin. Seoltar in ord iad, ceann in aghaidh an bhabhta, ag tosú nuair a chríochnaíonn an babhta seo. # ag feitheamh.} other {Á gcoinneáil ag Tervin. Seoltar in ord iad, ceann in aghaidh an bhabhta, ag tosú nuair a chríochnaíonn an babhta seo. # ag feitheamh.}}",
+  "thread.held.attachments":
+    "{n, plural, one {# cheangaltán} two {# cheangaltán} few {# cheangaltán} many {# gceangaltán} other {# ceangaltán}}",
+  "thread.held.cancel": "Cealaigh",
+  "thread.held.cancel.why":
+    "Caith uait an leid seo. Níor seoladh rud ar bith, mar sin ní idirbhristear rud ar bith.",
+  "thread.held.stopped":
+    "Á gcoinneáil ag Tervin. Níor seoladh an chéad cheann, agus ní imíonn rud ar bith anseo go dtí go seolann tú arís é nó go gcealaíonn tú é.",
+  "thread.held.unsent": "Theip ar é a sheoladh: {reason}",
+  "thread.held.ended": "Chríochnaigh an seisiún sular fhéadfaí é a sheoladh.",
+  "thread.held.again": "Seol arís",
+  "thread.held.drop.why": "Bain an leid seo agus a bhfuil ceangailte léi.",
+  "thread.send.type": "Clóscríobh sa phána",
+  "thread.send.working": "Ag obair…",
+  "thread.send.hold": "Coinnigh",
+  "thread.send.send": "Seol",
+  "thread.send.start": "Tosaigh Thread",
+  "thread.send.stop": "Stop",
+  "threads.column.label": "Thread",
+  "threads.feedLost":
+    "Níl an fhuinneog seo ag cloisteáil nuashonruithe Thread, mar sin d'fhéadfadh a dtaispeánann sí a bheith as dáta.",
+  "threads.feedLost.reload": "Athlódáil",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Tomhaiste idir an dá léargas úsáide dheireanacha a sheol an runtime seo. Ní meán an run é.",
+  "threads.deadline.open": "ag feitheamh le do fhreagra",
+  "threads.deadline.open.why": "Fanann an gníomhaire chomh fada agus a thógann tú.",
+  "threads.deadline.hook": "coinnithe thart ar {n} soicind",
+  "threads.deadline.hook.why":
+    "Crúca Claude Code: coinnítear thart ar {n} soicind é, ansin diúltaítear don ghlao uirlise. Fanann an t-iarratas anseo, agus taifeadtar do fhreagra fós.",
+  "threads.deadline.passed": "gan freagra in am",
+  "threads.kebab.pause": "Cuir ar sos",
+  "threads.kebab.kill": "Maraigh",
+  "threads.kebab.cleanup": "Glan an worktree",
+  "threads.kebab.bundle": "Cóipeáil an beart comhthéacs",
+  "threads.kebab.window": "Oscail i bhfuinneog nua",
+  "threads.kebab.split": "Oscail i scoilt",
+  "threads.kebab.resume": "Lean ar aghaidh",
+  "threads.kept.back":
+    "{n, plural, one {Lean # ghníomhaire ar aghaidh} two {Lean # ghníomhaire ar aghaidh} few {Lean # ghníomhaire ar aghaidh} many {Lean # ngníomhaire ar aghaidh} other {Lean # gníomhaire ar aghaidh}} fad a bhí Tervin dúnta. Níor freagraíodh a {n, plural, one {bhfiafraigh sé} two {bhfiafraigh siad} few {bhfiafraigh siad} many {bhfiafraigh siad} other {bhfiafraigh siad}} idir an dá linn, agus fiafraítear anois é.",
+  "threads.kept.unread":
+    "Níorbh fhéidir le Tervin gníomhairí a coinníodh ag rith fad a bhí sé dúnta a chuardach, mar sin d'fhéadfadh ceann a bheith ag rith fós: {reason}",
+  "threads.resume.offer":
+    "Tosaíonn Lean ar aghaidh, ina roghchlár, arís é le hatosú a runtime féin, san áit inar rith sé, faoin bpróifíl, mód, Role agus teorainn comharthaí atá ar a thaifead. Ní sheolann Tervin leid ar bith chuige, agus ní leanann Tervin ar aghaidh leis an mbabhta ina raibh sé.",
+  "threads.resume.unrecorded":
+    "Níl taifead ag Tervin ar conas a lainseáladh an Thread seo, mar sin ní féidir leis leanúint ar aghaidh leis: tosaíodh é sular choinnigh Tervin ceann, chonacthas i bpána é, ritheadh i gcoimeádán é, nó stopadh é.",
+  "threads.resume.noSession":
+    "Níor thuairiscigh {runtime} aitheantas seisiúin don Thread seo, mar sin níl rud ar bith le leanúint ar aghaidh leis.",
+  "threads.resume.done":
+    "Thosaigh Tervin “{title}” arís lena aitheantas seisiúin sábháilte agus níor sheol sé leid ar bith chuige. Feicfear ar ghlac a runtime ar ais leis an seisiún nuair a fhreagraíonn sé.",
+  "threads.kebab.fork": "Gabhlaigh isteach i worktree nua",
+  "threads.fork.ask":
+    "Gabhlaigh é? Faigheann Thread nua cóip den chomhrá agus a worktree féin, gearrtha ag an tiomantas deireanach anseo. Ní thugtar athruithe gan tiomnú anonn. Ní sheoltar leid ar bith, agus ní athraíonn Tervin rud ar bith sa Thread seo.",
+  "threads.fork.confirm": "Gabhlaigh",
+  "threads.fork.done":
+    "Tosaíodh gabhlóg de “{title}” ina worktree féin. Níor tugadh athruithe gan tiomnú anonn, agus níor seoladh leid ar bith.",
+  "threads.fork.from": "Gabhlaithe ó “{title}”",
+  "threads.fork.fromForgotten": "Gabhlaithe ó Thread nach liostaíonn an fhuinneog seo",
+  "threads.fork.off": "Tá Gabhlaigh múchta: {why}",
+  "threads.fork.busy": "tá babhta ar siúl. Gabhlaigh an Thread seo nuair a chríochnaíonn sé.",
+  "threads.fork.task":
+    "oibríonn an Thread seo ar Task, agus coinníonn gníomhaire amháin Task ag an am. Cóipeáil an beart comhthéacs, ansin greamaigh i Thread nua é.",
+  "threads.fork.unrecorded":
+    "níl taifead ag Tervin ar chomhrá is féidir leis a chóipeáil don Thread seo. Cóipeáil an beart comhthéacs, ansin greamaigh i Thread nua é.",
+  "threads.fork.unseen":
+    "ní fhaca Tervin an runtime seo ag cóipeáil comhrá. Cóipeáil an beart comhthéacs, ansin greamaigh i Thread nua é.",
+  "threads.kebab.compact": "Giorraigh an comhrá",
+  "threads.compact.ask":
+    "Iarr ar an ngníomhaire é a ghiorrú? Cuireann sé achoimre a scríobhann sé in áit na coda níos luaithe den méid a chuimhníonn sé. Is féidir sonraí a chailleadh, ní féidir é a chealú anseo, agus úsáideann sé comharthaí. Fanann an amlíne seo iomlán.",
+  "threads.compact.confirm": "Giorraigh",
+  "threads.compact.off": "Tá Giorraigh múchta: {why}",
+  "threads.compact.busy": "tá babhta ar siúl. Giorraigh an comhrá nuair a chríochnaíonn sé.",
+  "threads.compact.none": "níl aon seisiún den Thread seo ag Tervin le fiafraí de.",
+  "threads.compact.unseen": "níl a fhios ag Tervin ar aon bhealach atá ag an runtime seo chun é a dhéanamh.",
+  "threads.kebab.reason.record":
+    "Níl aon seisiún ag Tervin don Thread seo, mar sin níl rud ar bith le cur ar sos ná le críochnú. Níl ordú ag Tervin ach oiread a osclaíonn an dara fuinneog ar Thread.",
+  "threads.kebab.reason.window":
+    "Níl ordú ag Tervin a osclaíonn an dara fuinneog ar Thread, mar sin ní dhéanann Oscail i bhfuinneog nua rud ar bith fós.",
+  "threads.pause.none":
+    "Ní raibh aon bhabhta ar siúl faoin am ar brúdh Cuir ar sos, mar sin níor cuireadh rud ar bith ar sos.",
+  "threads.kebab.reason.idle":
+    "Níl aon bhabhta ar siúl, mar sin níl rud ar bith le cur ar sos. Níl ordú ag Tervin ach oiread a osclaíonn an dara fuinneog ar Thread.",
+  "threads.kebab.reason.both":
+    "Níor thuairiscigh an runtime seo gur féidir babhta a idirbhriseadh, agus níl ordú ag Tervin a osclaíonn an dara fuinneog ar Thread.",
+  "threads.bundle.copied":
+    "Tá an mhionteagasc ar an ngearrthaisce. Níor seoladh rud ar bith: greamaigh cibé áit ar mian leat go léifí é.",
+  "threads.bundle.refused":
+    "Tógadh an mhionteagasc agus dhiúltaigh an ghearrthaisce dó, mar sin níor cóipeáladh rud ar bith.",
+  "thread.model.label": "Samhail",
+  "thread.model.why": "An tsamhail lena dtosaíonn Thread.{scope}",
+  "thread.effort.label": "Dícheall",
+  "thread.effort.why": "An méid réasúnaíochta le caitheamh.{scope}",
+  "thread.effort.perModel":
+    "Foilsíonn an runtime seo leibhéil réasúnaíochta de réir samhla. Roghnaigh samhail chun na cinn a nglacann sí leo a fheiceáil.",
+  "thread.startMode.label": "Mód tosaithe",
+  "thread.startMode.why": "An mód ina dtosaíonn Thread.{scope}",
+  "thread.startMode.default": "Mód tosaithe: réamhshocrú",
+  "thread.nextThread": "an chéad Thread eile",
+  "thread.nextThread.why": "Tá feidhm acu seo nuair a thosaíonn an chéad Thread eile",
+  "thread.cwd.pinned.why": "Pionnáilte. Tosaíonn an chéad Thread eile anseo.",
+  "thread.cwd.following.why":
+    "Ag leanúint an phána faoi fhócas. Cliceáil chun comhadlann eile a chlóscríobh.",
+  "thread.cwd.pinnedPrefix": "pionnáilte · ",
+  "thread.cwd.unpin": "díphionnáil",
+  "thread.cwd.unpin.why": "Téigh ar ais chuig an bpána faoi fhócas a leanúint",
+  "thread.cwd.label": "Comhadlann don chéad Thread eile",
+  "thread.destination.running": "Téann an leid seo chuig an Thread atá ag obair in {cwd}.",
+  "thread.destination.runningUnknown":
+    "Téann an leid seo chuig an Thread atá ag rith, nár thuairiscigh cén chomhadlann ina bhfuil sé ag obair.",
+  "thread.destination.projectRoot":
+    "Tá an chéad Thread eile dírithe ar fhréamh an tionscadail. Níor léigh Tervin cén chomhadlann í sin fós.",
+  "thread.destination.shared":
+    "Tá an chéad Thread eile dírithe ar {cwd} agus cuireann sé an chomhadlann sin féin in eagar.",
+  "thread.destination.own":
+    "Tá an chéad Thread eile dírithe ar {cwd}. Déarfar nuair a thosaíonn sé an gcuireann sé an chomhadlann sin nó a chóip féin in eagar.",
+  "thread.destination.addressed":
+    "Seolann {handle} chuig an Thread “{name}”. Téann an leid seo ansin seachas chuig an Thread atá roghnaithe, agus athraíonn Tervin chuige.",
+  "thread.mention.lead": "Seol chuig Thread beo",
+  "thread.mention.label": "Thread bheo",
+  "thread.subagent.noun": "fo-ghníomhaire",
+  "thread.subagent.tools":
+    "{n, plural, one {# uirlis} two {# uirlis} few {# huirlis} many {# n-uirlis} other {# uirlis}}",
+  "thread.subagent.tokens":
+    "{n, plural, one {# token} two {# token} few {# token} many {# token} other {# token}}",
+  "thread.subagent.tokensK": "{n}k token",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Mód",
+  "thread.mode.unnamed": "Mód",
+  "thread.mode.busy": "Ag feitheamh go nglacfaidh an gníomhaire leis an mód nua.",
+  "thread.mode.noProcess":
+    "Níl próiseas ar bith ag rith le mód a shocrú air. Socraíonn an roghnóir in aice leis seo an mód ina dtosaíonn an chéad Thread eile.",
+  "thread.mode.why": "Mar a láimhseálann an gníomhaire seo ceadanna",
+  "thread.mode.inert": "níl próiseas ag rith le socrú air",
+  "thread.mode.refused": "ní thairgtear {modes}",
+  "thread.mode.refused.why":
+    "Ní thairgeann Tervin mód a mhúchann gach seiceáil ceada ag an am céanna, mar ní féidir le táirge a deir leat gur féidir do ghníomhartha a athbhreithniú cliceáil amháin a thabhairt duit freisin a stopann an t-athbhreithniú sin.",
+  "thread.end": "Cuir deireadh leis an Thread",
+  "thread.end.why": "Dún an seisiún seo agus cinn cad a tharlaíonn dá worktree",
+  "thread.end.confirm": "Cuir deireadh leis? Coinnítear obair gan tiomnú ina worktree.",
+  "thread.end.ending": "Ag críochnú…",
+  "thread.end.cancel": "Cealaigh",
+  "thread.worktree.none":
+    "Chríochnaigh an Thread. Ní raibh worktree dá chuid féin aige, mar sin níor baineadh rud ar bith.",
+  "thread.worktree.removed":
+    "Chríochnaigh an Thread. Bhí a worktree glan, mar sin tá {path} agus an brainse {branch} imithe.",
+  "thread.worktree.branchKept":
+    "Chríochnaigh an Thread. Baineadh {path}; coinníodh an brainse {branch} mar nach scriosfadh git é ({reason}).",
+  "thread.worktree.kept":
+    "Chríochnaigh an Thread. Coinníodh a worktree {path} iomlán ar bhrainse {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Chríochnaigh an Thread. Coinníodh a worktree {path} iomlán ar bhrainse {branch} le {n, plural, one {# chomhad gan tiomnú} two {# chomhad gan tiomnú} few {# chomhad gan tiomnú} many {# gcomhad gan tiomnú} other {# comhad gan tiomnú}}: {reason}",
+  "thread.refusedBy.rules": "stoptha ag Tervin Rules",
+  "thread.refusedBy.role": "diúltaithe faoin ról faoina raibh sé ag obair",
+  "thread.refusedBy.runtime": "diúltaithe ag an runtime a bhí ag obair air",
+  "thread.refusedBy.unattributed": "stoptha ag geata nár ainmnigh an mhionteagasc",
+  "thread.briefing.chip": "mionteagasc",
+  "thread.briefing.chip.why":
+    "Is mionteagasc é an téacs thíos a tógadh ó thaifead Thread eile. Níor roinneadh rud ar bith fós.",
+  "thread.briefing.source": "Ó “{title}” · {origin}",
+  "thread.briefing.source.why": "Tógtha ón Thread “{title}”, a bhí ag rith faoi {origin}.",
+  "thread.briefing.hop": ", a fuair ó {who} é",
+  "thread.briefing.edited": "in eagar",
+  "thread.briefing.edited.why":
+    "Athraíodh an mhionteagasc ó ullmhaíodh é. Baineann gach rud a deir an stiall seo leis an taifead ar tógadh as é, nach bhfuil athraithe.",
+  "thread.briefing.summary":
+    "{summary} atá ann, cóipeáilte ó thaifead an Thread sin féin seachas achoimrithe. Níor roinneadh rud ar bith fós.",
+  "thread.briefing.tests":
+    "Runanna tástála: {observed} breathnaithe ag Tervin, {reported} mar a thuairiscigh an gníomhaire iad.",
+  "thread.briefing.testsForeign":
+    "Runanna tástála: {observed} breathnaithe ag Tervin, {reported} mar a thuairiscigh an gníomhaire iad, {foreign} a rith uirlis eile agus a iompraítear ina phaicéad.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Stopadh gníomh amháin, agus taistealaíonn sé leis an mionteagasc:} two {Stopadh # ghníomh, agus taistealaíonn siad leis an mionteagasc:} few {Stopadh # ghníomh, agus taistealaíonn siad leis an mionteagasc:} many {Stopadh # ngníomh, agus taistealaíonn siad leis an mionteagasc:} other {Stopadh # gníomh, agus taistealaíonn siad leis an mionteagasc:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Diúltaíodh do ghníomh amháin, agus taistealaíonn sé leis an mionteagasc:} two {Diúltaíodh do # ghníomh, agus taistealaíonn siad leis an mionteagasc:} few {Diúltaíodh do # ghníomh, agus taistealaíonn siad leis an mionteagasc:} many {Diúltaíodh do # ngníomh, agus taistealaíonn siad leis an mionteagasc:} other {Diúltaíodh do # gníomh, agus taistealaíonn siad leis an mionteagasc:}}",
+  "thread.briefing.refusalTo": ", do {who} roimh an Thread seo",
+  "thread.briefing.undrawn": "{n} eile, liostaithe sa mhionteagasc thíos.",
+  "thread.briefing.notPredictive":
+    "Ní deir aon chuid de seo go stopfar an chéad ghníomhaire eile freisin; iarrann an mhionteagasc air gan triail eile a bhaint astu gan fiafraí díot.",
+  "thread.briefing.omissions": "Níl san áireamh: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Tháinig diúltú amháin} two {Tháinig # dhiúltú} few {Tháinig # dhiúltú} many {Tháinig # ndiúltú} other {Tháinig # diúltú}} ann ó {who}, roimh an Thread seo.",
+  "thread.briefing.carriedAgents": "{n} gníomhaire a choinnigh roimhe é",
+  "thread.handoff": "Aistrigh",
+  "thread.handoff.preparing": "Ag ullmhú…",
+  "thread.handoff.why":
+    "Oscail taifead an Thread seo mar phaicéad do ghníomhaire eile, le léamh, le cur in eagar agus le seoladh. Ní sheoltar rud ar bith go dtí go mbrúnn tú Seol nó Lainseáil.",
+  "thread.hook.failed": "theip air (scoir {code})",
+  "thread.hook.failedWith": "theip air (scoir {code}): {message}",
+  "thread.hook.times": "{n} uair",
+  "thread.hook.ran":
+    "{n, plural, one {chríochnaigh # rith crúca} two {chríochnaigh # rith crúca} few {chríochnaigh # rith crúca} many {chríochnaigh # rith crúca} other {chríochnaigh # rith crúca}}",
+  "thread.hook.events": "Crúca Tervin",
+  "thread.hook.event.fired": "scaoileadh é",
+  "thread.hook.event.registered": "cláraithe, níor ceadaíodh leis fós",
+  "thread.hook.blocked": "bhlocáil {n} gníomh",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {# fhadhb eile tuairiscithe ag an runtime seo.} two {# fhadhb eile tuairiscithe ag an runtime seo.} few {# fhadhb eile tuairiscithe ag an runtime seo.} many {# bhfadhb eile tuairiscithe ag an runtime seo.} other {# fadhb eile tuairiscithe ag an runtime seo.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# líne eile ón runtime seo} two {# líne eile ón runtime seo} few {# líne eile ón runtime seo} many {# líne eile ón runtime seo} other {# líne eile ón runtime seo}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated":
+    "Tharla sé seo {n} uair as a chéile. Is é an chéad cheann an stampa ama a thaispeántar.",
+  "thread.event.receipt.unedited": "paicéad a thóg Tervin agus a tugadh ar aghaidh gan athrú",
+  "handoff.title": "Aistrigh",
+  "handoff.text": "An paicéad, go beacht mar a sheolfar é",
+  "handoff.target": "Seol chuig",
+  "handoff.target.launch": "Thread nua ar {name}",
+  "handoff.target.thread": "{title}, atá ag rith cheana",
+  "handoff.ask": "Iarratas ar an gcéad cheann eile",
+  "handoff.askBlank": "Scríobh treoir amháin don chéad ghníomhaire eile.",
+  "handoff.leftOut":
+    "Fágtha ar lár: líne amháin an ceann, i ndiaidh aon chéim a bhfuair Tervin amach go raibh sí ar siúl fós",
+  "handoff.preparing": "Ag ullmhú an phaicéid arís le do chuid athruithe.",
+  "handoff.rebuildFailed": "Níl do chuid athruithe sa phaicéad, mar sin ní féidir é a sheoladh.",
+  "handoff.prepareAgain": "Ullmhaigh arís",
+  "handoff.lockedByEdit":
+    "Tá an téacs curtha in eagar, mar sin athraigh an t-iarratas agus a bhfuil fágtha ar lár sa téacs féin.",
+  "handoff.launch": "Lainseáil",
+  "handoff.send": "Seol",
+  "handoff.cancel": "Cealaigh",
+  "handoff.close": "Dún",
+  "handoff.sendingTo": "Á sheoladh chuig {where}",
+  "handoff.destinationGone":
+    "Stop an Thread a roghnaigh tú de bheith ag glacadh le leideanna. Roghnaigh arís cá seolfar é.",
+  "handoff.prepareSuperseded":
+    "Bhí an paicéad ó {title} réidh tar éis fuinneog aistrithe eile a bheith oscailte, mar sin níor taispeánadh os a cionn é. Brúigh Aistrigh ar {title} arís chun é a oscailt.",
+  "handoff.sendingNote":
+    "Á sheoladh. Ní stopann dúnadh na fuinneoige seo an seoladh; feicfear a fhreagra mar fhógra.",
+  "handoff.sending": "Níor tháinig an seoladh ar ais fós.",
+  "handoff.empty":
+    "Tá an bosca folamh, mar sin níl rud ar bith le seoladh. Dún é seo chun an paicéad a fhágáil gan seoladh.",
+  "handoff.usedUp": "Tá an paicéad seo ídithe. Dún é seo agus brúigh Aistrigh arís chun ceann nua a ullmhú.",
+  "handoff.noDestination":
+    "Níl aon phróifíl gníomhaire cumraithe agus níl aon Thread atá ag rith in ann leid a ghlacadh.",
+  "handoff.estimate": "thart ar {n} token as 2,000",
+  "handoff.estimate.cut": "thart ar {n} token as 2,000; gearrtha: {cuts}",
+  "handoff.over":
+    "thar an uasteorainn thart ar {n} token; ní ghearrtar diúltuithe, tástálacha, an stair a iompraíodh, a bhfuil fágtha ar lár ná an t-iarratas ar an gcéad cheann eile riamh",
+  "handoff.newThread": "Thread nua",
+  "handoff.thatThread": "an Thread sin",
+  "handoff.sent.unedited":
+    "Tugadh an paicéad do {where}, gan athrú. Is faoin ngníomhaire é a thuairisciú ar léigh sé é.",
+  "handoff.sent.edited":
+    "Tugadh an paicéad do {where}, curtha in eagar sular seoladh é. Is faoin ngníomhaire é a thuairisciú ar léigh sé é.",
+  "handoff.sent.queued":
+    "Cuireadh an paicéad i scuaine do {where}. Ní féidir le Tervin a dheimhniú gur shroich sé.",
+  "thread.event.receipt.edited": "paicéad a thóg Tervin, curtha in eagar sular seoladh é",
+  "thread.event.risk.why": "Cén fáth ar cuireadh bratach air seo",
+  "thread.event.observed": "Bhreathnaigh Tervin ar an ngníomh seo ach ní fhéadfadh sé é a chosc.",
+  "thread.attachment.selection": "roghnúchán · {n} carachtar",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "pictiúr {kind}",
+  "staged.selection": "Aschur teirminéil roghnaithe",
+  "staged.secrets":
+    "{n, plural, one {Tá cuma eochrach, comhartha nó focail faire ar # luach amháin sa téacs seo.} two {Tá cuma eochrach, comhartha nó focail faire ar # luach sa téacs seo.} few {Tá cuma eochrach, comhartha nó focail faire ar # luach sa téacs seo.} many {Tá cuma eochrach, comhartha nó focail faire ar # luach sa téacs seo.} other {Tá cuma eochrach, comhartha nó focail faire ar # luach sa téacs seo.}} Seoltar é mar atá. Ní aimsíonn Tervin ach cruthanna is eol dó.",
+  "staged.path":
+    "Ní sheoltar ach conair comhaid, agus osclaíonn an gníomhaire féin é, más féidir leis. Seoltar conair an chomhaid ansin chuig Thread a bhfuil a chóip féin den tionscadal aige.",
+  "staged.picture": "Seoltar an pictiúr iomlán, le haon rud inléite atá ann.",
+  "picture.alt": "An pictiúr, {size}",
+  "picture.kind": "Ceanglaíonn Tervin PNG nó JPEG, agus ní ceachtar acu an pictiúr seo.",
+  "picture.large": "Tá an pictiúr níos mó ná {most} MB.",
+  "picture.refused": "Ní sheoltar pictiúr chuig an ngníomhaire seo: {reason}",
+  "picture.unknown":
+    "Níl a fhios ag Tervin an nglacann an gníomhaire seo pictiúir, mar sin ní sheolann sé ceann ar bith chuige.",
+  "picture.pathInstead": "Scríobhadh an chonair ina ionad.",
+  "picture.terminal":
+    "Clóscríobhann an bealach Teirminéil téacs ag leid. Roghnaigh Gníomhaire chun pictiúr a cheangal.",
+  "picture.noPane": "Níl blaosc ag rith sa phána seo, mar sin níor clóscríobhadh rud ar bith.",
+  "picture.unseen":
+    "Is comhad ar an Mac seo é an pictiúr. Má ritheann an clár sa phána seo ar mheaisín eile, ní féidir leis an chonair sin a oscailt.",
+  "picture.title": "Cóipeáil an pictiúr seo chuig {alias}?",
+  "picture.to": "Óstach",
+  "picture.hostKeys": "Eochair an óstaigh",
+  "picture.file": "Comhad nua",
+  "picture.size": "Méid",
+  "picture.runs": "Ritheann ansin",
+  "picture.host.known":
+    "Chuaigh an pána seo go dtí a óstach le ssh agus an ainm {alias}, agus is é an t-óstach thuas a ndéanann do chumraíocht ssh den ainm sin anois. Má athraíodh an chumraíocht ó shin, is meaisín eile é sin. Ní fheiceann Tervin ach oiread an ritheann an clár níos faide ar aghaidh, ar thríú meaisín nó i gcoimeádán.",
+  "picture.then":
+    "Ansin clóscríobhtar an chonair ag an bpána seo. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "picture.left": "Níl an pána seo ar an óstach sin a thuilleadh, mar sin níor clóscríobhadh rud ar bith.",
+  "picture.damaged": "Tá an pictiúr damáistithe agus ní féidir é a tharraingt, mar sin ní sheoltar é.",
+  "picture.moved":
+    "Chuaigh tú chuig Thread eile fad a bhí an pictiúr á léamh, mar sin níor ceanglaíodh é. Ceangail arís é.",
+  "picture.copy": "Cóipeáil chuig {alias}",
+  "picture.copying": "Á chóipeáil chuig {alias}. Tugtar dhá nóiméad dó seo.",
+  "picture.copied": "Tá an pictiúr ar {alias} ag {path}.",
+  "thread.slash.lead":
+    "Orduithe a thuairiscigh {agent}. Líonann rogha ceann an bosca; ní sheoltar rud ar bith.",
+  "thread.slash.label": "Orduithe an ghníomhaire féin",
+  "thread.slash.more": "{n} eile. Clóscríobh leat chun iad a chúngú.",
+  "thread.slash.unfit": "{n} gan liostú: folaíonn an t-ainm carachtar nó spás.",
+  "thread.at.lead": "Ceangail. Feiceann tú an téacs agus a mhéid sula seolann tú é.",
+  "thread.at.label": "Orduithe, comhráite, tiomantais agus sreafaí oibre",
+  "thread.at.commands": "orduithe",
+  "thread.at.conversations": "comhráite",
+  "thread.at.commits": "tiomantais",
+  "thread.at.workflows": "sreafaí oibre",
+  "thread.at.older": "Tá orduithe nach bhfaca an fhuinneog seo ag tosú i Stair.",
+  "thread.at.reading": "Ag léamh",
+  "thread.at.unread": "Níorbh fhéidir {kind} a léamh: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Taispeáin an téacs beacht a sheolfar",
+  "thread.tasks.line": "Liosta task an ghníomhaire, tuairiscithe {at}: {count}.",
+  "thread.tasks.ended": "Níl an gníomhaire ag obair anois, mar sin níl sé ag nuashonrú an liosta seo.",
+  "thread.tasks.prompted": "Gan nuashonrú ó do leid dheireanach.",
+  "thread.tasks.unstated": "gan staid",
+  "thread.export.copy": "Cóipeáil mar Markdown",
+  "thread.export.save": "Sábháil mar Markdown",
+  "thread.export.why":
+    "A thaifead Tervin den chomhrá seo. Fágann sé ar lár an réasúnaíocht, a thug orduithe agus uirlisí ar ais, agus téacs ceangailte; deir na chéad línte é sin.",
+  "thread.export.copied": "Cóipeáladh {n} beart. Deir na chéad línte a bhfuil fágtha ar lár.",
+  "thread.export.saved": "Scríobhadh {n} beart chuig {path}. Deir na chéad línte a bhfuil fágtha ar lár.",
+  "thread.export.refused": "Dhiúltaigh an ghearrthaisce don téacs, mar sin níor cóipeáladh rud ar bith.",
+  "thread.export.failed": "Níorbh fhéidir an comhrá a easpórtáil: {reason}",
+  "thread.observed.chip": "i bpána",
+  "thread.observed.chip.why": "Ní Tervin a thosaigh an seisiún seo",
+  "thread.observed.line":
+    "Tá {agent} ag rith i bpána teirminéil. Taifeadann Tervin cad a tharlaíonn ach ní féidir leis leid a sheoladh ná iarratas ceada a fhreagairt do sheisiún nár thosaigh sé. Clóscríobh sa phána féin.",
+  "thread.observed.show": "Taispeáin an pána",
+  "thread.observed.show.why":
+    "Cuireann sé fócas ar an bpána sin agus taispeánann sé an teirminéal. Tugann an ráille ansin bealach ar ais chuig an Thread seo.",
+  "debug.title": "Fotha beo imeachtaí",
+  "debug.jump": "Léim go bun",
+  "debug.jump.label": "Léim go bun, {behind}",
+  "debug.match": "Meaitseáil",
+  "debug.match.label": "Téacs le meaitseáil",
+  "debug.counts": "{n, plural, one {# líne} two {# líne} few {# líne} many {# líne} other {# líne}}",
+  "debug.counts.hidden": " · {n} i bhfolach ag an scagaire",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Sruth imeachtaí an ghníomhaire amháin, na himeachtaí a thaifead Tervin agus nárbh fhéidir leis a léamh san áireamh",
+  "debug.source.adapter": "oiriúnaitheoir",
+  "debug.source.adapter.hint": "Ní thaispeántar ach a thuairiscigh oiriúnaitheoir fúthu féin",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Ní thaispeántar ach pánaí ag tosú agus ag stopadh",
+  "debug.filter.all": "Uile",
+  "debug.filter.all.why":
+    "Gach líne, is cuma cé chomh tromchúiseach ná cad as ar tháinig sé. Glanann sé an réimse meaitseála leo.",
+  "debug.filter.severity.why":
+    "Línte {severity} amháin. Meaitseáiltear an déine go beacht seachas mar íosteorainn, mar sin folaíonn sé seo na trí cinn eile.",
+  "debug.filter.source.why": "{hint}. Ní thairgtear ach foinsí a tháirg líne.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Choinnigh Tervin corp an imeachta seo seachas buille faoi thuairim a thabhairt faoi; ní osclaíonn rud ar bith ar an dromchla seo ceann.",
+  "debug.dock.groupedBySeverity": "grúpáilte de réir déine",
+  "debug.dock.ports": "poirt {ports}",
+  "debug.dock.ports.more": "poirt {ports} · {rest} eile",
+  "debug.dock.ports.why":
+    "Poirt a chlóigh na horduithe seo, léite as a n-aschur. Níor fhiafraigh Tervin den chóras cad atá ag éisteacht orthu anois.",
+  "debug.dock.scope":
+    "léite ó {n, plural, one {# ordú} two {# ordú} few {# ordú} many {# n-ordú} other {# ordú}}",
+  "debug.dock.scope.capped":
+    "léite ó {n} as {reporting} {n, plural, one {ordú} two {ordú} few {ordú} many {ordú} other {ordú}} a thuairiscigh ceann",
+  "debug.dock.group.show": "Taispeáin na {what}",
+  "debug.dock.group.hide": "Folaigh na {what}",
+  "debug.diagnostic.open": "Oscail {path} in Review. Taispeánann Review diff an chomhaid, ní líne {line}.",
+  "debug.diagnostic.noRoute":
+    "{where}. Ní fhaca Tervin an chonair seo ar an diosca, mar sin níl áit ar bith le dul.",
+  "debug.diagnostic.from": "{message}, ó {command}",
+  "debug.diagnostic.route.opens":
+    "Chonaic an parsálaí an comhad seo ar an diosca nuair a chríochnaigh an t-ordú.",
+  "debug.diagnostic.route.dead": "Ní hionann bealach nach réitíonn agus ceann a réitíonn.",
+  "debug.diagnostic.route.none":
+    "Níor thuairiscigh an parsálaí comhad ar bith don cheann seo, mar sin níl conair le réiteach.",
+  "palette.label": "Pailéad na n-orduithe",
+  "palette.placeholder": "Clóscríobh ordú nó cuardach",
+  "palette.results": "Torthaí",
+  "palette.limit": "Amháin",
+  "palette.limit.short": "Cuardaítear téacs i gcomhaid ó thrí charachtar ar aghaidh.",
+  "palette.limit.empty":
+    "Ní mheaitseálann aon ró {kind} “{words}”. Ní chuardaítear ach an cineál sin fad a thosaíonn a ainm agus idirstad an réimse.",
+  "windowMove.tab.new": "Bog an cluaisín go fuinneog nua",
+  "windowMove.tabs.new": "Bog {n} cluaisín go fuinneog nua",
+  "windowMove.tab.to": "Bog an cluaisín go {window}",
+  "windowMove.tabs.to": "Bog {n} cluaisín go {window}",
+  "windowMove.pane.new": "Bog an pána go fuinneog nua",
+  "windowMove.pane.to": "Bog an pána go {window}",
+  "windowMove.window": "fuinneog {n}",
+  "windowMove.window.in": "fuinneog {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Tá a théacs gan sábháil féin de {path} ag an bhfuinneog sin. Sábháil nó caith uait ceann den dá cheann ar dtús.",
+  "windowMove.typedSince":
+    "Coinnítear san fhuinneog seo téacs a clóscríobhadh in {path} fad a bhí sé á bhogadh. Oscail an comhad anseo chun é a fheiceáil.",
+  "windowMove.sending":
+    "Tá teachtaireacht chuig an Thread seo ar a bealach nó á coinneáil, agus is í an fhuinneog seo a sheolann í. Bog an pána nuair a bheidh sí imithe.",
+  "windowMove.typedThere":
+    "Tá teachtaireacht dá cuid féin chuig an Thread seo ag an bhfuinneog sin nár seoladh. Seol nó glan ceann den dá cheann ar dtús.",
+  "windowMove.attached":
+    "Tá rud éigin ceangailte leis an gcéad teachtaireacht eile den chomhrá seo, agus ní féidir leis dul in éineacht. Seol é nó bain de ar dtús é.",
+  "windowMove.unsentKept":
+    "Fanann an fhuinneog seo oscailte: coinnítear inti teachtaireacht nár seoladh. Oscail a Thread anseo chun í a fheiceáil.",
 };
 
 export const READ: LanguageFile["READ"] = {};
