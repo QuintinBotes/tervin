@@ -2169,6 +2169,413 @@ export const LINES: LanguageFile["LINES"] = {
     "Samo ukazi, zabeleženi na enem računalniku. Gostitelj Blocka je to, kar je OSC 7 nazadnje sporočil v njegovem podoknu.",
   "search.filter.tag": "Oznaka",
   "search.filter.tag.all": "Katerakoli oznaka",
+  "search.filter.tag.hint": "Samo Blocki z eno oznako",
+  "search.filter.within": "Obdobje",
+  "search.filter.within.hint":
+    "Kako daleč nazaj gledati. Blocki in pozivi se filtrirajo po tem, kdaj so bili zabeleženi; commit po tem, kdaj je bil narejen.",
+  "search.row.search": "Iskanje",
+  "search.row.narrow": "Zoži",
+  "search.kind.suffix": "{hint}. Če ni nič izbrano, se išče po vseh vrstah.",
+  "search.mode.case": "Razlikuj velike in male črke",
+  "search.mode.case.hint": "Razlikuje velike in male črke v besedilu datotek in terminalov",
+  "search.mode.regex": "Regularni izraz",
+  "search.mode.regex.hint": "Išči po besedilu datotek z regularnim izrazom",
+  "search.mode.stores":
+    "Po Blockih, pozivih, imenih datotek in commitih se ne išče, dokler je vklopljeno razlikovanje velikih in malih črk ali regularni izraz.",
+  "search.stop": "Ustavi",
+  "search.stop.hint": "Konča to iskanje in obdrži najdeno",
+  "search.stopped": "To iskanje ste ustavili, zato ostalo ni bilo prebrano.",
+  "search.text.heading": "Besedilo v datotekah",
+  "search.text.none": "Nobena vrstica prebranih datotek se ne ujema z »{query}«.",
+  "search.text.none.yet": "Zadetkov še ni.",
+  "search.text.reading":
+    "{n, plural, one {Doslej prebrana # datoteka.} two {Doslej prebrani # datoteki.} few {Doslej prebrane # datoteke.} other {Doslej prebranih # datotek.}}",
+  "search.text.read":
+    "{n, plural, one {Prebrana # datoteka.} two {Prebrani # datoteki.} few {Prebrane # datoteke.} other {Prebranih # datotek.}}",
+  "search.text.scope": "Po datotekah, ki jih git prezre, in po skritih datotekah, kot je .env, se ne išče.",
+  "search.text.matches": "Ustavilo se je pri {n} zadetkih. Izberite samo Besedilo v datotekah za do {most}.",
+  "search.text.matches.all": "Ustavilo se je pri {n} zadetkih, zato jih je morda več.",
+  "search.text.time": "Po 20 sekundah je zmanjkalo časa, zato ostalo ni bilo prebrano.",
+  "search.text.cut":
+    "{n, plural, one {# datoteka ima} two {# datoteki imata} few {# datoteke imajo} other {# datotek ima}} več ujemajočih vrstic, kot jih je prikazanih.",
+  "search.text.left": "Izpuščeno: {left}.",
+  "search.text.left.large":
+    "{n, plural, one {# datoteka} two {# datoteki} few {# datoteke} other {# datotek}} nad 4 MB",
+  "search.text.left.binary":
+    "{n, plural, one {# datoteka, ki ni} two {# datoteki, ki nista} few {# datoteke, ki niso} other {# datotek, ki niso}} besedilo UTF-8",
+  "search.text.left.unreadable":
+    "{n, plural, one {# datoteka ali mapa, ki je ni bilo mogoče prebrati} two {# datoteki ali mapi, ki ju ni bilo mogoče prebrati} few {# datoteke ali mape, ki jih ni bilo mogoče prebrati} other {# datotek ali map, ki jih ni bilo mogoče prebrati}}",
+  "search.text.left.deep":
+    "kar je znotraj {n, plural, one {# mape} two {# map} few {# map} other {# map}} na globini 24 ravni",
+  "search.text.left.lines":
+    "{n, plural, one {# vrstica} two {# vrstici} few {# vrstice} other {# vrstic}} nad 64 KB",
+  "search.text.filtered":
+    "Ni preiskano: besedilo datoteke ne pove nič o tem, kdo ga je napisal, kje ali kdaj. {named} {n, plural, one {je nastavljeno} two {sta nastavljena} few {so nastavljeni} other {je nastavljenih}}. Počistite, da znova iščete po datotekah.",
+  "search.scrollback.bound":
+    "{panes, plural, one {# preiskano podokno} two {# preiskani podokni} few {# preiskana podokna} other {# preiskanih podoken}}, najprej najnovejša vrstica, z največ {rows} ujemajočimi vrsticami na podokno. Zavihek, ki ga niste odprli, nima terminala za iskanje. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# podokno bere vnos, ki ga ne prikazuje, na primer geslo, in ni bilo preiskano.} two {# podokni bereta vnos, ki ga ne prikazujeta, na primer geslo, in nista bili preiskani.} few {# podokna berejo vnos, ki ga ne prikazujejo, na primer geslo, in niso bila preiskana.} other {# podoken bere vnos, ki ga ne prikazujejo, na primer geslo, in ni bilo preiskanih.}}",
+  "search.scrollback.inPart":
+    "{n, plural, one {# dolg ukaz je bil preiskan delno.} two {# dolga ukaza sta bila preiskana delno.} few {# dolgi ukazi so bili preiskani delno.} other {# dolgih ukazov je bilo preiskanih delno.}} Po tem, kar so izpisali, iščejo Blocki.",
+  "search.scrollback.regex":
+    "Ni preiskano: po odprtih terminalih se išče samo navadno besedilo, ker bi regularni izraz lahko zadržal okno. {find}",
+  "search.scrollback.filtered":
+    "Ni preiskano: podokno hrani besedilo in nič o tem, od kod je prišlo (ne veje, računalnika, izhodnega statusa ali agenta). {named} {n, plural, one {je nastavljeno} two {sta nastavljena} few {so nastavljeni} other {je nastavljenih}}. Počistite, da znova iščete po odprtih podoknih.",
+  "search.scrollback.heading": "Scrollback po podoknih",
+  "search.scrollback.none":
+    "Nobeno podokno še nima terminala, zato ni scrollbacka za iskanje. Zavihek, ki še nikoli ni bil na zaslonu, ni zagnal lupine.",
+  "search.scrollback.empty":
+    "Nobena prebrana vrstica v odprtih terminalih se ne ujema z »{query}«. Kar je ukaz izpisal v zaprtem podoknu, je pod Blocki.",
+  "search.scrollback.covered":
+    "Ta vrstica je v kartici končanega ukaza, ki ni na očeh, dokler tisto, kar teče, zavzema celo podokno.",
+  "search.scrollback.closed": "To podokno je zaprto, zato njegovega scrollbacka ni več.",
+  "search.scrollback.gone":
+    "Te vrstice ni več v podoknu: bila je počiščena ali je odrsela iz tega, kar podokno hrani.",
+  "search.scrollback.find": "{chord} išče po podoknu pred vami, po vsem.",
+  "search.scrollback.findUnbound": "Poišči v terminalu išče po podoknu pred vami, po vsem.",
+  "search.prompt.noThread": "To je bilo zabeleženo brez Threada, zato ni ničesar za odpreti.",
+  "keys.label": "Pregled tipkovnice",
+  "keys.title": "Tipke",
+  "keys.filter": "Filtrirajte po dejanju ali tipkah",
+  "keys.filter.label": "Filtriraj bližnjice na tipkovnici",
+  "keys.line": "Kjer na pritisk tipke nič ne odgovori, vrstica pove, zakaj.",
+  "keys.notBound": "Ni vezano",
+  "keys.unbound":
+    "Odvezano v Nastavitvah, pod Tipkovnica. Ponastavite vrstico tam, da dobite nazaj privzeto.",
+  "keys.unreadable":
+    "Shranjeno s tipkami, ki jih ta različica ne more prebrati. Nastavitve, pod Tipkovnica, to navedejo.",
+  "keys.footer":
+    "Kombinacije, ki veljajo za vas, vključno s privzetimi. Kombinacija, na katero Tervin ne odgovori, pride do programa v podoknu nedotaknjena.",
+  "keys.settings": "Odpri Nastavitve",
+  "keys.close": "Zapri",
+  "explorer.label": "Datoteke",
+  "explorer.root.none": "Ni mape",
+  "explorer.dotfiles.show": "Skrite datoteke",
+  "explorer.dotfiles.hide": "Skrij skrite datoteke",
+  "explorer.dotfiles.show.why": "Pokaži datoteke s piko",
+  "explorer.dotfiles.hide.why": "Skrij datoteke s piko",
+  "explorer.ignored.show": "Prezrte",
+  "explorer.ignored.hide": "Skrij prezrte",
+  "explorer.ignored.show.why": "Pokaži vnose, ki jih git prezre",
+  "explorer.ignored.hide.why": "Skrij vnose, ki jih git prezre",
+  "explorer.ignored.mark": "prezrto",
+  "explorer.reveal": "Razkrij",
+  "explorer.reveal.why": "Pokaži {name} v Finderju",
+  "explorer.reveal.outside": "{reason} Pritisnite znova, da jo vseeno razkrijete.",
+  "explorer.refresh": "Osveži",
+  "explorer.refresh.why": "Znova preberi vse odprte mape",
+  "explorer.refresh.notice": "Znova preberi vse odprte mape. Ni opazovalca, zato se prebere tudi ob fokusu.",
+  "explorer.reading": "Berem…",
+  "explorer.symlink": "{path} (simbolna povezava)",
+  "explorer.search.placeholder": "Išči datoteke",
+  "explorer.search.label": "Išči datoteke po imenu in odprte datoteke po vsebini",
+  "explorer.search.clear": "Počisti",
+  "explorer.search.clear.why": "Počisti iskanje in spet pokaži drevo",
+  "explorer.search.searching": "Iščem…",
+  "explorer.search.paths": "Poti",
+  "explorer.search.content": "V odprtih datotekah",
+  "explorer.search.paths.none":
+    "Nobena pot se ne ujema med {count} {n, plural, one {indeksirano datoteko} two {indeksiranima datotekama} few {indeksiranimi datotekami} other {indeksiranimi datotekami}}.",
+  "explorer.search.paths.unindexed": "Nobena pot se ne ujema. Indeks datotek za to mapo ni bil zgrajen.",
+  "explorer.search.truncated":
+    "Indeks je bil omejen na {count} vnosov in ni dosegel vseh datotek. Obnovite ga iz Taskov.",
+  "explorer.search.content.none":
+    "Nobeno besedilo se ne ujema v {n, plural, one {# odprti datoteki} two {# odprtih datotekah} few {# odprtih datotekah} other {# odprtih datotekah}}.",
+  "explorer.search.content.empty":
+    "Nobena datoteka ni odprta, zato ni besedila za iskanje. Odpiranje datoteke jo doda sem.",
+  "explorer.search.content.refused": "{name} ni bila preiskana. {reason}",
+  "explorer.search.content.line": "vrstica {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {še # zadetek v tej datoteki} two {še # zadetka v tej datoteki} few {še # zadetki v tej datoteki} other {še # zadetkov v tej datoteki}}",
+  "pane.copy.refused":
+    "Odložišče je zavrnilo pisanje, zato nič ni bilo kopirano. Izbor je še tam in Command-C ga kopira.",
+  "pane.paste.elsewhere":
+    "Nič ni bilo prilepljeno: ko je bilo odložišče prebrano, je bilo podokno na drugem mestu.",
+  "pane.paste.refused":
+    "Odložišča ni bilo mogoče prebrati, zato nič ni bilo prilepljeno. Command-V ga prilepi.",
+  "pane.copy.joined": "Kopiraj z združenimi vrsticami",
+  "pane.copy.joined.done":
+    "{n, plural, one {Kopirano, z odstranjenim # prelomom vrstice.} two {Kopirano, z odstranjenima # prelomoma vrstic.} few {Kopirano, z odstranjenimi # prelomi vrstic.} other {Kopirano, z odstranjenimi # prelomi vrstic.}}",
+  "pane.copy.joined.none":
+    "Nič ni bilo kopirano: nobena izbrana vrstica ni bila prelomljena na robu podokna. Command-C kopira izbor, kot je.",
+  "cover.word": "[zakrito]",
+  "cover.spoken": "zakrito",
+  "cover.press": "Zakrita vrednost. Pritisnite, da jo za 10 sekund pokažete.",
+  "cover.none": "Na zaslonu tega podokna ni zakrite vrednosti.",
+  "cover.copy.title": "Kopiram zakrito vrednost?",
+  "cover.copy.body":
+    "V tem, kar kopirate ali shranjujete, je vrednost, ki je na zaslonu zakrita, ali vrstica, ki je vaši vzorci še niso prebrali. Zapiše se, kot jo je program izpisal, kjer jo lahko preberejo drugi programi.",
+  "cover.copy.yes": "Kopiraj",
+  "cover.copy.no": "Ne kopiraj",
+  "cover.pattern.invalid":
+    "Vzorec {pattern} ni regularni izraz, ki bi ga Tervin znal prebrati, zato z njim ni zakrito nič.",
+  "cover.pattern.stopped":
+    "Vzorec {pattern} je trajal več kot 2 sekundi in je bil ustavljen. Z njim ni zakrito nič, dokler ga ne spremenite ali znova zaženete Tervin.",
+  "cover.pattern.unavailable":
+    "Vzorca {pattern} ni bilo mogoče izvesti, zato z njim ni zakrito nič, dokler ga ne spremenite ali znova zaženete Tervin.",
+  "cover.settings.switch": "Zakrij ključe, žetone in gesla",
+  "cover.settings.switch.hint":
+    "V terminalu, celozaslonskih programih, karticah ukazov, Zgodovini, iskanju in kopiranem besedilu. Pritisk eno za 10 sekund pokaže, kopiranje pa najprej vpraša.",
+  "cover.settings.hint":
+    "To spremeni, kar se riše, in nič drugega. Program je vrednost izpisal, še vedno je zabeležena v Zgodovini, agenti in skripti pa jo berejo kot prej. Vrednost se najde po obliki, zato ji vzorec lahko uide. Odobritve, Thready agentov, Review in urejevalnik datotek niso zakriti.",
+  "cover.settings.patterns":
+    "Vaši lastni vzorci · po en regularni izraz v vrstici, shranjeni kot navadno besedilo, zato zapišite obliko vrednosti, ne vrednosti",
+  "dictation.off":
+    "Narekovanje je izklopljeno, zato mikrofon ni bil odprt. Vklopite ga v Nastavitvah, Videz, Narekovanje.",
+  "dictation.nowhere": "Narekujte s površine Terminal, v polju za sporočilo ali pri pozivu podokna.",
+  "dictation.noPrompt":
+    "To podokno ni pri pozivu, ki ga Tervin vidi, program pa bere besede kot tipke, zato nič ni bilo vtipkano. Narekujte v polje za sporočilo, preberite, nato pritisnite Vtipkaj.",
+  "dictation.password":
+    "To podokno bere nekaj, česar ne prikazuje, na primer geslo. Mikrofon je izklopljen in nič ni bilo vtipkano.",
+  "dictation.gone": "Tam ni ničesar, v kar bi narekovali, zato nič ni bilo vtipkano.",
+  "dictation.paneGone":
+    "Podokno, v katerega ste narekovali, se je končalo. Mikrofon je izklopljen in besede niso bile shranjene.",
+  "dictation.limit": "Mikrofon se po dveh minutah zapre. Za nadaljevanje pritisnite znova.",
+  "dictation.microphone": "Mikrofon se je ustavil sam, na primer ob snemanju slušalk.",
+  "dictation.failed": "macOS je nehal poslušati: {reason}",
+  "dictation.nothing": "Ni bilo slišati nobene besede.",
+  "dictation.unheard": "To okno ni moglo slišati odgovorov prepoznavalnika, zato mikrofon ni bil odprt.",
+  "dictation.stillOn": "Tervin ni mogel zapreti mikrofona: {reason}. Sam se zapre dve minuti po odprtju.",
+  "dictation.mark.asking": "Odpiram mikrofon",
+  "dictation.mark.on": "Mikrofon vklopljen",
+  "dictation.mark.closing": "Mikrofon izklopljen, zadnje besede",
+  "dictation.mark.composer": "za polje za sporočilo",
+  "dictation.mark.pane": "za poziv tega podokna",
+  "dictation.mark.stop": "Ustavi",
+  "dictation.mark.discard": "Zavrzi",
+  "dictation.mark.cancel": "Prekliči",
+  "dictation.button": "Narekuj",
+  "dictation.button.stop": "Ustavi narekovanje",
+  "dictation.settings": "Narekovanje",
+  "dictation.settings.hint":
+    "macOS vaš govor pretvori v besedilo na tem Macu. Jezik, ki ga lahko prepozna le s pošiljanjem zvoka Applu, je zavrnjen. Tervin ne hrani zvoka in ne prenese ničesar.",
+  "dictation.settings.programs":
+    "macOS vas prvič vpraša dvakrat. Ko Tervinu dovoli uporabo mikrofona, ga lahko uporablja tudi program v podoknu, vključno z agentom, in macOS ne vpraša znova.",
+  "dictation.settings.switch": "Ponudi narekovanje",
+  "dictation.settings.switch.hint":
+    "Pritisk odpre mikrofon, drug pritisk, Escape ali dve minuti ga zaprejo. Besede čakajo v polju za sporočilo ali pri pozivu in niso poslane.",
+  "dictation.settings.language": "Jezik narekovanja",
+  "dictation.settings.language.why":
+    "Samo jeziki, ki jih macOS prepozna na tem Macu. Dodajte jih v Sistemskih nastavitvah, Tipkovnica, Narekovanje.",
+  "dictation.settings.own": "Jezik tega Maca",
+  "dictation.settings.absent": "{language} (ni na tem Macu)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Izpuščen je še # jezik} two {Izpuščena sta še # jezika} few {Izpuščeni so še # jeziki} other {Izpuščenih je še # jezikov}}, ker bi macOS zvok poslal Applu.",
+  "pane.mouse.keep": "Programom tukaj ne dajaj miške",
+  "pane.mouse.give": "Dovoli programom tukaj uporabo miške",
+  "pane.mouse.kept": "Programi v tem podoknu ne dobijo več miške: vlečenje izbira besedilo.",
+  "pane.mouse.given": "Programi v tem podoknu spet dobijo miško, ko jo zahtevajo.",
+  "pane.mouse.none": "Tukaj ni terminala, ki bi mu lahko spremenili miško.",
+  "pane.duplicate.noCommand":
+    "Nič ni bilo podvojeno. Tervin nima več ukaza, ki bi dosegel gostitelja tega podokna, lupina tukaj pa bi bila na tem računalniku.",
+  "pane.link.remoteFile":
+    "Ta datoteka je na gostitelju podokna. Tervin ni odprl ničesar, ker je ista pot na tem računalniku druga datoteka.",
+  "pane.attachScreen": "Dovoli agentu, da enkrat prebere ali opazuje ta zaslon",
+  "pane.attachScreen.noTerminal": "To podokno nima živega terminala za branje.",
+  "pane.attachScreen.done":
+    "V petih minutah lahko agent enkrat dobi ta zaslon s tervin ctl read-screen ali enkrat opazuje podokno za besedilo z wait-text, ki izve le da ali ne.",
+  "pane.watchScreen.began":
+    "Agent opazuje podokno, ki ste ga priložili, za neko besedilo. Njegov meni ima Vzemi ta zaslon nazaj.",
+  "pane.takeScreenBack": "Vzemi ta zaslon nazaj",
+  "pane.takeScreenBack.done": "Tega zaslona zdaj noben agent ne more brati ali opazovati.",
+  "pane.takeScreenBack.late":
+    "Ničesar ni bilo za vzeti nazaj: agent ga je že porabil ali pa je minilo pet minut.",
+  "explorer.copyPath": "Kopiraj pot",
+  "explorer.menu.label": "Dejanja za {name}",
+  "explorer.menu.open": "Odpri",
+  "explorer.menu.insert": "Vstavi pot v terminal",
+  "explorer.menu.agent": "Priloži pozivu agenta",
+  "explorer.menu.file": "Nova datoteka",
+  "explorer.menu.folder": "Nova mapa",
+  "explorer.menu.rename": "Preimenuj",
+  "explorer.menu.trash": "Premakni v Koš",
+  "explorer.new": "Novo",
+  "explorer.new.why": "Naredi datoteko ali mapo v {name}.",
+  "explorer.change.name": "Ime",
+  "explorer.change.cancel": "Prekliči",
+  "explorer.change.keep": "Obdrži",
+  "explorer.change.file.title": "Nova datoteka v",
+  "explorer.change.file.go": "Naredi datoteko",
+  "explorer.change.folder.title": "Nova mapa v",
+  "explorer.change.folder.go": "Naredi mapo",
+  "explorer.change.rename.title": "Preimenuj",
+  "explorer.change.rename.go": "Preimenuj",
+  "explorer.change.trash.title": "Premakni v Koš:",
+  "explorer.change.trash.go": "Premakni v Koš",
+  "explorer.change.trash.folder": "in vse v njej.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Tukaj je neshranjena sprememba in gre zraven. Ni v nobeni datoteki, zato je Tervin ne more vrniti.} two {Tukaj sta # neshranjeni spremembi in gresta zraven. Nista v nobeni datoteki, zato ju Tervin ne more vrniti.} few {Tukaj so # neshranjene spremembe in gredo zraven. Niso v nobeni datoteki, zato jih Tervin ne more vrniti.} other {Tukaj je # neshranjenih sprememb in gredo zraven. Niso v nobeni datoteki, zato jih Tervin ne more vrniti.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Tukaj je neshranjena sprememba. Z datoteko gre na novo ime in še vedno ni shranjena.} two {Tukaj sta # neshranjeni spremembi. Z datotekama gresta na novo ime in še vedno nista shranjeni.} few {Tukaj so # neshranjene spremembe. Z datotekami gredo na novo ime in še vedno niso shranjene.} other {Tukaj je # neshranjenih sprememb. Z datotekami gredo na novo ime in še vedno niso shranjene.}}",
+  "explorer.change.busy": "Zahtevano, čakam na odgovor.",
+  "explorer.change.needsName": "Najprej vtipkajte novo ime.",
+  "explorer.change.reads": "V imenu je skrit znak:",
+  "explorer.change.editLeft":
+    "Tervin še vedno drži neshranjeno spremembo pod {path}, kjer zdaj ni datoteke. Naredite datoteko s tem imenom in jo odprite, da spremembo dobite nazaj.",
+  "explorer.change.editThere":
+    "Nič ni bilo preimenovano. Tervin pod tem imenom še drži neshranjeno spremembo in ta bi jo zamenjala.",
+  "explorer.menu.insert.nopane": "Nobeno podokno ni odprto, zato poti ni kam napisati.",
+  "explorer.copyPath.why": "Kopiraj pot do {name}.",
+  "explorer.copyPath.done": "Kopirano: {path}.",
+  "explorer.copyPath.refused":
+    "Odložišče je zavrnilo pisanje, zato nič ni bilo kopirano. Pot je v namigu te vrstice.",
+  "explorer.footer.click":
+    "Klik odpre datoteko v plošči: markdown izrisan, slika ali PDF prikazana, vse drugo kot lastno besedilo, ki se da urejati, kjer ga Tervin lahko zapiše.",
+  "explorer.footer.menu":
+    "Kliknite vrstico z desno tipko ali pritisnite Shift-F10, da odprete, kopirate, vstavite, razkrijete, naredite, preimenujete ali premaknete v Koš. Vstavi vtipka pot v poziv brez Return.",
+  "viewer.document": "Dokument",
+  "viewer.file": "Datoteka",
+  "viewer.picture": "Slika",
+  "viewer.bytes": " · {n} bajtov",
+  "viewer.back": "Nazaj",
+  "viewer.split": "Odpri v razdelitvi",
+  "viewer.split.why": "Pokaži to datoteko v podoknu ob tistem v fokusu. Neshranjena sprememba gre z njo.",
+  "viewer.save.otherView": "tukaj je odprta dvakrat in jezikovni strežnik dela z drugo",
+  "threadPane.name": "Pogovor",
+  "threadPane.reading": "Berem ta Thread…",
+  "threadPane.missing":
+    "Tega Threada ni tukaj. Bil je pozabljen, zastaral iz zgodovine ali ga je zabeležila druga kopija Tervina. Podokno se ohrani: zaprite ga, ko končate z njim.",
+  "threadPane.unread": "Tega Threada ni bilo mogoče prebrati: {reason}",
+  "threadPane.again": "Preberi znova",
+  "threadPane.deaf":
+    "Ta Thread zdaj ne sprejema sporočil: njegov agent ne teče. Kar vtipkate, ostane tukaj in nič se ne pošlje.",
+  "threadPane.astray":
+    "To je naslovljeno na »{title}«, to podokno pa pošilja samo lastnemu Threadu. Pošljite ga iz polja pod terminali ali odstranite @ime.",
+  "threadPane.notTerminal":
+    "To podokno prikazuje pogovor agenta, ne terminala. Najprej fokusirajte terminal.",
+  "threadPane.noFind": "Iskanje deluje v terminalu ali datoteki, to podokno pa prikazuje pogovor.",
+  "pagePane.name": "Spletna stran",
+  "pagePane.bar": "Ta stran",
+  "pagePane.back": "Nazaj",
+  "pagePane.forward": "Naprej",
+  "pagePane.reload": "Znova naloži",
+  "pagePane.stop": "Ustavi nalaganje",
+  "pagePane.opening": "Odpiram…",
+  "pagePane.local": "Spletna stran na tem Macu",
+  "pagePane.internet": "Internetna stran",
+  "pagePane.keys": "Tipke gredo na stran. ⌘L jih vrne",
+  "pagePane.hidden":
+    "Stran je skrita, dokler je čeznjo kaj ali dokler del tega podokna ni na očeh. Ko se vrne, tukaj pritisnite Return, da vanjo tipkate.",
+  "pagePane.gone": "Stran je zaprta. Nič od nje ni bilo shranjeno.",
+  "pagePane.again": "Odpri znova",
+  "pagePane.notKept":
+    "Tervin ne zapisuje, kam ste šli po internetu, zato naslova te strani tukaj ni več. Vnesite ga, da stran znova odprete.",
+  "pagePane.address": "Naslov",
+  "pagePane.open": "Odpri",
+  "pagePane.notTerminal": "To podokno prikazuje spletno stran, ne terminala. Najprej fokusirajte terminal.",
+  "pagePane.noFind": "Iskanje deluje v terminalu ali datoteki, to podokno pa prikazuje spletno stran.",
+  "previews.split": "Odpri v razdelitvi",
+  "previews.split.why": "Znova odpri ta naslov v podoknu ob tistem v fokusu. To okno ostane.",
+  "filePane.unsaved": "Neshranjeno",
+  "filePane.kept":
+    "Neshranjeno besedilo {path} se hrani v tem oknu, dokler se Tervin ne zapre. Za shranjevanje datoteko znova odprite.",
+  "filePane.notTerminal": "To podokno prikazuje datoteko, ne terminala. Najprej fokusirajte terminal.",
+  "filePane.noFind": "Ta datoteka ni odprta v urejevalniku, zato tukaj ni ničesar za iskanje.",
+  "viewer.closeAll": "{n, plural, one {Zapri} two {Zapri oboje (#)} few {Zapri vse #} other {Zapri vse #}}",
+  "viewer.tabs.label": "Datoteke, odprte v tej plošči",
+  "viewer.tabs.close": "Zapri {name}",
+  "viewer.changed.reloaded": "Ta datoteka se je na disku spremenila in plošča jo je znova naložila.",
+  "viewer.changed.goneClean": "Te datoteke ni več na disku. To je vsebovala.",
+  "viewer.changed.gone": "Te datoteke ni več na disku. Vaša sprememba je še tukaj.",
+  "viewer.changed.conflict": "Ta datoteka se je na disku spremenila, medtem ko ste jo urejali.",
+  "viewer.changed.counts":
+    "{added, plural, one {# vrstica dodana} two {# vrstici dodani} few {# vrstice dodane} other {# vrstic dodanih}} in {removed, plural, one {# odstranjena} two {# odstranjeni} few {# odstranjene} other {# odstranjenih}} na disku.",
+  "viewer.changed.reading": "Berem različico na disku…",
+  "viewer.changed.others":
+    "{n, plural, one {# druga odprta datoteka se je spremenila na disku} two {# drugi odprti datoteki sta se spremenili na disku} few {# druge odprte datoteke so se spremenile na disku} other {# drugih odprtih datotek se je spremenilo na disku}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin te datoteke ne opazuje, zato vam ne more povedati, če se spremeni: {reason} Shranjevanje še vedno primerja celo datoteko in še vedno noče prepisati tuje spremembe.",
+  "viewer.keepMine": "Obdrži mojo",
+  "viewer.keepMine.why":
+    "Obdrži vašo spremembo in različico na disku naredi za tisto, ki bi jo shranjevanje zamenjalo. Nič se ne zapiše, dokler ne pritisnete Shrani.",
+  "viewer.takeTheirs": "Vzemi njihovo",
+  "viewer.takeTheirs.why": "Vašo spremembo zamenja z različico na disku; vprašani boste za potrditev",
+  "viewer.takeTheirs.ask": "Vzamem različico na disku? Vaša sprememba izgine in Tervin je ne more vrniti.",
+  "viewer.takeTheirs.confirm": "Vzemi njihovo",
+  "viewer.takeTheirs.cancel": "Obdrži mojo",
+  "viewer.compare": "Primerjaj",
+  "viewer.compare.close": "Nazaj na datoteko",
+  "viewer.compare.why": "Pokaže vašo spremembo in različico na disku drugo ob drugi. Nobena se ne zapiše.",
+  "viewer.compare.mine": "Vaša sprememba",
+  "viewer.compare.theirs": "Na disku",
+  "viewer.reading": "Berem…",
+  "viewer.mode.label": "Kako je ta datoteka prikazana",
+  "viewer.mode.edit": "Urejanje",
+  "viewer.mode.edit.why": "Znaki v datoteki, v polju, v katerega lahko tipkate",
+  "viewer.mode.preview": "Predogled",
+  "viewer.mode.preview.why": "Dokument, ki ga ti znaki tvorijo, vključno z vašo neshranjeno spremembo",
+  "viewer.discard.ask": "Zavržem to spremembo? Tervin je ne more vrniti.",
+  "viewer.discard.confirm": "Zavrzi",
+  "viewer.discard.cancel": "Obdrži",
+  "viewer.discard": "Zavrzi spremembo",
+  "viewer.discard.why": "To spremembo zavrže; vprašani boste za potrditev",
+  "viewer.state.edited": "Te spremembe še ni v datoteki.",
+  "viewer.state.saved": "Datoteka se ujema s tem, kar je na zaslonu.",
+  "viewer.save": "Shrani",
+  "viewer.saving": "Shranjujem…",
+  "viewer.save.why": "To zapiše nazaj v {path} in zamenja, kar je tam",
+  "viewer.save.nothing": "Nič še ni bilo spremenjeno",
+  "viewer.save.unformatted": "Ni bila oblikovana: {why}",
+  "viewer.autosave.done": "Shranjeno samodejno.",
+  "viewer.autosave.held":
+    "Ne shrani se samodejno, ker datoteka ni tista, iz katere je ta sprememba izhajala, ali je bilo zadnje shranjevanje zavrnjeno. Za poskus pritisnite Shrani.",
+  "viewer.picture.damaged": "Slika je poškodovana ali take vrste, ki je to okno ne more narisati.",
+  "viewer.pdf.page": "Stran {page} od {pages}",
+  "viewer.pdf.previous": "Prejšnja stran",
+  "viewer.pdf.next": "Naslednja stran",
+  "viewer.code.prompt": "Daj v poziv",
+  "viewer.code.prompt.why":
+    "Vtipka to v poziv podokna v fokusu in zapre to ploščo. Return se z njim ne pošlje; veljajo vezave tipk vaše lupine.",
+  "viewer.code.noPane": "Ni podokna, v katerega bi to vtipkali.",
+  "viewer.code.password":
+    "Podokno v fokusu bere vnos, ki ga ne izpisuje, na primer geslo, zato tam ni bilo nič vtipkano.",
+  "viewer.code.noPrompt":
+    "Tervin v podoknu v fokusu ne vidi poziva: tam morda bere program ali pa njegova lupina ne pove, kje je poziv. Nič ni bilo vtipkano.",
+  "viewer.code.lines":
+    "Ta blok ima več kot eno vrstico, lupina pa izvede vsako vrstico, ki jo konča prelom, zato nič ni bilo vtipkano. Izberite želeno vrstico in jo kopirajte.",
+  "viewer.diagram.alt": "Diagram, narisan iz besedila Mermaid v tej datoteki, ki ga pokaže Urejanje",
+  "viewer.diagram.broken": "Ni narisano, zato je prikazano besedilo. {why}",
+  "viewer.editable.label": "{name}, mogoče urejati",
+  "viewer.refused.copyPath": "Kopiraj pot",
+  "viewer.refused.copyPath.why": "Kopira {path}, da jo lahko odprete drugje",
+  "viewer.find": "Poišči",
+  "viewer.vim.missing":
+    "Tipke Vim so vklopljene v Nastavitvah in se niso naložile, zato jih ta urejevalnik nima.",
+  "viewer.find.why": "Poišči in zamenjaj v tej datoteki",
+  "viewer.language.none": "Navadno besedilo",
+  "viewer.language.none.why":
+    "Tervin za to vrsto datoteke nima gramatike, zato ni obarvana. Datoteka je tako ali tako nespremenjena.",
+  "viewer.language.why":
+    "Razčlenjeno kot {name}, izbrano po imenu te datoteke. Barva je ta razčlenitev in nič drugega ni bilo preverjeno.",
+  "viewer.footer.editor":
+    "Neshranjena sprememba se hrani, medtem ko gledate druge datoteke in medtem ko je ta plošča zaprta, in se vrne z datoteko. Barva je razčlenitev: ime datoteke izbere eno gramatiko iz stalne tabele, ime brez vnosa ni obarvano in Tervin ne preverja, ali se datoteka prevede. Kar pravi jezikovni strežnik, ki ste ga vklopili, je v vrstici zgoraj.",
+  "viewer.footer.editor.press": "Nič se ne zapiše, dokler ne pritisnete Shrani.",
+  "viewer.footer.editor.autosave":
+    "Sprememba se zapiše sekundo po tem, ko nehate tipkati, medtem ko je ta datoteka na zaslonu. Ne zapiše se, kjer se je datoteka spremenila na disku.",
+  "viewer.footer.picture": "Prebrana ob odprtju. Spremembo datoteke vidite, ko jo znova odprete.",
+  "viewer.footer.svg":
+    "Slika, ki jo to besedilo riše. Noben skript v njej ne teče in nič, kar imenuje, se ne pridobi.",
+  "viewer.footer.pdf":
+    "Vsaka stran je narisana kot slika. Povezave, opombe in polja obrazcev niso narisani, v datoteki nič ne teče in njenega besedila tukaj ni mogoče izbrati.",
+  "viewer.footer.rendered.edit": "vaše neshranjene spremembe",
+  "viewer.footer.rendered.file": "lastnega besedila datoteke",
+  "viewer.footer.rendered":
+    "Izrisano iz {from}. HTML je prikazan, kot je napisan, namesto narisan, slike so imenovane namesto pridobljene, povezava pa se odpre prek Tervina (v brskalniku, urejevalniku ali tukaj) in nikoli v tem oknu.",
+  "viewer.footer.plain":
+    "Nič ni obarvano po jeziku: v katerem jeziku je datoteka, bi bilo ugibanje po imenu, Tervin pa ugibanja ne obarva.",
+  "viewer.footer.noEditor":
+    " Tukaj ni urejevalnika: v to datoteko ni bilo mogoče pisati in razlog je zgoraj.",
+  "viewer.noNewline": "Na koncu datoteke ni nove vrstice.",
+  "lsp.label": "Jezikovni strežnik",
+  "lsp.off": "Napake, namigi ob kazalcu in skok na definicijo iz {server} so za ta projekt izklopljeni.",
+  "lsp.absent": "Tukaj ni napak, namigov ali definicij: {why}",
+  "lsp.idle": "{server} je za ta projekt vklopljen in ne teče.",
+  "lsp.starting": "{server} se zaganja.",
+  "lsp.stopped": "{server} se je ustavil, zato te datoteke nič ne preverja: {why}",
+  "lsp.waiting": "{server} teče in o tem besedilu še ni odgovoril.",
+  "lsp.busy": "Še dela: {what}.",
+  "lsp.nothing": "{server} o tem besedilu ni sporočil ničesar.",
+  "lsp.nothingYet": "{server} doslej o tem besedilu ni sporočil ničesar.",
 };
 
 export const READ: LanguageFile["READ"] = {};
