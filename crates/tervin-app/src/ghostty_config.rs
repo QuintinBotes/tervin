@@ -299,6 +299,8 @@ fn value_of(key: &str, value: &str) -> Result<Option<String>, String> {
         | "scrollback-limit-lines"
         | "minimum-contrast"
         | "focus-follows-mouse"
+        | "window-padding-x"
+        | "window-padding-y"
         | "theme" => Some(value.to_string()),
         // Empty puts Ghostty's default back, for these as for any option.
         "palette" | "background" | "foreground" | "cursor-color" if value.is_empty() => {
@@ -568,6 +570,18 @@ mod tests {
         );
         assert_eq!(m.values("minimum-contrast"), ["3"]);
         assert_eq!(m.values("focus-follows-mouse"), ["true"]);
+    }
+
+    #[test]
+    fn the_space_around_the_text_reaches_the_window_as_a_number_or_a_pair() {
+        let m = machine();
+        m.write(
+            "xdg/ghostty/config",
+            "window-padding-x = 8\nwindow-padding-y = 4,10\nwindow-padding-balance = true\n",
+        );
+        assert_eq!(m.values("window-padding-x"), ["8"]);
+        assert_eq!(m.values("window-padding-y"), ["4,10"]);
+        assert!(m.values("window-padding-balance").is_empty());
     }
 
     #[test]

@@ -49,6 +49,8 @@ export const GHOSTTY_FIELDS = [
   "scrollback",
   "minimumContrast",
   "focusFollowsMouse",
+  "terminalPaddingX",
+  "terminalPaddingY",
 ] as const;
 export type GhosttyField = (typeof GHOSTTY_FIELDS)[number];
 export const isGhosttyField = (field: string): field is GhosttyField =>
@@ -144,10 +146,8 @@ const UNUSED_OPTIONS: Record<string, string> = {
   "cursor-color": "The cursor's colour is Tervin's own theme's.",
   "scrollback-limit": "It counts bytes and Tervin counts lines. scrollback-limit-lines is used.",
   "scrollback-limit-bytes": "It counts bytes and Tervin counts lines. scrollback-limit-lines is used.",
-  "window-padding-x": "Tervin has no setting for padding.",
-  "window-padding-y": "Tervin has no setting for padding.",
-  "window-padding-balance": "Tervin has no setting for padding.",
-  "window-padding-color": "Tervin has no setting for padding.",
+  "window-padding-balance": "Tervin leaves what is over from whole columns and rows at the right and the bottom.",
+  "window-padding-color": "Tervin draws that space as the terminal's own background.",
 };
 
 /** A number moved to the nearest one Tervin allows, and what is said when it moved. */
@@ -176,6 +176,16 @@ function valueOf(key: string, value: string): { value: string | number | boolean
       const [ratio, note] = within(Number(value), LOOK_BOUNDS.minimumContrast);
       return { value: ratio, note };
     }
+    case "window-padding-x":
+    case "window-padding-y": {
+      if (!/^\d+(\s*,\s*\d+)?$/.test(value)) return { why: "It is not a number of points, or two." };
+      const [first, second = first] = value.split(",").map(Number) as [number, number?];
+      const across = key === "window-padding-x";
+      const [space, note] = within(first, LOOK_BOUNDS[across ? "terminalPaddingX" : "terminalPaddingY"]);
+      if (first === second) return { value: space, note };
+      const sides = across ? "the left and the right" : "the top and the bottom";
+      return { value: space, note: `Used as ${space} for both: Tervin has one number for ${sides}.` };
+    }
     case "cursor-style":
       return ["block", "bar", "underline"].includes(value)
         ? { value, note: "" }
@@ -192,6 +202,8 @@ const FIELD_OF: Record<string, Exclude<GhosttyField, "themeId" | "fontFamily">> 
   "scrollback-limit-lines": "scrollback",
   "minimum-contrast": "minimumContrast",
   "focus-follows-mouse": "focusFollowsMouse",
+  "window-padding-x": "terminalPaddingX",
+  "window-padding-y": "terminalPaddingY",
 };
 
 function noteOf(config: api.GhosttyConfig, { file, line, key, value, action }: api.GhosttyLine): GhosttyNote {

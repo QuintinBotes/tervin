@@ -129,6 +129,30 @@ export function TerminalLook() {
           onChange={(interfaceZoom) => s.setAppearance({ interfaceZoom })}
         />
       </Group>
+      <Group label={`Space beside text · ${a.terminalPaddingX} px`}>
+        <input
+          type="range"
+          className={RANGE}
+          min={LOOK_BOUNDS.terminalPaddingX[0]}
+          max={LOOK_BOUNDS.terminalPaddingX[1]}
+          value={a.terminalPaddingX}
+          aria-label={t("settings.field.terminalPaddingX")}
+          onChange={(e) => s.setAppearance({ terminalPaddingX: Number(e.target.value) })}
+        />
+        <FromGhostty field="terminalPaddingX" />
+      </Group>
+      <Group label={`Space above and below text · ${a.terminalPaddingY} px`} hint={t("settings.terminalPadding.hint")}>
+        <input
+          type="range"
+          className={RANGE}
+          min={LOOK_BOUNDS.terminalPaddingY[0]}
+          max={LOOK_BOUNDS.terminalPaddingY[1]}
+          value={a.terminalPaddingY}
+          aria-label={t("settings.field.terminalPaddingY")}
+          onChange={(e) => s.setAppearance({ terminalPaddingY: Number(e.target.value) })}
+        />
+        <FromGhostty field="terminalPaddingY" />
+      </Group>
       <div className="flex flex-col gap-3 border-t py-3">
         <SwitchRow
           on={a.fullScreenPadding}

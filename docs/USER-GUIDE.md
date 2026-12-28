@@ -28,12 +28,16 @@ come first. The keys Tervin has no action for are listed there; after Ctrl-b the
 `settings.toml` the switch is `tmuxKeys` under `[appearance]`.
 
 **If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, your
-theme's sixteen colours, cursor, scrollback in lines and keys from its files. What you set in Tervin wins, and the lines it does not use are
+theme's sixteen colours, cursor, scrollback in lines, padding and keys from its files. What you set in Tervin wins, and the lines it does not use are
 listed there with the reason. In `settings.toml` the switch is `ghosttyConfig` under `[appearance]`.
 
 Every command you run becomes a **Block**: its output, exit code, duration and any diagnostics,
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration
 Tervin injects into zsh, bash and fish; a pane where it could not be injected says so.
+
+**Space around the text.** Settings › Appearance sets the space between a pane's edge and its text, at the sides and
+above and below. In `settings.toml` these are `terminalPaddingX` and `terminalPaddingY` under `[appearance]`, 0 to 40.
+Margin around full-screen programs, `fullScreenPadding`, takes it away while a program such as vim is open.
 
 **Completions.** ⌘E lists what your shell completes the line with; type there to narrow the list.
 Settings › Keyboard › Completions can open it on Tab as well, or list the answers under the line while

@@ -1237,7 +1237,10 @@ export interface Appearance {
   terminalImage: boolean;
   /** How strongly, in percent. What is drawn is held to the limit computed from the picture. */
   terminalImageStrength: number;
-  /** Whether a full-screen program keeps the terminal's margin. Off gives it the whole pane. */
+  /** Pixels between a pane's edge and its text, at the sides and above and below; `lib/terminallook`. */
+  terminalPaddingX: number;
+  terminalPaddingY: number;
+  /** Whether a full-screen program keeps that space. Off gives it the whole pane. */
   fullScreenPadding: boolean;
   /** Finished commands drawn closer together. */
   compactCommands: boolean;
@@ -1683,6 +1686,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   minimumContrast: 1,
   terminalImage: false,
   terminalImageStrength: 10,
+  terminalPaddingX: 16,
+  terminalPaddingY: 14,
   fullScreenPadding: true,
   compactCommands: false,
   interfaceZoom: 1,

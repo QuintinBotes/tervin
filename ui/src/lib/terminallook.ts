@@ -1,5 +1,5 @@
 /**
- * Weight, spacing and contrast (#977), written once for the grid and once for the finished
+ * Weight, spacing, contrast (#977) and the space around the text (#991), written once for the grid and once for the finished
  * commands above it, so the two halves of a pane are set alike.
  */
 
@@ -18,6 +18,9 @@ export const LOOK_BOUNDS = {
   // Past 35 percent a picture is no background, and its own limit is lower for most.
   terminalImageStrength: [1, 35],
   interfaceZoom: [0.8, 1.5],
+  // At 40 above and below, the smallest quick terminal still has seven of its ten rows (`quick.rs`).
+  terminalPaddingX: [0, 40],
+  terminalPaddingY: [0, 40],
 } as const satisfies Partial<Record<keyof Appearance, readonly [number, number]>>;
 
 /**
@@ -42,6 +45,24 @@ export function terminalLook(a: Look): ITerminalOptions {
     letterSpacing: a.letterSpacing,
     minimumContrastRatio: a.minimumContrast,
   };
+}
+
+/**
+ * The space between a pane's edge and its text (#991), on the box the grid is fitted in. The
+ * finished commands and the card frames in `cards.css` place themselves by the two properties.
+ *
+ * Three more at the left, where a running command's frame is drawn beside column zero, and two
+ * more at the foot. `whole` gives a full-screen program all of the pane.
+ */
+export function terminalSpace(
+  { terminalPaddingX: x, terminalPaddingY: y }: Pick<Appearance, "terminalPaddingX" | "terminalPaddingY">,
+  whole: boolean,
+): CSSProperties {
+  return {
+    padding: whole ? 0 : `${y}px ${x}px ${y + 2}px ${x + 3}px`,
+    "--pane-space-x": `${x}px`,
+    "--pane-space-y": `${y}px`,
+  } as CSSProperties;
 }
 
 /** The cards' CSS for them; their contrast is `terminal/cardcontrast`. */

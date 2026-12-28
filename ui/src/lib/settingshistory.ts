@@ -66,6 +66,8 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   minimumContrast: "settings.field.minimumContrast",
   terminalImage: "settings.label.terminalImage",
   terminalImageStrength: "settings.field.terminalImageStrength",
+  terminalPaddingX: "settings.field.terminalPaddingX",
+  terminalPaddingY: "settings.field.terminalPaddingY",
   fullScreenPadding: "settings.label.fullScreenPadding",
   compactCommands: "settings.label.compactCommands",
   interfaceZoom: "settings.field.interfaceZoom",

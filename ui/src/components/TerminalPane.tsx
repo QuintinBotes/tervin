@@ -175,7 +175,7 @@ import { frameDrawn } from "../lib/framesample";
 import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
 import { rejoin } from "../lib/rejoin";
 import { drawPicture, terminalGround, useTerminalPicture } from "../lib/terminalimage";
-import { cardLook, terminalLook } from "../lib/terminallook";
+import { cardLook, terminalLook, terminalSpace } from "../lib/terminallook";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
 // let the second prototype be deleted as a directory on 2026-09-13 rather than unpicked
@@ -7282,16 +7282,16 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         // after seeing it: beside a bare prompt the column is empty and reads as a layout
         // bug. The time is drawn at a row's trailing end where the row has room for it,
         // which `terminal/blockcards.ts` decides, and costs the grid nothing.
-        // `the_grids_leading_inset_is_the_wells_sixteen_and_the_accent_bar_and_no_stamp_column`
+        // `the_grids_leading_inset_is_the_persons_space_and_the_accent_bar_and_no_stamp_column`
         // in `terminal/blockcards.test.ts` holds this line.
         style={{
           flex: 1,
           minHeight: 0,
           minWidth: 0,
           position: "relative",
-          padding:
-            // The grid is measured again by the observer on its host, so the program is told.
-            altScreen && !appearance.fullScreenPadding ? 0 : "14px 16px 16px calc(16px + 3px)",
+          // The person's own (#991), and the four sides above until they change it. The grid is
+          // measured again by the observer on its host, so the program is told.
+          ...terminalSpace(appearance, altScreen && !appearance.fullScreenPadding),
         }}
       >
         {/* The picture a person chose (#995), first so everything else is drawn over it. */}

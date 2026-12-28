@@ -76,6 +76,9 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("minimumContrast", Kind::Num(1.0, 21.0)),
     ("terminalImage", Kind::Bool),
     ("terminalImageStrength", Kind::Int(1, 35)),
+    // At 40 above and below, the smallest quick terminal still has seven of its ten rows.
+    ("terminalPaddingX", Kind::Int(0, 40)),
+    ("terminalPaddingY", Kind::Int(0, 40)),
     ("fullScreenPadding", Kind::Bool),
     ("compactCommands", Kind::Bool),
     // The window is at least 900 points wide, which 1.5 leaves 600 of; the layout folds no further.

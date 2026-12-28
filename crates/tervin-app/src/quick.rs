@@ -57,7 +57,7 @@ pub const ROW_POINTS: f64 = 13.0 * 1.4;
 pub const MIN_WIDTH: f64 = 40.0 * 13.0 * 0.6 + AROUND.0;
 
 /// What a pane draws around its rows, across and down: the padding `TerminalPane.tsx` gives the
-/// grid (35 and 30 points) and the 34-point header of `PaneHeader.tsx`.
+/// grid (35 and 30 points until a person changes it, #991) and the 34-point header of `PaneHeader.tsx`.
 const AROUND: (f64, f64) = (35.0, 30.0 + 34.0);
 
 /// The side of the screen it opens at.

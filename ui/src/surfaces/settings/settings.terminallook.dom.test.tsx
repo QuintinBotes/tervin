@@ -24,12 +24,16 @@ it("each_row_writes_its_own_field", () => {
   render(<TerminalLook />);
   fireEvent.change(screen.getByLabelText("Terminal letter spacing"), { target: { value: "2" } });
   fireEvent.change(screen.getByLabelText("Smallest contrast"), { target: { value: "4.5" } });
+  fireEvent.change(screen.getByLabelText("Space beside terminal text"), { target: { value: "4" } });
+  fireEvent.change(screen.getByLabelText("Space above and below terminal text"), { target: { value: "30" } });
   fireEvent.click(screen.getByRole("switch", { name: "Margin around full-screen programs" }));
   fireEvent.click(screen.getByRole("switch", { name: "Compact finished commands" }));
   expect(appearance()).toEqual({
     ...DEFAULT_APPEARANCE,
     letterSpacing: 2,
     minimumContrast: 4.5,
+    terminalPaddingX: 4,
+    terminalPaddingY: 30,
     fullScreenPadding: false,
     compactCommands: true,
   });

@@ -60,6 +60,8 @@ describe("the values of a Ghostty config", () => {
       "scrollback-limit-lines = 50_000",
       "minimum-contrast = 1.1",
       "focus-follows-mouse = true",
+      "window-padding-x = 8",
+      "window-padding-y = 0",
     ]);
     expect(values).toEqual({
       fontFamily: `"Fira Code", "Symbols", ${DEFAULT_APPEARANCE.fontFamily}`,
@@ -69,6 +71,8 @@ describe("the values of a Ghostty config", () => {
       scrollback: 50_000,
       minimumContrast: 1.1,
       focusFollowsMouse: true,
+      terminalPaddingX: 8,
+      terminalPaddingY: 0,
     });
     expect(unused).toEqual([]);
   });
@@ -97,19 +101,30 @@ describe("the values of a Ghostty config", () => {
     expect(r.sources.scrollback![0]!.why).toContain("100");
   });
 
+  it("a_padding_of_two_numbers_gives_the_first_to_both_sides_and_says_so", () => {
+    const r = read(["window-padding-x = 6, 12", "window-padding-y = 90,4"]);
+    expect(r.values).toEqual({ terminalPaddingX: 6, terminalPaddingY: 40 });
+    expect(r.sources.terminalPaddingX![0]!.why).toBe("Used as 6 for both: Tervin has one number for the left and the right.");
+    expect(r.sources.terminalPaddingY![0]!.why).toContain("Used as 40 for both");
+    expect(read(["window-padding-x = 5,5"]).sources.terminalPaddingX![0]!.why).toBe("");
+    const bad = read(["window-padding-x = -4", "window-padding-y = 1,2,3"]);
+    expect(bad.values).toEqual({});
+    expect(bad.unused).toHaveLength(2);
+  });
+
   it("a_line_that_cannot_be_used_is_listed_with_why_and_changes_nothing", () => {
     const r = read([
       "font-size = big",
       "cursor-style = block_hollow",
       'font-family = x"; } body { color: red',
-      "window-padding-x = 8",
+      "window-padding-balance = true",
       "scrollback-limit = 1000",
       "maximize = true",
     ]);
     expect(r.values).toEqual({});
     const why = reasons(r);
     expect(Object.keys(why)).toHaveLength(6);
-    expect(why[4]).toContain("padding");
+    expect(why[4]).toContain("whole columns and rows");
     expect(why[5]).toContain("bytes");
   });
 

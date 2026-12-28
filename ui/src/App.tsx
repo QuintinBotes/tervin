@@ -55,6 +55,7 @@ import {
   useKeymap,
   useWorkspace,
   zoomHides,
+  DEFAULT_APPEARANCE,
   type Appearance,
   type ClipboardRequest,
   type FinishedBlock,
@@ -538,7 +539,9 @@ function inspectorMinWidth(
     ? Math.max(180, Math.min(listColumnWidth, 520)) + 6
     : 0;
   const sidebar = rail ? SIDEBAR_W.rail : SIDEBAR_W.full;
-  return Math.ceil(fixedChrome + well + tabs + explorer + sidebar);
+  // The fixed chrome counts the pane's own space as it is by default.
+  const space = 2 * (appearance.terminalPaddingX - DEFAULT_APPEARANCE.terminalPaddingX);
+  return Math.ceil(fixedChrome + well + space + tabs + explorer + sidebar);
 }
 
 /**

@@ -2914,6 +2914,10 @@ export const STRINGS = {
   "settings.pasteOnClick.middle": "Middle-click pastes as Command-V does, unless the program in the pane uses the mouse.",
   "settings.pasteOnClick.right":
     "Right-click pastes as Command-V does, unless the program in the pane uses the mouse. Control-click opens the pane's menu.",
+  "settings.field.terminalPaddingX": "Space beside terminal text",
+  "settings.field.terminalPaddingY": "Space above and below terminal text",
+  "settings.terminalPadding.hint":
+    "From the pane's edge to the text, in every pane. The left has 3 px more, where a command's frame is drawn, and the bottom 2 px more. More space leaves fewer columns and rows.",
   "settings.label.fullScreenPadding": "Margin around full-screen programs",
   "settings.label.compactCommands": "Compact finished commands",
   "settings.fontWeight.hint":
@@ -2930,7 +2934,7 @@ export const STRINGS = {
     "Not drawn with {palette}: at any strength this picture makes one of its colours hard to read. Another palette or picture may have room.",
   "settings.terminalImage.failed": "Not drawn, so the terminal has its plain colour. {why}",
   "settings.fullScreenPadding.hint":
-    "Off gives a program such as vim or htop the whole pane. The pane is resized as the program opens and closes.",
+    "On, a program such as vim or htop keeps the space set above. Off gives it the whole pane, whatever is set. The pane is resized as the program opens and closes.",
   "settings.interfaceZoom.hint": "The whole window, the terminal included. Command-plus and Command-minus change the terminal font alone.",
   "settings.interfaceZoom.failed": "The interface size could not be changed: {reason}",
   "settings.field.keyVariable": "Key variable name (optional)",
