@@ -43,8 +43,9 @@ two pull requests would conflict. With one file each, `main` always has a signed
 
 `index.json` has two fields the shipped reader ignores, which #957 left room for:
 
-- `waiting`: entries that were checked, each with the time of the first signing that named it.
-- `given`: every id that ever was in `waiting` or `entries`, with the GitHub account and the number of its repository.
+- `waiting`: entries that were checked, each with the time the list that first named it was written.
+- `given`: every id that ever was in `waiting` or `entries`, with GitHub's numbers for the account and the repository, and
+  the version and digest that were last listed.
   Rows are only added. So an id that was removed belongs to its first repository for good, and nobody else gets it.
 
 Both are inside what is signed, so no pull request, no commit date and no GitHub setting can move them.
@@ -52,14 +53,16 @@ Both are inside what is signed, so no pull request, no commit date and no GitHub
 ## The checks, for each entry that is not as it was signed
 
 1. Shape: `Entry::check`, the reader's own, plus the file's name, a repository number, and a name in plain ASCII.
-2. The id: the same GitHub account and repository number as `given` has for it; one GitHub account for each publisher.
+2. The id: the same account and repository number as `given` has for it; one GitHub account for each publisher. By number,
+   because a name can be given up and taken by somebody else.
 3. Not close to another publisher's id or name: capitals, punctuation, 0/o, 1/i/l, and one letter more, less, other or swapped.
-4. Not revoked, and a higher version where the files changed.
+4. Not revoked, and a higher version than the last one listed where the files changed, also after a removal.
 5. The files at the commit: `extension_git::fetch` (paths, links, submodules, number of files, size, manifest and every
    file Tervin parses) and `listed` (digest, id and version).
 6. GitHub's number for the repository is the one in the entry. Not known is a refusal.
 
-Then the whole list goes through the reader's own `parse` and its size limit. An entry that fails is left as it was signed,
+Then the whole list goes through the reader's own `parse` and its size limit. If it is too much, nothing new is taken and
+the removals and revocations are still written. An entry that fails is left as it was signed,
 and the rest is written, so nobody's broken entry can hold up a revocation.
 
 ## Seven days

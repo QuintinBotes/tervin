@@ -1,9 +1,12 @@
 # For the owner: running this catalogue
 
 Two things make this catalogue work: this repository on GitHub, and a key that GitHub never sees. People's Tervins
-trust the key. Whoever has only your GitHub account cannot publish a list, and whoever has only the key has nowhere to put one.
+trust the key. Whoever has only your GitHub account cannot change the list for anybody who already added the catalogue. They could give
+somebody new a list with a key of their own, which is why the fingerprint is also in a second place. Whoever has only the key has
+nowhere to put a list.
 
-The command lines are for the Terminal on your Mac. They need a `tervin` that has `tervin extension catalogue`.
+The command lines are for the Terminal on your Mac. Paste one line at a time: some ask for a passphrase. They need a `tervin` that
+has `tervin extension catalogue`. Stay in one Terminal window for a part, and for parts 1 to 3 together.
 
 ## 1. Make the key
 
@@ -29,7 +32,9 @@ cp "$KEY" "$KEY.pub" /Volumes/CATALOGUE2/
 ssh-keygen -l -f /Volumes/CATALOGUE2/tervin-catalogue-key.pub
 ```
 
-**Offline** means: a stick is in the Mac only while you sign. Never copy the key to the Mac's own disk, to iCloud, or to GitHub.
+**Offline** means: a stick is in the Mac only while you sign. The steps below eject it right after. If the Mac says
+that it failed to eject, wait a moment and repeat that line. Never copy the key to the
+Mac's own disk, to iCloud, or to GitHub.
 
 ## 2. Make the folder
 
@@ -52,16 +57,21 @@ sed -i '' "s|TERVIN: \"[0-9a-f]*\"|TERVIN: \"$TERVIN\"|" .github/workflows/check
 grep TERVIN: .github/workflows/check.yml
 ```
 
-Sign the empty list, and look at it with Tervin's own check:
+Sign the empty list, eject the sticks, and look at the list with Tervin's own check:
 
 ```sh
 ssh-keygen -Y sign -f "$KEY" -n tervin-catalogue < index.json > index.json.sig
+diskutil eject /Volumes/CATALOGUE
+diskutil eject /Volumes/CATALOGUE2
 tervin extension catalogue .
+```
+
+It has to say `Number 1, signed with` and your fingerprint, and `Every check passed`. Only then:
+
+```sh
 git add -A
 git commit -m "An empty, signed list"
 ```
-
-It should say `Number 1, signed with` and your fingerprint. Take the stick out.
 
 ## 3. Make the repository on GitHub
 
@@ -106,27 +116,36 @@ Once a week is enough. The same steps list what waited long enough and start the
 
 ```sh
 cd ~/tervin-catalogue
-KEY=/Volumes/CATALOGUE/tervin-catalogue-key
 FINGERPRINT=<the fingerprint you wrote down>
 git pull --ff-only
 tervin extension catalogue . --write "$FINGERPRINT"
 ```
 
 Read what it says. `Lists`, `Changes`, `Waits`, `No longer lists` and `Revokes` are all that will change. An entry under
-`Left as it was signed` failed a check, and the others go on without it. If it says `Nothing to sign`, you are done. If it says the list is signed with another key, **stop**: somebody
-else put that list there.
+`Left as it was signed` failed a check, and the others go on without it. If it says `Nothing to sign`, you are done. If it says
+the list is signed with another key, **stop**: somebody else put that list there.
 
-Then put the stick in, sign, check, and publish:
+Then put the stick in, sign, eject it, and look again:
 
 ```sh
+KEY=/Volumes/CATALOGUE/tervin-catalogue-key
 ssh-keygen -Y sign -f "$KEY" -n tervin-catalogue < index.json > index.json.sig
+diskutil eject /Volumes/CATALOGUE
 tervin extension catalogue .
+```
+
+It has to say the new number and your fingerprint. It names again what was left as it was. If it says that
+`index.json.sig` is not a signature, the signing did not work, for example because you stopped at the passphrase: sign again. Then
+publish, and do it now, because the seven days are counted from when the list was written:
+
+```sh
 git add index.json index.json.sig revoked.json entries
 git commit -m "Sign the next list"
 git push
 ```
 
-To start again before you committed, `git restore index.json index.json.sig`.
+To start again before you committed, `git restore index.json index.json.sig`. Do that too when you wrote a list and did not
+publish it the same day.
 
 **A version that cannot wait**, such as a fix for a security problem. You read its code yourself first, and the commit
 message says why:
@@ -161,8 +180,8 @@ git rm entries/example-dev.cluster-status.json
 ```
 
 Leave earlier rows in `revoked.json`. Tervin turns those files off for everybody who reads the catalogue after this. Tell
-people in other places too, because those who do not read it hear nothing. The author can list a repaired version later, under
-the same id and from the same repository.
+people in other places too, because those who do not read it hear nothing. The author can list a repaired version later, with a
+higher version number, under the same id and from the same repository.
 
 ## 7. Change the key
 
@@ -173,29 +192,36 @@ place first, with the new fingerprint.
 Make the new key as in part 1, on a stick of its own, here `CATALOGUE3`:
 
 ```sh
-cd ~/tervin-catalogue
-git pull --ff-only
 NEW=/Volumes/CATALOGUE3/tervin-catalogue-key
 ssh-keygen -t ed25519 -C "" -f "$NEW"
 ssh-keygen -l -f "$NEW.pub"
 ```
 
-Make sure that the list which is there is the last one you signed yourself: this has to name your **old** fingerprint, and the commits have to be yours.
+Make sure that the list which is there is the last one you signed yourself: this has to name your **old** fingerprint, and the
+commits have to be yours. After part 8 the first line of files is what you just put back.
 
 ```sh
+cd ~/tervin-catalogue
+git pull --ff-only
+git status --short
 tervin extension catalogue .
 git log --oneline -5 -- index.json
 ```
 
-Sign the same list with the new key, put the new fingerprint in `README.md`, and publish:
+Sign the same list with the new key, eject the stick, and look at the list:
 
 ```sh
-ssh-keygen -Y sign -f "$NEW" -n tervin-catalogue < index.json > index.json.sig
-tervin extension catalogue .
-OLD=$(ssh-keygen -l -f "$KEY.pub" | cut -d ' ' -f 2)
 FINGERPRINT=$(ssh-keygen -l -f "$NEW.pub" | cut -d ' ' -f 2)
-sed -i '' "s|$OLD|$FINGERPRINT|" README.md
-git add index.json index.json.sig README.md
+ssh-keygen -Y sign -f "$NEW" -n tervin-catalogue < index.json > index.json.sig
+diskutil eject /Volumes/CATALOGUE3
+tervin extension catalogue .
+```
+
+It has to say your **new** fingerprint, the one in `echo $FINGERPRINT`. Then put it in `README.md`, and publish:
+
+```sh
+sed -i '' "s|^SHA256:.*|$FINGERPRINT|" README.md
+git add index.json index.json.sig revoked.json entries README.md
 git commit -m "Sign with a new key"
 git push
 ```
@@ -206,7 +232,7 @@ git push
 treat it as leaked.
 
 **Both are lost, or the passphrase is.** Nobody can sign, so you cannot list or revoke. Nothing breaks: people keep the last list. Do part 7
-now, not when you need to revoke something. Without the old `.pub` file, put the new fingerprint in `README.md` by hand.
+now, not when you need to revoke something. You need nothing of the old key for that.
 
 **The key leaked, or might have.** On its own it is no use without write access to this repository, so act the same day:
 
@@ -217,7 +243,8 @@ now, not when you need to revoke something. Without the old `.pub` file, put the
    ```sh
    git restore --source=<commit> index.json index.json.sig revoked.json entries
    ```
-4. Do part 7. In its check, the old fingerprint alone proves nothing now. Compare the commits with your own copy.
+4. Do part 7, which publishes everything you put back. In its check, the old fingerprint alone proves nothing now. Compare the
+   commits with your own copy.
 5. If a list that was not yours was published, say so, with what it listed. Ask people to remove the catalogue, look at what
    they installed from it, and add it again. Tervin cannot tell them this for you.
 

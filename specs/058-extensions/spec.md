@@ -76,11 +76,12 @@ an unconfined process reads files and uses the network with the person's rights.
 
 One public Git repository with one `index.json` and its signature; no server, no accounts, no cost
 beyond the repository. An author opens a pull request that changes one entry: id, version, source
-repository with its numeric id, commit, archive address, SHA-256, licence, asks. CI checks the
-shape, the hash, archive paths and size, that the manifest matches the entry, that the repository's
+repository with its numeric id, commit, SHA-256 of the files, licence. (Built so in #961: Tervin installs from a commit and not from an archive, and
+the asks are read from the manifest.) CI checks the
+shape, the hash, the files' paths and size, that the manifest matches the entry, that the repository's
 numeric id is unchanged, and near-duplicate names; it never runs submitted code in a job that holds
 a secret. A person reads the name, the purpose and any new ask, and signs the index with a key kept
-offline. Merging means *listed*, not reviewed. New versions wait seven days unless the maintainer
+offline. Listed does not mean reviewed. New versions wait seven days unless the maintainer
 says why not: our judgement, resting on incidents where stolen tokens published valid-looking
 releases that were noticed soon after.
 

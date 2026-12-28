@@ -30,12 +30,16 @@ use tervin_core::Timestamp;
 const ENTRIES: &str = "entries";
 const REVOKED: &str = "revoked.json";
 
-/// How long a version waits between the signing that first names it and the one that lists it.
+/// How long a version waits between the list that first names it and the one that lists it, by when
+/// each was written, which the owner signs there and then.
 /// Stolen accounts published releases that were noticed within days (spec 058, "The catalogue").
 const WAIT: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// The most bytes of one entry's file. Its longest fields together are under four kilobytes.
 const MAX_ENTRY: u64 = 16 * 1024;
+
+/// What new entries leave free of the reader's limit: over a hundred of the longest revocations.
+const ROOM: u64 = 64 * 1024;
 
 /// The shortest text of which one letter may not differ. In "git" and "gist" it is another word.
 const LONG_ENOUGH: usize = 5;
@@ -61,8 +65,17 @@ struct Waiting {
 /// Whose an id is. A row stays when its extension is removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Given {
-    account: String,
+    /// GitHub's own numbers: a name can be given up and taken by somebody else.
+    account_id: u64,
     repository_id: u64,
+    /// What was last listed under it, which a removal or a revocation does not undo.
+    last: Option<Last>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Last {
+    version: String,
+    sha256: String,
 }
 
 /// `index.json` with what the reader ignores. No field has a default: a list that lost its record
@@ -105,16 +118,16 @@ fn run_at(folder: &Path, write: Option<&Write>, way: &Way, now: Timestamp) -> An
     parse(&index)?;
     let signed: List =
         serde_json::from_slice(&index).map_err(|e| format!("{INDEX} cannot be used: {e}."))?;
-    let next = next(folder, &signed, write, way, now)?;
-    let text = serde_json::to_string_pretty(&next.list).map_err(|e| e.to_string())? + "\n";
-    // By the reader itself, so what is signed next is what people's Tervins take.
-    parse(text.as_bytes())?;
-    if text.len() as u64 > MAX_INDEX {
-        return Err(format!(
-            "The next {INDEX} would be {} bytes, and Tervin reads at most {MAX_INDEX}.",
-            text.len()
-        ));
-    }
+    let mut next = next_list(folder, &signed, write, way, now, true)?;
+    let text = match text_of(&next.list, MAX_INDEX - ROOM) {
+        Ok(text) => text,
+        // A full list still has to say what is revoked and removed.
+        Err(why) => {
+            next = next_list(folder, &signed, write, way, now, false)?;
+            next.problems.push(format!("Nothing new was taken: {why}"));
+            text_of(&next.list, MAX_INDEX)?
+        }
+    };
     let mut said = format!(
         "Number {}, signed with {key}\n\n{}",
         signed.number, next.said
@@ -144,6 +157,19 @@ fn run_at(folder: &Path, write: Option<&Write>, way: &Way, now: Timestamp) -> An
     ))
 }
 
+/// `list` as it is signed, if it is one that people's Tervins take, by the reader itself.
+fn text_of(list: &List, most: u64) -> Answer<String> {
+    let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())? + "\n";
+    parse(text.as_bytes())?;
+    if text.len() as u64 > most {
+        return Err(format!(
+            "the next {INDEX} would be {} bytes, and {most} is the most it can have",
+            text.len()
+        ));
+    }
+    Ok(text)
+}
+
 struct Next {
     list: List,
     /// What was read of each new version.
@@ -151,12 +177,14 @@ struct Next {
     problems: Vec<String>,
 }
 
-fn next(
+/// The list that follows `signed`, with only what is taken off it where not `with_new`.
+fn next_list(
     folder: &Path,
     signed: &List,
     write: Option<&Write>,
     way: &Way,
     now: Timestamp,
+    with_new: bool,
 ) -> Answer<Next> {
     let revoked: Vec<Revoked> = json_of(&folder.join(REVOKED), MAX_INDEX)?;
     let is_revoked = |entry: &Entry| revoked.iter().any(|r| r.sha256 == entry.sha256);
@@ -168,14 +196,16 @@ fn next(
         return Err(format!("There is no {ENTRIES}/{id}.json."));
     }
 
+    // Each stays as it was signed until something better is known.
+    let stays = |entry: &Entry| files.contains_key(&entry.id) && !is_revoked(entry);
     let mut entries: BTreeMap<&str, Listed> = BTreeMap::new();
-    for row in &signed.entries {
-        let id = row.entry.id.as_str();
-        if files.contains_key(id) && !is_revoked(&row.entry) {
-            entries.insert(id, row.clone());
-        }
+    for row in signed.entries.iter().filter(|r| stays(&r.entry)) {
+        entries.insert(&row.entry.id, row.clone());
     }
     let mut waiting: BTreeMap<&str, Waiting> = BTreeMap::new();
+    for row in signed.waiting.iter().filter(|w| stays(&w.listed.entry)) {
+        waiting.insert(&row.listed.entry.id, row.clone());
+    }
     let mut given = signed.given.clone();
     let mut fresh = Vec::new();
     for (id, read) in &files {
@@ -194,18 +224,19 @@ fn next(
             continue;
         }
         if entries.get(id) == Some(row) {
+            // What waited to take its place was withdrawn.
+            waiting.remove(id);
             continue;
         }
-        let before = signed.waiting.iter().find(|w| w.listed == *row);
+        let before = waiting.get(id).filter(|w| w.listed == *row);
         let due = before.is_some_and(|w| w.since + WAIT <= now) || at_once.contains(&id);
-        if let Some(before) = before {
-            // It was checked when its wait began, and is again when it ends.
-            waiting.insert(id, before.clone());
-            if !due || write.is_none() {
-                continue;
-            }
+        // It was checked when its wait began, and is again when it ends.
+        if before.is_none() || (due && write.is_some()) {
+            fresh.push((id, row, due));
         }
-        fresh.push((id, row, due));
+    }
+    if !with_new {
+        fresh.clear();
     }
     for (id, row, due) in fresh {
         let same_files = entries
@@ -215,12 +246,11 @@ fn next(
             .values()
             .chain(waiting.values().map(|w| &w.listed))
             .map(|other| &other.entry);
-        let checked = owner_of(row, &given, way).and_then(|owner| {
-            looks_like(&row.entry, given.keys().map(String::as_str), others)?;
-            newer(&row.entry, entries.get(id).map(|old| &old.entry))?;
-            Ok((owner, files_of(row, way)?))
-        });
-        let (owner, extension) = match checked {
+        let last = given.get(id).and_then(|owner| owner.last.clone());
+        let checked = looks_like(&row.entry, given.keys().map(String::as_str), others)
+            .and_then(|()| newer(&row.entry, last.as_ref()))
+            .and_then(|()| files_of(row, &given, way));
+        let (account_id, extension) = match checked {
             Ok(checked) => checked,
             Err(why) => {
                 problems.push(format!("{ENTRIES}/{id}.json: {why}"));
@@ -235,8 +265,16 @@ fn next(
             row.entry.commit,
             describe(&extension)
         ));
-        given.insert(id.to_string(), owner);
+        let mut owner = Given {
+            account_id,
+            repository_id: row.repository_id,
+            last,
+        };
         if due || same_files {
+            owner.last = Some(Last {
+                version: row.entry.version.clone(),
+                sha256: row.entry.sha256.clone(),
+            });
             waiting.remove(id);
             entries.insert(id, row.clone());
         } else {
@@ -244,6 +282,7 @@ fn next(
             let listed = row.clone();
             waiting.insert(id, Waiting { listed, since });
         }
+        given.insert(id.to_string(), owner);
     }
 
     let mut list = List {
@@ -334,35 +373,6 @@ fn publisher(id: &str) -> &str {
     id.split_once('.').map_or(id, |(publisher, _)| publisher)
 }
 
-/// Whose `row` is, or why it cannot have its id.
-fn owner_of(row: &Listed, given: &BTreeMap<String, Given>, way: &Way) -> Answer<Given> {
-    let id = &row.entry.id;
-    let account = extension_git::account(&row.entry.repository, way)
-        .ok_or("its repository is not https://github.com/<account>/<name>")?;
-    let theirs = given
-        .iter()
-        .find(|(other, owner)| publisher(other) == publisher(id) && owner.account != account);
-    if let Some((other, owner)) = theirs {
-        return Err(format!(
-            "{} is the publisher of {other}, which is the GitHub account {}, and this repository \
-             is {account}'s",
-            publisher(id),
-            owner.account
-        ));
-    }
-    match given.get(id) {
-        Some(owner) if owner.repository_id != row.repository_id => Err(format!(
-            "that id belongs to the repository with number {}, also after a removal, and this one \
-             has number {}",
-            owner.repository_id, row.repository_id
-        )),
-        _ => Ok(Given {
-            account,
-            repository_id: row.repository_id,
-        }),
-    }
-}
-
 /// Refuse an id or a name that reads like another publisher's.
 fn looks_like<'a>(
     entry: &Entry,
@@ -420,13 +430,13 @@ fn near(one: &str, two: &str) -> bool {
     (one.len() <= 1 && two.len() <= 1) || matches!((one, two), ([a, b], [c, d]) if a == d && b == c)
 }
 
-/// Refuse other files under the version that is listed, or under a lower one.
-fn newer(entry: &Entry, old: Option<&Entry>) -> Answer<()> {
+/// Refuse other files under the version that was last listed, or under a lower one.
+fn newer(entry: &Entry, last: Option<&Last>) -> Answer<()> {
     let numbers = |version: &str| -> Vec<u32> {
         let parts = version.split('.');
         parts.filter_map(|part| part.parse().ok()).collect()
     };
-    match old {
+    match last {
         Some(old)
             if old.sha256 != entry.sha256 && numbers(&entry.version) <= numbers(&old.version) =>
         {
@@ -439,23 +449,47 @@ fn newer(entry: &Entry, old: Option<&Entry>) -> Answer<()> {
     }
 }
 
-/// The files of `row`, if they are what it says and the repository is the one with its number.
-fn files_of(row: &Listed, way: &Way) -> Answer<Extension> {
+/// The number of the account `row` is under and its files, if they are what it says and the id is
+/// that account's and that repository's to have.
+fn files_of(row: &Listed, given: &BTreeMap<String, Given>, way: &Way) -> Answer<(u64, Extension)> {
     let entry = &row.entry;
+    let ours = row.repository_id;
+    if let Some(owner) = given.get(&entry.id).filter(|o| o.repository_id != ours) {
+        return Err(format!(
+            "that id belongs to the repository with number {}, also after a removal, and this one \
+             has number {ours}",
+            owner.repository_id
+        ));
+    }
+    if !extension_git::is_at_github(&entry.repository, way) {
+        return Err("its repository is not https://github.com/<account>/<name>".into());
+    }
     let got = extension_git::fetch(&entry.repository, &entry.commit, way)
         .and_then(|got| listed(entry, got))
         .map_err(|e| e.message)?;
-    match got.origin.repository {
-        Some(number) if number == row.repository_id => Ok(got.extension),
-        Some(number) => Err(format!(
-            "GitHub says that repository has number {number}, and the entry says {}",
-            row.repository_id
-        )),
-        None => Err(
+    let (Some(number), Some(account)) = (got.origin.repository, got.account) else {
+        return Err(
             "GitHub did not say which number that repository has. It limits how often it is asked, \
              so try again in an hour"
                 .into(),
-        ),
+        );
+    };
+    if number != ours {
+        return Err(format!(
+            "GitHub says that repository has number {number}, and the entry says {ours}"
+        ));
+    }
+    let publisher_of = publisher(&entry.id);
+    let theirs = given
+        .iter()
+        .find(|(id, owner)| publisher(id) == publisher_of && owner.account_id != account);
+    match theirs {
+        Some((id, owner)) => Err(format!(
+            "{publisher_of} is the publisher of {id}, which is the GitHub account with number {}, \
+             and this repository is under number {account}",
+            owner.account_id
+        )),
+        None => Ok((account, got.extension)),
     }
 }
 
@@ -493,6 +527,16 @@ fn changes(signed: &List, next: &List) -> String {
             row.listed.entry.version,
             (row.since + WAIT).to_rfc3339_opts(tervin_core::SecondsFormat::Secs, true)
         ));
+    }
+    for row in &signed.waiting {
+        let id = &row.listed.entry.id;
+        let still = next.waiting.iter().any(|w| w.listed.entry.id == *id);
+        if !still && of(next, id).as_ref() != Some(&row.listed) {
+            say(format!(
+                "No longer waits: {id} {}",
+                row.listed.entry.version
+            ));
+        }
     }
     for row in next.revoked.iter().filter(|r| !signed.revoked.contains(r)) {
         say(format!("Revokes: {}, because: {}", row.sha256, row.reason));
@@ -540,8 +584,11 @@ mod tests {
                 author: Bench::new(),
                 api: Api::new(),
             };
-            std::fs::create_dir(desk.author.at("served/dev")).unwrap();
-            std::os::unix::fs::symlink("../ext.git", desk.author.at("served/dev/ext.git")).unwrap();
+            for account in ["dev", "someone"] {
+                let at = desk.author.at("served").join(account);
+                std::fs::create_dir(&at).unwrap();
+                std::os::unix::fs::symlink("../ext.git", at.join("ext.git")).unwrap();
+            }
             let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalogue");
             let mut copy = Command::new("cp");
             copy.arg("-R").arg(shipped).arg(desk.at("list"));
@@ -599,7 +646,12 @@ mod tests {
 
         /// What GitHub says next, once.
         fn number(&self, number: u64) {
-            self.api.next("200 OK", &format!("{{\"id\":{number}}}"));
+            self.under(70, number);
+        }
+
+        fn under(&self, account: u64, number: u64) {
+            let said = json!({ "id": number, "owner": { "id": account } });
+            self.api.next("200 OK", &said.to_string());
         }
 
         fn put(&self, entry: &Value) {
@@ -762,8 +814,10 @@ mod tests {
             assert!(why.contains(says), "{says}: {why}");
         }
         desk.put(&good);
-        desk.api.next("403 Forbidden", "{}");
-        assert!(desk.check(0).unwrap_err().contains("GitHub did not say"));
+        for (status, said) in [("403 Forbidden", "{}"), ("200 OK", "{\"id\":7}")] {
+            desk.api.next(status, said);
+            assert!(desk.check(0).unwrap_err().contains("GitHub did not say"));
+        }
 
         // Paths and size, of what the author committed.
         let (file, big) = (desk.author.at("work/more"), "x".repeat(4 * 1024 * 1024));
@@ -814,6 +868,19 @@ mod tests {
         desk.number(7);
         assert!(desk.write(7).contains("Lists: example-dev.release 1.0.0"));
         assert_eq!(desk.offers(), ["example-dev.release 1.0.0"]);
+
+        // What waits is left as it was by a file that is broken, and goes when it is withdrawn.
+        let waits = desk.made(ID, "1.0.5");
+        desk.put(&waits);
+        desk.number(7);
+        desk.write(8);
+        std::fs::write(desk.at(&format!("list/entries/{ID}.json")), "{").unwrap();
+        assert!(desk.write(9).contains("Nothing to sign"));
+        assert_eq!(desk.list().waiting[0].since, on(8));
+        desk.put(&first);
+        assert!(desk
+            .write(9)
+            .contains("No longer waits: example-dev.release 1.0.5"));
 
         // The version before stays while the next one waits.
         desk.put(&desk.made(ID, "1.1.0"));
@@ -875,12 +942,15 @@ mod tests {
                 why.contains("belongs to the repository with number 7"),
                 "{why}"
             );
+            // The same number under another account: the repository was handed over.
+            desk.under(71, 7);
             let why = another("repository", elsewhere.clone());
-            assert!(why.contains("which is the GitHub account dev"), "{why}");
+            assert!(why.contains("the GitHub account with number 70"), "{why}");
             desk.put(&entry);
         }
         // Not under the same publisher, nor under one that reads like it.
         desk.remove(ID);
+        let new = desk.made("example-dev.new", "1.0.0");
         for (id, says) in [
             ("example-dev.new", "is the publisher of example-dev.release"),
             ("examp1e-dev.new", "too close to example-dev.release"),
@@ -889,12 +959,33 @@ mod tests {
         ] {
             let mut entry = entry.clone();
             (entry["id"], entry["repository"]) = (json!(id), elsewhere.clone());
+            if id == "example-dev.new" {
+                (entry["name"], entry["sha256"]) = (json!("New"), json!(new["sha256"]));
+                (entry["commit"], entry["version"]) = (new["commit"].clone(), json!("1.0.0"));
+                // The account's old name, taken by somebody else, would be no different.
+                desk.under(71, 7);
+            }
             desk.put(&entry);
             let why = desk.check(1).unwrap_err();
             assert!(why.contains(says), "{id}: {why}");
             desk.remove(id);
         }
-        // Back to whose it was.
+        // Back to whose it was, but not with other files under a version people have.
+        let mut other = desk.made(ID, "0.9.0");
+        for (version, passes) in [("0.9.0", false), ("1.0.0", false), ("1.0.1", true)] {
+            desk.author.put("more", version);
+            other = desk.made(ID, version);
+            desk.put(&other);
+            if passes {
+                desk.number(7);
+            }
+            let said = desk.check(2);
+            assert_eq!(said.is_ok(), passes, "{version}: {said:?}");
+        }
+        assert_eq!(other["version"], "1.0.1");
+        // Also after the account took another name, which its number does not change.
+        let mut entry = entry.clone();
+        entry["repository"] = elsewhere;
         desk.put(&entry);
         desk.number(7);
         desk.write_at_once(2, &[ID]).unwrap();
@@ -959,6 +1050,42 @@ mod tests {
     }
 
     #[test]
+    fn a_full_list_takes_nothing_new_and_still_revokes() {
+        let desk = Desk::new();
+        let mut list = desk.list();
+        for n in 0..1000 {
+            let id = format!("p{n}.x");
+            let row = json!({
+                "id": id, "name": format!("n{n}"), "description": "x", "version": "1.0.0",
+                "repository": "https://github.com/a/b", "repository_id": n,
+                "commit": "a".repeat(40), "sha256": format!("{n:064}"), "licence": "MIT",
+            });
+            desk.put(&row);
+            list.entries.push(serde_json::from_value(row).unwrap());
+        }
+        std::fs::write(
+            desk.at("list/index.json"),
+            serde_json::to_string(&list).unwrap(),
+        )
+        .unwrap();
+        desk.sign("key");
+        for id in ["somebody.tool", "another.thing"] {
+            let mut entry = desk.made(id, "1.0.0");
+            entry["name"] = json!(id);
+            desk.put(&entry);
+            desk.number(7);
+        }
+        let rows = json!([{ "sha256": format!("{:064}", 5), "reason": "Bad" }]);
+        std::fs::write(desk.at("list/revoked.json"), rows.to_string()).unwrap();
+        let said = desk
+            .write_at_once(0, &["somebody.tool", "another.thing"])
+            .unwrap();
+        assert!(said.contains("Nothing new was taken: "), "{said}");
+        let list = desk.list();
+        assert_eq!((list.entries.len(), list.revoked.len()), (999, 1));
+    }
+
+    #[test]
     fn a_list_somebody_else_changed_or_signed_is_not_written_over() {
         let desk = Desk::new();
         let index = desk.at("list/index.json");
@@ -1014,7 +1141,10 @@ mod tests {
             ("echo b > .github/check.yml", false),
             ("echo b > entries/a.b.json; echo b > README.md", false),
             ("mkdir entries/x; echo b > entries/x/a.b.json", false),
-            ("mkdir $'entries/a.json\\nentries'; echo b > $'entries/a.json\\nentries/b.json'", false),
+            (
+                "mkdir $'entries/a.json\\nentries'; echo b > $'entries/a.json\\nentries/b.json'",
+                false,
+            ),
         ] {
             // What the runner checks out: GitHub's merge, whose first parent is `main`.
             git(&format!(
