@@ -129,6 +129,14 @@ marked superseded. Each entry below says what a person who used one of them does
 - The cards show what that shell reports, which Tervin cannot check. They are not used for suggestions, rules,
   steps or the ledger. The `ssh` or `docker exec` card stays "Still running" and ends with its own exit code.
 
+### Another app icon, and `tervin ctl` for windows and settings
+
+- Settings, Advanced, App icon: the standard one, a light one, a grey one or a black and white one, in the Dock while Tervin
+  runs. Finder, and the Dock while Tervin is closed, keep the standard one.
+- `tervin ctl list-windows` names the windows and the panes in each, and `focus-window --pane <id>` brings one forward. It is
+  refused while you are typing, and never puts Tervin in front of another application.
+- `tervin ctl list-settings` and `get-setting <name>` read the settings `settings.toml` may hold. No verb changes one.
+
 ### A script can open a pane beside its own
 
 - `tervin ctl split-pane right` or `down`, with a directory if you like, opens a shell beside the pane the script

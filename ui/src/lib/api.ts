@@ -6736,6 +6736,15 @@ export interface DockIcon {
 }
 export const dockIcon = (hidden: boolean | null = null) => invoke<DockIcon>("dock_icon", { hidden });
 
+/** `dock_icon.rs`'s `PICTURES`: the built icon, and the three `scripts/app-icons.mjs` draws. */
+export type AppIconName = "standard" | "light" | "grey" | "mono";
+/** Which picture the running app's Dock icon has, and each one as a `data:` address (#1020). */
+export interface AppIcon {
+  choice: AppIconName;
+  pictures: [AppIconName, string][];
+}
+export const appIcon = (choice: AppIconName | null = null) => invoke<AppIcon>("app_icon", { choice });
+
 /** A `.command` file opened from Finder. Mirrors `command_file::Shown`. */
 export interface CommandFile {
   id: number;

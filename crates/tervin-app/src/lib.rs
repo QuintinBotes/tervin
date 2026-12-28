@@ -1933,6 +1933,7 @@ pub fn run() -> anyhow::Result<()> {
             editor::open_in_editor,
             login_item::login_item,
             dock_icon::dock_icon,
+            dock_icon::app_icon,
             command_file::command_file_next,
             command_file::command_file_ask,
             command_file::command_file_check,

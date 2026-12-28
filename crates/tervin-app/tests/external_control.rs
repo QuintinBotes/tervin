@@ -5026,15 +5026,21 @@ type Handed = Arc<Mutex<Vec<(String, String, ctl::WindowAct)>>>;
 impl Workspace {
     /// Served with a window that records every act it is handed.
     fn serve_windowed(&self) -> (Client, Handed) {
+        self.serve_typing(false)
+    }
+
+    /// The same, with the person typing or not: whoever is at this Mac may be, while a test runs.
+    fn serve_typing(&self, typing: bool) -> (Client, Handed) {
         let handed: Handed = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&handed);
-        let deps = self.deps().windowed(Arc::new(move |pane, actor, act| {
+        let mut deps = self.deps().windowed(Arc::new(move |pane, actor, act| {
             seen.lock().unwrap_or_else(|e| e.into_inner()).push((
                 pane.to_string(),
                 actor.to_string(),
                 act.clone(),
             ))
         }));
+        deps.typing = Arc::new(move || typing);
         ctl::apply(&self.state, deps, true).expect("could not serve ctl.sock");
         (Client::connect(), handed)
     }
@@ -5094,6 +5100,250 @@ fn a_focus_from_outside_is_rated_audited_and_handed_to_the_window() {
         rows_for(&ws, "focus-pane"),
         vec![external("requested"), by_tervin("allowed")]
     );
+}
+
+// ------------------------------------------------- windows and settings (#1020)
+
+#[test]
+fn list_windows_says_no_more_than_list_panes_and_no_title() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (first, _) = ws.open_shell();
+    let (second, _) = ws.open_shell();
+    for (id, window) in [(&first, "main"), (&second, "main-2")] {
+        let mut panes = ws.state.panes.write();
+        let pane = panes.get_mut(id).unwrap();
+        pane.window = window.to_string();
+        pane.title = Some("printed by a program".to_string());
+    }
+    let mut client = ws.serve();
+    assert_eq!(
+        client.call(json!({ "verb": "list-windows" })),
+        json!({ "ok": true, "windows": [
+            { "window": "main", "panes": [first.as_str()] },
+            { "window": "main-2", "panes": [second.as_str()] },
+        ] })
+    );
+}
+
+#[test]
+fn a_focus_window_is_rated_audited_and_handed_over_with_the_pane_it_was_asked_by() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _) = ws.open_shell();
+    let (mut client, record) = ws.serve_typing(false);
+    let reply = on_pane(&mut client, "focus-window", &pane_id);
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(
+        handed(&record),
+        vec![(
+            pane_id.as_str().to_string(),
+            "external tool “agent-x”".to_string(),
+            ctl::WindowAct::FocusWindow
+        )]
+    );
+    assert_eq!(
+        rows_for(&ws, "focus-window"),
+        vec![external("requested"), by_tervin("allowed")]
+    );
+    // The quick terminal's pane has no window of the workspace to bring forward.
+    if let Some(pane) = ws.state.panes.write().get_mut(&pane_id) {
+        pane.window = "quick".to_string();
+    }
+    let reply = on_pane(&mut client, "focus-window", &pane_id);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert_eq!(handed(&record).len(), 1);
+}
+
+#[test]
+fn a_window_is_not_brought_forward_while_the_person_types() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _) = ws.open_shell();
+    let (mut client, record) = ws.serve_typing(true);
+    let reply = on_pane(&mut client, "focus-window", &pane_id);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"].as_str().unwrap().contains("is typing"),
+        "{reply}"
+    );
+    assert_eq!(handed(&record), vec![]);
+    let last = rows_for(&ws, "focus-window").pop().unwrap();
+    assert_eq!(last.1, "decided", "{last:?}");
+    assert_eq!(last.2.as_deref(), Some("denied"), "{last:?}");
+}
+
+#[test]
+fn a_focus_window_a_rule_denies_is_not_done_and_one_the_person_approved_is() {
+    let _lock = one_at_a_time();
+    for (effect, done) in [
+        (rules_engine::Effect::Deny, false),
+        (rules_engine::Effect::RequireApproval, true),
+    ] {
+        let ws = Workspace::open();
+        let (pane_id, _) = ws.open_shell();
+        ws.rule(
+            "Windows",
+            rules_engine::Pattern::Control {
+                request: "focus-window".to_string(),
+            },
+            effect,
+        );
+        // Typing, and an approval is the person's answer all the same.
+        let (mut client, record) = ws.serve_typing(done);
+        let reply = on_pane(&mut client, "focus-window", &pane_id);
+        assert_eq!(handed(&record), vec![], "{reply}");
+        if done {
+            let id = reply["request_id"].as_str().expect("not held").to_string();
+            approve(&ws, &id);
+            wait_for_state(&mut client, &id, "allowed");
+            assert_eq!(handed(&record).len(), 1);
+        } else {
+            assert_eq!(reply["ok"], json!(false), "{reply}");
+        }
+    }
+}
+
+fn setting(client: &mut Client, name: &str) -> Value {
+    client.call(json!({ "verb": "get-setting", "name": name }))
+}
+
+#[test]
+fn a_setting_is_read_by_the_name_the_file_has_for_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let store = &ws.state.store;
+    store
+        .kv_set("appearance", r#"{"fontSize":17,"clipboardWrites":"allow"}"#)
+        .unwrap();
+    store
+        .kv_set(
+            "keybindings",
+            r#"{"tab.close":null,"agent.approve":"mod+y"}"#,
+        )
+        .unwrap();
+    store.kv_set("app.icon", "grey").unwrap();
+    let mut client = ws.serve();
+    assert_eq!(
+        setting(&mut client, "appearance.fontSize"),
+        json!({ "ok": true, "name": "appearance.fontSize", "set": true, "value": 17 })
+    );
+    assert_eq!(setting(&mut client, "app_icon")["value"], json!("grey"));
+    // Unbound is `false` in the file.
+    assert_eq!(
+        setting(&mut client, "keybindings.tab.close")["value"],
+        json!(false)
+    );
+    let unchanged = setting(&mut client, "appearance.theme");
+    assert_eq!(unchanged["set"], json!(false), "{unchanged}");
+
+    let listed = client.call(json!({ "verb": "list-settings" }));
+    let rows = listed["settings"].as_array().expect("a list");
+    let names: Vec<&str> = rows.iter().filter_map(|r| r["name"].as_str()).collect();
+    for name in ["appearance.fontSize", "disclosure", "keybindings.tab.close"] {
+        assert!(names.contains(&name), "{name} is not in {names:?}");
+    }
+    for name in names {
+        let one = setting(&mut client, name);
+        let row = rows.iter().find(|r| r["name"] == name).unwrap();
+        assert_eq!(one["value"], row["value"], "{name}");
+    }
+    let text = listed.to_string();
+    for kept in ["clipboardWrites", "agent.approve", "mod+y"] {
+        assert!(!text.contains(kept), "{kept} is in the list");
+    }
+}
+
+#[test]
+fn a_setting_the_file_refuses_is_refused_by_name_and_with_the_reason() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let store = &ws.state.store;
+    store
+        .kv_set("appearance", r#"{"clipboardWrites":"allow"}"#)
+        .unwrap();
+    store.kv_set("editor", "own").unwrap();
+    store.kv_set("editor.command", "sentinel {file}").unwrap();
+    let mut client = ws.serve();
+    for (name, why) in [
+        ("appearance.clipboardWrites", "write your clipboard"),
+        ("keybindings.agent.approve", "one you chose in the window"),
+        ("notifications.slack", "sent off this machine"),
+        ("rules", "what Tervin guards"),
+        ("touch_id", "what Tervin guards"),
+        ("ctl.enabled", "what Tervin guards"),
+        ("editor_command", "what Tervin guards"),
+        // A row of the store by its own name, and a name with nothing in it.
+        ("editor.command", "is not a setting in settings.toml"),
+        ("dock.icon", "is not a setting in settings.toml"),
+        ("keybindings.", "is not a setting in settings.toml"),
+        ("appearance", "is not a setting in settings.toml"),
+    ] {
+        let reply = setting(&mut client, name);
+        assert_eq!(reply["ok"], json!(false), "{name}: {reply}");
+        let said = reply["error"].as_str().unwrap();
+        assert!(
+            said.contains(why)
+                && said.contains(name.trim_end_matches('.').split('.').next().unwrap()),
+            "{name}: {said}"
+        );
+    }
+    // That an editor of the person's own is chosen, and not which.
+    let editor = setting(&mut client, "editor");
+    assert_eq!(editor["value"], json!(null), "{editor}");
+    assert!(editor["withheld"].is_string(), "{editor}");
+    let listed = client.call(json!({ "verb": "list-settings" })).to_string();
+    assert!(!listed.contains("sentinel"), "{listed}");
+}
+
+#[test]
+fn no_ctl_verb_changes_a_setting() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let store = Arc::clone(&ws.state.store);
+    let was = r#"{"fontSize":17}"#;
+    store.kv_set("appearance", was).unwrap();
+    // The two verbs that name settings read them, and no other verb names them.
+    let named: Vec<&str> = cli::CTL
+        .verbs
+        .iter()
+        .map(|v| v.verb)
+        .filter(|v| v.contains("setting"))
+        .collect();
+    assert_eq!(named, ["list-settings", "get-setting"]);
+    assert!(named.iter().all(|v| cli::CTL_READING.contains(v)));
+
+    let mut client = ws.serve();
+    let settings = || store.kv_get("appearance").unwrap().unwrap();
+    let file = tervin_app::settings_file::path();
+    let written = || std::fs::read(&file).ok();
+    let before = written();
+    for request in [
+        json!({ "verb": "get-setting", "name": "appearance.fontSize", "value": 20 }),
+        json!({ "verb": "set-setting", "name": "appearance.fontSize", "value": 20 }),
+    ] {
+        let reply = client.call(request);
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+    }
+    for verb in cli::CTL.verbs {
+        if verb.verb == cli::VERB_WATCH {
+            continue; // Keeps the connection.
+        }
+        client.call(json!({
+            "verb": verb.verb, "name": "appearance.fontSize", "value": 20, "tool": "agent-x",
+        }));
+        assert_eq!(settings(), was, "{}", verb.verb);
+    }
+    assert_eq!(written(), before);
+
+    // And from the real binary, which reads one and takes no second word.
+    let home = ws.home();
+    let (code, out, _) = run_ctl(home, &["get-setting", "appearance.fontSize"]);
+    assert_eq!(code, Some(0));
+    assert!(out.contains("\"value\":17"), "{out}");
+    let (code, _, said) = run_ctl(home, &["get-setting", "appearance.fontSize", "20"]);
+    assert_eq!(code, Some(cli::EXIT_USAGE), "{said}");
+    assert_eq!(settings(), was);
 }
 
 #[test]
@@ -8780,11 +9030,29 @@ fn window_answers(answers: &mut contract::Answers) {
     let ws = Workspace::open();
     let (pane_id, _) = ws.open_shell();
     let (mut client, _) = ws.serve_windowed();
+    let windows = client.call(json!({ "verb": "list-windows" }));
+    answers.add("ctl list-windows", windows);
+    let rows = [
+        (
+            "appearance",
+            r#"{"fontSize":17,"cursorBlink":true,"hideSecretPatterns":["x"],"readouts":{"cost":true}}"#,
+        ),
+        ("editor", "own"),
+    ];
+    for (key, value) in rows {
+        ws.state.store.kv_set(key, value).unwrap();
+    }
+    let settings = client.call(json!({ "verb": "list-settings" }));
+    answers.add("ctl list-settings", settings);
+    for name in ["appearance.fontSize", "appearance.theme", "editor"] {
+        answers.add("ctl get-setting", setting(&mut client, name));
+    }
     ws.exited(&pane_id);
     ws.one_tab(&[&pane_id]);
     for verb in [
         "focus-pane",
         "focus-tab",
+        "focus-window",
         "rename-pane",
         "rename-tab",
         "group-tab",

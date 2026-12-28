@@ -615,6 +615,12 @@ PY
 pnpm tauri icon /tmp/tervin-icon/tervin-icon.png
 ```
 
+**The three other icons are drawn by a script.** Settings offers a light one, a grey one and a black
+and white one beside the built icon (#1020). `node scripts/app-icons.mjs` draws them into
+`crates/tervin-app/icons/choices/` from the rectangles and the blend's line in the logo file, without
+its glow, and only the colours differ. `every_icon_to_choose_is_the_logo_as_it_is_drawn_now` in
+`design/appicons.test.ts` runs it again and compares the pixels, so run it when the logo changes.
+
 **macOS only**, and that is a fact about the tooling rather than about the product: `qlmanage` and
 `sips` ship with the system and exist nowhere else, and step 2 wants Pillow, which is not a
 dependency of the tree. The wrapper SVG and the 1024px PNG are build inputs; what is committed is

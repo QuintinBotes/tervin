@@ -1878,7 +1878,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-nine verbs over a local socket that a running
+`tervin ctl` is the scripting surface: forty-three verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1903,6 +1903,7 @@ by whichever used it last.
 
 ```sh
 tervin ctl list-panes
+tervin ctl list-windows
 tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
 tervin ctl list-blocks --pane <pane-id>
@@ -1917,6 +1918,7 @@ tervin ctl split-pane <right|down> [<directory>]
 tervin ctl send-key --pane <pane-id> <key>...
 tervin ctl focus-pane --pane <pane-id>
 tervin ctl focus-tab --pane <pane-id>
+tervin ctl focus-window --pane <pane-id>
 tervin ctl close-pane --pane <pane-id>
 tervin ctl close-tab --pane <pane-id>
 tervin ctl rename-pane --pane <pane-id> <name>
@@ -1940,6 +1942,9 @@ tervin ctl disclosure
 tervin ctl list-approvals
 tervin ctl answer <request-id> deny
 tervin ctl request-status <request-id>
+
+tervin ctl list-settings
+tervin ctl get-setting <name>
 
 tervin ctl capabilities
 tervin ctl watch
@@ -2272,6 +2277,38 @@ holding the pane in the named group, beside the group's other tabs, and an empty
 `collapse-group` and `expand-group` collapse and expand that tab's group, and change nothing for a
 tab in no group. Each runs nothing (Low), and a group name is cleaned as a tab name is. A collapsed
 group still shows the tab on screen and any tab that wants you.
+
+### Windows
+
+`list-windows` names each window that holds a pane, as `list-panes` does, and the ids of the panes in
+it. `focus-window` takes `--pane <pane-id>` as the tab verbs do and brings forward the window holding
+that pane. It runs nothing (Low), goes through Tervin Rules as itself and leaves the two audit rows.
+
+```sh
+$ tervin ctl list-windows
+{"ok":true,"windows":[{"window":"main","panes":["…","…"]},{"window":"main-2","panes":["…"]}]}
+$ tervin ctl focus-window --pane <pane-id>
+{"ok":true,"done":true,"detail":"Handed focus-window for pane … to the window."}
+```
+
+It never brings Tervin in front of another application: there it changes only which of Tervin's
+windows is first when you come back. While you are typing it is refused, so your keys do not land
+in another window. Typing is a key pressed in the last three seconds, in any application, other than
+the Return that sent a line to a pane. Tervin asks macOS how long ago a key went down, never which.
+
+### Reading a setting
+
+`list-settings` lists every setting `settings.toml` may hold, by its name there, and `get-setting`
+answers one:
+
+```sh
+$ tervin ctl get-setting appearance.fontSize
+{"name":"appearance.fontSize","ok":true,"set":true,"value":14}
+```
+
+`"set": false` says it was never changed, so Tervin's default is in use; the default itself is not
+given. A setting the file does not take, such as the rules, Touch ID or the Bridge, is refused by
+name with the reason. No verb changes a setting, and a request that carries a value is refused.
 
 ### Reading a pane's screen
 

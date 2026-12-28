@@ -235,6 +235,11 @@ const SCALARS: &[(&str, &str, Kind)] = &[
         crate::dock_icon::KEY,
         Kind::OneOf(&[crate::dock_icon::SHOW, crate::dock_icon::HIDE]),
     ),
+    (
+        "app_icon",
+        crate::dock_icon::PICTURE_KEY,
+        Kind::OneOf(crate::dock_icon::PICTURES),
+    ),
 ];
 
 /// Top-level names a person may reasonably try, each refused by name rather than as a typo.
@@ -734,6 +739,96 @@ pub fn refused(path: &Path, problems: &[String]) -> String {
         tervin_core::paths::abbreviate(path),
         problems.join("; ")
     )
+}
+
+// ------------------------------------------- read from outside (`tervin ctl`, #1020)
+//
+// The two lists above are what may be read as well as what may be written: a setting this file
+// refuses says how Tervin is guarded, or what leaves the machine, and is refused here for that
+// reason by the same name. Nothing below writes.
+
+/// One setting as `tervin ctl` answers it, under the name this file has for it.
+///
+/// A stored value the file could not hold, such as an editor command of the person's own, is said
+/// to be there and not shown.
+fn told(name: String, kind: Kind, stored: Option<&Json>) -> Json {
+    match stored {
+        None => serde_json::json!({ "name": name, "set": false, "value": null }),
+        Some(value) if to_toml(kind, value).is_err() => serde_json::json!({
+            "name": name, "set": true, "value": null,
+            "withheld": format!("What is stored is not something {FILE_NAME} may hold."),
+        }),
+        // An unbound chord is `false` in the file.
+        Some(Json::Null) => {
+            serde_json::json!({ "name": name, "set": true, "value": false })
+        }
+        Some(value) => serde_json::json!({ "name": name, "set": true, "value": value }),
+    }
+}
+
+fn word(store: &Store, key: &str) -> anyhow::Result<Option<Json>> {
+    Ok(store.kv_get(key)?.map(Json::String))
+}
+
+/// Every setting this file may hold, with what is stored for it. A chord is listed only once
+/// changed, because the keymap is the window's.
+pub fn list(store: &Store) -> anyhow::Result<Vec<Json>> {
+    let mut rows = Vec::new();
+    for (name, key, kind) in SCALARS {
+        rows.push(told(name.to_string(), *kind, word(store, key)?.as_ref()));
+    }
+    for section in SECTIONS {
+        let stored = object(store.kv_get(section.key)?.as_deref()).unwrap_or_default();
+        for (field, kind) in section.fields {
+            if *field != "*" {
+                let name = format!("{}.{field}", section.table);
+                rows.push(told(name, *kind, stored.get(*field)));
+                continue;
+            }
+            let kept_out = |f: &str| section.kept_out.iter().any(|(k, _)| *k == f);
+            for (field, value) in stored.iter().filter(|(f, _)| !kept_out(f)) {
+                rows.push(told(
+                    format!("{}.{field}", section.table),
+                    *kind,
+                    Some(value),
+                ));
+            }
+        }
+    }
+    Ok(rows)
+}
+
+/// One setting by its name in this file, or why it is not read.
+pub fn get(store: &Store, name: &str) -> Result<Json, String> {
+    let failed = |e: anyhow::Error| format!("The setting could not be read: {e}");
+    if let Some((_, key, kind)) = SCALARS.iter().find(|(n, _, _)| *n == name) {
+        let stored = word(store, key).map_err(failed)?;
+        return Ok(told(name.to_string(), *kind, stored.as_ref()));
+    }
+    let (table, field) = name.split_once('.').unwrap_or((name, ""));
+    if let Some(section) = SECTIONS.iter().find(|s| s.table == table) {
+        if let Some((_, why)) = section.kept_out.iter().find(|(f, _)| *f == field) {
+            return Err(format!(
+                "`{name}` is not read from outside Tervin, because {why}. It is in Settings."
+            ));
+        }
+        if let Some(kind) = kind_of(section, field).filter(|_| !field.is_empty()) {
+            let row = store.kv_get(section.key).map_err(|e| failed(e.into()))?;
+            let stored = object(row.as_deref()).unwrap_or_default();
+            return Ok(told(name.to_string(), kind, stored.get(field)));
+        }
+    }
+    if KEPT_OUT.contains(&table) {
+        return Err(format!(
+            "`{table}` is not read from outside Tervin, because it is part of what Tervin guards \
+             and {FILE_NAME} does not hold it. It is in Settings."
+        ));
+    }
+    let shown: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    Err(format!(
+        "`{shown}` is not a setting in {FILE_NAME}. `{}` names every one there is.",
+        crate::cli::VERB_LIST_SETTINGS
+    ))
 }
 
 #[cfg(test)]

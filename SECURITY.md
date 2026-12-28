@@ -888,7 +888,7 @@ which the ledger files under whoever the shell reports typed it, while the audit
 pressed the key. And Tervin cannot read the line an `enter` answers, which is why it is put to you.
 
 **The pane and tab verbs are each gated as themselves, and a close never ends what Tervin saw
-running unless a rule allows it** (#557). `focus-pane`, `focus-tab`, `rename-pane`,
+running unless a rule allows it** (#557). `focus-pane`, `focus-tab`, `focus-window`, `rename-pane`,
 `rename-tab` and the tab group verbs `group-tab`, `collapse-group` and `expand-group` (#572) run
 nothing and are rated Low; a name is passed through the same cleaning a program's
 notice is, so it carries no control or bidirectional character. `close-pane` and `close-tab` are
@@ -905,6 +905,17 @@ tab close whose panes are not the ones the host checked (`a_close_of_a_pane_terv
 a tab is what the window last reported, so a pane moved between tabs in that instant is held to
 the old tab's panes. The window does not answer, so a held verb's `request-status` says it was
 handed to the window, not that it was done.
+
+**`focus-window` does not take the keyboard from a person who is typing, and the settings verbs read
+what a file may set** (#1020). Bringing a window forward moves where keys land, so an allowed
+`focus-window` is refused while a key went down in the last three seconds, in any application, that
+was not the Return of a line sent to a pane (`a_window_is_not_brought_forward_while_the_person_types`).
+Tervin asks macOS how long ago that was, never which key, and keeps nothing. It never activates
+Tervin. Conceded: a caller can ask again until the person pauses. A rule can deny it. `list-settings` and `get-setting` are ungated reads
+of what is in your `settings.toml` already; the settings that file refuses, because they say how
+Tervin is guarded or what leaves the machine, are refused here by name with the reason, and an editor
+command of your own is said to be there and not shown (`a_setting_the_file_refuses_is_refused_by_name_and_with_the_reason`).
+No verb writes a setting (`no_ctl_verb_changes_a_setting`).
 
 **`notify` takes a program's path, and cannot pass for Tervin** (#558). It is rated Low and
 audited, and reaches `commands::raise_program_notice`, the function OSC 9, 99 and 777 reach: the

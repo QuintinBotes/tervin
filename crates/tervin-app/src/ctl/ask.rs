@@ -884,6 +884,7 @@ mod tests {
                 Ok(())
             }),
             secure_input: Arc::new(|_| false),
+            typing: Arc::new(|| false),
             project_root: Arc::new(std::env::temp_dir),
             open_tab: Arc::new(|_| {}),
             origins: Arc::new(crate::origin::PendingOrigins::default()),

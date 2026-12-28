@@ -296,6 +296,7 @@ const SERVES: &[&str] = &[
     "Permission requests still held: the action as the approval sheet shows it, its risk, \
      its deadline and the Thread holding it.",
     "Paths of files a Thread changed, and diffs Tervin had already computed.",
+    "Settings that settings.toml may hold, by their names there, and no other setting.",
     "Blocks: the command, where and when it ran, and how it ended; how much it printed, \
      never what.",
 ];

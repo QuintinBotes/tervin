@@ -137,6 +137,22 @@ const LIMITS: &[(&str, &str)] = &[
          person; at a pane reading a password only ctrl-c and ctrl-z are sent.",
     ),
     (
+        "focus-window",
+        "Among Tervin's windows only: it never comes in front of another application. Refused while \
+         the person is typing, which is a key in the last three seconds that was not the Return of \
+         a line; ask again after it. Not the quick terminal's pane.",
+    ),
+    (
+        "list-settings",
+        "Only what settings.toml may hold. A setting never changed says set: false and not its \
+         default, which the window knows.",
+    ),
+    (
+        "get-setting",
+        "Reads one of list-settings' names. What settings.toml refuses is refused here, with the \
+         reason. A chord nobody changed answers set: false, and so does an action there is not.",
+    ),
+    (
         "close-pane",
         "Refused, not put to the person, where something runs or Tervin cannot see whether \
          it does, unless a rule the person wrote allows it.",

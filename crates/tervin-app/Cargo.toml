@@ -161,7 +161,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # said before quitting because no window opens over it. Nothing else here draws anything: Tervin's
 # window is Tauri's, and this crate is linked into the process already — tao and muda
 # both depend on it — so this makes an existing edge direct rather than adding a crate.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSWindow"] }
 # `src/variable_sets.rs`: the login Keychain. In the lock file already, as wry's own.
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 objc2-security = { version = "0.3.2", default-features = false, features = ["std", "SecBase", "SecItem"] }

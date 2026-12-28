@@ -253,6 +253,7 @@ pub(super) fn carry_out(
 }
 
 /// `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane`, `rename-tab` (#557),
+/// `focus-window` (#1020),
 /// `group-tab`, `collapse-group` and `expand-group` (#572) each go to the rules as themselves.
 ///
 /// A close is rated by what it would end. Where Tervin saw nothing running it `Discards` and is
@@ -598,7 +599,9 @@ pub(super) fn acted(
                 return error(crate::recorder::NOT_RECORDED);
             }
             // Asked again, as a held act is on approval: the pane can change during the write.
-            if let Some(why) = unfit(deps, &pane.id, &pane.cwd, &pane.host, &act) {
+            let now = unfit(deps, &pane.id, &pane.cwd, &pane.host, &act)
+                .or_else(|| super::windows::would_interrupt(deps, &act));
+            if let Some(why) = now {
                 let why = format!("Tervin Rules allowed it, but {why}. Nothing was done.");
                 audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
                 return error(why);

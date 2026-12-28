@@ -2251,6 +2251,9 @@ pub fn pty_write(
         still_there(&state, &pane, state.origins.decided_for(id))?;
     }
     match_acts(&state, trigger_match, crate::state::MatchAct::Run)?;
+    if data.ends_with(b"\r") {
+        crate::ctl::windows::returned();
+    }
     write_to_pane(&state, &pane, &data, origin)
 }
 
@@ -14471,6 +14474,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::editor::KEY, "editor_choose"),
     (crate::editor::COMMAND_KEY, "editor_choose"),
     (crate::dock_icon::KEY, "dock_icon"),
+    (crate::dock_icon::PICTURE_KEY, "app_icon"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.

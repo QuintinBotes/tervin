@@ -220,6 +220,26 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("focus-tab"),
     },
     Row {
+        person: "See the open windows, and which panes are in each",
+        actions: &[],
+        agent: Agent::Verb("list-windows"),
+    },
+    Row {
+        person: "Bring another window forward",
+        actions: &[],
+        agent: Agent::Verb("focus-window (not while the person is typing)"),
+    },
+    Row {
+        person: "Read a setting",
+        actions: &[],
+        agent: Agent::Verb("get-setting (only what settings.toml may hold)"),
+    },
+    Row {
+        person: "Change a setting",
+        actions: &[],
+        agent: Agent::Refused("Settings are the person's to change, in Settings or in settings.toml."),
+    },
+    Row {
         person: "Close a pane",
         actions: &["pane.close"],
         agent: Agent::Verb("close-pane"),
