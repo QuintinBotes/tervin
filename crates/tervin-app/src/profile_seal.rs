@@ -347,7 +347,7 @@ mod tests {
 
     impl Secrets for Memory {
         fn put(&self, _: &str, _: &str) -> Result<(), String> {
-            unreachable!("a key is added and never changed")
+            Err("a key is added and never changed".into())
         }
         fn get(&self, account: &str) -> Result<Option<String>, String> {
             Ok(self.0.lock().get(account).cloned())
