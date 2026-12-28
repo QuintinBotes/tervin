@@ -62,7 +62,8 @@ async function finding(text: string) {
   fireEvent.click(bar.getByRole("button", { name: "Regular expression" }));
   const type = (value: string) => act(async () => void fireEvent.change(input, { target: { value } }));
   const press = (shiftKey = false) => act(async () => void fireEvent.keyDown(input, { key: "Enter", shiftKey }));
-  return { pane, term, print, type, press, status: () => bar.getByRole("status").textContent };
+  const plain = () => act(async () => void fireEvent.click(bar.getByRole("button", { name: "Regular expression" })));
+  return { pane, term, print, type, press, plain, status: () => bar.getByRole("status").textContent };
 }
 
 it("a_pattern_that_never_ends_is_ended_and_said_and_the_window_stays_free", async () => {
@@ -125,4 +126,44 @@ it("an_older_find_whose_output_was_read_late_does_not_end_the_one_that_took_its_
   expect(await findPattern(pane, "b.ue", { regex: true, caseSensitive: true }, false)).toBeNull();
   expect(await older).toBeNull();
   expect(await newer).toMatchObject({ found: true, onScreen: true });
+}, 30_000);
+
+it("a_press_passes_by_a_match_the_program_has_written_over", async () => {
+  const { term, print, type, press, status } = await finding("err1\r\nerr2\r\n");
+  await type("err\\d");
+  await waitFor(() => expect(status()).toBe("match"));
+  expect(term.getSelection()).toBe("err1");
+  await print("\x1b[A\x1b[2Kokay\r\n");
+  await press();
+  expect(term.getSelection()).toBe("err1");
+  await waitFor(() => expect(status()).toBe("match"));
+  await print("\x1b[2A\x1b[2Kokay\r\n\r\n");
+  await press();
+  expect(term.getSelection()).toBe("");
+  await waitFor(() => expect(status()).toBe("no match"));
+}, 30_000);
+
+it("a_thousand_matches_on_one_long_line_read_it_a_few_times_and_not_once_for_each", async () => {
+  const { term, type, status } = await finding(`${"a".repeat(20_000)}\r\n`);
+  const getLine = vi.spyOn(Object.getPrototypeOf(term.buffer.active) as typeof term.buffer.active, "getLine");
+  await type("a");
+  await waitFor(() => expect(status()).toBe("match"), { timeout: 20_000 });
+  const reads = getLine.mock.calls.length;
+  // 250 rows, read to be searched, to be checked and to be placed, and again for the first step.
+  expect(reads).toBeGreaterThan(250);
+  expect(reads).toBeLessThan(250 * 20);
+}, 60_000);
+
+it("a_printed_no_break_space_at_the_end_of_a_line_is_searched", async () => {
+  const { type, status } = await finding("abc\u00a0\r\n");
+  await type("abc\\u00a0$");
+  await waitFor(() => expect(status()).toBe("match"));
+}, 30_000);
+
+it("plain_text_is_found_after_half_a_pattern_was_left", async () => {
+  const { type, plain, status } = await finding("a[1]\r\n");
+  await type("[");
+  expect(status()).toBe("\u2026");
+  await plain();
+  await waitFor(() => expect(status()).toBe("match"));
 }, 30_000);

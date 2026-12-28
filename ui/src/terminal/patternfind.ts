@@ -26,6 +26,8 @@ interface Hit {
   /** Cells from the start of `row`, and how many, over the rows the line wrapped onto. */
   from: number;
   cells: number;
+  /** Its whole line when it was found, which a program can write over. */
+  line: string;
   drawn: IDecoration[];
 }
 
@@ -72,24 +74,28 @@ function lineFrom(term: Terminal, row: number): { text: string; rows: number } {
     rows++;
     // Bounded: a full buffer answers for the row past its end with its first one.
   } while (row + rows < buffer.length && buffer.getLine(row + rows)?.isWrapped);
-  return { text: text.trimEnd(), rows };
+  // Spaces alone, which are what an empty cell reads as.
+  let end = text.length;
+  while (text[end - 1] === " ") end--;
+  return { text: text.slice(0, end), rows };
 }
 
-/** How many cells from the start of `row` character `at` of its line is. */
-function cellOf(term: Terminal, row: number, at: number): number {
+/** How many cells from the start of `row` each character of its line is, and the line's end. */
+function cellsOf(term: Terminal, row: number, length: number): number[] {
+  const starts: number[] = [];
   let cells = 0;
-  for (;;) {
+  for (let at = 0; starts.length <= length; ) {
     const line = term.buffer.active.getLine(row++);
-    if (!line) return cells;
-    for (let x = 0; x < line.length; x++, cells++) {
+    for (let x = 0; line && x < line.length; x++, cells++) {
       const cell = line.getCell(x)!;
       // The second cell of a wide character, which has no text of its own.
       if (cell.getWidth() === 0) continue;
-      if (at <= 0) return cells;
-      at -= cell.getChars().length || 1;
+      while (starts.length <= at) starts.push(cells);
+      at += cell.getChars().length || 1;
     }
-    if (at <= 0) return cells;
+    if (!line || at >= length) while (starts.length <= length) starts.push(cells);
   }
+  return starts;
 }
 
 const rowOf = (term: Terminal, row: number) => row - term.buffer.active.baseY - term.buffer.active.cursorY;
@@ -160,15 +166,22 @@ export async function findByPattern(
     erase(mine.hits);
     mine.hits = [];
     mine.matches = matched.map((i) => ({ key: lines[i]!.key, line: lines[i]!.line }));
+    // Each line is read again once, however many matches are on it.
+    let line = -1;
+    let starts: number[] | null = null;
     for (let i = Math.max(0, spans.length - HELD * 3); same && i < spans.length; i += 3) {
-      const line = grid[spans[i]!]!;
-      const row = line.row + moved;
-      // A line that was trimmed, or written over since, holds the match no more.
-      if (row < 0 || lineFrom(term, row).text !== line.text) continue;
-      const from = cellOf(term, row, spans[i + 1]!);
-      const cells = cellOf(term, row, spans[i + 1]! + spans[i + 2]!) - from;
+      const { text, row: was } = grid[spans[i]!]!;
+      const row = was + moved;
+      if (spans[i] !== line) {
+        line = spans[i]!;
+        // A line that was trimmed, or written over since, holds the match no more.
+        starts = row >= 0 && lineFrom(term, row).text === text ? cellsOf(term, row, text.length) : null;
+      }
+      if (!starts) continue;
+      const from = starts[spans[i + 1]!]!;
+      const cells = starts[spans[i + 1]! + spans[i + 2]!]! - from;
       const marker = mark && term.registerMarker(rowOf(term, row));
-      mine.hits.push({ row, marker, from, cells, drawn: draw(term, { row, from, cells }) });
+      mine.hits.push({ row, marker, from, cells, line: text, drawn: draw(term, { row, from, cells }) });
     }
     return { matches: mine.matches, onGrid: mine.hits.length > 0 };
   } finally {
@@ -179,14 +192,19 @@ export async function findByPattern(
 
 /**
  * Select the next of the grid's matches from the selection, which is where the last one was left,
- * round the end. `restart` may stay on the match the selection begins at. False where there is none.
+ * round the end. `restart` may stay on the match the selection begins at. One whose line was written
+ * over since is passed by, and with no other left nothing is selected.
  */
-export function stepOnGrid(paneId: string, term: Terminal, forward: boolean, restart: boolean): boolean {
+export function stepOnGrid(paneId: string, term: Terminal, forward: boolean, restart: boolean): void {
   const cols = term.cols;
-  const hits = (finds.get(paneId)?.hits ?? [])
-    .filter((hit) => !hit.marker?.isDisposed)
-    .map((hit) => ({ at: (hit.marker?.line ?? hit.row) * cols + hit.from, cells: hit.cells }));
-  if (hits.length === 0) return false;
+  const now = new Map<number, string>();
+  const hits = (finds.get(paneId)?.hits ?? []).flatMap((hit) => {
+    if (hit.marker?.isDisposed) return [];
+    const row = hit.marker?.line ?? hit.row;
+    if (!now.has(row)) now.set(row, lineFrom(term, row).text);
+    return now.get(row) === hit.line ? [{ at: row * cols + hit.from, cells: hit.cells }] : [];
+  });
+  if (hits.length === 0) return term.clearSelection();
   const held = term.getSelectionPosition();
   const stood = held ? held.start.y * cols + held.start.x : -1;
   const next = forward
@@ -196,5 +214,4 @@ export function stepOnGrid(paneId: string, term: Terminal, forward: boolean, res
   term.select(next.at % cols, row, next.cells);
   const top = term.buffer.active.viewportY;
   if (row < top || row >= top + term.rows) term.scrollLines(row - top - Math.floor(term.rows / 2));
-  return true;
 }

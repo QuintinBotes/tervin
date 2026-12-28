@@ -101,6 +101,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
       setInstead(t("card.filter.searching"));
       show(findPattern(paneId, query, options, true));
     } else {
+      setRegexError(false);
       setFound(findInPane(paneId, query, true, options, true));
     }
     show(findInStored(paneId, query, options));
