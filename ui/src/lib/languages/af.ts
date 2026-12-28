@@ -7761,6 +7761,241 @@ export const LINES: LanguageFile["LINES"] = {
   "verdictBar.taskVerdict": "Task-uitspraak",
   "verdictBar.recordingTheVerdict": "Teken tans die uitspraak aan",
   "verdictBar.readingPendingVerdicts": "Lees tans hangende uitsprake",
+  "verdictBar.refreshVerdicts": "Verfris uitsprake",
+  "verdictBar.readingPendingVerdicts2": "Lees tans hangende uitsprake.",
+  "verdictBar.noTaskIsAwaitingA":
+    "Geen Task wag vir 'n uitspraak nie. Skuif 'n kaart wat aan die gang is, op die Board na Review en goedkeuring.",
+  "verdictBar.verdictNote": "Uitspraaknota",
+  "verdictBar.requiredForSendBackAnd":
+    "Vereis vir Stuur terug en Verwerp. Stuur terug stuur hierdie nota, met die kommentaar op sy veranderingstel, as die volgende prompt.",
+  "lineedit.line": "Reël {first}",
+  "lineedit.linesTo": "Reëls {first} tot {last}",
+  "branchPull.readingThisBranchAndGithub": "Lees tans hierdie branch, en GitHub deur gh.",
+  "branchPull.draft": ", konsep",
+  "branchPull.thisBranchHasAPull": "Hierdie branch het 'n pull request: {state}{existing}, in {base}.",
+  "branchPull.repository": "Repository",
+  "branchPull.from": "Van",
+  "branchPull.atAsThisCloneLast": "{from} by {head}, soos hierdie kloon dit laas op origin gesien het",
+  "branchPull.into": "In",
+  "branchPull.holds": "Bevat",
+  "branchPull.thisCloneHasNotSeen":
+    "Hierdie kloon het {into} nie op origin gesien nie, dus kan dit nie sê watter commits nie.",
+  "branchPull.thatDoesNotHave": "{count} wat {into} nie het nie",
+  "branchPull.olderOnesToo": "{n} ouer ook.",
+  "branchPull.onHereAreNotOn":
+    "{commits} op {from} hier {n, plural, one {is} other {is}} nie op origin nie, dus {n, plural, one {is dit} other {is hulle}} nie hierin nie.{push}",
+  "branchPull.openingThePullRequest": "Maak tans die pull request oop",
+  "branchPull.createPullRequest": "Skep pull request",
+  "branchPull.ghDidNotSayWhich": "gh het nie gesê watter pull request dit oopgemaak het nie.",
+  "branchPull.opened": "{url} oopgemaak.{made}",
+  "breaker.showTheSessionOf": "Wys die sessie van {title}",
+  "breaker.theSessionInWhichHas": "Die sessie in {root}, wat niks nie-gecommits het om te review nie.",
+  "breaker.backToTheCheckoutOn": "Terug na die checkout op die skerm",
+  "breaker.circuitBreaker": "stroombreker, {state}: {words}.",
+  "breaker.observedInBlock": "waargeneem in Block {seen}",
+  "breaker.recordedByCircuitBreakerAs": "deur circuit-breaker as 'n persoon s'n aangeteken",
+  "breaker.reportedByTheAgent": "deur die agent gerapporteer",
+  "breaker.circuitBreakersSessionCouldNot": "circuit-breaker se sessie kon nie gelees word nie: {problem}",
+  "breaker.aCircuitBreakerSessionIs":
+    "'n circuit-breaker-sessie is hier oop en kon nie gelees word nie: {reason}",
+  "breaker.noCircuitBreakerSessionIn": "Geen circuit-breaker-sessie in hierdie worktree nie.",
+  "breaker.aStateGitCouldNot": "'n toestand wat git nie kon noem nie",
+  "breaker.verificationAtTreeAt": "Verifikasie by {measured}, boom by {treeNow}.",
+  "breaker.noVerificationIsRecorded": "Geen verifikasie is aangeteken nie.",
+  "breaker.readAt": "Gelees om {at}.",
+  "breaker.staleVerificationAtTreeAt": "Verouderd: verifikasie by {measured}, boom by {treeNow}.",
+  "breaker.cbCheckStop": "cb check-stop: {words}.",
+  "breaker.nothingNamed": "niks genoem nie",
+  "breaker.blames": "blameer {blames}",
+  "breaker.cites": "haal {cites} aan",
+  "breaker.citesNothing": "haal niks aan nie",
+  "breaker.verdict": "uitspraak {verdict}",
+  "breaker.claimReportedByTheAgent":
+    "bewering deur die agent gerapporteer; erkenning deur circuit-breaker aangeteken",
+  "breaker.acknowledge": "Erken {id}",
+  "breaker.for": "vir {hypothesis}",
+  "breaker.notClassified": "nie geklassifiseer nie",
+  "breaker.exit": "{id}{hypothesis}: {command}; afsluit {exit}; {classification}",
+  "breaker.noEvidenceGiven": "geen bewys gegee nie",
+  "breaker.notRecorded": "nie aangeteken nie",
+  "breaker.interrupt": "Onderbreek",
+  "breaker.end": "Beëindig",
+  "breaker.endClosesThisSessionAnd":
+    "Beëindig maak hierdie sessie toe, en circuit-breaker hou op om agente hier by 'n fase te hou.",
+  "changes.noAgentReportedChangingThis":
+    "Geen agent het gerapporteer dat dit hierdie lêer verander het nie. Redigerings in 'n agent se eie kopie van die repo, of van 'n shell-opdrag, laat geen rekord hier nie. Tervin raai nie 'n outeur nie.",
+  "changes.authoredByInThread": "{uncommitted}. Deur {runtimeName} in thread {threadId} geskryf.",
+  "changes.alsoChangedByInThread": "Ook verander deur {runtimeName} in thread {threadId}.",
+  "changes.thisIsYourProjectDirectory":
+    "Dit is jou projekgids, nie 'n kopie van die repo wat aan 'n agent gegee is nie, dus het geen Thread dit geskryf om na te stuur nie.",
+  "changes.noThreadIsRecordedFor":
+    "Geen Thread is vir hierdie veranderingstel aangeteken nie, dus is daar niks om na te stuur nie.",
+  "changes.theThreadThatWroteThis":
+    "Die Thread wat hierdie veranderingstel geskryf het, loop nie in hierdie venster nie.",
+  "changes.tervinObservesThisThreadIn":
+    "Tervin neem hierdie Thread in 'n paneel waar en kan nie daarheen stuur nie.",
+  "changes.ofWereNotSaved": "{what} van {path} {n, plural, one {is} other {is}} nie gestoor nie. {failed}",
+  "changes.theDiffCouldNotBe": "Die diff kon nie gelees word nie.",
+  "changes.tryAgain": "Probeer weer",
+  "changes.readingChanges": "Lees tans veranderings.",
+  "changes.yourProjectDirectory": "Jou projekgids",
+  "changes.theDiffHasNotAnswered": "die diff het nog nie geantwoord nie",
+  "changes.noUncommittedChangesInYour": "Geen nie-gecommitte veranderings in jou projekgids nie.",
+  "changes.editingFilesFillsThisList": "lêerredigerings vul hierdie lys; Tervin commit nooit namens jou nie",
+  "changes.sendBackCarriesCommentsFrom":
+    "Stuur terug dra {n, plural, one {# kommentaar} other {# kommentare}} uit die bak hieronder saam met die nota, elk met sy hunk.",
+  "changes.copiesOfTheRepoFrom":
+    "{n, plural, one {# kopie van die repo van 'n vroeëre sessie is nog op skyf, en Tervin lees dit nie hier nie.} other {# kopieë van die repo van 'n vroeëre sessie is nog op skyf, en Tervin lees hulle nie hier nie.}} Verwyder een met git worktree remove.",
+  "changes.changed": "· {uncommitted} verander",
+  "changes.moreGitWorktreeListPrints": "nog {n}; git worktree list druk almal.",
+  "changes.showingTheOpenProjectThe":
+    "Wys {project}, die oop projek. Die gefokusde paneel is by {paneCwd}, buite dit. Maak daardie oop as 'n projek om dit te review.",
+  "changes.allInYourProjectDirectory":
+    "Alles in jou projekgids, nie in 'n kopie van die repo wat 'n agent redigeer nie.",
+  "changes.allInsideTheAgentsOwn": "Alles binne die agent se eie kopie van die repo.",
+  "changes.commitGraph": "Commit-grafiek",
+  "changes.stashes": "Stashes",
+  "changes.launchpad": "Launchpad",
+  "changes.rebase": "Rebase",
+  "changes.checkpoints": "Checkpoints",
+  "comments.sentButCouldNotBe":
+    "Gestuur, maar {what} kon nie van die Task verwyder word nie en sal weer gelys word: {list}",
+  "comments.sentCommentsToAt":
+    "{n, plural, one {# kommentaar} other {# kommentare}} om {at} na {to} gestuur.",
+  "comments.theSendFailedTheComments": "Die stuur het misluk: {reason} Die kommentare word hier gehou.",
+  "comments.theCommentWasNotKept": "Die kommentaar is nie gehou nie: {reason}",
+  "comments.theCommentWasNotRemoved": "Die kommentaar is nie verwyder nie: {reason}",
+  "comments.sending": "Stuur tans",
+  "comments.everyCommentHereWasWritten":
+    "Elke kommentaar hier is teen 'n vroeëre diff geskryf. Sluit een in om dit te stuur.",
+  "comments.readingTheCommentsKeptOn": "Lees tans die kommentare wat op hierdie Task gehou word.",
+  "comments.sendBackCarriesThemWith": "Stuur terug dra hulle met sy nota.",
+  "comments.commentsAreKeptOnThe": "Kommentare word op die Task gehou totdat hulle gestuur word.{threadId}",
+  "comments.theCommentsKeptOnThis":
+    "Die kommentare wat op hierdie Task gehou word, kon nie gelees word nie: {unread}",
+  "comments.commentsAreHeldInThis":
+    "{typeof}Kommentare word in hierdie venster gehou totdat jy Review verlaat of van projek wissel. Hulle word nie op die Task gestoor nie.",
+  "comments.commentOn": "Lewer kommentaar op {draft}",
+  "comments.writtenAgainstAnEarlierDiff":
+    "Teen 'n vroeëre diff geskryf: die hunk waarop dit was, het verander of is weg. Nie gestuur nie tensy ingesluit.",
+  "comments.sendCommentsTo": "Stuur {n, plural, one {# kommentaar} other {# kommentare}} na {to}",
+  "comments.sendComments": "Stuur kommentare",
+  "commit.readingWhatIsStaged": "Lees tans wat gestage is.",
+  "commit.nothingIsStagedAcceptA":
+    "Niks is gestage nie. Aanvaar 'n lêer of 'n hunk onder Changes, of gebruik git add in 'n paneel: 'n lêer wat git nog nie naspoor nie, kan slegs daar bygevoeg word.",
+  "commit.on": ", op {branch}",
+  "commit.onNoBranch": ", op geen branch nie",
+  "commit.as": ", as {author}",
+  "commit.thisIsWhatTheCommit":
+    "Dit is wat die commit neem{branch}{author}. Veranderings wat nie gestage is nie, bly soos hulle is.",
+  "commit.noBranch": "geen branch nie",
+  "commit.committing": "Commit tans",
+  "commit.commit": "Commit",
+  "commit.gitIsRunningWithYour":
+    "git loop, met jou eie hooks en ondertekening. Tervin stop dit ná 10 minute.",
+  "commit.committedNothingWasPushed": "{commit} gecommit. Niks is gepush nie.{made}",
+  "commit.readingWhereThisBranchGoes": "Lees tans waarheen hierdie branch gaan.",
+  "commit.isFetchedFromAnotherAddress":
+    "{remote} word van 'n ander adres gehaal as waarheen dit gaan, dus kan hierdie kloon nie sê wat daar is nie. {n, plural, one {# commit hier is} other {# commits hier is}} nie op die een wat dit haal nie.",
+  "commit.thisCloneHasNotSeen":
+    "Hierdie kloon het {branch} nie op {remote} gesien nie, dus skep die push dit, tensy dit nou reeds daar is. {count}",
+  "commit.thisAddsToLastSeen": "Dit voeg by {to}, laas by {known} gesien. {count}",
+  "commit.remote": "Remote",
+  "commit.branch": "Branch",
+  "commit.at": "{branch} by {head}",
+  "commit.upstream": "Upstream",
+  "commit.noneYetThePushSets": "nog geen nie; die push stel dit op {to}",
+  "commit.whichThisDoesNotPush": "{upstream}, waarheen dit nie push nie",
+  "commit.olderOnesGoToo": "{n} ouer gaan ook.",
+  "commit.pushing": "Push tans",
+  "commit.pushTo": "Push na {to}",
+  "commit.gitIsRunningWithYour2": "git loop, met jou eie hooks. Tervin stop dit ná 10 minute.",
+  "commit.pushedAtTo": "{branch} by {head} na {to} gepush.{pushed}",
+  "commit.chooseABranchOrType": "Kies 'n branch, of tik 'n branch, 'n tag of 'n commit.",
+  "commit.readingWhatChangedSince": "Lees tans wat sedert {against} verander het.",
+  "commit.noFileCommittedHereDiffers":
+    "Geen lêer wat hier gecommit is, verskil van waar dit {against} verlaat het nie.",
+  "commit.whatWasCommittedHereSince":
+    "Wat hier gecommit is sedert dit {against} verlaat het, by {base}. Nie-gecommitte werk is nie daarin nie.",
+  "conflicts.andMore": "{list} en {n} meer",
+  "conflicts.isMarkedResolved": "{path} is as opgelos gemerk.",
+  "conflicts.writtenStillHasSomethingTo": "Geskryf. {path} het nog iets om te besleg.",
+  "conflicts.takeAllOf": "Neem alles van {kind}",
+  "conflicts.deleteItAsDid": "Skrap dit, soos {kind} gedoen het",
+  "conflicts.takesAllOfFrom": "neem alles van {path} van {kind}",
+  "conflicts.deletes": "skrap {path}",
+  "conflicts.thisTheOtherSidesChanges":
+    "Dit {exists}. Die ander kant se veranderings daaraan, en enigiets wat tot dusver daarin opgelos is, gaan verlore.",
+  "conflicts.markResolvedAsItIs": "Merk as opgelos soos dit is",
+  "conflicts.thisTakesAsItIs": "Dit neem {path} soos dit nou op skyf is.",
+  "conflicts.thisFileIsNotText": "Hierdie lêer is nie teks nie, dus word dit as geheel besleg.",
+  "conflicts.blockOf": "Blok {block} van {n}",
+  "conflicts.ours": "Ons s'n",
+  "conflicts.bothStartedFrom": "Albei het begin van",
+  "conflicts.theirs": "Hulle s'n",
+  "conflicts.takeOurs": "Neem ons s'n",
+  "conflicts.takeTheirs": "Neem hulle s'n",
+  "conflicts.takeBoth": "Neem albei",
+  "conflicts.edit": "Redigeer",
+  "conflicts.whatHoldsInPlaceOf": "Wat {path} in plek van blok {block} bevat",
+  "conflicts.conflict": "Konflik",
+  "conflicts.in": "{label} in {checkout}",
+  "conflicts.noMergeOrRebaseIs":
+    "Geen merge of rebase is hier aan die gang nie, dus is daar niks om voort te sit nie: sodra elke lêer opgelos is, commit soos gewoonlik.",
+  "conflicts.tervinDoesNotFinishThis":
+    "Tervin maak hierdie een nie klaar nie: sit dit voort of breek dit af met git in 'n paneel.",
+  "conflicts.nothingIsLeftToResolve": "Niks is oor om op te los nie.",
+  "conflicts.inARebaseOursIs":
+    "In 'n rebase is ons s'n waarop die commits herafgespeel word, en hulle s'n is die commit wat herafgespeel word.",
+  "conflicts.oursIsWhatWasHere": "Ons s'n is wat hier was, en hulle s'n is wat ingekom het.",
+  "conflicts.continueThe": "Sit die {word} voort",
+  "conflicts.gitGoesOnWithThe":
+    "Git gaan voort met die {word} en commit wat hier opgelos is, met die boodskap wat dit voorberei het.",
+  "conflicts.itThenRuns": "Dit laat dan loop: {runs}",
+  "conflicts.theWentOn": "Die {word} het voortgegaan.",
+  "conflicts.abortThe": "Breek die {word} af",
+  "conflicts.thisPutsBackToBefore":
+    "Dit sit {checkout} terug na voor die {word}. Elke oplossing gaan verlore",
+  "conflicts.andSoIsAnythingUncommitted": ", en so ook enigiets wat nie gecommit is in {lost} nie.",
+  "conflicts.theWasAborted": "Die {word} is afgebreek.",
+  "conflicts.whatYouTypedForWhich":
+    "Wat jy vir {path} getik het, wat sedertdien verander het. Kopieer dit om dit te gebruik.",
+  "conflicts.conflictsCouldNotBeRead": "Konflikte kon nie gelees word nie: {problem}",
+  "conflicts.readingConflicts": "Lees tans konflikte.",
+  "conflicts.noConflictInAnyCheckout": "Geen konflik in enige checkout wat git kon lees nie.",
+  "conflicts.noConflictInAnyCheckout2":
+    "Geen konflik in enige checkout nie, en geen merge of rebase aan die gang nie.",
+  "conflicts.notRead": "Nie gelees nie: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "Die diff het verander sedert hierdie review.",
+  "findings.on": "{at} op {date}",
+  "findings.theReviewersCouldNotBe": "Die reviewers kon nie gelees word nie: {reason}",
+  "findings.theFindingsKeptOnThis":
+    "Die bevindinge wat op hierdie Task gehou word, kon nie gelees word nie: {reason}",
+  "findings.itDidNotRun": "Dit het nie geloop nie: {reason}",
+  "findings.theProcessEndedOnSignal": "Die proses het op sein {signal} geëindig.",
+  "findings.theProcessHadAlreadyExited":
+    "Die proses het reeds met {code} afgesluit; iets wat dit begin het, loop dalk nog.",
+  "findings.theProcessWasNotSeen": "Die proses is nie gesien eindig nie; dit loop dalk nog.",
+  "findings.stoppedNothingItPrintedWas": "Gestop. Niks wat dit gedruk het, is gelees nie. {a}",
+  "findings.itsOutputPassed1Mib":
+    "Sy uitvoer het 1 MiB verbygegaan, dus het Tervin dit gestop en niks gelees nie. {a}",
+  "findings.itsOutputCouldNotBe":
+    "Sy uitvoer kon nie gelees word nie, dus het Tervin dit gestop en niks gelees nie. {a}",
+  "findings.endedBySignalNoFinding": "Deur sein {signal} beëindig. Geen bevinding word daaruit getrek nie.",
+  "findings.exitNoFindingIsDrawn": "afsluit {code}. Geen bevinding word uit gedeeltelike uitvoer getrek nie.",
+  "findings.itClosedItsInputAfter":
+    "Dit het sy invoer toegemaak nadat {bytes} van {textEncoder} grepe daaraan geskryf is, dus word geen bevinding daaruit getrek nie.",
+  "findings.itsLastErrorOutput": "Sy laaste fout-uitvoer: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Sy bevindinge word gehou op die Task wat hierdie veranderingstel gehou het toe dit geloop het, en wat dit nie meer doen nie.",
+  "findings.notTheFindingsShape": "Nie die bevindinge-vorm nie: {reason}",
+  "findings.thatWasNotRecorded": "Dit is nie aangeteken nie: {reason}",
+  "findings.shortenedByTervin": "Deur Tervin verkort: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Onder sy lêer gelys: Tervin kon dit nie op hierdie Task se veranderings plaas toe die sywa dit genoem het nie.",
+  "findings.readItsOwnDiffSo":
+    "{reviewer} het sy eie diff gelees, dus word dit nie op die een wat hier geteken is, geplaas nie.",
+  "findings.orItsHunkIsOver": ", of sy hunk is groter as 64 KiB",
 };
 
 export const READ: LanguageFile["READ"] = {};
