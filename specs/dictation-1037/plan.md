@@ -1,6 +1,6 @@
 # Dictation on this Mac (#1037)
 
-**Protected surface touched**: the IPC command surface, three new commands in `dictation.rs`.
+**Protected surface touched**: the IPC command surface, five new commands in `dictation.rs`.
 
 ## The form, and why
 
@@ -15,8 +15,12 @@ frameworks are loaded at the first press and not at launch.
 ## The commands
 
 - `dictation_start(session, pane_id?, language)`: the window names the session. Asks macOS's two
-  questions if they were never answered, opens the microphone, answers with the language it listens for.
-- `dictation_stop(session, keep)`: closes the microphone. `keep` asks for the last words.
+  questions if they were never answered and answers with the language it will listen for. Opens nothing.
+- `dictation_open(session)`: opens the microphone, after the window's mark says that it is on.
+- `dictation_stop(session, keep)`: closes the microphone. `keep` asks for the last words. Answers whether
+  there was such a session.
+- `dictation_type(pane_id, text)`: types the words with no Return, or refuses where the shell's last report
+  is not a prompt, where the pane hides what it reads, and any control character.
 - `dictation_languages()`: what macOS can recognise, and which of it on this Mac.
 
 One event, `dictation://said`, to the window that started it: the words so far, the microphone is off, or
@@ -33,7 +37,7 @@ in the host and never sent to the window.
 
 The switch (`appearance.dictation`, off, refused in `settings.toml`), the target, Escape, a second press,
 and leaving the target. The words are put once, at the end: at the end of the composer's draft, or at a
-pane's prompt through `writeToPane`, and only where the shell says it is at its prompt. A pane that runs a
+pane's prompt through `writeAtPrompt` and `dictation_type`, and only where the shell says it is at its prompt. A pane that runs a
 program is refused: a word can be a key there, and "1" answers an agent's question. The composer's Type
 is the way to those, after the person has read the words.
 

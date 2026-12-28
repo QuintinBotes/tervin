@@ -565,6 +565,17 @@ describe("which bindings actually do something", () => {
     expect(mergeBindings(stored).orphans).toEqual([]);
   });
 
+  it("a_held_dictate_chord_is_one_press_and_never_reaches_the_program", async () => {
+    const { container } = await mountApp();
+    useWorkspace.setState({ notices: [] });
+    const held = { shift: true, meta: true, repeat: true };
+    expect(pressKey(paneInput(container), "M", held).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().notices).toEqual([]);
+    // The first press says that it is off, which is how a press shows here.
+    pressKey(paneInput(container), "M", { shift: true, meta: true });
+    expect(useWorkspace.getState().notices).toEqual([t("dictation.off")]);
+  });
+
   it("mod_k_opens_the_palette_with_a_pane_focused", async () => {
     // ⌘K cleared the screen in a pane and opened the palette everywhere else until spec
     // 048. The sidebar's Search row names ⌘K and is on screen beside the terminal, so

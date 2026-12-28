@@ -44,8 +44,8 @@ function Languages({ chosen, onChoose }: { chosen: string; onChoose: (tag: strin
   const here = (known ?? []).filter((language) => language.onThisMac);
   const names: Record<string, string> = {
     "": t("dictation.settings.own"),
-    // One from settings.toml is shown before the list is read, and where macOS does not have it.
-    ...(chosen ? { [chosen]: named(chosen) } : {}),
+    // One from settings.toml that macOS does not have here is drawn as what it is.
+    ...(chosen ? { [chosen]: known ? t("dictation.settings.absent", { language: named(chosen) }) : named(chosen) } : {}),
     ...Object.fromEntries(here.map(({ tag }) => [tag, named(tag)])),
   };
   return (

@@ -1806,16 +1806,20 @@ export type DictationSaid = { session: string } & (
   | { kind: "ended"; why: DictationWhy; text: string | null }
 );
 export type DictationWhy =
-  | { kind: "done" | "limit" | "password" | "paneGone" | "microphone" }
+  | { kind: "done" | "limit" | "password" | "paneGone" | "window" | "microphone" }
   | { kind: "failed"; reason: string };
 export interface DictationLanguage {
   tag: string;
   onThisMac: boolean;
 }
-/** Opens the microphone, after macOS's own questions, and answers with the language it listens for. */
+/** Asks macOS's own questions, and answers with the language it will listen for. Nothing is open yet. */
 export const dictationStart = (session: string, paneId: string | null, language: string) =>
   invoke<string>("dictation_start", { session, paneId, language });
-export const dictationStop = (session: string, keep: boolean) => invoke<void>("dictation_stop", { session, keep });
+export const dictationOpen = (session: string) => invoke<void>("dictation_open", { session });
+/** Answers whether the host still had that session. */
+export const dictationStop = (session: string, keep: boolean) => invoke<boolean>("dictation_stop", { session, keep });
+/** Types `text` at the pane's prompt with no Return, or is refused where it is not at one. */
+export const dictationType = (paneId: string, text: string) => invoke<void>("dictation_type", { paneId, text });
 export const dictationLanguages = () => invoke<DictationLanguage[]>("dictation_languages");
 
 export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";

@@ -1709,6 +1709,20 @@ export function writeToPane(paneId: string, text: string): PaneWrite {
 }
 
 /**
+ * {@link writeToPane}, for words that come after the press that asked for them (#1037): the host looks
+ * at the pane once more and refuses where its shell is not reading a line. Settles with its answer.
+ */
+export function writeAtPrompt(paneId: string, text: string): Exclude<PaneWrite, "written"> | Promise<void> {
+  const refused = paneTextRefusal(text);
+  if (refused !== null) return refused;
+  const handles = handlesByPane.get(paneId);
+  const target = handles && writableBackendId(handles);
+  if (!target) return "noShell";
+  handles.tab.release();
+  return api.dictationType(target, text);
+}
+
+/**
  * The refusal {@link writeToPane} gives `text` whatever pane it is aimed at, or null for
  * text it would type.
  *

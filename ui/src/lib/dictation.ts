@@ -3,7 +3,8 @@
  *
  * The host holds the microphone, the time limit and the password question (`dictation.rs`). What is
  * decided here is where the words go, and that is decided twice: before the microphone opens, and
- * again when the words are put down, because a pane that was at its prompt may be running something.
+ * again when the words are put down, because a pane that was at its prompt may be running something. The
+ * second time the host looks too, in `dictation_type`.
  *
  * **A pane is dictated into only while its shell is at a prompt.** A program reads a word as keys: a
  * "1" answers an agent's question and "dd" deletes a line in vim. The composer is the way to
@@ -13,7 +14,7 @@
  */
 
 import { create } from "zustand";
-import { backendPaneId, paneAtItsPrompt, paneWriteRefusal, writeToPane } from "../components/TerminalPane";
+import { backendPaneId, paneAtItsPrompt, paneWriteRefusal, writeAtPrompt } from "../components/TerminalPane";
 import * as api from "./api";
 import { describeError, NEW_THREAD_DRAFT, useWorkspace } from "./store";
 import { t } from "./strings";
@@ -25,9 +26,13 @@ export type DictationTarget =
 export interface Dictating {
   session: string;
   target: DictationTarget;
-  /** `asking` until the host says the microphone is open, `closing` once it is told to close it. */
+  /** The shell behind a pane, which another can take the place of. */
+  shell: string | null;
+  /** Where the person was when they pressed. */
+  from: string;
+  /** `on` from just before the microphone opens until the host says it is closed. */
   phase: "asking" | "on" | "closing";
-  /** Whether the words are to be thrown away. */
+  /** Whether the words are to be thrown away. Never taken back, whatever becomes of the stop. */
   dropped: boolean;
   heard: string;
   /** The language macOS listens for, once it is known. */
@@ -59,41 +64,43 @@ function refusal(target: DictationTarget): string | null {
   return null;
 }
 
-/** Whether the person has gone somewhere else than the place they dictate into. */
-function left(target: DictationTarget): boolean {
+/** The surface, the pane and the agent in front: a change of any is the person going elsewhere. */
+function place(): string {
   const s = useWorkspace.getState();
-  if (s.surface !== "terminal" || document.hidden || !s.appearance.dictation) return true;
-  if (target.kind === "composer") return s.activeThreadId !== target.threadId;
-  return s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId !== target.paneId;
+  const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId;
+  return JSON.stringify([s.surface, paneId, s.activeThreadId]);
 }
 
-function put(target: DictationTarget, text: string): void {
+function put({ target, shell }: Dictating, text: string): void {
   const refused = refusal(target);
   if (refused !== null) return say(refused);
   const s = useWorkspace.getState();
   if (target.kind === "composer") {
     const draft = s.composerDrafts[target.threadId ?? NEW_THREAD_DRAFT] ?? "";
-    return s.setComposerDraft(target.threadId, `${draft}${draft === "" || /\s$/.test(draft) ? "" : " "}${text}`);
+    const words = text.replace(/[^\P{Cc}\n]+/gu, " ");
+    return s.setComposerDraft(target.threadId, `${draft}${draft === "" || /\s$/.test(draft) ? "" : " "}${words}`);
   }
+  if (backendPaneId(target.paneId) !== shell) return say(t("dictation.gone"));
   // A spoken "new line" is a space here: a line break at a prompt is a Return.
-  const wrote = writeToPane(target.paneId, text.replace(/\s+/g, " "));
-  if (wrote !== "written") say(paneWriteRefusal(wrote, t("dictation.gone")));
+  const wrote = writeAtPrompt(target.paneId, text.replace(/\s+/g, " ").trim());
+  if (typeof wrote === "string") say(paneWriteRefusal(wrote, t("dictation.gone")));
+  else wrote.catch((e) => say(describeError(e)));
 }
 
 function told(said: api.DictationSaid): void {
   const now = current();
   if (!now || now.session !== said.session) return;
   if (said.kind === "heard") {
-    if (now.phase !== "closing") change(said.session, { phase: "on", heard: said.text });
-    return;
+    return change(said.session, { heard: said.text });
   }
   if (said.kind === "closed") return change(said.session, { phase: "closing" });
   change(said.session, null);
-  if (now.dropped) return;
+  // A window put away and brought back was not looking.
   const why = said.why;
+  if (now.dropped || why.kind === "window") return;
   if (why.kind === "failed") say(t("dictation.failed", { reason: why.reason }));
   else if (why.kind !== "done") say(t(`dictation.${why.kind}`));
-  if (said.text) put(now.target, said.text);
+  if (said.text) put(now, said.text);
   else if (why.kind === "done") say(t("dictation.nothing"));
 }
 
@@ -112,39 +119,48 @@ function listen(): Promise<unknown> {
 async function start(target: DictationTarget): Promise<void> {
   const refused = refusal(target);
   if (refused !== null) return say(refused);
-  const pane = target.kind === "pane" ? backendPaneId(target.paneId) : null;
-  if (target.kind === "pane" && pane === null) return say(t("dictation.gone"));
+  const shell = target.kind === "pane" ? backendPaneId(target.paneId) : null;
+  if (target.kind === "pane" && shell === null) return say(t("dictation.gone"));
   const session = crypto.randomUUID();
+  const wanted = () => current()?.session === session && !current()!.dropped;
   useDictation.setState({
-    now: { session, target, phase: "asking", dropped: false, heard: "", language: null },
+    now: { session, target, shell, from: place(), phase: "asking", dropped: false, heard: "", language: null },
   });
   try {
     await listen();
-    if (current()?.session !== session) return;
-    const language = await api.dictationStart(session, pane, useWorkspace.getState().appearance.dictationLanguage);
-    const now = current();
+    if (!wanted()) return;
+    const language = await api.dictationStart(session, shell, useWorkspace.getState().appearance.dictationLanguage);
     // Taken back while macOS was asking, and the host may have heard that before it heard this.
-    if (now?.session !== session) return void (await api.dictationStop(session, false));
-    change(session, { language, phase: now.phase === "asking" ? "on" : now.phase });
+    if (!wanted()) return void (await api.dictationStop(session, false));
+    // The mark first and the microphone second, so that it is never on with the mark saying otherwise.
+    change(session, { language, phase: "on" });
+    await api.dictationOpen(session);
   } catch (e) {
-    const wanted = current()?.session === session;
+    if (!wanted()) return;
     change(session, null);
-    if (wanted) say(describeError(e));
+    say(describeError(e));
   }
 }
 
-/** Close the microphone. The mark stays until the host has closed it, because it is on until then. */
-async function stop(keep: boolean): Promise<void> {
+/**
+ * Close the microphone, and answer whether it is. The mark stays until the host has closed it, because
+ * it is on until then.
+ */
+async function stop(keep: boolean): Promise<boolean> {
   const now = current();
-  if (!now || now.dropped || (now.phase === "closing" && keep)) return;
-  const kept = keep && now.phase === "on";
-  if (!kept) change(now.session, { dropped: true });
+  if (!now || (keep && now.phase === "closing")) return true;
+  const { session } = now;
+  const kept = keep && now.phase === "on" && !now.dropped;
+  if (!kept) change(session, { dropped: true });
   try {
-    await api.dictationStop(now.session, kept);
-    if (!kept) change(now.session, null);
+    const known = await api.dictationStop(session, kept);
+    if (!kept) change(session, null);
+    // It had ended already. Its last event may still be on the way, and holds the words.
+    else if (!known) setTimeout(() => change(session, null), 500);
+    return true;
   } catch (e) {
     say(t("dictation.stillOn", { reason: describeError(e) }));
-    change(now.session, { dropped: false });
+    return false;
   }
 }
 
@@ -176,15 +192,16 @@ export function dictationKey(e: KeyboardEvent): boolean {
 
 function look(): void {
   const now = current();
-  if (!now || now.dropped || now.phase === "closing") return;
-  const pane = now.target.kind === "pane" ? useWorkspace.getState().panes[now.target.paneId] : undefined;
-  if (now.target.kind === "pane" && (!pane || pane.exited || pane.supervisorLost || pane.secureInput)) {
-    // In this order: the sentence changes the store, which asks this again.
-    void stop(false);
-    say(t(pane?.secureInput ? "dictation.password" : "dictation.gone"));
-  } else if (left(now.target)) {
-    void stop(true);
+  if (!now || now.dropped) return;
+  const s = useWorkspace.getState();
+  if (now.target.kind === "pane") {
+    const pane = s.panes[now.target.paneId];
+    if (!pane || pane.exited || pane.supervisorLost || pane.secureInput) {
+      const why = pane?.secureInput ? "dictation.password" : "dictation.gone";
+      return void stop(false).then((closed) => closed && say(t(why)));
+    }
   }
+  if (document.hidden || !s.appearance.dictation || place() !== now.from) void stop(true);
 }
 
 useWorkspace.subscribe(look);

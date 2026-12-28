@@ -151,8 +151,7 @@ wry = { version = "0.57.4", default-features = false, features = ["os-webview"] 
 # crate already, at wry's version: this names the edge.
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
 # `objc2::runtime::Bool`, which is the first argument of the authorisation callback.
-# `exception`: an audio engine's mistake is thrown, and would end every terminal (`src/dictation_mac.rs`).
-objc2 = { version = "0.6.4", features = ["exception"] }
+objc2 = "0.6.4"
 # `default-features = false` and named features rather than the default set: the default
 # pulls `objc2-core-location` in behind `UNLocationNotificationTrigger`, and a terminal
 # has no business linking CoreLocation.
@@ -209,6 +208,7 @@ e2e-live = ["dep:tauri-plugin-wdio-webdriver"]
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = ["codegen"] }
+cc = "1"
 
 # Its own `main`, because AppKit's application object lives on the main thread and the test
 # harness runs every test off it.

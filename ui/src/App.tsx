@@ -1463,7 +1463,8 @@ export default function App() {
       if (hit) {
         // A denial takes a fresh press: a key held since before the request arrived, or
         // since the one before it was denied, refuses nothing.
-        if ((hit.action ?? hit.id) === "approval.deny" && e.repeat) {
+        // And a held Dictate would open and close the microphone for as long as it is held.
+        if (["approval.deny", "dictation.toggle"].includes(hit.action ?? hit.id) && e.repeat) {
           e.preventDefault();
           e.stopPropagation();
           return;

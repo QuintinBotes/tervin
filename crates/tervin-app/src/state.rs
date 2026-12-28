@@ -2010,6 +2010,7 @@ impl AppState {
             self.screens
                 .watches
                 .end(pane_id.as_str(), crate::ctl::screen_wait::End::SecureInput);
+            crate::dictation::reads_password(pane_id);
             return began;
         }
         let ended = self.secure_input.write().remove(pane_id).is_some();

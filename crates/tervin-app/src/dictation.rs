@@ -33,8 +33,10 @@ pub const LONGEST: Duration = Duration::from_secs(120);
 /// by then is used after that, so this is a wait at worst and never a loss of the rest.
 const LAST_WORDS: Duration = Duration::from_secs(2);
 
-/// How often a session looks whether it must end. A password question is seen this much later at
-/// most, by the host's own record of it.
+/// How long a press may stand without a microphone: longer than macOS's two questions may.
+const UNOPENED: Duration = Duration::from_secs(300);
+
+/// How often a session looks whether it must end. A password question does not wait for this.
 const LOOK: Duration = Duration::from_millis(100);
 
 /// Why a session ended.
@@ -46,6 +48,8 @@ pub enum Why {
     Limit,
     Password,
     PaneGone,
+    /// The window closed, was put away or loaded its page again.
+    Window,
     /// The microphone stopped by itself, as when a headset is taken off.
     Microphone,
     Failed(String),
@@ -54,7 +58,7 @@ pub enum Why {
 impl Why {
     /// Whether the words are still wanted where they were dictated.
     fn keeps_words(&self) -> bool {
-        !matches!(self, Self::Password | Self::PaneGone)
+        !matches!(self, Self::Password | Self::PaneGone | Self::Window)
     }
 }
 
@@ -91,8 +95,10 @@ pub enum News {
 pub type Hear = Arc<dyn Fn(News) + Send + Sync>;
 type Tell = Arc<dyn Fn(Said) + Send + Sync>;
 
-/// An open microphone with a recogniser behind it. Dropping one closes it.
+/// A microphone with a recogniser behind it, closed until it is opened, once.
 pub trait Microphone: Send + Sync {
+    /// Refused where it was closed first.
+    fn open(&self) -> std::result::Result<(), String>;
     fn is_open(&self) -> bool;
     /// Close it, and have the recogniser finish what it was given.
     fn finish(&self);
@@ -138,6 +144,8 @@ fn goes_on(before: &str, after: &str) -> bool {
 struct Session {
     name: String,
     window: String,
+    pane: Option<PaneId>,
+    begun: Instant,
     words: Words,
     /// None while macOS asks its questions.
     microphone: Option<Arc<dyn Microphone>>,
@@ -154,18 +162,27 @@ pub struct Desk(Mutex<Option<Session>>);
 static DESK: Desk = Desk(Mutex::new(None));
 
 impl Desk {
-    /// Take the microphone for one press. Nothing is open yet.
-    fn begin(&self, name: &str, window: &str, tell: Tell) -> std::result::Result<(), String> {
+    /// Take the microphone for one press. Nothing is open yet. A window has one session, so another
+    /// of its own is one it has forgotten.
+    fn begin(
+        &self,
+        name: &str,
+        window: &str,
+        pane: Option<PaneId>,
+        tell: Tell,
+    ) -> std::result::Result<(), String> {
+        self.drop_it(|_, of| of == window);
         let mut current = self.0.lock();
         if current.is_some() {
             return Err(
-                "Tervin is already listening, or finishing the last words. Try again in a moment."
-                    .into(),
+                "Tervin is already listening in another window. Stop it there first.".into(),
             );
         }
         *current = Some(Session {
             name: name.to_string(),
             window: window.to_string(),
+            pane,
+            begun: Instant::now(),
             words: Words::default(),
             microphone: None,
             opened: None,
@@ -179,18 +196,36 @@ impl Desk {
         self.0.lock().as_ref().is_some_and(|s| s.name == name)
     }
 
-    /// Hand over the open microphone. False, and it is closed, where the press was taken back.
-    fn opened(&self, name: &str, microphone: Arc<dyn Microphone>, now: Instant) -> bool {
-        if let Some(session) = self.0.lock().as_mut().filter(|s| s.name == name) {
-            session.microphone = Some(microphone);
-            session.opened = Some(now);
-            return true;
-        }
-        microphone.close();
-        false
+    /// Hand over a microphone that is ready to open. False where the press was taken back.
+    fn ready(&self, name: &str, microphone: Arc<dyn Microphone>) -> bool {
+        let mut current = self.0.lock();
+        let Some(session) = current.as_mut().filter(|s| s.name == name) else {
+            return false;
+        };
+        session.microphone = Some(microphone);
+        true
     }
 
-    /// End it without a word to the window, which asked for that or is not there.
+    /// Open it. A close that crosses this one wins, whichever the microphone hears first.
+    fn open(&self, name: &str) -> std::result::Result<(), String> {
+        let microphone = self
+            .0
+            .lock()
+            .as_ref()
+            .filter(|s| s.name == name)
+            .and_then(|s| s.microphone.clone())
+            .ok_or("Dictation was stopped before the microphone opened.")?;
+        if let Err(why) = microphone.open() {
+            self.drop_it(|of, _| of == name);
+            return Err(why);
+        }
+        if let Some(session) = self.0.lock().as_mut().filter(|s| s.name == name) {
+            session.opened = Some(Instant::now());
+        }
+        Ok(())
+    }
+
+    /// End it without a word to the window, which asked for that.
     fn drop_it(&self, of: impl Fn(&str, &str) -> bool) {
         let gone = {
             let mut current = self.0.lock();
@@ -234,7 +269,11 @@ impl Desk {
     }
 
     fn end(&self, name: &str, why: Why) {
-        let Some(session) = self.0.lock().take_if(|s| s.name == name) else {
+        self.end_where(|s| s.name == name, why);
+    }
+
+    fn end_where(&self, which: impl Fn(&Session) -> bool, why: Why) {
+        let Some(session) = self.0.lock().take_if(|s| which(s)) else {
             return;
         };
         if let Some(microphone) = &session.microphone {
@@ -281,13 +320,14 @@ impl Desk {
 
     /// Whether the session goes on, after ending it where it must not.
     fn look(&self, name: &str, now: Instant, lost: Option<Why>) -> bool {
-        let (microphone, opened, finishing) = {
+        let (microphone, begun, opened, finishing) = {
             let current = self.0.lock();
             let Some(session) = current.as_ref().filter(|s| s.name == name) else {
                 return false;
             };
             (
                 session.microphone.clone(),
+                session.begun,
                 session.opened,
                 session.finishing.clone(),
             )
@@ -298,10 +338,14 @@ impl Desk {
             if now.duration_since(since) >= LAST_WORDS {
                 self.end(name, why);
             }
-        } else if opened.is_some_and(|at| now.duration_since(at) >= LONGEST) {
-            self.finish(name, Why::Limit, now);
-        } else if microphone.is_some_and(|m| !m.is_open()) {
-            self.finish(name, Why::Microphone, now);
+        } else if let Some(at) = opened {
+            if now.duration_since(at) >= LONGEST {
+                self.finish(name, Why::Limit, now);
+            } else if microphone.is_some_and(|m| !m.is_open()) {
+                self.finish(name, Why::Microphone, now);
+            }
+        } else if now.duration_since(begun) >= UNOPENED {
+            self.end(name, Why::Limit);
         }
         self.is_on(name)
     }
@@ -319,13 +363,43 @@ fn lost(state: &AppState, pane: &PaneId) -> Option<Why> {
     (!reachable).then_some(Why::PaneGone)
 }
 
+/// Why nothing may be typed at this pane now, or `None`: its shell has to be reading a line, by the marks
+/// this process read.
+fn not_now(state: &AppState, pane: &PaneId) -> Option<&'static str> {
+    match lost(state, pane) {
+        Some(Why::Password) => {
+            return Some(
+                "This pane is reading something it does not show, such as a password. Nothing was typed.",
+            )
+        }
+        Some(_) => return Some("This pane has no program this window can reach. Nothing was typed."),
+        None => {}
+    }
+    let at_its_prompt = state
+        .panes
+        .read()
+        .get(pane)
+        .is_some_and(|pane| pane.builder.standing().is_some());
+    (!at_its_prompt).then_some(
+        "This pane is not at a prompt Tervin can see, and a program reads words as keys. Nothing was typed. \
+         Dictate in the composer, read it, then press Type.",
+    )
+}
+
 fn refused(why: impl std::fmt::Display) -> CommandError {
     CommandError::new("dictation", why)
 }
 
 /// A window that closed, was put away, or is loading its page again has nobody to show the mark to.
+/// It is told, because the page of one that was put away is there when it comes back.
 pub fn left(window: &str) {
-    DESK.drop_it(|_, of| of == window);
+    DESK.end_where(|s| s.window == window, Why::Window);
+}
+
+/// This pane started to read what it does not show. Called where that is recorded, because a short
+/// question can begin and end between two looks.
+pub fn reads_password(pane: &PaneId) {
+    DESK.end_where(|s| s.pane.as_ref() == Some(pane), Why::Password);
 }
 
 /// The language to listen for: the one asked, or where that is the Mac's own, the closest macOS has.
@@ -367,7 +441,8 @@ pub struct Language {
     pub on_this_mac: bool,
 }
 
-/// Open the microphone for one press, and answer with the language it listens for.
+/// Ask macOS what must be asked for one press, and answer with the language it will listen for. The
+/// microphone is opened by [`dictation_open`], once the window shows that it is.
 #[tauri::command]
 pub async fn dictation_start(
     window: tauri::WebviewWindow,
@@ -378,14 +453,8 @@ pub async fn dictation_start(
 ) -> Result<String> {
     let state = Arc::clone(&state);
     let pane = pane_id.map(PaneId::from_external);
-    match pane.as_ref().and_then(|pane| lost(&state, pane)) {
-        Some(Why::Password) => {
-            return Err(refused(
-                "This pane is reading something it does not show, such as a password. The microphone was not opened.",
-            ))
-        }
-        Some(_) => return Err(refused("This pane has no program this window can reach.")),
-        None => {}
+    if let Some(why) = pane.as_ref().and_then(|pane| not_now(&state, pane)) {
+        return Err(refused(why));
     }
     let label = window.label().to_string();
     let tell: Tell = {
@@ -394,7 +463,8 @@ pub async fn dictation_start(
             let _ = window.emit_to(&label, SAID_EVENT, said);
         })
     };
-    DESK.begin(&session, &label, tell).map_err(refused)?;
+    DESK.begin(&session, &label, pane.clone(), tell)
+        .map_err(refused)?;
 
     let watched = session.clone();
     std::thread::spawn(move || loop {
@@ -409,9 +479,9 @@ pub async fn dictation_start(
         let name = session.clone();
         let hear: Hear = Arc::new(move |news| DESK.hear(&name, news));
         let wanted = || DESK.is_on(&session);
-        match platform::open(&language, &wanted, hear) {
+        match platform::prepare(&language, &wanted, hear) {
             Ok((microphone, tag)) => {
-                DESK.opened(&session, microphone, Instant::now());
+                DESK.ready(&session, microphone);
                 Ok(tag)
             }
             Err(why) => {
@@ -423,18 +493,56 @@ pub async fn dictation_start(
     .await
 }
 
-/// Close the microphone. `keep` where the words are wanted, which then come in the event.
+/// Open the microphone. The window calls this with its mark already up, so there is no moment in which
+/// the microphone is on and the mark says otherwise, and a page that is gone never calls it.
 #[tauri::command]
-pub async fn dictation_stop(session: String, keep: bool) -> Result<()> {
+pub async fn dictation_open(session: String) -> Result<()> {
+    blocking(move || DESK.open(&session).map_err(refused)).await
+}
+
+/// Close the microphone. `keep` where the words are wanted, which then come in the event. Answers whether
+/// there was such a session.
+#[tauri::command]
+pub async fn dictation_stop(session: String, keep: bool) -> Result<bool> {
     blocking(move || {
+        let known = DESK.is_on(&session);
         if keep {
             DESK.finish(&session, Why::Done, Instant::now());
         } else {
             DESK.drop_it(|name, _| name == session);
         }
-        Ok(())
+        Ok(known)
     })
     .await
+}
+
+/// Type the words at a pane's prompt, with no Return, or refuse where it is not at one any more.
+///
+/// The words come after the press, so the prompt that was there may not be: it is looked at here, by
+/// this process's own reading of the pane, with every other write to it held back.
+#[tauri::command]
+pub fn dictation_type(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    text: String,
+) -> Result<()> {
+    type_at_prompt(&state, &PaneId::from_external(pane_id), &text)
+}
+
+/// The body of [`dictation_type`].
+pub fn type_at_prompt(state: &AppState, pane: &PaneId, text: &str) -> Result<()> {
+    if text.chars().any(char::is_control) {
+        return Err(refused(
+            "The words held a control character, which a prompt reads as a key. Nothing was typed.",
+        ));
+    }
+    let order = state.pane_order();
+    if let Some(why) = not_now(state, pane) {
+        return Err(refused(why));
+    }
+    state
+        .pane_write_now(&order, pane, text.as_bytes())
+        .map_err(refused)
 }
 
 /// The languages macOS has a recogniser for, and which of them it recognises on this Mac.
@@ -449,7 +557,7 @@ mod platform {
 
     const WHY: &str = "Dictation uses macOS's own speech recognition, so it is on a Mac only.";
 
-    pub fn open(
+    pub fn prepare(
         _: &str,
         _: &dyn Fn() -> bool,
         _: Hear,
@@ -469,24 +577,31 @@ mod platform;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// A microphone that is not one.
     struct StandIn {
         open: AtomicBool,
-        finished: AtomicUsize,
+        closed: AtomicBool,
     }
 
     impl Microphone for StandIn {
+        fn open(&self) -> std::result::Result<(), String> {
+            if self.closed.load(Ordering::SeqCst) {
+                return Err("closed first".into());
+            }
+            self.open.store(true, Ordering::SeqCst);
+            Ok(())
+        }
         fn is_open(&self) -> bool {
             self.open.load(Ordering::SeqCst)
         }
         fn finish(&self) {
-            self.open.store(false, Ordering::SeqCst);
-            self.finished.fetch_add(1, Ordering::SeqCst);
+            self.close();
         }
         fn close(&self) {
             self.open.store(false, Ordering::SeqCst);
+            self.closed.store(true, Ordering::SeqCst);
         }
     }
 
@@ -502,13 +617,18 @@ mod tests {
             let told: Arc<Mutex<Vec<Said>>> = Arc::default();
             let heard = Arc::clone(&told);
             let desk = Desk::default();
-            desk.begin("one", "main", Arc::new(move |said| heard.lock().push(said)))
-                .unwrap();
+            desk.begin(
+                "one",
+                "main",
+                Some(PaneId::from_external("p1")),
+                Arc::new(move |said| heard.lock().push(said)),
+            )
+            .unwrap();
             Self {
                 desk,
                 microphone: Arc::new(StandIn {
-                    open: AtomicBool::new(true),
-                    finished: AtomicUsize::new(0),
+                    open: AtomicBool::new(false),
+                    closed: AtomicBool::new(false),
                 }),
                 told,
                 at: Instant::now(),
@@ -516,8 +636,15 @@ mod tests {
         }
 
         fn listening() -> Self {
-            let bench = Self::asking();
-            assert!(bench.desk.opened("one", bench.microphone.clone(), bench.at));
+            let mut bench = Self::asking();
+            assert!(bench.desk.ready("one", bench.microphone.clone()));
+            assert!(
+                !bench.microphone.is_open(),
+                "it opened before the mark was up"
+            );
+            bench.desk.open("one").unwrap();
+            assert!(bench.microphone.is_open());
+            bench.at = Instant::now();
             bench
         }
 
@@ -596,33 +723,76 @@ mod tests {
 
     #[test]
     fn a_permission_that_arrives_after_the_press_was_taken_back_opens_nothing() {
-        let bench = Bench::asking();
-        bench.desk.drop_it(|name, _| name == "one");
-        assert!(!bench.desk.opened("one", bench.microphone.clone(), bench.at));
-        assert!(!bench.microphone.is_open());
-
-        let bench = Bench::asking();
-        bench.desk.finish("one", Why::Done, bench.at);
-        assert_eq!(bench.end(), (Why::Done, None));
-        assert!(!bench.desk.opened("one", bench.microphone.clone(), bench.at));
-        assert!(!bench.microphone.is_open());
+        for keep in [false, true] {
+            let bench = Bench::asking();
+            if keep {
+                bench.desk.finish("one", Why::Done, bench.at);
+                assert_eq!(bench.end(), (Why::Done, None));
+            } else {
+                bench.desk.drop_it(|name, _| name == "one");
+            }
+            assert!(!bench.desk.ready("one", bench.microphone.clone()));
+            assert!(bench.desk.open("one").is_err());
+            assert!(!bench.microphone.is_open());
+        }
     }
 
     #[test]
-    fn a_window_that_goes_closes_its_microphone_and_no_other_window_s() {
-        let bench = Bench::listening();
-        bench.desk.drop_it(|_, window| window == "second");
-        assert!(bench.microphone.is_open());
-        bench.desk.drop_it(|_, window| window == "main");
+    fn a_close_that_crosses_the_open_leaves_it_closed() {
+        let bench = Bench::asking();
+        assert!(bench.desk.ready("one", bench.microphone.clone()));
+        // Between the desk's look at the session and the microphone's own.
+        bench.microphone.close();
+        assert!(bench.desk.open("one").is_err());
         assert!(!bench.microphone.is_open());
         assert!(!bench.desk.is_on("one"));
     }
 
     #[test]
+    fn a_press_that_never_opens_is_let_go_of() {
+        let bench = Bench::asking();
+        let begun = Instant::now();
+        assert!(bench.desk.look("one", begun + UNOPENED / 2, None));
+        assert!(!bench.desk.look("one", begun + UNOPENED, None));
+    }
+
+    #[test]
+    fn a_password_question_ends_the_session_of_its_pane_at_once_and_no_other() {
+        let bench = Bench::listening();
+        bench.say("list the files");
+        bench.desk.finish("one", Why::Done, bench.at);
+        let of = |pane: &str| {
+            let pane = PaneId::from_external(pane);
+            bench
+                .desk
+                .end_where(|s| s.pane.as_ref() == Some(&pane), Why::Password);
+        };
+        of("p2");
+        assert!(bench.desk.is_on("one"));
+        of("p1");
+        assert_eq!(bench.end(), (Why::Password, None));
+    }
+
+    #[test]
+    fn a_window_that_goes_closes_its_microphone_and_no_other_window_s() {
+        let bench = Bench::listening();
+        bench.say("list the files");
+        bench.desk.end_where(|s| s.window == "second", Why::Window);
+        assert!(bench.microphone.is_open());
+        bench.desk.end_where(|s| s.window == "main", Why::Window);
+        assert!(!bench.microphone.is_open());
+        assert_eq!(bench.end(), (Why::Window, None));
+    }
+
+    #[test]
     fn there_is_one_microphone_and_a_second_press_elsewhere_is_told_so() {
         let bench = Bench::listening();
-        assert!(bench.desk.begin("two", "second", Arc::new(|_| {})).is_err());
+        let quiet = || -> Tell { Arc::new(|_| {}) };
+        assert!(bench.desk.begin("two", "second", None, quiet()).is_err());
         assert!(bench.microphone.is_open());
+        // The same window has forgotten the first, which must not go on behind the second.
+        bench.desk.begin("two", "main", None, quiet()).unwrap();
+        assert!(!bench.microphone.is_open());
     }
 
     #[test]
@@ -687,7 +857,7 @@ mod tests {
             asked.store(true, Ordering::SeqCst);
             true
         };
-        let Err(why) = platform::open("en-US", &wanted, Arc::new(|_| {})) else {
+        let Err(why) = platform::prepare("en-US", &wanted, Arc::new(|_| {})) else {
             panic!("a test opened the microphone");
         };
         assert!(why.contains("built Tervin.app"), "{why}");

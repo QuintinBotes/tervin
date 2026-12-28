@@ -1612,17 +1612,21 @@ start Tervin at login or switch dictation on.
 
 Dictation (#1037) is off until you turn it on in Settings, Appearance. Then a press opens the microphone, and
 it closes at a second press, at Escape, after two minutes, when you go to another pane, agent or surface, when
-the window closes or loads again, and when the pane it is for ends or starts reading a password. The host holds the last three and the
-two minutes, whatever the window does. "Microphone on" stands over everything in that window until the host has closed it.
+the window closes or loads again, and when the pane it is for ends or asks a password question Tervin can see
+(a program that reads one in raw mode looks like any other). The host holds the last three and the
+two minutes, whatever the window does. "Microphone on" stands over everything in that window until the host has closed it, and goes up
+before the host is told to open it.
 
 The sound goes to Apple's Speech framework in Tervin's process with on-device recognition required. Apple
 keeps to that only for a language it can recognise on this Mac, and sends the sound to its servers for any other,
 so such a language is refused before the microphone opens. **That the sound stays here is Apple's statement about that
 flag; Tervin reads the flag back and has not watched the network.** Tervin downloads no model.
 
-The words are in memory, in the mark and in one event to the window you dictate in. They are in no log, history or index. They are
+The words are in memory, in the mark and in one event to the window you dictate in. Dictation writes them to no log, history or index. They are
 put at the end of the composer's draft, or typed at a pane's prompt with no Return, and from then on they are what you typed: `tervin
-ctl` can read a pane's screen. A pane that runs a program is refused, because a program reads a word as keys. Words
+ctl` can read a pane's screen, and they are saved with that screen where Tervin restores sessions, before you press Return too.
+A pane that runs a program is refused, because a program reads a word as keys. The host looks again as it types them, by what the shell
+last reported, so a program that started in the instant before that report arrived can still be typed the words. Words
 stopped by Escape, a password question or a lost pane are put nowhere.
 
 **Letting Tervin use the microphone lets the programs in its panes use it.** macOS asks once for each application, and

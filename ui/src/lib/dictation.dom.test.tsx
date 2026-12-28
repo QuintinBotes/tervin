@@ -17,9 +17,10 @@ import { DEFAULT_APPEARANCE, NEW_THREAD_DRAFT, useWorkspace, type Pane, type Tab
 import { t } from "./strings";
 
 let host: (said: api.DictationSaid) => void = () => {};
-let open: MockInstance<typeof api.dictationStart>;
+let ask: MockInstance<typeof api.dictationStart>;
+let open: MockInstance<typeof api.dictationOpen>;
 let close: MockInstance<typeof api.dictationStop>;
-let typed: MockInstance<typeof pane.writeToPane>;
+let typed: MockInstance<typeof pane.writeAtPrompt>;
 let atPrompt = true;
 
 const COMPOSER: DictationTarget = { kind: "composer", threadId: null };
@@ -45,9 +46,10 @@ beforeEach(() => {
     if (event === "dictation://said") host = handler as typeof host;
     return Promise.resolve(() => {});
   });
-  open = vi.spyOn(api, "dictationStart").mockResolvedValue("en-US");
-  close = vi.spyOn(api, "dictationStop").mockResolvedValue(undefined);
-  typed = vi.spyOn(pane, "writeToPane").mockReturnValue("written");
+  ask = vi.spyOn(api, "dictationStart").mockResolvedValue("en-US");
+  open = vi.spyOn(api, "dictationOpen").mockResolvedValue(undefined);
+  close = vi.spyOn(api, "dictationStop").mockResolvedValue(true);
+  typed = vi.spyOn(pane, "writeAtPrompt").mockResolvedValue(undefined);
   vi.spyOn(pane, "paneAtItsPrompt").mockImplementation(() => atPrompt);
   vi.spyOn(pane, "backendPaneId").mockReturnValue("host-1");
   useDictation.setState({ now: null });
@@ -70,12 +72,12 @@ it("is_off_until_the_person_turns_it_on_and_then_opens_only_on_a_press", async (
   render(<DictateButton />);
   expect(screen.queryByTestId("composer-dictate")).toBeNull();
   await press(COMPOSER);
-  expect(open).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
   expect(notices()).toEqual([t("dictation.off")]);
 
   act(() => useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, dictation: true } }));
   await settle();
-  expect(open).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId("composer-dictate"));
   await settle();
   expect(open).toHaveBeenCalledTimes(1);
@@ -98,7 +100,7 @@ it("the_words_wait_in_the_composer_after_what_was_typed_and_nothing_is_sent", as
 
 it("words_for_a_pane_are_one_line_through_the_one_door_with_no_return", async () => {
   await press(PANE);
-  expect(open).toHaveBeenCalledWith(expect.any(String), "host-1", "");
+  expect(ask).toHaveBeenCalledWith(expect.any(String), "host-1", "");
   ended("list the\nfiles\r");
   expect(typed).toHaveBeenCalledTimes(1);
   expect(typed.mock.calls[0]![0]).toBe("p1");
@@ -112,7 +114,7 @@ it("a_pane_that_reads_a_password_or_runs_a_program_opens_no_microphone", async (
   atPrompt = false;
   useWorkspace.setState({ panes: { p1: plain } });
   await press(PANE);
-  expect(open).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
   expect(notices()).toEqual([t("dictation.password"), t("dictation.noPrompt")]);
 });
 
@@ -139,8 +141,8 @@ it("escape_closes_it_throws_the_words_away_and_reaches_nothing_else", async () =
   expect(dictationKey(escape)).toBe(false);
   await press(COMPOSER);
   const { session } = now()!;
-  let release = () => {};
-  close.mockReturnValue(new Promise<void>((done) => (release = done)));
+  let release = (_: boolean) => {};
+  close.mockReturnValue(new Promise<boolean>((done) => (release = done)));
   expect(dictationKey(new KeyboardEvent("keydown", { key: "a" }))).toBe(false);
   act(() => void expect(dictationKey(escape)).toBe(true));
   expect(close).toHaveBeenCalledWith(session, false);
@@ -149,7 +151,7 @@ it("escape_closes_it_throws_the_words_away_and_reaches_nothing_else", async () =
   // The end the host was already sending.
   act(() => host({ session, kind: "ended", why: { kind: "limit" }, text: "list the files" }));
   expect(draft()).toBe("");
-  release();
+  release(true);
   await settle();
   expect(now()).toBeNull();
 });
@@ -158,6 +160,7 @@ it.each([
   ["another pane", () => useWorkspace.setState({ tabs: [{ id: "t1", activePaneId: "p2" } as Tab] }), PANE],
   ["another surface", () => useWorkspace.setState({ surface: "board" }), PANE],
   ["another agent", () => useWorkspace.setState({ activeThreadId: "th1" }), COMPOSER],
+  ["another pane from the composer", () => useWorkspace.setState({ tabs: [{ id: "t1", activePaneId: "p2" } as Tab] }), COMPOSER],
 ])("going_to_%s_closes_it_and_the_words_stay_with_their_target", async (_where, go, target) => {
   await press(target);
   act(go);
@@ -168,9 +171,9 @@ it.each([
   else expect(draft()).toBe("list the files");
 });
 
-it("a_press_taken_back_while_macos_asks_closes_what_the_answer_opened", async () => {
+it("a_press_taken_back_while_macos_asks_never_opens_the_microphone", async () => {
   let allow = (_: string) => {};
-  open.mockReturnValue(new Promise((done) => (allow = done)));
+  ask.mockReturnValue(new Promise((done) => (allow = done)));
   await press(COMPOSER);
   expect(now()?.phase).toBe("asking");
   const { session } = now()!;
@@ -179,15 +182,82 @@ it("a_press_taken_back_while_macos_asks_closes_what_the_answer_opened", async ()
   close.mockClear();
   allow("en-US");
   await settle();
+  expect(open).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledWith(session, false);
   expect(now()).toBeNull();
 });
 
 it("a_refusal_is_said_in_the_hosts_words", async () => {
-  open.mockRejectedValue({ code: "dictation", message: "macOS does not let Tervin use the microphone." });
+  ask.mockRejectedValue({ code: "dictation", message: "macOS does not let Tervin use the microphone." });
   await press(COMPOSER);
   expect(now()).toBeNull();
   expect(notices()).toEqual(["macOS does not let Tervin use the microphone."]);
+});
+
+it("the_mark_says_on_before_the_microphone_is_told_to_open", async () => {
+  let phase: string | undefined;
+  open.mockImplementation(async () => void (phase = now()?.phase));
+  await press(COMPOSER);
+  expect(phase).toBe("on");
+});
+
+it("words_thrown_away_stay_thrown_away_when_the_stop_fails", async () => {
+  await press(COMPOSER);
+  const { session } = now()!;
+  close.mockRejectedValueOnce(new Error("no answer"));
+  dictationKey(new KeyboardEvent("keydown", { key: "Escape" }));
+  await settle();
+  // The mark stays, because nothing said the microphone is closed.
+  expect(now()?.phase).toBe("on");
+  expect(notices()).toEqual([t("dictation.stillOn", { reason: "no answer" })]);
+  await press(COMPOSER);
+  expect(close).toHaveBeenLastCalledWith(session, false);
+  act(() => host({ session, kind: "ended", why: { kind: "done" }, text: "list the files" }));
+  expect(draft()).toBe("");
+  expect(now()).toBeNull();
+});
+
+it("a_password_question_says_the_microphone_is_off_only_once_it_is", async () => {
+  await press(PANE);
+  close.mockRejectedValueOnce(new Error("no answer"));
+  act(() => useWorkspace.setState({ panes: { p1: { ...plain, secureInput: true } } }));
+  await settle();
+  expect(notices()).toEqual([t("dictation.stillOn", { reason: "no answer" })]);
+  expect(now()?.phase).toBe("on");
+});
+
+it("a_window_that_was_put_away_comes_back_without_a_mark", async () => {
+  await press(COMPOSER);
+  ended(null, "window");
+  expect(now()).toBeNull();
+  expect(notices()).toEqual([]);
+
+  // And where that was not heard, the host's answer to the next press says it has no such session.
+  await press(COMPOSER);
+  close.mockResolvedValue(false);
+  await press(COMPOSER);
+  await act(async () => void (await new Promise((done) => setTimeout(done, 520))));
+  expect(now()).toBeNull();
+});
+
+it("words_for_the_composer_hold_no_control_character_but_a_new_line", async () => {
+  await press(COMPOSER);
+  ended("list\u001b\u0003 the\nfiles\r");
+  expect(draft()).toBe("list  the\nfiles ");
+});
+
+it("another_shell_in_the_same_pane_is_typed_nothing_and_a_refusal_by_the_host_is_said", async () => {
+  await press(PANE);
+  vi.mocked(pane.backendPaneId).mockReturnValue("host-2");
+  ended("list the files");
+  expect(typed).not.toHaveBeenCalled();
+  expect(notices()).toEqual([t("dictation.gone")]);
+
+  typed.mockRejectedValue({ code: "dictation", message: "This pane is not at a prompt." });
+  await press(PANE);
+  ended("list the files");
+  await settle();
+  expect(notices()).toContain("This pane is not at a prompt.");
 });
 
 it("words_of_another_session_are_not_put_anywhere", async () => {

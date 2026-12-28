@@ -2566,6 +2566,7 @@ export const STRINGS = {
   "dictation.settings.language": "Dictation language",
   "dictation.settings.language.why": "Only the languages macOS recognises on this Mac. Add one in System Settings, Keyboard, Dictation.",
   "dictation.settings.own": "This Mac's language",
+  "dictation.settings.absent": "{language} (not on this Mac)",
   "dictation.settings.elsewhere":
     "{n, plural, one {One more language is} other {# more languages are}} left out, because macOS would send the sound to Apple.",
   "pane.mouse.keep": "Keep the mouse from programs here",

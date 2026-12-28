@@ -188,6 +188,10 @@ const SECTIONS: &[Section] = &[
                 "agent.mode",
                 "a chord that changes what an agent may do must be one you chose in the window",
             ),
+            (
+                "dictation.toggle",
+                "a chord that opens the microphone must be one you chose in the window",
+            ),
         ],
     },
     Section {

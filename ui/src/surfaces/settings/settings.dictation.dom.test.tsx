@@ -44,3 +44,10 @@ it("a_language_that_is_no_language_is_drawn_as_it_was_written", () => {
   render(<Dictation />);
   expect(screen.getByRole("combobox").textContent).toContain("not a tag");
 });
+
+it("a_language_from_the_file_that_this_mac_does_not_have_is_drawn_as_that", async () => {
+  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, dictation: true, dictationLanguage: "af-ZA" } });
+  render(<Dictation />);
+  expect(await screen.findByText(/One more language is left out/)).toBeTruthy();
+  expect(screen.getByRole("combobox").textContent).toContain("(not on this Mac)");
+});

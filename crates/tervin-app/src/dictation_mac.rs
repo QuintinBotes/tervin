@@ -3,8 +3,10 @@
 //! Declared by hand and not taken from `objc2-speech` and `objc2-avf-audio`, for the reason
 //! `macos::touch_id` gives: neither is in the lock file, and what is used fits on one page. The
 //! frameworks are loaded at the first use, so a Tervin nobody dictates to never has them in it.
+//! What may throw is in `dictation_ears.m`, which says why.
 
-use std::panic::AssertUnwindSafe;
+use std::ffi::{c_char, c_void, CStr};
+use std::ptr::NonNull;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +17,8 @@ use objc2::runtime::{Bool, NSObject};
 use objc2::{extern_class, extern_methods, AnyThread};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSLocale, NSSet, NSString};
 
+use parking_lot::Mutex;
+
 use super::{closest, Hear, Language, Microphone, News};
 
 /// How long macOS's question may stand. Each is a person reading a dialog.
@@ -23,9 +27,6 @@ const ANSWER: Duration = Duration::from_secs(120);
 /// `AVMediaTypeAudio`.
 const AUDIO: &str = "soun";
 
-/// The recogniser's own unit: about a twentieth of a second of sound at 48 kHz.
-const FRAMES: u32 = 2048;
-
 extern_class!(
     #[unsafe(super(NSObject))]
     struct SFSpeechRecognizer;
@@ -33,10 +34,6 @@ extern_class!(
 extern_class!(
     #[unsafe(super(NSObject))]
     struct SFSpeechAudioBufferRecognitionRequest;
-);
-extern_class!(
-    #[unsafe(super(NSObject))]
-    struct SFSpeechRecognitionTask;
 );
 extern_class!(
     #[unsafe(super(NSObject))]
@@ -50,25 +47,21 @@ extern_class!(
     #[unsafe(super(NSObject))]
     struct AVCaptureDevice;
 );
-extern_class!(
-    #[unsafe(super(NSObject))]
-    struct AVAudioEngine;
-);
-extern_class!(
-    #[unsafe(super(NSObject))]
-    struct AVAudioNode;
-);
-extern_class!(
-    #[unsafe(super(NSObject))]
-    struct AVAudioFormat;
-);
-extern_class!(
-    #[unsafe(super(NSObject))]
-    struct AVAudioPCMBuffer;
-);
 
 type OnResult = DynBlock<dyn Fn(*mut SFSpeechRecognitionResult, *mut NSError)>;
-type OnSound = DynBlock<dyn Fn(*mut AVAudioPCMBuffer, *mut NSObject)>;
+
+extern "C-unwind" {
+    fn tervin_dictation_open(
+        recogniser: &SFSpeechRecognizer,
+        request: &SFSpeechAudioBufferRecognitionRequest,
+        heard: &OnResult,
+        why: *mut c_char,
+        room: usize,
+    ) -> *mut c_void;
+    fn tervin_dictation_shut(ears: *mut c_void, cancel: bool);
+    fn tervin_dictation_running(ears: *mut c_void) -> bool;
+    fn tervin_dictation_free(ears: *mut c_void);
+}
 
 impl SFSpeechRecognizer {
     extern_methods!(
@@ -90,14 +83,6 @@ impl SFSpeechRecognizer {
 
         #[unsafe(method(supportsOnDeviceRecognition))]
         fn supports_on_device(&self) -> bool;
-
-        #[unsafe(method(recognitionTaskWithRequest:resultHandler:))]
-        #[unsafe(method_family = none)]
-        fn start(
-            &self,
-            request: &SFSpeechAudioBufferRecognitionRequest,
-            on_result: &OnResult,
-        ) -> Retained<SFSpeechRecognitionTask>;
     );
 }
 
@@ -115,19 +100,6 @@ impl SFSpeechAudioBufferRecognitionRequest {
 
         #[unsafe(method(setShouldReportPartialResults:))]
         fn set_partial(&self, on: bool);
-
-        #[unsafe(method(appendAudioPCMBuffer:))]
-        fn append(&self, sound: &AVAudioPCMBuffer);
-
-        #[unsafe(method(endAudio))]
-        fn end_audio(&self);
-    );
-}
-
-impl SFSpeechRecognitionTask {
-    extern_methods!(
-        #[unsafe(method(cancel))]
-        fn cancel(&self);
     );
 }
 
@@ -162,52 +134,6 @@ impl AVCaptureDevice {
     );
 }
 
-impl AVAudioEngine {
-    extern_methods!(
-        #[unsafe(method(new))]
-        #[unsafe(method_family = new)]
-        fn new() -> Retained<Self>;
-
-        #[unsafe(method(inputNode))]
-        fn input(&self) -> Retained<AVAudioNode>;
-
-        #[unsafe(method(prepare))]
-        fn prepare(&self);
-
-        #[unsafe(method(startAndReturnError:_))]
-        fn start(&self) -> Result<(), Retained<NSError>>;
-
-        #[unsafe(method(isRunning))]
-        fn is_running(&self) -> bool;
-
-        #[unsafe(method(stop))]
-        fn stop(&self);
-    );
-}
-
-impl AVAudioNode {
-    extern_methods!(
-        #[unsafe(method(outputFormatForBus:))]
-        fn format(&self, bus: usize) -> Retained<AVAudioFormat>;
-
-        #[unsafe(method(installTapOnBus:bufferSize:format:block:))]
-        fn tap(&self, bus: usize, frames: u32, format: &AVAudioFormat, on_sound: &OnSound);
-
-        #[unsafe(method(removeTapOnBus:))]
-        fn untap(&self, bus: usize);
-    );
-}
-
-impl AVAudioFormat {
-    extern_methods!(
-        #[unsafe(method(sampleRate))]
-        fn rate(&self) -> f64;
-
-        #[unsafe(method(channelCount))]
-        fn channels(&self) -> u32;
-    );
-}
-
 fn load() -> Result<(), String> {
     for name in ["Speech", "AVFoundation", "AVFAudio"] {
         let path = format!("/System/Library/Frameworks/{name}.framework");
@@ -221,16 +147,6 @@ fn load() -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// AppKit's own word for a mistake is an exception, which would take every terminal with it.
-fn caught<R>(run: impl FnOnce() -> R) -> Result<R, String> {
-    // The pool too: these threads are not AppKit's, so nothing else empties one.
-    let run = || autoreleasepool(|_| run());
-    objc2::exception::catch(AssertUnwindSafe(run)).map_err(|exception| {
-        let why = exception.map_or_else(|| "no reason".to_string(), |e| e.to_string());
-        format!("macOS refused to start listening: {why}")
-    })
 }
 
 /// Why macOS would not ask on Tervin's behalf, or would end this process for asking.
@@ -257,7 +173,7 @@ fn not_ours_to_ask() -> Option<String> {
 
 const SETTINGS: &str = "System Settings, Privacy & Security";
 
-fn permitted() -> Result<(), String> {
+fn permitted(wanted: &dyn Fn() -> bool) -> Result<(), String> {
     let (tell, told) = mpsc::channel();
     // 0 is "never asked" in both, and 3 is yes.
     if SFSpeechRecognizer::authorization_status() == 0 {
@@ -272,6 +188,10 @@ fn permitted() -> Result<(), String> {
         return Err(format!(
             "macOS does not let Tervin recognise speech. Allow it in {SETTINGS}, Speech Recognition."
         ));
+    }
+    // Taken back during the first question, so there is no second.
+    if !wanted() {
+        return Err("Dictation was stopped before the microphone opened.".into());
     }
     let audio = NSString::from_str(AUDIO);
     if AVCaptureDevice::authorization_status(&audio) == 0 {
@@ -305,7 +225,7 @@ fn recogniser(tag: &str) -> Option<Retained<SFSpeechRecognizer>> {
 
 pub fn languages() -> Result<Vec<Language>, String> {
     load()?;
-    caught(|| {
+    Ok(autoreleasepool(|_| {
         known()
             .into_iter()
             .map(|tag| Language {
@@ -313,7 +233,7 @@ pub fn languages() -> Result<Vec<Language>, String> {
                 tag,
             })
             .collect()
-    })
+    }))
 }
 
 /// The Mac's languages, in the order the person put them.
@@ -322,7 +242,8 @@ fn preferred() -> Vec<String> {
     listed.iter().map(|tag| tag.to_string()).collect()
 }
 
-pub fn open(
+/// Ask macOS everything there is to ask, and answer with a microphone that is not open yet.
+pub fn prepare(
     language: &str,
     wanted: &dyn Fn() -> bool,
     hear: Hear,
@@ -331,10 +252,24 @@ pub fn open(
         return Err(why);
     }
     load()?;
-    caught(|| listen(language, wanted, hear))?
+    // These threads are not AppKit's, so nothing else empties what the calls below leave.
+    autoreleasepool(|_| ready(language, wanted, hear))
 }
 
-fn listen(
+fn on_this_mac(tag: &str) -> Result<Retained<SFSpeechRecognizer>, String> {
+    let recogniser = recogniser(tag)
+        .ok_or_else(|| format!("macOS would not start speech recognition for {tag}."))?;
+    if !recogniser.supports_on_device() {
+        return Err(format!(
+            "macOS cannot recognise {tag} on this Mac and would send the sound to Apple, so the microphone was \
+             not opened. Choose another language in Settings, Dictation, or add this one in System Settings, \
+             Keyboard, Dictation, and try again once macOS has downloaded it."
+        ));
+    }
+    Ok(recogniser)
+}
+
+fn ready(
     language: &str,
     wanted: &dyn Fn() -> bool,
     hear: Hear,
@@ -348,38 +283,109 @@ fn listen(
     let tag = closest(&asked, own, &known()).ok_or_else(|| {
         format!("macOS has no speech recognition for {asked}. Choose another language in Settings, Dictation.")
     })?;
-    let recogniser = recogniser(&tag)
-        .ok_or_else(|| format!("macOS would not start speech recognition for {tag}."))?;
-    if !recogniser.supports_on_device() {
-        return Err(format!(
-            "macOS cannot recognise {tag} on this Mac and would send the sound to Apple, so the microphone was \
-             not opened. Choose another language in Settings, Dictation, or add this one in System Settings, \
-             Keyboard, Dictation, and try again once macOS has downloaded it."
-        ));
-    }
-    permitted()?;
+    let recogniser = on_this_mac(&tag)?;
+    permitted(wanted)?;
     if !recogniser.is_available() {
         return Err("macOS says speech recognition is not available now. Try again later.".into());
     }
+    let ears = Ears {
+        recogniser,
+        tag: tag.clone(),
+        hear,
+        at: Mutex::new(At::Ready),
+    };
+    Ok((Arc::new(ears), tag))
+}
 
-    let request = SFSpeechAudioBufferRecognitionRequest::new();
-    request.set_partial(true);
-    request.set_on_device_only(true);
-    // Read back, because the whole promise is this one flag.
-    if !request.on_device_only() {
-        return Err(
-            "macOS did not agree to keep the sound on this Mac, so the microphone was not opened."
-                .into(),
-        );
+/// Where one microphone is. It only ever goes down this list.
+enum At {
+    Ready,
+    Open(NonNull<c_void>),
+    /// Closed, with the recogniser on its last words.
+    Finishing(NonNull<c_void>),
+    Closed,
+}
+
+/// Every step is taken with `at` held, so a close and an open that cross end closed, and nothing of
+/// the engine's is asked twice or from two threads.
+struct Ears {
+    recogniser: Retained<SFSpeechRecognizer>,
+    tag: String,
+    hear: Hear,
+    at: Mutex<At>,
+}
+
+// SAFETY: the recogniser is only messaged, and only with `at` held; so are the pointers in it.
+unsafe impl Send for Ears {}
+// SAFETY: as above.
+unsafe impl Sync for Ears {}
+
+impl Microphone for Ears {
+    fn open(&self) -> Result<(), String> {
+        let mut at = self.at.lock();
+        if !matches!(*at, At::Ready) {
+            return Err("Dictation was stopped before the microphone opened.".into());
+        }
+        autoreleasepool(|_| {
+            // Again, now that the questions are answered: that can have taken minutes.
+            on_this_mac(&self.tag)?;
+            let request = SFSpeechAudioBufferRecognitionRequest::new();
+            request.set_partial(true);
+            request.set_on_device_only(true);
+            // Read back, because the whole promise is this one flag.
+            if !request.on_device_only() {
+                return Err("macOS did not agree to keep the sound on this Mac, so the microphone was not opened.".into());
+            }
+            *at = At::Open(start(&self.recogniser, &request, self.hear.clone())?);
+            Ok(())
+        })
     }
 
-    let engine = AVAudioEngine::new();
-    let input = engine.input();
-    let format = input.format(0);
-    if format.rate() <= 0.0 || format.channels() == 0 {
-        return Err("macOS found no microphone on this Mac.".into());
+    fn is_open(&self) -> bool {
+        match *self.at.lock() {
+            // SAFETY: `at` holds the one reference, until it is freed below.
+            At::Open(ears) => unsafe { tervin_dictation_running(ears.as_ptr()) },
+            _ => false,
+        }
     }
 
+    fn finish(&self) {
+        let mut at = self.at.lock();
+        *at = match *at {
+            At::Open(ears) => {
+                // SAFETY: as in `is_open`.
+                unsafe { tervin_dictation_shut(ears.as_ptr(), false) };
+                At::Finishing(ears)
+            }
+            At::Finishing(ears) => At::Finishing(ears),
+            At::Ready | At::Closed => At::Closed,
+        };
+    }
+
+    fn close(&self) {
+        let mut at = self.at.lock();
+        if let At::Open(ears) | At::Finishing(ears) = *at {
+            // SAFETY: as in `is_open`, and `Closed` is written before anyone can ask again.
+            unsafe {
+                tervin_dictation_shut(ears.as_ptr(), true);
+                tervin_dictation_free(ears.as_ptr());
+            }
+        }
+        *at = At::Closed;
+    }
+}
+
+impl Drop for Ears {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn start(
+    recogniser: &SFSpeechRecognizer,
+    request: &SFSpeechAudioBufferRecognitionRequest,
+    hear: Hear,
+) -> Result<NonNull<c_void>, String> {
     let on_result = RcBlock::new(
         move |result: *mut SFSpeechRecognitionResult, error: *mut NSError| {
             // SAFETY: each is nil or an object macOS keeps for the length of this call.
@@ -395,82 +401,14 @@ fn listen(
             }
         },
     );
-    let into = request.clone();
-    let on_sound = RcBlock::new(move |sound: *mut AVAudioPCMBuffer, _: *mut NSObject| {
-        // SAFETY: as above.
-        if let Some(sound) = unsafe { sound.as_ref() } {
-            into.append(sound);
-        }
-    });
-
-    // The last look before it opens: the questions above can stand for minutes.
-    if !wanted() {
-        return Err("Dictation was stopped before the microphone opened.".into());
-    }
-    let task = recogniser.start(&request, &on_result);
-    input.tap(0, FRAMES, &format, &on_sound);
-    let open = Open {
-        engine,
-        input,
-        request,
-        task,
-        _recogniser: recogniser,
-    };
-    open.engine.prepare();
-    // An error here drops `open`, which closes what was started.
-    open.engine.start().map_err(|e| {
-        format!(
-            "macOS did not open the microphone: {}",
-            e.localizedDescription()
-        )
-    })?;
-    Ok((Arc::new(open), tag))
-}
-
-struct Open {
-    engine: Retained<AVAudioEngine>,
-    input: Retained<AVAudioNode>,
-    request: Retained<SFSpeechAudioBufferRecognitionRequest>,
-    task: Retained<SFSpeechRecognitionTask>,
-    /// A task ends when its recogniser is let go of.
-    _recogniser: Retained<SFSpeechRecognizer>,
-}
-
-// SAFETY: Apple's sample hands sound to the request on the audio thread while the main thread stops
-// the engine and ends the request, so these are used from more than one thread by design. Nothing
-// here reads or writes a field after it is made: every use is a message to the object.
-unsafe impl Send for Open {}
-// SAFETY: as above.
-unsafe impl Sync for Open {}
-
-impl Open {
-    fn shut(&self) {
-        let _ = caught(|| {
-            self.engine.stop();
-            self.input.untap(0);
-            self.request.end_audio();
-        });
-    }
-}
-
-impl Microphone for Open {
-    fn is_open(&self) -> bool {
-        self.engine.is_running()
-    }
-
-    fn finish(&self) {
-        self.shut();
-    }
-
-    fn close(&self) {
-        self.shut();
-        let _ = caught(|| self.task.cancel());
-    }
-}
-
-impl Drop for Open {
-    fn drop(&mut self) {
-        self.close();
+    let mut why = [0 as c_char; 512];
+    // SAFETY: the objects outlive the call, which keeps its own references to what it needs after,
+    // and `why` is ended with a NUL within its length.
+    unsafe {
+        let ears =
+            tervin_dictation_open(recogniser, request, &on_result, why.as_mut_ptr(), why.len());
+        NonNull::new(ears)
+            .ok_or_else(|| CStr::from_ptr(why.as_ptr()).to_string_lossy().into_owned())
     }
 }
 
@@ -478,108 +416,62 @@ impl Drop for Open {
 mod tests {
     use super::*;
     use objc2::runtime::AnyClass;
-    use objc2::{sel, ClassType};
+    use objc2::{msg_send, sel, ClassType};
 
     /// Read out of the runtime's tables. Nothing is called, so no question can appear and no
     /// microphone can open.
     #[test]
     fn macos_has_every_method_this_file_names() {
         load().unwrap();
-        let on_instances: &[(&AnyClass, &[objc2::runtime::Sel])] = &[
-            (
-                SFSpeechRecognizer::class(),
-                &[
-                    sel!(initWithLocale:),
-                    sel!(isAvailable),
-                    sel!(supportsOnDeviceRecognition),
-                    sel!(recognitionTaskWithRequest:resultHandler:),
-                ],
-            ),
-            (
-                SFSpeechAudioBufferRecognitionRequest::class(),
-                &[
-                    sel!(setRequiresOnDeviceRecognition:),
-                    sel!(requiresOnDeviceRecognition),
-                    sel!(setShouldReportPartialResults:),
-                    sel!(appendAudioPCMBuffer:),
-                    sel!(endAudio),
-                ],
-            ),
-            (SFSpeechRecognitionTask::class(), &[sel!(cancel)]),
-            (
-                SFSpeechRecognitionResult::class(),
-                &[
-                    sel!(bestTranscription),
-                    sel!(isFinal),
-                    sel!(speechRecognitionMetadata),
-                ],
-            ),
-            (SFTranscription::class(), &[sel!(formattedString)]),
-            (
-                AVAudioEngine::class(),
-                &[
-                    sel!(inputNode),
-                    sel!(prepare),
-                    sel!(startAndReturnError:),
-                    sel!(isRunning),
-                    sel!(stop),
-                ],
-            ),
-            (
-                AVAudioNode::class(),
-                &[
-                    sel!(outputFormatForBus:),
-                    sel!(installTapOnBus:bufferSize:format:block:),
-                    sel!(removeTapOnBus:),
-                ],
-            ),
-            (
-                AVAudioFormat::class(),
-                &[sel!(sampleRate), sel!(channelCount)],
-            ),
+        let recogniser = SFSpeechRecognizer::class();
+        let request = SFSpeechAudioBufferRecognitionRequest::class();
+        let result = SFSpeechRecognitionResult::class();
+        let on_instances: &[(&AnyClass, objc2::runtime::Sel)] = &[
+            (recogniser, sel!(initWithLocale:)),
+            (recogniser, sel!(isAvailable)),
+            (request, sel!(setShouldReportPartialResults:)),
+            (result, sel!(bestTranscription)),
+            (result, sel!(isFinal)),
+            (result, sel!(speechRecognitionMetadata)),
+            (SFTranscription::class(), sel!(formattedString)),
         ];
-        for (class, methods) in on_instances {
-            for method in *methods {
-                assert!(class.instance_method(*method).is_some(), "{class} {method}");
-            }
+        for (class, method) in on_instances {
+            assert!(class.instance_method(*method).is_some(), "{class} {method}");
         }
+        let device = AVCaptureDevice::class();
         for (class, method) in [
-            (SFSpeechRecognizer::class(), sel!(supportedLocales)),
-            (SFSpeechRecognizer::class(), sel!(authorizationStatus)),
-            (SFSpeechRecognizer::class(), sel!(requestAuthorization:)),
-            (
-                AVCaptureDevice::class(),
-                sel!(authorizationStatusForMediaType:),
-            ),
-            (
-                AVCaptureDevice::class(),
-                sel!(requestAccessForMediaType:completionHandler:),
-            ),
+            (recogniser, sel!(supportedLocales)),
+            (recogniser, sel!(authorizationStatus)),
+            (recogniser, sel!(requestAuthorization:)),
+            (device, sel!(authorizationStatusForMediaType:)),
+            (device, sel!(requestAccessForMediaType:completionHandler:)),
         ] {
             assert!(class.class_method(method).is_some(), "{class} {method}");
         }
-        // The types of the ones whose wrong answer would matter most, held to the runtime's own.
-        let recogniser = SFSpeechRecognizer::class();
+        // The promise is these three, so their types are held to the runtime's own too.
         recogniser
             .verify_sel::<(), Bool>(sel!(supportsOnDeviceRecognition))
             .unwrap();
-        let request = SFSpeechAudioBufferRecognitionRequest::class();
         request
             .verify_sel::<(Bool,), ()>(sel!(setRequiresOnDeviceRecognition:))
             .unwrap();
         request
             .verify_sel::<(), Bool>(sel!(requiresOnDeviceRecognition))
             .unwrap();
-        AVAudioFormat::class()
-            .verify_sel::<(), f64>(sel!(sampleRate))
-            .unwrap();
-        AVAudioFormat::class()
-            .verify_sel::<(), u32>(sel!(channelCount))
-            .unwrap();
-        AVAudioNode::class()
-            .verify_sel::<(usize, u32, *const AVAudioFormat, *const OnSound), ()>(
-                sel!(installTapOnBus:bufferSize:format:block:),
-            )
-            .unwrap();
+    }
+
+    /// The recogniser is an object that has no such method, which is thrown before there is an
+    /// engine, so no microphone is near this.
+    #[test]
+    fn what_a_framework_throws_is_a_reason_and_not_the_end_of_tervin() {
+        let nothing = NSObject::new();
+        // SAFETY: only messaged, and the first message is the one that throws.
+        let (recogniser, request) = unsafe {
+            let object = Retained::as_ptr(&nothing);
+            (&*object.cast(), &*object.cast())
+        };
+        let why = start(recogniser, request, Arc::new(|_| {})).unwrap_err();
+        assert!(why.contains("unrecognized selector"), "{why}");
+        let _: usize = unsafe { msg_send![&*nothing, hash] };
     }
 }
