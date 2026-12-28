@@ -4213,6 +4213,216 @@ export const LINES: LanguageFile["LINES"] = {
     "Aucun niveau ne retire une confirmation de sécurité ni ne change ce qu’un agent a le droit de faire.",
   "settings.chrome.hint":
     "La même disposition et la même typographie sur un autre jeu de couleurs. La zone du terminal reste sombre dans les deux cas, les couleurs d’un programme ne bougent donc pas.",
+  "settings.chrome.systemDeciding": "le système choisit",
+  "triggers.project.hint":
+    "Commités dans le dépôt dans .tervin/triggers.toml et lus de là. Tervin n’écrit pas dans .tervin/, ils sont donc listés ici et se modifient là-bas. Ils s’appliquent déjà à la sortie de ce projet, parce que trouver une correspondance n’exécute rien ; ce qui attend la réponse sur ce répertoire, c’est la commande qu’un déclencheur exécute et le Thread qu’il démarre.",
+  "triggers.editing.hint": "Rien ici n’est en vigueur tant que le jeu n’est pas enregistré.",
+  "triggers.own.hint":
+    "Une expression régulière sur la sortie de chaque volet ouvert, comparée une ligne à la fois. La comparaison elle-même n’exécute rien et n’envoie rien : ce que fait une correspondance se choisit par déclencheur ci-dessous.",
+  "connections.layouts.hint":
+    "Des agencements de volets nommés que vous pouvez rouvrir. Une commande enregistrée est proposée et Return est à vous, sauf si l’agencement vous demande quelque chose : vous voyez alors chaque commande, et Ouvrir les exécute.",
+  "connections.wsl.hint": "Distributions du Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Sessions existantes. S’y attacher réutilise la session au lieu d’en démarrer une nouvelle.",
+  "connections.shells.hint":
+    "Vos shells installés. Tervin les exécute comme shells de connexion, votre invite, vos alias et vos plugins ne sont donc pas touchés.",
+  "connections.saved.hint":
+    "Vos propres noms pour les connexions que vous utilisez. Le nom est à Tervin : il ne change pas ~/.ssh/config, et rien de secret n’est stocké.",
+  "palette.text.hint":
+    "Ce à travers quoi la zone du terminal est lue quand un programme ne nomme aucune couleur.",
+  "palette.ansi.hint":
+    "Les programmes choisissent un emplacement, pas une couleur, ces seize couleurs décident donc de l’aspect de ls, de git et d’un framework d’invite.",
+  "plan.revision": "proposé {at}",
+  "plan.proposedBy.fallback": "L’agent",
+  "plan.save": "Enregistrer dans le fichier",
+  "plan.save.busy": "Enregistrement…",
+  "plan.save.why": "Écrire ceci dans {path}, en remplaçant ce que l’agent a écrit",
+  "plan.save.unchanged": "Rien n’a encore été modifié",
+  "plan.save.done": "Plan enregistré dans {path}.",
+  "plan.save.matches": "Le fichier correspond à ce plan.",
+  "plan.save.notYet": "Ce plan n’est pas encore dans le fichier.",
+  "plan.rendered": "Le lire mis en forme",
+  "plan.rendered.why": "Le lire mis en page, dans la vue markdown de Tervin",
+  "plan.pane": "Le volet où il s’exécute",
+  "plan.pane.why":
+    "Afficher le volet dans lequel travaille ce Thread, et proposer le retour ici. Tervin enregistre le volet par Thread et non par étape, c’est donc le volet de tout le plan plutôt que celui d’une étape.",
+  "plan.takeSteps": "{n, plural, one {Extraire son # étape} other {Extraire ses # étapes}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Transforme le # élément numéroté en étape} other {Transforme les # éléments numérotés en étapes}} que vous pouvez réordonner et ignorer. Ils deviennent votre révision, pas le plan de l’agent.",
+  "plan.backToDocument": "Modifier le document",
+  "plan.backToDocument.why":
+    "Revenir au plan sous forme de document, avec chaque réordonnancement déjà dedans",
+  "plan.onDisk": "Sur le disque à",
+  "plan.document.note":
+    "Un document plutôt qu’une liste d’étapes : rien ici à réordonner ni à ignorer, et le markdown ci-dessous est tel que l’agent l’a écrit.",
+  "plan.document.asWritten": "Tel que l’agent l’a écrit",
+  "plan.document.asStands": "Le plan tel qu’il est",
+  "plan.steps.label": "Étapes",
+  "plan.state.observedSuffix": " · observé",
+  "plan.step.skipped": "ignorée",
+  "plan.step.included": "incluse",
+  "plan.step.skip": "Ignorer",
+  "plan.step.include": "Inclure",
+  "plan.dragHint": "Faites glisser une étape pour réordonner.",
+  "plan.refused.staysOnRecord": "et cela reste dans la trace",
+  "plan.guidance.ended":
+    "Ce Thread est terminé, rien ne peut donc lui être renvoyé. Le plan peut encore être exécuté : modifiez-le ici et démarrez un nouveau Thread.",
+  "plan.guidance.waiting.document":
+    "L’agent attend. Approuvez-le, ou modifiez le plan ci-dessus et renvoyez la révision.",
+  "plan.guidance.waiting.steps":
+    "L’agent attend. Approuvez, révisez les étapes, ou passez la main depuis l’en-tête du Thread.",
+  "plan.guidance.working": "L’agent est passé à autre chose que ce plan et travaille. Rien à approuver.",
+  "plan.guidance.idle.document":
+    "L’agent s’est arrêté et rien ici n’est sous gate. Modifiez le plan ci-dessus et renvoyez la révision comme prompt.",
+  "plan.guidance.idle.steps":
+    "L’agent s’est arrêté et rien ici n’est sous gate. Réviser les étapes les renvoie comme prompt.",
+  "plan.sending": "Envoi…",
+  "plan.approve": "Approuver et continuer",
+  "plan.approve.why": "Dire à l’agent d’aller de l’avant avec ce plan",
+  "plan.approve.notWaiting": "L’agent n’attend pas de décision en ce moment",
+  "plan.sendRevision": "Envoyer le plan révisé",
+  "plan.sendRevision.why": "Renvoyer à l’agent le plan réordonné",
+  "plan.sendRevision.nothingEdited": "Réordonnez, modifiez ou ignorez d’abord une étape",
+  "plan.newThread": "L’exécuter dans un nouveau Thread",
+  "plan.newThread.why":
+    "Mettre ce plan dans la zone de saisie comme prompt d’un nouveau Thread. Rien n’est envoyé tant que vous n’appuyez pas sur Envoyer.",
+  "plan.newThread.done":
+    "Le plan est dans la zone de saisie, qui démarre maintenant un nouveau Thread. Rien n’a encore été envoyé.",
+  "tasks.title": "Commité dans ce dépôt",
+  "tasks.couldNotRead": "N’a pas pu être lu",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Lecture de .tervin/…",
+  "tasks.notice.noPane": "Il n’y a aucun volet où exécuter une séquence.",
+  "tasks.state.runsNothing": "listée, n’exécute rien",
+  "tasks.state.consented": "consentie",
+  "tasks.state.stale": "périmée, octets modifiés",
+  "tasks.state.notEnabled": "listée, non activée",
+  "tasks.notEnabled.stale":
+    "Le .tervin/ de ce projet a changé depuis son activation, rien de ce qu’il contient ne peut donc être démarré tant qu’il n’a pas été relu.",
+  "tasks.notEnabled.unasked":
+    "Le .tervin/ de ce projet n’est pas activé, rien de ce qu’il contient ne peut donc être démarré tant que les lignes de commande n’ont pas été lues.",
+  "tasks.openDirectory": "Ouvrir le répertoire du projet",
+  "tasks.openInWorkflows": "L’ouvrir dans Workflows",
+  "tasks.fillInWorkflows": "Les remplir dans Workflows",
+  "tasks.run": "Exécuter",
+  "tasks.cancel": "Annuler",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {est une clé} other {sont des clés}} sur laquelle cette version n’agit pas",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {est déclaré} other {sont déclarés}} et utilisé par aucune commande",
+  "tasks.unused.adoptedByNothing": ". Lu et listé, et adopté par rien.",
+  "tasks.detail.reading": "Lecture des commandes que cette séquence soumettrait…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {n’a} other {n’ont}} ni valeur ni valeur par défaut déclarée, cette séquence ne peut donc pas être démarrée d’ici.",
+  "tasks.step.notClassified": "non classée",
+  "tasks.run.inFlight": "« {name} » n’est pas terminé.",
+  "tasks.run.unfilled": "Cette séquence a des valeurs sans défaut.",
+  "tasks.run.unread": "Les commandes que cette séquence soumettrait n’ont pas été lues.",
+  "tasks.run.unobserved": "Ce volet ne peut pas déclarer ce qu’une étape a fait.",
+  "tasks.consent.noCommandLine":
+    "Ce fichier ne porte aucune ligne de commande : rien à exécuter, rien à consentir.",
+  "tasks.consent.stale":
+    "Le .tervin/ de ce projet a changé après votre consentement. Lisez les nouvelles lignes et consentez de nouveau : Ouvrir le répertoire du projet, ci-dessus.",
+  "tasks.consent.unasked":
+    "Le .tervin/ de ce projet n’a pas été activé, rien ici ne peut donc être démarré. Ouvrir le répertoire du projet, ci-dessus.",
+  "tasks.consent.notRead":
+    "Les lignes ci-dessus sont celles du fichier. Ce que cette séquence soumettrait n’a pas été lu, Exécuter n’est donc pas proposé.",
+  "tasks.consent.inFlight": "Rien ne sera soumis tant que « {name} » est encore en cours.",
+  "tasks.consent.hole":
+    "Une valeur sans défaut reste dans la commande comme un trou, cette séquence ne peut donc pas être démarrée d’ici.",
+  "tasks.consent.unreadable":
+    "Les lignes que cette séquence soumettrait n’ont pas pu être lues, rien ne peut donc en être démarré. Les lignes ci-dessus sont celles du fichier.",
+  "tasks.consent.reading":
+    "Les commandes sont en cours de lecture. Rien ne peut être démarré avant qu’elles soient à l’écran.",
+  "tasks.consent.unobserved":
+    "Une séquence s’arrête à la première étape qui ne réussit pas, et le volet qui a le focus ne peut pas déclarer ce qu’une étape a fait, rien ne lui est donc soumis.",
+  "tasks.consent.ready":
+    "Ce sont les lignes propres au fichier, trous compris. Chacune est soumise à Tervin Rules, tapée à l’invite du volet qui a le focus et envoyée, et le run s’arrête à la première étape qui ne réussit pas.",
+  "tasks.triggers.reading": "Lecture de vos déclencheurs…",
+  "tasks.triggers.inForce": "{n} en vigueur",
+  "tasks.trigger.fromProject": "de .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Commité dans le .tervin/triggers.toml de ce projet. Tervin lit ce répertoire et n’y écrit jamais, celui-ci n’est donc modifiable ni ici ni dans les Réglages.",
+  "tasks.trigger.neverMatched": "N’a rien trouvé depuis l’ouverture de cette fenêtre",
+  "tasks.trigger.lastMatched": "Dernière correspondance {at}",
+  "tasks.background.count": "{n} dans cette session",
+  "tasks.background.running": "{n} en cours",
+  "tasks.reindex.why": "Remplace l’index que lisent la complétion @path et la recherche de fichiers.",
+  "tasks.reindex.failed": "L’index des fichiers n’a pas pu être reconstruit : {error}",
+  "impact.dependents":
+    "{n, plural, one {# endroit dépend} other {# endroits dépendent}} de {what}, à trois pas au plus.",
+  "impact.dependents.atLeast":
+    "Au moins {n, plural, one {# endroit dépend} other {# endroits dépendent}} de {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# endroit} other {# endroits}} peuvent dépendre de {what}, certains trouvés par une correspondance de nom.",
+  "impact.dependents.none": "Il n’a rien trouvé qui dépende de {what}.",
+  "impact.tests": "{n, plural, one {# test l’exécute} other {# tests l’exécutent}}.",
+  "impact.tests.atLeast": "Au moins {n, plural, one {# test l’exécute} other {# tests l’exécutent}}.",
+  "impact.tests.inferred":
+    "{n, plural, one {# test} other {# tests}} peuvent l’exécuter, certains trouvés par une correspondance de nom.",
+  "impact.tests.none": "Il n’a trouvé aucun test qui l’exécute.",
+  "impact.what.file": "ce fichier",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} et {n} de plus",
+  "impact.read.none_seen": "Proofmesh, à la lecture du commit {commit} :",
+  "impact.read.other_file":
+    "Proofmesh, à la lecture du commit {commit}, a lu une autre version de ce fichier que celle en cours de modification :",
+  "impact.read.not_compared":
+    "Proofmesh, à la lecture du commit {commit} ; Tervin n’a pas pu dire s’il a lu ce fichier tel qu’il est en cours de modification :",
+  "impact.list.dependents": "En dépend",
+  "thread.event.claim": "contrôle Proofmesh de l’agent : {verdict}",
+  "recipe.read": "Lire la recette",
+  "recipe.reading": "Lecture de la recette depuis votre Proofmesh…",
+  "recipe.lead":
+    "L’agent a préparé ceci pour que Proofmesh l’exécute une fois, sur une copie des fichiers de l’instantané. Approuver engage le tout :",
+  "recipe.expires": "Proofmesh la garde jusqu’à {at}.",
+  "recipe.state": "Proofmesh dit que cette recette est {state}, elle ne peut donc pas être approuvée ici.",
+  "recipe.run": "Approuver et exécuter",
+  "recipe.running": "Approbation et exécution…",
+  "recipe.asYou":
+    "Les deux commandes sont les vôtres : Tervin Rules est interrogé sur chacune, et chacune est une ligne à vous dans le Ledger.",
+  "recipe.unsandboxed":
+    "Tervin l’exécute sans conteneur : Proofmesh ne limite alors que sa durée et sa sortie. La commande s’exécute comme un processus ordinaire sur ce Mac, avec vos fichiers et votre réseau, quoi qu’en dise la liaison.",
+  "review.deletion.used":
+    "Proofmesh, à la lecture du commit {commit} : {n, plural, one {# endroit utilise} other {# endroits utilisent}} {name}, que ceci supprime :",
+  "review.deletion.used_unnamed":
+    "Proofmesh, à la lecture du commit {commit} : quelque chose utilise {name}, que ceci supprime, sans nommer d’endroit : {why}",
+  "review.deletion.unused":
+    "Proofmesh, à la lecture du commit {commit} : rien qu’il puisse voir n’utilise {name}, que ceci supprime.",
+  "review.deletion.unknown":
+    "Proofmesh, à la lecture du commit {commit}, n’a pas pu dire si quelque chose utilise {name}, que ceci supprime.",
+  "impact.list.tests": "Tests qui l’exécutent",
+  "impact.list.more": "et {n} de plus",
+  "impact.list.inferred": "(par une correspondance de nom)",
+  "impact.list.limits": "Ce qu’il dit ne pas pouvoir voir",
+  "impact.mainCheckout":
+    "Proofmesh lit la copie principale du projet, jamais le worktree propre à un agent, et peut avoir lu des changements que personne n’a commités ; seul ce fichier a été comparé. Il ne change rien à ce que Tervin Rules décide.",
+  "unknot.map": "selon unknot {version} à {commit}",
+  "unknot.noCommit": "commit inconnu",
+  "unknot.stale": "périmée : carte à {mapped}, HEAD à {head} ; `unknot map` la rafraîchit",
+  "unknot.reaches": "Atteint, selon la carte d’Unknot",
+  "unknot.reading": "lecture de la carte d’Unknot",
+  "unknot.outside": "La carte d’Unknot n’a aucun nœud à ce chemin.",
+  "unknot.importer": "importé par {id}",
+  "unknot.importers": "importé par {n} modules",
+  "unknot.hub": "rang de hub {rank} sur les {listed} premiers par degré entrant {edge_type}",
+  "unknot.cut": "{n} affichés, coupé par le plafond d’Unknot",
+  "unknot.confidence": "confiance {value}",
+  "unknot.mcp":
+    "à l’intérieur d’un run Unknot, les serveurs MCP hors de mcp.allowed_servers d’Unknot sont refusés par les hooks d’Unknot",
+  "unknot.verdict":
+    "L’approbation des changements d’Unknot est séparée : `unknot approve {slice} --role <role> --as <you>` dans un volet où vous tapez ; cette tranche est {state} selon unknot",
+  "unknot.override": "Approuver malgré Unknot",
+  "unknot.bundle.ledger": "La première lecture inscrit le rapport d’Unknot dans le Ledger.",
+  "unknot.bundle.read": "Lire le dossier de preuve d’Unknot",
+  "unknot.bundle.title": "Dossier de preuve d’Unknot",
+  "unknot.bundle.broker": "vérifié par le courtier d’Unknot",
+  "unknot.bundle.human": "humain",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Architecture, selon Unknot",
+  "unknot.hubs": "Hubs par degré entrant {type}",
 };
 
 export const READ: LanguageFile["READ"] = {};
