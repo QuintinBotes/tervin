@@ -454,6 +454,56 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "SCF-task azonosítója",
   "scf.start.press": "Küldés és indítás az SCF-ben",
   "scf.start.close": "Bezárás",
+  "move.row": "Áthelyezés másik gépre…",
+  "move.off.agent":
+    "Csak Claude Code agent helyezhető át, mert a Tervin semelyik másik agent beszélgetését nem ismeri",
+  "move.off.working": "Az agentje dolgozik. Akkor helyezd át, amikor nyugalomban van",
+  "move.off.waiting": "Az agentje a válaszodra vár. Válaszolj neki, mielőtt áthelyezed",
+  "move.title": "A(z) {key} agentjének áthelyezése másik gépre",
+  "move.what":
+    "Itt leáll, és ott folytatódik, a beszélgetésével és a nem commitolt munkájával együtt. Vagy minden átmegy, vagy semmi.",
+  "move.noHosts": "Az ssh-beállításaid egyetlen gépet sem neveznek meg.",
+  "move.machine": "Gép",
+  "move.machine.pick": "Válassz gépet",
+  "move.machines": "Gazdagépek az ssh configodban",
+  "move.repo": "A projekt mappája itt: {host}",
+  "move.asks": "Az Ellenőrzés megkérdezi tőle, mije van: {host}. Ezt a mappát közli vele, és semmi mást.",
+  "move.asking": "Lekérdezés, hogy mije van: {host}…",
+  "move.check": "Ellenőrzés",
+  "move.notStopped":
+    "Ott a Tervin nem tudja leállítani a parancsait, és téged sem tud megkérdezni róluk. Az agent saját kérdései a paneljében fognak várni.",
+  "move.host": "A gép és a kulcsa",
+  "move.goes": "Mi megy át, és hova",
+  "move.goes.commits": "{n, plural, one {# commit} other {# commit}} nincs meg itt: {host}.",
+  "move.changed": "{n, plural, one {Egy módosított fájl, elküldve} other {# módosított fájl, elküldve}}",
+  "move.new": "{n, plural, one {Egy új fájl, elküldve} other {# új fájl, elküldve}}",
+  "move.removed": "{n, plural, one {Egy törölt fájl, ott is törölve} other {# törölt fájl, ott is törölve}}",
+  "move.talk": "A beszélgetés",
+  "move.talk.size": "Összesen {size}, és mellette {n, plural, one {# fájl} other {# fájl}}.",
+  "move.talk.secret": "Mindent tartalmaz, amit az agent itt elolvasott vagy kiírt, az esetleges titkokat is.",
+  "move.ignored":
+    "{n, plural, one {Egy figyelmen kívül hagyott fájl, nem küldjük el} other {# figyelmen kívül hagyott fájl, nem küldjük el}}",
+  "move.stays": "Mi marad még itt",
+  "move.checks": "Megtalálva itt: {host}",
+  "move.misses": "Mije nem lesz ott",
+  "move.command": "A parancs ott",
+  "move.message": "Az első üzenet, amit ott kap",
+  "move.left":
+    "Itt maradt egy be nem fejezett áthelyezésből: {host}. Az Áthelyezés először törli, ha azóta semmi nem változott benne",
+  "move.byHand":
+    "Az itteni példány megmarad, Moved jelölést kap, és a Tervin nem indítja el újra. A claude --resume kézi futtatása nincs megakadályozva: akkor mindkét helyen futna.",
+  "move.press": "Áthelyezés ide: {host}",
+  "move.cancel": "Mégse",
+  "move.close": "Bezárás",
+  "move.step.looking": "Mindkét oldal újbóli megnézése…",
+  "move.step.stopping": "Leállítás itt…",
+  "move.step.packing": "Csomagolás…",
+  "move.step.sending": "Küldés…",
+  "move.step.checking": "Ellenőrzés ott…",
+  "move.step.starting": "Indítás ott…",
+  "move.giveUp": "Folytatás mégis itt",
+  "move.giveUp.why":
+    "Az Újracsatlakozás megkérdezi a gépet, és eldönti a kérdést. Az itteni folytatás senkit nem kérdez meg. Ha ott fut, akkor kétszer fog futni.",
   "scf.card": "SCF-futás {id} itt: {server}, kérve: {at}. Az SCF-é, nem ennek a Tasknak az állapota.",
   "scf.card.unseen": "Az SCF indítást kapott ekkor: {at}, és a válaszát a Tervin nem látta.",
   "scf.steer": "Ez a futás az SCF-é. Az SCF-ben irányítsd.",
@@ -698,6 +748,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Értem",
   "menu.keyboard.title": "Megnyitja a billentyűreferenciát: minden kötést, ahogy most be van állítva.",
   "menu.log": "Hibakeresési napló",
+  "menu.log.title":
+    "Megnyitja a Diagnosztikát: azokat a sorokat, amelyeket ez az ablak a memóriában tartott. Maguk az események a lemezen vannak.",
   "menu.docs": "Dokumentáció",
   "menu.releases": "Kiadási megjegyzések",
   "menu.issues": "Hiba bejelentése",
@@ -1981,6 +2033,47 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "levágva: az oldal hosszabb, mint amennyit a Tervin csatol",
   "webpage.text": "Az oldal szövege",
   "webpage.close": "Bezárás",
+  "keptSignIns.palette": "Weboldal megnyitása bejelentkezve maradással",
+  "keptSignIns.palette.ask":
+    "Írd be egy webhely https-címét. A Return abban az ablakban nyitja meg, amelyik megőrzi a bejelentkezéseidet: a Tervin egyetlen agentnek sem engedi, hogy megnyissa, olvassa vagy vezérelje.",
+  "keptSignIns.label": "Megőrizzük a bejelentkezéseidet?",
+  "keptSignIns.problem": "A bejelentkezéseket megőrző ablak nem nyílt meg",
+  "keptSignIns.what":
+    "Mi marad meg: a lejárati dátummal rendelkező sütik és az, amit a webhelyek az oldalon tárolnak. Az a webhely, amelyik másképp őrzi a bejelentkezését, minden alkalommal újra megkérdez.",
+  "keptSignIns.where":
+    "Hol: egyetlen titkosított fájlban ezen a Macen, amelynek a kulcsa a Keychainedben van. Semmit nem veszünk át a Safariból vagy más böngészőből.",
+  "keptSignIns.agents":
+    "Az agentek nem használhatják ezt az ablakot, és a Tervin nem közli velük, hogy létezik.",
+  "keptSignIns.programs":
+    "Az agent is a te nevedben futó program. Az ilyen programot a kulcstól a macOS saját kérdése tartja távol, ami nem fal: ha egy program a „Tervin browser profile” elemet kéri, és nem most nyitottad meg ezt az ablakot, válaszold azt: Deny.",
+  "keptSignIns.not":
+    "A Google-fiókkal való bejelentkezés itt nem működik, és a passkeyek, a felugró ablakok és a letöltések sem. 30 nap használat nélkül a Tervin törli, ami megmaradt.",
+  "keptSignIns.make": "Profil létrehozása",
+  "keptSignIns.cancel": "Mégse",
+  "keptSignIns.close": "Bezárás",
+  "keptSignIns.forget": "Minden elfelejtése",
+  "keptSignIns.forget.sure": "Igen, minden elfelejtése",
+  "keptSignIns.settings": "A bejelentkezéseket megőrző ablak",
+  "keptSignIns.settings.hint":
+    "A parancspalettán a „Weboldal megnyitása bejelentkezve maradással” nyitja meg. A sütik és az, amit a webhelyek tárolnak, egyetlen titkosított fájlban vannak, amelynek a kulcsa a Keychainedben van. Az agentek nem használhatják az ablakot.",
+  "keptSignIns.settings.kept": "Ezen a Macen megőrizve",
+  "keptSignIns.settings.none": "Semmi nincs megőrizve.",
+  "keptSignIns.settings.broken":
+    "A kulcs a Keychainedben van, a fájlja viszont eltűnt, ezért semmi nem nyitható meg.",
+  "keptSignIns.settings.last": "Utolsó használat: {when}. 30 nap használat nélkül törlődik.",
+  "keptSignIns.settings.sites": "Webhelyek, amelyekhez van megőrzött adat: {sites}",
+  "keptSignIns.settings.notYet":
+    "Az ablak nyitva van. A webhelyei akkor jelennek meg a listában, amikor betöltődött benne egy oldal.",
+  "keptSignIns.settings.noSites": "Az ablak nyitva van. Még egyetlen webhelyhez sincs megőrzött adat.",
+  "keptSignIns.settings.closed":
+    "Az, hogy mely webhelyek vannak benne, a titkosított fájlon belül van, ezért csak nyitott ablaknál jelenik meg a lista.",
+  "keptSignIns.settings.sure":
+    "Ez bezárja az ablakot, és kijelentkeztet a benne lévő összes webhelyről. Nem vonható vissza.",
+  "keptSignIns.settings.yes": "Elfelejtés",
+  "keptSignIns.settings.keep": "Megtartás",
+  "settings.nav.browser": "Böngésző",
+  "settings.section.browser":
+    "Hogy egy internetes ablak megőrzi-e a bejelentkezéseidet, és azok elfelejtése.",
   "agentsmd.ask": "Első AGENTS.md kérése",
   "agentsmd.exists":
     "Ennek a projektnek a gyökerében már van AGENTS.md, ezért semmi nem került az üzenetmezőbe.",
