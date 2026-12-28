@@ -46,5 +46,5 @@ export function farShellReason(backendId: string): string | null {
 export const isFarBlock = (block: { host: string }) => block.host.includes(" ");
 
 /** Whether the command that runs in a pane's own shell is an `ssh`, as the host last said. */
-export const reachesHost = (backendId: string | null): boolean =>
+export const shellIsOnHost = (backendId: string | null): boolean =>
   backendId !== null && panes.get(backendId)?.kind === "ssh";

@@ -241,7 +241,7 @@ import { PicturePanel, placePicture, type HeldPicture } from "../terminal/Pictur
 import { handOver } from "../lib/attach";
 import { clipboardImage } from "../lib/images";
 import { useRunsIn } from "../terminal/runsin";
-import { farShellReason, isFarBlock, reachesHost, useFarShell } from "../terminal/farshell";
+import { farShellReason, isFarBlock, shellIsOnHost, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -3856,7 +3856,7 @@ function guessesWanted(paneId: string): boolean {
   const pane = panes[paneId];
   const handles = handlesByPane.get(paneId);
   if (!appearance.guessTyping || !pane || pane.secureInput || !handles || handles.takingBack) return false;
-  return !!pane.remote || reachesHost(handles.backendPaneId);
+  return !!pane.remote || shellIsOnHost(handles.backendPaneId);
 }
 
 /** The suggestion to draw after the cursor, and the line it was made for, or null. */
