@@ -2129,7 +2129,7 @@ export const LINES: LanguageFile["LINES"] = {
   "search.filter.branch": "Haara",
   "search.filter.branch.all": "Mikä tahansa haara",
   "search.filter.branch.hint":
-    "Haara, joka oli uloskuitattuna, kun komento ajettiin. Haarat tulevat tallennetusta, joten sittemmin poistettu on yhä tässä.",
+    "Haara, joka työkopiolla oli, kun komento ajettiin. Haarat tulevat tallennetusta, joten sittemmin poistettu on yhä tässä.",
   "search.filter.agent": "Agentti",
   "search.filter.agent.all": "Mikä tahansa agentti",
   "search.filter.agent.hint":
@@ -2777,7 +2777,7 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.files": "Nämä ovat tiedostoja tällä Macilla. Tämän paneelin kohde: {host}.",
   "host.here.git": "Tämä on Git tällä Macilla. Kohdistetun paneelin kohde: {host}.",
   "host.here.review":
-    "Review lukee tämän Macin työkopiota. Katselmoidaksesi haaran täällä nouda se ensin, kohde {host}.",
+    "Review lukee tämän Macin työkopiota. Katselmoidaksesi haaran täällä hae se ensin, kohde {host}.",
   "hostRead.open.files": "Lue tiedostot, kohde {host}",
   "hostRead.open.git": "Lue Git, kohde {host}",
   "hostRead.open.review": "Näytä muutokset, kohde {host}",
@@ -2874,7 +2874,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.runs": "Ajetaan siellä",
   "keptShell.script": "Joka lukee",
   "keptShell.attach": "Sitten ja jokaisella Yhdistä uudelleen -kerralla",
-  "keptShell.agree": "Painamalla Avaa hyväksyt, että tämä laitetaan paikalleen, kohde {host}.",
+  "keptShell.agree": "Painamalla Avaa hyväksyt, että tämä viedään kohteeseen {host}.",
   "keptShell.press": "Avaa, kohde {host}",
   "keptShell.opening": "Avataan…",
   "keptShell.connected": "yhteydessä",
@@ -3387,12 +3387,12 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.field.scrollbackLinesPerPane": "Scrollback-rivejä paneelia kohti",
   "settings.field.settings": "Asetukset",
   "template.newBranch": "Uuden haaran nimi. Sitä ei saa vielä olla olemassa.",
-  "template.base": "Haara, josta aloitetaan. Tyhjä tarkoittaa nyt uloskuitattua committia.",
+  "template.base": "Haara, josta aloitetaan. Tyhjä tarkoittaa työkopioon nyt haettua committia.",
   "template.pickFolder": "Valitse kansio…",
   "template.worktree.makes": "Avaa tekee Git-worktreen polkuun",
   "template.worktree.on": "uudelle haaralle",
   "template.worktree.from": "lähtökohtana",
-  "template.worktree.head": "nyt uloskuitattu commit",
+  "template.worktree.head": "työkopioon nyt haettu commit",
   "template.worktree.stays": "Tervin ei koskaan poista sitä.",
   "template.worktree.leftUnopened":
     "Worktree polussa {path} tehtiin ja on yhä olemassa. Siinä ei avattu mitään eikä ajettu yhtään komentoa, koska sen katselmointi suljettiin tai projekti vaihtui ensin.",
@@ -4391,7 +4391,7 @@ export const LINES: LanguageFile["LINES"] = {
   "impact.list.inferred": "(nimen perusteella)",
   "impact.list.limits": "Mitä se sanoo, ettei voi nähdä",
   "impact.mainCheckout":
-    "Proofmesh lukee projektin pääuloskuittausta, ei koskaan agentin omaa worktreetä, ja on voinut lukea muutoksia, joita kukaan ei ole commitoinut; vain tätä tiedostoa verrattiin. Se ei muuta mitään, mitä Tervin Rules päättää.",
+    "Proofmesh lukee projektin päätyökopiota, ei koskaan agentin omaa worktreetä, ja on voinut lukea muutoksia, joita kukaan ei ole commitoinut; vain tätä tiedostoa verrattiin. Se ei muuta mitään, mitä Tervin Rules päättää.",
   "unknot.map": "unknot {version} mukaan commitissa {commit}",
   "unknot.noCommit": "tuntematon commit",
   "unknot.stale":
@@ -4752,7 +4752,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.change.none":
     "Tällä Taskilla ei ole työkopiota, joten sen omaa muutosta ei ole näytettäväksi. Alla oleva diff on toisesta muutosjoukosta.",
   "verdict.on_host":
-    "Työ on yhä koneella {host}. Paina Taskin kortilla Nouda haara, lue se tässä ja hyväksy sitten.",
+    "Työ on yhä koneella {host}. Paina Taskin kortilla Hae haara, lue se tässä ja hyväksy sitten.",
   "verdict.gate.observed":
     "Portti havaittiin, ei hyväksytty. Tervin näki jotain, mitä tämän Taskin agentti teki, eikä voinut pysäyttää sitä.",
   "diagnostics.daemon": "Daemon",
@@ -5141,7 +5141,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.waits.about":
     "Boardin katselmointiportit, kukin aikavälillä pyyntöaikansa mukaan. Agentin lupapyyntö ei ole sellainen.",
   "usage.waits.median":
-    "Odotuksen mediaani {wait}, yli {answered} vastatun aikavälillä tehdyistä {requests, plural, one {# porttipyynnöstä} other {# porttipyynnöstä}}.",
+    "Odotuksen mediaani {wait}; vastattuja {answered}, kaikkiaan {requests, plural, one {# porttipyyntö} other {# porttipyyntöä}} aikavälillä.",
   "usage.waits.noMedian":
     "{requests, plural, one {# porttipyyntö} other {# porttipyyntöä}} aikavälillä, yhdelläkään ei vastattua odotusta, joten mediaania ei ole.",
   "usage.waits.none": "Aikavälillä ei pyydetty yhtään porttia.",
@@ -5182,7 +5182,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cycles.about":
     "Jokainen Task ensimmäisestä siirrosta tilaan In progress ensimmäiseen siirtoon tilaan Done, aikavälillä sen mukaan, milloin se ensimmäisen kerran valmistui.",
   "usage.cycles.median":
-    "Mediaani {time} ensimmäisestä aloituksesta ensimmäiseen valmistumiseen, yli {n, plural, one {# Taskin} other {# Taskin}}, jotka valmistuivat ensimmäisen kerran aikavälillä. Palauttaminen ei nollaa kelloa.",
+    "Mediaani {time} ensimmäisestä aloituksesta ensimmäiseen valmistumiseen, laskettu {n, plural, one {# Taskista, joka valmistui} other {# Taskista, jotka valmistuivat}} ensimmäisen kerran aikavälillä. Palauttaminen ei nollaa kelloa.",
   "usage.cycles.none": "Yksikään Task ei valmistunut ensimmäistä kertaa aikavälillä.",
   "usage.cycles.noMedian":
     "{n, plural, one {# Task valmistui} other {# Taskia valmistui}} ensimmäisen kerran aikavälillä, yksikään ei aloittamisen jälkeen, joten mediaania ei ole.",
@@ -6044,7 +6044,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.findInScrollback": "Etsi vierityshistoriasta",
   "searchOverlay.findInTerminal": "Etsi terminaalista",
   "searchOverlay.noPane": "ei paneelia",
-  "searchOverlay.matchCase": "Sama kirjainkoko",
+  "searchOverlay.matchCase": "Huomioi kirjainkoko",
   "searchOverlay.wholeWord": "Koko sana",
   "searchOverlay.previousMatch": "Edellinen osuma",
   "searchOverlay.previous": "Edellinen (⇧⏎)",
@@ -6888,15 +6888,15 @@ export const LINES: LanguageFile["LINES"] = {
   "arena.notReported": "ei ilmoitettu",
   "board.backlog": "Työjono",
   "board.inProgress": "Työn alla",
-  "board.reviewAndApproval": "Tarkastus ja hyväksyntä",
+  "board.reviewAndApproval": "Katselmointi ja hyväksyntä",
   "board.toDo": "Tekemättä",
-  "board.inReview": "Tarkastuksessa",
+  "board.inReview": "Katselmoinnissa",
   "board.done": "Valmis",
   "board.workNobodyHasStartedHas": "työssä, jota kukaan ei ole aloittanut, ei ole tarkastettavaa",
   "board.aHeldCardHasNot": "pidossa olevaa korttia ei ole työstetty, joten arvioitavaa tulosta ei ole",
   "board.queuedForAnAgentIs": "agentin jonoon asetettu ei ole sama kuin agentin tekemä",
   "board.aBlockedCardIsUnblocked":
-    "estetyn kortin esto poistetaan ennen tarkastusta; sitä ei tarkasteta jumissa",
+    "estetyn kortin esto poistetaan ennen katselmointia; sitä ei katselmoida jumissa",
   "board.thisMoveIsNotIn": "tämä siirto ei ole siirtymätaulukossa, eikä sille ole kirjattu syytä",
   "broadcasttabs.aShell": "shell",
   "broadcasttabs.pane": "{name} (paneeli {ids})",
@@ -7347,7 +7347,7 @@ export const LINES: LanguageFile["LINES"] = {
   "store.terminalInspectorClosed": "Terminaali, tarkastin suljettuna",
   "store.missionControl": "Ohjauskeskus",
   "store.agentsNoInspectorBesideIt": "Agentit, ei tarkastinta vierellä",
-  "store.reviewDesk": "Tarkastuspöytä",
+  "store.reviewDesk": "Katselmointipöytä",
   "store.reviewInspectorOpen": "Review, tarkastin auki",
   "store.debugBench": "Virheenkorjauspenkki",
   "store.diagnosticsInspectorOpen": "Diagnostiikka, tarkastin auki",
@@ -7826,7 +7826,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdictBar.refreshVerdicts": "Päivitä tuomiot",
   "verdictBar.readingPendingVerdicts2": "Luetaan odottavia tuomioita.",
   "verdictBar.noTaskIsAwaitingA":
-    "Yksikään Task ei odota tuomiota. Siirrä Boardilla Työn alla -kortti kohtaan Tarkastus ja hyväksyntä.",
+    "Yksikään Task ei odota tuomiota. Siirrä Boardilla Työn alla -kortti kohtaan Katselmointi ja hyväksyntä.",
   "verdictBar.verdictNote": "Tuomion huomautus",
   "verdictBar.requiredForSendBackAnd":
     "Pakollinen toiminnoissa Palauta ja Hylkää. Palauta lähettää tämän huomautuksen sekä sen muutosjoukon kommentit seuraavana kehotteena.",
@@ -7913,7 +7913,7 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.changed": "· {uncommitted} muuttunut",
   "changes.moreGitWorktreeListPrints": "{n} muuta; git worktree list tulostaa ne kaikki.",
   "changes.showingTheOpenProjectThe":
-    "Näytetään {project}, avoin projekti. Kohdistettu paneeli on polussa {paneCwd}, sen ulkopuolella. Avaa se projektina tarkastaaksesi sen.",
+    "Näytetään {project}, avoin projekti. Kohdistettu paneeli on polussa {paneCwd}, sen ulkopuolella. Avaa se projektina katselmoidaksesi sen.",
   "changes.allInYourProjectDirectory":
     "Kaikki projektihakemistossasi, ei agentin muokkaamassa repon kopiossa.",
   "changes.allInsideTheAgentsOwn": "Kaikki agentin omassa repon kopiossa.",
@@ -8067,7 +8067,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.at": "{judgedBy} klo {judgedAt}",
   "findings.perItRead": "{reviewer} sanoo lukeneensa kohdan {head}.",
   "findings.moreFindingsWereNotDrawn": "{n} muuta löydöstä ei piirretty.",
-  "findings.reviewWith": "Tarkasta: {name}",
+  "findings.reviewWith": "Katselmoi: {name}",
   "findings.wasNotRead": "{file} jäi lukematta: {problem}",
   "findings.sendsThisDiffFilesTo":
     "Lähettää tämän diffin ({n, plural, one {# tiedosto} other {# tiedostoa}}) ohjelmalle {program}. Se ohjelma voi lähettää sen muualle.",
@@ -8198,9 +8198,9 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewVoice.inReviewVoicesStore": "{stdout} review-voicen tietovarastossa.",
   "reviewVoice.reviewVoiceGaveNoAccount": "review-voice ei antanut selontekoa runista {runId}. {out}",
   "reviewVoice.readingTheCommits": "Luetaan committeja…",
-  "reviewVoice.reviewCommitsWithReviewVoice": "Tarkasta commitit Review Voicella",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Katselmoi commitit Review Voicella",
   "reviewVoice.reviewAgainstWithReviewVoice":
-    "Tarkasta {head} kohdetta {base} vastaan versiolla review-voice {version}",
+    "Katselmoi {head} kohdetta {base} vastaan versiolla review-voice {version}",
   "reviewVoice.withTheConfigurationIn": "määrityksellä hakemistossa {claudeConfigDir}",
   "reviewVoice.sendsTheDiffOfThe":
     "Lähettää commitien diffin väliltä {mergeBase} – {head} ({length}) Claudelle, Claude Coden kautta polussa {claude}{sheet}. Se laskutetaan siltä tililtä, jolle siellä on kirjauduttu ja jota Tervin ei ole tarkistanut.",
@@ -8209,9 +8209,9 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewVoice.excerptsOfPastReviewsFrom":
     "Mukaan voi lähteä otteita aiemmista katselmuksista tietovarastosta {store}: omiasi sekä muiden ihmisten tai muiden repositorioiden katselmuksia, jotka review-voice on synkronoinut sinne. Katselmus tallennetaan sinne, kohtaan {repository}.",
   "reviewVoice.uncommittedChangesAreNotReviewed":
-    "Commitoimattomia muutoksia ei tarkasteta. GitHubiin ei julkaista mitään, eikä repositorion omia komentoja ajeta. Sen agentit ajavat review-voicen rajoissa, eivät Tervin Rulesin.",
+    "Commitoimattomia muutoksia ei katselmoida. GitHubiin ei julkaista mitään, eikä repositorion omia komentoja ajeta. Sen agentit ajavat review-voicen rajoissa, eivät Tervin Rulesin.",
   "reviewVoice.reviewVoiceLeftOutA": "review-voice jätti pois käytäntöasiakirjan: {line}",
-  "reviewVoice.reviewingAgainst": "Tarkastetaan {head} kohdetta {base} vastaan, {floor}:{seconds}",
+  "reviewVoice.reviewingAgainst": "Katselmoidaan {head} kohdetta {base} vastaan, {floor}:{seconds}",
   "reviewVoice.reviewVoiceOnAgainst": "review-voice {version}: {short} kohdetta {base} vastaan",
   "reviewVoice.reviewVoiceLeftNoDiff": "review-voice ei jättänyt diffiä, jota verrata lomakkeen diffiin.",
   "reviewVoice.theDiffReviewVoiceTook": "review-voicen ottama diff ei ole se, jonka lomake näytti.",
@@ -8342,7 +8342,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.theLanesConvergedEveryOne": "Kaistat päätyivät samaan: jokainen ajettu commitoi saman sisällön",
   "verdict.taskAwaitingVerdict": "Tuomiota odottava Task",
   "verdict.chooseATask": "Valitse Task",
-  "verdict.tasksInReview": "Tarkastuksessa olevat Taskit",
+  "verdict.tasksInReview": "Katselmoinnissa olevat Taskit",
   "verdict.noGateWasRecordedFor": "Tälle Taskille ei ole tallennettu porttia",
   "verdict.sendBack": "Palauta",
   "verdict.reject": "Hylkää",
@@ -8356,7 +8356,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.readTraceAgain": "Lue jälki uudelleen",
   "runCheckpoints.passed": "{passed} läpäisi",
   "runCheckpoints.failed": "{failed} epäonnistui",
-  "runCheckpoints.theSameFilesAsThe": "Samat tiedostot kuin uloskirjatussa commitissa",
+  "runCheckpoints.theSameFilesAsThe": "Samat tiedostot kuin työkopioon haetussa commitissa",
   "runCheckpoints.unchangedSinceTheCheckpointBefore": "Ei muutoksia edellisen tarkistuspisteen jälkeen",
   "runCheckpoints.sinceTheCheckpointBefore": "{changed} edellisen tarkistuspisteen jälkeen",
   "runCheckpoints.checkpointsOnRun": "Tarkistuspisteet kohteessa run_{thread}",
@@ -8926,7 +8926,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.ready": "Valmis aloitettavaksi",
   "settings.readyForAgent": "Valmis agentille",
   "settings.inProgress": "Työn alla",
-  "settings.inReview": "Tarkastuksessa",
+  "settings.inReview": "Katselmoinnissa",
   "settings.blocked": "Estetty",
   "settings.done": "Valmis",
   "settings.cancelled": "Peruutettu",
@@ -9044,7 +9044,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveToTheFile": "Tallenna tiedostoon",
   "specFiles.saving": "Tallennetaan",
   "specFiles.approvesTheTextAboveBy":
-    "Hyväksyy yllä olevan tekstin sen tiivisteen perusteella ja edistää jokaisen sen alle jo kirjatun Taskin",
+    "Hyväksyy yllä olevan tekstin sen tiivisteen perusteella ja siirtää eteenpäin jokaisen sen alle jo kirjatun Taskin",
   "specFiles.approving": "Hyväksytään",
   "specFiles.approveThisSpec": "Hyväksy tämä Spec",
   "specFiles.readsTheFileAgainAnd":

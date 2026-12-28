@@ -36,12 +36,15 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | discard | hylkää | |
 | dismiss | ohita | |
 | evidence | todisteet | |
+| extension, plugin, sidecar | laajennus, liitännäinen, apuprosessi | |
 | finding | löydös | |
 | gate | portti | |
+| handoff | luovutus | |
 | History, Settings, Usage, Diagnostics | Historia, Asetukset, Käyttö, Diagnostiikka | the surfaces |
 | host | isäntä | another machine |
 | key (keyboard) | näppäin | |
 | key (credential) | avain | |
+| lane | kaista | |
 | launch | käynnistä | |
 | layout | asettelu | |
 | look again | katso uudelleen | |
@@ -57,6 +60,8 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | refuse, refused | torju, torjuttu | never "epäonnistui" |
 | reported | ilmoitettu | what a program says of itself |
 | repository | repositorio | |
+| review (the act) | katselmointi, katselmoi | one result is "katselmus"; "tarkista" is check or verify |
+| send back, reject | palauta, hylkää | |
 | restart | käynnistä uudelleen | |
 | save | tallenna | |
 | seal | sinetti | |
