@@ -2747,7 +2747,7 @@ interface WorkspaceState {
    * How much Tervin explains, as spec 19.4 defines it.
    *
    * Held beside `appearance` rather than inside it, and stored under its own settings
-   * row for the same reason `customPalettes` is: the appearance record is rewritten whole
+   * row for the same reason `customPalettes` is: the appearance record is stored again
    * on every font-size nudge, and this one is set once in Settings and then rarely.
    * {@link DEFAULT_DISCLOSURE} until `loadAppearance` has read the row, so a component
    * mounted before startup finishes draws the default rather than nothing.
