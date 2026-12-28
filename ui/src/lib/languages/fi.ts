@@ -8008,6 +8008,307 @@ export const LINES: LanguageFile["LINES"] = {
     "Täällä ei ole meneillään mergeä eikä rebasea, joten jatkettavaa ei ole: kun jokainen tiedosto on ratkaistu, tee commit kuten tavallisesti.",
   "conflicts.tervinDoesNotFinishThis":
     "Tervin ei vie tätä loppuun: jatka tai keskeytä se gitillä paneelissa.",
+  "conflicts.nothingIsLeftToResolve": "Ratkaistavaa ei ole jäljellä.",
+  "conflicts.inARebaseOursIs":
+    "Rebasessa ”meidän” on se, minkä päälle commitit toistetaan, ja ”heidän” on toistettava commit.",
+  "conflicts.oursIsWhatWasHere": "Meidän on se, mikä täällä oli, ja heidän on se, mikä tuli sisään.",
+  "conflicts.continueThe": "Jatka: {word}",
+  "conflicts.gitGoesOnWithThe":
+    "Git jatkaa toimenpidettä {word} ja tekee committina sen, mikä täällä on ratkaistu, valmistelemallaan viestillä.",
+  "conflicts.itThenRuns": "Sitten se ajaa: {runs}",
+  "conflicts.theWentOn": "Toimenpide {word} jatkui.",
+  "conflicts.abortThe": "Keskeytä: {word}",
+  "conflicts.thisPutsBackToBefore":
+    "Tämä palauttaa kohteen {checkout} tilaan ennen toimenpidettä {word}. Jokainen ratkaisu menetetään",
+  "conflicts.andSoIsAnythingUncommitted": ", ja niin myös kaikki commitoimaton polussa {lost}.",
+  "conflicts.theWasAborted": "Toimenpide {word} keskeytettiin.",
+  "conflicts.whatYouTypedForWhich":
+    "Mitä kirjoitit polulle {path}, joka on sittemmin muuttunut. Kopioi se käyttääksesi sitä.",
+  "conflicts.conflictsCouldNotBeRead": "Ristiriitoja ei voitu lukea: {problem}",
+  "conflicts.readingConflicts": "Luetaan ristiriitoja.",
+  "conflicts.noConflictInAnyCheckout": "Yhdessäkään gitin lukemassa työkopiossa ei ole ristiriitaa.",
+  "conflicts.noConflictInAnyCheckout2":
+    "Yhdessäkään työkopiossa ei ole ristiriitaa, eikä mergeä tai rebasea ole meneillään.",
+  "conflicts.notRead": "Ei luettu: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "Diff on muuttunut tämän katselmuksen jälkeen.",
+  "findings.on": "{at} päivänä {date}",
+  "findings.theReviewersCouldNotBe": "Arvioijia ei voitu lukea: {reason}",
+  "findings.theFindingsKeptOnThis": "Tässä Taskissa säilytettyjä löydöksiä ei voitu lukea: {reason}",
+  "findings.itDidNotRun": "Sitä ei ajettu: {reason}",
+  "findings.theProcessEndedOnSignal": "Prosessi päättyi signaaliin {signal}.",
+  "findings.theProcessHadAlreadyExited":
+    "Prosessi oli jo päättynyt koodilla {code}; jokin sen käynnistämä voi yhä olla käynnissä.",
+  "findings.theProcessWasNotSeen": "Prosessin ei nähty päättyvän; se voi yhä olla käynnissä.",
+  "findings.stoppedNothingItPrintedWas": "Pysäytetty. Mitään sen tulostamaa ei luettu. {a}",
+  "findings.itsOutputPassed1Mib":
+    "Sen tuloste ylitti 1 MiB, joten Tervin pysäytti sen eikä lukenut mitään. {a}",
+  "findings.itsOutputCouldNotBe":
+    "Sen tulostetta ei voitu lukea, joten Tervin pysäytti sen eikä lukenut mitään. {a}",
+  "findings.endedBySignalNoFinding": "Päättyi signaaliin {signal}. Siitä ei johdeta löydöksiä.",
+  "findings.exitNoFindingIsDrawn": "poistumiskoodi {code}. Osittaisesta tulosteesta ei johdeta löydöksiä.",
+  "findings.itClosedItsInputAfter":
+    "Se sulki syötteensä, kun siihen oli kirjoitettu {bytes}/{textEncoder} tavua, joten siitä ei johdeta löydöksiä.",
+  "findings.itsLastErrorOutput": "Sen viimeisin virhetuloste: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Sen löydökset säilytetään Taskissa, jolla tämä muutosjoukko oli sen ajaessa ja jolla sitä ei enää ole.",
+  "findings.notTheFindingsShape": "Ei löydösten muotoa: {reason}",
+  "findings.thatWasNotRecorded": "Sitä ei tallennettu: {reason}",
+  "findings.shortenedByTervin": "Tervinin lyhentämä: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Lueteltu tiedostonsa alla: Tervin ei voinut sijoittaa sitä tämän Taskin muutoksiin, kun apuprosessi nimesi sen.",
+  "findings.readItsOwnDiffSo": "{reviewer} luki oman diffinsä, joten tätä ei sijoiteta tässä piirrettyyn.",
+  "findings.orItsHunkIsOver": ", tai sen lohko on yli 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Lueteltu tiedostonsa alla: se rivi ei ole diffissä, jonka se tarkasti{held}.",
+  "findings.theHunkItIsOn": "Lohko, jossa se on, on muuttunut katselmuksen jälkeen.",
+  "findings.candidateTheReviewersClaimNot": "Ehdokas: arvioijan väite, ei varmennettu",
+  "findings.verifiedObservedInBlock": "Varmennettu: havaittu Blockissa {judgedBy},",
+  "findings.anUnrecordedTime": "ajankohtaa ei tallennettu",
+  "findings.at": "{judgedBy} klo {judgedAt}",
+  "findings.perItRead": "{reviewer} sanoo lukeneensa kohdan {head}.",
+  "findings.moreFindingsWereNotDrawn": "{n} muuta löydöstä ei piirretty.",
+  "findings.reviewWith": "Tarkasta: {name}",
+  "findings.wasNotRead": "{file} jäi lukematta: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Lähettää tämän diffin ({n, plural, one {# tiedosto} other {# tiedostoa}}) ohjelmalle {program}. Se ohjelma voi lähettää sen muualle.",
+  "findings.theProjectDirectory": "projektihakemisto",
+  "findings.theChangeAgainstHeadStaged":
+    "Muutos HEADiin nähden, stagetettu ja stagettamaton yhdessä, täsmälleen sellaisena kuin se lähetetään:",
+  "findings.itIsHandedTheseArguments":
+    "Sille annetaan nämä argumentit, tämä diff sen vakiosyötteeseen, yllä oleva hakemisto, HOME ja PATH=/usr/bin:/bin:/usr/sbin:/sbin. Se ajaa sinuna, voi lukea tiedostojasi ja ottaa yhteyttä verkkoon itse, eikä sillä ole aikarajaa. Pysäytä lopettaa Tervinin käynnistämän prosessin, ei sen taustalle käynnistämää.",
+  "findings.perRun": "{name}, run {id} mukaan",
+  "findings.stopping": "Pysäytetään",
+  "findings.runningFor": "Käynnissä {elapsed}",
+  "findings.perRun2": "{reviewer}, run {id} mukaan",
+  "gitHistory.noTervinRecordForThis": "tälle commitille ei ole Tervinin merkintää",
+  "gitHistory.whoseRoleIsNow": ", jonka rooli on nyt {roleName}",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, tekijä {runtimeId}, commit-viestin mukaan",
+  "gitHistory.latestRunOf": "Taskin {taskKey} viimeisin Run",
+  "gitHistory.theHistoryCouldNotBe": "Historiaa ei voitu lukea: {problem}",
+  "gitHistory.readingTheHistory": "Luetaan historiaa.",
+  "gitHistory.thereIsNoCommitHere": "Täällä ei ole vielä committia.",
+  "gitHistory.theNewestCommitsGitLog": "Uusimmat {n} committia. Loput ovat git logissa.",
+  "gitHistory.isAtOlderThanThese": "{checkout} on kohdassa {sha}, näitä vanhempi.",
+  "gitHistory.nameAFileByIts": "Nimeä tiedosto sen polulla repositoriossa.",
+  "gitHistory.reading": "Luetaan {path}.",
+  "gitHistory.isNotText": "{path} ei ole tekstiä.",
+  "gitHistory.isEmpty": "{path} on tyhjä.",
+  "gitHistory.onlyItsFirst5000": "Vain sen ensimmäiset 5 000 riviä luetaan.",
+  "gitHistory.asLastCommittedHereA":
+    "{path} sellaisena kuin se viimeksi commitoitiin täällä; sen jälkeen muutettua riviä ei merkitä.{found}",
+  "overlap.whoseSessionCanContinue": "jonka istunto voi jatkua",
+  "overlap.notObservedRunningInThis": "ei havaittu käynnissä tässä ikkunassa",
+  "overlap.overlapCouldNotBeRead": "Päällekkäisyyttä ei voitu lukea: {problem}",
+  "overlap.readingWhichFilesChanged": "Luetaan, mitkä tiedostot ovat muuttuneet.",
+  "overlap.noFileIsChangedIn":
+    "Yksikään tiedosto ei ole muuttunut useammassa kuin yhdessä elävässä työkopiossa.",
+  "overlap.noFileIsChangedIn2":
+    "Yksikään tiedosto ei ole muuttunut useammassa kuin yhdessä niistä työkopioista, jotka git pystyi lukemaan klo {at}.",
+  "overlap.changedInMoreThanOne":
+    "Muutettu useammassa kuin yhdessä elävässä työkopiossa, gitin mukaan klo {at}. Se, joka yhdistetään toisena, joutuu ottamaan ensimmäisen mukaan.",
+  "overlap.notRead": "Ei luettu: {checkout}. {why}",
+  "overlap.andBy": "; ja tekijä",
+  "overlap.changedBy": "Muuttajat: {changedIn}.",
+  "overlap.open": "Avaa {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub yhdisti pull requestin #{number}. Worktree ja haara säilytetään.",
+  "pullRequest.sendsToGithubCom": "Lähettää osoitteeseen github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin on polku tällä koneella, {path}, ei isäntä.",
+  "pullRequest.originIsWhichIsNot": "origin on {url}, joka ei ole github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Tällä repositoriolla ei ole origin-remotea.",
+  "pullRequest.took": ", kesti {ms}",
+  "pullRequest.startedBeforeThisRead": ", alkoi {ms} ennen tätä lukua",
+  "pullRequest.aDeletedAccount": "poistettu tili",
+  "pullRequest.opened": "Avattiin {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub otti mergen vastaan eikä vielä ilmoita sitä yhdistetyksi. Päivitä lukee sen uudelleen.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Tälle Taskille ei ole tallennettu Threadia, joten ei ole, minne lähettää.",
+  "pullRequest.thisTasksThreadIsNot": "Tämän Taskin Thread ei ole käynnissä tässä ikkunassa.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Tervin havaitsee tämän Threadin paneelissa eikä voi lähettää sille.",
+  "pullRequest.sending": "Lähetetään",
+  "pullRequest.anotherActionIsRunning": "Toinen toiminto on käynnissä",
+  "pullRequest.tickAFailedCheckOr": "Rastita epäonnistunut tarkistus tai katselmusketju lähettääksesi sen",
+  "pullRequest.readingTheLog": "Luetaan lokia",
+  "pullRequest.sentItemsToTheAgent":
+    "Lähetettiin {n, plural, one {# kohta} other {# kohtaa}} agentille klo {at}.",
+  "pullRequest.openingThePullRequest": "Pull requestia avataan",
+  "pullRequest.merging": "Yhdistetään",
+  "pullRequest.recordingTheVerdict": "Tuomiota kirjataan",
+  "pullRequest.readingThePullRequest": "Luetaan pull requestia",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} oli kohdassa {pushedHead}, kun tämä klooni viimeksi näki sen, ja haara täällä on kohdassa {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Tämä klooni ei ole nähnyt haaraa {branch} originissa.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Pushaa se toiminnolla Commit ja push tämän Taskin repon kopiossa tai komennolla git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Pull requestia ei voitu lukea",
+  "pullRequest.theBranchIsOnOrigin": "Haara on originissa, eikä voitu lukea, onko sillä avoin pull request",
+  "pullRequest.theTasksBranchCouldNot": "Taskin haaraa ei voitu lukea",
+  "pullRequest.theBranchThePullRequest": "Haaraa, johon pull request yhdistyy, ei voitu lukea",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} on avoinna. Hyväksy kirjaa tuomion commitille {short} eikä koske haaraan; Yhdistä on alla, kun se commit on hyväksytty.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Worktreen commitoimattomat muutokset eivät kuulu siihen committiin. Hylkää ja Palauta jättävät pull requestin avoimeksi GitHubissa.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub yhdisti pull requestin #{number}. Hyväksy merkitsee Taskin valmiiksi eikä yhdistä täällä mitään; worktree ja haara säilytetään.",
+  "pullRequest.theBranchHereIsAt":
+    "Haara täällä on kohdassa {localHead}, joka ei ole {head}, GitHubin yhdistämä commit.",
+  "pullRequest.refreshPullRequest": "Päivitä pull request",
+  "pullRequest.readThroughGhAt": "Luettu gh:n kautta klo {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Kun se viimeksi vastasi, pull request #{number} oli tilassa {state}: {url}",
+  "pullRequest.draft": ", luonnos",
+  "pullRequest.intoAt": "{state}{draft}, kohteeseen {base}, kohdassa {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub ei ilmoita tarkistuksia.",
+  "pullRequest.send": "Lähetä {check}",
+  "pullRequest.readingTheLog2": "Luetaan lokia.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Sen nimi ja linkki lähetetään.",
+  "pullRequest.moreReviewThreadsWereNot": "{threadsUnread} muuta katselmusketjua ei luettu.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub ei ilmoita katselmusketjuja.",
+  "pullRequest.noAuthor": "Ei tekijää",
+  "pullRequest.on": "{said}, {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "{commentsUnread} muuta kommenttia ei luettu.",
+  "pullRequest.sendTheThreadOn": "Lähetä ketju: {t}",
+  "pullRequest.sendTickedToTheAgent": "Lähetä rastitetut agentille",
+  "pullRequest.composingTheDraft": "Luonnosta kootaan",
+  "pullRequest.runsThisWithTheTitle": "Ajaa tämän yllä olevalla otsikolla ja tekstillä:",
+  "pullRequest.draftThePullRequestTo": "Luonnostele pull request lukeaksesi sen ennen luomista.",
+  "pullRequest.mergeIsNotOffered": "Yhdistämistä ei tarjota. {reason}",
+  "reach.anUnnamedCommit": "nimeämätön commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# riippuvaista symbolia ei ole} other {# riippuvaista symbolia ei ole}} muutettu eikä testattu, kaikkiaan {total} symbolista, jotka {m, plural, one {# muutetulla symbolilla on} other {# muutetulla symbolilla on}}, Proofmeshin mukaan tilannevedoksessa {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Kysytään Proofmeshilta…",
+  "reach.checkWhatThisChangeReaches": "Tarkista, mihin tämä muutos ulottuu (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh ei voinut vastata: {problem}",
+  "reach.commits": "Commitit {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Täällä commitoimatonta työtä ei kateta: Proofmesh lukee committeja, joten se tarkistetaan, kun agentti tekee commitin.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), joka muuttui; itse sitä ei ole muutettu eikä testattu. Peruste: {basis}.",
+  "reach.moreNotListed": "{n} muuta ei luetella.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh ei löytänyt testiä, joka yltäisi tähän muutokseen.",
+  "reach.testsThatReachThisChange": "Tähän muutokseen yltävät testit Proofmeshin mukaan: {tests}.",
+  "reach.theListMayMissTests": "Luettelosta voi puuttua testejä: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Ei lomaketta, eikä mitään lähetetty: {reason}",
+  "reviewVoice.itDidNotRun": "Sitä ei ajettu: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervinillä ei ole vastausta tästä katselmuksesta, ja se on voitu ajaa: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Pysäytys ei saavuttanut katselmusta.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} review-voicen tietovarastossa.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice ei antanut selontekoa runista {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Luetaan committeja…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Tarkasta commitit Review Voicella",
+  "reviewVoice.reviewAgainstWithReviewVoice":
+    "Tarkasta {head} kohdetta {base} vastaan versiolla review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "määrityksellä hakemistossa {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Lähettää commitien diffin väliltä {mergeBase} – {head} ({length}) Claudelle, Claude Coden kautta polussa {claude}{sheet}. Se laskutetaan siltä tililtä, jolle siellä on kirjauduttu ja jota Tervin ei ole tarkistanut.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Sen agentit voivat lukea minkä tahansa kyseisen commitin tiedoston ja kaiken, mitä review-voice laittaa katselmuksen kansioon: muuttuneet tiedostot sellaisina kuin ne olivat ennen sitä, kunkin kymmenen viimeisintä committia, commitien tekijät, sen raportit muutoksesta ja sen määrityksen pohjacommitissa, arvioijien nimet ja komennot mukaan lukien. Se, mitä ne lukevat, menee myös Claudelle.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Mukaan voi lähteä otteita aiemmista katselmuksista tietovarastosta {store}: omiasi sekä muiden ihmisten tai muiden repositorioiden katselmuksia, jotka review-voice on synkronoinut sinne. Katselmus tallennetaan sinne, kohtaan {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Commitoimattomia muutoksia ei tarkasteta. GitHubiin ei julkaista mitään, eikä repositorion omia komentoja ajeta. Sen agentit ajavat review-voicen rajoissa, eivät Tervin Rulesin.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice jätti pois käytäntöasiakirjan: {line}",
+  "reviewVoice.reviewingAgainst": "Tarkastetaan {head} kohdetta {base} vastaan, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version}: {short} kohdetta {base} vastaan",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice ei jättänyt diffiä, jota verrata lomakkeen diffiin.",
+  "reviewVoice.theDiffReviewVoiceTook": "review-voicen ottama diff ei ole se, jonka lomake näytti.",
+  "reviewVoice.heldBack": "Pidätetty, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Run {runId} review-voicen tietovarastossa.",
+  "reviewVoice.thereIsNoReportTo": "Piirrettävää raporttia ei ole. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Pysäytettiin {stoppedAfterSecs} s kuluttua, joten nämä eivät ole kokonainen katselmus.",
+  "reviewVoice.onASignal": "signaaliin",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice päättyi {exit}, joten tämä ei ole valmis katselmus. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice ei nostanut löydöksiä",
+  "reviewVoice.raised": "{n} nostettu",
+  "reviewVoice.heldBack2": ", {n} pidätetty",
+  "rewrite.yourProjectDirectory": "Projektihakemistosi",
+  "rewrite.readingTheStashes": "Luetaan stasheja.",
+  "rewrite.thereIsNoStashIn": "Tässä repositoriossa ei ole stashia.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stashit kuuluvat koko repositoriolle, missä työkopiossa ne sitten tehtiinkin.",
+  "rewrite.apply": "Käytä",
+  "rewrite.appliedToAndKept": "Käytetty kohteeseen {where}, ja säilytetty.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Käytetty kohteeseen {where} ja poistettu luettelosta. git stash store {sha} palauttaa sen.",
+  "rewrite.drop": "Pudota",
+  "rewrite.thisTakesOffTheList": "Tämä poistaa kohteen ”{subject}” luettelosta käyttämättä sitä.",
+  "rewrite.droppedUntilGitCleansUp": "Pudotettu. Kunnes git siivoaa, git stash store {sha} palauttaa sen.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe": "Valitse, kenen repon kopio rebasetaan projektihakemistosi päälle.",
+  "rewrite.readingTheCommits": "Luetaan committeja.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "Haaran {branch} {n, plural, one {# commit} other {# committia}}, vanhin ensin, kohteen {target} päälle, jossa projektihakemistosi on.",
+  "rewrite.thisCopyOfTheRepo":
+    "Tämä repon kopio tai projektihakemistosi on siirtynyt sen jälkeen, kun nämä commitit luettiin. Lue ne uudelleen painamalla Päivitä.",
+  "rewrite.runTheRebase": "Aja rebase",
+  "rewrite.andLeavesOut": "ja jättää pois {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin tallentaa jokaisen uuden viestin ensin gitiin; komento nimeää sen tunnuksellaan.",
+  "rewrite.thisRewritesRunItWhen":
+    "Tämä kirjoittaa haaran {branch} uudelleen{dropped}. Aja se, kun yksikään agentti ei työskentele tässä repon kopiossa. git branch <name> {headSha} palauttaa sen, minkä se korvasi.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Rebase pysähtyi kesken. Ratkaise se kohdassa Ristiriidat. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase pysähtyi kesken.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Rebase tehty. git branch <name> {before} palauttaa sen, minkä se korvasi.",
+  "rewrite.chooseWhoseCopyOfThe2": "Valitse, kenen repon kopion tarkistuspisteet näytetään.",
+  "rewrite.readingTheCheckpoints": "Luetaan tarkistuspisteitä.",
+  "rewrite.noCheckpointYetOneIs":
+    "Ei vielä tarkistuspistettä. Sellainen otetaan ennen kuin kukin kehote menee agentille ja jokaisen täällä päättyvän komennon jälkeen.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Otettu ennen kuin kukin kehote meni agentille ja jokaisen täällä päättyneen komennon jälkeen, uusin ensin. Gitin ohittamat tiedostot ja tämän sisälle kloonatut repositoriot eivät ole niissä, eikä palautus koske niihin. Pysäytä agentti ennen palauttamista.",
+  "rewrite.restore": "Palauta",
+  "rewrite.thisPutsTheFilesIn":
+    "Tämä palauttaa tämän repon kopion tiedostot sellaisiksi kuin ne olivat tässä. Commitit pysyvät ennallaan. Tervin ottaa ensin tarkistuspisteen tiedostoista sellaisina kuin ne ovat nyt, joten mitään ei menetetä.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Palautettu. Tarkistuspisteessä {before} ovat tiedostot sellaisina kuin ne olivat, ja sen palauttaminen tuo ne takaisin.",
+  "verdict.currentRole": "{roleName} (nykyinen rooli)",
+  "verdict.noRole": "Ei roolia",
+  "verdict.runtimeNotRecorded": "runtimea ei tallennettu",
+  "verdict.runtimeLastRecorded": "{runtimeName} (viimeksi tallennettu runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", komennon {testsCommand} tulosteessa ilmoitetut testit: {passed} läpäisi, {failed} epäonnistui",
+  "verdict.noTestRunObserved": ", testiajoa ei havaittu",
+  "verdict.on": "{role}, runtime {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Sen muutosta ei voitu lukea",
+  "verdict.changedSinceTheBase": "{files} muuttunut pohjaan nähden",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} tämän projektin hakemiston ulkopuolella, jonka hyväksyntä myös yhdistää",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} commitoimatta, jota hyväksyntä ei yhdistä",
+  "verdict.testsReportedInTheOutput2":
+    "Komennon {testsCommand} tulosteessa ilmoitetut testit: {passed} läpäisi, {failed} epäonnistui",
+  "verdict.noTestRunObserved2": "Testiajoa ei havaittu",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Odottavia tuomioita ei voitu päivittää: {reason}",
+  "verdict.approve": "Hyväksy",
+  "verdict.approveAndMerge": "Hyväksy ja yhdistä",
+  "verdict.pickedOnTheVerdictIs": "{title} valittiin kohteessa {key}. Tuomio koskee sen työtä.",
+  "verdict.recordingTheVerdict": "Tuomiota kirjataan",
+  "verdict.waitingForGithub": "Odotetaan GitHubia",
+  "verdict.readingPendingVerdicts": "Luetaan odottavia tuomioita",
+  "verdict.chooseTheTaskThisVerdict": "Valitse Task, jota tämä tuomio koskee",
+  "verdict.pickALaneFirst": "Valitse ensin kaista",
+  "verdict.thePickedLanesBranchCould": "Valitun kaistan haaraa ei voitu lukea",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Selvitä keskeneräinen käynnistys ennen toimintoa Hyväksy ja yhdistä",
+  "verdict.writeANoteBeforeSend": "Kirjoita huomautus ennen toimintoa Palauta tai Hylkää",
+  "verdict.writeTheReasonForApproving": "Kirjoita huomautukseen syy, miksi hyväksyt Unknotin ohi",
+  "verdict.approvedAtNothingIsMerged": "{key}: Hyväksytty kohdassa {head}. Mitään ei yhdistetä.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Hyväksytty. GitHub oli jo yhdistänyt sen; worktree ja haara säilytetään.",
+  "verdict.approvedAndSquashMergedThe":
+    "Hyväksytty ja yhdistetty squash-mergellä; worktree ja haara poistettiin.",
+  "verdict.approvedNoWorktreeToDelete": "Hyväksytty. Poistettavaa worktreetä ei ole, eikä mergeä tehty.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Hylätty ja peruutettu; mahdollinen worktree säilytetään arkistointiin asti.",
 };
 
 export const READ: LanguageFile["READ"] = {};
