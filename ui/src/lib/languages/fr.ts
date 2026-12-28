@@ -7492,6 +7492,223 @@ export const LINES: LanguageFile["LINES"] = {
   "templates.aLayoutHoldsAtMost":
     "Une disposition contient au plus {mAXLAYOUTWINDOWS} fenêtres, elle n’a donc pas été enregistrée.",
   "templates.thisLayoutsSoItWas": "{problem} dans cette disposition, elle n’a donc pas été enregistrée.",
+  "terminalimage.thePictureIsDamagedAnd": "L’image est endommagée et ne peut pas être dessinée.",
+  "terminalimage.thisWindowCouldNotDraw": "Cette fenêtre n’a pas pu dessiner l’image.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin peut voir ce que fait ce Thread mais ne peut pas l’arrêter, c’est donc un enregistrement plutôt qu’un gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Les gates de SCF décident de ce run. Répondez à l’un dans SCF, ou depuis Board, SCF, Approbations ; pilotez-le dans SCF.",
+  "threadstate.structured": "Structuré",
+  "threadstate.enhancedCli": "CLI enrichie",
+  "threadstate.genericTerminal": "Terminal générique",
+  "threadstate.answers": "Réponses",
+  "threadstate.cannotAct": "ne peut pas agir",
+  "toastverbs.view": "Voir",
+  "toastverbs.review": "Relire",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Journal d’audit",
+  "toastverbs.refusedRecordedInTheAudit": "Refusé. Consigné dans l’audit.",
+  "toastverbs.verdictRequestedOn": "Verdict demandé sur {title}",
+  "triggers.notEnabled": "non activé",
+  "triggers.projectDirectoryShowsWhatIs":
+    "Répertoire du projet montre ce qui s’y trouve et ce que couvre l’activation.",
+  "triggers.enabledForFilesThatHave": "activé pour des fichiers qui ont changé depuis",
+  "triggers.enabledButForOtherFiles":
+    "activé, mais pour d’autres fichiers que ceux dans lesquels ce déclencheur a été lu",
+  "triggers.tervinLoadsTheEnabledOnes":
+    "Tervin charge de lui-même ceux qui sont activés en quelques secondes.",
+  "triggers.runACommand2": "exécuter une commande",
+  "triggers.runCommands": "exécuter {run} commandes",
+  "triggers.startAThread": "démarrer un Thread",
+  "triggers.startThreads": "démarrer {startThread} Threads",
+  "triggers.triggerMatchedAndItComes":
+    "Le déclencheur « {triggerName} » a correspondu, et il vient du répertoire .tervin/ de ce projet, qui est {because}. Il a demandé à {asked}. Tervin ne l’a pas fait.",
+  "triggers.noOtherTriggerRunsA":
+    "Aucun autre déclencheur n’exécute de commande dans ce volet à sa place tant que la commande dans laquelle il a correspondu n’est pas terminée.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Le déclencheur « {triggerName} » a correspondu de nouveau alors qu’il attendait encore la fin de la commande dans laquelle il avait correspondu, `{first}` n’a donc pas été envoyée deux fois. Une seule commande est exécutée pour la commande qui a correspondu, pas une pour chacune de ses lignes.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Le déclencheur « {triggerName} » a correspondu de nouveau alors que la commande qu’il avait exécutée la dernière fois était encore en cours, `{first}` n’a donc pas été exécutée une seconde fois.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Le déclencheur « {triggerName} » a correspondu de nouveau dans les {round} secondes suivant sa propre exécution, `{first}` n’a donc pas été exécutée de nouveau. C’est ce qui empêche un déclencheur de se déclencher sur la sortie de la commande qu’il a exécutée.",
+  "triggers.triggerMatchedInAPane":
+    "Le déclencheur « {triggerName} » a correspondu dans un volet qui n’est plus ouvert, `{first}` n’a donc pas été exécutée.",
+  "triggers.triggerMatchedAndThatPane":
+    "Le déclencheur « {triggerName} » a correspondu, et ce volet est réservé à un déclencheur du .tervin/ de ce projet dont la commande a été retenue, jusqu’à la fin de la commande dans laquelle il avait correspondu, `{first}` n’a donc pas été envoyée à sa place.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Le déclencheur « {triggerName} » a correspondu, et Tervin exécute déjà quelque chose à l’invite de ce volet, `{first}` n’a donc pas été envoyée.",
+  "triggers.triggerMatchedAndThePane":
+    "Le déclencheur « {triggerName} » a correspondu, et le volet où il a correspondu n’a signalé aucune limite de commande : un volet dans `ssh`, ou dont le shell n’a pas l’intégration de Tervin. Tervin ne peut pas savoir si ce volet est à une invite, `{first}` n’y a donc pas été tapée.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Le déclencheur « {triggerName} » a attendu {round} minutes et n’a pas vu la commande dans laquelle il avait correspondu atteindre une invite, `{first}` n’a donc pas été envoyée. Tervin tape la commande d’un déclencheur à une invite et nulle part ailleurs.",
+  "triggers.triggerCouldNotWatchFor":
+    "Le déclencheur « {triggerName} » n’a pas pu guetter la fin de la commande dans laquelle il avait correspondu, `{first}` n’a donc pas été envoyée : {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Le déclencheur « {triggerName} » a correspondu dans un volet qui a été fermé avant la fin de la commande dans laquelle il avait correspondu, `{first}` n’a donc pas été exécutée.",
+  "triggers.triggerWaitedForTheCommand":
+    "Le déclencheur « {triggerName} » a attendu la fin de la commande dans laquelle il avait correspondu, et à ce moment Tervin exécutait autre chose à l’invite de ce volet, `{first}` n’a donc pas été envoyée.",
+  "triggers.triggerCouldNotBeRun":
+    "Le déclencheur « {triggerName} » n’a pas pu être exécuté : {reason} On ne sait pas si `{first}` a atteint le volet.",
+  "triggers.triggerAsksToStartA":
+    "Le déclencheur « {triggerName} » demande à démarrer un Thread et ne demande pas à joindre la sortie à laquelle il a correspondu, rien n’a donc été démarré et rien n’a quitté cette machine. Cette action joint la sortie de la commande dans laquelle il a correspondu, et elle ne le fait que pour un déclencheur qui le dit.",
+  "triggers.triggerAsksToStartA2":
+    "Le déclencheur « {triggerName} » demande à démarrer un Thread avec la sortie de la commande correspondante jointe, et le volet où il a correspondu n’a signalé aucune limite de commande : un volet dans `ssh`, ou dont le shell n’a pas l’intégration de Tervin. Il n’y a aucune sortie stockée à joindre, aucun Thread n’a donc été démarré.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Le déclencheur « {triggerName} » a correspondu de nouveau alors qu’il attendait déjà la fin de la commande dans laquelle il avait correspondu. Un seul Thread est démarré pour cette commande, pas un pour chaque ligne qui a correspondu.",
+  "triggers.triggerStartedAThreadLess":
+    "Le déclencheur « {triggerName} » a démarré un Thread il y a moins de {round} secondes, il n’en a donc pas démarré un autre pour cette commande. C’est ce qui empêche une boucle de commandes en échec de devenir un agent pour chacune.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Le déclencheur « {triggerName} » a attendu {round} minutes et n’a pas vu la commande dans laquelle il avait correspondu se terminer, aucun Thread n’a donc été démarré et rien n’a été envoyé.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Le déclencheur « {triggerName} » n’a pas pu guetter la fin de la commande dans laquelle il avait correspondu, aucun Thread n’a donc été démarré : {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Le déclencheur « {triggerName} » n’a pas pu lire la sortie de `{command}`, aucun Thread n’a donc été démarré : {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Le déclencheur « {triggerName} » a démarré un Thread avec la sortie de `{command}` jointe.",
+  "triggers.triggerCouldNotStartA":
+    "Le déclencheur « {triggerName} » n’a pas pu démarrer un Thread pour `{command}` : {reason}",
+  "triggers.triggerHasMatchedLinesThe":
+    "Le déclencheur « {name} » a correspondu à {n} lignes. La plus récente : {line}",
+  "triggers.markTheMatchedLine": "marquer la ligne correspondante",
+  "triggers.saySoInTheNotice2": "le dire dans le rail des avis",
+  "triggers.noteTheMatchOnThe2": "noter la correspondance sur le Block",
+  "triggers.runACommand3": "exécuter une commande",
+  "triggers.startAThread2": "démarrer un Thread",
+  "triggers.notPerformed": "{highlight} (non effectué)",
+  "triggers.withTheOutputAttached": "{startThread} avec la sortie jointe",
+  "triggers.notStartedNoOutputAttached": "{startThread} (non démarré : aucune sortie jointe)",
+  "triggers.nothingThisTriggerMatchesIn": "rien : ce déclencheur correspond en silence",
+  "triggers.whenOutputMatches": "quand la sortie correspond à /{pattern}/ · {trigger}",
+  "triggers.waiting": "en attente",
+  "triggers.aCommandThisTriggerAsked":
+    "Une commande que ce déclencheur a demandé à exécuter attend une décision. Rien n’est envoyé tant qu’on n’y a pas répondu, et y répondre n’est pas quelque chose qu’un déclencheur puisse faire pour lui-même.",
+  "triggers.off": "désactivé",
+  "triggers.theCommittedFileSwitchedThis": "Le fichier commité a désactivé ce déclencheur.",
+  "triggers.notRunning": "non actif",
+  "triggers.inForce": "en vigueur",
+  "triggers.commandsItRuns": "{n, plural, one {# commande} other {# commandes}} qu’il exécute",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} qu’il démarre",
+  "triggers.withheldThisProjectsTervinIs":
+    "Retenu : {held}. Le .tervin/ de ce projet est approuvé, et ce déclencheur a été lu dans d’autres fichiers que ceux approuvés, que Tervin charge de lui-même en quelques secondes. Le motif compare maintenant, ce qui n’exécute rien.",
+  "triggers.offUntilThisProjectsTervin":
+    "Désactivé tant que le .tervin/ de ce projet n’est pas approuvé{again} : {held}. Le motif compare maintenant, ce qui n’exécute rien.",
+  "viewport.linesBelow": "{n, plural, one {# ligne} other {# lignes}} en dessous",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Avis",
+  "toastHost.dismiss": "Écarter",
+  "agents.answerTo": "Réponse à : {question}",
+  "agents.howThisWasSettled": "Comment cela a été réglé",
+  "agents.resolve": "Résoudre",
+  "agents.nothingIsWaitingOnYou": "Rien ne vous attend.",
+  "agents.readingTheThreadsThisProject": "Lecture des Threads que ce projet a exécutés.",
+  "agents.theThreadsThisProjectHas":
+    "Les Threads que ce projet a exécutés n’ont pas pu être lus, cette liste vide n’en est donc pas un décompte.",
+  "agents.noAgentThreadsYet": "Aucun Thread d’agent pour l’instant.",
+  "previews.previews": "Aperçus",
+  "previews.isDrivingThisPage": "{name} pilote cette page",
+  "previews.noAgentIsDrivingThis": "Aucun agent ne pilote cette page",
+  "previews.lastAction": "Dernière action : {last}",
+  "previews.stopDrivingAndCloseThis": "Arrêter le pilotage et fermer cet aperçu",
+  "previews.stop": "Arrêter",
+  "previews.letAnAgentDrive": "Laisser un agent piloter",
+  "agents.you": "Vous",
+  "agents.observed": "{label} · observé",
+  "agents.approved": "Approuvé.",
+  "agents.startAgentAbove": "Démarrer un agent ci-dessus",
+  "agents.startsOne": "en démarre un.",
+  "agents.historyUnderMoreInThe": "Historique, sous Plus dans la barre latérale,",
+  "agents.holdsThemUnderDecisions": "les conserve sous Décisions.",
+  "agents.agents": "Agents",
+  "phases.circuitBreaker": "{state}, coupe-circuit",
+  "phases.sinceCircuitBreaker": "{state} depuis {day}{at}, coupe-circuit",
+  "phases.circuitBreakerSessionOpenCb": "session ouverte par coupe-circuit ; `cb` n’a pas pu être interrogé",
+  "board.board": "Board",
+  "board.newTask": "Nouvelle Task",
+  "board.theBoardCouldNotBe": "Le board n’a pas pu être lu",
+  "board.readTheBoardAgain": "Relire le board",
+  "board.nothingOnTheBoardYet": "Rien sur le board pour l’instant.",
+  "board.openSpecs": "Ouvrir Specs",
+  "board.aTaskIsOnePiece":
+    "Une Task est un travail délégué : une spec que quelqu’un a écrite, un Role et une branche sur laquelle elle s’exécute. Les Specs sont les fichiers sous .tervin/specs/ dans ce projet, et ceux de spec-kit sous specs/. Approuver un plan ou importer un tasks.md sous Specs y dépose ses Tasks, et Nouvelle Task ci-dessus en dépose une.",
+  "board.deleteThisTask": "Supprimer cette Task ?",
+  "board.goesWithItsTransitionsIts":
+    "{key} disparaît, avec ses transitions, ses verdicts et toute demande de gate qui la concerne. Ses lignes de Ledger sont scellées et restent. Rien ici ne peut être annulé.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} disparaît, avec ses {criteria} critères d’acceptation, ses transitions, ses verdicts et toute demande de gate qui la concerne. Ses lignes de Ledger sont scellées et restent. Rien ici ne peut être annulé.",
+  "board.archiveKeepsTheCardAnd":
+    "Archiver garde la carte et tout ce qu’elle a enregistré, et la retire du board.",
+  "board.keepIt": "La garder",
+  "board.delete": "Supprimer",
+  "newTask.theOpenProjectHasNot":
+    "Le projet ouvert n’a pas encore été lu, il n’y a donc aucun board sur lequel déposer ceci.",
+  "newTask.filed": "{key} déposée.",
+  "newTask.newTask": "Nouvelle Task",
+  "newTask.anAgentLaunchedOnIt":
+    "Un agent lancé sur elle reçoit le titre et les critères. Sous une Spec que personne n’a approuvée, elle attend dans le backlog jusqu’à ce que quelqu’un le fasse.",
+  "newTask.title": "Titre",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Aucune Spec",
+  "newTask.role": "Role",
+  "newTask.noRole": "Aucun Role",
+  "newTask.acceptanceCriteriaOneOnEach": "Critères d’acceptation, un par ligne",
+  "newTask.notesFromTheBlock": "Notes venant du Block",
+  "newTask.ranInKeptOnThe":
+    "Exécuté dans {cwd}. Gardé sur la Task. Un lancement ne les envoie pas à son agent ; un Grill, un run Orbit et le brouillon de pull request les incluent.",
+  "newTask.cancel": "Annuler",
+  "newTask.filing": "Dépôt en cours…",
+  "newTask.fileTask": "Déposer la Task",
+  "sendBack.sendBack": "Renvoyer {key}",
+  "sendBack.itsAgentIsSentThis":
+    "Son agent reçoit cette note. Si l’agent est parti, la Task en attend un autre, qui la reçoit au lancement.",
+  "sendBack.note": "Note",
+  "sendBack.cancel": "Annuler",
+  "sendBack.sendBack2": "Renvoyer",
+  "lanes.lane": "Voie {lane}",
+  "lanes.port": "Port {port}",
+  "lanes.tervinHasNoRecordThat": "Tervin n’a aucune trace que son agent ait démarré.",
+  "lanes.pickedByYou": "{title} choisie par vous",
+  "lanes.ofLanesStillWorking": "{working} voies sur {n} travaillent encore",
+  "lanes.lanesNotAllObservedIn": "{n} voies, pas toutes observées dans cette fenêtre",
+  "lanes.noLaneIsStillWorking": "Aucune voie ne travaille encore. Choisissez-en une dans Review",
+  "board.backlog2": "Backlog",
+  "board.held": "Retenue",
+  "board.blocked": "Bloquée",
+  "board.aVerdictIsPendingAnswer":
+    "Un verdict est en attente. Répondez-y dans la barre de verdict de Review avant de déplacer cette carte.",
+  "board.portIsAlsoRecordedOn": "Le port {port} est aussi enregistré sur {key}",
+  "board.portIsMentionedListeningIn": "Le port {port} est mentionné en écoute dans le Block {id} de {key}",
+  "board.theProjectMovedWhileThat":
+    "Le projet a changé pendant que ce menu était ouvert, rien n’a donc été fait à cette carte.",
+  "board.theProjectMovedDuringThat":
+    "Le projet a changé pendant ce glisser, rien n’a donc été fait à cette carte.",
+  "board.openVerdictBar": "Ouvrir la barre de verdict",
+  "board.startAgentRun": "Démarrer le run d’agent",
+  "board.startArenaRun": "Démarrer le run d’arène",
+  "board.moveToInProgress": "Passer à En cours",
+  "board.runChecks": "Lancer les vérifications",
+  "board.duplicate": "Dupliquer",
+  "board.archive": "Archiver",
+  "board.isArchivedEverythingItRecorded": "{key} est archivée. Tout ce qu’elle a enregistré est gardé.",
+  "board.delete2": "Supprimer",
+  "board.filedACopyOf": "{key} déposée, copie de {key2}.",
+  "board.filedACopyOfWith":
+    "{key} déposée, copie de {key2} avec ses {n} critères d’acceptation, aucun satisfait.",
+  "board.hasMovedOnSinceIts":
+    "{key} a évolué depuis que ses vérifications se sont arrêtées. Rien n’a été envoyé.",
+  "board.isSentBack": "{key} est renvoyée.",
+  "board.clarifying": "Clarification",
+  "board.ofCriteriaMet": "{met} critères sur {n} satisfaits",
+  "board.openQuestionsOn": "{n, plural, one {# question ouverte} other {# questions ouvertes}} sur {spec}",
+  "board.onGithub": "#{number} {entry} sur GitHub",
+  "board.port": "Port {port}",
+  "board.on": "sur {alias}",
+  "board.noAgentIsOnThis": "Aucun agent n’est sur cette Task ici ; un clic la sélectionne.",
+  "board.clickToOpenItsThread": "Cliquez pour ouvrir son Thread dans le Terminal.",
+  "board.aVerdictIsPendingAnswer2":
+    "Un verdict est en attente. Répondez-y dans la barre de verdict de Review avant d’archiver cette Task.",
+  "board.resolveOpenQuestionsInThis": "Résolvez d’abord les questions ouvertes de cette spec",
+  "board.noReasonWasRecorded": "aucune raison n’a été enregistrée",
 };
 
 export const READ: LanguageFile["READ"] = {};
