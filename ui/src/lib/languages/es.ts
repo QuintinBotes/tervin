@@ -465,6 +465,58 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Id de la task de SCF",
   "scf.start.press": "Enviar e iniciar en SCF",
   "scf.start.close": "Cerrar",
+  "move.row": "Mover a otro equipo…",
+  "move.off.agent":
+    "Solo se puede mover un agente de Claude Code, porque Tervin no conoce la conversación de ningún otro agente",
+  "move.off.working": "Su agente está trabajando. Muévelo cuando esté en reposo",
+  "move.off.waiting": "Su agente espera tu respuesta. Respóndele antes de moverlo",
+  "move.title": "Mover el agente de {key} a otro equipo",
+  "move.what":
+    "Se detiene aquí y continúa allí, con su conversación y su trabajo sin commit. Va todo, o no va nada.",
+  "move.noHosts": "Tus ajustes de ssh no nombran ningún equipo.",
+  "move.machine": "Equipo",
+  "move.machine.pick": "Elegir un equipo",
+  "move.machines": "Hosts de tu configuración de ssh",
+  "move.repo": "La carpeta del proyecto en {host}",
+  "move.asks": "Comprobar pregunta a {host} qué tiene. Se le dice esta carpeta y nada más.",
+  "move.asking": "Preguntando a {host} qué tiene…",
+  "move.check": "Comprobar",
+  "move.notStopped":
+    "Allí, Tervin no puede detener sus comandos ni preguntarte por ellos. Las preguntas del propio agente esperarán en su panel.",
+  "move.host": "El equipo y su clave",
+  "move.goes": "Qué va, y adónde",
+  "move.goes.commits": "{n, plural, one {# commit} other {# commits}} que {host} no tiene.",
+  "move.changed":
+    "{n, plural, one {Un archivo modificado, enviado} other {# archivos modificados, enviados}}",
+  "move.new": "{n, plural, one {Un archivo nuevo, enviado} other {# archivos nuevos, enviados}}",
+  "move.removed":
+    "{n, plural, one {Un archivo eliminado, eliminado también allí} other {# archivos eliminados, eliminados también allí}}",
+  "move.talk": "La conversación",
+  "move.talk.size": "{size} en total, con {n, plural, one {# archivo} other {# archivos}} aparte.",
+  "move.talk.secret": "Contiene todo lo que el agente leyó o imprimió aquí, también cualquier secreto.",
+  "move.ignored":
+    "{n, plural, one {Un archivo ignorado, no enviado} other {# archivos ignorados, no enviados}}",
+  "move.stays": "Qué más se queda aquí",
+  "move.checks": "Encontrado en {host}",
+  "move.misses": "Lo que no tendrá allí",
+  "move.command": "El comando allí",
+  "move.message": "El primer mensaje que recibe allí",
+  "move.left":
+    "Quedó en {host} de un traslado que no terminó. Mover lo elimina primero, donde nada en él se haya cambiado desde entonces",
+  "move.byHand":
+    "La copia de aquí se queda, se marca como Moved, y Tervin no la vuelve a iniciar. No se impide ejecutar claude --resume a mano: entonces se ejecutaría en los dos sitios.",
+  "move.press": "Mover a {host}",
+  "move.cancel": "Cancelar",
+  "move.close": "Cerrar",
+  "move.step.looking": "Mirando los dos lados una vez más…",
+  "move.step.stopping": "Deteniendo aquí…",
+  "move.step.packing": "Empaquetando…",
+  "move.step.sending": "Enviando…",
+  "move.step.checking": "Comprobando allí…",
+  "move.step.starting": "Iniciando allí…",
+  "move.giveUp": "Seguir aquí de todos modos",
+  "move.giveUp.why":
+    "Volver a conectar pregunta al equipo y lo resuelve. Seguir aquí no pregunta a nadie. Si se está ejecutando allí, entonces se ejecutará dos veces.",
   "scf.card": "Ejecución de SCF {id} en {server}, pedida a las {at}. Es de SCF, no el estado de esta Task.",
   "scf.card.unseen": "Se envió a SCF un inicio a las {at}, y no se vio su respuesta.",
   "scf.steer": "Esta ejecución es de SCF. Dirígela en SCF.",
@@ -709,6 +761,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Entendido",
   "menu.keyboard.title": "Abre la referencia del teclado: todas las asignaciones, tal como están ahora.",
   "menu.log": "Registro de depuración",
+  "menu.log.title":
+    "Abre Diagnóstico: las líneas que esta ventana ha guardado en memoria. Los eventos en sí están en el disco.",
   "menu.docs": "Documentación",
   "menu.releases": "Notas de la versión",
   "menu.issues": "Informar de un problema",
@@ -2001,6 +2055,45 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "recortado: la página es más larga de lo que Tervin adjunta",
   "webpage.text": "El texto de la página",
   "webpage.close": "Cerrar",
+  "keptSignIns.palette": "Abrir una página web y mantener la sesión",
+  "keptSignIns.palette.ask":
+    "Escribe la dirección https de un sitio. Return la abre en la ventana que conserva tus inicios de sesión: Tervin no deja que ningún agente la abra, la lea ni la controle.",
+  "keptSignIns.label": "¿Conservar tus inicios de sesión?",
+  "keptSignIns.problem": "La ventana que conserva los inicios de sesión no se abrió",
+  "keptSignIns.what":
+    "Qué se conserva: las cookies que tienen fecha de fin y lo que los sitios guardan en la página. Un sitio que mantiene su sesión de otra forma te la pide cada vez.",
+  "keptSignIns.where":
+    "Dónde: un solo archivo cifrado en este Mac, cuya clave está en tu Llavero. No se toma nada de Safari ni de otro navegador.",
+  "keptSignIns.agents": "Los agentes no pueden usar esta ventana, y Tervin no les dice que existe.",
+  "keptSignIns.programs":
+    "Un agente también es un programa que se ejecuta como tú. Lo que mantiene a un programa así lejos de la clave es la pregunta del propio macOS, que no es un muro: si un programa pide “Tervin browser profile” y no acabas de abrir esta ventana, responde Denegar.",
+  "keptSignIns.not":
+    "Aquí no funciona iniciar sesión con Google, ni tampoco las llaves de acceso, las ventanas emergentes ni las descargas. Tras 30 días sin uso, Tervin elimina lo que se conserva.",
+  "keptSignIns.make": "Crear el perfil",
+  "keptSignIns.cancel": "Cancelar",
+  "keptSignIns.close": "Cerrar",
+  "keptSignIns.forget": "Olvidar todo",
+  "keptSignIns.forget.sure": "Sí, olvidar todo",
+  "keptSignIns.settings": "La ventana que conserva los inicios de sesión",
+  "keptSignIns.settings.hint":
+    "Abrir una página web y mantener la sesión, en la paleta de comandos, la abre. Las cookies y lo que los sitios guardan están en un solo archivo cifrado, cuya clave está en tu Llavero. Los agentes no pueden usar la ventana.",
+  "keptSignIns.settings.kept": "Conservado en este Mac",
+  "keptSignIns.settings.none": "No se conserva nada.",
+  "keptSignIns.settings.broken":
+    "La clave está en tu Llavero y su archivo ha desaparecido, así que no se puede abrir nada.",
+  "keptSignIns.settings.last": "Último uso {when}. Se elimina tras 30 días sin uso.",
+  "keptSignIns.settings.sites": "Sitios con algo conservado: {sites}",
+  "keptSignIns.settings.notYet":
+    "La ventana está abierta. Sus sitios se listan cuando se haya cargado una página en ella.",
+  "keptSignIns.settings.noSites": "La ventana está abierta. Ningún sitio tiene todavía nada conservado.",
+  "keptSignIns.settings.closed":
+    "Qué sitios hay en ella está dentro del archivo cifrado, así que solo se listan mientras la ventana está abierta.",
+  "keptSignIns.settings.sure":
+    "Esto cierra la ventana y cierra tu sesión en todos los sitios que hay en ella. No se puede deshacer.",
+  "keptSignIns.settings.yes": "Olvidar",
+  "keptSignIns.settings.keep": "Conservar",
+  "settings.nav.browser": "Navegador",
+  "settings.section.browser": "Si una ventana de internet conserva tus inicios de sesión, y cómo olvidarlos.",
   "agentsmd.ask": "Pedir un primer AGENTS.md",
   "agentsmd.exists":
     "Este proyecto ya tiene un AGENTS.md en su raíz, así que no se puso nada en el cuadro de mensaje.",
@@ -2269,6 +2362,8 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# coincidencia más en este archivo} other {# coincidencias más en este archivo}}",
   "pane.copy.refused":
     "El portapapeles rechazó la escritura, así que no se copió nada. La selección sigue ahí, y Command-C la copia.",
+  "pane.paste.elsewhere":
+    "No se pegó nada: el panel estaba en otro sitio cuando se terminó de leer el portapapeles.",
   "pane.paste.refused": "No se pudo leer el portapapeles, así que no se pegó nada. Command-V lo pega.",
   "pane.copy.joined": "Copiar uniendo las líneas",
   "pane.copy.joined.done":
@@ -3786,6 +3881,35 @@ export const LINES: LanguageFile["LINES"] = {
     "Sin firmar por decisión. La suma de comprobación hace el trabajo que haría una firma.",
   "settings.signature.why":
     "Un Developer ID cuesta 99 $ al año, así que cada versión publica una suma de comprobación y las vías de instalación rechazan una descarga que no coincida. SECURITY.md dice qué defiende eso y qué no.",
+  "settings.phone": "Teléfono",
+  "settings.phone.line":
+    "Rechaza un agente en espera desde tu propio teléfono, que nunca puede permitir ninguno.",
+  "settings.phone.switch": "Permitir que mi teléfono rechace solicitudes",
+  "settings.phone.hint":
+    "Una página en tu teléfono lista los agentes que esperan y puede rechazarlos. Dice qué tipo de acción es y cuán arriesgada, y nunca el comando, el título ni el proyecto. Permitir se queda en este Mac.",
+  "settings.phone.needs":
+    "Funciona mientras Tervin esté abierto y este Mac despierto, a través de tu propio Tailscale. Con el https de Tailscale activado, el nombre de este Mac es público en los registros de certificados.",
+  "settings.phone.open": "Abierto solo en este Mac, en el puerto {port}.",
+  "settings.phone.run":
+    "Ejecuta esto tú mismo, una vez. Tervin no lo ejecuta. Sustituye a cualquier cosa que Tailscale sirva ahora en esa dirección:",
+  "settings.phone.end": "Para terminarlo, ejecuta {line}. Apagar este interruptor no lo hace.",
+  "settings.phone.address": "Después abre esto en tu teléfono:",
+  "settings.phone.never":
+    "Todavía no ha iniciado sesión ningún teléfono, así que Tervin no puede saber si el tuyo llega a este Mac.",
+  "settings.phone.seen": "Inició sesión por última vez {time}, así que entonces podía llegar a este Mac.",
+  "settings.phone.pair": "Vincular un teléfono",
+  "settings.phone.code": "Escribe este código en tu teléfono antes de dos minutos. Funciona una vez.",
+  "settings.phone.yours": "¿Es tuyo?",
+  "settings.phone.asking":
+    "Un teléfono que se hace llamar {name} conocía el código y creó una llave de acceso.",
+  "settings.phone.login":
+    "La cabecera de Tailscale dice {login}. Otro programa en este Mac también puede escribirlo, así que no es ninguna prueba.",
+  "settings.phone.yes": "Sí, vincularlo",
+  "settings.phone.no": "No",
+  "settings.phone.paired": "{name}, vinculado {time}. Hay que vincularlo de nuevo pasados 30 días.",
+  "settings.phone.forget": "Olvidar este teléfono",
+  "settings.phone.lost":
+    "Si lo perdiste, quítalo también de tu cuenta de Tailscale. Tervin no puede hacerlo. Hasta que pulses Olvidar este teléfono, su llave de acceso también funciona en tus otros dispositivos que la comparten.",
   "settings.newer": "Buscar una versión más reciente",
   "settings.newer.hint":
     "Pide a api.github.com la última versión de Tervin, una vez al día mientras Tervin está abierto y al pulsar Comprobar ahora. No se envía nada sobre ti, este Mac ni esta versión; GitHub ve tu dirección de red.",
@@ -4154,6 +4278,42 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.guessTyping": "Mostrar al momento lo que escribes en una conexión lenta",
   "settings.guessTyping.hint":
     "En un panel cuya shell está en otra máquina. Las letras van subrayadas hasta que ella las muestra. Se dibujan solo cuando se ha visto que muestra lo que escribes, así que no en una pregunta de contraseña, ni en una conexión rápida.",
+  "settings.commandField": "Editar comandos en un campo de texto",
+  "settings.commandField.hint":
+    "Para zsh y bash en este Mac. Las teclas propias de tu shell, el modo vi y las sugerencias no funcionan en él.",
+  "commandField.label": "Comando para",
+  "commandField.placeholder": "Escribe un comando. Return lo ejecuta, Shift-Return añade una línea.",
+  "commandField.here": "Campo de texto para un comando",
+  "commandField.gone": "El campo de texto no está",
+  "commandField.shell": "Editar en la shell",
+  "commandField.sending": "Esperando a tu shell",
+  "commandField.history": "Enviado tal como está escrito: {what} no repite aquí un comando anterior.",
+  "commandField.unknown": "Tervin no puede saber si esto se ejecutó. Mira arriba antes de enviarlo otra vez.",
+  "commandField.refused.held":
+    "Ese texto contiene un carácter de control ({held}), que una shell lee como una tecla. No se puso nada.",
+  "commandField.refused.control":
+    "Esto contiene un carácter de control, que una shell lee como una tecla. No se ejecutó nada.",
+  "commandField.refused.lines":
+    "bash ejecuta cada línea como un comando aparte, así que no se le envía más de una línea. No se ejecutó nada.",
+  "commandField.refused.lineBreaks":
+    "Esta terminal no transmitiría los saltos de línea tal como los escribiste. No se ejecutó nada.",
+  "commandField.refused.tooLong":
+    "zsh puede fallar con un comando tan largo. Acórtalo o ponlo en un script. No se ejecutó nada.",
+  "commandField.refused.notNow": "Tu shell ya no está en un prompt vacío. No se ejecutó nada.",
+  "commandField.refused.notEmptied":
+    "Tu shell no respondió que su línea esté vacía. Puede que haya abierta una búsqueda u otro modo de su línea. No se ejecutó nada.",
+  "commandField.refused.changed":
+    "Tu shell no tomó exactamente esta línea: algo tuyo la cambió, o no llegó entera. Mira arriba antes de enviarla otra vez.",
+  "commandField.refused.shellLines":
+    "La línea de tu shell admite una sola línea sin tabulaciones, porque un salto de línea allí es un Return. No se movió nada.",
+  "commandField.refused.shell": "Tu shell no está en un prompt que pueda recibir esto. No se movió nada.",
+  "commandField.never.tmux":
+    "No hay campo de texto en este panel: Tervin no puede saber en qué equipo está un panel de tmux.",
+  "commandField.never.elsewhere": "No hay campo de texto en este panel: es para una shell en este Mac.",
+  "commandField.never.otherShell":
+    "No hay campo de texto en este panel: necesita zsh o bash en este Mac, con la integración de shell de Tervin.",
+  "commandField.never.keyTaken":
+    "No hay campo de texto en este panel: otra asignación de teclas ocupa el lugar de la que Tervin usa para entregar una línea, o la edición de línea está desactivada.",
   "settings.fileAutosave.hint":
     "En el panel de archivos, un segundo después de que dejes de escribir y solo mientras el archivo está en pantalla. Un archivo que cambió en disco, o que no se puede escribir, nunca se guarda solo.",
   "settings.formatOnSave.hint":
