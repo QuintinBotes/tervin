@@ -7994,6 +7994,258 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.thePickedLanesBranchCould": "Grana odabrane trake nije se mogla pročitati",
   "verdict.reconcileTheIncompleteLaunchBefore": "Uskladite nepotpuno pokretanje prije Odobri i mergeaj",
   "verdict.writeANoteBeforeSend": "Napišite napomenu prije Vrati ili Odbaci",
+  "verdict.writeTheReasonForApproving": "U napomeni napišite razlog odobravanja preko Unknota",
+  "verdict.approvedAtNothingIsMerged": "{key}: Odobreno na {head}. Ništa nije mergeano.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Odobreno. GitHub ga je već mergeao; worktree i grana zadržavaju se.",
+  "verdict.approvedAndSquashMergedThe": "Odobreno i squash mergeano; worktree i grana izbrisani su.",
+  "verdict.approvedNoWorktreeToDelete": "Odobreno. Nema worktreea za brisanje i merge nije obavljen.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Odbačeno i otkazano; svaki se worktree zadržava do arhiviranja.",
+  "verdict.sentBackToInProgress": "Vraćeno u U tijeku s napomenom kao sljedećim promptom.",
+  "verdict.sentBackToReadyFor":
+    "Vraćeno u Spremno za agenta s priloženom napomenom. U ovom prozoru nema Threada kojem bi se poslao prompt.",
+  "verdict.itsCardSaysWhatBecame": "Njegova kartica kaže što je bilo s ostalim trakama.",
+  "verdict.pickTheLaneThisVerdict":
+    "Odaberite traku na koju se ova ocjena odnosi. Njezin rad postaje rad Taska, a odabir se radi jednom.",
+  "verdict.rejectNeedsNoPickIt":
+    "Odbaci ne treba odabir: zaustavlja svaku traku i čuva njihove worktreeove dok se Task ne arhivira.",
+  "verdict.anyVerdictStopsTheOther":
+    "Svaka ocjena zaustavlja ostale trake. Odobri zatim uklanja njihove worktreeove ondje gdje ništa nije necommitano i zadržava njihove grane. Datoteke koje git zanemaruje odlaze s worktreeom.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Uskladite nepotpuno pokretanje prije Odobri i mergeaj; nedostaje zapis o njegovoj grani ili worktreeu.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Odbaci ga čuva do arhiviranja; Odobri i mergeaj briše njega i njegovu granu nakon što merge sjedne.",
+  "verdict.noWorktreeToDeleteApprove": "Nema worktreea za brisanje. Odobri bilježi ocjenu bez mergea.",
+  "verdict.or": "{approveLabel} ili",
+  "verdict.aRunningThreadWasObserved":
+    "Thread koji radi opažen je u ovom prozoru pri posljednjem osvježavanju. Vrati ponovno provjerava prije slanja ove napomene; {github}Odbaci traži da se zaustavi.",
+  "verdict.noThreadToPromptWas":
+    "Pri posljednjem osvježavanju u ovom prozoru nije opažen nijedan Thread kojem bi se poslao prompt. Vrati ponovno provjerava i prilaže napomenu statusu Spremno za agenta ako nijedan ne radi.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Živost Threada obuhvaća samo ovaj prozor; Thread pod daemonom koji ovaj prozor nikad nije pokrenuo ovdje se ne opaža.",
+  "verdict.squashIntoAsReviewLast": "Squash u {landsOn}, kako ga je Review posljednji put pročitao",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash u granu projekta, koja se ovdje imenuje kad se pročita izmjena Taska",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Postavke squash, merge ili rebase po projektu još nisu izgrađene.",
+  "verdict.theCommitMessageUsesThe":
+    "Poruka commita koristi ključ, naslov i dostupnu atribuciju Taska; njezino uređivanje ovdje još nije izgrađeno.",
+  "verdict.theLanesConvergedEveryOne": "Trake su se stekle: svaka koja se izvršila commitala je isti sadržaj",
+  "verdict.taskAwaitingVerdict": "Task čeka ocjenu",
+  "verdict.chooseATask": "Odaberite Task",
+  "verdict.tasksInReview": "Taskovi u Reviewu",
+  "verdict.noGateWasRecordedFor": "Za ovaj Task nije zabilježen nijedan gate",
+  "verdict.sendBack": "Vrati",
+  "verdict.reject": "Odbaci",
+  "runs.theRunsCouldNotBe": "Runovi se nisu mogli pročitati",
+  "runs.readRunsAgain": "Ponovno pročitaj Runove",
+  "runs.noRunsMatchThisPage": "Nijedan Run ne odgovara ovoj stranici",
+  "runs.showNewestRuns": "Prikaži najnovije Runove",
+  "runs.newTabInTheCommand": "Nova kartica u paleti naredbi",
+  "runs.opensAShellItsFinished": "otvara shell; njegove dovršene naredbe pojavljuju se ovdje.",
+  "runs.theTraceCouldNotBe": "Trag se nije mogao pročitati",
+  "runs.readTraceAgain": "Ponovno pročitaj trag",
+  "runCheckpoints.passed": "prošlo: {passed}",
+  "runCheckpoints.failed": "neuspjelih: {failed}",
+  "runCheckpoints.theSameFilesAsThe": "Iste datoteke kao u odjavljenom commitu",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Nepromijenjeno od prethodnog checkpointa",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} od prethodnog checkpointa",
+  "runCheckpoints.checkpointsOnRun": "Checkpointi na run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Čitam checkpointe.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Još nema checkpointa. Uzima se nakon svake naredbe koja završi u kopiji repozitorija ovog Threada.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin ne drži nijedan checkpoint naredbi ovog Threada. Uzimaju se samo za agenta s vlastitom kopijom repozitorija i nestaju kad se ta kopija ukloni.",
+  "runs.you": "Vi",
+  "runs.sidecarTervinStarted": "{name} (sidecar koji je Tervin pokrenuo)",
+  "runs.extensionsProgram": "{id} (program ekstenzije)",
+  "runs.notKnown": "nije poznato",
+  "runs.anActorThisBuildCannot": "akter kojega ova verzija ne može pročitati",
+  "runs.notObserved": "nije opaženo",
+  "runs.rowsCheckedEverySealAgreed": "Provjereno redaka: {checked}; svaki se pečat slaže.",
+  "runs.firstBrokenSealRowRun":
+    "Prvi slomljeni pečat: redak {atSeq}, Run {runId}; provjereno redaka: {checked}. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Ne može se pročitati redak {atSeq}, Run {runId}; provjereno redaka: {checked}. {detail}",
+  "runs.theEndDoesNotMatch": "Kraj se ne podudara: {detail}; provjereno redaka: {checked}.",
+  "runs.sealCannotDecideAtRow":
+    "Pečat ne može odlučiti na retku {atSeq}, Run {runId}; provjereno redaka: {checked}. {detail}",
+  "runs.theTraceCouldNotBe2": "Trag se nije mogao kopirati: {reason}",
+  "runs.theChainCouldNotBe": "Lanac se nije mogao provjeriti: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Runovi bilježe što se dogodilo; događaji Threada pokazuju što je opaženo.",
+  "runs.thisPageReachedItsLimit": "; ova je stranica dosegnula svoju granicu, pa ih možda ima još",
+  "runs.rowsReadNewestFirst": "Pročitano redaka: {n}, najnoviji prvi{runs}.",
+  "runs.traceCopiedAsMarkdown": "Trag kopiran kao Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Međuspremnik je odbio trag.",
+  "runs.copiedAsAnUnsignedIn":
+    "Kopirano kao nepotpisana in-toto izjava. Ovo nije potpis: tko god može prepisati cijelu datoteku, može s njom prepisati i lanac.",
+  "runs.theClipboardRefusedTheStatement": "Međuspremnik je odbio izjavu.",
+  "settings.typeACommandLineTo": "Upišite naredbeni redak za isprobati najprije.",
+  "about.theAgentNativeTerminalWorkspace": "Terminalski radni prostor građen za agente.",
+  "about.version": "Verzija {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Baza radnog prostora, Blockovi, događaji i zapisnik revizije spremaju se lokalno.",
+  "about.noTelemetryNoCloudSync": "Bez telemetrije. Bez sinkronizacije u oblak. Bez računa.",
+  "about.tervinItselfReachesTheNetwork":
+    "Sam Tervin izlazi na mrežu samo na mjestima koja SECURITY.md navodi, svako s onim što nosi. Agent koji pokrećete zaseban je program i spaja se na vlastitog pružatelja. Za svaki HTTP MCP poslužitelj koji omogućite, Tervin kompatibilnom ACP agentu daje URL i zaglavlja, uključujući svaki bearer token. Agent se spaja na poslužitelj.",
+  "agents.tervinDidNotFindThe":
+    "Tervin nije pronašao {displayName}. Napomena ispod kaže kako ga instalirati.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin je pronašao {displayName} spreman za pokretanje. Otkrivanje ne izvodi nijedan krug, pa to nije dokaz da radi.",
+  "agents.tervinFoundAndItIs": "Tervin je pronašao {displayName} i nije spreman. Napomena ispod kaže zašto.",
+  "agents.duplicateId": "dvostruki id: {shadowedProfileNote}",
+  "agents.sharedAccount": "zajednički račun",
+  "agents.aVariableShownAs": "Varijabla prikazana kao",
+  "agents.isReadFromTheEnvironment":
+    "čita se iz okoline u kojoj je Tervin pokrenut; Tervin ne sprema njezinu vrijednost. Ako ondje nije postavljena, Thread se ne pokreće i kaže koja nedostaje.",
+  "agents.profilesLiveIn": "Profili se nalaze u",
+  "agents.theTervinConfigDirectory": "Tervinovom konfiguracijskom direktoriju",
+  "agents.andAnEditThatDoes":
+    ", a izmjena koja se ne parsira prijavljuje se, dok učitani profili ostaju u upotrebi.",
+  "agents.mcpServersForAcpAgents": "MCP poslužitelji za ACP agente nalaze se u",
+  "agents.readByEachSessionAs": ", koju svaka sesija čita pri pokretanju.",
+  "agents.addProfile": "Dodaj profil",
+  "agents.lookingForInstalledAgents": "Tražim instalirane agente…",
+  "agents.tervinGates": "Tervin ograničava",
+  "agents.observed2": "Opaženo",
+  "agents.theListsBelowAreThings":
+    "Popisi ispod su stvari koje su se dogodile, a runtime koji nema ni jedno ni drugo izostaje umjesto da se prikaže kao nula.",
+  "agents.supportedWhereARuntimeSupports":
+    "Podržano ondje gdje ga runtime podržava i nigdje obavezno: Tervinovi vlastiti gate dopuštenja, plan i događaji alata ne putuju preko MCP-a.",
+  "agents.channelRelay": "Relej kanala {level}: {channelRelay}",
+  "agents.servers": "poslužitelja: {n}",
+  "agents.n1ToolInTheSession": "1 alat u sesiji",
+  "agents.toolsInTheSession": "alata u sesiji: {tools}",
+  "agents.mcpServersForAcpAgents2": "MCP poslužitelji za ACP agente konfiguriraju se u",
+  "agents.whichEachSessionReadsAs":
+    ", koju svaka sesija čita pri pokretanju; poslužitelj se pojavljuje iznad kad ga sesija prijavi.",
+  "agents.notSupported": "nije podržano",
+  "agents.askingTheHostWhetherThe": "Pitam host je li MCP poslužitelj uključen…",
+  "agents.add": "Dodaj",
+  "agents.asAnMcpServerIn":
+    "kao MCP poslužitelj u konfiguraciji vašeg agenta. Ništa ne sluša dok ga agent ne pokrene: nema socketa ni porta, samo stdin i stdout tog procesa.",
+  "agents.askingTheHostWhetherProject": "Pitam host poslužuju li se bilješke projekta…",
+  "agents.askingTheHostWhetherPassages": "Pitam host poslužuju li se odlomci datoteka projekta…",
+  "agents.askingTheHostWhetherExternal": "Pitam host je li vanjsko upravljanje uključeno…",
+  "agents.noSocketIsBoundSo":
+    "Nijedan socket nije vezan, pa se tervin ctl nema na što spojiti. Dva AppleScript glagola i dalje odgovaraju programima koje donji izbor pušta. Isključite ovo da ih zatvorite ili isključite pa ponovno uključite da ponovno pokušate socket.",
+  "agents.messages": "poruka: {n}",
+  "agents.mostRecent": "Najnovije, {row}",
+  "agents.hideMessage": "Sakrij poruku",
+  "agents.showMessage": "Prikaži poruku",
+  "agents.noMessageBodyWasKept": "Tijelo poruke nije sačuvano",
+  "agents.partsOfThisMessageWere":
+    "Dijelovi ove poruke uklonjeni su prije spremanja. Ono što slijedi nije u cijelosti ono što je runtime poslao.",
+  "agents.reading": "Čitam…",
+  "agents.nothingIsStoredUnderThis":
+    "Pod pokazivačem ovog događaja ništa nije spremljeno. Ili adapter s njim nije zadržao tijelo, ili ga je zadržavanje već uklonilo.",
+  "agents.checking": "Provjeravam…",
+  "agents.add2": "Dodaj",
+  "agents.theEndpointIsBeingChecked": "Endpoint se provjerava.",
+  "agents.aNameAndAnAddress": "Potrebni su naziv i adresa.",
+  "agents.theNameAndAddressAre": "Naziv i adresa zapisuju se u agents.toml, s",
+  "agents.addedIfYouLeaveIt":
+    "dodanim ako ga izostavite, pa endpoint preživi ponovno pokretanje. Treće polje je naziv varijable okoline, a ne ključ: njezina se vrijednost čita iz okoline u kojoj je Tervin pokrenut i nikad se ne zapisuje na disk. Ako nije postavljena, redak Lokalno pod Pružatelji modela to kaže i imenuje je.",
+  "agents.added": "Dodan {displayName}{discovery}.",
+  "agents.adding": "Dodavanje…",
+  "agents.theAgentIsBeingAdded": "Agent se dodaje.",
+  "agents.aNameAndACommand": "Potrebni su naziv i naredba.",
+  "appearance.block": "Blok",
+  "appearance.underline": "Podcrta",
+  "appearance.bar": "Crta",
+  "appearance.full16ColourTerminalPalettes":
+    "Isporučuje se {n} cijelih terminalskih paleta od 16 boja, plus sve koje napišete. Gornja tema ih ne mijenja.",
+  "appearance.weakest1": "najslabije {ratio}:1",
+  "appearance.newPalette": "Nova paleta",
+  "appearance.edit": "Uredi {name}",
+  "appearance.toChangeAPaletteYou": "Da biste promijenili paletu koju ste napisali, najprije je primijenite.",
+  "appearance.startsFromTheAppliedPalette":
+    "Polazi od primijenjene palete; datoteku palete uvezite iz uređivača.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Ako se četiri znaka iza strelica prikazuju kao kvadratići, odabrani font nije Nerd Font.",
+  "appearance.sizePx": "Veličina · {fontSize}px",
+  "appearance.lineHeight": "Visina retka · {lineHeight}",
+  "appearance.dimInactivePanes": "Prigušivanje neaktivnih okana · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Okna bez tipkovnice blijede prema pozadini terminala, staju na {round}% pa oznaka zvona na rubu ostaje vidljiva.",
+  "appearance.scrollbackLines": "Scrollback · redaka: {scrollback}",
+  "appearance.rowsEachPaneKeepsIn":
+    "Redci koje svako okno drži u memoriji dok živi. Traži i Traži posvuda čitaju ih sve.",
+  "appearance.measuredByGraphemeCluster": "Mjeri se po grafemskom klasteru",
+  "appearance.measuredOneCharacterAtA": "Mjeri se znak po znak",
+  "appearance.drawsAFlagASkin": "Crta zastavu, ton kože ili ZWJ obitelj kao jedan znak širok dvije ćelije.",
+  "appearance.commandColours": "Boje naredbe",
+  "appearance.colourTheCommandAsYou": "Oboji naredbu dok je tipkate",
+  "appearance.inZshAndBashUnless":
+    "U zshu i bashu, osim ako vaš shell već boji redak. U zshu program koji ne postoji dobiva točkastu podcrtu; ondje gdje Tervin ne može reći, ništa se ne crta. Shellu se ništa ne šalje.",
+  "appearance.onForInterfaceText": "Uključeno za tekst sučelja",
+  "appearance.off": "Isključeno",
+  "appearance.onInTheTerminalGrid": "Uključeno u mreži terminala",
+  "appearance.offInTheTerminalGrid": "Isključeno u mreži terminala",
+  "appearance.joinsAndTheLikeIn": "Spaja => != i slično u oknima, ondje gdje ih font crta kao jedan znak.",
+  "appearance.reopeningTheLastSession": "Ponovno otvaranje posljednje sesije",
+  "appearance.startingWithOneEmptyPane": "Početak s jednim praznim oknom",
+  "appearance.inMemoryOnlyNeverOn":
+    "Samo u memoriji, nikad na disku, ograničeno na {pASTEHISTORYCAP} unosa i prazni se čim ovo isključite. Nije povijest sistemskog međuspremnika: nju Tervin ne može čitati.",
+  "appearance.keepingTheLast": "Čuva se posljednjih {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Ne čuva se ništa",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Kretanje slijedi Postavke sustava → Pristupačnost → Zaslon → Smanji pokrete. Vlastita animacija programa u terminalu nije pogođena: Tervin ne uređuje njegov izlaz.",
+  "appearance.tabs": "Kartice",
+  "appearance.newTerminal": "Novi terminal",
+  "appearance.newTab": "Nova kartica",
+  "appearance.newPane": "Novo okno",
+  "appearance.newWindow": "Novi prozor",
+  "appearance.fileExplorer": "Preglednik datoteka",
+  "appearance.left": "lijevo",
+  "appearance.right": "desno",
+  "appearance.clickingAFileOpensIt": "Klik na datoteku otvara je u ploči.",
+  "appearance.copyPath": "Kopiraj putanju",
+  "appearance.besideTheNameTypesThe":
+    "pokraj naziva upisuje za shell citiranu putanju u prompt okna u fokusu bez Returna.",
+  "appearance.theFallbackRecordHasBeen":
+    "Zapis o rezervnom rendereru očišćen je, ali je renderer i dalje prikvačen na {renderer}. Odaberite Automatski ispod da Tervin ponovno pokuša WebGL.",
+  "appearance.tryTheFastRendererAgain": "Pokušaj ponovno brzi renderer",
+  "appearance.use": "Upotrijebi",
+  "appearance.untilTheyHaveBeenOut": "dok nisu bila izvan vida minutu",
+  "appearance.rendererPinnedToPanesOpened":
+    "Renderer prikvačen na {renderer}. Okna otvorena od sada koriste ga; već otvorena zadržavaju renderer koji su priključili{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin nije mogao pročitati pravila boarda ovog projekta, pa se nijedno ne navodi. {unread}",
+  "boardrules.noBoardRulesInThis": "Nema pravila boarda u ovom projektu",
+  "boardrules.addRule": "Dodaj pravilo",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Odaberite dva statusa ispod; Dodaj pravilo sprema taj par, uključen.",
+  "boardrules.board": "board",
+  "boardrules.whenATaskMovesInto": "Kad Task prijeđe u",
+  "boardrules.moveItTo": "premjesti ga u",
+  "boardrules.moveItTo2": "Premjesti ga u",
+  "checks.checkName": "Provjera {n}, naziv",
+  "checks.checkCommand": "Provjera {n}, naredba",
+  "checks.runCheckEarlier": "Izvrši provjeru {n} ranije",
+  "checks.runEarlier": "Izvrši ranije",
+  "checks.removeCheck": "Ukloni provjeru {n}",
+  "checks.remove": "Ukloni",
+  "checks.addCheck": "Dodaj provjeru",
+  "checks.saveChecks": "Spremi provjere",
+  "fromotherterminals.on": "{name} na {keys}",
+  "hostdisconnect.wait": "Čekaj",
+  "hostdisconnect.pauseTheRun": "Pauziraj Run",
+  "hostdisconnect.whileNoOneIsAttached": "Dok na Run na {alias} nitko nije priključen",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Zaustavlja agenta signalom SIGSTOP kad se posljednji klijent odvoji i nastavlja ga pri priključivanju; zahtjev u letu može se izgubiti. Zatvoren poklopac broji se tek kad ga host primijeti: možda satima.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin ondje ništa ne postavlja: ondje gdje CLI agenta pita, njegov prompt čeka u svom oknu dok se ponovno ne priključite. Njegove vlastite postavke na hostu, koje Tervin ne čita, mogu mu dopustiti da djeluje bez pitanja.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Trajna politika samo za odbijanje na hostu nije izgrađena: treba pregledani dizajn. Bila bi drugi procjenitelj pravila na računalu kojim Tervin ne upravlja.",
+  "integrations.gaveNoAnswer": "nije dao odgovor",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Kontejner",
+  "isolation.savingTheImagesIdIs": "Spremanje: id slike čita se iz dockera.",
+  "isolation.checkingShortContainersStartAnd":
+    "Provjera: kratki kontejneri pokreću se i uklanjaju, unutar 75 sekundi.",
 };
 
 export const READ: LanguageFile["READ"] = {};
