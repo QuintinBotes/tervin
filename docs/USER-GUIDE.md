@@ -52,6 +52,7 @@ In zsh the same list says what an alias at the start of the line stands for, and
 when you press it, without running anything. ⌘E also gives each option on the line its line from the
 program's own `--help`. That needs the switch under Settings › Shell integration › Flag completion from
 --help, and works only for options your shell does not complete; otherwise it says that no help was found.
+
 **Typing over a slow `ssh`.** What you type is drawn at once, underlined until the other machine has shown
 it, and taken away if it does not. It starts when that machine has shown a letter you typed, so not at a
 password question, and stays off on a fast link and in full-screen programs. Settings › Appearance › Show
