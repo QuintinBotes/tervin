@@ -780,6 +780,332 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.about":
     "A bővítmény egy fájlokat tartalmazó mappa, amelyet a Tervin lemásol és megőriz neked, bármelyik projekt van is nyitva. Programot is futtathat, amely csak akkor indul el, amikor a Start gombot nyomod meg. A benne lévő workflow-t te indítod el, és minden lépése átmegy a Tervin Rules ellenőrzésén.",
   "extensions.heading.installed": "Telepített",
+  "extensions.heading.notUsed": "A Tervin ezeket nem használja",
+  "extensions.heading.add": "Bővítmény hozzáadása",
+  "extensions.loading": "A telepített bővítmények beolvasása.",
+  "extensions.none": "Nincs telepített bővítmény.",
+  "extensions.unread":
+    "A Tervin nem tudta beolvasni, mely bővítmények vannak telepítve, ezért az itteni lista régebbi is lehet.",
+  "extensions.unread.again": "A lista újraolvasása",
+  "extensions.switch": "{id} használata",
+  "extensions.switchedOff": "{id} ki van kapcsolva. Semmit nem kínál fel és nem indít el belőle.",
+  "extensions.stillNotUsed": "{id} nincs használatban. {why}",
+  "extensions.busy": "A Tervin még azon dolgozik, amit ez előtt megnyomtál. Nyomd meg újra, ha elkészült.",
+  "extensions.switchedOn": "{id} be van kapcsolva. Semmi nem indult el.",
+  "extensions.pick": "Telepítés mappából",
+  "extensions.git.address": "Git-cím",
+  "extensions.git.revision": "Commit, branch vagy tag",
+  "extensions.git.pick": "Telepítés Git-címről",
+  "extensions.git.about":
+    "A Tervin csak akkor lép kapcsolatba azzal a címmel, amikor megnyomod a gombot. Bejelentkezést nem küld. github.com-cím esetén az api.github.com-tól a repository számát is lekérdezi a tulajdonos és a név alapján, hogy egy későbbi ellenőrzés észrevegye, ha a név egy másik repositoryhoz tartozik. Újabb commitot csak akkor keres, amikor megnyomod a Frissítés keresése gombot.",
+  "extensions.git.reading": "{address} beolvasása",
+  "extensions.fromUnknown": "A Tervinnek nincs feljegyzése arról, honnan vannak ezek a fájlok.",
+  "extensions.fromSource": "Telepítve innen: {source}, {when}.",
+  "extensions.update.check": "Frissítés keresése",
+  "extensions.update.check.label": "Frissítés keresése ehhez: {id}",
+  "extensions.update.revision": "{id}: commit, branch vagy tag",
+  "extensions.update.none":
+    "{id}: egyetlen fájl sem tér el. Az itteni fájlok megegyeznek a tieiddel: {source}",
+  "extensions.update.title": "Frissíted a(z) {id} bővítményt erről: {was} erre: {now}?",
+  "extensions.update.take": "Frissítés",
+  "extensions.update.leave": "Maradjon így",
+  "extensions.update.until":
+    "A(z) {version} verzió marad telepítve, amíg meg nem nyomod a Frissítés gombot. A Tervin ezután megőrzi, hogy visszatérhess hozzá.",
+  "extensions.update.untilSame":
+    "A(z) {version} verzió marad telepítve, amíg meg nem nyomod a Frissítés gombot. A fájlok ugyanazok, ezért csak az változik, honnan származónak mondja őket a Tervin, és nem őriz meg semmit, amihez vissza lehetne térni.",
+  "extensions.update.untilProgram":
+    "A programja addig változatlan marad. A Frissítés előbb leállítja, és semmit nem indít el.",
+  "extensions.update.anotherRepository":
+    "Ez egy másik repository, mint amelyikből telepítettél. A GitHub-száma {was} volt, most {now}, ezért kezeld új kiadóként: olvass el benne mindent úgy, mint először.",
+  "extensions.update.elsewhere":
+    "Ezek a fájlok nem onnan vannak, ahonnan a telepítettek. Azok innen származnak: {source}. Kezeld ezt új kiadóként: olvass el benne mindent úgy, mint először.",
+  "extensions.update.sameRepository": "A repository GitHub-száma továbbra is {now}.",
+  "extensions.update.notKnown": "Nem ismert, hogy ez még ugyanaz a kiadó-e.",
+  "extensions.update.wider": "Többet érne el, mint a te verziód:",
+  "extensions.update.asks": "Újonnan ezt kéri a Tervintől:",
+  "extensions.update.off": "Ezt korábban kikapcsoltad, és kikapcsolva marad.",
+  "extensions.update.dropped": "Ezt már nem kéri:",
+  "extensions.update.program.new": "A(z) {version} verziónak nem volt programja. Ez programot futtat:",
+  "extensions.update.program.gone": "Már nem futtat programot. Ez volt a parancsa:",
+  "extensions.update.program.was": "A parancsa megváltozott. Ez volt:",
+  "extensions.update.program.now": "Ez lenne:",
+  "extensions.update.nothingNew": "Semmi újat nem kér a Tervintől, és a parancsa változatlan.",
+  "extensions.update.noFile": "Egyetlen fájl sem tér el a(z) {version} verziótól.",
+  "extensions.update.files":
+    "{n, plural, one {# fájl tér el} other {# fájl tér el}} a(z) {version} verziótól.",
+  "extensions.update.everything": "Minden a(z) {version} verzióban",
+  "extensions.update.differs": "Eltérések a(z) {version} verziótól",
+  "extensions.update.added": "Új fájl.",
+  "extensions.update.gone": "Eltávolítva.",
+  "extensions.update.madeExecutable": "Mostantól programként futtatható.",
+  "extensions.update.notExecutable": "Már nem futtatható programként.",
+  "extensions.update.sameBytes": "A tartalma ugyanaz.",
+  "extensions.update.notText": "Nem szöveg, ezért a Tervin nem tudja megmutatni, mi változott benne.",
+  "extensions.update.tooLong": "Nem látható: ez az eltérés nagyobb annál, amit a Tervin egy oldalra rajzol.",
+  "extensions.update.notCompared": "Nem látható: a Tervin nem tudta összevetni a szövegét.",
+  "extensions.update.failed": "A Tervin nem tudta összevetni a fájlok szövegét. {why}",
+  "extensions.update.hash.was": "SHA-256 előtte: {hash}",
+  "extensions.update.hash.now": "SHA-256 most: {hash}",
+  "extensions.previous": "A Tervin megőrzi az előző verziót: {version}, innen: {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Visszatérés ide: {version}",
+  "extensions.previous.back.label": "Visszatérés a(z) {id} {version} verziójához",
+  "extensions.previous.done": "{id} ismét ezen a verzión van: {version}. Semmi nem indult el.",
+  "extensions.source.git": "{address}, {commit} commit",
+  "extensions.source.folder": "a(z) {folder} mappa",
+  "extensions.source.unknown": "olyan hely, amelyről a Tervinnek nincs feljegyzése",
+  "extensions.dataOnly": "Csak adat",
+  "extensions.runsProgram": "Programot futtat",
+  "extensions.kindUnknown": "Nem ismert, futtat-e programot",
+  "extensions.program.warning":
+    "A nevedben futtat programot. A Tervin nem akadályozza meg, amit az a program magától tesz.",
+  "extensions.program.confined":
+    "A macOS elzárja ezt a programot a fájljaidtól és a hálózattól. A Tervin ezt ezen a Macen ellenőrizte, amikor elindult. A program olvashatja a saját mappáját, valamint a macOS, az Xcode és a Homebrew mappáit, és a saját mappájába írhat.",
+  "extensions.program.confined.network":
+    "Használhatja a hálózatot, beleértve az ezen a Macen futó szervereket. A macOS elzárja a fájljaidtól.",
+  "extensions.program.confined.unchecked":
+    "Olyan programot futtat, amelyet a macOS-nek el kell zárnia a fájljaidtól és a hálózattól. A Tervin ezt ezen a Macen ellenőrzi, mielőtt elindítja a programot, és nem indítja el, ha az ellenőrzés sikertelen.",
+  "extensions.program.confined.network.unchecked":
+    "Olyan programot futtat, amely használhatja a hálózatot, beleértve az ezen a Macen futó szervereket, és amelyet a macOS-nek el kell zárnia a fájljaidtól. A Tervin ezt ezen a Macen ellenőrzi, mielőtt elindítja a programot, és nem indítja el, ha az ellenőrzés sikertelen.",
+  "extensions.program.network.asked": "Hálózathasználatot kér, beleértve az ezen a Macen futó szervereket.",
+  "extensions.program.starts":
+    "A telepítés nem indítja el. Itt, a Beállításokban indítod el, és erről a parancsról minden alkalommal a Tervin Rules dönt. A bővítmény eltávolítása leállítja, de a Tervin nem tudja, mit írt máshová.",
+  "extensions.program.asks": "Amit a Tervintől kérhet:",
+  "extensions.program.asksNothing": "Semmit nem kér a Tervintől.",
+  "extensions.program.switches":
+    "Amit a Tervintől kérhet. Amit kikapcsolsz, azt a következő hívásától megtagadja. Egy kapcsoló nem változtat azon, amit a program magától tesz.",
+  "extensions.program.switch": "{ask}, ennek: {id}",
+  "extensions.program.reason": "A szerző indoklása:",
+  "extensions.program.start.label": "{id} programjának indítása",
+  "extensions.program.stop.label": "{id} programjának leállítása",
+  "extensions.program.log.label": "{id} naplója",
+  "extensions.program.loading": "A programja állapotának beolvasása.",
+  "extensions.program.unread": "A Tervin nem tudta beolvasni, hol tart a programja: {why}",
+  "extensions.executable": "Programként futtatható",
+  "extensions.summary":
+    "{palettes, plural, one {# paletta} other {# paletta}}, {workflows, plural, one {# workflow} other {# workflow}}, {commands, plural, one {# mentett parancs} other {# mentett parancs}}.",
+  "extensions.notUsed": "Nincs használatban.",
+  "extensions.again": "Fájljainak beolvasása",
+  "extensions.again.label": "{id} fájljainak újraolvasása",
+  "extensions.remove": "Eltávolítás",
+  "extensions.remove.label": "{id} eltávolítása",
+  "extensions.installed": "Telepítve: {id}.",
+  "extensions.removed":
+    "Eltávolítva: {id}. A Tervin törölte a saját másolatát, a régebbi verziót, ha megőrzött ilyet, és a hozzá létrehozott privát mappát, mást semmit.",
+  "extensions.bytes": "{n, plural, one {# bájt} other {# bájt}}",
+  "extensions.adds.manifest": "Elnevezi a bővítményt.",
+  "extensions.adds.program": "A program, amelyet futtat.",
+  "extensions.adds.palette": "Terminálpaletta:",
+  "extensions.adds.workflow": "{n, plural, one {Workflow # paranccsal:} other {Workflow # paranccsal:}}",
+  "extensions.adds.commands": "{n, plural, one {# mentett parancs.} other {# mentett parancs.}}",
+  "extensions.adds.nothing": "Semmit nem ad hozzá. A többivel együtt másolódik.",
+  "extensions.sheet.title": "Telepíted ezt: {id} {version}?",
+  "extensions.sheet.adds": "Amit hozzáad",
+  "extensions.sheet.program": "A programja",
+  "extensions.sheet.noProgram": "A manifestje nem nevez meg programot.",
+  "extensions.sheet.files": "A fájljai",
+  "extensions.sheet.off": "Kikapcsoltad ezt: {id}. Kikapcsolva marad, amíg be nem kapcsolod.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Ez a mappában lévő # fájl} other {Ez a mappában lévő összes, # fájl}}. A Tervin lemásolja őket, és senki nem nézte át őket helyetted. Ha valamelyik másolat később megváltozik, a Tervin nem használja tovább a bővítményt, és újra megkérdez.",
+  "extensions.sheet.from": "Innen: {address}, {commit} commit.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Ez annál a commitnál lévő # fájl} other {Ez annál a commitnál lévő összes, # fájl}}. A Tervin lemásolja őket, és senki nem nézte át őket helyetted. Ha valamelyik másolat később megváltozik, a Tervin nem használja tovább a bővítményt, és újra megkérdez.",
+  "extensions.sheet.replaces":
+    "Már megvan neked: {id}, és az a másolat nincs használatban, ezért a Tervin nem veti össze vele ezeket a fájlokat. A telepítés lecseréli.",
+  "extensions.sheet.digest": "SHA-256 minden név, minden bájt és a futtathatóság felett: {digest}",
+  "extensions.sheet.install": "Telepítés",
+  "extensions.sheet.cancel": "Mégse",
+  "extensions.sheet.listed":
+    "Ezen a címen lévő katalógus sorolja fel: {address}. A fájlok megegyeznek a katalógus hasheivel. A kódot senki nem nézte át helyetted.",
+  "extensions.revoked":
+    "Ezen a címen lévő katalógus visszavonta ezeket a fájlokat: {by}, a Tervin beolvasása szerint ekkor: {when}. A megadott indok:",
+  "extensions.revoked.on": "Újra bekapcsoltad.",
+  "extensions.turnOn": "Bekapcsolás újra",
+  "extensions.turnOn.label": "{id} bekapcsolása újra",
+  "extensions.turnedOn":
+    "Újra bekapcsolva: {id}. Egy katalógus új indoka megint kikapcsolja. A programja, ha van, nem indult el.",
+  "catalogues.title": "Katalógusok",
+  "catalogues.about":
+    "A katalógus bővítmények aláírt listája, amelyet valaki egy nyilvános Git-repositoryban tart fenn. A Tervin egyet sem hoz magával. Csak akkor lép kapcsolatba egy címmel, amikor itt megnyomsz egy gombot, ezért amit egy katalógus visszavon, csak akkor jut el hozzád, amikor újraolvasod.",
+  "catalogues.loading": "A hozzáadott katalógusok beolvasása.",
+  "catalogues.none": "Nincs katalógus a listán.",
+  "catalogues.unread": "A Tervin nem tudta beolvasni, mely katalógusokat adtad hozzá.",
+  "catalogues.address": "Katalógus címe",
+  "catalogues.look": "Katalógus beolvasása a hozzáadáshoz",
+  "catalogues.read": "Újraolvasás",
+  "catalogues.read.label": "{address} újraolvasása",
+  "catalogues.read.when":
+    "Utoljára beolvasva: {when}. A listája {number}. számú, {n, plural, one {# bővítménnyel} other {# bővítménnyel}}.",
+  "catalogues.stopped": "Az ekkori beolvasás leállt: {when}. A korábban beolvasott tartalom megmaradt.",
+  "catalogues.key": "Aláírókulcs: {key}",
+  "catalogues.search": "Keresés a nevekben és leírásokban",
+  "catalogues.listed":
+    "A felsorolás nem átnézés: a katalógus megmondja, hol vannak egy bővítmény fájljai, és a kódot senki nem nézte át helyetted. A lista nem mondja meg, mi futtat programot; a telepítés előtt látott oldal igen.",
+  "catalogues.found": "{n, plural, one {# bővítmény.} other {# bővítmény.}}",
+  "catalogues.found.first": "Az első {n} látszik.",
+  "catalogues.more": "Még {n} megjelenítése",
+  "catalogues.entry.from": "Forrás: {repository}, felsorolta: {address}",
+  "catalogues.install": "Telepítés",
+  "catalogues.install.label": "{id} {version} telepítése innen: {address}",
+  "catalogues.sheet.title": "Hozzáadod ezt a katalógust?",
+  "catalogues.sheet.key": "A lista aláírókulcsának ujjlenyomata:",
+  "catalogues.sheet.means":
+    "Vesd össze azzal, amelyet a karbantartója máshol közzétett. A Tervin nem tudja, kié a kulcs. Mostantól leállítja azt a beolvasást, amely más kulcsot talál.",
+  "catalogues.sheet.lists":
+    "A lista {number}. számú, {n, plural, one {# bővítménnyel} other {# bővítménnyel}}.",
+  "catalogues.sheet.add": "Hozzáadás",
+  "extensions.from": "innen: {id}",
+  "extensions.planChanged":
+    "{id} fájljai megváltoztak azután, hogy ezek a sorok fel lettek sorolva. Semmi nem futott. Most ezek a sorai.",
+  "extensions.notice":
+    "A(z) {id} bővítmény nincs használatban. {why} Itt találod: Beállítások, Haladó, Bővítmények.",
+  "sidecars.unread": "A Tervin nem tudta beolvasni a projekt sidecarjait: {why}",
+  "sidecars.none": "{project} nem deklarál sidecart.",
+  "sidecars.held":
+    "A Tervin Rules rákérdezett ennek az indítására: {name}. Válaszolj rá a jóváhagyási lapon.",
+  "sidecars.cwd": "Itt fut: {cwd}",
+  "sidecars.file": "{path}, fájl ebben a repositoryban, SHA-256 {sha}…",
+  "sidecars.start": "Indítás",
+  "sidecars.stop": "Leállítás",
+  "sidecars.log": "Napló",
+  "sidecars.log.whose": "{name} saját szavai, ahogy kiírta:",
+  "sidecars.log.none": "A Tervin nem indította el.",
+  "contributions.title": "Sidecaroktól",
+  "contributions.none": "Egyetlen sidecar sem adott hozzá semmit.",
+  "contributions.from": "A(z) {name} sidecartól",
+  "contributions.badge": "A(z) {name} sidecartól, erről: {target}",
+  "contributions.extension.title": "Amit mutat",
+  "contributions.extension.from": "A(z) {name} bővítménytől",
+  "contributions.extension.badge": "A(z) {name} bővítménytől, erről: {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, figyelmeztetésként: {text}",
+  "contributions.more": "még {n} itt: Beállítások, Sidecarok",
+  "contributions.answer": "{name} kérdésének megválaszolása: {title}",
+  "form.asks": "{name} kérdez",
+  "form.no_password": "Ide ne írj jelszót. Ez ide megy: {name}.",
+  "form.send": "Küldés ide: {name}",
+  "form.decline": "Elutasítás",
+  "form.choose": "Nincs kiválasztva",
+  "form.required": "A(z) {label} mezőre válaszolni kell, mielőtt elküldhető.",
+  "form.requiredMark": "(választ igényel)",
+  "form.whole": "A(z) {label} mezőbe egész szám kell.",
+  "form.number": "A(z) {label} mezőbe szám kell.",
+  "workspace.entry.panes": " · {n, plural, one {# panel} other {# panel}}",
+  "workspace.tag.notRunning": "nem fut",
+  "workspace.tag.notRunning.why": "Ez a trigger nem fut, ezért semmire nem illeszkedik.",
+  "workspace.tag.offInFile": "kikapcsolva a fájlban",
+  "workspace.tag.offInFile.why": "A commitolt fájl kikapcsolta ezt a triggert. Semmire nem illeszkedik.",
+  "workspace.tag.outputAttached": "kimenet csatolva",
+  "workspace.tag.outputAttached.why":
+    "Ez a trigger azt kéri, hogy annak a parancsnak a kimenete, amelyben illeszkedett, menjen el azzal a prompttal.",
+  "workspace.tag.noOutputAttached": "nincs csatolt kimenet",
+  "workspace.tag.noOutputAttached.why":
+    "Nem kérte az illeszkedő parancs kimenetének csatolását, és ez a művelet enélkül nem tesz semmit.",
+  "workspace.tag.enabled": "engedélyezve",
+  "workspace.tag.enabled.why": "Az alább rögzített válasz fedi le.",
+  "workspace.tag.notEnabled": "nincs engedélyezve",
+  "workspace.tag.notEnabled.why":
+    "A Tervin megtalálta, de nem kapott engedélyt a használatára. A trigger továbbra is illeszkedik; ez a művelet nem történik meg.",
+  "workspace.tag.found": "megtalálva · nincs engedélyezve",
+  "workspace.tag.found.why": "A Tervin megtalálta ezt a fájlt, de nem kapott engedélyt a használatára.",
+  "workspace.tag.matchingNow": "most illeszkedik",
+  "workspace.tag.matchingNow.why":
+    "A projekt megnyitásakor lefordítva, és illeszkedik a projekt kimenetére. Amit az alábbi válasz eldönt, az műveletenként értendő.",
+  "workspace.tag.unreadable": "nem olvasható",
+  "workspace.tag.unreadable.why":
+    "A Tervin nem tudta beolvasni ezt a fájlt, ezért itt nincs mit engedélyezni.",
+  "workspace.action.runs": "Futtat",
+  "workspace.action.startsThread": "Threadet indít",
+  "workspace.action.highlight": "Megjelöli a sort",
+  "workspace.action.notify": "Szól",
+  "workspace.action.capture": "Feljegyzi a Blockon",
+  "workspace.active.highlight":
+    "Nem történik meg: ebben a buildben semmi nem jelöl meg sort egy panelen belül. A találat nyoma a Blockján lévő megjegyzés.",
+  "workspace.active.notify":
+    "Már aktív: egy sor az értesítési sávodban, ennek a triggernek a nevével ebből a fájlból. Semmit nem futtat és semmit nem küld.",
+  "workspace.active.capture": "Már aktív: ez semmit nem futtat és semmit nem küld.",
+  "workspace.reach.notebook.prose": "Csak szöveg: ebben a notebookban nincs parancscella.",
+  "workspace.reach.notebook.cells": "Parancscellák, egyenként futtatva a Notebookok panelről.",
+  "workspace.reach.savedCommands":
+    "Itt felsorolva, de nem átvéve: a Mentett parancsok az ezen a gépen elmentetteket kínálja. Az engedélyezés ezeket nem adja hozzájuk.",
+  "workspace.reach.layout":
+    "Csak innen nyílik meg, az Átnézés gombbal: ez minden panel könyvtárát és parancsát felsorolja, és bármit, amit a fájl futtatásra megnevez, elhagy, mielőtt bármi megnyílna, és semmi nem nyílik meg, amíg ott meg nem nyomod a Megnyitás gombot. A beolvasásához engedélyezni kell ezt a könyvtárat. A Kapcsolatok → Indítási konfigurációk csak az ezen a gépen tároltakat kínálja.",
+  "workspace.layout.review": "Átnézés",
+  "workspace.reach.sidecars":
+    "Programok, amelyeket ez a projekt futva tartani kér a Tervintől. Az engedélyezés egyet sem indít el: mindegyik csak akkor indul, amikor a Beállítások, Haladó, Sidecarok alatt megnyomod a Start gombot, bekapcsolt külső vezérlés mellett, és a parancssora ekkor is a Tervin Rules elé kerül. Amit egy sidecar a hálózaton küld, az az ő dolga, és a Tervin nem figyeli.",
+  "workspace.reach.routing":
+    "Szabályok, amelyek javasolják, melyik agenthez kerüljön egy Task. Az engedélyezés után a bekapcsolt szabályok a tiéid előtt választhatnak agentet a saját profiljaid közül; egy szabály egy runtime-ot nevez meg, semmi mást, és semmit nem futtat.",
+  "workspace.reach.policy":
+    "Ezt a könyvtár engedélyezése nem fedi le. A Beállítások, Jóváhagyások mondja meg, ezek közül mely szabályok vannak érvényben, és ott lehet jóváhagyni egy engedélyező szabályt.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# közülük engedélyez, és} other {# közülük engedélyez, és}} csak addig van érvényben, amíg ott jóváhagytad ennek a fájlnak a pontos bájtjait.",
+  "workspace.routing.keywords": "ha a Task ezt tartalmazza:",
+  "workspace.routing.categories": "vagy a kategóriánál:",
+  "workspace.routing.off.why": "A commitolt fájl kikapcsolta ezt a szabályt. Semmit nem választ.",
+  "workspace.routing.always": "magától soha: nincs kulcsszó vagy kategória",
+  "workspace.decision.rules":
+    "{lines} és {n, plural, one {# útválasztási szabály} other {# útválasztási szabály}}",
+  "workspace.reach.triggers":
+    "Ezek most illeszkednek a projekt kimenetére. Az engedélyezés csak a panelt elhagyó két műveletet fedi le: parancs futtatását, és Thread indítását az illeszkedő parancs csatolt kimenetével. A trigger által futtatott parancs ugyanúgy a Tervin Rules elé kerül, mint amit te írnál be.",
+  "workspace.stale":
+    "Ezek a fájlok megváltoztak, mióta engedélyezted őket ({when}), ezért az a válasz a fentieket már nem fedi le. Innen semmi nem fut és nem indul el, amíg újra el nem olvastad.",
+  "workspace.stale.matching":
+    " {n, plural, one {# triggere} other {# triggere}} továbbra is illeszkedik a projekt kimenetére, ami semmit nem futtat.",
+  "workspace.unattended.lead": "Amit az engedélyezés nélküled indíthat: ",
+  "workspace.unattended.runs": "{n, plural, one {# parancsot} other {# parancsot}} futtat itt egy trigger",
+  "workspace.unattended.threads": "{n, plural, one {# Threadet} other {# Threadet}} indít itt egy trigger",
+  "workspace.unattended.and": ", és ",
+  "workspace.unattended.rules":
+    ". Egy trigger akkor lép működésbe, amikor egy minta illeszkedik a projekt kimenetére, úgy, hogy senki nincs jelen. Az általa futtatott parancs ugyanúgy a Tervin Rules elé kerül, mint bármelyik másik: megállítja, amit egy szabály megnevez, és amit az osztályozó kockázatosnak mond, a többit kérdés nélkül engedi.",
+  "workspace.unattended.output":
+    " Az a Thread, amely az illeszkedő parancs kimenetének csatolását is kéri, elküldi a kimenetet annak az agentnek, amelyik futtatja; ebben a könyvtárban ez az egyetlen dolog, ami elhagyja ezt a gépet.",
+  "workspace.decision.lines": "{n, plural, one {ezt a # parancssort} other {ezt a # parancssort}}",
+  "workspace.decision.above": "ami fent van",
+  "workspace.decision.notPolicy": "{lines}, a policy.yaml nem",
+  "workspace.decision.given":
+    "Engedélyezve ekkor: {when}, pontosan erre: {lines}. Bármelyik változása esetén újra megkérdez.",
+  "workspace.decision.pending":
+    "Az engedélyezés rögzíti, hogy elolvastad: {lines}. A workflow-t, a notebookcellát és az indítási konfigurációt továbbra is kézzel kell indítani, és mindegyik minden lépése a Tervin Rules elé kerül; ha e fájlok bármelyike megváltozik, újra megkérdez, és nem örökli ezt a választ.",
+  "workspace.decision.withdraw": "Visszavonás",
+  "workspace.decision.enable": "Engedélyezés ehhez a projekthez",
+  "keymap.scope.global": "Mindenhol",
+  "keymap.scope.global.hint":
+    "Bárhol van a billentyűzet, érvényes, a panelen belül is. Az itteni billentyűkombináció soha nem jut el a terminálhoz.",
+  "keymap.scope.terminal": "Terminálpanelen",
+  "keymap.scope.terminal.hint":
+    "A globális kötések előtt illeszkedik, amíg egy panelen a fókusz, így az itteni kötés elfedi az azonos alakú globálisat, és nem ütközik vele.",
+  "keymap.scope.overlay": "Amíg egy rátét nyitva van",
+  "keymap.scope.overlay.hint":
+    "A paletta, a keresés, a Beállítások és a többi. Ezek már tartják a billentyűzetet, ezért itt az Escape kötés, egy sima betű pedig továbbra sem az.",
+  "keymap.scope.composer": "Agent üzenetmezőjében",
+  "keymap.scope.composer.hint": "Az Agentek felület promptmezője.",
+  "keymap.scope.approval": "Jóváhagyást mutató panelen",
+  "keymap.scope.approval.hint":
+    "Olyan panel, amelynek agentje egy kérésre vár, amelyet a Tervin még meg tud állítani. A terminál billentyűi itt is működnek. Csak az elutasítás van kötve: az engedélyezéshez a kártyán kell kattintani.",
+  "keymap.none.searchNext":
+    "Semmi nem hívja meg. A találatok közötti lépkedés csak a keresési rátéten létezik, Enterrel és ⇧Enterrel.",
+  "keymap.none.searchPrev": "Semmi nem hívja meg. A keresési rátéten a ⇧Enter lép visszafelé.",
+  "keymap.none.agentMode":
+    "Semmi nem hívja meg, és nincs agentmód, amelyek között váltani lehetne: a Thread egy agentprofil alatt fut, amelyet a ⇧⌘P nyit meg.",
+  "keymap.component.composerSend":
+    "Maga a Thread üzenetmezője kezeli; az itteni átkötés nem mozdítja el. A ⌘⏎ és a ⌃⏎ egyaránt küld.",
+  "keymap.component.agentInterrupt":
+    "Maga a Thread üzenetmezője kezeli; az itteni átkötés nem mozdítja el. Az Escape csak a natív promptszerkesztő módban szakítja meg a kört, és csak ahol a runtime azt mondja, hogy a kör megszakítható; vim és emacs módban a ⌘. teszi.",
+  "keymap.component.composerRoute":
+    "Maga a Thread üzenetmezője kezeli; az itteni átkötés nem mozdítja el. A ⌘I és a ⌃I egyaránt átváltja az útvonalat, és az üzenetmező Agent | Terminál vezérlője ugyanez a kapcsoló kattintásra.",
+  "keymap.sendText.empty": "Nincs mit küldeni. Írd be a szöveget, az escape-ekkel együtt.",
+  "keymap.sendText.controlChar":
+    "A szöveg szó szerinti vezérlőkaraktert tartalmaz, amelyet a kötés felirata nem tud megmutatni. Írd inkább így: \\r, \n, \\t vagy \\xHH.",
+  "keymap.tabGoto.hint": "A lap helye a lapsávon, 1-től számozva.",
+  "keymap.tabGoto.refusal": "Az argumentum egy lap helye: egész szám, 1-től számozva.",
+  "keymap.hotkey.modifierOnly":
+    "Ez önmagában módosítóbillentyű, amely egy kombináció eleje, nem maga a kombináció.",
+  "keymap.hotkey.noModifier":
+    "A módosító nélküli globális gyorsbillentyűt az operációs rendszer minden alkalmazás elől elveszi, így a billentyű nem jutna el oda, ahová éppen gépelsz. {advice}",
+  "keymap.hotkey.unnameable":
+    "A Tervin ezt a billentyűt nem tudja megnevezni az operációs rendszernek. Használj betűt, számjegyet, funkcióbillentyűt, nyílbillentyűt vagy írásjelet.",
+  "keymap.advice.apple": "Adj hozzá Commandot, Controlt vagy Optiont.",
+  "keymap.advice.other": "Adj hozzá Controlt vagy Altot.",
 };
 
 export const READ: LanguageFile["READ"] = {};
