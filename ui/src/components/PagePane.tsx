@@ -7,19 +7,26 @@
  * the page does can reach this window, and a key pressed in the page never comes here.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PaneHeader } from "../design/tervin/PaneHeader";
 import * as api from "../lib/api";
 import { setPageAddress } from "../lib/filepane";
-import { followPane } from "../lib/pagecover";
+import { followPane, holdPages, nextTurn } from "../lib/pagecover";
 import { keyboardIsHeld } from "../lib/panemove";
 import type { PageContent } from "../lib/session";
 import { describeError, overlayOpen, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { PaneChromeContext } from "./panechrome";
 import { usePaneHead } from "./panehead";
+
+/**
+ * Why a pane has no page, kept past the pane being drawn again somewhere else: a page that did not
+ * open is tried again on a press, and not because the pane beside it was closed.
+ */
+const PROBLEMS = new Map<string, string>();
 
 export function PagePane({
   paneId,
@@ -41,7 +48,7 @@ export function PagePane({
   const well = useRef<HTMLDivElement | null>(null);
   const [bar, setBar] = useState<api.PageBar | null>(null);
   /** Why there is no page, in words; null while there is one or it is being opened. */
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(PROBLEMS.get(paneId) ?? null);
   const [there, setThere] = useState(false);
   const [typed, setTyped] = useState("");
   const [tries, setTries] = useState(0);
@@ -56,36 +63,49 @@ export function PagePane({
   }, [mine, focus]);
   const head = usePaneHead(paneId, active, focus);
 
+  const failed = useCallback((why: string) => {
+    PROBLEMS.set(paneId, why);
+    setProblem(why);
+  }, [paneId]);
+  const chrome = useContext(PaneChromeContext);
+
   // What the page's process says is about the pane as it is now, and not as it was at the start.
-  const now = useRef({ active, onFocus, close: head.onClose });
+  const now = useRef({ active, shown, onFocus, chrome });
   useEffect(() => {
-    now.current = { active, onFocus, close: head.onClose };
+    now.current = { active, shown, onFocus, chrome };
   });
   useEffect(() => {
     const heard = api.on<api.PageSaid>(api.PAGE_STATE_EVENT, (said) => {
       if (said.pane !== paneId) return;
       if ("bar" in said) {
         setBar(said.bar);
-        if (said.bar.keys && !now.current.active) now.current.onFocus();
+        // Not from a tab that has been left: its page is off the screen and has no keyboard.
+        if (said.bar.keys && now.current.shown && !now.current.active) now.current.onFocus();
       } else if ("gone" in said) {
         setBar(null);
-        setProblem(t("pagePane.gone"));
-      } else if (said.left === "close") now.current.close?.();
+        failed(t("pagePane.gone"));
+      } else if (said.left === "close") now.current.chrome?.close(paneId);
       else box.current?.focus();
     });
     return () => void heard.then((off) => off());
-  }, [paneId]);
+  }, [paneId, failed]);
 
   // Not before the pane is first seen: a restart with five of them opens none in the dark.
   const [seen, setSeen] = useState(shown);
   if (shown && !seen) setSeen(true);
   useEffect(() => {
-    if (!seen || address === null) return;
+    if (!seen || address === null || PROBLEMS.has(paneId)) return;
     let here = true;
-    setProblem(null);
     api.pageOpen(paneId, address, internet).then(
-      (has) => here && has && setBar((heard) => heard ?? has),
-      (e) => here && setProblem(describeError(e)),
+      (has) => {
+        if (here && has) setBar((heard) => heard ?? has);
+        // Closed before the host had heard of its page, and so with nothing to close.
+        if (!useWorkspace.getState().panes[paneId]) void api.pageAct(paneId, "close").catch(() => {});
+      },
+      (e) => {
+        if (useWorkspace.getState().panes[paneId]) PROBLEMS.set(paneId, describeError(e));
+        if (here) setProblem(describeError(e));
+      },
     );
     return () => {
       here = false;
@@ -170,13 +190,18 @@ export function PagePane({
       ) : problem !== null ? (
         <div className="flex max-w-[62ch] flex-col items-start gap-2 p-6">
           <p className="m-0 select-text" role="alert">{problem}</p>
-          <Button variant="outline" size="sm" onClick={() => setTries((n) => n + 1)}>
+          <Button variant="outline" size="sm" onClick={() => {
+            PROBLEMS.delete(paneId);
+            setProblem(null);
+            setTries((n) => n + 1);
+          }}>
             {t("pagePane.again")}
           </Button>
         </div>
       ) : (
-        // Clear of the line round the pane, which the page would lie over.
-        <div ref={well} data-testid="page-well" className="m-0.5 grid min-h-0 flex-1 place-items-center p-6 text-center text-muted-foreground">
+        // Clear of the line round the pane, which the page would lie over, and of the corner a
+        // floating pane is resized by.
+        <div ref={well} data-testid="page-well" className="m-0.5 [[data-aside=float]_&]:mb-3 grid min-h-0 flex-1 place-items-center p-6 text-center text-muted-foreground">
           {!there && bar !== null && <p className="m-0 max-w-[46ch]">{t("pagePane.hidden")}</p>}
         </div>
       )}
@@ -184,24 +209,38 @@ export function PagePane({
   );
 }
 
-/** How long a question waits for the pages to go. The host answers within 1.3 s, having ended any that did not. */
-const PAGES_GONE_MS = 2000;
+/** How soon the host is asked again whether the pages have gone. */
+const ASK_AGAIN_MS = 100;
 
 /**
  * What asks a question over the panes, drawn once no page is on the screen: a page is a window of
- * its own, above everything in this one. With no page in any pane it is drawn at once. A host that
- * does not answer does not keep a question from the person.
+ * its own, above everything in this one. A page that does not go is ended by the host, so the wait
+ * is short. While the host does not answer, nothing is drawn, and an answer could not reach it
+ * either; the sidebar says that something waits.
+ *
+ * With no page in this window it is drawn at once, and another window's page is only asked to go.
  */
 export function OncePagesAway({ children }: { children: ReactNode }) {
   const [away, setAway] = useState(
     () => !Object.values(useWorkspace.getState().panes).some((pane) => pane.content?.kind === "page"),
   );
   useEffect(() => {
-    if (away) return;
-    const gone = () => setAway(true);
-    const timer = setTimeout(gone, PAGES_GONE_MS);
-    api.pagesAway().then(gone, gone);
-    return () => clearTimeout(timer);
-  }, [away]);
+    const release = holdPages();
+    let waits = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const ask = () =>
+      void api.pagesAway(nextTurn()).then(
+        () => waits && setAway(true),
+        () => {
+          if (waits) again = setTimeout(ask, ASK_AGAIN_MS);
+        },
+      );
+    ask();
+    return () => {
+      waits = false;
+      clearTimeout(again);
+      release();
+    };
+  }, []);
   return away ? children : null;
 }

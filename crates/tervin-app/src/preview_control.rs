@@ -106,8 +106,10 @@ pub enum PaneAct {
         over: i64,
         front: bool,
     },
-    /// Off the screen.
-    Away,
+    /// Off the screen, answered with [`Said::Off`] and the same mark once it is done.
+    Away {
+        mark: u64,
+    },
     Back,
     Forward,
     Reload,
@@ -194,6 +196,9 @@ pub enum Said {
     /// The person pressed ⌘L or ⌘W in a page in a pane: the keyboard goes back to Tervin, and
     /// with the second the pane closes. Menu keys, which a page's script cannot press.
     Left { close: bool },
+    /// A page in a pane was taken off the screen. Lines are read in order, so nothing it was told
+    /// before that is still to come.
+    Off { mark: u64 },
 }
 
 /// What Tervin says above a page in a pane. Nothing in it is the page's own words.
@@ -450,6 +455,16 @@ mod tests {
             Message::Driving {
                 by: Some("Claude Code".into()),
             },
+            Message::Pane {
+                act: PaneAct::Place {
+                    frame: [1.0, 2.0, 3.0, 4.0],
+                    over: 7,
+                    front: true,
+                },
+            },
+            Message::Pane {
+                act: PaneAct::Away { mark: 1 },
+            },
         ];
         for message in &all {
             match message {
@@ -464,7 +479,8 @@ mod tests {
                 | Message::Snapshot
                 | Message::Document
                 | Message::Stop
-                | Message::Driving { .. } => {}
+                | Message::Driving { .. }
+                | Message::Pane { .. } => {}
             }
         }
         all
@@ -527,12 +543,22 @@ mod tests {
         all.push(Said::Failed {
             reason: "no".into(),
         });
+        all.push(Said::Page(PageBar {
+            at: "localhost:3000/app".into(),
+            note: Some("refused".into()),
+            ..PageBar::default()
+        }));
+        all.push(Said::Left { close: true });
+        all.push(Said::Off { mark: 1 });
         for said in &all {
             match said {
                 Said::Ready
                 | Said::Failed { .. }
                 | Said::Reply { .. }
-                | Said::StoppedHere { .. } => {}
+                | Said::StoppedHere { .. }
+                | Said::Page(_)
+                | Said::Left { .. }
+                | Said::Off { .. } => {}
             }
         }
         all

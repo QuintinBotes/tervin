@@ -383,8 +383,11 @@ pub enum PageSaid {
     Left {
         close: bool,
     },
-    /// Its process has ended, or is about to: said before the process is reaped, so its number is
-    /// still its own while this is heard.
+    /// It was taken off the screen, as it was asked with this mark.
+    Off {
+        mark: u64,
+    },
+    /// Its process has ended and was reaped.
     Gone,
 }
 
@@ -403,6 +406,7 @@ fn heard_page(heard: Option<&PageHeard>, said: &Said) -> bool {
     let said = match said {
         Said::Page(bar) => PageSaid::Bar(bar.clone()),
         Said::Left { close } => PageSaid::Left { close: *close },
+        Said::Off { mark } => PageSaid::Off { mark: *mark },
         _ => return false,
     };
     if let Some(heard) = heard {
@@ -411,11 +415,15 @@ fn heard_page(heard: Option<&PageHeard>, said: &Said) -> bool {
     true
 }
 
-/// A page in a pane has closed its channel, and so goes: nothing could take it off the screen.
-fn page_gone(heard: Option<&PageHeard>, child: &mut Child) {
+/// Wait for a preview whose channel has closed. A page in a pane is ended: nothing could take it
+/// off the screen any more.
+fn reap(heard: Option<&PageHeard>, child: &mut Child) {
+    if heard.is_some() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
     if let Some(heard) = heard {
         heard(PageSaid::Gone);
-        let _ = child.kill();
     }
 }
 
@@ -536,8 +544,7 @@ impl Previews {
                     heard_page(Some(&heard), &said);
                 }
             }
-            page_gone(Some(&heard), &mut child);
-            let _ = child.wait();
+            reap(Some(&heard), &mut child);
             lock(&shared).internet -= 1;
         });
         Ok(PageProcess { pid, channel })
@@ -661,8 +668,7 @@ impl Previews {
             held.open.remove(&id);
             drop(held);
             note(&record, ended);
-            page_gone(heard.as_ref(), &mut child);
-            let _ = child.wait();
+            reap(heard.as_ref(), &mut child);
         });
         Ok((listed, second))
     }

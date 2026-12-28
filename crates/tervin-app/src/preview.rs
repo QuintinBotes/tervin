@@ -403,6 +403,8 @@ fn run_internet(typed: &[String]) -> Result<(Url, std::os::unix::net::UnixStream
         Ok(line)
     };
     let line = read().map_err(|e| format!("could not read the address: {e}"))?;
+    // In a pane the channel stays, and one that is quiet has not closed.
+    (channel.set_read_timeout(None)).map_err(|e| format!("could not use the channel: {e}"))?;
     Ok((internet_address(&line)?, channel, pane))
 }
 

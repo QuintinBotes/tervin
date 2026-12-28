@@ -17,11 +17,11 @@ import { DRAFTS, onFilesChanged, unsavedHere } from "./drafts";
 function told(content: PaneContent): { path: string } | { thread: string } | { page: string } {
   if (content.kind === "file") return { path: content.path };
   if (content.kind === "thread") return { thread: content.threadId };
-  return { page: content.internet || content.address === null ? "internet" : siteOf(content.address) };
+  return { page: (!content.internet && content.address !== null && siteOf(content.address)) || "internet" };
 }
 
 /** The site alone: a path can hold what the person would not show an agent. */
-const siteOf = (address: string): string => plainAddress(address).replace(/^([a-z][a-z0-9+.-]*:\/\/)?([^/]*).*$/is, "$1$2");
+const siteOf = (address: string): string | undefined => plainAddress(address)?.replace(/^(https:\/\/)?([^/]*).*$/s, "$1$2");
 
 /** The panes that show something else than a terminal, as text, so that two answers can be compared. */
 const contentPanes = (panes: Record<string, Pane>): string =>

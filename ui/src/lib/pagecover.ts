@@ -66,6 +66,25 @@ function whereSeen(el: Element, every: boolean): api.PaneRect | null {
   return { x: box.left / width, y: box.top / height, width: box.width / width, height: box.height / height };
 }
 
+/** Counts what is asked of the host. From the clock, so that a window that was reloaded goes on from there. */
+let turn = Date.now();
+export const nextTurn = (): number => ++turn;
+
+/** The questions on screen, or waiting to be. No page is put anywhere meanwhile. */
+let questions = 0;
+const following = new Set<() => void>();
+
+/** Take every page away in this turn, and keep them away until the answer is called. */
+export function holdPages(): () => void {
+  questions += 1;
+  for (const takeOff of following) takeOff();
+  let held = true;
+  return () => {
+    if (held) questions -= 1;
+    held = false;
+  };
+}
+
 /** The pointer is held down and moving: a divider, a pane or a selection being dragged. */
 let dragging = false;
 const dragEnds = () => {
@@ -99,7 +118,7 @@ export function followPane(paneId: string, el: Element, onShown: (shown: boolean
     const mine = ++asked;
     saidAt = performance.now();
     if (!rect) say(false);
-    void api.pagePlace(paneId, rect).then(
+    void api.pagePlace(paneId, rect, nextTurn()).then(
       (there) => mine === asked && say(there),
       () => mine === asked && say(false),
     );
@@ -117,7 +136,7 @@ export function followPane(paneId: string, el: Element, onShown: (shown: boolean
     const now = performance.now();
     const every = !on || now - lookedAt >= LOOK_MS;
     if (every) lookedAt = now;
-    const rect = dragging || overlayOpen(useWorkspace.getState()) ? null : whereSeen(el, every);
+    const rect = dragging || questions > 0 || overlayOpen(useWorkspace.getState()) ? null : whereSeen(el, every);
     const at = JSON.stringify(rect);
     // Off while its place is changing, and back once two frames agree.
     const still = at === before;
@@ -131,8 +150,10 @@ export function followPane(paneId: string, el: Element, onShown: (shown: boolean
   const off = useWorkspace.subscribe((s) => {
     if (on && overlayOpen(s)) takeOff();
   });
+  following.add(takeOff);
   frame = requestAnimationFrame(look);
   return () => {
+    following.delete(takeOff);
     cancelAnimationFrame(frame);
     off();
     takeOff();

@@ -116,7 +116,12 @@ impl Shown {
     }
 
     fn place(&self) -> bool {
-        self.pages.place("main", "p1", HERE, WINDOW)
+        self.pages.place("main", "p1", HERE, u64::MAX, WINDOW)
+    }
+
+    /// Take every page away for a question in this window, and hear whether that was seen.
+    fn away(&self) -> bool {
+        self.pages.away("main", 1).0
     }
 
     fn placed(&self) {
@@ -151,7 +156,7 @@ fn no_page_is_on_the_screen_once_away_has_answered_however_busy_the_page_is() {
     assert!(!shown.on_screen(), "nobody has said where its pane is");
     for _ in 0..20 {
         shown.placed();
-        shown.pages.away("main");
+        assert!(shown.away());
         assert!(!shown.on_screen(), "on the screen after `away` answered");
     }
     // Tervin's window getting the keyboard puts back what was there, and nothing that was taken off.
@@ -169,7 +174,7 @@ fn a_page_that_does_not_go_when_it_is_asked_is_ended_and_its_window_with_it() {
     // It hears nothing now, and its window stays where it is.
     unsafe { libc::kill(shown.pid as libc::pid_t, libc::SIGSTOP) };
     let asked = Instant::now();
-    shown.pages.away("main");
+    assert!(shown.away());
     assert!(!shown.on_screen(), "on the screen after `away` answered");
     assert!(asked.elapsed() < Duration::from_secs(1));
     wait_for("the pane hearing that it went", SOON, || shown.gone());
@@ -194,25 +199,92 @@ fn a_page_whose_window_stops_saying_where_it_is_leaves_the_screen_by_itself() {
     assert!(!shown.gone());
 }
 
+/// Told to be there and stopped before it did that: nothing is on the screen, and a look at the
+/// list alone would say that it had gone. It would come up over the question when it goes on.
 #[test]
-fn a_page_goes_with_its_pane_and_follows_it_to_another_window() {
+fn a_page_that_is_still_to_come_is_ended_before_a_question_is_asked() {
     let _one = alone();
     let shown = Shown::open("<!doctype html>quiet");
-    let never: Hears = Arc::new(|_, _, _| panic!("a second page was opened"));
-    let again = shown
-        .pages
-        .open(&shown.previews, "main-2", "p1", "localhost:1", false, never);
-    assert!(again.is_ok(), "{again:?}");
+    unsafe { libc::kill(shown.pid as libc::pid_t, libc::SIGSTOP) };
+    assert!(shown.place());
+    assert!(!shown.on_screen());
+    assert!(shown.away());
+    assert!(shown.ended());
+}
+
+#[test]
+fn a_question_takes_another_windows_page_away_and_refuses_a_place_asked_before_it() {
+    let _one = alone();
+    let shown = Shown::open("<!doctype html>quiet");
+    shown.placed();
+    assert!(shown.pages.away("main-2", 5).0);
+    assert!(!shown.on_screen());
+    // This window's own next word puts it back, under the other window.
+    shown.placed();
+    assert!(shown.pages.away("main", 7).0);
+    let place = |turn| shown.pages.place("main", "p1", HERE, turn, WINDOW);
+    assert!(!place(7), "asked before the question");
+    assert!(place(8));
+}
+
+#[test]
+fn a_page_goes_with_its_pane_and_stays_where_it_was_until_that_lets_it_go() {
+    let _one = alone();
+    let shown = Shown::open("<!doctype html>quiet");
+    let asks = || {
+        let never: Hears = Arc::new(|_, _, _| panic!("a second page was opened"));
+        let (pages, previews) = (&shown.pages, &shown.previews);
+        pages.open(previews, "main-2", "p1", "localhost:1", false, never)
+    };
+    let place = |window| shown.pages.place(window, "p1", HERE, u64::MAX, WINDOW);
+    assert!(asks().is_ok());
     assert_eq!(shown.previews.list().len(), 1);
-    // The window it left has no say in it any more.
-    assert!(!shown.place());
+    // The move fails: the page is still where it was, with whatever was typed in it.
+    assert!(!place("main-2"));
+    shown.pages.keep_only("main-2", &[]);
+    shown.placed();
+    // This time it does not. The window it left has no say in it any more.
+    assert!(asks().is_ok());
     shown.pages.keep_only("main", &[]);
-    assert!(shown.pages.place("main-2", "p1", HERE, WINDOW));
+    assert!(!shown.place());
+    let heard = shown.said.lock().unwrap().last().cloned().unwrap();
+    assert!(matches!(heard, (window, PageSaid::Bar(_)) if window == "main-2"));
+    assert!(place("main-2"));
     wait_for("the page on the screen", SOON, || shown.on_screen());
     // The window it is in closes the pane.
     shown.pages.keep_only("main-2", &["p2"]);
     wait_for("its window going", SOON, || !shown.on_screen());
     wait_for("the process ending", SOON, || shown.ended());
+}
+
+#[test]
+fn a_page_that_ends_takes_nothing_of_the_next_one_in_its_pane() {
+    let _one = alone();
+    let shown = Shown::open("<!doctype html>quiet");
+    shown.pages.keep_only("main", &[]);
+    let gone = Arc::new(Mutex::new(false));
+    let log = Arc::clone(&gone);
+    let hears: Hears = Arc::new(move |_, _, said| {
+        *log.lock().unwrap() |= *said == PageSaid::Gone;
+    });
+    let address = format!("localhost:{}", serve("<!doctype html>second"));
+    shown
+        .pages
+        .open(&shown.previews, "main", "p1", &address, false, hears)
+        .expect("the second page opened");
+    wait_for("the first one ending", SOON, || shown.ended());
+    assert!(shown.place(), "the second one's pane was forgotten");
+    assert!(!*gone.lock().unwrap());
+}
+
+#[test]
+fn a_page_that_hears_nothing_does_not_outlive_tervin() {
+    let _one = alone();
+    let shown = Shown::open("<!doctype html>quiet");
+    shown.placed();
+    unsafe { libc::kill(shown.pid as libc::pid_t, libc::SIGSTOP) };
+    shown.pages.end_all();
+    assert!(shown.ended());
 }
 
 #[test]
@@ -338,6 +410,16 @@ fn an_internet_page_in_a_pane_answers_no_read_and_no_act() {
     };
     tell(0, Message::Pane { act });
     wait_for("the one kind it reads", SOON, there);
+    // It waits ten seconds for its address and no longer. Nothing more is said to a hidden page.
+    tell(
+        0,
+        Message::Pane {
+            act: PaneAct::Away { mark: 3 },
+        },
+    );
+    while next() != (Said::Off { mark: 3 }) {}
+    std::thread::sleep(Duration::from_secs(11));
+    assert!(page.try_wait().unwrap().is_none(), "a quiet page ended");
     // The app goes, and its page with it.
     ours.shutdown(std::net::Shutdown::Both).unwrap();
     assert!(page.wait().unwrap().success());

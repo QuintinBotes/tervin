@@ -1899,6 +1899,7 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
             }
             Event::UserEvent(Told::Control(control::Told {
                 message: Message::Pane { act },
+                deadline_ms,
                 ..
             })) => {
                 let Frame::Pane(panel) = &ready.window else {
@@ -1911,16 +1912,18 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
                             until = Some(Instant::now() + control::PLACE_LEASE);
                             panel.put(frame, over, front);
                         }
-                        PaneAct::Away => {
+                        PaneAct::Away { mark } => {
                             until = None;
                             panel.take_off();
+                            say(&mut channel, &Said::Off { mark });
                         }
                         PaneAct::Back => drop(view.goBack()),
                         PaneAct::Forward => drop(view.goForward()),
                         PaneAct::Reload => drop(view.reload()),
                         PaneAct::StopLoading => view.stopLoading(),
                         // Not off the screen, where nobody would see what they type into.
-                        PaneAct::Keys if panel.isVisible() => {
+                        // Nor late: the person may be typing in a terminal by now.
+                        PaneAct::Keys if panel.isVisible() && !control::past(deadline_ms) => {
                             panel.makeKeyWindow();
                             panel.makeFirstResponder(Some(&view));
                         }

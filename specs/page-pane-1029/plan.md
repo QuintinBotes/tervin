@@ -15,10 +15,12 @@ process (spec 034, 044, #940) with its window made to follow the pane.
 
 The second is built. Its weak point is the fourth row, and it is answered so:
 
-- Tervin asks the page's process to take its window off, then **looks for itself**, in macOS's list of
-  windows on screen. The page's process saying so is not taken for it.
-- A page still on screen after 250 ms has its process killed, and its window goes with it.
-- The approval sheet, a server's form and the close question are **not drawn until that has ended**.
+- Tervin asks the page's process to take its window off, and waits for it to answer that this and all it was
+  told before is done. Then it **looks for itself**, in macOS's list of windows on screen. The review found why
+  the look alone is not enough: a page that was told to be there and has not done it yet is not on the list either.
+- A page that has not done both after 250 ms has its process killed, and its window goes with it.
+- The approval sheet, a server's form, the close question, a paste or a file that asks first and the copy of a
+  covered value are **not drawn until that was seen**. Where the host says it was not, it is asked again.
 - A page is shown on a lease of 1.5 s that the window renews. A Tervin whose window has stopped, crashed or
   been reloaded leaves no page behind.
 
@@ -87,9 +89,9 @@ can read what is written. Its pane comes back empty, and asks for the address. N
 | | |
 | --- | --- |
 | `page_open(pane, address, internet)` | Starts the page's process, or finds the one this pane has. A workspace window only |
-| `page_place(pane, rect)` | Where the pane is in this window, or null to take the page off |
-| `page_act(pane, act)` | Back, forward, reload, stop, take the keyboard |
-| `pages_away()` | Every page of this window off the screen, looked at, before it answers |
+| `page_place(pane, rect, turn)` | Where the pane is in this window, or null to take the page off |
+| `page_act(pane, act)` | Back, forward, reload, stop, take the keyboard, or close, for a pane that went while its page opened |
+| `pages_away(turn)` | Every page off the screen, seen to be, before it answers. An error where it was not seen |
 | `page://state`, to the pane's window alone | The address as the bar shows it, what is loading, what was refused, where the keyboard is, that it closed |
 | `window_files` | An entry can say `page`: the site for a local one, `internet` for the other. A page whose pane is not in the list is closed |
 
@@ -102,7 +104,9 @@ The list is `specs/file-pane-1029/plan.md`'s; where the answer is the same it is
 | Place | With a page |
 | --- | --- |
 | Session, reopen, layouts in Tervin | As "What is kept" |
-| Undo, duplicate, another window | Goes with its address. A move to another window keeps the page where the new window asks for it before the old one lets go, and loads it again otherwise |
+| Undo of a split, another window | Goes with its address. In a move the page stays the old window's until that lets the pane go, so a move that fails loses nothing; where the old one lets go first, it is loaded again |
+| Reopen a closed pane | As after a restart: an internet page asks for its address, and what was typed in a page is gone |
+| A verb that closes the pane beside it | A page that did not open is not tried again without a press |
 | Layouts committed to `.tervin/` | Not carried: a clone does not choose what opens |
 | ⌘F | Refused with a sentence |
 | Four at once | A page in a pane is one of the four previews. The fifth says so in its pane |

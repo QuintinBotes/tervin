@@ -2151,6 +2151,7 @@ pub fn run() -> anyhow::Result<()> {
             link_state.agent_pause.go_on_all();
             // After the hand-over above and with every window's session saved (#992).
             quit::end_terminals(&link_state);
+            link_state.pages.end_all();
             let ended = connection_profiles::forwards_stop_all();
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");

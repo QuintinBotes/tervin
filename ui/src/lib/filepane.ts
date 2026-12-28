@@ -16,7 +16,7 @@ const nameOf = (path: string): string => path.split("/").pop() || path;
 
 /** An internet page's pane is not named by where it is, because a pane's name is written down. */
 const pageName = ({ address, internet }: PageContent): string =>
-  internet || address === null ? t("pagePane.name") : plainAddress(address);
+  (!internet && address !== null && plainAddress(address)) || t("pagePane.name");
 
 const titleOf = (content: PaneContent): string =>
   content.kind === "file"

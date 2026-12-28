@@ -511,13 +511,19 @@ are what show it working. And a hole in WebKit is a hole in the preview.
 
 **A page in a pane is a preview with another window round it, and may not cover a question** (#1029). It is the
 same process with the same walls, and has no more way into Tervin than before. Its window lies over Tervin's, so Tervin takes it away
-for whatever it draws there, and does not believe the page about it: it reads macOS's own list of windows, ends a page that
-has not gone in a quarter of a second, and draws an approval sheet only after that
-(`no_page_is_on_the_screen_once_away_has_answered_however_busy_the_page_is`, `a_page_that_does_not_go_when_it_is_asked_is_ended_and_its_window_with_it`,
-`draws_the_approval_sheet_only_once_the_host_has_seen_the_pages_go`). A question waits two seconds at most: if Tervin's own
-host does not answer, it is drawn all the same. A menu, a tooltip or a notice is not waited for, and can lie under the page for a few frames.
-A page can draw what looks like Tervin inside its own box; the bar above it says "Web page on this Mac" or "Internet page". A key goes to the page or to
-Tervin, whichever window macOS gives the keyboard, and neither passes one on; a person has not yet watched that.
+for whatever it draws there. Before a question the page has to answer that it has done all it was told, and Tervin then
+looks for its window in macOS's own list. A page that does not do both in a quarter of a second is ended
+(`no_page_is_on_the_screen_once_away_has_answered_however_busy_the_page_is`,
+`a_page_that_does_not_go_when_it_is_asked_is_ended_and_its_window_with_it`,
+`a_page_that_is_still_to_come_is_ended_before_a_question_is_asked`). Six questions are not drawn until that was seen
+(`draws_the_approval_sheet_only_once_the_host_has_seen_the_pages_go`,
+`asks_the_host_again_and_draws_no_sheet_until_the_page_was_seen_to_go`): the approval sheet, a server's form, closing something that runs,
+a paste that asks first, a file that asks before it opens, and copying a covered value. *What it does not stop.* Any other dialog, a
+menu or a notice is not waited for, and can lie under the page for a few frames before the page goes. A page in another Tervin
+window is asked to go as well, but a question in a window with no page of its own does not wait for it. A page can draw what
+looks like Tervin inside its own box; the bar above it says "Web page on this Mac" or "Internet page". A key goes to the page or to
+Tervin, whichever window macOS gives the keyboard, and neither passes one on; a person has not yet watched that. A page's process that
+has been stopped from outside outlives a Tervin that is killed.
 
 **An internet window is yours alone, and reaches public `https` sites and nothing on this machine or
 its network** (#940). You open one from the palette's Open internet page; it is a process of its own,

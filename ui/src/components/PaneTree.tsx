@@ -308,7 +308,7 @@ function PaneLeaf({
       ) : content?.kind === "thread" ? (
         <ThreadPane paneId={paneId} threadId={content.threadId} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
       ) : content?.kind === "page" ? (
-        <PagePane paneId={paneId} content={content} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
+        <PagePane key={paneId} paneId={paneId} content={content} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
       ) : (
         <TerminalPane paneId={paneId} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
       )}

@@ -10727,7 +10727,7 @@ export interface PageBar {
   keys: boolean;
 }
 
-export type PageAct = "back" | "forward" | "reload" | "stop" | "keys";
+export type PageAct = "back" | "forward" | "reload" | "stop" | "keys" | "close";
 
 /** What a page in a pane of this window said, or that it has gone. */
 export type PageSaid = { pane: string } & ({ bar: PageBar } | { gone: true } | { left: "back" | "close" });
@@ -10738,13 +10738,17 @@ export const PAGE_STATE_EVENT = "page://state";
 export const pageOpen = (pane: string, address: string, internet: boolean) =>
   invoke<PageBar | null>("page_open", { pane, address, internet });
 
-/** Where the page's pane is, or null to take the page off the screen. Answers whether it is there. */
-export const pagePlace = (pane: string, rect: PaneRect | null) => invoke<boolean>("page_place", { pane, rect });
+/**
+ * Where the page's pane is, or null to take the page off the screen. Answers whether it is there.
+ * `turn` counts what this window asks: a place with a lower one than the last `pagesAway` is refused.
+ */
+export const pagePlace = (pane: string, rect: PaneRect | null, turn: number) =>
+  invoke<boolean>("page_place", { pane, rect, turn });
 
 export const pageAct = (pane: string, act: PageAct) => invoke<void>("page_act", { pane, act });
 
-/** Every page of this window off the screen. It answers once the host has seen them go. */
-export const pagesAway = () => invoke<void>("pages_away");
+/** Every page off the screen, for a question. It answers once the host has seen them go, and fails where it has not. */
+export const pagesAway = (turn: number) => invoke<void>("pages_away", { turn });
 
 /** This window's last tab went to another one. */
 export const paneMoveEmptied = () => invoke<void>("pane_move_emptied");

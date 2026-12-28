@@ -5,8 +5,9 @@
 //! window away itself. What stands in for that is three things, and the first two are what keep a
 //! page from lying on top of a question (`specs/page-pane-1029/plan.md`):
 //!
-//! - asked to go, a page is **looked for** in macOS's own list of windows on screen, and not
-//!   believed. One still there after [`GOES_WITHIN`] has its process ended;
+//! - asked to go, a page has to answer that it has done all it was told, and is then **looked for**
+//!   in macOS's own list of windows on screen. One that does not do both within [`GOES_WITHIN`]
+//!   has its process ended;
 //! - `pages_away` answers only once they have gone, and the approval sheet waits for it;
 //! - a page is on the screen for [`crate::preview_control::PLACE_LEASE`] at a time, so one whose
 //!   window stops saying where it is goes by itself.
@@ -18,6 +19,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,7 +30,7 @@ use tauri::{Emitter, Manager, State};
 
 use crate::commands::{blocking, CommandError, Result};
 use crate::drive::{PageHeard, PageProcess, PageSaid, Previews};
-use crate::preview_control::{Message, PageBar, PaneAct, Told, ATTACHED};
+use crate::preview_control::{now_ms, Message, PageBar, PaneAct, Told, ATTACHED};
 use crate::state::AppState;
 
 /// How long a page may take to leave the screen. Seen to take 11 ms, and 37 ms at the most over
@@ -48,6 +50,10 @@ const STILL_FOR: Duration = Duration::from_millis(200);
 /// How long a write to a page may wait. Tervin's window waits with it, and a line fits the socket
 /// many times over, so one that does not go at once is to a process that has stopped reading.
 const WRITE_WAIT: Duration = Duration::from_millis(20);
+
+/// How late a page may take the keyboard after it was asked to: a person who presses Return and then
+/// a terminal takes longer than this to type there.
+const KEYS_WITHIN: Duration = Duration::from_millis(250);
 
 /// The event a page's bar is drawn from.
 pub const PAGE_STATE_EVENT: &str = "page://state";
@@ -102,29 +108,64 @@ pub struct Stance {
     pub front: bool,
 }
 
+/// What a page's process has done, kept apart from its slot so that it is still known after that
+/// has gone.
+#[derive(Default)]
+struct Life {
+    /// The last [`PaneAct::Away`] it answered. It reads its lines in order, so everything it was
+    /// told before that one is done too, and no older place can still put it on the screen.
+    off: AtomicU64,
+    /// Counts each time it was put somewhere.
+    puts: AtomicU64,
+    /// Its process has ended, and was reaped.
+    dead: AtomicBool,
+}
+
 struct Page {
-    window: String,
     pid: u32,
     channel: UnixStream,
     /// Where it was last put; `None` while it is off the screen.
     at: Option<PaneRect>,
-    /// Counts each time it was put somewhere, so that a look for one that was taken off does not
-    /// end one that has been put back.
-    puts: u64,
     bar: PageBar,
 }
 
-enum Slot {
-    /// Its process is starting, for this window.
-    Opening(String),
-    Open(Page),
+/// What a pane has: a page, or a process that is starting to be one.
+struct Slot {
+    /// Which opening this is. A pane that has let one page go can open another before the first
+    /// one's process has ended, and what the first says is not about the second.
+    id: u64,
+    window: String,
+    /// The window that asked for the same pane: it is moving there. The page is this window's
+    /// until it lets the pane go, since a move can still fail and leave the pane where it was.
+    next: Option<String>,
+    page: Option<Page>,
+    life: Arc<Life>,
+    hears: Hears,
 }
 
 /// One page taken off the screen, to be looked for.
 struct Off {
     pane: String,
+    id: u64,
     pid: u32,
+    mark: u64,
     puts: u64,
+    life: Arc<Life>,
+}
+
+impl Off {
+    /// Off the screen, as far as this asking goes: put there again since is not what was asked about.
+    fn gone(&self, shown: &Option<Vec<u32>>) -> bool {
+        if self.life.dead.load(Ordering::SeqCst) {
+            // Its window goes a few milliseconds after it. With no list to look in, that is all
+            // there is to know, and there is nothing left that could be ended.
+            return shown
+                .as_ref()
+                .is_none_or(|shown| !shown.contains(&self.pid));
+        }
+        self.life.off.load(Ordering::SeqCst) >= self.mark
+            && (self.life.puts.load(Ordering::SeqCst) != self.puts || !still_there(shown, self.pid))
+    }
 }
 
 /// Every page in a pane, by its pane.
@@ -133,18 +174,27 @@ pub struct Pages {
     slots: Mutex<HashMap<String, Slot>>,
     /// When each window last moved or changed its size.
     moved: Mutex<HashMap<String, Instant>>,
+    /// The last turn at which each window had its pages taken away for a question. The window
+    /// counts everything it asks, so a place asked before that and heard after it is refused.
+    barred: Mutex<HashMap<String, u64>>,
+    /// Numbers the openings, and the askings to go.
+    count: AtomicU64,
 }
 
 /// Hears what a page said, with the window its pane is in now.
 pub type Hears = Arc<dyn Fn(&str, &str, &PageSaid) + Send + Sync>;
 
 fn tell(page: &mut Page, act: PaneAct) {
+    // A page behind with its lines must not take the keyboard after the person has gone on to
+    // type somewhere else.
+    let deadline_ms =
+        matches!(act, PaneAct::Keys).then(|| now_ms() + KEYS_WITHIN.as_millis() as u64);
     let told = Told {
         session: ATTACHED,
         seq: 0,
         generation: None,
         message: Message::Pane { act },
-        deadline_ms: None,
+        deadline_ms,
     };
     let sent = serde_json::to_vec(&told).is_ok_and(|mut line| {
         line.push(b'\n');
@@ -155,9 +205,9 @@ fn tell(page: &mut Page, act: PaneAct) {
     }
 }
 
-fn put(page: &mut Page, rect: PaneRect, stance: Stance) {
+fn put(page: &mut Page, life: &Life, rect: PaneRect, stance: Stance) {
     page.at = Some(rect);
-    page.puts += 1;
+    life.puts.fetch_add(1, Ordering::SeqCst);
     let act = PaneAct::Place {
         frame: rect.on_screen(stance.content),
         over: stance.number,
@@ -173,6 +223,10 @@ fn end(page: &Page) {
 }
 
 impl Pages {
+    fn next(&self) -> u64 {
+        self.count.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
     /// Open a page for `pane`, or find the one it has: a pane that is drawn again somewhere else,
     /// in this window or another, keeps its page. Answers its bar, or `None` while it opens.
     pub fn open(
@@ -184,72 +238,83 @@ impl Pages {
         internet: bool,
         hears: Hears,
     ) -> std::result::Result<Option<PageBar>, String> {
+        let (id, life) = (self.next(), Arc::new(Life::default()));
         {
             let mut slots = self.slots.lock();
-            match slots.get_mut(pane) {
-                Some(Slot::Open(page)) => {
-                    page.window = window.to_string();
-                    return Ok(Some(page.bar.clone()));
+            if let Some(slot) = slots.get_mut(pane) {
+                if slot.window != window {
+                    slot.next = Some(window.to_string());
                 }
-                Some(Slot::Opening(at)) => {
-                    *at = window.to_string();
-                    return Ok(None);
-                }
-                None => slots.insert(pane.to_string(), Slot::Opening(window.to_string())),
+                return Ok(slot.page.as_ref().map(|page| page.bar.clone()));
+            }
+            let slot = Slot {
+                id,
+                window: window.to_string(),
+                next: None,
+                page: None,
+                life: Arc::clone(&life),
+                hears,
             };
+            slots.insert(pane.to_string(), slot);
         }
         let heard: PageHeard = {
             let (pages, pane) = (Arc::downgrade(self), pane.to_string());
-            Arc::new(move |said| {
-                if let Some(pages) = pages.upgrade() {
-                    pages.heard(&pane, said, &hears);
+            Arc::new(move |said| match said {
+                PageSaid::Off { mark } => drop(life.off.fetch_max(mark, Ordering::SeqCst)),
+                said => {
+                    if said == PageSaid::Gone {
+                        life.dead.store(true, Ordering::SeqCst);
+                    }
+                    if let Some(pages) = pages.upgrade() {
+                        pages.heard(&pane, id, said);
+                    }
                 }
             })
         };
         match previews.open_page(address, internet, heard) {
-            Ok(process) => self.opened(pane, process).map(Some),
+            Ok(process) => self.opened(pane, id, process).map(Some),
             Err(why) => {
-                self.slots.lock().remove(pane);
+                let mut slots = self.slots.lock();
+                if slots.get(pane).is_some_and(|slot| slot.id == id) {
+                    slots.remove(pane);
+                }
                 Err(why)
             }
         }
     }
 
-    fn opened(&self, pane: &str, process: PageProcess) -> std::result::Result<PageBar, String> {
+    fn opened(
+        &self,
+        pane: &str,
+        id: u64,
+        process: PageProcess,
+    ) -> std::result::Result<PageBar, String> {
         let PageProcess { pid, channel } = process;
         let _ = channel.set_write_timeout(Some(WRITE_WAIT));
         let mut slots = self.slots.lock();
         // Taken away meanwhile: the pane was closed, or the page closed as it opened.
-        let Some(Slot::Opening(window)) = slots.get(pane) else {
+        let Some(slot) = slots.get_mut(pane).filter(|slot| slot.id == id) else {
             let _ = channel.shutdown(Shutdown::Both);
             return Err("the page closed as it opened".to_string());
         };
-        let page = Page {
-            window: window.clone(),
+        slot.page = Some(Page {
             pid,
             channel,
             at: None,
-            puts: 0,
             bar: PageBar::default(),
-        };
-        slots.insert(pane.to_string(), Slot::Open(page));
+        });
         Ok(PageBar::default())
     }
 
-    fn heard(&self, pane: &str, said: PageSaid, hears: &Hears) {
+    fn heard(&self, pane: &str, id: u64, said: PageSaid) {
         let mut slots = self.slots.lock();
-        let Some(slot) = slots.get_mut(pane) else {
+        let Some(slot) = slots.get_mut(pane).filter(|slot| slot.id == id) else {
             return;
         };
-        let window = match slot {
-            Slot::Opening(window) => window.clone(),
-            Slot::Open(page) => {
-                if let PageSaid::Bar(bar) = &said {
-                    page.bar = bar.clone();
-                }
-                page.window.clone()
-            }
-        };
+        if let (PageSaid::Bar(bar), Some(page)) = (&said, &mut slot.page) {
+            page.bar = bar.clone();
+        }
+        let (window, hears) = (slot.window.clone(), Arc::clone(&slot.hears));
         if said == PageSaid::Gone {
             slots.remove(pane);
         }
@@ -257,18 +322,31 @@ impl Pages {
         hears(&window, pane, &said);
     }
 
-    /// Put a page over its pane, or say that it cannot be there now.
-    pub fn place(&self, window: &str, pane: &str, rect: PaneRect, stance: Stance) -> bool {
+    /// Put a page over its pane, or say that it cannot be there now. `turn` is when the window
+    /// asked, by its own count.
+    pub fn place(
+        &self,
+        window: &str,
+        pane: &str,
+        rect: PaneRect,
+        turn: u64,
+        stance: Stance,
+    ) -> bool {
         let moving = (self.moved.lock().get(window)).is_some_and(|at| at.elapsed() < STILL_FOR);
         let mut slots = self.slots.lock();
-        let Some(Slot::Open(page)) = slots.get_mut(pane) else {
+        // Read with the slots held, as `away` writes it: after one of them the other is known.
+        let barred = (self.barred.lock().get(window)).is_some_and(|last| turn <= *last);
+        let Some(slot) = slots.get_mut(pane) else {
             return false;
         };
-        // The window a pane has left has no say in where its page is.
-        if page.window != window || moving || !rect.inside() {
+        // The window a pane has left has no say in where its page is, nor the one it is going to.
+        if slot.window != window || moving || barred || !rect.inside() {
             return false;
         }
-        put(page, rect, stance);
+        let Some(page) = &mut slot.page else {
+            return false;
+        };
+        put(page, &slot.life, rect, stance);
         true
     }
 
@@ -276,99 +354,158 @@ impl Pages {
     /// left off, asked under the lock that takes it off: a question may be waiting for that.
     pub fn again(&self, window: &str, stance: Stance) {
         for slot in self.slots.lock().values_mut() {
-            if let Slot::Open(page) = slot {
-                if let Some(rect) = page.at.filter(|_| page.window == window) {
-                    put(page, rect, stance);
-                }
+            let Some(page) = slot.page.as_mut().filter(|_| slot.window == window) else {
+                continue;
+            };
+            if let Some(rect) = page.at {
+                put(page, &slot.life, rect, stance);
             }
         }
     }
 
     /// Ask for something in a page of this window.
     pub fn act(&self, window: &str, pane: &str, act: PaneAct) {
-        if let Some(Slot::Open(page)) = self.slots.lock().get_mut(pane) {
-            if page.window == window {
+        if let Some(slot) = self.slots.lock().get_mut(pane) {
+            if let Some(page) = slot.page.as_mut().filter(|_| slot.window == window) {
                 tell(page, act);
             }
         }
     }
 
-    /// Ask this window's pages, or the one of `pane`, to leave the screen. The second answer is
-    /// whether one of them had the keyboard. Every page is asked and not only those that are
-    /// known to be there, so an answer never rests on what was last said.
-    fn take_off(&self, window: &str, pane: Option<&str>) -> (Vec<Off>, bool) {
+    /// Ask the pages that `which` picks, by window and pane, to leave the screen. The second
+    /// answer is whether one of them had the keyboard. Every page is asked and not only those that
+    /// are known to be there, so an answer never rests on what was last said.
+    fn take_off(
+        &self,
+        slots: &mut HashMap<String, Slot>,
+        which: impl Fn(&str, &str) -> bool,
+    ) -> (Vec<Off>, bool) {
         let mut keys = false;
         let mut off = Vec::new();
-        for (id, slot) in self.slots.lock().iter_mut() {
-            let Slot::Open(page) = slot else { continue };
-            if page.window != window || pane.is_some_and(|pane| pane != id) {
+        for (pane, slot) in slots.iter_mut() {
+            let Some(page) = slot
+                .page
+                .as_mut()
+                .filter(|_| which(&slot.window, pane.as_str()))
+            else {
                 continue;
-            }
+            };
             keys |= page.at.is_some() && page.bar.keys;
             page.at = None;
-            tell(page, PaneAct::Away);
+            let mark = self.next();
+            tell(page, PaneAct::Away { mark });
             off.push(Off {
-                pane: id.clone(),
+                pane: pane.clone(),
+                id: slot.id,
                 pid: page.pid,
-                puts: page.puts,
+                mark,
+                puts: slot.life.puts.load(Ordering::SeqCst),
+                life: Arc::clone(&slot.life),
             });
         }
         (off, keys)
     }
 
-    /// Look until these are off the screen, and end the ones that do not go.
-    fn see_gone(&self, off: &[Off]) {
+    /// Look until these are off the screen, and end the ones that do not go. Whether all of them
+    /// were seen to have gone.
+    fn see_gone(&self, off: &[Off]) -> bool {
         if off.is_empty() || all_gone(off, GOES_WITHIN) {
-            return;
+            return true;
         }
         let shown = windows_on_screen();
         let slots = self.slots.lock();
-        for one in off.iter().filter(|one| still_there(&shown, one.pid)) {
-            if let Some(Slot::Open(page)) = slots.get(&one.pane) {
-                if page.pid == one.pid && page.puts == one.puts {
-                    end(page);
-                }
+        for one in off.iter().filter(|one| !one.gone(&shown)) {
+            if let Some(slot) = slots.get(&one.pane).filter(|slot| slot.id == one.id) {
+                slot.page.iter().for_each(end);
             }
         }
         drop(slots);
-        all_gone(off, ENDED_WITHIN);
+        all_gone(off, ENDED_WITHIN)
     }
 
-    /// Every page of this window off the screen, looked at before it answers: what waits for this
-    /// may be drawn over panes. Answers whether one of them had the keyboard.
-    pub fn away(&self, window: &str) -> bool {
-        let (off, keys) = self.take_off(window, None);
-        self.see_gone(&off);
-        keys
+    /// Every page off the screen for a question in this window, looked at before it answers.
+    /// Another window's as well, which can lie over this one. Whether that was seen, and whether
+    /// one of them had the keyboard.
+    pub fn away(&self, window: &str, turn: u64) -> (bool, bool) {
+        let (off, keys) = {
+            let mut slots = self.slots.lock();
+            let mut barred = self.barred.lock();
+            let last = barred.entry(window.to_string()).or_default();
+            *last = turn.max(*last);
+            drop(barred);
+            self.take_off(&mut slots, |_, _| true)
+        };
+        (self.see_gone(&off), keys)
     }
 
-    /// The panes of `window` that show a page, whole each time: any other page of it is closed.
-    pub fn keep_only(&self, window: &str, panes: &[&str]) {
+    /// This window no longer shows the panes `which` picks: a page of one goes to the window that
+    /// asked for the pane, and is closed where none did.
+    fn let_go(&self, window: &str, which: impl Fn(&str) -> bool) {
+        let mut handed = Vec::new();
         self.slots.lock().retain(|pane, slot| {
-            let at = match slot {
-                Slot::Opening(at) => at,
-                Slot::Open(page) => &page.window,
-            };
-            if at != window || panes.contains(&pane.as_str()) {
+            if !which(pane) {
                 return true;
             }
-            if let Slot::Open(page) = slot {
-                end(page);
+            if slot.next.as_deref() == Some(window) {
+                slot.next = None;
             }
-            false
+            if slot.window != window {
+                return true;
+            }
+            let Some(next) = slot.next.take() else {
+                slot.page.iter().for_each(end);
+                return false;
+            };
+            slot.window = next;
+            if let Some(page) = &mut slot.page {
+                page.at = None;
+                tell(page, PaneAct::Away { mark: self.next() });
+                let bar = PageSaid::Bar(page.bar.clone());
+                handed.push((
+                    Arc::clone(&slot.hears),
+                    slot.window.clone(),
+                    pane.clone(),
+                    bar,
+                ));
+            }
+            true
         });
+        // It heard nothing since it asked, because all of it went to the window before.
+        for (hears, window, pane, bar) in handed {
+            hears(&window, &pane, &bar);
+        }
+    }
+
+    /// The panes of `window` that show a page, whole each time: any other page of it is let go.
+    pub fn keep_only(&self, window: &str, panes: &[&str]) {
+        self.let_go(window, |pane| !panes.contains(&pane));
     }
 
     pub fn window_closed(&self, window: &str) {
         self.keep_only(window, &[]);
         self.moved.lock().remove(window);
+        self.barred.lock().remove(window);
+    }
+
+    /// Tervin quits. A page that hears nothing would stay on the screen after it, since only this
+    /// process ends one, so its ending is waited for.
+    pub fn end_all(&self) {
+        let ended: Vec<Slot> = self.slots.lock().drain().map(|(_, slot)| slot).collect();
+        let opened: Vec<&Slot> = ended.iter().filter(|slot| slot.page.is_some()).collect();
+        for slot in &opened {
+            slot.page.iter().for_each(end);
+        }
+        let until = Instant::now() + ENDED_WITHIN;
+        while opened.iter().any(|s| !s.life.dead.load(Ordering::SeqCst)) && Instant::now() < until {
+            std::thread::sleep(LOOK_EVERY);
+        }
     }
 
     /// Whether a page of this window is on the screen, as far as was last asked.
     fn any_there(&self, window: &str) -> bool {
-        (self.slots.lock().values()).any(
-            |slot| matches!(slot, Slot::Open(page) if page.window == window && page.at.is_some()),
-        )
+        (self.slots.lock().values()).any(|slot| {
+            slot.window == window && slot.page.as_ref().is_some_and(|page| page.at.is_some())
+        })
     }
 }
 
@@ -376,7 +513,7 @@ fn all_gone(off: &[Off], within: Duration) -> bool {
     let until = Instant::now() + within;
     loop {
         let shown = windows_on_screen();
-        if !off.iter().any(|one| still_there(&shown, one.pid)) {
+        if off.iter().all(|one| one.gone(&shown)) {
             return true;
         }
         if Instant::now() >= until {
@@ -447,8 +584,10 @@ fn stance(window: &tauri::Window) -> Option<Stance> {
     Some(Stance {
         content: [at.origin.x, at.origin.y, at.size.width, at.size.height],
         number: native.windowNumber() as i64,
-        // With the page's window holding the keyboard, Tervin has no window that does.
-        front: app.isActive() && (native.isKeyWindow() || app.keyWindow().is_none()),
+        // With a page's window holding the keyboard, Tervin has no window that does. The one it
+        // was in last is its main one, and there is only one of those.
+        front: app.isActive()
+            && (native.isKeyWindow() || (app.keyWindow().is_none() && native.isMainWindow())),
     })
 }
 
@@ -459,12 +598,19 @@ fn stance(_window: &tauri::Window) -> Option<Stance> {
 
 /// Take a page off, and look for it on another thread than the window's.
 fn take_off(state: &AppState, window: &tauri::Window, pane: Option<&str>) {
-    let (off, keys) = state.pages.take_off(window.label(), pane);
+    let (off, keys) = {
+        let mut slots = state.pages.slots.lock();
+        (state.pages).take_off(&mut slots, |at, one| {
+            at == window.label() && pane.is_none_or(|pane| pane == one)
+        })
+    };
     if off.is_empty() {
         return;
     }
     let pages = Arc::clone(&state.pages);
-    std::thread::spawn(move || pages.see_gone(&off));
+    std::thread::spawn(move || {
+        pages.see_gone(&off);
+    });
     if keys {
         let _ = window.set_focus();
     }
@@ -522,6 +668,7 @@ pub async fn page_open(
             "A page is opened in a pane of a Tervin workspace window.",
         ));
     }
+    let here = window.clone();
     let hears: Hears = Arc::new(move |label, pane, said| {
         let told = match said {
             PageSaid::Bar(bar) => json!({ "pane": pane, "bar": bar }),
@@ -532,15 +679,21 @@ pub async fn page_open(
                 }
                 json!({ "pane": pane, "left": if *close { "close" } else { "back" } })
             }
+            // Between the page and this module.
+            PageSaid::Off { .. } => return,
         };
         let _ = app.emit_to(label, PAGE_STATE_EVENT, told);
     });
     let (state, label) = (Arc::clone(&state), window.label().to_string());
     blocking(move || {
-        state
-            .pages
+        let opened = (state.pages)
             .open(&state.previews, &label, &pane, &address, internet, hears)
-            .map_err(|e| CommandError::new("preview", e))
+            .map_err(|e| CommandError::new("preview", e));
+        // Closed while its page was opening, and what a closed window leaves was swept before that.
+        if here.get_webview_window(&label).is_none() {
+            state.pages.window_closed(&label);
+        }
+        opened
     })
     .await
 }
@@ -553,10 +706,11 @@ pub fn page_place(
     state: State<'_, Arc<AppState>>,
     pane: String,
     rect: Option<PaneRect>,
+    turn: u64,
 ) -> bool {
-    let placed = rect
-        .zip(stance(&window))
-        .is_some_and(|(rect, stance)| (state.pages).place(window.label(), &pane, rect, stance));
+    let placed = rect.zip(stance(&window)).is_some_and(|(rect, stance)| {
+        (state.pages).place(window.label(), &pane, rect, turn, stance)
+    });
     if !placed {
         take_off(&state, &window, Some(&pane));
     }
@@ -572,6 +726,8 @@ pub enum BarAct {
     Reload,
     Stop,
     Keys,
+    /// The pane closed while its page was opening.
+    Close,
 }
 
 #[tauri::command]
@@ -582,20 +738,32 @@ pub fn page_act(window: tauri::Window, state: State<'_, Arc<AppState>>, pane: St
         BarAct::Reload => PaneAct::Reload,
         BarAct::Stop => PaneAct::StopLoading,
         BarAct::Keys => PaneAct::Keys,
+        BarAct::Close => return state.pages.let_go(window.label(), |one| one == pane),
     };
     state.pages.act(window.label(), &pane, act);
 }
 
-/// Every page of this window off the screen, before it answers. The approval sheet is not drawn
-/// until it has: a page must not be able to lie on top of a question.
+/// Every page off the screen, before it answers. A question is not drawn until it has: a page must
+/// not be able to lie on top of one. An error is a page that was not seen to go, and is asked again.
 #[tauri::command]
-pub async fn pages_away(window: tauri::Window, state: State<'_, Arc<AppState>>) -> Result<()> {
+pub async fn pages_away(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    turn: u64,
+) -> Result<()> {
     let (state, label) = (Arc::clone(&state), window.label().to_string());
-    let keys = blocking(move || Ok(state.pages.away(&label))).await?;
+    let (gone, keys) = blocking(move || Ok(state.pages.away(&label, turn))).await?;
     if keys {
         let _ = window.set_focus();
     }
-    Ok(())
+    if gone {
+        Ok(())
+    } else {
+        Err(CommandError::new(
+            "page_still_there",
+            "a web page has not left the screen",
+        ))
+    }
 }
 
 #[cfg(test)]

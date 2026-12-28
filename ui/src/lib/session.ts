@@ -146,10 +146,23 @@ export type PaneContent = FileContent | ThreadContent | PageContent;
 
 /**
  * An address on this machine without what can hold a sign-in token: its query, its fragment and a
- * user name. What is written down, and what an agent is told, is made of this.
+ * user name. What is written down, and what an agent is told, is made of this. Null for any other
+ * address, which a local preview refuses and which is then written nowhere either.
+ *
+ * Read as `address` in `preview.rs` reads it and taken apart by the same rules, not by a pattern: a
+ * browser takes `http:///me@localhost` for a user name too.
  */
-export const plainAddress = (address: string): string =>
-  address.replace(/[?#].*$/s, "").replace(/^([a-z][a-z0-9+.-]*:\/\/)?[^/]*@/i, "$1");
+export function plainAddress(address: string): string | null {
+  const typed = address.trim();
+  const spelled = /^\d+$/.test(typed) ? `localhost:${typed}` : typed;
+  try {
+    const url = new URL(spelled.includes("://") ? spelled : `http://${spelled}`);
+    if (!/^https?:$/.test(url.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return null;
+    return `${url.protocol === "https:" ? "https://" : ""}${url.host}${url.pathname === "/" ? "" : url.pathname}`;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * `content` as it is written down. Where the person went on the internet is not: an agent can read
@@ -178,8 +191,8 @@ function contentFrom(raw: unknown): { content?: PaneContent } {
   const { kind, path, threadId, address, internet } = raw as Record<string, unknown>;
   if (kind === "file" && typeof path === "string" && path.startsWith("/")) return { content: { kind, path } };
   if (kind === "thread" && typeof threadId === "string" && threadId) return { content: { kind, threadId } };
-  if (kind === "page" && internet === true) return { content: { kind, internet, address: null } };
-  if (kind === "page" && typeof address === "string" && address) return { content: { kind, internet: false, address } };
+  if (kind === "page" && typeof internet === "boolean")
+    return { content: { kind, internet, address: !internet && typeof address === "string" ? plainAddress(address) : null } };
   return {};
 }
 

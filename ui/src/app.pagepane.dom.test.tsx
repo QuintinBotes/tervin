@@ -155,6 +155,44 @@ describe("a page beside a terminal", () => {
   });
 });
 
+describe("one page and not another", () => {
+  it("is_not_tried_again_because_the_pane_beside_it_was_closed", async () => {
+    const { terminal } = await open();
+    vi.mocked(api.pageOpen).mockRejectedValue({ code: "preview", message: "4 previews are open." });
+    act(() => openPageInSplit("docs.example", true));
+    const id = front().activePaneId!;
+    await within(paneBox(id)).findByRole("alert");
+    act(() => store().removePane(terminal));
+    await waitFor(() => expect(store().panes[terminal]).toBeUndefined());
+    expect((await within(paneBox(id)).findByRole("alert")).textContent).toBe("4 previews are open.");
+    expect(api.pageOpen).toHaveBeenCalledOnce();
+  });
+
+  it("says_its_own_address_after_two_of_them_changed_places", async () => {
+    await open();
+    vi.mocked(api.pageOpen).mockImplementation(async (_, address) => bar({ at: address }));
+    const one = await split("one.example", true);
+    const two = await split("two.example", true);
+    act(() => store().setActivePane(one));
+    act(() => void runAction("pane.swap", one));
+    expect(listPanes(front().root!).slice(-2)).toEqual([two, one]);
+    await waitFor(() => expect(within(paneBox(two)).getByTestId("page-address").textContent).toBe("two.example"));
+    expect(within(paneBox(one)).getByTestId("page-address").textContent).toBe("one.example");
+  });
+
+  it("closes_a_page_whose_pane_went_while_it_was_opening", async () => {
+    await open();
+    let opened!: () => void;
+    vi.mocked(api.pageOpen).mockReturnValue(new Promise((done) => (opened = () => done(bar()))));
+    act(() => openPageInSplit("3000", false));
+    const id = front().activePaneId!;
+    await waitFor(() => expect(api.pageOpen).toHaveBeenCalled());
+    act(() => store().removePane(id));
+    await act(async () => opened());
+    expect(api.pageAct).toHaveBeenCalledExactlyOnceWith(id, "close");
+  });
+});
+
 describe("what may never lie under a page", () => {
   it("takes_the_page_away_in_the_turn_an_overlay_opens_and_brings_it_back_after", async () => {
     await open();
@@ -209,16 +247,40 @@ describe("what may never lie under a page", () => {
     expect(lastPlace()).toBeNull();
   });
 
-  it("draws_the_sheet_all_the_same_where_the_host_does_not_answer_and_at_once_where_there_is_no_page", async () => {
+  it("asks_the_host_again_and_draws_no_sheet_until_the_page_was_seen_to_go", async () => {
     await open();
+    await split();
+    vi.mocked(api.pagesAway).mockRejectedValueOnce(new Error("still there")).mockRejectedValueOnce(new Error("still there"));
+    act(() => useWorkspace.setState({ pendingApprovals: [request] }));
+    await waitFor(() => expect(api.pagesAway).toHaveBeenCalledTimes(2));
+    expect(sheet()).toBeNull();
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    const [first, second] = vi.mocked(api.pagesAway).mock.calls.map(([turn]) => turn);
+    expect(second).toBeGreaterThan(first!);
+    expect(first).toBeGreaterThan(vi.mocked(api.pagePlace).mock.calls.at(-1)![2]);
+  });
+
+  it("puts_no_page_back_while_a_question_that_the_store_does_not_know_of_waits", async () => {
+    await open();
+    await split();
+    vi.mocked(api.pagesAway).mockReturnValue(new Promise(() => {}));
+    act(() => heard.get(api.THREAD_FORM_EVENT)?.forEach((hears) =>
+      hears({ form_id: "f", thread_id: "t", server: "s", message: "Which one?", fields: [] } as never)));
+    await waitFor(() => expect(api.pagesAway).toHaveBeenCalled());
+    const asked = vi.mocked(api.pagePlace).mock.calls.length;
+    expect(lastPlace()).toBeNull();
+    await new Promise((done) => setTimeout(done, 300));
+    expect(vi.mocked(api.pagePlace).mock.calls.length).toBe(asked);
+    expect(document.body.textContent).not.toContain("Which one?");
+  });
+
+  it("draws_a_question_at_once_where_no_pane_shows_a_page", async () => {
+    await open();
+    vi.mocked(api.pagesAway).mockReturnValue(new Promise(() => {}));
     act(() => useWorkspace.setState({ pendingApprovals: [request] }));
     expect(sheet()).not.toBeNull();
-    expect(api.pagesAway).not.toHaveBeenCalled();
-    act(() => useWorkspace.setState({ pendingApprovals: [] }));
-    await split();
-    vi.mocked(api.pagesAway).mockRejectedValue(new Error("no"));
-    act(() => useWorkspace.setState({ pendingApprovals: [request] }));
-    await waitFor(() => expect(sheet()).not.toBeNull());
+    // Another window's page is asked to go all the same.
+    expect(api.pagesAway).toHaveBeenCalledOnce();
   });
 });
 
@@ -240,8 +302,17 @@ describe("the keyboard", () => {
     expect(api.ptyWrite).not.toHaveBeenCalled();
   });
 
-  it("comes_back_on_command_l_and_command_w_closes_the_pane", async () => {
+  it("is_not_taken_by_a_page_in_a_tab_that_has_been_left", async () => {
     await open();
+    const id = await split();
+    act(() => store().addTab());
+    const now = store().activeTabId;
+    say({ pane: id, bar: bar({ keys: true }) });
+    expect(store().activeTabId).toBe(now);
+  });
+
+  it("comes_back_on_command_l_and_command_w_closes_the_pane", async () => {
+    const { terminal } = await open();
     const id = await split();
     (document.activeElement as HTMLElement).blur();
     say({ pane: id, left: "back" });
@@ -249,6 +320,11 @@ describe("the keyboard", () => {
     say({ pane: id, left: "close" });
     await waitFor(() => expect(store().panes[id]).toBeUndefined());
     expect(lastPlace()).toBeNull();
+    // Alone in its tab, where the header has no Close.
+    const alone = await split();
+    act(() => store().removePane(terminal));
+    say({ pane: alone, left: "close" });
+    await waitFor(() => expect(store().panes[alone]).toBeUndefined());
   });
 });
 
@@ -261,15 +337,29 @@ describe("what is kept", () => {
     const kept = JSON.stringify(buildSnapshot(store(), "2026-12-28T00:00:00Z"));
     expect(kept).not.toMatch(/secret|me:pw|here|docs\.example|private/);
     expect(parseSnapshot(kept)!.panes.flatMap((pane) => pane.content ?? [])).toEqual([
-      { kind: "page", internet: false, address: "http://localhost:8888/lab" },
+      { kind: "page", internet: false, address: "localhost:8888/lab" },
       { kind: "page", internet: true, address: null },
     ]);
     await waitFor(() => {
       const told = vi.mocked(api.windowFiles).mock.lastCall![0];
-      expect(told.map((pane) => "page" in pane && pane.page)).toEqual(["http://localhost:8888", "internet"]);
+      expect(told.map((pane) => "page" in pane && pane.page)).toEqual(["localhost:8888", "internet"]);
     });
-    expect(plainAddress("3000")).toBe("3000");
+    expect(plainAddress("3000")).toBe("localhost:3000");
+    expect(plainAddress("http:///alice@localhost:3000/app?token=x")).toBe("localhost:3000/app");
     expect(plainAddress("localhost:3000/@me")).toBe("localhost:3000/@me");
+  });
+
+  it("keeps_nothing_of_an_address_that_a_local_page_may_not_open", async () => {
+    await open();
+    vi.mocked(api.pageOpen).mockRejectedValue({ code: "preview", message: "not on this machine" });
+    act(() => openPageInSplit("https://docs.example/private", false));
+    const kept = JSON.stringify(buildSnapshot(store(), "2026-12-28T00:00:00Z"));
+    expect(kept).not.toMatch(/docs\.example|private/);
+    expect(parseSnapshot(kept)!.panes.flatMap((pane) => pane.content ?? [])).toEqual([
+      { kind: "page", internet: false, address: null },
+    ]);
+    await waitFor(() => expect(JSON.stringify(vi.mocked(api.windowFiles).mock.lastCall![0])).toContain("page"));
+    expect(JSON.stringify(vi.mocked(api.windowFiles).mock.calls)).not.toContain("docs.example");
   });
 
   it("comes_back_after_a_restart_and_asks_for_an_internet_address", async () => {

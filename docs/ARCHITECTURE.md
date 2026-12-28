@@ -5089,9 +5089,12 @@ to the issuer address in it. `spikes.md`, "S1, finished for internet windows", h
 no Tauri", so there is none: `--in-pane` puts the preview's view in a borderless panel that does not
 activate, `ui/src/lib/pagecover.ts` says each frame where the pane is seen, and `page_place` passes it on.
 Nothing Tervin draws can lie over another process's window, so the page is taken off the screen for
-whatever would. **The host does not take the page's word that it went**: it reads macOS's list of windows on
-screen, and a page still there after 250 ms has its process killed. `OncePagesAway` keeps the approval sheet, a
-server's form and the close question from being drawn until `pages_away` has answered. A page is shown on a lease the window renews, so
+whatever would. **Neither the page's word nor a look is enough alone**: the page answers `Away` once it has done every line before
+it, so no older place can still bring it back, and the host then reads macOS's list of windows on
+screen. One that does not do both in 250 ms has its process killed. `OncePagesAway` keeps the approval sheet and the other
+questions SECURITY.md names from being drawn until `pages_away` has answered, asks again where it fails, and lets no page be put
+back meanwhile. Each asking carries a turn, and a place from before the question's is refused. A page moving to another window stays
+the first one's until that lets the pane go, because a move can fail. A page is shown on a lease the window renews, so
 a window that hangs leaves none behind. An internet page's pane keeps its channel, which an internet window lets go of, and
 its process reads one kind of line from it, `pane`; `drive.rs` keeps that channel out of every list an agent's verb reads.
 
