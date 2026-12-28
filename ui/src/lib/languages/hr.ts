@@ -5844,6 +5844,253 @@ export const LINES: LanguageFile["LINES"] = {
     "izostavljena: notebook čuva nekoliko najnovijih po ćeliji. Sami Blockovi i dalje su u povijesti.",
   "notebook.line": "Redak {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Ovaj je notebook prazan.",
+  "notebook.edit": "Uredi",
+  "notebook.belowAddsProseAndCommand":
+    "ispod dodaje tekst i ćelije naredbi; ćelija je jedna naredba i izvršavaju se jedna po jedna.",
+  "notebook.thisNotebookHasNotBeen2":
+    "Ovaj notebook još nije zapisan. Izvozi se datoteka, pa ga najprije spremite.",
+  "notebook.exportToAFile": "Izvezi u datoteku",
+  "notebook.includeWhatEachRunPrinted": "Uključi ono što je svako izvršavanje ispisalo",
+  "notebook.exportWritesTheMarkdownWhere":
+    "Izvoz zapisuje markdown ondje gdje na ovom računalu pokažete. Ništa se nikamo ne šalje.",
+  "notebook.thisPutsWhatEachRun":
+    "Ovo u izvezenu datoteku stavlja ono što je svako izvršavanje ispisalo. Izlaz često sadrži token, naziv hosta ili home direktorij; commitani notebook to nikad ne sadrži.",
+  "notebook.whatEachRunPrintedStays":
+    "Ono što je svako izvršavanje ispisalo ostaje u povijesti Blockova i nije u datoteci.",
+  "notebook.theExportIsTheFile": "Izvoz je datoteka na disku, pa ništa ovdje nespremljeno nije u njemu.",
+  "notebook.notWrittenYetSavingRecords":
+    "Još nije zapisano. Spremanje bilježi tekst i uputnicu na svako izvršavanje: id njegova Blocka, izlazni kod i vrijeme. Nikad njegov izlaz.",
+  "notebook.aCellIsPutTo":
+    "Ćelija se daje na procjenu Tervin Rules, upisuje u prompt okna u fokusu i šalje. Ono što ispiše ostaje u povijesti Blockova.",
+  "notebook.nothingHereDiffersFromThe": "Ovdje se ništa ne razlikuje od datoteke.",
+  "notebook.saving": "Spremanje…",
+  "notebook.save": "Spremi",
+  "notebook.cancel": "Odustani",
+  "notebook.run": "Izvrši",
+  "notebook.ranJustNow": "Upravo izvršeno: {status}",
+  "notebook.exit": "· izlaz {exitCode}",
+  "notebook.notInTheFileUntil": ". Nije u datoteci dok ne spremite.",
+  "notebook.recordedHere": "Ovdje zabilježeno:",
+  "notebook.blockIsNotInThis":
+    "Block {blockId} nije u povijesti ovog računala, pa se ne može prikazati što je ispisao. Izvršavanje se možda dogodilo na drugom računalu i stiglo ovamo s datotekom.",
+  "notebook.showAllBytes": "Prikaži sve bajtove: {outputBytes}",
+  "notebook.commandCell": "Ćelija naredbe",
+  "notebook.runsRecorded":
+    "· {n, plural, one {zabilježeno # izvršavanje} few {zabilježena # izvršavanja} other {zabilježeno # izvršavanja}}",
+  "notebook.remove": "Ukloni",
+  "notebook.addProse": "Dodaj tekst",
+  "notebook.addCommandCell": "Dodaj ćeliju naredbe",
+  "notebook.theFileIsMarkdownProse":
+    "Datoteka je markdown: tekst se piše kao markdown, a svaka ćelija naredbe ograđeni je blok koji Tervin označava kao izvršiv. Ostaje čitljiva u svakom uređivaču i u pull requestu.",
+  "paneTree.remote": "udaljeno",
+  "paneTree.processExitedClosesThisPane": "Proces je izašao. {closeChord} zatvara ovo okno.",
+  "paneTree.processExited": "Proces je izašao.",
+  "paneTree.resizePanes": "Promijeni veličinu okana",
+  "partnerSheet.reported": "{command}: prijavljeno {passed}",
+  "pasteHistory.thereIsNoPaneTo": "Nema okna u koje bi se zalijepilo.",
+  "pasteHistory.pasteHistory": "Povijest lijepljenja",
+  "pasteHistory.searchWhatYouCopiedOr": "Pretražite ono što ste ovdje kopirali ili zalijepili",
+  "pasteHistory.searchPasteHistory": "Pretraži povijest lijepljenja",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "Povijest lijepljenja isključena je u Postavkama, pa se ništa ne čuva.",
+  "pasteHistory.settingsUnderMoreInThe": "Postavke, pod Više na bočnoj traci,",
+  "pasteHistory.opensTheSettingThatSwitches": "otvara postavku koja je ponovno uključuje.",
+  "pasteHistory.nothingYouCopiedOrPasted":
+    "Ništa što ste ovdje kopirali ili zalijepili ne odgovara „{query}“.",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Ono što kopirate ili zalijepite unutar Tervina pojavljuje se ovdje. Što je kopirano u drugoj aplikaciji, ne: Tervin ne može čitati sistemski međuspremnik i ne prati ga.",
+  "pasteHistory.closeBelow": "Zatvori ispod",
+  "pasteHistory.returnsToThePane": "vraća na okno.",
+  "pasteHistory.pasteHistoryEntries": "Unosi povijesti lijepljenja",
+  "pasteHistory.enterPastesItAtThe":
+    "Enter to lijepi u prompt okna kao što bi to učinio ⌘V. Uz to se ne šalje Return. Drži se samo u memoriji, najviše {pASTEHISTORYCAP} unosa, i nestaje kad se Tervin zatvori.",
+  "pasteHistory.forgetEveryEntryNowRather": "Zaboravi svaki unos, sada umjesto pri zatvaranju",
+  "pasteHistory.clear": "Očisti",
+  "pasteHistory.close": "Zatvori",
+  "pathComplete.couldNotCompletePaths": "Putanje se nisu mogle dovršiti: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Nijedna datoteka ne odgovara „{query}“. Indeks prolazi kroz otvoreni projekt i poštuje .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Tipkajte za pretragu datoteka projekta. Indeks prolazi kroz otvoreni projekt i poštuje .gitignore.",
+  "pathComplete.fileCompletions": "Dovršavanja datoteka",
+  "projectInstructions.cursorRules": "Cursor pravila",
+  "projectInstructions.copilotInstructions": "Copilot upute",
+  "projectInstructions.windsurfRules": "Windsurf pravila",
+  "projectInstructions.clineRules": "Cline pravila",
+  "projectInstructions.aLocalModel": "Lokalni model",
+  "projectInstructions.couldNotReadTheProject": "Projekt se nije mogao pročitati: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Tražim datoteke s uputama…",
+  "projectInstructions.instructionsInForce": "Upute na snazi",
+  "projectInstructions.readingAs": "Čita se kao",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime za koji se prijavljuje tko čita",
+  "projectInstructions.noInstructionFilesHere": "Ovdje nema datoteka s uputama.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Ugniježđena pretraga bila je ograničena; dublje u stablu možda ih ima još. Većina agenata čita AGENTS.md u korijenu projekta.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "AGENTS.md koji commitate u korijenu projekta čita većina agenata, uključujući Claude Code i Codex; Tervin navodi što ondje postoji i ne piše ništa od toga.",
+  "projectInstructions.personalNotCommitted": "· osobno, nije commitano",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Ugniježđena pretraga bila je ograničena, pa ih možda ima više od ovoga.",
+  "projectInstructions.mcpServers": "MCP poslužitelji",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Konfigurirano u datotekama drugih alata. Samo nazivi: Tervin ovdje ne čita naredbu ni okolinu poslužitelja.",
+  "projectInstructions.couldNotBeParsed": "nije se moglo parsirati: {error}",
+  "projectInstructions.noServersConfigured": "nema konfiguriranih poslužitelja",
+  "projectInstructions.couldBeAdopted": "Moglo bi se preuzeti",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin isporučuje MCP poslužitelje ACP agentima, koji nemaju vlastitu konfiguraciju. Kopiranjem jednog agentu se dodaju alati, pa se ništa ne preuzima automatski: odaberite ga u Postavkama, Agenti, MCP poslužitelji za ACP agente.",
+  "projectInstructions.from": "iz {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin već ima ovaj naziv",
+  "projectInstructions.ignoredIsPresent": "zanemareno, postoji {beside}",
+  "projectInstructions.readAfterWorkspaceTrust": "čita se nakon povjerenja radnom prostoru",
+  "projectInstructions.inForce": "na snazi",
+  "projectInstructions.afterTrust": "nakon povjerenja",
+  "projectInstructions.thisRuntimeDoesNotRead": "Ovaj runtime ne čita ovu datoteku.",
+  "projectInstructions.notRead": "ne čita se",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Ovaj runtime ne čita datoteke s uputama, pa Tervin može proslijediti tekst. Ne automatski: time se mijenja što je agentu rečeno.",
+  "projectInstructions.tervinCanPassIn": "Tervin može proslijediti",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin nema provjeren unos za ovaj runtime. Možda čita ovu datoteku ili je zanemaruje, a nagađati bi bilo gore nego to reći.",
+  "projectInstructions.unknown": "nepoznato",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code ima ugrađeno otkrivanje CLAUDE.md / AGENTS.md (provjereno u 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex čita AGENTS.md kao svoju datoteku s uputama",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse čita AGENTS.md, ili CLAUDE.md ondje gdje uz njega nema AGENTS.md, i tek nakon što radnom prostoru date povjerenje u Museu (opaženo u 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI čita GEMINI.md kao svoju datoteku konteksta",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor čita .cursorrules i .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot čita .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code sam učitava AGENTS.md samo ondje gdje projekt nema CLAUDE.md ni CLAUDE.local.md (od 2.1.277; provjereno u 2.1.352). CLAUDE.md koji uvozi @AGENTS.md ili Claudeova postavka instructionFiles i dalje ga učitavaju, a Tervin ne čita nijedno",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse čita jednu datoteku po mapi, a AGENTS.md ima prednost pred CLAUDE.md (opaženo u 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "vaš home direktorij, dakle svaki projekt",
+  "projectInstructions.projectRoot": "korijen projekta",
+  "promptHistory.keptTheLastDaysOf":
+    "Zadržano posljednjih {days} dana povijesti agenata i uklonjeno starijih događaja: {n}. Stariji unosi revizije brišu se u pozadini. Blockovi nisu dirani.",
+  "promptHistory.agentHistoryAndTheAudit": "Povijest agenata i zapisnik revizije čuvat će se neograničeno.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Povijest agenata čuva se {days} dana i nijedna nije bila dovoljno stara za uklanjanje. Stariji unosi revizije brišu se u pozadini.",
+  "promptHistory.prompts": "Promptovi",
+  "promptHistory.searching": "Pretražujem…",
+  "promptHistory.noMatches": "Nema podudaranja",
+  "promptHistory.nothingRecordedYet": "Još ništa nije zabilježeno",
+  "promptHistory.results": "{n, plural, one {# rezultat} few {# rezultata} other {# rezultata}}",
+  "promptHistory.searchWhatYouAskedAnd": "Pretražite što ste pitali i što su agenti odgovorili",
+  "promptHistory.searchPrompts": "Pretraži promptove",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Ništa ne odgovara „{query}“. Pretraga obuhvaća vaše promptove i ono što su agenti odgovorili.",
+  "promptHistory.noAgentPromptsRecordedYet": "Još nema zabilježenih promptova agentima.",
+  "promptHistory.newThreadOnTheAgents": "Novi Thread na površini Agenti",
+  "promptHistory.startsAThreadItsPrompts":
+    "pokreće Thread; njegovi promptovi i odgovori čuvaju se ovdje i mogu se pretraživati.",
+  "promptHistory.projectThisWasAskedIn": "Projekt u kojem je ovo pitano",
+  "promptHistory.copy": "Kopiraj",
+  "promptHistory.loadThisPromptIntoThe":
+    "Učitaj ovaj prompt u polje za poruku na površini Agenti. Ne šalje se.",
+  "promptHistory.reuse": "Ponovno iskoristi",
+  "promptHistory.openThread": "Otvori Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin nije mogao pročitati koliko se dugo čuva povijest agenata, pa ispod nije označeno nijedno razdoblje. Postavka koju ne može pročitati ništa ne briše. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Čuvaj povijest agenata",
+  "promptHistory.neverDeleteAgentHistoryOr": "Nikad ne briši povijest agenata ni unose revizije",
+  "promptHistory.deleteAgentEventsAndAudit": "Briši događaje agenata i unose revizije starije od {days} dana",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Ovo obuhvaća povijest agenata, spremljeni izlaz okana i zapisnik revizije. Naredbe i izlaz zabilježen u njihovim blockovima čuvaju se.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: čitam koliko je njegov snimak ažuran.",
+  "proofmeshFresh.stopKeepingItFresh": "Prestani ga održavati ažurnim",
+  "proofmeshFresh.keepItFresh": "Održavaj ga ažurnim",
+  "proofmeshFresh.runs": "Izvršava: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh je rekao: {last}",
+  "savedCommands.thereIsNoPaneTo": "Nema okna kojemu bi se poslala naredba.",
+  "savedCommands.fillIn": "Ispunite {name}",
+  "savedCommands.saveACommand": "Spremi naredbu",
+  "savedCommands.savedCommands": "Spremljene naredbe",
+  "savedCommands.searchSavedCommands": "Pretražite spremljene naredbe",
+  "savedCommands.searchSavedCommands2": "Pretraži spremljene naredbe",
+  "savedCommands.nothingSavedMatches": "Ništa spremljeno ne odgovara „{query}“.",
+  "savedCommands.nothingSavedYet": "Još ništa nije spremljeno.",
+  "savedCommands.belowWritesOneWithThe": "ispod zapisuje jednu, s imenovanim dijelovima koji se mijenjaju:",
+  "savedCommands.toFill": "za ispuniti: {n}",
+  "savedCommands.forgetThisCommand": "Zaboravi ovu naredbu",
+  "savedCommands.forget": "Zaboravi",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter upisuje naredbu u prompt kao utipkani tekst. Uz nju se ne šalje Return; vrijede prečaci vašeg shella.",
+  "savedCommands.close": "Zatvori",
+  "savedCommands.thisIsWhatWillBe": "Ovo će biti upisano",
+  "savedCommands.notFilledInOneWith":
+    "Nije ispunjeno: {unfilled}. Onaj sa zadanom vrijednošću šalje se kao ta vrijednost; onaj bez nje šalje se kao svoje rezervirano mjesto, kako je napisano.",
+  "savedCommands.itIsTypedIntoThe": "Upisuje se u okno bez Returna; vrijede prečaci vašeg shella.",
+  "savedCommands.back": "Natrag",
+  "savedCommands.typeIntoThePane": "Upiši u okno",
+  "savedCommands.name": "Naziv",
+  "savedCommands.commandNameThePartsThat": "Naredba. Imenujte dijelove koji se mijenjaju:",
+  "savedCommands.or": "ili",
+  "savedCommands.whatItDoesOptional": "Što radi (neobavezno)",
+  "savedCommands.noPartsToFillIn": "Nema dijelova za ispuniti; ide ravno u okno.",
+  "savedCommands.youWillBeAskedFor": "Bit ćete pitani za: {unique}",
+  "savedCommands.save": "Spremi",
+  "savedPrompts.noPromptIsKeptYet": "Još nije spremljen nijedan prompt.",
+  "savedPrompts.keepAPrompt": "Spremi prompt",
+  "savedPrompts.belowWritesOneWithThe": "ispod zapisuje jedan, s imenovanim dijelovima koji se mijenjaju:",
+  "searchOverlay.n1LongCommand": "1 duga naredba",
+  "searchOverlay.longCommands": "dugih naredbi: {inPart}",
+  "searchOverlay.searchedInPart": ", {result} pretraženo djelomično",
+  "searchOverlay.noMatch": "nema podudaranja{inPart}",
+  "searchOverlay.inCommands": "u naredbama: {commands}",
+  "searchOverlay.andOnScreen": "{commands} i na zaslonu",
+  "searchOverlay.regularExpression": "Regularni izraz",
+  "searchOverlay.findInScrollback": "Traži u scrollbacku",
+  "searchOverlay.findInTerminal": "Traži u terminalu",
+  "searchOverlay.noPane": "nema okna",
+  "searchOverlay.matchCase": "Razlikuj velika i mala slova",
+  "searchOverlay.wholeWord": "Cijela riječ",
+  "searchOverlay.previousMatch": "Prethodno podudaranje",
+  "searchOverlay.previous": "Prethodno (⇧⏎)",
+  "searchOverlay.nextMatch": "Sljedeće podudaranje",
+  "searchOverlay.next": "Sljedeće (⏎)",
+  "searchOverlay.closeFindInTerminal": "Zatvori pretragu u terminalu",
+  "searchOverlay.closeEsc": "Zatvori (Esc)",
+  "terminalPane.onTheAlternateScreen": "na alternativnom zaslonu",
+  "terminalPane.aPaneWasReattachedIts": "Okno je ponovno priključeno{boundary}; njegova sesija i dalje radi.",
+  "terminalPane.notEverythingCameBack": "Nije se sve vratilo: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blockovi se nastavljaju pri sljedećem promptu njegova shella; naredba koja je već u tijeku ne bilježi se.",
+  "terminalPane.aCommandStartedInThis":
+    "Naredba je počela u ovom oknu bez oznake kraja prompta prije nje. Blockovi se i dalje bilježe; bunar ih ne može crtati, a redak koji tipkate ne može se pročitati.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Ovdje je nacrtan prompt i slijedio je izlaz, a između njih nije bilo ni oznake kraja prompta ni oznake naredbe. Ništa se u ovom oknu ne bilježi kao Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Shell na ovom promptu označava svoje naredbe, ali oznake ne nose potpis ovog okna, pa ih Tervin ne bilježi. Za Blockove otvorite novo okno na ovom računalu.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Ovaj je shell ispisao tajnu kojom potpisuje svoje oznake, pa Tervin ovdje više ništa ne bilježi. Za Blockove otvorite novo okno.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` razrješava {target} u {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Blockovi se ne stvaraju u ovom oknu: `{command}` radi, a iznutra nije stigla nijedna oznaka prompta.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal": "Ovo okno još nema terminal, pa nema ničega za naznaku.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Način naznaka nije dostupan dok radi program preko cijelog zaslona: oznake se ondje ne mogu crtati.",
+  "terminalPane.noLinkPathOrHash": "Na zaslonu u ovom oknu nema poveznice, putanje ni hasha.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Ovo okno još nema terminal, pa nema scrollbacka kroz koji bi se kretalo.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Scrollback u vi načinu nije dostupan dok radi program preko cijelog zaslona: alternativni zaslon ne čuva scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "ovi redci nisu zabilježeni",
+  "terminalPane.thisShell": "ovaj shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Naredbe u ovom oknu neće se bilježiti kao Blockovi: Tervin nema shell hook za {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Izgubljena je veza s nadzornikom okana: {reason} Svako okno koje je držao to kaže i nudi ponovno potražiti svoju sesiju; ništa nije prijavljeno kao izašlo, jer ništa nije opaženo kako izlazi.",
+  "terminalPane.interactiveSession": "interaktivna sesija",
+  "terminalPane.localPty": "lokalni pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC preko ssh",
+  "terminalPane.on": "na {host}: {cwd}",
+  "terminalPane.alternateScreen": "alternativni zaslon",
+  "terminalPane.aProgramIsPaintingThe": "Program slika cijelu mrežu; dok je drži, ništa se ne bilježi.",
+  "terminalPane.sessionEnded": "sesija je završila",
+  "terminalPane.theProcessExitedNothingIs": "Proces je izašao; ništa se ne bilježi dok ne počne nova sesija.",
+  "terminalPane.noSessionYet": "još nema sesije",
 };
 
 export const READ: LanguageFile["READ"] = {};
