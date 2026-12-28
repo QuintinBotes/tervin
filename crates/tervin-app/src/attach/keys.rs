@@ -27,6 +27,9 @@ pub struct Keys {
     pasting: bool,
     /// The start of a sequence whose end has not been read.
     held: Vec<u8>,
+    /// What [`Self::flush`] gave up waiting on. If it was a paste after all, on a slow line, the
+    /// rest must still not be read as keys.
+    flushed: Vec<u8>,
 }
 
 impl Keys {
@@ -36,25 +39,28 @@ impl Keys {
             after_prefix: false,
             pasting: false,
             held: Vec::new(),
+            flushed: Vec::new(),
         }
     }
 
     /// Whether [`Self::flush`] is owed if nothing more is read soon.
+    ///
+    /// Only what a person can have typed alone: the start of a longer sequence, or of the end of
+    /// a paste, is always followed by the rest.
     pub fn holds(&self) -> bool {
-        !self.held.is_empty()
+        !self.pasting && (1..=2).contains(&self.held.len())
     }
 
     /// What was held was whole: Escape alone, or Alt and `[`.
     pub fn flush(&mut self) -> Vec<Typed> {
         let held = std::mem::take(&mut self.held);
-        match (held.is_empty(), self.pasting, self.after_prefix) {
-            (true, _, _) => Vec::new(),
-            (_, true, _) => vec![Typed::Pasted(held)],
-            (_, _, true) => {
-                self.after_prefix = false;
-                vec![Typed::Command(held)]
-            }
-            _ => vec![Typed::Send(held)],
+        if held.is_empty() {
+            return Vec::new();
+        }
+        self.flushed.extend_from_slice(&held);
+        match std::mem::take(&mut self.after_prefix) {
+            true => vec![Typed::Command(held)],
+            false => vec![Typed::Send(held)],
         }
     }
 
@@ -63,6 +69,18 @@ impl Keys {
         all.extend_from_slice(read);
         let mut rest = all.as_slice();
         let mut out = Vec::new();
+        if !self.flushed.is_empty() {
+            let whole = [self.flushed.as_slice(), rest].concat();
+            if whole.starts_with(PASTE) {
+                self.pasting = true;
+                out.push(Typed::PasteStarts);
+                rest = &rest[PASTE.len() - self.flushed.len()..];
+            } else if PASTE.starts_with(&whole) {
+                self.held = all;
+                return out;
+            }
+            self.flushed.clear();
+        }
         while !rest.is_empty() {
             if self.pasting {
                 let (text, after) = match find(rest, PASTE_ENDS) {
@@ -104,24 +122,23 @@ impl Keys {
                 rest = after;
                 continue;
             }
-            let prefix = rest.iter().position(|byte| *byte == self.prefix);
-            let paste = find(rest, PASTE);
-            let end = match (prefix, paste) {
-                (Some(prefix), Some(paste)) => prefix.min(paste),
-                (Some(end), None) | (None, Some(end)) => end,
-                (None, None) => {
-                    let end = rest.len() - cut(rest, PASTE);
-                    self.held = rest[end..].to_vec();
-                    end
-                }
-            };
-            if end > 0 {
-                out.push(Typed::Send(rest[..end].to_vec()));
+            // A key at a time, so that a prefix such as `;` is not found inside the bytes of one.
+            let mut keys = 0;
+            while keys < rest.len() && rest[keys] != self.prefix && !rest[keys..].starts_with(PASTE)
+            {
+                let Some(length) = key_length(&rest[keys..]) else {
+                    self.held = rest[keys..].to_vec();
+                    break;
+                };
+                keys += length;
+            }
+            if keys > 0 {
+                out.push(Typed::Send(rest[..keys].to_vec()));
             }
             if !self.held.is_empty() {
                 break;
             }
-            rest = &rest[end..];
+            rest = &rest[keys..];
             if rest.first() == Some(&self.prefix) {
                 self.after_prefix = true;
                 rest = &rest[1..];
@@ -146,17 +163,18 @@ fn cut(bytes: &[u8], what: &[u8]) -> usize {
 /// How many bytes the first key takes, or `None` where its end has not been read.
 fn key_length(bytes: &[u8]) -> Option<usize> {
     let length = match bytes {
-        [0x1b] | [0x1b, b'[' | b'O'] => return None,
-        [0x1b, b'[', rest @ ..] => {
+        [0x1b] | [0x1b, b'[' | b'O'] | [] => return None,
+        [0x1b, b'[', rest @ ..] => match rest.iter().position(|b| !(0x20..=0x3f).contains(b)) {
+            Some(end) if (0x40..=0x7e).contains(&rest[end]) => end + 3,
+            // Cut off by something else, which is a key of its own.
+            Some(end) => end + 2,
             // A key is never this long, so what has no end is not one.
-            let end = rest.iter().position(|b| (0x40..=0x7e).contains(b));
-            match end {
-                Some(end) => end + 3,
-                None if bytes.len() < 32 => return None,
-                None => bytes.len(),
-            }
-        }
+            None if bytes.len() < 32 => return None,
+            None => bytes.len(),
+        },
         [0x1b, b'O', ..] => 3,
+        // Escape, and then a control key: Alt is not looked for there, because the prefix is one.
+        [0x1b, 0x00..=0x1f, ..] => 1,
         [0x1b, ..] => 2,
         [first, ..] => match first {
             0xf0.. => 4,
@@ -164,7 +182,6 @@ fn key_length(bytes: &[u8]) -> Option<usize> {
             0xc0.. => 2,
             _ => 1,
         },
-        [] => return None,
     };
     (length <= bytes.len()).then_some(length)
 }
@@ -340,7 +357,51 @@ mod tests {
             keys.read(b"\x1b[200~x\x1b"),
             [Typed::PasteStarts, pasted(b"x")]
         );
-        assert_eq!(keys.flush(), [pasted(b"\x1b")]);
+        assert!(!keys.holds());
+        assert_eq!(keys.read(b"\x1b[201~"), [pasted(b"\x1b"), Typed::PasteEnds]);
+    }
+
+    #[test]
+    fn a_paste_whose_first_bytes_came_late_is_still_no_command() {
+        for cut in 1..PASTE.len() {
+            let mut keys = Keys::new(b'#');
+            let mut typed = keys.read(&PASTE[..cut]);
+            if keys.holds() {
+                typed.extend(keys.flush());
+            }
+            typed.extend(keys.read(&[&PASTE[cut..], b"#xy\x1b[201~#d"].concat()));
+            let rest = [
+                Typed::PasteStarts,
+                pasted(b"#xy"),
+                Typed::PasteEnds,
+                command(b"d"),
+            ];
+            assert!(typed.ends_with(&rest), "{cut}: {typed:?}");
+            assert!(typed.len() <= rest.len() + 1, "{cut}: {typed:?}");
+        }
+    }
+
+    #[test]
+    fn a_prefix_that_is_a_sign_is_not_found_inside_another_key() {
+        let mut keys = Keys::new(b';');
+        let all = b"\x1b[1;5C\x1b;\x1b[200;1;2~";
+        assert_eq!(keys.read(all), [send(all)]);
+        for cut in 1..6 {
+            let mut keys = Keys::new(b';');
+            let mut typed = keys.read(&all[..cut]);
+            typed.extend(keys.read(&all[cut..6]));
+            let sent = typed.iter().flat_map(|one| match one {
+                Typed::Send(part) => part.clone(),
+                other => panic!("{cut}: {other:?}"),
+            });
+            assert_eq!(sent.collect::<Vec<_>>(), &all[..6], "{cut}");
+        }
+        assert_eq!(keys.read(b";5"), [command(b"5")]);
+        // Escape and the prefix at once, as a slow line has them.
+        assert_eq!(
+            Keys::new(2).read(b"\x1b\x02d"),
+            [send(b"\x1b"), command(b"d")]
+        );
     }
 
     #[test]

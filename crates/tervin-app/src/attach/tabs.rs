@@ -35,6 +35,8 @@ const FRAME: Duration = Duration::from_millis(16);
 const REST_OF_A_KEY: Duration = Duration::from_millis(30);
 /// A library terminal is not made larger (`terminal-core`'s `MAX_SIDE`).
 const LONGEST_SIDE: u16 = 1_000;
+/// What a pane was before is drawn within this, or it is shown as it comes.
+const REPLAYED: Duration = Duration::from_secs(2);
 /// Answers waiting for one pane. A program asks a handful of questions, not thousands.
 const MOST_ANSWERS: usize = 16 * 1024;
 /// What marks a pane as inside another program's terminal, which a new one here is not.
@@ -66,9 +68,11 @@ enum End {
     AllEnded,
 }
 
-enum Asking {
-    ClosePane,
-    CloseTab,
+/// The terminals a question is about.
+struct Asking {
+    ids: Vec<String>,
+    /// It is on the screen. A key typed before that is no answer to it.
+    shown: bool,
 }
 
 struct Room {
@@ -94,8 +98,8 @@ struct Room {
     /// Said in the bottom line until the next key.
     note: Option<String>,
     asking: Option<Asking>,
-    /// Whether the pane was given the brackets of the paste that is being read.
-    bracketed: bool,
+    /// The pane the paste that is being read goes to, and whether it was given the brackets.
+    paste: Option<(String, bool)>,
 }
 
 pub fn run(prefix: Option<&str>) -> Result<(), String> {
@@ -160,7 +164,7 @@ pub fn run(prefix: Option<&str>) -> Result<(), String> {
         foot: String::new(),
         note: Some(notes.join(". ")),
         asking: None,
-        bracketed: false,
+        paste: None,
     };
     let shared = Arc::clone(&room.shared);
     room.client.on_disconnect(Box::new(move |_| {
@@ -200,6 +204,7 @@ impl Room {
         let mut buffer = [0; 4096];
         let mut looked = Instant::now();
         let mut wrote: Option<Instant> = None;
+        let mut read_at = Instant::now();
         self.look();
         self.lay_out();
         loop {
@@ -232,7 +237,7 @@ impl Room {
                 }
             }
             if keys.holds() {
-                wait = wait.min(REST_OF_A_KEY);
+                wait = wait.min(REST_OF_A_KEY.saturating_sub(read_at.elapsed()));
             }
 
             let mut ready = [libc::STDIN_FILENO, woken].map(|fd| libc::pollfd {
@@ -257,6 +262,7 @@ impl Room {
                 unsafe { libc::read(woken, buffer.as_mut_ptr().cast(), buffer.len()) };
             }
             let typed = if ready[0].revents != 0 {
+                read_at = Instant::now();
                 // SAFETY: at most the buffer's length into the buffer.
                 let read = unsafe {
                     libc::read(libc::STDIN_FILENO, buffer.as_mut_ptr().cast(), buffer.len())
@@ -266,7 +272,7 @@ impl Room {
                     // The terminal went away.
                     _ => return Ok(End::Left),
                 }
-            } else if answered == 0 && keys.holds() {
+            } else if keys.holds() && read_at.elapsed() >= REST_OF_A_KEY {
                 keys.flush()
             } else {
                 Vec::new()
@@ -287,6 +293,8 @@ impl Room {
     /// Give every pane of the tab in front its part of the screen, and take hold of those that
     /// were not on screen before.
     fn lay_out(&mut self) {
+        // A size somebody else set since the last look is theirs to get back.
+        self.ask_what_is();
         while let Some(tab) = self.tabs.get(self.at) {
             self.drawn = arrange::drawn(tab, self.within());
             self.screen.clear();
@@ -336,12 +344,14 @@ impl Room {
     fn attach(&mut self, id: &str, want: (u16, u16)) -> Result<(), ClientError> {
         self.make_live(id, want, false);
         let shared = Arc::clone(&self.shared);
+        let (replayed, is_replayed) = std::sync::mpsc::channel();
         let boundary = Box::new(move |replay: Replay| {
             let mut panes = shared.panes.lock();
             if let Some(live) = panes.get_mut(replay.pane_id.as_str()) {
                 live.live = true;
                 live.view.resize(replay.size.0, replay.size.1);
             }
+            let _ = replayed.send(());
         });
         let pane = PaneId::from_external(id.to_string());
         let status = self
@@ -356,6 +366,11 @@ impl Room {
         }
         self.sizes.insert(id.to_string(), want);
         self.note_status(id, status.watchers, status.child);
+        // Only then are its modes known, and how a paste is typed goes by them. One that has
+        // ended sends no boundary and drops this.
+        if status.alive {
+            let _ = is_replayed.recv_timeout(REPLAYED);
+        }
         Ok(())
     }
 
@@ -402,12 +417,10 @@ impl Room {
         }
     }
 
-    /// Ask the supervisor what every terminal is like now.
-    fn look(&mut self) -> HashSet<String> {
+    /// Ask the supervisor what every terminal is like now, and which are running.
+    fn ask_what_is(&mut self) -> Option<HashSet<String>> {
         // A connection that ended is told to the loop by its watcher.
-        let Ok(all) = self.client.list() else {
-            return HashSet::new();
-        };
+        let all = self.client.list().ok()?;
         let mut running = HashSet::new();
         for status in all.into_iter().filter(|status| status.alive) {
             let id = status.pane_id.to_string();
@@ -425,6 +438,14 @@ impl Room {
             }
             running.insert(id);
         }
+        Some(running)
+    }
+
+    /// [`Self::ask_what_is`], and let go of what ended without being on screen here.
+    fn look(&mut self) -> HashSet<String> {
+        let Some(running) = self.ask_what_is() else {
+            return HashSet::new();
+        };
         // One that was on screen here says its end itself, with its status.
         let ended: Vec<String> = self
             .tabs
@@ -488,6 +509,10 @@ impl Room {
             .filter(|(_, live)| !live.answers.is_empty())
             .map(|(id, live)| (id.clone(), std::mem::take(&mut live.answers)))
             .collect();
+        // Asked now and not a second ago: a window that opened since answers by itself.
+        if waiting.is_empty() || self.ask_what_is().is_none() {
+            return;
+        }
         for (id, answers) in waiting {
             if self.watchers.get(&id) == Some(&1) {
                 let _ = self.client.write(&PaneId::from_external(id), &answers);
@@ -518,30 +543,43 @@ impl Room {
 
     /// Act on one thing typed. True to leave.
     fn typed(&mut self, typed: Typed) -> bool {
-        self.note = None;
+        // What a paste comes to is said while it is read, and its end is no key.
+        let key = !matches!(typed, Typed::Pasted(_) | Typed::PasteEnds);
+        if key && self.asking.as_ref().is_none_or(|asking| asking.shown) {
+            self.note = None;
+        }
         if let Some(asking) = self.asking.take() {
+            if !asking.shown && matches!(typed, Typed::Send(_) | Typed::Command(_)) {
+                self.asking = Some(asking);
+                return false;
+            }
             match typed {
                 Typed::Send(key) if key == b"y" || key == b"Y" => {
-                    self.close(asking);
+                    self.close(asking.ids);
                     return false;
                 }
                 // A key that answers no is only that.
                 Typed::Send(_) | Typed::Command(_) => return false,
-                _ => {}
+                // A paste answers no, and goes where it goes.
+                _ => self.note = None,
             }
         }
         match typed {
-            Typed::Send(bytes) | Typed::Pasted(bytes) => self.send(&bytes),
+            Typed::Send(bytes) => self.send(&bytes),
             Typed::PasteStarts => {
-                self.bracketed = self.modes().bracketed_paste;
-                if self.bracketed {
-                    self.send(b"\x1b[200~");
+                let bracketed = self.modes().bracketed_paste;
+                let focus = self.tabs.get(self.at).map(|tab| tab.focus.clone());
+                self.paste = focus.map(|pane| (pane, bracketed));
+                if bracketed {
+                    self.send_paste(b"\x1b[200~");
                 }
             }
+            Typed::Pasted(bytes) => self.send_paste(&bytes),
             Typed::PasteEnds => {
-                if std::mem::take(&mut self.bracketed) {
-                    self.send(b"\x1b[201~");
+                if self.paste.as_ref().is_some_and(|(_, bracketed)| *bracketed) {
+                    self.send_paste(b"\x1b[201~");
                 }
+                self.paste = None;
             }
             Typed::Command(key) => return self.command(&key),
         }
@@ -575,16 +613,18 @@ impl Room {
             }
             b"x" => {
                 let name = self.name(&self.tabs[self.at].focus);
-                self.ask(Asking::ClosePane, &format!("End {name}?"));
+                let focus = self.tabs[self.at].focus.clone();
+                self.ask(vec![focus], &format!("End {name}?"));
             }
             b"&" => {
                 let question = match self.tabs[self.at].root.panes().len() {
                     1 => format!("End {}?", self.name(&self.tabs[self.at].focus)),
                     n => format!("End the {n} terminals of this tab?"),
                 };
-                self.ask(Asking::CloseTab, &question);
+                self.ask(self.tabs[self.at].root.panes(), &question);
             }
             b"?" => self.note = Some(format!("{} and then: {KEYS}", keys::name_of(self.prefix))),
+            // Escape takes the prefix back.
             b"\x1b" => {}
             // As Tervin's own keymap has it: what comes to nothing is the program's.
             other => {
@@ -595,8 +635,8 @@ impl Room {
         false
     }
 
-    fn ask(&mut self, what: Asking, question: &str) {
-        self.asking = Some(what);
+    fn ask(&mut self, ids: Vec<String>, question: &str) {
+        self.asking = Some(Asking { ids, shown: false });
         self.note = Some(format!(
             "{question} What runs in it ends too. y ends it, any other key does not"
         ));
@@ -606,8 +646,23 @@ impl Room {
         let Some(tab) = self.tabs.get(self.at) else {
             return;
         };
-        let pane = PaneId::from_external(tab.focus.clone());
-        match self.client.write(&pane, bytes) {
+        self.send_to(tab.focus.clone(), bytes);
+    }
+
+    /// To the pane the paste began in, and to no other if that one ended meanwhile.
+    fn send_paste(&mut self, bytes: &[u8]) {
+        let Some((pane, _)) = self.paste.clone() else {
+            return;
+        };
+        if self.sizes.contains_key(&pane) {
+            self.send_to(pane, bytes);
+        } else {
+            self.note = Some("The rest of the paste was sent nowhere: its terminal ended".into());
+        }
+    }
+
+    fn send_to(&mut self, pane: String, bytes: &[u8]) {
+        match self.client.write(&PaneId::from_external(pane), bytes) {
             Ok(()) | Err(ClientError::Disconnected(_)) => {}
             Err(why) => self.note = Some(format!("That was not sent: {why}")),
         }
@@ -727,18 +782,18 @@ impl Room {
         self.lay_out();
     }
 
-    fn close(&mut self, what: Asking) {
-        let tab = &self.tabs[self.at];
-        let ids = match what {
-            Asking::ClosePane => vec![tab.focus.clone()],
-            Asking::CloseTab => tab.root.panes(),
-        };
+    fn close(&mut self, ids: Vec<String>) {
         for id in ids {
             // Asked on a connection of its own, which waits for the end: this one can only end
             // what it has had on screen.
             if let Err(why) = kept::end(&self.socket, &PaneId::from_external(id.clone())) {
                 self.note = Some(format!("{} was not ended: {why}", self.name(&id)));
                 break;
+            }
+            // It also answers so where no supervisor is left, and then nobody saw an end. The
+            // loop says that one was lost.
+            if self.client.list().is_err() {
+                return;
             }
             self.note = Some(format!("{} ended", self.name(&id)));
             self.forget(&id);
@@ -815,7 +870,8 @@ impl Room {
                 parts[usize::from(at.y + i)].push((at.x, format!("\x1b[0m\x1b[2m{line}")));
             }
         }
-        if self.size.1 > 1 {
+        // A question is shown whatever it covers: a key answers it.
+        if self.size.1 > 1 || self.asking.is_some() {
             if let Some(last) = parts.last_mut() {
                 *last = vec![(0, format!("\x1b[0m\x1b[7m{}", self.bottom()))];
             }
@@ -852,6 +908,9 @@ impl Room {
             if self.screen.get(y) != Some(line) {
                 out += line;
             }
+        }
+        if let Some(asking) = &mut self.asking {
+            asking.shown = true;
         }
         if out.is_empty() && foot == self.foot {
             return false;

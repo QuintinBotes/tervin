@@ -150,6 +150,9 @@ pub enum StoreError {
 
 type Result<T> = std::result::Result<T, StoreError>;
 
+/// Every saved workspace's id and JSON, and one `kv` value ([`Store::peek`]).
+pub type Peeked = (Vec<(String, String)>, Option<String>);
+
 /// The workspace database.
 pub struct Store {
     conn: parking_lot::Mutex<Connection>,
@@ -3800,8 +3803,9 @@ impl Store {
 
     /// Every saved workspace's id and JSON, and the value of one `kv` key, for a process that is
     /// not the window. Read only: [`Store::open`] would bring the file up to date under a window
-    /// that has it open.
-    pub fn peek(path: &Path, key: &str) -> Result<(Vec<(String, String)>, Option<String>)> {
+    /// that has it open. A file a newer build wrote is refused, as there.
+    pub fn peek(path: &Path, key: &str) -> Result<Peeked> {
+        Self::refuse_if_newer(path)?;
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(std::time::Duration::from_secs(2))?;
         let mut stmt = conn.prepare("SELECT id, json FROM workspaces")?;

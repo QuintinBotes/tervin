@@ -216,7 +216,8 @@ nothing connects to it for seven days it ends with the terminals in it. Agents T
   twice sends itself. It is `--prefix C-a` if you give that, else the one in Settings, Shell, else your `tmux.conf`'s.
   - Tabs and splits you make there are remembered for the next `tervin attach`. Tervin's window does not show
     them; Settings, Shell lists the terminals. What you rearrange in the window shows at the next `tervin attach`.
-  - There is no scrollback, mouse, picture or resizing of a split there. This view is on macOS only.
+  - There is no scrollback, mouse, picture or resizing of a split there. This view is on macOS only. With two of
+    them on one terminal and Tervin closed, a program that asks the terminal something, as `fish` does, gets no answer.
 - **`tervin attach <id>`** shows one alone; the first letters of the id are enough, and `tervin attach --list` lists them.
   Press Ctrl-\ and then `d` to leave it running.
 - In one of Tervin's own terminals `tervin attach` only lists, because Tervin would record what the other one

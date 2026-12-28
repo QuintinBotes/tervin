@@ -353,12 +353,17 @@ impl Terminal {
         answers: &mut Vec<u8>,
     ) -> Result<(), VtError> {
         let write: WritePty = answer;
-        self.point(OPT_USERDATA, ptr::from_mut(answers).cast())?;
-        self.point(OPT_WRITE_PTY, write as *const c_void)?;
-        self.feed(bytes);
-        // Taken out again before `answers` can go: nothing may be left pointing at it.
-        self.point(OPT_WRITE_PTY, ptr::null())?;
-        self.point(OPT_USERDATA, ptr::null())
+        let set = self
+            .point(OPT_USERDATA, ptr::from_mut(answers).cast())
+            .and_then(|()| self.point(OPT_WRITE_PTY, write as *const c_void));
+        if set.is_ok() {
+            self.feed(bytes);
+        }
+        // Taken out again before `answers` can go, also after a failure: nothing may be left
+        // pointing at it.
+        let write_out = self.point(OPT_WRITE_PTY, ptr::null());
+        let data_out = self.point(OPT_USERDATA, ptr::null());
+        set.and(write_out).and(data_out)
     }
 
     /// Set an option whose value is itself a pointer.

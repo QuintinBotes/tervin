@@ -354,8 +354,23 @@ impl Supervisor {
     }
 
     /// Forget a connection. Its panes stay open; see the module docs.
+    ///
+    /// One that has the size this connection asked for last goes back to what a connection that
+    /// is still here asked for, or a window would go on drawing at a size its pane does not have.
     fn unregister(&self, client: &Arc<Client>) {
         self.clients.lock().retain(|other| other.id != client.id);
+        let panes: Vec<PaneId> = client.panes.lock().iter().cloned().collect();
+        for pane_id in panes {
+            let Some(backlog) = self.backlog_of(&pane_id) else {
+                continue;
+            };
+            let mut backlog = backlog.lock();
+            let was_last = backlog.asked.last().is_some_and(|(id, _)| *id == client.id);
+            backlog.asked.retain(|(id, _)| *id != client.id);
+            if let Some((id, size)) = backlog.asked.last().copied().filter(|_| was_last) {
+                let _ = self.resize_held(&pane_id, &mut backlog, id, size);
+            }
+        }
     }
 
     fn subscribers(&self, pane_id: &PaneId) -> Vec<Arc<Client>> {
@@ -420,7 +435,7 @@ impl Supervisor {
                 cols,
                 rows,
             }) => {
-                if let Err(err) = self.resize(&pane_id, cols, rows) {
+                if let Err(err) = self.resize(client, &pane_id, cols, rows) {
                     client.send_control(&ControlMessage::Refused {
                         reason: format!("could not resize pane {pane_id}: {err}"),
                         about: Some(Request::Resize { pane_id }),
@@ -500,7 +515,7 @@ impl Supervisor {
         // The buffer is in place before the pane can produce a byte, for the same
         // reason. A backlog created after the spawn returned would begin at the
         // second thing the shell said.
-        let backlog = Arc::new(Mutex::new(Backlog::new(&config)));
+        let backlog = Arc::new(Mutex::new(Backlog::new(&config, client.id)));
         self.backlogs
             .lock()
             .insert(pane_id.clone(), Arc::clone(&backlog));
@@ -554,9 +569,17 @@ impl Supervisor {
     /// Tell a pane its size, and its model with it.
     ///
     /// Under the pane's own lock, so no output is read into the model between the two.
-    fn resize(&self, pane_id: &PaneId, cols: u16, rows: u16) -> Result<(), PtyError> {
+    fn resize(
+        &self,
+        client: &Client,
+        pane_id: &PaneId,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), PtyError> {
         match self.backlog_of(pane_id) {
-            Some(backlog) => self.resize_held(pane_id, &mut backlog.lock(), (cols, rows)),
+            Some(backlog) => {
+                self.resize_held(pane_id, &mut backlog.lock(), client.id, (cols, rows))
+            }
             None => self.registry.resize(pane_id, cols, rows),
         }
     }
@@ -565,6 +588,7 @@ impl Supervisor {
         &self,
         pane_id: &PaneId,
         backlog: &mut Backlog,
+        asker: u64,
         (cols, rows): (u16, u16),
     ) -> Result<(), PtyError> {
         self.registry.resize(pane_id, cols, rows)?;
@@ -572,6 +596,8 @@ impl Supervisor {
         // wrap every line in the wrong place.
         backlog.screen.resize(cols, rows);
         backlog.size = (cols, rows);
+        backlog.asked.retain(|(id, _)| *id != asker);
+        backlog.asked.push((asker, (cols, rows)));
         Ok(())
     }
 
@@ -611,7 +637,7 @@ impl Supervisor {
             if let Some(size) = size {
                 // Refused only by a terminal that has just gone. The replay is still owed,
                 // and the boundary says which size it is laid out for.
-                let _ = self.resize_held(&pane_id, backlog, size);
+                let _ = self.resize_held(&pane_id, backlog, client.id, size);
             }
             let sent = replay(client, &pane_id, backlog);
             let printed = backlog.secret_printed.then(|| PtyChunk {
@@ -1028,6 +1054,8 @@ pub(super) struct Backlog {
     measured: Option<bool>,
     /// The columns and rows the pane has.
     size: (u16, u16),
+    /// The size each connection last asked for, the latest last. Only those still connected.
+    asked: Vec<(u64, (u16, u16))>,
     /// Whether the program is reading input it does not echo.
     secure_input: bool,
     /// The shell printed the secret it signs its marks with, so none of them counts any more.
@@ -1051,13 +1079,14 @@ pub(super) struct Backlog {
 }
 
 impl Backlog {
-    fn new(config: &SpawnConfig) -> Self {
+    fn new(config: &SpawnConfig, opener: u64) -> Self {
         let (cols, rows) = (config.cols, config.rows);
         Self {
             screen: Screen::new(cols, rows, config.graphemes),
             graphemes: config.graphemes,
             measured: config.graphemes.then_some(true),
             size: (cols, rows),
+            asked: vec![(opener, (cols, rows))],
             secure_input: false,
             secret_printed: false,
             ended: false,

@@ -1148,3 +1148,40 @@ fn attach_with_tabs_answers_a_programs_question_only_when_nobody_else_is_there_t
     attached.type_in(b"\x02d");
     attached.ended(0);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn attach_ends_nothing_that_was_not_asked_about_on_screen_and_a_paste_stays_with_its_pane() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (left, _) = sandbox.shell(&terminals);
+    let (right, _) = sandbox.shell(&terminals);
+    save_tabs(&[&[&left, &right]]);
+    let attached = Attached::with(&sandbox, &[]);
+    attached.sees("both", |screen| {
+        screen
+            .iter()
+            .any(|line| line.matches("ready> ").count() == 2)
+    });
+    // The key that agrees was typed before the question was drawn.
+    attached.type_in(b"\x02xy");
+    attached.sees("the question", shows("What runs in it ends too"));
+    assert_eq!(kept::list(&sandbox.socket).unwrap().len(), 2);
+    attached.type_in(b"n");
+
+    attached.type_in(b"\x1b[200~exit\r");
+    until("the left one ended", || {
+        kept::list(&sandbox.socket).unwrap().len() == 1
+    });
+    attached.sees("the right one alone", |screen| {
+        screen.iter().all(|line| !line.contains('│'))
+    });
+    attached.type_in(b"echo leaked\r\x1b[201~");
+    let screen = attached.sees("what became of it", shows("was sent nowhere"));
+    assert!(!shows("leaked")(&screen), "{screen:#?}");
+    attached.type_in(b"echo key''s\r");
+    let screen = attached.sees("keys go to the other", shows("keys"));
+    assert!(!shows("leaked")(&screen), "{screen:#?}");
+    attached.type_in(b"\x02d");
+    attached.ended(0);
+}

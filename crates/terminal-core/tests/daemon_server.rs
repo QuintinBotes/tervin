@@ -1172,3 +1172,51 @@ fn an_attach_is_told_the_size_the_pane_had_and_a_list_the_one_it_has_and_who_wat
     first.send(&ControlMessage::List);
     assert_eq!(first.expect_panes()[0].size, Some((40, 10)));
 }
+
+#[test]
+fn a_pane_goes_back_to_the_size_of_who_is_still_there_whichever_viewer_leaves_first() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("bind the daemon socket");
+    let pane = PaneId::from("pane_shared");
+    let mut window = RawClient::connect(&socket);
+    window.handshake();
+    open_pane(&mut window, &pane, "cat");
+    let attach = |size| {
+        let mut client = RawClient::connect(&socket);
+        client.handshake();
+        client.send(&ControlMessage::Attach {
+            pane_id: pane.clone(),
+            size: Some(size),
+        });
+        client.expect_panes();
+        client.expect_control();
+        client
+    };
+    let mut settles = |size, watchers| {
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            window.send(&ControlMessage::List);
+            let is = window.expect_panes()[0].clone();
+            if (is.size, is.watchers) == (Some(size), Some(watchers)) {
+                return;
+            }
+            assert!(Instant::now() < until, "{:?} {:?}", is.size, is.watchers);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    let (first, second) = (attach((40, 10)), attach((60, 12)));
+    settles((60, 12), 3);
+    drop(first);
+    settles((60, 12), 2);
+    drop(second);
+    settles((80, 24), 1);
+
+    let (first, second) = (attach((40, 10)), attach((60, 12)));
+    settles((60, 12), 3);
+    drop(second);
+    settles((40, 10), 2);
+    drop(first);
+    settles((80, 24), 1);
+}

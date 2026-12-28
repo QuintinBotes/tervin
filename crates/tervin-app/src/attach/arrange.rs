@@ -59,7 +59,9 @@ impl Tab {
         self.root = root;
         if self.focus == pane {
             self.zoomed = false;
-            self.focus = self.root.panes().first().cloned().unwrap_or_default();
+            let next = self.root.panes().first().cloned().unwrap_or_default();
+            // To the front too, or the keyboard would be in one that is not on screen.
+            self.go_to(&next);
         }
         true
     }
@@ -327,12 +329,21 @@ pub fn arranged(
         .iter()
         .filter(|(id, _)| !tabs.iter().any(|tab| tab.root.panes().contains(id)))
         .collect();
+    let mut unnamed = 0;
     for place in places {
+        let beside = place.beside.as_deref();
+        // What it stands beside can be in no arrangement itself, and is then a tab first.
+        if let Some(at) = left.iter().position(|(id, _)| Some(id.as_str()) == beside) {
+            if left.iter().any(|(id, _)| *id == place.pane) {
+                let (id, name) = left.remove(at);
+                tabs.push(Tab::alone(id, name));
+                unnamed += 1;
+            }
+        }
         let Some(at) = left.iter().position(|(id, _)| *id == place.pane) else {
             continue;
         };
         let (id, name) = left.remove(at);
-        let beside = place.beside.as_deref();
         let split = beside.is_some_and(|by| {
             tabs.iter_mut()
                 .any(|tab| tab.root.split(by, id, place.column))
@@ -341,7 +352,7 @@ pub fn arranged(
             tabs.push(Tab::alone(id, name));
         }
     }
-    let unnamed = left.len();
+    unnamed += left.len();
     tabs.extend(left.into_iter().map(|(id, name)| Tab::alone(id, name)));
     (tabs, unnamed)
 }
@@ -566,6 +577,51 @@ mod tests {
     }
 
     #[test]
+    fn a_split_of_a_terminal_in_no_saved_tab_is_a_split_the_next_time() {
+        let named = ["pane_1", "pane_2"].map(|id| (id.to_string(), "sh".to_string()));
+        let place = Place {
+            pane: "pane_2".into(),
+            beside: Some("pane_1".into()),
+            column: true,
+        };
+        let (tabs, unnamed) = arranged(Vec::new(), &[place], &named);
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs[0].root.panes(), ["pane_1", "pane_2"]);
+        assert_eq!(unnamed, 1);
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_a_pane_that_is_on_screen_when_its_own_ends() {
+        let leaf = |id: &str| (Node::Pane(id.into()), 0.5);
+        let mut tab = Tab {
+            root: Node::Split {
+                column: false,
+                front: None,
+                children: vec![
+                    (
+                        Node::Split {
+                            column: false,
+                            front: Some(1),
+                            children: vec![leaf("a"), leaf("b")],
+                        },
+                        0.5,
+                    ),
+                    leaf("c"),
+                ],
+            },
+            ..Tab::alone("c", "t")
+        };
+        assert!(tab.remove("c"));
+        let whole = Rect {
+            x: 0,
+            y: 0,
+            cols: 80,
+            rows: 24,
+        };
+        assert_eq!(drawn(&tab, whole).panes, [(tab.focus.clone(), whole)]);
+    }
+
+    #[test]
     fn no_saved_session_says_so_and_one_is_read_without_writing() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("w.sqlite3");
@@ -578,6 +634,11 @@ mod tests {
             .save_workspace("last-session@main-2", "x", &session(TREE))
             .unwrap();
         assert_eq!(saved(&db, &all).unwrap().len(), 1);
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .pragma_update(None, "user_version", 1_000_000)
+            .unwrap();
+        assert!(saved(&db, &all).unwrap_err().contains("could not be read"));
         std::fs::write(dir.path().join("bad"), "not a database, at all").unwrap();
         assert!(saved(&dir.path().join("bad"), &all).is_err());
     }

@@ -388,7 +388,9 @@ With tabs and splits (#1031) each pane is drawn by a terminal emulator, and only
 no title, clipboard write, query or mouse mode of a pane's program reaches the terminal it is shown in
 (`attach_draws_the_saved_tabs_and_splits_and_gives_each_terminal_its_size_back`). `tervin attach <id>` still passes a pane's
 bytes on as they are. A program's question is answered from that emulator with numbers only, never with text a
-program chose, and only while no other client watches the pane.
+program chose, and only if the supervisor, asked then, says no other client watches the pane. Closing a pane ends what its question
+named, and only a key typed after the question was drawn agrees to it; a paste stays with the pane it began in
+(`attach_ends_nothing_that_was_not_asked_about_on_screen_and_a_paste_stays_with_its_pane`).
 
 Its socket is `0600` inside the `0700` directory `tervin_core::paths::socket_dir()` returns, both
 set explicitly, and that has to be the whole of it, because a message on this socket *spawns a

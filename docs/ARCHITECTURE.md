@@ -1020,7 +1020,8 @@ filtered to printable text, `CSI m` and spaces, so no sequence of a pane reaches
 `attach/keys.rs` holds the prefix and passes everything else on unchanged, a paste whole. A supervisor's `PaneStatus` says the
 pane's `size` and how many `watchers` it has, both optional, so an older one that sends neither still works: on leaving, a
 pane gets back the size it had unless somebody else has set another since, and a program's question is answered only
-with one watcher known.
+with one watcher known. When a connection goes, the supervisor itself gives a pane that has its size the one a remaining
+connection last asked for (`a_pane_goes_back_to_the_size_of_who_is_still_there_whichever_viewer_leaves_first`).
 
 ### The registry did not move; it gained a second implementation
 
