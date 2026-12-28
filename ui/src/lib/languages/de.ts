@@ -279,7 +279,7 @@ export const LINES: LanguageFile["LINES"] = {
   "checks.sends":
     "Startet Claude Code unter {profile}, mit den Argumenten und dem Konto dieses Profils, und sendet ihm diese Nachricht. Geänderte Dateien darin: {count}. Es ist ein kostenpflichtiger Agent-Lauf.",
   "checks.held":
-    "In {cwd}, gestartet ohne die eigenen Tools von Claude Code zum Bearbeiten, Ausführen eines Befehls oder Starten eines weiteren Agenten. Er kann Dateien lesen, und die Tools eines MCP-Servers sind nicht ausgenommen: Tervin Rules entscheidet über diese nur, solange sein Hook eingerichtet ist, was der Thread sagt.",
+    "In {cwd}, gestartet ohne die eigenen Tools von Claude Code zum Bearbeiten, Ausführen eines Befehls oder Starten eines weiteren Agenten. Er kann Dateien lesen, und die Tools eines MCP-Servers sind nicht ausgenommen: Tervin Rules entscheiden über diese nur, solange sein Hook eingerichtet ist, was der Thread sagt.",
   "checks.held.ponytail":
     "Ponytail wurde in der Plugin-Liste gefunden, die `claude` liefert, unter einem Profil mit eigenen Einstellungen wurde nicht gesucht.",
   "checks.held.tool":
@@ -580,13 +580,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Orbits Kandidat {candidate} als ein gesquashter Commit gemergt; Branch {branch} wurde gelöscht.",
   "orbit.report.loading": "Warte auf Orbits Bericht zu diesem Run",
   "orbit.diff.title": "Orbits Kandidat",
-  "orbit.diff.loading": "Warte auf das Diff von Orbits Kandidat",
-  "orbit.diff.failed": "Das Diff von Orbits Kandidat konnte nicht gelesen werden: {why}",
+  "orbit.diff.loading": "Warte auf den Diff von Orbits Kandidat",
+  "orbit.diff.failed": "Der Diff von Orbits Kandidat konnte nicht gelesen werden: {why}",
   "orbit.diff.again": "Diff des Kandidaten erneut lesen",
   "orbit.diff.below":
-    "Das Diff unten ist Orbits Kandidat gegen den Commit, bei dem sein Run startete: das, was „Genehmigen und mergen“ squasht. Nicht committete Arbeit in diesem Checkout ist nicht darin.",
+    "Der Diff unten ist Orbits Kandidat gegen den Commit, bei dem sein Run startete: das, was „Genehmigen und mergen“ squasht. Nicht committete Arbeit in diesem Checkout ist nicht darin.",
   "orbit.diff.not":
-    "Das Diff unten sind die Änderungen im Arbeitsverzeichnis und Index dieses Checkouts, nicht Orbits Kandidat.",
+    "Der Diff unten zeigt die Änderungen im Arbeitsverzeichnis und Index dieses Checkouts, nicht Orbits Kandidat.",
   "orbit.verify": "Mit Orbit verifizieren",
   "orbit.verifying": "Warte auf Orbits Verifikation",
   "orbit.recording": "Halte das Urteil fest",
@@ -882,7 +882,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Führt ein Programm aus, das das Netzwerk nutzen kann, auch Server auf diesem Mac, und das macOS von deinen Dateien fernhalten soll. Tervin prüft das auf diesem Mac, bevor es das Programm startet, und startet es nicht, wenn die Prüfung fehlschlägt.",
   "extensions.program.network.asked": "Es verlangt, das Netzwerk zu nutzen, auch Server auf diesem Mac.",
   "extensions.program.starts":
-    "Installieren startet es nicht. Du startest es hier in den Einstellungen, und Tervin Rules entscheidet jedes Mal über diesen Befehl. Entfernen der Erweiterung stoppt es, aber Tervin weiß nicht, was es anderswo geschrieben hat.",
+    "Installieren startet es nicht. Du startest es hier in den Einstellungen, und Tervin Rules entscheiden jedes Mal über diesen Befehl. Entfernen der Erweiterung stoppt es, aber Tervin weiß nicht, was es anderswo geschrieben hat.",
   "extensions.program.asks": "Worum es Tervin bitten darf:",
   "extensions.program.asksNothing": "Es bittet Tervin um nichts.",
   "extensions.program.switches":
@@ -977,7 +977,7 @@ export const LINES: LanguageFile["LINES"] = {
   "sidecars.unread": "Tervin konnte die Sidecars dieses Projekts nicht lesen: {why}",
   "sidecars.none": "{project} deklariert keine Sidecars.",
   "sidecars.held":
-    "Tervin Rules hat wegen des Starts von {name} nachgefragt. Antworte auf dem Genehmigungsblatt.",
+    "Tervin Rules haben wegen des Starts von {name} nachgefragt. Antworte auf dem Genehmigungsblatt.",
   "sidecars.cwd": "Läuft in {cwd}",
   "sidecars.file": "{path}, eine Datei in diesem Repository, SHA-256 {sha}…",
   "sidecars.start": "Starten",
@@ -1143,9 +1143,9 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.actor.external":
     "Etwas außerhalb von Tervin, das sich {tool} nannte. Ein Socket kann nicht beweisen, wer sich mit ihm verbunden hat.",
   "ledger.actor.sidecar":
-    "Das Sidecar {name} aus .tervin/ dieses Projekts, das Tervin gestartet hat: Die Anfrage trug die Nonce, die Tervin ihm übergeben hat. Ein als du laufender Prozess, der die Umgebung des Sidecar liest, hätte dieselbe Nonce.",
+    "Der Sidecar {name} aus .tervin/ dieses Projekts, den Tervin gestartet hat: Die Anfrage trug die Nonce, die Tervin ihm übergeben hat. Ein als du laufender Prozess, der die Umgebung des Sidecars liest, hätte dieselbe Nonce.",
   "ledger.actor.extension":
-    "Das Programm der Erweiterung {id}, dessen Start du verlangt hast. Tervin Rules hat darüber entschieden, und Tervin stoppt nicht, was das Programm von sich aus tut.",
+    "Das Programm der Erweiterung {id}, dessen Start du verlangt hast. Tervin Rules haben darüber entschieden, und Tervin stoppt nicht, was das Programm von sich aus tut.",
   "ledger.actor.unresolved":
     "Tervin konnte nicht erkennen, wer das ausgeführt hat. Es lief in einem für einen Thread geöffneten Pane, und kein von Tervin gesehener Auftrag passte dazu.",
   "ledger.actor.unreadable":
@@ -1179,7 +1179,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.seal.checkRunning": "der Durchlauf läuft",
   "ledger.seal.export": "Ledger exportieren",
   "ledger.seal.exportRefused":
-    "Kein Weg exportiert das Ledger als Ganzes; eine Trace lässt sich unter Runs kopieren, als Markdown oder unsignierte in-toto-Erklärung.",
+    "Kein Weg exportiert das Ledger als Ganzes; ein Verlauf lässt sich unter Runs kopieren, als Markdown oder unsignierte in-toto-Erklärung.",
   "ledger.seal.state.checking": "Siegel wird geprüft",
   "ledger.seal.detail.checking": "gehe jede Zeile durch",
   "ledger.seal.why.checking": "Bis der Durchlauf endet, ist nichts verifiziert.",
@@ -1948,7 +1948,7 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.group.show": "{what} zeigen",
   "debug.dock.group.hide": "{what} ausblenden",
   "debug.diagnostic.open":
-    "{path} im Review öffnen. Das Review zeigt das Diff der Datei, nicht Zeile {line}.",
+    "{path} im Review öffnen. Das Review zeigt den Diff der Datei, nicht Zeile {line}.",
   "debug.diagnostic.noRoute":
     "{where}. Tervin hat diesen Pfad nicht auf der Platte gesehen, es gibt kein Ziel.",
   "debug.diagnostic.from": "{message}, aus {command}",
@@ -2054,9 +2054,9 @@ export const LINES: LanguageFile["LINES"] = {
   "argument.offer": "Auswahl auflisten",
   "argument.again": "Erneut auflisten",
   "argument.folder": "Läuft in",
-  "argument.allowed": "Tervin Rules erlaubt diesen Befehl. Er läuft, wenn du „Ausführen“ drückst.",
+  "argument.allowed": "Tervin Rules erlauben diesen Befehl. Er läuft, wenn du „Ausführen“ drückst.",
   "argument.refused":
-    "Tervin Rules erlaubt diesen Befehl hier nicht, deshalb wird er nicht ausgeführt. {reason} Du kannst selbst einen Wert tippen.",
+    "Tervin Rules erlauben diesen Befehl hier nicht, deshalb wird er nicht ausgeführt. {reason} Du kannst selbst einen Wert tippen.",
   "argument.run": "Ausführen",
   "argument.running": "Läuft…",
   "argument.cancel": "Abbrechen",
@@ -3618,7 +3618,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.placeholder.workspace": "Workspace",
   "settings.placeholder.workspaceFont": "Workspace-Schrift",
   "settings.placeholder.yourLoginShell": "deine Login-Shell",
-  "settings.title.tervinGates": "Diese Runtime fragt Tervin vor dem Handeln, Tervin Rules entscheidet also.",
+  "settings.title.tervinGates": "Diese Runtime fragt Tervin vor dem Handeln, Tervin Rules entscheiden also.",
   "triggers.field.commandToRun": "Auszuführender Befehl",
   "triggers.field.pattern": "Muster",
   "triggers.field.promptForTheThread": "Prompt für den Thread",
@@ -3663,7 +3663,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.section.terminals":
     "Eine gespeicherte Art, ein Terminal zu öffnen: eine Shell, ein SSH-Host oder tmux.",
   "settings.section.ledger":
-    "Was das Aufräumen beim Start erreicht, was eine Siegelprüfung sagen kann und wo sich eine Trace kopieren lässt.",
+    "Was das Aufräumen beim Start erreicht, was eine Siegelprüfung sagen kann und wo sich ein Verlauf kopieren lässt.",
   "settings.section.agents":
     "Beim Start auf diesem Rechner gefunden statt von Hand konfiguriert; alles, was ACP spricht, lässt sich ohne Release hinzufügen.",
   "launch.skills.named": "im Prompt genannt; der Host lädt ihn, Tervin sendet keine seiner Dateien",
@@ -3795,7 +3795,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nennt die erste Zeile, die nicht zur vorigen passt, oder eine letzte Zeile, die nicht das erfasste Ende ist. Manipulation wird erkennbar, nicht signiert: Was in diese Datenbank schreiben kann, kann auch jede Zeile neu versiegeln.",
   "settings.seal.unread": "Der Durchlauf wurde nicht beendet: {reason}. Am Siegel hat sich nichts geändert.",
   "settings.export.hint":
-    "Kein Weg exportiert das Ledger als Ganzes; eine Trace lässt sich unter Runs kopieren, als Markdown oder unsignierte in-toto-Erklärung. Das Siegel macht Manipulation erkennbar, und „Beweis“ ist das eine Wort, mit dem es nicht beschrieben werden darf.",
+    "Kein Weg exportiert das Ledger als Ganzes; ein Verlauf lässt sich unter Runs kopieren, als Markdown oder unsignierte in-toto-Erklärung. Das Siegel macht Manipulation erkennbar, und „Beweis“ ist das eine Wort, mit dem es nicht beschrieben werden darf.",
   "settings.export.control": "Export",
   "settings.aboutKeyboard.hint":
     "Die geltenden Kombinationen; der Abschnitt Tastatur hat jede Aktion und dort werden sie geändert.",
@@ -4346,7 +4346,7 @@ export const LINES: LanguageFile["LINES"] = {
   "recipe.run": "Genehmigen und ausführen",
   "recipe.running": "Genehmige und führe aus…",
   "recipe.asYou":
-    "Beide Befehle sind deine: Tervin Rules wird zu jedem gefragt, und jeder ist eine Zeile von dir im Ledger.",
+    "Beide Befehle sind deine: Tervin Rules werden zu jedem gefragt, und jeder ist eine Zeile von dir im Ledger.",
   "recipe.unsandboxed":
     "Tervin führt es ohne Container aus: Proofmesh begrenzt dann nur Zeit und Ausgabe. Der Befehl läuft als normaler Prozess auf diesem Mac, mit deinen Dateien und deinem Netzwerk, was auch immer die Bindung sagt.",
   "review.deletion.used":
@@ -4506,7 +4506,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.copyRefused": "Die Zwischenablage hat den Text abgelehnt, deshalb wurde nichts kopiert.",
   "card.menu": "Aktionen für {command}",
   "card.menu.footer":
-    "„Zurücksetzen“ tippt den Befehl an den Prompt dieses Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten.",
+    "„An den Prompt zurücksetzen“ tippt den Befehl an den Prompt dieses Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten.",
   "card.menu.copyCommand": "Befehl kopieren",
   "card.menu.copyBoth": "Befehl und Ausgabe kopieren",
   "card.menu.bookmark": "Lesezeichen",
@@ -4788,7 +4788,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.search.embedder.chosen": "{model} bei {host}",
   "diagnostics.search.embedder.local": "Auf diesem Rechner: Der Text des Projekts bleibt auf diesem Rechner.",
   "diagnostics.search.embedder.remote":
-    "Entfernt: Der Text von {folders} wurde gesendet, wozu du Ja gesagt hast.",
+    "Remote: Er erhielt den Text von {folders}, wozu du Ja gesagt hast.",
   "diagnostics.search.embedder.address": "Adresse des Embedders",
   "diagnostics.search.embedder.model": "Embedding-Modell",
   "diagnostics.search.embedder.key": "Schlüsselvariable (optional)",
@@ -5499,12 +5499,12 @@ export const LINES: LanguageFile["LINES"] = {
   "completionMenu.tervinRules": "Tervin Rules",
   "completionMenu.commands": "{n} Befehle",
   "completionMenu.wholeLine": "ganze Zeile",
-  "completionMenu.tervinRulesCouldNotRead": "Tervin Rules konnte diese Zeile nicht lesen: {failed}",
+  "completionMenu.tervinRulesCouldNotRead": "Tervin Rules konnten diese Zeile nicht lesen: {failed}",
   "completionMenu.aliasExpanded": "Alias aufgelöst",
   "completionMenu.tervinRulesFoundNoCommand":
-    "Tervin Rules fand in dieser Zeile keinen Befehl zum Einstufen.",
+    "Tervin Rules fanden in dieser Zeile keinen Befehl zum Einstufen.",
   "completionMenu.tervinRulesGatesWhatAn":
-    "Tervin Rules prüft, was ein Agent ausführen will. Das hier prüft es nicht: Return sendet die Zeile an deine Shell. Die Stufen sind, was der Klassifizierer liest, keine Entscheidung, die jemand getroffen hat.",
+    "Tervin Rules prüfen, was ein Agent ausführen will. Das hier prüfen sie nicht: Return sendet die Zeile an deine Shell. Die Stufen sind, was der Klassifizierer liest, keine Entscheidung, die jemand getroffen hat.",
   "completionMenu.aLowGitCommandKeeps":
     "Ein git-Befehl niedriger Stufe behält unter deiner git-Konfiguration die Remote-Historie, deine Änderungen an verfolgten Dateien und die vom Reflog rettbaren Commits. Er kann trotzdem ignorierte oder unversionierte Dateien überschreiben, eine nur gestagte Version ersetzen, einen angewendeten Stash-Eintrag entfernen und Commits verwerfen, die nur eine laufende Operation hält.",
   "completionMenu.tervinDoesNotCompleteIn":
@@ -6734,7 +6734,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.recordedRunRowAndSeal": "Erfasste Run-Zeile und Siegel",
   "runs.findingsItLeftOnA": "Befunde, die er an einem Task hinterließ",
   "runs.theSidecarsClaimsKeptOn":
-    "Die Angaben des Sidecar, am Task unter „Von Reviewern“ im Review behalten. Das Siegel deckt sie nicht ab.",
+    "Die Angaben des Sidecars, am Task unter „Von Reviewern“ im Review behalten. Das Siegel deckt sie nicht ab.",
   "runs.onlyTheFirst200Are": "Nur die ersten 200 werden gelesen.",
   "runs.onTask": "{path}:{line} ({side}){kept}: {text} {state}, am Task {taskId}.",
   "runs.namedBlock": "Benannter Block",
@@ -7298,7 +7298,7 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.stepOf2": "Schritt {what} von {n}",
   "steprunner.tervinHasNoWayTo": "Tervin kann nicht mehr in dieses Pane schreiben.",
   "steprunner.theSequenceEndedBeforeThis": "Die Folge „{name}“ endete, bevor das beantwortet war.",
-  "steprunner.tervinRulesCouldNotBe": "Tervin Rules ließ sich zu diesem Schritt nicht befragen: {reason}",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules ließen sich zu diesem Schritt nicht befragen: {reason}",
   "steprunner.thePermissionRequestWasDenied": "Die Erlaubnisanfrage wurde abgelehnt.",
   "steprunner.thisStepWasEditedTimes":
     "Dieser Schritt wurde {mAXEDITSPERSTEP}-mal bearbeitet, ohne genehmigt zu werden.",
@@ -9169,7 +9169,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Die Threads dieses Projekts ließen sich nicht lesen, diese leere Liste zählt also nichts.",
   "threadsColumn.noAgentThreadsYet": "Noch keine Agent-Threads.",
   "threadsColumn.noThreadMatches": "Kein Thread passt zu {noMatchQuery}.",
-  "threadsColumn.providerGated": "durch Anbieter geprüft",
+  "threadsColumn.providerGated": "Anbieter-Gate",
   "panefacts.projectDirectory": "Projektverzeichnis",
   "panefacts.theModeThisSessionReports": "Der Modus, den diese Sitzung meldet.",
   "panefacts.detachedHead": "Losgelöster HEAD.",
