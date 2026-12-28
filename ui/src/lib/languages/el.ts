@@ -6452,6 +6452,8 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastWeek": "Τελευταία εβδομάδα",
   "universalSearch.pastMonth": "Τελευταίος μήνας",
   "universalSearch.and": "{controls} και {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Το φίλτρο} other {Τα φίλτρα}} {named} {n, plural, one {δεν ήταν δυνατό να φτιαχτεί} other {δεν ήταν δυνατό να φτιαχτούν}}: {reasons} {n, plural, one {Λείπει} other {Λείπουν}} από εδώ επειδή μια ανάγνωση απέτυχε, όχι επειδή δεν υπάρχει τίποτα προς επιλογή.",
   "universalSearch.blocks": "Block",
   "universalSearch.noBlockMatchesBlocksNeed":
     "Κανένα Block δεν ταιριάζει με «{query}». Τα Block χρειάζονται ενσωμάτωση shell: εκτελέστε μια εντολή σε terminal και το κείμενο, η έξοδος και ο κωδικός εξόδου της αναζητούνται εδώ.",
@@ -6464,6 +6466,285 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.commits": "Commit",
   "universalSearch.noCommitMatchesSubjectsAuthor":
     "Κανένα commit δεν ταιριάζει με «{query}». Αναζητούνται θέματα, ονόματα συντακτών και η αρχή ενός sha, στο πρόσφατο ιστορικό αυτού του repository.",
+  "universalSearch.sessions": "Συνεδρίες",
+  "universalSearch.noSessionMatches": "Καμία συνεδρία δεν ταιριάζει με «{query}».",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Host",
+  "universalSearch.tag": "Ετικέτα",
+  "universalSearch.thereIsNoFocusedPane": "Δεν υπάρχει εστιασμένο πλαίσιο όπου να μπει η «{command}».",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Αυτή η έκδοση δεν ξέρει τι αναζητεί η πηγή «{source}», οπότε δεν μπορεί να πει τι θα ταίριαζε εδώ. Ο host είναι νεότερος από αυτό το περιβάλλον.",
+  "universalSearch.typeToSearchWhatThe":
+    "Πληκτρολογήστε για αναζήτηση σε όσα κρατούν τα ανοιχτά πλαίσια, στις εντολές που εκτελέσατε, στα prompt και τις απαντήσεις κάθε Thread, στα ονόματα και το κείμενο των αρχείων αυτού του έργου και στα commit αυτού του repository.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Δεν αναζητήθηκαν Block, prompt, ονόματα αρχείων και commit.",
+  "universalSearch.enterTypesACommandAt":
+    "Το Enter πληκτρολογεί μια εντολή στην προτροπή του εστιασμένου πλαισίου. Δεν στέλνεται Return μαζί της. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας. Ένα prompt ανοίγει το Thread του. Μια γραμμή του scrollback ανοίγει το πλαίσιο όπου βρίσκεται, και μια γραμμή ενός αρχείου ανοίγει το αρχείο εκεί.",
+  "universalSearch.searching": "Αναζήτηση…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Μόνο όσα εκτέλεσαν τα Thread του {agent}. Μια εντολή που πληκτρολογήσατε σε απλό πλαίσιο δεν έχει Thread, οπότε δεν είναι εδώ ακόμη κι αν ταιριάζει.",
+  "universalSearch.thereIsNoTableBehind":
+    "Δεν υπάρχει πίνακας πίσω από αυτά, οπότε αυτή δεν είναι η ίδια απάντηση με το «δεν ταίριαξε τίποτα».",
+  "universalSearch.undrawn":
+    "Αυτή η πηγή ανέφερε {n, plural, one {# αντιστοιχία} other {# αντιστοιχίες}} και αυτή η έκδοση δεν μπόρεσε να {n, plural, one {τη} other {τις}} σχεδιάσει.",
+  "universalSearch.notSearched": "δεν αναζητήθηκε",
+  "universalSearch.matches": "{n, plural, one {# αντιστοιχία} other {# αντιστοιχίες}}",
+  "universalSearch.soFar": "{counted} ως τώρα",
+  "universalSearch.theMostAskedFor": "{counted} · όσα περισσότερα ζητούνται",
+  "universalSearch.aPaneThatHasClosed": "ένα πλαίσιο που έκλεισε",
+  "universalSearch.and2": "{set} και {last}",
+  "universalSearch.open": "ανοιχτό",
+  "webPage.webPage": "σελίδα web: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Πρώτα ένα terminal. Οι agent εκτελούνται δίπλα στο shell σας, και το Tervin κρατά καταγραφή του τι έκανε ο καθένας.",
+  "welcome.whereAgentsAreStarted": "Πού ξεκινούν οι agent",
+  "welcome.from": "Από",
+  "welcome.agents": "Agents",
+  "welcome.n3OrACardOn": "(⌘3) ή μια κάρτα στο",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Ένας agent που ξεκινά εκεί εκτελείται υπό το Tervin Rules, στο δικό του git worktree εκτός αν επιλέξετε τον κατάλογο του έργου.",
+  "welcome.anAgentYouTypeInto": "Ένας agent που πληκτρολογείτε εσείς σε πλαίσιο, όπως",
+  "welcome.isRecordedAsAThread":
+    ", καταγράφεται ως Thread αλλά δεν ελέγχεται: το Tervin βλέπει τι κάνει και δεν μπορεί να τον σταματήσει.",
+  "welcome.whatObservedMeans": "Τι σημαίνει «παρατηρήθηκε»",
+  "welcome.tervinSawTheActionAnd":
+    "Το Tervin είδε την ενέργεια και δεν μπορούσε να τη σταματήσει. Όπου ένα runtime περιμένει την απάντηση του Tervin, το περιβάλλον λέει εγκρίθηκε ή απορρίφθηκε. Όπου δεν περιμένει, λέει παρατηρήθηκε, ποτέ εγκρίθηκε.",
+  "welcome.offUntilYouTurnThem": "Ανενεργά μέχρι να τα ενεργοποιήσετε",
+  "welcome.externalControl": "Εξωτερικός έλεγχος:",
+  "welcome.andApplescriptSettingsBridge": "και AppleScript (Ρυθμίσεις › Γέφυρα)",
+  "welcome.andProjectFilesOverMcp":
+    ", και αρχεία έργου μέσω MCP, το καθένα με δικό του διακόπτη (Ρυθμίσεις › Γέφυρα)",
+  "welcome.touchIdInFrontOf": "Touch ID πριν από εγκρίσεις High και Critical",
+  "welcome.bannersRaisedByAProgram":
+    "Banner που εμφανίζονται από πρόγραμμα σε πλαίσιο (Ρυθμίσεις › Ειδοποιήσεις)",
+  "welcome.tokenUseCostMachineLoad":
+    "Χρήση token, κόστος, φόρτος υπολογιστή, εκδόσεις εργαλείων, και το περιβάλλον Python, η έκδοση Node και το context Kubernetes κάθε πλαισίου (Ρυθμίσεις › Ενδείξεις)",
+  "welcome.nothingLeavesThisMachineThat": "Δεν φεύγει από αυτόν τον υπολογιστή τίποτα που δεν επισυνάψατε.",
+  "workflows.isNotInAnExtension":
+    "Το {path} δεν είναι πια σε επέκταση σε χρήση. Αυτή η λίστα διαβάστηκε μόλις τώρα.",
+  "workflows.isNotInThisProjects":
+    "Το {path} δεν είναι πια στο .tervin/ αυτού του έργου. Αυτή η λίστα διαβάστηκε μόλις τώρα.",
+  "workflows.wroteBytesTo": "Γράφτηκαν {bytes} byte στο {path}.",
+  "workflows.thereIsNoPaneTo": "Δεν υπάρχει πλαίσιο όπου να εκτελεστεί ένα workflow.",
+  "workflows.workflows": "Workflow",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ στο {projectRoot}",
+  "workflows.close": "Κλείσιμο",
+  "workflows.readingThisProjectsWorkflows": "Ανάγνωση των workflow αυτού του έργου…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Αυτό το έργο δεν έχει workflow. Ένα είναι αρχείο YAML που κάνετε commit στο",
+  "workflows.tervinReadsThatDirectoryAnd": ". Το Tervin διαβάζει αυτόν τον κατάλογο και δεν τον γράφει ποτέ.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Το .tervin/ αυτού του έργου άλλαξε από τότε που ενεργοποιήθηκε, οπότε τίποτα σε αυτό δεν μπορεί να ξεκινήσει μέχρι να διαβαστεί ξανά.",
+  "workflows.thisProjectsTervinIsNot":
+    "Το .tervin/ αυτού του έργου δεν είναι ενεργοποιημένο, οπότε τίποτα σε αυτό δεν μπορεί να ξεκινήσει μέχρι να διαβαστούν οι γραμμές εντολών.",
+  "workflows.openProjectDirectory": "Άνοιγμα καταλόγου έργου",
+  "workflows.discoveryStoppedAtItsCap":
+    "Η ανακάλυψη σταμάτησε στο όριό της, οπότε αυτό είναι μέρος όσων υπάρχουν εκεί και όχι όλα.",
+  "workflows.aWorkflowRunsInThe":
+    "Ένα workflow εκτελείται στο εστιασμένο πλαίσιο, ένα βήμα κάθε φορά. Κάθε βήμα περνά πρώτα από το Tervin Rules, και το run σταματά στο πρώτο που δεν πετυχαίνει. Η Εξαγωγή γράφει το αρχείο όπου του δείξετε σε αυτόν τον υπολογιστή.",
+  "workflows.warpFormatOneCommand": "Μορφή Warp · μία εντολή",
+  "workflows.steps": "{n, plural, one {# βήμα} other {# βήματα}}",
+  "workflows.toFill": "{n} προς συμπλήρωση",
+  "workflows.exportToAFile": "Εξαγωγή σε αρχείο",
+  "workflows.foundNotEnabledItsCommand":
+    "Βρέθηκε · μη ενεργοποιημένο. Οι γραμμές εντολών του δεν μπορούν να ετοιμαστούν μέχρι να ενεργοποιηθεί το .tervin/ αυτού του έργου.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} δηλώνονται κάτω από το arguments: και δεν χρησιμοποιούνται από καμία εντολή.",
+  "workflows.keysThisBuildDoesNot": "Κλειδιά στα οποία αυτή η έκδοση δεν ενεργεί: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Οι τιμές αντικαθίστανται όπως γράφονται και δεν μπαίνουν σε εισαγωγικά για το shell. Η επόμενη οθόνη είναι οι ίδιες οι εντολές, πριν υποβληθεί καμία.",
+  "workflows.back": "Πίσω",
+  "workflows.showTheCommands": "Εμφάνιση των εντολών",
+  "workflows.warpFormatOneCommandWhich": "Μορφή Warp: μία εντολή, που ή πετυχαίνει ή όχι.",
+  "workflows.stepsInThisOrderThe":
+    "{n} βήματα, με αυτήν τη σειρά. Το run σταματά στο πρώτο που δεν πετυχαίνει.",
+  "workflows.notFilledInTheyStay":
+    "Δεν συμπληρώθηκαν: {unfilled}. Μένουν στις εντολές, οπότε ένα βήμα αποτυγχάνει στην προτροπή αντί να εκτελεστεί με όρισμα που λείπει.",
+  "workflows.hasNotFinishedTervinFollows":
+    "Το «{name}» δεν έχει τελειώσει. Το Tervin ακολουθεί μία ακολουθία κάθε φορά, οπότε αυτή δεν μπορεί να ξεκινήσει μέχρι να τελειώσει εκείνη.",
+  "workflows.theFocusedPaneHasNo":
+    "Στο εστιασμένο πλαίσιο δεν εκτελείται shell, οπότε δεν υπάρχει πού να υποβληθεί μια ακολουθία.",
+  "workflows.eachStepIsPutTo":
+    "Κάθε βήμα περνά από το Tervin Rules, πληκτρολογείται στην προτροπή του εστιασμένου πλαισίου και στέλνεται. Το run σταματά στο πρώτο βήμα που δεν πετυχαίνει.",
+  "workflows.nothingWillBeSubmittedWhile": "Δεν θα υποβληθεί τίποτα όσο συνεχίζεται άλλη ακολουθία.",
+  "workflows.thisPaneCannotReportWhat":
+    "Αυτό το πλαίσιο δεν μπορεί να αναφέρει τι έκανε ένα βήμα, οπότε δεν θα υποβληθεί τίποτα σε αυτό.",
+  "workflows.hasNotFinished": "Το «{name}» δεν έχει τελειώσει.",
+  "workflows.thisPaneCannotReportWhat2": "Αυτό το πλαίσιο δεν μπορεί να αναφέρει τι έκανε ένα βήμα.",
+  "workflows.run": "Εκτέλεση",
+  "workflows.exit": "{status} · έξοδος {exitCode}",
+  "workflows.inFlight": "σε εξέλιξη",
+  "workflows.notSubmitted": "δεν υποβλήθηκε",
+  "workflows.waitingItsTurn": "περιμένει τη σειρά του",
+  "workflows.everyStepThatRanLeft":
+    "Κάθε βήμα που εκτελέστηκε άφησε ένα Block σε αυτό το πλαίσιο, με την έξοδό του και τον κωδικό εξόδου.",
+  "workflows.cancellingStopsTheNextStep":
+    "Η Ακύρωση σταματά την υποβολή του επόμενου βήματος. Ένα βήμα που εκτελείται ήδη στο πλαίσιο δεν τερματίζεται.",
+  "workflows.backToWorkflows": "Πίσω στα workflow",
+  "workflows.cancel": "Ακύρωση",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Ανάγνωση του καταλόγου .tervin/ αυτού του έργου…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Αυτό το έργο δεν έχει κατάλογο .tervin/. Είναι ένας κανονικός κατάλογος με commit στο repository, που περιέχει workflow, σημειωματάρια, αποθηκευμένες εντολές και διαμορφώσεις εκκίνησης που παίρνουν όλοι όσοι δουλεύουν στο repository.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Αυτό το έργο έχει κατάλογο .tervin/ και δεν έχει ακόμη τίποτα σε αυτόν. Τα workflow και τα trigger είναι αρχεία που κάνετε commit σε αυτόν. Τα σημειωματάρια τα γράφει το",
+  "workspaceDirectory.newNotebook": "Νέο σημειωματάριο",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "στον πίνακα Σημειωματάρια. Το Tervin διαβάζει αυτόν τον κατάλογο και δεν τον γράφει ποτέ.",
+  "workspaceDirectory.noProject": "χωρίς έργο",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Περιέχει χαρακτήρες έξω από το εκτυπώσιμο ASCII. Η σειρά που σχεδιάζονται μπορεί να διαφέρει από τη σειρά που πληκτρολογήθηκαν.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Περιέχει χαρακτήρες έξω από το εκτυπώσιμο ASCII. Η σειρά που σχεδιάζονται μπορεί να διαφέρει από τη σειρά με την οποία χρησιμοποιείται η διαδρομή.",
+  "workspaceDirectory.itsCodePointsInOrder": "Τα code point του, με τη σειρά",
+  "workspaceDirectory.pane": "πλαίσιο",
+  "workspaceDirectory.writtenAs": "Γραμμένο ως",
+  "workspaceDirectory.opensIn": "Ανοίγει σε",
+  "workspaceDirectory.waitingForTheHostTo": "Αναμονή να πει ο host πού οδηγεί αυτός ο κατάλογος.",
+  "workspaceDirectory.theRepository": "το repository",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Επιλύθηκε μέσα στο {root} στον τελευταίο έλεγχο πριν ξεκινήσει το shell, που είναι αυτό το παράθυρο να ρωτά ξανά τον host όταν πατηθεί το Άνοιγμα. Ένας κατάλογος που μετακινήθηκε, αντικαταστάθηκε ή αφαιρέθηκε μετά από εκείνον τον έλεγχο δεν ελέγχεται ξανά.",
+  "workspaceDirectory.theRootOf": "η ρίζα του {root}",
+  "workspaceDirectory.theRepositoryRoot": "η ρίζα του repository",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Δεν επιλύθηκε σε εκείνον τον έλεγχο, οπότε αυτό το πλαίσιο ξεκινά στο {root}, μια διαδρομή που επίσης δεν ελέγχεται ξανά μετά τον έλεγχο του Ανοίγματος.",
+  "workspaceDirectory.notTyped": "Δεν πληκτρολογείται",
+  "workspaceDirectory.runs": "Εκτελεί",
+  "workspaceDirectory.typedNotRun": "Πληκτρολογείται, δεν εκτελείται",
+  "workspaceDirectory.aCommandWithACode":
+    "Μια εντολή με code point που σχεδιάζεται ως U+XXXX δεν εκτελείται. Προσφέρεται στο terminal της, με τον ίδιο τον χαρακτήρα.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Κάθε code point που σχεδιάζεται εδώ ως U+XXXX πληκτρολογείται ως ο ίδιος ο χαρακτήρας.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Αφαιρέθηκαν από το αρχείο: {dropped}. Μια διάταξη με commit δεν μπορεί να επιλέγει τι εκτελείται ή με τι, οπότε αυτό το πλαίσιο ανοίγει ως login shell.",
+  "workspaceDirectory.theNewWorktree": "το νέο worktree",
+  "workspaceDirectory.theFolderYouChose": "ο φάκελος που επιλέξατε",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Η ανάγνωση της διάταξης απορρίφθηκε με άρνηση:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead":
+    "Η ερώτηση για το πού οδηγούν οι κατάλογοί της απορρίφθηκε με άρνηση:",
+  "workspaceDirectory.nothingWasOpened": "Δεν άνοιξε τίποτα.",
+  "workspaceDirectory.theLayoutFileChanged": "το αρχείο διάταξης άλλαξε",
+  "workspaceDirectory.theRepositoryRootChanged": "η ρίζα του repository άλλαξε",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "άλλαξε το πού οδηγεί ένας κατάλογος",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Δεν άνοιξε τίποτα: από τότε που σχεδιάστηκε αυτή η αξιολόγηση, άλλαξε το έργο ή το πού οδηγούν οι απαντήσεις. Ζητείται ξανά πιο κάτω.",
+  "workspaceDirectory.nothingWasOpened2": "Δεν άνοιξε τίποτα:",
+  "workspaceDirectory.theProjectChangedFrom": "Το έργο άλλαξε από",
+  "workspaceDirectory.changedTo": "σε",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "από τότε που σχεδιάστηκε αυτή η αξιολόγηση, οπότε δεν άνοιξε τίποτα. Η αξιολόγηση πιο κάτω διαβάζεται ξανά για το έργο στο οποίο βρίσκεται το παράθυρο.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "όσο το Άνοιγμα έκανε έλεγχο, οπότε δεν άνοιξε τίποτα. Η αξιολόγηση πιο κάτω διαβάζεται ξανά για το έργο στο οποίο βρίσκεται το παράθυρο.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Δεν άνοιξε τίποτα: από τότε που σχεδιάστηκε αυτή η αξιολόγηση, {changed}. Η αξιολόγηση πιο κάτω διαβάζεται ξανά από όσα υπάρχουν τώρα.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Αξιολόγηση διάταξης με commit",
+  "workspaceDirectory.layout": "Διάταξη",
+  "workspaceDirectory.repositoryRoot": "Ρίζα του repository",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Ανάγνωση της διάταξης και ερώτηση στον host πού οδηγούν οι κατάλογοί της…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "Το Άνοιγμα ρωτά ξανά τον host, και ανοίγει αυτά μόνο αν δεν άλλαξε τίποτα πιο πάνω. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "Το Άνοιγμα ρωτά ξανά τον host, και ανοίγει αυτά τα πλαίσια μόνο αν δεν άλλαξε τίποτα πιο πάνω. Οι εντολές πληκτρολογούνται και περιμένουν Return.",
+  "workspaceDirectory.askingTheHostAgain": "Νέα ερώτηση στον host…",
+  "workspaceDirectory.theHostDidNotSay":
+    "Ο host δεν είπε πού οδηγεί κάθε κατάλογος, οπότε δεν μπορεί να ανοίξει τίποτα.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Οι δύο απαντήσεις κατονόμασαν διαφορετικές ρίζες repository, οπότε δεν μπορεί να ανοίξει τίποτα.",
+  "workspaceDirectory.nothingInThisLayoutCan": "Τίποτα σε αυτήν τη διάταξη δεν μπορεί να ανοίξει.",
+  "workspaceDirectory.back": "Πίσω",
+  "workspaceDirectory.open": "Άνοιγμα",
+  "panehead.pane": "πλαίσιο {ordinal}",
+  "panehead.paneName": "Όνομα πλαισίου",
+  "command.esc": "esc",
+  "dialog.close": "Κλείσιμο",
+  "sidebar.toggleSidebar": "Εναλλαγή πλαϊνής στήλης",
+  "contrast.aaLarge": "AA μεγάλο",
+  "contrast.belowAaLarge": "κάτω από AA μεγάλο",
+  "ground.dark": "Σκοτεινό",
+  "ground.light": "Ανοιχτό",
+  "board.noAgent": "Χωρίς agent",
+  "board.assignAgent": "Ανάθεση agent",
+  "board.anAgentIsOnThis": "Ένας agent δουλεύει σε αυτό το Task σε Thread που αυτό το παράθυρο δεν κρατά.",
+  "board.taskActions": "Ενέργειες Task",
+  "board.role": "Ρόλος: {name}",
+  "board.spec": "Spec",
+  "board.reconnect": "Νέα σύνδεση",
+  "board.fetchBranch": "Λήψη branch",
+  "board.checksRunning": "Οι έλεγχοι εκτελούνται",
+  "board.stoppedAt": "Σταμάτησε στο {stoppedAt}",
+  "board.sendBack": "Επιστροφή",
+  "board.runChecksAgain": "Νέα εκτέλεση των ελέγχων",
+  "board.openReview": "Άνοιγμα αξιολόγησης",
+  "board.openTerminal": "Άνοιγμα terminal",
+  "chart.noDataYetThisSeries":
+    "Δεν υπάρχουν ακόμη δεδομένα. Αυτή η σειρά ξεκινά μόλις την αναφέρει ένα runtime.",
+  "codeMap.noCargoTomlPackageJson":
+    "Δεν υπάρχει Cargo.toml, package.json, pnpm-workspace.yaml ή graphify-out/graph.json στη ρίζα αυτού του έργου. Από αυτά τα αρχεία διαβάζεται ένας χάρτης, και το Tervin δεν αναλύει το ίδιο πηγαίο κώδικα, οπότε χωρίς ένα από αυτά δεν υπάρχει τίποτα να σχεδιαστεί.",
+  "codeMap.noMapReadYetNothing":
+    "Δεν έχει διαβαστεί ακόμη χάρτης. Δεν διαβάστηκε και δεν εκτελέστηκε τίποτα: κάθε πηγή πιο πάνω λέει τι κάνει το πάτημά της.",
+  "diagnostics.diagnostics": "Διαγνωστικά",
+  "diffView.saveLine": "Αποθήκευση γραμμής",
+  "diffView.saveLines": "Αποθήκευση γραμμών",
+  "diffView.removeLine": "Αφαίρεση γραμμής",
+  "diffView.removeLines": "Αφαίρεση γραμμών",
+  "diffView.cancel": "Ακύρωση",
+  "diffView.returnSavesEscapeGivesBack":
+    "Το ⌘Return αποθηκεύει, το Escape τα δίνει πίσω. Η Επεξεργασία ως εδώ, σε άλλη γραμμή, ανοίγει τις γραμμές ως εκεί.",
+  "diffView.commentOnLine": "Σχόλιο στη γραμμή {n} της πλευράς {side}",
+  "diffView.whatYouTyped": "Όσα πληκτρολογήσατε",
+  "diffView.changedSinceYouOpenedThis":
+    "Το {name} άλλαξε από τότε που το ανοίξατε. Δεν αποθηκεύτηκε τίποτα. Αυτό πληκτρολογήσατε:",
+  "diffView.discardIt": "Απόρριψή του",
+  "diffView.editLinesTo": "Επεξεργασία γραμμών {min} έως {max}",
+  "diffView.editLine": "Επεξεργασία γραμμής {n}",
+  "diffView.editToHere": "Επεξεργασία ως εδώ",
+  "diffView.edit": "Επεξεργασία",
+  "graph.running": "Εκτελούνται",
+  "graph.waiting": "Σε αναμονή",
+  "graph.noPackagesOnThisMap": "Δεν υπάρχουν πακέτα σε αυτόν τον χάρτη",
+  "graph.noAgentsRunning": "Δεν εκτελούνται agent",
+  "graph.threads": "Thread",
+  "graph.recordedHandoffs": "{laid} {view}, {laid2} καταγεγραμμένα handoff",
+  "history.history": "Ιστορικό",
+  "history.aboutTheseResults": "Για αυτά τα αποτελέσματα",
+  "history.slowestHere": "Τα πιο αργά εδώ",
+  "history.searchRunsOverCommandText": "Αναζήτηση στα run σε κείμενο εντολών",
+  "history.and": "και",
+  "history.outputAShellsHistoryHolds":
+    "έξοδο. Το ιστορικό ενός shell κρατά μόνο όσα πληκτρολογήσατε, οπότε η επιλογή που διόρθωσε ένα build πριν από έξι μήνες βρίσκεται εδώ και πουθενά αλλού.",
+  "lanes.arenaLanes": "Λωρίδες Arena",
+  "lanes.picked": "Επιλέχθηκε",
+  "literal.codePoint": "code point {code}",
+  "picker.filterModels": "Φιλτράρισμα μοντέλων",
+  "previewGrantSheet.letAnAgentDriveThis": "Να οδηγεί ένας agent αυτήν την προεπισκόπηση",
+  "previewGrantSheet.startOpensANewWindow":
+    "Η Έναρξη ανοίγει ένα νέο παράθυρο σε αυτήν τη σελίδα για το Thread που επιλέγετε. Δεν κρατά τίποτα και δεν είναι συνδεδεμένο πουθενά. Ο agent μπορεί να κάνει κλικ, να πληκτρολογεί και να πηγαίνει σε άλλες σελίδες στο",
+  "previewGrantSheet.thePageCanSendWhat":
+    ". Η σελίδα μπορεί να στείλει όσα πληκτρολογεί ο agent σε εκείνη τη διεύθυνση. Η Διακοπή εδώ ή στη γραμμή εκείνου του παραθύρου τερματίζει τη συνεδρία και το κλείνει.",
+  "previewGrantSheet.chooseARunningThread": "Επιλέξτε ένα Thread που εκτελείται",
+  "previewGrantSheet.noThreadIsRunning": "Δεν εκτελείται κανένα Thread.",
+  "previewGrantSheet.refuse": "Άρνηση",
+  "previewGrantSheet.starting": "Έναρξη…",
+  "previewGrantSheet.start": "Έναρξη",
+  "review.changeSet": "Σύνολο αλλαγών",
+  "review.per": "Κατά τον {reviewer}, {where}{severity}: {text} {cut}{state}.",
+  "review.changeSets": "Σύνολα αλλαγών",
+  "review.confirm": "Επιβεβαίωση",
+  "review.blame": "Blame",
+  "review.fromReviewers": "Από αξιολογητές",
+  "review.arguments": "Ορίσματα",
+  "review.in": "Στο {cwd}",
+  "review.filesSent": "Αρχεία που στέλνονται",
+  "review.run": "Εκτέλεση",
+  "review.cancel": "Ακύρωση",
+  "review.stop": "Διακοπή",
+  "review.failingCase": "Περίπτωση που αποτυγχάνει: {failingCase}",
+  "review.evidence": "Τεκμήρια: {evidence}",
+  "review.verify": "Επαλήθευση",
+  "review.fillAPaneWithThe": "Γέμισμα πλαισίου με την περίπτωση που αποτυγχάνει",
+  "review.commentWithIt": "Σχόλιο με αυτό",
 };
 
 export const READ: LanguageFile["READ"] = {};
