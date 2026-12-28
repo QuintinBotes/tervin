@@ -6615,6 +6615,7 @@ export const STRINGS = {
   "searchOverlay.longCommands": "{inPart} long commands",
   "searchOverlay.searchedInPart": ", {result} searched in part",
   "searchOverlay.noMatch": "no match{inPart}",
+  "searchOverlay.stopped": "stopped after 2 seconds",
   "searchOverlay.inCommands": "in {commands} commands",
   "searchOverlay.andOnScreen": "{commands} and on screen",
   "searchOverlay.regularExpression": "Regular expression",

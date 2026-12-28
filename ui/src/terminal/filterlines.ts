@@ -104,7 +104,7 @@ export function windowAround(at: number, total: number): { from: number; to: num
 /** `stopped`: the pattern ran past {@link PATTERN_MS}. `superseded`: another was asked for. */
 export type PatternAnswer = number[] | "stopped" | "superseded";
 
-/** One command's lines in a thread of their own, for patterns a person wrote. */
+/** Lines in a thread of their own, for patterns a person wrote. */
 export function patternRunner(lines: readonly string[]) {
   let worker: Worker | null = null;
   /** The question the thread is on, or null. Its own answer and no other's settles it. */

@@ -2456,17 +2456,18 @@ hostile archive would run with that person's privileges.
  *Closed by* a WebdriverIO release that no longer reaches them, or by dropping the harness.
 - **One regular expression in this product is not run by the engine the rest relies on.** Triggers
 and rule patterns go through Rust's `regex`, which cannot backtrack.
-`ui/src/components/SearchOverlay.tsx` hands what you typed to JavaScript's `new RegExp`, and
-xterm's search addon runs it across the pane's scrollback on the thread that draws the window with
-no time budget; the vi cursor's `/` has regex on always. Measured outside the app: in Node 22,
-`(a+)+$` against 28 characters takes 17 seconds, doubling per character, and the webview's
+The find bar, `ui/src/components/SearchOverlay.tsx`, hands what you typed to JavaScript's
+`new RegExp`, but runs it in a thread that is ended after two seconds, and says so. The vi
+cursor's `/` does not: it has regex on always, and xterm's search addon runs it across the pane's
+scrollback on the thread that draws the window with no time budget. Measured outside the app: in
+Node 22, `(a+)+$` against 28 characters takes 17 seconds, doubling per character, and the webview's
 JavaScriptCore has not been measured. It is a gap and not a hole because the pattern is one *you*
 typed, in the foreground, in a window you can quit: no trigger and no file out of a clone reaches
 this path. Smaller, same family: `Pattern::Regex` in `rules-engine`'s `policy.rs` calls
 `regex::Regex::new` inside `matches`, recompiling a user-authored rule pattern on every evaluation
 under the crate's default 10 MB program limit rather than the caps the trigger scanner sets, which
-is linear and so a cost rather than a hang. *Closed by* a bounded matcher for the overlay, or a
-deadline it abandons the search at, and by compiling a rule's pattern once when it loads.
+is linear and so a cost rather than a hang. *Closed by* giving the vi cursor's `/` the find bar's
+thread, and by compiling a rule's pattern once when it loads.
 - **Nothing in `cargo test` has ever received an Apple event.** The dictionary, the plist keys, the
 bundler's resource list, the handler registrations and the switch in front of both verbs are each
 asserted, but every one of those reads the source or drives the function a handler calls.

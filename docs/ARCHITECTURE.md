@@ -5832,7 +5832,8 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
   callbacks. The terminal keeps every row the shell was told, so no card resizes the PTY. A
   running command that fills the pane, and every full-screen program, take the whole height.
 - **What it costs.** Selection cannot cross from a card into the grid (spec Q7); the two are made
-  exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`). ⌘↑ walks from the
+  exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`), a regular
+  expression in a thread that is ended after two seconds (`patternfind.ts`). ⌘↑ walks from the
   grid's first command into the cards. Vi-mode scrollback walks the grid only (spec Q3).
   `serialisePane` writes the cards before the grid, so a relaunch restores them as one card.
 - **The body is then the store's.** Once a card's record says the command finished, the last page
