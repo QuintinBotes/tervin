@@ -11,7 +11,7 @@ import { FOLDER_WORDS } from "../../lib/startfolder";
 import { describeError, useWorkspace, type Appearance } from "../../lib/store";
 import { t, type StringKey } from "../../lib/strings";
 import { FOUND_LINE } from "@/design/tervin/Settings";
-import { ROW_LABEL_COLUMN } from "./controls";
+import { ChoiceRow, ROW_LABEL_COLUMN, SwitchRow } from "./controls";
 
 const FOLDERS = [
   ["newWindowFolder", "settings.label.newWindowFolder"],
@@ -21,6 +21,33 @@ const FOLDERS = [
 
 /** A value no setting can hold, for the row that opens the folder picker. */
 const CHOOSE = "choose";
+
+/** The strip itself: whether it is drawn, and which end of a tab closes it (#1007). */
+export function TabStripRows() {
+  const a = useWorkspace((s) => s.appearance);
+  const { setAppearance } = useWorkspace.getState();
+  return (
+    <>
+      <SwitchRow
+        on={a.tabStripHidden}
+        onChange={(tabStripHidden) => setAppearance({ tabStripHidden })}
+        label={t("settings.label.tabStripHidden")}
+        hint={t("settings.tabStripHidden.hint")}
+      />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+          {t("settings.label.tabCloseSide")}
+        </span>
+        <ChoiceRow
+          label={t("settings.label.tabCloseSide")}
+          options={(["left", "right"] as const).map((id) => ({ id, label: t(`settings.tabCloseSide.${id}`) }))}
+          value={a.tabCloseSide}
+          onChange={(tabCloseSide) => setAppearance({ tabCloseSide })}
+        />
+      </div>
+    </>
+  );
+}
 
 export function NewTabRows() {
   const a = useWorkspace((s) => s.appearance);

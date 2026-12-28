@@ -5092,7 +5092,8 @@ nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-ic
 the terminal was removed in spec 048 phase 3, and `surfaces/terminal/Readouts.tsx` says where each
 of its fields went: a pane's own facts to its header, the faults to the problem row, the readouts
 to the focused pane's header under their switches, and background tasks, the way back from a
-reveal and the inspector toggle to the right end of the Terminal's tab band.
+reveal and the inspector toggle to the right end of the Terminal's tab band. With the tab strip hidden
+(`tabStripHidden`, #1007), `shell/HiddenTabs.tsx` stands under the four places and says what the strip's marks said.
 
 **What the frame is built from.** `ui/src/components/ui/` is shadcn/ui on Base UI, vendored, and
 `ui/src/design/tervin/` is Tervin's own components and the presentational half of each surface; a

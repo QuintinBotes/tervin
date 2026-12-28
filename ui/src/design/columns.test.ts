@@ -1658,7 +1658,7 @@ describe("the tab band's chip and toggle, which the top bar and the status bar h
     // background work, the way back, the inspector toggle, a chevron while the dock is open.
     // The agent chip is the composer's since spec 048.
     expect(
-      /\{layout\.threadsOpen && columnClose\("threads"\)\}[\s\S]*?className="terminal-band-strip[^"]*"[\s\S]*?<BackgroundTasks \/>\s*<ReturnLink \/>\s*<InspectorToggle keymap=\{keymap\} \/>\s*\{layout\.dockOpen && columnClose\("dock"\)\}/.test(
+      /\{layout\.threadsOpen && columnClose\("threads"\)\}[\s\S]*?className="terminal-band-strip[^"]*"[\s\S]*?<BackgroundTasks \/>\}\s*<ReturnLink \/>\s*<InspectorToggle keymap=\{keymap\} \/>\s*\{layout\.dockOpen && columnClose\("dock"\)\}/.test(
         TERMINAL_SURFACE,
       ),
       "the tab band no longer draws a chevron, the strip, its three controls and a chevron",

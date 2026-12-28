@@ -116,6 +116,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
         "tabBarPosition",
         Kind::OneOf(&["top", "bottom", "left", "right"]),
     ),
+    ("tabStripHidden", Kind::Bool),
+    ("tabCloseSide", Kind::OneOf(&["left", "right"])),
     ("tabCycle", Kind::OneOf(&["recent", "position"])),
     ("sideTabFolder", Kind::Bool),
     ("sideTabBranch", Kind::Bool),

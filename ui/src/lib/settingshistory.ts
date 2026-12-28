@@ -95,6 +95,8 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   composerMode: "settings.label.promptEditing",
   editorVim: "settings.label.editorVim",
   tabBarPosition: "settings.changes.name.tabBarPosition",
+  tabStripHidden: "settings.label.tabStripHidden",
+  tabCloseSide: "settings.label.tabCloseSide",
   tabCycle: "settings.label.tabCycle",
   sideTabFolder: "settings.changes.name.sideTabFolder",
   sideTabBranch: "settings.changes.name.sideTabBranch",

@@ -740,8 +740,6 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/bodyparts.tsx":
     "The pieces three section files share since spec 048 phase 7 (a framed list, a " +
     "labelled input, a mark, a picker); they render what their callers pass.",
-  "surfaces/settings/newtabs.tsx":
-    "Four selects under two catalogue sentences drawn as their own lines, not as a row's clause.",
   "surfaces/settings/hostplugins.tsx":
     "The plugin rows draw no literal clause: each row's lines are what a host listed, and each " +
     "absence is a catalogue sentence `settings.hostplugins.dom.test.tsx` holds one by one.",

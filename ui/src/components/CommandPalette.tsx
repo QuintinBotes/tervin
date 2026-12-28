@@ -116,6 +116,7 @@ import {
   SURFACES,
 } from "../App";
 import { actingOn } from "../surfaces/terminal/pickedtabs";
+import { broadcastChoices, takeBroadcastChoice } from "../lib/broadcasttabs";
 import { FOLDER_COLOURS, folderName } from "../lib/foldercolours";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
@@ -239,6 +240,8 @@ export interface Entry {
    * Board and History, which the History row's own label names.
    */
   typedOnly?: boolean;
+  /** Drawn over as many lines as it takes: a label that names what the press acts on. */
+  wraps?: boolean;
   /** The group this row is drawn in, where its category does not decide it. */
   group?: PaletteGroup;
   /**
@@ -1012,13 +1015,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.toggleBroadcast();
       },
     });
-    // The one way into a broadcast after it is switched on (spec 051, US9): offered on a
-    // pane of the broadcast's own tab that is not a member, while that tab is in front, so
-    // the row cannot name a pane the person is not looking at.
+    // The one way in for a pane that is left out by rule (spec 051, US9): offered on the pane
+    // in focus and no other, so the row cannot name a pane the person is not looking at.
     const addable = focusedPaneOf(s);
     if (
       s.broadcast &&
-      s.broadcast.tabId === s.activeTabId &&
       addable !== null &&
       !s.broadcast.paneIds.includes(addable)
     ) {
@@ -1027,6 +1028,17 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         label: t("palette.broadcast.add"),
         category: "Workspace",
         run: () => s.addToBroadcast(addable),
+      });
+    }
+    // Panes elsewhere (#1007), each named in full in the row that adds it.
+    for (const choice of broadcastChoices(s)) {
+      out.push({
+        id: `input.broadcast.${choice.id}`,
+        label: choice.label,
+        category: "Panes",
+        typedOnly: true,
+        wraps: true,
+        run: () => takeBroadcastChoice(useWorkspace, choice),
       });
     }
     // Spec 012 US5. No hint naming the Block: which one was last is read at the press.
@@ -2156,6 +2168,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                       key={entry.id}
                       id={`palette-row-${i}`}
                       data-testid="palette-result"
+                      className={entry.wraps ? "h-auto min-h-8 py-1.5" : undefined}
                       selected={i === index}
                       onMouseEnter={() => setIndex(i)}
                       onClick={runSelected}
@@ -2185,7 +2198,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                           minWidth: 0,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
+                          whiteSpace: entry.wraps ? "normal" : "nowrap",
                           color: "var(--foreground)",
                           fontFamily: entry.mono ? "var(--font-mono)" : undefined,
                         }}
