@@ -1471,7 +1471,9 @@ async fn one_sites_value_is_not_taken_for_another_nor_handed_to_a_thread_with_a_
         secret_addresses: Vec::new(),
         ..world.profile()
     };
-    world.state.profiles.write().profiles.push(other.clone());
+    let mut both = world.state.profiles.read().clone();
+    both.profiles.push(other.clone());
+    put_in_force(&world.state, both).unwrap();
     let pasted = Pasted::new(SECOND_VALUE);
     set(&world.state, &other, second_route(), pasted).unwrap();
     let asked = world.request(&format!("use {SECOND_VALUE}"));

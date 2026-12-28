@@ -2098,7 +2098,9 @@ fn an_outside_line_is_submitted_only_while_its_pane_stands_where_it_was_decided(
 
     // The issue's input: the shell leaves `start` while the line is on its way.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while submit("touch ready")["ok"] != json!(true) {
+    // Held rather than sent until zsh has said its names, which it does at its first prompt (#1043).
+    while submit("touch ready")["submitted"] != json!(true) {
+        std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(std::time::Instant::now() < until, "zsh drew no prompt");
     }
     until_ended(&events, "touch ready");
