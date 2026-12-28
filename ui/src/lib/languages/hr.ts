@@ -950,6 +950,271 @@ export const LINES: LanguageFile["LINES"] = {
   "catalogues.install": "Instaliraj",
   "catalogues.install.label": "Instaliraj {id} {version} s {address}",
   "catalogues.sheet.title": "Dodati ovaj katalog?",
+  "catalogues.sheet.key": "Popis je potpisan ključem s ovim otiskom:",
+  "catalogues.sheet.means":
+    "Usporedite ga s onim koji njegov održavatelj objavljuje drugdje. Tervin ne zna čiji je to ključ. Od sada zaustavlja čitanje koje nađe drugi ključ.",
+  "catalogues.sheet.lists":
+    "Popis ima broj {number}, s {n, plural, one {# proširenjem} few {# proširenja} other {# proširenja}}.",
+  "catalogues.sheet.add": "Dodaj",
+  "extensions.from": "iz {id}",
+  "extensions.planChanged":
+    "Datoteke proširenja {id} promijenile su se nakon ispisa ovih redaka. Ništa nije izvršeno. Ovo su njegovi retci sada.",
+  "extensions.notice": "Proširenje {id} ne koristi se. {why} Nalazi se u Postavke, Napredno, Proširenja.",
+  "sidecars.unread": "Tervin nije mogao pročitati popratne programe ovog projekta: {why}",
+  "sidecars.none": "{project} ne deklarira popratne programe.",
+  "sidecars.held": "Tervin Rules pitaju o pokretanju programa {name}. Odgovorite na listu za odobrenje.",
+  "sidecars.cwd": "Izvršava se u {cwd}",
+  "sidecars.file": "{path}, datoteka u ovom repozitoriju, SHA-256 {sha}…",
+  "sidecars.start": "Pokreni",
+  "sidecars.stop": "Zaustavi",
+  "sidecars.log": "Zapisnik",
+  "sidecars.log.whose": "Vlastite riječi programa {name}, kako ih je ispisao:",
+  "sidecars.log.none": "Tervin ga nije pokrenuo.",
+  "contributions.title": "Od popratnih programa",
+  "contributions.none": "Nijedan popratni program nije ništa dodao.",
+  "contributions.from": "Od popratnog programa {name}",
+  "contributions.badge": "Od popratnog programa {name}, o {target}",
+  "contributions.extension.title": "Što prikazuje",
+  "contributions.extension.from": "Od proširenja {name}",
+  "contributions.extension.badge": "Od proširenja {name}, o {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, kao upozorenje: {text}",
+  "contributions.more": "Još {n} u Postavke, Popratni programi",
+  "contributions.answer": "Odgovori na pitanje programa {name}: {title}",
+  "form.asks": "{name} pita",
+  "form.no_password": "Ovdje ne upisujte lozinku. Ovo ide programu {name}.",
+  "form.send": "Pošalji programu {name}",
+  "form.decline": "Odbij",
+  "form.choose": "Nije odabrano",
+  "form.required": "{label} treba odgovor prije nego što se ovo može poslati.",
+  "form.requiredMark": "(treba odgovor)",
+  "form.whole": "{label} prima cijeli broj.",
+  "form.number": "{label} prima broj.",
+  "workspace.entry.panes": " · {n, plural, one {# okno} few {# okna} other {# okana}}",
+  "workspace.tag.notRunning": "ne radi",
+  "workspace.tag.notRunning.why": "Ovaj okidač ne radi, pa ne pronalazi ništa.",
+  "workspace.tag.offInFile": "isključen u datoteci",
+  "workspace.tag.offInFile.why": "Commitana datoteka isključila je ovaj okidač. Ne pronalazi ništa.",
+  "workspace.tag.outputAttached": "izlaz priložen",
+  "workspace.tag.outputAttached.why":
+    "Ovaj okidač traži da se uz taj prompt pošalje izlaz naredbe u kojoj se poklopio.",
+  "workspace.tag.noOutputAttached": "izlaz nije priložen",
+  "workspace.tag.noOutputAttached.why":
+    "Nije zatražio prilaganje izlaza poklopljene naredbe, a ta radnja bez njega ne čini ništa.",
+  "workspace.tag.enabled": "omogućeno",
+  "workspace.tag.enabled.why": "Pokriveno odgovorom zabilježenim u nastavku.",
+  "workspace.tag.notEnabled": "nije omogućeno",
+  "workspace.tag.notEnabled.why":
+    "Tervin je ovo pronašao i nije mu rečeno da se smije koristiti. Okidač se i dalje poklapa; ova se radnja ne događa.",
+  "workspace.tag.found": "pronađeno · nije omogućeno",
+  "workspace.tag.found.why": "Tervin je pronašao ovu datoteku i nije mu rečeno da se smije koristiti.",
+  "workspace.tag.matchingNow": "poklapa se sada",
+  "workspace.tag.matchingNow.why":
+    "Preveden pri otvaranju projekta i poklapa se s izlazom ovog projekta. O čemu odlučuje odgovor u nastavku, ovisi o radnji.",
+  "workspace.tag.unreadable": "nije se moglo pročitati",
+  "workspace.tag.unreadable.why":
+    "Tervin nije mogao pročitati ovu datoteku, pa ovdje nema ničega za omogućiti.",
+  "workspace.action.runs": "Izvršava",
+  "workspace.action.startsThread": "Pokreće Thread",
+  "workspace.action.highlight": "Označava redak",
+  "workspace.action.notify": "Javlja to",
+  "workspace.action.capture": "Bilježi na Blocku",
+  "workspace.active.highlight":
+    "Ne izvodi se: ništa u ovoj verziji ne označava redak unutar okna. Oznaka koju podudaranje ostavlja jest napomena na njegovu Blocku.",
+  "workspace.active.notify":
+    "Već aktivno: jedan redak na vašoj traci obavijesti s nazivom ovog okidača iz ove datoteke. Ništa ne izvršava i ništa ne šalje.",
+  "workspace.active.capture": "Već aktivno: ovo ništa ne izvršava i ništa ne šalje.",
+  "workspace.reach.notebook.prose": "Samo tekst: ovaj notebook nema ćelija s naredbama.",
+  "workspace.reach.notebook.cells": "Ćelije s naredbama, izvršavaju se jedna po jedna s ploče Notebooci.",
+  "workspace.reach.savedCommands":
+    "Navedeno ovdje, a nije preuzeto: Spremljene naredbe nude one koje ste spremili na ovom računalu. Omogućavanje ih ondje ne dodaje.",
+  "workspace.reach.layout":
+    "Otvara se samo odavde, preko Pregledaj: ispisuje mapu i naredbu svakog okna i prije otvaranja odbacuje sve što datoteka navodi za izvršavanje, a ništa se ne otvara dok ondje ne pritisnete Otvori. Za čitanje treba omogućiti ovu mapu. Veze → Konfiguracije pokretanja nude samo one spremljene na ovom računalu.",
+  "workspace.layout.review": "Pregledaj",
+  "workspace.reach.sidecars":
+    "Programi za koje ovaj projekt traži da ih Tervin drži pokrenutima. Omogućavanje ne pokreće nijedan: svaki se pokreće samo kad pritisnete Pokreni u Postavke, Napredno, Popratni programi, uz uključeno vanjsko upravljanje, a njegov naredbeni redak i dalje ide pravilima Tervin Rules. Ono što popratni program šalje preko mreže njegovo je, a Tervin to ne prati.",
+  "workspace.reach.routing":
+    "Pravila koja predlažu kojem agentu Task ide. Omogućavanje dopušta uključenim pravilima da odaberu agenta prije vaših, među vašim profilima; pravilo imenuje runtime i ništa više te ništa ne izvršava.",
+  "workspace.reach.policy":
+    "Nije obuhvaćeno omogućavanjem ove mape. Postavke, Odobrenja kažu koja su od ovih pravila na snazi i ondje se odobrava pravilo koje dopušta.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# od njih dopušta i na snazi je} few {# od njih dopuštaju i na snazi su} other {# od njih dopušta i na snazi je}} samo dok ste ondje odobrili točne bajtove ove datoteke.",
+  "workspace.routing.keywords": "kad Task kaže",
+  "workspace.routing.categories": "ili za kategoriju",
+  "workspace.routing.off.why": "Commitana datoteka isključila je ovo pravilo. Ne bira ništa.",
+  "workspace.routing.always": "nikad samo od sebe: nema ključne riječi ni kategorije",
+  "workspace.decision.rules":
+    "{lines} i {n, plural, one {# pravilo usmjeravanja} few {# pravila usmjeravanja} other {# pravila usmjeravanja}}",
+  "workspace.reach.triggers":
+    "Ovi se sada poklapaju s izlazom ovog projekta. Omogućavanje obuhvaća samo dvije radnje koje izlaze iz okna: izvršavanje naredbe i pokretanje Threada s priloženim izlazom poklopljene naredbe. Naredba koju okidač izvršava i dalje ide pravilima Tervin Rules, kao ona koju upišete.",
+  "workspace.stale":
+    "Ove su se datoteke promijenile otkad ste ih omogućili {when}, pa taj odgovor više ne pokriva ono što je gore. Ništa odavde ne izvršava se niti pokreće dok se ponovno ne pročita.",
+  "workspace.stale.matching":
+    " Njegovi {n, plural, one {# okidač i dalje se poklapa} few {# okidača i dalje se poklapaju} other {# okidača i dalje se poklapa}} s izlazom ovog projekta, što ništa ne izvršava.",
+  "workspace.unattended.lead": "Što omogućavanje pokreće bez vas: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# naredbu} few {# naredbe} other {# naredbi}} koju ovdašnji okidač izvršava",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread} few {# Threada} other {# Threadova}} koji ovdašnji okidač pokreće",
+  "workspace.unattended.and": ", i ",
+  "workspace.unattended.rules":
+    ". Okidač se aktivira kad se uzorak poklopi s izlazom ovog projekta, bez ičije prisutnosti. Naredba koju izvrši stavlja se pred Tervin Rules kao i svaka druga: zaustavljaju ono što pravilo imenuje i ono što klasifikator naziva rizičnim, a ostalo dopuštaju bez pitanja.",
+  "workspace.unattended.output":
+    " Thread koji traži i prilaganje izlaza poklopljene naredbe šalje taj izlaz agentu koji ga izvodi; to je jedina stvar u ovoj mapi koja napušta ovo računalo.",
+  "workspace.decision.lines":
+    "{n, plural, one {ovaj # redak naredbe} few {ova # retka naredbi} other {ovih # redaka naredbi}}",
+  "workspace.decision.above": "ono što je gore",
+  "workspace.decision.notPolicy": "{lines}, ne policy.yaml",
+  "workspace.decision.given":
+    "Omogućeno {when}, točno za {lines}. Svaka izmjena bilo čega od toga ponovno pita.",
+  "workspace.decision.pending":
+    "Omogućavanje bilježi da ste pročitali {lines}. Workflow, ćeliju notebooka i konfiguraciju pokretanja i dalje pokrećete ručno, a svaki korak ide pravilima Tervin Rules; izmjena bilo koje od tih datoteka ponovno pita umjesto da naslijedi ovaj odgovor.",
+  "workspace.decision.withdraw": "Povuci",
+  "workspace.decision.enable": "Omogući za ovaj projekt",
+  "keymap.scope.global": "Svugdje",
+  "keymap.scope.global.hint":
+    "Na snazi gdje god je tipkovnica, i unutar okna. Kombinacija ovdje nikad ne stiže do terminala.",
+  "keymap.scope.terminal": "U oknu terminala",
+  "keymap.scope.terminal.hint":
+    "Uspoređuje se prije globalnih vezanja dok okno ima fokus, pa vezanje ovdje zasjenjuje globalno istog oblika umjesto da se s njim sukobi.",
+  "keymap.scope.overlay": "Dok je prekrivni prozor otvoren",
+  "keymap.scope.overlay.hint":
+    "Paleta, pretraga, Postavke i ostalo. Oni već drže tipkovnicu, pa je Escape ovdje vezanje, a samo slovo i dalje nije.",
+  "keymap.scope.composer": "U polju za poruku agentu",
+  "keymap.scope.composer.hint": "Polje za prompt na površini Agenti.",
+  "keymap.scope.approval": "U oknu koje crta odobrenje",
+  "keymap.scope.approval.hint":
+    "Okno čiji agent čeka zahtjev koji Tervin još može zaustaviti. Ovdje rade i tipke terminala. Vezano je samo odbijanje: dopuštanje zahtijeva pritisak na kartici.",
+  "keymap.none.searchNext":
+    "Ništa ga ne poziva. Prolazak kroz podudaranja postoji samo unutar prekrivne pretrage, na Enter i ⇧Enter.",
+  "keymap.none.searchPrev": "Ništa ga ne poziva. ⇧Enter ide unatrag unutar prekrivne pretrage.",
+  "keymap.none.agentMode":
+    "Ništa ga ne poziva i nema načina agenta kroz koji bi se prolazilo: Thread radi pod profilom agenta, koji otvara ⇧⌘P.",
+  "keymap.component.composerSend":
+    "Obrađuje ga samo polje za poruku Threada; ponovno vezanje ovdje ga ne pomiče. ⌘⏎ i ⌃⏎ oboje šalju.",
+  "keymap.component.agentInterrupt":
+    "Obrađuje ga samo polje za poruku Threada; ponovno vezanje ovdje ga ne pomiče. Escape prekida krug samo u izvornom načinu uređivanja prompta i samo gdje runtime kaže da se krug može prekinuti; u vim i emacs načinima to radi ⌘..",
+  "keymap.component.composerRoute":
+    "Obrađuje ga samo polje za poruku Threada; ponovno vezanje ovdje ga ne pomiče. ⌘I i ⌃I oboje prebacuju smjer, a kontrola Agent | Terminal na polju za poruku isti je prekidač kao klik.",
+  "keymap.sendText.empty": "Nema što poslati. Upišite tekst, uključujući escape nizove.",
+  "keymap.sendText.controlChar":
+    "Tekst sadrži doslovni upravljački znak, koji oznaka vezanja ne može prikazati. Umjesto toga zapišite ga kao \\r, \n, \\t ili \\xHH.",
+  "keymap.tabGoto.hint": "Položaj kartice na traci, brojen od 1.",
+  "keymap.tabGoto.refusal": "Argument je položaj kartice: cijeli broj, brojen od 1.",
+  "keymap.hotkey.modifierOnly": "To je sam modifikator, što je početak kombinacije, a ne kombinacija.",
+  "keymap.hotkey.noModifier":
+    "Globalnu kraticu bez modifikatora operacijski sustav drži za sve aplikacije, pa bi tipka prestala stizati do onoga u što tipkate. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin ne može tu tipku imenovati operacijskom sustavu. Koristite slovo, znamenku, funkcijsku tipku, strelicu ili interpunkcijsku tipku.",
+  "keymap.advice.apple": "Dodajte Command, Control ili Option.",
+  "keymap.advice.other": "Dodajte Control ili Alt.",
+  "keymap.terminal.tab": "Tab dovršava riječ u zsh i fish.",
+  "keymap.terminal.escape": "Escape je pritisak o kojem ovise vim i readline.",
+  "keymap.terminal.enter": "Enter izvršava naredbu.",
+  "keymap.terminal.backspace": "Backspace uređuje naredbeni redak.",
+  "disclosure.note.guided": "Jedna rečenica na jednostavnom engleskom ispod naredbe, i nema druge.",
+  "disclosure.note.standard": "Zadano. Objašnjenja ondje gdje ih površina ima.",
+  "disclosure.note.expert":
+    "Bez objašnjenja i bez potvrde koja ne čuva sigurnost. Sigurnosne potvrde ostaju: nijedna razina u Tervinu ne uklanja nijednu.",
+  "disclosure.readsToday":
+    "Jedna površina čita razinu: u Vođenom Block ima jednu rečenicu ispod naredbe gdje je Tervinov klasifikator ima, a nijednu gdje je nema. Ništa drugo se zasad ne mijenja. Stručno ne uklanja tekst, a nijedna razina ne uklanja sigurnosnu potvrdu.",
+  "ledger.unread":
+    "Ledger se nije mogao pročitati: ovaj prozor nije mogao pitati, što ne govori ništa o tome što se izvršilo. {detail}",
+  "ledger.reading": "Čitam Ledger…",
+  "ledger.actor.you": "Vi, na promptu na ovom računalu.",
+  "ledger.actor.agent": "Krug agenta. Runtime se nazvao {id}.",
+  "ledger.actor.trigger": "Okidač koji ste konfigurirali, imena {name}.",
+  "ledger.actor.external":
+    "Nešto izvan Tervina što se nazvalo {tool}. Utičnica ne može dokazati tko se na nju spojio.",
+  "ledger.actor.sidecar":
+    "Popratni program {name} iz .tervin/ ovog projekta, koji je Tervin pokrenuo: zahtjev je nosio nonce koji mu je Tervin dao. Proces koji se izvršava kao vi i pročitao bi okruženje popratnog programa imao bi isti nonce.",
+  "ledger.actor.extension":
+    "Program proširenja {id}, koji ste vi zatražili da se pokrene. O tome su odlučili Tervin Rules, a Tervin ne zaustavlja ono što program sam radi.",
+  "ledger.actor.unresolved":
+    "Tervin nije mogao utvrditi tko je ovo izvršio. Izvršilo se u oknu otvorenom za Thread i nijedno otpremanje koje je Tervin vidio nije mu pridruženo.",
+  "ledger.actor.unreadable":
+    "Akter kojeg ova verzija ne može pročitati. Tko je ovo izvršio, ovdje nije poznato.",
+  "ledger.gate.unreadable":
+    "Gate koji ova verzija ne može pročitati. Ništa ovdje ne kaže je li ovo mogao zaustaviti.",
+  "ledger.gate.held": "Tervin je ovo zadržao prije izvršavanja i čekao odgovor.",
+  "ledger.gate.observed": "Tervin je ovo vidio i nije to mogao zaustaviti. Zabilježeno je, a ne odobreno.",
+  "ledger.gate.ungated":
+    "Nijedno pravilo nije pitalo za ovo, pa ga ništa nije zadržalo. To nije isto što i dopustiti.",
+  "ledger.column.stoppable": "Je li Tervin ovo zadržao prije izvršavanja ili samo gledao kako prolazi.",
+  "ledger.when.unrecorded": "Tervin nije zabilježio kad je ovo počelo.",
+  "ledger.filter.notYou": "Agenti, okidači i sve izvan Tervina.",
+  "ledger.filter.couldntStop": "Tervin je ovo vidio kako prolazi i nije to mogao spriječiti.",
+  "ledger.filter.stopped": "Odbijeno prije izvršavanja ili zaustavljeno usred puta.",
+  "ledger.controls.label": "Suzi Ledger",
+  "ledger.search.label": "Suzi Ledger po tekstu",
+  "ledger.search.placeholder": "suzi po naredbi, tome tko ju je izvršio ili mapi",
+  "ledger.count": "prikazano {shown} od {loaded} · najnovije prvo",
+  "ledger.count.paged":
+    "prikazano {shown} od {loaded} · najnovije prvo · najnovijih {limit}, dokle ovaj popis seže",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Otvori Tervinov zapis sesije agenta pod kojom je ovaj run spremljen: njezine promptove, što je izmijenila i što je odbijeno.",
+  "ledger.thread.gone":
+    "Tog Threada više nema u ovom radnom prostoru. Zadržavanje briše povijest agenata, a redak Ledgera nadživi ono što imenuje.",
+  "ledger.back": "Natrag na Ledger",
+  "ledger.seal.check": "Provjeri pečat",
+  "ledger.seal.checking": "Provjeravam…",
+  "ledger.seal.checkRunning": "prolaz je u tijeku",
+  "ledger.seal.export": "Izvezi Ledger",
+  "ledger.seal.exportRefused":
+    "Nema načina za izvoz cijelog Ledgera; jedan trag može se kopirati u Runovima, kao Markdown ili nepotpisani in-toto iskaz.",
+  "ledger.seal.state.checking": "pečat se provjerava",
+  "ledger.seal.detail.checking": "prolazim svaki redak",
+  "ledger.seal.why.checking": "Dok prolaz ne završi, ništa nije provjereno.",
+  "ledger.seal.state.unchecked": "pečat nije provjeren",
+  "ledger.seal.detail.unchecked": "ništa ga nije prošlo",
+  "ledger.seal.why.unchecked":
+    "Ništa nije provjerilo ovu datoteku u ovom prozoru. Neprovjereni pečat nije netaknuti.",
+  "ledger.seal.state.intact": "pečat provjeren",
+  "ledger.seal.detail.empty": "Ledger je prazan",
+  "ledger.seal.detail.walked":
+    "{n, plural, one {# redak pređen} few {# retka pređena} other {# redaka pređeno}}",
+  "ledger.seal.why.intact": "Pečat svakog retka slaže se s retkom prije njega.",
+  "ledger.seal.state.broken": "pečat slomljen",
+  "ledger.seal.detail.broken": "redak {seq} se ne slaže",
+  "ledger.seal.why.broken": "Jedan redak ne odgovara vlastitom pečatu.",
+  "ledger.seal.state.unsealable": "pečat neodlučiv",
+  "ledger.seal.detail.unsealable": "redak {seq} ne može se zapečatiti",
+  "ledger.seal.why.unsealable":
+    "Jedan redak sadrži bajt kojim pečat razdvaja polja, pa ništa ne može reći je li mijenjan.",
+  "ledger.seal.state.unreadable": "pečat nečitljiv",
+  "ledger.seal.detail.unreadable": "redak {seq} ne može se pročitati",
+  "ledger.seal.why.unreadable":
+    "Jedan redak sadrži gate, ishod ili aktera koje ova verzija ne može pročitati, pa se njegov pečat ovdje ne može provjeriti.",
+  "ledger.unreadable": "nečitljivo",
+  "ledger.seal.state.endMismatch": "kraj se ne slaže",
+  "ledger.seal.detail.endMismatch": "zadnji redak nije zabilježeni kraj",
+  "ledger.seal.why.endMismatch":
+    "Svaki prisutni redak slaže se s onim prije njega, a Ledgerov zapis o zadnjem retku nedostaje ili imenuje drugi kraj.",
+  "ledger.endMismatch.empty": "Kraj se ne slaže: {detail}.",
+  "ledger.endMismatch":
+    "Kraj se ne slaže: {detail}. {n, plural, one {Prisutni # redak prolazi provjeru.} few {Prisutna # retka prolaze provjeru.} other {Prisutnih # redaka prolazi provjeru.}}",
+  "ledger.intact.empty": "Nema prisutnih redaka. Prazan Ledger je netaknut.",
+  "ledger.intact.walked":
+    "{n, plural, one {Pređen # run. Njegov pečat odgovara.} few {Pređena sva # runa. Svaki pečat odgovara retku prije njega.} other {Pređeno svih # runova. Svaki pečat odgovara retku prije njega.}}",
+  "ledger.row.seal": "Redak {seq}, pečat {hash}",
+  "ledger.intact.head":
+    "Zadnji pređeni redak je redak {seq}, pečat {hash}. Retci odrezani s kraja zajedno s Ledgerovim zapisom o kraju odavde se ne bi mogli razlikovati.",
+  "ledger.broken":
+    "Redak {seq} se ne slaže: {detail} {n, plural, one {Prethodni # redak prolazi provjeru.} few {Prethodna # retka prolaze provjeru.} other {Prethodnih # redaka prolazi provjeru.}}",
+  "ledger.unsealable":
+    "Redak {seq} ne može se zapečatiti: {detail} {n, plural, one {Prethodni # redak prolazi provjeru.} few {Prethodna # retka prolaze provjeru.} other {Prethodnih # redaka prolazi provjeru.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Što zapisnik revizije kaže o ovom odbijanju. Pečat to ne pokriva.",
+  "ledger.row.does":
+    "Upisuje ovo u prompt okna u fokusu. S njom se ne šalje Return; vrijede vezanja tipki vašeg shella.",
+  "ledger.fill.noPane": "Nijedno okno nije u fokusu, pa nema kamo staviti naredbu.",
+  "ledger.fill.noShell": "Okno u fokusu nema shell do kojeg ovaj prozor može doći, pa ništa nije upisano.",
+  "ledger.nomatch.lead": "Nijedan run tome ne odgovara.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Jedini redak koji je ovaj prozor učitao nije to.} few {Nijedan od # retka koje je ovaj prozor učitao nije to.} other {Nijedan od # redaka koje je ovaj prozor učitao nije to.}}",
+  "ledger.nomatch.clear": "Očisti pretragu i filtre",
+  "history.list.commands": "Povijest",
 };
 
 export const READ: LanguageFile["READ"] = {};
