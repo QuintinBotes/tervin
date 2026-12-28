@@ -246,6 +246,16 @@ pub const WRITE_FLAG: &str = "--write";
 /// `extension catalogue --write`: an id whose new version does not wait seven days.
 pub const AT_ONCE_FLAG: &str = "--at-once";
 
+/// The word that starts, lists and stops an agent with Tervin closed; `agent_cli.rs` dispatches on
+/// it (#1034).
+pub const WORD_AGENT: &str = "agent";
+pub const VERB_AGENT_START: &str = "start";
+pub const VERB_AGENT_LIST: &str = "list";
+pub const VERB_AGENT_STOP: &str = "stop";
+pub const PROFILE_FLAG: &str = "--profile";
+/// The folder an agent is to work in.
+pub const IN_FLAG: &str = "--in";
+
 pub const WORD_MAN: &str = "man";
 /// The word that prints or installs Tervin's terminfo entry, answered by [`run_subcommand`].
 pub const WORD_TERMINFO: &str = "terminfo";
@@ -1252,6 +1262,59 @@ pub static ROUTE: WordSpec = WordSpec {
     ],
 };
 
+/// `tervin agent`, whose dispatch lives in `agent_cli.rs` (#1034).
+pub static AGENT: WordSpec = WordSpec {
+    word: WORD_AGENT,
+    sentence: "start a Codex agent with Tervin closed, and see or stop the agents that are kept \
+               running; what one asks waits until Tervin is opened",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_AGENT_START,
+            flags: &[
+                FlagSpec {
+                    flag: PROFILE_FLAG,
+                    value: "<profile-id>",
+                    required: true,
+                    sentence: "the profile the agent runs under, which must be a Codex one that \
+                               is kept running when Tervin closes",
+                    grammar: "the id of a profile in agents.toml",
+                },
+                FlagSpec {
+                    flag: IN_FLAG,
+                    value: "<directory>",
+                    required: false,
+                    sentence: "the project it works on, the current directory without it",
+                    grammar:
+                        "a directory in a Git repository; the agent gets a worktree of its own",
+                },
+            ],
+            operands: &[OperandSpec {
+                value: "<prompt>",
+                required: true,
+            }],
+            sentence: "start an agent, print the id of its Thread and leave it running, for at \
+                       most 24 hours if Tervin is not opened; only where a rule you wrote with \
+                       match: control allows start-agent <profile-id>, and refused while Tervin \
+                       is open",
+        },
+        VerbSpec {
+            verb: VERB_AGENT_LIST,
+            flags: &[],
+            operands: &[],
+            sentence: "list the agents kept running, and where each stands",
+        },
+        VerbSpec {
+            verb: VERB_AGENT_STOP,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<thread-id>",
+                required: true,
+            }],
+            sentence: "end an agent that no open Tervin has, and leave its worktree",
+        },
+    ],
+};
+
 /// The folder each verb of [`EXTENSION`] is about.
 const FOLDER: &[OperandSpec] = &[OperandSpec {
     value: "<folder>",
@@ -1339,6 +1402,7 @@ pub static SURFACE: &[&WordSpec] = &[
     &MCP,
     &PREVIEW,
     &ROUTE,
+    &AGENT,
     &EXTENSION,
     &MAN,
     &TERMINFO,
@@ -2310,6 +2374,7 @@ mod tests {
                 WORD_MCP,
                 WORD_PREVIEW,
                 WORD_ROUTE,
+                WORD_AGENT,
                 WORD_EXTENSION,
                 WORD_MAN,
                 WORD_TERMINFO,

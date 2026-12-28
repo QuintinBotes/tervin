@@ -18,6 +18,7 @@ use std::fs::File;
 use std::io::{Read, Seek};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -88,7 +89,7 @@ enum At {
 }
 
 impl Record {
-    fn hold(&self) -> Hold {
+    pub(crate) fn hold(&self) -> Hold {
         Hold {
             tervin: self.tervin.clone(),
             client: self.client.clone(),
@@ -112,7 +113,7 @@ impl Record {
 
     /// Why this Tervin cannot reach the agent, or end it: its holder lets in the program at one
     /// path, where an update puts the new one.
-    fn elsewhere(&self) -> Option<String> {
+    pub(crate) fn elsewhere(&self) -> Option<String> {
         (self.client != this_program()).then(|| {
             format!(
                 "This agent is kept for the Tervin at {}. Open that one to go on with it or to \
@@ -127,6 +128,22 @@ impl Record {
             Now::Running => At::Held,
             Now::Unknown(why) => At::Unknown(why),
             Now::Gone => agent_at(&self.agent),
+        }
+    }
+
+    /// What is known of the agent once its holder is not there, in a few words.
+    pub(crate) fn without_a_holder(&self) -> String {
+        match agent_at(&self.agent) {
+            At::Gone => match &self.not_handed {
+                Some(why) => format!("not running. Tervin did not let it go on: {why}."),
+                None => {
+                    "not running, and nothing saw it end. Open Tervin to read what it did.".into()
+                }
+            },
+            At::Alone | At::Held => {
+                "running, and what held it is gone, so Tervin cannot reach or stop it.".into()
+            }
+            At::Unknown(why) => format!("unknown: {why}."),
         }
     }
 
@@ -187,7 +204,7 @@ type Found = (ThreadId, std::result::Result<Record, String>);
 
 /// Every record, by the Thread its file is named after: one that cannot be read still speaks for
 /// that Thread. `Err` where the folder cannot be read, which nothing may take for none.
-fn records() -> std::result::Result<Vec<Found>, String> {
+pub(crate) fn records() -> std::result::Result<Vec<Found>, String> {
     let listed = match std::fs::read_dir(dir()) {
         Ok(listed) => listed,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -268,6 +285,20 @@ pub struct Held {
     tervin: Mutex<PathBuf>,
     /// The Threads being taken back.
     taking: Mutex<HashSet<ThreadId>>,
+    /// Whether this process starts nothing it cannot leave running. See [`Self::only_kept`].
+    only_kept: AtomicBool,
+    /// This Tervin's share of [`open_lock`].
+    open: watch::Sender<Open>,
+}
+
+/// Where an open Tervin's share of the lock stands.
+enum Open {
+    /// Never asked for, as in a test.
+    No,
+    /// `tervin agent start` has it, for as long as it starts one.
+    Waits,
+    /// Kept until this process ends.
+    Yes(#[allow(dead_code, reason = "held, not read")] File),
 }
 
 struct Entry {
@@ -290,6 +321,8 @@ impl Default for Held {
             program: File::open(&program).map_err(|e| e.to_string()),
             tervin: Mutex::new(program),
             taking: Mutex::default(),
+            only_kept: AtomicBool::new(false),
+            open: watch::channel(Open::No).0,
         }
     }
 }
@@ -298,6 +331,16 @@ impl Held {
     /// Hold agents with another program than this one: a test's own binary is no holder.
     pub fn through(&self, tervin: PathBuf) {
         *self.tervin.lock() = tervin;
+    }
+
+    /// Refuse a launch whose agent cannot be left running, before it is told anything: this
+    /// process ends once it has launched one (#1034).
+    pub fn only_kept(&self) {
+        self.only_kept.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn is_only_kept(&self) -> bool {
+        self.only_kept.load(Ordering::SeqCst)
     }
 
     /// Be another build, for a test: this one has only its own.
@@ -348,6 +391,154 @@ impl Held {
     fn drop_entry(&self, thread: &ThreadId) {
         self.entries.lock().remove(thread);
     }
+}
+
+// ------------------------------------------------------------------ with Tervin closed
+
+/// The lock every open Tervin shares and `tervin agent start` takes alone (#1034): so the command
+/// never runs beside a window that would not hear of its agent, and one that opens meanwhile
+/// waits for it before it looks for agents. The kernel drops it with the process.
+fn open_lock() -> std::io::Result<File> {
+    tervin_core::paths::create_private_dir(&dir())?;
+    File::options()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(dir().join("open"))
+}
+
+/// Where the program of the Tervin last opened is written down.
+fn opened_program() -> PathBuf {
+    dir().join("program")
+}
+
+/// Say that this Tervin is open, until its process ends, and which program it is.
+pub fn opened(state: &Arc<AppState>) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let lock = open_lock()?;
+    tervin_core::paths::write_private(&opened_program(), this_program().as_os_str().as_bytes())?;
+    if lock.try_lock_shared().is_ok() {
+        state.held.open.send_replace(Open::Yes(lock));
+        return Ok(());
+    }
+    state.held.open.send_replace(Open::Waits);
+    let state = state.clone();
+    std::thread::Builder::new()
+        .name("tervin-open".into())
+        .spawn(move || match lock.lock_shared() {
+            Ok(()) => drop(state.held.open.send_replace(Open::Yes(lock))),
+            Err(e) => {
+                tracing::warn!("this Tervin could not say that it is open: {e}");
+                state.held.open.send_replace(Open::No);
+            }
+        })?;
+    Ok(())
+}
+
+/// How long a Tervin that opens waits for a `tervin agent start` under way, which is past what a
+/// launch and its hand-over may take. An agent started later than that is taken back at the next
+/// opening.
+const ONE_STARTS: Duration = Duration::from_secs(180);
+
+/// Make sure that no Tervin is open and that the one the person opens could take an agent back,
+/// for as long as what this returns is kept.
+pub fn closed() -> std::result::Result<File, String> {
+    let nothing = |why: String| format!("{why} Nothing was started.");
+    let unread =
+        |e: std::io::Error| nothing(format!("Tervin could not tell whether it is open: {e}."));
+    if !hold::SUPPORTED {
+        return Err(nothing(
+            "An agent can be kept running with Tervin closed on macOS alone.".into(),
+        ));
+    }
+    let lock = open_lock().map_err(unread)?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(nothing(
+                "Tervin is open, or another `tervin agent start` has not ended yet. With Tervin \
+                 open, start the agent there, or use `tervin ctl launch-task` for a Task on its \
+                 board."
+                    .into(),
+            ))
+        }
+        Err(std::fs::TryLockError::Error(e)) => return Err(unread(e)),
+    }
+    use std::os::unix::ffi::OsStringExt;
+    let program =
+        match std::fs::read(opened_program()) {
+            Ok(path) => PathBuf::from(std::ffi::OsString::from_vec(path)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(nothing(
+                "Open Tervin once first, so that it is known which Tervin takes the agent back."
+                    .into(),
+            )),
+            Err(e) => return Err(unread(e)),
+        };
+    // Its holder would let in this program alone.
+    if program != this_program() {
+        return Err(nothing(format!(
+            "This is not the Tervin you last opened, which could not take the agent back. Run \
+             {} instead.",
+            program.display()
+        )));
+    }
+    Ok(lock)
+}
+
+/// Why [`quit`] did not leave the agent of `thread` running, as its record has it.
+pub fn not_left(thread: &ThreadId) -> String {
+    let record = read(thread).ok().flatten();
+    let why = (record.as_ref().and_then(|r| r.not_handed.clone()))
+        .map(|why| format!(": {why}"))
+        .unwrap_or_default();
+    match record.is_none_or(|r| r.ended) {
+        true => {
+            format!("The agent was started and could not be left running, so it was ended{why}.")
+        }
+        false => format!(
+            "The agent was started and could not be left running{why}. Tervin did not see it end: \
+             look at `tervin agent list`."
+        ),
+    }
+}
+
+/// That the agent of `thread`, just let go, is there and nobody's.
+pub async fn goes_on(thread: &ThreadId) -> std::result::Result<(), String> {
+    let unsure = |why: String| {
+        format!(
+            "The agent {thread} was started, and Tervin could not tell whether it goes on: {why}. \
+             Look at `tervin agent list`."
+        )
+    };
+    let record = read(thread).map_err(unsure)?;
+    let record = record.ok_or_else(|| unsure("it has no record".into()))?;
+    match hold::look(&record.hold()).await {
+        Ok((_, now)) if now.ended.is_some() => Err(format!(
+            "The agent {thread} ended as soon as it was left alone. Open Tervin to read what it \
+             said."
+        )),
+        Ok((_, now)) if now.owned_by.is_some() => Err(unsure("something else has it".into())),
+        Ok(_) => Ok(()),
+        Err(why) => Err(unsure(why)),
+    }
+}
+
+/// Stop a held agent from a command line, as [`stop`] does from a window: where its worktree is
+/// left. `named` is what a person typed, so it is only ever compared.
+pub async fn stop_closed(named: &str) -> std::result::Result<PathBuf, String> {
+    let (_, record) = (records()?.into_iter())
+        .find(|(id, _)| id.as_str() == named)
+        .ok_or_else(|| {
+            format!("No agent is kept running as `{named}`. `tervin agent list` names them.")
+        })?;
+    let record = record.map_err(|why| unreadable(&why, "it is not stopped"))?;
+    match record.at() {
+        At::Held => end(&record).await?,
+        At::Gone => {}
+        at => return Err(told_lost(&record, &at).said),
+    }
+    remove(&record.thread_id)?;
+    Ok(record.worktree)
 }
 
 // ------------------------------------------------------------------ what may be held
@@ -875,6 +1066,11 @@ pub async fn take_back<F>(
 where
     F: std::future::Future<Output = Result<()>> + Send,
 {
+    let mut open = state.held.open.subscribe();
+    let settled = open.wait_for(|open| !matches!(open, Open::Waits));
+    if tokio::time::timeout(ONE_STARTS, settled).await.is_err() {
+        tracing::warn!("an agent is still being started from a command line");
+    }
     let records =
         blocking(|| records().map_err(|why| CommandError::new("holds_unreadable", why))).await?;
     let mut going = tokio::task::JoinSet::new();
@@ -1206,21 +1402,7 @@ pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
             ))
         }
         At::Held if state.held.has(thread) => return Ok(()),
-        At::Held => {
-            if let Some(why) = record.elsewhere() {
-                return Err(refused(why));
-            }
-            let ended = hold::stop_unowned(&record.hold())
-                .await
-                .map_err(|why| refused(format!("This agent was not stopped: {why}.")))?;
-            if ended.left {
-                return Err(refused(format!(
-                    "The agent ended, and something it started (process group {}) is still \
-                     running or could not be checked. Its worktree is kept.",
-                    record.agent.pid
-                )));
-            }
-        }
+        At::Held => end(&record).await.map_err(refused)?,
         At::Gone => {
             // Nothing is left to end, and its session here would answer that it lost it.
             state.threads.write().remove(thread);
@@ -1230,6 +1412,24 @@ pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
     state.held.drop_entry(thread);
     let id = thread.clone();
     blocking(move || remove(&id).map_err(|e| CommandError::new("thread_stop", e))).await
+}
+
+/// End the agent of `record`, which no Tervin has open: its holder refuses one that has.
+async fn end(record: &Record) -> std::result::Result<(), String> {
+    if let Some(why) = record.elsewhere() {
+        return Err(why);
+    }
+    let ended = hold::stop_unowned(&record.hold())
+        .await
+        .map_err(|why| format!("This agent was not stopped: {why}."))?;
+    match ended.left {
+        true => Err(format!(
+            "The agent ended, and something it started (process group {}) is still running or \
+             could not be checked. Its worktree is kept.",
+            record.agent.pid
+        )),
+        false => Ok(()),
+    }
 }
 
 #[cfg(test)]

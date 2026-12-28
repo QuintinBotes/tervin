@@ -9226,6 +9226,10 @@ pub async fn start_thread_agent(
         refused => refused,
     };
     let kept = crate::holds::wanted(state, profile, runtime, request, &placement, &thread_id);
+    let may = match (&kept, may) {
+        (Err(why), Ok(())) if state.held.is_only_kept() => Err(not_kept(why.as_deref())),
+        (_, may) => may,
+    };
     // Sent once what holds the agent is written down: one nobody could find again must not have
     // been told to do anything.
     let mut first = None;
@@ -9263,6 +9267,10 @@ pub async fn start_thread_agent(
         (Ok((launched, _)), Some(hold), Some((prompt, attachments)), Some(worktree)) => {
             let begun = begin_held(state, profile, worktree, &thread_id, &launched, hold);
             match begun.await {
+                Ok(Some(why)) if state.held.is_only_kept() => {
+                    let why = not_kept(Some(&why));
+                    Err(end_unsent(state, &thread_id, &launched, why).await)
+                }
                 Ok(why) => {
                     attachment_notices.extend(why);
                     send_first(state, &thread_id, launched, prompt, attachments)
@@ -9352,6 +9360,14 @@ async fn begin_held(
                 format!("This agent was to be kept running when Tervin closes, and {why}. It was not started."),
             )
         })
+}
+
+/// The refusal of a launch with no window whose agent would end with it (#1034).
+fn not_kept(why: Option<&str>) -> CommandError {
+    CommandError::new(
+        "not_kept",
+        why.unwrap_or("This agent cannot be left running."),
+    )
 }
 
 /// Give a held agent the prompt it was started for.

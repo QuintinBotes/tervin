@@ -2043,6 +2043,10 @@ process of Tervin's own then holds the agent's pipes while no window is open.
   refused. The window knows the process by the id and start time in the record, because an update takes its file away:
   a program that can write your data folder could name a process of its own there and show you an agent that is not
   yours. It could write the history itself, too.
+- **One can also be started with Tervin closed**, with `tervin agent start` (#1034), and any program that runs as you can type
+  that. It starts only where a rule you wrote allows `start-agent <profile-id>` in that project, and is recorded in the
+  audit log first, without the prompt. The log cannot say which program asked. The rule covers any prompt. `tervin agent list`
+  shows such an agent and `tervin agent stop` ends it.
 - **On disk** are a socket, an empty lock file and a record, readable by you alone. The record has process
   ids with start times, paths, the Thread's and Codex's ids and how it was launched, and no prompt,
   output, environment or secret. What the agent printed meanwhile is in the process's memory, and can

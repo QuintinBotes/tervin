@@ -201,6 +201,35 @@ impl Store {
         })
     }
 
+    /// The database as the app left it, for a command that runs beside the app or without it
+    /// (#1034). Creates no file, migrates nothing and leaves the journal mode alone: a database
+    /// that is not there or is an older one's is refused, for the app to make and upgrade.
+    pub fn open_current(path: &Path) -> Result<Self> {
+        // For the reason `open` gives.
+        Self::refuse_if_newer(path)?;
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        Self::refuse_a_future_schema(&conn, Some(path))
+            .map_err(|err| Self::busy_by_name(err, Some(path)))?;
+        let found = Self::schema_version(&conn)?;
+        if found < SCHEMA_VERSION {
+            return Err(StoreError::Invalid(format!(
+                "This workspace database records schema version {found} and this build reads \
+                 version {SCHEMA_VERSION}. Open Tervin once to bring it to this version."
+            )));
+        }
+        Self::configure_connection(&conn)?;
+        Ok(Self {
+            conn: parking_lot::Mutex::new(conn),
+            forgotten: Default::default(),
+            unstored: Default::default(),
+        })
+    }
+
     /// An ephemeral database, used by tests.
     pub fn open_in_memory() -> Result<Self> {
         let mut conn = Connection::open_in_memory()?;
@@ -333,6 +362,10 @@ impl Store {
                 "SQLite declined WAL, so reads and writes of this database wait for each other"
             );
         }
+        Self::configure_connection(conn)
+    }
+
+    fn configure_connection(conn: &Connection) -> Result<()> {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         // Also how long `migrate` waits for its write lock when another connection holds
@@ -8422,6 +8455,23 @@ mod migration_tests {
             old, fresh,
             "an adopted database is not the shape a fresh one is"
         );
+    }
+
+    #[test]
+    fn a_command_beside_the_app_neither_makes_nor_migrates_a_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        assert!(Store::open_current(&path).is_err());
+        assert!(!path.exists(), "the command made a database");
+
+        drop(Store::open(&path).unwrap());
+        assert!(Store::open_current(&path).is_ok());
+        for found in [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1] {
+            stamp(&path, found);
+            assert!(Store::open_current(&path).is_err(), "{found} was opened");
+            let conn = Connection::open(&path).unwrap();
+            assert_eq!(Store::schema_version(&conn).unwrap(), found);
+        }
     }
 
     #[test]

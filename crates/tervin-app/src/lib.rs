@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod agent_cli;
 pub mod agent_pause;
 pub mod argument_choices;
 pub mod assistant;
@@ -1213,6 +1214,11 @@ pub fn run() -> anyhow::Result<()> {
     }
     if let Some(notice) = crash_notice {
         state.notice(notice);
+    }
+
+    // Before the window asks for the agents left running: one being started is waited for.
+    if let Err(e) = holds::opened(&state) {
+        tracing::warn!("this Tervin could not say that it is open: {e}");
     }
 
     // Before any launch can be asked for: a question filed late is one a launch did not see.

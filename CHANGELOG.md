@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Start a Codex agent with Tervin closed
+
+- `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it
+  running. When you open Tervin it is there, and what it asked waits for you. `tervin agent list` and `tervin agent stop` see and end it (#1034).
+- It needs a profile with "Keep running when Tervin closes" on, and a rule you wrote that allows it. If nobody opens Tervin, the agent is
+  ended after 24 hours. Other agents are refused, because nothing can keep them running.
+
 ### Agents that write to each other, and one assistant over all
 
 - An agent can leave a message for another with `tervin ctl message-agent`. It waits above that agent's message box and says

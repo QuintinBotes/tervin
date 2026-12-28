@@ -3477,7 +3477,7 @@ const AGENT_CLIS: [&str; 9] = [
 
 /// Whether `seg` may start an agent (#274). Any use of an agent's CLI may, with a prompt or
 /// without: what each takes as a prompt is its own grammar, and reading it failed three reviews.
-/// `--version` and `--help` alone do not, and nor does `tervin route preview`. A form left out of
+/// `--version` and `--help` alone do not, and nor do `tervin route preview` and `tervin agent list`. A form left out of
 /// those costs one question, and a wrong one lets an agent start unasked.
 fn may_start_an_agent(seg: &Segment) -> bool {
     let args: Vec<&str> = seg.args.iter().map(String::as_str).collect();
@@ -3487,9 +3487,14 @@ fn may_start_an_agent(seg: &Segment) -> bool {
     // leaves a here-document's.
     match seg.name.split(['<', '>']).next() {
         Some("tervin") => match args.as_slice() {
-            ["route", "preview", ..] => !as_written,
-            // A word the shell or `xargs` supplies may be `route`.
-            [word, ..] if *word == "route" || word.contains(['$', '{', '*', '?', '[']) => true,
+            ["route", "preview", ..] | ["agent", "list"] => !as_written,
+            // A word the shell or `xargs` supplies may be either.
+            [word, ..]
+                if matches!(*word, "route" | "agent")
+                    || word.contains(['$', '{', '*', '?', '[']) =>
+            {
+                true
+            }
             _ => seg.continues_from_input,
         },
         Some(cli) if AGENT_CLIS.contains(&cli) => {
@@ -6893,6 +6898,9 @@ mod tests {
             "tervin route run 'fix the login bug'",
             "tervin route run --agent codex 'fix it'",
             "tervin route",
+            "tervin agent start --profile codex 'fix it'",
+            "tervin agent",
+            "ls | xargs tervin agent list",
             "verb=route; tervin $verb run x",
             "tervin {route,run,x}",
             "tervin rout[e] run x",
@@ -6965,6 +6973,7 @@ mod tests {
             "opencode --version",
             "tervin route preview 'fix the login bug'",
             "tervin route preview TERV-1",
+            "tervin agent list",
             "tervin workspaces",
             "tervin",
             "which claude",

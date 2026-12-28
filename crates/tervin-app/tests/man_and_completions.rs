@@ -323,6 +323,19 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             ),
         }
     }
+    for verb in cli::AGENT.verbs {
+        // Refused by the words alone, or an answer about a home that keeps none: nothing starts.
+        let (code, said) = match verb.verb {
+            "start" => (cli::EXIT_USAGE, "no prompt"),
+            "stop" => (cli::EXIT_USAGE, "no Thread to stop"),
+            "list" => (cli::EXIT_OK, "No agent is kept running."),
+            added => panic!("`agent {added}` is in the table and this test has no probe for it"),
+        };
+        let ran = run(home.path(), &["agent", verb.verb]);
+        assert_eq!(ran.code, Some(code), "{}", ran.stderr);
+        let all = ran.stdout + &ran.stderr;
+        assert!(all.contains(said), "{all}");
+    }
     for verb in cli::EXTENSION.verbs {
         // With no folder named, nothing is read or written.
         let ran = run(home.path(), &["extension", verb.verb]);
