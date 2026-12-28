@@ -7005,6 +7005,260 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.connections": "Tilkoblinger",
   "keymap.newThread": "Ny Thread",
   "keymap.switchAgentProfile": "Bytt agentprofil",
+  "keymap.interruptTheCurrentTurn": "Avbryt den pågående runden",
+  "keymap.denyThisPanesRequest": "Avslå forespørselen fra dette panelet",
+  "keymap.interruptFromComposer": "Avbryt fra meldingsfeltet",
+  "keymap.cycleAgentMode": "Bytt agentmodus",
+  "keymap.sendToAgent": "Send til agenten",
+  "keymap.routeToAgentOrTerminal": "Send til agent eller terminal",
+  "keymap.selectAll": "Marker alt",
+  "keymap.clearTerminal": "Tøm terminalen",
+  "keymap.copyWithLinesJoined": "Kopier med linjene slått sammen",
+  "keymap.showACoveredValue": "Vis en skjult verdi",
+  "keymap.toggleMouseReporting": "Slå av eller på muserapportering",
+  "keymap.increaseFontSize": "Større skrift",
+  "keymap.decreaseFontSize": "Mindre skrift",
+  "keymap.resetFontSize": "Tilbakestill skriftstørrelsen",
+  "keymap.completeThisCommand": "Fullfør denne kommandoen",
+  "keymap.broadcastInputToThisTab": "Kringkast inndata til denne fanen",
+  "keymap.viModeScrollback": "Vi-modus for scrollback",
+  "keymap.hintLinksPathsAndHashes": "Hint til lenker, stier og hasher",
+  "keymap.takeSuggestedWord": "Ta foreslått ord",
+  "keymap.ignoreThisSuggestion": "Ignorer dette forslaget",
+  "keymap.previousBlock": "Forrige Block",
+  "keymap.nextBlock": "Neste Block",
+  "keymap.previousBookmark": "Forrige bokmerke",
+  "keymap.nextBookmark": "Neste bokmerke",
+  "keymap.aSpaceAtEitherEnd":
+    "Et mellomrom i en av endene ville vært usynlig i etiketten til bindingen. Skriv \\x20 der et mellomrom i enden er ment, så raden viser hva den sender.",
+  "keymap.xNeedsTwoHexDigits": "\\x trenger to hex-sifre, som i \\x1b.",
+  "keymap.xIsPastTheOne":
+    "\\x{hex} er utenfor én byte-området denne escapen dekker (00–7F). For et kodepunkt over det skriver du \\uXXXX, eller selve tegnet.",
+  "keymap.uNeedsFourHexDigits": "\\u trenger fire hex-sifre, som i \\u00e9.",
+  "keymap.uIsHalfOfA":
+    "\\u{hex} er halvparten av et surrogatpar, som ingen UTF-8-bytesekvens kan bære alene. Skriv selve tegnet.",
+  "keymap.theTextEndsInA": "Teksten ender med en enslig omvendt skråstrek. Skriv \\\\ for en bokstavelig.",
+  "keymap.isNotAnEscapeThis":
+    "\\{next} er ikke en escape dette feltet leser. Hele listen: \\\\, \\r, \\n, \\t, \\xHH og \\uXXXX.",
+  "keymap.goToATabBy": "Gå til en fane etter plasseringen",
+  "keymap.goToTab": "Gå til fane {arg}",
+  "keymap.sendTextToThePane": "Send tekst til panelet",
+  "keymap.theTextAsItWill":
+    "Teksten slik den blir sendt, hver byte synlig: bokstavelige tegn pluss \\\\, \\r, \\n, \\t, \\xHH (00-7F) og \\uXXXX. Ingenting legges til, så en binding som skal trykke Return, ender på \\r.",
+  "keymap.then": "så {label}",
+  "keymap.movesToTheStartOf": "går til starten av linjen",
+  "keymap.interruptsTheRunningCommand": "avbryter kommandoen som kjører",
+  "keymap.signalsEndOfFile": "signaliserer slutt på filen",
+  "keymap.movesToTheEndOf": "går til slutten av linjen",
+  "keymap.killsToTheEndOf": "sletter til slutten av linjen",
+  "keymap.searchesHistoryBackwards": "søker bakover i historikken",
+  "keymap.killsTheLine": "sletter linjen",
+  "keymap.deletesTheWordBeforeThe": "sletter ordet foran markøren",
+  "keymap.suspendsTheRunningCommand": "stanser kommandoen som kjører midlertidig",
+  "keymap.anOverlayIsAField": "et overlegg er et felt med en liste under",
+  "keymap.theComposerIsABox": "meldingsfeltet er en boks du skriver en prompt i",
+  "keymap.aChordWithNoModifier":
+    "En tastekombinasjon uten modifikator er vanlig skriving, og {field}: tasten ville svart på denne handlingen i stedet for å nå feltet. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} En binding her ville tatt den fra terminalen. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "En tastekombinasjon uten modifikator er vanlig skriving, og terminalen ville aldri mottatt tasten. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Ctrl-{chord} {taken} ved en shell-prompt. Binder du den her, tar du det fra terminalen.",
+  "keymap.isNotAValidChord":
+    "«{keys}» er ikke en gyldig tastekombinasjon eller sekvens av tastekombinasjoner.",
+  "layouts.theTerminalProfileIsNo":
+    "Terminalprofilen {profileId} finnes ikke lenger i terminals.toml, så {titles} i «{name}» åpnes uten temaet og skriften dens. Det de kjører, påvirkes ikke: kommandoen, mappen og miljøet ble lagret sammen med konfigurasjonen.",
+  "layouts.and": "{quoted} og {quoted2}",
+  "layouts.aControlCharacterWhichA": "et kontrolltegn, som en linjeredigerer leser som en tast",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "et toveis formateringstegn, som endrer rekkefølgen kommandoen tegnes i",
+  "layouts.aLineOrParagraphSeparator":
+    "et linje- eller avsnittsskilletegn, som en visning kan tegne som et linjeslutt",
+  "layouts.aLoneSurrogateHalfOf": "en enslig surrogat, et halvt tegn, som ville blitt skrevet som U+FFFD",
+  "layouts.notTypedItHoldsThe": "Ikke skrevet: den inneholder {named}. Panelet åpnes uten at noe er skrevet.",
+  "layouts.tab": "Fane {index},",
+  "layouts.theRepositoryRoot": "roten av repoet",
+  "layouts.thisLayoutIsNotValid": "Dette oppsettet er ikke gyldig JSON, så ingenting i det åpnes.",
+  "layouts.thisLayoutDoesNotName":
+    "Dette oppsettet navngir ikke en oppsettsversjon denne utgaven leser, så ingenting i det åpnes.",
+  "layouts.thisLayoutsSoNothingIn": "Dette oppsettet sin {problem}, så ingenting i det åpnes.",
+  "layouts.thisLayoutHasNoList": "Dette oppsettet har ingen liste over paneler, så ingenting i det åpnes.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Dette oppsettet definerer mer enn {mAXCOMMITTEDPANES} paneler ({n}), så ingenting i det åpnes: gjennomgangen lister hvert panel, og en så lang liste er det ingen som leser.",
+  "layouts.paneOfThisLayoutHas": "Panel {index} i dette oppsettet har ingen id, så ingenting i det åpnes.",
+  "layouts.thisLayoutDefinesThePane": "Dette oppsettet definerer panelet",
+  "layouts.moreThanOnceSoNothing":
+    "mer enn én gang, så ingenting i det åpnes: gjennomgangen kunne ikke si hvilken definisjon som ville blitt brukt.",
+  "layouts.thisLayoutHasNoList2": "Dette oppsettet har ingen liste over faner, så ingenting i det åpnes.",
+  "layouts.tabOfThisLayoutHas":
+    "Fane {index} i dette oppsettet har ikke noe tre som kan tolkes, så ingenting i det åpnes.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Trærne i dette oppsettet har mer enn {mAXCOMMITTEDNODES} noder, så ingenting i det åpnes.",
+  "layouts.tabSTreeIsNested":
+    "Treet i fane {index} er nøstet mer enn {mAXCOMMITTEDDEPTH} nivåer dypt, så ingenting i dette oppsettet åpnes.",
+  "layouts.thisTabHoldsNoOther": "Denne fanen har ikke noe annet panel, så den åpnes ikke.",
+  "layouts.names": "navngir",
+  "layouts.andAnother": "; og",
+  "layouts.which": ", som",
+  "layouts.holds": "inneholder",
+  "layouts.aPaneOpensInOne": ". Et panel åpnes bare i én fane, så det åpnes der.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", som dette oppsettet ikke definerer, så den delen av treet utelates.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "inneholder ikke noe panel, så den åpnes ikke.",
+  "layouts.opensInAnotherWindowNumber": "åpnes i et annet vindu, nummer {number} i dette oppsettet.",
+  "layouts.putsPanesBehindOneAnother":
+    "legger paneler bak hverandre i én deling, så ikke alle panelene som er listet her, vises når den åpnes.",
+  "layouts.hasASplitWhoseWritten":
+    "har en deling der de skrevne andelene ikke er ett positivt tall for hver del den har, så den delingen legges ut i like store andeler.",
+  "layouts.hasATitleHoldingA":
+    "har en tittel med et kodepunkt som tegnes som en escape her, så den åpnes med tittelen Shell.",
+  "layouts.thePane": "Panelet",
+  "layouts.isDefinedAndNoTab": "er definert, og ingen fane navngir det, så det åpnes ikke.",
+  "layouts.andItsCommandIsTyped": ", og kommandoen skrives der.",
+  "layouts.climbsOutOfTheRepository": "klatrer ut av repoet, så dette panelet åpnes i {place},",
+  "layouts.thisPaneOpensAt": "Dette panelet åpnes i {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Navnet eller tittelen inneholder et kodepunkt som tegnes som en escape her, så det åpnes med navnet Shell, i stedet for å bære det med inn i hodet sitt og faneraden.",
+  "layouts.noTabInThisLayout": "Ingen fane i dette oppsettet har et panel som kan åpnes, så ingenting åpnes.",
+  "linediff.theseTwoDifferOverLines":
+    "Disse to er ulike over {n} linjer på den ene siden og {n2} på den andre, noe som er mer enn Tervin stiller opp. Begge versjonene står nedenfor, uten justering. Ingenting er skrevet noen av stedene.",
+  "links.open": "Åpne {what}",
+  "links.composeTo": "Skriv til {what}",
+  "links.openAtLine": "Åpne {what} ved linje {what2}",
+  "links.openAt": "Åpne {what} ved {what2}:{what3}",
+  "links.openAtLine2": "Åpne {path} ved linje {what}",
+  "links.openHttpLocalhost": "Åpne http://localhost:{port}",
+  "links.searchFor": "Søk etter {what}",
+  "links.openIssue": "Åpne sak {what}",
+  "links.showCommit": "Vis commit {text}",
+  "links.commitHash": "commit-hash",
+  "links.emailAddress": "e-postadresse",
+  "links.issueReference": "saksreferanse",
+  "links.stackFrame": "stackramme",
+  "links.thisPasteContainsLinesWithout":
+    "Denne innlimingen har {lines} linjer. Uten bracketed paste kjører shellet hver linje etter hvert som den kommer.",
+  "links.thisPasteIsCharacters": "Denne innlimingen er på {length} tegn.",
+  "markdown.thisLinkHasNoDestination": "Denne lenken har ikke noe mål.",
+  "markdown.thisLinksDestinationContainsControl": "Målet til denne lenken inneholder kontrolltegn.",
+  "markdown.thisLinkStartsWithAnd": "Denne lenken begynner med // og navngir en vert i stedet for en sti.",
+  "markdown.isNotASchemeTervin": "{name}: er ikke et skjema Tervin åpner.",
+  "overlap.youInYourProjectDirectory": "du, i prosjektmappen din",
+  "overlap.anAgent": "en agent",
+  "overlap.on": "{by} på {taskKey}",
+  "overlap.yourProjectDirectory": "Prosjektmappen din",
+  "overlap.anAgentsCopy": "En agents kopi",
+  "overlap.on2": "{who} på {runtimeName}",
+  "overlap.yourProjectDirectory2": "prosjektmappen din",
+  "overlap.theCopyOfTheRepo": "kopien av repoet {checkout} jobber i",
+  "overlap.filesAlsoChangedBy": "{n, plural, one {# fil} other {# filer}} er også endret av {who}",
+  "panes.sideBySide": "side om side",
+  "panes.stacked": "stablet",
+  "panes.grid": "rutenett",
+  "panes.columnsThatScroll": "kolonner som ruller",
+  "panes.mainAndStack": "hoved og stabel",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin startet denne Threaden i {path}, og runtimen rapporterer at den jobber i {reportedCwd} i stedet.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "De er uenige, så Tervin sier ikke hvilke filer redigeringene havner i.",
+  "placement.notWhereItStarted": "ikke der den startet",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Redigerer prosjektmappen direkte. En annen Thread som redigerer de samme filene, vil komme i konflikt.",
+  "placement.sharedTree": "delt tre",
+  "placement.tervinCutThisThreadA":
+    "Tervin laget et worktree til denne Threaden på {branch}, og runtimen rapporterer at den jobber i {reportedCwd} i stedet.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "De er uenige, så Tervin hevder ikke at redigeringene i denne Threaden er adskilt fra ditt eget tre.",
+  "placement.notInItsWorktree": "ikke i worktreet sitt",
+  "placement.workingInItsOwnWorktree":
+    "Jobber i sitt eget worktree på {branch}. Endringer som ikke er committet, beholdes når denne Threaden stopper.",
+  "placement.itWasCheckedOutAt": "Den ble sjekket ut ved HEAD, så arbeid du ikke har committet, er ikke med.",
+  "renderer.rendererPinnedToInSettings": "Rendereren er låst til {forced} i innstillingene.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Forrige kjøring sluttet å svare mens {attempted}-rendereren var i bruk, så Tervin har byttet til {next}. Innstillinger → Utseende kan låse en renderer.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice ble stoppet etter {stoppedAfterSecs} s; om den endret lageret sitt, er ikke kjent.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice ble avsluttet av et signal.",
+  "reviewvoice.reviewVoiceExited": "review-voice avsluttet med {exit}.",
+  "runrecord.neverRunFromTervin": "Aldri kjørt fra Tervin",
+  "runrecord.atStepOf": "ved steg {what} av {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Avvist før noe ble sendt inn",
+  "runrecord.failedExit": "Mislyktes{where}, sluttkode {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Sluttet å vente{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Avvist{where}: flere kommandolinjer",
+  "runrecord.paneStoppedReporting": "Panelet sluttet å rapportere{where} · {took}",
+  "scrollback.scrollbackViMode": "Vi-modus for scrollback",
+  "scrollback.lineOf": "linje {line} av {total}",
+  "scrollback.selectingLines": "markerer linjer",
+  "scrollback.pending": "venter: {pending}",
+  "session.tabsSplitsEachPanesDirectory":
+    "Faner, delinger, mappen til hvert panel og de nyeste utdataene kommer tilbake ved oppstart.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Nyere utdata lagres ukryptert, hvert 30. sekund mens et panel skriver ut, i den samme lokale databasen som Blocks, og utløper etter samme oppbevaringsperiode. Slår du dette av, slettes det, og det sies om det lyktes.",
+  "session.aPaneWhoseSessionThe":
+    "Et panel der daemonen fortsatt holder økten, kommer tilbake mens det kjører, under en linje som sier at økten ovenfor er aktiv; et panel den ikke kan gi tilbake, starter et nytt shell under de gamle utdataene, under linjen som sier at ingenting ovenfor kjører. Hvert panel sier hvilket av de to det er.",
+  "session.theProcessesDoNotThey":
+    "Prosessene gjør ikke det; de ble avsluttet sammen med appen, så hvert panel starter et nytt shell under de gamle utdataene, og sier det.",
+  "severity.refused": "Avvist",
+  "severity.error": "Feil",
+  "severity.warning": "Advarsel",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin sa ikke hvilken mappe dette steget ble avgjort for. Start den på nytt.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Det # steget etter ble} other {De # stegene etter ble}} ikke sendt inn.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {# steg} other {# steg}} kjørte, og hvert av dem lyktes.",
+  "steprunner.wasNotStarted": "{name} ble ikke startet. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} stoppet før {where}: {reason} Ingenting ble sendt inn for det.{rest}",
+  "steprunner.stoppedAt": "{name} stoppet ved {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} sluttet å vente ved {where}: ingen Block for det kom innen {n, plural, one {# minutt} other {# minutter}}. Det kan fortsatt kjøre i panelet. Ingenting ble drept, og ingenting mer ble sendt inn.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} stoppet ved {where}: `{command}` ble ferdig i dette panelet, og kjøringen sendte den ikke inn, så det panelet gjør, er ikke lenger denne sekvensen.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} stoppet før {where}: det er {n, plural, one {# kommandolinje} other {# kommandolinjer}}, og programmet i dette panelet har ikke slått på bracketed paste, så de ville kommet frem som {n, plural, one {# egen kommando} other {# egne kommandoer}} og ikke som ett steg. Ingenting ble sendt inn for det.{rest}",
+  "steprunner.stoppedAt2": "{name} stoppet ved {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} ble avbrutt ved {where}. Ingenting etter det ble sendt inn; det som allerede kjører i panelet, kjører fortsatt.{rest}",
+  "steprunner.exit": "{status} · sluttkode {exitCode}",
+  "steprunner.beingChecked": "kontrolleres",
+  "steprunner.waitingForPermission": "venter på tillatelse",
+  "steprunner.waitingItsTurn": "venter på tur",
+  "steprunner.notSubmitted": "ikke sendt inn",
+  "steprunner.theSequence": "sekvensen",
+  "steprunner.stepOf": "steg {what} av {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "venter på tillatelse for",
+  "steprunner.finishedAt": "ferdig ved",
+  "steprunner.itFailed": "det mislyktes.",
+  "steprunner.itExited": "det avsluttet med {exitCode}.",
+  "steprunner.itWasInterrupted": "det ble avbrutt.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin kunne ikke avgjøre om det lyktes, så sekvensen stoppet der.",
+  "steprunner.thisPaneHasNoShell":
+    "Dette panelet har ikke noe shell som kjører, så det er ingenting å sende en sekvens til.",
+  "steprunner.aSequenceStopsOnThe":
+    "En sekvens stopper ved det første steget som ikke lykkes, og dette panelet kan ikke rapportere hva et steg gjorde. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} inneholder kontrolltegnet {control}, som en terminal handler på som en tast i stedet for å skrive som tekst, så det ville ikke kommet frem som den ene kommandoen som er listet.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} inneholder {unseen}, som ikke tegnes som seg selv der steget er listet, så det som kjørte, ville ikke vært linjen som vises.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} er {n, plural, one {# kommandolinje} other {# kommandolinjer}}, og Tervin sender inn et steg som én linje: linjeskiftene ville enten vært hver sin Return, eller blitt lest som taster av en redigerer Tervin ikke kan se. Kjør det for hånd, eller del det opp i steg.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} er tom, så Return-tasten ville kjørt det som står skrevet ved prompten.",
+  "steprunner.thisSequenceHasNoSteps": "Denne sekvensen har ingen steg.",
+  "steprunner.stepOf2": "Steg {what} av {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin har ikke lenger noen måte å skrive til dette panelet på.",
+  "steprunner.theSequenceEndedBeforeThis": "Sekvensen «{name}» tok slutt før dette ble besvart.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules kunne ikke spørres om dette steget: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Forespørselen om tillatelse ble avslått.",
+  "steprunner.thisStepWasEditedTimes":
+    "Dette steget ble redigert {mAXEDITSPERSTEP} ganger uten å bli godkjent.",
+  "steprunner.theEditedCommand": "Den redigerte kommandoen",
+  "steprunner.thePermissionRequestCameBack":
+    "Forespørselen om tillatelse kom tilbake som «{result}», som ikke er et svar denne utgaven kan handle på.",
+  "store.terminalFirst": "Terminalen først",
+  "store.terminalInspectorClosed": "Terminal, inspektøren lukket",
 };
 
 export const READ: LanguageFile["READ"] = {};
