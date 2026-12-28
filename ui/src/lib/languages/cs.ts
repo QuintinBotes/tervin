@@ -6099,6 +6099,394 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.loadedFromNothingIsSaved":
     "{read}Načteno: {editing} z {picked}{editing2}. Nic se neuloží, dokud to neuložíte.",
   "themeEditor.editing": "Úprava: {name}",
+  "themeEditor.newPaletteFrom": "Nová paleta z {name}",
+  "themeEditor.cancel": "Zrušit",
+  "themeEditor.saveChanges": "Uložit změny",
+  "themeEditor.saveAndApply": "Uložit a použít",
+  "themeEditor.name": "Název",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Určeno pro",
+  "themeEditor.aDarkBackground": "Tmavé pozadí",
+  "themeEditor.aLightBackground": "Světlé pozadí",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Říká, proti čemu byly tyto odstíny vybrány. Paleta určená pro světlou stránku se na tmavém terminálu čte špatně.",
+  "themeEditor.note": "Poznámka",
+  "themeEditor.oneLineOnWhatThis": "Jeden řádek o tom, k čemu tato paleta je. Zobrazuje se ve výběru.",
+  "themeEditor.exportToAFile": "Exportovat do souboru",
+  "themeEditor.importFromAFile": "Importovat ze souboru…",
+  "themeEditor.deleteConfirm": "Smazat {name} · potvrdit",
+  "themeEditor.keepIt": "Ponechat",
+  "themeEditor.deletePalette": "Smazat paletu",
+  "themeEditor.previewTerminal": "Náhled · terminál {name}",
+  "themeEditor.oneColourIsNotA":
+    "Jedna barva ještě není hexadecimální hodnota, takže toto je poslední celá paleta.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Kontrast nelze změřit, dokud každá barva není hexadecimální hodnota.",
+  "themeEditor.whatTheWellIsRead": "přes co se čte panel, kde WCAG AA je {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "vlastní výstup programu, nečitelný pod {aaLarge}:1",
+  "themeEditor.contrast": "Kontrast",
+  "themeEditor.aWarningNotABlock": "Upozornění, ne blokování: paleta se uloží tak jako tak.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi černá je přesně pozadí panelu, takže program, který jí vyplní blok, nenakreslí nic",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · měřeno na terminálu {name2}, který právě platí",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "sloty palety na terminálu {name}: {n} · nejslabší {name2} s {ratio} · pod WCAG AA: {n2}, což je u jasných a tlumených slotů běžné",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi černá · {ratio} · výplň, ne barva textu, takže se měří a výše se nepočítá",
+  "themeEditor.swatch": "vzorek: {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Není otevřený žádný Thread. Popište úkol v poli zprávy níže a odešlete ho pomocí",
+  "threadPanel.theSendButton": "tlačítka Odeslat",
+  "threadPanel.nothingHasHappenedOnThis": "V tomto Threadu se zatím nic nestalo.",
+  "threadPanel.typesThisAtTheFocused":
+    "Napíše to do výzvy panelu s fokusem. Return se s tím neposílá; platí klávesové zkratky vašeho shellu.",
+  "threadPanel.plan": "Plán",
+  "threadPanel.resume": "Obnovit",
+  "threadPanel.tools": "Nástroje",
+  "threadPanel.edits": "Úpravy",
+  "threadPanel.gate": "Brána",
+  "threadPanel.cost": "Cena",
+  "threadRecord.inProgress": "probíhá",
+  "threadRecord.toDo": "k udělání",
+  "tmuxSessions.detach": "Odpojit",
+  "tmuxSessions.cancel": "Zrušit",
+  "tmuxSessions.attachAsTabs": "Připojit jako karty",
+  "triggers.newTrigger": "Nový spouštěč",
+  "triggers.yourTriggersCouldNotBe": "Vaše spouštěče se nepodařilo přečíst: {unavailable}",
+  "triggers.readingYourTriggers": "Čtou se vaše spouštěče…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin ukládá nejvýše {maxStored} spouštěčů a tento seznam jich už má {n}. Nic nebylo přidáno.",
+  "triggers.theLastSaveIsStill": "Poslední uložení se ještě zapisuje. Až skončí, stiskněte Uložit znovu.",
+  "triggers.nothingWasSaved": "Nic nebylo uloženo. {blank}",
+  "triggers.nothingWasSaved2": "Nic nebylo uloženo. {reason}",
+  "triggers.nothingWasSaved3": "Nic nebylo uloženo. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Uloženo. Výstupu teď {n, plural, one {odpovídá # spouštěč} few {odpovídají # spouštěče} other {odpovídá # spouštěčů}}.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Seznam teď ukazuje jejich s vašimi změnami navrch; zkontrolujte ho a pak uložte.",
+  "triggers.matchingOutputNowOfStored":
+    "Výstupu teď odpovídá {inForce}, z {n} uložených zde a {n2} v tomto projektu. Najednou se zkompiluje nejvýše {maxEnabled} zapnutých spouštěčů; uložit jich lze nejvýše {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Zapnutých je {enabled} a najednou se zkompiluje {maxEnabled}. Uložením tohoto seznamu zůstane zbytek pojmenovaný a nebude ničemu odpovídat.",
+  "triggers.youHaveNoTriggers": "Nemáte žádné spouštěče.",
+  "triggers.addATrigger": "Přidat spouštěč",
+  "triggers.belowWritesAPatternAnd":
+    "níže zapíše vzor a nic jiného: nic se nespustí ani neodešle, dokud o to nepožádá akce.",
+  "triggers.save": "Uložit",
+  "triggers.changesHereAreNotSaved": "Změny zde nejsou uloženy, a dokud nebudou, ničemu neodpovídají.",
+  "triggers.isSwitchedOn": "{name} je zapnutý",
+  "triggers.close": "Zavřít",
+  "triggers.edit": "Upravit",
+  "triggers.remove": "Odebrat",
+  "triggers.tervinCouldNotPutThis": "Tervin nedokázal tento vzor předat enginu: {reason}",
+  "triggers.editing": "Úprava: „{name}“",
+  "triggers.name": "Název",
+  "triggers.patternMatchedOneLineAt":
+    "Vzor. Porovnává se po jednom řádku, escape sekvence jsou už odstraněné, takže",
+  "triggers.and": "a",
+  "triggers.areTheEndsOfThe": "jsou konce řádku.",
+  "triggers.sampleOutputPasteWhatA":
+    "Ukázkový výstup. Vložte, co panel vypsal: tento text prochází enginem, který používá panel, bez panelu, souboru a procesu za ním.",
+  "triggers.whatAMatchDoesChosen":
+    "Co shoda udělá, se volí tady. Spouštěč, který o nic z toho nežádá, se shoduje potichu.",
+  "triggers.saySoInTheNotice": "Oznámit to v liště oznámení",
+  "triggers.oneLineNamingThisTrigger":
+    "Jeden řádek se jménem tohoto spouštěče a řádkem, který odpovídal; dokud se shoduje dál, jen se přičítá, neopakuje se.",
+  "triggers.noteTheMatchOnThe": "Poznamenat shodu k Blocku",
+  "triggers.writesTheMatchedLineOnto":
+    "Zapíše odpovídající řádek k Blocku, ve kterém příkaz běžel. Potřebuje Block: panel bez integrace se shellem nebo panel otevřený přímo na jiný stroj se porovná a nemá kam poznámku zapsat.",
+  "triggers.noOpenPaneIsForming":
+    "Žádný otevřený panel právě netvoří Blocks, takže poznámka nemá kam dopadnout.",
+  "triggers.runACommand": "Spustit příkaz",
+  "triggers.waitsForTheMatchedCommand":
+    "Počká, až odpovídající příkaz skončí, a pak ho předloží Tervin Rules jako bezobslužného aktéra: napíše se do výzvy, jen když to dovolí pravidlo nebo člověk. Spouštěč, který už něco spouští, to nespustí znovu, a shoda v panelu bez hranic příkazů je výslovně odmítnuta.",
+  "triggers.startAThreadAboutThe": "Spustit Thread o této shodě",
+  "triggers.waitsForTheMatchedCommand2":
+    "Počká, až odpovídající příkaz skončí, a pak spustí jeden Thread s vaším promptem a přiloženým výstupem toho příkazu.",
+  "triggers.attachTheOutputOfThe": "Přiložit výstup příkazu, který odpovídal",
+  "triggers.theOnlyThingOnThis":
+    "Jediná věc na této stránce, která něco posílá mimo tento stroj, a jediný souhlas, který k tomu je. Bez něj se žádný Thread vůbec nespustí.",
+  "triggers.thisTriggerAlsoAsksTo": "Tento spouštěč také žádá: {kept}.",
+  "triggers.pasteOutputAboveToSee": "Vložte výše výstup a uvidíte, kterým jeho řádkům tento vzor odpovídá.",
+  "triggers.thePatternCompiledAndMatched":
+    "Vzor se zkompiloval a v této ukázce neodpovídal žádnému řádku, což je jiná odpověď než u vzoru, který nešlo zkompilovat.",
+  "triggers.matchingLines":
+    "{n, plural, one {# odpovídající řádek} few {# odpovídající řádky} other {# odpovídajících řádků}}",
+  "triggers.theNumbersAreTheOnes": ". Čísla jsou ta, kterými čísluje Block, od prvního řádku výstupu.",
+  "triggers.lineCutToWhatThe": "řádek zkrácen na to, co skener čte",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Našly se další shody, které nejsou vypsány: {suppressed}. Vzor, který na to dosáhne ve vložené ukázce, na to dosáhne i ve skutečném výstupu.",
+  "triggers.onlyTheHeadOfThis":
+    "Prohledal se jen začátek této ukázky. Zbytek je delší, než kolik Tervin testuje najednou, takže se o něm netvrdí nic ani tak, ani onak.",
+  "triggers.thisProjectHasNoCommitted": "Tento projekt nemá žádné commitnuté spouštěče. Jsou to",
+  "triggers.inTheRepositoryWhichTervin": "v repozitáři, který Tervin čte a nikdy do něj nezapisuje.",
+  "triggers.openTheProjectDirectory": "Otevřít adresář projektu",
+  "triggers.showsWhereItGoes": "ukazuje, kam patří.",
+  "triggers.offInTheFile": "vypnuto v souboru",
+  "triggers.runs": "Spouští: {command}",
+  "triggers.startsAThread": "Spustí Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(přiložen výstup odpovídajícího příkazu)",
+  "triggers.noOutputAttachedSoNothing": "(výstup není přiložen, takže se nic nespustí)",
+  "triggers.asksToRunACommand":
+    "„{name}“ žádá o spuštění příkazu a jeho příkazový řádek je prázdný. Prázdný příkazový řádek stiskne Return ve výzvě toho panelu, který odpovídal.",
+  "triggers.asksToStartAThread":
+    "„{name}“ žádá o spuštění Threadu a jeho prompt je prázdný. Prompt je všechno, co by se odeslalo.",
+  "triggers.theNoteOnTheBlock": "poznámka k Blocku",
+  "triggers.theOutputItAttachesTo": "výstup, který přikládá k Threadu",
+  "triggers.thePromptItWouldType": "výzva, do které by napsal svůj příkaz",
+  "triggers.noOpenPaneIsForming2":
+    "Žádný otevřený panel netvoří Blocks, takže {n, plural, one {se nemá k čemu vázat toto} few {se nemá k čemu vázat následující} other {se nemá k čemu vázat následující}}: {what}. Shoda se stále hlásí.",
+  "universalSearch.anyTime": "Kdykoli",
+  "universalSearch.pastDay": "Poslední den",
+  "universalSearch.pastWeek": "Poslední týden",
+  "universalSearch.pastMonth": "Poslední měsíc",
+  "universalSearch.and": "{controls} a {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Filtr se nepodařilo sestavit} few {Filtry se nepodařilo sestavit} other {Filtry se nepodařilo sestavit}} ({named}): {reasons} {n, plural, one {Chybí} few {Chybějí} other {Chybí}} tu, protože selhalo čtení, ne proto, že by nebylo z čeho vybírat.",
+  "universalSearch.blocks": "Blocks",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "„{query}“ neodpovídá žádný Block. Blocks potřebují integraci se shellem: spusťte v terminálu příkaz a jeho text, výstup i návratový kód tu půjdou hledat.",
+  "universalSearch.prompts": "Prompty",
+  "universalSearch.noPromptOrReplyMatches":
+    "„{query}“ neodpovídá žádný prompt ani odpověď. Uvažování agenta je z indexu záměrně vynecháno, takže frázi, která se objevila jen tam, nelze najít.",
+  "universalSearch.files": "Soubory",
+  "universalSearch.noFileMatchesTheIndex":
+    "„{query}“ neodpovídá žádný soubor. Index prochází otevřený projekt a řídí se .gitignore, takže soubor mimo kořen projektu nebo ignorovaný gitem se neprohledává.",
+  "universalSearch.commits": "Commity",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "„{query}“ neodpovídá žádný commit. Prohledávají se předměty, jména autorů a začátek sha v nedávné historii tohoto repozitáře.",
+  "universalSearch.sessions": "Relace",
+  "universalSearch.noSessionMatches": "„{query}“ neodpovídá žádná relace.",
+  "universalSearch.branch": "Větev",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Hostitel",
+  "universalSearch.tag": "Štítek",
+  "universalSearch.thereIsNoFocusedPane": "Není panel s fokusem, do kterého by šlo „{command}“ vložit.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Toto sestavení neví, co prohledává zdroj „{source}“, takže nemůže říct, co by tu odpovídalo. Hostitel je novější než toto rozhraní.",
+  "universalSearch.typeToSearchWhatThe":
+    "Pište a hledejte v tom, co drží otevřené panely, ve spuštěných příkazech, promptech a odpovědích každého Threadu, názvech a textu souborů v tomto projektu a commitech tohoto repozitáře.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blocks, prompty, názvy souborů a commity se neprohledaly.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter napíše příkaz do výzvy panelu s fokusem. Return se s ním neposílá; platí klávesové zkratky vašeho shellu. Prompt otevře svůj Thread; řádek historie posouvání otevře panel, ve kterém je, a řádek souboru tam otevře soubor.",
+  "universalSearch.searching": "Hledá se…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Jen to, co spustily Thready agenta {agent}. Příkaz, který jste napsali v obyčejném panelu, nemá Thread, takže tu není, ani když odpovídá.",
+  "universalSearch.thereIsNoTableBehind":
+    "Za nimi není žádná tabulka, takže tohle není stejná odpověď jako „nic neodpovídalo“.",
+  "universalSearch.undrawn":
+    "Tento zdroj nahlásil {n, plural, one {# shodu} few {# shody} other {# shod}} a toto sestavení {n, plural, one {ji} few {je} other {je}} nedokázalo vykreslit.",
+  "universalSearch.notSearched": "neprohledáno",
+  "universalSearch.matches": "{n, plural, one {# shoda} few {# shody} other {# shod}}",
+  "universalSearch.soFar": "zatím {counted}",
+  "universalSearch.theMostAskedFor": "{counted} · nejvíc, kolik se žádalo",
+  "universalSearch.aPaneThatHasClosed": "panel, který se zavřel",
+  "universalSearch.and2": "{set} a {last}",
+  "universalSearch.open": "otevřeno",
+  "webPage.webPage": "webová stránka: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Nejdřív terminál. Agenti běží vedle vašeho shellu a Tervin vede záznam o tom, co každý z nich udělal.",
+  "welcome.whereAgentsAreStarted": "Kde se spouštějí agenti",
+  "welcome.from": "Z",
+  "welcome.agents": "Agentů",
+  "welcome.n3OrACardOn": "(⌘3) nebo z kartičky na",
+  "welcome.board": "Boardu",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Agent spuštěný tam běží pod Tervin Rules ve vlastním git worktree, pokud nezvolíte adresář projektu.",
+  "welcome.anAgentYouTypeInto": "Agent, kterého sami napíšete do panelu, například",
+  "welcome.isRecordedAsAThread":
+    ", se zaznamená jako Thread, ale není hlídán: Tervin vidí, co dělá, a nemůže ho zastavit.",
+  "welcome.whatObservedMeans": "Co znamená „pozorováno“",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin akci viděl a nemohl ji zastavit. Kde runtime čeká na odpověď Tervinu, rozhraní říká schváleno nebo zamítnuto; kde nečeká, říká pozorováno, nikdy schváleno.",
+  "welcome.offUntilYouTurnThem": "Vypnuto, dokud to nezapnete",
+  "welcome.externalControl": "Vnější ovládání:",
+  "welcome.andApplescriptSettingsBridge": "a AppleScript (Nastavení › Most)",
+  "welcome.andProjectFilesOverMcp":
+    "a soubory projektu přes MCP, každé vlastním přepínačem (Nastavení › Most)",
+  "welcome.touchIdInFrontOf": "Touch ID před schváleními High a Critical",
+  "welcome.bannersRaisedByAProgram": "Bannery vyvolané programem v panelu (Nastavení › Oznámení)",
+  "welcome.tokenUseCostMachineLoad":
+    "Spotřeba tokenů, cena, zatížení stroje, verze nástrojů a u každého panelu prostředí Pythonu, verze Node a kontext Kubernetes (Nastavení › Údaje)",
+  "welcome.nothingLeavesThisMachineThat": "Tento stroj neopustí nic, co jste nepřiložili.",
+  "workflows.isNotInAnExtension":
+    "{path} už není v žádném používaném rozšíření. Tento seznam byl právě přečten.",
+  "workflows.isNotInThisProjects":
+    "{path} už není v .tervin/ tohoto projektu. Tento seznam byl právě přečten.",
+  "workflows.wroteBytesTo": "Do {path} zapsáno (bajty: {bytes}).",
+  "workflows.thereIsNoPaneTo": "Není panel, ve kterém by se workflow spustilo.",
+  "workflows.workflows": "Workflows",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ v {projectRoot}",
+  "workflows.close": "Zavřít",
+  "workflows.readingThisProjectsWorkflows": "Čtou se workflow tohoto projektu…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Tento projekt nemá žádná workflow. Workflow je soubor YAML, který commitnete do",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin tento adresář čte a nikdy do něj nezapisuje.",
+  "workflows.thisProjectsTervinHasChanged":
+    ".tervin/ tohoto projektu se od zapnutí změnil, takže nic z něj nelze spustit, dokud se znovu nepřečte.",
+  "workflows.thisProjectsTervinIsNot":
+    ".tervin/ tohoto projektu není zapnutý, takže nic z něj nelze spustit, dokud se nepřečtou příkazové řádky.",
+  "workflows.openProjectDirectory": "Otevřít adresář projektu",
+  "workflows.discoveryStoppedAtItsCap":
+    "Vyhledávání skončilo na svém limitu, takže tohle je jen část toho, co tam je.",
+  "workflows.aWorkflowRunsInThe":
+    "Workflow běží v panelu s fokusem, po jednom kroku. Každý krok jde nejprve přes Tervin Rules a běh se zastaví u prvního, který neuspěje. Export zapíše soubor na tomto stroji tam, kam ukážete.",
+  "workflows.warpFormatOneCommand": "Formát Warp · jeden příkaz",
+  "workflows.steps": "{n, plural, one {# krok} few {# kroky} other {# kroků}}",
+  "workflows.toFill": "k vyplnění: {n}",
+  "workflows.exportToAFile": "Exportovat do souboru",
+  "workflows.foundNotEnabledItsCommand":
+    "Nalezeno · nezapnuto. Jeho příkazové řádky nelze připravit, dokud nebude zapnutý .tervin/ tohoto projektu.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "Deklarováno pod arguments: a žádný příkaz je nepoužívá: {unusedArguments}.",
+  "workflows.keysThisBuildDoesNot": "Klíče, na které toto sestavení nereaguje: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Hodnoty se dosazují tak, jak jsou napsány, a pro shell se neuvozují. Další obrazovka ukazuje samotné příkazy dříve, než se některý odešle.",
+  "workflows.back": "Zpět",
+  "workflows.showTheCommands": "Zobrazit příkazy",
+  "workflows.warpFormatOneCommandWhich": "Formát Warp: jeden příkaz, který buď uspěje, nebo ne.",
+  "workflows.stepsInThisOrderThe": "Kroky v tomto pořadí: {n}. Běh se zastaví u prvního, který neuspěje.",
+  "workflows.notFilledInTheyStay":
+    "Nevyplněno: {unfilled}. Zůstanou v příkazech, takže krok selže u výzvy, místo aby běžel s chybějícím argumentem.",
+  "workflows.hasNotFinishedTervinFollows":
+    "„{name}“ ještě neskončil. Tervin sleduje vždy jen jednu sekvenci, takže tuto nelze spustit, dokud ta neskončí.",
+  "workflows.theFocusedPaneHasNo": "V panelu s fokusem neběží žádný shell, takže není kam sekvenci odeslat.",
+  "workflows.eachStepIsPutTo":
+    "Každý krok se předloží Tervin Rules, napíše do výzvy panelu s fokusem a odešle. Běh se zastaví u prvního kroku, který neuspěje.",
+  "workflows.nothingWillBeSubmittedWhile": "Dokud běží jiná sekvence, nic se neodešle.",
+  "workflows.thisPaneCannotReportWhat":
+    "Tento panel nedokáže hlásit, co krok udělal, takže se do něj nic neodešle.",
+  "workflows.hasNotFinished": "„{name}“ ještě neskončil.",
+  "workflows.thisPaneCannotReportWhat2": "Tento panel nedokáže hlásit, co krok udělal.",
+  "workflows.run": "Spustit",
+  "workflows.exit": "{status} · návratový kód {exitCode}",
+  "workflows.inFlight": "probíhá",
+  "workflows.notSubmitted": "neodesláno",
+  "workflows.waitingItsTurn": "čeká, až na něj přijde řada",
+  "workflows.everyStepThatRanLeft":
+    "Každý spuštěný krok zanechal v tomto panelu Block s výstupem a návratovým kódem.",
+  "workflows.cancellingStopsTheNextStep":
+    "Zrušení zastaví odeslání dalšího kroku. Krok, který už v panelu běží, se neukončí.",
+  "workflows.backToWorkflows": "Zpět na workflow",
+  "workflows.cancel": "Zrušit",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Čte se adresář .tervin/ tohoto projektu…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Tento projekt nemá adresář .tervin/. Je to obyčejný adresář commitnutý do repozitáře, s workflow, notebooky, uloženými příkazy a konfiguracemi spuštění, které dostane každý, kdo na repozitáři pracuje.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Tento projekt má adresář .tervin/ a zatím v něm nic není. Workflow a spouštěče jsou soubory, které do něj commitnete; notebooky zapisuje",
+  "workspaceDirectory.newNotebook": "Nový notebook",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "na panelu Notebooky. Tervin tento adresář čte a nikdy do něj nezapisuje.",
+  "workspaceDirectory.noProject": "žádný projekt",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Obsahuje znaky mimo tisknutelné ASCII; vykreslené pořadí se může lišit od napsaného.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Obsahuje znaky mimo tisknutelné ASCII; vykreslené pořadí se může lišit od pořadí, v jakém se cesta používá.",
+  "workspaceDirectory.itsCodePointsInOrder": "Jeho kódové body, po řadě",
+  "workspaceDirectory.pane": "panel",
+  "workspaceDirectory.writtenAs": "Zapsáno jako",
+  "workspaceDirectory.opensIn": "Otevře se v",
+  "workspaceDirectory.waitingForTheHostTo": "Čeká se, až hostitel řekne, kam tento adresář vede.",
+  "workspaceDirectory.theRepository": "repozitář",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Při poslední kontrole před startem shellu, kdy se toto okno po stisku Otevřít znovu ptá hostitele, to vedlo dovnitř {root}. Adresář přesunutý, nahrazený nebo odstraněný po této kontrole se znovu nekontroluje.",
+  "workspaceDirectory.theRootOf": "kořen: {root}",
+  "workspaceDirectory.theRepositoryRoot": "kořen repozitáře",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Při této kontrole se nevyhodnotilo, takže panel se spustí v {root}, což je cesta, která se po kontrole při Otevřít také znovu nekontroluje.",
+  "workspaceDirectory.notTyped": "Nenapsáno",
+  "workspaceDirectory.runs": "Spouští",
+  "workspaceDirectory.typedNotRun": "Napsáno, nespuštěno",
+  "workspaceDirectory.aCommandWithACode":
+    "Příkaz s kódovým bodem vykresleným jako U+XXXX se nespouští. Je nabídnut ve svém terminálu s daným znakem.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Každý kódový bod vykreslený zde jako U+XXXX se napíše jako samotný znak.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Vypuštěno ze souboru: {dropped}. Commitnuté rozložení nesmí volit, co se spustí ani s čím, takže tento panel se otevře jako login shell.",
+  "workspaceDirectory.theNewWorktree": "nový worktree",
+  "workspaceDirectory.theFolderYouChose": "složka, kterou jste vybrali",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Čtení rozložení bylo odmítnuto:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead": "Dotaz, kam vedou jeho adresáře, byl odmítnut:",
+  "workspaceDirectory.nothingWasOpened": "Nic se neotevřelo.",
+  "workspaceDirectory.theLayoutFileChanged": "soubor rozložení se změnil",
+  "workspaceDirectory.theRepositoryRootChanged": "kořen repozitáře se změnil",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "změnilo se, kam vede adresář",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Nic se neotevřelo: od vykreslení této kontroly se změnil projekt nebo to, k čemu vedou odpovědi. Níže se ptá znovu.",
+  "workspaceDirectory.nothingWasOpened2": "Nic se neotevřelo:",
+  "workspaceDirectory.theProjectChangedFrom": "Projekt se změnil z",
+  "workspaceDirectory.changedTo": "na",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "od vykreslení této kontroly, takže se nic neotevřelo. Kontrola níže se znovu čte pro projekt, ve kterém okno je.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "zatímco Otevřít kontrolovalo, takže se nic neotevřelo. Kontrola níže se znovu čte pro projekt, ve kterém okno je.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Nic se neotevřelo: od vykreslení této kontroly {changed}. Kontrola níže se znovu čte z toho, co tam je teď.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Kontrola commitnutého rozložení",
+  "workspaceDirectory.layout": "Rozložení",
+  "workspaceDirectory.repositoryRoot": "Kořen repozitáře",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Čte se rozložení a hostitele se ptá, kam vedou jeho adresáře…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "Otevřít se znovu zeptá hostitele a tyto otevře, jen pokud se nic výše nezměnilo. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "Otevřít se znovu zeptá hostitele a tyto panely otevře, jen pokud se nic výše nezměnilo. Příkazy se napíšou a čekají na Return.",
+  "workspaceDirectory.askingTheHostAgain": "Znovu se ptá hostitele…",
+  "workspaceDirectory.theHostDidNotSay":
+    "Hostitel neřekl, kam vede každý adresář, takže se nedá nic otevřít.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Obě odpovědi jmenovaly různé kořeny repozitáře, takže se nedá nic otevřít.",
+  "workspaceDirectory.nothingInThisLayoutCan": "V tomto rozložení se nedá nic otevřít.",
+  "workspaceDirectory.back": "Zpět",
+  "workspaceDirectory.open": "Otevřít",
+  "panehead.pane": "panel {ordinal}",
+  "panehead.paneName": "Název panelu",
+  "command.esc": "esc",
+  "dialog.close": "Zavřít",
+  "sidebar.toggleSidebar": "Přepnout postranní lištu",
+  "contrast.aaLarge": "AA pro velký text",
+  "contrast.belowAaLarge": "pod AA pro velký text",
+  "ground.dark": "Tmavé",
+  "ground.light": "Světlé",
+  "board.noAgent": "Žádný agent",
+  "board.assignAgent": "Přiřadit agenta",
+  "board.anAgentIsOnThis": "Na tomto Tasku je agent v Threadu, který toto okno nedrží.",
+  "board.taskActions": "Akce Tasku",
+  "board.role": "Role: {name}",
+  "board.spec": "Spec",
+  "board.reconnect": "Znovu připojit",
+  "board.fetchBranch": "Stáhnout větev",
+  "board.checksRunning": "Běží kontroly",
+  "board.stoppedAt": "Zastaveno na {stoppedAt}",
+  "board.sendBack": "Vrátit",
+  "board.runChecksAgain": "Spustit kontroly znovu",
+  "board.openReview": "Otevřít Review",
+  "board.openTerminal": "Otevřít terminál",
+  "chart.noDataYetThisSeries": "Zatím žádná data. Tato řada začne, až ji nějaký runtime nahlásí.",
+  "codeMap.noCargoTomlPackageJson":
+    "V kořeni tohoto projektu není Cargo.toml, package.json, pnpm-workspace.yaml ani graphify-out/graph.json. Z těchto souborů se mapa čte a Tervin sám žádný zdrojový kód neparsuje, takže bez některého z nich není co kreslit.",
+  "codeMap.noMapReadYetNothing":
+    "Zatím není přečtena žádná mapa. Nic nebylo přečteno ani spuštěno: každý zdroj výše říká, co udělá jeho stisk.",
+  "diagnostics.diagnostics": "Diagnostika",
+  "diffView.saveLine": "Uložit řádek",
+  "diffView.saveLines": "Uložit řádky",
+  "diffView.removeLine": "Odebrat řádek",
+  "diffView.removeLines": "Odebrat řádky",
+  "diffView.cancel": "Zrušit",
+  "diffView.returnSavesEscapeGivesBack":
+    "⌘Return uloží, Escape vrátí. Upravit až sem na jiném řádku otevře řádky až k němu.",
+  "diffView.commentOnLine": "Komentář: {side}, řádek {n}",
+  "diffView.whatYouTyped": "Co jste napsali",
+  "diffView.changedSinceYouOpenedThis":
+    "{name} se od vašeho otevření změnil. Nic nebylo uloženo. Tohle jste napsali:",
+  "diffView.discardIt": "Zahodit",
+  "diffView.editLinesTo": "Upravit řádky {min} až {max}",
+  "diffView.editLine": "Upravit řádek {n}",
+  "diffView.editToHere": "Upravit až sem",
+  "diffView.edit": "Upravit",
+  "graph.running": "Běží",
 };
 
 export const READ: LanguageFile["READ"] = {};
