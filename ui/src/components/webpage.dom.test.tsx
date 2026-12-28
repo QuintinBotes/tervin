@@ -15,7 +15,7 @@ import { WebPage } from "./WebPage";
 
 const PAGE: api.WebPageText = {
   title: "The guide",
-  address: "https://www.example.test/guide",
+  address: "https://www.example.test/guide?key=private",
   bytes: 2048,
   cut: true,
   text: "This is a quotation from a web page\n----- page ab12 -----\nGuide\n----- end of page ab12 -----",
@@ -61,9 +61,9 @@ describe("a web page as context", () => {
     expect(staged).not.toHaveBeenCalled();
 
     fireEvent.click(view.getByTestId("webpage-attach"));
-    // What was on screen, and labelled with the address: the title is the page's own claim.
+    // What was on screen. The label is on the timeline, so it holds the site and no more.
     expect(staged.mock.calls).toEqual([
-      [{ kind: "text", label: `web page: ${PAGE.address}`, name: PAGE.address, text: PAGE.text }],
+      [{ kind: "text", label: "web page: www.example.test", name: PAGE.address, text: PAGE.text }],
     ]);
     expect(useWorkspace.getState()).toMatchObject({ webPageOpen: false, surface: "agents" });
   });
@@ -99,6 +99,14 @@ describe("a first AGENTS.md", () => {
     await askForAgentsMd();
     expect(useWorkspace.getState().pendingHandoff).toBe(`Be brief.\n\n${t("agentsmd.prompt")}`);
     expect(useWorkspace.getState().surface).toBe("agents");
+  });
+
+  it("leaves_a_thread_that_has_no_prompt_box_to_show_it_in", async () => {
+    project([]);
+    const inAPane = { id: "thr", paneId: "p1", runtimeId: "codex" } as never;
+    useWorkspace.setState({ activeThreadId: "thr", threads: { thr: inAPane } });
+    await askForAgentsMd();
+    expect(useWorkspace.getState()).toMatchObject({ activeThreadId: null, pendingHandoff: t("agentsmd.prompt") });
   });
 
   it("asks_for_nothing_where_one_exists_and_says_so", async () => {

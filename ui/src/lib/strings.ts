@@ -1788,10 +1788,10 @@ export const STRINGS = {
   // Asked on the card before anything starts, because what is left behind is the one thing a
   // person cannot see from the fork.
   "threads.fork.ask":
-    "Fork it? A new Thread gets a copy of the conversation and its own worktree, cut at the last commit here. Uncommitted changes are not carried over. No prompt is sent, and this Thread is left as it is.",
+    "Fork it? A new Thread gets a copy of the conversation and its own worktree, cut at the last commit here. Uncommitted changes are not carried over. No prompt is sent, and Tervin changes nothing in this Thread.",
   "threads.fork.confirm": "Fork",
   "threads.fork.done":
-    "Forked “{title}” into its own worktree. Uncommitted changes were not carried over, and no prompt was sent.",
+    "Started a fork of “{title}” in its own worktree. Uncommitted changes were not carried over, and no prompt was sent.",
   "threads.fork.from": "Forked from “{title}”",
   "threads.fork.fromForgotten": "Forked from a Thread this window does not list",
   "threads.fork.off": "Fork is off: {why}",

@@ -100,8 +100,9 @@ pub struct CodexNormalizer {
     /// When the line being read was printed, for one read after the fact (#911). Every event
     /// made meanwhile happened then, and one made earlier keeps its own time.
     pub(super) printed: Option<tervin_core::Timestamp>,
-    /// The turn whose shortening is already on the timeline, since Codex may report it twice.
-    compacted_turn: Option<String>,
+    /// The turn of the last shortening on the timeline, and whether an item reported it: Codex may
+    /// report one in both ways, and shorten twice in one turn.
+    compacted: Option<(Option<String>, bool)>,
 }
 
 /// What a later line depends on, for a Codex that outlives the window that read it (#911).
@@ -160,7 +161,7 @@ impl CodexNormalizer {
             tokens: None,
             unstarted: HashMap::new(),
             printed: None,
-            compacted_turn: None,
+            compacted: None,
         }
     }
 
@@ -434,10 +435,12 @@ impl CodexNormalizer {
                     return vec![self.unclassified(&format!("{method} of another thread"), &raw())];
                 }
                 let turn = text("turnId").map(String::from);
-                if method == "item/started" || (turn.is_some() && turn == self.compacted_turn) {
+                let by_item = method != "thread/compacted";
+                let told = |(at, item): &(Option<String>, bool)| *at == turn && *item != by_item;
+                if method == "item/started" || self.compacted.as_ref().is_some_and(told) {
                     return Vec::new();
                 }
-                self.compacted_turn = turn;
+                self.compacted = Some((turn, by_item));
                 let (summary, payload) = tervin_core::events::compacted(None, None, None);
                 vec![self.event(summary, payload)]
             }

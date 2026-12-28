@@ -14,11 +14,13 @@ use tervin_core::CapabilityLevel;
 /// What the capability says until this Tervin has watched one.
 const UNSEEN: &str = "Tervin has not seen a real Claude Code copy a conversation yet. It asks for one \
     with `--resume` and `--fork-session`, checks that Claude Code answers in a new session and that \
-    the original's file is unchanged, and stops the copy if either is not so. The copy is made with \
-    its first prompt: before that there is nothing of it to resume.";
-const SEEN: &str = "Since Tervin started, Claude Code was seen to copy a conversation into a new \
-    session and leave the original's file unchanged. Each copy is checked the same way. What the copy \
-    remembers is Claude Code's.";
+    the original's file is unchanged when its first turn ends, and stops the copy if either is not \
+    so. By then your prompt may be in the original. The copy is made with its first prompt: before \
+    that there is nothing of it to resume.";
+const SEEN: &str =
+    "Since Tervin started, Claude Code was seen to answer a copy in a new session, with \
+    the original's file unchanged when that turn ended. Each copy is checked the same way, and \
+    stopped if it is not one. Tervin does not check what a copy remembers.";
 
 pub(super) fn level(seen: bool) -> CapabilityLevel {
     CapabilityLevel::partial(if seen { SEEN } else { UNSEEN })
@@ -85,14 +87,14 @@ impl ForkWatch {
     /// Claude Code said which session it is in.
     pub(super) fn answered(&mut self, session: Option<&str>) -> Result<(), &'static str> {
         match session {
-            None => Err("Claude Code did not say which session it is in"),
             Some(id) if id.eq_ignore_ascii_case(&self.original) => {
                 Err("Claude Code went on with the original conversation and made no copy")
             }
-            Some(_) => {
+            Some(id) if uuid::Uuid::parse_str(id).is_ok() => {
                 self.named = true;
                 Ok(())
             }
+            _ => Err("Claude Code did not say which session it is in"),
         }
     }
 
@@ -106,21 +108,14 @@ impl ForkWatch {
         let Some(before) = &self.before else {
             return Ok(Original::NotRead);
         };
-        let Ok(now) = std::fs::metadata(&before.file).map(|m| m.len()) else {
-            return Ok(Original::NotRead);
-        };
-        if now < before.len {
-            return Err(CHANGED);
-        }
         match digest(&before.file, before.len) {
             Ok(digest) if digest == before.digest => {}
             Ok(_) => return Err(CHANGED),
             Err(_) => return Ok(Original::NotRead),
         }
-        if now == before.len {
-            return Ok(Original::Unchanged);
-        }
+        // Read after the digest, which takes a while on a long one: what came meanwhile counts.
         match added(&before.file, before.len) {
+            Ok(text) if text.is_empty() => Ok(Original::Unchanged),
             Ok(text) if self.wrote(&text) => {
                 Err("the copy wrote in the original conversation's file")
             }
@@ -211,7 +206,10 @@ mod tests {
         assert!(watch.answered(Some(&ID.to_uppercase())).is_err());
         assert!(watch.answered(None).is_err());
         assert!(!watch.is_named());
-        watch.answered(Some("bbbb")).unwrap();
+        assert!(watch.answered(Some("")).is_err());
+        watch
+            .answered(Some("22222222-2222-4222-8222-222222222222"))
+            .unwrap();
         assert!(watch.is_named());
     }
 }

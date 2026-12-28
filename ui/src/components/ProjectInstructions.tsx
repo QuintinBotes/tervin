@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import * as api from "../lib/api";
 import { Button } from "@/components/ui/button";
+import { toAPromptBox } from "../lib/attach";
 import { NEW_THREAD_DRAFT, describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 
@@ -89,8 +90,9 @@ const hasAgentsMd = (found: api.ProjectInstructions) =>
 export async function askForAgentsMd(): Promise<void> {
   try {
     const found = await api.projectInstructions();
+    if (hasAgentsMd(found)) return useWorkspace.getState().pushNotice(t("agentsmd.exists"));
+    toAPromptBox();
     const now = useWorkspace.getState();
-    if (hasAgentsMd(found)) return now.pushNotice(t("agentsmd.exists"));
     const draft = now.composerDrafts[now.activeThreadId ?? NEW_THREAD_DRAFT] ?? "";
     now.setHandoff(draft ? `${draft}\n\n${t("agentsmd.prompt")}` : t("agentsmd.prompt"));
     now.setSurface("agents");

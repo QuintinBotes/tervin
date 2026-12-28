@@ -2285,6 +2285,34 @@ async fn shortening_asks_codex_and_the_timeline_says_so_once_without_a_made_up_n
         .send_input("go on".into(), Vec::new())
         .await
         .expect("a prompt after a shortening");
+    let received = peer.received();
+    let turns = methods(&received)
+        .iter()
+        .filter(|m| **m == "turn/start")
+        .count();
+    assert_eq!(turns, 2, "it was steered into the summary");
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn no_prompt_starts_a_turn_between_codex_taking_a_shortening_and_beginning_it() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "compact-waits").await.expect("launch failed");
+    drain(&mut launched).await;
+    launched.session.compact().await.expect("Codex took it");
+    assert!(launched.session.turn_active());
+    let refused = launched
+        .session
+        .send_input("go on".into(), Vec::new())
+        .await;
+    let refused = refused
+        .expect_err("it went beside the shortening")
+        .to_string();
+    assert!(refused.contains("is shortening"), "{refused}");
+    assert!(launched.session.compact().await.is_err());
+    let received = peer.received();
+    let count = |name| methods(&received).iter().filter(|m| **m == name).count();
+    assert_eq!((count("turn/start"), count("thread/compact/start")), (1, 1));
     let _ = launched.session.shutdown_and_wait().await;
 }
 

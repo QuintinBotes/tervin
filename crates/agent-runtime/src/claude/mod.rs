@@ -333,6 +333,9 @@ struct Shared {
     fork_seen: Arc<AtomicBool>,
     /// Kills the process now: a copy that turned out to be the original.
     halt: tokio::sync::Notify,
+    /// From the press of Shorten to the end of the turn it became. Written under the normalizer's
+    /// lock, as a prompt is put on the timeline, so neither goes out beside the other.
+    compacting: AtomicBool,
     stderr_read: tokio::sync::Notify,
 }
 
@@ -377,26 +380,46 @@ impl Shared {
         if kind != Some("result") {
             return true;
         }
-        let Some(watch) = self.fork.lock().take_if(|watch| watch.is_named()) else {
+        let Some(mut watch) = self.fork.lock().take() else {
             return true;
         };
-        match tokio::task::spawn_blocking(move || watch.after()).await {
-            Ok(Err(why)) => {
+        // A result with no `init` before it: what it says of its session is all there is.
+        if !watch.is_named() {
+            let session = value.get("session_id").and_then(Value::as_str);
+            if let Err(why) = watch.answered(session) {
                 self.no_copy(why);
                 return false;
             }
-            Ok(Ok(fork::Original::Unchanged)) => {
+        }
+        let failed = value.get("is_error").and_then(Value::as_bool) != Some(false);
+        let (watch, after) = match tokio::task::spawn_blocking(move || {
+            let after = watch.after();
+            (watch, after)
+        })
+        .await
+        {
+            Ok(looked) => looked,
+            Err(_) => return true,
+        };
+        match after {
+            // A turn that failed shows nothing of a copy that works: looked at again after the next.
+            Ok(_) if failed => *self.fork.lock() = Some(watch),
+            Err(why) => {
+                self.no_copy(why);
+                return false;
+            }
+            Ok(fork::Original::Unchanged) => {
                 self.fork_seen.store(true, Ordering::SeqCst);
                 self.note(
                     "This conversation is a copy: Claude Code answered in a session of its own, and \
                      the original's file is as it was.",
                 );
             }
-            Ok(Ok(fork::Original::WentOn)) => self.note(
+            Ok(fork::Original::WentOn) => self.note(
                 "This conversation is in a session of its own. The original's file grew meanwhile, by \
                  something in another directory than this one, so Tervin does not say it is unchanged.",
             ),
-            Ok(Ok(fork::Original::NotRead)) | Err(_) => self.note(
+            Ok(fork::Original::NotRead) => self.note(
                 "This conversation is in a session of its own. Tervin could not read the original's \
                  file, so it does not say it is unchanged.",
             ),
@@ -1130,6 +1153,7 @@ impl ClaudeCodeRuntime {
             fork: Mutex::new(fork),
             fork_seen: self.fork_seen.clone(),
             halt: tokio::sync::Notify::new(),
+            compacting: AtomicBool::new(false),
             stderr_read: tokio::sync::Notify::new(),
         });
 
@@ -1199,9 +1223,13 @@ impl ClaudeCodeRuntime {
                 let ended = finished.is_none();
                 let status = match finished {
                     Some(status) => status,
-                    None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
-                        Ok(status) => status,
-                        Err(_) => {
+                    None => match tokio::select! {
+                        status = child.wait() => Some(status),
+                        () = tokio::time::sleep(SHUTDOWN_GRACE) => None,
+                        () = shared.halt.notified() => None,
+                    } {
+                        Some(status) => status,
+                        None => {
                             let _ = child.kill().await;
                             child.wait().await
                         }
@@ -1513,19 +1541,43 @@ impl ClaudeSession {
     }
 }
 
+/// Whether a Thread in `state` is in a turn.
+fn at_work(state: ThreadState) -> bool {
+    !state.is_terminal() && !matches!(state, ThreadState::Starting | ThreadState::Idle)
+}
+
 impl ClaudeSession {
-    /// Put one prompt on the timeline and write it, as `wire`.
-    async fn send(&self, content: &str, attachments: &[Attachment], wire: Value) -> Result<Sent> {
+    /// Put one prompt on the timeline and write it, as `wire`. `compacts` is `/compact`, which has
+    /// the session to itself.
+    async fn send(
+        &self,
+        content: &str,
+        attachments: &[Attachment],
+        wire: Value,
+        compacts: bool,
+    ) -> Result<Sent> {
         // Emitted before the write, so a reply can never land on the timeline ahead of the
         // prompt it answers; from here a failure may have sent something.
         let mut prompt_event = None;
+        let mut busy = None;
         self.shared.publish(|n| {
+            if self.shared.compacting.load(Ordering::SeqCst) {
+                busy =
+                    Some("Claude Code is shortening the conversation; send it when that is done");
+                return Vec::new();
+            }
+            if compacts && at_work(n.state()) {
+                busy = Some("a turn is running; shorten the conversation when it ends");
+                return Vec::new();
+            }
+            self.shared.compacting.store(compacts, Ordering::SeqCst);
             let events = n.user_prompt(content, attachments);
             prompt_event = crate::runtime::prompted(&events);
             events
         });
         let prompt_event = prompt_event.ok_or_else(|| {
-            RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
+            let why = busy.unwrap_or("no prompt event");
+            RuntimeError::not_sent(RuntimeError::Protocol(why.into()))
         })?;
 
         self.write_line(&json!({
@@ -1566,7 +1618,8 @@ impl AgentSession for ClaudeSession {
         }
         blocks.push(json!({ "type": "text", "text": content.clone() }));
 
-        self.send(&content, &attachments, json!(blocks)).await
+        self.send(&content, &attachments, json!(blocks), false)
+            .await
     }
 
     /// `/compact` as the whole message and a plain string, which is the form documented.
@@ -1574,20 +1627,22 @@ impl AgentSession for ClaudeSession {
         if !self.shared.running.load(Ordering::SeqCst) {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
-        self.send("/compact", &[], json!("/compact"))
+        self.send("/compact", &[], json!("/compact"), true)
             .await
             .map(drop)
     }
 
     /// Claude Code has no turn a prompt is refused for, so this is the state it was last seen in.
     fn mid_turn(&self) -> bool {
-        let state = self.shared.normalizer.lock().state();
-        !state.is_terminal() && !matches!(state, ThreadState::Starting | ThreadState::Idle)
+        at_work(self.shared.normalizer.lock().state())
     }
 
     async fn interrupt(&self) -> Result<()> {
         let result = self.control_request("interrupt", json!({})).await;
-        self.shared.publish(|n| n.interrupted());
+        self.shared.publish(|n| {
+            self.shared.compacting.store(false, Ordering::SeqCst);
+            n.interrupted()
+        });
         result.map(|_| ())
     }
 
@@ -1899,9 +1954,14 @@ async fn read_stream(
                     break;
                 }
                 // Looked at under the normalizer's lock, which the end is announced under.
-                shared.publish(|n| match shared.over.load(Ordering::SeqCst) {
-                    true => Vec::new(),
-                    false => n.ingest(&value),
+                shared.publish(|n| {
+                    if value.get("type").and_then(Value::as_str) == Some("result") {
+                        shared.compacting.store(false, Ordering::SeqCst);
+                    }
+                    match shared.over.load(Ordering::SeqCst) {
+                        true => Vec::new(),
+                        false => n.ingest(&value),
+                    }
                 });
                 let to_start = std::mem::take(&mut shared.normalizer.lock().to_start);
                 for call in to_start {

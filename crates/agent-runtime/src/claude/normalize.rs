@@ -2258,8 +2258,8 @@ impl Normalizer {
             "Not a copy, so it was stopped",
             EventPayload::ThreadFailed {
                 reason: format!(
-                    "Tervin asked Claude Code for a copy, and {why}. It was stopped. The prompt you \
-                     sent here may be in the original conversation."
+                    "Tervin asked Claude Code for a copy, and {why}. It was stopped.\nThe prompt \
+                     you sent here may be in the original conversation."
                 ),
                 recoverable: Some(false),
             },

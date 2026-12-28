@@ -265,6 +265,8 @@ while True:
             note("skills/changed", {})
     elif method == "thread/compact/start":
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        if scenario == "compact-waits":
+            continue
         turn_c = {"threadId": "thr_1", "turnId": "turn_c"}
         item = dict(turn_c, item={"id": "k1", "type": "contextCompaction"})
         note("turn/started", {"threadId": "thr_1", "turn": {"id": "turn_c", "status": "inProgress", "items": []}})

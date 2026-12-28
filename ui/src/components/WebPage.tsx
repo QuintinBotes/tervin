@@ -39,9 +39,10 @@ export function WebPage() {
   };
 
   const attach = (shown: api.WebPageText) => {
-    // The address and not the page's title: the title is the page's own claim of what it is.
-    const name = plainText(shown.address);
-    handOver({ kind: "text", label: `web page: ${name}`, name, text: shown.text });
+    // The site alone in the label, which another program may read from the timeline: the rest of
+    // an address can be private. Never the title, which is the page's own claim of what it is.
+    const site = new URL(shown.address).host;
+    handOver({ kind: "text", label: `web page: ${site}`, name: plainText(shown.address), text: shown.text });
     setWebPage(false);
   };
 

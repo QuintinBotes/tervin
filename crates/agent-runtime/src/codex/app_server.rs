@@ -265,6 +265,8 @@ struct Shared {
     /// The model Codex last said it moved this thread to, with `model/rerouted`.
     model: Mutex<Option<String>>,
     active_turn: Mutex<Option<String>>,
+    /// When Codex was asked to shorten the conversation, until the turn it does it in has ended.
+    compacting: Mutex<Option<tokio::time::Instant>>,
     running: AtomicBool,
     stopped: AtomicBool,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
@@ -387,6 +389,7 @@ impl Shared {
             codex_thread: Mutex::new(None),
             model: Mutex::new(None),
             active_turn: Mutex::new(None),
+            compacting: Mutex::new(None),
             running: AtomicBool::new(true),
             stopped: AtomicBool::new(false),
             arbiter,
@@ -1346,6 +1349,7 @@ pub async fn take_back(
         codex_thread: Mutex::new(saved.codex_thread),
         model: Mutex::new(saved.model),
         active_turn: Mutex::new(saved.active_turn),
+        compacting: Mutex::new(None),
         decided: Mutex::new(saved.decided),
         bridge_confirmed: AtomicBool::new(saved.bridge_confirmed),
         waiting: AtomicBool::new(saved.waiting),
@@ -1591,7 +1595,10 @@ async fn on_line(shared: &Arc<Shared>, trimmed: &str) {
                 {
                     shared.collab_seen.store(true, Ordering::SeqCst);
                 }
-                "turn/completed" | "thread/closed" => *shared.active_turn.lock() = None,
+                "turn/completed" | "thread/closed" => {
+                    *shared.compacting.lock() = None;
+                    *shared.active_turn.lock() = None;
+                }
                 // Codex saying a request Tervin decided was resolved is the proof the
                 // gate is real for this session; one Tervin declined unread is not.
                 "serverRequest/resolved" => {
@@ -2163,6 +2170,10 @@ fn emit_decided(shared: &Shared, action: &str, allowed: bool, reason: &str, role
     shared.emit(events);
 }
 
+/// From Codex taking a request to shorten to the turn it does it in. A started turn is named at once,
+/// so past this none is coming.
+const COMPACT_BEGINS: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Releases a turn claim that never got an answer, however the send ended.
 struct ClaimGuard<'a> {
     turn: &'a parking_lot::Mutex<Option<String>>,
@@ -2217,6 +2228,25 @@ impl AppServerSession {
             })),
             Some(id) => Ok(Turn::Running(id.to_string())),
         }
+    }
+
+    /// Whether a conversation Codex was asked to shorten is still being shortened.
+    fn compacting(&self) -> bool {
+        let mut asked = self.shared.compacting.lock();
+        let started = self.shared.active_turn.lock().is_some();
+        // One whose turn never came is let go of here, or it would hold every later prompt.
+        *asked = asked.filter(|at| started || at.elapsed() < COMPACT_BEGINS);
+        asked.is_some()
+    }
+
+    /// A prompt would start a second turn beside it, or be steered into its summary.
+    fn refuse_while_compacting(&self) -> Result<()> {
+        if !self.compacting() {
+            return Ok(());
+        }
+        Err(RuntimeError::not_sent(RuntimeError::Protocol(
+            "Codex is shortening the conversation; send it when that is done".into(),
+        )))
     }
 
     fn prompted(&self, turn: &OneText) -> TervinEvent {
@@ -2461,6 +2491,7 @@ impl AgentSession for AppServerSession {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
         let content = super::runtime::with_attachments(content, &attachments)?;
+        self.refuse_while_compacting()?;
         match self.claim_turn()? {
             Turn::Claimed => self.start_turn(content).await,
             Turn::Running(turn_id) => self.steer_into(content, turn_id).await,
@@ -2473,13 +2504,14 @@ impl AgentSession for AppServerSession {
         {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
+        self.refuse_while_compacting()?;
         let Turn::Claimed = self.claim_turn()? else {
             return Err(RuntimeError::not_sent(RuntimeError::Protocol(
                 "a turn is running; shorten the conversation when it ends".into(),
             )));
         };
         // Let go of when Codex answers: the work comes as a turn of its own, which `turn/started`
-        // names, and a claim kept for one that never starts would refuse every later prompt.
+        // names. `compacting` keeps prompts out until then, and for a bounded time.
         let _claim = ClaimGuard {
             turn: &self.shared.active_turn,
             armed: true,
@@ -2487,15 +2519,19 @@ impl AgentSession for AppServerSession {
         let Some(thread_id) = self.shared.codex_thread.lock().clone() else {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         };
-        self.shared
+        *self.shared.compacting.lock() = Some(tokio::time::Instant::now());
+        let asked = self
+            .shared
             .request(
                 "thread/compact/start",
                 json!({ "threadId": thread_id }),
                 REQUEST_TIMEOUT,
             )
-            .await
-            .map(drop)
-            .map_err(RuntimeError::possibly_sent)
+            .await;
+        if asked.is_err() {
+            *self.shared.compacting.lock() = None;
+        }
+        asked.map(drop).map_err(RuntimeError::possibly_sent)
     }
 
     /// Only into a turn Codex has named; with none running nothing is sent and no turn is
@@ -2507,6 +2543,7 @@ impl AgentSession for AppServerSession {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
         let content = super::runtime::with_attachments(content, &attachments)?;
+        self.refuse_while_compacting()?;
         let turn = self.shared.active_turn.lock().clone();
         match turn {
             Some(turn_id) if !turn_id.is_empty() => self.steer_into(content, turn_id).await,
@@ -2689,7 +2726,7 @@ impl AgentSession for AppServerSession {
     }
 
     fn turn_active(&self) -> bool {
-        self.shared.active_turn.lock().is_some()
+        self.shared.active_turn.lock().is_some() || self.compacting()
     }
 
     fn held(&self) -> Option<hold::Process> {

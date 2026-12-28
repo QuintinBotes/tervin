@@ -966,7 +966,7 @@ async fn the_commands_and_the_plan_of_another_session_do_not_replace_this_ones()
             .then(|| ("FAKE_WITHDRAW".to_string(), "1".to_string()))
             .into_iter()
             .collect();
-        let Some((events, launched)) = run_scenario(&fixture, "commands", env, arbiter()).await
+        let Some((events, mut launched)) = run_scenario(&fixture, "commands", env, arbiter()).await
         else {
             return; // No Python; nothing to prove here.
         };
@@ -981,6 +981,17 @@ async fn the_commands_and_the_plan_of_another_session_do_not_replace_this_ones()
         if withdraw {
             let refused = launched.session.compact().await.unwrap_err();
             assert!(refused.to_string().contains("/compact"), "{refused}");
+        } else {
+            launched.session.compact().await.unwrap();
+            let sent = tokio::time::timeout(TIMEOUT, async {
+                while let Some(event) = launched.events.recv().await {
+                    if let EventPayload::UserPrompted { text, .. } = event.payload {
+                        return text;
+                    }
+                }
+                String::new()
+            });
+            assert_eq!(sent.await.unwrap(), "/compact");
         }
         let seen = kinds(&events);
         assert!(seen.contains(&"plan.proposed"), "{seen:?}");
