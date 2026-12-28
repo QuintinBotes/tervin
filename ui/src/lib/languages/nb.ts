@@ -7985,6 +7985,261 @@ export const LINES: LanguageFile["LINES"] = {
   "gitHistory.noTervinRecordForThis": "ingen Tervin-oppføring for denne commiten",
   "gitHistory.whoseRoleIsNow": ", som nå har Role {roleName}",
   "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, av {runtimeId}, ifølge commit-meldingen",
+  "gitHistory.latestRunOf": "Siste Run av {taskKey}",
+  "gitHistory.theHistoryCouldNotBe": "Historikken kunne ikke leses: {problem}",
+  "gitHistory.readingTheHistory": "Leser historikken.",
+  "gitHistory.thereIsNoCommitHere": "Det er ingen commit her ennå.",
+  "gitHistory.theNewestCommitsGitLog": "De nyeste {n} commitene. git log har resten.",
+  "gitHistory.isAtOlderThanThese": "{checkout} er på {sha}, eldre enn disse.",
+  "gitHistory.nameAFileByIts": "Oppgi en fil med stien i repoet.",
+  "gitHistory.reading": "Leser {path}.",
+  "gitHistory.isNotText": "{path} er ikke tekst.",
+  "gitHistory.isEmpty": "{path} er tom.",
+  "gitHistory.onlyItsFirst5000": "Bare de første 5 000 linjene leses.",
+  "gitHistory.asLastCommittedHereA":
+    "{path} slik den sist ble committet her; en linje endret siden, er ikke markert.{found}",
+  "overlap.whoseSessionCanContinue": "hvis økt kan fortsette",
+  "overlap.notObservedRunningInThis": "ikke observert kjørende i dette vinduet",
+  "overlap.overlapCouldNotBeRead": "Overlappingen kunne ikke leses: {problem}",
+  "overlap.readingWhichFilesChanged": "Leser hvilke filer som er endret.",
+  "overlap.noFileIsChangedIn": "Ingen fil er endret i mer enn én aktiv utsjekking.",
+  "overlap.noFileIsChangedIn2": "Ingen fil er endret i mer enn én av utsjekkingene git kunne lese kl. {at}.",
+  "overlap.changedInMoreThanOne":
+    "Endret i mer enn én aktiv utsjekking, ifølge git kl. {at}. Den som merges sist, må ta inn den første.",
+  "overlap.notRead": "Ikke lest: {checkout}. {why}",
+  "overlap.andBy": "; og av",
+  "overlap.changedBy": "Endret av {changedIn}.",
+  "overlap.open": "Åpne {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub merget pull request #{number}. Worktreet og branchen beholdes.",
+  "pullRequest.sendsToGithubCom": "Sender til github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin er en sti på denne maskinen, {path}, ikke en vert.",
+  "pullRequest.originIsWhichIsNot": "origin er {url}, som ikke er github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Dette repoet har ingen origin-remote.",
+  "pullRequest.took": ", tok {ms}",
+  "pullRequest.startedBeforeThisRead": ", startet {ms} før denne lesingen",
+  "pullRequest.aDeletedAccount": "en slettet konto",
+  "pullRequest.opened": "Åpnet {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub tok imot mergen og rapporterer den ikke som merget ennå. Oppdater leser den på nytt.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Ingen Thread er registrert for denne Tasken, så det er ingenting å sende til.",
+  "pullRequest.thisTasksThreadIsNot": "Threaden til denne Tasken kjører ikke i dette vinduet.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Tervin observerer denne Threaden i et panel og kan ikke sende til den.",
+  "pullRequest.sending": "Sender",
+  "pullRequest.anotherActionIsRunning": "En annen handling pågår",
+  "pullRequest.tickAFailedCheckOr": "Huk av en feilet kontroll eller en review-tråd for å sende den",
+  "pullRequest.readingTheLog": "Leser loggen",
+  "pullRequest.sentItemsToTheAgent":
+    "Sendte {n, plural, one {# element} other {# elementer}} til agenten kl. {at}.",
+  "pullRequest.openingThePullRequest": "Åpner pull requesten",
+  "pullRequest.merging": "Merger",
+  "pullRequest.recordingTheVerdict": "Registrerer vurderingen",
+  "pullRequest.readingThePullRequest": "Leser pull requesten",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} var på {pushedHead} da denne klonen sist så den, og branchen her er på {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Denne klonen har ikke sett {branch} på origin.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Push den under Commit og push, i denne Taskens kopi av repoet, eller med git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Pull requesten kunne ikke leses",
+  "pullRequest.theBranchIsOnOrigin":
+    "Branchen ligger på origin, og om den har en åpen pull request, kunne ikke leses",
+  "pullRequest.theTasksBranchCouldNot": "Branchen til Tasken kunne ikke leses",
+  "pullRequest.theBranchThePullRequest": "Branchen pull requesten merges inn i, kunne ikke leses",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} er åpen. Godkjenn registrerer vurderingen på commit {short} og lar branchen være; Merge ligger nedenfor, når den commiten er godkjent.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Ucommittede endringer i worktreet er ikke en del av den commiten. Avvis og Send tilbake lar pull requesten stå åpen på GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub merget pull request #{number}. Godkjenn markerer Tasken som Ferdig og merger ingenting her; worktreet og branchen beholdes.",
+  "pullRequest.theBranchHereIsAt":
+    "Branchen her er på {localHead}, som ikke er {head}, commiten GitHub merget.",
+  "pullRequest.refreshPullRequest": "Oppdater pull requesten",
+  "pullRequest.readThroughGhAt": "Lest gjennom gh kl. {at}.",
+  "pullRequest.whenItLastAnsweredPull": "Da den sist svarte, var pull request #{number} {state}: {url}",
+  "pullRequest.draft": ", utkast",
+  "pullRequest.intoAt": "{state}{draft}, inn i {base}, ved {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub rapporterer ingen kontroller.",
+  "pullRequest.send": "Send {check}",
+  "pullRequest.readingTheLog2": "Leser loggen.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Navnet og lenken sendes.",
+  "pullRequest.moreReviewThreadsWereNot": "{threadsUnread} review-tråder til ble ikke lest.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub rapporterer ingen review-tråder.",
+  "pullRequest.noAuthor": "Ingen forfatter",
+  "pullRequest.on": "{said} den {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "{commentsUnread} kommentarer til ble ikke lest.",
+  "pullRequest.sendTheThreadOn": "Send tråden om {t}",
+  "pullRequest.sendTickedToTheAgent": "Send de avhukede til agenten",
+  "pullRequest.composingTheDraft": "Setter sammen utkastet",
+  "pullRequest.runsThisWithTheTitle": "Kjører dette, med tittelen og teksten ovenfor:",
+  "pullRequest.draftThePullRequestTo":
+    "Lag et utkast til pull requesten for å lese den før du oppretter den.",
+  "pullRequest.mergeIsNotOffered": "Merge tilbys ikke. {reason}",
+  "reach.anUnnamedCommit": "en commit uten navn",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# avhengig er} other {# avhengige er}} verken endret eller testet, av {total} som {m, plural, one {det # endrede symbolet har} other {de # endrede symbolene har}}, ifølge Proofmesh ved snapshot {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Spør Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Kontroller hva denne endringen når (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh kunne ikke svare: {problem}",
+  "reach.commits": "Commits {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Ucommittet arbeid her er ikke dekket: Proofmesh leser commits, så det kontrolleres når agenten committer.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), som ble endret; verken endret eller testet. Grunnlag: {basis}.",
+  "reach.moreNotListed": "{n} til er ikke listet.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh fant ingen test som når denne endringen.",
+  "reach.testsThatReachThisChange": "Tester som når denne endringen, ifølge Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Listen kan mangle tester: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Ingen ark, og ingenting ble sendt: {reason}",
+  "reviewVoice.itDidNotRun": "Den kjørte ikke: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin har ikke noe svar om denne gjennomgangen, og den kan ha kjørt: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Stopp nådde ikke gjennomgangen.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} I lageret til review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice ga ingen redegjørelse for kjøring {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Leser commitene…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Gå gjennom commits med Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Gå gjennom {head} mot {base} med review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "med konfigurasjonen i {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Sender diffen av commitene fra {mergeBase} til {head} ({length}) til Claude, gjennom Claude Code på {claude}{sheet}. Det faktureres den kontoen som er logget inn der, som Tervin ikke har kontrollert.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Agentene dens kan lese hvilken som helst fil i den commiten og alt review-voice legger i gjennomgangens mappe: de endrede filene slik de var før den, de ti siste commitene på hver, hvem som skrev commitene, rapportene om endringen og konfigurasjonen ved grunn-commiten, med anmeldernavn og kommandoer. Det de leser, går til Claude også.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Utdrag av tidligere gjennomganger fra {store} kan følge med: dine, og eventuelle av andre eller i andre repoer som review-voice har synkronisert dit. Gjennomgangen registreres der, under {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Ucommittede endringer gjennomgås ikke. Ingenting legges ut på GitHub, og repoets egne kommandoer kjøres ikke. Agentene kjører under review-voice sine grenser, ikke Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice utelot et konvensjonsdokument: {line}",
+  "reviewVoice.reviewingAgainst": "Går gjennom {head} mot {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} på {short} mot {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice la ikke igjen noen diff å sammenligne med den på arket.",
+  "reviewVoice.theDiffReviewVoiceTook": "Diffen review-voice tok, er ikke den arket viste.",
+  "reviewVoice.heldBack": "Holdt tilbake, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Kjøring {runId} i lageret til review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Det er ingen rapport å tegne. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Stoppet etter {stoppedAfterSecs} s, så dette er ikke en hel gjennomgang.",
+  "reviewVoice.onASignal": "på et signal",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice avsluttet med {exit}, så dette er ikke en fullført gjennomgang. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice reiste ingen funn",
+  "reviewVoice.raised": "{n} reist",
+  "reviewVoice.heldBack2": ", {n} holdt tilbake",
+  "rewrite.yourProjectDirectory": "Prosjektmappen din",
+  "rewrite.readingTheStashes": "Leser stashene.",
+  "rewrite.thereIsNoStashIn": "Det finnes ingen stash i dette repoet.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stasher tilhører hele repoet, uansett hvilken utsjekking de ble laget i.",
+  "rewrite.apply": "Bruk",
+  "rewrite.appliedToAndKept": "Brukt på {where}, og beholdt.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Brukt på {where}, og tatt av listen. git stash store {sha} legger den tilbake.",
+  "rewrite.drop": "Forkast",
+  "rewrite.thisTakesOffTheList": "Dette tar «{subject}» av listen uten å bruke den.",
+  "rewrite.droppedUntilGitCleansUp":
+    "Forkastet. Til git rydder opp, legger git stash store {sha} den tilbake.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe": "Velg hvilken kopi av repoet du vil rebase oppå prosjektmappen din.",
+  "rewrite.readingTheCommits": "Leser commitene.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commits}} på {branch}, eldste først, oppå {target}, der prosjektmappen din er.",
+  "rewrite.thisCopyOfTheRepo":
+    "Denne kopien av repoet, eller prosjektmappen din, har flyttet seg siden disse commitene ble lest. Oppdater for å lese dem på nytt.",
+  "rewrite.runTheRebase": "Kjør rebasen",
+  "rewrite.andLeavesOut": "og utelater {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin lagrer hver nye melding i git først; kommandoen navngir den med id-en.",
+  "rewrite.thisRewritesRunItWhen":
+    "Dette skriver om {branch}{dropped}. Kjør den når ingen agent jobber i denne kopien av repoet. git branch <name> {headSha} henter tilbake det den erstattet.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Rebasen stoppet underveis. Avklar det under Konflikter. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebasen stoppet underveis.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Rebaset. git branch <name> {before} henter tilbake det den erstattet.",
+  "rewrite.chooseWhoseCopyOfThe2": "Velg hvilken kopi av repoet du vil se sjekkpunktene for.",
+  "rewrite.readingTheCheckpoints": "Leser sjekkpunktene.",
+  "rewrite.noCheckpointYetOneIs":
+    "Ingen sjekkpunkter ennå. Det tas ett før hver prompt sendes til agenten, og etter hver kommando som blir ferdig her.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Tatt før hver prompt gikk til agenten og etter hver kommando som ble ferdig her, nyeste først. Filer git ignorerer, og repoer klonet inne i dette, er ikke med i dem, og en gjenoppretting lar dem være. Stopp agenten før du gjenoppretter.",
+  "rewrite.restore": "Gjenopprett",
+  "rewrite.thisPutsTheFilesIn":
+    "Dette setter filene i denne kopien av repoet tilbake slik de var her. Commits blir stående som de er. Tervin tar først et sjekkpunkt av filene slik de er nå, så ingenting går tapt.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Gjenopprettet. Sjekkpunkt {before} inneholder filene slik de var, og å gjenopprette det legger dem tilbake.",
+  "verdict.currentRole": "{roleName} (gjeldende Role)",
+  "verdict.noRole": "Ingen Role",
+  "verdict.runtimeNotRecorded": "runtime ikke registrert",
+  "verdict.runtimeLastRecorded": "{runtimeName} (sist registrerte runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", tester rapportert i utdataene fra {testsCommand}: {passed} bestått, {failed} feilet",
+  "verdict.noTestRunObserved": ", ingen testkjøring observert",
+  "verdict.on": "{role} på {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Endringen kunne ikke leses",
+  "verdict.changedSinceTheBase": "{files} endret siden basen",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} utenfor dette prosjektets mappe, som en godkjenning også merger",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} ikke committet, som en godkjenning ikke merger",
+  "verdict.testsReportedInTheOutput2":
+    "Tester rapportert i utdataene fra {testsCommand}: {passed} bestått, {failed} feilet",
+  "verdict.noTestRunObserved2": "Ingen testkjøring observert",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Ventende vurderinger kunne ikke oppdateres: {reason}",
+  "verdict.approve": "Godkjenn",
+  "verdict.approveAndMerge": "Godkjenn og merge",
+  "verdict.pickedOnTheVerdictIs": "{title} valgt på {key}. Vurderingen gjelder dens arbeid.",
+  "verdict.recordingTheVerdict": "Registrerer vurderingen",
+  "verdict.waitingForGithub": "Venter på GitHub",
+  "verdict.readingPendingVerdicts": "Leser ventende vurderinger",
+  "verdict.chooseTheTaskThisVerdict": "Velg Tasken denne vurderingen gjelder",
+  "verdict.pickALaneFirst": "Velg en bane først",
+  "verdict.thePickedLanesBranchCould": "Branchen til den valgte banen kunne ikke leses",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Avstem den ufullstendige oppstarten før Godkjenn og merge",
+  "verdict.writeANoteBeforeSend": "Skriv et notat før Send tilbake eller Avvis",
+  "verdict.writeTheReasonForApproving": "Skriv grunnen til å godkjenne over Unknot i notatet",
+  "verdict.approvedAtNothingIsMerged": "{key}: Godkjent ved {head}. Ingenting er merget.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Godkjent. GitHub hadde allerede merget den; worktreet og branchen beholdes.",
+  "verdict.approvedAndSquashMergedThe": "Godkjent og squash-merget; worktreet og branchen ble slettet.",
+  "verdict.approvedNoWorktreeToDelete": "Godkjent. Ikke noe worktree å slette, og ingen merge ble utført.",
+  "verdict.rejectedAndCancelledAnyWorktree": "Avvist og avbrutt; eventuelt worktree beholdes til arkivering.",
+  "verdict.sentBackToInProgress": "Sendt tilbake til Pågår med notatet som neste prompt.",
+  "verdict.sentBackToReadyFor":
+    "Sendt tilbake til Klar for agent med notatet vedlagt. Ingen Thread å sende en prompt til i dette vinduet.",
+  "verdict.itsCardSaysWhatBecame": "Kortet sier hva det ble av de andre banene.",
+  "verdict.pickTheLaneThisVerdict":
+    "Velg banen denne vurderingen gjelder. Arbeidet der blir Taskens, og valget gjøres én gang.",
+  "verdict.rejectNeedsNoPickIt":
+    "Avvis trenger ikke noe valg: det stopper alle baner og beholder worktreene til Tasken arkiveres.",
+  "verdict.anyVerdictStopsTheOther":
+    "Enhver vurdering stopper de andre banene. Godkjenn fjerner så worktreene der ingenting er ucommittet, og beholder branchene. Filer git ignorerer, forsvinner med et worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Avstem den ufullstendige oppstarten før Godkjenn og merge; oppføringen for branchen eller worktreet mangler.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Avvis beholder det til arkivering; Godkjenn og merge sletter det og branchen etter at mergen har landet.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Ikke noe worktree å slette. Godkjenn registrerer vurderingen uten å utføre en merge.",
+  "verdict.or": "{approveLabel} eller",
+  "verdict.aRunningThreadWasObserved":
+    "En aktiv Thread ble observert i dette vinduet ved siste oppdatering. Send tilbake kontrollerer på nytt før notatet sendes; {github}Avvis ber den stoppe.",
+  "verdict.noThreadToPromptWas":
+    "Ingen Thread å sende en prompt til ble observert i dette vinduet ved siste oppdatering. Send tilbake kontrollerer på nytt og legger notatet ved Klar for agent hvis ingen kjører.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Hva som er aktivt av Threads, gjelder bare dette vinduet; en Thread under en daemon dette vinduet aldri startet, observeres ikke her.",
+  "verdict.squashIntoAsReviewLast": "Squash inn i {landsOn}, slik Review sist leste den",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash inn i prosjektets branch, som navngis her når Taskens endring er lest",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Prosjektvise innstillinger for squash, merge eller rebase er ikke bygget ennå.",
+  "verdict.theCommitMessageUsesThe":
+    "Commit-meldingen bruker Task-nøkkelen, tittelen og tilgjengelig kreditering; redigering her er ikke bygget ennå.",
+  "verdict.theLanesConvergedEveryOne": "Banene konvergerte: alle som kjørte, committet samme innhold",
+  "verdict.taskAwaitingVerdict": "Task som venter på vurdering",
+  "verdict.chooseATask": "Velg en Task",
 };
 
 export const READ: LanguageFile["READ"] = {};
