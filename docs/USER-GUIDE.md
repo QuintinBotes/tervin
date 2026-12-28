@@ -17,6 +17,16 @@ It is a real terminal: `vim`, `less`, `tmux`, `ssh`, mouse reporting and bracket
 they do elsewhere. ⌘T opens a tab, ⌘D splits the pane, ⌥⌘ and an arrow moves focus between panes,
 and ⌘/ lists every binding as it is bound now. Every binding can be changed in Settings › Keyboard.
 
+**⌘Z in a pane undoes the last split, move, resize or close**, and ⇧⌘Z does it again. A process that
+has ended does not come back: undoing a close opens a new shell in the same place and folder, as
+Reopen closed tab does, for the last close and within a minute of it. Undoing a split closes the pane it made, and asks
+first if something is running there. In a tab that follows a tmux session, tmux arranges the panes.
+
+**If tmux's keys are in your hands**, Settings › Keyboard › tmux keys puts tmux's defaults behind Ctrl-b
+in a pane. It is off until you turn it on, and Ctrl-b twice sends one to the program. Your own bindings
+come first. The keys Tervin has no action for are listed there; after Ctrl-b they go to the program. In
+`settings.toml` the switch is `tmuxKeys` under `[appearance]`.
+
 **If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, your
 theme's sixteen colours, cursor, scrollback in lines and keys from its files. What you set in Tervin wins, and the lines it does not use are
 listed there with the reason. In `settings.toml` the switch is `ghosttyConfig` under `[appearance]`.
@@ -33,6 +43,23 @@ In `settings.toml` it is `completions` under `[appearance]`: `"key"`, `"tab"` or
 **Terminal profiles** are kept in `terminals.toml` in Tervin's configuration directory: a program,
 its arguments, a starting directory, environment and a theme. A new pane opens with the default
 profile.
+
+**Files open where you choose.** A press on a path in a pane opens Tervin's file panel. Settings ›
+Advanced › Open files in picks an editor found on this Mac, or a command of your own such as
+`code --goto {file}:{line}:{column}`, and the press opens it at that line. In `settings.toml` this is
+`editor`, for the known ones only: `editor = "zed"`.
+
+**Opening a `.command` file.** In Finder, choose Open With › Tervin. Tervin shows the whole file and
+where it is, and runs it in a new tab only when you press Run.
+
+**Start at login, and no Dock icon.** Both are in Settings › Advanced and both start off. With the
+Dock icon hidden, the menu bar item brings the window back, and so does opening Tervin again. In
+`settings.toml` the icon is `dock_icon = "hide"` or `"show"`; starting at login is macOS's own record
+and is not in the file.
+
+**Finding things.** ⌘F in Settings searches every setting's name and explanation. In the command
+palette (⌘K), `branch:` or any other kind's name and a colon lists only that kind; the kinds are also
+buttons under the field.
 
 **Tervin's own terminfo entry.** Panes report `TERM=xterm-256color`, which every machine knows. For
 programs to read Tervin's own features (24-bit colour, curly and coloured underlines, focus
@@ -84,5 +111,22 @@ scrollback, no file contents, no environment. It is not sent anywhere; attach it
 yourself if you want it read. A crash in native code that is not a panic leaves no report of
 Tervin's; macOS keeps its own in Console.
 
-The panes themselves can outlive the window: `tervin daemon start` moves them into a process of
-their own, so a window that stops leaves the shells running for the next one to reattach.
+### Terminals keep running
+
+Your terminals go on when you quit Tervin, when you update it and when it crashes. The next launch shows
+them again as they are, and says which sessions are live. A process of Tervin's own holds
+them. It starts with Tervin and never at login, it ends five minutes after nothing uses it, and if
+nothing connects to it for seven days it ends with the terminals in it. Agents Tervin started still end when it quits.
+
+- **Quitting** names the terminals that go on. "Quit and End Terminals" ends them all.
+- **Settings, Shell** lists them, also after a relaunch, with a Stop on each. The switch "Keep terminals
+  running when Tervin quits" is there too, and applies from the next launch:
+  off, new terminals end with Tervin and ones already kept stay until you stop them.
+- **`tervin attach`** lists them in any other terminal, and `tervin attach <id>` shows one there; the
+  first letters of the id are enough. Press Ctrl-\ and then `d` to leave it running. It does not
+  run in one of Tervin's own terminals, because Tervin would record what the other one prints. Commands you
+  type there make cards only if Tervin shows the same terminal, and then both share one size.
+- **After an update** that cannot use the process an older Tervin started, Tervin names the terminals it
+  holds and asks before it closes any. If you keep them, Settings can stop them but not show them.
+- If the process cannot be started, terminals open in the app as before and a line says so.
+- The quick terminal is not kept.

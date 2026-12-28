@@ -375,6 +375,9 @@ pub struct SpawnRequest {
     /// A set of variables to start it with, by id: its secrets never pass through the window.
     #[serde(default)]
     pub variable_set: Option<String>,
+    /// The place `tervin ctl split-pane` held for this pane, which its caller's count needs.
+    #[serde(default)]
+    pub split_token: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -539,6 +542,13 @@ pub async fn pty_spawn(
         },
     );
 
+    if let Some(token) = &request.split_token {
+        if let Err(why) = state.ctl_splits.opened(token, pane_id.as_str(), &cwd) {
+            state.forget_pane(&pane_id);
+            return Err(CommandError::new("pty_spawn", why));
+        }
+    }
+
     // Live from its first byte: everything this pane will ever say is said by a child
     // this process started, so there is no replay for the gate below to hold back.
     let sink = pane_sink(
@@ -548,11 +558,25 @@ pub async fn pty_spawn(
         Arc::new(AtomicBool::new(true)),
     );
 
-    state.terminals.spawn(config, sink).map_err(|e| {
+    // The quick terminal's one pane is in no saved session, so no later launch would show it
+    // again: it ends with Tervin, as it always has (#992).
+    let opened = if webview.label() == crate::window::QUICK_WINDOW {
+        state.terminals.spawn_here(config, sink).map(|()| None)
+    } else {
+        state.terminals.spawn(config, sink)
+    };
+    let not_kept = opened.map_err(|e| {
         // Nothing runs in it, and quitting would ask about it (#976).
         state.forget_pane(&pane_id);
         CommandError::new("pty_spawn", e)
     })?;
+    if let Some(why) = not_kept {
+        state.notice(why.clone());
+        let _ = app.emit(
+            crate::ctl::REQUESTS_EVENT,
+            serde_json::json!({ "notice": why }),
+        );
+    }
 
     Ok(SpawnResponse {
         pane_id: pane_id.to_string(),
@@ -618,8 +642,20 @@ fn pane_sink(
             // the marks out of the bytes itself and cannot check them, so it is told first, on
             // the channel that keeps the order (#161). Replayed output too, for the same
             // reason: its marks place things on the screen.
-            if !chunk.signed_marks.is_empty() {
-                let marks = serde_json::json!({ "kind": "marks", "marks": chunk.signed_marks });
+            // With them, the ones a shell set up inside this pane's own signed (#994).
+            let mut marks = chunk.signed_marks.clone();
+            let mut read = None;
+            if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
+                let mut panes = state.panes.write();
+                let pane = panes.get_mut(&chunk.pane_id);
+                if let Some(pane) = pane.filter(|pane| pane.builder.may_believe_far()) {
+                    let (far, events) = pane.builder.consume_with_marks(&chunk);
+                    marks.extend(far);
+                    read = Some(events);
+                }
+            }
+            if !marks.is_empty() {
+                let marks = serde_json::json!({ "kind": "marks", "marks": marks });
                 let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
             }
 
@@ -683,10 +719,11 @@ fn pane_sink(
             // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
             // an OSC handler, which is why the bytes above go to the renderer verbatim.
 
-            let events = match state.panes.write().get_mut(&chunk.pane_id) {
-                Some(pane) => pane.builder.consume(&chunk),
-                None => Vec::new(),
-            };
+            let events =
+                read.unwrap_or_else(|| match state.panes.write().get_mut(&chunk.pane_id) {
+                    Some(pane) => pane.builder.consume(&chunk),
+                    None => Vec::new(),
+                });
             handle_block_events(&state, &app, events);
         }
         PtyEvent::SecureInput { pane_id, active } => {
@@ -1022,7 +1059,7 @@ fn injectable_launch(program: &Option<String>, launch_argv: &[String]) -> bool {
 /// secret to signed it (#161), and this pane has none.
 fn managed_command_note(program: &str) -> String {
     format!(
-        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. No Blocks form here: only a shell Tervin started can sign what it reports."
+        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. No Blocks form here by themselves: only a shell Tervin started can sign what it reports."
     )
 }
 
@@ -1540,6 +1577,21 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         &to_emit,
                         crate::state::notification_prefs_in(&store),
                     );
+                });
+            }
+            // Drawn and kept, and nothing else: no Run, dispatch, checkpoint, banner or waiting
+            // `ctl` takes that shell's word for a command (#994).
+            BlockEvent::FarStarted(block) => {
+                let _ = app.emit("block://started", BlockSummary::from(&block));
+            }
+            BlockEvent::FarFinished(block) => {
+                let store = state.store.clone();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = store.upsert_block(&block) {
+                        tracing::warn!("could not persist block {}: {e}", block.id);
+                    }
+                    let _ = app.emit("block://finished", BlockSummary::from(&block));
                 });
             }
             BlockEvent::CwdChanged { pane_id, cwd, host } => {
@@ -2081,6 +2133,7 @@ fn integration_payload_with(
         }
         PaneIntegration::Entered { env, command } => ("entered", env, command),
         PaneIntegration::Unreported { env, command } => ("unreported", env, command),
+        PaneIntegration::SetUp { env, command } => ("set_up", env, command),
     };
 
     // Only for an alias the config actually names — an invented expansion would be
@@ -2100,6 +2153,7 @@ fn integration_payload_with(
         "configuredTarget": configured,
         "shell": env.shell,
         "command": command,
+        "canSetUp": label != "set_up" && block_engine::far::offered(env),
     })
 }
 
@@ -12250,6 +12304,31 @@ pub async fn daemon_status(state: State<'_, Arc<AppState>>) -> Result<crate::sta
     blocking(move || Ok(shared.terminals.daemon_status())).await
 }
 
+/// The terminals that go on without Tervin, whichever version's supervisor holds them (#992).
+#[tauri::command]
+pub async fn kept_terminals(state: State<'_, Arc<AppState>>) -> Result<Vec<crate::kept::Kept>> {
+    let app = state.inner().clone();
+    blocking(move || {
+        app.kept_terminals()
+            .map_err(|e| CommandError::new("kept_terminals", e))
+    })
+    .await
+}
+
+/// End one of them, and answer once it has ended.
+#[tauri::command]
+pub async fn kept_terminal_end(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
+    let app = state.inner().clone();
+    blocking(move || {
+        let Some(socket) = app.terminals.kept_socket() else {
+            return Ok(());
+        };
+        crate::kept::end(&socket, &PaneId::from_external(pane_id))
+            .map_err(|e| CommandError::new("kept_terminal_end", e))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnvironment> {
     let dir = tervin_core::paths::shell_dir();
@@ -14122,9 +14201,9 @@ pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Tas
 /// What this machine is doing, and how much of it Tervin started.
 ///
 /// The measurement is [`crate::system_load`]; what this adds is the one thing that
-/// module cannot know for itself. Panes held by a daemon are not children of this
-/// window, so under a supervisor the attribution is a floor and the module is told why
-/// rather than left to report a total it cannot support.
+/// module cannot know for itself: which processes are Tervin's. Panes held by a daemon are not
+/// children of this window, so the daemon is named beside it, and where it cannot be named the
+/// module is told why the figure is a floor.
 ///
 /// Off the async runtime, because the reading is two subprocesses and the module header
 /// above says nothing blocking runs there. Measured at 27ms a reading on a ten-core
@@ -14133,16 +14212,23 @@ pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Tas
 pub async fn system_load(
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::system_load::SystemLoad> {
-    let unattributable = match state.terminals.status().kind {
-        crate::state::SupervisorKind::Daemon => {
-            Some(crate::system_load::PANES_UNDER_A_SUPERVISOR.to_string())
-        }
-        crate::state::SupervisorKind::Window => None,
-    };
     // This process, because every pane this window opens and every agent an adapter
     // launches is spawned from here: its descendants are exactly what Tervin started.
-    let tervin = std::process::id();
-    blocking(move || Ok(crate::system_load::read(tervin, unattributable))).await
+    // And the process that holds the terminals, whose panes are no child of this one.
+    let (supervised, socket) = match state.terminals.status().kind {
+        crate::state::SupervisorKind::Daemon => (true, state.terminals.kept_socket()),
+        crate::state::SupervisorKind::Window => (false, None),
+    };
+    blocking(move || {
+        let holder = socket
+            .as_deref()
+            .and_then(terminal_core::daemon::server::running_daemon_pid);
+        let unattributable = (supervised && holder.is_none())
+            .then(|| crate::system_load::PANES_UNDER_A_SUPERVISOR.to_string());
+        let roots: Vec<u32> = std::iter::once(std::process::id()).chain(holder).collect();
+        Ok(crate::system_load::read(&roots, unattributable))
+    })
+    .await
 }
 
 // ============================================================ the toolchain
@@ -14247,6 +14333,9 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::state::LAST_PROJECT_KEY, "opening a project"),
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
     (crate::newer_version::KEY, "newer_version_switch"),
+    (crate::editor::KEY, "editor_choose"),
+    (crate::editor::COMMAND_KEY, "editor_choose"),
+    (crate::dock_icon::KEY, "dock_icon"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.
@@ -14350,7 +14439,7 @@ pub async fn ctl_set(
 }
 
 /// The person attaching a pane's screen from its menu, for one `tervin ctl read-screen`
-/// (spec 040 T028). The screen is what the window draws for that pane; the host keeps it for
+/// (spec 040 T028) or one `wait-text` (#986). The screen is what the window draws for that pane; the host keeps it for
 /// one read within five minutes.
 #[tauri::command]
 pub fn ctl_attach_screen(
@@ -14393,6 +14482,43 @@ pub fn attach_screen(
     }
     state.screens.attach(pane_id, screen);
     Ok(())
+}
+
+/// The person taking back a screen they attached, from the same menu: the attach goes, and so
+/// does a wait looking at the pane. False when an agent had used it or it had lapsed.
+#[tauri::command]
+pub fn ctl_take_screen_back(state: State<'_, Arc<AppState>>, pane_id: String) -> bool {
+    state.screens.take_back(&pane_id)
+}
+
+/// The window sending a pane's screen as it is now to the `wait-text` looking at it. False when
+/// none is, and then the window sends no more.
+#[tauri::command]
+pub fn ctl_watched_screen(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    wait: u64,
+    screen: crate::ctl::screen::Screen,
+) -> bool {
+    watched_screen(&state, &pane_id, wait, screen)
+}
+
+/// [`ctl_watched_screen`] without a window, for the tests.
+pub fn watched_screen(
+    state: &Arc<AppState>,
+    pane_id: &str,
+    wait: u64,
+    screen: crate::ctl::screen::Screen,
+) -> bool {
+    if crate::ctl::screen::unfit(&screen).is_some() {
+        // Dropped, a screen that could have had the text would read as one that did not.
+        state
+            .screens
+            .watches
+            .end(pane_id, crate::ctl::screen_wait::End::NoScreen);
+        return false;
+    }
+    state.screens.watches.show(pane_id, wait, screen)
 }
 
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.
@@ -18424,7 +18550,7 @@ fn reveal_in_file_manager(path: &Path) -> Result<()> {
 }
 
 /// Resolve `requested`, decide whether it may be opened without asking, and open it.
-fn decide_and_open(
+pub(crate) fn decide_and_open(
     requested: &str,
     project_root: &Path,
     home: Option<&Path>,
@@ -18571,7 +18697,7 @@ pub(crate) fn confined_to_project(
     Ok(resolved)
 }
 
-fn shellexpand_tilde(path: &str) -> String {
+pub(crate) fn shellexpand_tilde(path: &str) -> String {
     match path.strip_prefix("~/") {
         Some(rest) => dirs::home_dir()
             .map(|h| h.join(rest).display().to_string())
@@ -19833,7 +19959,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(emits, 5, "an emit this test does not know how to read");
+        assert_eq!(emits, 7, "an emit this test does not know how to read");
     }
 
     #[test]

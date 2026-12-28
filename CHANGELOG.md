@@ -42,6 +42,62 @@ marked superseded. Each entry below says what a person who used one of them does
   sooner for a bright picture on the dark terminal, and for a dark one on the light terminal.
 - Tervin keeps its own copy, so you can move or delete the original. "Remove the copy" deletes it.
 
+### Terminals keep running after you quit or update
+
+- Your terminals now go on when you quit Tervin, update it, or it crashes, and the next launch shows them again.
+  Before, that needed `tervin daemon start`. A switch in Settings, Shell turns it off from the next launch.
+- Quitting names the terminals that go on, also ones at a prompt, and "Quit and End Terminals" ends them all.
+- Settings, Shell lists what is still running, with a Stop on each. `tervin attach` shows one in any other
+  terminal; Ctrl-\ and then `d` leaves it running.
+- An update that cannot use the process holding them names them and asks before it closes any.
+- Agents Tervin started, and the quick terminal, still end when it quits.
+
+### Your editor, your login, your Dock, and a search in Settings
+
+- Settings has a search field (⌘F there). It looks through the name and the explanation of every setting, closed
+  groups included, and takes you to the row. Return takes the first result, and the arrow keys walk the rest.
+- The command palette can show one kind of result: type `branch:` or press a kind under the field. Press it again,
+  or delete the word, to see everything.
+- Settings, Advanced, "Open files in": an editor found on this Mac, or a command of your own. A press on a path in a
+  pane then opens it at the line and column. Tervin's file panel is still what you get until you choose.
+- Settings, Advanced, "Start at login" (off) asks macOS and shows its answer. macOS may refuse a build that is not
+  signed, and then the row says so.
+- Settings, Advanced, "Hide the Dock icon" (off). The menu bar item brings the window back, and so does opening Tervin
+  again. If the menu bar item is not there, Tervin keeps the Dock icon and says why.
+- Finder, Open With, Tervin on a `.command` file shows the whole file, where it is, and whether it came from the
+  internet. It runs in a new tab only when you press Run, and not if it changed after you read it. Tervin does not
+  become the default application for these files.
+
+### Cards for commands inside ssh and containers
+
+- In a pane whose shell is now inside `ssh`, a container or another shell, the header offers "Show its commands as
+  cards". It shows the whole line Tervin would type there; one press sends it, and each command you run there then
+  gets a card with its output and exit code. It lasts until that shell ends, creates no file there and is asked
+  again every time. zsh keeps the line in its own history, as it keeps any other.
+- It works in bash 5.1 or later and in zsh. It is refused in other shells, and while a command, a full-screen
+  program or a password question has the pane or something is typed. After you have run something there, press
+  Control-C at the prompt first, so Tervin can tell that no line is unfinished. If the shell does not answer in 10 seconds,
+  the pane says it did not work and draws no cards.
+- The cards show what that shell reports, which Tervin cannot check. They are not used for suggestions, rules,
+  steps or the ledger. The `ssh` or `docker exec` card stays "Still running" and ends with its own exit code.
+
+### A script can open a pane beside its own
+
+- `tervin ctl split-pane right` or `down`, with a directory if you like, opens a shell beside the pane the script
+  runs in, never beside another. Nothing is typed in it and your keyboard stays where it was. It works only while
+  external control is on, Tervin Rules can deny it, and each one is in the audit log.
+- One script can have four such panes open. In a tab that follows a tmux session it opens none, and a notice says so.
+
+### Undo a layout change, and tmux's keys and words
+
+- In a pane, ⌘Z undoes the last split, move, resize or close and ⇧⌘Z does it again. An ended process does not
+  come back: undoing a close opens a new shell in its place, for the last close and within a minute. Undoing a
+  split asks before it ends something running. In a tab that follows a tmux session it says that tmux arranges it.
+- Settings, Keyboard, tmux keys (off) puts tmux's defaults behind Ctrl-b, and lists the ones Tervin has no action for.
+- `tervin ctl` reads tmux's words for the verbs it has, such as `split-window` and `send-keys`, and refuses the others by name.
+- `tervin ctl wait-text` waits for text on a pane you let an agent watch, once, from the pane's menu. The agent is
+  told yes or no and never the text, and Take this screen back in the same menu ends it.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

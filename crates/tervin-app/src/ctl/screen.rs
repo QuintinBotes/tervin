@@ -6,15 +6,18 @@
 //! pane takes it, whatever the answer, so one attach is one read. What is kept is what the
 //! person saw when they attached, never the scrollback above it, and it is not kept past
 //! [`ATTACH_LASTS`]: an attach nobody read is not a standing grant.
+//!
+//! `wait-text` spends the same attach ([`super::screen_wait`]), and the person can take one back.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use rules_engine::{ActionKind, ApprovalOutcome, ControlEffect, Decision, Subject};
+use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, ControlEffect, Decision, Subject};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::screen_wait::{End, Watches};
 use super::{audit, audit_pair, error, CtlDeps, SECURE_INPUT_REFUSAL};
 
 /// How long an attach waits for its read.
@@ -46,6 +49,8 @@ struct Attached {
 #[derive(Default)]
 pub struct Screens {
     waiting: Mutex<HashMap<String, Attached>>,
+    /// The `wait-text` requests looking at a pane now.
+    pub watches: Watches,
 }
 
 impl Screens {
@@ -72,6 +77,31 @@ impl Screens {
         waiting.retain(|_, a| a.at.elapsed() < ATTACH_LASTS);
         taken.filter(|a| a.at.elapsed() < ATTACH_LASTS)
     }
+
+    /// Spend the attach on a wait, which looks at later screens and never at the one attached:
+    /// when it was given is all it needs.
+    pub(super) fn take_attach(&self, pane_id: &str) -> Option<Instant> {
+        self.take(pane_id).map(|attached| attached.at)
+    }
+
+    /// The person taking the screen back: the attach waiting to be used, and the wait using one.
+    /// False when there was neither.
+    pub fn take_back(&self, pane_id: &str) -> bool {
+        let attached = self.take(pane_id).is_some();
+        self.watches.end(pane_id, End::Withdrawn) || attached
+    }
+
+    /// The pane's program has ended, or the pane has: a wait on it is over. The window can start
+    /// another shell where this one was, which nobody attached.
+    pub fn pane_gone(&self, pane_id: &str) {
+        self.watches.end(pane_id, End::PaneClosed);
+    }
+
+    /// External control going off: nothing given while it was on outlives it.
+    pub fn take_all_back(&self) {
+        self.waiting.lock().clear();
+        self.watches.end_all();
+    }
 }
 
 /// Why the window may not attach `screen`, or `None` when it may.
@@ -87,8 +117,9 @@ pub fn unfit(screen: &Screen) -> Option<String> {
 
 /// What a read of a pane nobody attached is told: how the person does it.
 pub const NOT_ATTACHED: &str = "The person has not attached this pane's screen, so nothing was \
-     read. Ask them to right-click the pane and choose \"Let an agent read this screen once\" in \
-     its menu, then read it within five minutes. Each attach serves one read.";
+     read. Ask them to right-click the pane and choose \"Let an agent read or watch this screen \
+     once\" in its menu, then ask within five minutes. Each attach serves one read-screen or one \
+     wait-text.";
 
 /// `read-screen`: the attached screen of `pane_id`, rated and audited as itself.
 pub(super) fn read(deps: &CtlDeps, pane_id: &str, tool: &str) -> Value {
@@ -116,19 +147,8 @@ pub(super) fn read(deps: &CtlDeps, pane_id: &str, tool: &str) -> Value {
     let Some(attached) = attached else {
         return refuse(NOT_ATTACHED);
     };
-    let subject = Subject::Control {
-        kind: action,
-        effect: ControlEffect::Reads,
-    };
-    match deps.rules.evaluate_waiting(
-        action,
-        ActionKind::ToolCall,
-        Some(&subject),
-        &ctx,
-        tervin_core::Answering::Policy,
-        |_| {},
-    ) {
-        Decision::Allow { reason, .. } => {
+    match judge(deps, &ctx, action) {
+        Ok(reason) => {
             let at = format!("{} At pane {pane_id}.", reason.trim_end());
             if audit_pair(deps, &ctx.actor, action, "allowed", &at).is_none() {
                 return error(crate::recorder::NOT_RECORDED);
@@ -142,19 +162,44 @@ pub(super) fn read(deps: &CtlDeps, pane_id: &str, tool: &str) -> Value {
                 ),
             })
         }
-        Decision::Deny { reason, .. } => refuse(&reason),
+        Err(why) => refuse(&why),
+    }
+}
+
+/// What Tervin Rules answer a look at an attached screen: the reason it is allowed, or why not.
+pub(super) fn judge(
+    deps: &CtlDeps,
+    ctx: &ActionContext,
+    action: &'static str,
+) -> Result<String, String> {
+    let subject = Subject::Control {
+        kind: action,
+        effect: ControlEffect::Reads,
+    };
+    match deps.rules.evaluate_waiting(
+        action,
+        ActionKind::ToolCall,
+        Some(&subject),
+        ctx,
+        tervin_core::Answering::Policy,
+        |_| {},
+    ) {
+        Decision::Allow { reason, .. } => Ok(reason),
+        Decision::Deny { reason, .. } => Err(reason),
         // The attach is the person's yes to a read, and the only one: a rule that asks is not
         // put to them a second time, and its request leaves the pending set unanswered.
         Decision::RequireApproval { request } => {
-            let why = "Tervin Rules hold read-screen for the person, and a screen is read only \
-                       on their attach, not on an approval. Nothing was read.";
+            let why = format!(
+                "Tervin Rules hold {action} for the person, and a screen is looked at only on \
+                 their attach, not on an approval. Nothing was read."
+            );
             let _ = deps.rules.resolve(
                 &request.id,
                 ApprovalOutcome::Deny {
-                    reason: Some(why.to_string()),
+                    reason: Some(why.clone()),
                 },
             );
-            refuse(why)
+            Err(why)
         }
     }
 }

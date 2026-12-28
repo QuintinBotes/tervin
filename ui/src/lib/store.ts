@@ -121,6 +121,7 @@ import { deckGroup, threadStatus } from "./threadstate";
 import { hostLost } from "./hostpane";
 import { t } from "./strings";
 import { routeToTmux, tmuxPane } from "./tmuxtabs";
+import { recordLayout } from "./layoutundo";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
@@ -511,6 +512,8 @@ export interface Pane {
    * tab or a committed layout's pane has none, because the project is not what it asked for.
    */
   fallbackCwd?: string;
+  /** Set on a pane `tervin ctl split-pane` made; the host counts it for its caller by this. */
+  splitToken?: string;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -1172,6 +1175,13 @@ export interface PendingClose {
    * once the tab has gone, and every shell in the tab by name, since all of them end.
    */
   replaceWith?: { config: LaunchConfiguration; shells: string[] };
+  /**
+   * The panes the question was about. A program can add one while it stands, and a yes to closing
+   * these is not a yes to closing that, so the question is then asked again.
+   */
+  panes?: string[];
+  /** What the close was a step of (undoing a split), run once it is confirmed and done. */
+  after?: () => void;
 }
 
 /**
@@ -1273,6 +1283,8 @@ export interface Appearance {
   copyOnSelect: boolean;
   /** The pane the pointer moves into takes the keyboard. See `lib/focusfollows`. */
   focusFollowsMouse: boolean;
+  /** tmux's default keys behind Ctrl-b, in a pane. Off by default; see `lib/tmuxkeys`. */
+  tmuxKeys: boolean;
   /**
    * The button that pastes in a pane, asking about several lines as ⌘V does. Off by default,
    * and never while the program in the pane has the mouse.
@@ -1417,13 +1429,14 @@ export interface Appearance {
    * directory, one on a remote host — is the cost that keeps people running tmux under a
    * terminal that cannot do this.
    *
-   * The processes are not revived — unless a daemon is holding them, which is the
-   * user's own decision and never Tervin's — and each restored pane says which of the
-   * two happened to it, above its new prompt. Recent output is kept in the same local
+   * The processes are not revived, unless they went on in the background
+   * (`keepTerminals`), and each restored pane says which of the two happened to it, above its new prompt. Recent output is kept in the same local
    * database as Blocks, ages out on the history retention window (which never prunes a
    * Block), and is cleared the moment this is switched off.
    */
   restoreSession: boolean;
+  /** Whether a launch starts the process that keeps terminals running (`kept.rs`, #992). */
+  keepTerminals: boolean;
   /**
    * How far a pane without the keyboard fades toward the terminal background, as a
    * fraction from 0 to `MAX_INACTIVE_PANE_DIM`.
@@ -1676,6 +1689,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   cursorBlink: true,
   copyOnSelect: false,
   focusFollowsMouse: false,
+  tmuxKeys: false,
   pasteOnClick: "off",
   visualBell: true,
   audibleBell: false,
@@ -1702,6 +1716,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   newButtonAction: "tab",
   keyHints: false,
   restoreSession: true,
+  keepTerminals: true,
   inactivePaneDim: 0,
   theme: "dark",
   terminalColours: "follow",
@@ -2212,6 +2227,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.commandHistoryOpen ||
     // A text box whose Return asks the model; it must not reach the shell under it.
     state.describeCommandOpen ||
+    // A Return meant for Cancel or Run must not reach the shell under it.
+    state.commandFile !== null ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
@@ -2607,6 +2624,8 @@ interface WorkspaceState {
   commandHistoryOpen: boolean;
   /** The box that asks a model endpoint for one command line from a description (#566). */
   describeCommandOpen: boolean;
+  /** The `.command` file from Finder that is on screen, waiting for Run or Cancel (#985). */
+  commandFile: api.CommandFile | null;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -5953,6 +5972,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   openFiles: [],
   commandHistoryOpen: false,
   describeCommandOpen: false,
+  commandFile: null,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,
@@ -10110,6 +10130,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 }));
 
 routeToTmux(useWorkspace);
+recordLayout(useWorkspace);
 
 /**
  * The pane with focus, or null when the window has no tab or the tab has no pane.
@@ -10758,5 +10779,6 @@ export function useKeymap(): Keymap {
     keybindings: useWorkspace((s) => s.keybindings),
     customKeybindings: useWorkspace((s) => s.customKeybindings),
     ghostty: useWorkspace((s) => s.ghostty),
+    appearance: { tmuxKeys: useWorkspace((s) => s.appearance.tmuxKeys) },
   });
 }

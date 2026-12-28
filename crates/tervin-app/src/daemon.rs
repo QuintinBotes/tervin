@@ -51,17 +51,16 @@
 //! the number that would express it is [`MAX_DETACHED`] and that limit already exists.
 //!
 //! What is deliberately *not* here is anything that ends a daemon to make room for a
-//! newer one. A daemon speaking an older protocol is refused and explained by both
+//! newer one: the window asks the person that, and names what would end. A daemon speaking an older protocol is refused and explained by both
 //! halves of [`terminal_core::daemon`]; it is not killed, because it is the one holding
 //! the user's running processes and a newer binary turning up is not a reason to lose
 //! them.
 //!
 //! ### What this does not do
 //!
-//! It does not start itself. A daemon exists because somebody ran `tervin daemon start`;
-//! a window that finds none owns its own pseudo-terminals and says so, in Settings and
-//! in every pane it restores. That is `crate::state::Terminals::connect`'s decision
-//! rather than this module's, and the argument for it is written there.
+//! It does not decide when to start. The window does that at launch, unless its switch is
+//! off (#992), and `tervin daemon start` does it by hand; both go through
+//! [`tervin_app::kept`], which has the spawn and the stop.
 //!
 //! Nor does it end anything to make room for itself: a daemon speaking an older protocol
 //! is refused and explained by both halves of [`terminal_core::daemon`], never killed,
@@ -69,7 +68,6 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use terminal_core::daemon::server::running_daemon_pid;
@@ -77,22 +75,8 @@ use terminal_core::daemon::{ClientError, DaemonClient, Supervisor, PROTOCOL_VERS
 use tervin_app::cli::{
     self, EXIT_FAILED, EXIT_NOT_RUNNING, EXIT_OK, EXIT_USAGE, IDLE_TIMEOUT_FLAG,
 };
-use tervin_core::paths;
-
-/// The flag that turns this process into the daemon.
-///
-/// Named like `--tervin-hook` and for the same reason: it is Tervin talking to itself
-/// rather than an option anyone is meant to type, and a prefix nobody would reach for
-/// by accident cannot be confused with an argument meant for something else.
-const DAEMON_FLAG: &str = "--tervin-daemon";
-
-/// The daemon's socket, inside [`paths::socket_dir`].
-///
-/// Short on purpose. `socket_dir` budgets twenty bytes for a socket's name because the
-/// hook socket needs nineteen, and a Unix socket path is capped near a hundred and four
-/// bytes in total — so a descriptive name here would be spent out of the same allowance
-/// that keeps this bindable under a deep home directory.
-const SOCKET_NAME: &str = "daemon.sock";
+use tervin_app::kept::{self, round_secs, DAEMON_FLAG, DEFAULT_IDLE_TIMEOUT};
+use tervin_app::state::daemon_socket;
 
 /// How long the daemon waits between looking at its own state.
 ///
@@ -101,17 +85,6 @@ const SOCKET_NAME: &str = "daemon.sock";
 /// like it has stalled. The cost is four wakeups a second on an otherwise idle process,
 /// far less than a single pane's pump already costs while a shell sits at a prompt.
 const SUPERVISION_TICK: Duration = Duration::from_millis(250);
-
-/// How long a daemon with no client and no live pane waits before exiting.
-///
-/// Such a daemon is holding nothing: there is no build to lose and no window watching.
-/// The only argument against exiting the instant the last client leaves is that a
-/// reload reconnects within seconds, and respawning a daemon per reload would make
-/// working on Tervin slower rather than faster. Five minutes covers a reload, a
-/// relaunch and a walk to the kettle, and leaves nothing behind for longer than that.
-///
-/// The default rather than the rule: `--idle-timeout` moves it, within the bounds below.
-const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// The shortest idle timeout `--idle-timeout` will accept.
 ///
@@ -136,41 +109,8 @@ const MIN_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
 /// would be accepting a number the daemon does not intend to honour.
 const MAX_DETACHED: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// How long `tervin daemon start` waits for a new daemon to answer.
-///
-/// A process start and a `bind`, which is milliseconds — but the binary is tens of
-/// megabytes and the first launch after a build pages all of it in off a cold disk.
-/// Ten seconds is far more than that and still short enough to fail rather than hang.
-const START_PATIENCE: Duration = Duration::from_secs(10);
-
-/// How long `tervin daemon stop` waits for the daemon to go.
-///
-/// Shutting down is hanging up on the clients and killing the children, which is
-/// signals and `waitpid`. Ten seconds is generous for that, and past it saying so and
-/// naming the pid is more use than waiting longer.
-const STOP_PATIENCE: Duration = Duration::from_secs(10);
-
-/// How often `start` and `stop` look to see whether what they asked for has happened.
-///
-/// Short, because both are commands a person is waiting on at a prompt.
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
-
-/// Most bytes of daemon log kept across restarts.
-///
-/// The daemon writes one line when it starts and one when it ends, so this only fills
-/// when something is failing over and over — which is exactly when the log matters and
-/// exactly when it can run away. A megabyte is tens of thousands of those lines and
-/// still a file that opens instantly. It is emptied rather than trimmed: half a line at
-/// the front of a log is worse than a log that starts at a stated moment.
-const MAX_LOG_BYTES: u64 = 1024 * 1024;
-
 /// Set by the signal handler, read by the supervision loop.
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
-
-/// Where this build's daemon listens.
-pub fn socket_path() -> PathBuf {
-    paths::socket_dir().join(SOCKET_NAME)
-}
 
 /// The socket to serve on, if this process was started as the daemon.
 ///
@@ -282,7 +222,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if first != cli::WORD_DAEMON {
         return None;
     }
-    let socket = socket_path();
+    let socket = daemon_socket();
     // The verbs are matched as `cli`'s constants rather than as literals, so this
     // dispatch and the table `tervin(1)` renders from share one set of words —
     // `tests/man_and_completions.rs` scans this function for literals to keep it so.
@@ -464,35 +404,6 @@ fn ended(panes: usize) -> String {
     }
 }
 
-/// A duration as the unit a person would have written it in.
-///
-/// Only ever applied to the constants above, which are whole seconds, whole minutes or
-/// whole days; nothing here tries to be a general formatter. `{:?}` on a `Duration`
-/// would say "604800s", which is the same fact in a form nobody reads as a week.
-fn round_secs(duration: Duration) -> String {
-    const MINUTE: u64 = 60;
-    const DAY: u64 = 24 * 60 * 60;
-    let secs = duration.as_secs();
-
-    let days = secs / DAY;
-    if days * DAY == secs {
-        return units(days, "day");
-    }
-    let minutes = secs / MINUTE;
-    if minutes * MINUTE == secs {
-        return units(minutes, "minute");
-    }
-    units(secs, "second")
-}
-
-fn units(count: u64, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
-    }
-}
-
 /// Ask the supervision loop to stop, from inside a signal handler.
 extern "C" fn note_stop_signal(_signal: libc::c_int) {
     // An atomic store and nothing else. Almost nothing in this file may be called from
@@ -529,17 +440,6 @@ fn catch_stop_signals() -> std::io::Result<()> {
 
 /// `tervin daemon start`.
 fn start(socket: &Path, idle_timeout: Duration) -> i32 {
-    // The socket's directory as well: under a deep home `ensure_dirs` may leave the temp
-    // fallback to whoever binds in it (#407), and the daemon binds there.
-    let made = paths::ensure_dirs().and_then(|()| match socket.parent() {
-        Some(dir) => paths::create_socket_dir(dir),
-        None => Ok(()),
-    });
-    if let Err(err) = made {
-        eprintln!("tervin: could not create Tervin's own directories: {err}");
-        return EXIT_FAILED;
-    }
-
     if let Some(pid) = running_daemon_pid(socket) {
         // Already the state that was asked for. Reported as what is true rather than as
         // an error, and with the pid, so a second `start` in a script is not a failure.
@@ -560,39 +460,12 @@ fn start(socket: &Path, idle_timeout: Duration) -> i32 {
         return EXIT_OK;
     }
 
-    let mut child = match spawn_detached(socket, idle_timeout) {
-        Ok(child) => child,
-        Err(err) => {
-            eprintln!("tervin: could not start the daemon: {err}");
-            return EXIT_FAILED;
-        }
-    };
-
-    // "Started" means observed answering. A process that exists is not a daemon that
-    // serves, and reporting success off the spawn alone would be claiming a capability
-    // from configuration.
-    let deadline = Instant::now() + START_PATIENCE;
-    loop {
-        if std::os::unix::net::UnixStream::connect(socket).is_ok() {
-            break;
-        }
-        if let Ok(Some(status)) = child.try_wait() {
-            eprintln!(
-                "tervin: the daemon exited immediately ({status}); its reason is in {}",
-                log_path().display()
-            );
-            return EXIT_FAILED;
-        }
-        if Instant::now() >= deadline {
-            eprintln!(
-                "tervin: the daemon did not answer {} within {}; see {}",
-                socket.display(),
-                round_secs(START_PATIENCE),
-                log_path().display()
-            );
-            return EXIT_FAILED;
-        }
-        std::thread::sleep(POLL_INTERVAL);
+    let started = std::env::current_exe()
+        .map_err(|err| format!("could not find this program: {err}"))
+        .and_then(|exe| kept::start(&exe, socket, idle_timeout));
+    if let Err(problem) = started {
+        eprintln!("tervin: {problem}");
+        return EXIT_FAILED;
     }
 
     // Read back rather than assumed from the spawn: if two `start`s raced, the daemon
@@ -694,118 +567,22 @@ fn stop(socket: &Path) -> i32 {
         ),
     }
 
-    let Ok(pid_t) = libc::pid_t::try_from(pid) else {
-        eprintln!("tervin: {pid} is not a process id this system could have issued");
-        return EXIT_FAILED;
-    };
-    // SAFETY: `kill` sends one signal to one process id and touches nothing in this
-    // process. The id came from the lock file of a daemon still holding its lock.
-    if unsafe { libc::kill(pid_t, libc::SIGTERM) } != 0 {
-        let err = std::io::Error::last_os_error();
-        eprintln!("tervin: could not signal the daemon at pid {pid}: {err}");
-        return EXIT_FAILED;
-    }
-
-    // Waited for rather than assumed. The lock going is the daemon's process ending,
-    // which is the only evidence that the panes it owned have actually gone with it.
-    let deadline = Instant::now() + STOP_PATIENCE;
-    while Instant::now() < deadline {
-        if running_daemon_pid(socket).is_none() {
+    match kept::stop(socket) {
+        Ok(()) => {
             println!("stopped");
-            return EXIT_OK;
+            EXIT_OK
         }
-        std::thread::sleep(POLL_INTERVAL);
+        Err(problem) => {
+            eprintln!("tervin: {problem}");
+            EXIT_FAILED
+        }
     }
-
-    eprintln!(
-        "tervin: the daemon at pid {pid} was asked to stop and has not, {} later; it still \
-         holds {}",
-        round_secs(STOP_PATIENCE),
-        socket.display()
-    );
-    EXIT_FAILED
 }
 
 /// How many panes the daemon is running, asked over the socket.
 fn live_pane_count(socket: &Path) -> Result<usize, ClientError> {
     let client = DaemonClient::connect(socket)?;
     Ok(client.list()?.iter().filter(|pane| pane.alive).count())
-}
-
-// -------------------------------------------------------------------- starting it up
-
-/// Start the daemon in a session of its own.
-///
-/// The idle timeout travels on the command line rather than through the environment, so
-/// the policy a running daemon is holding to can be read out of `ps` by anyone wondering
-/// why theirs went — or did not.
-fn spawn_detached(socket: &Path, idle_timeout: Duration) -> std::io::Result<std::process::Child> {
-    let exe = std::env::current_exe()?;
-    let log = open_log()?;
-    let mut command = Command::new(exe);
-    command
-        .arg(DAEMON_FLAG)
-        .arg(socket)
-        .arg(IDLE_TIMEOUT_FLAG)
-        .arg(format!("{}s", idle_timeout.as_secs()))
-        // No stdin at all: a detached process has no terminal to read one from, and an
-        // inherited one would leave it competing with the shell for the keyboard.
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log);
-
-    // SAFETY: `pre_exec` runs between `fork` and `exec`, where only async-signal-safe
-    // calls are allowed. This closure makes one — `setsid` — and constructs an
-    // `io::Error` from `errno`, which stores an integer and allocates nothing.
-    unsafe {
-        use std::os::unix::process::CommandExt;
-        command.pre_exec(|| {
-            // The point of the whole spawn. Without a session of its own the daemon
-            // stays in the process group of whatever started it, and the hangup that
-            // ends that group ends the daemon with it — which is the failure this
-            // subsystem exists to remove. A `setsid` that fails is reported, never
-            // carried past: a daemon that only looks detached is worse than none.
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-
-    command.spawn()
-}
-
-/// Where the daemon's own output goes.
-fn log_path() -> PathBuf {
-    paths::runtime_dir().join("daemon.log")
-}
-
-fn open_log() -> std::io::Result<std::fs::File> {
-    open_log_at(&log_path())
-}
-
-/// [`open_log`] as a function of the path, so what it leaves on disk can be tested
-/// without writing into the developer's own runtime directory.
-fn open_log_at(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_LOG_BYTES) {
-        std::fs::remove_file(path)?;
-    }
-    // 0600 for the same reason the socket beside it is: this file records when panes
-    // were open and what ended them, which is nobody else's business on a shared
-    // machine. Appended to, so a daemon that fails to start twice leaves both attempts.
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(path)?;
-    // `mode` applies only when this call creates the file, so a log an earlier build
-    // left behind at a wider umask would keep that width for as long as it exists —
-    // and this one is appended to rather than replaced, so that is for ever. Narrowed
-    // afterwards for the reason `paths::write_private` gives: what decides who can read
-    // a file is the mode it has now, not the mode whoever created it asked for.
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(file)
 }
 
 /// One line of the daemon's own account of itself.
@@ -866,9 +643,14 @@ mod tests {
         // which is the failure that budget exists to make impossible.
         const BUDGET: usize = 20;
         const SEPARATOR: usize = 1;
+        let socket = daemon_socket();
+        let name = socket
+            .file_name()
+            .expect("a socket has a name")
+            .to_string_lossy();
         assert!(
-            SOCKET_NAME.len() + SEPARATOR <= BUDGET,
-            "`{SOCKET_NAME}` does not fit the allowance `paths::socket_dir` reserves"
+            name.len() + SEPARATOR <= BUDGET,
+            "`{name}` does not fit the allowance `paths::socket_dir` reserves"
         );
     }
 
@@ -1010,39 +792,5 @@ mod tests {
         // And these are not a serving run at all, so nothing is served and no exit code
         // is claimed for them.
         assert_eq!(serve_from_args(&words(&["daemon", "status"])), None);
-    }
-
-    #[test]
-    fn a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = tempfile::tempdir().expect("could not make a temporary directory");
-        let path = dir.path().join("daemon.log");
-        // What a Tervin built before this function set a mode leaves behind: the file is
-        // there, it is world-readable, and every later run appends to that same file.
-        std::fs::write(&path, "an earlier daemon said this\n").expect("could not write a log");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
-            .expect("could not widen the log");
-
-        let file = open_log_at(&path).expect("could not open the log");
-        drop(file);
-
-        assert_eq!(
-            std::fs::metadata(&path)
-                .expect("the log must still be there")
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600,
-            "a log naming when panes were open and what ended them stayed readable by \
-             every other account on the machine"
-        );
-        // And narrowed rather than replaced. `paths::write_private` replaces the file, which is
-        // right for a settings file and wrong here: reusing it would take the reason a
-        // daemon exited with it.
-        assert_eq!(
-            std::fs::read_to_string(&path).expect("could not read the log back"),
-            "an earlier daemon said this\n"
-        );
     }
 }

@@ -16,7 +16,7 @@
  * the pane has to be able to report, the step has to arrive as one command, and Tervin
  * Rules has to allow it. What that caller adds is {@link StepRunRequest.trigger}.
  *
- * ## This is the one place in the product that presses Return
+ * ## This is the one place in the window that presses Return
  *
  * `SavedCommands`, `DirectoryJump`, `CommandPalette`, `FileExplorer` and a launch
  * configuration's stored command all put text on a prompt and leave the newline to the
@@ -29,7 +29,9 @@
  * one has run. Typing step one and waiting for a Return, then typing step two, is not a
  * smaller claim; it is the same sequence with the user made into its scheduler. So the
  * consent is given to the sequence, in a surface that lists every line it will submit,
- * and this module appends the carriage return. Nothing else in `ui/src` does.
+ * and this module appends the carriage return. Nothing else in `ui/src` does. The host sends one
+ * line of Tervin's own with a Return, to set up a shell inside a pane's (#994), on the same argument:
+ * `crates/tervin-app/src/far_shell.rs`.
  *
  * ## One step is one line
  *
@@ -520,7 +522,7 @@ export function livePorts(access: PaneAccess): StepPorts {
 }
 
 /** Cancellation, shared between the driver and whatever it is currently waiting on. */
-interface RunControl {
+export interface RunControl {
   cancelled: boolean;
   /** Register a wake-up for a wait in progress. Returns an unregister. */
   onCancel(fn: () => void): () => void;
@@ -1179,8 +1181,8 @@ const NOT_A_DECISION = new Set(["unconfirmed", "unavailable", "once_only", "not_
 const ANSWERED_ELSEWHERE_MS = 1_000;
 
 /** Wait for one request to be answered, or for the run to be called off. */
-function waitForAnswer(
-  ports: StepPorts,
+export function waitForAnswer(
+  ports: Pick<StepPorts, "watchApprovals">,
   requestId: string,
   control: RunControl,
 ): Promise<ApprovalAnswer | "cancelled"> {

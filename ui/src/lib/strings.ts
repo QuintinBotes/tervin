@@ -111,6 +111,12 @@ export const STRINGS = {
   "tmux.host.lost": "Attach again from Connections, with the tmux button beside the host.",
   "tmux.ended":
     "Tervin ended nothing in the session. If tmux still runs it, attach again from Connections.",
+  "layout.nothingToUndo": "There is no split, move, resize or close left to undo.",
+  "layout.nothingToRedo": "There is no layout change to redo.",
+  "layout.changedSince":
+    "The panes have changed since, so that layout change cannot be stepped to and was dropped.",
+  "layout.closeIsGone":
+    "That close cannot be undone. Its process has ended, and what a closed pane showed is kept for one minute, for the last one closed.",
   "tmux.arranges":
     "tmux arranges this tab, and Tervin has no way to ask it for that. Split, swap, zoom, resize and close work here.",
   "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
@@ -186,6 +192,26 @@ export const STRINGS = {
   "app.notice.passwordAsked": "A command in tab {tab}, pane {pane} asks for a password.",
   "pane.programWaiting": "a program here says it is waiting for input",
   "pane.head.externalStatus": "reported by {actor}: {text}",
+  // A shell inside `ssh`, a container or another shell, set up with one line (#994).
+  "farshell.offer": "Show its commands as cards",
+  "farshell.title": "Show what the shell in here runs as cards",
+  "farshell.sends": "Tervin types this line, all of it as you see it, and one Return into the shell inside",
+  "farshell.changes":
+    "It changes that shell until the shell ends, and creates no file there. It works in bash 5.1 or later and in zsh.",
+  "farshell.history.bash": "bash is told to drop the line from its history.",
+  "farshell.history.zsh":
+    "zsh keeps the line in its history, which it may save to its history file there, unless HIST_IGNORE_SPACE is set.",
+  "farshell.history.unknown":
+    "bash is told to drop the line from its history. zsh keeps it, and may save it to its history file there, unless HIST_IGNORE_SPACE is set.",
+  "farshell.word":
+    "The cards then show what that shell reports. Tervin cannot check it, and runs no steps there.",
+  "farshell.send": "Send this line",
+  "farshell.again": "Try again",
+  "farshell.close": "Close",
+  "farshell.waiting": "Sent. Waiting up to {n} seconds for the shell to answer.",
+  "farshell.seeing": "cards from the shell in here",
+  "farshell.reports":
+    "The cards in this pane are what the shell inside `{command}` reports. Tervin cannot check it.",
   "pane.zoomed": "zoomed, {n, plural, one {# other pane} other {# other panes}} hidden",
   // OSC 7501. Each word is the protocol's own name for the state, and none of them is
   // drawn without `program.reportedBy` beside it: the claim is the program's.
@@ -569,6 +595,8 @@ export const STRINGS = {
   "app.notice.programNotification": "A program in a pane: {text}",
   "app.notice.programNotificationEmpty": "A program in a pane sent a notification.",
   "app.notice.ctlActed": "{actor} did {verb} over external control.",
+  "app.notice.ctlSplitRefused":
+    "No pane was opened: {actor} asked for {verb} in a tab that tmux arranges. tmux splits that one.",
   "app.notice.ctlCloseRefused":
     "Nothing was closed: {actor} asked for {verb}, and something started running or the tab changed after Tervin looked.",
   "app.notice.noPaneToSelect": "No pane is focused, so there is no terminal to select in.",
@@ -2051,6 +2079,9 @@ export const STRINGS = {
   "palette.label": "Command palette",
   "palette.placeholder": "Type a command or search",
   "palette.results": "Results",
+  "palette.limit": "Only",
+  "palette.limit.short": "Text in files is searched from three characters on.",
+  "palette.limit.empty": "No {kind} row matches “{words}”. Only that kind is searched while its name and a colon begin the field.",
   "palette.detach": "Detach this pane to its own window",
   "palette.detach.reason": "Refused: a pane cannot move to another window yet.",
   "palette.detach.sentence":
@@ -2345,10 +2376,15 @@ export const STRINGS = {
     "Nothing was duplicated. Tervin no longer has a command that reaches this pane's host, and a shell here would be on this machine.",
   "pane.link.remoteFile":
     "That file is on the pane's host. Tervin opened nothing, since the same path on this machine is another file.",
-  "pane.attachScreen": "Let an agent read this screen once",
+  "pane.attachScreen": "Let an agent read or watch this screen once",
   "pane.attachScreen.noTerminal": "This pane has no live terminal to read.",
   "pane.attachScreen.done":
-    "The next tervin ctl read-screen for this pane gets this screen once if it runs within five minutes.",
+    "Within five minutes, an agent can get this screen once with tervin ctl read-screen, or watch the pane once for text with wait-text, which is told only yes or no.",
+  "pane.watchScreen.began":
+    "An agent is watching a pane you attached for some text. Its menu has Take this screen back.",
+  "pane.takeScreenBack": "Take this screen back",
+  "pane.takeScreenBack.done": "No agent can read or watch that screen now.",
+  "pane.takeScreenBack.late": "There was nothing to take back: an agent had used it already, or five minutes had passed.",
   "explorer.copyPath": "Copy path",
   /* The row menu. Replaced two buttons that sat in the row and spent about 130px of a
      column that floors at 180. */
@@ -2750,6 +2786,12 @@ export const STRINGS = {
   "settings.label.focusFollowsMouse": "The pane under the pointer takes the keyboard",
   "settings.focusFollowsMouse.hint":
     "When the pointer moves into it, and not while anything is open over the panes, a button is held or you are typing in a text box.",
+  "settings.label.tmuxKeys": "tmux keys",
+  "settings.tmuxKeys.switch": "Use tmux's default keys behind Ctrl-b",
+  "settings.tmuxKeys.hint":
+    "In a terminal pane, Ctrl-b waits for a second key, as tmux does. Ctrl-b twice sends one to the program. Your own bindings come first, and a tab's number counts from 1.",
+  "settings.tmuxKeys.absent":
+    "Tervin has no action for these tmux keys. After Ctrl-b, tmux would act on them and Tervin sends the key to the program: {keys}",
   "settings.label.pasteOnClick": "Paste with a click",
   "settings.pasteOnClick.off": "Right-click opens the pane's menu.",
   "settings.pasteOnClick.middle": "Middle-click pastes as Command-V does, unless the program in the pane uses the mouse.",
@@ -3096,6 +3138,45 @@ export const STRINGS = {
   "settings.field.scope": "Scope",
   "settings.field.scrollbackLinesPerPane": "Scrollback lines per pane",
   "settings.field.settings": "Settings",
+  "commandFile.title": "Run this file?",
+  "commandFile.where": "File",
+  "commandFile.target": "Leads to",
+  "commandFile.internet": "macOS marked this file as from the internet.",
+  "commandFile.internetFrom": "macOS marked this file as from the internet, brought by {app}.",
+  "commandFile.hiddenText": "The text holds characters that draw nothing or change the order of what is read ({marks}). Each is named where it stands.",
+  "commandFile.hiddenName": "The file's path holds characters that draw nothing or change the order of what is read ({marks}), so it is not run from here.",
+  "commandFile.what": "Run opens a new tab in {cwd} and submits",
+  "commandFile.run": "Run",
+  "commandFile.cancel": "Cancel",
+  "commandFile.close": "Close",
+  "commandFile.notRun": "{path} was not run. {reason}",
+  "commandFile.tabEnded": "The new tab's shell ended first.",
+  "commandFile.remote": "Your default terminal profile opens a shell on another machine, and the file is on this one.",
+  "commandFile.denied": "A request about what it holds was not approved.",
+  "commandFile.typed": "Its new tab no longer had an empty prompt.",
+  "commandFile.noPrompt": "The new tab's shell showed no empty prompt within 20 seconds. It may be asking something, or hold a line you began.",
+  "settings.app.editor": "Open files in",
+  "settings.app.editor.line": "Where a press on a file's path in a pane opens it, at the line the output names, and the column where the editor takes one.",
+  "settings.app.editor.panel": "Tervin's file panel",
+  "settings.app.editor.own": "My own command",
+  "settings.app.editor.missing": "No program that opens files was found for: {names}. An app can be installed without its command-line tool.",
+  "settings.app.editor.unproven": "Could not be checked: {names}. {reason}",
+  "settings.app.editor.gone": "{name} is chosen and no program that opens files was found for it, so files open in Tervin's file panel.",
+  "settings.app.editor.command": "Your command",
+  "settings.app.editor.command.line": "A program and its arguments, started directly and never through a shell. Write {file}, {line} and {column} where they go; without {file}, the file is the last argument.",
+  "settings.app.editor.save": "Use this command",
+  "settings.app.login": "Start at login",
+  "settings.app.login.line": "macOS opens Tervin when you log in. Off until you turn it on.",
+  "settings.app.dock.stored": "Hiding is stored, and the next start tries it again.",
+  "settings.app.dock.keep": "Keep the icon",
+  "settings.app.dock": "Hide the Dock icon",
+  "settings.app.dock.line": "Tervin leaves the Dock and the app switcher, and its menus leave the menu bar. Its menu bar item brings the window back, and so does opening Tervin again from Finder or Spotlight.",
+  "pane.link.openInEditor": "Open in my editor",
+  "settings.search": "Search settings",
+  "settings.search.results": "Settings found",
+  "settings.search.none": "No setting matches. The names and the explanations on this page were searched.",
+  "settings.search.one": "1 setting. Return opens it.",
+  "settings.search.count": "{count} settings. Return opens the first.",
   "settings.field.terminalFont": "Terminal font",
   "settings.field.terminalFontSize": "Terminal font size",
   "settings.field.terminalLineHeight": "Terminal line height",
@@ -3415,7 +3496,7 @@ export const STRINGS = {
   "settings.newer.releases":
     "Then quit Tervin and open the new build. The releases are at https://github.com/QuintinBotes/tervin/releases.",
   "settings.newer.stops":
-    "Threads do not carry on when Tervin quits: the agents it started on this Mac lose their connection to it, and one that ignores that may keep running. The port forwards, gates, sidecars, reviews and partner runs it started are stopped, and the shells in its panes end. Shells held by `tervin daemon` keep running, but a new build may not be able to use a daemon started by this one. Tervin then says so, and stopping that daemon ends its shells.",
+    "Threads do not carry on when Tervin quits: the agents it started on this Mac lose their connection to it, and one that ignores that may keep running. The port forwards, gates, sidecars, reviews and partner runs it started are stopped, and the shells in its panes go on, unless keeping terminals running is off. A new build may not be able to use the process that holds them. It then names them and asks before it ends any.",
   "settings.localFirst.hint":
     "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":
@@ -3604,7 +3685,26 @@ export const STRINGS = {
   "settings.aliases.hint":
     "Read from your shell so an alias is expanded before its risk is classified, and you see what will actually run.",
   "settings.supervisor.hint":
-    "Which process owns your panes' pseudo-terminals: this window, unless a daemon is already listening when Tervin starts. Tervin never starts one. A daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
+    "Which process owns your panes' pseudo-terminals: a process of its own in the background, called the daemon, or this window where that could not be used. The daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
+  "settings.keepTerminals": "Terminals that keep running",
+  "settings.label.keepTerminals": "Keep terminals running when Tervin quits",
+  "settings.keepTerminals.hint":
+    "A process of Tervin's own holds them, so they go on when you quit, update or crash. It starts with Tervin and never at login. If nothing connects to it for seven days, it ends with the terminals in it.",
+  "settings.keepTerminals.next": "Applies at the next launch. Off, new terminals end with Tervin, and ones already kept stay until you stop them.",
+  "settings.keepTerminals.needsRestore": "Reopen last session is off, so no pane would come back to them.",
+  "settings.keepTerminals.none": "No terminal is being kept.",
+  "settings.keepTerminals.attach": "Any other terminal can show one: tervin attach.",
+  "settings.keepTerminals.unnamed": "Terminal",
+  "settings.keepTerminals.tab": "tab {n}",
+  "settings.keepTerminals.notShown": "not in this window",
+  "settings.keepTerminals.otherVersion":
+    "Another version of Tervin holds this one, so this version cannot show it.",
+  "settings.keepTerminals.readAgain": "Read again",
+  "settings.keepTerminals.stop": "Stop",
+  "settings.keepTerminals.stopOne": "Stop {name}",
+  "settings.keepTerminals.stopping": "Stopping…",
+  "settings.keepTerminals.sure": "Stop it and what runs in it",
+  "settings.keepTerminals.keep": "Keep it",
   "settings.shellIntegration.hint":
     "Optional: with it, every command becomes a Block carrying its exact text, exit status, duration and working directory. Tervin appends one fenced line and backs the file up first.",
   "settings.orphanBindings.hint":
@@ -4080,6 +4180,7 @@ export const STRINGS = {
   "card.stored.failed": "The stored output could not be read, so this is what the screen held: {detail}",
   "card.stored.aboveFailed": "{n, plural, one {# line} other {# lines}} above could not be read from the stored output: {detail}",
   "card.ended": "Ended, no status reported yet",
+  "card.stillRunning": "Still running",
   "card.interrupted": "Interrupted",
   "card.unknown": "No exit status reported",
   "card.unrecorded": "No record of this command reached the window. Drawn from the screen.",
@@ -4698,6 +4799,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noBlockBoundaries",
   "pane.attachScreen.noTerminal",
   "pane.attachScreen.done",
+  "pane.watchScreen.began",
+  "pane.takeScreenBack.done",
+  "pane.takeScreenBack.late",
   // The two losses the window reports about itself. Each names what is missing from a
   // timeline, and the clause naming it is the whole sentence's reason for existing.
   "thread.held.overCap",
@@ -5007,6 +5111,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
   "settings.secretAddress.hint",
+  "settings.keepTerminals.hint",
+  "settings.keepTerminals.next",
+  "settings.keepTerminals.needsRestore",
+  "settings.keepTerminals.otherVersion",
   "settings.keepRunning.hint",
   "settings.keepRunning.asks",
   "settings.keepRunning.risk",

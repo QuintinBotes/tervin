@@ -9,6 +9,7 @@
 //! command boundaries by scraping prompts guesses wrong on multi-line prompts,
 //! right-hand prompts, and reflow, and a wrong boundary is worse than none.
 
+use crate::far::{self, Far, FarAnswer, FarMark, FarRefusal};
 use crate::model::{
     Block, BlockOutput, BlockStatus, GitContext, DEFAULT_MAX_SPILL, MAX_INLINE_OUTPUT,
 };
@@ -23,7 +24,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
-use terminal_core::{AgentActivity, CommandMeta, PendingMarker, PtyChunk, ShellSignal};
+use terminal_core::{
+    AgentActivity, CommandMeta, PendingMarker, PositionedSignal, PrivateMode, PtyChunk, ShellSignal,
+};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId};
 
 /// What the builder produces as it observes a pane.
@@ -32,9 +35,18 @@ pub enum BlockEvent {
     /// A command started. The Block is `Running` and has no output yet.
     Started(Block),
     /// More output arrived for the open Block.
-    Progress { block_id: BlockId, total_bytes: u64 },
+    Progress {
+        block_id: BlockId,
+        total_bytes: u64,
+    },
     /// A command finished. This Block is complete and ready to persist.
     Finished(Block),
+    /// A shell set up inside this pane's own says a command started, or finished (#994).
+    ///
+    /// Apart from the two above so that nothing that acts on a command of this machine takes
+    /// that shell's word for one: `far.rs`.
+    FarStarted(Block),
+    FarFinished(Block),
     /// The working directory changed, which the status rail reflects even when
     /// no command is running.
     ///
@@ -97,7 +109,10 @@ pub enum BlockEvent {
     /// once you know which pane is wearing it.
     ///
     /// Emitted only when the title actually changed — see `last_title`.
-    TitleChanged { pane_id: PaneId, title: String },
+    TitleChanged {
+        pane_id: PaneId,
+        title: String,
+    },
     /// What this pane can currently see of the shell at its prompt changed.
     ///
     /// Emitted only on a change, so a pane that never leaves its own shell never
@@ -144,7 +159,10 @@ pub enum BlockEvent {
     /// dropped in silence: a number is the honest form of "there were more of these
     /// than anyone can read", and silence is the form that makes a timeline look
     /// complete when it is not.
-    TriggersSuppressed { pane_id: PaneId, count: u32 },
+    TriggersSuppressed {
+        pane_id: PaneId,
+        count: u32,
+    },
 }
 
 /// What Tervin can see of the shell that owns a pane's prompt.
@@ -187,6 +205,14 @@ pub enum PaneIntegration {
     /// saying so is the point of the whole enum — the alternative is a pane that
     /// quietly stops working.
     Unreported {
+        env: NestedEnvironment,
+        command: String,
+    },
+    /// The shell inside that command was set up, and says what it runs (#994).
+    ///
+    /// Not `Reporting`, which is this pane's own shell: whoever sends a line or a step only
+    /// where the shell reports must go on refusing one.
+    SetUp {
         env: NestedEnvironment,
         command: String,
     },
@@ -327,7 +353,29 @@ struct InFlight {
     spill_error: Option<String>,
     written: u64,
     truncated: bool,
+    /// A shell set up inside this pane's own ran it.
+    far: bool,
 }
+
+impl InFlight {
+    fn new(block: Block, far: bool) -> Self {
+        Self {
+            block,
+            started: Instant::now(),
+            inline: Vec::with_capacity(8 * 1024),
+            spill: None,
+            spill_error: None,
+            written: 0,
+            truncated: false,
+            far,
+        }
+    }
+}
+
+/// What the Block of the command that led to a set-up shell says about its own end (#994).
+const HANDED_OVER: &str = "The shell inside this command was set up to report its own commands. What \
+                           was printed from then on is not kept here, and is on their cards where one \
+                           of them printed it.";
 
 /// Builds Blocks for one pane.
 pub struct BlockBuilder {
@@ -370,6 +418,13 @@ pub struct BlockBuilder {
     /// Metadata from the most recent OSC 7373, consumed by the next command start.
     pending_meta: Option<CommandMeta>,
     current: Option<InFlight>,
+    /// The shell inside the command that took the prompt.
+    far: Option<Far>,
+    /// The command that led to it, once it was set up, and the redraws counted for that command.
+    /// It is still running, and ends when this pane's own shell says so.
+    outer: Option<(InFlight, u64)>,
+    /// Something was written to the pane after the last Return.
+    typed: bool,
     /// True while a full-screen program owns the screen.
     ///
     /// Output is then a stream of redraws, not a command's results, so it is
@@ -477,6 +532,9 @@ impl BlockBuilder {
             phase: Phase::Unsynced,
             pending_meta: None,
             current: None,
+            far: None,
+            outer: None,
+            typed: false,
             alternate_screen: false,
             alt_screen_bytes: 0,
             marker_carry: Vec::new(),
@@ -524,11 +582,122 @@ impl BlockBuilder {
     /// a mark instead, and `Entered` is replaced without ever having been shown.
     pub fn set_launch_command(&mut self, argv: &[String]) {
         if let Some(env) = nested::classify_argv(argv) {
-            self.integration = PaneIntegration::Entered {
-                env,
-                command: argv.join(" "),
-            };
+            let command = argv.join(" ");
+            self.far = Some(Far::new(env.clone(), command.clone(), self.typed));
+            self.integration = PaneIntegration::Entered { env, command };
         }
+    }
+
+    /// `data` is about to be written to the pane, by whoever.
+    pub fn written(&mut self, data: &[u8]) {
+        self.typed = far::typed_after(self.typed, data);
+        if let Some(far) = &mut self.far {
+            far.written(data);
+        }
+    }
+
+    /// The shell inside this pane's own, if its prompt is waiting for the line that sets it up.
+    pub fn may_set_up(&self) -> Result<&NestedEnvironment, FarRefusal> {
+        let far = self.far.as_ref().ok_or(FarRefusal::NotOffered)?;
+        far.may_set_up().map(|()| &far.env)
+    }
+
+    /// The command that took the prompt.
+    pub fn far_command(&self) -> Option<&str> {
+        self.far.as_ref().map(|far| far.command.as_str())
+    }
+
+    /// The person is being shown the line with `token`.
+    pub fn offer_far(&mut self, token: String) {
+        if let Some(far) = &mut self.far {
+            far.offered = Some(token);
+        }
+    }
+
+    /// The token of the line the person was shown, which one press spends.
+    pub fn take_far_offer(&mut self) -> Option<String> {
+        self.far.as_mut()?.offered.take()
+    }
+
+    /// Read marks that carry `token` from here on, if the first comes `within` this: the line that
+    /// makes them is about to be sent.
+    pub fn expect_far(&mut self, token: &str, within: std::time::Duration) {
+        if let Some(far) = &mut self.far {
+            far.expect(token.to_string(), within);
+        }
+    }
+
+    /// What became of the line sent with `token`.
+    pub fn far_answer(&self, token: &str) -> FarAnswer {
+        match &self.far {
+            Some(far) => far.answer(token),
+            None => FarAnswer::Gone,
+        }
+    }
+
+    /// [`Self::consume`], and the prompt marks in `chunk` that it believed of a set-up shell, as
+    /// they were written after `133;`: see [`PtyChunk::signed_marks`]. In one call, because a line
+    /// that was given up between the two would leave the window with a start and no card for it.
+    pub fn consume_with_marks(&mut self, chunk: &PtyChunk) -> (Vec<String>, Vec<BlockEvent>) {
+        if let Some(far) = &mut self.far {
+            far.expire();
+        }
+        (self.far_marks(chunk), self.read_chunk(chunk))
+    }
+
+    /// Whether a set-up line was sent, so the marks have to be known before the bytes are drawn.
+    pub fn may_believe_far(&self) -> bool {
+        self.far
+            .as_ref()
+            .is_some_and(|far| far.answered().is_some())
+    }
+
+    fn far_marks(&self, chunk: &PtyChunk) -> Vec<String> {
+        let Some(mut answered) = self.far.as_ref().and_then(Far::answered) else {
+            return Vec::new();
+        };
+        let mut marks = Vec::new();
+        for sig in &chunk.signals {
+            // This pane's own shell is back.
+            if self.is_its_own(&sig.signal) {
+                break;
+            }
+            let Some(sequence) = self.unsigned(chunk, sig) else {
+                continue;
+            };
+            // Only what `consume` can read: the window goes by the first character, and one start
+            // it counted and the builder did not would put every later card on the wrong rows.
+            let signed = self.far.as_ref().and_then(|far| far.signed(&sequence));
+            let Some(mark) = signed
+                .filter(|payload| payload.starts_with("133;"))
+                .and_then(far::parse_mark)
+            else {
+                continue;
+            };
+            answered |= mark == FarMark::PromptStart;
+            if answered {
+                let whole = String::from_utf8_lossy(&sequence);
+                let whole = whole.trim_start_matches("\u{1b}]133;");
+                marks.push(
+                    whole
+                        .trim_end_matches(['\u{7}', '\\', '\u{1b}'])
+                        .to_string(),
+                );
+            }
+        }
+        marks
+    }
+
+    /// The whole of an unsigned mark, with the head an earlier chunk held.
+    fn unsigned(&self, chunk: &PtyChunk, sig: &PositionedSignal) -> Option<Vec<u8>> {
+        if !matches!(sig.signal, ShellSignal::UnsignedMark { .. }) {
+            return None;
+        }
+        let end = sig.end.min(chunk.bytes.len());
+        Some(match sig.start {
+            Some(start) => chunk.bytes.get(start..end)?.to_vec(),
+            None => [&self.marker_carry, &chunk.bytes[..end]].concat(),
+        })
     }
 
     /// The command this pane was opened to run, read for whether it reaches another machine.
@@ -646,11 +815,16 @@ impl BlockBuilder {
     }
 
     pub fn open_block_id(&self) -> Option<BlockId> {
-        self.current.as_ref().map(|f| f.block.id.clone())
+        let outer = self.outer.as_ref().map(|(flight, _)| flight);
+        outer.or(self.current.as_ref()).map(|f| f.block.id.clone())
     }
 
     /// Consume one coalesced chunk of terminal output.
     pub fn consume(&mut self, chunk: &PtyChunk) -> Vec<BlockEvent> {
+        self.consume_with_marks(chunk).1
+    }
+
+    fn read_chunk(&mut self, chunk: &PtyChunk) -> Vec<BlockEvent> {
         let mut events = Vec::new();
         let len = chunk.bytes.len();
         let mut cursor = 0usize;
@@ -658,8 +832,12 @@ impl BlockBuilder {
         // will be governed by. Mid-chunk transitions are handled by the offsets
         // below.
         self.alternate_screen = chunk.alternate_screen;
+        // Where what the shell inside this pane's own printed begins.
+        let mut far_from = 0;
 
         for sig in &chunk.signals {
+            // Before the carried head of it is dropped below.
+            let unsigned = self.unsigned(chunk, sig);
             match sig.start {
                 Some(start) => {
                     // This marker began inside this chunk, so anything carried
@@ -689,6 +867,13 @@ impl BlockBuilder {
                 }
             }
             cursor = sig.end.min(len);
+            if unsigned.is_some_and(|mark| self.read_far(&mark, &mut events)) {
+                continue;
+            }
+            if self.is_its_own(&sig.signal) {
+                self.leave_far(&mut events);
+                far_from = cursor;
+            }
             self.handle_signal(&sig.signal, &mut events);
         }
 
@@ -713,7 +898,110 @@ impl BlockBuilder {
             }
         }
 
+        if let Some(far) = &mut self.far {
+            let paste = chunk
+                .mode_changes
+                .iter()
+                .filter(|change| {
+                    change.mode == PrivateMode::BracketedPaste && change.end_offset > far_from
+                })
+                .map(|change| change.enabled);
+            far.printed(&chunk.bytes[far_from..], paste, chunk.alternate_screen);
+        }
+
         events
+    }
+
+    /// Whether `signal` is a mark this pane's own shell signed at a prompt or for a command.
+    ///
+    /// Not the first prompt start: the hook writes that one as it loads, and a startup file after
+    /// it can still `ssh`.
+    fn is_its_own(&self, signal: &ShellSignal) -> bool {
+        match signal {
+            ShellSignal::PromptStart => self.prompt_marks > 0,
+            ShellSignal::PromptEnd
+            | ShellSignal::CommandExecuted
+            | ShellSignal::CommandFinished { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// The shell inside this pane's own is over: the pane's own shell spoke, or the pane ended.
+    fn leave_far(&mut self, events: &mut Vec<BlockEvent>) {
+        // That shell never said how its last command ended.
+        if self.current.as_ref().is_some_and(|flight| flight.far) {
+            self.finish_command(None, events);
+        }
+        self.far = None;
+        if let Some((flight, redrawn)) = self.outer.take() {
+            // Its last partial line was the far shell's, and no line of this command's.
+            self.flush_triggers(events);
+            self.current = Some(flight);
+            self.alt_screen_bytes = redrawn;
+        }
+    }
+
+    /// Read `sequence` as a mark of the set-up shell, and say whether it was one.
+    fn read_far(&mut self, sequence: &[u8], events: &mut Vec<BlockEvent>) -> bool {
+        let Some(far) = &mut self.far else {
+            return false;
+        };
+        let Some(payload) = far.signed(sequence).map(String::from) else {
+            return false;
+        };
+        let was_answered = far.answered() == Some(true);
+        let Some(mark) = far.read(&payload) else {
+            return true;
+        };
+        let state = PaneIntegration::SetUp {
+            env: far.env.clone(),
+            command: far.command.clone(),
+        };
+        match mark {
+            FarMark::PromptStart => {
+                if !was_answered {
+                    self.flush_triggers(events);
+                    if let Some(mut flight) = self.current.take() {
+                        flight.block.note = Some(HANDED_OVER.to_string());
+                        self.outer = Some((flight, std::mem::take(&mut self.alt_screen_bytes)));
+                    }
+                }
+                self.finish_command(None, events);
+                self.set_integration(state, events);
+            }
+            FarMark::Executed => self.start_far(events),
+            FarMark::Finished(exit_code) => self.finish_command(exit_code, events),
+            FarMark::PromptEnd | FarMark::Command(_) | FarMark::Again(_) => {}
+        }
+        true
+    }
+
+    /// Open a Block for what the set-up shell says it is about to run.
+    ///
+    /// Nothing this machine knows of the pane goes on it, and nothing about the pane changes:
+    /// where it stands, what it may be asked and what its own shell said are as they were.
+    fn start_far(&mut self, events: &mut Vec<BlockEvent>) {
+        self.finish_command(None, events);
+        let Some(far) = &mut self.far else { return };
+        let command = far.pending.take().unwrap_or_default();
+        let mut note = format!(
+            "Reported by the shell inside `{}`. Tervin cannot check what it says.",
+            far.command
+        );
+        if command.is_empty() {
+            note.push_str(" It did not say which command this was.");
+        }
+        let mut block = Block::new(
+            self.pane_id.clone(),
+            self.session_id.clone(),
+            command,
+            // No directory is told, and none of this machine's is where it ran.
+            String::new(),
+            far::host_name(&far.env),
+        );
+        block.note = Some(note);
+        events.push(BlockEvent::FarStarted(block.clone()));
+        self.current = Some(InFlight::new(block, true));
     }
 
     /// Emit carried bytes as ordinary output, having learned they were not part
@@ -738,6 +1026,7 @@ impl BlockBuilder {
         // line has to be matched. Harmless when a Block is open: `finish_command`
         // flushes too, and the second flush finds an empty buffer.
         self.flush_triggers(&mut events);
+        self.leave_far(&mut events);
         if let Some(flight) = &self.current {
             let exit_code = exit_code.filter(|_| ends_the_shell(&flight.block.command));
             self.finish_command(exit_code, &mut events);
@@ -747,15 +1036,8 @@ impl BlockBuilder {
     }
 
     fn handle_signal(&mut self, signal: &ShellSignal, events: &mut Vec<BlockEvent>) {
-        // Signed, so written by the shell Tervin started here. Not the first prompt start: the
-        // hook writes that one as it loads, and a startup file after it can still `ssh`.
-        let its_own = match signal {
-            ShellSignal::PromptStart => self.prompt_marks > 0,
-            ShellSignal::PromptEnd
-            | ShellSignal::CommandExecuted
-            | ShellSignal::CommandFinished { .. } => true,
-            _ => false,
-        };
+        // Signed, so written by the shell Tervin started here.
+        let its_own = self.is_its_own(signal);
         if its_own && std::mem::take(&mut self.unplaced) && std::mem::take(&mut self.withheld) {
             // The report withheld below, now known to be this shell's.
             self.local_cwd.clone_from(&self.cwd);
@@ -915,7 +1197,9 @@ impl BlockBuilder {
                     self.integration,
                     PaneIntegration::Entered { .. } | PaneIntegration::Unreported { .. }
                 );
+                let set_up = matches!(self.integration, PaneIntegration::SetUp { .. });
                 if self.unsigned_prompt
+                    && !set_up
                     && (elsewhere || (self.prompt_marks == 0 && self.current.is_none()))
                 {
                     self.set_integration(PaneIntegration::Unsigned, events);
@@ -1110,9 +1394,12 @@ impl BlockBuilder {
                 Some(expand) => nested::may_reach_another_host(&expand(&command)),
                 None => nested::may_reach_another_host(&command),
             };
-        let entered = nested::classify(&command).map(|env| PaneIntegration::Entered {
-            env,
-            command: command.clone(),
+        let entered = nested::classify(&command).map(|env| {
+            self.far = Some(Far::new(env.clone(), command.clone(), self.typed));
+            PaneIntegration::Entered {
+                env,
+                command: command.clone(),
+            }
         });
 
         let mut block = Block::new(
@@ -1132,15 +1419,7 @@ impl BlockBuilder {
         self.scanner.restart_lines();
         self.phase = Phase::Executing;
         events.push(BlockEvent::Started(block.clone()));
-        self.current = Some(InFlight {
-            block,
-            started: Instant::now(),
-            inline: Vec::with_capacity(8 * 1024),
-            spill: None,
-            spill_error: None,
-            written: 0,
-            truncated: false,
-        });
+        self.current = Some(InFlight::new(block, false));
 
         match entered {
             Some(state) => self.set_integration(state, events),
@@ -1185,6 +1464,9 @@ impl BlockBuilder {
         // anything there; requiring one meant the app's own connect path could not
         // reach `Unreported` at all.
         self.confirm_unreported(events);
+        if let Some(far) = &mut self.far {
+            far.echoed(bytes);
+        }
 
         // Triggers, matched against the same marker-free span the Block captures.
         //
@@ -1273,7 +1555,12 @@ impl BlockBuilder {
         if fired.is_empty() {
             return;
         }
-        let block_id = self.current.as_ref().map(|f| f.block.id.clone());
+        // Never a set-up shell's: a note on one would be written on that machine's word.
+        let block_id = self
+            .current
+            .as_ref()
+            .filter(|flight| !flight.far)
+            .map(|flight| flight.block.id.clone());
         for hit in fired.hits {
             let Some(trigger) = self.triggers.trigger(hit.trigger_index) else {
                 continue;
@@ -1342,15 +1629,22 @@ impl BlockBuilder {
         // Parse the inline head only. It holds the command's first output, which
         // is where compiler errors and served URLs appear; scanning a multi-
         // gigabyte spill on the completion path would stall the UI.
-        block.parsed = parse::extract(&block.output.inline_text(), &block.cwd);
+        // A set-up shell's paths and ports are not of this machine, so none is read as one.
+        if !flight.far {
+            block.parsed = parse::extract(&block.output.inline_text(), &block.cwd);
+        }
 
         // Say what happened rather than presenting an empty Block.
         if self.alt_screen_bytes > 0 {
-            block.note = Some(format!(
+            let redrawn = format!(
                 "A full-screen program used this terminal. {} of screen redraws were \
                  not captured as Block output.",
                 human_bytes(self.alt_screen_bytes)
-            ));
+            );
+            block.note = Some(match block.note.take() {
+                Some(note) => format!("{note} {redrawn}"),
+                None => redrawn,
+            });
             self.alt_screen_bytes = 0;
         }
         if let Some(err) = flight.spill_error {
@@ -1363,8 +1657,12 @@ impl BlockBuilder {
             });
         }
 
-        self.phase = Phase::AtPrompt;
-        events.push(BlockEvent::Finished(block));
+        if flight.far {
+            events.push(BlockEvent::FarFinished(block));
+        } else {
+            self.phase = Phase::AtPrompt;
+            events.push(BlockEvent::Finished(block));
+        }
     }
 }
 

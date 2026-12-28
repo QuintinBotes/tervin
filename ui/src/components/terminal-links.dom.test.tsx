@@ -100,6 +100,35 @@ describe("Opening a relative path from a pane", () => {
     expect(openPath).not.toHaveBeenCalled();
   });
 
+  it("goes_to_the_chosen_editor_at_its_line_and_asks_first_where_the_host_does", async () => {
+    const link = findLinks("src/a.ts:12:5").find((l) => l.path)!;
+    const actions = { confirm: vi.fn(), notice: vi.fn() };
+    const open = vi.spyOn(api, "openInEditor").mockResolvedValue({ kind: "opened", path: "/x" });
+    useWorkspace.setState({ markdownFile: null });
+    await activateLink(link, PANE, actions);
+    expect(open).toHaveBeenCalledWith("/fixture/widget-service/src/a.ts", 12, 5);
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+
+    open.mockResolvedValue({ kind: "needs_confirmation", path: "/etc/x", reason: "outside" });
+    await activateLink(link, PANE, actions);
+    expect(actions.confirm).toHaveBeenCalledWith({ path: "/etc/x", reason: "outside", at: { line: 12, column: 5 } });
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+  });
+
+  it("stays_in_tervin_without_a_chosen_editor_and_when_the_editor_would_not_start", async () => {
+    const actions = { confirm: vi.fn(), notice: vi.fn() };
+    const open = vi.spyOn(api, "openInEditor").mockRejectedValue({ code: "no_editor", message: "none" });
+    useWorkspace.setState({ markdownFile: null });
+    await activateLink(widgetLink(), PANE, actions);
+    expect(useWorkspace.getState().markdownFile).toBe("/fixture/widget-service/widget.py");
+    expect(actions.notice).not.toHaveBeenCalled();
+
+    open.mockRejectedValue({ code: "editor_failed", message: "Zed was not found." });
+    await activateLink(widgetLink(), PANE, actions);
+    expect(actions.notice).toHaveBeenCalledWith(expect.stringContaining("Zed was not found."));
+    expect(useWorkspace.getState().markdownFile).toBe("/fixture/widget-service/widget.py");
+  });
+
   it("puts_the_file_in_the_panel_s_own_tab_set_so_it_can_be_closed", async () => {
     // `setMarkdownFile` is the file explorer's opener and carries `openFiles` with it.
     // A link that set the selection without the tab would put a file on screen that the

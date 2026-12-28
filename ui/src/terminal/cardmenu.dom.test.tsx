@@ -68,7 +68,7 @@ afterEach(() => {
 let n = 0;
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 20)));
 
-async function cards(commands: string[]) {
+async function cards(commands: string[], from = "local") {
   const paneId = `menu-${n++}`;
   const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
   const history = attachHistory(paneId, term);
@@ -80,7 +80,7 @@ async function cards(commands: string[]) {
   act(() =>
     commands.forEach((command, i) =>
       history.bind(i, {
-        id: `b${i}`, pane_id: "p", thread_id: null, command, cwd: "/", host: "local", project: null,
+        id: `b${i}`, pane_id: "p", thread_id: null, command, cwd: "/", host: from, project: null,
         // Both forms the host writes: with a fraction of a second and without.
         started_at: `2026-12-27T10:00:00${i === 0 ? "" : `.${i}00`}Z`, duration_ms: 1000, exit_code: 0, status: "succeeded", bookmarked: false,
         tags: [], note: null, output_total: 0, output_truncated: false, git_branch: null, error_count: 0,
@@ -140,6 +140,14 @@ describe("the menu on a finished command", () => {
     await settle();
     await choose("npm test", "Put back with sudo");
     expect(typed).toEqual(["npm test", "sudo npm test"]);
+  });
+
+  it("does_not_read_what_a_shell_inside_the_pane_ran_as_a_command_of_this_machine", async () => {
+    await cards(["npm test"], "ssh build");
+    await open("npm test");
+    expect(screen.getByRole("menuitem", { name: "Put back at the prompt" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Put back with sudo" })).toBeNull();
+    expect(host.map((call) => call.cmd)).not.toContain("command_inspect");
   });
 
   it("saves_the_block_by_its_id_to_the_file_chosen_and_nothing_when_the_dialog_is_dismissed", async () => {

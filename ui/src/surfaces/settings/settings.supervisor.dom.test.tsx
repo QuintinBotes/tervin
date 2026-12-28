@@ -50,6 +50,7 @@ beforeEach(() => {
   useWorkspace.setState({ environment: undefined, notices: [], dismissedNotices: [] });
   vi.spyOn(api, "settingsGet").mockResolvedValue(null);
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+  vi.spyOn(api, "keptTerminals").mockResolvedValue([]);
 });
 
 afterEach(cleanup);
@@ -156,8 +157,8 @@ describe("the pane supervisor in Settings", () => {
 
     // What a daemon survives.
     expect(copy).toContain("keeps panes running past a crashed window");
-    // And what Tervin will not do on its own, which is why one has to be started by hand.
-    expect(copy).toContain("Tervin never starts one");
+    // And when Tervin starts it, and when it does not (#992).
+    expect(copy).toContain("It starts with Tervin and never at login");
     // The restore is per pane, decided on that pane's own evidence — never one claim
     // about all of them.
     expect(copy).toContain("each pane says on its own evidence");
@@ -193,6 +194,57 @@ describe("the pane supervisor in Settings", () => {
     // Not green. The dot is the only part of this row read at a glance, and a green one
     // over a lost connection is the whole of what this state must not look like.
     expect(row.querySelector(".text-success")).toBeNull();
+  });
+});
+
+describe("the terminals that keep running", () => {
+  const build: api.KeptTerminal = {
+    pane_id: "pane_1",
+    program: "make",
+    cwd: "/Users/dev/Projects/tervin",
+    tab: 2,
+    showable: true,
+  };
+
+  it("lists_what_the_background_process_holds_and_stops_one_at_the_second_press", async () => {
+    const list = vi
+      .spyOn(api, "keptTerminals")
+      .mockResolvedValueOnce([build, { ...build, pane_id: "pane_2", program: "zsh", tab: null, showable: false }]);
+    const end = vi.spyOn(api, "keptTerminalEnd").mockResolvedValue(undefined);
+    const view = await shellSection();
+
+    const rows = view.getAllByTestId("kept-terminal");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "maketab 2 · /Users/dev/Projects/tervin · pane_1Stop",
+      expect.stringContaining("Another version of Tervin holds this one"),
+    ]);
+
+    fireEvent.click(view.getByRole("button", { name: "Stop make, tab 2" }));
+    expect(end).not.toHaveBeenCalled();
+    list.mockResolvedValueOnce([]);
+    fireEvent.click(view.getByText("Stop it and what runs in it"));
+    await act(async () => {});
+    expect(end).toHaveBeenCalledExactlyOnceWith("pane_1");
+    expect(view.queryAllByTestId("kept-terminal")).toEqual([]);
+  });
+
+  it("an_unread_list_is_said_and_is_not_an_empty_one", async () => {
+    vi.spyOn(api, "keptTerminals").mockRejectedValue("it did not answer");
+    const copy = (await shellSection()).container.textContent;
+    expect(copy).toContain("it did not answer");
+    expect(copy).not.toContain("No terminal is being kept");
+  });
+
+  it("keeping_terminals_is_on_by_default_and_is_not_offered_where_no_pane_would_come_back", async () => {
+    const { appearance } = useWorkspace.getState();
+    expect(appearance.keepTerminals).toBe(true);
+    const view = await shellSection();
+    const row = view.getByRole("switch", { name: "Keep terminals running when Tervin quits" });
+    expect(row.getAttribute("aria-checked")).toBe("true");
+    act(() => useWorkspace.setState({ appearance: { ...appearance, restoreSession: false } }));
+    expect(row.getAttribute("aria-checked")).toBe("false");
+    expect(view.container.textContent).toContain("Reopen last session is off");
+    act(() => useWorkspace.setState({ appearance }));
   });
 });
 

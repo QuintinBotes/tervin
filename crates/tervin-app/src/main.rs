@@ -64,6 +64,11 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `tervin attach [id]`, before the app for `ctl`'s reason: it shows a terminal in this one.
+    if let Some(code) = tervin_app::attach::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
     // `tervin ctl <verb>`, the client side of the external control socket. Answered
     // before the app starts because its whole point is to reach a Tervin that is
     // already running — a second workspace opening to ask the first one a question is

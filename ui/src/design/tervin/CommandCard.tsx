@@ -172,13 +172,16 @@ export function useCardCovers(rows: readonly CardRow[]): SecretSpan[][] {
   );
   return useCovered(lines, joined);
 }
+/** A Block's own, or that of a command whose card is out while the shell inside it reports (#994). */
+export type CardStatus = BlockStatus | "still_running";
 
 /** How a card's command ended, as `StateGlyph` draws it, or a sentence where nothing said. */
-function Ending({ status, exitCode }: { status: BlockStatus | null; exitCode: number | null }) {
+function Ending({ status, exitCode }: { status: CardStatus | null; exitCode: number | null }) {
   if (status === "succeeded") return <StateGlyph state={exitCode === null ? "finished" : { exit: exitCode }} />;
   if (status === "failed") return <StateGlyph state={exitCode === null ? "failed" : { exit: exitCode }} />;
   if (status === "interrupted") return <span>{t("card.interrupted")}</span>;
   if (status === "unknown") return <span>{t("card.unknown")}</span>;
+  if (status === "still_running") return <span>{t("card.stillRunning")}</span>;
   // A card is released at the next prompt, so a record still saying "running" is a finish
   // event that has not arrived: the command ended, and how is not known yet.
   return <span>{t("card.ended")}</span>;
@@ -190,7 +193,7 @@ const seconds = (ms: number) => formatDuration(ms).replace(/^([\d.]+)([a-z]+)$/,
 export const checkpointName = (sha: string) => `cp_${sha.slice(0, 7)}`;
 
 /** The accessible name: the command, how it ended in words, and how long it took. */
-export function cardName(command: string, status: BlockStatus | null, exitCode: number | null, durationMs: number | null): string {
+export function cardName(command: string, status: CardStatus | null, exitCode: number | null, durationMs: number | null): string {
   const ended =
     status === "succeeded"
       ? exitCode === null
@@ -204,7 +207,9 @@ export function cardName(command: string, status: BlockStatus | null, exitCode: 
           ? t("card.interrupted")
           : status === "unknown"
             ? t("card.unknown")
-            : t("card.ended");
+            : status === "still_running"
+              ? t("card.stillRunning")
+              : t("card.ended");
   return [command, ended, durationMs === null ? null : seconds(durationMs)].filter(Boolean).join(", ");
 }
 
@@ -222,7 +227,7 @@ export interface CommandCardProps {
   command: string | null;
   /** What the header says when there is no command: an unattributed card's source. */
   title?: string;
-  status: BlockStatus | null;
+  status: CardStatus | null;
   exitCode: number | null;
   durationMs: number | null;
   /** The agent that ran it, for a nested card: the header says so. */

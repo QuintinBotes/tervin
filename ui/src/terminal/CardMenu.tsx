@@ -10,6 +10,7 @@ import { t } from "../lib/strings";
 import { DropdownMenu } from "../components/ui/dropdown-menu";
 import { RowMenuContent } from "../design/tervin/RowMenu";
 import { cardMenuItems, sudoLine, type CardMenuContext } from "./cardactions";
+import { isFarBlock } from "./farshell";
 
 export interface CardMenuHandle {
   open: (block: BlockSummary, anchor: HTMLElement) => void;
@@ -55,6 +56,8 @@ export function CardMenu({
   useEffect(() => {
     if (!on) return;
     const { block } = on;
+    // Another shell's words are not read with this machine's aliases, functions and files.
+    if (isFarBlock(block)) return;
     let current = true;
     void sudoLine(block.command, block.cwd).then((line) => {
       if (current) setSudo(line);

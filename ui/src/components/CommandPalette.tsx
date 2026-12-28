@@ -67,7 +67,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Columns2, CornerDownLeft, Ellipsis, Eye, Plus, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bot, Check, Columns2, CornerDownLeft, Ellipsis, Eye, Plus, SquareTerminal, type LucideIcon } from "lucide-react";
 import { WaitingGlyph } from "../design/tervin/StateGlyph";
 import { NAV_ICONS } from "../shell/nav-icons";
 import * as api from "../lib/api";
@@ -79,6 +79,7 @@ import {
   CommandItem,
   CommandList,
 } from "./ui/command";
+import { Toggle } from "./ui/toggle";
 import { makeTaskFromPane } from "../lib/blocktask";
 import { keymapInForce } from "../lib/ghostty";
 import { ACTION_STATUS, DEFAULT_BINDINGS } from "../lib/keymap";
@@ -88,6 +89,7 @@ import { EXTENSION_HANDLE } from "../design/themes";
 import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import { openWithVariables } from "../lib/variablesets";
+import { isFarBlock } from "../terminal/farshell";
 import {
   defaultPaneFields,
   describeError,
@@ -107,6 +109,7 @@ import {
   formatUsd,
   railCost,
   requestCloseTabs,
+  stepPaneLayout,
   requestReplaceTab,
   runAction,
   SURFACES,
@@ -134,13 +137,15 @@ export const PALETTE_GROUPS = [
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number][0];
 
 /**
- * Which group a category is drawn in, for a row that does not say.
+ * Every kind of row there is, and which group each is drawn in where the row does not say.
+ *
+ * The one list of kinds: `Entry.category` is a key of it, so a kind that is not here does not
+ * compile, and the limit to one kind (#985) is offered from these keys.
  *
  * A place or an arrangement of the window is Go to; a panel, a document or a readout is
- * Show; everything that acts on a pane, opens one or fills one is Terminal, which is also
- * where a category nobody has filed lands, because most rows are that.
+ * Show; everything that acts on a pane, opens one or fills one is Terminal.
  */
-const GROUP_BY_CATEGORY: Record<string, PaletteGroup> = {
+const GROUP_BY_CATEGORY = {
   Waiting: "waiting",
   Surface: "goto",
   Tab: "goto",
@@ -152,10 +157,39 @@ const GROUP_BY_CATEGORY: Record<string, PaletteGroup> = {
   Workflow: "show",
   Notebook: "show",
   Text: "show",
-};
+  Workspace: "terminal",
+  Agents: "terminal",
+  "Terminal profiles": "terminal",
+  Panes: "terminal",
+  History: "terminal",
+  Alias: "terminal",
+  Branch: "terminal",
+  Commit: "terminal",
+  Connection: "terminal",
+  "SSH host": "terminal",
+  Keyboard: "terminal",
+  Folder: "terminal",
+  File: "terminal",
+} as const satisfies Record<string, PaletteGroup>;
+
+export type PaletteKind = keyof typeof GROUP_BY_CATEGORY;
+const KINDS = Object.keys(GROUP_BY_CATEGORY) as PaletteKind[];
 
 function groupOf(entry: Entry): PaletteGroup {
-  return entry.group ?? GROUP_BY_CATEGORY[entry.category] ?? "terminal";
+  return entry.group ?? GROUP_BY_CATEGORY[entry.category];
+}
+
+/**
+ * The kind a query is limited to, and the words left to look for: `branch: retry` is the
+ * branches that match "retry". The prefix in the field is the whole of the state. A press on a
+ * kind writes it, so what is on is read in the field and taken off with Backspace.
+ */
+export function limitOf(query: string): { kind: PaletteKind | null; words: string } {
+  const colon = query.indexOf(":");
+  const name = query.slice(0, Math.max(colon, 0)).trim().toLowerCase();
+  const kind = KINDS.find((each) => each.toLowerCase() === name) ?? null;
+  // `file://` begins an address, not a search for a file.
+  return kind && !query.startsWith("//", colon + 1) ? { kind, words: query.slice(colon + 1).trimStart() } : { kind: null, words: query };
 }
 
 /**
@@ -174,6 +208,9 @@ const UNTYPED_ROWS_PER_GROUP = 10;
 const UNTYPED_SHORT_GROUP = 3;
 const UNTYPED_TERMINAL_FIRST = ["tab.new", "split.h", "thread.new"];
 
+/** The kinds the host answers for, which have no row until something is asked. */
+const HOST_KINDS: ReadonlySet<PaletteKind> = new Set(["File", "Folder", "Text"]);
+
 /** The four places the sidebar names; the rest live under More and wear its glyph. */
 const SIDEBAR_PLACES = new Set(["terminal", "board", "agents", "review"]);
 
@@ -188,7 +225,7 @@ const CATEGORY_ICON: Record<string, LucideIcon> = {
 export interface Entry {
   id: string;
   label: string;
-  category: string;
+  category: PaletteKind;
   /** The glyph drawn in place of the category while nothing is typed. */
   icon?: LucideIcon;
   /** A waiting row's state, drawn as its glyph in the attention colour. */
@@ -404,6 +441,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const [variableSets, setVariableSets] = useState<api.VariableSet[]>([]);
   /** The row that is waiting for a word, or null while the rows are on screen. */
   const [ask, setAsk] = useState<Ask | null>(null);
+  // While a row asks for a word, what is typed is that word and never a limit.
+  const { kind, words } = useMemo(
+    () => (ask === null ? limitOf(query) : { kind: null, words: query }),
+    [query, ask],
+  );
 
   // Project files, ranked by the same matcher the composer uses.
   //
@@ -411,9 +453,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   // shipping that to the frontend to filter would cost far more than a query.
   useEffect(() => {
     let cancelled = false;
+    if (kind !== null && kind !== "File" && kind !== "Folder") {
+      setFiles([]);
+      return;
+    }
+    const want = kind === "File" ? "files" : kind === "Folder" ? "dirs" : "any";
     const handle = setTimeout(() => {
       void api
-        .pathComplete(query, "any", null, 30)
+        .pathComplete(words, want, null, 30)
         .then((next) => {
           if (!cancelled) setFiles(next);
         })
@@ -425,7 +472,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [query]);
+  }, [words, kind]);
 
   // Passages of the project's text (spec 014). A project not switched on is refused by
   // the host before anything is read, and that refusal is an empty list here: the
@@ -435,13 +482,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   // a name, and a search may send its words to the project's embedder.
   useEffect(() => {
     let cancelled = false;
-    if (ask !== null || query.trim().length < 3) {
+    if (ask !== null || words.trim().length < 3 || (kind !== null && kind !== "Text")) {
       setPassages([]);
       return;
     }
     const handle = setTimeout(() => {
       void api
-        .knowledgeSearch(query)
+        .knowledgeSearch(words)
         .then((next) => {
           // A Thread's transcript is no file to open.
           if (!cancelled) setPassages(next.passages.filter((each) => !each.thread_id).slice(0, 8));
@@ -454,7 +501,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [query, ask]);
+  }, [words, kind, ask]);
 
   // The saved arrangements, read once when the palette opens and not again.
   //
@@ -967,6 +1014,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("pane.split.down"),
       run: () => s.splitFocusedPane("column", freshPane()),
     });
+    for (const [id, label, forward] of [
+      ["pane.undo", "Undo layout change", false],
+      ["pane.redo", "Redo layout change", true],
+    ] as const) {
+      out.push({ id, label, category: "Workspace", hint: chord(id), run: () => stepPaneLayout(forward) });
+    }
     out.push({
       id: "pane.zoom",
       label: "Zoom pane",
@@ -1624,7 +1677,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // Recent Blocks, so a command can be found and re-run without leaving the
     // keyboard.
     for (const block of s.blocks.slice(0, 60)) {
-      if (!block.command) continue;
+      // Nor what a shell inside a pane said it ran, which was no command of this machine's (#994).
+      if (!block.command || isFarBlock(block)) continue;
       out.push({
         id: `block.${block.id}`,
         label: block.command,
@@ -1813,7 +1867,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // Derived here rather than held, so the boost follows the workspace instead of
     // describing the moment the palette opened. Both questions it asks are answered
     // from state already in the store — no read is made to decide how to sort.
-    const ranked = rank(entries, query, contextBoost(s)).slice(0, 40);
+    const mine = kind === null ? entries : entries.filter((entry) => entry.category === kind);
+    const ranked = rank(mine, words, contextBoost(s)).slice(0, 40);
 
     // File hits arrive already ranked by the Rust matcher, so they are appended
     // rather than re-scored — re-ranking them here with the simpler local scorer
@@ -1863,13 +1918,15 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }));
 
     // Interleave: when the query looks like a path, files lead.
-    const looksLikePath = query.includes("/") || query.includes(".");
-    const typed = query.trim().length > 0;
+    const looksLikePath = words.includes("/") || words.includes(".");
+    const typed = words.trim().length > 0;
     // Untyped, every row is a candidate and the cap is per group, below.
     const matched = looksLikePath
       ? [...fileEntries, ...ranked]
-      : [...(typed ? ranked : entries.filter((entry) => !entry.typedOnly)), ...fileEntries];
+      : [...(typed ? ranked : mine.filter((entry) => kind !== null || !entry.typedOnly)), ...fileEntries];
     matched.push(...textEntries);
+    // An answer that was on its way when the limit went on is not of the kind asked for.
+    if (kind !== null) matched.splice(0, matched.length, ...matched.filter((entry) => entry.category === kind));
 
     // Into the four groups. Each keeps the order its rows already had, which is the
     // ranking; the groups themselves are in the design's order while nothing is typed and
@@ -1879,7 +1936,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       heading,
       rows: matched.filter((entry) => groupOf(entry) === id),
     })).filter((group) => group.rows.length > 0);
-    if (!typed) {
+    if (!typed && kind === null) {
       for (const group of groups) {
         if (group.id === "terminal") {
           const first = UNTYPED_TERMINAL_FIRST.flatMap((id) => group.rows.filter((row) => row.id === id));
@@ -1902,9 +1959,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       room -= group.rows.length;
     }
     return groups.filter((group) => group.rows.length > 0);
-  }, [entries, query, files, passages, s]);
+  }, [entries, words, kind, files, passages, s]);
 
-  const typed = query.trim().length > 0;
+  // Limited, the list is what was asked for and is drawn as one, words or none.
+  const typed = kind !== null || query.trim().length > 0;
 
   /** The rows in the order they are drawn, which is the order the arrow keys walk. */
   const results = useMemo(() => grouped.flatMap((group) => group.rows), [grouped]);
@@ -2015,8 +2073,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             // With no row to take, Return takes what was typed. Plain Return rather
             // than ⌘⏎, which `composer.send` owns: a palette that answered it would
             // be a second meaning for a chord that already has one.
-            if (results.length === 0) offerQueryToPane();
-            else runSelected();
+            // Not while limited: what is in the field then begins with the limit's own name.
+            if (results.length > 0) runSelected();
+            else if (kind === null) offerQueryToPane();
           } else if (e.key === "Escape") {
             s.setPalette(false);
           }
@@ -2030,6 +2089,32 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         data-testid="palette-input"
       />
 
+      {ask === null && (
+        <ul
+          aria-label={t("palette.limit")}
+          data-testid="palette-limit"
+          className="m-0 flex flex-none list-none items-center gap-1 overflow-x-auto border-b px-3 py-1.5 text-xs [scrollbar-width:none]"
+        >
+          <li aria-hidden className="flex-none pr-1 text-muted-foreground">{t("palette.limit")}</li>
+          {KINDS.filter((each) => each === kind || HOST_KINDS.has(each) || entries.some((entry) => entry.category === each))
+            // The one that is on stands first, so it is in view however far the row scrolls.
+            .sort((a, b) => Number(b === kind) - Number(a === kind))
+            .map((each) => (
+              <li key={each} className="flex-none"><Toggle
+                size="sm"
+                pressed={each === kind}
+                className="h-6 px-2 text-xs font-normal"
+                onPressedChange={(on) => {
+                  setQuery(on ? `${each.toLowerCase()}: ${words}` : words);
+                  inputRef.current?.focus();
+                }}
+              >
+                {each === kind && <Check aria-hidden className="size-3" />}
+                {each}
+              </Toggle></li>
+            ))}
+        </ul>
+      )}
       <CommandList>
         {ask !== null ? (
           // The rows are gone while the question is up, so nothing on screen can be
@@ -2039,6 +2124,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           <CommandEmpty data-testid="palette-ask">
             {ask.prompt}
             {query.trim().length === 0 ? " Nothing is sent while the box is empty." : ""}
+          </CommandEmpty>
+        ) : results.length === 0 && kind !== null ? (
+          <CommandEmpty data-testid="palette-empty">
+            {kind === "Text" && words.trim().length < 3
+              ? t("palette.limit.short")
+              : t("palette.limit.empty", { kind, words: words.trim() })}
           </CommandEmpty>
         ) : results.length === 0 ? (
           <CommandEmpty data-testid="palette-empty">
@@ -2243,7 +2334,7 @@ function contextBoost(s: ReturnType<typeof useWorkspace.getState>): ReadonlySet<
  *
  * The completion menu filters its rows with it too (#993).
  */
-export function rank<T extends Pick<Entry, "label" | "category" | "hint" | "reason" | "keys">>(
+export function rank<T extends Pick<Entry, "label" | "hint" | "reason" | "keys"> & { category: string }>(
   entries: T[],
   query: string,
   boosted: ReadonlySet<string>,

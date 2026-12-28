@@ -318,10 +318,24 @@ or in a private one in the temporary folder where the home folder is too deep fo
 explicitly rather than left to the umask. Anything running as your user can reach it, so the
 payload is bounded and input Tervin cannot parse is *refused* rather than allowed.
 
-**The pane daemon, which exists only because you started one.** `tervin daemon start` leaves a
-second long-lived process running as you, holding the pseudo-terminals of every pane a window
-opens while it is connected, so a build survives a reload, a crash and a quit. Nothing starts one
-on your behalf. A window that finds no daemon owns its own pseudo-terminals and says so.
+**The pane daemon, which Tervin starts itself.** Since #992 a launch starts a second long-lived
+process running as you, unless Settings, Shell says otherwise. It holds the pseudo-terminals of the
+panes a window opens, so a build survives a reload, a crash, an update and a quit. It is not a login
+item: it starts with Tervin or with `tervin daemon start`, and nothing starts it at a login. Quitting
+names the terminals that go on and can end them all, and Settings lists them and can stop each one.
+Where it cannot be used, the window owns its own pseudo-terminals and says so.
+
+**It is given no secret of yours to keep.** It starts with seven variables, its home, account and
+folders, and not with the window's environment. Each pane is sent the window's environment when it
+opens, over the socket, and that is written nowhere. The list of what runs names a program and its
+folder and never its arguments, which can hold a password
+(`a_shell_starts_as_it_does_today_when_finder_started_tervin`,
+`a_secret_in_a_command_line_is_in_no_listing_and_in_no_file`).
+
+**`tervin attach` adds no way in.** It is one more client of the same `0600` socket, so what can run it
+could already reach every pane. It shows a kept terminal in another one, puts that one back when it
+leaves, and records nothing. It refuses to run in one of Tervin's own panes, whose Block would keep what the
+other one prints (`attach_does_not_run_where_tervin_would_record_what_the_other_terminal_prints`). An agent's own command that names it is classified as `tervin ctl` is.
 
 Its socket is `0600` inside the `0700` directory `tervin_core::paths::socket_dir()` returns, both
 set explicitly, and that has to be the whole of it, because a message on this socket *spawns a
@@ -349,7 +363,12 @@ on past, since a daemon still in the starting terminal's process group dies with
 Its output goes to a log file, `0600`, holding nothing a pane printed; a log an earlier build left
 behind is *narrowed* rather than left at its old width, because a mode passed to `open` applies
 only on create (`a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited`). On a protocol
-disagreement **both halves refuse and name both versions, and the incumbent is left running**.
+disagreement **both halves refuse and name both versions, and the incumbent is left running**. A launch
+after an update then names every terminal the older one holds and asks: the ones named are closed by their
+ids, one opened meanwhile is asked about in turn, and only then is it replaced. Keeping them leaves it
+alone. One that holds nothing is replaced, and one whose list cannot be read is
+never replaced (`an_update_names_the_terminals_it_would_close_and_closes_none_unless_told_to`,
+`an_older_supervisor_whose_list_cannot_be_read_is_left_alone`).
 
 **What it holds, and for how long.** Each live pane keeps its screen, at least its last 1,000 lines
 and its most recent 256 KiB of output in memory, replayed with a stated boundary between replayed and
@@ -359,7 +378,8 @@ None of its callbacks is installed, so it answers no program and types into no p
 answers nothing it reads in a replay. A fault in the library would end the daemon and the panes it
 holds. One attach is sent at most 3 MiB. A pane's unechoed-read state crosses the socket too, in the
 answer to the attach, so a window attaching mid-`sudo` is told the pane is holding one before anything
-typed is sent. A daemon nothing has attached to for seven days exits
+typed is sent. A process is signalled only where the lock and the socket name the same one
+(`a_supervisor_is_not_signalled_by_a_number_left_in_the_lock_file`). A daemon nothing has attached to for seven days exits
 and writes down what it ended; an idle one, no client and no live pane, exits after five minutes.
 
 **A pane says its session is live only where a supervisor handed that pane back.** Restoring a workspace is not
@@ -591,6 +611,18 @@ hook finds it, so a native command that exits 7 followed by `Write-Output ok` re
 Tervin's hook there by hand, and a shell carrying another terminal's integration
 (`a_second_shell_was_given_no_secret_so_nothing_it_marks_counts`,
 `a_remote_shells_marks_cross_the_connection_and_open_no_block`).
+
+**You can set up a shell inside a pane, and its cards are then that shell's word** (#994). For a bash 5.1 or later
+or a zsh inside `ssh`, a container or another shell, the pane's header offers one line that makes it mark its
+commands. You see the whole line and press once, every time; the host sends exactly that text and one Return
+(`what_is_sent_is_what_was_shown_and_one_return_and_silence_is_said_to_be_a_failure`), only while it sees a prompt
+waiting (`nothing_is_sent_while_a_prompt_is_not_seen_waiting`), and keeps nothing about the host. The line changes
+the running shell and creates no file. bash is told to drop it from its history; zsh keeps it, and may save it to
+its history file there, unless `HIST_IGNORE_SPACE` is set, and the offer says so. The marks carry a token that machine can read, so a program
+there can draw a card that is false: a command that never ran, or a failure shown as a success. Such a card names
+the shell it came from, shows no directory of this Mac and makes no link to a file, and is not in the ledger, your
+command suggestions, `tervin ctl` or any decision of Tervin Rules. Whether a prompt is waiting is also read from what that machine prints, so a
+program there that imitates one can be sent the line, which holds nothing but its own text and that token.
 
 **The directory is signed too, and encoded.** The hooks percent-encode every byte of the directory
 outside `A-Za-z0-9/._~-` in OSC 7, and write a host only when every byte is in `A-Za-z0-9._-`, as
@@ -877,6 +909,17 @@ person. A pane reading input it does not echo is neither attached nor read
 `a_pane_that_is_not_echoing_serves_no_screen`). Whichever process asks first gets the attach: the
 tool's name is a self-report here as everywhere on the socket.
 
+**`wait-text` spends that attach on one yes or no about later screens** (#986). The menu row says "read
+or watch", since the text waited for may be drawn after the attach. While a wait runs the window sends
+the host the pane's screen as it changes; no line, match or position leaves the host. So one attach
+answers one question about at most five minutes of one pane. A wait ends when the person takes the
+screen back, the pane reads input it does not echo, the pane or its program ends, or external control goes off
+(`a_wait_ends_when_the_person_takes_the_screen_back`,
+`a_wait_ends_when_the_pane_starts_to_read_a_password`). A deny on `read-screen` or `wait-text` refuses
+it, read again before it answers. The pattern is the caller's: it is at most 256 characters, compiled
+under a size limit by a matcher that does not backtrack
+(`a_pattern_whose_cost_is_not_bounded_is_refused_and_an_ordinary_one_is_not`).
+
 **`open-tab` is held by the containment rule and by the audit, and not by Tervin Rules.** What the
 verb ends in is a shell, a pane running the shell you configured in a directory the caller named,
 so this is stated rather than left to be found. What holds it is the rule a `tervin://project`
@@ -886,6 +929,18 @@ every external verb leaves whether it was allowed or refused
 (`open_tab_outside_the_project_and_home_is_refused_and_never_reaches_the_window`). There is no
 rules evaluation, because the classifier reads command lines and this one has a directory. That is
 a weaker claim than a submitted command earns, and it is written down rather than smoothed over.
+
+**`split-pane` opens a pane beside its caller's own, never one it names** (#924, the owner's answer of
+2026-12-27). The pane is the one the caller's process descends from, read on that request; a caller
+traced to none is refused, a sidecar and a program inside tmux among them
+(`a_split_from_a_caller_in_no_pane_is_refused_whatever_pane_it_names`). The directory passes
+`open-tab`'s containment and is always present. A text, a submit or any other field refuses the
+request, so nothing is typed. It is put to Tervin Rules, rated Moderate, and leaves the two audit
+rows (`a_split_opens_beside_the_callers_own_pane_in_a_folder_that_was_checked_and_audited`). One
+caller may have four such panes open, those its own panes made included; the count is kept in memory,
+so a restart of Tervin starts it again
+(`a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it`). A program running as you
+can still open shells without asking Tervin at all: the cap bounds a script in a loop, not an attacker.
 
 **`list-approvals` and `answer` put a held request where a bridge can read it, and take back a
 refusal and nothing else** (spec 030). `list-approvals` is read like the other read verbs, ungated
@@ -1399,12 +1454,41 @@ the file can move a built-in action to another chord, except the two that answer
 agent may do; it cannot add a custom binding that types text.
 The file is written owner-only, and a link at its name is followed and stays a link.
 
+It may choose among the editors Tervin knows and hide the Dock icon. It cannot name an editor command
+or start Tervin at login.
+
 ### The picture behind the terminal
 
 The picture behind the terminal (#995) is read from the file you pick, once, and only if its bytes are a PNG or a
 JPEG within 20 MB and 50 megapixels. The host opens that dialog, so the web view cannot name a file. Tervin
 keeps an owner-only copy in its own folder, and that copy is all the web view can ask for again. `settings.toml` can
 switch the copy on and off and cannot name a file. No address is ever loaded, and the picture is sent nowhere.
+
+### A `.command` file from Finder, and the editor a file opens in
+
+Opening a `.command` file in Tervin (#985) shows it and runs nothing. The sheet has its path, the file
+a link leads to, its whole text with every character that draws nothing named, whether macOS marked it
+as from the internet, and what Tervin Rules say about the text. A file over 64 KB, one that is
+not text, one that is not executable, one whose path holds a control, invisible or direction character, and one a deny
+rule matches are shown with the reason and no Run. On Run a new tab opens, and the rules read the text
+again for the directory its shell stands in. What they ask about becomes an ordinary permission
+request, with Touch ID where you turned that on. The path, in single quotes, then goes through the same
+gate as a workflow's step. Just before it is submitted the host reads the file again and refuses if
+the bytes, the file it leads to, its mode or the internet mark changed, or if the rules now ask about
+something you were not asked (`crates/tervin-app/src/command_file.rs`). Nothing is submitted unless the
+new tab's prompt is empty.
+
+**What that does not cover.** The rules read the text of a shell script. For another program's script
+they say they cannot. What the file starts is not gated. A program that changes the file between the second read
+and the shell's own read, a moment later, is not seen. The answers to the requests are waited for by the
+window, as a workflow's are for its own steps; the host does not hold the write to them.
+
+An editor is started with an argument vector, never through a shell, and the file is one argument that
+begins with `/` or follows a long option you wrote, such as `--file=`
+(`crates/tervin-app/src/editor.rs`). Your own command may not name a shell Tervin knows, nor a link to one. A
+script or another wrapper of your own is trusted: what it does with the file's name is not seen.
+`settings.toml` can choose a known editor and can neither name your own command nor choose it. A file
+outside the project and your home folder asks first, as it does for the default application.
 
 ### The Ghostty config, which can name any file
 

@@ -116,6 +116,7 @@
 
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use terminal_core::process::ChildProcess;
@@ -140,6 +141,9 @@ pub mod discovery;
 mod keys;
 pub mod parity;
 pub mod screen;
+pub mod screen_wait;
+pub mod splits;
+mod tmux_words;
 pub mod watch;
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
@@ -537,6 +541,13 @@ pub enum WindowAct {
     /// A line on the pane's header, already cleaned and capped, drawn as the actor reported it;
     /// empty takes it away (spec 040 T017).
     SetStatus(String),
+    /// A pane beside this one (#924), its shell in `cwd`. `token` is the place held for it in
+    /// [`splits::Splits`], which the window hands back when the shell starts.
+    SplitPane {
+        down: bool,
+        cwd: PathBuf,
+        token: String,
+    },
 }
 
 /// Most characters a `set-status` line keeps: a header holds a name, a directory and a branch
@@ -558,6 +569,7 @@ impl WindowAct {
             Self::ExpandGroup => crate::cli::VERB_EXPAND_GROUP,
             Self::Notify(_) => crate::cli::VERB_NOTIFY,
             Self::SetStatus(_) => crate::cli::VERB_SET_STATUS,
+            Self::SplitPane { .. } => crate::cli::VERB_SPLIT_PANE,
         }
     }
 }
@@ -616,12 +628,19 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
             WindowAct::CloseTab { ending, panes } => (*ending, Some(panes)),
             _ => (false, None),
         };
+        let split = match act {
+            WindowAct::SplitPane { down, cwd, token } => Some(json!({
+                "direction": if *down { "down" } else { "right" },
+                "cwd": cwd, "token": token,
+            })),
+            _ => None,
+        };
         let _ = app.emit_to(
             crate::window::owner_of(&state, &pane),
             WINDOW_EVENT,
             json!({
                 "verb": act.verb(), "paneId": pane_id, "name": name, "actor": actor,
-                "ending": ending, "panes": panes,
+                "ending": ending, "panes": panes, "split": split,
             }),
         );
     })
@@ -699,6 +718,11 @@ pub struct CtlDeps {
     pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
     /// The screens the person attached, each waiting for one `read-screen`.
     pub screens: Arc<screen::Screens>,
+    /// The panes callers made with `split-pane`, for the most one caller may have (#924).
+    pub splits: Arc<splits::Splits>,
+    /// Set once the server these were handed to has stopped. A request already running then goes
+    /// on, because nothing can interrupt it, and asks this before it does anything.
+    pub stopped: Arc<AtomicBool>,
     /// Which sidecar a request's nonce names, and the one this request was found to be from.
     pub nonces: Nonces,
     /// Every live pane's child as recorded at spawn: what [`admit`] walks a caller's parent
@@ -707,6 +731,9 @@ pub struct CtlDeps {
     /// How the caller of the request being handled was judged, written into the `requested`
     /// audit row: set on each request's own copy of these deps, `None` before one is judged.
     pub origin: Option<String>,
+    /// The pane the caller's own process lineage was traced to, set the same way. The one answer
+    /// to "which pane is asking": an id a request states is never read as it.
+    pub caller_pane: Option<String>,
     /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
     /// it the window's app, which a launched Thread is registered with.
     pub launch_task: TaskLauncher,
@@ -793,6 +820,14 @@ impl Nonces {
 pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a program that is running      now, so Tervin did nothing. A sidecar's nonce stops working when its process exits.";
 
 impl CtlDeps {
+    /// Why nothing may be done for a request now, as the end of a sentence: external control was
+    /// switched off while it was being answered.
+    pub(crate) fn off(&self) -> Option<String> {
+        self.stopped
+            .load(Ordering::Acquire)
+            .then(|| "external control was switched off".to_string())
+    }
+
     /// The production wiring: every closure closes over the one real `AppState`.
     ///
     /// `open_tab` and `resolved` stay parameters because they are the dependencies that
@@ -864,8 +899,11 @@ impl CtlDeps {
             tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
             ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
             screens: Arc::clone(&state.screens),
+            splits: Arc::clone(&state.ctl_splits),
+            stopped: Arc::default(),
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
+            caller_pane: None,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
             previews: Arc::clone(&state.previews),
             driver: {
@@ -960,6 +998,10 @@ impl CtlDeps {
 /// person or ends unanswered: `{ "notice": string | null }`.
 pub const REQUESTS_EVENT: &str = "ctl://requests";
 
+/// The event a `wait-text` beginning or ending on a pane reaches the window on (#986):
+/// `{ "paneId": string, "wait": number, "watching": boolean }`.
+pub const SCREEN_WATCH_EVENT: &str = "ctl://screen-watch";
+
 /// The `notify` closure production uses: the event, and the approval banner a held agent's
 /// request gets.
 pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
@@ -978,6 +1020,17 @@ pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
                 None
             }
             News::Ended(sentence) => Some(sentence.to_string()),
+            News::Watching {
+                pane_id,
+                wait,
+                watching,
+            } => {
+                let _ = app.emit(
+                    SCREEN_WATCH_EVENT,
+                    json!({ "paneId": pane_id, "wait": wait, "watching": watching }),
+                );
+                return;
+            }
         };
         let _ = app.emit(REQUESTS_EVENT, json!({ "notice": notice }));
     })
@@ -1202,6 +1255,14 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    WaitText {
+        pane_id: String,
+        pattern: String,
+        #[serde(default)]
+        timeout_s: Option<u64>,
+        #[serde(default)]
+        tool: Option<String>,
+    },
     FocusPane {
         pane_id: String,
         #[serde(default)]
@@ -1307,6 +1368,8 @@ enum Request {
     Watch,
     // Validate the entire object after attribution so even a malformed field is in its log.
     Contribute(Map<String, Value>),
+    // The same, so a text, a submit or a pane id in one is refused by name rather than ignored.
+    SplitPane(Map<String, Value>),
     ReadForm(Map<String, Value>),
 }
 
@@ -1321,6 +1384,8 @@ pub struct CtlServer {
     /// would be answered for a caller with no way to learn it (#555).
     asks: Arc<Asks>,
     notify: Notify,
+    /// See [`CtlDeps::stopped`].
+    stopped: Arc<AtomicBool>,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     /// Owned rather than borrowed from Tauri's runtime, so a test can run the server
     /// with no Tauri anywhere in the process, and so stopping the listener can never
@@ -1330,7 +1395,10 @@ pub struct CtlServer {
 
 impl CtlServer {
     /// Bind the socket and serve until dropped.
-    pub fn start(socket: PathBuf, deps: CtlDeps) -> std::io::Result<Self> {
+    pub fn start(socket: PathBuf, mut deps: CtlDeps) -> std::io::Result<Self> {
+        // This server's own, so one started later does not wake what this one left behind.
+        let stopped = Arc::new(AtomicBool::new(false));
+        deps.stopped = Arc::clone(&stopped);
         // Made here, not only at startup: under a deep home the temp fallback is left to
         // whoever binds in it (#407).
         if let Some(dir) = socket.parent() {
@@ -1388,6 +1456,7 @@ impl CtlServer {
             socket,
             asks,
             notify,
+            stopped,
             shutdown: Some(shutdown_tx),
             runtime: Some(runtime),
         })
@@ -1426,6 +1495,7 @@ impl tervin_core::platform::ControlSocket for CtlServer {
 
 impl Drop for CtlServer {
     fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
         if self.asks.withdraw_all() {
             (self.notify)(News::Ended(ask::WITHDRAWN));
         }
@@ -1706,6 +1776,7 @@ pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Res
         if let Some(server) = state.ctl.lock().take() {
             server.stop();
         }
+        state.screens.take_all_back();
         let written = state.store.kv_set(CTL_KEY, "off");
         // Here and not at a program's next check, which could find the switch on again.
         state.programs.end_all(&format!(
@@ -1908,6 +1979,7 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: A
             Some((key, fields)) => {
                 let (mut deps, keys) = (deps.clone(), Arc::clone(&keys));
                 deps.origin = Some(origin.clone());
+                let from_pane = from_pane.clone();
                 let admitted = tokio::task::spawn_blocking(move || {
                     keys.admit(&deps, keys::caller(&deps, from_pane), &key, &fields)
                 })
@@ -1947,6 +2019,7 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: A
             Ok(request) => {
                 let mut deps = deps.clone();
                 deps.origin = Some(origin);
+                deps.caller_pane = from_pane;
                 // The handlers read SQLite and write to a pty, both blocking; off the
                 // accept loop's worker so a slow disk cannot back up the listener.
                 tokio::task::spawn_blocking(move || handle(request, &deps))
@@ -2041,6 +2114,7 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::OpenTab { cwd, tool } => {
             open_tab(deps, cwd.as_deref(), tool.as_deref().unwrap_or(""))
         }
+        Request::SplitPane(fields) => splits::split(deps, &fields),
         Request::ListThreads => list_threads(deps),
         Request::ReadThread { thread_id } => read_thread(deps, &thread_id),
         Request::ReadPlan { thread_id } => read_plan(deps, &thread_id),
@@ -2075,6 +2149,18 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::ReadScreen { pane_id, tool } => {
             screen::read(deps, &pane_id, &clean(tool.as_deref().unwrap_or("")))
         }
+        Request::WaitText {
+            pane_id,
+            pattern,
+            timeout_s,
+            tool,
+        } => screen_wait::wait(
+            deps,
+            &pane_id,
+            &pattern,
+            timeout_s,
+            &clean(tool.as_deref().unwrap_or("")),
+        ),
         Request::FocusPane { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusPane, tool)
         }
@@ -2464,13 +2550,15 @@ fn read_block(deps: &CtlDeps, block_id: &str) -> Value {
 }
 
 /// A Block from the database, or from the watch while it has no row yet.
+///
+/// Not one a shell set up inside a pane's own reported (#994): an agent would read that machine's
+/// word for a command and its status as this one's.
 fn known_block(deps: &CtlDeps, block_id: &str) -> Result<block_engine::Block, Value> {
     let id = BlockId::from_external(block_id);
     match deps.store.get_block(&id) {
-        Ok(Some(block)) => Ok(block),
-        Ok(None) => deps
-            .blocks
-            .get(&id)
+        Ok(kept) => kept
+            .or_else(|| deps.blocks.get(&id))
+            .filter(|block| !block_engine::far::is_far(block))
             .ok_or_else(|| error(format!("No Block {block_id} in this workspace."))),
         Err(e) => Err(error(format!("Block {block_id} could not be read: {e}."))),
     }
@@ -3152,6 +3240,30 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
     }
 }
 
+/// `cwd` as the folder a new tab or pane may start in, or why it may not: there, a directory, and
+/// inside the open project or the home directory. One check for every verb that opens a shell.
+fn open_folder(deps: &CtlDeps, cwd: &str, what: &str) -> Result<PathBuf, String> {
+    let resolved = Path::new(cwd)
+        .canonicalize()
+        .map_err(|e| format!("{cwd} cannot be opened: {e}."))?;
+    if !resolved.is_dir() {
+        return Err(format!(
+            "{cwd} is not a directory, and a {what} opens in one."
+        ));
+    }
+    if !crate::commands::contained_by(
+        &resolved,
+        &(deps.project_root)(),
+        dirs::home_dir().as_deref(),
+    ) {
+        return Err(format!(
+            "{} is outside the open project and your home directory.",
+            resolved.display()
+        ));
+    }
+    Ok(resolved)
+}
+
 /// Ask the window for a new tab, in a directory the containment rule accepts.
 ///
 /// The same rule, from the same function, that a `tervin://project` link passes:
@@ -3163,54 +3275,18 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
 /// twice — which is how the two would come to disagree.
 pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
     let ctx = deps.context(tool, (deps.project_root)().display().to_string());
-    let validated = match cwd {
+    let validated = match cwd.map(|cwd| open_folder(deps, cwd, "tab").map_err(|why| (cwd, why))) {
         None => None,
-        Some(cwd) => {
-            let named = cwd.to_string();
-            let resolved = match Path::new(cwd).canonicalize() {
-                Ok(resolved) => resolved,
-                Err(e) => {
-                    let reason = format!("{named} cannot be opened: {e}.");
-                    audit(
-                        deps,
-                        &ctx.actor,
-                        &format!("open-tab {named}"),
-                        "denied",
-                        &reason,
-                    );
-                    return error(reason);
-                }
-            };
-            if !resolved.is_dir() {
-                let reason = format!("{named} is not a directory, and a tab opens in one.");
-                audit(
-                    deps,
-                    &ctx.actor,
-                    &format!("open-tab {named}"),
-                    "denied",
-                    &reason,
-                );
-                return error(reason);
-            }
-            if !crate::commands::contained_by(
-                &resolved,
-                &(deps.project_root)(),
-                dirs::home_dir().as_deref(),
-            ) {
-                let reason = format!(
-                    "{} is outside the open project and your home directory.",
-                    resolved.display()
-                );
-                audit(
-                    deps,
-                    &ctx.actor,
-                    &format!("open-tab {named}"),
-                    "denied",
-                    &reason,
-                );
-                return error(reason);
-            }
-            Some(resolved)
+        Some(Ok(resolved)) => Some(resolved),
+        Some(Err((named, reason))) => {
+            audit(
+                deps,
+                &ctx.actor,
+                &format!("open-tab {named}"),
+                "denied",
+                &reason,
+            );
+            return error(reason);
         }
     };
 
@@ -3308,6 +3384,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
         Ok(split) => split,
         Err(problem) => return Some(refused(&problem)),
     };
+    let rest = match tmux_words::translated(&rest) {
+        Ok(ours) => ours.unwrap_or(rest),
+        Err(problem) => return Some(refused(&problem)),
+    };
     let rest = &rest[..];
     let request = match rest.first().map(String::as_str) {
         Some(crate::cli::VERB_LIST_PANES) if rest.len() == 1 => {
@@ -3350,6 +3430,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Err(problem) => return Some(refused(&problem)),
         },
         Some(crate::cli::VERB_WAIT_THREAD) => match wait_request(&rest[1..], &WAIT_THREAD) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_WAIT_TEXT) => match wait_text_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
@@ -3430,6 +3514,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_OPEN_TAB
             )));
         }
+        Some(crate::cli::VERB_SPLIT_PANE) => match split_pane_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_LIST_THREADS) if rest.len() == 1 => {
             json!({ "verb": crate::cli::VERB_LIST_THREADS })
         }
@@ -4116,6 +4204,65 @@ fn wait_request(rest: &[String], wait: &WaitVerb) -> Result<Value, String> {
     Ok(request)
 }
 
+/// What `ctl wait-text`'s remaining words ask for: a pane, a pattern and how long to wait. The
+/// pattern is judged by the server, which is what matches it.
+fn wait_text_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_WAIT_TEXT;
+    let (mut pane, mut pattern, mut timeout_s) = (None, None, DEFAULT_WAIT_S);
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::TIMEOUT_FLAG {
+            timeout_s = wait_seconds(words.next())?;
+        } else if word == crate::cli::PANE_FLAG && pane.is_none() {
+            pane = words.next();
+        } else if pattern.is_none() && !word.starts_with('-') {
+            pattern = Some(word);
+        } else {
+            return Err(format!(
+                "`{word}` is not something `{verb}` takes; quote a pattern with spaces, and \
+                 write one that starts with a dash as [-]"
+            ));
+        }
+    }
+    let (Some(pane), Some(pattern)) = (pane, pattern) else {
+        return Err(format!(
+            "`{verb}` needs {} <pane-id> and a pattern; the ids come from `{}`",
+            crate::cli::PANE_FLAG,
+            crate::cli::VERB_LIST_PANES
+        ));
+    };
+    Ok(json!({
+        "verb": verb, "pane_id": pane, "pattern": pattern, "timeout_s": timeout_s, "tool": CLI_TOOL,
+    }))
+}
+
+/// What `ctl split-pane`'s remaining words ask for. The folder is always sent, and whole: the
+/// rules, the audit and the window are all given the one the pane opens in, and a relative one
+/// means the caller's directory rather than Tervin's.
+fn split_pane_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_SPLIT_PANE;
+    let (direction, folder) = match rest {
+        [direction] => (direction, None),
+        [direction, folder] => (direction, Some(folder)),
+        _ => {
+            return Err(format!(
+                "`{verb}` takes a direction, right or down, and at most one directory"
+            ))
+        }
+    };
+    if !matches!(direction.as_str(), "right" | "down") {
+        return Err(format!(
+            "`{verb}` takes right or down first, and `{direction}` is neither"
+        ));
+    }
+    let here = std::env::current_dir()
+        .map_err(|e| format!("`{verb}` could not read the directory it was run in: {e}"))?;
+    let cwd = folder.map_or_else(|| here.clone(), |folder| here.join(folder));
+    Ok(json!({
+        "verb": verb, "direction": direction, "cwd": cwd, "tool": CLI_TOOL,
+    }))
+}
+
 /// What `ctl list-blocks`'s remaining words ask for. Anything else is refused by name.
 fn list_blocks_request(rest: &[String]) -> Result<Value, String> {
     match rest {
@@ -4373,6 +4520,8 @@ mod tests {
                 ..Default::default()
             }),
             screens: Arc::default(),
+            splits: Arc::default(),
+            stopped: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
             driver: Arc::new(|_, _| None),
@@ -4381,6 +4530,7 @@ mod tests {
                 Arc::new(|_: &crate::drive::Record| Ok(())),
             )),
             origin: None,
+            caller_pane: None,
         };
         (deps, calls)
     }

@@ -4998,6 +4998,9 @@ pub enum ControlEffect {
     /// Stops or suspends what is running and starts nothing, which is how an agent stops a
     /// command it started: Ctrl-C, Ctrl-Z.
     Stops,
+    /// Opens a pane with a shell waiting at its prompt beside the pane that asked, and types
+    /// nothing in it (#924).
+    Opens,
     /// Closes a pane or tab in which Tervin saw nothing running; its scrollback goes with it.
     Discards,
     /// Runs whatever is at the pane's prompt, or confirms what its program asks: Return.
@@ -5108,6 +5111,11 @@ pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) ->
                     RiskLevel::Moderate,
                     "stops or suspends what is running in the pane, and starts nothing",
                 ),
+                ControlEffect::Opens => (
+                    RiskLevel::Moderate,
+                    "opens a pane with a new shell beside the one that asked, and types nothing \
+                     in it",
+                ),
                 ControlEffect::Discards => (
                     RiskLevel::Moderate,
                     "closes it with its scrollback; Tervin saw nothing running in it",
@@ -5169,6 +5177,7 @@ mod subject_tests {
             (ControlEffect::Reads, RiskLevel::Low),
             (ControlEffect::Shows, RiskLevel::Low),
             (ControlEffect::Stops, RiskLevel::Moderate),
+            (ControlEffect::Opens, RiskLevel::Moderate),
             (ControlEffect::Discards, RiskLevel::Moderate),
             (ControlEffect::Runs, RiskLevel::High),
             (ControlEffect::Ends, RiskLevel::High),
@@ -9369,6 +9378,10 @@ mod tests {
             "tervin ctl run-command --pane 1 'export FOO=1'",
             "tervin ctl open-tab /tmp",
             "tervin ctl frobnicate",
+            "tervin attach",
+            "tervin attach 019a2b",
+            "/Applications/Tervin.app/Contents/MacOS/tervin attach 019a2b",
+            "script -q /dev/null 'tervin attach 019a2b'",
             "tervin ctl list-approvals",
             "tervin ctl answer req_1 --reason no",
             "/Applications/Tervin.app/Contents/MacOS/tervin ctl send-text --pane 1 --submit x",
@@ -9489,6 +9502,7 @@ mod tests {
             "npm run screenshot",
             "grep -nc x f",
             "ls ~/src/tervin/run.sh",
+            "ls ~/src/tervin; ls attach",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
@@ -9527,6 +9541,7 @@ mod tests {
             "focus-tab",
             "close-pane",
             "close-tab",
+            "split-pane",
             "rename-pane",
             "rename-tab",
             "group-tab",
@@ -9539,6 +9554,7 @@ mod tests {
             "browser-act",
             // Rated again by the socket, after the person's attach.
             "read-screen",
+            "wait-text",
             // Asked when typed; the socket hands the read over only after the person's
             // Attach once (spec 034 US3).
             "browser-read",
@@ -9557,11 +9573,16 @@ mod tests {
 
     #[test]
     fn the_socket_names_fr_037_reads_are_tervin_s_own() {
-        let daemon = include_str!("../../tervin-app/src/daemon.rs");
-        let name = daemon
+        let state = include_str!("../../tervin-app/src/state.rs");
+        let name = state
             .lines()
-            .find_map(|l| l.trim().strip_prefix("const SOCKET_NAME: &str = \""))
-            .and_then(|l| l.strip_suffix("\";"));
+            .find_map(|l| {
+                l.trim()
+                    .strip_prefix("tervin_core::paths::socket_dir().join(\"daemon")
+            })
+            .and_then(|l| l.strip_suffix("\")"))
+            .map(|l| format!("daemon{l}"));
+        let name = name.as_deref();
         assert_eq!(name, Some(crate::git::DAEMON_SOCKET));
         let short = tervin_core::paths::socket_dir_for(std::path::Path::new("/x/tervin"));
         let parts: Vec<String> = short

@@ -932,7 +932,8 @@ acts on a mark only if it is on that list
 the secret. A tmux control-mode pane has no list and so has no marks.
 
 The cost is every shell that was given no secret: nested, `exec`ed, in a container, or at the other end of
-`ssh` with a hook placed there by hand. The pane says so. [SECURITY.md](../SECURITY.md) lists what a
+`ssh` with a hook placed there by hand. The pane says so, and can offer to set up a bash or zsh there; what that
+shell then marks is kept apart from this one's (below, "A shell inside the pane's own"). [SECURITY.md](../SECURITY.md) lists what a
 program running as you can still do, and `specs/signed-marks-161/plan.md` has the rest of the reasoning.
 
 ### The alternate screen pauses capture
@@ -957,12 +958,37 @@ pointer inside a pane and reports the tracking mode to the UI directly.
 them over a Unix socket; `crates/tervin-app/src/daemon.rs` is the process around it, `tervin daemon
 start|status|stop`. A pane can now outlive the window that drew it.
 
-It is opt-in, and the shape of the subsystem follows from that. **Tervin never starts a daemon on
-your behalf.** A window that finds one listening opens its panes through it; a window that finds
-none owns them itself and says which in Settings, in every pane it restores, and in the sentence the
-restore setting states in advance (`ui/src/lib/session.ts`). Auto-spawn was declined rather than
-deferred: starting a process that keeps a user's shells alive changes what their machine does after
-they close a window.
+**Tervin starts it at launch, by default** (#992, the owner's decision of 2026-12-27; it was opt-in
+until then). `crates/tervin-app/src/kept.rs` starts it, stops it and lists what it holds, for the window
+and for `tervin daemon` alike. `keepTerminals` in the appearance record switches it off from the next
+launch, and so does "Reopen last session" being off, because no pane would come back to what was kept.
+Panes already kept are then still shown again, and new ones are the window's own
+(`switched_off_a_kept_terminal_is_still_shown_and_a_new_one_ends_with_the_window`). It is no login item. Where it cannot be started, the window
+owns the panes itself and one line says so, as Settings does
+(`without_a_supervisor_terminals_open_in_the_app_and_one_line_says_so`). A build driven by the e2e
+harness starts none.
+
+- **It is started with almost no environment** and in `/`. A pane is sent the window's, so a shell
+  starts as it does in the window whoever started Tervin
+  (`a_shell_starts_as_it_does_today_when_finder_started_tervin`), and a later window's pane carries
+  nothing left over from an earlier one. A value that is not UTF-8 is not sent.
+- **What is kept is said, and can be ended.** `quit.rs` names it and its third button ends what was
+  named, by id; `kept_terminals` and `kept_terminal_end` are the list in Settings, Shell, read from the
+  supervisor, so it is the same after a relaunch.
+- **An update asks.** A supervisor of another version is asked what it holds
+  (`terminal-core/src/daemon/inquiry.rs`, four JSON messages every version so far has), and an alert
+  before the window opens names it. One that holds nothing is replaced; one whose list cannot be read
+  never is.
+- **The quick terminal is not kept.** No saved session names it, so nothing could come back to it.
+- **A supervisor that goes while Tervin runs is started again by the next new pane**, never by a pane
+  asking for its old session, which a new one has not heard of.
+
+`tervin attach` (`crates/tervin-app/src/attach.rs`) shows a kept pane in any terminal: one more client,
+which writes the replay and then the pane's bytes to its own terminal, and sends what is typed.
+Ctrl-Backslash and then `d` leaves. The terminal's settings and the modes terminal programs switch
+on are put back when it leaves, when the pane or the supervisor goes, on a panic and on the signals that ask
+a process to end; `SIGKILL` cannot be. It records no Block and refuses to run in a pane of Tervin's, and a pane Tervin shows at the same
+time takes the size of whichever asked last.
 
 ### The registry did not move; it gained a second implementation
 
@@ -1096,7 +1122,8 @@ another daemon running?" a question about a live process rather than about a fil
 the lock however the holder died, so a socket left by a `kill -9` no longer looks like an incumbent.
 Detachment is `setsid` between `fork` and `exec`, and a `setsid` that fails is an error rather than
 something to carry on past, since a daemon that only looks detached dies with the terminal that
-started it. **Nothing kills a daemon to make room for a newer one:** version skew is refused by both
+started it. **Nothing kills a daemon that holds a terminal to make room for a newer one unless the
+person was shown what would end and said so:** version skew is refused by both
 halves with a sentence naming both protocol versions, and the incumbent keeps running, because it
 holds the user's builds.
 
@@ -2543,6 +2570,34 @@ would be a capability claimed from configuration. The host a pane reports *for* 
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
 
+### A shell inside the pane's own is set up for one press, and its cards are its own word
+
+A shell in `ssh`, a container or another shell can be made to mark its commands with one line (#994), which
+`shell-integration/src/set_up.rs` holds: it defines functions in the running bash (5.1 or later) or zsh and writes
+no file. `tervin-app/src/far_shell.rs` shows it, compares what comes back with what was shown, and sends it with
+one Return, holding `AppState::pane_order` so that no other write to a pane gets in between; `block-engine/src/far.rs` says whether a prompt is waiting and reads the marks. Three decisions hold it up.
+
+**A prompt is known to be waiting only from the line editor's own bracketed-paste sequence**, seen after the last
+Return, with nothing typed since. Nothing here can see the other machine's processes, and that is what does
+cross. A shell that never sends it (`sh`, dash, ash, bash 3.2) is refused rather than guessed at. `python` and `psql`
+send it as well, and so does a startup question, so a prompt also has to be marked as a shell's is: a `$`, `#` or `%` at
+its end, or a symbol such as `❯`. After the first prompt it has to carry the same mark and follow a Control-C, because
+a shell asking for the rest of a line can look just like one that waits for a new one.
+
+**A far mark carries the offer's token, which proves nothing.** That machine knows it. So `BlockEvent::FarStarted` and
+`FarFinished` are events of their own, and the host draws and stores the Block and does nothing else with it: no
+Run, dispatch, checkpoint, banner or `ctl` answer. `far::host_name` gives it a host with a space in it, which no machine
+has, and `command_history` and `pane_block_facts` leave those out. `host`, `cwd`, `standing` and
+`reports_commands` never read a far mark
+(`a_shell_that_was_set_up_says_what_it_ran_and_how_it_ended`). A new reader of Blocks that acts on one has to
+leave these out too.
+
+**The `ssh` Block waits underneath.** The window pairs the n-th start mark with the n-th Block, so one command is open
+at a time; the first far prompt sets the `ssh` Block aside without ending it, and this pane's own next mark ends it with
+its own status (`the_command_that_led_to_the_shell_ends_with_its_own_status`). Its card is out by then and says "Still
+running". `consume_with_marks` answers with the marks and the events of a chunk together, because a line given up between
+two calls would leave the window with a start and no card for it.
+
 **`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
 (#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant
 read where a line would run, so they cannot disagree. Empty is taken from the command line by
@@ -2670,8 +2725,33 @@ or change what an agent may do, quiet hours and the switches that turn a notice 
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
+**The app around the terminal** (#985) is four modules, each holding one decision and its commands.
+
+- `tervin-app/src/editor.rs` opens a file in an editor at its line and column. The editors are looked
+  for with `tervin_core::binaries`, then inside the application, and "not found" is said only of
+  `NotInstalled`. The file goes in as one argument of an argument vector, always as the absolute path
+  `open_path`'s own decision resolved, so its name is never an option or a second word. A person's own
+  command is split once, before a file is put in it; one that names a shell, or puts the file in a
+  word with a space, is refused, because the name would be parsed again. `settings.toml` may choose
+  among the known editors and cannot name a program.
+- `tervin-app/src/login_item.rs` asks `SMAppService`. Nothing is stored: macOS's own status is the
+  setting, read again after every change, so a refusal is never drawn as on.
+- `tervin-app/src/dock_icon.rs` hides the Dock icon only while the menu bar item exists, because the
+  two together are the window's way back. Opening Tervin again brings the window back as well.
+- `tervin-app/src/command_file.rs` shows a `.command` file opened from Finder and starts nothing. On
+  Run, `ui/src/components/CommandFileSheet.tsx` opens a tab, waits for an empty prompt and hands
+  `lib/steprunner.ts` the one line, the file's quoted path. The step gate sees only that path, so
+  `command_file_ask` first raises what the rules ask about in the text, for the directory that tab's
+  shell stands in. The host reads the file again just before
+  that write and holds it to a digest of what was shown. A change between that read and the shell's
+  own is not seen: the shell opens the file by name, and a private copy would change `$0`. The
+  type is declared as an alternate viewer, so Tervin does not become its default application.
+
+The search in Settings has no list of rows. `useSettingsSearch.ts` mounts every group out of sight and
+reads the elements the shared row pieces mark, so a new row is found by being drawn.
+
 **The settings history covers three of those rows, the appearance, the keybindings and the notices, and not
-the quick terminal** (#926). `ui/src/lib/settingshistory.ts`
+the quick terminal, the editor or the Dock icon** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
 written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
@@ -2691,6 +2771,17 @@ compares settings reads that. Once the switch has been on, `storedRecord` leaves
 nobody set in Tervin, so one that is in the record or in `settings.toml` is the person's, also at the
 default. Its keys are laid under the person's own by `keymapInForce`, which is
 what every caller resolves against.
+
+**tmux's keys are a second set laid under in the same place** (#986). `ui/src/lib/tmuxkeys.ts` is a list of
+rows for the two-chord sequences the keymap already has, behind Ctrl-b, added by `keymapInForce` while
+`tmuxKeys` is on, and the keys of tmux's own table that no action answers, which Settings lists.
+
+**Undoing a layout change goes back to a tree, never to a process** (#986). `ui/src/lib/layoutundo.ts` wraps
+the store's own actions for a split, move, resize and close, keeps the tabs from before and after each,
+and steps between the two. A pane that would be drawn by neither is closed through the question a close
+asks, and a closed one is opened again by `tab.reopen`'s path, as a new shell. A step whose panes have
+since changed is dropped rather than fitted, and one in a tab that follows tmux is refused, because
+tmux owns that arrangement.
 
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
@@ -4174,8 +4265,8 @@ way to tell one from the other.
 
 **Two sets of processes are outside that subtree and both are said rather than absorbed.** Panes
 held by the pane supervisor are children of the *daemon*, and the daemon's other clients' panes
-cannot be told apart from this window's — counting them over-claims, ignoring them silently
-under-claims, so `Share::floor` is filled with `PANES_UNDER_A_SUPERVISOR` and the interface says
+cannot be told apart from this window's. Since #992 that is the ordinary case, so the daemon and what is
+under it are counted, and `Share::floor` is filled with `PANES_UNDER_A_SUPERVISOR` and the interface says
 "at least 8% of 34%" instead of "8% of 34%". The same field carries the other way a walk falls
 short: a line `ps` printed that could not be parsed might have been one of Tervin's, so
 `parse_row` takes all four fields or none and the count of what it refused is what turns a total
@@ -4687,12 +4778,13 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
+start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
-constants and `tests/man_and_completions.rs` holds both directions.
+constants and `tests/man_and_completions.rs` holds both directions. tmux's words are not in it:
+`ctl/tmux_words.rs` turns each into the words of a verb that is, before the dispatch reads them.
 
 `tervin-app/src/route_cli.rs` is spec 002's `tervin route`, which runs `routing::route` from files
 alone, so a shell needs no running Tervin to ask which agent a task goes to. `run` starts Claude Code
@@ -4746,6 +4838,15 @@ with its number. What no event says, that a process has gone or that a request o
 again every quarter of a second (`AppState::ctl_followed`). `WaitingForPermission` alone ends no wait: an
 adapter announces it for requests the rules answer by themselves. A lost supervisor ends no wait as
 `ended`, for the reason `pane://supervisor-lost` is not an exit.
+
+`tervin-app/src/ctl/splits.rs` is `split-pane` (#924). `serve_connection` already walks the caller's
+parent chain to admit it, and the pane that walk found (`CtlDeps::caller_pane`) is the only pane the
+verb can name: the request has no field for one, and any field it does not know refuses the whole.
+The most panes one caller may have is kept here and not in the window, by a token the window hands
+back in `SpawnRequest::split_token` once the shell has started; a pane it made counts for the pane
+that asked first, or four could each make four. The place is taken when the act is carried out, so a
+request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is not
+`splitFocusedPane`, which splits the pane you are in and takes the keyboard.
 
 `tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
 after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,
@@ -4810,7 +4911,8 @@ have no code path at all and report themselves as **not built** rather than as o
 CLAUDE.md refuses all three outright and a switch that appeared to enable one would claim a
 capability the product has declined. The seventh, a pane's screen, is **per attach**: no setting
 turns it on, and `read-screen` serves it only after the person attaches that pane from its menu, one
-read each time (spec 040 T028). It is the screen the person saw, never the scrollback, and unlike
+read each time (spec 040 T028); `wait-text` spends the same attach on a yes or no about the screens
+the window sends while it waits, in `ctl/screen_wait.rs` (#986). It is the screen the person saw, never the scrollback, and unlike
 the reads above it is rated and audited and a rule can deny it, because what leaves is contents.
 `tervin ctl disclosure` prints the whole table, which is what
 lets a script tell "there was none" from "you are not shown that".
@@ -5543,11 +5645,14 @@ prompt with no newline, because the command was written at one time and read at 
 person at the keyboard gets the last word. The exception is not "some surfaces are trusted": it is
 that a picker's safeguard, reading the line at your prompt before you send it, is unavailable for a
 thing that cannot be read there, and then the consent moves earlier and covers the whole of what
-will be sent. There is one, and a second needs an argument this good. `ui/src/lib/steprunner.ts`
+will be sent. There are two, and a third needs an argument this good. The first is used by a workflow, a
+notebook and a `.command` file shown whole on its sheet. `ui/src/lib/steprunner.ts`
 runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
-Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
+Nothing else in `ui/src` does. The other is `tervin-app/src/far_shell.rs` (#994): one line of Tervin's own, about
+a thousand characters in somebody else's shell, where nobody can read it. The window shows it whole, one press
+sends it, and the host refuses any text but the one it showed and appends the Return itself. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
 `crates/terminal-core/tests/pty_roundtrip.rs`. It writes no key of its own either, DEL included,
@@ -5583,8 +5688,8 @@ writers that may send a carriage return go through `submitToPane`: this one, and
 through the pane's own paste rather than `writeToPane`, framed or not exactly as the platform's
 paste would be, and holds an entry to the same test of the text first (`paneTextRefusal`),
 because a paste's gate counts line feeds and nothing else.
-A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
-with the installer; judge a new surface by the argument above rather than by precedent.
+An earlier exception, the remote shell-integration installer, wrote files on the other machine and went on
+2026-09-02; `far_shell.rs` writes none; judge a new surface by the argument above rather than by precedent.
 
 One carriage return per step is also a claim about the *shell*. A Warp `command:` is frequently
 several lines, and a newline at a prompt is accept-line to both zsh's ZLE and readline, so the

@@ -120,6 +120,7 @@ import {
   anyReadout,
   describeBroadcast,
   describeError,
+  errorCode,
   keyContextFor,
   noteClipboardText,
   approvalsForThread,
@@ -142,7 +143,7 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { hintTargets, resolveHint, type HintTarget } from "../lib/hints";
-import { endPaneMove, paneIsMoving } from "../lib/panemove";
+import { endPaneMove, keyboardIsHeld, paneIsMoving } from "../lib/panemove";
 import { hostLost, ownMachineUrl } from "../lib/hostpane";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
@@ -206,7 +207,7 @@ import {
   type FindStop,
 } from "../terminal/historyfind";
 import { runningAgentCommands } from "../terminal/nesting";
-import { captureScreen } from "../terminal/screen";
+import { attachScreen, screenIsShared, takeScreenBack } from "../terminal/sharedscreen";
 import { PaneDrawing } from "../terminal/drawing";
 import { HeldTab } from "../terminal/heldtab";
 import { PromptColours, type PromptContext } from "../terminal/promptcolours";
@@ -218,6 +219,8 @@ import { keepMouse, mouseKept } from "../terminal/mousereport";
 import { cellWidth, rectangleFrom, rejoinSelection, startsRectangle } from "../terminal/selection";
 import { PaneHeader } from "../design/tervin/PaneHeader";
 import { PaneContributed } from "./Contributed";
+import { FarShellPanel } from "../terminal/FarShellPanel";
+import { farShellReason, isFarBlock, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -530,7 +533,7 @@ interface Handles {
    * One entry, not a list: the previous prompt's line has been submitted and is no
    * longer being edited, so nothing would ever read it.
    */
-  prompt: { marker: IMarker; col: number; /** A Return has been sent to it. */ entered?: boolean } | null;
+  prompt: { marker: IMarker; col: number; /** A Return has been sent to it. */ entered?: boolean; /** A set-up shell's, so no line is read at it (#994). */ far?: boolean } | null;
   /**
    * The prompt a `133;C` has already opened a Block on, or null.
    *
@@ -1591,7 +1594,7 @@ export function currentLine(paneId: string): string | null {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return null;
   const prompt = handles.prompt;
-  if (!prompt) return null;
+  if (!prompt || prompt.far) return null;
 
   const buffer = handles.term.buffer.active;
   if (buffer.type !== "normal") return null;
@@ -1843,6 +1846,9 @@ export function paneFramesPaste(paneId: string): boolean {
  * `submit` is `submitStep`, and `lib/steprunner.ts` appends the carriage return — see
  * that file's header, and `submitToPane` above.
  */
+/** Whether the pane's shell is reading a line: nothing typed before that reaches its prompt. */
+export const paneAtPrompt = (paneId: string): boolean => atEmptyPrompt(paneId);
+
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
   submit: submitStep,
@@ -2520,7 +2526,7 @@ export function selectAllInPane(paneId: string): void {
  * of its own, so `blockId` is always null and this always answers with the live one. See
  * `terminalUnder`, which is where the id would come from.
  */
-function terminalIn(paneId: string, blockId: string | null): Terminal | null {
+export function terminalIn(paneId: string, blockId: string | null): Terminal | null {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return null;
   return blockId ? null : handles.term;
@@ -2650,8 +2656,9 @@ export function paneObservability(paneId: string): PaneObservability {
   }
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed || !handles.backendPaneId) return { kind: "no-shell" };
-  return handles.noBlocksReason
-    ? { kind: "unobserved", reason: handles.noBlocksReason }
+  const reason = handles.noBlocksReason ?? farShellReason(handles.backendPaneId);
+  return reason
+    ? { kind: "unobserved", reason }
     : { kind: "observed" };
 }
 
@@ -3579,7 +3586,7 @@ function loadSuggestionHistory(again: boolean): void {
  * and that, `markedCommandOpen` is false and the row can hold whatever the program wrote there.
  */
 function atItsPrompt(handles: Handles | undefined): handles is Handles {
-  return !!handles && !handles.disposed && !handles.markedCommandOpen && !!handles.prompt && !handles.prompt.entered;
+  return !!handles && !handles.disposed && !handles.markedCommandOpen && !!handles.prompt && !handles.prompt.entered && !handles.prompt.far;
 }
 
 /**
@@ -3801,7 +3808,7 @@ function promptContext(paneId: string): PromptContext {
       !handles.markedCommandOpen &&
       !handles.takingBack &&
       !pane?.secureInput,
-    prompt: handles?.prompt ?? null,
+    prompt: handles?.prompt?.far ? null : (handles?.prompt ?? null),
     cwd: pane?.cwd ?? null,
     aliases: environment?.aliases ?? null,
   };
@@ -3920,6 +3927,8 @@ interface OpenConfirm {
   /** Where it points after symlinks — the only string that says where this goes. */
   path: string;
   reason: string;
+  /** Where in the file, when it is the chosen editor that would open it. */
+  at?: { line: number | null; column: number | null };
 }
 
 /**
@@ -4512,7 +4521,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
             end: { x: match.end, y: lineNumber },
           },
           text: match.text,
-          activate: () => void activateLink(match, paneId),
+          activate: () => void activateLink(match, paneId, linkActions),
           hover: (_e: MouseEvent, _t: string) => undefined,
           leave: () => undefined,
         }));
@@ -4688,7 +4697,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       if (!press || press.x !== event.clientX || press.y !== event.clientY) return;
       const keys = promptMoveKeys(
         term,
-        handles.prompt,
+        handles.prompt?.far ? null : handles.prompt,
         handles.markedCommandOpen,
         event.clientX,
         event.clientY,
@@ -5124,6 +5133,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       const startArgs = held?.args ?? pane?.args ?? paneArgs ?? [];
       const startEnv = pane?.env ?? paneEnv ?? [];
       const fallbackCwd = pane?.fallbackCwd ?? null;
+      // One shell takes the place `split-pane` held. Starting another here is the person's act.
+      const spentToken = () =>
+        useWorkspace.setState((s) => {
+          const now = s.panes[paneId];
+          return now?.splitToken ? { panes: { ...s.panes, [paneId]: { ...now, splitToken: undefined } } } : {};
+        });
       void api
       .ptySpawn(
         {
@@ -5137,6 +5152,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           env: startEnv,
           ...(pane?.variableSet ? { variable_set: pane.variableSet } : {}),
           thread_id: threadId,
+          ...(pane?.splitToken ? { split_token: pane.splitToken } : {}),
         },
         (bytes, signedMarks) => {
           if (handles.disposed) return;
@@ -5147,6 +5163,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         },
       )
       .then((response) => {
+        spentToken();
+        // Closed before its shell had an id to close it by: nothing else knows this one is there.
+        if (handles.disposed) {
+          void api.ptyClose(response.pane_id).catch(() => {});
+          return;
+        }
         started();
         handles.backendPaneId = response.pane_id;
         sendEarlyInput(response.pane_id);
@@ -5203,6 +5225,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       .catch((e) => {
         // The request has been answered, badly. Left as "Connecting" the pane would
         // wait for something that is not coming.
+        spentToken();
         earlyCwds = null;
         handles.earlyInput = null;
         setPaneConnecting(paneId, false);
@@ -5517,7 +5540,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // *change* and the builder starts in `reporting`: a pane whose far side has the
       // hook all along never sends one, and would otherwise keep the spawn's sentence
       // for the rest of the session.
-      withdrawNoBlocks(paneId);
+      if (!isFarBlock(block)) withdrawNoBlocks(paneId);
       // The one place both pane ids are known, which is why the running registry is fed
       // from here rather than from App: `block.pane_id` is the id the *backend* made in
       // `pty_spawn`, and the store keys panes by the id the UI made before the shell
@@ -5994,6 +6017,13 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         return;
       }
 
+      if (payload.state === "set_up") {
+        // Cards are drawn, so that they are not goes. What they are worth is the header's to say.
+        withdrawNoBlocks(paneId);
+        withdrawUnplacedBlocks(paneId);
+        return;
+      }
+
       // `entered` is a hypothesis about a command line and is deliberately not shown
       // as anything. `ssh build-server` may reach a host that loads the hook, and the
       // far side's first mark corrects it before anyone had to guess; meanwhile the
@@ -6381,7 +6411,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       handles.blockOpenedOnPrompt = null;
       const marker = term.registerMarker(0);
       if (!marker) return false;
-      const at: NonNullable<Handles["prompt"]> = { marker, col: term.buffer.active.cursorX };
+      const far = data.includes(";far=");
+      const at: NonNullable<Handles["prompt"]> = { marker, col: term.buffer.active.cursorX, far };
       handles.prompt = at;
       // xterm disposes a marker when its row is trimmed out of scrollback. Clearing
       // the reference is what turns that into `currentLine` answering null rather
@@ -6389,6 +6420,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       marker.onDispose(() => {
         if (handles.prompt === at) handles.prompt = null;
       });
+      if (far) return false;
       offerStoredCommand();
       // The command that just ran is history now, so the next suggestion can offer it.
       loadSuggestionHistory(true);
@@ -6798,7 +6830,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     const term = handlesByPane.get(paneId)?.term;
     if (!term) return;
     if (active && !blocked) {
-      term.focus();
+      if (!keyboardIsHeld()) term.focus();
     } else {
       // Explicitly given up rather than left to the browser. A pane now stays mounted
       // when its tab is hidden and when another surface is up, and `active` going false
@@ -7153,7 +7185,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
             paneId={paneId}
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
             onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
-            onLink={(match) => void activateLink(match, paneId)}
+            onLink={(match) => void activateLink(match, paneId, linkActions)}
             onFill={(line) => fillEmptyPrompt(paneId, line)}
             onInsert={(line) => {
               const wrote = writeToPane(paneId, line);
@@ -7345,7 +7377,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           onConfirm={() => {
             // The resolved path, not the text that was clicked: it is what the dialog
             // showed, and what the answer was about.
-            void openThroughHost(openConfirm.path, linkActions, true);
+            void openThroughHost(openConfirm.path, linkActions, true, openConfirm.at);
             setOpenConfirm(null);
           }}
         />
@@ -7447,6 +7479,13 @@ function PaneHead({
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const noBlocks = useWorkspace((s) => s.panes[paneId]?.noBlocksReason ?? null);
   const unplaced = useWorkspace((s) => s.panes[paneId]?.unplacedBlocksReason ?? null);
+  const backendId = useWorkspace((s) => s.panes[paneId]?.backendId);
+  const far = useFarShell(backendId);
+  const [settingUp, setSettingUp] = useState(false);
+  // The offer goes with the shell it was made for, and does not come back with the next one.
+  useEffect(() => {
+    if (!far) setSettingUp(false);
+  }, [far]);
   const running = useWorkspace((s) => runningInPanes(s, [paneId]).length);
   const asked = useWorkspace((st) => st.renamingPaneId === paneId);
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
@@ -7516,6 +7555,8 @@ function PaneHead({
           ? { text: "not recording commands", why: noBlocks }
           : unplaced
             ? { text: "some prompt marks", why: unplaced }
+            : backendId && far?.state === "set_up"
+            ? { text: t("farshell.seeing"), why: farShellReason(backendId) ?? "" }
             : {
                 text: "shell integration on",
                 why: "Tervin's hook is loaded here, so each command it reports becomes a run.",
@@ -7580,6 +7621,7 @@ function PaneHead({
   const nameText = name ?? (ordinal === null ? "pane" : `pane ${ordinal}`);
 
   return (
+    <>
     <PaneHeader
       nameId={paneNameId(paneId)}
       name={nameText}
@@ -7648,6 +7690,19 @@ function PaneHead({
             </span>
           )}
           <PaneContributed paneId={paneId} />
+          {far?.state === "unreported" && far.canSetUp && !exited && !altScreen && (
+            <Button
+              size="xs"
+              variant="outline"
+              className={WELL_BUTTON}
+              data-testid="far-shell-offer"
+              aria-expanded={settingUp}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => setSettingUp(!settingUp)}
+            >
+              {t("farshell.offer")}
+            </Button>
+          )}
         </>
       }
       where={where}
@@ -7672,6 +7727,16 @@ function PaneHead({
       // readout is about the session in front of you.
       readouts={chrome && active && readoutsOn ? chrome.readouts(paneId) : null}
     />
+    {settingUp && backendId && (
+      <FarShellPanel
+        backendId={backendId}
+        onClose={() => {
+          setSettingUp(false);
+          handlesByPane.get(paneId)?.term.focus();
+        }}
+      />
+    )}
+    </>
   );
 }
 
@@ -8459,7 +8524,7 @@ function ContextMenu({
   if (state.link) {
     items.unshift({
       label: state.link.hint,
-      run: () => void activateLink(state.link!, paneId),
+      run: () => void activateLink(state.link!, paneId, actions),
     });
     // The way out of Tervin, for the files the panel is the wrong window for. A left
     // click now opens a path in the panel, which is right for the source files agents
@@ -8475,6 +8540,10 @@ function ContextMenu({
       items.splice(1, 0, {
         label: "Open with default application",
         run: () => void openThroughHost(absolute, actions),
+      });
+      items.splice(1, 0, {
+        label: t("pane.link.openInEditor"),
+        run: () => void openThroughHost(absolute, actions, false, linkPosition(link)),
       });
     }
   }
@@ -8537,12 +8606,24 @@ function ContextMenu({
           return;
         }
         try {
-          await api.ctlAttachScreen(backendId, captureScreen(term));
+          await attachScreen(backendId, term);
           s.pushNotice(t("pane.attachScreen.done"));
         } catch (error) {
           s.pushNotice(describeError(error));
         }
       },
+    });
+  }
+  // Not behind the switch's answer above: what was given can always be taken back.
+  const shared = backendPaneId(paneId);
+  if (shared && screenIsShared(shared)) {
+    items.push({
+      label: t("pane.takeScreenBack"),
+      run: () =>
+        void takeScreenBack(shared).then(
+          (taken) => s.pushNotice(t(taken ? "pane.takeScreenBack.done" : "pane.takeScreenBack.late")),
+          (error) => s.pushNotice(describeError(error)),
+        ),
     });
   }
 
@@ -8765,7 +8846,7 @@ function OpenConfirmDialog({
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">Opens with your default application for this file.</span>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{request.at ? "Opens in the editor you chose in Settings." : "Opens with your default application for this file."}</span>
           {/* Focus starts on Cancel, unlike the paste prompt: this dialog exists
               because the destination is somewhere it should not be, and a stray
               Return must not be the thing that opens it. */}
@@ -8794,7 +8875,11 @@ function OpenConfirmDialog({
  * different files — and only once `pane://cwd` began updating the store, which is to
  * say the moment the feature started working. One reader is what makes them agree.
  */
-export async function activateLink(match: LinkMatch, paneId: string): Promise<void> {
+export async function activateLink(
+  match: LinkMatch,
+  paneId: string,
+  actions?: LinkActions,
+): Promise<void> {
   const cwd = useWorkspace.getState().panes[paneId]?.cwd ?? ".";
   const opener = await import("@tauri-apps/plugin-opener").catch(() => null);
   const pane = useWorkspace.getState().panes[paneId];
@@ -8838,6 +8923,22 @@ export async function activateLink(match: LinkMatch, paneId: string): Promise<vo
       // The system handler is still reachable and is now chosen rather than assumed:
       // `Open with default application` on the same link's context menu. That is where a
       // `.png` or a `.pdf` should go, and the reader is the one who knows which it is.
+      //
+      // Unless the person chose an editor (#985). The host holds that choice and answers
+      // `no_editor` without one, before it looks at the path. An editor that would not start
+      // is said, and the file is still shown. A press with nowhere to ask goes to the panel.
+      if (actions) {
+        try {
+          const at = linkPosition(match);
+          const outcome = await api.openInEditor(absolute, at.line, at.column);
+          if (outcome.kind === "needs_confirmation") {
+            actions.confirm({ path: outcome.path, reason: outcome.reason, at });
+          }
+          return;
+        } catch (e) {
+          if (errorCode(e) !== "no_editor") actions.notice(describeError(e));
+        }
+      }
       useWorkspace.getState().setMarkdownFile(absolute);
       return;
     }
@@ -8857,6 +8958,8 @@ export async function activateLink(match: LinkMatch, paneId: string): Promise<vo
   }
 }
 
+const linkPosition = (link: LinkMatch) => ({ line: link.line ?? null, column: link.column ?? null });
+
 /**
  * Ask the host to open a path, and act on what it says.
  *
@@ -8872,11 +8975,14 @@ async function openThroughHost(
   path: string,
   actions: LinkActions,
   confirmed = false,
+  at?: OpenConfirm["at"],
 ): Promise<void> {
   try {
-    const outcome = await api.openPath(path, confirmed);
+    const outcome = await (at
+      ? api.openInEditor(path, at.line, at.column, confirmed)
+      : api.openPath(path, confirmed));
     if (outcome.kind === "needs_confirmation") {
-      actions.confirm({ path: outcome.path, reason: outcome.reason });
+      actions.confirm({ path: outcome.path, reason: outcome.reason, at });
     }
   } catch (e) {
     actions.notice(describeError(e));

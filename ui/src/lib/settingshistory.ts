@@ -82,6 +82,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   cursorBlink: "settings.label.blinkingCursor",
   copyOnSelect: "settings.label.copyOnSelect",
   focusFollowsMouse: "settings.label.focusFollowsMouse",
+  tmuxKeys: "settings.label.tmuxKeys",
   pasteOnClick: "settings.label.pasteOnClick",
   visualBell: "settings.label.visualBell",
   audibleBell: "settings.label.audibleBell",
@@ -105,6 +106,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   newButtonAction: "settings.changes.name.newButtonAction",
   keyHints: "settings.label.keyboardHintBar",
   inactivePaneDim: "settings.field.dimInactivePanes",
+  keepTerminals: "settings.keepTerminals",
 };
 
 export const READOUT_NAMES: Record<keyof ReadoutSwitches, StringKey> = {

@@ -35,6 +35,7 @@ import { runnerOf } from "../../lib/profiles";
 import { t } from "../../lib/strings";
 import { PALETTES, paletteExists } from "../../design/themes";
 import { Button } from "@/components/ui/button";
+import { KeptTerminals } from "./keptterminals";
 import {
   CLIP,
   GroupedSelect,
@@ -195,10 +196,12 @@ export function ShellSection() {
         )}
       </Group>
 
+      <KeptTerminals />
+
       {/* Who owns the pseudo-terminals, stated because the answer changes what closing
           this window costs. A row rather than a control: nothing here is settable from
-          Settings. A daemon is started with `tervin daemon start`, and the app uses one
-          if it is listening when Tervin launches.
+          Settings. The group above starts one at the next launch, and one that is already
+          listening is used.
 
           Both halves are drawn from what the backend observed. The daemon line names the
           socket a handshake actually completed on; the window line carries the backend's
@@ -216,8 +219,7 @@ export function ShellSection() {
         // description of one. What a restore replays, the line each pane draws above it,
         // and `tervin daemon status` are all things the panes and the CLI say for
         // themselves at the moment they mean something. What could not go: that a daemon
-        // is what keeps panes alive past a window that crashes, that Tervin never starts
-        // one, that the restore is decided per pane on that pane's own evidence, and that
+        // is what keeps panes alive past a window that crashes, that the restore is decided per pane on that pane's own evidence, and that
         // a pane whose supervisor went is never reported as exited. The last is the one a
         // trim takes first and the one a pane saying a build ended when it did not is the
         // cost of losing.

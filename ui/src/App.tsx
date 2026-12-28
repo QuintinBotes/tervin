@@ -75,6 +75,9 @@ import "./lib/passwordnotice";
 import { useMasked } from "./lib/cover";
 import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
+import { splitBeside } from "./lib/ctlsplit";
+import { watchScreen } from "./terminal/sharedscreen";
+import { stepLayout } from "./lib/layoutundo";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import { keymapInForce } from "./lib/ghostty";
@@ -97,6 +100,7 @@ import {
   goToBlock,
   goToBookmark,
   paneIdForBackendPane,
+  terminalIn,
   paneObservability,
   scrollbackKey,
   hintKey,
@@ -180,6 +184,7 @@ import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
+import { CommandFileSheet, dismissCommandFile, showNextCommandFile } from "./components/CommandFileSheet";
 import { DescribeCommand } from "./components/DescribeCommand";
 import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
@@ -725,6 +730,8 @@ export default function App() {
       // wrote an empty session over the one this restore was about to read. See
       // `saveSession`.
       s.markBootstrapped();
+      // One that Tervin was opened with has waited for the tabs of the last session.
+      void showNextCommandFile();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -837,6 +844,12 @@ export default function App() {
         void store().refreshApprovals();
         return unlisten;
       }),
+      // A `.command` file from Finder (#985). Asked for once listening as well, because the one
+      // Tervin was launched with was queued before this window could hear of it.
+      api.on(api.COMMAND_FILE_EVENT, () => void showNextCommandFile()).then((unlisten) => {
+        void showNextCommandFile();
+        return unlisten;
+      }),
       // A check may be waiting on a person, whichever surface is open.
       api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
         void store().refreshApprovals();
@@ -923,6 +936,16 @@ export default function App() {
           s.setExternalStatus(paneId, p.actor, p.name ?? "");
           return;
         }
+        if (p.verb === "split-pane") {
+          const opened = p.split && splitBeside(useWorkspace, paneId, p.split, makePane);
+          s.pushNotice(
+            t(opened ? "app.notice.ctlActed" : "app.notice.ctlSplitRefused", {
+              actor: p.actor,
+              verb: p.verb,
+            }),
+          );
+          return;
+        }
         if (p.verb === "focus-pane" || p.verb === "focus-tab") {
           s.setActiveTab(tab.id);
           if (p.verb === "focus-pane") s.setActivePane(paneId);
@@ -964,6 +987,14 @@ export default function App() {
       // one that could quietly acquire a Return.
       api.on<{ name: string; path: string }>(api.SCRIPTING_RUN_WORKFLOW_EVENT, (p) => {
         store().setWorkflowsOpen(true, p.path);
+      }),
+      // `tervin ctl wait-text` beginning or ending on a pane the person attached (#986).
+      api.on<api.CtlScreenWatch>(api.CTL_SCREEN_WATCH_EVENT, (p) => {
+        const terminal = () => {
+          const paneId = paneIdForBackendPane(p.paneId);
+          return paneId ? terminalIn(paneId, null) : null;
+        };
+        watchScreen(p, terminal, store().pushNotice);
       }),
       // An agent someone started in a pane. Arrives before that Thread's events, which
       // the store holds rather than draws until it has been told the Thread exists.
@@ -1220,8 +1251,9 @@ export default function App() {
         keybindings: s.keybindings,
         customKeybindings: s.customKeybindings,
         ghostty: s.ghostty,
+        appearance: { tmuxKeys: s.appearance.tmuxKeys },
       }),
-    [s.keybindings, s.customKeybindings, s.ghostty],
+    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys],
   );
 
   // Set by a denial from the keyboard and cleared by the next fresh press: while Cmd+. is held,
@@ -1516,6 +1548,19 @@ export default function App() {
       {s.markdownFile !== null && <MarkdownView />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.describeCommandOpen && <DescribeCommand />}
+      {s.commandFile && (
+        <CommandFileSheet
+          file={s.commandFile}
+          openTab={(cwd) => {
+            const store = useWorkspace.getState();
+            store.setSurface("terminal");
+            store.addTab();
+            const pane = makePane(cwd);
+            store.addPane(pane);
+            return pane.id;
+          }}
+        />
+      )}
       {s.pasteHistoryOpen && <PasteHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
@@ -1679,9 +1724,16 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             onClick={() => {
               // Answered once, whenever tmux gets to it.
               dismiss();
+              const now = useWorkspace.getState().tabs.filter((tab) => closing.includes(tab.id)).flatMap(panesIn);
+              if (pending.panes && now.join() !== pending.panes.join()) {
+                return pending.replaceWith
+                  ? requestReplaceTab(pending.replaceWith.config)
+                  : requestCloseTabs(closing, pending.after);
+              }
               if (pending.scope === "pane" && pending.paneId) {
                 s.rememberClosed("pane", pending.paneId, serialisePane);
-                return endPane(useWorkspace, pending.paneId);
+                endPane(useWorkspace, pending.paneId);
+                return pending.after?.();
               }
               // The layout first, so the window is never left with no tab in between.
               if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
@@ -1689,6 +1741,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                 s.rememberClosed("tab", id, serialisePane);
                 endTab(useWorkspace, id);
               }
+              pending.after?.();
             }}
           >
             {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : t("app.tabClose.confirm", { n: pending.tabIds?.length ?? 1 })}
@@ -3758,8 +3811,11 @@ function requestCloseTab(tabId: string): void {
   requestCloseTabs([tabId]);
 }
 
+/** In an order of their own, because moving two panes about ends no more than was asked. */
+const panesIn = (tab: Tab): string[] => (tab.root ? listPanes(tab.root).sort() : []);
+
 /** Close several tabs with one question about all of them, or with none (#975). */
-export function requestCloseTabs(tabIds: string[]): void {
+export function requestCloseTabs(tabIds: string[], after?: () => void): void {
   const s = useWorkspace.getState();
   const tabs = s.tabs.filter((t) => tabIds.includes(t.id));
   if (tabs.length === 0) return;
@@ -3773,7 +3829,7 @@ export function requestCloseTabs(tabIds: string[]): void {
       s.rememberClosed("tab", tab.id, serialisePane);
       endTab(useWorkspace, tab.id);
     }
-    return;
+    return after?.();
   }
   // The name on the strip, not the tab's own: a dialog that asked about "Shell" while
   // the tab in front of it read "build" would be asking about a different tab.
@@ -3784,8 +3840,10 @@ export function requestCloseTabs(tabIds: string[]): void {
     ...(tabs.length > 1 ? { tabIds: tabs.map((tab) => tab.id) } : {}),
     paneId: null,
     title: names.join(", "),
+    panes: tabs.flatMap(panesIn),
     running,
     unobserved,
+    ...(after ? { after } : {}),
   });
 }
 
@@ -3857,6 +3915,7 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
     tabId: tab.id,
     paneId: null,
     title: tabDisplayTitle(tab, s.panes),
+    panes: panesIn(tab),
     ...whatEndsWith(tab),
     replaceWith: {
       config,
@@ -3882,7 +3941,7 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
  * integration cannot report that anything is running, and "nothing seen" is not
  * "nothing there". Saying so is what stops the quiet answer being read as a safe one.
  */
-function requestClosePane(paneId: string): void {
+function requestClosePane(paneId: string, after?: () => void): void {
   const s = useWorkspace.getState();
   const pane = s.panes[paneId];
   if (!pane) return;
@@ -3894,7 +3953,7 @@ function requestClosePane(paneId: string): void {
   if (running.length === 0 && unobserved.length === 0) {
     s.rememberClosed("pane", paneId, serialisePane);
     endPane(useWorkspace, paneId);
-    return;
+    return after?.();
   }
 
   const tabId = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId))?.id ?? "";
@@ -3907,6 +3966,18 @@ function requestClosePane(paneId: string): void {
     title: pane.name ?? pane.oscTitle ?? pane.title ?? "this pane",
     running,
     unobserved,
+    ...(after ? { after } : {}),
+  });
+}
+
+/** Undo or redo the last change to how the panes stand (#986): the chord and the palette's rows. */
+export function stepPaneLayout(forward: boolean): void {
+  useWorkspace.getState().setSurface("terminal");
+  stepLayout(useWorkspace, forward, {
+    closePane: requestClosePane,
+    closeTab: (tabId, after) => requestCloseTabs([tabId], after),
+    freshPane: makePane,
+    reopen: paneFromSaved,
   });
 }
 
@@ -4180,6 +4251,11 @@ export function dispatchAction(
     case "pane.resize.down":
       s.resizeFocusedToward(action.slice("pane.resize.".length) as PaneDirection);
       return "done";
+    // Held when there is nothing to step to, and said: the chord is bound, and the shell reads no ⌘Z.
+    case "pane.undo":
+    case "pane.redo":
+      stepPaneLayout(action === "pane.redo");
+      return "done";
     case "pane.equalize":
       s.equalizeTab();
       return "done";
@@ -4248,6 +4324,11 @@ export function dispatchAction(
       s.setPalette(true);
       return "done";
     case "search.open":
+      // On Settings the key searches Settings (#985), which has a field of its own.
+      if (s.surface === "settings") {
+        document.querySelector<HTMLElement>('[data-testid="settings-search"]')?.focus();
+        return "done";
+      }
       s.setSurface("terminal");
       s.setSearch(true);
       return "done";
@@ -4313,6 +4394,7 @@ export function dispatchAction(
       // Command history, which is the same shape: a filter box over a list.
       s.setCommandHistory(false);
       s.setDescribeCommand(false);
+      dismissCommandFile();
       // Saved commands, and connections, which have no text field of their own and so
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);

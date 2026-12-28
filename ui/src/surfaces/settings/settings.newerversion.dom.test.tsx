@@ -48,7 +48,7 @@ it("a_newer_release_says_what_to_run_and_what_a_restart_ends", async () => {
   expect(steps).toContain("git checkout v2.3.0");
   expect(steps).toContain("pnpm app:build");
   expect(steps).toContain("Threads do not carry on when Tervin quits");
-  expect(steps).toContain("tervin daemon");
+  expect(steps).toContain("asks before it ends any");
 });
 
 it("off_draws_no_answer_and_no_way_to_ask_and_opening_it_checks_nothing", async () => {

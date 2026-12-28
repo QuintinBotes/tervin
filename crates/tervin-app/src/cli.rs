@@ -31,6 +31,9 @@ pub const VERB_START: &str = "start";
 pub const VERB_STATUS: &str = "status";
 pub const VERB_STOP: &str = "stop";
 
+/// The word that shows a kept terminal in this one; `attach.rs` dispatches on it.
+pub const WORD_ATTACH: &str = "attach";
+
 /// The option that moves the idle timeout, on `daemon start` and on the daemon itself.
 pub const IDLE_TIMEOUT_FLAG: &str = "--idle-timeout";
 
@@ -47,6 +50,8 @@ pub const VERB_SEND_TEXT: &str = "send-text";
 pub const VERB_RUN_COMMAND: &str = "run-command";
 pub const VERB_READ_BLOCK: &str = "read-block";
 pub const VERB_OPEN_TAB: &str = "open-tab";
+/// A pane beside the caller's own (#924), by the owner's answer of 2026-12-27.
+pub const VERB_SPLIT_PANE: &str = "split-pane";
 
 /// The read verbs, which answer and never act.
 ///
@@ -71,6 +76,8 @@ pub const VERB_WAIT_THREAD: &str = "wait-thread";
 pub const VERB_LIST_BLOCKS: &str = "list-blocks";
 /// A pane's screen, once each time the person attaches that pane (spec 040 T028).
 pub const VERB_READ_SCREEN: &str = "read-screen";
+/// Whether a text came on the screen of a pane the person attached, and never the text (#986).
+pub const VERB_WAIT_TEXT: &str = "wait-text";
 /// What Tervin Rules would answer for a line, with nothing run, held or recorded (#101).
 pub const VERB_TRY_COMMAND: &str = "try-command";
 
@@ -123,6 +130,7 @@ pub const CTL_READING: &[&str] = &[
     VERB_WAIT_BLOCK,
     VERB_LIST_BLOCKS,
     VERB_READ_SCREEN,
+    VERB_WAIT_TEXT,
     VERB_TRY_COMMAND,
     VERB_LIST_THREADS,
     VERB_WAIT_THREAD,
@@ -344,6 +352,16 @@ pub static DAEMON: WordSpec = WordSpec {
     ],
 };
 
+/// `tervin attach`, whose dispatch lives in `attach.rs`.
+///
+/// No verbs: what follows it is the start of a terminal's id, which no table can list.
+pub static ATTACH: WordSpec = WordSpec {
+    word: WORD_ATTACH,
+    sentence: "list the terminals that keep running, or show the one whose id starts with \
+               what follows in this terminal; Ctrl-Backslash and then d leaves it running",
+    verbs: &[],
+};
+
 /// `--pane <pane-id>`, as the pane and tab verbs take it.
 const PANE: FlagSpec = FlagSpec {
     flag: PANE_FLAG,
@@ -499,6 +517,33 @@ pub static CTL: WordSpec = WordSpec {
                        five minutes, and never the scrollback",
         },
         VerbSpec {
+            verb: VERB_WAIT_TEXT,
+            flags: &[
+                FlagSpec {
+                    flag: PANE_FLAG,
+                    value: "<pane-id>",
+                    required: true,
+                    sentence: "whose screen to watch",
+                    grammar: "an id exactly as list-panes prints it",
+                },
+                FlagSpec {
+                    flag: TIMEOUT_FLAG,
+                    value: "<seconds>",
+                    required: false,
+                    sentence: "how long to wait before answering that the text did not come",
+                    grammar: "a whole number up to 300; 60 when not given",
+                },
+            ],
+            operands: &[OperandSpec {
+                value: "<pattern>",
+                required: true,
+            }],
+            sentence: "wait until a regular expression matches a line on the screen of a pane \
+                       the person attached as for read-screen, and print, as JSON, only whether \
+                       it did, never the text; it spends the attach, and ends if the person \
+                       takes the screen back",
+        },
+        VerbSpec {
             verb: VERB_TRY_COMMAND,
             flags: &[FlagSpec {
                 flag: PANE_FLAG,
@@ -525,6 +570,24 @@ pub static CTL: WordSpec = WordSpec {
             }],
             sentence: "ask the open window for a new tab; the directory must be inside \
                        the project or your home, and without one the window chooses",
+        },
+        VerbSpec {
+            verb: VERB_SPLIT_PANE,
+            flags: &[KEY],
+            operands: &[
+                OperandSpec {
+                    value: "<right|down>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<directory>",
+                    required: false,
+                },
+            ],
+            sentence: "ask the open window for a pane beside the one this runs in, never another; \
+                       the directory must be inside the project or your home, and is the current \
+                       one when not given; nothing is typed, the keyboard stays where it was, \
+                       and one caller may have four such panes open",
         },
         VerbSpec {
             verb: VERB_LIST_THREADS,
@@ -1121,6 +1184,7 @@ pub static EXTENSION: WordSpec = WordSpec {
 /// Every word the binary answers before the app starts. The one list.
 pub static SURFACE: &[&WordSpec] = &[
     &DAEMON,
+    &ATTACH,
     &CTL,
     &MCP,
     &PREVIEW,
@@ -1345,8 +1409,19 @@ pub fn daemon_usage() -> String {
 
 /// `tervin ctl`'s usage, printed by `ctl.rs` on a refusal.
 pub fn ctl_usage() -> String {
-    word_usage(&CTL)
+    format!(
+        "{}\n\n{}\n",
+        word_usage(&CTL).trim_end(),
+        wrap(TMUX_WORDS, USAGE_WIDTH, 0, 0)
+    )
 }
+
+/// What the usage text and `tervin(1)` say about tmux's words (`ctl::tmux_words`), which are
+/// other spellings of the verbs above and so have no rows of their own.
+pub const TMUX_WORDS: &str = "tmux's words for these are read too: split-window, new-window, \
+     select-pane, select-window, kill-pane, kill-window, rename-window, send-keys, capture-pane \
+     -p and display-message, and their short forms. Each needs -t <pane-id>, except the first \
+     two, and does what the verb it names does. One that cannot be honoured is refused by name.";
 
 /// The flags and operands after a verb, spelled once for the usage text.
 ///
@@ -1599,6 +1674,9 @@ pub fn man_page() -> String {
                 }
                 page.push_str(".RE\n");
             }
+        }
+        if word.word == WORD_CTL {
+            page.push_str(&format!(".PP\n{}\n", roff(TMUX_WORDS)));
         }
         page.push_str(".RE\n");
     }
@@ -2077,6 +2155,7 @@ mod tests {
             words,
             vec![
                 WORD_DAEMON,
+                WORD_ATTACH,
                 WORD_CTL,
                 WORD_MCP,
                 WORD_PREVIEW,
@@ -2100,8 +2179,10 @@ mod tests {
                 VERB_WAIT_BLOCK,
                 VERB_LIST_BLOCKS,
                 VERB_READ_SCREEN,
+                VERB_WAIT_TEXT,
                 VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
+                VERB_SPLIT_PANE,
                 VERB_LIST_THREADS,
                 VERB_WAIT_THREAD,
                 VERB_READ_THREAD,

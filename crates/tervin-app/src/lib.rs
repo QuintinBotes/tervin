@@ -24,12 +24,14 @@
 
 pub mod agent_blocks;
 pub mod argument_choices;
+pub mod attach;
 pub mod block_watch;
 pub mod checkpoints;
 pub mod circuit_breaker;
 pub mod clarify;
 pub mod cli;
 pub mod code_map;
+pub mod command_file;
 pub mod commands;
 pub mod config_watch;
 pub mod confine;
@@ -40,13 +42,16 @@ pub mod crash;
 pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
+pub mod dock_icon;
 pub mod drive;
+pub mod editor;
 pub mod extension_catalogue;
 pub mod extension_cli;
 pub mod extension_git;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
+pub mod far_shell;
 pub mod file_ops;
 pub mod gates;
 pub mod ghostty_config;
@@ -58,10 +63,12 @@ pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
+pub mod kept;
 pub mod knowledge;
 mod known_programs;
 pub mod lane_findings;
 pub mod ledger;
+pub mod login_item;
 pub mod macos;
 pub mod mcp_server;
 pub mod newer_version;
@@ -668,6 +675,11 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
     tracing::info!("the menu bar extra lists what is waiting");
 }
 
+/// Whether the menu bar item was created in this process.
+pub(crate) fn menu_bar_item_exists(app: &tauri::AppHandle) -> bool {
+    app.tray_by_id(MENU_BAR_EXTRA).is_some()
+}
+
 /// The urls in a run event, and nothing else the loop is told about.
 ///
 /// `RunEvent::Opened` is how a `tervin://` link reaches this process: macOS delivers it
@@ -1092,6 +1104,25 @@ fn alert_before_quitting(message: &str) {
     let _ = message;
 }
 
+/// Whether to end a supervisor of another version, asked before there is a window.
+///
+/// Keeping it is the first button, so Return ends nothing.
+fn ask_to_replace(question: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        use objc2_foundation::NSString;
+        objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let alert = objc2_app_kit::NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str("Close the terminals that still run?"));
+        alert.setInformativeText(&NSString::from_str(question));
+        alert.addButtonWithTitle(&NSString::from_str("Keep Them Running"));
+        alert.addButtonWithTitle(&NSString::from_str("Close Them"));
+        return alert.runModal() == objc2_app_kit::NSAlertSecondButtonReturn;
+    }
+    let _ = question;
+    false
+}
+
 /// Build and run the desktop application.
 pub fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -1118,19 +1149,31 @@ pub fn run() -> anyhow::Result<()> {
 
     // Who owns the panes, decided here and nowhere else.
     //
-    // A daemon already listening is used; nothing else is. Tervin does not start one —
-    // `Terminals::connect` says why — and it does not fall back silently either: the
-    // reason it is this process instead reaches Settings on `ShellEnvironment`, so
-    // "panes end when this window does" is a sentence the user can read rather than a
-    // behaviour they discover on quitting.
-    let terminals = state::Terminals::connect(&state::daemon_socket());
-    tracing::info!("panes are supervised by {:?}", terminals.status().kind);
-    // Read before the state takes ownership. `Some` only when a daemon answered and
-    // could not be used, which is the case a person can act on — see
-    // `Terminals::connect`.
-    let supervisor_notice = terminals.startup_notice();
-    let state = state::AppState::with_terminals(terminals).map_err(refused)?;
-    if let Some(notice) = supervisor_notice {
+    // A supervisor already listening is used, and one is started where none is, unless the
+    // person switched that off (#992). Whatever could not be had is said: the reason panes
+    // are in this process instead reaches Settings on `ShellEnvironment`, and startup once.
+    let state = state::AppState::open(|store| {
+        let socket = state::daemon_socket();
+        if !kept::wanted(store) {
+            return state::Terminals::connect(&socket).keeping_no_more();
+        }
+        if !kept::MAY_START {
+            return state::Terminals::connect(&socket);
+        }
+        match std::env::current_exe() {
+            Ok(exe) => kept::open(&socket, &exe, &ask_to_replace),
+            Err(why) => state::Terminals::fallen_back(
+                &socket,
+                format!("Terminals end when Tervin quits, because it could not find its own program: {why}"),
+            ),
+        }
+    })
+    .map_err(refused)?;
+    tracing::info!(
+        "panes are supervised by {:?}",
+        state.terminals.status().kind
+    );
+    if let Some(notice) = state.terminals.startup_notice() {
         state.notice(notice);
     }
     if let Some(notice) = crash_notice {
@@ -1174,6 +1217,7 @@ pub fn run() -> anyhow::Result<()> {
     // `AppState::new` because it needs somewhere to send what it finds, and the handle
     // that can reach the window only exists once Tauri has one.
     let watch_state = Arc::clone(&state);
+    let dock_state = Arc::clone(&state);
     let open_files_state = Arc::clone(&state);
     let hotkey_state = Arc::clone(&state);
     let banner_state = Arc::clone(&state);
@@ -1266,6 +1310,8 @@ pub fn run() -> anyhow::Result<()> {
             // permission when the window is not on screen, so it has to be there before
             // the window has been anywhere.
             install_menu_bar_extra(&handle, &menu_bar_state);
+            // After it, because the Dock icon goes only where that item came.
+            dock_icon::apply(&handle, &menu_bar_state);
             sleepy_mode::install(&handle);
 
             // And beside those two: a service message can be the launch that started
@@ -1280,7 +1326,7 @@ pub fn run() -> anyhow::Result<()> {
             // than that answer the second script and lose the first.
             install_scripting(&handle, &scripting_state);
 
-            // Registered here rather than beside `Terminals::connect`, because there is
+            // Registered here rather than beside `kept::open`, because there is
             // nowhere to send the news until Tauri has a handle. A window that lost its
             // supervisor between those two points is still told: `on_disconnect` runs a
             // watcher registered after the fact immediately, so the gap costs the
@@ -1416,6 +1462,9 @@ pub fn run() -> anyhow::Result<()> {
                 ),
                 config_watch::POLL_INTERVAL,
                 move |event| {
+                    if event.file == config_watch::ConfigFile::Settings && event.applied {
+                        dock_icon::apply(&handle, &dock_state);
+                    }
                     // Dropped rather than logged when the window is gone: the only
                     // failure this can have is that there is nothing left to tell.
                     let _ = handle.emit(config_watch::RELOADED_EVENT, event);
@@ -1429,6 +1478,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_attach,
             commands::pty_write,
             commands::pty_write_not_run,
+            far_shell::far_shell_offer,
+            far_shell::far_shell_set_up,
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
@@ -1791,6 +1842,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::ui_log,
             commands::environment,
             commands::daemon_status,
+            commands::kept_terminals,
+            commands::kept_terminal_end,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
             commands::aliases_reload,
@@ -1801,6 +1854,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::ctl_status,
             commands::ctl_set,
             commands::ctl_attach_screen,
+            commands::ctl_take_screen_back,
+            commands::ctl_watched_screen,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,
@@ -1837,6 +1892,15 @@ pub fn run() -> anyhow::Result<()> {
             commands::notebook_export,
             commands::open_path,
             commands::reveal_path,
+            editor::editors_list,
+            editor::editor_choose,
+            editor::open_in_editor,
+            login_item::login_item,
+            dock_icon::dock_icon,
+            command_file::command_file_next,
+            command_file::command_file_ask,
+            command_file::command_file_check,
+            command_file::command_file_close,
             commands::theme_export,
             commands::theme_import,
             commands::terminal_image_choose,
@@ -1887,6 +1951,10 @@ pub fn run() -> anyhow::Result<()> {
 
     app.run(move |app, event| {
         for url in opened_urls(&event) {
+            if let Some(path) = command_file::path_in(&url) {
+                command_file::opened(app, &link_state, path);
+                continue;
+            }
             open_link(app, &link_state, url);
         }
         // The Dock icon, which is the route back that macOS provides itself and the only
@@ -1911,6 +1979,8 @@ pub fn run() -> anyhow::Result<()> {
             if going_on > 0 {
                 tracing::info!("left {going_on} agent(s) running on the way out");
             }
+            // After the hand-over above and with every window's session saved (#992).
+            quit::end_terminals(&link_state);
             let ended = connection_profiles::forwards_stop_all();
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");

@@ -439,7 +439,7 @@ describe("searching every pane's scrollback at once", () => {
     const older = Array.from({ length: 9 }, (_, i) => `older ${NEEDLE} ${i}`);
     act(() => fromItsShell(feeds.get(backendPaneId(first)!)!)(new TextEncoder().encode(session([{ cmd: "ls", out: older }, { cmd: "make", out: kept }]))));
     await waitFor(() => expect(historyCards(first)).toHaveLength(2));
-    const block = { id: "b1", pane_id: first, command: "make", status: "succeeded", output_total: above.length + last.length } as api.BlockSummary;
+    const block = { id: "b1", pane_id: first, command: "make", host: "local", status: "succeeded", output_total: above.length + last.length } as api.BlockSummary;
     act(() => paneHistory(first)!.bind(historyCards(first)[1]!.ordinal!, block));
     await waitFor(() => expect(historyCards(first)[1]!.stored).toMatchObject({ kind: "pages", above: 21 }));
 
@@ -587,7 +587,7 @@ describe("searching every pane's scrollback at once", () => {
     const { hits } = await searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
     // Without a record the prompt's rows are drawn, and counted. The record takes them away.
     expect(hits[0]!.at).toMatchObject({ kind: "card", line: 2 });
-    act(() => paneHistory(first)!.bind(historyCards(first)[0]!.ordinal!, { id: "b1", pane_id: first, command: "make", status: "succeeded", output_total: 0 } as api.BlockSummary));
+    act(() => paneHistory(first)!.bind(historyCards(first)[0]!.ordinal!, { id: "b1", pane_id: first, command: "make", host: "local", status: "succeeded", output_total: 0 } as api.BlockSummary));
     act(() => void revealTerminalHit(hits[0]!));
     expect(document.querySelector('[data-match="current"]')?.textContent).toBe(`the ${NEEDLE} two`);
   });

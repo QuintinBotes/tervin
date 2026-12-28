@@ -14,6 +14,8 @@
  * What the old sections held that the design draws no row for is filed under the section
  * whose question it answers, as a group that opens in place. One stands open at a time,
  * and a group's body is not mounted until it is opened: each reads from the host on mount.
+ * The search (#985) mounts them all, out of sight, while there is something in its field,
+ * because it reads the rows as they are drawn rather than a second list of them.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -24,6 +26,9 @@ import { Input } from "@/components/ui/input";
 import { ConnectionsPanel } from "../../components/ConnectionsPanel";
 import { Triggers } from "../../components/Triggers";
 import {
+  FOUND_LABEL,
+  FOUND_LINE,
+  FOUND_ROW,
   GoRow,
   GroupRow,
   Fold,
@@ -43,8 +48,11 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace, type ReadoutSwitches, type Theme } from "../../lib/store";
 import { runnerOf } from "../../lib/profiles";
 import { t, type StringKey } from "../../lib/strings";
+import { SettingsSearchField, SettingsSearchResults } from "../../design/tervin/SettingsSearch";
+import { useSettingsSearch } from "./useSettingsSearch";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
+import { AppRows } from "./app";
 import { SidecarsSection } from "./sidecars";
 import { ExtensionsSection } from "./extensions";
 import { AppearanceSection } from "./appearance";
@@ -232,9 +240,9 @@ function TryCommand() {
   };
   const shown = answer !== null && answer.line === line ? answer.preview : null;
   return (
-    <div data-testid="settings-rules-try" className="flex flex-col gap-2 border-t py-3">
-      <span className="font-medium">{t("settings.rules.try.title")}</span>
-      <span className="text-xs text-muted-foreground">{t("settings.rules.try.line")}</span>
+    <div {...FOUND_ROW} data-testid="settings-rules-try" className="flex flex-col gap-2 border-t py-3">
+      <span {...FOUND_LABEL} className="font-medium">{t("settings.rules.try.title")}</span>
+      <span {...FOUND_LINE} className="text-xs text-muted-foreground">{t("settings.rules.try.line")}</span>
       <form
         className="flex flex-wrap items-center gap-3"
         onSubmit={(event) => {
@@ -621,6 +629,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
     case "advanced":
       return (
         <>
+          <AppRows />
           <GoRow
             label={t("settings.diagnostics")}
             description={t("settings.diagnostics.line")}
@@ -704,10 +713,12 @@ function WardenRow() {
 function Groups({
   id,
   open,
+  searching,
   setOpen,
 }: {
   id: SettingsSectionId;
   open: string | null;
+  searching: boolean;
   setOpen: (id: string | null) => void;
 }): ReactNode {
   const rows = groupsOf(id).map((group) => (
@@ -717,6 +728,7 @@ function Groups({
       name={group.name}
       line={group.line}
       open={open === group.id}
+      searching={searching}
       onToggle={() => setOpen(open === group.id ? null : group.id)}
     >
       <GroupBody id={group.id} />
@@ -737,6 +749,7 @@ function Groups({
 
 export function SettingsSurface() {
   const [open, setOpen] = useState<string | null>(null);
+  const search = useSettingsSearch(setOpen);
   const notifications = useNotificationSettings();
   function showIntegrations() {
     const target = document.querySelector<HTMLElement>('[data-testid="settings-nav-integrations"]');
@@ -752,11 +765,14 @@ export function SettingsSurface() {
 
   return (
     <NotificationContext value={notifications}>
-      <SettingsPage>
+      <SettingsPage
+        search={<SettingsSearchField search={search} />}
+        results={search.searching && <SettingsSearchResults search={search} />}
+      >
         {SETTINGS_SECTIONS.map((section) => (
           <SettingsSection key={section.id} id={section.id} title={section.name} line={section.line}>
             <SectionBody id={section.id} onOpenIntegrations={showIntegrations} />
-            <Groups id={section.id} open={open} setOpen={setOpen} />
+            <Groups id={section.id} open={open} searching={search.searching} setOpen={setOpen} />
           </SettingsSection>
         ))}
       </SettingsPage>
