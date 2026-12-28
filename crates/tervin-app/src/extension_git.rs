@@ -57,8 +57,8 @@ const MAX_REVISION: usize = 255;
 /// kilobyte are a megabyte; an OpenSSH signature with an ED25519 key is about 300 bytes.
 pub(crate) const INDEX: &str = "index.json";
 pub(crate) const SIGNATURE: &str = "index.json.sig";
-const MAX_INDEX: u64 = 1024 * 1024;
-const MAX_SIGNATURE: u64 = 4096;
+pub(crate) const MAX_INDEX: u64 = 1024 * 1024;
+pub(crate) const MAX_SIGNATURE: u64 = 4096;
 
 /// Where files came from: what the sheet shows, and what an install keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,9 +289,8 @@ const NUMBER_LIMIT: Duration = Duration::from_secs(10);
 /// this one says nothing of Tervin or of this Mac.
 const CLIENT_NAME: &str = "repository-check";
 
-/// GitHub's number for the repository at `url`. `None` is "not known", whatever the reason: every
-/// caller has to treat a limit on requests, another host and an unreadable answer alike.
-fn repository_of(url: &Url, (host, api): &(String, String), limit: Duration) -> Option<u64> {
+/// The owner and the name in `url`, if it is the address of a repository at `host`.
+fn at_github<'a>(url: &'a Url, host: &str) -> Option<(&'a str, &'a str)> {
     if url.host_str() != Some(host) {
         return None;
     }
@@ -309,6 +308,20 @@ fn repository_of(url: &Url, (host, api): &(String, String), limit: Duration) -> 
     if !plain(owner) || !plain(name) || !matches!(rest[..], [] | [""]) {
         return None;
     }
+    Some((owner, name))
+}
+
+/// The GitHub account a repository's address names, in lowercase, or `None` where it names none.
+pub(crate) fn account(address: &str, way: &Way) -> Option<String> {
+    let url = Url::parse(address).ok()?;
+    let (owner, _) = at_github(&url, &way.github.0)?;
+    Some(owner.to_ascii_lowercase())
+}
+
+/// GitHub's number for the repository at `url`. `None` is "not known", whatever the reason: every
+/// caller has to treat a limit on requests, another host and an unreadable answer alike.
+fn repository_of(url: &Url, (host, api): &(String, String), limit: Duration) -> Option<u64> {
+    let (owner, name) = at_github(url, host)?;
     let ask = format!("{api}/repos/{owner}/{name}");
     let body = tauri::async_runtime::block_on(async {
         tokio::time::timeout(limit, crate::newer_version::body_of(&ask, CLIENT_NAME)).await
@@ -1016,6 +1029,14 @@ pub(crate) mod tests {
             self.way_where("93.184.216.34")
         }
 
+        /// One that takes this host for GitHub, with `api` to ask for a repository's number.
+        pub(crate) fn way_to(&self, api: &Api) -> Way {
+            Way {
+                github: (HOST.into(), api.at.clone()),
+                ..self.way()
+            }
+        }
+
         fn way_where(&self, name_is_at: &'static str) -> Way {
             Way {
                 internet: Internet {
@@ -1604,14 +1625,14 @@ pub(crate) mod tests {
     }
 
     /// GitHub's API, written by hand: one answer for each request, and what each one sent.
-    struct Api {
+    pub(crate) struct Api {
         at: String,
         answers: Arc<Mutex<Vec<String>>>,
         sent: Arc<Mutex<Vec<String>>>,
     }
 
     impl Api {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             let api = Self {
                 at: format!("http://{}", listener.local_addr().unwrap()),
@@ -1636,7 +1657,7 @@ pub(crate) mod tests {
             api
         }
 
-        fn next(&self, status: &str, body: &str) {
+        pub(crate) fn next(&self, status: &str, body: &str) {
             let length = body.len();
             self.answers.lock().unwrap().push(format!(
                 "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
@@ -1682,10 +1703,7 @@ pub(crate) mod tests {
         }
 
         fn way(&self) -> Way {
-            Way {
-                github: (HOST.into(), self.api.at.clone()),
-                ..self.bench.way()
-            }
+            self.bench.way_to(&self.api)
         }
 
         fn check(&self) -> extensions::Sheet {

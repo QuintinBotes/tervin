@@ -26,6 +26,7 @@ tervin extension new --id example-dev.colours colours             # a palette, a
 tervin extension new --id example-dev.disk --program disk         # a program
 tervin extension check colours
 tervin extension pack colours
+tervin extension catalogue my-fork         # the checks of a catalogue, before you open a pull request
 ```
 
 - `new` makes the folder from one of the examples, and refuses a path where there is anything.

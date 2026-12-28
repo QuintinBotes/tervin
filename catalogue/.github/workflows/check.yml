@@ -1,0 +1,69 @@
+# Runs the checks a listing needs, for the author. It is not what protects the list: a pull request
+# can change this file and be green. The owner runs the same command on their own Mac before signing.
+name: Check
+
+on:
+  # Never `pull_request_target`: that one runs with this repository's token and secrets.
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+env:
+  # The commit of https://github.com/QuintinBotes/tervin whose checks are used. OWNER.md says how to set it.
+  TERVIN: "0000000000000000000000000000000000000000"
+
+jobs:
+  check:
+    # Tervin is built and tested on macOS only.
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      # Beside Tervin's folder and never around it: Cargo reads settings from every folder above.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalogue
+          # The merge GitHub makes of a pull request, and its two parents.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: One entry, and nothing else
+        if: github.event_name == 'pull_request'
+        working-directory: catalogue
+        run: |
+          # What follows prints names from the pull request, which must not be commands to the runner.
+          echo "::stop-commands::$(uuidgen)"
+          git diff --no-renames --name-only HEAD^1 HEAD
+          if ! git diff --no-renames --name-only HEAD^1 HEAD |
+            awk '!/^entries\/[a-z0-9.-]+\.json$/ { other = 1 } END { exit (other || NR != 1) }'
+          then
+            echo "A pull request changes one file in entries/ and nothing else."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: QuintinBotes/tervin
+          ref: ${{ env.TERVIN }}
+          path: tervin
+          persist-credentials: false
+
+      - name: Build Tervin
+        working-directory: tervin
+        env:
+          CARGO_PROFILE_DEV_DEBUG: 0
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          sh scripts/libghostty-vt.sh
+          # The app embeds its interface, which this command does not use.
+          mkdir -p ui-dist
+          echo '<!doctype html>' > ui-dist/index.html
+          cargo +1.97.1 build --locked -p tervin-app --bin tervin
+
+      - name: Check the entries
+        run: |
+          echo "::stop-commands::$(uuidgen)"
+          tervin/target/debug/tervin extension catalogue catalogue
