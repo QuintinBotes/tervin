@@ -8395,6 +8395,178 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.dimInactivePanes": "Tuhmista mitteaktiivsed paanid · {inactivePaneDim}",
   "appearance.panesWithoutTheKeyboardFade":
     "Klaviatuurita paanid hajuvad terminali tausta poole, peatudes {round}% juures, et helisignaali märk äärel jääks nähtavaks.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} rida",
+  "appearance.rowsEachPaneKeepsIn":
+    "Read, mida iga paan kogu oma eluaja mälus hoiab. „Leia“ ja „Otsi kõikjalt“ loevad neid kõiki.",
+  "appearance.measuredByGraphemeCluster": "Mõõdetakse grafeemikobarate kaupa",
+  "appearance.measuredOneCharacterAtA": "Mõõdetakse ühe märgi kaupa",
+  "appearance.drawsAFlagASkin": "Joonistab lipu, nahatooni või ZWJ-pere ühe kahe lahtri laiuse märgina.",
+  "appearance.commandColours": "Käsu värvid",
+  "appearance.colourTheCommandAsYou": "Värvi käsku tippimise ajal",
+  "appearance.inZshAndBashUnless":
+    "zsh-is ja bash-is, kui teie shell rida juba ei värvi. zsh-is saab programm, mida pole olemas, punktiirjoonega allajoonimise; kus Tervin ei saa öelda, ei joonistata midagi. Shellile ei saadeta midagi.",
+  "appearance.onForInterfaceText": "Sees liidese tekstil",
+  "appearance.off": "Väljas",
+  "appearance.onInTheTerminalGrid": "Sees terminali ruudustikus",
+  "appearance.offInTheTerminalGrid": "Väljas terminali ruudustikus",
+  "appearance.joinsAndTheLikeIn":
+    "Liidab paanidel => != ja muu sellise, kui font joonistab need ühe glüüfina.",
+  "appearance.reopeningTheLastSession": "Viimane seanss avatakse uuesti",
+  "appearance.startingWithOneEmptyPane": "Käivitatakse ühe tühja paaniga",
+  "appearance.inMemoryOnlyNeverOn":
+    "Ainult mälus, mitte kunagi kettal, kuni {pASTEHISTORYCAP} kirjet ja tühjendatakse kohe, kui selle välja lülitate. See pole süsteemi lõikelaua ajalugu: Tervin ei saa seda lugeda.",
+  "appearance.keepingTheLast": "Alles hoitakse viimased {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Midagi ei hoita",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Liikumine järgib seadet System Settings → Accessibility → Display → Reduce motion. Programmi enda animatsiooni terminalis see ei mõjuta: Tervin selle väljundit ei muuda.",
+  "appearance.tabs": "Vahelehed",
+  "appearance.newTerminal": "Uus terminal",
+  "appearance.newTab": "Uus vaheleht",
+  "appearance.newPane": "Uus paan",
+  "appearance.newWindow": "Uus aken",
+  "appearance.fileExplorer": "Failisirvija",
+  "appearance.left": "vasakul",
+  "appearance.right": "paremal",
+  "appearance.clickingAFileOpensIt": "Failil klõpsamine avab selle paneelis.",
+  "appearance.copyPath": "Kopeeri tee",
+  "appearance.besideTheNameTypesThe":
+    "nime kõrval tipib shelli jaoks jutumärkides tee fookuses paani viibale ilma Return'ita.",
+  "appearance.theFallbackRecordHasBeen":
+    "Varuvariandi kirje on tühjendatud, kuid renderdaja on endiselt kinnitatud väärtusele {renderer}. Valige allpool „Automaatne“, et lasta Tervinil WebGL-i uuesti proovida.",
+  "appearance.tryTheFastRendererAgain": "Proovi kiiret renderdajat uuesti",
+  "appearance.use": "Kasuta",
+  "appearance.untilTheyHaveBeenOut": "kuni need on olnud minuti vaateväljast väljas",
+  "appearance.rendererPinnedToPanesOpened":
+    "Renderdaja on kinnitatud väärtusele {renderer}. Edaspidi avatavad paanid kasutavad seda; juba avatud jäävad renderdaja juurde, mille nad ühendasid{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin ei saanud selle projekti Board'i reegleid lugeda, seega ühtegi ei loetleta. {unread}",
+  "boardrules.noBoardRulesInThis": "Selles projektis pole Board'i reegleid",
+  "boardrules.addRule": "Lisa reegel",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Valige allpool kaks olekut; „Lisa reegel“ salvestab selle paari sisselülitatuna.",
+  "boardrules.board": "board",
+  "boardrules.whenATaskMovesInto": "Kui Task liigub olekusse",
+  "boardrules.moveItTo": "vii see olekusse",
+  "boardrules.moveItTo2": "Vii see olekusse",
+  "checks.checkName": "Kontroll {n}, nimi",
+  "checks.checkCommand": "Kontroll {n}, käsk",
+  "checks.runCheckEarlier": "Käivita kontroll {n} varem",
+  "checks.runEarlier": "Käivita varem",
+  "checks.removeCheck": "Eemalda kontroll {n}",
+  "checks.remove": "Eemalda",
+  "checks.addCheck": "Lisa kontroll",
+  "checks.saveChecks": "Salvesta kontrollid",
+  "fromotherterminals.on": "{name}, klahvid {keys}",
+  "hostdisconnect.wait": "Oota",
+  "hostdisconnect.pauseTheRun": "Peata run",
+  "hostdisconnect.whileNoOneIsAttached": "Kui run'i küljes hostis {alias} pole kedagi ühendatud",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Peatab agendi SIGSTOP-iga, kui viimane klient lahutab, ja laseb sel ühendamisel jätkata; pooleli päring võib kaduma minna. Suletud kaas loeb alles siis, kui host seda märkab: võib-olla tundide pärast.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin ei määra seal midagi: kus agendi CLI küsib, ootab tema küsimus oma paanil, kuni uuesti ühendate. Agendi enda seaded hostis, mida Tervin ei loe, võivad lubada tal küsimata tegutseda.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Hostis püsivat ainult keelavat reeglistikku pole ehitatud: see vajab läbivaadatud lahendust. See oleks teine reeglite hindaja masinas, mida Tervin ei kontrolli.",
+  "integrations.gaveNoAnswer": "ei vastanud",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Konteiner",
+  "isolation.savingTheImagesIdIs": "Salvestan: tõmmise id loetakse docker'ist.",
+  "isolation.checkingShortContainersStartAnd":
+    "Kontrollin: lühiajalised konteinerid käivituvad ja eemaldatakse 75 sekundi jooksul.",
+  "isolation.noTerminalPaneIsOpen": "Ühtegi terminalipaani pole avatud, kuhu järgurida tippida.",
+  "isolation.theFocusedPaneIsOn": "Fookuses paan on teises masinas ja selle projekti faili seal pole.",
+  "isolation.thisProjectsPathHoldsA":
+    "Selle projekti tee sisaldab jutumärki või kurakaldkriipsu, mida eri shellid jutumärgistavad erinevalt, seega rida ei tipita.",
+  "isolation.theFocusedPaneHasNo": "Fookuses paanil pole shelli, kuhu tippida.",
+  "isolation.readingDockerNoContainerIs": "Loen docker'it. Ühtegi konteinerit ei käivitata.",
+  "isolation.defaultTier": "Vaiketase",
+  "isolation.containerImage": "Konteineri tõmmis",
+  "isolation.imageTag": "Tõmmise silt",
+  "isolation.mounts": "Haakepunktid",
+  "isolation.dockerAndRunsc": "docker ja runsc",
+  "isolation.save": "Salvesta",
+  "isolation.savedForThisProjectIn": "Salvestatud selle projekti jaoks faili isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Avatud projekt pole veel teada, seega pole kuhugi salvestada.",
+  "isolation.checkTheImage": "Kontrolli tõmmist",
+  "isolation.runsTheChosenProfilesAgent":
+    "Käivitab valitud profiili agendi lipuga --version ja seejärel ühe vaatluskonteineri, kumbki käivituse enda lippudega. Midagi ei tõmmata.",
+  "isolation.profileToCheck": "Kontrollitav profiil",
+  "isolation.selectAProfile": "Valige profiil",
+  "isolation.profiles": "Profiilid",
+  "isolation.selectAProfileToCheck": "Valige profiil, et kontrollida selle agenti tõmmises.",
+  "isolation.check": "Kontrolli",
+  "isolation.saveRecordsYourConsentTo":
+    "„Salvesta“ märgib üles teie nõusoleku täpselt allolevale tekstile, SHA-256 {digest}, ja kinnitab tõmmise {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Selle projekti enda fail, SHA-256 {digest}. Lugege see läbi, ehitage ja siis kasutage. „Ehita tõmmis“ tipib docker'i rea teie terminali ega vajuta Return'i.",
+  "isolation.buildImage": "Ehita tõmmis",
+  "isolation.useThisFile": "Kasuta seda faili",
+  "isolation.theTextOfTervinDockerfile": "Faili .tervin/Dockerfile tekst",
+  "keyboard.commandsYouStoppedTervinSuggesting":
+    "Käsud, mille soovitamise Tervinil peatasite, kõigis projektides.",
+  "keyboard.commandsNotSuggested": "Käsud, mida ei soovitata",
+  "keyboard.suggestAgain": "Soovita käsku {command} uuesti",
+  "keyboard.suggestAgain2": "Soovita uuesti",
+  "keyboard.eitherOptionKeySendsMeta":
+    "Kumbki Option-klahv saadab Meta, seega ⌥B liigub shellis sõna võrra tagasi.",
+  "keyboard.leftOptionSendsMetaRight":
+    "Vasak Option saadab Meta; parem Option tipib märgi, mille teie klaviatuuripaigutus sinna paneb.",
+  "keyboard.rightOptionSendsMetaLeft":
+    "Parem Option saadab Meta; vasak Option tipib märgi, mille teie klaviatuuripaigutus sinna paneb.",
+  "keyboard.optionTypesTheCharacterYour":
+    "Option tipib märgi, mille teie klaviatuuripaigutus sinna paneb; ükski klahv ei saada Meta't.",
+  "keyboard.pressTheChordForThe": "Vajutage globaalse kiirklahvi kombinatsiooni. Escape tühistab.",
+  "keyboard.pressTheChordForThe2": "Vajutage kiirterminali klahvikombinatsiooni. Escape tühistab.",
+  "keyboard.isAlsoHereAChord":
+    "{chord} on siin ka {shadowed}. Klahvikombinatsioon, mida hoiab operatsioonisüsteem, toimetatakse Tervinile kiirklahvina, ükskõik kus seda vajutatakse, seega see seos lakkab sellele vastamast.",
+  "keyboard.theHostCouldNotBe": "Hostilt ei saadud küsida: {unreadable}",
+  "keyboard.readingTheSetting": "Loen seadet…",
+  "keyboard.notSet": "Määramata",
+  "keyboard.isStoredAndThisBuild":
+    "{accelerator} on talletatud ja see järk ei oska seda lugeda. Tühjendage see või salvestage teine klahvikombinatsioon.",
+  "keyboard.registeredWithTheSystem": "süsteemis registreeritud",
+  "keyboard.notRegistered": "registreerimata",
+  "keyboard.cancel": "Tühista",
+  "keyboard.record": "Salvesta klahvid",
+  "keyboard.clear": "Tühjenda",
+  "keyboard.registeredMeansTheSystemTook":
+    "„Registreeritud“ tähendab, et süsteem võttis registreeringu vastu; see ei tõesta, et klahvikombinatsioon kohale jõuab. Et teada saada, vajutage seda korra teisest rakendusest.",
+  "keyboard.collidesWithALoneChord":
+    "{keys} põrkub klahvidega {rivals}: üksik klahvikombinatsioon vastab enne, kui sellega algav jada saab alata, seega üks kahest ei käivituks kunagi. Midagi ei talletatud. Salvestage teised klahvid või siduge enne teine tegevus ümber.",
+  "keyboard.isAlreadyTwoBindingsOn":
+    "{keys} on juba {rivals}. Kaks sidumist samadel klahvidel samas ulatuses lahendatakse loendi järjekorra järgi, mida te ei näe, seega midagi ei talletatud. Salvestage teised klahvid või siduge enne see tegevus ümber.",
+  "keyboard.fallsThroughToTheProgram": "Läheb edasi programmile, kui tal pole midagi teha.",
+  "keyboard.isNotAnActionThis":
+    "{action} pole tegevus, mida see järk välja saadab, seega need klahvid ei tee midagi. Rea eemaldamine muudab ainult seda, mis on talletatud.",
+  "keyboard.remove": "Eemalda",
+  "keyboard.takesAnArgument": "Võtab argumendi",
+  "keyboard.stockActions": "Vaiketegevused",
+  "keyboard.scope": "Ulatus",
+  "keyboard.twoChordSequence": "Kahe klahvikombinatsiooni jada",
+  "keyboard.fallThroughWhenThereIs": "Lase edasi, kui pole midagi teha",
+  "keyboard.recordSequence": "Salvesta jada",
+  "keyboard.recordChord": "Salvesta klahvikombinatsioon",
+  "keyboard.addBinding": "Lisa sidumine",
+  "keyboard.pendingPressTheSecondChord":
+    "{firstChord} ootel. Vajutage teist: see võib olla paljas klahv, mida loetakse ainult siis, kui esimest hoitakse. Escape tühistab.",
+  "keyboard.optionAsMeta": "Option kui Meta",
+  "keyboard.both": "Mõlemad",
+  "keyboard.left": "Vasak",
+  "keyboard.right": "Parem",
+  "keyboard.neither": "Kumbki mitte",
+  "keyboard.completions": "Lõpetused",
+  "keyboard.showCompletions": "Näita lõpetusi",
+  "keyboard.eOnly": "Ainult ⌘E",
+  "keyboard.onTab": "Tab-klahviga",
+  "keyboard.whileTyping": "Tippimise ajal",
+  "keyboard.inlineSuggestions": "Reasisesed soovitused",
+  "keyboard.suggestFromThisProjectsHistory": "Soovita selle projekti ajaloo põhjal",
+  "keyboard.drawsTheRestOfA":
+    "Joonistab selles projektis käivitatud käsu ülejäänud osa tuhmilt kursori järele viibal, mille shell märkis. Midagi ei tipita enne, kui vajutate vastuvõtuklahvi, ja teisest projektist ei pakuta midagi.",
+  "keyboard.acceptASuggestionWith": "Võta soovitus vastu klahviga",
+  "keyboard.end": "End",
+  "keyboard.theKeyTypesTheSuggestion":
+    "Klahv tipib soovituse ainult siis, kui see on joonistatud; muul juhul jõuab see shellini nagu alati. Klahvid, mis võtavad ühe sõna ja peatavad soovituse, on allpool jaotises „Terminali paanil“.",
+  "keyboard.askYourShellWhenHistory": "Küsi oma shellilt, kui ajaloos pole midagi",
 };
 
 export const READ: LanguageFile["READ"] = {};
