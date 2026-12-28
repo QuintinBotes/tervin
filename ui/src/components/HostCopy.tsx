@@ -71,8 +71,9 @@ export function HostCopySheet({
     const read = shown?.line;
     // Asked again: a file may have been made on this Mac since the line was drawn. Not for a folder,
     // which brings the names that were read here; its line refuses a name that is taken.
-    const line = whole ? read : await compose();
-    if (!line || line !== read) return;
+    const again = whole ? read : await compose();
+    // On the way here each answer names another folder to arrive in: only a refusal counts there.
+    if (!read || !again || (!down && again !== read)) return;
     const s = useWorkspace.getState();
     s.addPane({
       id: crypto.randomUUID(),
@@ -82,7 +83,7 @@ export function HostCopySheet({
       exited: false,
       exitCode: null,
       bell: false,
-      pendingCommand: line,
+      pendingCommand: read,
     });
     onOpened();
   }

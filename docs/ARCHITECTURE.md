@@ -3410,8 +3410,8 @@ Neither runs it: the press opens a new pane with the line waiting, offered as a 
 is the person's, so `scp`'s questions and progress are where they are and a restart never copies again. It asks for the
 SFTP protocol by name, because under the old one a remote path is a line for the host's shell. A path it fetches is still
 a pattern to `scp`, so `a[1].txt` is escaped. `scp` cannot refuse a name
-that is taken, so a file from a host goes into a folder the same line makes first, and `mkdir` can. There is no `-r` on that
-way: names that differ only in capitals would become one file here.
+that is taken, so a file from a host goes into a folder of its own that the same line makes first, and `mv -n` gives that folder
+the name asked for once the file is there. There is no `-r` on that way: names that differ only in capitals would become one file here.
 
 `session-manager/src/copy_folder.rs` brings a whole folder (#1026). It reads the names on a press, with one fixed `find` line
 whose folder comes in on standard input, and makes each of them, empty, in a hidden folder on the disk they will go to: that disk

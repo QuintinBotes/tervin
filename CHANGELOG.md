@@ -340,7 +340,7 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - Connections, Copy files, beside a host: say what to copy and where, and Tervin shows the whole `scp` command. A press opens a
   pane with it waiting; you press Return, answer what `scp` asks and see its progress there. A file
-  from a host goes into a new folder, so nothing on your Mac is replaced; if the folder's name is taken, nothing is copied. Files
+  from a host goes into a new folder, so nothing on your Mac is replaced. Files
   come back one at a time, not whole folders. On the way there, Tervin says that it has not looked on the host.
 - Connections, Tailscale: List machines asks your own `tailscale` and shows each machine and whether Tailscale says it is online.
   A press opens one over `ssh`. If Tailscale is not installed, stopped or signed out, it says which.

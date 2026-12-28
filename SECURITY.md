@@ -275,8 +275,9 @@ else in a pane's environment is ever forwarded, and `docker exec`, `kubectl exec
 
 **A file is copied to or from a host by a command you run** (#1012). Connections shows the whole `scp` line and leaves it
 waiting in a new pane; Tervin starts no copy and presses no Return. `scp` never asks before it
-replaces a file, so on the way here the line first makes a folder with `/bin/mkdir`, which refuses a name that is taken, and
-`scp` starts only if that worked. On the way there a file with that name on the host is replaced, and Tervin does not look.
+replaces a file, so on the way here the line first makes a folder with a name of its own with `/bin/mkdir`, and `scp` starts
+only if that worked. `/bin/mv -n` gives it the new name once the file is there, and replaces nothing. On the way there a file
+with that name on the host is replaced, and Tervin does not look.
 
 **A whole folder from a host** (#1026) has its names read first, because two that differ only in capitals, or in how an accent
 is written, would become one file on most Macs' disks. Tervin makes each name once, empty, in a hidden folder beside the
