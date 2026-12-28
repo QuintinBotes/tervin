@@ -94,8 +94,12 @@ describe("the keyboard reference sheet", () => {
     // 010 added Graph, spec 011 built Usage), and New pane and Swap pane with next, whose
     // chords spec 051 gave to New tab and Next tab. Copy with lines joined and the mouse
     // switch (#977) and showing a covered value (#981) are reached from the menu and the palette,
-    // and so is another window for a tab or a pane (#980). The Git worktree tab (#982) is from the palette.
+    // and so are the three docks (#930) and another window for a tab or a pane (#980). The Git
+    // worktree tab (#982) is from the palette.
     expect(noChord.sort()).toEqual([
+      "pane.dock.bottom",
+      "pane.dock.left",
+      "pane.dock.right",
       "pane.new",
       "pane.swap",
       "pane.window",

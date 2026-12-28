@@ -174,7 +174,7 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("split-pane (only beside its own pane)"),
     },
     Row {
-        person: "Resize, zoom, swap or move panes and tabs",
+        person: "Resize, zoom, swap, move, float or dock panes and tabs",
         actions: &[
             "pane.zoom",
             "pane.resize.left",
@@ -188,6 +188,10 @@ pub static PARITY: &[Row] = &[
             "pane.move.up",
             "pane.move.down",
             "pane.detach",
+            "pane.float",
+            "pane.dock.left",
+            "pane.dock.right",
+            "pane.dock.bottom",
             "pane.window",
             "tab.window",
             "tab.move.prev",
@@ -205,6 +209,7 @@ pub static PARITY: &[Row] = &[
             "pane.focus.up",
             "pane.focus.down",
             "pane.focus.waiting",
+            "pane.focus.beside",
         ],
         agent: Agent::Verb("focus-pane"),
     },
@@ -238,6 +243,14 @@ pub static PARITY: &[Row] = &[
         person: "Change a setting",
         actions: &[],
         agent: Agent::Refused("Settings are the person's to change, in Settings or in settings.toml."),
+    },
+    Row {
+        person: "Make a space, or go to another one",
+        actions: &["space.new", "space.next", "space.prev"],
+        agent: Agent::Refused(
+            "Which space is on screen is the person's, so nothing outside makes one or changes \
+             it: focus-pane and focus-tab reach only the space on screen.",
+        ),
     },
     Row {
         person: "Close a pane",
@@ -394,8 +407,9 @@ pub static PARITY: &[Row] = &[
 /// The keymap actions that count as something a person does in a pane: every action under
 /// these prefixes, and the one approval chord.
 #[cfg(test)]
-const PANE_PREFIXES: [&str; 12] = [
+const PANE_PREFIXES: [&str; 13] = [
     "pane.",
+    "space.",
     "tab.",
     "window.",
     "terminal.",

@@ -125,6 +125,16 @@ import { hostLost } from "./hostpane";
 import { t } from "./strings";
 import { routeToTmux, tmuxPane } from "./tmuxtabs";
 import { recordLayout } from "./layoutundo";
+import {
+  placedAgain,
+  placeWords,
+  settled,
+  shownTabs,
+  spaceHere,
+  stacked,
+  type Aside,
+  type Space,
+} from "./spaces";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
@@ -645,6 +655,10 @@ export interface Tab {
   groupCollapsed?: boolean;
   /** Kept at the front of the strip, and left by Close others (#975). Saved with the session. */
   pinned?: boolean;
+  /** The space it is in (#930): absent until somebody makes one. */
+  space?: string;
+  /** Set on a floating or docked pane's tab, which the strip does not draw (#930; `spaces.ts`). */
+  aside?: Aside;
   /** No macOS banner, sound or bounce from this tab (#1011). Saved with the session. */
   muted?: boolean;
   /**
@@ -1915,13 +1929,16 @@ function markReshape(root: PaneNode | null | undefined): void {
  */
 function visiblePanes(state: WorkspaceState): string[] {
   if (state.surface !== "terminal") return [];
-  const tab = state.tabs.find((t) => t.id === state.activeTabId);
   // A zoom hides this tab's other panes and is not subtracted here, so a marker for one
   // of them can be answered by a tab the user cannot actually see the pane in. Left that
   // way on purpose: `setActiveTab` clears a whole tab's markers for the same reason, and
   // splitting the two rules apart would mean a sibling's dot staying lit on the tab in
   // front of the user with no way to reach it except unzooming.
-  return tab?.root ? listPanes(tab.root) : [];
+  // One that a floating pane covers has not been looked at.
+  const { under } = stacked(state);
+  return shownTabs(state)
+    .flatMap((tab) => (tab.root ? listPanes(tab.root) : []))
+    .filter((id) => !under.has(id));
 }
 
 /**
@@ -2749,6 +2766,10 @@ interface WorkspaceState {
   tabs: Tab[];
   panes: Record<string, Pane>;
   activeTabId: string | null;
+  /** The spaces in order, one with no tab left included, so undoing that brings its name back (#930). */
+  spaces: Space[];
+  /** The tab last in front in each space; `spaces.ts` keeps it. */
+  fronts: Record<string, string>;
   /**
    * A tab whose close is waiting on an answer, or null.
    *
@@ -4166,7 +4187,7 @@ interface WorkspaceActions {
    */
   setTabGroup: (tabId: string, group: string) => void;
   /** Collapse or expand every tab of one group (#572). */
-  setGroupCollapsed: (group: string, collapsed: boolean) => void;
+  setGroupCollapsed: (group: string, collapsed: boolean, space?: string) => void;
   /**
    * Name a pane, or give it back its ordinal.
    *
@@ -5366,16 +5387,21 @@ export function defaultPaneFields(
  * Numbered as the window numbers them: a tab's place in the strip, which is what "Go to tab
  * 2" counts, and a pane's place in its tab, which is its header's "pane 1".
  */
-export function panePlaces(s: Pick<WorkspaceState, "tabs" | "panes">): api.PanePlace[] {
+export function panePlaces(
+  s: Pick<WorkspaceState, "tabs" | "panes" | "spaces">,
+): api.PanePlace[] {
   return s.tabs.flatMap((tab, t) =>
     (tab.root ? listPanes(tab.root) : []).flatMap((id, p) => {
       const pane = s.panes[id];
+      // Only where the two numbers do not say it: they count every tab of the window (#930).
+      const at = tab.aside || tab.space ? placeWords(s, tab, p + 1) : null;
       return pane?.backendId
         ? [
             {
               paneId: pane.backendId,
               tab: t + 1,
               pane: p + 1,
+              ...(at ? { at } : {}),
               ...(pane.sshProfile ? { sshProfile: pane.sshProfile } : {}),
               ...(tab.muted ? { muted: true } : {}),
             },
@@ -5989,7 +6015,7 @@ export function planReadyNotice(): string {
 /** Connections that ended before this window held them, by id: see `handleTmuxCcEvent`. */
 export const endedUnheld = new Map<string, Extract<api.TmuxCcEvent, { kind: "ended" }>>();
 
-export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
+export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>(settled((set, get) => ({
   // The toast list, its clock and the two pointer controls, spread in rather than written
   // out. `lib/toasts.ts` owns them, and it is deliberately not the same list as `notices`
   // below: a notice is a *condition* and de-duplicates on its text, a toast is an *event*
@@ -6084,6 +6110,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   tabs: [],
   panes: {},
   activeTabId: null,
+  spaces: [],
+  fronts: {},
   pendingClose: null,
   pendingCopy: null,
   recentlyClosed: [],
@@ -6835,6 +6863,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
     if (!active) return false;
+    const placed = placedAgain(plan.tabs, tabs, snapshot.spaces);
     // Every pane here is new, so any broadcast in force names panes that no longer exist.
     // It is null at launch, which is when this runs; cleared rather than assumed, because
     // a set that survived a restore would be a mode nobody switched on.
@@ -6842,7 +6871,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // the database — the only place a Thread survives a window, and one that knows about
     // the Threads this project ran before this session as well as the ones it cut off.
     // Two writers of `threads` at launch would race; one that knows less would lose.
-    set({ tabs, panes, activeTabId: active.id, broadcast: null });
+    set({ ...placed, panes, activeTabId: active.id, broadcast: null });
     return true;
   },
 
@@ -7162,7 +7191,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     })),
 
   setTabsMuted: (tabIds, muted) =>
-    set((s) => ({ tabs: s.tabs.map((tab) => (tabIds.includes(tab.id) ? { ...tab, muted } : tab)) })),
+    set((s) => ({
+      tabs: s.tabs.map((tab) => {
+        // What floats over a tab is part of it.
+        const on = tab.aside?.kind === "float" ? tab.aside.over : tab.id;
+        return tabIds.includes(tab.id) || tabIds.includes(on) ? { ...tab, muted } : tab;
+      }),
+    })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
   setPendingCopy: (pendingCopy) => set({ pendingCopy }),
@@ -7177,7 +7212,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // And only when selecting it puts those panes on screen. Clicking a tab while
       // History is up does not show its terminal, so answering the marker there would
       // throw away the one thing saying a program rang or a command ended.
-      const shown = s.surface === "terminal" && tab?.root ? listPanes(tab.root) : [];
+      // What floats over it and is docked beside it comes on screen with it.
+      const shown = tab ? visiblePanes({ ...s, activeTabId }) : [];
       return {
         activeTabId,
         panes: withoutBell(s.panes, shown),
@@ -7458,6 +7494,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const s = get();
     const from = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
     if (!from?.root) return false;
+    if (from.aside && listPanes(from.root).length < 2) {
+      // Floating or docked, it has a strip to go to, and nothing of it is drawn anew.
+      const { aside: _place, ...tab } = from;
+      set({ tabs: s.tabs.map((one) => (one.id === from.id ? tab : one)), activeTabId: from.id });
+      get().setSurface("terminal");
+      return true;
+    }
     if (listPanes(from.root).length < 2) {
       // Moving the only pane in a tab produces the same tab under a different id, having
       // thrown away its name and its position in the strip. Said rather than ignored: a
@@ -7881,21 +7924,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Joining a group lets a pin go, for the reason `setTabsPinned` gives.
       const { group: left, groupCollapsed: _old, pinned: _pin, ...rest } = tab;
       const others = s.tabs.filter((t) => t.id !== tabId);
-      const collapsed = others.some((t) => t.group === name && t.groupCollapsed);
+      const collapsed = others.some((t) => t.group === name && t.space === tab.space && t.groupCollapsed);
       const moved = name ? { ...rest, group: name, ...(collapsed ? { groupCollapsed: true } : {}) } : rest;
       // After the last tab of the group it joins, or of the one it left, so a group stays one
       // run in the strip; where there is none it stays where it was.
-      const groups = others.map((t) => t.group);
+      const groups = others.map((t) => (t.space === tab.space ? t.group : undefined));
       const joined = name ? groups.lastIndexOf(name) : -1;
       const after = joined === -1 && left ? groups.lastIndexOf(left) : joined;
       const at = after === -1 ? s.tabs.indexOf(tab) : after + 1;
       return { tabs: pinnedFirst([...others.slice(0, at), moved, ...others.slice(at)]) };
     }),
 
-  setGroupCollapsed: (group, collapsed) =>
+  // A group is one space's (#930): the one named, else the one on screen.
+  setGroupCollapsed: (group, collapsed, space = spaceHere(get())) =>
     set((s) => ({
       tabs: s.tabs.map((tab) => {
-        if (tab.group !== group) return tab;
+        if (tab.group !== group || tab.space !== space) return tab;
         const { groupCollapsed: _old, ...rest } = tab;
         return collapsed ? { ...rest, groupCollapsed: true } : rest;
       }),
@@ -9091,8 +9135,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       zoomedPaneId: null,
     }));
 
+    const placed = placedAgain(plan.tabs, opened).tabs;
     set((s) => ({
-      tabs: [...s.tabs, ...opened],
+      tabs: [...s.tabs, ...placed],
       panes: { ...s.panes, ...panes },
       // The tab the configuration was saved looking at, so opening one lands where it
       // was left rather than on whichever tab happens to be last.
@@ -10258,7 +10303,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             : [...s.dismissedNotices, dismissed],
       };
     }),
-}));
+})));
 
 routeToTmux(useWorkspace);
 recordLayout(useWorkspace);

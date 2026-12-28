@@ -39,15 +39,22 @@
  * material. `docs/ARCHITECTURE.md` carries the whole argument.
  */
 
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, type CSSProperties } from "react";
 import { ExplorerColumn, runAction, TabStrip } from "../../App";
-import { beginPaneDrag, PaneTree } from "../../components/PaneTree";
+import { beginPaneDrag, Divider, PaneTree } from "../../components/PaneTree";
 import { followPointer } from "../../lib/focusfollows";
 import { PaneChromeContext, type PaneChrome } from "../../components/panechrome";
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
 import { BackgroundTasks, InspectorToggle, Readouts, ReturnLink } from "./Readouts";
-import { useKeymap, useWorkspace } from "../../lib/store";
+import { useKeymap, useWorkspace, type Tab } from "../../lib/store";
+import { BETWEEN_DOCKS, dockSize, FIRST_DOCK, shownTabs, stacked, type Aside } from "../../lib/spaces";
+import { putBack, setAside } from "../../lib/asides";
+import { listPanes } from "../../lib/panes";
+import { AsideBar } from "../../design/tervin/AsideBar";
+import { beginBoxResize } from "../../components/asidedrag";
+import { t } from "../../lib/strings";
+import { SpaceNames } from "./SpaceNames";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Composer } from "./Composer";
@@ -72,6 +79,75 @@ const PANE_CHROME: PaneChrome = {
   beginDrag: beginPaneDrag,
 };
 
+/** The well's tracks while something is docked. Only the docks there are get one (#930). */
+function docked(asides: Aside[]): CSSProperties | undefined {
+  const size = (side: string) =>
+    asides.find((aside) => aside.kind === "dock" && aside.side === side) as { size: number } | undefined;
+  const left = size("left")?.size;
+  const right = size("right")?.size;
+  const bottom = size("bottom")?.size;
+  if (left === undefined && right === undefined && bottom === undefined) return undefined;
+  // Docks on both sides can ask for more than there is; the tab between them keeps something.
+  const middle = Math.max(BETWEEN_DOCKS, 1 - (left ?? 0) - (right ?? 0));
+  const columns: [string, number | undefined][] = [["left", left], ["tab", middle], ["right", right]];
+  const drawn = columns.filter((one): one is [string, number] => one[1] !== undefined);
+  const share = (n: number) => `minmax(0, ${n}fr)`;
+  return {
+    display: "grid",
+    gridTemplateColumns: drawn.map(([, n]) => share(n)).join(" "),
+    gridTemplateRows: bottom === undefined ? share(1) : `${share(1 - bottom)} ${share(bottom)}`,
+    gridTemplateAreas: [
+      `"${drawn.map(([name]) => name).join(" ")}"`,
+      ...(bottom === undefined ? [] : [`"${drawn.map(() => "bottom").join(" ")}"`]),
+    ].join(" "),
+  };
+}
+
+const percent = (n: number) => `${n * 100}%`;
+
+/**
+ * The box one tab record is drawn in: the tab's own, a dock's, or a floating one. `over` is how many
+ * floating ones it lies on, and -1 where it would cover the pane with the keyboard and is not drawn.
+ */
+function frame({ aside }: Tab, shown: boolean, active: boolean, over: number): { className: string; style?: CSSProperties } {
+  const flow = shown ? "flex" : "hidden";
+  if (!aside) return { className: `min-h-0 min-w-0 flex-1 ${flow}`, style: { gridArea: "tab" } };
+  if (aside.kind === "dock") {
+    const edge = { left: "pr-[5px]", right: "pl-[5px]", bottom: "pt-[5px]" }[aside.side];
+    return { className: `relative min-h-0 min-w-0 flex-col ${edge} ${flow}`, style: { gridArea: aside.side } };
+  }
+  const { x, y, w, h } = aside.box;
+  return {
+    // Hidden and not removed: it keeps its size, so its shell is told nothing.
+    className: `absolute flex-col overflow-hidden rounded-md border shadow-lg ${
+      active ? "border-primary" : "border-border"
+    } ${over < 0 ? "invisible" : ""} ${flow}`,
+    // Over every layer a pane has (5 to 8) and under Find in terminal (60).
+    style: { left: percent(x), top: percent(y), width: percent(w), height: percent(h), zIndex: 10 + Math.min(over, 40) },
+  };
+}
+
+/** The one edge of a dock that moves. */
+function DockEdge({ tab, aside }: { tab: string; aside: Extract<Aside, { kind: "dock" }> }) {
+  const { side, size } = aside;
+  const put = (to: number) => setAside(useWorkspace, tab, { ...aside, size: dockSize(to) });
+  const place = {
+    left: "inset-y-0 right-0",
+    right: "inset-y-0 left-0",
+    bottom: "inset-x-0 top-0 flex-col",
+  }[side];
+  return (
+    <div className={`absolute z-10 flex items-stretch ${place}`}>
+      <Divider
+        direction={side === "bottom" ? "column" : "row"}
+        onMove={(position) => put(side === "left" ? position : 1 - position)}
+        onNudge={(delta) => put(size + (side === "left" ? delta : -delta))}
+        onEven={() => put(FIRST_DOCK)}
+      />
+    </div>
+  );
+}
+
 /**
  * Memoised, and every field read through its own selector, because this draws every pane.
  * `App` subscribes to the whole store and re-renders on any change to it; a Thread streaming
@@ -86,6 +162,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
   const explorerSide = useWorkspace((s) => s.appearance.explorerSide);
   const tabs = useWorkspace((s) => s.tabs);
   const activeTabId = useWorkspace((s) => s.activeTabId);
+  const fronts = useWorkspace((s) => s.fronts);
   const searchOpen = useWorkspace((s) => s.searchOpen);
   const setActivePane = useWorkspace((s) => s.setActivePane);
   const resizeFocusedSplit = useWorkspace((s) => s.resizeFocusedSplit);
@@ -99,11 +176,23 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
 
   // App.tsx's pane-tree block, carried here unchanged: phase 2d rebuilds the well and owns it.
   const everShown = useRef(new Set<string>());
-  if (front && activeTabId) everShown.current.add(activeTabId);
+  // What floats over the tab in front and what is docked beside it are drawn with it (#930).
+  const drawn = front ? shownTabs({ tabs, activeTabId, fronts }) : [];
+  for (const tab of drawn) everShown.current.add(tab.id);
+  const { floats } = stacked({ tabs, activeTabId, fronts });
+  // A pane drawn before stays drawn when it goes to a tab nobody has looked at, in a space out of
+  // sight: what listens to its shell is the component.
+  const everDrawn = useRef(new Set<string>());
+  for (const tab of tabs) {
+    if (tab.root && listPanes(tab.root).some((id) => everDrawn.current.has(id))) everShown.current.add(tab.id);
+  }
   // A closed tab's id is never coming back: pane and tab ids are generated per run.
   for (const id of everShown.current) {
     if (!tabs.some((tab) => tab.id === id)) everShown.current.delete(id);
   }
+  everDrawn.current = new Set(
+    tabs.flatMap((tab) => (tab.root && everShown.current.has(tab.id) ? listPanes(tab.root) : [])),
+  );
 
   const panes = (
     // Stretch, not centre: centring leaves the divider colour showing as bands above and
@@ -112,7 +201,10 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
     // measure it: jsdom applies no stylesheet, and a class here would paint nothing to it.
     <div
       className="tv relative flex min-h-0 min-w-0 flex-1 items-stretch"
-      style={{ background: "var(--border)" }}
+      style={{ background: "var(--border)", ...docked(drawn.flatMap((tab) => tab.aside ?? [])) }}
+      data-well=""
+      // A pane beside another is marked as one in a split is, and a dock's edge measures this box.
+      data-split={drawn.length > 1 ? "well" : undefined}
     >
       {searchOpen && <SearchOverlay paneId={activeTab?.activePaneId ?? null} />}
       {!activeTab?.root && (
@@ -125,27 +217,69 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
           one.
         </div>
       )}
-      {tabs.map((tab) => {
-        if (!tab.root || !everShown.current.has(tab.id)) return null;
-        const shown = front && tab.id === activeTabId;
+      {/* In the order first shown and not the strip's: an element moved in the document loses its
+          focus and its scroll, and docking or floating a pane moves its tab in `tabs`. */}
+      {[...everShown.current].map((id) => {
+        const tab = tabs.find((one) => one.id === id)!;
+        if (!tab.root) return null;
+        const { aside } = tab;
+        const shown = drawn.includes(tab);
+        const active = shown && tab.id === activeTabId;
+        // A divider acts on the tab with the keyboard, which another box on screen can have.
+        const taking = <A extends unknown[]>(act: (...args: A) => void) =>
+          (...args: A) => {
+            if (!active) useWorkspace.getState().setActiveTab(tab.id);
+            act(...args);
+          };
+        // The same children in the same places whatever the box is, so putting a pane somewhere
+        // else does not mount it again.
         return (
           <div
             key={tab.id}
-            className={`min-h-0 min-w-0 flex-1 ${shown ? "flex" : "hidden"}`}
+            {...frame(tab, shown, active, floats.indexOf(tab.id))}
+            {...(aside && {
+              role: "group",
+              "aria-label": t(aside.kind === "float" ? "aside.float" : "aside.dock"),
+              "data-aside": aside.kind,
+            })}
           >
+            {aside?.kind === "dock" ? <DockEdge tab={tab.id} aside={aside} /> : null}
+            {aside && tab.activePaneId ? (
+              <AsideBar
+                kind={aside.kind}
+                onDrag={(event) => beginPaneDrag(tab.activePaneId!, event, event.currentTarget, true)}
+                onSwitch={() =>
+                  void PANE_CHROME.act(tab.activePaneId!, aside.kind === "float" ? "pane.dock.right" : "pane.float")
+                }
+                onBack={() => putBack(useWorkspace, tab.activePaneId!)}
+              />
+            ) : null}
             <PaneTree
               node={tab.root}
               // Null for a tab nobody is looking at, and for every tab while another
               // surface is up. `TerminalPane` calls `term.focus()` on the active pane, and
               // a hidden pane taking focus would send what you type in the History search
               // box to a shell.
-              activePaneId={shown ? tab.activePaneId : null}
+              activePaneId={active ? tab.activePaneId : null}
               zoomedPaneId={tab.zoomedPaneId}
               shown={shown}
               onFocus={setActivePane}
-              onResize={resizeFocusedSplit}
-              onMoveDivider={moveFocusedDivider}
+              onResize={taking(resizeFocusedSplit)}
+              onMoveDivider={taking(moveFocusedDivider)}
             />
+            {aside?.kind === "float" ? (
+              <div
+                aria-hidden
+                data-testid="aside-corner"
+                title={t("aside.resize")}
+                className="absolute right-0 bottom-0 z-10 size-3 cursor-nwse-resize"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  event.preventDefault();
+                  beginBoxResize(tab.id, event, event.currentTarget);
+                }}
+              />
+            ) : null}
           </div>
         );
       })}
@@ -205,6 +339,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
       {layout.threadsOpen && columnClose("threads")}
       {/* A drag handle for the window where the strip is empty: the sidebar's head is the
           other one. */}
+      <SpaceNames />
       {!stripHidden && (
         <div className="terminal-band-strip flex min-w-0 flex-[1_1_0] *:w-full *:min-w-0" data-tauri-drag-region>
           {tabsVertical ? null : <TabStrip />}

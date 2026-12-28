@@ -84,6 +84,12 @@ line along its top.
 window is found, and four panes in the landmark rotor would bury the four the workspace
 has.
 
+A floating or docked pane (#930) stands in a group named "Floating" or "Docked" around its panes. ⌥⌘O goes between it
+and the tab, the move and resize chords move and size it, and a dock's edge is a separator the arrows move. The
+corner that resizes a floating pane is for a pointer only, and is hidden from a screen reader for that reason. The
+names of the spaces are buttons in a group named "Spaces", the one on screen pressed, and a name that hides panes
+waiting on you says how many.
+
 ### A covered value is not in what a screen reader is given
 
 With keys and passwords covered (Settings, Appearance, #981), xterm's rows and its live region say

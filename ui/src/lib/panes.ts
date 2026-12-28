@@ -555,6 +555,17 @@ export function movePane(
   );
 }
 
+/** Two whole trees side by side or one over the other, each with half: a docked or floating one put back (#930). */
+export function joined(first: PaneNode, second: PaneNode, direction: SplitDirection): PaneNode {
+  return normalise({
+    type: "split",
+    id: nextId("split"),
+    direction,
+    children: [first, second],
+    sizes: [0.5, 0.5],
+  });
+}
+
 /** Every leaf, in focus order: the nodes themselves, so an arrangement carries them across. */
 function leavesOf(node: PaneNode): PaneNode[] {
   return node.type === "leaf" ? [node] : node.children.flatMap(leavesOf);

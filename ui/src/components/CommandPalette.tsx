@@ -84,6 +84,8 @@ import { makeTaskFromPane } from "../lib/blocktask";
 import { keymapInForce } from "../lib/ghostty";
 import { ACTION_STATUS, DEFAULT_BINDINGS } from "../lib/keymap";
 import { currentProjectFirst, projectName } from "../lib/layouts";
+import { goToSpace, moveTabsToSpace, renameSpace } from "../lib/asides";
+import { frontTab, spaceHere, spacesInUse, stripTabs } from "../lib/spaces";
 import { asksFirst } from "../lib/templates";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
@@ -1124,7 +1126,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // one row per other tab, under the name the strip shows it by.
     {
       const paneId = focusedPane();
-      for (const tab of s.tabs) {
+      for (const tab of stripTabs(s)) {
         if (paneId === null || tab.id === s.activeTabId || !tab.root) continue;
         out.push({
           id: `pane.totab.${tab.id}`,
@@ -1154,7 +1156,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     });
     // To a window that is open. To a new one is an action, so it has its row further down (#980).
-    const movedTab = s.tabs.find((tab) => tab.id === s.activeTabId);
+    const movedTab = frontTab(s);
+    const movedFrom = s.tabs.find((tab) => tab.id === s.activeTabId);
     const movedPane = focusedPane();
     for (const other of windows) {
       const window = windowName(other);
@@ -1167,7 +1170,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         });
       }
       // The only pane of a tab is the tab, which the row above moves with its name.
-      if (movedPane && movedTab?.root && listPanes(movedTab.root).length > 1) {
+      if (movedPane && movedFrom?.root && (movedFrom.aside || listPanes(movedFrom.root).length > 1)) {
         out.push({
           id: `pane.window.${other.label}`,
           label: t("windowMove.pane.to", { window }),
@@ -1332,8 +1335,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     //
     // The tab already in front gets no row. It is where the user is standing, and it is
     // the one row in the palette that could not change anything.
+    const activeTab = frontTab(s);
+    const spaces = spacesInUse(s);
     for (const tab of s.tabs) {
-      if (tab.id === s.activeTabId) continue;
+      if (tab.id === activeTab?.id || tab.aside) continue;
+      const space = spaces.length > 1 && spaces.find((one) => one.id === tab.space);
       out.push({
         // Not `tab.${tab.id}`: an entry id is also how the keyboard rows below decide
         // which bindings are already offered, and `tab.close` is one of them.
@@ -1343,7 +1349,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         // What is in it, which is the only thing that tells two tabs of the same name
         // apart from here. A tab between being created and getting its first pane holds
         // none, and says so rather than being left without a hint.
-        hint: plural(tab.root ? listPanes(tab.root).length : 0, "pane"),
+        hint: `${plural(tab.root ? listPanes(tab.root).length : 0, "pane")}${space ? ` · ${space.name}` : ""}`,
         run: () => {
           s.setSurface("terminal");
           s.setActiveTab(tab.id);
@@ -1360,7 +1366,6 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // The active tab, and not one row per tab. Renaming a tab you are not looking at is a
     // name typed against a label you cannot see, and the strip's own menu already reaches
     // any tab the pointer can.
-    const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
     if (activeTab) {
       out.push({
         id: "tab.rename",
@@ -1393,9 +1398,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
     // A tab group from the keyboard (#935): the tab menu's own rows for the tab in front, and the
     // strip's collapse control for each group. Typed only, so the untyped menu keeps its places.
-    const groups = [...new Set(s.tabs.flatMap((tab) => (tab.group ? [tab.group] : [])))];
+    const groups = [...new Set(stripTabs(s).flatMap((tab) => (tab.group ? [tab.group] : [])))];
     // Read from the group's first tab, as the strip draws it.
-    const isCollapsed = (group: string) => !!s.tabs.find((tab) => tab.group === group)?.groupCollapsed;
+    const isCollapsed = (group: string) => !!stripTabs(s).find((tab) => tab.group === group)?.groupCollapsed;
     const groupRow = (id: string, label: string, act: () => void, ask?: Ask) =>
       tabRow(`group.${id}`, label, act, ask);
     const tabRow = (id: string, label: string, act: () => void, ask?: Ask) =>
@@ -1444,7 +1449,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           },
         });
       }
-      if (s.tabs.some((tab) => !tab.pinned && tab.id !== activeTab.id)) {
+      if (stripTabs(s).some((tab) => !tab.pinned && tab.id !== activeTab.id)) {
         tabRow("closeOthers", t("palette.tab.closeOthers"), () => closeOtherTabs([activeTab.id]));
       }
       const at = folderOf(activeTab);
@@ -1465,8 +1470,33 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.setGroupCollapsed(group, !collapsed),
       );
       groupRow(`goto.${group}`, t("palette.group.goto", { group }), () =>
-        s.setActiveTab(s.tabs.find((tab) => tab.group === group)!.id),
+        s.setActiveTab(stripTabs(s).find((tab) => tab.group === group)!.id),
       );
+    }
+    // Spaces (#930): going to one, renaming this one, and moving the tab in front to another. New
+    // space, float and dock are the keymap's own rows.
+    const here = spaceHere(s);
+    for (const space of spaces) {
+      if (spaces.length < 2 || space.id === here) continue;
+      const name = space.name;
+      tabRow(`space.go.${space.id}`, t("palette.space.go", { name }), () => goToSpace(useWorkspace, space.id));
+      if (activeTab) {
+        tabRow(`space.move.${space.id}`, t("palette.space.move", { name }), () =>
+          moveTabsToSpace(useWorkspace, actingOn(activeTab.id), space.id),
+        );
+      }
+    }
+    if (activeTab && stripTabs(s).length > 1) {
+      tabRow("space.moveNew", t("palette.space.moveNew"), () =>
+        moveTabsToSpace(useWorkspace, actingOn(activeTab.id), null),
+      );
+    }
+    if (here && spaces.length > 1) {
+      tabRow("space.rename", t("palette.space.rename"), () => {}, {
+        prompt: t("palette.space.prompt"),
+        placeholder: t("palette.space.placeholder"),
+        answered: (name) => renameSpace(useWorkspace, here, name),
+      });
     }
     const others = groups.filter((group) => group !== activeTab?.group && !isCollapsed(group));
     if (others.length > 0) {

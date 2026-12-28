@@ -45,6 +45,8 @@ interface Touched {
   after: Tab | null;
   /** Its place in the strip, for a tab that has to be put back. */
   index: number;
+  /** Set where the change moved the tab itself: to float, to a dock or to another space (#930). */
+  placed?: true;
 }
 
 interface Change {
@@ -90,6 +92,16 @@ function same(a: PaneNode | null | undefined, b: PaneNode | null | undefined): b
 const byTmux = (s: Pick<WorkspaceState, "panes">, tab: Tab | null | undefined): boolean =>
   !!tab && (!!tab.tmuxCc || leaves(tab).some((id) => followed(s, id)));
 
+/**
+ * The space a tab is or was in. One from before there were any was in the first, which was made to
+ * hold every tab there was.
+ */
+const spaceOf = (s: Pick<WorkspaceState, "spaces">, tab: Tab): string | undefined => tab.space ?? s.spaces[0]?.id;
+
+/** Whether two tabs stand in one place: the strip or beside it, and which space. */
+const samePlace = (s: WorkspaceState, a: Tab | null | undefined, b: Tab | null | undefined): boolean =>
+  !a || !b || (spaceOf(s, a) === spaceOf(s, b) && JSON.stringify(a.aside) === JSON.stringify(b.aside));
+
 let unrecorded = false;
 
 /** Run `act` and keep nothing of it: what a move to another window leaves cannot be stepped to (#980). */
@@ -108,11 +120,15 @@ function record(store: Store, before: WorkspaceState, resize: boolean): void {
   if (before.tabs === now.tabs) return;
   // A tab with no pane yet is not a tab anybody arranged.
   const drawn = (s: WorkspaceState) => s.tabs.filter((tab) => tab.root);
-  const [was, is] = [drawn(before), drawn(now)];
+  const was = drawn(before);
+  const is = drawn(now);
   const tabs: Touched[] = [];
   was.forEach((tab, index) => {
     const after = is.find((one) => one.id === tab.id) ?? null;
-    if (!same(tab.root, after?.root)) tabs.push({ before: tab, after, index });
+    const placed = !samePlace(now, tab, after);
+    if (placed || !same(tab.root, after?.root)) {
+      tabs.push({ before: tab, after, index, ...(placed ? { placed } : {}) });
+    }
   });
   is.forEach((tab, index) => {
     if (!was.some((one) => one.id === tab.id)) tabs.push({ before: null, after: tab, index });
@@ -203,6 +219,9 @@ function renamed(change: Change, panes: Map<string, string>, tabs: Map<string, s
       id: tabs.get(one.id) ?? one.id,
       root: one.root && node(one.root),
       activePaneId: one.activePaneId && (panes.get(one.activePaneId) ?? one.activePaneId),
+      ...(one.aside?.kind === "float"
+        ? { aside: { ...one.aside, over: tabs.get(one.aside.over) ?? one.aside.over } }
+        : {}),
     };
   return {
     ...change,
@@ -219,7 +238,8 @@ type Side = "before" | "after";
 const stands = (s: WorkspaceState, change: Change, side: Side): boolean =>
   change.tabs.every((touched) => {
     const id = (touched.before ?? touched.after)!.id;
-    return same(s.tabs.find((tab) => tab.id === id)?.root, touched[side]?.root);
+    const now = s.tabs.find((tab) => tab.id === id);
+    return same(now?.root, touched[side]?.root) && (!touched.placed || samePlace(s, now, touched[side]));
   });
 
 /** Put the touched tabs back as they stood on `side`. Their panes are all open. */
@@ -238,13 +258,17 @@ function put(store: Store, change: Change, side: Side): void {
     if (!to) return [];
     const kept = leaves(to).includes(tab.activePaneId ?? "") ? tab.activePaneId : to.activePaneId;
     // The tab's name, colour and group are as they are now; only the arrangement goes back.
-    return [{ ...tab, root: to.root, activePaneId: kept, zoomedPaneId: null }];
+    // And where it stands, where that is what changed.
+    const place = change.tabs[at]!.placed ? { aside: to.aside, space: spaceOf(s, to) } : {};
+    return [{ ...tab, ...place, root: to.root, activePaneId: kept, zoomedPaneId: null }];
   });
   for (const touched of change.tabs) {
     const to = touched[side];
-    if (to && !tabs.some((tab) => tab.id === to.id)) {
-      tabs.splice(touched.index, 0, { ...to, zoomedPaneId: null });
-    }
+    if (!to) continue;
+    const at = tabs.findIndex((tab) => tab.id === to.id);
+    if (at < 0) tabs.splice(touched.index, 0, { ...to, space: spaceOf(s, to), zoomedPaneId: null });
+    // Back between the tabs it stood between, and not at the end of its strip.
+    else if (touched.placed && side === "before") tabs.splice(touched.index, 0, ...tabs.splice(at, 1));
   }
   // A tab put back comes to the front, as it did when it was made: one never in front has no
   // terminal drawn for the shells it holds, and closing it then would leave them running.
@@ -273,8 +297,15 @@ function reopened(
   const panes = new Map(old.map((id, i) => [id, leaves(tab)[i] ?? id]));
   if (tab.id !== before!.id) {
     // A whole tab came back as a new one, at the end: its place, colour and group are the old ones.
-    const rest = now.tabs.filter((one) => one.id !== tab.id);
-    rest.splice(index, 0, { ...before!, ...tab });
+    const rest = now.tabs
+      .filter((one) => one.id !== tab.id)
+      // What floated over it or was docked beside it became a tab when it closed, and stands there again.
+      .map((one) => {
+        const aside = change.tabs.find((touched) => touched.placed && touched.after?.id === one.id)?.before?.aside;
+        if (!aside) return one;
+        return { ...one, aside: aside.kind === "float" ? { ...aside, over: tab.id } : aside };
+      });
+    rest.splice(index, 0, { ...before!, ...tab, space: spaceOf(now, before!) });
     store.setState({ tabs: rest });
   }
   const tabs = new Map([[before!.id, tab.id]]);

@@ -251,7 +251,7 @@ describe("the palette sources that read state the workspace already holds", () =
     search(view, "tab");
     const tabRows = paletteRows(view).filter((row) => row.category === "Tab");
     expect(tabRows.map((row) => row.label).sort()).toEqual(
-      [onTheStrip, "Rename tab", "Rename pane", "Group this tab…", "Pin this tab", "Mute this tab's notices", "Close other tabs"].sort(),
+      [onTheStrip, "Rename tab", "Rename pane", "Group this tab…", "Pin this tab", "Mute this tab's notices", "Close other tabs", "Move tab to a new space"].sort(),
     );
 
     // Somewhere else first, because the strip lives on the terminal surface: a tab

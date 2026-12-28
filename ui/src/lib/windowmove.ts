@@ -32,7 +32,7 @@ export interface Leaving {
 export type MoveWhat = { tabId: string } | { paneId: string };
 
 interface Sent {
-  tab: Omit<Tab, "id" | "groupCollapsed" | "tmuxCc">;
+  tab: Omit<Tab, "id" | "groupCollapsed" | "tmuxCc" | "space" | "aside">;
   panes: {
     pane: Pane;
     backendId: string | null;
@@ -209,7 +209,9 @@ function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): Uint8
       clipboard: clipboardRequests.filter((request) => request.paneId === id),
     });
   }
-  const { id: _id, groupCollapsed: _g, tmuxCc: _t, ...kept } = now;
+  // Its space and what it floats over are this window's, whose tab ids can be other tabs' there: a
+  // docked or floating pane arrives as a tab, in the space on screen (#930).
+  const { id: _id, groupCollapsed: _g, tmuxCc: _t, space: _s, aside: _a, ...kept } = now;
   const tab: Sent["tab"] = whole
     ? kept
     : {

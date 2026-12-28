@@ -201,6 +201,16 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⌥⌘T beside ⌥⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
+  // Docked and floating panes, and spaces (#930). ⌥⌘ and ⌃⌘ chords are never sent to a program.
+  // Not ⌥⌘F, which is find and replace in the editor.
+  { id: "pane.float", label: "Float pane, or put back", keys: "mod+option+shift+f", when: "global" },
+  { id: "pane.dock.left", label: "Dock pane left", keys: "", when: "global" },
+  { id: "pane.dock.right", label: "Dock pane right", keys: "", when: "global" },
+  { id: "pane.dock.bottom", label: "Dock pane bottom", keys: "", when: "global" },
+  { id: "pane.focus.beside", label: "Focus floating or docked", keys: "mod+alt+o", when: "global" },
+  { id: "space.new", label: "New space", keys: "mod+ctrl+n", when: "global" },
+  { id: "space.next", label: "Next space", keys: "mod+ctrl+]", when: "global" },
+  { id: "space.prev", label: "Previous space", keys: "mod+ctrl+[", when: "global" },
   // No default chord for either: ⌥⌘T and ⇧⌘N, the two they are nearest to, are taken (#980).
   { id: "pane.window", label: "Move pane to new window", keys: "", when: "global" },
   { id: "tab.window", label: "Move tab to new window", keys: "", when: "global" },
@@ -581,6 +591,14 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.move.down": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
+  "pane.float": { where: "window" },
+  "pane.dock.left": { where: "window" },
+  "pane.dock.right": { where: "window" },
+  "pane.dock.bottom": { where: "window" },
+  "pane.focus.beside": { where: "window" },
+  "space.new": { where: "window" },
+  "space.next": { where: "window" },
+  "space.prev": { where: "window" },
   "pane.window": { where: "window" },
   "tab.window": { where: "window" },
   "tab.new": { where: "window" },

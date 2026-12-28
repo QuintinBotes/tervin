@@ -38,6 +38,23 @@ marked superseded. Each entry below says what a person who used one of them does
 - Settings, Appearance, Sets of settings keeps named copies of your appearance, terminal settings and keys. Switch between them
   there or from the command palette. Change history puts back what a switch changed.
 
+### Spaces, and docked and floating panes
+
+- A space is a whole strip of tabs with a name. ⌃⌘N makes one with a new terminal in it, and ⌃⌘] and ⌃⌘[ go to the
+  next and the one before. Their names stand before the tabs once there are two; until then nothing is drawn, and a
+  new tab is always a new terminal in the space you are in. Drop a tab or a pane on a name to move it there, or
+  use the command palette. A space ends with its last tab.
+- A name says how many panes in that space wait on you, and ⌥⌘U goes to the next one wherever it is.
+- ⌥⇧⌘F floats a pane over its tab, and puts it back. Drag its bar to move it and its corner to resize it.
+- Dock pane at the left, right or bottom keeps one beside every tab of its space. Drag a pane's header to the outer
+  edge of the terminal, or use the command palette. ⌥⌘O goes between the tab and what floats or is docked.
+- None of it restarts a shell. ⌘Z undoes a float, a dock and a move, and a restart brings the arrangement back.
+- A floating pane that covers the pane you type in steps out of sight until you go back to it with ⌥⌘O.
+- Closing a tab leaves its floating pane open, as a tab. tmux's own panes cannot float or dock.
+- Moved to another window, a floating or docked pane arrives as a tab, and any tab in the space on screen there. A
+  saved layout opens in the space you are in, with its panes floating and docked as they were.
+- Tools using `tervin ctl` cannot make a space, move a pane to one or change the one you are looking at.
+
 ### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
 
 - Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an

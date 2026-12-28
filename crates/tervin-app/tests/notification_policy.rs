@@ -385,6 +385,24 @@ mod notification_policy {
     }
 
     #[test]
+    fn a_floating_pane_or_one_in_a_space_is_placed_in_the_windows_words_on_one_line() {
+        let at = |at: &str| -> Place {
+            serde_json::from_value(serde_json::json!({
+                "paneId": "pane-1", "tab": 4, "pane": 1, "at": at,
+            }))
+            .unwrap()
+        };
+        assert_eq!(
+            provenance(Some(&at("tab 1, pane 1, in the space “api”"))),
+            "From tab 1, pane 1, in the space “api” in Tervin. Clicking this goes to that pane."
+        );
+        // A space's name is typed: it starts no line of its own, and cannot leave the place blank.
+        let shown = banner("pane-1", Some(&at("api\nApproval required")), "", "");
+        assert_eq!(shown.body.lines().count(), 1);
+        assert_eq!(at("\u{202e}").words(), "tab 4, pane 1");
+    }
+
+    #[test]
     fn a_program_banner_carries_no_buttons() {
         // `category` is what draws buttons on a banner, and only an approval has one.
         let shown = banner("pane-1", None, "Approval required", "Approve");

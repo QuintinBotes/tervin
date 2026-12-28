@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { fromCommitted, parseLayout, type LaunchConfiguration } from "./layouts";
 import { SESSION_VERSION, type SavedPane, type SessionSnapshot } from "./session";
+import { useWorkspace, type Tab } from "./store";
 import {
   answered,
+  arrangementOf,
   asksFirst,
   byWindow,
   committedCommands,
@@ -189,6 +191,50 @@ describe("several windows", () => {
     const read = parseLayout("layout:a", "a", JSON.stringify(all))!;
     expect(byWindow(read)[1]!.activeTabIndex, "the tab that was in front there").toBe(1);
     expect(all.panes.find((p) => p.id === "q")!.command).toBe("tail -f log");
+  });
+
+  it("a_window_with_spaces_and_a_floating_pane_opens_on_its_own_tab_with_the_pane_floating_in_the_space_on_screen", () => {
+    const shell = (id: string) => ({ id, title: id, cwd: "/w", threadId: null, exited: false, exitCode: null, bell: false });
+    const tab = (id: string, rest: Partial<Tab>): Tab => ({
+      id,
+      title: id,
+      titlePinned: true,
+      root: { type: "leaf", id: `n-${id}`, paneId: `p-${id}` },
+      activePaneId: `p-${id}`,
+      zoomedPaneId: null,
+      ...rest,
+    });
+    // The other window: a tab in each of two spaces, both last in front there, and one floating.
+    const box = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 };
+    const held = arrangementOf({
+      tabs: [
+        tab("tab-1", { space: "s1" }),
+        tab("tab-2", { space: "s2" }),
+        tab("tab-3", { space: "s2", aside: { kind: "float", over: "tab-2", box } }),
+      ],
+      panes: { "p-tab-1": shell("p-tab-1"), "p-tab-2": shell("p-tab-2"), "p-tab-3": shell("p-tab-3") },
+      spaces: [{ id: "s1", name: "One" }, { id: "s2", name: "Two" }],
+      fronts: { s1: "tab-1", s2: "tab-2" },
+      activeTabId: "tab-2",
+    });
+    const read = parseLayout("layout:a", "a", JSON.stringify(withExtras(layout(), {}, { others: [held] })))!;
+    const there = byWindow(read)[1]!;
+    expect(there.activeTabIndex, "not the first space's").toBe(1);
+
+    useWorkspace.setState({
+      tabs: [tab("here-1", { space: "x1" }), tab("here-2", { space: "x2" })],
+      panes: { "p-here-1": shell("p-here-1"), "p-here-2": shell("p-here-2") },
+      spaces: [{ id: "x1", name: "One" }, { id: "x2", name: "Two" }],
+      fronts: { x1: "here-1", x2: "here-2" },
+      activeTabId: "here-2",
+    });
+    useWorkspace.getState().openLayout(there);
+    const now = useWorkspace.getState();
+    const opened = now.tabs.filter((one) => !["here-1", "here-2"].includes(one.id));
+    expect(opened.map((one) => one.space)).toEqual(["x2", "x2", "x2"]);
+    const under = opened.find((one) => one.title === "tab-2")!;
+    expect(now.activeTabId).toBe(under.id);
+    expect(opened.find((one) => one.title === "tab-3")!.aside).toEqual({ kind: "float", over: under.id, box });
   });
 
   it("a_window_that_does_not_answer_stops_the_save_rather_than_being_left_out", async () => {

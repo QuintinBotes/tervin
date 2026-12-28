@@ -5089,6 +5089,7 @@ impl Workspace {
                 pane_id: id.as_str().to_string(),
                 tab: 1,
                 pane: n as u32 + 1,
+                at: None,
                 ssh_profile: None,
                 muted: false,
             })

@@ -33,6 +33,8 @@
 
 import { shellQuote } from "./filedrop";
 import { deserialise, listPanes, serialise, type PaneNode } from "./panes";
+import { placeFrom, savedPlaces, savedSpaces, spacesFrom, type Aside, type Space } from "./spaces";
+import type { Tab } from "./store";
 
 /** The current snapshot format. Bumped when a change would misread an old file. */
 export const SESSION_VERSION = 1;
@@ -252,6 +254,10 @@ function agentSessionOf(runtimeId: unknown, sessionId: unknown): AgentSession | 
   return agentToken(runtimeId) && agentToken(sessionId) ? { runtimeId, sessionId } : null;
 }
 
+/** A docked or floating tab's place as saved: `over` names the `id` of another saved tab (#930). */
+export type SavedAside = Aside;
+export type SavedSpace = Space;
+
 export interface SavedTab {
   title: string;
   /**
@@ -280,6 +286,13 @@ export interface SavedTab {
   groupCollapsed?: true;
   /** The tab was pinned to the front of the strip (#975). Written only when set. */
   pinned?: true;
+  /** The space it is in, and where it stands outside the strip (#930). Written only when set. */
+  space?: string;
+  aside?: SavedAside;
+  /** Its own id, written only where something floats over it. */
+  id?: string;
+  /** The tab last in front in its space. Not `front`, which is a layout's and about a window. */
+  spaceFront?: true;
   /** macOS gets no notice from the tab (#1011). Written only when set. */
   muted?: true;
   /**
@@ -307,6 +320,8 @@ export interface SessionSnapshot {
   tabs: SavedTab[];
   panes: SavedPane[];
   activeTabIndex: number;
+  /** The spaces its tabs are in, in order (#930). Absent where there are none. */
+  spaces?: SavedSpace[];
 }
 
 /** The subset of workspace state a snapshot is built from. */
@@ -325,7 +340,11 @@ export interface SnapshotSource {
     muted?: boolean;
     /** Present on a tab drawn from a tmux window, whose name it has unless one was typed. */
     tmuxCc?: { connectionId: string; window: string };
+    space?: string;
+    aside?: Aside;
   }>;
+  spaces?: Space[];
+  fronts?: Record<string, string>;
   activeTabId: string | null;
   panes: Record<
     string,
@@ -362,6 +381,7 @@ export interface SnapshotSource {
 export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSnapshot {
   const tabs: SavedTab[] = [];
   const kept = new Set<string>();
+  const keptTabs: Tab[] = [];
   let activeTabIndex = 0;
 
   for (const tab of state.tabs) {
@@ -389,6 +409,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     if (!pruned) continue;
 
     ids.forEach((id) => kept.add(id));
+    keptTabs.push(tab as Tab);
     tabs.push({
       // A tmux window's name is another machine's text, or another program's, and is not kept.
       title: tab.tmuxCc && !tab.titlePinned ? state.panes[ids[0]!]!.title : tab.title,
@@ -410,9 +431,12 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     });
   }
 
+  savedPlaces(state, keptTabs).forEach((place, at) => Object.assign(tabs[at]!, place));
+
   return {
     version: SESSION_VERSION,
     savedAt,
+    ...savedSpaces(state, keptTabs),
     tabs,
     panes: [...kept].flatMap((id) => {
       const pane = state.panes[id];
@@ -554,6 +578,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
           ? { zoomedPaneId: t.zoomedPaneId }
           : {}),
+        ...placeFrom(t),
       });
     }
   }
@@ -563,6 +588,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
   return {
     version: obj.version,
     savedAt: typeof obj.savedAt === "string" ? obj.savedAt : "",
+    ...spacesFrom(obj.spaces),
     tabs,
     panes,
     activeTabIndex:
@@ -600,7 +626,7 @@ export interface RestoredPane extends SavedPane {
   offerHeld?: boolean;
 }
 
-export interface RestoredTab {
+export interface RestoredTab extends Pick<SavedTab, "space" | "aside" | "id" | "spaceFront"> {
   title: string;
   titlePinned: boolean;
   root: PaneNode;
@@ -793,6 +819,10 @@ export function planRestore(
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true as const } : {}),
       ...(tab.pinned ? { pinned: true as const } : {}),
+      ...(tab.space ? { space: tab.space } : {}),
+      ...(tab.aside ? { aside: tab.aside } : {}),
+      ...(tab.id ? { id: tab.id } : {}),
+      ...(tab.spaceFront ? { spaceFront: true as const } : {}),
       ...(tab.muted ? { muted: true as const } : {}),
       paneIds: idsInTab,
     });

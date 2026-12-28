@@ -312,6 +312,9 @@ function pendingRequest(): api.ApprovalRequest {
  * losing its chord is a failure here rather than one fewer press.
  */
 const NO_DEFAULT_CHORD = [
+  "pane.dock.bottom",
+  "pane.dock.left",
+  "pane.dock.right",
   "pane.new",
   "pane.swap",
   "pane.window",
@@ -417,11 +420,15 @@ describe("which bindings actually do something", () => {
       ["pane.new", "8"],
       ["pane.swap", "9"],
     ];
-    // And the five a terminal answers, each of which says what came of it.
+    // And those a terminal answers, each of which says what came of it.
     const inTerminal: [string, string, string][] = [
       ["terminal.copyJoined", "u", t("pane.copy.joined.none")],
       ["terminal.mouse", "o", t("pane.mouse.kept")],
       ["terminal.showCovered", "l", t("cover.none")],
+      // Docking the only pane there is (#930).
+      ["pane.dock.bottom", ";", t("aside.onlyTab")],
+      ["pane.dock.left", "i", t("aside.onlyTab")],
+      ["pane.dock.right", "'", t("aside.onlyTab")],
       ["pane.window", "m", t("windowMove.starting")],
       ["tab.window", "x", t("windowMove.starting")],
     ];
@@ -1033,7 +1040,7 @@ describe("the bar that names the bindings in force", () => {
     // tab row in the table, which since spec 051's directional rows is near thirty of
     // them. At the 1400px this file otherwise runs at the bar stops long before it, and
     // every absence asserted below would hold because the row ran out of room.
-    setWindowWidth(5600);
+    setWindowWidth(6800);
     withHintBar();
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();

@@ -160,6 +160,8 @@ export function resetWorkspace(): void {
     tabs: [],
     panes: {},
     activeTabId: null,
+    spaces: [],
+    fronts: {},
     pendingClose: null,
     blocks: [],
     // The diagnostics dock's cache. Left behind by one test it would draw rows in the

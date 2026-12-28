@@ -37,6 +37,8 @@ import {
 } from "../lib/panes";
 import { beginAxisDrag } from "../lib/drag";
 import { beginPointerDrag } from "../lib/reorder";
+import { putBack } from "../lib/asides";
+import { asideTargetAt, floatTargetAt, type AsideTarget, type Zone } from "./asidedrag";
 import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
 import { programStatusWords, t } from "../lib/strings";
 import { TerminalPane, dropOutside } from "./TerminalPane";
@@ -332,12 +334,14 @@ function PaneLeaf({
  * is the defect: see `setDividerPosition` in `../lib/panes`, which explains what the
  * accumulated form did when a drag reached a clamp.
  */
-function Divider({
+export function Divider({
   direction,
   onMove,
   onNudge,
+  onEven = () => useWorkspace.getState().equalizeTab(),
 }: {
   direction: SplitDirection;
+  onEven?: () => void;
   onMove: (position: number) => void;
   onNudge: (delta: number) => void;
 }) {
@@ -396,7 +400,7 @@ function Divider({
       )}
       onPointerDown={onPointerDown}
       // The tab's every split, as ⌃⌘= does: one gesture and its chord, one result.
-      onDoubleClick={() => useWorkspace.getState().equalizeTab()}
+      onDoubleClick={onEven}
       role="separator"
       aria-orientation={direction === "row" ? "vertical" : "horizontal"}
       aria-label="Resize panes"
@@ -430,7 +434,9 @@ function Divider({
 export const DROP_EDGE = 0.25;
 
 /** Where a carried pane would land, and the box the zone is drawn over. */
-type PaneDropTarget = { box: DOMRect } & ({ paneId: string; edge: DropEdge } | { tabId: string });
+type PaneDropTarget =
+  | ({ box: DOMRect } & ({ paneId: string; edge: DropEdge } | { tabId: string }))
+  | AsideTarget;
 
 /** Half-open, as `itemUnderPointer` is, so two boxes sharing an edge cannot both claim it. */
 function inside(box: DOMRect, x: number, y: number): boolean {
@@ -459,7 +465,12 @@ function edgeAt(box: DOMRect, x: number, y: number): DropEdge {
  * tab nobody is looking at, or behind a zoom, is `display: none` and measures zero, so it
  * never contains the pointer. The carried pane and its own tab are where it already is.
  */
-function dropTargetAt(paneId: string, x: number, y: number): PaneDropTarget | null {
+function dropTargetAt(
+  paneId: string,
+  x: number,
+  y: number,
+  whole: boolean,
+): PaneDropTarget | null {
   const home = useWorkspace
     .getState()
     .tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
@@ -469,7 +480,7 @@ function dropTargetAt(paneId: string, x: number, y: number): PaneDropTarget | nu
     const tabId = el.getAttribute("data-tab")!;
     return tabId === home?.id ? null : { tabId, box };
   }
-  const panes = home?.root ? listPanes(home.root) : [];
+  const panes = home?.root && !whole ? listPanes(home.root) : [];
   for (const el of document.querySelectorAll("[data-pane]")) {
     const id = el.getAttribute("data-pane")!;
     if (!panes.includes(id)) continue;
@@ -481,9 +492,10 @@ function dropTargetAt(paneId: string, x: number, y: number): PaneDropTarget | nu
 }
 
 /** The zone's own rectangle: the band on that edge, the centre half, or the tab. */
-function zoneBox({ box: b, ...target }: PaneDropTarget) {
+function zoneBox(target: PaneDropTarget): Zone {
   const d = DROP_EDGE;
-  if (!("edge" in target)) return { left: b.left, top: b.top, width: b.width, height: b.height };
+  if (!("edge" in target)) return target.box;
+  const b = target.box;
   switch (target.edge) {
     case "left":
       return { left: b.left, top: b.top, width: b.width * d, height: b.height };
@@ -515,11 +527,14 @@ let liveDrag: (() => void) | null = null;
  * (FR-014): the store changes once, on the drop. A 2px `--primary` border over the target,
  * no glow and no ghost. Fixed to the viewport, so one element can stand over a pane or a
  * tab in the strip; nothing above the panes has a transform to move it off.
+ *
+ * `whole` is the bar on a docked or floating pane, which carries all that stands there (#930).
  */
 export function beginPaneDrag(
   paneId: string,
   press: { clientX: number; clientY: number; pointerId: number },
   handle: Element,
+  whole = false,
 ): void {
   liveDrag?.();
   let zone: HTMLDivElement | null = null;
@@ -534,9 +549,14 @@ export function beginPaneDrag(
   liveDrag = beginPointerDrag<PaneDropTarget>({
     origin: press,
     handle,
-    locate: (x, y) => dropTargetAt(paneId, x, y),
+    locate: (x, y, event) =>
+      asideTargetAt(paneId, press, x, y, event.altKey, whole) ??
+      dropTargetAt(paneId, x, y, whole) ??
+      floatTargetAt(paneId, press, x, y, whole),
     same: (a, b) =>
-      "edge" in a && "edge" in b
+      "drop" in a && "drop" in b
+        ? a.key === b.key
+        : "edge" in a && "edge" in b
         ? a.paneId === b.paneId && a.edge === b.edge
         : "tabId" in a && "tabId" in b && a.tabId === b.tabId,
     onStart: () => {
@@ -553,7 +573,7 @@ export function beginPaneDrag(
       if (!zone) return;
       zone.hidden = target === null;
       if (!target) return;
-      zone.dataset.zone = "edge" in target ? target.edge : "tab";
+      zone.dataset.zone = "drop" in target ? target.zone : "edge" in target ? target.edge : "tab";
       const { left, top, width, height } = zoneBox(target);
       Object.assign(zone.style, {
         left: `${left}px`,
@@ -565,10 +585,15 @@ export function beginPaneDrag(
     onDrop: (target) => {
       end();
       const store = useWorkspace.getState();
-      if ("edge" in target) store.dropPane(paneId, target.paneId, target.edge);
+      if ("drop" in target) target.drop();
+      else if ("edge" in target) store.dropPane(paneId, target.paneId, target.edge);
+      else if (whole) putBack(useWorkspace, paneId, target.tabId);
       else store.movePaneToTab(paneId, target.tabId);
     },
     onCancel: end,
-    onOutside: () => void dropOutside([{ paneId }]),
+    onOutside: () => {
+      const all = useWorkspace.getState().tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId));
+      void dropOutside([whole && all ? { tabId: all.id } : { paneId }]);
+    },
   });
 }

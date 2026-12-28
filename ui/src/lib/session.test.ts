@@ -96,6 +96,14 @@ describe("buildSnapshot", () => {
     expect(listPanes(JSON.parse(work.tree))).toEqual(["p1"]);
   });
 
+  it("the_tab_in_front_is_counted_without_a_tab_that_is_left_out", () => {
+    const state = twoTabs();
+    state.tabs.unshift({ id: "t0", title: "tmux", titlePinned: false, root: leaf("p0"), activePaneId: "p0" });
+    state.panes.p0 = pane("p0", { tmuxCc: { connectionId: "c1" } });
+    state.activeTabId = "t1";
+    expect(buildSnapshot(state, WHEN).activeTabIndex).toBe(0);
+  });
+
   it("keeps a pane an agent was seen in, and names the session it saw", () => {
     // Spec 055, G2. `threadId` is written only by `observeThread`, for a pane somebody
     // typed `claude` into themselves, and nothing clears it when the agent exits. Leaving

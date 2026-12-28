@@ -2047,7 +2047,10 @@ impl AppState {
         let mut kept = crate::kept::list(&socket)?;
         for terminal in &mut kept {
             let id = PaneId::from_external(terminal.pane_id.clone());
-            terminal.tab = self.pane_place(&id).map(|place| place.tab);
+            if let Some(place) = self.pane_place(&id) {
+                terminal.tab = Some(place.tab);
+                terminal.at = place.at.is_some().then(|| place.words());
+            }
         }
         kept.sort_by_key(|terminal| terminal.tab.unwrap_or(u32::MAX));
         Ok(kept)

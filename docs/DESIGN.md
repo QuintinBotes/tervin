@@ -316,6 +316,8 @@ the window's only navigation, from `ui/src/shell/Sidebar.tsx`.
   pane as well as in a split, because the folder and the branch moved into it from the top bar.
   What sidecars and extensions put on a pane shares it with the folder and the branch and gives way
   with them: two are drawn, a name is cut at 16 characters, and a claim is cut before the name.
+- A docked or floating pane has a bar **28** tall over it, `design/tervin/AsideBar.tsx`. A floating one is the one
+  thing in the well drawn over a terminal: a border, the radius and a plain shadow, never a blur (#930).
 - A surface other than the Terminal opens with a page header **56** tall, `PageHeader.tsx`.
 - The pinned Agents panel beside the Terminal is **340** wide, the `w-85` class in
   `design/tervin/Agents.tsx`, as the brief's Wide screen draws it. It is drawn only while the well

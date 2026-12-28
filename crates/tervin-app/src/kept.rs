@@ -120,6 +120,8 @@ pub struct Kept {
     pub cwd: Option<String>,
     /// The tab it is shown in, where this Tervin shows it.
     pub tab: Option<u32>,
+    /// Where it is in words, for a pane the tab's number does not place (#930).
+    pub at: Option<String>,
     /// Whether this Tervin could show it: false for one a supervisor of another version holds.
     pub showable: bool,
 }
@@ -133,6 +135,7 @@ impl Kept {
             program: doing.program.map(|name| clean_to(&name, 40)),
             cwd: doing.cwd.map(|path| clean_to(&path, 200)),
             tab: None,
+            at: None,
             showable,
         }
     }

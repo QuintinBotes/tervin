@@ -1733,6 +1733,8 @@ export interface PanePlace {
   paneId: string;
   tab: number;
   pane: number;
+  /** Where it is in words, for a pane `tab` and `pane` do not place: floating, docked, in a space. */
+  at?: string;
   sshProfile?: string;
   /** The person muted this pane's tab (#1011). */
   muted?: boolean;
@@ -5305,6 +5307,8 @@ export interface KeptTerminal {
   cwd: string | null;
   /** The tab this window shows it in, counted from 1. */
   tab: number | null;
+  /** Where it is in words, for a pane the number does not place: floating, docked, in a space. */
+  at?: string | null;
   /** False where the process that holds it speaks another version. */
   showable: boolean;
 }
