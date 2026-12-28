@@ -2223,6 +2223,42 @@ fn a_tool_a_trigger_and_a_step_each_put_no_line_in_a_tmux_pane_and_say_so() {
     server(&["kill-server"]);
 }
 
+/// Dictated words (#1037), through the body of `dictation_type`. No speech and no microphone here.
+#[test]
+fn dictated_words_wait_at_a_prompt_and_reach_no_program() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let typed = |pane: &PaneId, text: &str| {
+        tervin_app::dictation::type_at_prompt(&ws.state, pane, text).map_err(|e| e.message)
+    };
+
+    // Run, it would print DICTATED-OK; typed, the echo shows the quoted source.
+    let (pane, output) = ws.open_shell();
+    typed(&pane, "printf 'DICTATED%s' -OK").unwrap();
+    wait_for_output(&output, "printf 'DICTATED%s' -OK");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!output.lock().unwrap().contains("DICTATED-OK"));
+
+    for text in ["ls\r", "ls\n", "\u{3}", "\u{1b}[A"] {
+        assert!(typed(&pane, text)
+            .unwrap_err()
+            .contains("control character"));
+    }
+
+    // A pane that marked no prompt is running something, or is a shell Tervin cannot read.
+    let (silent, output) = ws.open_silent_shell();
+    assert!(typed(&silent, "SPOKEN")
+        .unwrap_err()
+        .contains("not at a prompt"));
+    // One that hides what it reads is refused though its prompt was marked.
+    let (secret, hidden) = ws.open_shell();
+    ws.state.set_secure_input(&secret, true);
+    assert!(typed(&secret, "SPOKEN").unwrap_err().contains("password"));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!output.lock().unwrap().contains("SPOKEN"));
+    assert!(!hidden.lock().unwrap().contains("SPOKEN"));
+}
+
 #[test]
 fn tervin_ctl_send_text_fills_without_running_and_submit_routes_through_the_gate() {
     let _lock = one_at_a_time();

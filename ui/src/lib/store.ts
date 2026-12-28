@@ -1338,6 +1338,13 @@ export interface Appearance {
    * default: it changes nothing a program printed and nothing that is recorded.
    */
   hideSecrets: boolean;
+  /**
+   * Offer dictation (#1037); see `lib/dictation`. Off by default, and `settings.toml` cannot turn it
+   * on: it is what lets a press open the microphone.
+   */
+  dictation: boolean;
+  /** The language it listens for, as `nl-NL`; empty is the Mac's own. */
+  dictationLanguage: string;
   /** The person's own patterns, each a regular expression, beside the shapes Tervin knows. */
   hideSecretPatterns: string[];
   /**
@@ -1803,6 +1810,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   commandColours: false,
   hideSecrets: false,
   hideSecretPatterns: [],
+  dictation: false,
+  dictationLanguage: "",
   shellSuggestions: false,
   completions: "key",
   suggestionAcceptKey: "right",
@@ -1910,6 +1919,8 @@ export function appearanceFromStored(stored: unknown): Appearance {
       ...(rest as Partial<Appearance>),
       terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
       tabCycle: rest.tabCycle === "position" ? "position" : "recent",
+      dictation: rest.dictation === true,
+      dictationLanguage: typeof rest.dictationLanguage === "string" ? rest.dictationLanguage : "",
       hideSecretPatterns: Array.isArray(rest.hideSecretPatterns)
         ? rest.hideSecretPatterns.filter((p): p is string => typeof p === "string")
         : [],

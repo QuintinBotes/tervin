@@ -4819,6 +4819,19 @@ other is played after macOS took the notice, when its settings let Tervin make a
 silence it, and Settings says so. A file of the person's own is copied into the data directory. Where a sound cannot be
 played, the Mac's alert sound is, and the window says why.
 
+**`dictation.rs` holds the one microphone, and the window decides only where the words go** (#1037). A session
+is a press: a window, a name the window made, and the pane it is for. A thread looks at it ten times a second and ends it at two
+minutes, at a password question in that pane, or when the pane ends, and `left` ends it with its window or its page; at the last
+three the words stay in the host. A password question ends it from `set_secure_input` too, because a short one fits between two looks.
+`dictation_start` asks macOS and opens nothing; the window puts its mark up and then calls `dictation_open`. The recogniser is a trait with one implementation, `dictation_mac.rs`, which declares the few classes of
+Speech and AVFAudio by hand and loads both frameworks at the first use. It refuses a process macOS would not ask about by Tervin's name,
+which is `pnpm app` and every test, and a language that `supportsOnDeviceRecognition` is false for. What may throw is Objective-C, `dictation_ears.m`, because the shipped build aborts on a panic and
+`objc2` cannot catch there. macOS's own Dictation was the
+smaller way and was not taken: an application cannot read whether its microphone is on, close it, or learn where the sound goes.
+In the window `lib/dictation.ts` puts the words down once, at the end: in the draft, or through `writeAtPrompt`,
+whose command `dictation_type` looks with `pane_order` held whether the shell is reading a line. That is what the shell last reported and not what it is doing:
+a program started in the instant before is not seen.
+
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest
 program notification in `AppState::program_notices`, cleaned by `program::clean`, before

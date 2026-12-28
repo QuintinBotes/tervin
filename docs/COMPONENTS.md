@@ -231,6 +231,8 @@ decorations. `app.css` is the page's element rules.
 - **`Announcements.tsx`** is what the window says aloud and does not draw: a command that ended in
   a pane the person is not looking at. The other live region, an agent waiting, is the waiting
   slot's.
+- **`DictationMark.tsx`** says the microphone is on (#1037), at the top of the window over every surface and sheet, with the
+  words heard so far, Stop and Discard. No switch hides it.
 - **`ToastHost.tsx`** is everything Tervin says without being asked, as a stack at the foot of the
   window that floats over the surface rather than taking its height.
 

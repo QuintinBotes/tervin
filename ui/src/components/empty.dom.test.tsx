@@ -1327,6 +1327,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/terminal/SpaceNames.tsx": {
     sites: false, because: "The names of the spaces, and nothing at all while there are fewer than two.",
   },
+  "surfaces/terminal/DictateButton.tsx": { sites: false, because: "One button, absent while dictation is switched off." },
   "surfaces/terminal/MutedMark.tsx": { sites: false, because: "One word on a tab, absent where nothing is muted." },
   "surfaces/terminal/Readouts.tsx": {
     sites: false, because: "A line of readouts and three controls, each absent when it has nothing to report.",
@@ -1558,6 +1559,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/ghostty.tsx": {
     sites: false,
     because: "With no config found it says so in one sentence of its own; a list with no rows is not drawn.",
+  },
+  "surfaces/settings/dictation.tsx": {
+    sites: false,
+    because: "A switch and a choice that always holds this Mac's own language; languages left out are counted in a sentence.",
   },
   "surfaces/settings/hidesecrets.tsx": { sites: false, because: "A switch and a text field; with no pattern the field is empty." },
   "surfaces/settings/hostdisconnect.tsx": {
