@@ -31,6 +31,11 @@ describe("which language", () => {
     expect(languageFor("toString", "en-US")).toBe("en");
   });
 
+  it("reads_a_norwegian_mac_as_bokmal_and_leaves_nynorsk_english", () => {
+    for (const mac of ["nb", "nb-NO", "no", "no-NO"]) expect(languageFor("system", mac)).toBe("nb");
+    for (const mac of ["nn", "nn-NO"]) expect(languageFor("system", mac)).toBe("en");
+  });
+
   it("follows_a_chinese_mac_by_its_script_and_takes_a_chosen_tag_whole", () => {
     for (const mac of ["zh", "zh-CN", "zh-SG", "zh-Hans", "zh-Hans-HK"]) expect(languageFor("system", mac)).toBe("zh-Hans");
     for (const mac of ["zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-CN"]) expect(languageFor("system", mac)).toBe("en");

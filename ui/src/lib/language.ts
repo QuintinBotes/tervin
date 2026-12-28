@@ -28,6 +28,7 @@ export const LANGUAGES = {
   de: { name: "Deutsch", load: () => import("./languages/de") },
   es: { name: "Español", load: () => import("./languages/es") },
   fr: { name: "Français", load: () => import("./languages/fr") },
+  nb: { name: "Norsk bokmål", load: () => import("./languages/nb") },
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
   "zh-Hans": { name: "简体中文", load: () => import("./languages/zh-Hans") },
 } satisfies Record<string, { name: string; load: () => Promise<LanguageFile> }>;
@@ -49,6 +50,8 @@ export function languageFor(choice: string, mac: string = macLanguage()): "en" |
     wanted = mac.toLowerCase().split("-")[0]!;
     // Chinese is two scripts: a bare `zh`, `Hans`, China and Singapore read the simplified one.
     if (wanted === "zh" && /^zh(-(hans(-.*)?|cn|sg))?$/i.test(mac)) wanted = "zh-Hans";
+    // macOS also reports Bokmål as `no`; Nynorsk (`nn`) has no file and stays English.
+    if (wanted === "no") wanted = "nb";
   }
   return has(wanted) ? wanted : "en";
 }
