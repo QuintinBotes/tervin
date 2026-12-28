@@ -4191,6 +4191,227 @@ export const LINES: LanguageFile["LINES"] = {
   "commandField.history": "Poslano, kot je napisano: {what} tukaj ne ponovi prejšnjega ukaza.",
   "commandField.unknown":
     "Tervin ne more povedati, ali se je to izvedlo. Preden ga pošljete znova, poglejte zgoraj.",
+  "commandField.refused.held":
+    "To besedilo vsebuje kontrolni znak ({held}), ki ga lupina bere kot tipko. Nič ni bilo vneseno.",
+  "commandField.refused.control":
+    "To vsebuje kontrolni znak, ki ga lupina bere kot tipko. Nič se ni izvedlo.",
+  "commandField.refused.lines":
+    "bash vsako vrstico izvede kot svoj ukaz, zato tja več kot ena vrstica ni poslana. Nič se ni izvedlo.",
+  "commandField.refused.lineBreaks":
+    "Ta terminal prelomov vrstic ne bi prenesel, kot ste jih napisali. Nič se ni izvedlo.",
+  "commandField.refused.tooLong":
+    "zsh se lahko ob tako dolgem ukazu sesuje. Skrajšajte ga ali dajte v skript. Nič se ni izvedlo.",
+  "commandField.refused.notNow": "Vaša lupina ni več pri praznem pozivu. Nič se ni izvedlo.",
+  "commandField.refused.notEmptied":
+    "Vaša lupina ni odgovorila, da je njena vrstica prazna. Morda je odprto iskanje ali drug način njene vrstice. Nič se ni izvedlo.",
+  "commandField.refused.changed":
+    "Vaša lupina ni vzela natanko te vrstice: nekaj vašega jo je spremenilo ali pa ni prispela cela. Preden jo pošljete znova, poglejte zgoraj.",
+  "commandField.refused.shellLines":
+    "Vrstica vaše lupine sprejme eno vrstico brez tabulatorjev, ker je prelom vrstice tam Return. Nič ni bilo premaknjeno.",
+  "commandField.refused.shell": "Vaša lupina ni pri pozivu, ki bi to lahko sprejel. Nič ni bilo premaknjeno.",
+  "commandField.never.tmux":
+    "V tem podoknu ni besedilnega polja: Tervin ne more povedati, na katerem računalniku je podokno tmux.",
+  "commandField.never.elsewhere": "V tem podoknu ni besedilnega polja: namenjeno je lupini na tem Macu.",
+  "commandField.never.otherShell":
+    "V tem podoknu ni besedilnega polja: potrebuje zsh ali bash na tem Macu z integracijo Tervina z lupino.",
+  "commandField.never.keyTaken":
+    "V tem podoknu ni besedilnega polja: na mestu vezave, s katero Tervin preda vrstico, je druga, ali pa je urejanje vrstice izklopljeno.",
+  "settings.fileAutosave.hint":
+    "V plošči za datoteke, sekundo po tem, ko nehate tipkati, in le, ko je datoteka na zaslonu. Datoteka, ki se je spremenila na disku ali je ni mogoče zapisati, se nikoli ne shrani sama.",
+  "settings.formatOnSave.hint":
+    "V plošči za datoteke, z jezikovnim strežnikom, ki ste ga vklopili za projekt, pred vsakim shranjevanjem. Na voljo ima šest sekund. Brez odgovora se datoteka shrani, kot je, in plošča to pove.",
+  "settings.scrollOnInput.hint":
+    "Pritisk tipke vrne pogled na živi konec; izpis nikoli ne potegne pogleda s sabo.",
+  "settings.translucency.refused":
+    "Zavrnjeno, ne manjkajoče: potrebuje stikalo ob prevajanju, ki ga ta različica nima.",
+  "settings.translucency.why":
+    "Oboje potrebuje prosojno okno, kar je v macOS zasebni API, ki ga Tauri vključi v celotno gradnjo prek macOSPrivateApi. Nadomestek, zbledel terminal znotraj neprosojnega okna, bi pokazal Tervinovo ozadje, ne namizja.",
+  "settings.terminalFont.hint":
+    "Glifi powerlevel10k in starship potrebujejo Nerd Font; brez njega pozivi pokažejo kvadratke.",
+  "settings.disclosure.hint": "Nobena raven ne odstrani varnostne potrditve in ne spremeni, kaj sme agent.",
+  "settings.chrome.hint":
+    "Ista postavitev in pisava na drugem naboru barv. Globina ostane temna pri obeh, zato se barve programa ne premaknejo.",
+  "settings.chrome.systemDeciding": "sistem izbira",
+  "triggers.project.hint":
+    "V commitu repozitorija v .tervin/triggers.toml in prebrani od tam. Tervin v .tervin/ ne piše, zato so navedeni tukaj in spremenjeni tam. Z izpisom tega projekta se že ujemajo, ker ujemanje ne izvede ničesar; na odgovor o tej mapi čakata ukaz, ki ga sprožilec izvede, in Thread, ki ga začne.",
+  "triggers.editing.hint": "Nič tukaj ne velja, dokler nabor ni shranjen.",
+  "triggers.own.hint":
+    "Regularni izraz nad izpisom vsakega odprtega podokna, ujemanje po eni vrstici. Ujemanje samo ne izvede in ne pošlje ničesar: kaj naredi zadetek, izberete spodaj za vsak sprožilec.",
+  "connections.layouts.hint":
+    "Poimenovane razporeditve podoken, ki jih lahko znova odprete. Shranjen ukaz je ponujen in Return je vaš, razen če vas razporeditev kaj vpraša: takrat vidite vsak ukaz in Odpri jih izvede.",
+  "connections.wsl.hint": "Distribucije Windows Subsystem for Linux.",
+  "connections.multiplexers.hint": "Obstoječe seje. Priklop uporabi sejo, namesto da začne novo.",
+  "connections.shells.hint":
+    "Vaše nameščene lupine. Tervin jih zažene kot prijavne lupine, zato vaš poziv, vzdevki in vtičniki ostanejo nedotaknjeni.",
+  "connections.saved.hint":
+    "Vaša imena za povezave, ki jih uporabljate. Ime je Tervinovo: ~/.ssh/config ne spremeni in nič skrivnega se ne shrani.",
+  "palette.text.hint": "Skozi kaj se bere globina, ko program ne imenuje nobene barve.",
+  "palette.ansi.hint":
+    "Programi izberejo mesto, ne barve, zato teh šestnajst določa, kako so videti ls, git in ogrodje za poziv.",
+  "plan.revision": "predlagano {at}",
+  "plan.proposedBy.fallback": "Agent",
+  "plan.save": "Shrani v datoteko",
+  "plan.save.busy": "Shranjujem…",
+  "plan.save.why": "To zapiše nazaj v {path} in zamenja, kar je napisal agent",
+  "plan.save.unchanged": "Nič še ni bilo spremenjeno",
+  "plan.save.done": "Načrt je shranjen v {path}.",
+  "plan.save.matches": "Datoteka se ujema s tem načrtom.",
+  "plan.save.notYet": "Tega načrta še ni v datoteki.",
+  "plan.rendered": "Preberi izrisanega",
+  "plan.rendered.why": "Preberite ga oblikovanega v Tervinovem pogledu markdown",
+  "plan.pane": "Podokno, v katerem teče",
+  "plan.pane.why":
+    "Pokaže podokno, v katerem dela ta Thread, in tukaj ponudi pot nazaj. Tervin beleži podokno po Threadih in ne po korakih, zato je to podokno celega načrta in ne enega koraka.",
+  "plan.takeSteps":
+    "{n, plural, one {Izvleci njegov # korak} two {Izvleci njegova # koraka} few {Izvleci njegove # korake} other {Izvleci njegovih # korakov}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Spremeni # oštevilčeno postavko v korak} two {Spremeni # oštevilčeni postavki v koraka} few {Spremeni # oštevilčene postavke v korake} other {Spremeni # oštevilčenih postavk v korake}}, ki jih lahko preuredite in preskočite. Postanejo vaša različica, ne agentov načrt.",
+  "plan.backToDocument": "Uredi dokument",
+  "plan.backToDocument.why": "Nazaj na načrt kot dokument, z vsemi preureditvami že v njem",
+  "plan.onDisk": "Na disku v",
+  "plan.document.note":
+    "Dokument namesto seznama korakov: tukaj ni ničesar za preurediti ali preskočiti, markdown spodaj pa je, kot ga je napisal agent.",
+  "plan.document.asWritten": "Kot ga je napisal agent",
+  "plan.document.asStands": "Načrt, kakršen je",
+  "plan.steps.label": "Koraki",
+  "plan.state.observedSuffix": " · opaženo",
+  "plan.step.skipped": "preskočen",
+  "plan.step.included": "vključen",
+  "plan.step.skip": "Preskoči",
+  "plan.step.include": "Vključi",
+  "plan.dragHint": "Povlecite korak za preureditev.",
+  "plan.refused.staysOnRecord": "in ostane v zapisu",
+  "plan.guidance.ended":
+    "Ta Thread je končan, zato mu ni mogoče ničesar poslati nazaj. Načrt je še vedno mogoče izvesti: uredite ga tukaj in začnite nov Thread.",
+  "plan.guidance.waiting.document":
+    "Agent čaka. Odobrite ga ali uredite zgornji načrt in pošljite spremenjeno različico nazaj.",
+  "plan.guidance.waiting.steps": "Agent čaka. Odobrite, popravite korake ali predajte iz glave Threada.",
+  "plan.guidance.working": "Agent je šel naprej od tega načrta in dela. Ni ničesar za odobriti.",
+  "plan.guidance.idle.document":
+    "Agent se je ustavil in tukaj ni nič zadržano. Uredite zgornji načrt in pošljite spremenjeno različico nazaj kot poziv.",
+  "plan.guidance.idle.steps":
+    "Agent se je ustavil in tukaj ni nič zadržano. Popravljanje korakov jih pošlje nazaj kot poziv.",
+  "plan.sending": "Pošiljam…",
+  "plan.approve": "Odobri in nadaljuj",
+  "plan.approve.why": "Agentu pove, naj nadaljuje s tem načrtom",
+  "plan.approve.notWaiting": "Agent zdaj ne čaka na odločitev",
+  "plan.sendRevision": "Pošlji spremenjeni načrt",
+  "plan.sendRevision.why": "Pošlje preurejeni načrt nazaj agentu",
+  "plan.sendRevision.nothingEdited": "Najprej preuredite, uredite ali preskočite korak",
+  "plan.newThread": "Izvedi ga v novem Threadu",
+  "plan.newThread.why":
+    "Ta načrt da v polje za sporočilo kot poziv novega Threada. Nič se ne pošlje, dokler ne pritisnete Pošlji.",
+  "plan.newThread.done": "Načrt je v polju za sporočilo, ki zdaj začne nov Thread. Nič še ni bilo poslano.",
+  "tasks.title": "V commitu tega repozitorija",
+  "tasks.couldNotRead": "Ni bilo mogoče prebrati",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Berem .tervin/…",
+  "tasks.notice.noPane": "Ni podokna, v katerem bi izvedli zaporedje.",
+  "tasks.state.runsNothing": "navedeno, ne izvede nič",
+  "tasks.state.consented": "privoljeno",
+  "tasks.state.stale": "zastarelo, bajti spremenjeni",
+  "tasks.state.notEnabled": "navedeno, ni omogočeno",
+  "tasks.notEnabled.stale":
+    ".tervin/ tega projekta se je spremenil, odkar je bil omogočen, zato iz njega ni mogoče zagnati ničesar, dokler ni znova prebran.",
+  "tasks.notEnabled.unasked":
+    ".tervin/ tega projekta ni omogočen, zato iz njega ni mogoče zagnati ničesar, dokler ukazne vrstice niso prebrane.",
+  "tasks.openDirectory": "Odpri mapo projekta",
+  "tasks.openInWorkflows": "Odpri v Potekih dela",
+  "tasks.fillInWorkflows": "Izpolni jih v Potekih dela",
+  "tasks.run": "Izvedi",
+  "tasks.cancel": "Prekliči",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {je ključ} two {sta ključa} few {so ključi} other {je ključev}}, na katere ta različica ne ukrepa",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {je deklariran} two {sta deklarirana} few {so deklarirani} other {je deklariranih}} in jih ne uporabi noben ukaz",
+  "tasks.unused.adoptedByNothing": ". Prebrano in navedeno, ne prevzame pa ga nič.",
+  "tasks.detail.reading": "Berem ukaze, ki bi jih to zaporedje oddalo…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {nima} two {nimata} few {nimajo} other {nima}} vrednosti in deklarirane privzete, zato tega zaporedja od tu ni mogoče zagnati.",
+  "tasks.step.notClassified": "ni razvrščeno",
+  "tasks.run.inFlight": "»{name}« se še ni končal.",
+  "tasks.run.unfilled": "To zaporedje ima vrednosti brez privzetih.",
+  "tasks.run.unread": "Ukazi, ki bi jih to zaporedje oddalo, niso bili prebrani.",
+  "tasks.run.unobserved": "To podokno ne more sporočiti, kaj je korak naredil.",
+  "tasks.consent.noCommandLine": "Ta datoteka ne vsebuje ukazne vrstice: nič za izvesti, nič za privoliti.",
+  "tasks.consent.stale":
+    ".tervin/ tega projekta se je spremenil po vaši privolitvi. Preberite nove vrstice in privolite znova: Odpri mapo projekta, zgoraj.",
+  "tasks.consent.unasked":
+    ".tervin/ tega projekta ni bil omogočen, zato tukaj ni mogoče zagnati ničesar. Odpri mapo projekta, zgoraj.",
+  "tasks.consent.notRead":
+    "Zgornje vrstice so lastne vrstice datoteke. Kaj bi to zaporedje oddalo, ni bilo prebrano, zato Izvedi ni ponujen.",
+  "tasks.consent.inFlight": "Nič ne bo oddano, dokler »{name}« še teče.",
+  "tasks.consent.hole":
+    "V ukazu je kot luknja ostala vrednost brez privzete, zato tega zaporedja od tu ni mogoče zagnati.",
+  "tasks.consent.unreadable":
+    "Vrstic, ki bi jih to zaporedje oddalo, ni bilo mogoče prebrati, zato iz njega ni mogoče ničesar zagnati. Zgornje vrstice so lastne vrstice datoteke.",
+  "tasks.consent.reading": "Ukazi se berejo. Nič ni mogoče zagnati, dokler niso na zaslonu.",
+  "tasks.consent.unobserved":
+    "Zaporedje se ustavi pri prvem koraku, ki ne uspe, podokno v fokusu pa ne more sporočiti, kaj je korak naredil, zato vanj nič ni oddano.",
+  "tasks.consent.ready":
+    "To so lastne vrstice datoteke, z luknjami in vsem. Vsaka se predloži Tervin Rules, vtipka v poziv podokna v fokusu in pošlje, zagon pa se ustavi pri prvem koraku, ki ne uspe.",
+  "tasks.triggers.reading": "Berem vaše sprožilce…",
+  "tasks.triggers.inForce": "veljavnih: {n}",
+  "tasks.trigger.fromProject": "iz .tervin/",
+  "tasks.trigger.fromProject.why":
+    "V commitu v .tervin/triggers.toml tega projekta. Tervin to mapo bere in je nikoli ne zapiše, zato tega ni mogoče urejati ne tukaj ne v Nastavitvah.",
+  "tasks.trigger.neverMatched": "Od odprtja tega okna se ni ujel",
+  "tasks.trigger.lastMatched": "Nazadnje ujet {at}",
+  "tasks.background.count": "{n} v tej seji",
+  "tasks.background.running": "teče: {n}",
+  "tasks.reindex.why": "Zamenja indeks, iz katerega bereta dopolnjevanje @poti in iskanje datotek.",
+  "tasks.reindex.failed": "Indeksa datotek ni bilo mogoče obnoviti: {error}",
+  "impact.dependents":
+    "Od {what} je v treh korakih {n, plural, one {odvisno # mesto} two {odvisni # mesti} few {odvisna # mesta} other {odvisnih # mest}}.",
+  "impact.dependents.atLeast":
+    "Od {what} je {n, plural, one {odvisno vsaj # mesto} two {odvisni vsaj # mesti} few {odvisna vsaj # mesta} other {odvisnih vsaj # mest}}.",
+  "impact.dependents.inferred":
+    "Od {what} je {n, plural, one {morda odvisno # mesto} two {morda odvisni # mesti} few {morda odvisna # mesta} other {morda odvisnih # mest}}, nekatera najdena po ujemanju imena.",
+  "impact.dependents.none": "Ni našel ničesar, kar bi bilo odvisno od {what}.",
+  "impact.tests":
+    "{n, plural, one {Zažene ga # test.} two {Zaženeta ga # testa.} few {Zaženejo ga # testi.} other {Zažene ga # testov.}}",
+  "impact.tests.atLeast":
+    "{n, plural, one {Zažene ga vsaj # test.} two {Zaženeta ga vsaj # testa.} few {Zaženejo ga vsaj # testi.} other {Zažene ga vsaj # testov.}}",
+  "impact.tests.inferred":
+    "{n, plural, one {Morda ga zažene # test, najden po ujemanju imena.} two {Morda ga zaženeta # testa, nekateri najdeni po ujemanju imena.} few {Morda ga zaženejo # testi, nekateri najdeni po ujemanju imena.} other {Morda ga zažene # testov, nekateri najdeni po ujemanju imena.}}",
+  "impact.tests.none": "Ni našel testa, ki bi ga zagnal.",
+  "impact.what.file": "te datoteke",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} in še {n}",
+  "impact.read.none_seen": "Proofmesh, bral commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, bral commit {commit}, je prebral drugo različico te datoteke od tiste, ki se ureja:",
+  "impact.read.not_compared":
+    "Proofmesh, bral commit {commit}; Tervin ni mogel ugotoviti, ali je prebral to datoteko, kot se ureja:",
+  "impact.list.dependents": "Odvisno od tega",
+  "thread.event.claim": "agentovo preverjanje Proofmesh: {verdict}",
+  "recipe.read": "Preberi recept",
+  "recipe.reading": "Berem recept iz vašega Proofmesh…",
+  "recipe.lead":
+    "Agent je to pripravil, da Proofmesh enkrat zažene v kopiji datotek posnetka. Odobritev veže vse:",
+  "recipe.expires": "Proofmesh ga hrani do {at}.",
+  "recipe.state": "Proofmesh pravi, da je ta recept {state}, zato ga tukaj ni mogoče odobriti.",
+  "recipe.run": "Odobri in zaženi",
+  "recipe.running": "Odobravam in zaganjam…",
+  "recipe.asYou": "Oba ukaza sta vaša: Tervin Rules so vprašani o vsakem in vsak je vaša vrstica v Ledgerju.",
+  "recipe.unsandboxed":
+    "Tervin ga zažene brez vsebnika: Proofmesh takrat omeji samo čas in izpis. Ukaz teče kot navaden proces na tem Macu, z vašimi datotekami in omrežjem, karkoli pravi vezava.",
+  "review.deletion.used":
+    "Proofmesh, bral commit {commit}: {name}, ki ga to briše, {n, plural, one {uporablja # mesto} two {uporabljata # mesti} few {uporabljajo # mesta} other {uporablja # mest}}:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, bral commit {commit}: nekaj uporablja {name}, ki ga to briše, čeprav ne imenuje mesta: {why}",
+  "review.deletion.unused":
+    "Proofmesh, bral commit {commit}: nič, kar vidi, ne uporablja {name}, ki ga to briše.",
+  "review.deletion.unknown":
+    "Proofmesh, bral commit {commit}, ni mogel ugotoviti, ali kaj uporablja {name}, ki ga to briše.",
+  "impact.list.tests": "Testi, ki ga zaženejo",
+  "impact.list.more": "in še {n}",
+  "impact.list.inferred": "(po ujemanju imena)",
+  "impact.list.limits": "Česa po lastnih besedah ne vidi",
+  "impact.mainCheckout":
+    "Proofmesh bere glavno delovno kopijo projekta, nikoli lastnega worktreeja agenta, in je morda prebral spremembe, ki jih ni nihče dal v commit; primerjana je bila samo ta datoteka. Ne spremeni ničesar, o čemer odločajo Tervin Rules.",
+  "unknot.map": "po unknot {version} pri {commit}",
+  "unknot.noCommit": "neznan commit",
 };
 
 export const READ: LanguageFile["READ"] = {};
