@@ -4175,6 +4175,358 @@ export const LINES: LanguageFile["LINES"] = {
     "Ваша оболонка прийняла не саме цей рядок: щось ваше змінило його або він не дійшов цілим. Подивіться вище, перш ніж надсилати знову.",
   "commandField.refused.shellLines":
     "Рядок вашої оболонки приймає один рядок без табуляцій, бо перенос рядка там — це Return. Нічого не переміщено.",
+  "commandField.refused.shell": "Ваша оболонка не в запрошенні, яке може це прийняти. Нічого не переміщено.",
+  "commandField.never.tmux":
+    "У цій панелі немає текстового поля: Tervin не може визначити, на якій машині панель tmux.",
+  "commandField.never.elsewhere": "У цій панелі немає текстового поля: воно для оболонки на цьому Mac.",
+  "commandField.never.otherShell":
+    "У цій панелі немає текстового поля: потрібні zsh або bash на цьому Mac з інтеграцією оболонки Tervin.",
+  "commandField.never.keyTaken":
+    "У цій панелі немає текстового поля: на місці клавіші, якою Tervin передає рядок, стоїть інша прив'язка, або редагування рядка вимкнено.",
+  "settings.fileAutosave.hint":
+    "У панелі файлів, через секунду після того, як ви перестали набирати, і лише поки файл на екрані. Файл, що змінився на диску або який не можна записати, ніколи не зберігається сам.",
+  "settings.formatOnSave.hint":
+    "У панелі файлів мовним сервером, увімкненим вами для проєкту, перед кожним збереженням. Він має шість секунд. Без відповіді файл зберігається як є, і панель про це повідомляє.",
+  "settings.scrollOnInput.hint":
+    "Натискання клавіші повертає область перегляду до живого кінця; вивід ніколи не тягне її за собою.",
+  "settings.translucency.refused":
+    "Відхилено, а не бракує: потрібен перемикач часу компіляції, якого ця збірка не має.",
+  "settings.translucency.why":
+    "Обом потрібне прозоре вікно, а на macOS це приватний API, який Tauri вкомпільовує в усю збірку через macOSPrivateApi. Замінник, тобто вицвітання термінала всередині непрозорого вікна, показував би тло Tervin, а не стільницю.",
+  "settings.terminalFont.hint":
+    "Гліфам powerlevel10k і starship потрібен Nerd Font; без нього в запрошеннях з'являються квадратики.",
+  "settings.disclosure.hint":
+    "Жоден рівень не прибирає підтвердження безпеки й не змінює того, що дозволено агентові.",
+  "settings.chrome.hint":
+    "Те саме компонування й шрифт з іншим набором токенів. Колодязь лишається темним в обох, тож кольори програми не змінюються.",
+  "settings.chrome.systemDeciding": "вибирає система",
+  "triggers.project.hint":
+    "Закомічені в репозиторій у .tervin/triggers.toml і читаються звідти. Tervin не записує .tervin/, тож їх перелічено тут, а змінюють там. Вони вже збігаються з виводом цього проєкту, бо збіг нічого не запускає; на відповідь щодо тієї теки чекають команда, яку запускає тригер, і Thread, який він починає.",
+  "triggers.editing.hint": "Ніщо тут не чинне, доки набір не збережено.",
+  "triggers.own.hint":
+    "Регулярний вираз над виводом кожної відкритої панелі, який зіставляється по одному рядку. Саме зіставлення нічого не запускає й не надсилає: що робить збіг, вибирають нижче для кожного тригера.",
+  "connections.layouts.hint":
+    "Названі розташування панелей, які можна відкрити знову. Збережену команду пропонують, а Return натискаєте ви, якщо тільки розташування вас про щось не запитує: тоді ви бачите кожну команду, а «Відкрити» їх виконує.",
+  "connections.wsl.hint": "Дистрибутиви Windows Subsystem for Linux.",
+  "connections.multiplexers.hint": "Наявні сеанси. Приєднання використовує сеанс, а не починає новий.",
+  "connections.shells.hint":
+    "Ваші встановлені оболонки. Tervin запускає їх як оболонки входу, тож ваші запрошення, псевдоніми та плагіни не чіпаються.",
+  "connections.saved.hint":
+    "Ваші власні назви для з'єднань, якими ви користуєтеся. Назва належить Tervin: вона не змінює ~/.ssh/config, і нічого секретного не зберігається.",
+  "palette.text.hint": "Крізь що читається колодязь, коли програма не називає жодного кольору.",
+  "palette.ansi.hint":
+    "Програми вибирають місце, а не колір, тож ці шістнадцять вирішують, як виглядають ls, git і фреймворк запрошення.",
+  "plan.revision": "запропоновано {at}",
+  "plan.proposedBy.fallback": "Агент",
+  "plan.save": "Зберегти у файл",
+  "plan.save.busy": "Зберігаємо…",
+  "plan.save.why": "Записати це назад у {path}, замінивши написане агентом",
+  "plan.save.unchanged": "Ще нічого не змінено",
+  "plan.save.done": "План збережено в {path}.",
+  "plan.save.matches": "Файл відповідає цьому плану.",
+  "plan.save.notYet": "Цього плану ще немає у файлі.",
+  "plan.rendered": "Читати оформленим",
+  "plan.rendered.why": "Читати розкладеним, у перегляді markdown Tervin",
+  "plan.pane": "Панель, у якій він виконується",
+  "plan.pane.why":
+    "Показати панель, у якій працює цей Thread, і запропонувати шлях назад сюди. Tervin записує панель для Thread, а не для кроку, тож це панель усього плану, а не одного кроку.",
+  "plan.takeSteps":
+    "{n, plural, one {Вийняти # крок} few {Вийняти # кроки} many {Вийняти # кроків} other {Вийняти # кроку}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Перетворити # нумерований пункт на крок, який можна переставляти чи пропускати.} few {Перетворити # нумеровані пункти на кроки, які можна переставляти чи пропускати.} many {Перетворити # нумерованих пунктів на кроки, які можна переставляти чи пропускати.} other {Перетворити # нумерованого пункту на кроки, які можна переставляти чи пропускати.}} Вони стають вашою редакцією, а не планом агента.",
+  "plan.backToDocument": "Редагувати документ",
+  "plan.backToDocument.why": "Повернутися до плану як документа, з усіма перестановками в ньому",
+  "plan.onDisk": "На диску в",
+  "plan.document.note":
+    "Документ, а не список кроків: переставляти чи пропускати тут нічого, а markdown нижче такий, як написав агент.",
+  "plan.document.asWritten": "Як написав агент",
+  "plan.document.asStands": "План, як він є",
+  "plan.steps.label": "Кроки",
+  "plan.state.observedSuffix": " · спостережено",
+  "plan.step.skipped": "пропущено",
+  "plan.step.included": "включено",
+  "plan.step.skip": "Пропустити",
+  "plan.step.include": "Включити",
+  "plan.dragHint": "Перетягніть крок, щоб переставити.",
+  "plan.refused.staysOnRecord": "і це лишається в записі",
+  "plan.guidance.ended":
+    "Цей Thread завершився, тож надіслати йому щось назад не можна. План усе одно можна виконати: відредагуйте його тут і почніть новий Thread.",
+  "plan.guidance.waiting.document":
+    "Агент чекає. Схваліть або відредагуйте план вище й надішліть редакцію назад.",
+  "plan.guidance.waiting.steps":
+    "Агент чекає. Схваліть, перегляньте кроки або передайте із заголовка Thread.",
+  "plan.guidance.working": "Агент відійшов від цього плану й працює. Схвалювати нічого.",
+  "plan.guidance.idle.document":
+    "Агент зупинився, і тут ніщо не під гейтом. Відредагуйте план вище й надішліть редакцію назад як промпт.",
+  "plan.guidance.idle.steps":
+    "Агент зупинився, і тут ніщо не під гейтом. Перегляд кроків надсилає їх назад як промпт.",
+  "plan.sending": "Надсилаємо…",
+  "plan.approve": "Схвалити й продовжити",
+  "plan.approve.why": "Сказати агентові виконувати цей план",
+  "plan.approve.notWaiting": "Агент зараз не чекає на рішення",
+  "plan.sendRevision": "Надіслати змінений план",
+  "plan.sendRevision.why": "Надіслати переставлений план назад агентові",
+  "plan.sendRevision.nothingEdited": "Спершу переставте, відредагуйте чи пропустіть крок",
+  "plan.newThread": "Виконати в новому Thread",
+  "plan.newThread.why":
+    "Поставити цей план у поле повідомлення як промпт нового Thread. Нічого не надсилається, доки ви не натиснете «Надіслати».",
+  "plan.newThread.done": "План у полі повідомлення, яке тепер починає новий Thread. Ще нічого не надіслано.",
+  "tasks.title": "Закомічено в цьому репозиторії",
+  "tasks.couldNotRead": "Не вдалося прочитати",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Читаємо .tervin/…",
+  "tasks.notice.noPane": "Немає панелі, в якій виконати послідовність.",
+  "tasks.state.runsNothing": "перелічено, нічого не виконує",
+  "tasks.state.consented": "згоду дано",
+  "tasks.state.stale": "застаріло, байти змінилися",
+  "tasks.state.notEnabled": "перелічено, не ввімкнено",
+  "tasks.notEnabled.stale":
+    ".tervin/ цього проєкту змінилася відтоді, як її ввімкнули, тож нічого з неї не можна запустити, доки її не прочитано знову.",
+  "tasks.notEnabled.unasked":
+    ".tervin/ цього проєкту не ввімкнено, тож нічого з неї не можна запустити, доки не прочитано командні рядки.",
+  "tasks.openDirectory": "Відкрити «Теку проєкту»",
+  "tasks.openInWorkflows": "Відкрити у «Workflows»",
+  "tasks.fillInWorkflows": "Заповнити у «Workflows»",
+  "tasks.run": "Виконати",
+  "tasks.cancel": "Скасувати",
+  "tasks.unused.keys":
+    "{n, plural, one {Цей ключ} few {Ці ключі} many {Ці ключі} other {Ці ключі}} ця збірка не виконує: {keys}",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {оголошено} few {оголошено} many {оголошено} other {оголошено}} і не використано жодною командою",
+  "tasks.unused.adoptedByNothing": ". Прочитано й перелічено, і ніщо цього не приймає.",
+  "tasks.detail.reading": "Читаємо команди, які надіслала б ця послідовність…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {не має значення й оголошеного типового значення} few {не мають значення й оголошеного типового значення} many {не мають значення й оголошеного типового значення} other {не мають значення й оголошеного типового значення}}, тож звідси цю послідовність запустити не можна.",
+  "tasks.step.notClassified": "не класифіковано",
+  "tasks.run.inFlight": "“{name}” не завершилася.",
+  "tasks.run.unfilled": "У цій послідовності є значення без типових.",
+  "tasks.run.unread": "Команди, які надіслала б ця послідовність, не прочитано.",
+  "tasks.run.unobserved": "Ця панель не може повідомити, що зробив крок.",
+  "tasks.consent.noCommandLine":
+    "У цьому файлі немає командного рядка: нічого виконувати й ні на що давати згоду.",
+  "tasks.consent.stale":
+    ".tervin/ цього проєкту змінилася після вашої згоди. Прочитайте нові рядки й дайте згоду знову: «Відкрити теку проєкту» вище.",
+  "tasks.consent.unasked":
+    ".tervin/ цього проєкту не ввімкнено, тож тут нічого не можна запустити. «Відкрити теку проєкту» вище.",
+  "tasks.consent.notRead":
+    "Рядки вище — власні рядки файлу. Те, що надіслала б ця послідовність, не прочитано, тож «Виконати» не пропонується.",
+  "tasks.consent.inFlight": "Нічого не буде надіслано, доки “{name}” ще триває.",
+  "tasks.consent.hole":
+    "У команді лишилося значення без типового як порожнє місце, тож звідси цю послідовність запустити не можна.",
+  "tasks.consent.unreadable":
+    "Не вдалося прочитати рядки, які надіслала б ця послідовність, тож з неї нічого не можна запустити. Рядки вище — власні рядки файлу.",
+  "tasks.consent.reading": "Команди читаються. Нічого не можна запустити, доки їх немає на екрані.",
+  "tasks.consent.unobserved":
+    "Послідовність зупиняється на першому кроці, який не вдався, а панель у фокусі не може повідомити, що зробив крок, тож у неї нічого не надсилається.",
+  "tasks.consent.ready":
+    "Це власні рядки файлу, з порожніми місцями та всім іншим. Кожен подається на Tervin Rules, набирається в запрошенні панелі у фокусі й надсилається, а виконання зупиняється на першому кроці, який не вдався.",
+  "tasks.triggers.reading": "Читаємо ваші тригери…",
+  "tasks.triggers.inForce": "чинних: {n}",
+  "tasks.trigger.fromProject": "з .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Закомічений у .tervin/triggers.toml цього проєкту. Tervin читає ту теку й ніколи її не записує, тож його не можна редагувати ні тут, ні в Налаштуваннях.",
+  "tasks.trigger.neverMatched": "Не збігався відтоді, як відкрито це вікно",
+  "tasks.trigger.lastMatched": "Востаннє збігся {at}",
+  "tasks.background.count": "{n} у цьому сеансі",
+  "tasks.background.running": "виконується: {n}",
+  "tasks.reindex.why": "Замінює індекс, який читають доповнення @path і пошук файлів.",
+  "tasks.reindex.failed": "Не вдалося перебудувати індекс файлів: {error}",
+  "impact.dependents":
+    "{n, plural, one {# місце залежить} few {# місця залежать} many {# місць залежать} other {# місця залежить}} від {what}, у межах трьох кроків.",
+  "impact.dependents.atLeast":
+    "Від {what} залежить щонайменше {n, plural, one {# місце} few {# місця} many {# місць} other {# місця}}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# місце може залежати} few {# місця можуть залежати} many {# місць можуть залежати} other {# місця може залежати}} від {what}, деякі знайдено за збігом назви.",
+  "impact.dependents.none": "Нічого, що залежить від {what}, не знайдено.",
+  "impact.tests": "Його виконує {n, plural, one {# тест} few {# тести} many {# тестів} other {# тесту}}.",
+  "impact.tests.atLeast":
+    "Його виконує щонайменше {n, plural, one {# тест} few {# тести} many {# тестів} other {# тесту}}.",
+  "impact.tests.inferred":
+    "{n, plural, one {# тест може його виконувати} few {# тести можуть його виконувати} many {# тестів можуть його виконувати} other {# тесту може його виконувати}}, деякі знайдено за збігом назви.",
+  "impact.tests.none": "Тесту, що його виконує, не знайдено.",
+  "impact.what.file": "цей файл",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} і ще {n}",
+  "impact.read.none_seen": "Proofmesh, читаючи коміт {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, читаючи коміт {commit}, прочитав іншу версію цього файлу, ніж та, що редагується:",
+  "impact.read.not_compared":
+    "Proofmesh, читаючи коміт {commit}; Tervin не зміг визначити, чи він прочитав цей файл таким, яким його редагують:",
+  "impact.list.dependents": "Залежить від нього",
+  "thread.event.claim": "перевірка Proofmesh агента: {verdict}",
+  "recipe.read": "Прочитати рецепт",
+  "recipe.reading": "Читаємо рецепт з вашого Proofmesh…",
+  "recipe.lead":
+    "Агент підготував це, щоб Proofmesh виконав один раз, у копії файлів знімка. Схвалення зобов'язує все це:",
+  "recipe.expires": "Proofmesh зберігає його до {at}.",
+  "recipe.state": "Proofmesh повідомляє, що цей рецепт {state}, тож тут його не можна схвалити.",
+  "recipe.run": "Схвалити й виконати",
+  "recipe.running": "Схвалюємо й виконуємо…",
+  "recipe.asYou": "Обидві команди — ваші: Tervin Rules питають про кожну, і кожна — ваш рядок у Ledger.",
+  "recipe.unsandboxed":
+    "Tervin виконує це без контейнера: тоді Proofmesh обмежує лише час і вивід. Команда виконується як звичайний процес на цьому Mac, з вашими файлами й мережею, хоч що каже прив'язка.",
+  "review.deletion.used":
+    "Proofmesh, читаючи коміт {commit}: {n, plural, one {# місце використовує} few {# місця використовують} many {# місць використовують} other {# місця використовує}} {name}, яку це видаляє:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, читаючи коміт {commit}: щось використовує {name}, яку це видаляє, хоча місця не називає: {why}",
+  "review.deletion.unused":
+    "Proofmesh, читаючи коміт {commit}: ніщо з видимого йому не використовує {name}, яку це видаляє.",
+  "review.deletion.unknown":
+    "Proofmesh, читаючи коміт {commit}, не зміг визначити, чи щось використовує {name}, яку це видаляє.",
+  "impact.list.tests": "Тести, що його виконують",
+  "impact.list.more": "і ще {n}",
+  "impact.list.inferred": "(за збігом назви)",
+  "impact.list.limits": "Чого він, за його словами, не бачить",
+  "impact.mainCheckout":
+    "Proofmesh читає основну робочу копію проєкту, ніколи власний worktree агента, і міг прочитати незакомічені зміни; порівнювали лише цей файл. Це нічого не змінює в тому, що вирішує Tervin Rules.",
+  "unknot.map": "за даними unknot {version} на {commit}",
+  "unknot.noCommit": "невідомий коміт",
+  "unknot.stale": "застаріло: карта на {mapped}, HEAD на {head}; `unknot map` оновлює її",
+  "unknot.reaches": "Сягає, за картою Unknot",
+  "unknot.reading": "читаємо карту Unknot",
+  "unknot.outside": "Карта Unknot не має вузла за цим шляхом.",
+  "unknot.importer": "імпортує {id}",
+  "unknot.importers": "імпортують модулів: {n}",
+  "unknot.hub": "ранг хаба {rank} з перших {listed} за вхідними зв'язками {edge_type}",
+  "unknot.cut": "показано {n}, обрізано межею Unknot",
+  "unknot.confidence": "впевненість {value}",
+  "unknot.mcp":
+    "всередині запуску Unknot хуки Unknot відхиляють MCP-сервери поза mcp.allowed_servers від Unknot",
+  "unknot.verdict":
+    "Схвалення зміни в Unknot окреме: `unknot approve {slice} --role <role> --as <you>` у панелі, в якій ви набираєте; цей зріз {state} за даними unknot",
+  "unknot.override": "Схвалити всупереч Unknot",
+  "unknot.bundle.ledger": "Перше читання записує звіт Unknot у Ledger.",
+  "unknot.bundle.read": "Прочитати пакет доказів Unknot",
+  "unknot.bundle.title": "Пакет доказів Unknot",
+  "unknot.bundle.broker": "перевірено брокером Unknot",
+  "unknot.bundle.human": "людина",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Архітектура за Unknot",
+  "unknot.hubs": "Хаби за вхідними зв'язками {type}",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Цикли",
+  "unknot.cycleCut": "Unknot обрізав цей список циклів.",
+  "unknot.none": "Не повідомлено жодного",
+  "unknot.diagnose": "Виконати unknot diagnose (записує запуск у .unknot/)",
+  "unknot.ran": "Остання діагностика о {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · пріоритет {priority}, {source}",
+  "unknot.unknown": "невідомо",
+  "unknot.explain": "Пояснити",
+  "unknot.noAnswer": "не може відповісти",
+  "unknot.alternatives": "Альтернативи",
+  "unknot.accept": "unknot accept {id} --rationale \"\"",
+  "unknot.fill": "Вставити в панель {command}",
+  "unknot.slice": "{state} за даними unknot",
+  "unknot.campaign": "Планувати з кампанії Unknot",
+  "unknot.campaigns": "Кампанії",
+  "unknot.write": "Записати файл Spec",
+  "unknot.file":
+    "{n, plural, one {Подати # запропонований Task} few {Подати # запропоновані Task} many {Подати # запропонованих Task} other {Подати # запропонованого Task}}",
+  "unknot.filed": "План подано",
+  "unknot.replayed": "Цей план уже подано. Його Task на Board.",
+  "unknot.created":
+    "{n, plural, one {Подано # Task} few {Подано # Task} many {Подано # Task} other {Подано # Task}} на Board.",
+  "unknot.diagnosing": "Виконуємо unknot diagnose і записуємо запуск у .unknot/…",
+  "unknot.bundle.reading": "Читаємо пакет доказів Unknot…",
+  "unknot.specs.loading": "Читаємо файли Spec проєкту…",
+  "unknot.specs.busy": "Чекаємо, доки завершиться поточна операція Specs.",
+  "approvalCard.heading": "Агент чекає на схвалення",
+  "approvalCard.headingObserved": "Спостережено дію агента",
+  "approvalCard.stages": "Як {agent} поділив команду",
+  "approvalCard.stage.incomplete": "(не вся)",
+  "approvalCard.stage.resolution": "{agent} позначає це:",
+  "approvalCard.stage.prefix": "{agent} радить завжди дозволяти:",
+  "approvalCard.stage.noRule": ". Tervin такого правила не записує.",
+  "approvalCard.waited": "{agent} · чекає {age}",
+  "approvalCard.age.now": "менше 1 хв",
+  "approvalCard.age.minutes": "{n} хв",
+  "approvalCard.age.hours": "{n} год",
+  "approvalCard.command": "Команда, яку хоче виконати {agent}",
+  "approvalCard.commandObserved": "Команда, яку виконав {agent}",
+  "approvalCard.why": "Чому це позначено",
+  "approvalCard.rule": "Відповідає вашому правилу {rule}.",
+  "approvalCard.where": "Де",
+  "approvalCard.host": "На {host}",
+  "approvalCard.more": "Інші відповіді",
+  "approvalCard.position": "Запит {n} з {total} у цій панелі",
+  "approvalCard.recorded": "Ваша відповідь фіксується в Історії.",
+  "approvalCard.paused": "{agent} призупинений, доки ви не відповісте.",
+  "tokenLimit.title": "Ліміт токенів",
+  "tokenLimit.field": "Токени",
+  "tokenLimit.hint":
+    "На цій кількості токенів агент Task призупиняється й запитує вас. Враховується кожен токен, про який повідомляє його runtime, разом із кешованими, а агента, який не повідомляє жодного, ніколи не зупиняють. Порожньо — без ліміту.",
+  "tokenLimit.notANumber": "Ціле число, більше за нуль, наприклад 50 000.",
+  "tokenLimit.save": "Зберегти",
+  "tokenLimit.raise": "Підняти ліміт",
+  "tokenLimit.raise.above": "Задайте більше за вже використані {used}.",
+  "tokenLimit.stop": "Зупинити агента",
+  "tokenLimit.stop.reason": "Зупинено на ліміті токенів його Task.",
+  "tokenLimit.card": "використано {used} з {limit} токенів",
+  "tokenLimit.card.none": "Ліміт {limit} токенів, жодного не повідомлено",
+  "approvalCard.keysHeld": "Набирання в цій панелі затримано, доки ви не відповісте.",
+  "paneHead.split": "Розділити панель",
+  "paneHead.close": "Закрити панель",
+  "paneHead.broadcast": "Транслювати",
+  "paneHead.broadcast.why":
+    "Натискання в панелі-учасниці йдуть до кожної учасниці. Панель, пропущена під час увімкнення чи відкрита відтоді, не є нею, так само як панель в іншій вкладці, якщо ви її не додали.",
+  "paneHead.keyPrefix": "{chord} очікує",
+  "paneHead.keyPrefix.why":
+    "{chord} починає послідовність клавіш. Escape скасовує її. Клавіша, яка не є її частиною, йде в панель після затриманих тут клавіш.",
+  "paneHead.focused": "у фокусі",
+  "paneHead.zoomed": "Масштабовано · приховано: {n}",
+  "paneHead.zoomed.waiting": "чекає: {n}",
+  "paneHead.zoomed.why":
+    "Ця панель заповнює свою вкладку. {n, plural, one {Іншу панель (#) приховано, але вона працює;} few {Інші панелі (#) приховано, але вони працюють;} many {Інші панелі (#) приховано, але вони працюють;} other {Інші панелі (#) приховано, але вони працюють;}} повторне «Масштабувати панель» показує все.",
+  "paneHead.rename": "Двічі клацніть, щоб перейменувати цю панель.",
+  "paneHead.runsIn.python": "py {name}",
+  "paneHead.runsIn.python.why":
+    "Середовище Python, про яке оболонка цієї панелі повідомила в останньому запрошенні.",
+  "paneHead.runsIn.node": "node {name}",
+  "paneHead.runsIn.node.why":
+    "Версія в теці того node, який запустила б оболонка цієї панелі. Tervin його не запускав.",
+  "paneHead.runsIn.kube": "k8s {name}",
+  "paneHead.runsIn.kube.why":
+    "Поточний контекст у файлі, який оболонка цієї панелі дає kubectl, прочитаний в останньому запрошенні будь-якої панелі. Зміна, зроблена поза Tervin, з'явиться в наступному, а --context у команді переважає.",
+  "paneHead.runsIn.none":
+    "Оболонка панелі у фокусі не повідомила середовища Python, версії Node, яку Tervin може прочитати, ні контексту Kubernetes.",
+  "paneHead.branchOutside":
+    "Гілку не показано: ця тека поза відкритим проєктом, а Tervin читає git лише всередині нього.",
+  "glyph.running": "Виконується",
+  "glyph.waitingApproval": "Чекає на схвалення",
+  "glyph.waitingAnswer": "Чекає на відповідь",
+  "glyph.observed": "Спостережено",
+  "glyph.queued": "У черзі",
+  "glyph.merging": "Зливається",
+  "glyph.finished": "Завершено",
+  "glyph.failed": "Невдало",
+  "glyph.stopped": "Зупинено",
+  "glyph.exit": "код {code}",
+  "glyph.done": "Готово",
+  "glyph.cancelled": "Скасовано",
+  "glyph.notReviewed": "Без рев'ю",
+  "glyph.accepted": "Прийнято",
+  "glyph.found": "Знайдено",
+  "glyph.notFound": "Не знайдено",
+  "glyph.couldNotCheck": "Не вдалося перевірити",
+  "card.feed": "Завершені команди",
+  "card.copy": "Копіювати вивід",
+  "card.checkpoint.title":
+    "Контрольна точка {sha}, зроблена одразу після завершення цієї команди: ця копія репозиторію, якою вона тоді була. Відкриває її в Review, де її можна відновити.",
+  "card.copied": "Скопійовано вивід {command}",
+  "card.copiedCommands":
+    "{n, plural, one {Скопійовано # команду} few {Скопійовано # команди} many {Скопійовано # команд} other {Скопійовано # команди}}",
+  "card.copiedOutputs": "Скопійовано вивід команд: {n}",
+  "card.copiedBoth":
+    "{n, plural, one {Скопійовано # команду та її вивід} few {Скопійовано # команди та їхній вивід} many {Скопійовано # команд та їхній вивід} other {Скопійовано # команди та їхній вивід}}",
+  "card.copyEmpty": "Копіювати нема чого: виводу немає, тож нічого не скопійовано.",
+  "card.copyRefused": "Буфер обміну не прийняв текст, тож нічого не скопійовано.",
+  "card.menu": "Дії для {command}",
+  "card.menu.footer":
+    "«Повернути» набирає команду в запрошенні цієї панелі. Return разом із нею не надсилається; діють прив'язки клавіш вашої оболонки.",
+  "card.menu.copyCommand": "Копіювати команду",
+  "card.menu.copyBoth": "Копіювати команду та вивід",
 };
 
 export const READ: LanguageFile["READ"] = {};
