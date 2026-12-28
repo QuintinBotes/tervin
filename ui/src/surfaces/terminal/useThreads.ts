@@ -284,6 +284,10 @@ export interface ThreadCard {
   forking: { ask: string; confirm: string; cancel: string } | null;
   onForkConfirm: () => void;
   onForkCancel: () => void;
+  /** Asked before the agent is told to shorten the conversation, or `null`. */
+  shortening: { ask: string; confirm: string; cancel: string } | null;
+  onShortenConfirm: () => void;
+  onShortenCancel: () => void;
   /** The Thread this one was forked from, in words, or null. */
   forkedFrom: string | null;
   kebab: RowMenuItem[];
@@ -340,6 +344,7 @@ export function useThreads() {
   const [killing, setKilling] = useState<string | null>(null);
   /** The card asking whether to fork it, held here for the same reason. */
   const [forking, setForking] = useState<string | null>(null);
+  const [shortening, setShortening] = useState<string | null>(null);
   /**
    * The card to put the keyboard back on when a rename ends at the keyboard's own request.
    *
@@ -456,6 +461,16 @@ export function useThreads() {
                 : held && (turnInFlight(thread.state) || thread.info?.turn_active === true)
                   ? t("threads.fork.busy")
                   : null;
+      const compact = thread.capabilities?.compact;
+      const compactOff = !held
+        ? t("threads.compact.none")
+        : compact?.level === "unsupported"
+          ? compact.reason
+          : compact?.level !== "supported" && compact?.level !== "partial"
+            ? t("threads.compact.unseen")
+            : turnInFlight(thread.state) || thread.info?.turn_active === true
+              ? t("threads.compact.busy")
+              : null;
       const parent = thread.parentId ? s.threads[thread.parentId] : undefined;
 
       const kebab: RowMenuItem[] = [
@@ -494,6 +509,7 @@ export function useThreads() {
           disabled: !held && !kept?.can_stop,
           onSelect: () => {
             setForking(null);
+            setShortening(null);
             setKilling(thread.id);
           },
         },
@@ -541,7 +557,18 @@ export function useThreads() {
           disabled: forkOff !== null,
           onSelect: () => {
             setKilling(null);
+            setShortening(null);
             setForking(thread.id);
+          },
+        },
+        {
+          // Asked first, because what the summary leaves out is gone from the agent for good.
+          label: t("threads.kebab.compact"),
+          disabled: compactOff !== null,
+          onSelect: () => {
+            setKilling(null);
+            setForking(null);
+            setShortening(thread.id);
           },
         },
         {
@@ -700,6 +727,19 @@ export function useThreads() {
             .catch((e) => s.pushNotice(describeError(e)));
         },
         onForkCancel: () => setForking(null),
+        shortening:
+          shortening === thread.id
+            ? {
+                ask: t("threads.compact.ask"),
+                confirm: t("threads.compact.confirm"),
+                cancel: t("thread.end.cancel"),
+              }
+            : null,
+        onShortenConfirm: () => {
+          setShortening(null);
+          void api.threadCompact(thread.id).catch((e) => s.pushNotice(describeError(e)));
+        },
+        onShortenCancel: () => setShortening(null),
         forkedFrom: thread.parentId
           ? parent
             ? t("threads.fork.from", { title: parent.title })
@@ -723,6 +763,7 @@ export function useThreads() {
                 ? t("threads.kebab.reason.window")
                 : t("threads.kebab.reason.idle"),
           forkOff && t("threads.fork.off", { why: forkOff }),
+          compactOff && t("threads.compact.off", { why: compactOff }),
         ]
           .filter(Boolean)
           .join(" "),
@@ -730,6 +771,7 @@ export function useThreads() {
           [
             pausable && interrupt?.level === "partial" ? interrupt.note : null,
             !forkOff && fork?.level === "partial" ? fork.note : null,
+            !compactOff && compact?.level === "partial" ? compact.note : null,
           ]
             .filter(Boolean)
             .join(" ") || null,
@@ -758,7 +800,7 @@ export function useThreads() {
         renameLabel: t("deck.rename.label", { title: thread.title }),
       };
     },
-    [s, now, renaming, killing, forking, open],
+    [s, now, renaming, killing, forking, shortening, open],
   );
 
   const groups = GROUPS.map((group) => ({

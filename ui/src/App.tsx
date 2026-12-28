@@ -189,6 +189,7 @@ import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { SavedPrompts } from "./components/SavedPrompts";
+import { WebPage } from "./components/WebPage";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
@@ -1590,6 +1591,7 @@ export default function App() {
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
       {s.savedPromptsOpen && <SavedPrompts />}
+      {s.webPageOpen && <WebPage />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
@@ -4499,6 +4501,7 @@ export function dispatchAction(
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);
       s.setSavedPrompts(false);
+      s.setWebPage(false);
       s.setConnections(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably

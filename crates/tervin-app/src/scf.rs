@@ -452,6 +452,7 @@ pub fn capabilities() -> tervin_core::Capabilities {
     );
     caps.fork =
         L::unsupported("This run is SCF's, and Tervin does not copy it. Start another run in SCF.");
+    caps.compact = L::unsupported("This run is SCF's, and SCF takes no request to shorten it.");
     caps.file_edits = L::unsupported("SCF's run edits SCF's checkout, not this machine's.");
     caps.remote_execution = L::partial("The run is on the SCF server named in Settings.");
     caps.cost_reporting =

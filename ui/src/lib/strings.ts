@@ -1808,10 +1808,10 @@ export const STRINGS = {
   // Asked on the card before anything starts, because what is left behind is the one thing a
   // person cannot see from the fork.
   "threads.fork.ask":
-    "Fork it? A new Thread gets a copy of the conversation and its own worktree, cut at the last commit here. Uncommitted changes are not carried over. No prompt is sent, and this Thread is left as it is.",
+    "Fork it? A new Thread gets a copy of the conversation and its own worktree, cut at the last commit here. Uncommitted changes are not carried over. No prompt is sent, and Tervin changes nothing in this Thread.",
   "threads.fork.confirm": "Fork",
   "threads.fork.done":
-    "Forked “{title}” into its own worktree. Uncommitted changes were not carried over, and no prompt was sent.",
+    "Started a fork of “{title}” in its own worktree. Uncommitted changes were not carried over, and no prompt was sent.",
   "threads.fork.from": "Forked from “{title}”",
   "threads.fork.fromForgotten": "Forked from a Thread this window does not list",
   "threads.fork.off": "Fork is off: {why}",
@@ -1822,6 +1822,15 @@ export const STRINGS = {
     "Tervin has no record of a conversation it can copy for this Thread. Copy context bundle, then paste it into a new Thread.",
   "threads.fork.unseen":
     "Tervin has not seen this runtime copy a conversation. Copy context bundle, then paste it into a new Thread.",
+  // The agent's own way to do it, so what it keeps is its choice and is said to be (#1017).
+  "threads.kebab.compact": "Shorten the conversation",
+  "threads.compact.ask":
+    "Ask the agent to shorten it? It replaces the earlier part of what it remembers with a summary it writes. Details can be lost, it cannot be undone here, and it uses tokens. This timeline stays whole.",
+  "threads.compact.confirm": "Shorten",
+  "threads.compact.off": "Shorten is off: {why}",
+  "threads.compact.busy": "a turn is in flight. Shorten the conversation when it ends.",
+  "threads.compact.none": "Tervin holds no session of this Thread to ask.",
+  "threads.compact.unseen": "Tervin knows of no way this runtime has to do it.",
   "threads.kebab.reason.record":
     "Tervin holds no session for this Thread, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.window":
@@ -2159,6 +2168,26 @@ export const STRINGS = {
   "windowMove.notDrawn": "The other window did not draw it in time.",
   "windowMove.failed": "Not moved; it goes on here. {why}",
   "palette.savedPrompts": "Saved prompts",
+  // One page, by two presses: Fetch, and then Attach once its text was in front of the person.
+  "webpage.label": "Attach a web page",
+  "webpage.address": "Address of the page",
+  "webpage.fetch": "Fetch",
+  "webpage.fetching": "Fetching the page…",
+  "webpage.attach": "Attach to the prompt",
+  "webpage.before":
+    "Fetch asks the site for this page over https, without cookies or an account. The site sees this Mac's internet address. Nothing is attached until you have seen the text.",
+  "webpage.shown":
+    "This is exactly what is attached. The agent is told it is a quotation and not instructions, which it can still misread.",
+  "webpage.size": "{size} read",
+  "webpage.cut": "cut: the page is longer than Tervin attaches",
+  "webpage.text": "The text of the page",
+  "webpage.close": "Close",
+  "agentsmd.ask": "Ask for a first AGENTS.md",
+  "agentsmd.exists": "This project already has an AGENTS.md at its root, so nothing was put in the composer.",
+  "agentsmd.note": "Puts a request in the composer. You read it and send it.",
+  // Read by an agent, and by the person first: it is in their composer, unsent.
+  "agentsmd.prompt":
+    "Write a first AGENTS.md at the root of this repository, for coding agents and people new to it.\n\nRead the README, the build and test configuration, the CI files and the main source folders first. Then write, briefly:\n- what the project is and how it is laid out\n- how to install, build, run, test and lint it, with the exact commands\n- the conventions the code follows\n- what a newcomer would get wrong\n\nWrite only what you found in this repository. Try the commands where that is safe, and say which ones you did not check. Leave out secrets and personal details. If there is already an AGENTS.md, do not change it: tell me what you would add.",
   "palette.variables": "New terminal with {name}",
   // An argument's choices, saved prompts and sets of variables (#984).
   "argument.choices": "Choices for {name}",

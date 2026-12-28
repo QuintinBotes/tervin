@@ -50,6 +50,17 @@ marked superseded. Each entry below says what a person who used one of them does
 - Nothing is drawn until the machine has shown a letter you typed since the last Return, so not at a password question. On a
   fast link and in full-screen programs nothing changes. Settings, Appearance turns it off.
 
+### Fork Claude Code, shorten a conversation, and a web page as context
+
+- Fork into a new worktree is in a Claude Code Thread's menu too. Tervin has not seen a real one work yet and says so there. It
+  checks each one, and stops the copy if Claude Code goes on in the original conversation.
+- Shorten the conversation, in a Thread's menu, asks the agent to summarise what came before, where the agent has a way to do
+  that (docs/AGENTS.md says which). It asks you first. The timeline says so when the agent reports it, with the token counts it
+  gives. Tervin has not seen a real agent do it yet.
+- Attach a web page, in the command palette: type an `https` address and press Fetch, read the text, then attach it. Nothing on
+  your Mac or your network can be fetched, and the site gets no cookies.
+- Ask for a first AGENTS.md, in the command palette and beside the list of instruction files, puts a request in the composer.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,

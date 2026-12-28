@@ -292,6 +292,11 @@ impl AcpRuntime {
                 "Tervin has not seen an ACP agent copy a conversation. \
                  Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
             ),
+            compact: CapabilityLevel::unsupported(
+                "This agent has announced no `/compact` command, which is how one over ACP is asked to \
+                 shorten a conversation. Use Copy context bundle in the Thread's menu and paste it into a \
+                 new Thread.",
+            ),
             hold: CapabilityLevel::unsupported(
                 "Tervin keeps only Codex running when it closes, not an ACP agent yet. Resume the \
                  Thread when you open Tervin again.",
@@ -1519,8 +1524,31 @@ impl AcpSession {
     }
 }
 
+impl AcpSession {
+    /// Agents write the name with and without the slash.
+    fn announces_compact(&self) -> bool {
+        let metadata = self.conn.shared.metadata.lock();
+        (metadata.slash_commands.iter()).any(|name| name.trim_start_matches('/') == "compact")
+    }
+}
+
 #[async_trait]
 impl AgentSession for AcpSession {
+    async fn compact(&self) -> Result<()> {
+        if !self.announces_compact() {
+            let reason = self
+                .capabilities()
+                .compact
+                .note()
+                .unwrap_or_default()
+                .into();
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)));
+        }
+        self.send_input("/compact".into(), Vec::new())
+            .await
+            .map(drop)
+    }
+
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
         let shared = self.conn.shared.clone();
         // An ended session is refused before anything is emitted or written.
@@ -1758,6 +1786,13 @@ impl AgentSession for AcpSession {
             caps.resume = CapabilityLevel::unsupported(
                 "This agent does not declare `loadSession`, so its sessions cannot be \
                  resumed.",
+            );
+        }
+        if self.announces_compact() {
+            caps.compact = CapabilityLevel::partial(
+                "This agent announced a `/compact` command, and Tervin sends it as a prompt. What it \
+                 does is the agent's own: ACP has no report of it, so the timeline holds only what the \
+                 agent answers.",
             );
         }
         if self.conn.shared.image_prompts.load(Ordering::SeqCst) {

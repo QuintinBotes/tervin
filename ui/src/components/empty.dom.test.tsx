@@ -1657,6 +1657,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/SavedCommands.tsx": { sites: true },
   "components/SavedPrompts.tsx": { sites: true },
+  "components/WebPage.tsx": {
+    sites: false,
+    because: "One field and its button. Before a page is fetched it says what Fetch does; a page with no text says so in the quotation.",
+  },
   "components/ArgumentField.tsx": {
     sites: false,
     because: "One field. With no choices it is a field that takes any text, and a command that printed nothing says 0 lines.",

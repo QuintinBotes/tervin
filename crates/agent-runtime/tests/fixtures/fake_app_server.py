@@ -263,6 +263,18 @@ while True:
         send({"jsonrpc": "2.0", "id": mid, "result": {"data": [{"cwd": msg["params"]["cwds"][0], "errors": [], "skills": found}]}})
         if first and scenario != "skills":
             note("skills/changed", {})
+    elif method == "thread/compact/start":
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        if scenario == "compact-waits":
+            continue
+        turn_c = {"threadId": "thr_1", "turnId": "turn_c"}
+        item = dict(turn_c, item={"id": "k1", "type": "contextCompaction"})
+        note("turn/started", {"threadId": "thr_1", "turn": {"id": "turn_c", "status": "inProgress", "items": []}})
+        note("item/started", item)
+        note("item/completed", dict(item, threadId="thr_other"))
+        note("item/completed", item)
+        note("thread/compacted", turn_c)
+        note("turn/completed", {"threadId": "thr_1", "turn": {"id": "turn_c", "status": "completed", "items": []}})
     elif method == "turn/interrupt":
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
         if scenario == "hold":

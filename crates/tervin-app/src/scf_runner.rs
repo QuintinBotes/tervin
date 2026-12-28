@@ -962,7 +962,7 @@ pub struct Taken {
 
 /// SCF's text as it goes into a Task: with nothing that is not drawn, and no `@`, by which Claude
 /// Code attaches the file a path names.
-fn tamed(text: &str) -> String {
+pub(crate) fn tamed(text: &str) -> String {
     let hidden = |c: char| {
         (c.is_control() && c != '\n' && c != '\t')
             || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')

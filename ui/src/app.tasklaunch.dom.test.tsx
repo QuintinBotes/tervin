@@ -32,7 +32,7 @@ function launched(): api.ThreadLaunched {
       tier: "structured",
       plan_mode: { level: "unknown" },
       resume: { level: "supported" },
-      fork: { level: "unknown" }, hold: { level: "unknown" },
+      fork: { level: "unknown" }, hold: { level: "unknown" }, compact: { level: "unknown" },
       tool_events: { level: "supported" },
       file_edits: { level: "supported" },
       native_permission_bridge: { level: "supported" },

@@ -10308,7 +10308,7 @@ fn fork_of_a_task() -> CommandError {
 
 /// Asked before the worktree is cut and again when the agent is about to start.
 fn refuse_fork_in_a_turn(state: &AppState, parent: &ThreadId) -> Result<()> {
-    let in_a_turn = |t: &ThreadRuntime| t.session.turn_active();
+    let in_a_turn = |t: &ThreadRuntime| t.session.mid_turn();
     if !state.threads.read().get(parent).is_some_and(in_a_turn) {
         return Ok(());
     }
@@ -10955,6 +10955,36 @@ pub async fn thread_send(
         .map_err(|e| CommandError::new("send", e))?;
     crate::gates::thread_sent(&state, &id);
     Ok(notices)
+}
+
+/// Ask a Thread's agent to shorten its own conversation (#1017), on the person's press. That it did
+/// is the agent's to report, and is then on the timeline.
+#[tauri::command]
+pub async fn thread_compact(state: State<'_, Arc<AppState>>, thread_id: String) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    let id = ThreadId::from_external(thread_id);
+    compact_session(&*session, &id).await?;
+    crate::gates::thread_sent(&state, &id);
+    Ok(())
+}
+
+/// [`thread_compact`] on a session already found, apart from it for its test.
+pub async fn compact_session(
+    session: &dyn agent_runtime::AgentSession,
+    id: &ThreadId,
+) -> Result<()> {
+    crate::work::judge::refuse_more(id)?;
+    crate::clarify::refuse_more(id)?;
+    if session.mid_turn() {
+        return Err(CommandError::new(
+            "compact_busy",
+            "This Thread is in a turn. Shorten its conversation when the turn ends.",
+        ));
+    }
+    session
+        .compact()
+        .await
+        .map_err(|e| CommandError::new("compact", e))
 }
 
 #[tauri::command]

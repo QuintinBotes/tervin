@@ -386,9 +386,11 @@ describe("a finished command's own menu and bookmarks, in a real pane (#969)", (
     return { container, written };
   }
   const choose = async (command: string, item: string) => {
-    await act(async () => screen.getByRole("button", { name: `Actions for ${command}` }).click());
-    await settle();
-    await act(async () => screen.getByRole("menuitem", { name: item }).click());
+    // A card is drawn in a frame of its own, which a loaded machine can be slow to run.
+    const actions = await screen.findByRole("button", { name: `Actions for ${command}` });
+    await act(async () => actions.click());
+    const row = await screen.findByRole("menuitem", { name: item });
+    await act(async () => row.click());
     await settle();
   };
   const typed = (written: { mock: { calls: unknown[][] } }) =>

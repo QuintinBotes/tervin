@@ -478,6 +478,11 @@
     "kinds": "array",
     "kinds[]": "string"
   },
+  "ctl read-thread context.compacted": {
+    "automatic": "boolean",
+    "tokens_after": "number",
+    "tokens_before": "number"
+  },
   "ctl read-thread cost.updated": {
     "cost": "object",
     "cost.cache_read_tokens": "number",
