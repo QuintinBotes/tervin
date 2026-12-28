@@ -866,6 +866,333 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.previous.back": "Reveniți la {version}",
   "extensions.previous.back.label": "Reveniți la versiunea {version} a {id}",
   "extensions.previous.done": "{id} este din nou la {version}. Nu s-a pornit nimic.",
+  "extensions.source.git": "{address} la commit-ul {commit}",
+  "extensions.source.folder": "folderul {folder}",
+  "extensions.source.unknown": "un loc despre care Tervin nu are nicio înregistrare",
+  "extensions.dataOnly": "Doar date",
+  "extensions.runsProgram": "Rulează un program",
+  "extensions.kindUnknown": "Nu se știe dacă rulează un program",
+  "extensions.program.warning":
+    "Rulează un program în numele dumneavoastră. Tervin nu oprește ce face acel program de la sine.",
+  "extensions.program.confined":
+    "macOS ține acest program departe de fișierele dumneavoastră și de rețea. Tervin a verificat asta pe acest Mac când a pornit. Programul își poate citi propriul folder și pe cele ale macOS, Xcode și Homebrew și poate scrie într-un folder propriu.",
+  "extensions.program.confined.network":
+    "Poate folosi rețeaua, inclusiv serverele de pe acest Mac. macOS îl ține departe de fișierele dumneavoastră.",
+  "extensions.program.confined.unchecked":
+    "Rulează un program care trebuie ținut de macOS departe de fișierele dumneavoastră și de rețea. Tervin verifică asta pe acest Mac înainte să pornească programul și nu îl pornește dacă verificarea eșuează.",
+  "extensions.program.confined.network.unchecked":
+    "Rulează un program care poate folosi rețeaua, inclusiv serverele de pe acest Mac, și trebuie ținut de macOS departe de fișierele dumneavoastră. Tervin verifică asta pe acest Mac înainte să pornească programul și nu îl pornește dacă verificarea eșuează.",
+  "extensions.program.network.asked": "Cere să folosească rețeaua, inclusiv serverele de pe acest Mac.",
+  "extensions.program.starts":
+    "Instalarea nu îl pornește. Îl porniți aici, în Setări, iar Tervin Rules decid asupra acestei comenzi de fiecare dată. Eliminarea extensiei îl oprește, dar Tervin nu știe ce a scris în altă parte.",
+  "extensions.program.asks": "Ce poate cere de la Tervin:",
+  "extensions.program.asksNothing": "Nu cere nimic de la Tervin.",
+  "extensions.program.switches":
+    "Ce poate cere de la Tervin. Ce dezactivați este refuzat de la următorul apel. Un comutator nu schimbă ce face programul de la sine.",
+  "extensions.program.switch": "{ask}, pentru {id}",
+  "extensions.program.reason": "Motivul autorului:",
+  "extensions.program.start.label": "Porniți programul lui {id}",
+  "extensions.program.stop.label": "Opriți programul lui {id}",
+  "extensions.program.log.label": "Jurnalul lui {id}",
+  "extensions.program.loading": "Se citește starea programului.",
+  "extensions.program.unread": "Tervin nu a putut citi starea programului: {why}",
+  "extensions.executable": "Poate fi rulat ca program",
+  "extensions.summary":
+    "{palettes, plural, one {# paletă} few {# palete} other {# de palete}}, {workflows, plural, one {# workflow} few {# workflow-uri} other {# de workflow-uri}}, {commands, plural, one {# comandă salvată} few {# comenzi salvate} other {# de comenzi salvate}}.",
+  "extensions.notUsed": "Nu este în uz.",
+  "extensions.again": "Citiți-i fișierele",
+  "extensions.again.label": "Citiți din nou fișierele lui {id}",
+  "extensions.remove": "Eliminați",
+  "extensions.remove.label": "Eliminați {id}",
+  "extensions.installed": "Instalată: {id}.",
+  "extensions.removed":
+    "Eliminată: {id}. Tervin a șters copia sa, versiunea mai veche dacă a păstrat una, și orice folder privat creat pentru ea, și nimic altceva.",
+  "extensions.bytes": "{n, plural, one {# octet} few {# octeți} other {# de octeți}}",
+  "extensions.adds.manifest": "Numește extensia.",
+  "extensions.adds.program": "Programul pe care îl rulează.",
+  "extensions.adds.palette": "Paletă de terminal:",
+  "extensions.adds.workflow":
+    "{n, plural, one {Workflow cu # comandă:} few {Workflow cu # comenzi:} other {Workflow cu # de comenzi:}}",
+  "extensions.adds.commands":
+    "{n, plural, one {# comandă salvată.} few {# comenzi salvate.} other {# de comenzi salvate.}}",
+  "extensions.adds.nothing": "Nu adaugă nimic. Este copiat împreună cu restul.",
+  "extensions.sheet.title": "Instalați {id} {version}?",
+  "extensions.sheet.adds": "Ce adaugă",
+  "extensions.sheet.program": "Programul ei",
+  "extensions.sheet.noProgram": "Manifestul ei nu numește niciun program.",
+  "extensions.sheet.files": "Fișierele ei",
+  "extensions.sheet.off": "Ați dezactivat {id}. Rămâne dezactivată până o activați.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Acesta este singurul fișier (#)} few {Acestea sunt toate cele # fișiere} other {Acestea sunt toate cele # de fișiere}} din folder. Tervin le copiază și nimeni nu le-a revizuit pentru dumneavoastră. Dacă una dintre copii se schimbă ulterior, Tervin nu mai folosește extensia și vă întreabă din nou.",
+  "extensions.sheet.from": "Din {address} la commit-ul {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Acesta este singurul fișier (#)} few {Acestea sunt toate cele # fișiere} other {Acestea sunt toate cele # de fișiere}} de la acel commit. Tervin le copiază și nimeni nu le-a revizuit pentru dumneavoastră. Dacă una dintre copii se schimbă ulterior, Tervin nu mai folosește extensia și vă întreabă din nou.",
+  "extensions.sheet.replaces":
+    "Aveți deja {id}, iar acea copie nu este în uz, deci Tervin nu compară aceste fișiere cu ea. Instalarea o înlocuiește.",
+  "extensions.sheet.digest":
+    "SHA-256 peste fiecare nume, fiecare octet și care fișiere pot fi rulate: {digest}",
+  "extensions.sheet.install": "Instalați",
+  "extensions.sheet.cancel": "Anulați",
+  "extensions.sheet.listed":
+    "Listată de catalogul de la {address}. Fișierele se potrivesc cu hash-urile catalogului. Nimeni nu a revizuit codul pentru dumneavoastră.",
+  "extensions.revoked":
+    "Catalogul de la {by} a revocat aceste fișiere, așa cum l-a citit Tervin pe {when}. Motivul pe care îl dă:",
+  "extensions.revoked.on": "Ați activat-o din nou.",
+  "extensions.turnOn": "Activați din nou",
+  "extensions.turnOn.label": "Activați din nou {id}",
+  "extensions.turnedOn":
+    "{id} a fost activată din nou. Un motiv nou de la un catalog o dezactivează iar. Programul ei, dacă are unul, nu a fost pornit.",
+  "catalogues.title": "Cataloage",
+  "catalogues.about":
+    "Un catalog este o listă semnată de extensii pe care cineva o ține într-un repository Git public. Tervin nu vine cu niciunul. Contactează o adresă doar când apăsați un buton aici, deci ce revocă un catalog ajunge la dumneavoastră doar când îl citiți din nou.",
+  "catalogues.loading": "Se citește ce cataloage ați adăugat.",
+  "catalogues.none": "Nu este listat niciun catalog.",
+  "catalogues.unread": "Tervin nu a putut citi ce cataloage ați adăugat.",
+  "catalogues.address": "Adresa catalogului",
+  "catalogues.look": "Citiți un catalog ca să îl adăugați",
+  "catalogues.read": "Citiți din nou",
+  "catalogues.read.label": "Citiți din nou {address}",
+  "catalogues.read.when":
+    "Citit ultima dată pe {when}. Lista lui are numărul {number}, cu {n, plural, one {# extensie} few {# extensii} other {# de extensii}}.",
+  "catalogues.stopped": "Citirea de pe {when} a fost oprită, iar ce s-a citit înainte se păstrează.",
+  "catalogues.key": "Semnat cu {key}",
+  "catalogues.search": "Căutați în nume și descrieri",
+  "catalogues.listed":
+    "Listat nu înseamnă revizuit: un catalog spune unde sunt fișierele unei extensii și nimeni nu a revizuit codul pentru dumneavoastră. Lista nu spune ce rulează un program; pagina pe care o vedeți înainte de instalare spune.",
+  "catalogues.found": "{n, plural, one {# extensie.} few {# extensii.} other {# de extensii.}}",
+  "catalogues.found.first": "Sunt afișate primele {n}.",
+  "catalogues.more": "Afișați încă {n}",
+  "catalogues.entry.from": "Din {repository}, listată de {address}",
+  "catalogues.install": "Instalați",
+  "catalogues.install.label": "Instalați {id} {version} din {address}",
+  "catalogues.sheet.title": "Adăugați acest catalog?",
+  "catalogues.sheet.key": "Lista este semnată cu cheia care are această amprentă:",
+  "catalogues.sheet.means":
+    "Comparați-o cu cea pe care o publică în altă parte cel care îl întreține. Tervin nu știe a cui este cheia. De acum înainte oprește o citire care găsește altă cheie.",
+  "catalogues.sheet.lists":
+    "Lista are numărul {number}, cu {n, plural, one {# extensie} few {# extensii} other {# de extensii}}.",
+  "catalogues.sheet.add": "Adăugați",
+  "extensions.from": "din {id}",
+  "extensions.planChanged":
+    "Fișierele lui {id} s-au schimbat după ce au fost listate aceste linii. Nu s-a rulat nimic. Acestea sunt liniile lui acum.",
+  "extensions.notice": "Extensia {id} nu este în uz. {why} O găsiți în Setări, Avansat, Extensii.",
+  "sidecars.unread": "Tervin nu a putut citi sidecar-urile acestui proiect: {why}",
+  "sidecars.none": "{project} nu declară niciun sidecar.",
+  "sidecars.held": "Tervin Rules a întrebat despre pornirea lui {name}. Răspundeți pe foaia de aprobare.",
+  "sidecars.cwd": "Rulează în {cwd}",
+  "sidecars.file": "{path}, un fișier din acest repository, SHA-256 {sha}…",
+  "sidecars.start": "Porniți",
+  "sidecars.stop": "Opriți",
+  "sidecars.log": "Jurnal",
+  "sidecars.log.whose": "Cuvintele lui {name}, așa cum le-a afișat:",
+  "sidecars.log.none": "Tervin nu l-a pornit.",
+  "contributions.title": "De la sidecar-uri",
+  "contributions.none": "Niciun sidecar nu a contribuit cu nimic.",
+  "contributions.from": "De la sidecar-ul {name}",
+  "contributions.badge": "De la sidecar-ul {name}, despre {target}",
+  "contributions.extension.title": "Ce arată",
+  "contributions.extension.from": "De la extensia {name}",
+  "contributions.extension.badge": "De la extensia {name}, despre {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, ca avertisment: {text}",
+  "contributions.more": "încă {n} în Setări, Sidecar-uri",
+  "contributions.answer": "Răspundeți la întrebarea lui {name}: {title}",
+  "form.asks": "{name} întreabă",
+  "form.no_password": "Nu tastați o parolă aici. Aceasta ajunge la {name}.",
+  "form.send": "Trimiteți către {name}",
+  "form.decline": "Refuzați",
+  "form.choose": "Nealeasă",
+  "form.required": "{label} are nevoie de un răspuns înainte de trimitere.",
+  "form.requiredMark": "(are nevoie de răspuns)",
+  "form.whole": "{label} acceptă un număr întreg.",
+  "form.number": "{label} acceptă un număr.",
+  "workspace.entry.panes": " · {n, plural, one {# panou} few {# panouri} other {# de panouri}}",
+  "workspace.tag.notRunning": "nu rulează",
+  "workspace.tag.notRunning.why": "Acest trigger nu rulează, deci nu se potrivește cu nimic.",
+  "workspace.tag.offInFile": "dezactivat în fișier",
+  "workspace.tag.offInFile.why":
+    "Fișierul din commit-uri a dezactivat acest trigger. Nu se potrivește cu nimic.",
+  "workspace.tag.outputAttached": "output atașat",
+  "workspace.tag.outputAttached.why":
+    "Acest trigger cere ca output-ul comenzii în care s-a potrivit să fie trimis împreună cu acel prompt.",
+  "workspace.tag.noOutputAttached": "fără output atașat",
+  "workspace.tag.noOutputAttached.why":
+    "Nu a cerut atașarea output-ului comenzii potrivite, iar acea acțiune nu face nimic fără el.",
+  "workspace.tag.enabled": "activat",
+  "workspace.tag.enabled.why": "Acoperit de răspunsul înregistrat mai jos.",
+  "workspace.tag.notEnabled": "neactivat",
+  "workspace.tag.notEnabled.why":
+    "Tervin a găsit asta și nu i s-a spus că poate fi folosit. Trigger-ul se potrivește în continuare; această acțiune nu are loc.",
+  "workspace.tag.found": "găsit · neactivat",
+  "workspace.tag.found.why": "Tervin a găsit acest fișier și nu i s-a spus că poate fi folosit.",
+  "workspace.tag.matchingNow": "se potrivește acum",
+  "workspace.tag.matchingNow.why":
+    "Compilat la deschiderea proiectului și se potrivește cu output-ul acestui proiect. Ce decide răspunsul de mai jos este pe fiecare acțiune.",
+  "workspace.tag.unreadable": "nu a putut fi citit",
+  "workspace.tag.unreadable.why": "Tervin nu a putut citi acest fișier, deci nu este nimic de activat aici.",
+  "workspace.action.runs": "Rulează",
+  "workspace.action.startsThread": "Pornește un Thread",
+  "workspace.action.highlight": "Marchează linia",
+  "workspace.action.notify": "Anunță",
+  "workspace.action.capture": "Notează pe Block",
+  "workspace.active.highlight":
+    "Nu se execută: nimic din această versiune nu marchează o linie într-un panou. Urma pe care o lasă o potrivire este nota de pe Block-ul ei.",
+  "workspace.active.notify":
+    "Deja activă: o linie în șina de notificări cu numele acestui trigger din acest fișier. Nu rulează nimic și nu trimite nimic.",
+  "workspace.active.capture": "Deja activă: aceasta nu rulează nimic și nu trimite nimic.",
+  "workspace.reach.notebook.prose": "Doar proză: acest notebook nu are celule de comandă.",
+  "workspace.reach.notebook.cells": "Celule de comandă, rulate pe rând din panoul Notebooks.",
+  "workspace.reach.savedCommands":
+    "Listate aici, dar neadoptate: „Comenzi salvate” le oferă pe cele salvate de dumneavoastră pe această mașină. Activarea nu le adaugă pe acestea.",
+  "workspace.reach.layout":
+    "Se deschide doar de aici, prin „Verificați”: listează directorul și comanda fiecărui panou și renunță la orice numește fișierul de rulat, înainte să se deschidă ceva, și nimic nu se deschide până nu apăsați „Deschideți” acolo. Citirea lui cere ca acest director să fie activat. Conexiuni → Configurații de lansare le oferă doar pe cele stocate pe această mașină.",
+  "workspace.layout.review": "Verificați",
+  "workspace.reach.sidecars":
+    "Programe pe care acest proiect cere lui Tervin să le țină pornite. Activarea nu pornește niciunul: fiecare pornește doar când apăsați „Porniți” în Setări, Avansat, Sidecar-uri, cu controlul extern activat, iar linia lui de comandă ajunge tot la Tervin Rules. Ce trimite un sidecar prin rețea este al lui, iar Tervin nu urmărește asta.",
+  "workspace.reach.routing":
+    "Reguli care propun la ce agent merge un Task. Activarea lasă regulile pornite să aleagă agentul înaintea alor dumneavoastră, dintre profilurile dumneavoastră; o regulă numește un runtime și nimic altceva și nu rulează nimic.",
+  "workspace.reach.policy":
+    "Nu este acoperit de activarea acestui director. Setări, Aprobări spune care dintre aceste reguli sunt în vigoare și acolo se aprobă o regulă care permite.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# dintre ele permite și este} few {# dintre ele permit și sunt} other {# dintre ele permit și sunt}} în vigoare doar cât timp ați aprobat acolo exact octeții acestui fișier.",
+  "workspace.routing.keywords": "când Task-ul spune",
+  "workspace.routing.categories": "sau pentru categoria",
+  "workspace.routing.off.why": "Fișierul din commit-uri a dezactivat această regulă. Nu alege nimic.",
+  "workspace.routing.always": "niciodată de la sine: niciun cuvânt-cheie sau categorie",
+  "workspace.decision.rules":
+    "{lines} și {n, plural, one {# regulă de rutare} few {# reguli de rutare} other {# de reguli de rutare}}",
+  "workspace.reach.triggers":
+    "Acestea se potrivesc acum cu output-ul acestui proiect. Activarea acoperă doar cele două acțiuni care ies din panou: rularea unei comenzi și pornirea unui Thread cu output-ul comenzii potrivite atașat. O comandă rulată de un trigger ajunge tot la Tervin Rules, ca una tastată de dumneavoastră.",
+  "workspace.stale":
+    "Aceste fișiere s-au schimbat de când le-ați activat pe {when}, deci acel răspuns nu mai acoperă ce este mai sus. Nimic de aici nu rulează și nu pornește până nu este citit din nou.",
+  "workspace.stale.matching":
+    " {n, plural, one {# trigger al lor încă se potrivește} few {# triggere ale lor încă se potrivesc} other {# de triggere ale lor încă se potrivesc}} cu output-ul acestui proiect, ceea ce nu rulează nimic.",
+  "workspace.unattended.lead": "Ce pornește activarea fără dumneavoastră: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# comandă} few {# comenzi} other {# de comenzi}} pe care o rulează un trigger de aici",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread} few {# Thread-uri} other {# de Thread-uri}} pe care îl pornește un trigger de aici",
+  "workspace.unattended.and": ", și ",
+  "workspace.unattended.rules":
+    ". Un trigger se declanșează când un tipar se potrivește cu output-ul acestui proiect, fără nimeni de față. O comandă pe care o rulează este supusă Tervin Rules ca oricare alta: ele opresc ce numește o regulă și ce clasificatorul numește riscant și permit restul fără să întrebe.",
+  "workspace.unattended.output":
+    " Un Thread care cere și atașarea output-ului comenzii potrivite trimite acel output oricărui agent care îl rulează; acesta este singurul lucru din acest director care pleacă de pe această mașină.",
+  "workspace.decision.lines":
+    "{n, plural, one {această # linie de comandă} few {aceste # linii de comandă} other {aceste # de linii de comandă}}",
+  "workspace.decision.above": "ce este mai sus",
+  "workspace.decision.notPolicy": "{lines}, nu policy.yaml",
+  "workspace.decision.given":
+    "Activat pe {when}, pentru exact {lines}. Orice modificare la oricare dintre ele întreabă din nou.",
+  "workspace.decision.pending":
+    "Activarea înregistrează că ați citit {lines}. Un workflow, o celulă de notebook și o configurație de lansare sunt în continuare pornite manual, iar fiecare pas al uneia ajunge la Tervin Rules; o modificare la oricare dintre aceste fișiere întreabă din nou, fără să moștenească acest răspuns.",
+  "workspace.decision.withdraw": "Retrageți",
+  "workspace.decision.enable": "Activați pentru acest proiect",
+  "keymap.scope.global": "Peste tot",
+  "keymap.scope.global.hint":
+    "În vigoare oriunde este tastatura, inclusiv într-un panou. O combinație de aici nu ajunge niciodată la terminal.",
+  "keymap.scope.terminal": "Într-un panou de terminal",
+  "keymap.scope.terminal.hint":
+    "Potrivite înaintea legăturilor globale cât timp un panou are focusul, deci o legătură de aici umbrește una globală de aceeași formă în loc să intre în conflict cu ea.",
+  "keymap.scope.overlay": "Cât timp este deschis un strat suprapus",
+  "keymap.scope.overlay.hint":
+    "Paleta, căutarea, Setările și restul. Acestea țin deja tastatura, deci Escape este o legătură aici, iar o literă singură tot nu este.",
+  "keymap.scope.composer": "În caseta de mesaj a unui agent",
+  "keymap.scope.composer.hint": "Caseta de prompt de pe suprafața Agents.",
+  "keymap.scope.approval": "Într-un panou care arată o aprobare",
+  "keymap.scope.approval.hint":
+    "Un panou al cărui agent așteaptă o cerere pe care Tervin încă o poate opri. Tastele terminalului funcționează și aici. Doar un refuz este legat: permiterea cere o apăsare pe card.",
+  "keymap.none.searchNext":
+    "Nimic nu o declanșează. Trecerea prin potriviri există doar în stratul de căutare, pe Enter și ⇧Enter.",
+  "keymap.none.searchPrev": "Nimic nu o declanșează. ⇧Enter merge înapoi în stratul de căutare.",
+  "keymap.none.agentMode":
+    "Nimic nu o declanșează și nu există un mod agent de comutat: un Thread rulează sub un profil de agent, pe care îl deschide ⇧⌘P.",
+  "keymap.component.composerSend":
+    "Gestionată de însăși caseta de mesaj a Thread-ului; relegarea de aici nu o mută. ⌘⏎ și ⌃⏎ trimit amândouă.",
+  "keymap.component.agentInterrupt":
+    "Gestionată de însăși caseta de mesaj a Thread-ului; relegarea de aici nu o mută. Escape întrerupe tura doar în modul nativ de editare a promptului și doar unde runtime-ul spune că o tură poate fi întreruptă; în modurile vim și emacs o face ⌘.",
+  "keymap.component.composerRoute":
+    "Gestionată de însăși caseta de mesaj a Thread-ului; relegarea de aici nu o mută. ⌘I și ⌃I comută ruta, iar controlul Agent | Terminal de pe casetă este același comutator, prin clic.",
+  "keymap.sendText.empty": "Nu este nimic de trimis. Scrieți textul, cu secvențele escape.",
+  "keymap.sendText.controlChar":
+    "Textul conține un caracter de control literal, pe care eticheta legăturii nu îl poate arăta. Scrieți-l în schimb ca \\r, \n, \\t sau \\xHH.",
+  "keymap.tabGoto.hint": "Poziția filei în bară, numărată de la 1.",
+  "keymap.tabGoto.refusal": "Argumentul este o poziție de filă: un număr întreg, numărat de la 1.",
+  "keymap.hotkey.modifierOnly":
+    "Acesta este doar un modificator, adică începutul unei combinații, nu o combinație.",
+  "keymap.hotkey.noModifier":
+    "O scurtătură globală fără modificator este ținută de sistemul de operare pentru toate aplicațiile, deci tasta nu ar mai ajunge la ce tastați. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin nu poate numi acea tastă sistemului de operare. Folosiți o literă, o cifră, o tastă funcțională, o săgeată sau o tastă de punctuație.",
+  "keymap.advice.apple": "Adăugați Command, Control sau Option.",
+  "keymap.advice.other": "Adăugați Control sau Alt.",
+  "keymap.terminal.tab": "Tab completează un cuvânt în zsh și fish.",
+  "keymap.terminal.escape": "Escape este o apăsare de care depind vim și readline.",
+  "keymap.terminal.enter": "Enter rulează comanda.",
+  "keymap.terminal.backspace": "Backspace editează linia de comandă.",
+  "disclosure.note.guided": "O singură frază în limbaj simplu sub o comandă și nicio a doua.",
+  "disclosure.note.standard": "Implicit. Explicații acolo unde o suprafață are de dat una.",
+  "disclosure.note.expert":
+    "Fără text explicativ și fără confirmări care nu țin de siguranță. Confirmările de siguranță rămân: niciun nivel din Tervin nu elimină vreuna.",
+  "disclosure.readsToday":
+    "O singură suprafață citește nivelul: în Guided, un Block are o frază sub comandă acolo unde clasificatorul Tervin are una și niciuna unde nu are. Deocamdată nu se schimbă altceva. Expert nu elimină niciun text și niciun nivel nu elimină o confirmare de siguranță.",
+  "ledger.unread":
+    "Ledger-ul nu a putut fi citit: această fereastră nu a putut întreba, ceea ce nu spune nimic despre ce a rulat. {detail}",
+  "ledger.reading": "Se citește Ledger-ul…",
+  "ledger.actor.you": "Dumneavoastră, la un prompt de pe această mașină.",
+  "ledger.actor.agent": "O tură de agent. Runtime-ul s-a numit {id}.",
+  "ledger.actor.trigger": "Un trigger configurat de dumneavoastră, numit {name}.",
+  "ledger.actor.external":
+    "Ceva din afara Tervin care s-a numit {tool}. Un socket nu poate dovedi cine s-a conectat la el.",
+  "ledger.actor.sidecar":
+    "Sidecar-ul {name} din .tervin/ al acestui proiect, pornit de Tervin: cererea avea nonce-ul dat de Tervin. Un proces care rulează în numele dumneavoastră și citește mediul sidecar-ului ar avea același nonce.",
+  "ledger.actor.extension":
+    "Programul extensiei {id}, pe care ați cerut să îl porniți. Tervin Rules a decis asta, iar Tervin nu oprește ce face programul de la sine.",
+  "ledger.actor.unresolved":
+    "Tervin nu a putut spune cine a rulat asta. A rulat într-un panou deschis pentru un Thread și nicio expediere văzută de Tervin nu a fost asociată cu ea.",
+  "ledger.actor.unreadable":
+    "Un actor pe care această versiune nu îl poate citi. Aici nu se știe cine a rulat asta.",
+  "ledger.gate.unreadable":
+    "Un gate pe care această versiune nu îl poate citi. Nimic de aici nu spune dacă ar fi putut opri asta.",
+  "ledger.gate.held": "Tervin a ținut asta înainte să ruleze și a așteptat un răspuns.",
+  "ledger.gate.observed": "Tervin a văzut asta și nu a putut să o oprească. Este înregistrată, nu aprobată.",
+  "ledger.gate.ungated":
+    "Nicio regulă nu a întrebat despre aceasta, deci nimic nu a ținut-o. Asta nu este același lucru cu a o permite.",
+  "ledger.column.stoppable": "Dacă Tervin a ținut asta înainte să ruleze sau doar a văzut-o trecând.",
+  "ledger.when.unrecorded": "Tervin nu a înregistrat când a început asta.",
+  "ledger.filter.notYou": "Agenți, triggere și orice din afara Tervin.",
+  "ledger.filter.couldntStop": "Tervin le-a văzut trecând și nu le-ar fi putut preveni.",
+  "ledger.filter.stopped": "Refuzat înainte să ruleze sau oprit pe parcurs.",
+  "ledger.controls.label": "Restrângeți Ledger-ul",
+  "ledger.search.label": "Restrângeți Ledger-ul după text",
+  "ledger.search.placeholder": "restrângeți după comandă, cine a rulat-o sau director",
+  "ledger.count": "{shown} din {loaded} afișate · cele mai noi primele",
+  "ledger.count.paged":
+    "{shown} din {loaded} afișate · cele mai noi primele · cele mai noi {limit}, atât cât ajunge această listă",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Deschideți înregistrarea Tervin a sesiunii de agent sub care este trecută această rulare: prompturile ei, ce a schimbat și ce a fost refuzat.",
+  "ledger.thread.gone":
+    "Acel Thread nu mai este în acest spațiu de lucru. Retenția curăță istoricul agenților, iar un rând din Ledger supraviețuiește lucrului pe care îl numește.",
+  "ledger.back": "Înapoi la Ledger",
+  "ledger.seal.check": "Verificați sigiliul",
+  "ledger.seal.checking": "Se verifică…",
+  "ledger.seal.checkRunning": "parcurgerea rulează",
+  "ledger.seal.export": "Exportați Ledger-ul",
+  "ledger.seal.exportRefused":
+    "Nicio cale nu exportă Ledger-ul în întregime; o urmă poate fi copiată în Run-uri, ca Markdown sau ca declarație in-toto nesemnată.",
+  "ledger.seal.state.checking": "sigiliul se verifică",
+  "ledger.seal.detail.checking": "se parcurge fiecare rând",
+  "ledger.seal.why.checking": "Nimic nu este verificat până nu se termină parcurgerea.",
+  "ledger.seal.state.unchecked": "sigiliu neverificat",
+  "ledger.seal.detail.unchecked": "nimic nu l-a parcurs",
+  "ledger.seal.why.unchecked":
+    "Nimic nu a verificat acest fișier în această fereastră. Un sigiliu neverificat nu este unul intact.",
+  "ledger.seal.state.intact": "sigiliu verificat",
+  "ledger.seal.detail.empty": "Ledger-ul este gol",
+  "ledger.seal.detail.walked":
+    "{n, plural, one {# rând parcurs} few {# rânduri parcurse} other {# de rânduri parcurse}}",
+  "ledger.seal.why.intact": "Sigiliul fiecărui rând se potrivește cu rândul dinaintea lui.",
 };
 
 export const READ: LanguageFile["READ"] = {};
