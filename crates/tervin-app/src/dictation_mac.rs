@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use block2::{DynBlock, RcBlock};
-use objc2::rc::{Allocated, Retained};
+use objc2::rc::{autoreleasepool, Allocated, Retained};
 use objc2::runtime::{Bool, NSObject};
 use objc2::{extern_class, extern_methods, AnyThread};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSLocale, NSSet, NSString};
@@ -215,7 +215,9 @@ fn load() -> Result<(), String> {
             // SAFETY: a framework of the system's, at its one fixed path.
             .is_some_and(|bundle| unsafe { bundle.load() });
         if !loaded {
-            return Err(format!("This version of macOS has no {name} framework, which dictation needs."));
+            return Err(format!(
+                "This version of macOS has no {name} framework, which dictation needs."
+            ));
         }
     }
     Ok(())
@@ -223,6 +225,8 @@ fn load() -> Result<(), String> {
 
 /// AppKit's own word for a mistake is an exception, which would take every terminal with it.
 fn caught<R>(run: impl FnOnce() -> R) -> Result<R, String> {
+    // The pool too: these threads are not AppKit's, so nothing else empties one.
+    let run = || autoreleasepool(|_| run());
     objc2::exception::catch(AssertUnwindSafe(run)).map_err(|exception| {
         let why = exception.map_or_else(|| "no reason".to_string(), |e| e.to_string());
         format!("macOS refused to start listening: {why}")
@@ -258,7 +262,9 @@ fn permitted() -> Result<(), String> {
     // 0 is "never asked" in both, and 3 is yes.
     if SFSpeechRecognizer::authorization_status() == 0 {
         let tell = tell.clone();
-        let answer = RcBlock::new(move |_: isize| drop(tell.send(())));
+        let answer = RcBlock::new(move |_: isize| {
+            let _ = tell.send(());
+        });
         SFSpeechRecognizer::request_authorization(&answer);
         let _ = told.recv_timeout(ANSWER);
     }
@@ -269,7 +275,9 @@ fn permitted() -> Result<(), String> {
     }
     let audio = NSString::from_str(AUDIO);
     if AVCaptureDevice::authorization_status(&audio) == 0 {
-        let answer = RcBlock::new(move |_: Bool| drop(tell.send(())));
+        let answer = RcBlock::new(move |_: Bool| {
+            let _ = tell.send(());
+        });
         AVCaptureDevice::request_access(&audio, &answer);
         let _ = told.recv_timeout(ANSWER);
     }
@@ -359,7 +367,10 @@ fn listen(
     request.set_on_device_only(true);
     // Read back, because the whole promise is this one flag.
     if !request.on_device_only() {
-        return Err("macOS did not agree to keep the sound on this Mac, so the microphone was not opened.".into());
+        return Err(
+            "macOS did not agree to keep the sound on this Mac, so the microphone was not opened."
+                .into(),
+        );
     }
 
     let engine = AVAudioEngine::new();
@@ -407,9 +418,12 @@ fn listen(
     };
     open.engine.prepare();
     // An error here drops `open`, which closes what was started.
-    open.engine
-        .start()
-        .map_err(|e| format!("macOS did not open the microphone: {}", e.localizedDescription()))?;
+    open.engine.start().map_err(|e| {
+        format!(
+            "macOS did not open the microphone: {}",
+            e.localizedDescription()
+        )
+    })?;
     Ok((Arc::new(open), tag))
 }
 
@@ -519,7 +533,10 @@ mod tests {
                     sel!(removeTapOnBus:),
                 ],
             ),
-            (AVAudioFormat::class(), &[sel!(sampleRate), sel!(channelCount)]),
+            (
+                AVAudioFormat::class(),
+                &[sel!(sampleRate), sel!(channelCount)],
+            ),
         ];
         for (class, methods) in on_instances {
             for method in *methods {

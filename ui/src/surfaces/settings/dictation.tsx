@@ -29,6 +29,7 @@ export function Dictation() {
         hint={t("dictation.settings.switch.hint")}
         testId="dictation"
       />
+      <SettingsNote>{t("dictation.settings.programs")}</SettingsNote>
       {on && <Languages chosen={chosen} onChoose={(dictationLanguage) => s.setAppearance({ dictationLanguage })} />}
     </Group>
   );

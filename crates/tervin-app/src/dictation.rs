@@ -62,9 +62,14 @@ impl Why {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum Said {
-    Heard { session: String, text: String },
+    Heard {
+        session: String,
+        text: String,
+    },
     /// The microphone is off and the last words are being waited for.
-    Closed { session: String },
+    Closed {
+        session: String,
+    },
     Ended {
         session: String,
         why: Why,
@@ -153,7 +158,10 @@ impl Desk {
     fn begin(&self, name: &str, window: &str, tell: Tell) -> std::result::Result<(), String> {
         let mut current = self.0.lock();
         if current.is_some() {
-            return Err("Tervin is already listening, or finishing the last words. Try again in a moment.".into());
+            return Err(
+                "Tervin is already listening, or finishing the last words. Try again in a moment."
+                    .into(),
+            );
         }
         *current = Some(Session {
             name: name.to_string(),
@@ -324,7 +332,10 @@ pub fn left(window: &str) {
 ///
 /// A Mac set to English in the Netherlands is `en-NL`, which macOS knows no recogniser for.
 fn closest(wanted: &str, own: bool, known: &[String]) -> Option<String> {
-    let same = |a: &str, b: &str| a.replace('_', "-").eq_ignore_ascii_case(&b.replace('_', "-"));
+    let same = |a: &str, b: &str| {
+        a.replace('_', "-")
+            .eq_ignore_ascii_case(&b.replace('_', "-"))
+    };
     if let Some(exact) = known.iter().find(|tag| same(tag, wanted)) {
         return Some(exact.clone());
     }
@@ -339,7 +350,11 @@ fn closest(wanted: &str, own: bool, known: &[String]) -> Option<String> {
         .collect();
     // `nl-NL` before `nl-BE`, and for English the one macOS has the most of.
     near.sort_by_key(|tag| {
-        let region = tag.split(['-', '_']).next_back().unwrap_or("").to_lowercase();
+        let region = tag
+            .split(['-', '_'])
+            .next_back()
+            .unwrap_or("")
+            .to_lowercase();
         (region != language(wanted) && region != "us", (*tag).clone())
     });
     near.first().map(|tag| (*tag).clone())
@@ -583,17 +598,13 @@ mod tests {
     fn a_permission_that_arrives_after_the_press_was_taken_back_opens_nothing() {
         let bench = Bench::asking();
         bench.desk.drop_it(|name, _| name == "one");
-        assert!(!bench
-            .desk
-            .opened("one", bench.microphone.clone(), bench.at));
+        assert!(!bench.desk.opened("one", bench.microphone.clone(), bench.at));
         assert!(!bench.microphone.is_open());
 
         let bench = Bench::asking();
         bench.desk.finish("one", Why::Done, bench.at);
         assert_eq!(bench.end(), (Why::Done, None));
-        assert!(!bench
-            .desk
-            .opened("one", bench.microphone.clone(), bench.at));
+        assert!(!bench.desk.opened("one", bench.microphone.clone(), bench.at));
         assert!(!bench.microphone.is_open());
     }
 
@@ -610,10 +621,7 @@ mod tests {
     #[test]
     fn there_is_one_microphone_and_a_second_press_elsewhere_is_told_so() {
         let bench = Bench::listening();
-        assert!(bench
-            .desk
-            .begin("two", "second", Arc::new(|_| {}))
-            .is_err());
+        assert!(bench.desk.begin("two", "second", Arc::new(|_| {})).is_err());
         assert!(bench.microphone.is_open());
     }
 
@@ -623,7 +631,10 @@ mod tests {
         bench.say("list the files");
         bench.microphone.close();
         bench.desk.look("one", bench.at, None);
-        assert!(matches!(bench.told.lock().last(), Some(Said::Closed { .. })));
+        assert!(matches!(
+            bench.told.lock().last(),
+            Some(Said::Closed { .. })
+        ));
         bench.desk.look("one", bench.at + LAST_WORDS, None);
         assert_eq!(bench.end().0, Why::Microphone);
     }

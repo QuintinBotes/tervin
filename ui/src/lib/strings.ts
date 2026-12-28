@@ -2558,9 +2558,11 @@ export const STRINGS = {
   "dictation.settings": "Dictation",
   "dictation.settings.hint":
     "macOS turns your speech into text on this Mac. A language it can only recognise by sending the sound to Apple is refused. Tervin keeps no sound and downloads nothing.",
+  "dictation.settings.programs":
+    "macOS asks you twice the first time. Once it lets Tervin use the microphone, a program in a pane, an agent included, can use it too, and macOS does not ask again.",
   "dictation.settings.switch": "Offer dictation",
   "dictation.settings.switch.hint":
-    "A press opens the microphone, and a second press, Escape or two minutes closes it. The words wait in the composer or at the prompt and are not sent. macOS asks you twice the first time. Once it lets Tervin use the microphone, a program in a pane, an agent included, can use it too and macOS does not ask again.",
+    "A press opens the microphone, and a second press, Escape or two minutes closes it. The words wait in the composer or at the prompt and are not sent.",
   "dictation.settings.language": "Dictation language",
   "dictation.settings.language.why": "Only the languages macOS recognises on this Mac. Add one in System Settings, Keyboard, Dictation.",
   "dictation.settings.own": "This Mac's language",
