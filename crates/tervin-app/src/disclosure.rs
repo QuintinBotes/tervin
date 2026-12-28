@@ -664,6 +664,16 @@ fn payload_row(disclosure: &Disclosure, event: &TervinEvent, held: bool) -> Opti
         // something was is a fact about the turn and is.
         EventPayload::ContextAttached { kinds, .. } => json!({ "kinds": kinds }),
 
+        EventPayload::ContextCompacted {
+            automatic,
+            tokens_before,
+            tokens_after,
+        } => json!({
+            "automatic": automatic,
+            "tokens_before": tokens_before,
+            "tokens_after": tokens_after,
+        }),
+
         EventPayload::AgentMessage {
             text, is_reasoning, ..
         } => {

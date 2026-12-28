@@ -971,6 +971,17 @@ async fn the_commands_and_the_plan_of_another_session_do_not_replace_this_ones()
             return; // No Python; nothing to prove here.
         };
         assert_eq!(launched.session.session_metadata().slash_commands, expected);
+        // #1017: offered, and sent, only while the agent announces it.
+        let level = launched.session.capabilities().compact;
+        assert_eq!(
+            matches!(level, tervin_core::CapabilityLevel::Partial { .. }),
+            !withdraw,
+            "{level:?}"
+        );
+        if withdraw {
+            let refused = launched.session.compact().await.unwrap_err();
+            assert!(refused.to_string().contains("/compact"), "{refused}");
+        }
         let seen = kinds(&events);
         assert!(seen.contains(&"plan.proposed"), "{seen:?}");
         assert!(!seen.contains(&"plan.cleared"), "{seen:?}");

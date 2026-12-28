@@ -2218,6 +2218,55 @@ async fn a_steer_with_no_turn_running_sends_nothing_and_starts_no_turn() {
     let _ = launched.session.shutdown_and_wait().await;
 }
 
+/// #1017: Codex's own request, one row for it though Codex reports it twice, and no token count,
+/// since Codex gives none.
+#[tokio::test]
+async fn shortening_asks_codex_and_the_timeline_says_so_once_without_a_made_up_number() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "collab").await.expect("launch failed");
+    drain(&mut launched).await;
+    launched.session.compact().await.expect("Codex took it");
+    let mut events = drain(&mut launched).await;
+    let asked: Vec<_> = (peer.received().into_iter())
+        .filter(|m| m["method"] == "thread/compact/start")
+        .collect();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0]["params"],
+        serde_json::json!({ "threadId": "thr_1" })
+    );
+    events.retain(|e| e.kind() == "context.compacted");
+    assert_eq!(events.len(), 1, "{:?}", kinds(&events));
+    assert!(matches!(
+        events[0].payload,
+        EventPayload::ContextCompacted {
+            automatic: None,
+            tokens_before: None,
+            tokens_after: None
+        }
+    ));
+    // The claim was let go of: the next prompt is a turn of its own.
+    launched
+        .session
+        .send_input("go on".into(), Vec::new())
+        .await
+        .expect("a prompt after a shortening");
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_conversation_is_not_shortened_in_a_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let launched = launch(&peer, "hold").await.expect("launch failed");
+    let refused = launched.session.compact().await.expect_err("a turn runs");
+    assert!(
+        refused.to_string().contains("a turn is running"),
+        "{refused}"
+    );
+    assert!(!methods(&peer.received()).contains(&"thread/compact/start"));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
 #[tokio::test]
 async fn interrupt_asks_codex_first_and_kills_only_a_turn_that_keeps_running() {
     // Longer than the adapter's grace, so a session still running after it was spared.

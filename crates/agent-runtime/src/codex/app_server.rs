@@ -2395,6 +2395,12 @@ fn gate_capabilities(
          with a new id (codex-cli 0.169.0). What the copy remembers has not been observed: no \
          live run has read it back or sent it a prompt.",
     );
+    // Codex's own schema (`codex app-server generate-json-schema`, codex-cli 0.180.0).
+    caps.compact = CapabilityLevel::partial(
+        "Tervin asks Codex with its own `thread/compact/start`. Exercised against Tervin's test peer; \
+         no real Codex has been seen shortening a conversation for it yet. The timeline says so when \
+         Codex reports it, and Codex gives no token count with that report.",
+    );
     caps.hold = if crate::hold::SUPPORTED {
         CapabilityLevel::partial(
             "Codex goes on when Tervin closes if its profile says so, for a new Thread you start \
@@ -2459,6 +2465,37 @@ impl AgentSession for AppServerSession {
             Turn::Claimed => self.start_turn(content).await,
             Turn::Running(turn_id) => self.steer_into(content, turn_id).await,
         }
+    }
+
+    async fn compact(&self) -> Result<()> {
+        let _sending = self.shared.sending().await?;
+        if self.shared.stopped.load(Ordering::SeqCst) || !self.shared.running.load(Ordering::SeqCst)
+        {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        let Turn::Claimed = self.claim_turn()? else {
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
+                "a turn is running; shorten the conversation when it ends".into(),
+            )));
+        };
+        // Let go of when Codex answers: the work comes as a turn of its own, which `turn/started`
+        // names, and a claim kept for one that never starts would refuse every later prompt.
+        let _claim = ClaimGuard {
+            turn: &self.shared.active_turn,
+            armed: true,
+        };
+        let Some(thread_id) = self.shared.codex_thread.lock().clone() else {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        };
+        self.shared
+            .request(
+                "thread/compact/start",
+                json!({ "threadId": thread_id }),
+                REQUEST_TIMEOUT,
+            )
+            .await
+            .map(drop)
+            .map_err(RuntimeError::possibly_sent)
     }
 
     /// Only into a turn Codex has named; with none running nothing is sent and no turn is

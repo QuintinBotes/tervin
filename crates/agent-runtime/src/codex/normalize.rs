@@ -100,6 +100,8 @@ pub struct CodexNormalizer {
     /// When the line being read was printed, for one read after the fact (#911). Every event
     /// made meanwhile happened then, and one made earlier keeps its own time.
     pub(super) printed: Option<tervin_core::Timestamp>,
+    /// The turn whose shortening is already on the timeline, since Codex may report it twice.
+    compacted_turn: Option<String>,
 }
 
 /// What a later line depends on, for a Codex that outlives the window that read it (#911).
@@ -158,6 +160,7 @@ impl CodexNormalizer {
             tokens: None,
             unstarted: HashMap::new(),
             printed: None,
+            compacted_turn: None,
         }
     }
 
@@ -416,6 +419,27 @@ impl CodexNormalizer {
                 if params.pointer("/item/type").and_then(|v| v.as_str()) == Some("userMessage") =>
             {
                 Vec::new()
+            }
+            // An item now, and `thread/compacted` before that; a Codex that sends both says one thing.
+            "item/started" | "item/completed" | "thread/compacted"
+                if method == "thread/compacted"
+                    || params.pointer("/item/type").and_then(|v| v.as_str())
+                        == Some("contextCompaction") =>
+            {
+                let text = |key: &str| params.get(key).and_then(|v| v.as_str());
+                if text("threadId").is_some()
+                    && self.codex_session.is_some()
+                    && text("threadId") != self.codex_session.as_deref()
+                {
+                    return vec![self.unclassified(&format!("{method} of another thread"), &raw())];
+                }
+                let turn = text("turnId").map(String::from);
+                if method == "item/started" || (turn.is_some() && turn == self.compacted_turn) {
+                    return Vec::new();
+                }
+                self.compacted_turn = turn;
+                let (summary, payload) = tervin_core::events::compacted(None, None, None);
+                vec![self.event(summary, payload)]
             }
             "item/started" | "item/completed" => {
                 match params
