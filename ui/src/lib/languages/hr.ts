@@ -7286,6 +7286,273 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.beingChecked": "provjerava se",
   "steprunner.waitingForPermission": "čeka dopuštenje",
   "steprunner.waitingItsTurn": "čeka svoj red",
+  "steprunner.notSubmitted": "nije poslano",
+  "steprunner.theSequence": "niz",
+  "steprunner.stepOf": "korak {what} od {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "čeka se dopuštenje za",
+  "steprunner.finishedAt": "završio u",
+  "steprunner.itFailed": "nije uspio.",
+  "steprunner.itExited": "izašao je s {exitCode}.",
+  "steprunner.itWasInterrupted": "prekinut je.",
+  "steprunner.tervinCouldNotTellWhether": "Tervin nije mogao reći je li uspio, pa je niz ondje stao.",
+  "steprunner.thisPaneHasNoShell": "U ovom oknu ne radi nijedan shell, pa nema kamo poslati niz.",
+  "steprunner.aSequenceStopsOnThe":
+    "Niz staje na prvom koraku koji ne uspije, a ovo okno ne može javiti što je korak učinio. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} sadrži kontrolni znak {control}, na koji terminal djeluje kao na tipku umjesto da ga upiše kao tekst, pa ne bi stigao kao jedna navedena naredba.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} sadrži {unseen}, koji se ondje gdje je korak naveden ne crta kao on sam, pa ono što bi se izvršilo ne bi bio prikazani redak.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} ima {n, plural, one {# naredbeni redak} few {# naredbena retka} other {# naredbenih redaka}}, a Tervin šalje korak kao jedan redak: svaki bi njihov prijelom bio Return ili bi ga uređivač koji Tervin ne vidi čitao kao tipke. Izvršite ga ručno ili ga podijelite na korake.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} je prazan, pa bi njegov Return izvršio što god je upisano na promptu.",
+  "steprunner.thisSequenceHasNoSteps": "Ovaj niz nema koraka.",
+  "steprunner.stepOf2": "Korak {what} od {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin više nema kako pisati u ovo okno.",
+  "steprunner.theSequenceEndedBeforeThis": "Niz „{name}“ završio je prije nego što je na ovo odgovoreno.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules se nisu mogli pitati o ovom koraku: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Zahtjev za dopuštenje odbijen je.",
+  "steprunner.thisStepWasEditedTimes": "Ovaj je korak uređen {mAXEDITSPERSTEP} puta, a da nije odobren.",
+  "steprunner.theEditedCommand": "Uređena naredba",
+  "steprunner.thePermissionRequestCameBack":
+    "Zahtjev za dopuštenje vratio se kao „{result}“, što nije odgovor na koji ova verzija može djelovati.",
+  "store.terminalFirst": "Prvo terminal",
+  "store.terminalInspectorClosed": "Terminal, inspektor zatvoren",
+  "store.missionControl": "Kontrola misije",
+  "store.agentsNoInspectorBesideIt": "Agenti, bez inspektora pokraj",
+  "store.reviewDesk": "Radni stol za review",
+  "store.reviewInspectorOpen": "Review, inspektor otvoren",
+  "store.debugBench": "Radni stol za dijagnostiku",
+  "store.diagnosticsInspectorOpen": "Dijagnostika, inspektor otvoren",
+  "store.panesInTabs": "okana u karticama: {tabs}",
+  "store.broadcast": "Emitiranje · {total} {panes}",
+  "store.oneShellHasExited": "jedan je shell izašao",
+  "store.shellsHaveExited": "izašlih shellova: {exited}",
+  "store.oneHasNoSessionYet": "jedno još nema sesiju",
+  "store.haveNoSessionYet": "okana bez sesije: {starting}",
+  "store.oneHasLostItsSupervisor": "jedno je izgubilo nadzornika",
+  "store.haveLostTheirSupervisor": "okana koja su izgubila nadzornika: {lost}",
+  "store.broadcastOf": "Emitiranje · {reachable} od {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Emitiranje je uključeno: što tipkate u oknu koje obuhvaća ide odjednom u svako okno koje obuhvaća. Ništa ga ne ograničava, a lijepljenje koje jednom potvrdite šalje se u sva. Nova se okna ne pridružuju; isključite ga i ponovno uključite da ih obuhvatite.",
+  "store.broadcastIsHoldingAPane":
+    "Emitiranje je zadržano: okno koje obuhvaća čita unos koji ne ispisuje (upit za lozinku), pa ništa što tipkate ne stiže do ostalih. Nastavlja se kad na taj upit bude odgovoreno.",
+  "store.aShell": "shell",
+  "store.n1PaneRunningAnAgent": "Izostavljeno je 1 okno s agentom: {agents}.",
+  "store.panesRunningAnAgentWere": "Izostavljenih okana s agentima: {n}: {agents}.",
+  "store.n1PaneOnTheAlternate": "Izostavljeno je 1 okno na alternativnom zaslonu: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Izostavljenih okana na alternativnom zaslonu: {n}: {fullScreen}.",
+  "store.thisMachine": "ovo računalo",
+  "store.theWindowIsTooNarrow":
+    "Prozor je preuzak da inspektor stane pokraj terminala a da terminal ne padne ispod 80 stupaca. Proširite prozor i inspektor se vraća ako je bio otvoren.",
+  "store.theAgentsSurfaceIsThe":
+    "Površina Agenti sama je Thread, pa inspektor pokraj nje nema što dodati. Otvara se na svakoj drugoj površini.",
+  "store.sWorktreeIsNotOn":
+    "Worktree od {title}, {worktree}, više nije na disku, pa ondje nije otvoren terminal. {reason}",
+  "store.nothingToDetachThisPane": "Nema se što odvojiti: ovo je okno jedino u svojoj kartici.",
+  "store.broadcastNeedsASecondPane":
+    "Emitiranje treba drugo okno u ovoj kartici: obuhvaća okna otvorena kad ga uključite, a okna otvorena poslije ne pridružuju se.",
+  "store.broadcastWasNotSwitchedOn":
+    "Emitiranje nije uključeno: treba barem dva okna koja ne izostavlja, a ova ih kartica ima {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Što tipkate u ovom oknu stiže samo do njega.",
+  "store.focusOneAndChooseIn": "Fokusirajte jedno i odaberite „{add}“ u paleti da ga dodate.",
+  "store.moreWereAlsoRefused": "Odbijeno ih je još {n}.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {Učitana je # prilagođena paleta} few {Učitane su # prilagođene palete} other {Učitano je # prilagođenih paleta}}. Odbijeno: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Doneseno je naprijed još {n}.",
+  "store.theStoredWindowThemeIs":
+    "Spremljena tema prozora {jSON} nije jedna od onih koje ova verzija ima, pa je prozor taman. Odaberite temu u Postavke → Izgled.",
+  "store.theStoredTerminalPaletteIs":
+    "Spremljena paleta terminala {jSON} nije ovdje instalirana, pa se okna crtaju u paleti {findPalette}. Odaberite jednu u Postavke → Izgled da je zamijenite.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin nije mogao pročitati koji je pozadinski rad obavio u ovoj sesiji, pa Deck ne navodi nijedan. {reason}",
+  "store.aProgramOnAskedTo":
+    "Program na {where} zatražio je zapisati {bytes} bajtova u međuspremnik. Pisanje u međuspremnik postavljeno je na Odbij, pa ništa nije zapisano.",
+  "store.aProgramOnWroteTo":
+    "Program na {where} zapisao je u međuspremnik. Ovaj host uvijek dopuštate; to poništavaju Postavke → Tervin Rules.",
+  "store.aProgramOnAskedTo2":
+    "Program na {where} zatražio je zapisati {bytes} bajtova u međuspremnik. Ovaj host dopuštate, ali sustav je odbio upis, pa je međuspremnik nepromijenjen. Prozor mora biti u fokusu da bi upis prošao.",
+  "store.theClipboardWriteFromWas":
+    "Upis u međuspremnik s {host} bio je dopušten, ali sustav ga je odbio, pa je međuspremnik nepromijenjen. Webview ne može pisati u njega dok njegov prozor nije u fokusu.",
+  "store.thereIsNoTerminalProfile": "Nema profila terminala pod nazivom {id}.",
+  "store.couldNotBeRead": "{name} se nije mogao pročitati: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} je spremljen kao konfiguracija pokretanja, a to više nije. Zaboravite ga i ponovno spremite aranžman.",
+  "store.aLaunchConfigurationNeedsA": "Konfiguracija pokretanja treba naziv.",
+  "store.thereIsNothingHereThat":
+    "Ovdje nema ničega što se može ponovno otvoriti, pa nema što spremiti. Okno s agentom ne može se ponovno pokrenuti; njegov Thread je u Povijesti.",
+  "store.describesNoPaneThatCan":
+    "„{name}“ ne opisuje nijedno okno koje se može otvoriti, pa ništa nije otvoreno.",
+  "store.tervinCouldNotReadIts":
+    "Tervin nije mogao pročitati svoje zahtjeve za dopuštenje na čekanju, pa onaj koji čeka možda nije na zaslonu, a onaj na koji je drugdje odgovoreno možda još jest. {reason}",
+  "store.backTo": "Natrag na {title}",
+  "store.thePane": "okno",
+  "store.backTo2": "Natrag na {panes}",
+  "store.theSessionEndedBeforeA":
+    "Sesija je završila prije nego što se zadržani prompt mogao poslati. Čuva se iznad polja za poruku: „{summarise}“",
+  "store.theSessionEndedBeforeHeld":
+    "Sesija je završila prije nego što su se mogli poslati zadržani promptovi ({n}). Čuvaju se iznad polja za poruku.",
+  "store.sendingAHeldPromptFailed": "Slanje zadržanog prompta nije uspjelo: {unsent} („{summarise}“)",
+  "store.hasNoWindowsToAttach": "„{session}“ nema prozora za priključivanje, pa ništa nije otvoreno.",
+  "store.aTmuxSession": "tmux sesija",
+  "store.tmuxAddedAWindowTo":
+    "tmux je dodao prozor u {session}, koji ovdje nije prikazan. Odvojite pa ponovno priključite da ga vidite kao karticu.",
+  "store.tmuxControlModeEnded": "tmux kontrolni način je završio",
+  "store.controlModeToEnded": "Kontrolni način za {session} je završio. {ended}",
+  "store.files": "{n, plural, one {# datoteka} few {# datoteke} other {# datoteka}}",
+  "store.commands": "{n, plural, one {# naredba} few {# naredbe} other {# naredbi}}",
+  "store.openProjectDirectoryInThe": "Otvorite „Direktorij projekta“ u paleti naredbi da ga pročitate.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Njegov # okidač već se uspoređuje} few {Njegova # okidača već se uspoređuju} other {Njegovih # okidača već se uspoređuje}} s izlazom ovog projekta, što ništa ne izvršava; omogućavanje ondje obuhvaća naredbe koje izvršavaju i Threadove koje pokreću.",
+  "store.itsPolicyYamlHas1":
+    "Njegov policy.yaml ima 1 pravilo koje odbija ili pita, a ono ne čeka da ovaj direktorij bude omogućen. Postavke, Odobrenja kažu je li na snazi.",
+  "store.itsPolicyYamlHasRules":
+    "Pravila u njegovu policy.yaml koja odbijaju ili pitaju: {restricting}; ona ne čekaju da ovaj direktorij bude omogućen. Postavke, Odobrenja kažu koja su na snazi.",
+  "store.theRestOfTheDirectory": "{rules} Ostatak direktorija nije omogućen dok se ponovno ne pročita.",
+  "store.nothingFromItIsEnabled": "Ništa iz njega nije omogućeno dok se ponovno ne pročita.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} ima commitani direktorij .tervin/ koji se promijenio otkad ste ga omogućili: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Ostatak direktorija nije omogućen i ništa se nije izvršilo.",
+  "store.nothingInItIsEnabled": "Ništa u njemu nije omogućeno i ništa se nije izvršilo.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} ima commitani direktorij .tervin/: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Korijen projekta sada je {root}; {kept}, a premještaj vrijedi za sljedeći pokrenuti Thread.",
+  "store.aFew": "nekoliko",
+  "tasklist.inProgress": "u tijeku",
+  "tasklist.toDo": "za napraviti",
+  "tasklist.withNoStateGiven": "bez navedenog stanja",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` nije ni `folder` ni `worktree`",
+  "templates.questionsIsNotAList": "`questions` nije popis od najviše {mAXQUESTIONS}",
+  "templates.question": "pitanje {index} {why}",
+  "templates.isNotAQuestion": "nije pitanje",
+  "templates.hasNoUsableName": "nema upotrebljiv `name`",
+  "templates.hasTheNameOfAn": "ima naziv ranijeg",
+  "templates.hasAKindTervinDoes": "ima `kind` koji Tervin ne poznaje",
+  "templates.hasAChoicesCommandWhich": "ima `choices_command`, koji pitanje rasporeda ne može imati",
+  "templates.hasAThatIsNot": "ima `{key}` koji nije običan tekst",
+  "templates.hasChoicesThatAreNot": "ima `choices` koji nisu popis običnog teksta",
+  "templates.didNotSayWhatIt": "{silent} nije reklo što sadrži.",
+  "templates.aLayoutHoldsAtMost": "Raspored sadrži najviše {mAXLAYOUTWINDOWS} prozora, pa nije spremljen.",
+  "templates.thisLayoutsSoItWas": "U ovom rasporedu {problem}, pa nije spremljen.",
+  "terminalimage.thePictureIsDamagedAnd": "Slika je oštećena i ne može se nacrtati.",
+  "terminalimage.thisWindowCouldNotDraw": "Ovaj prozor nije mogao nacrtati sliku.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin može vidjeti što ovaj Thread radi, ali ga ne može zaustaviti, pa je ovo zapis, a ne gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "SCF-ovi gateovi odlučuju o ovom izvršavanju. Odgovorite na jedan u SCF-u ili s Boarda, SCF, Odobrenja; usmjeravajte ga u SCF-u.",
+  "threadstate.structured": "Strukturirano",
+  "threadstate.enhancedCli": "Prošireni CLI",
+  "threadstate.genericTerminal": "Generički terminal",
+  "threadstate.answers": "Odgovara",
+  "threadstate.cannotAct": "ne može djelovati",
+  "toastverbs.view": "Prikaži",
+  "toastverbs.review": "Pregledaj",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Zapisnik revizije",
+  "toastverbs.refusedRecordedInTheAudit": "Odbijeno. Zabilježeno u reviziji.",
+  "toastverbs.verdictRequestedOn": "Zatražena ocjena na {title}",
+  "triggers.notEnabled": "nije omogućeno",
+  "triggers.projectDirectoryShowsWhatIs":
+    "Direktorij projekta pokazuje što je ondje i što omogućavanje obuhvaća.",
+  "triggers.enabledForFilesThatHave": "omogućeno za datoteke koje su se otad promijenile",
+  "triggers.enabledButForOtherFiles":
+    "omogućeno, ali za druge datoteke od onih iz kojih je ovaj okidač pročitan",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin omogućene sam učita u roku od nekoliko sekundi.",
+  "triggers.runACommand2": "izvrši naredbu",
+  "triggers.runCommands": "izvrši naredbe ({run})",
+  "triggers.startAThread": "pokreni Thread",
+  "triggers.startThreads": "pokreni Threadove ({startThread})",
+  "triggers.triggerMatchedAndItComes":
+    "Okidač „{triggerName}“ se podudario, a dolazi iz direktorija .tervin/ ovog projekta, koji je {because}. Tražio je {asked}. Tervin to nije učinio.",
+  "triggers.noOtherTriggerRunsA":
+    "Nijedan drugi okidač ne izvršava naredbu u tom oknu umjesto njega dok naredba u kojoj se podudario ne završi.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Okidač „{triggerName}“ ponovno se podudario dok je još čekao da naredba u kojoj se podudario završi, pa `{first}` nije poslan dvaput. Jedna se naredba izvršava za podudarnu naredbu, a ne za svaki njezin redak.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Okidač „{triggerName}“ ponovno se podudario dok je naredba koju je posljednji put izvršio još radila, pa `{first}` nije izvršen drugi put.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Okidač „{triggerName}“ ponovno se podudario unutar {round} sekundi od vlastitog izvršavanja, pa `{first}` nije ponovno izvršen. To sprječava da se okidač pali na izlaz naredbe koju je izvršio.",
+  "triggers.triggerMatchedInAPane":
+    "Okidač „{triggerName}“ podudario se u oknu koje više nije otvoreno, pa `{first}` nije izvršen.",
+  "triggers.triggerMatchedAndThatPane":
+    "Okidač „{triggerName}“ se podudario, a to je okno zadržano za okidač iz .tervin/ ovog projekta čija je naredba uskraćena, dok naredba u kojoj se podudario ne završi, pa `{first}` nije poslan umjesto nje.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Okidač „{triggerName}“ se podudario, a Tervin već nešto izvršava na promptu tog okna, pa `{first}` nije poslan.",
+  "triggers.triggerMatchedAndThePane":
+    "Okidač „{triggerName}“ se podudario, a okno u kojem se podudario nije javilo granicu naredbe: okno unutar `ssh`, ili ono čiji shell nema Tervinovu integraciju. Tervin ne može reći je li to okno na promptu, pa `{first}` nije upisan u njega.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Okidač „{triggerName}“ čekao je {round} minuta i nije vidio da naredba u kojoj se podudario dođe do prompta, pa `{first}` nije poslan. Tervin upisuje naredbu okidača u prompt i nigdje drugdje.",
+  "triggers.triggerCouldNotWatchFor":
+    "Okidač „{triggerName}“ nije mogao pratiti kad završi naredba u kojoj se podudario, pa `{first}` nije poslan: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Okidač „{triggerName}“ podudario se u oknu koje je zatvoreno prije nego što je naredba u kojoj se podudario završila, pa `{first}` nije izvršen.",
+  "triggers.triggerWaitedForTheCommand":
+    "Okidač „{triggerName}“ čekao je da naredba u kojoj se podudario završi, a dotad je Tervin izvršavao nešto drugo na promptu tog okna, pa `{first}` nije poslan.",
+  "triggers.triggerCouldNotBeRun":
+    "Okidač „{triggerName}“ nije se mogao izvršiti: {reason} Ne zna se je li `{first}` stigao do okna.",
+  "triggers.triggerAsksToStartA":
+    "Okidač „{triggerName}“ traži pokretanje Threada, a ne traži prilaganje izlaza s kojim se podudario, pa ništa nije pokrenuto i ništa nije otišlo s ovog računala. Ta radnja prilaže izlaz naredbe u kojoj se podudario, i to samo za okidač koji to kaže.",
+  "triggers.triggerAsksToStartA2":
+    "Okidač „{triggerName}“ traži pokretanje Threada s priloženim izlazom podudarne naredbe, a okno u kojem se podudario nije javilo granicu naredbe: okno unutar `ssh`, ili ono čiji shell nema Tervinovu integraciju. Nema spremljenog izlaza za priložiti, pa Thread nije pokrenut.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Okidač „{triggerName}“ ponovno se podudario dok je već čekao da naredba u kojoj se podudario završi. Za tu se naredbu pokreće jedan Thread, a ne po jedan za svaki podudarni redak.",
+  "triggers.triggerStartedAThreadLess":
+    "Okidač „{triggerName}“ pokrenuo je Thread prije manje od {round} sekundi, pa za ovu naredbu nije pokrenuo drugi. To sprječava da petlja neuspjelih naredbi postane po jedan agent za svaku.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Okidač „{triggerName}“ čekao je {round} minuta i nije vidio da naredba u kojoj se podudario završi, pa Thread nije pokrenut i ništa nije poslano.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Okidač „{triggerName}“ nije mogao pratiti kad završi naredba u kojoj se podudario, pa Thread nije pokrenut: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Okidač „{triggerName}“ nije mogao pročitati izlaz naredbe `{command}`, pa Thread nije pokrenut: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Okidač „{triggerName}“ pokrenuo je Thread s priloženim izlazom naredbe `{command}`.",
+  "triggers.triggerCouldNotStartA":
+    "Okidač „{triggerName}“ nije mogao pokrenuti Thread za `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Okidač „{name}“ podudario se s redaka: {n}. Najnoviji: {line}",
+  "triggers.markTheMatchedLine": "označi podudarni redak",
+  "triggers.saySoInTheNotice2": "javi to na traci obavijesti",
+  "triggers.noteTheMatchOnThe2": "zabilježi podudaranje na Blocku",
+  "triggers.runACommand3": "izvrši naredbu",
+  "triggers.startAThread2": "pokreni Thread",
+  "triggers.notPerformed": "{highlight} (nije izvedeno)",
+  "triggers.withTheOutputAttached": "{startThread} s priloženim izlazom",
+  "triggers.notStartedNoOutputAttached": "{startThread} (nije pokrenuto: nije priložen izlaz)",
+  "triggers.nothingThisTriggerMatchesIn": "ništa: ovaj se okidač podudara u tišini",
+  "triggers.whenOutputMatches": "kad izlaz odgovara /{pattern}/ · {trigger}",
+  "triggers.waiting": "čeka",
+  "triggers.aCommandThisTriggerAsked":
+    "Naredba koju je ovaj okidač tražio čeka odluku. Ništa se ne šalje dok na nju nije odgovoreno, a odgovaranje na nju nije nešto što okidač može sam.",
+  "triggers.off": "isključen",
+  "triggers.theCommittedFileSwitchedThis": "Commitana datoteka isključila je ovaj okidač.",
+  "triggers.notRunning": "ne radi",
+  "triggers.inForce": "na snazi",
+  "triggers.commandsItRuns":
+    "{n, plural, one {# naredba koju izvršava} few {# naredbe koje izvršava} other {# naredbi koje izvršava}}",
+  "triggers.threadsItStarts":
+    "{n, plural, one {# Thread koji pokreće} few {# Threada koja pokreće} other {# Threadova koje pokreće}}",
+  "triggers.withheldThisProjectsTervinIs":
+    "Uskraćeno: {held}. .tervin/ ovog projekta je odobren, a ovaj je okidač pročitan iz drugih datoteka od odobrenih, koje Tervin sam učita u roku od nekoliko sekundi. Uzorak se sada uspoređuje, što ništa ne izvršava.",
+  "triggers.offUntilThisProjectsTervin":
+    "Isključeno dok .tervin/ ovog projekta ne bude odobren{again}: {held}. Uzorak se sada uspoređuje, što ništa ne izvršava.",
+  "viewport.linesBelow": "{n, plural, one {# redak} few {# retka} other {# redaka}} ispod",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Obavijesti",
+  "toastHost.dismiss": "Odbaci",
+  "agents.answerTo": "Odgovor na: {question}",
+  "agents.howThisWasSettled": "Kako je ovo riješeno",
+  "agents.resolve": "Riješi",
+  "agents.nothingIsWaitingOnYou": "Ništa ne čeka na vas.",
+  "agents.readingTheThreadsThisProject": "Čitam Threadove koje je ovaj projekt izvršio.",
+  "agents.theThreadsThisProjectHas":
+    "Threadovi koje je ovaj projekt izvršio nisu se mogli pročitati, pa ovaj prazan popis nije njihov broj.",
+  "agents.noAgentThreadsYet": "Još nema Threadova agenata.",
+  "previews.previews": "Pretpregledi",
+  "previews.isDrivingThisPage": "{name} upravlja ovom stranicom",
+  "previews.noAgentIsDrivingThis": "Nijedan agent ne upravlja ovom stranicom",
+  "previews.lastAction": "Posljednja radnja: {last}",
+  "previews.stopDrivingAndCloseThis": "Prestani upravljati i zatvori ovaj pretpregled",
   "previews.stop": "Zaustavi",
   "previews.letAnAgentDrive": "Dopusti agentu upravljanje",
   "agents.you": "Vi",
