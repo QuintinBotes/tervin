@@ -6380,6 +6380,178 @@ export const LINES: LanguageFile["LINES"] = {
     "Väärtused asendatakse nii, nagu kirjutatud, ega panda shelli jaoks jutumärkidesse. Järgmisel ekraanil on käsud ise, enne kui ühtegi neist sisestatakse.",
   "workflows.back": "Tagasi",
   "workflows.showTheCommands": "Näita käske",
+  "workflows.warpFormatOneCommandWhich": "Warpi vorming: üks käsk, mis kas õnnestub või mitte.",
+  "workflows.stepsInThisOrderThe": "{n} sammu selles järjekorras. Käivitus peatub esimesel, mis ei õnnestu.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} pole täidetud. Need jäävad käskudesse, seega samm ebaõnnestub viibal, mitte ei tööta puuduva argumendiga.",
+  "workflows.hasNotFinishedTervinFollows":
+    "„{name}“ pole lõpetanud. Tervin jälgib korraga üht järjestust, seega seda ei saa alustada enne, kui too on läbi.",
+  "workflows.theFocusedPaneHasNo":
+    "Fookuses paanil ei tööta shelli, seega pole millelegi järjestust sisestada.",
+  "workflows.eachStepIsPutTo":
+    "Iga samm antakse Tervini reeglitele, tipitakse fookuses paani viibale ja saadetakse. Käivitus peatub esimesel sammul, mis ei õnnestu.",
+  "workflows.nothingWillBeSubmittedWhile": "Midagi ei sisestata, kuni teine järjestus veel käib.",
+  "workflows.thisPaneCannotReportWhat":
+    "See paan ei saa teatada, mida samm tegi, seega midagi sinna ei sisestata.",
+  "workflows.hasNotFinished": "„{name}“ pole lõpetanud.",
+  "workflows.thisPaneCannotReportWhat2": "See paan ei saa teatada, mida samm tegi.",
+  "workflows.run": "Käivita",
+  "workflows.exit": "{status} · väljumiskood {exitCode}",
+  "workflows.inFlight": "töös",
+  "workflows.notSubmitted": "sisestamata",
+  "workflows.waitingItsTurn": "ootab järge",
+  "workflows.everyStepThatRanLeft":
+    "Iga käivitatud samm jättis sellele paanile Block'i koos väljundi ja väljumiskoodiga.",
+  "workflows.cancellingStopsTheNextStep":
+    "Tühistamine peatab järgmise sammu sisestamise. Paanil juba töötavat sammu ei tapeta.",
+  "workflows.backToWorkflows": "Tagasi töövoogude juurde",
+  "workflows.cancel": "Tühista",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Loen selle projekti .tervin/ kausta…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Sellel projektil pole .tervin/ kausta. See on tavaline repositooriumisse commit'itud kaust töövoogude, notebook'ide, salvestatud käskude ja käivituskonfiguratsioonidega, mille saavad kõik repositooriumi kallal töötajad.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Sellel projektil on .tervin/ kaust ja selles pole veel midagi. Töövood ja triggerid on failid, mille sinna commit'ite; notebook'e kirjutab",
+  "workspaceDirectory.newNotebook": "Uus notebook",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "Notebook'ide paneelil. Tervin loeb seda kausta ega kirjuta sinna kunagi.",
+  "workspaceDirectory.noProject": "projekti pole",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Sisaldab märke väljaspool prinditavat ASCII-d; joonistatud järjekord võib erineda tipitud järjekorrast.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Sisaldab märke väljaspool prinditavat ASCII-d; joonistatud järjekord võib erineda järjekorrast, milles teed kasutatakse.",
+  "workspaceDirectory.itsCodePointsInOrder": "Selle koodipunktid järjekorras",
+  "workspaceDirectory.pane": "paan",
+  "workspaceDirectory.writtenAs": "Kirjutatud kujul",
+  "workspaceDirectory.opensIn": "Avaneb asukohas",
+  "workspaceDirectory.waitingForTheHostTo": "Ootan, et host ütleks, kuhu see kaust viib.",
+  "workspaceDirectory.theRepository": "repositoorium",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Lahendus oli kausta {root} sees viimasel kontrollil enne shelli käivitumist, see tähendab, et see aken küsib hostilt uuesti, kui vajutatakse „Ava“. Pärast seda kontrolli teisaldatud, asendatud või eemaldatud kausta uuesti ei kontrollita.",
+  "workspaceDirectory.theRootOf": "{root} juurkaust",
+  "workspaceDirectory.theRepositoryRoot": "repositooriumi juurkaust",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Selle kontrolli ajal tee ei lahendunud, seega käivitatakse see paan hoopis asukohas {root}, mida samuti pärast „Ava“ kontrolli uuesti ei kontrollita.",
+  "workspaceDirectory.notTyped": "Pole tipitud",
+  "workspaceDirectory.runs": "Käivitub",
+  "workspaceDirectory.typedNotRun": "Tipitud, käivitamata",
+  "workspaceDirectory.aCommandWithACode":
+    "Käsku, mille koodipunkt joonistatakse kujul U+XXXX, ei käivitata. Seda pakutakse oma terminalis, koos märgi endaga.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Iga siin kujul U+XXXX joonistatud koodipunkt tipitakse märgi endana.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Failist jäeti välja: {dropped}. Commit'itud paigutus ei tohi valida, mis käivitub või millega see käivitub, seega avaneb see paan sisselogimisshellina.",
+  "workspaceDirectory.theNewWorktree": "uus worktree",
+  "workspaceDirectory.theFolderYouChose": "teie valitud kaust",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Paigutuse lugemisest keelduti:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead": "Selle kaustade asukoha küsimisest keelduti:",
+  "workspaceDirectory.nothingWasOpened": "Midagi ei avatud.",
+  "workspaceDirectory.theLayoutFileChanged": "paigutuse fail muutus",
+  "workspaceDirectory.theRepositoryRootChanged": "repositooriumi juurkaust muutus",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "kausta sihtkoht muutus",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Midagi ei avatud: pärast selle ülevaate joonistamist muutus projekt või see, kuhu vastused viivad. Allpool küsitakse uuesti.",
+  "workspaceDirectory.nothingWasOpened2": "Midagi ei avatud:",
+  "workspaceDirectory.theProjectChangedFrom": "Projekt muutus",
+  "workspaceDirectory.changedTo": "asemel",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "pärast selle ülevaate joonistamist, seega midagi ei avatud. Allolev ülevaade loetakse uuesti projekti jaoks, milles aken on.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "ajal, kui „Ava“ kontrollis, seega midagi ei avatud. Allolev ülevaade loetakse uuesti projekti jaoks, milles aken on.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Midagi ei avatud: pärast selle ülevaate joonistamist {changed}. Allolev ülevaade loetakse uuesti sellest, mis seal nüüd on.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Commit'itud paigutuse ülevaade",
+  "workspaceDirectory.layout": "Paigutus",
+  "workspaceDirectory.repositoryRoot": "Repositooriumi juurkaust",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Loen paigutust ja küsin hostilt, kuhu selle kaustad viivad…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "„Ava“ küsib hostilt uuesti ja avab need ainult siis, kui midagi ülal pole muutunud. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "„Ava“ küsib hostilt uuesti ja avab need paanid ainult siis, kui midagi ülal pole muutunud. Käsud tipitakse ja jäävad ootama Return'i.",
+  "workspaceDirectory.askingTheHostAgain": "Küsin hostilt uuesti…",
+  "workspaceDirectory.theHostDidNotSay": "Host ei öelnud, kuhu iga kaust viib, seega ei saa midagi avada.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Kaks vastust nimetasid eri repositooriumi juurkaustu, seega ei saa midagi avada.",
+  "workspaceDirectory.nothingInThisLayoutCan": "Selles paigutuses ei saa midagi avada.",
+  "workspaceDirectory.back": "Tagasi",
+  "workspaceDirectory.open": "Ava",
+  "panehead.pane": "paan {ordinal}",
+  "panehead.paneName": "Paani nimi",
+  "command.esc": "esc",
+  "dialog.close": "Sulge",
+  "sidebar.toggleSidebar": "Näita või peida külgriba",
+  "contrast.aaLarge": "AA suurele tekstile",
+  "contrast.belowAaLarge": "alla AA suure teksti",
+  "ground.dark": "Tume",
+  "ground.light": "Hele",
+  "board.noAgent": "Agenti pole",
+  "board.assignAgent": "Määra agent",
+  "board.anAgentIsOnThis": "Selle Task'i kallal on agent Thread'is, mida see aken ei hoia.",
+  "board.taskActions": "Task'i tegevused",
+  "board.role": "Roll: {name}",
+  "board.spec": "Spec",
+  "board.reconnect": "Ühenda uuesti",
+  "board.fetchBranch": "Too haru",
+  "board.checksRunning": "Kontrollid töötavad",
+  "board.stoppedAt": "Peatus: {stoppedAt}",
+  "board.sendBack": "Saada tagasi",
+  "board.runChecksAgain": "Käivita kontrollid uuesti",
+  "board.openReview": "Ava ülevaatus",
+  "board.openTerminal": "Ava terminal",
+  "chart.noDataYetThisSeries": "Andmeid veel pole. See aegrida algab, kui runtime neist teatab.",
+  "codeMap.noCargoTomlPackageJson":
+    "Selle projekti juurkataloogis pole Cargo.toml-i, package.json-i, pnpm-workspace.yaml-i ega graphify-out/graph.json-i. Kaart loetakse neist failidest ja Tervin ise lähtekoodi ei parsi, seega ilma nendeta pole midagi joonistada.",
+  "codeMap.noMapReadYetNothing":
+    "Kaarti pole veel loetud. Midagi pole loetud ega käivitatud: iga ülaltoodud allikas ütleb, mida selle vajutamine teeb.",
+  "diagnostics.diagnostics": "Diagnostika",
+  "diffView.saveLine": "Salvesta rida",
+  "diffView.saveLines": "Salvesta read",
+  "diffView.removeLine": "Eemalda rida",
+  "diffView.removeLines": "Eemalda read",
+  "diffView.cancel": "Tühista",
+  "diffView.returnSavesEscapeGivesBack":
+    "⌘Return salvestab, Escape loobub. „Muuda siiani“ teisel real avab read kuni selle reani.",
+  "diffView.commentOnLine": "Kommenteeri: {side}, rida {n}",
+  "diffView.whatYouTyped": "Teie tipitud",
+  "diffView.changedSinceYouOpenedThis":
+    "{name} muutus pärast selle avamist. Midagi ei salvestatud. Teie tipitu:",
+  "diffView.discardIt": "Loobu sellest",
+  "diffView.editLinesTo": "Muuda ridu {min} kuni {max}",
+  "diffView.editLine": "Muuda rida {n}",
+  "diffView.editToHere": "Muuda siiani",
+  "diffView.edit": "Muuda",
+  "graph.running": "Töötab",
+  "graph.waiting": "Ootab",
+  "graph.noPackagesOnThisMap": "Sellel kaardil pole pakette",
+  "graph.noAgentsRunning": "Ühtegi agenti ei tööta",
+  "graph.threads": "Thread'id",
+  "graph.recordedHandoffs": "{laid} {view}, {laid2} salvestatud üleandmist",
+  "history.history": "Ajalugu",
+  "history.aboutTheseResults": "Teave nende tulemuste kohta",
+  "history.slowestHere": "Siin aeglaseimad",
+  "history.searchRunsOverCommandText": "Run'ide otsing käib läbi käsuteksti",
+  "history.and": "ja",
+  "history.outputAShellsHistoryHolds":
+    "väljundi. Shelli ajaloos on ainult see, mida tippisite, seega kuus kuud tagasi järgu parandanud lipp on leitav siin ega kusagil mujal.",
+  "lanes.arenaLanes": "Araani rajad",
+  "lanes.picked": "Valitud",
+  "literal.codePoint": "koodipunkt {code}",
+  "picker.filterModels": "Filtreeri mudeleid",
+  "previewGrantSheet.letAnAgentDriveThis": "Lubage agendil seda eelvaadet juhtida",
+  "previewGrantSheet.startOpensANewWindow":
+    "„Alusta“ avab sellel lehel uue akna teie valitud Thread'i jaoks. See ei hoia midagi ja pole kusagile sisse logitud. Agent saab klõpsata, tippida ja minna teistele lehtedele aadressil",
+  "previewGrantSheet.thePageCanSendWhat":
+    ". Leht saab agendi tipitu sellele aadressile saata. Peatamine siin või selle akna ribal lõpetab seansi ja sulgeb akna.",
+  "previewGrantSheet.chooseARunningThread": "Valige töötav Thread",
+  "previewGrantSheet.noThreadIsRunning": "Ükski Thread ei tööta.",
+  "previewGrantSheet.refuse": "Keeldu",
+  "previewGrantSheet.starting": "Alustan…",
+  "previewGrantSheet.start": "Alusta",
+  "review.changeSet": "Muudatuste kogum",
+  "review.per": "Ülevaataja {reviewer}, {where}{severity}: {text} {cut}{state}.",
+  "review.changeSets": "Muudatuste kogumid",
+  "review.confirm": "Kinnita",
+  "review.blame": "Blame",
 };
 
 export const READ: LanguageFile["READ"] = {};
