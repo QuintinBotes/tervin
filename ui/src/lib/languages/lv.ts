@@ -4000,6 +4000,342 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.again": "Pierakstīšanās tika atteikta. Nospiediet „Pārbaudīt”, lai pierakstītos vēlreiz.",
   "settings.mcp.unsaved":
     "Jūsu Keychain atjaunoto tokenu nepieņēma. Tas darbojas, līdz Tervin tiek aizvērts, un tad pierakstieties vēlreiz.",
+  "settings.mcp.signOut": "Izrakstīties",
+  "settings.mcp.signOutOf": "Izrakstīties no {name}",
+  "settings.mcp.signingOut": "Izraksta…",
+  "settings.mcp.signedOut.yes": "Tokeni ir izdzēsti šeit un izbeigti pakalpojumā.",
+  "settings.mcp.signedOut.notOffered":
+    "Tokeni ir izdzēsti šeit. Pakalpojums nepiedāvā veidu, kā tos izbeigt, tāpēc tie beigsies paši.",
+  "settings.mcp.signedOut.failed": "Tokeni ir izdzēsti šeit. Pakalpojums neapstiprināja, ka tos izbeidza.",
+  "settings.mcp.signedOut.nothing": "Tokeni netika turēti.",
+  "settings.mcp.left": "Pierakstījies, un failā mcp.json vairs nav:",
+  "settings.mcp.remove": "Noņemt",
+  "settings.mcp.removeNamed": "Noņemt {name}",
+  "settings.mcp.removing": "Noņem {name}…",
+  "settings.mcp.removed": "{name} vairs nav failā mcp.json. Tagad darbojošs aģents to patur, līdz beidzas.",
+  "settings.mcp.saving": "Raksta mcp.json…",
+  "settings.mcp.waiting": "Gaida jūs pārlūkā. Tas beidzas pēc piecām minūtēm.",
+  "settings.mcp.cancel": "Atcelt pierakstīšanos",
+  "settings.mcp.signedIn": "Pierakstījies {name}. Aģentam tas būs no nākamās sesijas.",
+  "settings.mcp.sheet.title": "Pierakstīties {name}",
+  "settings.mcp.sheet.server": "Tokens aiziet uz",
+  "settings.mcp.sheet.issuer": "Pierakstīšanos veic",
+  "settings.mcp.sheet.opens": "Jūsu pārlūks atver",
+  "settings.mcp.sheet.exchanges": "Apmaina vietā",
+  "settings.mcp.sheet.registers": "Tervin reģistrējas vietā",
+  "settings.mcp.sheet.scopes": "Tas prasa",
+  "settings.mcp.sheet.noScopes": "neko pēc nosaukuma, tāpēc izlemj pakalpojums",
+  "settings.mcp.sheet.kept":
+    "Serveris nosauca šīs adreses, un neviens šeit nav pārbaudījis, kas ir aiz tām. Tokens tiek glabāts jūsu Keychain. Aģentam tokena vietā dod adresi šajā Mac, un tas var lietot to, ko pierakstīšanās atļauj.",
+  "settings.mcp.sheet.needsId":
+    "Klienta id, ko šim pakalpojumam vajag. Reģistrējiet tur http://127.0.0.1/callback ar jebkuru portu",
+  "settings.mcp.sheet.ownId": "Klienta id, ja jums ir savs",
+  "settings.mcp.sheet.idFirst": "Vispirms ievadiet klienta id.",
+  "settings.mcp.sheet.signIn": "Atvērt pārlūku un pierakstīties",
+  "settings.mcp.close": "Aizvērt",
+  "settings.mcp.addOne": "Pievienot serveri…",
+  "settings.mcp.form": "Pievienot MCP serveri",
+  "settings.mcp.add": "Pievienot failam mcp.json",
+  "settings.mcp.added": "{name} ir failā mcp.json. Aģentam tas būs no nākamās sesijas.",
+  "settings.mcp.name": "Nosaukums",
+  "settings.mcp.command": "Programma",
+  "settings.mcp.args": "Argumenti, pa vienam rindā",
+  "settings.mcp.envFrom": "Mainīgie, ko tam dod, pēc nosaukuma",
+  "settings.mcp.url": "Adrese",
+  "settings.mcp.tokenEnv": "Mainīgais, kurā ir tā tokens, ja tādu vajag",
+  "settings.mcp.willRun":
+    "Aģents, kas runā ACP, palaiž šo programmu ar jūsu piekļuvi no savas nākamās sesijas.",
+  "settings.mcp.willReach":
+    "Aģents, kas runā ACP, var izmantot šo serveri no savas nākamās sesijas, ja tas pieņem serverus pa HTTP. Tādam, kas nevar, pasaka, ka tas izlaists.",
+  "settings.mcp.hidden":
+    "Šajā ierakstā ir kaut kas, ko šie lauki nevar parādīt, piemēram, slēpta rakstzīme vai tukšs arguments, tāpēc tas netika aizpildīts.",
+  "settings.mcp.choose": "Izvēlēties no saraksta…",
+  "settings.mcp.unreviewed":
+    "Neviens Tervin nevienu no šiem serveriem nav recenzējis. „Lietot” aizpilda veidlapu, un nekas netiek pievienots, līdz tur nospiežat „Pievienot”.",
+  "settings.mcp.from.app": "Ierakstīti Tervin, katrs no paša izdevēja lapas:",
+  "settings.mcp.from.files":
+    "Nosaukti jūsu citu rīku failos. „Lietot” parāda šo vienu ierakstu bez tā mainīgo un galveņu vērtībām:",
+  "settings.mcp.from.noFiles": "Jūsu citu rīku faili nenosauc serverus.",
+  "settings.mcp.from.registry":
+    "No reģistra, kura adresi ierakstāt. Tervin neiesaka nevienu. Nolasīšana nosūta pieprasījumu un jūsu meklētos vārdus, un neko citu.",
+  "settings.mcp.publisher": "No {name}:",
+  "settings.mcp.use": "Lietot",
+  "settings.mcp.useNamed": "Lietot {name}",
+  "settings.mcp.registry.address": "Reģistra adrese",
+  "settings.mcp.registry.words": "Meklējamais, ja vēlaties",
+  "settings.mcp.registry.read": "Nolasīt šo reģistru",
+  "settings.mcp.registry.reading": "Nolasa reģistru…",
+  "settings.mcp.registry.head":
+    "{n, plural, zero {# serveru} one {# serveris} other {# serveri}}, uzskaitīti vietā",
+  "settings.mcp.registry.more": "Reģistrā ir vairāk nekā šajā lapā. Meklējiet, lai sašaurinātu.",
+  "settings.mcp.registry.noWay": "Nekā, ko Tervin var pierakstīt kā vienu programmu vai adresi.",
+  "settings.routing.rules": "{n, plural, zero {# noteikumu} one {# noteikums} other {# noteikumi}}",
+  "settings.routing.off": "{n} izslēgti",
+  "settings.routing.default": "noklusējums {runtime}",
+  "settings.routing.refused":
+    "Tas ir tas, ko Tervin ir ielādējis, un ne tas, kas failā teikts tagad, ko nevar izmantot: {problem}",
+  "settings.routing.open": "Atvērt failu",
+  "settings.routing.outside": "{reason} Tas ir {path}. Nospiediet „Atvērt failu” vēlreiz, lai to atvērtu.",
+  "settings.projectInstructions.hint":
+    "Norādījumu faili, ko šis repozitorijs jau satur, ar to, vai jūsu izvēlētais izpildlaiks katram paklausīs.",
+  "settings.terminalProfileForm.hint":
+    "Atstājiet programmu tukšu, lai lietotu pierakstīšanās čaulu; argumentiem vajag programmu, kurai tos nodot.",
+  "settings.terminalProfiles.hint":
+    "Viens profils katram nosauktam terminālim: programma, argumenti, direktorija, vide, izskats. Šeit iestatīts motīvs iekrāso tikai šo rūti un neaiztiek loga apmali.",
+  "settings.helpCompletion.hint":
+    "Parsēt --help komandām, kurām jūsu čaulai nav pabeigšanu. Pēc noklusējuma izslēgts, jo tas palaiž programmu, lai nolasītu tās karodziņus.",
+  "settings.aliases.hint":
+    "Nolasīts no jūsu čaulas, lai aizstājvārds tiktu izvērsts, pirms klasificē tā risku, un jūs redzētu, kas patiesībā tiks izpildīts.",
+  "settings.supervisor.hint":
+    "Kuram procesam pieder jūsu rūšu pseidotermināļi: savam procesam fonā, ko sauc par dēmonu, vai šim logam, kur to nevarēja izmantot. Dēmons patur rūtis darbībā arī pēc loga avārijas, katra rūts pēc saviem pierādījumiem pasaka, vai tās sesija atgriezās, un rūts, kuras dēmons pazuda, nekad netiek ziņota kā izgājusi: neviens neredzēja to izejam.",
+  "settings.pauseAgents": "Pauzēt dīkstāvē esošus aģentus",
+  "settings.pauseAgents.hint":
+    "Aģentam rūtī, kas pasaka, kad beidzas tā gājiens, kā to dara Claude Code. Nekad, kamēr tas strādā vai gaida jūs. Tad tas un tā MCP serveri neko nedara, līdz tur aizejat vai rakstāt.",
+  "settings.pauseAgents.never": "Nekad",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Termināļi, kas turpina darboties",
+  "settings.label.keepTerminals": "Turpināt terminālus, kad Tervin tiek aizvērts",
+  "settings.keepTerminals.hint":
+    "Tos tur paša Tervin process, tāpēc tie turpinās, kad aizverat, atjaunināt vai notiek avārija. Tas sākas ar Tervin un nekad pierakstoties. Ja septiņas dienas tam nekas nepievienojas, tas beidzas ar termināļiem tajā.",
+  "settings.keepTerminals.next":
+    "Stājas spēkā nākamajā palaišanā. Izslēgts: jauni termināļi beidzas ar Tervin, un jau turētie paliek, līdz tos apturat.",
+  "settings.keepTerminals.needsRestore":
+    "„Atvērt pēdējo sesiju” ir izslēgts, tāpēc neviena rūts pie tiem neatgrieztos.",
+  "settings.keepTerminals.none": "Neviens terminālis netiek turēts.",
+  "settings.keepTerminals.attach": "Tos var parādīt jebkurš cits terminālis: tervin attach.",
+  "settings.label.attachPrefix": "tervin attach prefiksa taustiņš",
+  "settings.attachPrefix.hint":
+    "Piemēram, ctrl+a. Tukšs: tas ir tas, kas jūsu tmux.conf, un citādi Ctrl-b. Ar --prefix dots taustiņš ir pirms abiem.",
+  "settings.keepTerminals.unnamed": "Terminālis",
+  "settings.keepTerminals.tab": "cilne {n}",
+  "settings.keepTerminals.notShown": "nav šajā logā",
+  "settings.keepTerminals.otherVersion": "Šo tur cita Tervin versija, tāpēc šī versija to nevar parādīt.",
+  "settings.keepTerminals.readAgain": "Nolasīt vēlreiz",
+  "settings.keepTerminals.stop": "Apturēt",
+  "settings.keepTerminals.stopOne": "Apturēt {name}",
+  "settings.keepTerminals.stopping": "Aptur…",
+  "settings.keepTerminals.sure": "Apturēt to un tajā darbojošos",
+  "settings.keepTerminals.keep": "Paturēt",
+  "settings.shellIntegration.hint":
+    "Neobligāti: ar to katra komanda kļūst par Block ar tās precīzo tekstu, izejas statusu, ilgumu un darba direktoriju. Tervin pievieno vienu norobežotu rindu un vispirms izveido faila dublējumu.",
+  "settings.orphanBindings.hint":
+    "Darbības, kuru šai Tervin versijai nav: neviena no tām tagad neko nepiesaista, un kādas noņemšana maina tikai saglabāto.",
+  "settings.customBindings.hint":
+    "Darbība uz kombinācijas vai divu kombināciju secības; nokrišana tālāk tiek piedāvāta tikai darbībām, kas var atbildēt, vai kaut kas notika.",
+  "settings.hotkey.hint":
+    "Viena kombinācija, ko tur operētājsistēma, kas izceļ Tervin priekšā un atkal noliek.",
+  "settings.quickHotkey.hint":
+    "Otra kombinācija, kas atver vienu čaulu pie ekrāna malas, virs jebkuras lietotnes, un atkal to noliek. Darbvides logs netiek aiztikts.",
+  "settings.renderer.hint":
+    "WebGL ir tas, kas straumējošu būvēšanas žurnālu tur kadru ātrumā; DOM zīmētājs ir lēnāks un tikpat pareizs.",
+  "settings.promptEditing.hint":
+    "Tikai ziņojuma laukā; termināļa rūts vienmēr saņem katru nospiedienu neskartu. ⌘⏎ nosūta visos režīmos, parasts ⏎ ir jauna rinda.",
+  "settings.layout.hint": "Kur dzīvo ciļņu josla un failu pārlūks.",
+  "settings.screenReader.hint":
+    "Rindas, ko zīmē terminālis, tiek spoguļotas tiešraides apgabalā, ko var nolasīt ekrāna lasītājs; tas aptver tikai režģi.",
+  "settings.accessibility.hint":
+    "Darbvides apmalei ir lomas un nosaukumi, un gaidošo skaits ir tiešraides apgabals; termināļa režģi nolasa citā veidā, kas ir zemāk esošais slēdzis.",
+  "settings.graphemes.hint":
+    "Sasniedz rūtis, kas atvērtas pēc maiņas. zsh un bash savienotu emocijzīmi mēra pa vienai rakstzīmei, tāpēc ar ieslēgtu šo kursors var būt šūnu vai vairāk nobīdīts, kamēr rediģējat komandu, kurā tāda ir.",
+  "settings.ligatures.toggle": "Attēlo => un != kā vienu glifu, kur fonts tos nodrošina.",
+  "settings.ligatures.hint":
+    "Paša Tervin vienplatuma teksts, un termināļa režģis ar savu slēdzi. Režģis savieno fiksētu secību sarakstu (=> != === -> un tamlīdzīgas), tāpēc ligatūra, kas jūsu fontam ir kam citam, netiek zīmēta.",
+  "settings.keyHints.hint":
+    "Rinda virs statusa joslas, kas nosauc spēkā esošās piesaistes, uzskaita to, kas ietilpst, un pasaka, cik izlaida.",
+  "settings.audibleBell.hint": "Atskaņo īsu signālu jūsu sistēmas izvades skaļumā.",
+  "settings.visualBell.hint": "Uz brīdi atzīmē rūts malu un cilni, kad zvans atskanēja rūtī, kurā neesat.",
+  "settings.editorVim.hint":
+    "Panelī, kas atveras no failu koka. Escape iziet no režīma, un normālajā režīmā tas aizver paneli un patur jūsu labojumu. :w ir Saglabāt.",
+  "settings.guessTyping": "Lēnā savienojumā uzreiz rādīt, ko rakstāt",
+  "settings.guessTyping.hint":
+    "Rūtī, kuras čaula ir citā datorā. Burti ir pasvītroti, līdz tā tos ir parādījusi. Zīmē tikai, kad redzēts, ka tā rāda rakstīto, tāpēc ne paroles jautājumā un ne ātrā savienojumā.",
+  "settings.commandField": "Rediģēt komandas teksta laukā",
+  "settings.commandField.hint":
+    "zsh un bash šajā Mac. Jūsu čaulas pašas taustiņi, vi režīms un ieteikumi tajā nedarbojas.",
+  "commandField.label": "Komanda priekš",
+  "commandField.placeholder": "Uzrakstiet komandu. Return to izpilda, Shift-Return pievieno rindu.",
+  "commandField.here": "Teksta lauks komandai",
+  "commandField.gone": "Teksta lauks ir prom",
+  "commandField.shell": "Rediģēt čaulā",
+  "commandField.sending": "Gaida jūsu čaulu",
+  "commandField.history": "Nosūtīts kā uzrakstīts: {what} šeit neatkārto agrāku komandu.",
+  "commandField.unknown":
+    "Tervin nevar pateikt, vai tā tika izpildīta. Paskatieties augstāk, pirms sūtāt vēlreiz.",
+  "commandField.refused.held":
+    "Tajā tekstā ir vadīklas rakstzīme ({held}), ko čaula lasa kā taustiņu. Nekas netika ielikts.",
+  "commandField.refused.control":
+    "Šajā ir vadīklas rakstzīme, ko čaula lasa kā taustiņu. Nekas netika izpildīts.",
+  "commandField.refused.lines":
+    "bash katru rindu izpilda kā atsevišķu komandu, tāpēc vairāk par vienu rindu tur nesūta. Nekas netika izpildīts.",
+  "commandField.refused.lineBreaks":
+    "Šis terminālis rindu pārtraukumus nenodotu tā, kā tos uzrakstījāt. Nekas netika izpildīts.",
+  "commandField.refused.tooLong":
+    "zsh var avarēt ar tik garu komandu. Saīsiniet to vai ielieciet skriptā. Nekas netika izpildīts.",
+  "commandField.refused.notNow": "Jūsu čaula vairs nav tukšā uzvednē. Nekas netika izpildīts.",
+  "commandField.refused.notEmptied":
+    "Jūsu čaula neatbildēja, ka tās rinda ir tukša. Var būt atvērta meklēšana vai cits tās rindas režīms. Nekas netika izpildīts.",
+  "commandField.refused.changed":
+    "Jūsu čaula nepaņēma tieši šo rindu: kaut kas jūsu to mainīja, vai tā nepienāca vesela. Paskatieties augstāk, pirms sūtāt vēlreiz.",
+  "commandField.refused.shellLines":
+    "Jūsu čaulas rinda pieņem vienu rindu bez tabulācijām, jo rindas pārtraukums tur ir Return. Nekas netika pārvietots.",
+  "commandField.refused.shell": "Jūsu čaula nav uzvednē, kas to var pieņemt. Nekas netika pārvietots.",
+  "commandField.never.tmux": "Šajā rūtī nav teksta lauka: Tervin nevar pateikt, kurā datorā ir tmux rūts.",
+  "commandField.never.elsewhere": "Šajā rūtī nav teksta lauka: tas ir čaulai šajā Mac.",
+  "commandField.never.otherShell":
+    "Šajā rūtī nav teksta lauka: tam vajag zsh vai bash šajā Mac ar Tervin čaulas integrāciju.",
+  "commandField.never.keyTaken":
+    "Šajā rūtī nav teksta lauka: tā taustiņu piesaistes vietā, ar ko Tervin nodod rindu, ir cita, vai rindas rediģēšana ir izslēgta.",
+  "settings.fileAutosave.hint":
+    "Failu panelī, sekundi pēc tam, kad pārstājat rakstīt, un tikai, kamēr fails ir ekrānā. Fails, kas diskā mainījies vai ko nevar ierakstīt, nekad netiek saglabāts pats.",
+  "settings.formatOnSave.hint":
+    "Failu panelī, ar valodas serveri, ko ieslēdzāt projektam, pirms katras saglabāšanas. Tam ir sešas sekundes. Bez atbildes failu saglabā, kāds tas ir, un panelis to pasaka.",
+  "settings.scrollOnInput.hint": "Nospiediens atgriež skatu pie tiešā gala; izvade skatu līdzi nevelk.",
+  "settings.translucency.refused":
+    "Atteikts, nevis trūkst: tam vajag kompilēšanas laika slēdzi, kā šim būvējumam nav.",
+  "settings.translucency.why":
+    "Abiem vajag caurspīdīgu logu, kas macOS ir privāts API, ko Tauri iekompilē visam būvējumam aiz macOSPrivateApi. Aizstājējs, termināļa izbalēšana necaurspīdīgā logā, rādītu Tervin fonu, nevis darbvirsmu.",
+  "settings.terminalFont.hint":
+    "powerlevel10k un starship glifiem vajag Nerd Font; bez tāda uzvednēs rādās kastītes.",
+  "settings.disclosure.hint":
+    "Neviens līmenis nenoņem drošības apstiprinājumu un nemaina to, ko aģentam atļauts darīt.",
+  "settings.chrome.hint":
+    "Tas pats izkārtojums un burti ar citu tokenu komplektu. Terminālis abos paliek tumšs, tāpēc programmas krāsas nekustas.",
+  "settings.chrome.systemDeciding": "izvēlas sistēma",
+  "triggers.project.hint":
+    "Komitēti repozitorijā failā .tervin/triggers.toml un nolasīti no tā. Tervin neraksta .tervin/, tāpēc tie uzskaitīti šeit un maināmi tur. Tie jau sakrīt ar šī projekta izvadi, jo sakritība neko neizpilda; atbildi par šo direktoriju gaida komanda, ko trigeris izpilda, un Thread, ko tas sāk.",
+  "triggers.editing.hint": "Nekas šeit nav spēkā, līdz komplekts ir saglabāts.",
+  "triggers.own.hint":
+    "Regulāra izteiksme pār katras atvērtās rūts izvadi, salīdzināta pa vienai rindai. Pati salīdzināšana neko neizpilda un neko nenosūta: to, ko dara sakritība, izvēlas zemāk katram trigerim.",
+  "connections.layouts.hint":
+    "Rūšu salikumi ar nosaukumiem, ko varat atvērt vēlreiz. Saglabātu komandu piedāvā, un Return nospiežat jūs, ja vien salikums jums kaut ko nejautā: tad redzat katru komandu, un „Atvērt” tās izpilda.",
+  "connections.wsl.hint": "Windows Subsystem for Linux distribūcijas.",
+  "connections.multiplexers.hint": "Esošās sesijas. Pievienošanās atkārtoti izmanto sesiju, nevis sāk jaunu.",
+  "connections.shells.hint":
+    "Jūsu instalētās čaulas. Tervin tās palaiž kā pierakstīšanās čaulas, tāpēc jūsu uzvedne, aizstājvārdi un spraudņi netiek aiztikti.",
+  "connections.saved.hint":
+    "Jūsu pašu nosaukumi lietotajiem savienojumiem. Nosaukums pieder Tervin: tas nemaina ~/.ssh/config, un nekas slepens netiek glabāts.",
+  "palette.text.hint": "Caur ko tiek lasīts terminālis, kad programma nenosauc nekādu krāsu.",
+  "palette.ansi.hint":
+    "Programmas izvēlas vietu, nevis krāsu, tāpēc šīs sešpadsmit nosaka, kā izskatās ls, git un uzvednes ietvars.",
+  "plan.revision": "ieteikts {at}",
+  "plan.proposedBy.fallback": "Aģents",
+  "plan.save": "Saglabāt failā",
+  "plan.save.busy": "Saglabā…",
+  "plan.save.why": "Ierakstīt šo atpakaļ failā {path}, aizstājot aģenta uzrakstīto",
+  "plan.save.unchanged": "Vēl nekas nav mainīts",
+  "plan.save.done": "Plāns saglabāts failā {path}.",
+  "plan.save.matches": "Fails atbilst šim plānam.",
+  "plan.save.notYet": "Šis plāns vēl nav failā.",
+  "plan.rendered": "Lasīt noformētu",
+  "plan.rendered.why": "Lasīt izkārtotu Tervin markdown skatā",
+  "plan.pane": "Rūts, kurā tas darbojas",
+  "plan.pane.why":
+    "Parādīt rūti, kurā šis Thread strādā, un piedāvāt ceļu atpakaļ uz šejieni. Tervin rūti pieraksta katram Thread, nevis katram solim, tāpēc tā ir visa plāna rūts, nevis viena soļa.",
+  "plan.takeSteps": "{n, plural, zero {Izņemt tā # soļus} one {Izņemt tā # soli} other {Izņemt tā # soļus}}",
+  "plan.takeSteps.why":
+    "{n, plural, zero {Pārvērst # numurētos vienumus par soļiem} one {Pārvērst # numurēto vienumu par soli} other {Pārvērst # numurētos vienumus par soļiem}}, ko varat pārkārtot un izlaist. Tie kļūst par jūsu versiju, nevis aģenta plānu.",
+  "plan.backToDocument": "Rediģēt dokumentu",
+  "plan.backToDocument.why": "Atgriezties pie plāna kā dokumenta, kurā jau ir katra pārkārtošana",
+  "plan.onDisk": "Diskā vietā",
+  "plan.document.note":
+    "Dokuments, nevis soļu saraksts: šeit nav ko pārkārtot vai izlaist, un zemāk esošais markdown ir, kā aģents to uzrakstīja.",
+  "plan.document.asWritten": "Kā aģents to uzrakstīja",
+  "plan.document.asStands": "Plāns, kāds tas ir",
+  "plan.steps.label": "Soļi",
+  "plan.state.observedSuffix": " · novērots",
+  "plan.step.skipped": "izlaists",
+  "plan.step.included": "iekļauts",
+  "plan.step.skip": "Izlaist",
+  "plan.step.include": "Iekļaut",
+  "plan.dragHint": "Velciet soli, lai pārkārtotu.",
+  "plan.refused.staysOnRecord": "un tas paliek pierakstā",
+  "plan.guidance.ended":
+    "Šis Thread ir beidzies, tāpēc tam neko nevar nosūtīt. Plānu joprojām var izpildīt: rediģējiet to šeit un sāciet jaunu Thread.",
+  "plan.guidance.waiting.document":
+    "Aģents gaida. Apstipriniet to vai rediģējiet plānu augstāk un nosūtiet versiju atpakaļ.",
+  "plan.guidance.waiting.steps":
+    "Aģents gaida. Apstipriniet, pārskatiet soļus vai nododiet no Thread galvenes.",
+  "plan.guidance.working": "Aģents no šī plāna ir pavirzījies tālāk un strādā. Nav ko apstiprināt.",
+  "plan.guidance.idle.document":
+    "Aģents ir apstājies, un nekas šeit nav aizturēts. Rediģējiet plānu augstāk un nosūtiet versiju kā uzvedni.",
+  "plan.guidance.idle.steps":
+    "Aģents ir apstājies, un nekas šeit nav aizturēts. Soļu pārskatīšana nosūta tos kā uzvedni.",
+  "plan.sending": "Sūta…",
+  "plan.approve": "Apstiprināt un turpināt",
+  "plan.approve.why": "Pateikt aģentam, lai rīkojas pēc šī plāna",
+  "plan.approve.notWaiting": "Aģents šobrīd negaida lēmumu",
+  "plan.sendRevision": "Nosūtīt pārskatīto plānu",
+  "plan.sendRevision.why": "Nosūtīt pārkārtoto plānu atpakaļ aģentam",
+  "plan.sendRevision.nothingEdited": "Vispirms pārkārtojiet, rediģējiet vai izlaidiet soli",
+  "plan.newThread": "Izpildīt jaunā Thread",
+  "plan.newThread.why":
+    "Ielikt šo plānu ziņojuma laukā kā jauna Thread uzvedni. Nekas netiek nosūtīts, līdz nospiežat „Nosūtīt”.",
+  "plan.newThread.done": "Plāns ir ziņojuma laukā, kas tagad sāk jaunu Thread. Vēl nekas nav nosūtīts.",
+  "tasks.title": "Komitēts šajā repozitorijā",
+  "tasks.couldNotRead": "Nevarēja nolasīt",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Nolasa .tervin/…",
+  "tasks.notice.noPane": "Nav rūts, kurā izpildīt secību.",
+  "tasks.state.runsNothing": "uzskaitīts, neko neizpilda",
+  "tasks.state.consented": "ar piekrišanu",
+  "tasks.state.stale": "novecojis, baiti mainīti",
+  "tasks.state.notEnabled": "uzskaitīts, nav iespējots",
+  "tasks.notEnabled.stale":
+    "Šī projekta .tervin/ ir mainījies, kopš tas tika iespējots, tāpēc neko no tā nevar palaist, līdz tas nolasīts vēlreiz.",
+  "tasks.notEnabled.unasked":
+    "Šī projekta .tervin/ nav iespējots, tāpēc neko no tā nevar palaist, līdz komandrindas nav izlasītas.",
+  "tasks.openDirectory": "Atvērt Projekta direktoriju",
+  "tasks.openInWorkflows": "Atvērt to Darbplūsmās",
+  "tasks.fillInWorkflows": "Aizpildīt Darbplūsmās",
+  "tasks.run": "Izpildīt",
+  "tasks.cancel": "Atcelt",
+  "tasks.unused.keys":
+    "{keys} {n, plural, zero {ir atslēgas} one {ir atslēga} other {ir atslēgas}}, ar ko šis būvējums nerīkojas",
+  "tasks.unused.arguments":
+    "{names} {n, plural, zero {ir deklarēti} one {ir deklarēts} other {ir deklarēti}} un nevienā komandā netiek lietoti",
+  "tasks.unused.adoptedByNothing": ". Nolasīts un uzskaitīts, un neviens to nepārņem.",
+  "tasks.detail.reading": "Nolasa komandas, ko šī secība iesniegtu…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, zero {nav vērtības} one {nav vērtības} other {nav vērtības}} un deklarēta noklusējuma, tāpēc šo secību no šejienes nevar sākt.",
+  "tasks.step.notClassified": "nav klasificēts",
+  "tasks.run.inFlight": "„{name}” nav pabeigta.",
+  "tasks.run.unfilled": "Šajā secībā ir vērtības bez noklusējuma.",
+  "tasks.run.unread": "Komandas, ko šī secība iesniegtu, nav nolasītas.",
+  "tasks.run.unobserved": "Šī rūts nevar ziņot, ko solis izdarīja.",
+  "tasks.consent.noCommandLine": "Šajā failā nav komandrindas: nav ko izpildīt, nav kam piekrist.",
+  "tasks.consent.stale":
+    "Šī projekta .tervin/ mainījās pēc jūsu piekrišanas. Izlasiet jaunās rindas un piekrītiet vēlreiz: „Atvērt Projekta direktoriju” augstāk.",
+  "tasks.consent.unasked":
+    "Šī projekta .tervin/ nav iespējots, tāpēc šeit neko nevar palaist. „Atvērt Projekta direktoriju” augstāk.",
+  "tasks.consent.notRead":
+    "Augstāk esošās rindas ir paša faila. Tas, ko šī secība iesniegtu, nav nolasīts, tāpēc „Izpildīt” netiek piedāvāts.",
+  "tasks.consent.inFlight": "Nekas netiks iesniegts, kamēr „{name}” vēl turpinās.",
+  "tasks.consent.hole":
+    "Vērtība bez noklusējuma paliek komandā kā tukšums, tāpēc šo secību no šejienes nevar sākt.",
+  "tasks.consent.unreadable":
+    "Rindas, ko šī secība iesniegtu, nevarēja nolasīt, tāpēc no tās neko nevar sākt. Augstāk esošās rindas ir paša faila.",
+  "tasks.consent.reading": "Nolasa komandas. Neko nevar sākt, pirms tās ir ekrānā.",
+  "tasks.consent.unobserved":
+    "Secība apstājas pie pirmā soļa, kas neizdodas, un fokusētā rūts nevar ziņot, ko solis izdarīja, tāpēc tai neko neiesniedz.",
+  "tasks.consent.ready":
+    "Šīs ir paša faila rindas ar tukšumiem. Katru nodod Tervin Rules, ieraksta fokusētās rūts uzvednē un nosūta, un run apstājas pie pirmā soļa, kas neizdodas.",
+  "tasks.triggers.reading": "Nolasa jūsu trigerus…",
+  "tasks.triggers.inForce": "spēkā: {n}",
+  "tasks.trigger.fromProject": "no .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Komitēts šī projekta .tervin/triggers.toml. Tervin šo direktoriju lasa un nekad neraksta, tāpēc šo nevar rediģēt ne šeit, ne Iestatījumos.",
+  "tasks.trigger.neverMatched": "Nav sakritis, kopš šis logs atvērts",
+  "tasks.trigger.lastMatched": "Pēdējoreiz sakrita {at}",
+  "tasks.background.count": "šajā sesijā: {n}",
+  "tasks.background.running": "{n} darbojas",
+  "tasks.reindex.why": "Aizstāj indeksu, ko lasa @ceļa pabeigšana un failu meklēšana.",
+  "tasks.reindex.failed": "Failu indeksu nevarēja pārbūvēt: {error}",
+  "impact.dependents":
+    "{n, plural, zero {# vietu ir atkarīgas} one {# vieta ir atkarīga} other {# vietas ir atkarīgas}} no {what} trīs soļu attālumā.",
+  "impact.dependents.atLeast":
+    "Vismaz {n, plural, zero {# vietu ir atkarīgas} one {# vieta ir atkarīga} other {# vietas ir atkarīgas}} no {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, zero {# vietu var būt atkarīgas} one {# vieta var būt atkarīga} other {# vietas var būt atkarīgas}} no {what}, dažas atrastas pēc nosaukuma sakritības.",
 };
 
 export const READ: LanguageFile["READ"] = {};
