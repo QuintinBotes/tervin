@@ -30,6 +30,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - Fixed with it: `split-pane` and `open-tab` no longer start an agent your default terminal profile runs, which waits for your press as at launch,
   and `close-pane` no longer moves your keyboard into the pane that is left.
 
+### External control and agent profiles, made stricter
+
+- A word of a message that spells one of Tervin's own hidden flags is only a word: `tervin ctl send-text … -- --tervin-daemon notes.txt`
+  started a daemon and deleted the file.
+
 ### Model endpoints
 
 - A failed turn no longer shows a key that is part of the endpoint's address. It names the host and port only.
