@@ -8001,6 +8001,316 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.launchpad": "Launchpad",
   "changes.rebase": "Rebase",
   "changes.checkpoints": "Checkpoint-uri",
+  "comments.sentButCouldNotBe":
+    "Trimis, dar {what} nu a putut fi eliminat de pe Task și va fi listat din nou: {list}",
+  "comments.sentCommentsToAt":
+    "{n, plural, one {# comentariu trimis} few {# comentarii trimise} other {# de comentarii trimise}} către {to} la {at}.",
+  "comments.theSendFailedTheComments": "Trimiterea a eșuat: {reason} Comentariile sunt păstrate aici.",
+  "comments.theCommentWasNotKept": "Comentariul nu a fost păstrat: {reason}",
+  "comments.theCommentWasNotRemoved": "Comentariul nu a fost eliminat: {reason}",
+  "comments.sending": "Se trimite",
+  "comments.everyCommentHereWasWritten":
+    "Fiecare comentariu de aici a fost scris pe un diff mai vechi. Includeți unul ca să îl trimiteți.",
+  "comments.readingTheCommentsKeptOn": "Se citesc comentariile păstrate pe acest Task.",
+  "comments.sendBackCarriesThemWith": "„Trimiteți înapoi” le duce cu nota lui.",
+  "comments.commentsAreKeptOnThe": "Comentariile sunt păstrate pe Task până când sunt trimise.{threadId}",
+  "comments.theCommentsKeptOnThis": "Comentariile păstrate pe acest Task nu au putut fi citite: {unread}",
+  "comments.commentsAreHeldInThis":
+    "{typeof}Comentariile sunt ținute în această fereastră până ieșiți din Review sau schimbați proiectul. Nu sunt salvate pe Task.",
+  "comments.commentOn": "Comentați la {draft}",
+  "comments.writtenAgainstAnEarlierDiff":
+    "Scris pe un diff mai vechi: hunk-ul pe care era s-a schimbat sau a dispărut. Nu se trimite decât dacă este inclus.",
+  "comments.sendCommentsTo":
+    "Trimiteți {n, plural, one {# comentariu} few {# comentarii} other {# de comentarii}} către {to}",
+  "comments.sendComments": "Trimiteți comentariile",
+  "commit.readingWhatIsStaged": "Se citește ce este în stage.",
+  "commit.nothingIsStagedAcceptA":
+    "Nimic nu este în stage. Acceptați un fișier sau un hunk la „Modificări” sau folosiți git add într-un panou: un fișier pe care git nu îl urmărește încă poate fi adăugat doar acolo.",
+  "commit.on": ", pe {branch}",
+  "commit.onNoBranch": ", pe niciun branch",
+  "commit.as": ", ca {author}",
+  "commit.thisIsWhatTheCommit":
+    "Aceasta este ce ia commit-ul{branch}{author}. Modificările care nu sunt în stage rămân cum sunt.",
+  "commit.noBranch": "niciun branch",
+  "commit.committing": "Se face commit",
+  "commit.commit": "Commit",
+  "commit.gitIsRunningWithYour":
+    "git rulează, cu hook-urile și semnarea dumneavoastră. Tervin îl oprește după 10 minute.",
+  "commit.committedNothingWasPushed": "S-a făcut commit {commit}. Nu s-a făcut push la nimic.{made}",
+  "commit.readingWhereThisBranchGoes": "Se citește unde merge acest branch.",
+  "commit.isFetchedFromAnotherAddress":
+    "{remote} este preluat de la altă adresă decât cea la care merge aceasta, deci această clonă nu poate spune ce este acolo. {n, plural, one {# commit de aici nu este} few {# commit-uri de aici nu sunt} other {# de commit-uri de aici nu sunt}} pe cel pe care îl preia.",
+  "commit.thisCloneHasNotSeen":
+    "Această clonă nu a văzut {branch} pe {remote}, deci push-ul îl creează, dacă nu este acolo între timp. {count}",
+  "commit.thisAddsToLastSeen": "Aceasta adaugă la {to}, văzut ultima oară la {known}. {count}",
+  "commit.remote": "Remote",
+  "commit.branch": "Branch",
+  "commit.at": "{branch} la {head}",
+  "commit.upstream": "Upstream",
+  "commit.noneYetThePushSets": "niciunul încă; push-ul îl setează pe {to}",
+  "commit.whichThisDoesNotPush": "{upstream}, către care aceasta nu face push",
+  "commit.olderOnesGoToo": "Pleacă și {n} mai vechi.",
+  "commit.pushing": "Se face push",
+  "commit.pushTo": "Push către {to}",
+  "commit.gitIsRunningWithYour2":
+    "git rulează, cu hook-urile dumneavoastră. Tervin îl oprește după 10 minute.",
+  "commit.pushedAtTo": "S-a făcut push la {branch} la {head} către {to}.{pushed}",
+  "commit.chooseABranchOrType": "Alegeți un branch sau tastați un branch, o etichetă sau un commit.",
+  "commit.readingWhatChangedSince": "Se citește ce s-a schimbat de la {against}.",
+  "commit.noFileCommittedHereDiffers":
+    "Niciun fișier cu commit aici nu diferă de locul unde a pornit din {against}.",
+  "commit.whatWasCommittedHereSince":
+    "Ce s-a pus în commit aici de când a pornit din {against}, la {base}. Munca fără commit nu este inclusă.",
+  "conflicts.andMore": "{list} și încă {n}",
+  "conflicts.isMarkedResolved": "{path} este marcat ca rezolvat.",
+  "conflicts.writtenStillHasSomethingTo": "Scris. {path} mai are ceva de rezolvat.",
+  "conflicts.takeAllOf": "Luați tot din {kind}",
+  "conflicts.deleteItAsDid": "Ștergeți-l, cum a făcut {kind}",
+  "conflicts.takesAllOfFrom": "ia tot {path} din {kind}",
+  "conflicts.deletes": "șterge {path}",
+  "conflicts.thisTheOtherSidesChanges":
+    "Aceasta {exists}. Modificările celeilalte părți la el și tot ce s-a rezolvat în el până acum se pierd.",
+  "conflicts.markResolvedAsItIs": "Marcați ca rezolvat așa cum este",
+  "conflicts.thisTakesAsItIs": "Aceasta ia {path} așa cum este acum pe disc.",
+  "conflicts.thisFileIsNotText": "Acest fișier nu este text, deci se rezolvă în întregime.",
+  "conflicts.blockOf": "Blocul {block} din {n}",
+  "conflicts.ours": "A noastră",
+  "conflicts.bothStartedFrom": "Ambele au pornit de la",
+  "conflicts.theirs": "A lor",
+  "conflicts.takeOurs": "Luați a noastră",
+  "conflicts.takeTheirs": "Luați a lor",
+  "conflicts.takeBoth": "Luați ambele",
+  "conflicts.edit": "Editați",
+  "conflicts.whatHoldsInPlaceOf": "Ce conține {path} în locul blocului {block}",
+  "conflicts.conflict": "Conflict",
+  "conflicts.in": "{label} în {checkout}",
+  "conflicts.noMergeOrRebaseIs":
+    "Aici nu este în desfășurare niciun merge sau rebase, deci nu este nimic de continuat: după ce fiecare fișier este rezolvat, faceți commit ca de obicei.",
+  "conflicts.tervinDoesNotFinishThis":
+    "Tervin nu îl termină pe acesta: continuați-l sau abandonați-l cu git într-un panou.",
+  "conflicts.nothingIsLeftToResolve": "Nu mai este nimic de rezolvat.",
+  "conflicts.inARebaseOursIs":
+    "Într-un rebase, „a noastră” este locul peste care sunt reaplicate commit-urile, iar „a lor” este commit-ul reaplicat.",
+  "conflicts.oursIsWhatWasHere": "„A noastră” este ce era aici, iar „a lor” este ce a venit.",
+  "conflicts.continueThe": "Continuați {word}-ul",
+  "conflicts.gitGoesOnWithThe":
+    "Git continuă {word}-ul și face commit la ce este rezolvat aici, cu mesajul pe care l-a pregătit.",
+  "conflicts.itThenRuns": "Apoi rulează: {runs}",
+  "conflicts.theWentOn": "{word}-ul a continuat.",
+  "conflicts.abortThe": "Abandonați {word}-ul",
+  "conflicts.thisPutsBackToBefore":
+    "Aceasta readuce {checkout} la starea de dinainte de {word}. Fiecare rezolvare se pierde",
+  "conflicts.andSoIsAnythingUncommitted": ", la fel și tot ce este fără commit în {lost}.",
+  "conflicts.theWasAborted": "{word}-ul a fost abandonat.",
+  "conflicts.whatYouTypedForWhich":
+    "Ce ați tastat pentru {path}, care s-a schimbat între timp. Copiați-l ca să îl folosiți.",
+  "conflicts.conflictsCouldNotBeRead": "Conflictele nu au putut fi citite: {problem}",
+  "conflicts.readingConflicts": "Se citesc conflictele.",
+  "conflicts.noConflictInAnyCheckout": "Niciun conflict în niciun checkout pe care git l-a putut citi.",
+  "conflicts.noConflictInAnyCheckout2":
+    "Niciun conflict în niciun checkout și niciun merge sau rebase în desfășurare.",
+  "conflicts.notRead": "Necitit: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "Diff-ul s-a schimbat de la acest review.",
+  "findings.on": "{at} la {date}",
+  "findings.theReviewersCouldNotBe": "Recenzorii nu au putut fi citiți: {reason}",
+  "findings.theFindingsKeptOnThis": "Constatările păstrate pe acest Task nu au putut fi citite: {reason}",
+  "findings.itDidNotRun": "Nu a rulat: {reason}",
+  "findings.theProcessEndedOnSignal": "Procesul s-a încheiat la semnalul {signal}.",
+  "findings.theProcessHadAlreadyExited": "Procesul ieșise deja cu {code}; ceva pornit de el poate rula încă.",
+  "findings.theProcessWasNotSeen": "Procesul nu a fost văzut încheindu-se; poate rula încă.",
+  "findings.stoppedNothingItPrintedWas": "Oprit. Nimic din ce a afișat nu a fost citit. {a}",
+  "findings.itsOutputPassed1Mib":
+    "Output-ul lui a depășit 1 MiB, deci Tervin l-a oprit și nu a citit nimic. {a}",
+  "findings.itsOutputCouldNotBe":
+    "Output-ul lui nu a putut fi citit, deci Tervin l-a oprit și nu a citit nimic. {a}",
+  "findings.endedBySignalNoFinding": "Încheiat de semnalul {signal}. Nicio constatare nu se trage din el.",
+  "findings.exitNoFindingIsDrawn": "cod de ieșire {code}. Nicio constatare nu se trage din output parțial.",
+  "findings.itClosedItsInputAfter":
+    "Și-a închis inputul după ce i s-au scris {bytes} din {textEncoder} octeți, deci nicio constatare nu se trage din el.",
+  "findings.itsLastErrorOutput": "Ultimul lui output de eroare: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Constatările lui sunt păstrate pe Task-ul care ținea acest set de modificări când a rulat și care nu îl mai ține.",
+  "findings.notTheFindingsShape": "Nu are forma unor constatări: {reason}",
+  "findings.thatWasNotRecorded": "Aceasta nu a fost înregistrată: {reason}",
+  "findings.shortenedByTervin": "Scurtat de Tervin: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Listată sub fișierul ei: Tervin nu a putut-o plasa pe modificările acestui Task când a numit-o sidecar-ul.",
+  "findings.readItsOwnDiffSo":
+    "{reviewer} și-a citit propriul diff, deci aceasta nu este plasată pe cel desenat aici.",
+  "findings.orItsHunkIsOver": ", sau hunk-ul ei depășește 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Listată sub fișierul ei: acea linie nu este în diff-ul pe care l-a revizuit{held}.",
+  "findings.theHunkItIsOn": "Hunk-ul pe care este s-a schimbat de la review.",
+  "findings.candidateTheReviewersClaimNot": "Candidată: afirmația recenzorului, neverificată",
+  "findings.verifiedObservedInBlock": "Verificată: observată în Block-ul {judgedBy},",
+  "findings.anUnrecordedTime": "un moment neînregistrat",
+  "findings.at": "{judgedBy} la {judgedAt}",
+  "findings.perItRead": "Conform {reviewer}, a citit {head}.",
+  "findings.moreFindingsWereNotDrawn": "Încă {n} constatări nu au fost desenate.",
+  "findings.reviewWith": "Revizuiți cu {name}",
+  "findings.wasNotRead": "{file} nu a fost citit: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Trimite acest diff ({n, plural, one {# fișier} few {# fișiere} other {# de fișiere}}) către {program}. Acel program îl poate trimite în altă parte.",
+  "findings.theProjectDirectory": "directorul proiectului",
+  "findings.theChangeAgainstHeadStaged":
+    "Modificarea față de HEAD, în stage și în afara lui la un loc, exact cum va fi trimisă:",
+  "findings.itIsHandedTheseArguments":
+    "Primește aceste argumente, acest diff pe intrarea standard, directorul de mai sus, HOME și PATH=/usr/bin:/bin:/usr/sbin:/sbin. Rulează ca dumneavoastră, poate citi fișierele și poate ajunge singur în rețea și nu are limită de timp. „Opriți” încheie procesul pornit de Tervin, nu unul pe care îl pornește în fundal.",
+  "findings.perRun": "conform {name}, rularea {id}",
+  "findings.stopping": "Se oprește",
+  "findings.runningFor": "Rulează de {elapsed}",
+  "findings.perRun2": "conform {reviewer}, rularea {id}",
+  "gitHistory.noTervinRecordForThis": "nicio înregistrare Tervin pentru acest commit",
+  "gitHistory.whoseRoleIsNow": ", al cărui Role este acum {roleName}",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, de {runtimeId}, conform mesajului de commit",
+  "gitHistory.latestRunOf": "Ultimul Run al {taskKey}",
+  "gitHistory.theHistoryCouldNotBe": "Istoricul nu a putut fi citit: {problem}",
+  "gitHistory.readingTheHistory": "Se citește istoricul.",
+  "gitHistory.thereIsNoCommitHere": "Aici nu există încă niciun commit.",
+  "gitHistory.theNewestCommitsGitLog": "Cele mai noi {n} commit-uri. git log are restul.",
+  "gitHistory.isAtOlderThanThese": "{checkout} este la {sha}, mai vechi decât acestea.",
+  "gitHistory.nameAFileByIts": "Numiți un fișier după calea lui în repository.",
+  "gitHistory.reading": "Se citește {path}.",
+  "gitHistory.isNotText": "{path} nu este text.",
+  "gitHistory.isEmpty": "{path} este gol.",
+  "gitHistory.onlyItsFirst5000": "Se citesc doar primele 5.000 de linii.",
+  "gitHistory.asLastCommittedHereA":
+    "{path} cum a fost ultima oară în commit aici; o linie modificată de atunci nu este marcată.{found}",
+  "overlap.whoseSessionCanContinue": "a cărui sesiune poate continua",
+  "overlap.notObservedRunningInThis": "neobservat rulând în această fereastră",
+  "overlap.overlapCouldNotBeRead": "Suprapunerea nu a putut fi citită: {problem}",
+  "overlap.readingWhichFilesChanged": "Se citește ce fișiere s-au modificat.",
+  "overlap.noFileIsChangedIn": "Niciun fișier nu este modificat în mai mult de un checkout activ.",
+  "overlap.noFileIsChangedIn2":
+    "Niciun fișier nu este modificat în mai mult de unul dintre checkout-urile pe care git le-a putut citi la {at}.",
+  "overlap.changedInMoreThanOne":
+    "Modificat în mai mult de un checkout activ, conform git la {at}. Cel care face merge al doilea trebuie să îl preia pe primul.",
+  "overlap.notRead": "Necitit: {checkout}. {why}",
+  "overlap.andBy": "; și de",
+  "overlap.changedBy": "Modificat de {changedIn}.",
+  "overlap.open": "Deschideți {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub a făcut merge la pull request-ul #{number}. Worktree-ul și branch-ul sunt păstrate.",
+  "pullRequest.sendsToGithubCom": "Trimite către github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin este o cale pe această mașină, {path}, nu un host.",
+  "pullRequest.originIsWhichIsNot": "origin este {url}, care nu este github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Acest repository nu are un remote origin.",
+  "pullRequest.took": ", a durat {ms}",
+  "pullRequest.startedBeforeThisRead": ", pornit cu {ms} înainte de această citire",
+  "pullRequest.aDeletedAccount": "un cont șters",
+  "pullRequest.opened": "S-a deschis {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub a primit merge-ul și nu îl raportează încă drept făcut. „Reîmprospătați” îl citește din nou.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Niciun Thread nu este înregistrat pentru acest Task, deci nu există căruia să i se trimită.",
+  "pullRequest.thisTasksThreadIsNot": "Thread-ul acestui Task nu rulează în această fereastră.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Tervin observă acest Thread într-un panou și nu poate trimite către el.",
+  "pullRequest.sending": "Se trimite",
+  "pullRequest.anotherActionIsRunning": "Altă acțiune rulează",
+  "pullRequest.tickAFailedCheckOr": "Bifați o verificare eșuată sau un fir de review ca să îl trimiteți",
+  "pullRequest.readingTheLog": "Se citește jurnalul",
+  "pullRequest.sentItemsToTheAgent":
+    "{n, plural, one {# element trimis} few {# elemente trimise} other {# de elemente trimise}} către agent la {at}.",
+  "pullRequest.openingThePullRequest": "Se deschide pull request-ul",
+  "pullRequest.merging": "Se face merge",
+  "pullRequest.recordingTheVerdict": "Se înregistrează verdictul",
+  "pullRequest.readingThePullRequest": "Se citește pull request-ul",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} era la {pushedHead} când l-a văzut ultima oară această clonă, iar branch-ul de aici este la {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Această clonă nu a văzut {branch} pe origin.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Faceți-i push la „Commit și push”, în copia repository-ului acestui Task, sau cu git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Pull request-ul nu a putut fi citit",
+  "pullRequest.theBranchIsOnOrigin":
+    "Branch-ul este pe origin, iar dacă are un pull request deschis nu a putut fi citit",
+  "pullRequest.theTasksBranchCouldNot": "Branch-ul Task-ului nu a putut fi citit",
+  "pullRequest.theBranchThePullRequest": "Branch-ul în care face merge pull request-ul nu a putut fi citit",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request-ul #{number} este deschis. „Aprobați” înregistrează verdictul pe commit-ul {short} și lasă branch-ul în pace; „Merge” este mai jos, după ce acel commit este aprobat.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Modificările fără commit din worktree nu fac parte din acel commit. „Respingeți” și „Trimiteți înapoi” lasă pull request-ul deschis pe GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub a făcut merge la pull request-ul #{number}. „Aprobați” marchează Task-ul ca „Gata” și nu face merge la nimic aici; worktree-ul și branch-ul sunt păstrate.",
+  "pullRequest.theBranchHereIsAt":
+    "Branch-ul de aici este la {localHead}, care nu este {head}, commit-ul la care GitHub a făcut merge.",
+  "pullRequest.refreshPullRequest": "Reîmprospătați pull request-ul",
+  "pullRequest.readThroughGhAt": "Citit prin gh la {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Când a răspuns ultima oară, pull request-ul #{number} era {state}: {url}",
+  "pullRequest.draft": ", ciornă",
+  "pullRequest.intoAt": "{state}{draft}, în {base}, la {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub nu raportează nicio verificare.",
+  "pullRequest.send": "Trimiteți {check}",
+  "pullRequest.readingTheLog2": "Se citește jurnalul.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Numele și linkul lui sunt trimise.",
+  "pullRequest.moreReviewThreadsWereNot": "Încă {threadsUnread} fire de review nu au fost citite.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub nu raportează niciun fir de review.",
+  "pullRequest.noAuthor": "Niciun autor",
+  "pullRequest.on": "{said} pe {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "Încă {commentsUnread} comentarii nu au fost citite.",
+  "pullRequest.sendTheThreadOn": "Trimiteți firul de pe {t}",
+  "pullRequest.sendTickedToTheAgent": "Trimiteți agentului cele bifate",
+  "pullRequest.composingTheDraft": "Se compune ciorna",
+  "pullRequest.runsThisWithTheTitle": "Rulează aceasta, cu titlul și textul de mai sus:",
+  "pullRequest.draftThePullRequestTo": "Faceți ciorna pull request-ului ca să o citiți înainte de a-l crea.",
+  "pullRequest.mergeIsNotOffered": "„Merge” nu este oferit. {reason}",
+  "reach.anUnnamedCommit": "un commit fără nume",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# dependență nu este} few {# dependențe nu sunt} other {# de dependențe nu sunt}} nici modificate, nici testate, din {total} pe care {m, plural, one {le are # simbol modificat} few {le au # simboluri modificate} other {le au # de simboluri modificate}}, conform Proofmesh la snapshot-ul {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Se întreabă Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Verificați unde ajunge această modificare (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh nu a putut răspunde: {problem}",
+  "reach.commits": "Commit-urile {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Munca fără commit de aici nu este acoperită: Proofmesh citește commit-uri, deci este verificată după ce agentul face commit.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), care s-a modificat; nici modificat, nici testat. Bază: {basis}.",
+  "reach.moreNotListed": "Încă {n} nu sunt listate.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh nu a găsit niciun test care să ajungă la această modificare.",
+  "reach.testsThatReachThisChange": "Teste care ajung la această modificare, conform Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Lista poate omite teste: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Nicio fișă și nimic nu s-a trimis: {reason}",
+  "reviewVoice.itDidNotRun": "Nu a rulat: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin nu are niciun răspuns despre acest review și poate că a rulat: {reason}",
+  "reviewVoice.stopDidNotReachThe": "„Opriți” nu a ajuns la review.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} În depozitul review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice nu a dat nicio seamă despre rularea {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Se citesc commit-urile…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Revizuiți commit-urile cu Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Revizuiți {head} față de {base} cu review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "cu configurația din {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Trimite diff-ul commit-urilor de la {mergeBase} la {head} ({length}) către Claude, prin Claude Code de la {claude}{sheet}. Se facturează contului în care este autentificat acela, pe care Tervin nu l-a verificat.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Agenții lui pot citi orice fișier din acel commit și tot ce pune review-voice în folderul review-ului: fișierele modificate cum erau înainte, ultimele zece commit-uri de pe fiecare, cine a scris commit-urile, rapoartele lui despre modificare și configurația lui la commit-ul de bază, inclusiv numele recenzorilor și comenzile. Ce citesc merge și la Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Pot merge odată cu el extrase din review-uri anterioare din {store}: ale dumneavoastră și orice ale altor persoane sau din alte repository-uri pe care review-voice le-a sincronizat acolo. Review-ul este înregistrat acolo, sub {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Modificările fără commit nu sunt revizuite. Nu se postează nimic pe GitHub și comenzile proprii ale repository-ului nu sunt rulate. Agenții lui rulează sub limitele review-voice, nu sub Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice a lăsat în afară un document de convenții: {line}",
+  "reviewVoice.reviewingAgainst": "Se revizuiește {head} față de {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} pe {short} față de {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice nu a lăsat niciun diff de comparat cu cel din fișă.",
+  "reviewVoice.theDiffReviewVoiceTook":
+    "Diff-ul pe care l-a luat review-voice nu este cel pe care l-a arătat fișa.",
+  "reviewVoice.heldBack": "Reținut, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Rularea {runId} în depozitul review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Nu există niciun raport de desenat. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Oprit după {stoppedAfterSecs} s, deci acestea nu sunt un review întreg.",
+  "reviewVoice.onASignal": "la un semnal",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice a ieșit cu {exit}, deci acesta nu este un review încheiat. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice nu a ridicat nicio constatare",
+  "reviewVoice.raised": "{n} ridicate",
+  "reviewVoice.heldBack2": ", {n} reținute",
+  "rewrite.yourProjectDirectory": "Directorul proiectului",
+  "rewrite.readingTheStashes": "Se citesc stash-urile.",
+  "rewrite.thereIsNoStashIn": "Nu există niciun stash în acest repository.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stash-urile aparțin întregului repository, indiferent în ce checkout au fost făcute.",
 };
 
 export const READ: LanguageFile["READ"] = {};
