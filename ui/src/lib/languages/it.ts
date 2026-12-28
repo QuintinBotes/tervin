@@ -8165,6 +8165,291 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.itsFindingsAreKeptOn":
     "I suoi rilievi sono conservati sul Task che conteneva questo set di modifiche quando è stato eseguito, che ora non lo contiene più.",
   "findings.notTheFindingsShape": "Non ha la forma dei rilievi: {reason}",
+  "findings.thatWasNotRecorded": "Questo non è stato registrato: {reason}",
+  "findings.shortenedByTervin": "Abbreviato da Tervin: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Elencato sotto il suo file: Tervin non ha potuto collocarlo sulle modifiche di questo Task quando il sidecar lo ha nominato.",
+  "findings.readItsOwnDiffSo":
+    "{reviewer} ha letto il proprio diff, quindi questo non è collocato su quello disegnato qui.",
+  "findings.orItsHunkIsOver": ", o il suo hunk supera 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Elencato sotto il suo file: quella riga non è nel diff che ha rivisto{held}.",
+  "findings.theHunkItIsOn": "L'hunk su cui si trova è cambiato dalla revisione.",
+  "findings.candidateTheReviewersClaimNot": "Candidato: l'affermazione del revisore, non verificata",
+  "findings.verifiedObservedInBlock": "Verificato: osservato nel Block {judgedBy},",
+  "findings.anUnrecordedTime": "un orario non registrato",
+  "findings.at": "{judgedBy} alle {judgedAt}",
+  "findings.perItRead": "Secondo {reviewer}, ha letto {head}.",
+  "findings.moreFindingsWereNotDrawn": "Altri {n} rilievi non sono stati disegnati.",
+  "findings.reviewWith": "Rivedi con {name}",
+  "findings.wasNotRead": "{file} non è stato letto: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Invia questo diff ({n, plural, one {# file} other {# file}}) a {program}. Quel programma può inviarlo altrove.",
+  "findings.theProjectDirectory": "la cartella del progetto",
+  "findings.theChangeAgainstHeadStaged":
+    "La modifica rispetto a HEAD, in stage e non in stage insieme, esattamente come verrà inviata:",
+  "findings.itIsHandedTheseArguments":
+    "Gli vengono passati questi argomenti, questo diff sul suo input standard, la cartella qui sopra, la tua HOME e PATH=/usr/bin:/bin:/usr/sbin:/sbin. Gira con la tua identità, può leggere i tuoi file e raggiungere la rete da sé, e non ha limite di tempo. Ferma termina il processo avviato da Tervin, non uno che esso avvia in background.",
+  "findings.perRun": "secondo {name}, run {id}",
+  "findings.stopping": "Arresto",
+  "findings.runningFor": "In esecuzione da {elapsed}",
+  "findings.perRun2": "secondo {reviewer}, run {id}",
+  "gitHistory.noTervinRecordForThis": "nessun record di Tervin per questo commit",
+  "gitHistory.whoseRoleIsNow": ", il cui Role ora è {roleName}",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, di {runtimeId}, secondo il messaggio di commit",
+  "gitHistory.latestRunOf": "Ultimo Run di {taskKey}",
+  "gitHistory.theHistoryCouldNotBe": "Non è stato possibile leggere la cronologia: {problem}",
+  "gitHistory.readingTheHistory": "Lettura della cronologia.",
+  "gitHistory.thereIsNoCommitHere": "Qui non c'è ancora alcun commit.",
+  "gitHistory.theNewestCommitsGitLog": "I {n} commit più recenti. git log ha il resto.",
+  "gitHistory.isAtOlderThanThese": "{checkout} è a {sha}, più vecchio di questi.",
+  "gitHistory.nameAFileByIts": "Nomina un file con il suo percorso nel repository.",
+  "gitHistory.reading": "Lettura di {path}.",
+  "gitHistory.isNotText": "{path} non è testo.",
+  "gitHistory.isEmpty": "{path} è vuoto.",
+  "gitHistory.onlyItsFirst5000": "Vengono lette solo le prime 5.000 righe.",
+  "gitHistory.asLastCommittedHereA":
+    "{path} come committato l'ultima volta qui; una riga cambiata da allora non è segnata.{found}",
+  "overlap.whoseSessionCanContinue": "la cui sessione può continuare",
+  "overlap.notObservedRunningInThis": "non osservato in esecuzione in questa finestra",
+  "overlap.overlapCouldNotBeRead": "Non è stato possibile leggere la sovrapposizione: {problem}",
+  "overlap.readingWhichFilesChanged": "Lettura di quali file sono cambiati.",
+  "overlap.noFileIsChangedIn": "Nessun file è modificato in più di un checkout attivo.",
+  "overlap.noFileIsChangedIn2":
+    "Nessun file è modificato in più di uno dei checkout che git ha potuto leggere alle {at}.",
+  "overlap.changedInMoreThanOne":
+    "Modificati in più di un checkout attivo, secondo git alle {at}. Chi fa merge per secondo deve accogliere il primo.",
+  "overlap.notRead": "Non letto: {checkout}. {why}",
+  "overlap.andBy": "; e da",
+  "overlap.changedBy": "Modificato da {changedIn}.",
+  "overlap.open": "Apri {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub ha eseguito il merge della pull request #{number}. Il worktree e il branch sono conservati.",
+  "pullRequest.sendsToGithubCom": "Invia a github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin è un percorso su questa macchina, {path}, non un host.",
+  "pullRequest.originIsWhichIsNot": "origin è {url}, che non è github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Questo repository non ha un remote origin.",
+  "pullRequest.took": ", ha impiegato {ms}",
+  "pullRequest.startedBeforeThisRead": ", iniziato {ms} prima di questa lettura",
+  "pullRequest.aDeletedAccount": "un account eliminato",
+  "pullRequest.opened": "Aperta {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub ha accettato il merge e non lo riporta ancora eseguito. Aggiorna lo rilegge.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Nessun Thread è registrato per questo Task, quindi non c'è nulla a cui inviare.",
+  "pullRequest.thisTasksThreadIsNot": "Il Thread di questo Task non è in esecuzione in questa finestra.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Tervin osserva questo Thread in un riquadro e non può inviargli nulla.",
+  "pullRequest.sending": "Invio",
+  "pullRequest.anotherActionIsRunning": "È in corso un'altra azione",
+  "pullRequest.tickAFailedCheckOr": "Spunta un controllo fallito o un thread di revisione per inviarlo",
+  "pullRequest.readingTheLog": "Lettura del log",
+  "pullRequest.sentItemsToTheAgent":
+    "{n, plural, one {Inviato # elemento} other {Inviati # elementi}} all'agente alle {at}.",
+  "pullRequest.openingThePullRequest": "Apertura della pull request",
+  "pullRequest.merging": "Merge in corso",
+  "pullRequest.recordingTheVerdict": "Registrazione del verdetto",
+  "pullRequest.readingThePullRequest": "Lettura della pull request",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} era a {pushedHead} quando questo clone l'ha visto l'ultima volta, e il branch qui è a {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Questo clone non ha visto {branch} su origin.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Fai push sotto Commit e push, nella copia del repo di questo Task, oppure con git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Non è stato possibile leggere la pull request",
+  "pullRequest.theBranchIsOnOrigin":
+    "Il branch è su origin, e non è stato possibile leggere se abbia una pull request aperta",
+  "pullRequest.theTasksBranchCouldNot": "Non è stato possibile leggere il branch del Task",
+  "pullRequest.theBranchThePullRequest":
+    "Non è stato possibile leggere il branch in cui confluisce la pull request",
+  "pullRequest.pullRequestIsOpenApprove":
+    "La pull request #{number} è aperta. Approva registra il verdetto sul commit {short} e lascia stare il branch; Merge è qui sotto, una volta approvato quel commit.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Le modifiche non committate nel worktree non fanno parte di quel commit. Rifiuta e Rimanda indietro lasciano la pull request aperta su GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub ha eseguito il merge della pull request #{number}. Approva segna il Task come Fatto e qui non esegue alcun merge; il worktree e il branch sono conservati.",
+  "pullRequest.theBranchHereIsAt":
+    "Il branch qui è a {localHead}, che non è {head}, il commit di cui GitHub ha eseguito il merge.",
+  "pullRequest.refreshPullRequest": "Aggiorna pull request",
+  "pullRequest.readThroughGhAt": "Letto tramite gh alle {at}.",
+  "pullRequest.whenItLastAnsweredPull": "All'ultima risposta, la pull request #{number} era {state}: {url}",
+  "pullRequest.draft": ", bozza",
+  "pullRequest.intoAt": "{state}{draft}, verso {base}, a {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub non riporta alcun controllo.",
+  "pullRequest.send": "Invia {check}",
+  "pullRequest.readingTheLog2": "Lettura del log.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Ne vengono inviati il nome e il link.",
+  "pullRequest.moreReviewThreadsWereNot": "Altri {threadsUnread} thread di revisione non sono stati letti.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub non riporta alcun thread di revisione.",
+  "pullRequest.noAuthor": "Nessun autore",
+  "pullRequest.on": "{said} il {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "Altri {commentsUnread} commenti non sono stati letti.",
+  "pullRequest.sendTheThreadOn": "Invia il thread su {t}",
+  "pullRequest.sendTickedToTheAgent": "Invia all'agente quelli spuntati",
+  "pullRequest.composingTheDraft": "Composizione della bozza",
+  "pullRequest.runsThisWithTheTitle": "Esegue questo, con il titolo e il testo qui sopra:",
+  "pullRequest.draftThePullRequestTo": "Prepara la bozza della pull request per leggerla prima di crearla.",
+  "pullRequest.mergeIsNotOffered": "Merge non è offerto. {reason}",
+  "reach.anUnnamedCommit": "un commit senza nome",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# dipendente non è} other {# dipendenti non sono}} né modificati né testati, su {total} che {m, plural, one {il # simbolo modificato ha} other {i # simboli modificati hanno}}, secondo Proofmesh allo snapshot {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Interrogo Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Controlla cosa raggiunge questa modifica (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh non ha potuto rispondere: {problem}",
+  "reach.commits": "Commit {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Il lavoro non committato qui non è coperto: Proofmesh legge i commit, quindi viene controllato una volta che l'agente fa commit.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), che è cambiato; né modificato né testato. Base: {basis}.",
+  "reach.moreNotListed": "{n} altri non elencati.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh non ha trovato alcun test che raggiunga questa modifica.",
+  "reach.testsThatReachThisChange": "Test che raggiungono questa modifica, secondo Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "L'elenco potrebbe omettere dei test: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Nessun foglio, e nulla è stato inviato: {reason}",
+  "reviewVoice.itDidNotRun": "Non è stato eseguito: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin non ha alcuna risposta su questa revisione, e potrebbe essere stata eseguita: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Ferma non ha raggiunto la revisione.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} Nell'archivio di review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice non ha dato conto del run {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Lettura dei commit…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Rivedi i commit con Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Rivedi {head} rispetto a {base} con review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "con la configurazione in {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Invia il diff dei commit da {mergeBase} a {head} ({length}) a Claude, tramite Claude Code in {claude}{sheet}. Viene addebitato a qualunque account vi abbia effettuato l'accesso, cosa che Tervin non ha controllato.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "I suoi agenti possono leggere qualsiasi file di quel commit e tutto ciò che review-voice mette nella cartella della revisione: i file modificati com'erano prima, gli ultimi dieci commit su ciascuno, chi ha scritto i commit, i suoi report sulla modifica e la sua configurazione al commit di base, nomi dei revisori e comandi inclusi. Ciò che leggono va anche a Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Estratti di revisioni passate da {store} possono andare insieme: le tue, e quelle di altre persone o di altri repository che review-voice vi ha sincronizzato. La revisione viene registrata lì, sotto {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Le modifiche non committate non vengono riviste. Nulla viene pubblicato su GitHub, e i comandi propri del repository non vengono eseguiti. I suoi agenti girano sotto i limiti di review-voice, non sotto Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice ha escluso un documento di convenzioni: {line}",
+  "reviewVoice.reviewingAgainst": "Revisione di {head} rispetto a {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} su {short} rispetto a {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff":
+    "review-voice non ha lasciato alcun diff da confrontare con quello del foglio.",
+  "reviewVoice.theDiffReviewVoiceTook": "Il diff preso da review-voice non è quello mostrato dal foglio.",
+  "reviewVoice.heldBack": "Trattenuto, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Run {runId} nell'archivio di review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Non c'è alcun report da disegnare. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Fermato dopo {stoppedAfterSecs} s, quindi questa non è una revisione completa.",
+  "reviewVoice.onASignal": "per un segnale",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice è uscito con {exit}, quindi questa non è una revisione completata. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice non ha sollevato alcun rilievo",
+  "reviewVoice.raised": "{n} sollevati",
+  "reviewVoice.heldBack2": ", {n} trattenuti",
+  "rewrite.yourProjectDirectory": "La cartella del tuo progetto",
+  "rewrite.readingTheStashes": "Lettura degli stash.",
+  "rewrite.thereIsNoStashIn": "In questo repository non c'è alcuno stash.",
+  "rewrite.stashesBelongToTheWhole":
+    "Gli stash appartengono all'intero repository, in qualunque checkout siano stati fatti.",
+  "rewrite.apply": "Applica",
+  "rewrite.appliedToAndKept": "Applicato a {where}, e conservato.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Applicato a {where}, e tolto dall'elenco. git stash store {sha} lo rimette.",
+  "rewrite.drop": "Scarta",
+  "rewrite.thisTakesOffTheList": "Questo toglie “{subject}” dall'elenco senza applicarlo.",
+  "rewrite.droppedUntilGitCleansUp": "Scartato. Finché git non fa pulizia, git stash store {sha} lo rimette.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Scegli quale copia del repo riportare con rebase sulla cartella del tuo progetto.",
+  "rewrite.readingTheCommits": "Lettura dei commit.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commit}} di {branch}, dal più vecchio, su {target}, dove si trova la cartella del tuo progetto.",
+  "rewrite.thisCopyOfTheRepo":
+    "Questa copia del repo, o la cartella del tuo progetto, si è spostata da quando questi commit sono stati letti. Aggiorna per rileggerli.",
+  "rewrite.runTheRebase": "Esegui il rebase",
+  "rewrite.andLeavesOut": "ed esclude {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin memorizza prima in git ogni nuovo messaggio; il comando lo nomina con il suo id.",
+  "rewrite.thisRewritesRunItWhen":
+    "Questo riscrive {branch}{dropped}. Eseguilo quando nessun agente lavora in questa copia del repo. git branch <name> {headSha} riporta ciò che ha sostituito.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Il rebase si è fermato a metà. Risolvilo sotto Conflitti. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Il rebase si è fermato a metà.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Rebase eseguito. git branch <name> {before} riporta ciò che ha sostituito.",
+  "rewrite.chooseWhoseCopyOfThe2": "Scegli di quale copia del repo vedere i checkpoint.",
+  "rewrite.readingTheCheckpoints": "Lettura dei checkpoint.",
+  "rewrite.noCheckpointYetOneIs":
+    "Ancora nessun checkpoint. Ne viene fatto uno prima che ogni prompt vada all'agente, e dopo ogni comando che finisce qui.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Fatti prima che ogni prompt andasse all'agente e dopo ogni comando finito qui, dal più recente. I file che git ignora, e i repository clonati dentro questo, non vi sono inclusi, e un ripristino li lascia stare. Ferma l'agente prima di ripristinare.",
+  "rewrite.restore": "Ripristina",
+  "rewrite.thisPutsTheFilesIn":
+    "Questo riporta i file di questa copia del repo com'erano qui. I commit restano come sono. Tervin fa prima un checkpoint dei file come sono ora, quindi nulla va perso.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Ripristinato. Il checkpoint {before} contiene i file com'erano, e ripristinarlo li rimette.",
+  "verdict.currentRole": "{roleName} (Role attuale)",
+  "verdict.noRole": "Nessun Role",
+  "verdict.runtimeNotRecorded": "runtime non registrato",
+  "verdict.runtimeLastRecorded": "{runtimeName} (ultimo runtime registrato)",
+  "verdict.testsReportedInTheOutput":
+    ", test riportati nell'output di {testsCommand}: {passed} superati, {failed} falliti",
+  "verdict.noTestRunObserved": ", nessun run di test osservato",
+  "verdict.on": "{role} su {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Non è stato possibile leggere la sua modifica",
+  "verdict.changedSinceTheBase": "{files} modificati dalla base",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} fuori dalla cartella di questo progetto, di cui anche un'approvazione fa il merge",
+  "verdict.notCommittedWhichAnApproval":
+    "{uncommitted} non committati, di cui un'approvazione non fa il merge",
+  "verdict.testsReportedInTheOutput2":
+    "Test riportati nell'output di {testsCommand}: {passed} superati, {failed} falliti",
+  "verdict.noTestRunObserved2": "Nessun run di test osservato",
+  "verdict.pendingVerdictsCouldNotBe":
+    "{failure} Non è stato possibile aggiornare i verdetti in sospeso: {reason}",
+  "verdict.approve": "Approva",
+  "verdict.approveAndMerge": "Approva ed esegui merge",
+  "verdict.pickedOnTheVerdictIs": "{title} scelto su {key}. Il verdetto riguarda il suo lavoro.",
+  "verdict.recordingTheVerdict": "Registrazione del verdetto",
+  "verdict.waitingForGithub": "In attesa di GitHub",
+  "verdict.readingPendingVerdicts": "Lettura dei verdetti in sospeso",
+  "verdict.chooseTheTaskThisVerdict": "Scegli il Task di cui tratta questo verdetto",
+  "verdict.pickALaneFirst": "Scegli prima una corsia",
+  "verdict.thePickedLanesBranchCould": "Non è stato possibile leggere il branch della corsia scelta",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Riconcilia l'avvio incompleto prima di Approva ed esegui merge",
+  "verdict.writeANoteBeforeSend": "Scrivi una nota prima di Rimanda indietro o Rifiuta",
+  "verdict.writeTheReasonForApproving": "Scrivi nella nota il motivo per approvare nonostante Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: approvato a {head}. Non viene eseguito alcun merge.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Approvato. GitHub ne aveva già eseguito il merge; il worktree e il branch sono conservati.",
+  "verdict.approvedAndSquashMergedThe":
+    "Approvato e squash merge eseguito; il worktree e il branch sono stati eliminati.",
+  "verdict.approvedNoWorktreeToDelete": "Approvato. Nessun worktree da eliminare e nessun merge eseguito.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Rifiutato e annullato; l'eventuale worktree è conservato fino all'archiviazione.",
+  "verdict.sentBackToInProgress": "Rimandato a In corso con la nota come prossimo prompt.",
+  "verdict.sentBackToReadyFor":
+    "Rimandato a Pronto per l'agente con la nota allegata. In questa finestra non c'è un Thread a cui inviare il prompt.",
+  "verdict.itsCardSaysWhatBecame": "La sua scheda dice che ne è delle altre corsie.",
+  "verdict.pickTheLaneThisVerdict":
+    "Scegli la corsia di cui tratta questo verdetto. Il suo lavoro diventa quello del Task e la scelta si fa una volta sola.",
+  "verdict.rejectNeedsNoPickIt":
+    "Rifiuta non richiede una scelta: ferma tutte le corsie e conserva i loro worktree finché il Task non viene archiviato.",
+  "verdict.anyVerdictStopsTheOther":
+    "Qualsiasi verdetto ferma le altre corsie. Approva rimuove poi i loro worktree dove non c'è nulla di non committato, e conserva i loro branch. I file che git ignora se ne vanno con il worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Riconcilia l'avvio incompleto prima di Approva ed esegui merge; manca la registrazione del suo branch o worktree.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Rifiuta lo conserva fino all'archiviazione; Approva ed esegui merge lo elimina insieme al branch dopo che il merge è andato a buon fine.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Nessun worktree da eliminare. Approva registra il verdetto senza eseguire un merge.",
+  "verdict.or": "{approveLabel} oppure",
+  "verdict.aRunningThreadWasObserved":
+    "All'ultimo aggiornamento in questa finestra è stato osservato un Thread in esecuzione. Rimanda indietro controlla di nuovo prima di inviare questa nota; {github}Rifiuta gli chiede di fermarsi.",
+  "verdict.noThreadToPromptWas":
+    "All'ultimo aggiornamento in questa finestra non è stato osservato alcun Thread a cui inviare un prompt. Rimanda indietro controlla di nuovo e allega la nota a Pronto per l'agente se nessuno è in esecuzione.",
+  "verdict.threadLivenessCoversThisWindow":
+    "La vitalità dei Thread copre solo questa finestra; un Thread sotto un demone che questa finestra non ha mai avviato non è osservato qui.",
+  "verdict.squashIntoAsReviewLast": "Squash in {landsOn}, come Review l'ha letto l'ultima volta",
 };
 
 export const READ: LanguageFile["READ"] = {};
