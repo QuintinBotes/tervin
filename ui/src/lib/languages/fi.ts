@@ -7429,6 +7429,303 @@ export const LINES: LanguageFile["LINES"] = {
   "store.tmuxControlModeEnded": "tmux-ohjaustila päättyi",
   "store.controlModeToEnded": "Ohjaustila istuntoon {session} päättyi. {ended}",
   "store.files": "{n, plural, one {# tiedosto} other {# tiedostoa}}",
+  "store.commands": "{n, plural, one {# komento} other {# komentoa}}",
+  "store.openProjectDirectoryInThe": "Lue se avaamalla ”Projektihakemisto” komentopaletissa.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Sen # liipaisin tarkkailee} other {Sen # liipaisinta tarkkailevat}} jo tämän projektin tulostetta, mikä ei aja mitään; käyttöönotto kattaa niissä komennot, joita ne ajavat, ja Threadit, joita ne aloittavat.",
+  "store.itsPolicyYamlHas1":
+    "Sen policy.yaml-tiedostossa on 1 sääntö, joka kieltää tai kysyy, eikä se odota tämän hakemiston käyttöönottoa. Asetukset, Hyväksynnät kertoo, onko se voimassa.",
+  "store.itsPolicyYamlHasRules":
+    "Sen policy.yaml-tiedostossa on {restricting} sääntöä, jotka kieltävät tai kysyvät, eivätkä ne odota tämän hakemiston käyttöönottoa. Asetukset, Hyväksynnät kertoo, mitkä ovat voimassa.",
+  "store.theRestOfTheDirectory":
+    "{rules} Muuta hakemistoa ei oteta käyttöön ennen kuin se on luettu uudelleen.",
+  "store.nothingFromItIsEnabled": "Mitään siitä ei oteta käyttöön ennen kuin se on luettu uudelleen.",
+  "store.hasACommittedTervinDirectory":
+    "Kohteessa {projectRoot} on commitoitu .tervin/-hakemisto, joka on muuttunut sen jälkeen, kun otit sen käyttöön: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Muu hakemisto ei ole käytössä, eikä mitään ole ajettu.",
+  "store.nothingInItIsEnabled": "Mitään siinä ei ole käytössä, eikä mitään ole ajettu.",
+  "store.hasACommittedTervinDirectory2":
+    "Kohteessa {projectRoot} on commitoitu .tervin/-hakemisto: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Projektin juuri on nyt {root}; {kept}, ja siirto koskee seuraavaksi aloitettavaa Threadia.",
+  "store.aFew": "muutama",
+  "tasklist.inProgress": "käynnissä",
+  "tasklist.toDo": "tekemättä",
+  "tasklist.withNoStateGiven": "ilman ilmoitettua tilaa",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` ei ole `folder` eikä `worktree`",
+  "templates.questionsIsNotAList": "`questions` ei ole luettelo, jossa on enintään {mAXQUESTIONS} kohtaa",
+  "templates.question": "kysymys {index} {why}",
+  "templates.isNotAQuestion": "ei ole kysymys",
+  "templates.hasNoUsableName": "ei sisällä käyttökelpoista `name`-kenttää",
+  "templates.hasTheNameOfAn": "sisältää aiemman nimen",
+  "templates.hasAKindTervinDoes": "sisältää `kind`-arvon, jota Tervin ei tunne",
+  "templates.hasAChoicesCommandWhich":
+    "sisältää `choices_command`-kentän, jota asettelun kysymyksessä ei voi olla",
+  "templates.hasAThatIsNot": "sisältää `{key}`-arvon, joka ei ole pelkkää tekstiä",
+  "templates.hasChoicesThatAreNot": "sisältää `choices`-arvon, joka ei ole pelkän tekstin luettelo",
+  "templates.didNotSayWhatIt": "{silent} ei kertonut, mitä siinä on.",
+  "templates.aLayoutHoldsAtMost":
+    "Asettelussa on enintään {mAXLAYOUTWINDOWS} ikkunaa, joten sitä ei tallennettu.",
+  "templates.thisLayoutsSoItWas": "Tässä asettelussa {problem}, joten sitä ei tallennettu.",
+  "terminalimage.thePictureIsDamagedAnd": "Kuva on vioittunut, eikä sitä voi piirtää.",
+  "terminalimage.thisWindowCouldNotDraw": "Tämä ikkuna ei voinut piirtää kuvaa.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin näkee, mitä tämä Thread tekee, mutta ei voi pysäyttää sitä, joten tämä on tallenne eikä portti.",
+  "threadstate.scfsGatesDecideThisRun":
+    "SCF:n portit ratkaisevat tämän runin. Vastaa sellaiseen SCF:ssä tai kohdassa Board, SCF, Approvals; ohjaa sitä SCF:ssä.",
+  "threadstate.structured": "Jäsennetty",
+  "threadstate.enhancedCli": "Laajennettu komentorivi",
+  "threadstate.genericTerminal": "Yleinen terminaali",
+  "threadstate.answers": "vastaa",
+  "threadstate.cannotAct": "ei voi toimia",
+  "toastverbs.view": "Näytä",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Terminaali",
+  "toastverbs.auditLog": "Auditointiloki",
+  "toastverbs.refusedRecordedInTheAudit": "Torjuttu. Kirjattu auditointiin.",
+  "toastverbs.verdictRequestedOn": "Tuomio pyydetty: {title}",
+  "triggers.notEnabled": "ei käytössä",
+  "triggers.projectDirectoryShowsWhatIs":
+    "Projektihakemisto näyttää, mitä siellä on ja mitä käyttöönotto kattaa.",
+  "triggers.enabledForFilesThatHave": "otettu käyttöön tiedostoille, jotka ovat sittemmin muuttuneet",
+  "triggers.enabledButForOtherFiles":
+    "otettu käyttöön, mutta muille tiedostoille kuin niille, joista tämä liipaisin luettiin",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin lataa käyttöön otetut itsestään muutaman sekunnin kuluessa.",
+  "triggers.runACommand2": "ajaa komennon",
+  "triggers.runCommands": "ajaa {run} komentoa",
+  "triggers.startAThread": "aloittaa Threadin",
+  "triggers.startThreads": "aloittaa {startThread} Threadia",
+  "triggers.triggerMatchedAndItComes":
+    "Liipaisin ”{triggerName}” osui, ja se tulee tämän projektin .tervin/-hakemistosta, joka on {because}. Se pyysi: {asked}. Tervin ei tehnyt sitä.",
+  "triggers.noOtherTriggerRunsA":
+    "Mikään muu liipaisin ei aja komentoa siinä paneelissa sen tilalla ennen kuin komento, jossa se osui, päättyy.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Liipaisin ”{triggerName}” osui uudelleen, kun se vielä odotti komentoa, jossa se osui, päättyväksi, joten komentoa `{first}` ei lähetetty kahdesti. Yksi komento ajetaan osunutta komentoa kohden, ei yhtä sen riviä kohden.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Liipaisin ”{triggerName}” osui uudelleen, kun sen viime kerralla ajama komento oli vielä käynnissä, joten komentoa `{first}` ei ajettu toista kertaa.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Liipaisin ”{triggerName}” osui uudelleen {round} sekunnin kuluessa omasta runistaan, joten komentoa `{first}` ei ajettu uudelleen. Tämä estää liipaisinta laukeamasta ajamansa komennon tulosteeseen.",
+  "triggers.triggerMatchedInAPane":
+    "Liipaisin ”{triggerName}” osui paneelissa, joka ei enää ole auki, joten komentoa `{first}` ei ajettu.",
+  "triggers.triggerMatchedAndThatPane":
+    "Liipaisin ”{triggerName}” osui, ja tuo paneeli on varattu tämän projektin .tervin/-hakemiston liipaisimelle, jonka komento pidätettiin, kunnes komento, jossa se osui, päättyy, joten komentoa `{first}` ei lähetetty sen tilalla.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Liipaisin ”{triggerName}” osui, ja Tervin ajaa jo jotakin kyseisen paneelin kehotteessa, joten komentoa `{first}` ei lähetetty.",
+  "triggers.triggerMatchedAndThePane":
+    "Liipaisin ”{triggerName}” osui, eikä paneeli, jossa se osui, ilmoittanut komentojen rajoja: paneeli on `ssh`-yhteydessä tai sen shellissä ei ole Tervin-integraatiota. Tervin ei voi tietää, onko paneeli kehotteessa, joten komentoa `{first}` ei kirjoitettu siihen.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Liipaisin ”{triggerName}” odotti {round} minuuttia eikä nähnyt komennon, jossa se osui, päätyvän kehotteeseen, joten komentoa `{first}` ei lähetetty. Tervin kirjoittaa liipaisimen komennon kehotteeseen eikä muualle.",
+  "triggers.triggerCouldNotWatchFor":
+    "Liipaisin ”{triggerName}” ei voinut seurata, milloin komento, jossa se osui, päättyy, joten komentoa `{first}` ei lähetetty: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Liipaisin ”{triggerName}” osui paneelissa, joka suljettiin ennen kuin komento, jossa se osui, päättyi, joten komentoa `{first}` ei ajettu.",
+  "triggers.triggerWaitedForTheCommand":
+    "Liipaisin ”{triggerName}” odotti komennon, jossa se osui, päättymistä, ja siihen mennessä Tervin ajoi jo jotakin muuta kyseisen paneelin kehotteessa, joten komentoa `{first}` ei lähetetty.",
+  "triggers.triggerCouldNotBeRun":
+    "Liipaisinta ”{triggerName}” ei voitu ajaa: {reason} Ei tiedetä, päätyikö `{first}` paneeliin.",
+  "triggers.triggerAsksToStartA":
+    "Liipaisin ”{triggerName}” pyytää saada aloittaa Threadin eikä pyydä liittämään osunutta tulostetta, joten mitään ei aloitettu eikä mitään lähtenyt tältä koneelta. Toiminto liittää sen komennon tulosteen, jossa se osui, ja tekee niin vain liipaisimelle, joka sanoo niin.",
+  "triggers.triggerAsksToStartA2":
+    "Liipaisin ”{triggerName}” pyytää saada aloittaa Threadin, johon on liitetty osuneen komennon tuloste, eikä paneeli, jossa se osui, ilmoittanut komentojen rajoja: paneeli on `ssh`-yhteydessä tai sen shellissä ei ole Tervin-integraatiota. Liitettävää tallennettua tulostetta ei ole, joten Threadia ei aloitettu.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Liipaisin ”{triggerName}” osui uudelleen, kun se jo odotti komentoa, jossa se osui, päättyväksi. Kyseisestä komennosta aloitetaan yksi Thread, ei yhtä jokaista osunutta riviä kohden.",
+  "triggers.triggerStartedAThreadLess":
+    "Liipaisin ”{triggerName}” aloitti Threadin alle {round} sekuntia sitten, joten se ei aloittanut toista tälle komennolle. Tämä estää epäonnistuvien komentojen silmukkaa muuttumasta agentiksi kutakin kohden.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Liipaisin ”{triggerName}” odotti {round} minuuttia eikä nähnyt komennon, jossa se osui, päättyvän, joten Threadia ei aloitettu eikä mitään lähetetty.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Liipaisin ”{triggerName}” ei voinut seurata, milloin komento, jossa se osui, päättyy, joten Threadia ei aloitettu: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Liipaisin ”{triggerName}” ei voinut lukea komennon `{command}` tulostetta, joten Threadia ei aloitettu: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Liipaisin ”{triggerName}” aloitti Threadin, johon on liitetty komennon `{command}` tuloste.",
+  "triggers.triggerCouldNotStartA":
+    "Liipaisin ”{triggerName}” ei voinut aloittaa Threadia komennolle `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Liipaisin ”{name}” on osunut {n} riviin. Viimeisin: {line}",
+  "triggers.markTheMatchedLine": "merkitse osunut rivi",
+  "triggers.saySoInTheNotice2": "kerro siitä ilmoituspalkissa",
+  "triggers.noteTheMatchOnThe2": "merkitse osuma Blockiin",
+  "triggers.runACommand3": "aja komento",
+  "triggers.startAThread2": "aloita Thread",
+  "triggers.notPerformed": "{highlight} (ei suoritettu)",
+  "triggers.withTheOutputAttached": "{startThread}, tuloste liitettynä",
+  "triggers.notStartedNoOutputAttached": "{startThread} (ei aloitettu: tulostetta ei liitetty)",
+  "triggers.nothingThisTriggerMatchesIn": "ei mitään: tämä liipaisin osuu hiljaa",
+  "triggers.whenOutputMatches": "kun tuloste vastaa lauseketta /{pattern}/ · {trigger}",
+  "triggers.waiting": "odottaa",
+  "triggers.aCommandThisTriggerAsked":
+    "Komento, jonka tämä liipaisin pyysi ajettavaksi, odottaa päätöstä. Mitään ei lähetetä ennen kuin siihen vastataan, eikä liipaisin voi vastata siihen itse.",
+  "triggers.off": "pois",
+  "triggers.theCommittedFileSwitchedThis": "Commitoitu tiedosto kytki tämän liipaisimen pois.",
+  "triggers.notRunning": "ei käynnissä",
+  "triggers.inForce": "voimassa",
+  "triggers.commandsItRuns": "{n, plural, one {# komento} other {# komentoa}}, jotka se ajaa",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threadia}}, jotka se aloittaa",
+  "triggers.withheldThisProjectsTervinIs":
+    "Pidätetty: {held}. Tämän projektin .tervin/ on hyväksytty, ja tämä liipaisin luettiin muista tiedostoista kuin hyväksytyistä, jotka Tervin lataa itsestään muutaman sekunnin kuluessa. Kuvio tarkkailee nyt, mikä ei aja mitään.",
+  "triggers.offUntilThisProjectsTervin":
+    "Pois, kunnes tämän projektin .tervin/ on hyväksytty{again}: {held}. Kuvio tarkkailee nyt, mikä ei aja mitään.",
+  "viewport.linesBelow": "{n, plural, one {# rivi} other {# riviä}} alempana",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Ilmoitukset",
+  "toastHost.dismiss": "Ohita",
+  "agents.answerTo": "Vastaus kysymykseen: {question}",
+  "agents.howThisWasSettled": "Miten tämä ratkaistiin",
+  "agents.resolve": "Ratkaise",
+  "agents.nothingIsWaitingOnYou": "Mikään ei odota sinua.",
+  "agents.readingTheThreadsThisProject": "Luetaan Threadeja, jotka tämä projekti on ajanut.",
+  "agents.theThreadsThisProjectHas":
+    "Threadeja, jotka tämä projekti on ajanut, ei voitu lukea, joten tämä tyhjä luettelo ei kerro niiden määrää.",
+  "agents.noAgentThreadsYet": "Ei vielä agenttien Threadeja.",
+  "previews.previews": "esikatselut",
+  "previews.isDrivingThisPage": "{name} ohjaa tätä sivua",
+  "previews.noAgentIsDrivingThis": "Yksikään agentti ei ohjaa tätä sivua",
+  "previews.lastAction": "Viimeisin toiminto: {last}",
+  "previews.stopDrivingAndCloseThis": "Lopeta ohjaaminen ja sulje tämä esikatselu",
+  "previews.stop": "Pysäytä",
+  "previews.letAnAgentDrive": "Anna agentin ohjata",
+  "agents.you": "sinä",
+  "agents.observed": "{label} · havaittu",
+  "agents.approved": "Hyväksytty.",
+  "agents.startAgentAbove": "Aloita agentti yllä",
+  "agents.startsOne": "aloittaa sellaisen.",
+  "agents.historyUnderMoreInThe": "Historia, sivupalkin Lisää-valikossa,",
+  "agents.holdsThemUnderDecisions": "säilyttää ne kohdassa Päätökset.",
+  "agents.agents": "Agentit",
+  "phases.circuitBreaker": "{state}, turvakatkaisin",
+  "phases.sinceCircuitBreaker": "{state} päivästä {day}{at} alkaen, turvakatkaisin",
+  "phases.circuitBreakerSessionOpenCb": "turvakatkaisimen istunto avoinna; komennolta `cb` ei voitu kysyä",
+  "board.board": "Board",
+  "board.newTask": "Uusi Task",
+  "board.theBoardCouldNotBe": "Boardia ei voitu lukea",
+  "board.readTheBoardAgain": "Lue Board uudelleen",
+  "board.nothingOnTheBoardYet": "Boardilla ei ole vielä mitään.",
+  "board.openSpecs": "Avaa Specit",
+  "board.aTaskIsOnePiece":
+    "Task on yksi delegoitu työ: jonkun kirjoittama spec, rooli ja haara, jolla se ajetaan. Specit ovat tämän projektin hakemiston .tervin/specs/ tiedostoja ja spec-kitin hakemiston specs/ alla olevia. Suunnitelman hyväksyminen tai tasks.md-tiedoston tuominen Specit-näkymässä kirjaa sen Taskit tänne, ja yllä oleva Uusi Task kirjaa yhden.",
+  "board.deleteThisTask": "Poistetaanko tämä Task?",
+  "board.goesWithItsTransitionsIts":
+    "{key} poistuu siirtymineen, tuomioineen ja siihen kohdistuvine porttipyyntöineen. Sen Ledger-rivit ovat sinetöityjä ja säilyvät. Mitään tästä ei voi kumota.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} poistuu {criteria} hyväksymiskriteereineen, siirtymineen, tuomioineen ja siihen kohdistuvine porttipyyntöineen. Sen Ledger-rivit ovat sinetöityjä ja säilyvät. Mitään tästä ei voi kumota.",
+  "board.archiveKeepsTheCardAnd":
+    "Arkistointi säilyttää kortin ja kaiken sen tallentaman ja poistaa sen Boardilta.",
+  "board.keepIt": "Säilytä se",
+  "board.delete": "Poista",
+  "newTask.theOpenProjectHasNot":
+    "Avointa projektia ei ole vielä luettu, joten ei ole Boardia, johon tämän voisi kirjata.",
+  "newTask.filed": "Kirjattu: {key}.",
+  "newTask.newTask": "Uusi Task",
+  "newTask.anAgentLaunchedOnIt":
+    "Sille käynnistetylle agentille lähetetään otsikko ja kriteerit. Jos Spec ei ole kenenkään hyväksymä, se odottaa työjonossa, kunnes joku hyväksyy sen.",
+  "newTask.title": "Otsikko",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Ei Speciä",
+  "newTask.role": "Rooli",
+  "newTask.noRole": "Ei roolia",
+  "newTask.acceptanceCriteriaOneOnEach": "Hyväksymiskriteerit, yksi kullakin rivillä",
+  "newTask.notesFromTheBlock": "Huomautukset Blockista",
+  "newTask.ranInKeptOnThe":
+    "Ajettiin hakemistossa {cwd}. Säilytetään Taskissa. Käynnistys ei lähetä niitä agentilleen; Grill, Orbit-run ja pull request -luonnos sisältävät ne.",
+  "newTask.cancel": "Peruuta",
+  "newTask.filing": "Kirjataan…",
+  "newTask.fileTask": "Kirjaa Task",
+  "sendBack.sendBack": "Palauta {key}",
+  "sendBack.itsAgentIsSentThis":
+    "Sen agentille lähetetään tämä huomautus. Jos agentti on poistunut, Task odottaa toista, jolle se lähetetään käynnistyksessä.",
+  "sendBack.note": "Huomautus",
+  "sendBack.cancel": "Peruuta",
+  "sendBack.sendBack2": "Palauta",
+  "lanes.lane": "Kaista {lane}",
+  "lanes.port": "Portti {port}",
+  "lanes.tervinHasNoRecordThat": "Tervinillä ei ole merkintää, että sen agentti olisi käynnistynyt.",
+  "lanes.pickedByYou": "valitsit: {title}",
+  "lanes.ofLanesStillWorking": "{working}/{n} kaistasta työskentelee yhä",
+  "lanes.lanesNotAllObservedIn": "{n} kaistaa, kaikkia ei ole havaittu tässä ikkunassa",
+  "lanes.noLaneIsStillWorking": "Yksikään kaista ei enää työskentele. Valitse yksi Review-näkymässä",
+  "board.backlog2": "Työjono",
+  "board.held": "Pidossa",
+  "board.blocked": "Estetty",
+  "board.aVerdictIsPendingAnswer":
+    "Tuomio on kesken. Vastaa siihen Review-näkymän tuomiopalkissa ennen kuin siirrät tämän kortin.",
+  "board.portIsAlsoRecordedOn": "Portti {port} on kirjattu myös kohteeseen {key}",
+  "board.portIsMentionedListeningIn": "Portin {port} mainitaan kuuntelevan Blockissa {id} kohteessa {key}",
+  "board.theProjectMovedWhileThat": "Projekti vaihtui valikon ollessa auki, joten kortille ei tehty mitään.",
+  "board.theProjectMovedDuringThat": "Projekti vaihtui vedon aikana, joten kortille ei tehty mitään.",
+  "board.openVerdictBar": "Avaa tuomiopalkki",
+  "board.startAgentRun": "Aloita agentin run",
+  "board.startArenaRun": "Aloita Arena-run",
+  "board.moveToInProgress": "Siirrä kohtaan Työn alla",
+  "board.runChecks": "Aja tarkistukset",
+  "board.duplicate": "Monista",
+  "board.archive": "Arkistoi",
+  "board.isArchivedEverythingItRecorded": "{key} on arkistoitu. Kaikki sen tallentama säilytetään.",
+  "board.delete2": "Poista",
+  "board.filedACopyOf": "Kirjattu {key}, kopio kohteesta {key2}.",
+  "board.filedACopyOfWith":
+    "Kirjattu {key}, kopio kohteesta {key2} sen {n} hyväksymiskriteerin kanssa; yhtäkään ei ole täytetty.",
+  "board.hasMovedOnSinceIts":
+    "{key} on edennyt sen jälkeen, kun sen tarkistukset pysähtyivät. Mitään ei lähetetty.",
+  "board.isSentBack": "{key} on palautettu.",
+  "board.clarifying": "Selvennetään",
+  "board.ofCriteriaMet": "{met}/{n} kriteeriä täytetty",
+  "board.openQuestionsOn": "{n, plural, one {# avoin kysymys} other {# avointa kysymystä}} kohteessa {spec}",
+  "board.onGithub": "#{number} {entry} GitHubissa",
+  "board.port": "Portti {port}",
+  "board.on": "isännällä {alias}",
+  "board.noAgentIsOnThis": "Yksikään agentti ei työstä tätä Taskia täällä; napsautus valitsee sen.",
+  "board.clickToOpenItsThread": "Avaa sen Thread Terminaalissa napsauttamalla.",
+  "board.aVerdictIsPendingAnswer2":
+    "Tuomio on kesken. Vastaa siihen Review-näkymän tuomiopalkissa ennen kuin arkistoit tämän Taskin.",
+  "board.resolveOpenQuestionsInThis": "Ratkaise ensin tämän specin avoimet kysymykset",
+  "board.noReasonWasRecorded": "syytä ei kirjattu",
+  "board.noDestinationColumnIsAvailable": "Juuri nyt ei ole kohdesaraketta saatavilla.",
+  "board.youCanDropThisCard": "Voit pudottaa tämän kortin näihin: {availableColumns}.",
+  "board.cannotDropInto": "Ei voi pudottaa sarakkeeseen {column}: {reason}{punctuation}",
+  "board.startedWithAProblem": "käynnistyi, ongelman kanssa",
+  "board.didNotStart": "ei käynnistynyt",
+  "board.lane": "Kaista {lane} {what}: {said}",
+  "board.arenaLaunchedLanesOn":
+    "Arena käynnistetty: {n, plural, one {# kaista} other {# kaistaa}} kohteessa {title}",
+  "board.agentLaunchedOn": "Agentti käynnistetty: {agent} kohteessa {title}",
+  "board.agentLaunchedOn2": "Agentti käynnistetty kohteessa {title}",
+  "board.andItsCriteriaAreGone": "{key} ja sen kriteerit ovat poissa. Sen Ledger-rivit eivät ole.",
+  "debug.opensInReview": "avautuu Review-näkymässä",
+  "debug.noRoute": "ei reittiä",
+  "debug.noPathReported": "polkua ei ilmoitettu",
+  "debug.numbers": "numerot",
+  "debug.noLogLinesYet": "Ei vielä lokirivejä.",
+  "debug.newThreadInTheCommand": "Uusi Thread komentopaletissa",
+  "debug.startsAThreadWhoseEvents": "aloittaa Threadin, jonka tapahtumat tallennetaan tänne.",
+  "debug.noLineMatchesThisFilter": "Mikään rivi ei vastaa tätä suodatinta.",
+  "debug.severityAndSourceMatchExactly":
+    "Vakavuus ja lähde vastaavat täsmälleen; teksti vastaa missä tahansa rivillä.",
+  "debug.all": "Kaikki",
+  "debug.noCommandInThisList": "Yksikään tämän luettelon komento ei ilmoittanut virhettä tai varoitusta.",
+  "debug.terminalInTheCommandPalette": "Terminaali komentopaletissa",
+  "debug.isWhereACommandRuns": "on paikka, jossa komento ajetaan; se, mitä sen tuloste nimeää, näkyy tässä.",
+  "debug.tervinCouldNotReadThe":
+    "Tervin ei voinut lukea viimeaikaisia komentoja, joten se ei voi sanoa, mitä mikään niistä ilmoitti.",
+  "debug.terminal": "Terminaali",
+  "debug.commandsInThisListReported":
+    "{n, plural, one {# komento} other {# komentoa}} tässä luettelossa ilmoitti virheen tai varoituksen, eikä Tervin voinut lukea {n, plural, one {sitä} other {niitä}} takaisin.",
+  "debug.leavingThisSurfaceAndReturning": "Kun poistut tästä näkymästä ja palaat, kysytään uudelleen.",
+  "debug.theLastLinesThisWindow":
+    "Viimeiset {mAXLOGLINES} riviä, jotka tämä ikkuna on nähnyt, pidetään muistissa; tapahtumat ovat levyllä.",
+  "debug.rawKept": "raaka säilytetty",
+  "debug.time": "Aika",
+  "debug.event": "Tapahtuma",
+  "debug.severity": "Vakavuus",
+  "debug.message": "Viesti",
+  "debug.payload": "Sisältö",
+  "debug.theProgramsOwnNumberTervin": "ohjelman oma luku; Tervin ei piirrä siitä palkkia",
+  "debug.diagnostics": "Diagnostiikka",
+  "debug.path": "Polku",
+  "debug.source": "Lähde",
+  "debug.route": "Reitti",
+  "debug.readingCommands": "Luetaan {n, plural, one {# komento} other {# komentoa}}…",
+  "agentGraph.live": "Reaaliaikainen",
 };
 
 export const READ: LanguageFile["READ"] = {};
