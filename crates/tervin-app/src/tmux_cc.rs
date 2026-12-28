@@ -670,6 +670,15 @@ impl TmuxCc {
             .contains_key(pane_id)
     }
 
+    /// How many panes a live connection shows here. Tervin sees nothing of what runs in them.
+    pub fn shown(&self) -> usize {
+        // One lock at a time, for the reason `detach` gives.
+        let live: Vec<String> = lock(&self.connections).keys().cloned().collect();
+        let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+        let shown = routes.values().filter(|r| live.contains(&r.connection));
+        shown.count()
+    }
+
     /// Route a write, if this pane is one of ours. `None` means it is not, and the
     /// caller's next stop is the PTY registry.
     pub fn write(&self, pane_id: &str, data: &[u8]) -> Option<Result<(), ControlError>> {

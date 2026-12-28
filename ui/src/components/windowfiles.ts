@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import * as api from "../lib/api";
 import { useWorkspace, type Pane } from "../lib/store";
 import { t } from "../lib/strings";
-import { DRAFTS, onFilesChanged, unsavedFiles } from "./drafts";
+import { DRAFTS, onFilesChanged, unsavedHere } from "./drafts";
 
 /** The panes that show a file, as text, so that two answers can be compared. */
 const filePanes = (panes: Record<string, Pane>): string =>
@@ -31,7 +31,7 @@ function tellHost(): () => void {
   let again: ReturnType<typeof setTimeout> | undefined;
   const tell = () => {
     const panes = filePanes(useWorkspace.getState().panes);
-    const unsaved = unsavedFiles();
+    const unsaved = unsavedHere();
     const now = panes + JSON.stringify(unsaved);
     if (now === told) return;
     told = now;

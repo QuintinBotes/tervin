@@ -1461,17 +1461,35 @@ export interface ClipboardWriteRequest {
   bytes: number;
 }
 
-/**
- * `clipboard://read-refused` — a program asked to *read* the system clipboard.
- *
- * Tervin never answers one, and this event is the entirety of what happens instead:
- * there is no field here that could become a reply.
- */
+/** `clipboard://read-asked`: a program asks to read the clipboard. The text stays in the host (#1025). */
+export interface ClipboardReadAsked {
+  id: number;
+  paneId: string;
+  host: string;
+  /** Null where the host may not ask yet, and the person may let it. */
+  bytes: number | null;
+}
+
+/** `clipboard://read-refused`: nothing was handed over, and why. `Refusal` in `clipboard_read.rs`. */
 export interface ClipboardReadRefusal {
   paneId: string;
   host: string;
-  selection: string;
+  reason:
+    | "not-in-front"
+    | "no-place-to-ask"
+    | "unknown-host"
+    | "no-command"
+    | "bad-request"
+    | "no-text"
+    | "too-large"
+    | "timed-out"
+    | "program-gone"
+    | "clipboard-changed";
 }
+
+/** Answer question `id`. A yes that hands nothing over fails, and says why. */
+export const clipboardReadAnswer = (id: number, allow: boolean) =>
+  invoke<void>("clipboard_read_answer", { id, allow });
 
 /** The kind of environment a command line handed a pane to — `NestedKind` in Rust. */
 export type NestedKind = "ssh" | "mosh" | "container" | "cluster" | "subshell" | "elevated";
@@ -5866,9 +5884,10 @@ export const scrollbackLoad = (paneKey: string, program: string | null) =>
  *
  * Programs that enabled DEC mode 2031 are sent a report when this changes, and any
  * program asking `CSI ? 996 n` is answered with it. Returns how many panes were told.
+ * `own` is this window's panes with a palette of their own, by the backend's id.
  */
-export const colorSchemeSet = (dark: boolean) =>
-  invoke<number>("color_scheme_set", { dark });
+export const colorSchemeSet = (dark: boolean, own: Record<string, boolean>) =>
+  invoke<number>("color_scheme_set", { dark, own });
 
 /** What the operating system is set to. */
 export type SystemAppearance = "light" | "dark";

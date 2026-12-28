@@ -50,6 +50,29 @@ marked superseded. Each entry below says what a person who used one of them does
 - `tervin ctl list-panes` says of each pane whether it is a `terminal` or a `file`. Nothing can be typed into a file pane from
   outside, and a layout in `.tervin/` opens one as a terminal.
 
+### A Ghostty theme colours the whole terminal
+
+- A Ghostty theme, from your Ghostty config or imported as a palette, now also sets the terminal's background, text and cursor.
+  If you already use one, your terminal looks different from now on: like Ghostty. Pick another palette, or empty
+  Background in the palette's editor, for Tervin's own background again.
+- Only panes change. Text and marks that would be too close to the background to read are drawn lighter or darker.
+
+### A program can ask for the clipboard
+
+- When a program in a pane asks to read the clipboard (OSC 52), as an editor does to paste, Tervin now asks you each time. It names
+  the pane, the machine and the size, and hands nothing over without your yes. Before, it always refused.
+- It refuses at once while the window is not in front, and in a pane without shell integration. A program on another machine may not ask until you let its host, in the
+  row that says it was refused; Settings, Tervin Rules lists those hosts. That is apart from who may write the clipboard.
+- A question goes after 30 seconds, or when the command ends. After you refuse, that pane cannot ask again for a minute.
+
+### Quitting asks only when something runs
+
+- With only idle terminals open, Tervin quits at once. They go on, as before, unless you switched that off.
+- It still asks when a command or an agent runs, and when it cannot tell: a pane without shell integration, on another
+  machine, in tmux, or one it lost sight of. A script that starts no program of its own, in a kept terminal no window has
+  shown since Tervin started, is not seen. "Quit and End Terminals" is in that question; Settings, Shell ends idle ones.
+- It now also asks, and names them, when a file, a notebook or a spec has changes you have not saved. Before, those were lost.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac

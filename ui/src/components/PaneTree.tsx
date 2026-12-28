@@ -36,6 +36,7 @@ import {
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
+import { usePaneGround } from "../lib/paneground";
 import { beginAxisDrag } from "../lib/drag";
 import { beginPointerDrag } from "../lib/reorder";
 import { putBack } from "../lib/asides";
@@ -221,6 +222,7 @@ function PaneLeaf({
   // only route left is closing the tab — which is a worse sentence to write than none,
   // and a chord that closes nothing is worse than both.
   const closeChord = useKeymap().keysFor("pane.close");
+  const ground = usePaneGround(paneId);
 
   return (
     <div
@@ -338,6 +340,7 @@ function PaneLeaf({
             inset: 0,
             // The terminal's background rather than the page's, so a light theme
             // fades a pane out toward its own paper instead of tinting it.
+            ...ground,
             background: "var(--terminal)",
             opacity: active ? 0 : dim,
             // Load-bearing. Clicking an inactive pane is how it becomes the active one,
@@ -353,7 +356,7 @@ function PaneLeaf({
         children, and `.terminal-surface` is positioned and opaque, so it covered both (#204).
         Last, so it is painted after the well and the dimming layer.
       */}
-      <div data-pane-ring aria-hidden />
+      <div data-pane-ring aria-hidden style={ground} />
     </div>
   );
 }

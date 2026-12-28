@@ -178,6 +178,7 @@ import { frameDrawn } from "../lib/framesample";
 import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
 import { rejoin } from "../lib/rejoin";
 import { drawPicture, terminalGround, useTerminalPicture } from "../lib/terminalimage";
+import { usePaneGround } from "../lib/paneground";
 import { cardLook, terminalLook, terminalSpace } from "../lib/terminallook";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
@@ -4142,6 +4143,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
   // `registerCustomPalettes`, never mutated, so identity is the right comparison — and it
   // moves on a save, a delete and the startup load, none of which is a per-frame event.
   const paletteRegistry = useWorkspace((s) => s.customPalettes);
+  const ground = usePaneGround(paneId);
   const extensionPalettes = useWorkspace((s) => s.extensionPalettes);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd);
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
@@ -4253,7 +4255,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
   const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
   const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
   const requestClipboardWrite = useWorkspace((s) => s.requestClipboardWrite);
-  const noteClipboardReadRefused = useWorkspace((s) => s.noteClipboardReadRefused);
+  const { noteClipboardReadAsked, noteClipboardReadRefused } = useWorkspace.getState();
   const setPaneNoBlocks = useWorkspace((s) => s.setPaneNoBlocks);
   const setPaneUnplacedBlocks = useWorkspace((s) => s.setPaneUnplacedBlocks);
   const pushNotice = useWorkspace((s) => s.pushNotice);
@@ -5074,6 +5076,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           agentPausedUnlisten,
           clipboardUnlisten,
           clipboardReadUnlisten,
+          clipboardReadAskedUnlisten,
           secureInputUnlisten,
           exitUnlisten,
           supervisorUnlisten,
@@ -6866,15 +6869,13 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       },
     );
 
-    // And a program asking to *read* it, which is refused every time. Surfaced rather
-    // than dropped so the program's wait has a stated reason; nothing is sent back.
-    const clipboardReadUnlisten = onHost<api.ClipboardReadRefusal>(
-      "clipboard://read-refused",
-      (payload) => {
-        if (payload.paneId !== handles.backendPaneId) return;
-        noteClipboardReadRefused(payload.host);
-      },
-    );
+    // And one asking to *read* it. The host decides and hands over; this draws the question.
+    const clipboardReadUnlisten = onHost<api.ClipboardReadRefusal>("clipboard://read-refused", (payload) => {
+      if (payload.paneId === handles.backendPaneId) noteClipboardReadRefused(paneId, payload);
+    });
+    const clipboardReadAskedUnlisten = onHost<api.ClipboardReadAsked>("clipboard://read-asked", (payload) => {
+      if (payload.paneId === handles.backendPaneId) noteClipboardReadAsked(paneId, payload);
+    });
 
     // The program in this pane started, or stopped, reading input it does not echo.
     //
@@ -7098,6 +7099,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       if (promptWait !== null) clearTimeout(promptWait);
       void clipboardUnlisten.then((un) => un());
       void clipboardReadUnlisten.then((un) => un());
+      void clipboardReadAskedUnlisten.then((un) => un());
       void secureInputUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());
       void supervisorUnlisten.then((un) => un());
@@ -7349,6 +7351,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         // per-frame value — this component already re-renders on `fontFamily`, so
         // nothing new enters React and nothing is written per frame.
         "--pane-font": fontFamily,
+        // The terminal's colours on this pane alone, where its palette brings a background.
+        ...ground,
         // The terminal's own token, light in the light theme and the darkest surface in the
         // dark one (spec 048). xterm paints the same value from `toXtermTheme`.
         background: "var(--terminal)",
@@ -7362,10 +7366,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         display: "flex",
         flexDirection: "column",
         // The well: zone 3's subject, and a bounded region rather than a patch of the
-        // same colour as the page around it. `--terminal` is theme-owned, so no
-        // palette can light this rectangle; it is a dark slab on a light page under the
-        // light theme. Which of the two wells the property holds is `data-alt-screen`'s
-        // answer above.
+        // same colour as the page around it. `--terminal` is the theme's, or the palette's
+        // where a Ghostty theme brings a background of its own (#1025).
         //
         // One well per pane, which is what "one scroll container per pane" means when a
         // tab is split: each pane is bounded on its own and the divider between two of
@@ -7564,6 +7566,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         <div style={{ fontSize, fontFamily: "var(--font-mono)", ...cardLook(appearance) }}>
           <HistoryColumn
             paneId={paneId}
+            ground={ground}
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
             onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
             onLink={(match) => void activateLink(match, paneId, linkActions)}

@@ -137,6 +137,17 @@ pub struct ColorSchemeState {
     /// Panes that enabled mode 2031. A report sent to a pane that never asked would
     /// appear as stray characters on its command line.
     pub subscribers: std::collections::HashSet<PaneId>,
+    /// The panes of each window drawn with a palette of their own, whose background can be the
+    /// other way round (#1025). Whole per window, as `pane_places` is.
+    pub own: HashMap<String, HashMap<PaneId, terminal_core::ColorScheme>>,
+}
+
+impl ColorSchemeState {
+    /// What a program in `pane` is told.
+    pub fn of(&self, pane: &PaneId) -> terminal_core::ColorScheme {
+        let own = self.own.values().find_map(|panes| panes.get(pane));
+        own.copied().unwrap_or(self.scheme)
+    }
 }
 
 impl Default for ColorSchemeState {
@@ -146,6 +157,7 @@ impl Default for ColorSchemeState {
             // default, and guessing light would misreport for one frame at startup.
             scheme: terminal_core::ColorScheme::Dark,
             subscribers: std::collections::HashSet::new(),
+            own: HashMap::new(),
         }
     }
 }
@@ -990,6 +1002,14 @@ impl Terminals {
         }
     }
 
+    /// The programs of the panes that end with this process.
+    pub fn children_here(&self) -> Vec<crate::peer::PaneChild> {
+        match self {
+            Self::InProcess { registry, .. } => children_of(registry),
+            Self::Daemon(daemon) => children_of(&daemon.here),
+        }
+    }
+
     /// Every live pane's child as it was recorded at spawn, or `None` where it could not be read:
     /// what the control socket's access check walks a caller's parent chain to.
     ///
@@ -1420,6 +1440,8 @@ pub struct AppState {
     /// Held here because the answer comes from the UI's theme while the question arrives
     /// on the PTY pump, and the two never meet otherwise.
     pub color_scheme: Mutex<ColorSchemeState>,
+    /// Programs asking to read the clipboard (#1025).
+    pub clipboard_reads: crate::clipboard_read::Reads,
     /// Commands agents ran, being turned into Blocks.
     pub agent_blocks: crate::agent_blocks::AgentBlocks,
     /// Background work this session: index walks and retention prunes.
@@ -1847,6 +1869,7 @@ impl AppState {
             pane_agents: crate::pane_agents::PaneAgents::new(),
             agent_pause: Default::default(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
+            clipboard_reads: Default::default(),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
             tasks,
             completions: Arc::new(CompletionCache::new()),

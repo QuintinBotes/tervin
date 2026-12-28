@@ -7,10 +7,11 @@
  * powerlevel10k, starship and spaceship draw themselves out of the ANSI palette, so **the
  * palette is the user's prompt**, and none of them changes with the window's theme.
  *
- * **A palette carries no background.** The terminal's background, ink and selection are
- * the theme's `--terminal` tokens in `theme.css`, light under the light theme and dark
+ * **No palette that ships carries a background.** The terminal's background, ink and selection
+ * are then the theme's `--terminal` tokens in `theme.css`, light under the light theme and dark
  * under the dark one; `toXtermTheme` reads them off the root. `TERMINAL_SURFACES` names
- * the two backgrounds for code that has to measure against them.
+ * the two backgrounds for code that has to measure against them. A palette read from a Ghostty
+ * theme does carry one (#1025), and a pane is then drawn on it (`ground.ts`).
  *
  * The ids are the ones the fused themes before spec 20.4 had, so a workspace, a terminal
  * profile or a pane that stored one still resolves, with one exception: the `paper`
@@ -19,6 +20,7 @@
  */
 
 import { isHexColor } from "./contrast";
+import { paletteGround } from "./ground";
 
 /** The 16 standard ANSI colours a terminal renders text with. */
 export interface AnsiPalette {
@@ -43,8 +45,7 @@ export interface AnsiPalette {
 /**
  * A terminal palette: what programs draw with, and nothing else.
  *
- * No background. See the module docblock — the field is gone rather than optional, and a
- * test asserts it stays gone.
+ * A background only where it came with one. See the module docblock.
  */
 export interface TerminalPalette {
   id: string;
@@ -65,6 +66,8 @@ export interface TerminalPalette {
   foreground: string;
   /** Cursor colour. */
   cursor: string;
+  /** A Ghostty theme's own. With one, the terminal takes the two colours above as well. */
+  background?: string;
   ansi: AnsiPalette;
 }
 
@@ -732,6 +735,9 @@ export function describePaletteProblem(value: unknown): string | null {
       return `palette ${id}: ${key} is not a hex colour`;
     }
   }
+  if (value.background !== undefined && !(typeof value.background === "string" && isHexColor(value.background))) {
+    return `palette ${id}: background is not a hex colour`;
+  }
   for (const key of ANSI_REQUIRED) {
     const c = value.ansi[key];
     if (typeof c !== "string" || !isHexColor(c)) {
@@ -740,6 +746,18 @@ export function describePaletteProblem(value: unknown): string | null {
   }
   return null;
 }
+
+/**
+ * A palette read from a Ghostty theme before #1025 kept the theme's background in its note alone.
+ * Only that exact sentence, and it is replaced, so a background taken out later stays out.
+ */
+function withItsBackground(p: TerminalPalette): TerminalPalette {
+  const drawnFor = /^Imported from a Ghostty theme drawn for (#[0-9a-fA-F]{6})\.$/.exec(p.note);
+  return drawnFor && !p.background ? { ...p, note: GHOSTTY_IMPORT_NOTE, background: drawnFor[1]! } : p;
+}
+
+/** The note of a palette read from a Ghostty theme file. */
+export const GHOSTTY_IMPORT_NOTE = "Imported from a Ghostty theme, with its background.";
 
 /**
  * Replace the custom palette registry, keeping only entries that are whole palettes.
@@ -788,7 +806,7 @@ export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistr
       continue;
     }
     if (forward) migrated.push(forward.note);
-    registered.push(p);
+    registered.push(withItsBackground(p));
   }
 
   customPalettes = registered;
@@ -902,8 +920,8 @@ export function findPalette(id: string): TerminalPalette {
  * The background, the ink, the cursor and the selection are the theme's `--terminal`
  * tokens (`theme.css`), read from the root's computed style when this is called, so the
  * terminal is light under the light theme and `#05070c` under the dark one. The palette
- * supplies the sixteen ANSI colours and nothing else. The alternate screen is on the same
- * background.
+ * supplies the sixteen ANSI colours, and those four as well where it brings a background
+ * (`ground.ts`). The alternate screen is on the same background.
  *
  * Read when called rather than passed in, so the caller has to call it after the `dark`
  * class has moved. `App` applies the theme in a layout effect for that reason. A token
@@ -914,13 +932,14 @@ export function findPalette(id: string): TerminalPalette {
  */
 export function toXtermTheme(p: TerminalPalette): Record<string, string> {
   const style = getComputedStyle(document.documentElement);
-  const token = (name: string) => style.getPropertyValue(name).trim();
+  const own = paletteGround(p);
+  const token = (name: string) => own?.[name] ?? style.getPropertyValue(name).trim();
   const surface = token("--terminal");
   const ink = token("--terminal-foreground");
   const theme: Record<string, string> = {
     background: surface,
     foreground: ink,
-    cursor: ink,
+    cursor: own?.["--terminal-cursor"] ?? ink,
     // What the cursor punches through to.
     cursorAccent: surface,
     // Opaque, and xterm draws an opaque selection at 0.3 over the cell, so the text under

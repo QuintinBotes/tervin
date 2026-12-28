@@ -230,6 +230,15 @@ export function placeWords(s: Pick<Placed, "tabs" | "spaces">, tab: Tab, pane: n
   return inSpace(s, tab, place);
 }
 
+/** Where a pane of this window is, in words, or null for one that is in no tab. */
+export function paneWords(s: Pick<Placed, "tabs" | "spaces">, paneId: string): string | null {
+  for (const tab of s.tabs) {
+    const pane = tab.root ? listPanes(tab.root).indexOf(paneId) : -1;
+    if (pane !== -1) return placeWords(s, tab, pane + 1);
+  }
+  return null;
+}
+
 /** Where a whole tab is, in words: "tab 2", or what floats or is docked, and its space. */
 export function tabWords(s: Pick<Placed, "tabs" | "spaces">, tab: Tab): string {
   if (tab.aside) return placeWords(s, tab, 1);

@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { holdUnsaved } from "../../components/drafts";
 import * as api from "../../lib/api";
 import { t } from "../../lib/strings";
 import { useHostRead } from "../review/useHostRead";
@@ -291,6 +292,11 @@ export function useSpecs(): SpecsView {
    */
   const draftBase = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Quitting names it (#1025). While a save runs too: text put back to what the file held is not
+  // what it holds once the save lands.
+  const unsaved = draft !== null && detail && (busy || draft !== detail.text) ? detail.summary : null;
+  const unsavedAt = unsaved && `${unsaved.project_root}/.tervin/specs/${unsaved.slug}.md`;
+  useEffect(() => (unsavedAt ? holdUnsaved(unsavedAt) : undefined), [unsavedAt]);
   const [refusal, setRefusal] = useState<string | null>(null);
   /**
    * The plans this window has filed, as `<spec id>:<plan id>`.

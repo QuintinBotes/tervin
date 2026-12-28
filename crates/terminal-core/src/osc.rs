@@ -108,7 +108,7 @@ pub enum PrivateMode {
 /// A request from the program that the terminal is expected to answer.
 ///
 /// Collected rather than answered, so replying stays the caller's decision — the same
-/// rule OSC 52 reads follow, where Tervin deliberately never answers.
+/// rule OSC 52 reads follow, where the caller asks the person first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "query", rename_all = "snake_case")]
 pub enum TerminalQuery {

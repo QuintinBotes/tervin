@@ -517,6 +517,11 @@ asked. A Grill that ended while Tervin was quitting is read at the next start (`
 assumed and what was not a question are stored nowhere: `spec_grills` reads the message again, and
 `grill_overturn` files an assumed item by its id, never by text the window sent.
 
+`tervin-app/src/clipboard_read.rs` (#1025) decides an OSC 52 read. The text stays in the host: the page gets a
+size and a number, and answers the number. A slot is taken before a thread, so a program in a loop costs
+one lock, and a yes is checked again against the pane, its command, its host and the clipboard's change count,
+under the lock the pane's other writes take. The command is the innermost one open where the sequence stood in the output.
+
 `tervin-app/src/clarify.rs` (spec 032 US4) asks an agent what a spec-kit feature leaves open, and reads
 its last message with the Grill's reader. It has no Task (`clarify::TASK`, the one place that is chosen),
 because it asks about a whole feature and a claimed Task would look started. A feature has no row on the
@@ -4796,6 +4801,9 @@ second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate cla
 the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
 A log out, restart or shut down is asked about only while a file holds unsaved text (`window_files.rs`), and an
 `e2e` build never asks.
+It asks only when something runs or cannot be judged (#1025). Idle is what a shell on this machine said of
+itself, and for a kept terminal the supervisor must also see the shell in front, because a hook can be late. The
+unsaved files are each window's own list, with notebooks and specs in it (`components/drafts.ts`): paths, never text.
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
@@ -5465,12 +5473,14 @@ event this argument would have to be revisited for. `docs/PERFORMANCE.md`'s "The
 load when opened" has the sizes either side and a last row whose method column says the
 launch reading was not taken.
 
-**The theme and the palette are two things, and the terminal's ground belongs to the theme.**
+**The theme and the palette are two things, and the terminal's ground belongs to the theme unless a palette brings one.**
 The theme is light or dark, and it is the workspace furniture: `theme.css` answers the root's
 `dark` class with its second block of tokens, and a component never asks which one is on. A
-`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. A
-palette carries **no background at all**, because the terminal's ground is the theme's
-`--terminal`, one per theme. In the dark theme it is the darkest colour the theme writes, which
+`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. **None
+that ships carries a background**, because the terminal's ground is the theme's
+`--terminal`, one per theme. One read from a Ghostty theme does (#1025), and a pane under it is drawn on that
+background with the theme's text and cursor: `design/ground.ts` works out the card, the hairlines, the quiet text and
+the marks, and `usePaneGround` writes them on the pane's own element, so nothing outside a pane changes. In the dark theme it is the darkest colour the theme writes, which
 `the_terminal_is_the_darkest_colour_the_dark_theme_writes` in `design/theme.test.ts` measures,
 compositing a translucent token over the page first. Settings' Terminal colours row can hold the
 terminal dark under a light window, which is the root's `terminal-dark` class and the dark theme's

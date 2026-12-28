@@ -200,11 +200,27 @@ describe("the values of a Ghostty config", () => {
     // A theme is a config file to Ghostty, so what else is in it is said like any other line.
     expect(values.fontSize).toBeUndefined();
     expect(unused.filter((n) => n.at.includes("themes/T")).map((n) => n.line)).toEqual([
-      "background = #000000",
       "font-size = 17",
     ]);
+    expect(themes.dark!.background).toBe("#000000");
     // Every line the palette came from, for when Tervin's own setting stops them.
     expect(sources.themeId!.map((n) => n.line)).toEqual(["theme = Night", "palette = 1=#ff0000"]);
+  });
+
+  it("the_background_text_and_cursor_of_a_config_are_used_and_the_last_line_for_each_stands", () => {
+    const { themes, unused, sources } = read(
+      ["background = #101010", "theme = Night", "background = #202020", "foreground = #eeeeee"],
+      [{ name: "Night", lines: ["background = #000000", "foreground = #999999", "cursor-color = #ff0000", "cursor-text = #00ff00"] }],
+    );
+    expect(themes.dark).toMatchObject({ background: "#202020", foreground: "#eeeeee", cursor: "#ff0000" });
+    expect(sources.themeId!.map((n) => n.line)).toEqual(["theme = Night", "background = #202020", "foreground = #eeeeee"]);
+    expect(unused.map((n) => [n.line, n.why])).toEqual([
+      ["background = #101010", "A later line replaces it."],
+      ["cursor-text = #00ff00", "Tervin takes the background, the text, the cursor and the colours 0 to 15 from a theme."],
+    ]);
+    // Cleared is the theme's again.
+    const cleared = read(["theme = Night", "background = #202020", "background ="], [{ name: "Night", lines: ["background = #000000"] }]);
+    expect(cleared.themes.dark!.background).toBe("#000000");
   });
 
   it("a_theme_that_was_not_found_is_said_and_no_palette_is_made_up", () => {
@@ -411,6 +427,18 @@ describe("the switch", () => {
     expect(keymapInForce(s()).all().some((b) => b.keys === "mod+y")).toBe(true);
     // Only the switch is stored: nothing of Ghostty's becomes a setting of Tervin's.
     expect(stored()).toEqual({ ghosttyConfig: true });
+  });
+
+  it("a_background_edited_in_the_file_tells_programs_the_other_way_round", async () => {
+    rows.appearance = JSON.stringify({ ghosttyConfig: true });
+    const theme = (ground: string) => [{ name: "Both", lines: ["palette = 1=#ff5555", `background = ${ground}`] }];
+    answer = config(["theme = Both"], theme("#000000"));
+    await s().loadAppearance();
+    expect(vi.mocked(api.colorSchemeSet).mock.lastCall).toEqual([true, {}]);
+    // The same palette id, so only its colours say that anything moved.
+    answer = config(["theme = Both"], theme("#ffffff"));
+    await s().readGhostty();
+    expect(vi.mocked(api.colorSchemeSet).mock.lastCall).toEqual([false, {}]);
   });
 
   it("another_setting_made_before_there_was_a_config_does_not_answer_the_switch", async () => {

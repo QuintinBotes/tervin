@@ -28,7 +28,7 @@ come first. The keys Tervin has no action for are listed there; after Ctrl-b the
 `settings.toml` the switch is `tmuxKeys` under `[appearance]`.
 
 **If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, your
-theme's sixteen colours, cursor, scrollback in lines, padding, font weights, copy on select, right-click paste,
+theme's colours with its background and text, cursor, scrollback in lines, padding, font weights, copy on select, right-click paste,
 Option as Alt, dimming of the other panes and keys from its files. What you set in Tervin wins, and the lines it does not use are
 listed there with the reason. In `settings.toml` the switch is `ghosttyConfig` under `[appearance]`.
 A key can be a sequence of any length, and can do several things in turn. The pane's header shows the keys held so
@@ -205,7 +205,8 @@ them again as they are, and says which sessions are live. A process of Tervin's 
 them. It starts with Tervin and never at login, it ends five minutes after nothing uses it, and if
 nothing connects to it for seven days it ends with the terminals in it. Agents Tervin started still end when it quits.
 
-- **Quitting** names the terminals that go on. "Quit and End Terminals" ends them all.
+- **Quitting** asks only when a command or an agent runs, when Tervin cannot tell, or when a file has unsaved
+  changes. The question names the terminals that go on, and "Quit and End Terminals" ends them all.
 - **Settings, Shell** lists them, also after a relaunch, with a Stop on each. The switch "Keep terminals
   running when Tervin quits" is there too, and applies from the next launch:
   off, new terminals end with Tervin and ones already kept stay until you stop them.

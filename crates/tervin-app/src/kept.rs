@@ -124,12 +124,29 @@ pub struct Kept {
     pub at: Option<String>,
     /// Whether this Tervin could show it: false for one a supervisor of another version holds.
     pub showable: bool,
+    /// A shell is in front, and not something it runs.
+    #[serde(skip)]
+    pub at_shell: bool,
+    /// The same, with nothing else in its group: all that says a terminal no window shows is idle.
+    /// shortcut: a pane whose own program is a shell script that runs nothing but the shell's own
+    /// words looks the same, because arguments are never read. It goes on after a quit.
+    #[serde(skip)]
+    pub idle: bool,
 }
+
+/// The names a shell runs under. Any other program that is a terminal's own is something running.
+const SHELLS: [&str; 10] = [
+    "zsh", "bash", "fish", "nu", "pwsh", "sh", "dash", "ksh", "tcsh", "csh",
+];
 
 impl Kept {
     fn of(held: Held, showable: bool) -> Self {
         let doing = held.child.as_ref().map(process::doing).unwrap_or_default();
+        let shell = |name: &String| SHELLS.contains(&name.trim_start_matches('-'));
+        let at_shell = doing.itself && doing.program.as_ref().is_some_and(shell);
         Self {
+            at_shell,
+            idle: at_shell && doing.alone,
             pane_id: held.pane_id.to_string(),
             // Any program names itself and any folder is named by whoever made it.
             program: doing.program.map(|name| clean_to(&name, 40)),

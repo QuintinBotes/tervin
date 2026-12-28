@@ -79,13 +79,15 @@ pub enum BlockEvent {
     },
     /// A program asked to *read* the system clipboard via OSC 52.
     ///
-    /// Carried so the refusal can be shown rather than being silent. Tervin never
-    /// answers a clipboard read, and this event is the only thing that happens as a
-    /// result: there is deliberately no field here a consumer could reply with.
-    ClipboardReadRefused {
+    /// Nothing is answered here. The app asks the person, and hands nothing over without a
+    /// yes (#1025).
+    ClipboardReadRequested {
         pane_id: PaneId,
         host: String,
         selection: String,
+        /// The command it was asked under, read as the request was: the next one can begin in
+        /// the same chunk, and must not get the answer.
+        block_id: Option<BlockId>,
     },
     /// An agent running inside the pane reported its own lifecycle.
     ///
@@ -911,6 +913,12 @@ impl BlockBuilder {
         outer.or(self.current.as_ref()).map(|f| f.block.id.clone())
     }
 
+    /// The command that runs now, as the innermost shell that reports one names it. Unlike
+    /// [`Self::open_block_id`], never the one that led to a shell which has the prompt.
+    pub fn command_id(&self) -> Option<BlockId> {
+        self.current.as_ref().map(|f| f.block.id.clone())
+    }
+
     /// Consume one coalesced chunk of terminal output.
     pub fn consume(&mut self, chunk: &PtyChunk) -> Vec<BlockEvent> {
         self.consume_with_marks(chunk).1
@@ -1370,11 +1378,9 @@ impl BlockBuilder {
             }
 
             ShellSignal::ClipboardReadRequested { selection } => {
-                // No reply is prepared here or anywhere else. The event exists so the
-                // refusal reaches a person; the program is left unanswered, which is
-                // what OSC 52 reads get and what they will keep getting.
-                events.push(BlockEvent::ClipboardReadRefused {
+                events.push(BlockEvent::ClipboardReadRequested {
                     pane_id: self.pane_id.clone(),
+                    block_id: self.command_id(),
                     host: self.host().to_string(),
                     selection: selection.clone(),
                 });
@@ -2481,14 +2487,40 @@ mod tests {
     }
 
     #[test]
-    fn a_clipboard_read_is_reported_as_refused_rather_than_dropped() {
+    fn a_clipboard_read_is_the_command_s_that_asked_and_not_the_next_one_s() {
+        let (mut b, pane) = builder();
+        let run = |name: &str| format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64(name));
+        let all = format!(
+            "{}\x1b]52;c;?\x07\x1b]133;D;0\x07\x1b]133;A\x07{}",
+            run("first"),
+            run("second")
+        );
+        let events = b.consume(&chunk(&pane, all.as_bytes()));
+        let started: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::Started(block) => Some(block.id.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(started.len(), 2);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardReadRequested { block_id, .. }
+                if block_id.as_ref() == Some(&started[0])
+        )));
+        assert_eq!(b.command_id().as_ref(), Some(&started[1]));
+    }
+
+    #[test]
+    fn a_clipboard_read_is_reported_rather_than_dropped() {
         let (mut b, pane) = builder();
         let events = b.consume(&chunk(&pane, b"\x1b]52;c;?\x07"));
 
-        // Reported, so someone can be told why the program is waiting…
+        // Reported, so a person can be asked…
         assert!(events.iter().any(|e| matches!(
             e,
-            BlockEvent::ClipboardReadRefused { pane_id, selection, .. }
+            BlockEvent::ClipboardReadRequested { pane_id, selection, .. }
                 if pane_id == &pane && selection == "c"
         )));
         // …and never turned into a write, which is the shape that would put the local

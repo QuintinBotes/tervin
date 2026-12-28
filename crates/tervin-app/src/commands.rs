@@ -1145,7 +1145,7 @@ pub fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChun
         } else {
             cs.subscribers.remove(&chunk.pane_id);
         }
-        cs.scheme
+        cs.of(&chunk.pane_id)
     };
 
     if has_query {
@@ -1163,8 +1163,27 @@ pub fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChun
 /// OS appearance reaches here by the same route as a click in Settings, so there is one
 /// path that reports to programs rather than two that could disagree.
 #[tauri::command]
-pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<usize> {
-    Ok(set_color_scheme(&state, dark))
+pub fn color_scheme_set(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    dark: bool,
+    own: std::collections::HashMap<String, bool>,
+) -> Result<usize> {
+    let own = own.into_iter();
+    let own = own.map(|(pane, dark)| (PaneId::from_external(pane), scheme_of(dark)));
+    let own = own.collect();
+    Ok(change_color_schemes(&state, |schemes| {
+        schemes.scheme = scheme_of(dark);
+        schemes.own.insert(window.label().to_string(), own);
+    }))
+}
+
+fn scheme_of(dark: bool) -> terminal_core::ColorScheme {
+    if dark {
+        terminal_core::ColorScheme::Dark
+    } else {
+        terminal_core::ColorScheme::Light
+    }
 }
 
 /// The body of [`color_scheme_set`], reachable without a Tauri `State`.
@@ -1177,25 +1196,29 @@ pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<u
 /// Returns how many panes were actually written to, which is the honest number: it
 /// counts writes that landed, not subscriptions on the books.
 pub fn set_color_scheme(state: &Arc<AppState>, dark: bool) -> usize {
-    let scheme = if dark {
-        terminal_core::ColorScheme::Dark
-    } else {
-        terminal_core::ColorScheme::Light
-    };
+    change_color_schemes(state, |schemes| schemes.scheme = scheme_of(dark))
+}
 
-    let subscribers = {
-        let mut cs = state.color_scheme.lock();
-        // Nothing to report when it has not actually changed. Programs redraw on this,
-        // so a spurious report is a visible flicker.
-        if cs.scheme == scheme {
-            return 0;
-        }
-        cs.scheme = scheme;
-        cs.subscribers.iter().cloned().collect::<Vec<_>>()
+/// Make `change`, and tell each subscribed pane it moved for. No other: programs redraw on this,
+/// so a spurious report is a visible flicker.
+pub fn change_color_schemes(
+    state: &Arc<AppState>,
+    change: impl FnOnce(&mut crate::state::ColorSchemeState),
+) -> usize {
+    let moved: Vec<_> = {
+        let mut schemes = state.color_scheme.lock();
+        let panes: Vec<_> = schemes.subscribers.iter().cloned().collect();
+        let before: Vec<_> = panes.iter().map(|pane| schemes.of(pane)).collect();
+        change(&mut schemes);
+        let now = panes.into_iter().zip(before).filter_map(|(pane, before)| {
+            let now = schemes.of(&pane);
+            (now != before).then_some((pane, now))
+        });
+        now.collect()
     };
 
     let mut told = 0;
-    for pane in subscribers {
+    for (pane, scheme) in moved {
         // A pane that has since exited simply fails to write; that is not an error worth
         // reporting, and the next chunk would have dropped it anyway.
         state.agent_pause.go_on(&pane);
@@ -1898,22 +1921,19 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 let _ = app.emit("pane://integration", integration_payload(&pane_id, &state));
             }
 
-            BlockEvent::ClipboardReadRefused {
+            BlockEvent::ClipboardReadRequested {
                 pane_id,
                 host,
                 selection,
+                block_id,
             } => {
-                // The whole of Tervin's response to an OSC 52 read: say so. Nothing is
-                // written back to the pane, here or anywhere — answering would hand the
-                // local clipboard to whatever asked, which over SSH is another machine.
-                let _ = app.emit(
-                    "clipboard://read-refused",
-                    serde_json::json!({
-                        "paneId": pane_id.as_str(),
-                        "host": host,
-                        "selection": selection,
-                    }),
-                );
+                let request = crate::clipboard_read::Request {
+                    pane: pane_id,
+                    host,
+                    selection,
+                    block: block_id,
+                };
+                crate::clipboard_read::requested(state, app, request);
             }
 
             BlockEvent::TriggerFired {
@@ -23308,6 +23328,7 @@ mod tests {
             "terminalDockOpen",
             "workflowRuns",
             "clipboardAllowedHosts",
+            "clipboardReadHosts",
             "disclosure.prompt_text",
         ] {
             write_setting(&store, key, "true").unwrap_or_else(|e| panic!("{key}: {e:?}"));

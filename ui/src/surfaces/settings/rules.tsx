@@ -196,6 +196,28 @@ export function RulesSection() {
         </div>
       </Group>
 
+      <Group label={t("settings.label.clipboardReadsFromPrograms")} hint={t("settings.clipboardReads.hint")}>
+        <div className="overflow-hidden rounded-lg border divide-y" data-testid="clipboard-read-hosts">
+          {s.clipboardReadHosts.length === 0 ? (
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground">
+              No other host may ask. A refused request offers <strong>Let that host ask</strong>, which adds one here.
+            </div>
+          ) : (
+            s.clipboardReadHosts.map((host) => (
+              <div key={host} className="flex min-w-0 items-center gap-2 p-2">
+                <code className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap select-text">
+                  {host}
+                </code>
+                <span className="text-xs text-muted-foreground">{t("settings.clipboardReads.asks")}</span>
+                <SettingsButton variant="ghost" size="band" onClick={() => s.forgetClipboardReadHost(host)}>
+                  Forget
+                </SettingsButton>
+              </div>
+            ))
+          )}
+        </div>
+      </Group>
+
       <Group
         label={t("settings.label.policyRules")}
         hint={t("settings.policyRules.hint")}
