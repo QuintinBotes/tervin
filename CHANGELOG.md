@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A Ghostty theme colours the whole terminal
+
+- A Ghostty theme, from your Ghostty config or imported as a palette, now also sets the terminal's background, text and cursor.
+  If you already use one, your terminal looks different from now on: like Ghostty. Pick another palette, or empty
+  Background in the palette's editor, for Tervin's own background again.
+- Only panes change. Text and marks that would be too close to the background to read are drawn lighter or darker.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac

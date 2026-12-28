@@ -28,7 +28,7 @@ come first. The keys Tervin has no action for are listed there; after Ctrl-b the
 `settings.toml` the switch is `tmuxKeys` under `[appearance]`.
 
 **If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, your
-theme's sixteen colours, cursor, scrollback in lines, padding, font weights, copy on select, right-click paste,
+theme's colours with its background and text, cursor, scrollback in lines, padding, font weights, copy on select, right-click paste,
 Option as Alt, dimming of the other panes and keys from its files. What you set in Tervin wins, and the lines it does not use are
 listed there with the reason. In `settings.toml` the switch is `ghosttyConfig` under `[appearance]`.
 A key can be a sequence of any length, and can do several things in turn. The pane's header shows the keys held so

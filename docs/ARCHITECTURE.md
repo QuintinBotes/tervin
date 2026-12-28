@@ -5397,12 +5397,14 @@ event this argument would have to be revisited for. `docs/PERFORMANCE.md`'s "The
 load when opened" has the sizes either side and a last row whose method column says the
 launch reading was not taken.
 
-**The theme and the palette are two things, and the terminal's ground belongs to the theme.**
+**The theme and the palette are two things, and the terminal's ground belongs to the theme unless a palette brings one.**
 The theme is light or dark, and it is the workspace furniture: `theme.css` answers the root's
 `dark` class with its second block of tokens, and a component never asks which one is on. A
-`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. A
-palette carries **no background at all**, because the terminal's ground is the theme's
-`--terminal`, one per theme. In the dark theme it is the darkest colour the theme writes, which
+`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. **None
+that ships carries a background**, because the terminal's ground is the theme's
+`--terminal`, one per theme. One read from a Ghostty theme does (#1025), and a pane under it is drawn on that
+background with the theme's text and cursor: `design/ground.ts` works out the card, the hairlines, the quiet text and
+the marks, and `usePaneGround` writes them on the pane's own element, so nothing outside a pane changes. In the dark theme it is the darkest colour the theme writes, which
 `the_terminal_is_the_darkest_colour_the_dark_theme_writes` in `design/theme.test.ts` measures,
 compositing a translucent token over the page first. Settings' Terminal colours row can hold the
 terminal dark under a light window, which is the root's `terminal-dark` class and the dark theme's

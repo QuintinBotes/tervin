@@ -3068,6 +3068,14 @@ export const STRINGS = {
   "palette.placeholder.hex": "#rrggbb",
   "palette.title.terminalPalette": "Terminal palette",
   "palette.title.textAndCursor": "Text and cursor",
+  "palette.title.background": "Background",
+  "palette.background.label": "Behind everything in the terminal",
+  "palette.background.hint":
+    "Empty puts the terminal back on the window theme's background, text and cursor. Text too close to it to read is drawn lighter or darker.",
+  "palette.background.own":
+    "These are what programs draw themselves with, and what the terminal behind them is drawn on. Nothing outside the terminal changes.",
+  "palette.background.theme":
+    "These are what programs draw themselves with. The background behind them is the window theme's.",
 
   "settings.field.action": "Action",
   "settings.field.argument": "Argument",

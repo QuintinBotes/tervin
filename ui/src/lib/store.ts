@@ -21,6 +21,7 @@ import {
   resolvePalette,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
+import { groundIsDark } from "../design/ground";
 import {
   arrange,
   closePane as closePaneNode,
@@ -5264,8 +5265,14 @@ async function writeSystemClipboard(text: string): Promise<boolean> {
  *
  * Best-effort. A program that never asked is unaffected, and one that did will ask again.
  */
-function reportColorScheme(appearance: Appearance, system: SystemAppearance | null): void {
-  void api.colorSchemeSet(terminalIsDark(appearance, system)).catch(() => {});
+function reportColorScheme(): void {
+  void api.colorSchemeSet(programsSeeDark(useWorkspace.getState())).catch(() => {});
+}
+
+/** The workspace palette's own background where it brings one, else the theme's terminal. */
+function programsSeeDark({ appearance, systemAppearance }: WorkspaceState): boolean {
+  const { background } = findPalette(appearance.themeId);
+  return background ? groundIsDark(background) : terminalIsDark(appearance, systemAppearance);
 }
 
 /**
@@ -8041,7 +8048,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       });
     // The theme in force, which under "system" is the observed one rather than a stored
     // choice: a program's DEC 2031 query is answered with what the person can see.
-    reportColorScheme(appearance, get().systemAppearance);
+    reportColorScheme();
   },
 
   readGhostty: () => refreshGhostty(ghosttyHost),
@@ -8050,17 +8057,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
-    const before = themeIsDark(appearance.theme, systemAppearance);
+    const before = [themeIsDark(appearance.theme, systemAppearance), programsSeeDark(get())];
     set({ systemAppearance: system });
     // A Ghostty config can name one theme for light and another for dark.
     set(withGhostty(ownAppearance(get()), get().ghostty));
 
-    const after = themeIsDark(appearance.theme, system);
-    // Nothing is persisted and nothing is reported when the theme did not move. The OS
+    const after = [themeIsDark(appearance.theme, system), programsSeeDark(get())];
+    // Nothing is persisted and nothing is reported when neither the theme nor the terminal moved. The OS
     // is observed at startup and on every appearance notification, and most of those
     // say what the last one said; a report per observation would be a settings write
     // and a redraw in every subscribed program for no change at all.
-    if (after !== before) reportColorScheme(appearance, system);
+    if (after.some((dark, i) => dark !== before[i])) reportColorScheme();
   },
 
   setExtensions: (rows) => {
@@ -8087,6 +8094,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Appended after the others with any earlier version of itself removed, so editing a
     // palette keeps its place in the picker rather than moving it to the end.
     const before = get().customPalettes;
+    const sawDark = programsSeeDark(get());
     const next = before.map((p) => (p.id === palette.id ? palette : p));
     if (!next.some((p) => p.id === palette.id)) next.push(palette);
 
@@ -8101,11 +8109,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // UI, and the palette is already in force in the registry either way.
     void changeRow(CUSTOM_THEMES_KEY, listChange("id", before, registered)).catch(() => {});
 
-    // Nothing is reported to a program here, and the absence is the split's doing. A
-    // saved edit used to be able to flip the light/dark answer a DEC 2031 subscriber had
-    // been given, because a theme carried its own background. A palette cannot: the well
-    // is the chrome's under both themes, so no edit to these sixteen colours changes
-    // what a program should assume about the background it is drawing on.
+    // A palette that brings a background can go from dark to light in one edit, and a DEC 2031
+    // subscriber has been told which it is.
+    if (programsSeeDark(get()) !== sawDark) reportColorScheme();
     return null;
   },
 
@@ -8295,7 +8301,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
-        if (!only) reportColorScheme(appearance, get().systemAppearance);
+        if (!only) reportColorScheme();
         const { unknownChrome } = themeFromStored(JSON.parse(raw) as Record<string, unknown>);
         if (unknownChrome !== null && !only) {
           get().pushNotice(
@@ -10402,7 +10408,12 @@ function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceStat
 
 const ghosttyHost: GhosttyHost = {
   get: () => useWorkspace.getState(),
-  set: (own, ghostty) => useWorkspace.setState(withGhostty(own, ghostty)),
+  set: (own, ghostty) => {
+    const before = programsSeeDark(useWorkspace.getState());
+    useWorkspace.setState(withGhostty(own, ghostty));
+    // A Ghostty theme brings a background, which can be light where the one before was dark.
+    if (programsSeeDark(useWorkspace.getState()) !== before) reportColorScheme();
+  },
   defaults: DEFAULT_APPEARANCE,
   stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,
   change: (set, drop_if) => changeRow(APPEARANCE_KEY, { fields: { set, drop_if } }),

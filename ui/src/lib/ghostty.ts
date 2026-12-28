@@ -158,7 +158,7 @@ const BOOLEANS: Record<string, boolean> = {
   false: false, f: false, F: false, "0": false,
 };
 
-/** Not drawn by Tervin, and still what decides whether a palette is said to be for a light terminal. */
+/** The colours besides the sixteen that a palette takes from Ghostty (#1025). */
 const TEXT_COLOURS = ["background", "foreground", "cursor-color"];
 
 const REPLACED = "A later line replaces it.";
@@ -166,9 +166,6 @@ const CLEARED = "A later line clears it.";
 
 /** Why an option Tervin knows the name of is not used, where there is more to say than that. */
 const UNUSED_OPTIONS: Record<string, string> = {
-  background: "The terminal's background is Tervin's own theme's.",
-  foreground: "The terminal's text colour is Tervin's own theme's.",
-  "cursor-color": "The cursor's colour is Tervin's own theme's.",
   "scrollback-limit": "It counts bytes and Tervin counts lines. scrollback-limit-lines is used.",
   "scrollback-limit-bytes": "It counts bytes and Tervin counts lines. scrollback-limit-lines is used.",
   "mouse-reporting":
@@ -344,9 +341,7 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
       continue;
     } else if (key === "keybind") {
       readKey(value ?? "", action, note, bindings, refuse);
-    } else if (value === null || !(field || ["font-family", "palette", "theme"].includes(key))) {
-      // A colour's line still decides what the palette says it was drawn for.
-      if (value) colours[key] = value;
+    } else if (value === null || !(field || ["font-family", "palette", "theme", ...TEXT_COLOURS].includes(key))) {
       refuse(note, UNUSED_OPTIONS[key] ?? "Tervin has no setting for it.");
     } else if (key === "palette" && value !== "") {
       const [index = "", colour = ""] = value.split("=");
@@ -365,7 +360,11 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
       if (key === "font-family") fonts.length = 0;
       else if (key === "palette") {
         for (const slot of Object.keys(colours)) if (slot.startsWith("palette ")) delete colours[slot];
-      }
+      } else delete colours[key];
+    } else if (TEXT_COLOURS.includes(key)) {
+      drop(key, REPLACED);
+      inForce.set(key, [note]);
+      colours[key] = value;
     } else if (key === "font-family") {
       if (NOT_A_FONT.test(value)) {
         refuse(note, "It holds a character a font's name cannot.");
@@ -423,9 +422,15 @@ function themeColours(
     const note = noteOf(config, row);
     const [index = "", colour = ""] = (row.value ?? "").split("=");
     if (row.problem !== null) refuse(note, `Not used: ${row.problem}.`);
-    else if (row.key !== "palette") {
-      if (row.key && row.value && TEXT_COLOURS.includes(row.key)) colours[row.key] = row.value;
-      refuse(note, UNUSED_OPTIONS[row.key ?? ""] ?? "Tervin takes only the colours 0 to 15 from a theme.");
+    else if (row.key && TEXT_COLOURS.includes(row.key)) {
+      if (row.value) colours[row.key] = row.value;
+      else delete colours[row.key];
+    } else if (row.key !== "palette") {
+      refuse(
+        note,
+        UNUSED_OPTIONS[row.key ?? ""] ??
+          "Tervin takes the background, the text, the cursor and the colours 0 to 15 from a theme.",
+      );
     } else if (row.value === "") {
       for (const slot of Object.keys(colours)) if (slot.startsWith("palette ")) delete colours[slot];
     } else if (Number(index) > 15) refuse(note, "Tervin's palette holds the colours 0 to 15.");
@@ -443,7 +448,9 @@ function readThemes(
   refuse: (note: GhosttyNote, why: string) => void,
 ): void {
   const line = inForce.get("theme")?.[0];
-  const own = [...inForce].flatMap(([slot, notes]) => (slot.startsWith("palette ") ? notes : []));
+  const own = [...inForce].flatMap(([slot, notes]) =>
+    slot.startsWith("palette ") || TEXT_COLOURS.includes(slot) ? notes : [],
+  );
   const broken = config.themes.filter((theme) => theme.problem !== null);
   if (line && broken.length > 0) {
     refuse(line, broken.map((theme) => `${theme.name}: ${theme.problem}.`).join(" "));
