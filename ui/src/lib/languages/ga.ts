@@ -8174,6 +8174,259 @@ export const LINES: LanguageFile["LINES"] = {
   "comments.commentsAreKeptOnThe": "Coinnítear tráchtanna ar an Task go seoltar iad.{threadId}",
   "comments.theCommentsKeptOnThis":
     "Níorbh fhéidir na tráchtanna atá coinnithe ar an Task seo a léamh: {unread}",
+  "comments.commentsAreHeldInThis":
+    "{typeof}Coinnítear na tráchtanna san fhuinneog seo go bhfágann tú Review nó go n-athraíonn tú tionscadal. Ní shábháltar ar an Task iad.",
+  "comments.commentOn": "Trácht ar {draft}",
+  "comments.writtenAgainstAnEarlierDiff":
+    "Scríofa in aghaidh diff níos luaithe: tá an hunk a raibh sé air athraithe nó imithe. Ní sheoltar é mura gcuirtear san áireamh é.",
+  "comments.sendCommentsTo":
+    "{n, plural, one {Seol # trácht} two {Seol # thrácht} few {Seol # thrácht} many {Seol # dtrácht} other {Seol # trácht}} chuig {to}",
+  "comments.sendComments": "Seol na tráchtanna",
+  "commit.readingWhatIsStaged": "Ag léamh a bhfuil ar an stáitse.",
+  "commit.nothingIsStagedAcceptA":
+    "Níl rud ar bith ar an stáitse. Glac le comhad nó hunk faoi Athruithe, nó úsáid git add i bpána: ní féidir comhad nach bhfuil git ag rianú fós a chur leis ach ansin.",
+  "commit.on": ", ar {branch}",
+  "commit.onNoBranch": ", gan bhrainse",
+  "commit.as": ", mar {author}",
+  "commit.thisIsWhatTheCommit":
+    "Is é seo a thógann an tiomantas{branch}{author}. Fanann athruithe nach bhfuil ar an stáitse mar atá siad.",
+  "commit.noBranch": "gan bhrainse",
+  "commit.committing": "Á thiomnú",
+  "commit.commit": "Tiomnaigh",
+  "commit.gitIsRunningWithYour":
+    "Tá git ag rith, le do chrúcaí agus do shíniú féin. Stopann Tervin é tar éis 10 nóiméad.",
+  "commit.committedNothingWasPushed": "Tiomnaíodh {commit}. Níor brúdh (push) rud ar bith.{made}",
+  "commit.readingWhereThisBranchGoes": "Ag léamh cá dtéann an brainse seo.",
+  "commit.isFetchedFromAnotherAddress":
+    "Faightear {remote} ó sheoladh eile seachas an ceann a dtéann sé seo chuige, mar sin ní féidir leis an gclón seo a rá cad atá ansin. {n, plural, one {Níl # tiomantas anseo ar an gceann a fhaigheann sé.} two {Níl # thiomantas anseo ar an gceann a fhaigheann sé.} few {Níl # thiomantas anseo ar an gceann a fhaigheann sé.} many {Níl # dtiomantas anseo ar an gceann a fhaigheann sé.} other {Níl # tiomantas anseo ar an gceann a fhaigheann sé.}}",
+  "commit.thisCloneHasNotSeen":
+    "Ní fhaca an clón seo {branch} ar {remote}, mar sin cruthaíonn an push é mura bhfuil sé ann faoin am seo. {count}",
+  "commit.thisAddsToLastSeen":
+    "Cuireann sé seo le {to}, a chonacthas an uair dheireanach ag {known}. {count}",
+  "commit.remote": "Cianstór",
+  "commit.branch": "Brainse",
+  "commit.at": "{branch} ag {head}",
+  "commit.upstream": "Upstream",
+  "commit.noneYetThePushSets": "ceann ar bith fós; socraíonn an push é ar {to}",
+  "commit.whichThisDoesNotPush": "{upstream}, nach ndéanann sé seo push chuige",
+  "commit.olderOnesGoToo": "Téann {n} cinn níos sine freisin.",
+  "commit.pushing": "Ag brú (push)",
+  "commit.pushTo": "Push chuig {to}",
+  "commit.gitIsRunningWithYour2": "Tá git ag rith, le do chrúcaí féin. Stopann Tervin é tar éis 10 nóiméad.",
+  "commit.pushedAtTo": "Brúdh {branch} ag {head} chuig {to}.{pushed}",
+  "commit.chooseABranchOrType": "Roghnaigh brainse, nó clóscríobh brainse, clib nó tiomantas.",
+  "commit.readingWhatChangedSince": "Ag léamh a athraíodh ó {against}.",
+  "commit.noFileCommittedHereDiffers":
+    "Níl aon chomhad atá tiomanta anseo difriúil ón áit ar fhág sé {against}.",
+  "commit.whatWasCommittedHereSince":
+    "A tiomnaíodh anseo ó d'fhág sé {against}, ag {base}. Níl obair gan tiomnú ann.",
+  "conflicts.andMore": "{list} agus {n} eile",
+  "conflicts.isMarkedResolved": "Tá {path} marcáilte mar réitithe.",
+  "conflicts.writtenStillHasSomethingTo": "Scríofa. Tá rud éigin fós le socrú ag {path}.",
+  "conflicts.takeAllOf": "Tóg gach cuid ó {kind}",
+  "conflicts.deleteItAsDid": "Scrios é, mar a rinne {kind}",
+  "conflicts.takesAllOfFrom": "tógann sé {path} ar fad ó {kind}",
+  "conflicts.deletes": "scriosann sé {path}",
+  "conflicts.thisTheOtherSidesChanges":
+    "Déanann sé seo: {exists}. Cailltear athruithe an taoibh eile air, agus aon rud a réitíodh ann go dtí seo.",
+  "conflicts.markResolvedAsItIs": "Marcáil mar réitithe mar atá sé",
+  "conflicts.thisTakesAsItIs": "Tógann sé seo {path} mar atá sé ar an diosca anois.",
+  "conflicts.thisFileIsNotText": "Ní téacs é an comhad seo, mar sin socraítear ina iomláine é.",
+  "conflicts.blockOf": "Bloc {block} as {n}",
+  "conflicts.ours": "Ár gceann",
+  "conflicts.bothStartedFrom": "Thosaigh an dá cheann ó",
+  "conflicts.theirs": "A gceann",
+  "conflicts.takeOurs": "Tóg ár gceann",
+  "conflicts.takeTheirs": "Tóg a gceann",
+  "conflicts.takeBoth": "Tóg an dá cheann",
+  "conflicts.edit": "Eagar",
+  "conflicts.whatHoldsInPlaceOf": "A bhfuil i {path} in ionad bhloc {block}",
+  "conflicts.conflict": "Coinbhleacht",
+  "conflicts.in": "{label} in {checkout}",
+  "conflicts.noMergeOrRebaseIs":
+    "Níl cumasc ná rebase ar siúl anseo, mar sin níl rud ar bith le leanúint: a luaithe a réitítear gach comhad, tiomnaigh mar is gnách.",
+  "conflicts.tervinDoesNotFinishThis":
+    "Ní chríochnaíonn Tervin an ceann seo: lean leis nó cealaigh é le git i bpána.",
+  "conflicts.nothingIsLeftToResolve": "Níl rud ar bith fágtha le réiteach.",
+  "conflicts.inARebaseOursIs":
+    "In rebase, is é ár gceann an rud a n-athimrítear na tiomantais air agus is é a gceann an tiomantas atá á athimirt.",
+  "conflicts.oursIsWhatWasHere": "Is é ár gceann a raibh anseo, agus is é a gceann a tháinig isteach.",
+  "conflicts.continueThe": "Lean leis an {word}",
+  "conflicts.gitGoesOnWithThe":
+    "Leanann Git leis an {word} agus tiomnaíonn sé a bhfuil réitithe anseo, leis an teachtaireacht a d'ullmhaigh sé.",
+  "conflicts.itThenRuns": "Ansin ritheann sé: {runs}",
+  "conflicts.theWentOn": "Lean an {word} ar aghaidh.",
+  "conflicts.abortThe": "Cealaigh an {word}",
+  "conflicts.thisPutsBackToBefore":
+    "Cuireann sé seo {checkout} ar ais mar a bhí roimh an {word}. Cailltear gach réiteach",
+  "conflicts.andSoIsAnythingUncommitted": ", agus cailltear aon rud gan tiomnú in {lost} freisin.",
+  "conflicts.theWasAborted": "Cealaíodh an {word}.",
+  "conflicts.whatYouTypedForWhich":
+    "A chlóscríobh tú do {path}, a athraíodh ó shin. Cóipeáil é chun é a úsáid.",
+  "conflicts.conflictsCouldNotBeRead": "Níorbh fhéidir na coinbhleachtaí a léamh: {problem}",
+  "conflicts.readingConflicts": "Ag léamh na gcoinbhleachtaí.",
+  "conflicts.noConflictInAnyCheckout": "Níl coinbhleacht in aon checkout ar fhéad git a léamh.",
+  "conflicts.noConflictInAnyCheckout2":
+    "Níl coinbhleacht in aon checkout, agus níl cumasc ná rebase ar siúl.",
+  "conflicts.notRead": "Gan léamh: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "D'athraigh an diff ó rinneadh an t-athbhreithniú seo.",
+  "findings.on": "{at} ar {date}",
+  "findings.theReviewersCouldNotBe": "Níorbh fhéidir na léirmheastóirí a léamh: {reason}",
+  "findings.theFindingsKeptOnThis":
+    "Níorbh fhéidir na torthaí atá coinnithe ar an Task seo a léamh: {reason}",
+  "findings.itDidNotRun": "Níor rith sé: {reason}",
+  "findings.theProcessEndedOnSignal": "Chríochnaigh an próiseas ar chomhartha {signal}.",
+  "findings.theProcessHadAlreadyExited":
+    "Bhí an próiseas tar éis scor cheana le {code}; d'fhéadfadh rud a thosaigh sé a bheith fós ag rith.",
+  "findings.theProcessWasNotSeen":
+    "Ní fhacthas an próiseas ag críochnú; d'fhéadfadh sé a bheith fós ag rith.",
+  "findings.stoppedNothingItPrintedWas": "Stoptha. Níor léadh rud ar bith a chlóbhuail sé. {a}",
+  "findings.itsOutputPassed1Mib":
+    "Chuaigh a aschur thar 1 MiB, mar sin stop Tervin é agus níor léigh sé rud ar bith. {a}",
+  "findings.itsOutputCouldNotBe":
+    "Níorbh fhéidir a aschur a léamh, mar sin stop Tervin é agus níor léigh sé rud ar bith. {a}",
+  "findings.endedBySignalNoFinding":
+    "Cuireadh deireadh leis le comhartha {signal}. Ní tharraingítear aon toradh uaidh.",
+  "findings.exitNoFindingIsDrawn": "scoir {code}. Ní tharraingítear aon toradh ó aschur páirteach.",
+  "findings.itClosedItsInputAfter":
+    "Dhún sé a ionchur tar éis {bytes} as {textEncoder} beart a scríobh chuige, mar sin ní tharraingítear aon toradh uaidh.",
+  "findings.itsLastErrorOutput": "A aschur earráide deireanach: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Coinnítear a chuid torthaí ar an Task a raibh an tacar athruithe seo aige nuair a rith sé, rud nach bhfuil aige a thuilleadh.",
+  "findings.notTheFindingsShape": "Níl cruth na dtorthaí air: {reason}",
+  "findings.thatWasNotRecorded": "Níor taifeadadh é sin: {reason}",
+  "findings.shortenedByTervin": "Giorraithe ag Tervin: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Liostaithe faoina chomhad: níorbh fhéidir le Tervin é a chur ar athruithe an Task seo nuair a d'ainmnigh an sidecar é.",
+  "findings.readItsOwnDiffSo":
+    "Léigh {reviewer} a diff féin, mar sin ní chuirtear é seo ar an gceann atá tarraingthe anseo.",
+  "findings.orItsHunkIsOver": ", nó tá a hunk thar 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Liostaithe faoina chomhad: níl an líne sin sa diff a ndearna sé athbhreithniú air{held}.",
+  "findings.theHunkItIsOn": "D'athraigh an hunk a bhfuil sé air ón athbhreithniú.",
+  "findings.candidateTheReviewersClaimNot": "Iarrthóir: éileamh an léirmheastóra, gan fíorú",
+  "findings.verifiedObservedInBlock": "Fíoraithe: breathnaithe i mBlock {judgedBy},",
+  "findings.anUnrecordedTime": "am nár taifeadadh",
+  "findings.at": "{judgedBy} ag {judgedAt}",
+  "findings.perItRead": "De réir {reviewer}, léigh sé {head}.",
+  "findings.moreFindingsWereNotDrawn": "Níor tarraingíodh {n} toradh eile.",
+  "findings.reviewWith": "Athbhreithnigh le {name}",
+  "findings.wasNotRead": "Níor léadh {file}: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Seolann sé seo an diff seo ({n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}}) chuig {program}. D'fhéadfadh an clár sin é a sheoladh in áit eile.",
+  "findings.theProjectDirectory": "comhadlann an tionscadail",
+  "findings.theChangeAgainstHeadStaged":
+    "An t-athrú in aghaidh HEAD, ar an stáitse agus gan a bheith, le chéile, go beacht mar a sheolfar é:",
+  "findings.itIsHandedTheseArguments":
+    "Tugtar na hargóintí seo dó, an diff seo ar a ionchur caighdeánach, an chomhadlann thuas, do HOME agus PATH=/usr/bin:/bin:/usr/sbin:/sbin. Ritheann sé mar thusa, is féidir leis do chomhaid a léamh agus an líonra a shroicheadh uaidh féin, agus níl teorainn ama air. Cuireann Stop deireadh leis an bpróiseas a thosaigh Tervin, ní le ceann a thosaíonn sé sa chúlra.",
+  "findings.perRun": "de réir {name}, rith {id}",
+  "findings.stopping": "Á stopadh",
+  "findings.runningFor": "Ag rith le {elapsed}",
+  "findings.perRun2": "de réir {reviewer}, rith {id}",
+  "gitHistory.noTervinRecordForThis": "níl taifead Tervin don tiomantas seo",
+  "gitHistory.whoseRoleIsNow": ", a bhfuil a Role anois {roleName}",
+  "gitHistory.byPerTheCommitMessage":
+    "{taskKey}{role}, ag {runtimeId}, de réir theachtaireacht an tiomantais",
+  "gitHistory.latestRunOf": "An Run is déanaí de {taskKey}",
+  "gitHistory.theHistoryCouldNotBe": "Níorbh fhéidir an stair a léamh: {problem}",
+  "gitHistory.readingTheHistory": "Ag léamh na staire.",
+  "gitHistory.thereIsNoCommitHere": "Níl tiomantas ar bith anseo fós.",
+  "gitHistory.theNewestCommitsGitLog": "Na {n} tiomantas is nuaí. Tá an chuid eile ag git log.",
+  "gitHistory.isAtOlderThanThese": "Tá {checkout} ag {sha}, níos sine ná iad seo.",
+  "gitHistory.nameAFileByIts": "Ainmnigh comhad de réir a chonaire sa stór.",
+  "gitHistory.reading": "Ag léamh {path}.",
+  "gitHistory.isNotText": "Ní téacs é {path}.",
+  "gitHistory.isEmpty": "Tá {path} folamh.",
+  "gitHistory.onlyItsFirst5000": "Ní léitear ach a chéad 5,000 líne.",
+  "gitHistory.asLastCommittedHereA":
+    "{path} mar a tiomnaíodh anseo é an uair dheireanach; ní mharcáiltear líne a athraíodh ó shin.{found}",
+  "overlap.whoseSessionCanContinue": "ar féidir lena sheisiún leanúint",
+  "overlap.notObservedRunningInThis": "níor breathnaíodh ag rith san fhuinneog seo",
+  "overlap.overlapCouldNotBeRead": "Níorbh fhéidir an forluí a léamh: {problem}",
+  "overlap.readingWhichFilesChanged": "Ag léamh cé na comhaid a athraíodh.",
+  "overlap.noFileIsChangedIn": "Níl aon chomhad athraithe i níos mó ná checkout beo amháin.",
+  "overlap.noFileIsChangedIn2":
+    "Níl aon chomhad athraithe i níos mó ná ceann amháin de na checkouts ar fhéad git a léamh ag {at}.",
+  "overlap.changedInMoreThanOne":
+    "Athraithe i níos mó ná checkout beo amháin, de réir git ag {at}. An ceann a chumasctar sa dara háit, caithfidh sé an chéad cheann a ghlacadh isteach.",
+  "overlap.notRead": "Gan léamh: {checkout}. {why}",
+  "overlap.andBy": "; agus ag",
+  "overlap.changedBy": "Athraithe ag {changedIn}.",
+  "overlap.open": "Oscail {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: chumaisc GitHub pull request #{number}. Coinnítear an worktree agus an brainse.",
+  "pullRequest.sendsToGithubCom": "Seolann sé chuig github.com {repo}.",
+  "pullRequest.originIsAPathOn": "Is conair ar an meaisín seo é origin, {path}, ní óstach.",
+  "pullRequest.originIsWhichIsNot": "Is é origin ná {url}, nach github.com é.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Níl cianstór origin ag an stór seo.",
+  "pullRequest.took": ", thóg sé {ms}",
+  "pullRequest.startedBeforeThisRead": ", tosaíodh {ms} roimh an léamh seo",
+  "pullRequest.aDeletedAccount": "cuntas scriosta",
+  "pullRequest.opened": "Osclaíodh {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "Ghlac GitHub leis an gcumasc agus ní thuairiscíonn sé cumaiscthe fós é. Léann Athnuaigh arís é.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Níl Thread taifeadta don Task seo, mar sin níl áit ar bith le seoladh chuige.",
+  "pullRequest.thisTasksThreadIsNot": "Níl Thread an Task seo ag rith san fhuinneog seo.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Breathnaíonn Tervin an Thread seo i bpána agus ní féidir leis seoladh chuige.",
+  "pullRequest.sending": "Á sheoladh",
+  "pullRequest.anotherActionIsRunning": "Tá gníomh eile ag rith",
+  "pullRequest.tickAFailedCheckOr":
+    "Cuir tic le seiceáil ar theip uirthi nó snáithe athbhreithnithe chun é a sheoladh",
+  "pullRequest.readingTheLog": "Ag léamh an loga",
+  "pullRequest.sentItemsToTheAgent":
+    "Seoladh {n, plural, one {# mhír} two {# mhír} few {# mhír} many {# mír} other {# mír}} chuig an ngníomhaire ag {at}.",
+  "pullRequest.openingThePullRequest": "Ag oscailt an pull request",
+  "pullRequest.merging": "Á chumasc",
+  "pullRequest.recordingTheVerdict": "Ag taifeadadh an bhreithiúnais",
+  "pullRequest.readingThePullRequest": "Ag léamh an pull request",
+  "pullRequest.originWasAtWhenThis":
+    "Bhí origin/{branch} ag {pushedHead} nuair a chonaic an clón seo é an uair dheireanach, agus tá an brainse anseo ag {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Ní fhaca an clón seo {branch} ar origin.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Déan push air faoi Tiomnaigh agus push, i gcóip an Task seo den stór, nó le git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Níorbh fhéidir an pull request a léamh",
+  "pullRequest.theBranchIsOnOrigin":
+    "Tá an brainse ar origin, agus níorbh fhéidir a léamh an bhfuil pull request oscailte aige",
+  "pullRequest.theTasksBranchCouldNot": "Níorbh fhéidir brainse an Task a léamh",
+  "pullRequest.theBranchThePullRequest":
+    "Níorbh fhéidir an brainse a gcumascann an pull request isteach ann a léamh",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Tá pull request #{number} oscailte. Taifeadann Faomh an breithiúnas ar thiomantas {short} agus ní bhaineann sé don bhrainse; tá Cumaisc thíos, a luaithe a fhaomhtar an tiomantas sin.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Níl athruithe gan tiomnú sa worktree mar chuid den tiomantas sin. Fágann Diúltaigh agus Seol ar ais an pull request oscailte ar GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "Chumaisc GitHub pull request #{number}. Marcálann Faomh an Task mar Done agus ní chumascann sé rud ar bith anseo; coinnítear an worktree agus an brainse.",
+  "pullRequest.theBranchHereIsAt":
+    "Tá an brainse anseo ag {localHead}, nach é {head} é, an tiomantas a chumaisc GitHub.",
+  "pullRequest.refreshPullRequest": "Athnuaigh an pull request",
+  "pullRequest.readThroughGhAt": "Léite trí gh ag {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Nuair a d'fhreagair sé an uair dheireanach, bhí pull request #{number} {state}: {url}",
+  "pullRequest.draft": ", dréacht",
+  "pullRequest.intoAt": "{state}{draft}, isteach i {base}, ag {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "Ní thuairiscíonn GitHub aon seiceáil.",
+  "pullRequest.send": "Seol {check}",
+  "pullRequest.readingTheLog2": "Ag léamh an loga.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Seoltar a ainm agus a nasc.",
+  "pullRequest.moreReviewThreadsWereNot": "Níor léadh {threadsUnread} snáithe athbhreithnithe eile.",
+  "pullRequest.githubReportsNoReviewThreads": "Ní thuairiscíonn GitHub aon snáithe athbhreithnithe.",
+  "pullRequest.noAuthor": "Gan údar",
+  "pullRequest.on": "{said} ar {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "Níor léadh {commentsUnread} trácht eile.",
+  "pullRequest.sendTheThreadOn": "Seol an snáithe ar {t}",
+  "pullRequest.sendTickedToTheAgent": "Seol na cinn a bhfuil tic leo chuig an ngníomhaire",
+  "pullRequest.composingTheDraft": "Ag cumadh an dréachta",
+  "pullRequest.runsThisWithTheTitle": "Ritheann sé seo, leis an teideal agus an téacs thuas:",
+  "pullRequest.draftThePullRequestTo": "Déan dréacht den pull request chun é a léamh sula gcruthaíonn tú é.",
+  "pullRequest.mergeIsNotOffered": "Ní thairgtear cumasc. {reason}",
+  "reach.anUnnamedCommit": "tiomantas gan ainm",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {Níl # spleáchán athraithe ná tástáilte,} two {Níl # spleáchán athraithe ná tástáilte,} few {Níl # spleáchán athraithe ná tástáilte,} many {Níl # spleáchán athraithe ná tástáilte,} other {Níl # spleáchán athraithe ná tástáilte,}} as {total} atá ag {m, plural, one {an # siombail athraithe} two {an # siombail athraithe} few {na # siombailí athraithe} many {na # siombailí athraithe} other {na # siombailí athraithe}}, de réir Proofmesh ag snapshot {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Ag fiafraí de Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Seiceáil cad a shroicheann an t-athrú seo (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Níorbh fhéidir le Proofmesh freagra a thabhairt: {problem}",
 };
 
 export const READ: LanguageFile["READ"] = {};
