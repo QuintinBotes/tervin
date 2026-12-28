@@ -718,6 +718,11 @@ async fn what_a_server_says_about_itself_is_not_followed_anywhere() {
     }
 
     let issued = Shared::default();
+    // An answer that is JSON and no MCP server's is not called one.
+    let other = Web::serve(|_, _| ok(json!({ "status": "ok" })));
+    let why = mine.sign_ins.look(&server("http", &other.origin)).await;
+    assert!(why.unwrap_err().contains("not as an MCP server does"));
+
     type Change = fn(&mut Value);
     let changes: [(Change, &str); 4] = [
         (

@@ -69,7 +69,7 @@ One read-only review of the built diff, answered in the commit after it. "Fixed"
 | 13 (P2) | A long number elsewhere in `mcp.json` changed | Fixed: what is not changed goes back as it was written |
 | 14 (P2) | An empty argument was lost in the form | Fixed: such an entry is not filled in, and says why |
 | 15 (P2) | Two projects' servers of one name were one choice | Fixed: each names its project |
-| 16 (P3) | Any JSON answer counted as an MCP server | Fixed: it has to be a JSON-RPC message. No test of the refusal |
+| 16 (P3) | Any JSON answer counted as an MCP server | Fixed: it has to be a JSON-RPC message |
 | 17 (P3) | Settings could draw an ended sign-in | Fixed: drawn again when a Thread starts, ends or changes state, no test |
 | 18 (P3) | The form promised every agent the server | Fixed, words |
 | 19 (P3) | The renewal test did not show persistence | Fixed |
