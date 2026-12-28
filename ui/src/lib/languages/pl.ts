@@ -4147,6 +4147,336 @@ export const LINES: LanguageFile["LINES"] = {
     "W panelu, którego shell jest na innej maszynie. Litery są podkreślone, dopóki ich nie pokaże. Rysowane tylko, gdy widziano, że pokazuje to, co piszesz, więc nie przy pytaniu o hasło i nie na szybkim łączu.",
   "settings.fileAutosave.hint":
     "W panelu plików, sekundę po tym, jak przestaniesz pisać, i tylko gdy plik jest na ekranie. Plik zmieniony na dysku lub taki, którego nie da się zapisać, nigdy nie zapisuje się sam.",
+  "settings.formatOnSave.hint":
+    "W panelu plików, przez serwer językowy włączony dla projektu, przed każdym zapisem. Ma sześć sekund. Bez odpowiedzi plik jest zapisywany tak, jak jest, a panel o tym mówi.",
+  "settings.scrollOnInput.hint":
+    "Naciśnięcie klawisza wraca widok do żywego końca; wyjście nigdy nie ciągnie widoku za sobą.",
+  "settings.translucency.refused":
+    "Odrzucone, a nie brakuje: wymaga przełącznika kompilacji, którego ta kompilacja nie ma.",
+  "settings.translucency.why":
+    "Oba wymagają przezroczystego okna, co w macOS jest prywatnym API, które Tauri wkompilowuje dla całej kompilacji za macOSPrivateApi. Zamiennik, czyli wygaszanie terminala w nieprzezroczystym oknie, pokazywałby tło Tervina, a nie pulpit.",
+  "settings.terminalFont.hint":
+    "Glify powerlevel10k i starship wymagają czcionki Nerd Font; bez niej prompty pokazują kwadraty.",
+  "settings.disclosure.hint":
+    "Żaden poziom nie usuwa potwierdzenia bezpieczeństwa ani nie zmienia tego, co wolno agentowi.",
+  "settings.chrome.hint":
+    "Ten sam układ i typografia na innym zestawie tokenów. Terminal pozostaje ciemny w obu, więc kolory programu się nie przesuwają.",
+  "settings.chrome.systemDeciding": "wybiera system",
+  "triggers.project.hint":
+    "Zacommitowane do repozytorium w .tervin/triggers.toml i stamtąd czytane. Tervin nie zapisuje .tervin/, więc są tu wypisane, a zmienia się je tam. Dopasowują już wyjście tego projektu, bo samo dopasowywanie niczego nie uruchamia; na odpowiedź dotyczącą tego katalogu czeka polecenie, które uruchamia trigger, i Thread, który rozpoczyna.",
+  "triggers.editing.hint": "Nic tutaj nie obowiązuje, dopóki zestaw nie zostanie zapisany.",
+  "triggers.own.hint":
+    "Wyrażenie regularne na wyjściu każdego otwartego panelu, dopasowywane po jednym wierszu. Samo dopasowanie niczego nie uruchamia i niczego nie wysyła: co robi dopasowanie, wybiera się poniżej dla każdego triggera.",
+  "connections.layouts.hint":
+    "Nazwane układy paneli, które można otworzyć ponownie. Zapisane polecenie jest proponowane, a Return należy do ciebie, chyba że zestaw o coś pyta: wtedy widać każde polecenie, a Otwórz je uruchamia.",
+  "connections.wsl.hint": "Dystrybucje Windows Subsystem for Linux.",
+  "connections.multiplexers.hint": "Istniejące sesje. Podłączenie używa sesji ponownie, a nie zaczyna nowej.",
+  "connections.shells.hint":
+    "Twoje zainstalowane shelle. Tervin uruchamia je jako shelle logowania, więc prompt, aliasy i wtyczki są nietknięte.",
+  "connections.saved.hint":
+    "Twoje nazwy dla używanych połączeń. Nazwa należy do Tervina: nie zmienia ~/.ssh/config i nie przechowuje się niczego tajnego.",
+  "palette.text.hint": "Przez co czytany jest terminal, gdy program w ogóle nie nazywa koloru.",
+  "palette.ansi.hint":
+    "Programy wybierają gniazdo, a nie kolor, więc to te szesnaście decyduje, jak wyglądają ls, git i framework promptu.",
+  "plan.revision": "zaproponowano {at}",
+  "plan.proposedBy.fallback": "Agent",
+  "plan.save": "Zapisz do pliku",
+  "plan.save.busy": "Zapisywanie…",
+  "plan.save.why": "Zapisz to z powrotem do {path}, zastępując to, co napisał agent",
+  "plan.save.unchanged": "Jeszcze niczego nie zmieniono",
+  "plan.save.done": "Plan zapisano w {path}.",
+  "plan.save.matches": "Plik zgadza się z tym planem.",
+  "plan.save.notYet": "Tego planu nie ma jeszcze w pliku.",
+  "plan.rendered": "Czytaj wyrenderowany",
+  "plan.rendered.why": "Czytaj rozłożony, w widoku markdown Tervina",
+  "plan.pane": "Panel, w którym działa",
+  "plan.pane.why":
+    "Pokaż panel, w którym pracuje ten Thread, i zaproponuj drogę powrotną tutaj. Tervin zapisuje panel dla Threadu, a nie dla kroku, więc to panel całego planu, a nie jednego kroku.",
+  "plan.takeSteps":
+    "{n, plural, one {Wyciągnij jego # krok} few {Wyciągnij jego # kroki} many {Wyciągnij jego # kroków} other {Wyciągnij jego # kroku}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Zamień # numerowany element w krok} few {Zamień # numerowane elementy w kroki} many {Zamień # numerowanych elementów w kroki} other {Zamień # numerowanego elementu w kroki}}, który można przestawiać i pomijać. Staną się twoją rewizją, a nie planem agenta.",
+  "plan.backToDocument": "Edytuj dokument",
+  "plan.backToDocument.why": "Wróć do planu jako dokumentu, z każdym przestawieniem już w nim",
+  "plan.onDisk": "Na dysku w",
+  "plan.document.note":
+    "Dokument, a nie lista kroków: nie ma tu czego przestawiać ani pomijać, a markdown poniżej jest taki, jak napisał agent.",
+  "plan.document.asWritten": "Tak jak napisał agent",
+  "plan.document.asStands": "Plan w obecnej postaci",
+  "plan.steps.label": "Kroki",
+  "plan.state.observedSuffix": " · zaobserwowany",
+  "plan.step.skipped": "pominięty",
+  "plan.step.included": "uwzględniony",
+  "plan.step.skip": "Pomiń",
+  "plan.step.include": "Uwzględnij",
+  "plan.dragHint": "Przeciągnij krok, aby zmienić kolejność.",
+  "plan.refused.staysOnRecord": "i zostaje w zapisie",
+  "plan.guidance.ended":
+    "Ten Thread się zakończył, więc nic nie można mu odesłać. Plan nadal można uruchomić: edytuj go tutaj i rozpocznij nowy Thread.",
+  "plan.guidance.waiting.document": "Agent czeka. Zatwierdź go albo edytuj plan powyżej i odeślij rewizję.",
+  "plan.guidance.waiting.steps": "Agent czeka. Zatwierdź, popraw kroki albo przekaż z nagłówka Threadu.",
+  "plan.guidance.working": "Agent przeszedł dalej od tego planu i pracuje. Nie ma czego zatwierdzać.",
+  "plan.guidance.idle.document":
+    "Agent się zatrzymał i nic tu nie jest bramkowane. Edytuj plan powyżej i odeślij rewizję jako prompt.",
+  "plan.guidance.idle.steps":
+    "Agent się zatrzymał i nic tu nie jest bramkowane. Poprawienie kroków odsyła je jako prompt.",
+  "plan.sending": "Wysyłanie…",
+  "plan.approve": "Zatwierdź i kontynuuj",
+  "plan.approve.why": "Powiedz agentowi, aby szedł z tym planem",
+  "plan.approve.notWaiting": "Agent teraz nie czeka na decyzję",
+  "plan.sendRevision": "Wyślij poprawiony plan",
+  "plan.sendRevision.why": "Odeślij przestawiony plan agentowi",
+  "plan.sendRevision.nothingEdited": "Najpierw przestaw, edytuj lub pomiń krok",
+  "plan.newThread": "Uruchom w nowym Threadzie",
+  "plan.newThread.why":
+    "Wstaw ten plan do pola wiadomości jako prompt nowego Threadu. Nic nie jest wysyłane, dopóki nie naciśniesz Wyślij.",
+  "plan.newThread.done":
+    "Plan jest w polu wiadomości, które teraz rozpoczyna nowy Thread. Nic jeszcze nie wysłano.",
+  "tasks.title": "Zacommitowane w tym repo",
+  "tasks.couldNotRead": "Nie udało się odczytać",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Odczytywanie .tervin/…",
+  "tasks.notice.noPane": "Nie ma panelu, w którym uruchomić sekwencję.",
+  "tasks.state.runsNothing": "wymienione, niczego nie uruchamia",
+  "tasks.state.consented": "za zgodą",
+  "tasks.state.stale": "nieaktualne, bajty się zmieniły",
+  "tasks.state.notEnabled": "wymienione, niewłączone",
+  "tasks.notEnabled.stale":
+    ".tervin/ tego projektu zmienił się od włączenia, więc nic w nim nie można uruchomić, dopóki nie zostanie ponownie przeczytany.",
+  "tasks.notEnabled.unasked":
+    ".tervin/ tego projektu nie jest włączony, więc nic w nim nie można uruchomić, dopóki nie przeczytano wierszy poleceń.",
+  "tasks.openDirectory": "Otwórz katalog projektu",
+  "tasks.openInWorkflows": "Otwórz w Workflow",
+  "tasks.fillInWorkflows": "Wypełnij w Workflow",
+  "tasks.run": "Uruchom",
+  "tasks.cancel": "Anuluj",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {to klucz, na który} few {to klucze, na które} many {to klucze, na które} other {to klucze, na które}} ta kompilacja nie reaguje",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {jest zadeklarowany} few {są zadeklarowane} many {są zadeklarowane} other {są zadeklarowane}} i żadne polecenie go nie używa",
+  "tasks.unused.adoptedByNothing": ". Odczytane i wypisane, i przez nic nieprzyjęte.",
+  "tasks.detail.reading": "Odczytywanie poleceń, które wysłałaby ta sekwencja…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {nie ma} few {nie mają} many {nie ma} other {nie ma}} wartości ani zadeklarowanej domyślnej, więc stąd nie można uruchomić tej sekwencji.",
+  "tasks.step.notClassified": "niesklasyfikowane",
+  "tasks.run.inFlight": "„{name}” się nie zakończyło.",
+  "tasks.run.unfilled": "Ta sekwencja ma wartości bez domyślnej.",
+  "tasks.run.unread": "Poleceń, które wysłałaby ta sekwencja, nie odczytano.",
+  "tasks.run.unobserved": "Ten panel nie może zgłosić, co zrobił krok.",
+  "tasks.consent.noCommandLine":
+    "Ten plik nie zawiera wiersza polecenia: nie ma czego uruchamiać ani na co się godzić.",
+  "tasks.consent.stale":
+    ".tervin/ tego projektu zmienił się po twojej zgodzie. Przeczytaj nowe wiersze i zgódź się ponownie: Otwórz katalog projektu, powyżej.",
+  "tasks.consent.unasked":
+    ".tervin/ tego projektu nie został włączony, więc nic tu nie można uruchomić. Otwórz katalog projektu, powyżej.",
+  "tasks.consent.notRead":
+    "Powyższe wiersze to wiersze samego pliku. Tego, co wysłałaby ta sekwencja, nie odczytano, więc nie oferuje się Uruchom.",
+  "tasks.consent.inFlight": "Nic nie zostanie wysłane, dopóki „{name}” nadal trwa.",
+  "tasks.consent.hole":
+    "Wartość bez domyślnej zostaje w poleceniu jako dziura, więc stąd nie można uruchomić tej sekwencji.",
+  "tasks.consent.unreadable":
+    "Nie udało się odczytać wierszy, które wysłałaby ta sekwencja, więc nic nie można z niej uruchomić. Powyższe wiersze to wiersze samego pliku.",
+  "tasks.consent.reading": "Polecenia są odczytywane. Nic nie można uruchomić, zanim będą na ekranie.",
+  "tasks.consent.unobserved":
+    "Sekwencja zatrzymuje się na pierwszym nieudanym kroku, a panel z fokusem nie może zgłosić, co zrobił krok, więc nic nie jest do niego wysyłane.",
+  "tasks.consent.ready":
+    "To własne wiersze pliku, razem z dziurami. Każdy trafia do Tervin Rules, jest wpisywany przy znaku zachęty panelu z fokusem i wysyłany, a run zatrzymuje się na pierwszym nieudanym kroku.",
+  "tasks.triggers.reading": "Odczytywanie twoich triggerów…",
+  "tasks.triggers.inForce": "obowiązuje: {n}",
+  "tasks.trigger.fromProject": "z .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Zacommitowane do .tervin/triggers.toml tego projektu. Tervin czyta ten katalog i nigdy go nie zapisuje, więc tego nie można edytować tutaj ani w Ustawieniach.",
+  "tasks.trigger.neverMatched": "Nie dopasował od otwarcia tego okna",
+  "tasks.trigger.lastMatched": "Ostatnio dopasował {at}",
+  "tasks.background.count": "w tej sesji: {n}",
+  "tasks.background.running": "działa: {n}",
+  "tasks.reindex.why": "Zastępuje indeks, który czytają uzupełnianie @ścieżek i wyszukiwanie plików.",
+  "tasks.reindex.failed": "Nie udało się przebudować indeksu plików: {error}",
+  "impact.dependents":
+    "{n, plural, one {# miejsce zależy} few {# miejsca zależą} many {# miejsc zależy} other {# miejsca zależy}} od {what}, w obrębie trzech kroków.",
+  "impact.dependents.atLeast":
+    "Co najmniej {n, plural, one {# miejsce zależy} few {# miejsca zależą} many {# miejsc zależy} other {# miejsca zależy}} od {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# miejsce może} few {# miejsca mogą} many {# miejsc może} other {# miejsca może}} zależeć od {what}, część znaleziona przez dopasowanie nazwy.",
+  "impact.dependents.none": "Nie znaleziono niczego, co zależy od {what}.",
+  "impact.tests":
+    "{n, plural, one {# test to uruchamia.} few {# testy to uruchamiają.} many {# testów to uruchamia.} other {# testu to uruchamia.}}",
+  "impact.tests.atLeast":
+    "Co najmniej {n, plural, one {# test to uruchamia.} few {# testy to uruchamiają.} many {# testów to uruchamia.} other {# testu to uruchamia.}}",
+  "impact.tests.inferred":
+    "{n, plural, one {# test może} few {# testy mogą} many {# testów może} other {# testu może}} to uruchamiać, część znaleziona przez dopasowanie nazwy.",
+  "impact.tests.none": "Nie znaleziono testu, który to uruchamia.",
+  "impact.what.file": "tego pliku",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} i jeszcze {n}",
+  "impact.read.none_seen": "Proofmesh, czytając commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, czytając commit {commit}, przeczytał inną wersję tego pliku niż edytowana:",
+  "impact.read.not_compared":
+    "Proofmesh, czytając commit {commit}; Tervin nie mógł stwierdzić, czy przeczytał ten plik tak, jak jest edytowany:",
+  "impact.list.dependents": "Zależy od tego",
+  "thread.event.claim": "sprawdzenie Proofmesh agenta: {verdict}",
+  "recipe.read": "Odczytaj recepturę",
+  "recipe.reading": "Odczytywanie receptury z twojego Proofmesh…",
+  "recipe.lead":
+    "Agent przygotował to, aby Proofmesh uruchomił to raz, na kopii plików ze snapshotu. Zatwierdzenie wiąże całość:",
+  "recipe.expires": "Proofmesh trzyma to do {at}.",
+  "recipe.state": "Proofmesh mówi, że ta receptura jest {state}, więc nie można jej tu zatwierdzić.",
+  "recipe.run": "Zatwierdź i uruchom",
+  "recipe.running": "Zatwierdzanie i uruchamianie…",
+  "recipe.asYou":
+    "Oba polecenia są twoje: Tervin Rules są pytane o każde, a każde to twój wiersz w Ledgerze.",
+  "recipe.unsandboxed":
+    "Tervin uruchamia to bez kontenera: Proofmesh ogranicza wtedy tylko czas i wyjście. Polecenie działa jako zwykły proces na tym Macu, z twoimi plikami i siecią, cokolwiek mówi powiązanie.",
+  "review.deletion.used":
+    "Proofmesh, czytając commit {commit}: {n, plural, one {# miejsce używa} few {# miejsca używają} many {# miejsc używa} other {# miejsca używa}} {name}, które to usuwa:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, czytając commit {commit}: coś używa {name}, które to usuwa, choć nie wskazuje miejsca: {why}",
+  "review.deletion.unused":
+    "Proofmesh, czytając commit {commit}: nic, co widzi, nie używa {name}, które to usuwa.",
+  "review.deletion.unknown":
+    "Proofmesh, czytając commit {commit}, nie mógł stwierdzić, czy cokolwiek używa {name}, które to usuwa.",
+  "impact.list.tests": "Testy, które to uruchamiają",
+  "impact.list.more": "i jeszcze {n}",
+  "impact.list.inferred": "(przez dopasowanie nazwy)",
+  "impact.list.limits": "Czego, jak mówi, nie widzi",
+  "impact.mainCheckout":
+    "Proofmesh czyta główny checkout projektu, nigdy własny worktree agenta, i mógł przeczytać zmiany, których nikt nie zacommitował; porównano tylko ten plik. Nie zmienia niczego, o czym rozstrzygają Tervin Rules.",
+  "unknot.map": "według unknot {version} przy {commit}",
+  "unknot.noCommit": "nieznany commit",
+  "unknot.stale": "nieaktualne: mapa przy {mapped}, HEAD przy {head}; `unknot map` ją odświeża",
+  "unknot.reaches": "Sięga, według mapy Unknot",
+  "unknot.reading": "odczytywanie mapy Unknot",
+  "unknot.outside": "Mapa Unknot nie ma węzła pod tą ścieżką.",
+  "unknot.importer": "importowane przez {id}",
+  "unknot.importers": "importowane przez moduły: {n}",
+  "unknot.hub": "ranga huba {rank} z pierwszych {listed} według fan-in {edge_type}",
+  "unknot.cut": "pokazane: {n}, ucięte limitem Unknot",
+  "unknot.confidence": "pewność {value}",
+  "unknot.mcp":
+    "wewnątrz runu Unknot serwery MCP spoza mcp.allowed_servers Unknot są odrzucane przez hooki Unknot",
+  "unknot.verdict":
+    "Zatwierdzenie zmiany w Unknot jest osobne: `unknot approve {slice} --role <role> --as <you>` w panelu, w którym piszesz; ten slice jest {state} według unknot",
+  "unknot.override": "Zatwierdź mimo Unknot",
+  "unknot.bundle.ledger": "Pierwszy odczyt zapisuje raport Unknot w Ledgerze.",
+  "unknot.bundle.read": "Odczytaj pakiet dowodów Unknot",
+  "unknot.bundle.title": "Pakiet dowodów Unknot",
+  "unknot.bundle.broker": "zweryfikowane przez brokera Unknot",
+  "unknot.bundle.human": "człowiek",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Architektura, według Unknot",
+  "unknot.hubs": "Huby według fan-in {type}",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Cykle",
+  "unknot.cycleCut": "Unknot skrócił tę listę cykli.",
+  "unknot.none": "Nic nie zgłoszono",
+  "unknot.diagnose": "Uruchom unknot diagnose (zapisuje run w .unknot/)",
+  "unknot.ran": "Ostatnia diagnoza o {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · priorytet {priority}, {source}",
+  "unknot.unknown": "nieznane",
+  "unknot.explain": "Wyjaśnij",
+  "unknot.noAnswer": "nie potrafi odpowiedzieć",
+  "unknot.alternatives": "Alternatywy",
+  "unknot.accept": "unknot accept {id} --rationale \"\"",
+  "unknot.fill": "Wstaw do panelu {command}",
+  "unknot.slice": "{state} według unknot",
+  "unknot.campaign": "Plan z kampanii Unknot",
+  "unknot.campaigns": "Kampanie",
+  "unknot.write": "Zapisz plik Specu",
+  "unknot.file":
+    "Załóż {n, plural, one {# proponowany Task} few {# proponowane Taski} many {# proponowanych Tasków} other {# proponowanego Taska}}",
+  "unknot.filed": "Plan założony",
+  "unknot.replayed": "Ten plan był już założony. Jego Taski są na Boardzie.",
+  "unknot.created":
+    "{n, plural, one {Założono # Task} few {Założono # Taski} many {Założono # Tasków} other {Założono # Taska}} na Boardzie.",
+  "unknot.diagnosing": "Uruchamianie unknot diagnose i zapisywanie runu w .unknot/…",
+  "unknot.bundle.reading": "Odczytywanie pakietu dowodów Unknot…",
+  "unknot.specs.loading": "Odczytywanie plików Spec projektu…",
+  "unknot.specs.busy": "Czekanie na zakończenie bieżącej operacji Specs.",
+  "approvalCard.heading": "Agent czeka na zatwierdzenie",
+  "approvalCard.headingObserved": "Zaobserwowano działanie agenta",
+  "approvalCard.stages": "Jak {agent} podzielił polecenie",
+  "approvalCard.stage.incomplete": "(to nie całość)",
+  "approvalCard.stage.resolution": "{agent} oznacza to:",
+  "approvalCard.stage.prefix": "{agent} sugeruje zawsze zezwalać:",
+  "approvalCard.stage.noRule": ". Tervin nie zapisuje takiej reguły.",
+  "approvalCard.waited": "{agent} · czeka {age}",
+  "approvalCard.age.now": "mniej niż 1 min",
+  "approvalCard.age.minutes": "{n} min",
+  "approvalCard.age.hours": "{n} godz.",
+  "approvalCard.command": "Polecenie, które {agent} chce uruchomić",
+  "approvalCard.commandObserved": "Polecenie, które uruchomił {agent}",
+  "approvalCard.why": "Dlaczego to oznaczono",
+  "approvalCard.rule": "Pasuje do twojej reguły {rule}.",
+  "approvalCard.where": "Gdzie",
+  "approvalCard.host": "Na {host}",
+  "approvalCard.more": "Więcej odpowiedzi",
+  "approvalCard.position": "Żądanie {n} z {total} w tym panelu",
+  "approvalCard.recorded": "Twoja odpowiedź jest zapisywana w Historii.",
+  "approvalCard.paused": "{agent} jest wstrzymany, dopóki nie odpowiesz.",
+  "tokenLimit.title": "Limit tokenów",
+  "tokenLimit.field": "Tokeny",
+  "tokenLimit.hint":
+    "Przy tej liczbie tokenów agent Taska się zatrzymuje i pyta cię. Liczony jest każdy token zgłoszony przez jego runtime, także z cache, a agenta, który nie zgłasza żadnych, nigdy się nie zatrzymuje. Zostaw puste, aby nie było limitu.",
+  "tokenLimit.notANumber": "Liczba całkowita większa od zera, na przykład 50 000.",
+  "tokenLimit.save": "Zapisz",
+  "tokenLimit.raise": "Podnieś limit",
+  "tokenLimit.raise.above": "Ustaw powyżej {used} już zużytych.",
+  "tokenLimit.stop": "Zatrzymaj agenta",
+  "tokenLimit.stop.reason": "Zatrzymany na limicie tokenów swojego Taska.",
+  "tokenLimit.card": "zużyto {used} z {limit} tokenów",
+  "tokenLimit.card.none": "Limit {limit} tokenów, żadnych nie zgłoszono",
+  "approvalCard.keysHeld": "Pisanie w tym panelu jest wstrzymane, dopóki nie odpowiesz.",
+  "paneHead.split": "Podziel panel",
+  "paneHead.close": "Zamknij panel",
+  "paneHead.broadcast": "Nadawanie",
+  "paneHead.broadcast.why":
+    "Klawisze wpisywane w panelu należącym do nadawania trafiają do każdego członka. Panel pominięty przy włączaniu albo otwarty później nim nie jest, tak jak panel w innej karcie, chyba że go dodano.",
+  "paneHead.keyPrefix": "{chord} oczekuje",
+  "paneHead.keyPrefix.why":
+    "{chord} rozpoczyna sekwencję klawiszy. Escape ją anuluje. Klawisz, który do żadnej nie należy, idzie do panelu, po klawiszach trzymanych tutaj.",
+  "paneHead.focused": "z fokusem",
+  "paneHead.zoomed": "Powiększony · ukryte: {n}",
+  "paneHead.zoomed.waiting": "czeka: {n}",
+  "paneHead.zoomed.why":
+    "Ten panel wypełnia swoją kartę. {n, plural, one {Drugi panel jest} few {Pozostałe # panele są} many {Pozostałych # paneli jest} other {Pozostałego # panelu jest}} ukryte i nadal działa; ponowne Powiększ panel je pokaże.",
+  "paneHead.rename": "Kliknij dwukrotnie, aby zmienić nazwę panelu.",
+  "paneHead.runsIn.python": "py {name}",
+  "paneHead.runsIn.python.why":
+    "Środowisko Pythona, które shell tego panelu zgłosił przy ostatnim znaku zachęty.",
+  "paneHead.runsIn.node": "node {name}",
+  "paneHead.runsIn.node.why":
+    "Wersja w folderze node'a, który uruchomiłby shell tego panelu. Tervin go nie uruchomił.",
+  "paneHead.runsIn.kube": "k8s {name}",
+  "paneHead.runsIn.kube.why":
+    "Bieżący kontekst z pliku, który shell tego panelu daje kubectl, odczytany przy ostatnim znaku zachęty w dowolnym panelu. Zmiana zrobiona poza Tervinem pokaże się przy następnym, a --context w poleceniu ją nadpisuje.",
+  "paneHead.runsIn.none":
+    "Shell panelu z fokusem nie zgłosił środowiska Pythona, wersji Node, którą Tervin potrafi odczytać, ani kontekstu Kubernetes.",
+  "paneHead.branchOutside":
+    "Nie rysuje się brancha: ten katalog jest poza otwartym projektem, a Tervin czyta git tylko w nim.",
+  "glyph.running": "Działa",
+  "glyph.waitingApproval": "Czeka na zatwierdzenie",
+  "glyph.waitingAnswer": "Czeka na odpowiedź",
+  "glyph.observed": "Zaobserwowane",
+  "glyph.queued": "W kolejce",
+  "glyph.merging": "Mergowanie",
+  "glyph.finished": "Zakończone",
+  "glyph.failed": "Nieudane",
+  "glyph.stopped": "Zatrzymane",
+  "glyph.exit": "kod wyjścia {code}",
+  "glyph.done": "Gotowe",
+  "glyph.cancelled": "Anulowane",
+  "glyph.notReviewed": "Bez review",
+  "glyph.accepted": "Przyjęte",
+  "glyph.found": "Znalezione",
+  "glyph.notFound": "Nie znaleziono",
+  "glyph.couldNotCheck": "Nie udało się sprawdzić",
+  "card.feed": "Zakończone polecenia",
+  "card.copy": "Kopiuj wyjście",
+  "card.checkpoint.title":
+    "Checkpoint {sha}, zrobiony tuż po zakończeniu tego polecenia: ta kopia repo, jaka wtedy była. Otwiera go w Review, gdzie można go przywrócić.",
 };
 
 export const READ: LanguageFile["READ"] = {};
