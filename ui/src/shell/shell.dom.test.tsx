@@ -466,12 +466,7 @@ describe("what the shell mounts once", () => {
 
 describe("the readouts the sidebar draws", () => {
   it("are_off_for_a_workspace_that_has_never_been_asked", () => {
-    expect(DEFAULT_APPEARANCE.readouts).toEqual({
-      tokens: false,
-      cost: false,
-      load: false,
-      versions: false,
-    });
+    expect(Object.values(DEFAULT_APPEARANCE.readouts)).toEqual(Array(7).fill(false));
   });
 
   it("draws_token_use_only_while_its_switch_is_on_and_never_a_daemon_dot", () => {
@@ -485,7 +480,7 @@ describe("the readouts the sidebar draws", () => {
       useWorkspace.setState({
         appearance: {
           ...DEFAULT_APPEARANCE,
-          readouts: { tokens: true, cost: false, load: false, versions: false },
+          readouts: { ...DEFAULT_APPEARANCE.readouts, tokens: true },
         },
       }),
     );

@@ -1730,7 +1730,7 @@ describe("the pane header, which holds what the status bar under the well held",
   const HEADER = readFileSync(join(SRC, "design", "tervin", "PaneHeader.tsx"), "utf8");
 
   it("elides_the_directory_and_the_branch_and_keeps_its_two_controls_whole", () => {
-    for (const id of ["pane-head-where", "pane-head-branch"]) {
+    for (const id of ["pane-head-where", "pane-head-branch", "pane-head-${kind}"]) {
       const tag = openingTag(HEADER, id);
       expect(tag, `${id} gives way`).toMatch(/min-w-0/);
       expect(tag, `${id} has nothing to read the whole value from`).toMatch(/title=/);

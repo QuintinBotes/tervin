@@ -130,6 +130,37 @@ __tervin_report_git() {
   [[ -n "$branch" ]] && __tervin_mark "7373;branch=$(__tervin_b64 "$branch")" 77
 }
 
+# Say what this shell's programs run in (#1010): the Python environment, the `node` a line would
+# start, and the files `kubectl` would read. Only names and paths, for a label: Tervin looks at the
+# files, off the prompt. It starts no process and no subshell, because it runs at every prompt.
+__tervin_report_env() {
+  emulate -L zsh
+  local __tervin_rest="${PATH:-}:" __tervin_dir __tervin_node="" __tervin_kube="" __tervin_all="7373" __tervin_pair
+  # A function or an alias of yours comes before any file, and nothing here can say what it starts.
+  if (( ${+functions[node]} || ${+aliases[node]} )); then __tervin_rest=""; fi
+  while [[ -n "$__tervin_rest" ]]; do
+    __tervin_dir="${__tervin_rest%%:*}"
+    __tervin_rest="${__tervin_rest#*:}"
+    # An empty entry is the current directory. Tervin passes over a path that is not absolute.
+    : "${__tervin_dir:=.}"
+    if [[ -f "$__tervin_dir/node" && -x "$__tervin_dir/node" ]]; then
+      __tervin_node="$__tervin_dir/node"
+      break
+    fi
+  done
+  # Not one you set without `export`, which `kubectl` is not given.
+  if [[ "${(t)KUBECONFIG}" == *export* ]]; then __tervin_kube="$KUBECONFIG"; fi
+  : "${__tervin_kube:=${HOME:+$HOME/.kube/config}}"
+  for __tervin_pair in "venv=${VIRTUAL_ENV:-}" "conda=${CONDA_DEFAULT_ENV:-}" "node=$__tervin_node" "kube=$__tervin_kube"; do
+    # Left out rather than cut: the encoder below is slow on a long value, and half a path is
+    # another path.
+    __tervin_encoded=""
+    if [[ ${#__tervin_pair} -le 1024 ]]; then __tervin_url_encode "${__tervin_pair#*=}"; fi
+    __tervin_all="$__tervin_all;${__tervin_pair%%=*}=$__tervin_encoded"
+  done
+  __tervin_mark "$__tervin_all" 77
+}
+
 # Empty the line whatever keymap or cursor it is in, and say so, for Tervin to put the one line
 # that was decided on there (#936). Not in a continuation, whose first half is out of reach.
 __tervin_clear() {
@@ -276,6 +307,7 @@ __tervin_precmd() {
   __tervin_give_back_finish || :
   __tervin_report_cwd
   __tervin_report_git
+  __tervin_report_env
   __tervin_report_clear
   __tervin_mark "133;A" 65
   # Put the end-of-prompt marker back if the prompt no longer has one.

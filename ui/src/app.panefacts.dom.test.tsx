@@ -354,7 +354,7 @@ describe("the readouts in the pane header", () => {
     useWorkspace.setState({
       appearance: {
         ...DEFAULT_APPEARANCE,
-        readouts: { tokens: false, cost: false, load: true, versions: true },
+        readouts: { ...DEFAULT_APPEARANCE.readouts, load: true, versions: true },
       },
     });
     await openWorkspace();
@@ -369,7 +369,7 @@ describe("the readouts in the pane header", () => {
   it("hides_the_readouts_by_default_and_asks_the_host_for_neither_of_the_two_it_polls", async () => {
     // Not mounted rather than mounted and invisible: a hidden gauge that went on reading
     // the machine every few seconds would be the cost of the field without the field.
-    expect(Object.values(DEFAULT_APPEARANCE.readouts)).toEqual([false, false, false, false]);
+    expect(Object.values(DEFAULT_APPEARANCE.readouts)).toEqual(Array(7).fill(false));
     await openWorkspace();
 
     expect(document.querySelector('[data-testid="readouts"]')).toBeNull();

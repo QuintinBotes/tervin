@@ -558,7 +558,7 @@ describe("the shell, at the narrowest window", () => {
     // about truncation is a claim about that one.
     await act(async () => {
       useWorkspace.getState().setAppearance({
-        readouts: { tokens: true, cost: true, load: true, versions: true },
+        readouts: { tokens: true, cost: true, load: true, versions: true, python: true, node: true, kube: true },
       });
     });
 

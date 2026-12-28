@@ -87,7 +87,10 @@ export function Welcome() {
             </li>
             <li>Touch ID in front of High and Critical approvals</li>
             <li>Banners raised by a program in a pane (Settings › Notifications)</li>
-            <li>Token use, cost, machine load and tool versions (Settings › Readouts)</li>
+            <li>
+              Token use, cost, machine load, tool versions, and each pane's Python environment, Node
+              version and Kubernetes context (Settings › Readouts)
+            </li>
           </ul>
           <p>Nothing leaves this machine that you did not attach.</p>
         </section>

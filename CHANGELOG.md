@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### What a pane runs in
+
+- Settings, Readouts: each pane can show its Python environment, its Node version and its Kubernetes context beside its folder and
+  branch. Each has its own switch, and all three are off until you turn them on.
+- Tervin runs no program for them. A Node version is shown where the folder names one, as with nvm, fnm, mise and
+  Homebrew, and not for a volta or asdf shim or the installer's `/usr/local/bin/node`.
+- "What this pane runs in" in the command palette says all three once.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,

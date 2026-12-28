@@ -235,6 +235,7 @@ import { FarShellPanel } from "../terminal/FarShellPanel";
 import { PicturePanel, placePicture, type HeldPicture } from "../terminal/PicturePanel";
 import { handOver } from "../lib/attach";
 import { clipboardImage } from "../lib/images";
+import { useRunsIn } from "../terminal/runsin";
 import { farShellReason, isFarBlock, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
@@ -7699,6 +7700,7 @@ function PaneHead({
   const unplaced = useWorkspace((s) => s.panes[paneId]?.unplacedBlocksReason ?? null);
   const backendId = useWorkspace((s) => s.panes[paneId]?.backendId);
   const far = useFarShell(backendId);
+  const runsIn = useRunsIn(exited ? null : backendId);
   const [settingUp, setSettingUp] = useState(false);
   // The offer goes with the shell it was made for, and does not come back with the next one.
   useEffect(() => {
@@ -7926,6 +7928,7 @@ function PaneHead({
       where={where}
       whereTitle={whereTitle}
       branch={branch}
+      runsIn={runsIn}
       // Only a request Tervin is holding: an observed one has not paused the agent, and a
       // badge saying it waits would present an observation as a gate.
       waiting={approvalsForThread(pending, threadId).some((r) => r.interceptable)}

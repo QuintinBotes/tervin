@@ -41,7 +41,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use shell_integration::{prepare_injection, InjectionMode, Shell};
-use terminal_core::{PtyConfig, PtyEvent, PtySession, ShellSignal};
+use terminal_core::{PtyConfig, PtyEvent, PtySession, RunsIn, ShellSignal};
 use tervin_core::PaneId;
 
 /// How long to wait for a shell to start, draw a prompt, and run one command.
@@ -2499,6 +2499,122 @@ fn a_bash_command_kept_out_of_history_is_not_recorded_as_the_one_before_it() {
     }
 }
 
+/// What the shell last said its programs run in.
+fn runs_in(signals: &[ShellSignal]) -> RunsIn {
+    signals
+        .iter()
+        .rev()
+        .find_map(|s| match s {
+            ShellSignal::Meta { meta } => meta.runs_in.clone(),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("nothing was said of it: {signals:?}"))
+}
+
+#[test]
+fn a_shell_says_which_python_node_and_kubeconfig_it_has_and_when_they_change() {
+    for probe in posix_and_fish_probes() {
+        let work = Scratch::new("runs-in");
+        let at = |name: &str| work.0.join(name).display().to_string();
+        std::fs::create_dir_all(work.0.join("my env/bin")).unwrap();
+        std::fs::create_dir_all(work.0.join("node/v22.3.0/bin")).unwrap();
+        // One that would say so if anything ran it.
+        let node = work.0.join("node/v22.3.0/bin/node");
+        std::fs::write(&node, format!("#!/bin/sh\ntouch '{}'\n", at("ran"))).unwrap();
+        std::fs::set_permissions(
+            &node,
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
+        )
+        .unwrap();
+        let which = probe.program.display().to_string();
+        let fish = probe.shell == Shell::Fish;
+        let set = |name: &str, value: &str| match fish {
+            true => format!("set -gx {name} {}", escaped(probe.shell, value)),
+            false => format!("export {name}={}", escaped(probe.shell, value)),
+        };
+        let unset = |name: &str| format!("{} {name}", if fish { "set -e" } else { "unset" });
+        let mut live = Live::open(&probe);
+
+        live.run(&unset("KUBECONFIG"));
+        live.run(&unset("CONDA_DEFAULT_ENV"));
+        let plain = runs_in(live.run(&unset("VIRTUAL_ENV")));
+        assert_eq!((&*plain.venv, &*plain.conda), ("", ""), "{which}");
+        assert!(plain.kube.ends_with("/.kube/config"), "{which}: {plain:?}");
+
+        live.run(&set("CONDA_DEFAULT_ENV", "base"));
+        let entered = runs_in(live.run(&set("VIRTUAL_ENV", &at("my env"))));
+        assert_eq!(
+            (&*entered.venv, &*entered.conda),
+            (&*at("my env"), "base"),
+            "{which}"
+        );
+        assert_eq!(runs_in(live.run(&unset("VIRTUAL_ENV"))).venv, "", "{which}");
+
+        let two = format!("{}:{}", at("a;b"), at("c"));
+        assert_eq!(
+            runs_in(live.run(&set("KUBECONFIG", &two))).kube,
+            two,
+            "{which}"
+        );
+        // Half a list of files is another list, so a very long one is not said at all.
+        let long = format!("/{}", "x".repeat(1100));
+        assert_eq!(
+            runs_in(live.run(&set("KUBECONFIG", &long))).kube,
+            "",
+            "{which}"
+        );
+
+        let first = match fish {
+            true => format!("set -gx PATH {} $PATH", at("node/v22.3.0/bin")),
+            false => format!("export PATH='{}':\"$PATH\"", at("node/v22.3.0/bin")),
+        };
+        assert_eq!(
+            runs_in(live.run(&first)).node,
+            node.display().to_string(),
+            "{which}"
+        );
+        // A function comes before the file, as nvm's lazy loaders define one.
+        let shadowed = match fish {
+            true => "function node; true; end",
+            false => "node() { true; }",
+        };
+        assert_eq!(runs_in(live.run(shadowed)).node, "", "{which}");
+        assert!(
+            !work.0.join("ran").exists(),
+            "{which} ran the node it found"
+        );
+
+        // A name that tries to end the sequence and write a prompt mark is still only a name.
+        let forging = "/x\x07\x1b]133;D;0\x07;node=/forged";
+        let after = live.run(&set("VIRTUAL_ENV", forging)).to_vec();
+        assert_eq!(runs_in(&after).venv, forging, "{which}");
+        assert_eq!(recorded(&after).0, vec![Some(0)], "{which}: {after:?}");
+    }
+}
+
+#[test]
+fn a_kubeconfig_that_was_not_exported_is_not_said_to_be_kubectls() {
+    for probe in posix_and_fish_probes() {
+        let mut live = Live::open(&probe);
+        let line = match probe.shell {
+            Shell::Fish => "set -e KUBECONFIG; set -g KUBECONFIG /not/exported",
+            _ => "unset KUBECONFIG; KUBECONFIG=/not/exported; echo v${BASH_VERSINFO:-9}",
+        };
+        let said = runs_in(live.run(line)).kube;
+        // bash before 5 can only be asked from a subshell, which is a process at every prompt.
+        let old = String::from_utf8_lossy(&live.raw).contains("\nv3")
+            || String::from_utf8_lossy(&live.raw).contains("\nv4");
+        if probe.shell == Shell::Bash && old {
+            continue;
+        }
+        assert!(
+            said.ends_with("/.kube/config"),
+            "{}: {said}",
+            probe.program.display()
+        );
+    }
+}
+
 #[test]
 fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
     // The review of #161: under `set -u`, with `readonly r`, or in a bash whose functions
@@ -2531,7 +2647,9 @@ fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
                             ShellSignal::Meta { .. },
                             ShellSignal::CommandExecuted,
                             ShellSignal::CommandFinished { exit_code: Some(1) },
-                            // Whether the line can be emptied (#936).
+                            // What the shell runs in (#1010), and whether the line can be
+                            // emptied (#936).
+                            ShellSignal::Meta { .. },
                             ShellSignal::Meta { .. },
                             ShellSignal::PromptStart,
                             ShellSignal::PromptEnd,

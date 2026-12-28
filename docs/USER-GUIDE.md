@@ -106,6 +106,8 @@ one before it.
 - Touch ID in front of High and Critical approvals
 - Banners raised by a program in a pane (Settings › Notifications)
 - Token use, cost, machine load and tool versions (Settings › Readouts)
+- What each pane runs in, beside its folder and branch: Python environment, Node version and
+  Kubernetes context, each by a switch of its own (Settings › Readouts)
 - A daily check for a newer Tervin, which asks GitHub (Settings › Advanced › About)
 
 Nothing leaves this machine that you did not attach: no scrollback, no files, no environment.

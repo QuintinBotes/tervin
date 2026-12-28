@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use terminal_core::{
-    AgentActivity, CommandMeta, PendingMarker, PositionedSignal, PrivateMode, PtyChunk, ShellSignal,
+    AgentActivity, CommandMeta, PendingMarker, PositionedSignal, PrivateMode, PtyChunk, RunsIn,
+    ShellSignal,
 };
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId};
 
@@ -56,6 +57,10 @@ pub enum BlockEvent {
         pane_id: PaneId,
         cwd: String,
         host: Option<String>,
+    },
+    /// The answer of [`BlockBuilder::runs_in`] was given again, or came or went (#1010).
+    RunsIn {
+        pane_id: PaneId,
     },
     /// A program asked to write the system clipboard via OSC 52.
     ///
@@ -401,6 +406,8 @@ pub struct BlockBuilder {
     expand: Option<ExpandAliases>,
     /// Whether an unsigned prompt has started since this pane's shell last marked its own.
     unsigned_prompt: bool,
+    /// See [`BlockBuilder::runs_in`].
+    runs_in: Option<RunsIn>,
     /// See [`BlockBuilder::line_clearing`].
     clear_key: Option<String>,
     /// See [`BlockBuilder::line_taken`].
@@ -520,6 +527,7 @@ impl BlockBuilder {
             withheld: false,
             expand: None,
             unsigned_prompt: false,
+            runs_in: None,
             clear_key: None,
             taken: None,
             cleared: 0,
@@ -763,6 +771,20 @@ impl BlockBuilder {
         self.shell.as_deref()
     }
 
+    /// What this pane's own shell said its programs run in, at its last prompt (#1010).
+    ///
+    /// `None` while another shell or another machine has the prompt: the answer is this shell's
+    /// and says nothing of that one, which reports none.
+    pub fn runs_in(&self) -> Option<&RunsIn> {
+        let its_own = matches!(
+            self.integration,
+            PaneIntegration::Reporting { .. } | PaneIntegration::Partial { .. }
+        );
+        self.runs_in
+            .as_ref()
+            .filter(|_| its_own && self.host() == LOCAL_HOST)
+    }
+
     /// Which key empties this shell's line, as its hook said at the last prompt, and how many
     /// times the shell has answered at this prompt that one did (#936).
     pub fn line_clearing(&self) -> (Option<&str>, u64) {
@@ -879,7 +901,15 @@ impl BlockBuilder {
                 self.leave_far(&mut events);
                 far_from = cursor;
             }
+            let had = self.runs_in().is_some();
             self.handle_signal(&sig.signal, &mut events);
+            // Every time it is said, though the words are the same: the file it names can have changed.
+            let said = matches!(&sig.signal, ShellSignal::Meta { meta } if meta.runs_in.is_some());
+            if said || had != self.runs_in().is_some() {
+                events.push(BlockEvent::RunsIn {
+                    pane_id: self.pane_id.clone(),
+                });
+            }
         }
 
         // Split the tail on whether it ends mid-sequence.
@@ -1224,6 +1254,9 @@ impl BlockBuilder {
                     Some(answer) if answer.contains('.') => self.taken = Some(answer.to_string()),
                     Some(key) => self.clear_key = Some(key.to_string()),
                     None => {}
+                }
+                if let Some(runs_in) = &meta.runs_in {
+                    self.runs_in = Some(runs_in.clone());
                 }
                 if let Some(shell) = &meta.shell {
                     self.shell = Some(shell.clone());
@@ -3012,6 +3045,44 @@ mod tests {
         ));
         assert!(events.iter().any(|e| matches!(e, BlockEvent::Finished(_))));
         assert_eq!(integration(&events), vec![PaneIntegration::SecretPrinted]);
+    }
+
+    #[test]
+    fn what_a_pane_runs_in_is_this_shells_and_goes_while_another_has_the_prompt() {
+        let told = |events: &[BlockEvent]| {
+            events
+                .iter()
+                .filter(|e| matches!(e, BlockEvent::RunsIn { .. }))
+                .count()
+        };
+        let venv = |b: &BlockBuilder| b.runs_in().map(|r| r.venv.clone());
+        let prompt =
+            b"\x1b]7373;venv=/w/.venv;conda=;node=;kube=\x07\x1b]133;A\x07$ \x1b]133;B\x07";
+        // A container and a second shell are on this machine and are still not this shell; the last
+        // is a line that only may go to another one.
+        for away in [
+            "ssh build-server",
+            "docker exec -it api sh",
+            "bash",
+            "cd /srv && ssh prod",
+        ] {
+            let (mut b, pane) = builder();
+            assert_eq!(b.runs_in(), None, "nothing was said yet");
+            assert_eq!(told(&b.consume(&chunk(&pane, prompt))), 1);
+            assert_eq!(venv(&b).as_deref(), Some("/w/.venv"));
+
+            // It stays for as long as an ordinary command runs.
+            b.consume(&chunk(&pane, submitted("make").as_bytes()));
+            assert!(venv(&b).is_some());
+            b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+            b.consume(&chunk(&pane, prompt));
+
+            let left = b.consume(&chunk(&pane, submitted(away).as_bytes()));
+            assert_eq!((venv(&b), told(&left)), (None, 1), "{away}");
+            b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+            b.consume(&chunk(&pane, prompt));
+            assert_eq!(venv(&b).as_deref(), Some("/w/.venv"), "{away}");
+        }
     }
 
     #[test]

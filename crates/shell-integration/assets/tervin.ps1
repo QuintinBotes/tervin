@@ -101,6 +101,26 @@ function global:__Tervin-ReportCwd() {
     __Tervin-Mark "7;file://$h$p" 55
 }
 
+# Say what this shell's programs run in (#1010): the Python environment, the `node` a line would
+# start, and the files `kubectl` would read. Only names and paths, for a label: Tervin looks at the
+# files, off the prompt. It starts no process.
+function global:__Tervin-ReportEnv() {
+    # Nothing behind a function or an alias of yours, which comes before any file. Asked for a
+    # program only, because a wider question loads modules to look for the name in.
+    $node = ''
+    if (-not (Test-Path Function:node) -and -not (Test-Path Alias:node)) {
+        $node = (Get-Command node -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue).Source
+    }
+    $kube = if ($env:KUBECONFIG) { $env:KUBECONFIG } else { "$HOME/.kube/config" }
+    $all = '7373'
+    foreach ($pair in @(@('venv', $env:VIRTUAL_ENV), @('conda', $env:CONDA_DEFAULT_ENV), @('node', $node), @('kube', $kube))) {
+        # Left out rather than cut: half a path is another path.
+        $value = if ("$($pair[1])".Length -le 1024) { __Tervin-UrlEncode "$($pair[1])" } else { '' }
+        $all += ";$($pair[0])=$value"
+    }
+    __Tervin-Mark $all 77
+}
+
 if (-not (Get-Command __Tervin-OriginalPrompt -ErrorAction SilentlyContinue)) {
     # Preserve whatever prompt the user already had.
     $existing = (Get-Command prompt -ErrorAction SilentlyContinue).ScriptBlock
@@ -123,6 +143,7 @@ if (-not (Get-Command __Tervin-OriginalPrompt -ErrorAction SilentlyContinue)) {
         }
 
         __Tervin-ReportCwd
+        __Tervin-ReportEnv
         __Tervin-Mark "133;A" 65
         $rendered = __Tervin-OriginalPrompt
         __Tervin-Mark "133;B" 66

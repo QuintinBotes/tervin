@@ -1750,6 +1750,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 });
             }
 
+            BlockEvent::RunsIn { pane_id } => {
+                // Only that it was said. The window asks for the answer if it draws one.
+                let _ = app.emit("pane://runs-in", serde_json::json!({ "paneId": pane_id }));
+            }
             BlockEvent::TitleChanged { pane_id, title } => {
                 // Shaped like `pane://cwd` and for the same reason: the pane component
                 // is the only place that knows both this id — the one `pty_spawn` made
