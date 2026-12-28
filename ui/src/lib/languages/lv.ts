@@ -8217,6 +8217,321 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.readingPendingVerdicts": "Nolasa gaidošos spriedumus",
   "verdict.chooseTheTaskThisVerdict": "Izvēlieties Task, par ko ir šis spriedums",
   "verdict.pickALaneFirst": "Vispirms izvēlieties joslu",
+  "verdict.thePickedLanesBranchCould": "Izvēlētās joslas zaru nevarēja nolasīt",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Saskaņojiet nepabeigto palaišanu pirms „Apstiprināt un sapludināt”",
+  "verdict.writeANoteBeforeSend": "Uzrakstiet piezīmi pirms „Atgriezt” vai „Noraidīt”",
+  "verdict.writeTheReasonForApproving": "Piezīmē uzrakstiet, kāpēc apstiprināt pretēji Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: Apstiprināts pie {head}. Nekas netiek sapludināts.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Apstiprināts. GitHub to jau bija sapludinājis; worktree un zars tiek paturēti.",
+  "verdict.approvedAndSquashMergedThe":
+    "Apstiprināts un sapludināts ar squash; worktree un zars tika izdzēsti.",
+  "verdict.approvedNoWorktreeToDelete": "Apstiprināts. Nebija dzēšama worktree, un merge netika veikts.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Noraidīts un atcelts; worktree tiek paturēts, līdz tiek arhivēts.",
+  "verdict.sentBackToInProgress": "Atgriezts uz „Notiek” ar piezīmi kā nākamo uzvedni.",
+  "verdict.sentBackToReadyFor":
+    "Atgriezts uz „Gatavs aģentam” ar pievienotu piezīmi. Šajā logā nav Thread, kam uzdot uzvedni.",
+  "verdict.itsCardSaysWhatBecame": "Tā kartīte pasaka, kas notika ar pārējām joslām.",
+  "verdict.pickTheLaneThisVerdict":
+    "Izvēlieties joslu, par kuru ir šis spriedums. Tās darbs kļūst par Task darbu, un izvēli izdara vienreiz.",
+  "verdict.rejectNeedsNoPickIt":
+    "„Noraidīt” izvēli neprasa: tas aptur katru joslu un patur to worktree, līdz Task tiek arhivēts.",
+  "verdict.anyVerdictStopsTheOther":
+    "Jebkurš spriedums aptur pārējās joslas. Pēc „Apstiprināt” to worktree tiek noņemti, kur nekas nav nekomitēts, un to zari tiek paturēti. Git ignorētie faili pazūd kopā ar worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Saskaņojiet nepabeigto palaišanu pirms „Apstiprināt un sapludināt”; trūkst tās zara vai worktree ieraksta.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. „Noraidīt” to patur, līdz arhivēts; „Apstiprināt un sapludināt” pēc sekmīga merge to un tā zaru izdzēš.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Nav dzēšama worktree. „Apstiprināt” pieraksta spriedumu, neveicot merge.",
+  "verdict.or": "{approveLabel} vai",
+  "verdict.aRunningThreadWasObserved":
+    "Pēdējā atsvaidzinājumā šajā logā tika novērots darbojošs Thread. „Atgriezt” pirms šīs piezīmes nosūtīšanas pārbauda vēlreiz; {github}„Noraidīt” prasa tam apstāties.",
+  "verdict.noThreadToPromptWas":
+    "Pēdējā atsvaidzinājumā šajā logā netika novērots Thread, kam uzdot uzvedni. „Atgriezt” pārbauda vēlreiz un pievieno piezīmi „Gatavs aģentam”, ja neviens nedarbojas.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Thread dzīvīgums aptver tikai šo logu; Thread zem dēmona, ko šis logs nekad nesāka, šeit netiek novērots.",
+  "verdict.squashIntoAsReviewLast": "Squash uz {landsOn}, kā Review to pēdējoreiz nolasīja",
+  "verdict.squashIntoTheProjectsBranch": "Squash uz projekta zaru, ko šeit nosauc, kad nolasīta Task izmaiņa",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Katram projektam atsevišķi squash, merge vai rebase iestatījumi vēl nav uzbūvēti.",
+  "verdict.theCommitMessageUsesThe":
+    "Komita ziņojumā ir Task atslēga, virsraksts un pieejamā atsauce uz autoru; rediģēšana šeit vēl nav uzbūvēta.",
+  "verdict.theLanesConvergedEveryOne":
+    "Joslas saplūda: katra, kas darbojās, komitēja vienu un to pašu saturu",
+  "verdict.taskAwaitingVerdict": "Task gaida spriedumu",
+  "verdict.chooseATask": "Izvēlieties Task",
+  "verdict.tasksInReview": "Task posmā Review",
+  "verdict.noGateWasRecordedFor": "Šim Task vārti netika pierakstīti",
+  "verdict.sendBack": "Atgriezt",
+  "verdict.reject": "Noraidīt",
+  "runs.theRunsCouldNotBe": "Run nevarēja nolasīt",
+  "runs.readRunsAgain": "Nolasīt run vēlreiz",
+  "runs.noRunsMatchThisPage": "Šai lapai neatbilst neviens run",
+  "runs.showNewestRuns": "Rādīt jaunākos run",
+  "runs.newTabInTheCommand": "Jauna cilne komandu paletē",
+  "runs.opensAShellItsFinished": "atver čaulu; tās pabeigtās komandas parādās šeit.",
+  "runs.theTraceCouldNotBe": "Trasi nevarēja nolasīt",
+  "runs.readTraceAgain": "Nolasīt trasi vēlreiz",
+  "runCheckpoints.passed": "{passed} izdevās",
+  "runCheckpoints.failed": "{failed} neizdevās",
+  "runCheckpoints.theSameFilesAsThe": "Tie paši faili kā izrakstītajā komitā",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Nav mainījies kopš iepriekšējā kontrolpunkta",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} kopš iepriekšējā kontrolpunkta",
+  "runCheckpoints.checkpointsOnRun": "Kontrolpunkti priekš run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Nolasa kontrolpunktus.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Vēl nav kontrolpunktu. Vienu paņem pēc katras komandas, kas pabeidzas šī Thread repozitorija kopijā.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin netur šī Thread komandu kontrolpunktu. Tos paņem tikai aģentam ar savu repozitorija kopiju, un tie pazūd, kad šo kopiju noņem.",
+  "runs.you": "Jūs",
+  "runs.sidecarTervinStarted": "{name} (sidecar, ko sāka Tervin)",
+  "runs.extensionsProgram": "{id} (paplašinājuma programma)",
+  "runs.notKnown": "nav zināms",
+  "runs.anActorThisBuildCannot": "darītājs, ko šis būvējums nevar nolasīt",
+  "runs.notObserved": "nav novērots",
+  "runs.rowsCheckedEverySealAgreed": "Pārbaudītas {checked} rindas; visi zīmogi sakrita.",
+  "runs.firstBrokenSealRowRun":
+    "Pirmais bojātais zīmogs: rinda {atSeq}, Run {runId}; pārbaudītas {checked} rindas. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Nevar nolasīt rindu {atSeq}, Run {runId}; pārbaudītas {checked} rindas. {detail}",
+  "runs.theEndDoesNotMatch": "Beigas nesakrīt: {detail}; pārbaudītas {checked} rindas.",
+  "runs.sealCannotDecideAtRow":
+    "Zīmogs nevar izlemt pie rindas {atSeq}, Run {runId}; pārbaudītas {checked} rindas. {detail}",
+  "runs.theTraceCouldNotBe2": "Trasi nevarēja nokopēt: {reason}",
+  "runs.theChainCouldNotBe": "Ķēdi nevarēja pārbaudīt: {reason}",
+  "runs.runsRecordWhatHappenedThread": "Run pieraksta, kas notika; Thread notikumi rāda, kas tika novērots.",
+  "runs.thisPageReachedItsLimit": "; šī lapa sasniedza ierobežojumu, tāpēc var būt palicis vairāk",
+  "runs.rowsReadNewestFirst": "Nolasītas {n} rindas, jaunākās pirmās{runs}.",
+  "runs.traceCopiedAsMarkdown": "Trase nokopēta kā Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Starpliktuve atteica trasi.",
+  "runs.copiedAsAnUnsignedIn":
+    "Nokopēts kā neparakstīts in-toto apgalvojums. Tas nav paraksts: ikviens, kas var pārrakstīt visu failu, var ar to pārrakstīt ķēdi.",
+  "runs.theClipboardRefusedTheStatement": "Starpliktuve atteica apgalvojumu.",
+  "settings.typeACommandLineTo": "Vispirms ierakstiet komandrindu, ko pārbaudīt.",
+  "about.theAgentNativeTerminalWorkspace": "Aģentiem pielāgota termināļa darbvide.",
+  "about.version": "Versija {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Darbvides datubāze, Block, notikumi un audita žurnāls glabājas lokāli.",
+  "about.noTelemetryNoCloudSync": "Bez telemetrijas. Bez mākoņa sinhronizācijas. Bez konta.",
+  "about.tervinItselfReachesTheNetwork":
+    "Pats Tervin sasniedz tīklu tikai vietās, kas uzskaitītas SECURITY.md, katrā ar to, ko tā nes. Jūsu palaists aģents ir atsevišķa programma un savienojas ar savu pakalpojumu sniedzēju. Katram iespējotam HTTP MCP serverim Tervin dod saderīgam ACP aģentam URL un galvenes, arī jebkuru bearer tokenu. Aģents savienojas ar serveri.",
+  "agents.tervinDidNotFindThe": "Tervin neatrada {displayName}. Zemāk piezīme pasaka, kā to instalēt.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin atrada {displayName} gatavu sākšanai. Atklāšana neizpilda gājienu, tāpēc tas nav pierādījums, ka tas darbojas.",
+  "agents.tervinFoundAndItIs": "Tervin atrada {displayName}, un tas nav gatavs. Zemāk piezīme pasaka, kāpēc.",
+  "agents.duplicateId": "id dublikāts: {shadowedProfileNote}",
+  "agents.sharedAccount": "kopīgs konts",
+  "agents.aVariableShownAs": "Mainīgais, rādīts kā",
+  "agents.isReadFromTheEnvironment":
+    "tiek nolasīts no vides, kurā Tervin tika palaists; Tervin neglabā tā vērtību. Ja tas tur nav iestatīts, Thread nesākas un pasaka, kura trūkst.",
+  "agents.profilesLiveIn": "Profili atrodas",
+  "agents.theTervinConfigDirectory": "Tervin konfigurācijas direktorijā",
+  "agents.andAnEditThatDoes":
+    ", un par labojumu, ko nevar parsēt, ziņo, atstājot lietošanā ielādētos profilus.",
+  "agents.mcpServersForAcpAgents": "MCP serveri ACP aģentiem atrodas",
+  "agents.readByEachSessionAs": ", ko katra sesija nolasa sākoties.",
+  "agents.addProfile": "Pievienot profilu",
+  "agents.lookingForInstalledAgents": "Meklē instalētos aģentus…",
+  "agents.tervinGates": "Tervin vārti",
+  "agents.observed2": "Novērots",
+  "agents.theListsBelowAreThings":
+    "Zemāk esošie saraksti ir lietas, kas notikušas, un izpildlaiks bez abām nav parādīts kā nulle, bet nemaz.",
+  "agents.supportedWhereARuntimeSupports":
+    "Atbalstīts, kur izpildlaiks to atbalsta, un nekur nav prasīts: paša Tervin atļauju vārti, plāns un rīku notikumi neiet pa MCP.",
+  "agents.channelRelay": "Kanāla pārsūtīšana {level}: {channelRelay}",
+  "agents.servers": "{n} serveri",
+  "agents.n1ToolInTheSession": "1 rīks sesijā",
+  "agents.toolsInTheSession": "{tools} rīki sesijā",
+  "agents.mcpServersForAcpAgents2": "MCP serveri ACP aģentiem ir konfigurēti",
+  "agents.whichEachSessionReadsAs":
+    ", ko katra sesija nolasa sākoties; serveris parādās augšā, kad sesija par to ziņojusi.",
+  "agents.notSupported": "nav atbalstīts",
+  "agents.askingTheHostWhetherThe": "Jautā resursdatoram, vai MCP serveris ir ieslēgts…",
+  "agents.add": "Pievienot",
+  "agents.asAnMcpServerIn":
+    "kā MCP serveri jūsu aģenta konfigurācijā. Nekas neklausās, līdz aģents to sāk: ne ligzdas, ne porta, tikai šī procesa stdin un stdout.",
+  "agents.askingTheHostWhetherProject": "Jautā resursdatoram, vai projekta piezīmes tiek pasniegtas…",
+  "agents.askingTheHostWhetherPassages": "Jautā resursdatoram, vai projekta failu fragmenti tiek pasniegti…",
+  "agents.askingTheHostWhetherExternal": "Jautā resursdatoram, vai ārējā vadība ir ieslēgta…",
+  "agents.noSocketIsBoundSo":
+    "Nav piesaistīta neviena ligzda, tāpēc tervin ctl nav ar ko savienoties. Abi AppleScript darbības vārdi joprojām atbild programmām, ko pieļauj zemāk esošā izvēle. Izslēdziet šo, lai tās aizvērtu, vai izslēdziet un ieslēdziet atkal, lai atkārtoti mēģinātu ligzdu.",
+  "agents.messages": "{n} ziņojumi",
+  "agents.mostRecent": "Jaunākais, {row}",
+  "agents.hideMessage": "Paslēpt ziņojumu",
+  "agents.showMessage": "Rādīt ziņojumu",
+  "agents.noMessageBodyWasKept": "Ziņojuma saturs netika paturēts",
+  "agents.partsOfThisMessageWere":
+    "Daļas no šī ziņojuma tika noņemtas, pirms to saglabāja. Tas, kas seko, nav viss, ko izpildlaiks nosūtīja.",
+  "agents.reading": "Nolasa…",
+  "agents.nothingIsStoredUnderThis":
+    "Zem šī notikuma rādītāja nekas nav saglabāts. Vai nu adapteris ar to nepaturēja saturu, vai glabāšanas termiņš to jau noņēmis.",
+  "agents.checking": "Pārbauda…",
+  "agents.add2": "Pievienot",
+  "agents.theEndpointIsBeingChecked": "Galapunktu pārbauda.",
+  "agents.aNameAndAnAddress": "Vajag nosaukumu un adresi.",
+  "agents.theNameAndAddressAre": "Nosaukums un adrese tiek ierakstīti agents.toml, ar",
+  "agents.addedIfYouLeaveIt":
+    "pievienotu, ja to izlaižat, tāpēc galapunkts pārdzīvo pārstartēšanu. Trešais lauks ir vides mainīgā nosaukums, nevis atslēga: tā vērtību nolasa no vides, kurā Tervin tika palaists, un nekad neraksta diskā. Ja tas nav iestatīts, rinda „Local” sadaļā Model providers to pasaka un nosauc.",
+  "agents.added": "Pievienots {displayName}{discovery}.",
+  "agents.adding": "Pievieno…",
+  "agents.theAgentIsBeingAdded": "Aģentu pievieno.",
+  "agents.aNameAndACommand": "Vajag nosaukumu un komandu.",
+  "appearance.block": "Bloks",
+  "appearance.underline": "Pasvītrojums",
+  "appearance.bar": "Josla",
+  "appearance.full16ColourTerminalPalettes":
+    "Nāk {n} pilnas 16 krāsu termināļa paletes, plus tās, ko uzrakstāt. Augstāk esošā tēma tās nemaina.",
+  "appearance.weakest1": "vājākā {ratio}:1",
+  "appearance.newPalette": "Jauna palete",
+  "appearance.edit": "Rediģēt {name}",
+  "appearance.toChangeAPaletteYou": "Lai mainītu savu uzrakstītu paleti, vispirms to piemērojiet.",
+  "appearance.startsFromTheAppliedPalette":
+    "Sākas no piemērotās paletes; importējiet paletes failu redaktorā.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Ja četri glifi pēc bultiņām parādās kā kastītes, izvēlētais fonts nav Nerd Font.",
+  "appearance.sizePx": "Izmērs · {fontSize}px",
+  "appearance.lineHeight": "Rindas augstums · {lineHeight}",
+  "appearance.dimInactivePanes": "Aptumšot neaktīvās rūtis · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Rūtis bez tastatūras izbalē uz termināļa fona pusi, apstājoties pie {round}%, lai zvana atzīme uz malas paliktu redzama.",
+  "appearance.scrollbackLines": "Ritināšanas vēsture · {scrollback} rindas",
+  "appearance.rowsEachPaneKeepsIn":
+    "Rindas, ko katra rūts tur atmiņā visu savu mūžu. „Meklēt” un „Meklēt visur” lasa visas.",
+  "appearance.measuredByGraphemeCluster": "Mērīts pēc grafēmu klasteriem",
+  "appearance.measuredOneCharacterAtA": "Mērīts pa vienai rakstzīmei",
+  "appearance.drawsAFlagASkin": "Zīmē karogu, ādas toni vai ZWJ ģimeni kā vienu divu šūnu rakstzīmi.",
+  "appearance.commandColours": "Komandu krāsas",
+  "appearance.colourTheCommandAsYou": "Krāsot komandu, kamēr to rakstāt",
+  "appearance.inZshAndBashUnless":
+    "zsh un bash, ja vien jūsu čaula jau nekrāso rindu. zsh neesošai programmai ir punktots pasvītrojums; kur Tervin nevar pateikt, nekas netiek zīmēts. Uz čaulu nekas netiek nosūtīts.",
+  "appearance.onForInterfaceText": "Ieslēgts saskarnes tekstam",
+  "appearance.off": "Izslēgts",
+  "appearance.onInTheTerminalGrid": "Ieslēgts termināļa režģī",
+  "appearance.offInTheTerminalGrid": "Izslēgts termināļa režģī",
+  "appearance.joinsAndTheLikeIn": "Savieno => != un tamlīdzīgus rūtīs, kur fonts tos zīmē kā vienu glifu.",
+  "appearance.reopeningTheLastSession": "Atver pēdējo sesiju",
+  "appearance.startingWithOneEmptyPane": "Sāk ar vienu tukšu rūti",
+  "appearance.inMemoryOnlyNeverOn":
+    "Tikai atmiņā, nekad diskā, ne vairāk kā {pASTEHISTORYCAP} ieraksti un iztukšota brīdī, kad to izslēdzat. Nav sistēmas starpliktuves vēsture: to Tervin nevar lasīt.",
+  "appearance.keepingTheLast": "Patur pēdējos {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Neko nepatur",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Kustība seko Sistēmas iestatījumi → Pieejamība → Displejs → Samazināt kustību. Programmas pašas animāciju terminālī tas neskar: Tervin nerediģē tās izvadi.",
+  "appearance.tabs": "Cilnes",
+  "appearance.newTerminal": "Jauns terminālis",
+  "appearance.newTab": "Jauna cilne",
+  "appearance.newPane": "Jauna rūts",
+  "appearance.newWindow": "Jauns logs",
+  "appearance.fileExplorer": "Failu pārlūks",
+  "appearance.left": "pa kreisi",
+  "appearance.right": "pa labi",
+  "appearance.clickingAFileOpensIt": "Noklikšķinot uz faila, tas atveras panelī.",
+  "appearance.copyPath": "Kopēt ceļu",
+  "appearance.besideTheNameTypesThe":
+    "blakus nosaukumam ieraksta čaulai pēdiņās liktu ceļu fokusētās rūts uzvednē bez Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Rezerves ieraksts ir notīrīts, bet zīmētājs joprojām piesprausts uz {renderer}. Zemāk izvēlieties „Automātiski”, lai Tervin mēģinātu WebGL vēlreiz.",
+  "appearance.tryTheFastRendererAgain": "Mēģināt ātro zīmētāju vēlreiz",
+  "appearance.use": "Lietot",
+  "appearance.untilTheyHaveBeenOut": "līdz tie minūti nav bijuši redzami",
+  "appearance.rendererPinnedToPanesOpened":
+    "Zīmētājs piesprausts uz {renderer}. No šī brīža atvērtās rūtis to lieto; jau atvērtās patur zīmētāju, ko tās pievienoja{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin nevarēja nolasīt šī projekta Board noteikumus, tāpēc neviens nav uzskaitīts. {unread}",
+  "boardrules.noBoardRulesInThis": "Šajā projektā nav Board noteikumu",
+  "boardrules.addRule": "Pievienot noteikumu",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Zemāk izvēlieties abus statusus; „Pievienot noteikumu” saglabā šo pāri ieslēgtu.",
+  "boardrules.board": "board",
+  "boardrules.whenATaskMovesInto": "Kad Task pārvietojas uz",
+  "boardrules.moveItTo": "pārvietot to uz",
+  "boardrules.moveItTo2": "Pārvietot to uz",
+  "checks.checkName": "Pārbaude {n}, nosaukums",
+  "checks.checkCommand": "Pārbaude {n}, komanda",
+  "checks.runCheckEarlier": "Izpildīt pārbaudi {n} agrāk",
+  "checks.runEarlier": "Izpildīt agrāk",
+  "checks.removeCheck": "Noņemt pārbaudi {n}",
+  "checks.remove": "Noņemt",
+  "checks.addCheck": "Pievienot pārbaudi",
+  "checks.saveChecks": "Saglabāt pārbaudes",
+  "fromotherterminals.on": "{name} uz {keys}",
+  "hostdisconnect.wait": "Gaidīt",
+  "hostdisconnect.pauseTheRun": "Pauzēt run",
+  "hostdisconnect.whileNoOneIsAttached": "Kamēr neviens nav pievienots run datorā {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Aptur aģentu ar SIGSTOP, kad pēdējais klients atvienojas, un turpina, pievienojoties; notiekošs pieprasījums var pazust. Aizvērts vāks skaitās tikai tad, kad resursdators to pamana: varbūt pēc stundām.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin tur neko neiestata: kur aģenta CLI jautā, tā uzvedne gaida savā rūtī, līdz pievienojaties atkal. Tā paša iestatījumi resursdatorā, ko Tervin nelasa, var ļaut tam rīkoties bez jautāšanas.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Pastāvīga tikai aizliedzoša politika resursdatorā nav uzbūvēta: vajag pārskatītu dizainu. Tas būtu otrs noteikumu vērtētājs datorā, ko Tervin nekontrolē.",
+  "integrations.gaveNoAnswer": "nedeva atbildi",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Konteiners",
+  "isolation.savingTheImagesIdIs": "Saglabā: attēla id nolasa no docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Pārbauda: īsi konteineri sākas un tiek noņemti 75 sekunžu laikā.",
+  "isolation.noTerminalPaneIsOpen": "Nav atvērtas termināļa rūts, kurā ierakstīt build rindu.",
+  "isolation.theFocusedPaneIsOn": "Fokusētā rūts ir citā datorā, un šī projekta faila tur nav.",
+  "isolation.thisProjectsPathHoldsA":
+    "Šī projekta ceļā ir pēdiņa vai atpakaļsvītra, ko čaulas citē atšķirīgi, tāpēc neviena rinda netiek ierakstīta.",
+  "isolation.theFocusedPaneHasNo": "Fokusētajā rūtī nav čaulas, kurā ierakstīt.",
+  "isolation.readingDockerNoContainerIs": "Nolasa docker. Neviens konteiners netiek sākts.",
+  "isolation.defaultTier": "Noklusējuma līmenis",
+  "isolation.containerImage": "Konteinera attēls",
+  "isolation.imageTag": "Attēla tags",
+  "isolation.mounts": "Montējumi",
+  "isolation.dockerAndRunsc": "docker un runsc",
+  "isolation.save": "Saglabāt",
+  "isolation.savedForThisProjectIn": "Saglabāts šim projektam failā isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Atvērtais projekts vēl nav zināms, tāpēc nav kur saglabāt.",
+  "isolation.checkTheImage": "Pārbaudīt attēlu",
+  "isolation.runsTheChosenProfilesAgent":
+    "Izpilda izvēlētā profila aģentu ar --version, tad vienu novērošanas konteineru, katru ar palaišanas karodziņiem. Nekas netiek lejupielādēts.",
+  "isolation.profileToCheck": "Profils, ko pārbaudīt",
+  "isolation.selectAProfile": "Izvēlieties profilu",
+  "isolation.profiles": "Profili",
+  "isolation.selectAProfileToCheck": "Izvēlieties profilu, lai pārbaudītu tā aģentu attēlā.",
+  "isolation.check": "Pārbaudīt",
+  "isolation.saveRecordsYourConsentTo":
+    "Saglabāšana pieraksta jūsu piekrišanu tieši zemāk esošajam tekstam, SHA-256 {digest}, un piesprauž attēlu {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Šī projekta paša fails, SHA-256 {digest}. Izlasiet, uzbūvējiet, tad lietojiet. „Build image” ieraksta docker rindu jūsu terminālī un nenospiež Return.",
+  "isolation.buildImage": "Būvēt attēlu",
+  "isolation.useThisFile": "Lietot šo failu",
+  "isolation.theTextOfTervinDockerfile": ".tervin/Dockerfile teksts",
+  "keyboard.commandsYouStoppedTervinSuggesting": "Komandas, ko pārtraucāt Tervin ieteikt, visos projektos.",
+  "keyboard.commandsNotSuggested": "Neieteiktās komandas",
+  "keyboard.suggestAgain": "Ieteikt {command} atkal",
+  "keyboard.suggestAgain2": "Ieteikt atkal",
+  "keyboard.eitherOptionKeySendsMeta":
+    "Jebkurš Option taustiņš nosūta Meta, tāpēc ⌥B čaulā pārvietojas par vārdu atpakaļ.",
+  "keyboard.leftOptionSendsMetaRight":
+    "Kreisais Option nosūta Meta; labais Option raksta rakstzīmi, ko tur liek jūsu izkārtojums.",
+  "keyboard.rightOptionSendsMetaLeft":
+    "Labais Option nosūta Meta; kreisais Option raksta rakstzīmi, ko tur liek jūsu izkārtojums.",
+  "keyboard.optionTypesTheCharacterYour":
+    "Option raksta rakstzīmi, ko tur liek jūsu izkārtojums; neviens taustiņš nenosūta Meta.",
+  "keyboard.pressTheChordForThe": "Nospiediet globālā karstā taustiņa kombināciju. Escape atceļ.",
+  "keyboard.pressTheChordForThe2": "Nospiediet ātrā termināļa kombināciju. Escape atceļ.",
+  "keyboard.isAlsoHereAChord":
+    "{chord} šeit ir arī {shadowed}. Operētājsistēmas turētu kombināciju Tervin saņem kā karsto taustiņu, lai kur to nospiestu, tāpēc šī piesaiste pārstāj uz to atbildēt.",
+  "keyboard.theHostCouldNotBe": "Resursdatoram nevarēja pajautāt: {unreadable}",
+  "keyboard.readingTheSetting": "Nolasa iestatījumu…",
+  "keyboard.notSet": "Nav iestatīts",
+  "keyboard.isStoredAndThisBuild":
+    "{accelerator} ir saglabāts, un šis būvējums to nevar nolasīt. Notīriet to vai ierakstiet citu kombināciju.",
+  "keyboard.registeredWithTheSystem": "reģistrēts sistēmā",
+  "keyboard.notRegistered": "nav reģistrēts",
+  "keyboard.cancel": "Atcelt",
+  "keyboard.record": "Ierakstīt",
+  "keyboard.clear": "Notīrīt",
+  "keyboard.registeredMeansTheSystemTook":
+    "Reģistrēts nozīmē, ka sistēma pieņēma reģistrāciju; tas nav pierādījums, ka kombinācija pienāk. Lai zinātu, vienreiz nospiediet to citā lietotnē.",
+  "keyboard.collidesWithALoneChord":
+    "{keys} saduras ar {rivals}: atsevišķa kombinācija atbild, pirms secība, kas ar to sākas, var sākties, tāpēc viena no abām nekad neaktivētos. Nekas netika saglabāts. Ierakstiet citus taustiņus vai vispirms piesaistiet otru darbību.",
 };
 
 export const READ: LanguageFile["READ"] = {};
