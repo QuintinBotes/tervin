@@ -3824,6 +3824,375 @@ export const LINES: LanguageFile["LINES"] = {
   "routines.unread": "Tervin ei saanud selle projekti rutiine lugeda, seega ühtegi ei loetleta. {problem}",
   "routines.unreadable": "{name} ei rakendu kunagi: selle ajakava ei õnnestunud lugeda. {why}",
   "routines.line": "{name}: kell {at} päevadel {days} käivitatakse agendile valmis Task'id agendiga {agent}.",
+  "routines.name": "Nimi",
+  "routines.at": "Kellaaeg, 24 tundi",
+  "routines.days": "Päevad",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Muuda",
+  "routines.change.off": "Muudatus salvestatakse väljalülitatuna. Lülitage see oma realt uuesti sisse.",
+  "routines.change.named": "Muuda: {name}",
+  "roles.level.ask": "küsib enne muudatusi",
+  "roles.level.plan": "ainult plaan",
+  "settings.label.checks": "Kontrollid",
+  "settings.checks.hint":
+    "Käivitatakse selles järjekorras Task'i worktree's iga kord, kui selle agent lõpetab, kuni esimeseni, mis ei läbi. Rules loeb enne iga käsku ja heakskiitu vajav ootab teid.",
+  "settings.checks.noproject": "Avatud projekti pole veel loetud, seega ei saa selle kontrolle lugeda.",
+  "settings.roleForm.instructions":
+    "Lisatakse käivituse prompt'i, millega te nõustute; käivitatu kirje on Ledger'i pitseeritud prompt.",
+  "settings.roleForm.skillsNoneLeft": "Ühtegi muud teie oskust lisamiseks ei leitud.",
+  "settings.roleForm.skillsProject":
+    "Projekti oskusi ei pakuta: nõusolekut nende baitidele pole veel tehtud.",
+  "settings.roleForm.skillsLaunch":
+    "Käivitus nimetab igaühe oma prompt'is seal, kus host dokumentatsiooni järgi seda loeb, ja ütleb, miks mitte, kus ei loe.",
+  "settings.roles.hint":
+    "Millena Task käivitatakse: nimi, paan, aktsentvärv ja selle tekst. Määratakse projekti kaupa ja käivitus salvestab teie valitu.",
+  "settings.roleForm.hint":
+    "Paani kuju on üks disaini viiest ja värv on rolli aktsentvärv. See joonistatakse nime kõrvale, seega pole see kunagi ainus, mis ütleb, milline roll see on.",
+  "settings.roles.held":
+    "Hoiavad {live, plural, one {# Task tahvlil} other {# Task'i tahvlil}} ja {archived, plural, one {# arhiivitud Task} other {# arhiivitud Task'i}}, loendatud selle loendi lugemisel.",
+  "settings.roles.unassign":
+    "Selle kustutamine eemaldab selle: {live, plural, one {# Task tahvlil} other {# Task'i tahvlil}} ja {archived, plural, one {# arhiivitud Task} other {# arhiivitud Task'i}}. Igaüks jätab oma haru, oleku ja ajaloo alles.",
+  "settings.roles.unassigned":
+    "{name} on kadunud. See eemaldati: {live, plural, one {# Task tahvlil} other {# Task'i tahvlil}} ja {archived, plural, one {# arhiivitud Task} other {# arhiivitud Task'i}}.",
+  "settings.roles.recount":
+    "Loend oli öelnud {live} tahvlil ja {archived} arhiivitud; need on see, mida kustutamine loendas.",
+  "settings.roles.unbound":
+    "Määratud enne, kui rollid said projektipõhiseks, seega pakutakse seda igas projektis ja mis tahes projekti Task'id võivad seda hoida. Siin salvestamine seob selle selle projektiga.",
+  "settings.clipboard.hint":
+    "Paani programm saab lõikelauda küsida OSC 52-ga ja SSH kaudu on see programm teises masinas. „Küsi“ nimetab hosti ja esimese rea teateribal. Siin meelega puudub „Luba“: see kataks korraga kõik paanid ja hostid. Alati lubamine vastatakse ühe nimetatud masina kohta, allpool. Host on see, mida shell OSC 7 kaudu teatas, seega shelli integratsioonita ssh-seanss jäetakse meelde selle, mitte tema enda masinana.",
+  "settings.label.clipboardReadsFromPrograms": "Programmide lõikelaualugemised",
+  "settings.clipboardReads.hint":
+    "Tervin küsib iga kord, näidates suurust, mitte teksti. Pärast eitavat vastust ei saa paan minuti jooksul küsida. Host võib küsida, kui seda lubate; selle nimi on kaugel asuva shelli enda oma ja skripti alustatud ssh jääb märkamata.",
+  "settings.clipboardReads.asks": "võib küsida",
+  "settings.acpAgent.hint":
+    "Iga agent, mis räägib Agent Client Protocol'i, saab siin päris loagate'i, sest ta küsib enne tegutsemist Tervinilt. Andke käsk, mis käivitab selle ACP-režiimis.",
+  "settings.registry.read": "Loe ACP register aadressilt cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Loen ACP registrit…",
+  "settings.registry.head":
+    "Loetud {time} aadressilt {url}. Avaldanud ACP projekt. Selle loendi lugemine ei käivita ega verifitseeri selle kirjeid.",
+  "settings.registry.empty": "Register ei loetle ühtegi agenti.",
+  "settings.registry.unreadable":
+    "{n, plural, one {Üht kirjet ei õnnestunud lugeda või see oli liiga suur ja seda ei loetleta.} other {# kirjet ei õnnestunud lugeda või need olid liiga suured ja neid ei loetleta.}}",
+  "settings.registry.version": "Avaldatud versioon",
+  "settings.registry.choose": "Vali {kind}",
+  "settings.registry.chooseFor": "Vali {kind} agendile {name}",
+  "settings.registry.noDistribution": "Register ei nimeta selle käivitamiseks ühtegi viisi.",
+  "settings.registry.unknownKind": "Tervin ei suuda seda levitusviisi lugeda:",
+  "settings.registry.command": "Avaldatud käsk:",
+  "settings.registry.npx":
+    "Käivitamisel laseb see käsk npm-il tuua paketi {package} ja käivitada selle teie õigustega. `-y` jätab vahele npm-i enda kinnituse, sest agendi sisend on protokoll. npm võib tõmbamise asemel käivitada selles masinas juba oleva koopia.",
+  "settings.registry.uvx":
+    "Käivitamisel laseb see käsk uv-il tuua paketi {package} ja käivitada selle teie õigustega. uv võib tõmbamise asemel käivitada selles masinas juba oleva koopia.",
+  "settings.registry.needsEnv":
+    "See kirje vajab keskkonnamuutujaid, mida lisamisvorm edasi anda ei saa; seadistage see failis agents.toml.",
+  "settings.registry.notTypable":
+    "Selle kirje käsku ei saa käsureaväljale tippida ilma seda muutmata; seadistage see failis agents.toml.",
+  "settings.registry.notPinned":
+    "See kirje ei nimeta üht paketi versiooni, seega ei saa Tervin öelda, mida selle käsk käivitaks; seadistage see failis agents.toml.",
+  "settings.registry.archive": "Avaldatud arhiiv:",
+  "settings.registry.noArchive": "Register ei avalda selle platvormi ({platform}) jaoks arhiivi.",
+  "settings.registry.digest": "Registri avaldatud SHA-256:",
+  "settings.registry.noDigest": "Register ei avaldanud selle SHA-256.",
+  "settings.registry.install": "Paigaldage see ja tippige siis selle tee siia. Tervin ei laadi midagi alla.",
+  "settings.modelEndpoint.hint":
+    "Kõik, mis räägib OpenAI dialekti aadressil, mida Tervin juba ei sondeeri. Mudel vastab küsimustele ja kannab konteksti agentide vahel; see ei saa käske käivitada ega faile muuta.",
+  "settings.unclassified.hint":
+    "Kõik, mille runtime saatis ja mida ükski adapter modelleerida ei suutnud, hoitakse ja loendatakse siin, mitte ei visata ära. Salvestatud sõnum on see, mida Tervin nägi, mitte see, mida ta sellest tegi.",
+  "settings.externalControl.hint":
+    "Vaikimisi väljas. Sees pakub Tervin kohalikku sokklit käsule tervin ctl (loetleb paanid, loeb Block'i, paneb teksti viibale, küsib vahelehte, loetleb kinni hoitud loataotlused ja keeldub ühest) ning vastab kahele AppleScripti verbile: uus vaheleht ja käivita töövoog; väljas pole sokklit ja mõlemad verbid keelduvad sõnadega, mis seda lülitit nimetavad. Viibale pandud tekst tipitakse ilma Return'ita ja juhtmärkideta. Käsuga --submit saadetud käsk läbib Tervin Rules'i välise tegijana, antakse siin teile, kui see vajab heakskiitu, ja jõuab mõlemal juhul auditilogisse. Sõnastiku kolm kirjutuskaitstud omadust (paanide arv, projekti juur, versioon) vastavad mõlemal juhul ega saa tegutseda. Kõik, mis töötab teie kasutajana, jõuab sokklini, kui see on sees; allolev valik otsustab, millistele neist programmidest see vastab.",
+  "settings.ctlMode.spawned.why":
+    "Ainult Tervini paanil käivitatud programm, kontrollitud igal päringul, ka uus vaheleht ja töövoo käivitamine. See on kitsendus, mitte piir: teie nimel töötav programm saab ikkagi paanile tippida.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin vastab igale teie käivitatud programmile, ükskõik kus selles Macis, nagu enne selle valiku olemasolu, ka uus vaheleht ja töövoo käivitamine. Ainult kaasprogramm ja selle käivitatud programmid saavad tegutseda selle nime all.",
+  "settings.agentTeams.why":
+    "Vaikimisi väljas. Sees öeldakse uuel paanil viibalt käivitatud claude'ile, et ta töötab tmux'i sees, ja antakse talle Tervini asendaja, nii et iga agendimeeskonna liige avaneb poolitusena, kuni neli. Iga liikme kiidate heaks enne käivitamist, igaühe korra, olenemata sellest, mida teie reeglid lubavad. Iga muu tmux'i väljakutse käivitab teie enda tmux'i. Claude Code avab paane ainult siis, kui selle seadetes on agendimeeskonnad sees ja teammateMode on auto. Kuni see on sees, mähitakse selle pildid, teavitused ja kopeerimised tmux'i jaoks ega pruugi Tervinisse jõuda. Teise masina või konteineri shell ei saa sellest midagi.",
+  "settings.agentTeams.needs":
+    "Väline juhtimine on väljas, seega hoiab claude oma meeskonda omas aknas, kuni selle sisse lülitate.",
+  "settings.mcpServer.hint":
+    "Vaikimisi väljas. Sees saab agent, mis käitab `tervin mcp`, lugeda selles masinas käivitatut, seda, mida iga agendi Thread viimati tegi, ja kontrollida, et Ledger'i pitserid endiselt klapivad. See ei tee teie masinas midagi ja kliendilt shellini teed pole. See ei saada käsuväljundit, failide sisu ega keskkonda ja iga vastus salvestatakse Ledger'isse välise tööriistana, mitte kunagi teie nimel.",
+  "settings.knowledge.hint":
+    "Vaikimisi väljas ja ainult siis, kui ülalolev server on sees. Sees saab agent, mis käitab `tervin mcp`, pakkuda oma projekti kohta märkme ja lugeda teie heaks kiidetud märkmeid. Ta ei saa Tervini kaudu märget heaks kiita: seda teete Diagnostikas ja ühelegi agendile ei näidata märget enne seda. Worktree's käivitatud agent töötab teie nimel ja võiks Tervini enda failides märkida märkme heaks kiidetuks, seega peab see lubadus konteineris või gVisoris töötavate agentide vastu, kui ükski projekti jaoks salvestatud haakimine ei ulatu Tervini andmekaustani. See ei saada failide sisu ja iga vastus salvestatakse Ledger'isse välise tööriistana, mitte kunagi teie nimel.",
+  "settings.passages.hint":
+    "Vaikimisi väljas ja ainult siis, kui mõlemad ülalolevad lülitid on sees. Sees saab agent, mis käitab `tervin mcp`, otsida projekti tekstist, mille jaoks Diagnostikas otsingu sisse lülitasite, ja saab leitud read: korraga kuni 20 faili lõiku, nagu need viimasel indekseerimisel olid. See on failide sisu, mis läheb sellele agendile, kes serverit käitab, seega on sellel oma lüliti. Väljas vastab otsing ilma tekstita. Iga otsing salvestatakse Ledger'isse välise tööriistana koos selle sõnadega ja sellega, mitu lõiku läks.",
+  "settings.completions.key":
+    "Tervin küsib shellilt, mis rea lõpetab, kui vajutate ⌘E, ja muul ajal mitte. Iga Tab kuulub teie shellile.",
+  "settings.completions.tab":
+    "Tab ootab kuni sekundi, kuni Tervin küsib shellilt, mille ta selles kaustas ilma võrguta käivitab. Kaks või enam vastust avavad menüü; muidu saab teie shell Tab'i. Menüüs uuesti Tab annab selle teie shellile, mille enda seadistus võib teada rohkem. Teie lõpetusskriptid käivituvad iga sellise Tab'i korral ja veel kord, kui shell selle saab.",
+  "settings.completions.typing":
+    "Kui lõpetate sõna sees tippimise, küsib Tervin shellilt, mille ta selles kaustas ilma võrguta käivitab, ja loetleb vastused rea all. Teie lõpetusskriptid käivituvad ilma klahvivajutuseta ja võivad seal programme käivitada. ↓ läheb loendisse ja Escape sulgeb selle; Return käivitab teie rea, kui te pole rida märkinud.",
+  "settings.completions.where":
+    "Tab'i ja tippimist ei puututa täisekraani programmides, parooliküsimustes, teises masinas ja kohas, kus kursori järel on tekst või teie shell on rea alla midagi joonistanud.",
+  "settings.completion.hint": "Mida Tervin ei saanud teie shellilt küsida.",
+  "settings.mcpSessions.hint":
+    "Serverid, millest seanss töötamise ajal teatas, koos teatatud olekuga. Ei loeta failist mcp.json: seadistatud, kuid kunagi käivitamata serverit sillal pole.",
+  "settings.adapters.hint":
+    "Üks rida runtime'i kohta ja selle adapteri deklareeritud MCP tugi: adapteri väide, mitte tähelepanek.",
+  "settings.bypass.refused":
+    "Meelega puudub. Ühe klõpsuga kõigi kontrollide väljalülitamist ei saa ühitada sellega, et teile öeldakse, et teie toimingud on üle vaadatavad.",
+  "settings.bypass.why":
+    "Tervin eemaldab selle iga agendi režiimide loendist, ütleb seda selles seansis ja keeldub sellest igas kirjapildis: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint":
+    "Iga agent, mille Tervin ära tunneb, olenemata sellest, kas tal on sügav adapter.",
+  "settings.breaker.none": "Pole, mida kasutada",
+  "settings.breaker.link":
+    "Tervin küsib `cb`-lt ainult seal, kus kaitselüliti seanss on avatud, ja siis jääb selle keeldumine kehtima, olenemata sellest, mida teie reeglid lubavad. Plugin ei pane `cb`-d ühtegi PATH-i: linkige circuit-breaker'i enda bin/cb sealsesse kataloogi, muidu keeldutakse igast avatud seansi all olevast toimingust.",
+  "settings.breaker.evals":
+    "Selle enda hindamised hindasid plugina haru halvemaks kolmel juhul viiest ja mitte ühelgi paremaks (keskmine erinevus -0.147), pole sellest ajast uuesti hinnatud.",
+  "settings.foundAgents.hint":
+    "Loetud teie shelli aliastest ja seadistuskataloogidest ning midagi ei võeta automaatselt üle.",
+  "settings.agentProfiles.hint":
+    "Üks profiil paigalduse või konto kohta ja see määrab täielikult, milline konto töötab: shelli aliased ei kehti ja ümbritsev CLAUDE_CONFIG_DIR tühjendatakse, seda ei päri kunagi.",
+  "settings.keepRunning.hint":
+    "Väljas, kuni selle sisse lülitate. Uus Codexi Thread, mille alustate oma worktree's, jätkab siis pärast Tervini sulgemist, kuni selle uuesti avate või päev on möödas. Iga muu Thread lõpeb koos Terviniga nagu praegu.",
+  "settings.keepRunning.asks":
+    "Kuni Tervin on suletud, ei vasta ta millelegi: agendi küsitu ootab ja antakse teile, kui Tervini avate. See, mida Codex teeb küsimata, jätkub ilma kellegi jälgimiseta: käsud, mida selle liivakast lubab, ja tööriistad teie enda MCP-serveritest, mis töötavad väljaspool seda liivakasti.",
+  "settings.keepRunning.risk":
+    "Risk: iga teie nimel töötav programm võib saada agendini, kuni Tervin on suletud, ja kiita heaks selle küsitu. Tervini kontrollid teevad selle raskemaks, kuid ei hoia seda ära.",
+  "settings.keepRunning.limits":
+    "Tervinit pole nähtud seda tegemas päris Codexi vooruga ega paigaldatud rakenduse uuendamise üle. Selle asemele pandud uuem Tervin jätkab agendiga. Teises kaustas olev ei saa sellega jätkata ega seda peatada. Ärge avage vanemat, kuni agenti hoitakse: see võib osata seda ainult peatada või mitte teada, et see seal on.",
+  "settings.keepRunning.switch": "Hoia {name} töös, kui Tervin sulgub",
+  "settings.keepRunning.secret":
+    "See profiil kasutab saladust kohaliku aadressi kaudu ja see aadress sulgub koos Terviniga.",
+  "settings.keepRunning.none":
+    "Ühtegi teie agendiprofiili ei saa töös hoida: seda saab ainult Codex, oma app-serveri kaudu.",
+  "settings.secretAddress.hint":
+    "Laseb agendil saladusega saidilt lugeda, ilma et Tervin talle saladust annaks. Iga saladus on ühe saidi jaoks. Väljas, kuni seadistate siin ühe.",
+  "settings.secretAddress.route":
+    "Profiil {profile} saab nime {name} all asendaja ja selle Maci aadressi muutujas {address_env}. Sellele aadressile saadetud päringud lähevad hosti {host}.",
+  "settings.secretAddress.profile": "Agendiprofiil",
+  "settings.secretAddress.name": "Saladuse muutuja",
+  "settings.secretAddress.host": "Sait, kuhu see läheb",
+  "settings.secretAddress.address": "Aadressi muutuja",
+  "settings.secretAddress.value": "Saladus ise",
+  "settings.secretAddress.valueFor": "Saladus ise, hosti {host} jaoks",
+  "settings.secretAddress.add": "Lisa saladus",
+  "settings.secretAddress.row": "{host}, profiilile {profile}",
+  "settings.secretAddress.last": "Viimati kasutatud: {method}, {time}, kasutaja {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Vastust veel pole",
+  "settings.secretAddress.unused": "Pole kasutatud pärast Tervini avamist.",
+  "settings.secretAddress.allows":
+    "Tervin saadab saladuse ainult hosti {host}, HTTPS-i kaudu, kujul Authorization: Bearer, ja ainult lugemiseks (GET ja HEAD). Mõned saidid muudavad lugemisel asju ja Tervin ei saa seda öelda.",
+  "settings.secretAddress.hold": "Hoia seda, kuni Tervin sulgub",
+  "settings.secretAddress.held":
+    "Tervin hoiab saladust mälus. {n, plural, one {Üks Thread saab} other {# Thread'i saavad}} seda nüüd kasutada.",
+  "settings.secretAddress.forget": "Unusta saladus",
+  "settings.secretAddress.remove": "Eemalda",
+  "settings.secretAddress.partial":
+    "Tervin annab iga nime all asendaja. Väärtuse koopia võib mujalt ikkagi leiduda ja agent võib saladusega lubatut kuritarvitada. Seda saab kasutada ainult Thread, mille alustate sõnumiväljal või jätkate. Profiili muutmine unustab selle saladused; teise lisamine mitte.",
+  "settings.mcp.hint":
+    "Tervin annab need ACP-d rääkivatele agentidele seansi alguses. Claude Code ja Codex loevad oma seadistust ja logivad ise sisse. Siin ei küsita ega avata midagi, enne kui selleks vajutate.",
+  "settings.mcp.none": "Failis {path} pole ühtegi serverit.",
+  "settings.mcp.kind": "Liik",
+  "settings.mcp.kind.stdio": "programm",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, vanem liik",
+  "settings.mcp.off": "failis mcp.json välja lülitatud",
+  "settings.mcp.tokenFrom": "Selle token loetakse muutujast {name}.",
+  "settings.mcp.check": "Kontrolli",
+  "settings.mcp.checkFor": "Kontrolli serverit {name}",
+  "settings.mcp.checking": "Küsin serverilt {name}…",
+  "settings.mcp.answers": "{name} vastab ega küsi sisselogimist.",
+  "settings.mcp.answersSignedIn": "{name} vastab teie sisselogimisega.",
+  "settings.mcp.isOlder": "{name} räägib vanemat SSE liiki, kuid mcp.json ütleb HTTP.",
+  "settings.mcp.setOlder": "Pane see kirja SSE-na",
+  "settings.mcp.olderSet": "{name} on kirja pandud SSE-na.",
+  "settings.mcp.signedInAt": "Sisse logitud teenuses {issuer}, {time}.",
+  "settings.mcp.again": "Sisselogimisest keelduti. Uuesti sisselogimiseks vajutage „Kontrolli“.",
+  "settings.mcp.unsaved":
+    "Teie võtmehoidja ei võtnud uuendatud token'it vastu. See töötab, kuni Tervin sulgub, ja siis logite uuesti sisse.",
+  "settings.mcp.signOut": "Logi välja",
+  "settings.mcp.signOutOf": "Logi serverist {name} välja",
+  "settings.mcp.signingOut": "Login välja…",
+  "settings.mcp.signedOut.yes": "Token'id on siin kustutatud ja teenuses lõpetatud.",
+  "settings.mcp.signedOut.notOffered":
+    "Token'id on siin kustutatud. Teenus ei paku võimalust neid lõpetada, seega aeguvad need ise.",
+  "settings.mcp.signedOut.failed": "Token'id on siin kustutatud. Teenus ei kinnitanud, et lõpetas need.",
+  "settings.mcp.signedOut.nothing": "Token'eid ei hoitud.",
+  "settings.mcp.left": "Sisse logitud ja failis mcp.json enam mitte:",
+  "settings.mcp.remove": "Eemalda",
+  "settings.mcp.removeNamed": "Eemalda {name}",
+  "settings.mcp.removing": "Eemaldan serverit {name}…",
+  "settings.mcp.removed": "{name} on failist mcp.json väljas. Praegu töötav agent hoiab seda, kuni lõpeb.",
+  "settings.mcp.saving": "Kirjutan faili mcp.json…",
+  "settings.mcp.waiting": "Ootan teid brauseris. See lõpeb viie minuti pärast.",
+  "settings.mcp.cancel": "Tühista sisselogimine",
+  "settings.mcp.signedIn": "Logiti sisse serverisse {name}. Agendil on see alates järgmisest seansist.",
+  "settings.mcp.sheet.title": "Logi sisse serverisse {name}",
+  "settings.mcp.sheet.server": "Token läheb",
+  "settings.mcp.sheet.issuer": "Sisse logib",
+  "settings.mcp.sheet.opens": "Teie brauser avab",
+  "settings.mcp.sheet.exchanges": "Vahetatakse aadressil",
+  "settings.mcp.sheet.registers": "Tervin registreerib aadressil",
+  "settings.mcp.sheet.scopes": "See küsib",
+  "settings.mcp.sheet.noScopes": "nime järgi midagi, seega otsustab teenus",
+  "settings.mcp.sheet.kept":
+    "Need aadressid nimetas server ja siin pole keegi kontrollinud, kes nende taga on. Token hoitakse teie võtmehoidjas. Agendile antakse tokeni asemel selle Maci aadress ja ta saab kasutada seda, mida sisselogimine lubab.",
+  "settings.mcp.sheet.needsId":
+    "Kliendi id, mida see teenus vajab. Registreerige seal http://127.0.0.1/callback mis tahes pordiga",
+  "settings.mcp.sheet.ownId": "Kliendi id, kui teil on oma",
+  "settings.mcp.sheet.idFirst": "Andke enne kliendi id.",
+  "settings.mcp.sheet.signIn": "Ava brauser ja logi sisse",
+  "settings.mcp.close": "Sulge",
+  "settings.mcp.addOne": "Lisa server…",
+  "settings.mcp.form": "Lisa MCP-server",
+  "settings.mcp.add": "Lisa faili mcp.json",
+  "settings.mcp.added": "{name} on failis mcp.json. Agendil on see alates järgmisest seansist.",
+  "settings.mcp.name": "Nimi",
+  "settings.mcp.command": "Programm",
+  "settings.mcp.args": "Argumendid, üks rea kohta",
+  "settings.mcp.envFrom": "Muutujad, mis sellele antakse, nime järgi",
+  "settings.mcp.url": "Aadress",
+  "settings.mcp.tokenEnv": "Muutuja, mis hoiab selle token'it, kui see seda vajab",
+  "settings.mcp.willRun":
+    "ACP-d rääkiv agent käivitab selle programmi teie õigustega alates järgmisest seansist.",
+  "settings.mcp.willReach":
+    "ACP-d rääkiv agent saab seda serverit kasutada alates järgmisest seansist, kui ta võtab servereid HTTP kaudu. Sellele, kes ei saa, öeldakse, et see jäeti välja.",
+  "settings.mcp.hidden":
+    "See kirje sisaldab midagi, mida need väljad näidata ei saa, näiteks peidetud märki või tühja argumenti, seega seda ei täidetud.",
+  "settings.mcp.choose": "Vali loendist…",
+  "settings.mcp.unreviewed":
+    "Keegi Tervinist pole ühtegi neist serveritest üle vaadanud. „Kasuta“ täidab vormi ja midagi ei lisata, enne kui seal „Lisa“ vajutate.",
+  "settings.mcp.from.app": "Tervinisse kirjutatud, igaüks avaldaja enda lehelt:",
+  "settings.mcp.from.files":
+    "Nimetatud teie teiste tööriistade failides. „Kasuta“ näitab seda üht kirjet ilma selle muutujate ja päiste väärtusteta:",
+  "settings.mcp.from.noFiles": "Teie teiste tööriistade failid ei nimeta ühtegi serverit.",
+  "settings.mcp.from.registry":
+    "Registrist, mille aadressi tipite. Tervin ei soovita ühtegi. Lugemine saadab päringu ja teie otsitavad sõnad ning mitte midagi muud.",
+  "settings.mcp.publisher": "Allikast {name}:",
+  "settings.mcp.use": "Kasuta",
+  "settings.mcp.useNamed": "Kasuta serverit {name}",
+  "settings.mcp.registry.address": "Registri aadress",
+  "settings.mcp.registry.words": "Otsige, kui soovite",
+  "settings.mcp.registry.read": "Loe seda registrit",
+  "settings.mcp.registry.reading": "Loen registrit…",
+  "settings.mcp.registry.head": "{n, plural, one {Üks server} other {# serverit}}, loetletud aadressil",
+  "settings.mcp.registry.more": "Registris on rohkem kui see lehekülg. Kitsendamiseks otsige.",
+  "settings.mcp.registry.noWay":
+    "Siin pole midagi, mida Tervin saaks ühe programmi või aadressina kirja panna.",
+  "settings.routing.rules": "{n, plural, one {# reegel} other {# reeglit}}",
+  "settings.routing.off": "{n} väljas",
+  "settings.routing.default": "vaikimisi {runtime}",
+  "settings.routing.refused":
+    "See on see, mille Tervin laadis, mitte see, mida fail praegu ütleb, ja seda ei saa kasutada: {problem}",
+  "settings.routing.open": "Ava fail",
+  "settings.routing.outside": "{reason} See on {path}. Selle avamiseks vajutage uuesti „Ava fail“.",
+  "settings.projectInstructions.hint":
+    "Juhisefailid, mida see repositoorium juba kannab, koos sellega, kas teie valitud runtime igaüht järgib.",
+  "settings.terminalProfileForm.hint":
+    "Sisselogimisshelli kasutamiseks jätke programm tühjaks; argumendid vajavad programmi, millele neid anda.",
+  "settings.terminalProfiles.hint":
+    "Üks profiil nimelise terminali kohta: programm, argumendid, kataloog, keskkond, välimus. Siin määratud teema värvib ainult selle paani ja jätab akna kesta puutumata.",
+  "settings.helpCompletion.hint":
+    "Parsige --help käskude jaoks, mille lõpetusi teie shellil pole. Vaikimisi väljas, sest see käivitab programmi selle lippude lugemiseks.",
+  "settings.aliases.hint":
+    "Loetud teie shellist, et alias laiendataks enne riski liigitamist ja näeksite, mis tegelikult käivitub.",
+  "settings.supervisor.hint":
+    "Milline protsess omab teie paanide pseudoterminale: omaette taustaprotsess nimega deemon või see aken, kui seda ei saanud kasutada. Deemon hoiab paanid töös üle kokku jooksnud akna, iga paan ütleb omaenda tõendite põhjal, kas tema seanss tuli tagasi, ja paani, mille deemon kadus, ei teatata kunagi väljunuks: miski ei näinud seda väljumas.",
+  "settings.pauseAgents": "Peata jõude agendid",
+  "settings.pauseAgents.hint":
+    "Paani agendi jaoks, mis ütleb, millal tema voor lõpeb, nagu Claude Code. Mitte kunagi töötamise ega teie ootamise ajal. Seejärel ei tee ta koos oma MCP-serveritega midagi, kuni sinna lähete või tipite.",
+  "settings.pauseAgents.never": "Mitte kunagi",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminalid, mis jäävad tööle",
+  "settings.label.keepTerminals": "Jäta terminalid tööle, kui Tervin sulgub",
+  "settings.keepTerminals.hint":
+    "Neid hoiab Tervini enda protsess, seega töötavad need edasi, kui sulgete, uuendate või see jookseb kokku. See käivitub koos Terviniga ja mitte kunagi sisselogimisel. Kui seitse päeva ei ühendu sellega miski, lõpeb see koos oma terminalidega.",
+  "settings.keepTerminals.next":
+    "Kehtib järgmisel käivitusel. Väljas lõpevad uued terminalid koos Terviniga ja juba hoitavad jäävad, kuni need peatate.",
+  "settings.keepTerminals.needsRestore":
+    "„Ava viimane seanss uuesti“ on väljas, seega ükski paan ei tuleks nende juurde tagasi.",
+  "settings.keepTerminals.none": "Ühtegi terminali ei hoita.",
+  "settings.keepTerminals.attach": "Iga muu terminal saab neid näidata: tervin attach.",
+  "settings.label.attachPrefix": "tervin attach'i prefiksklahv",
+  "settings.attachPrefix.hint":
+    "Näiteks ctrl+a. Tühjana on see teie tmux.conf-is olev, muidu Ctrl-b. --prefix'iga antud klahv läheb mõlemast ette.",
+  "settings.keepTerminals.unnamed": "Terminal",
+  "settings.keepTerminals.tab": "vaheleht {n}",
+  "settings.keepTerminals.notShown": "pole selles aknas",
+  "settings.keepTerminals.otherVersion":
+    "Seda hoiab Tervini teine versioon, seega see versioon ei saa seda näidata.",
+  "settings.keepTerminals.readAgain": "Loe uuesti",
+  "settings.keepTerminals.stop": "Peata",
+  "settings.keepTerminals.stopOne": "Peata {name}",
+  "settings.keepTerminals.stopping": "Peatan…",
+  "settings.keepTerminals.sure": "Peata see ja selles töötav",
+  "settings.keepTerminals.keep": "Jäta alles",
+  "settings.shellIntegration.hint":
+    "Valikuline: sellega saab igast käsust Block koos täpse teksti, väljumisoleku, kestuse ja töökataloogiga. Tervin lisab ühe piiritletud rea ja varundab enne faili.",
+  "settings.orphanBindings.hint":
+    "Toimingud, mida sellel Tervini versioonil pole: ükski neist ei seo nüüd midagi ja ühe eemaldamine muudab ainult salvestatut.",
+  "settings.customBindings.hint":
+    "Toiming klahvikombinatsioonil või kahekombinatsioonilisel jadal; läbikukkumist pakutakse ainult toimingutele, mis saavad öelda, kas midagi juhtus.",
+  "settings.hotkey.hint":
+    "Üks kombinatsioon, mida hoiab operatsioonisüsteem ja mis toob Tervini ette ning viib selle jälle ära.",
+  "settings.quickHotkey.hint":
+    "Teine kombinatsioon, mis avab ekraani servas ühe shelli iga rakenduse kohal ja viib selle jälle ära. Tööruumi akent ei puudutata.",
+  "settings.renderer.hint":
+    "WebGL hoiab voogedastatava järgulogi kaadrisagedusel; DOM-renderdaja on aeglasem ja sama õige.",
+  "settings.promptEditing.hint":
+    "Ainult sõnumiväli; terminali paan saab alati iga klahvivajutuse puutumata. ⌘⏎ saadab igas režiimis, tavaline ⏎ on reavahetus.",
+  "settings.layout.hint": "Kus asuvad vahelehtede riba ja failiuurija.",
+  "settings.screenReader.hint":
+    "Terminali joonistatud read peegeldatakse aktiivsesse piirkonda, mida ekraanilugeja saab lugeda; see katab ainult ruudustiku.",
+  "settings.accessibility.hint":
+    "Tööruumi kest kannab rolle ja nimesid ning ootel olevate arv on aktiivne piirkond; terminali ruudustikku loetakse teisiti, mille jaoks on allolev lüliti.",
+  "settings.graphemes.hint":
+    "Jõuab paanidesse, mis avatakse pärast selle muutmist. zsh ja bash mõõdavad ühendatud emoji't ühe märgi kaupa, seega võib kursor selle sisseoleku korral olla käsku muutes lahtri või rohkem vales kohas.",
+  "settings.ligatures.toggle": "Joonistab => ja != üksikute glüüfidena, kui font need annab.",
+  "settings.ligatures.hint":
+    "Tervini enda püsisammuga tekst ja terminali ruudustik oma lülitiga. Ruudustik ühendab kindla jadade loendi (=> != === -> jms), seega ligatuuri, mis teie fondis on millegi muu jaoks, ei joonistata.",
+  "settings.keyHints.hint":
+    "Olekuriba kohal rida, mis nimetab kehtivad seosed; loetleb mahtuva ja ütleb, mitu välja jättis.",
+  "settings.audibleBell.hint": "Mängib lühikese tooni teie süsteemi väljundi helitugevusel.",
+  "settings.visualBell.hint":
+    "Märgib hetkeks paani serva ja vahelehte, kui see helises paanil, milles te pole.",
+  "settings.editorVim.hint":
+    "Paneelil, mis avaneb failipuust. Escape väljub režiimist ja tavarežiimis sulgeb see paneeli ning hoiab teie muudatuse alles. :w on „Salvesta“.",
+  "settings.guessTyping": "Näita aeglasel lingil kohe, mida tipite",
+  "settings.guessTyping.hint":
+    "Paanil, mille shell on teises masinas. Tähed on alla joonitud, kuni see on neid näidanud. Joonistatakse alles siis, kui on nähtud, et see näitab, mida tipite, seega mitte parooliküsimuses ega kiirel lingil.",
+  "settings.commandField": "Muuda käske tekstiväljal",
+  "settings.commandField.hint":
+    "zsh ja bash jaoks selles Macis. Teie shelli enda klahvid, vi-režiim ja soovitused selles ei tööta.",
+  "commandField.label": "Käsk:",
+  "commandField.placeholder": "Kirjutage käsk. Return käivitab selle, Shift-Return lisab rea.",
+  "commandField.here": "Käsu tekstiväli",
+  "commandField.gone": "Tekstiväli on ära",
+  "commandField.shell": "Muuda shellis",
+  "commandField.sending": "Ootan teie shelli",
+  "commandField.history": "Saadetud nii, nagu kirjutatud: {what} ei korda siin varasemat käsku.",
+  "commandField.unknown": "Tervin ei saa öelda, kas see käivitus. Enne uuesti saatmist vaadake ülespoole.",
+  "commandField.refused.held":
+    "Tekst sisaldab juhtmärki ({held}), mida shell loeb klahvina. Midagi ei pandud sisse.",
+  "commandField.refused.control": "See sisaldab juhtmärki, mida shell loeb klahvina. Midagi ei käivitatud.",
+  "commandField.refused.lines":
+    "bash käivitab iga rea omaette käsuna, seega rohkem kui üht rida sinna ei saadeta. Midagi ei käivitatud.",
+  "commandField.refused.lineBreaks":
+    "See terminal ei annaks reavahetusi edasi nii, nagu need kirjutasite. Midagi ei käivitatud.",
+  "commandField.refused.tooLong":
+    "zsh võib nii pika käsu peale kokku joosta. Lühendage seda või pange see skripti. Midagi ei käivitatud.",
+  "commandField.refused.notNow": "Teie shell pole enam tühjal viibal. Midagi ei käivitatud.",
+  "commandField.refused.notEmptied":
+    "Teie shell ei vastanud, et selle rida on tühi. Selle rea otsing või muu režiim võib olla avatud. Midagi ei käivitatud.",
+  "commandField.refused.changed":
+    "Teie shell ei võtnud täpselt seda rida: miski teie oma muutis seda või see ei jõudnud tervikuna kohale. Enne uuesti saatmist vaadake ülespoole.",
+  "commandField.refused.shellLines":
+    "Teie shelli rida võtab ühe rea ilma tabulaatoriteta, sest sealne reavahetus on Return. Midagi ei liigutatud.",
+  "commandField.refused.shell": "Teie shell pole viibal, mis suudaks seda vastu võtta. Midagi ei liigutatud.",
+  "commandField.never.tmux":
+    "Sellel paanil tekstivälja pole: Tervin ei saa öelda, millises masinas tmux-paan on.",
+  "commandField.never.elsewhere": "Sellel paanil tekstivälja pole: see on selle Maci shelli jaoks.",
+  "commandField.never.otherShell":
+    "Sellel paanil tekstivälja pole: see vajab zsh-i või bash-i selles Macis koos Tervini shelli integratsiooniga.",
+  "commandField.never.keyTaken":
+    "Sellel paanil tekstivälja pole: teine klahviseos on selle kohal, millega Tervin rea üle annab, või reamuutmine on väljas.",
+  "settings.fileAutosave.hint":
+    "Failipaneelil, sekund pärast tippimise lõpetamist ja ainult kui fail on ekraanil. Kettal muutunud või kirjutamatut faili ei salvestata kunagi iseenesest.",
+  "settings.formatOnSave.hint":
+    "Failipaneelil, keeleserveriga, mille projekti jaoks sisse lülitasite, enne iga salvestamist. Tal on kuus sekundit. Vastuseta salvestatakse fail nagu on ja paneel ütleb seda.",
+  "settings.scrollOnInput.hint":
+    "Klahvivajutus viib vaate tagasi värskeimasse kohta; väljund ei lohista vaadet kunagi kaasa.",
 };
 
 export const READ: LanguageFile["READ"] = {};
