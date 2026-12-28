@@ -202,7 +202,8 @@
     "name": "string",
     "ok": "boolean",
     "set": "boolean",
-    "value": "null|number",
+    "value": "boolean|null|number|object|string",
+    "value.cost": "boolean",
     "withheld": "absent|string",
     "{name,ok,set,value,withheld}": "variant",
     "{name,ok,set,value}": "variant"
@@ -287,9 +288,8 @@
     "settings[]": "object",
     "settings[].name": "string",
     "settings[].set": "boolean",
-    "settings[].value": "array|boolean|null|number|object",
+    "settings[].value": "boolean|null|number|object|string",
     "settings[].value.cost": "boolean",
-    "settings[].value[]": "string",
     "settings[].withheld": "absent|string",
     "settings[]{name,set,value,withheld}": "variant",
     "settings[]{name,set,value}": "variant"

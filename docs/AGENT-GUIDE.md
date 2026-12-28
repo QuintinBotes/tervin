@@ -194,8 +194,8 @@ titled with your tool's name, and `set-status` a line on its header under that n
 writes can deny any of them.
 
 `list-windows` names each window and the panes in it, and `focus-window --pane <id>` brings forward
-the one holding a pane. It is refused while the person is typing, so ask again later, and it never
-brings Tervin in front of another application. `list-settings` and `get-setting <name>` read what
+the one holding a pane. While the person is typing it waits four seconds for them to stop and is then
+refused, so ask again later. It never brings Tervin in front of another application. `list-settings` and `get-setting <name>` read what
 `settings.toml` may hold, by its names. You cannot change a setting.
 
 `launch-task <task>` starts an agent on a task of the open project, the launch the Launch

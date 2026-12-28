@@ -2292,9 +2292,12 @@ $ tervin ctl focus-window --pane <pane-id>
 ```
 
 It never brings Tervin in front of another application: there it changes only which of Tervin's
-windows is first when you come back. While you are typing it is refused, so your keys do not land
-in another window. Typing is a key pressed in the last three seconds, in any application, other than
-the Return that sent a line to a pane. Tervin asks macOS how long ago a key went down, never which.
+windows is first when you come back. While you are typing it waits up to four seconds for you
+to stop and is then refused, so your keys do not land in another window. Typing is any key pressed in
+the last three seconds, in any application. So when you type the command yourself, or answer its
+approval with Return, the window comes forward three seconds after your last key. Tervin asks macOS
+how long ago a key went down, never which. The reply says the window was handed the request: a key in
+the instant after it still stops the move.
 
 ### Reading a setting
 
@@ -2306,8 +2309,9 @@ $ tervin ctl get-setting appearance.fontSize
 {"name":"appearance.fontSize","ok":true,"set":true,"value":14}
 ```
 
-`"set": false` says it was never changed, so Tervin's default is in use; the default itself is not
-given. A setting the file does not take, such as the rules, Touch ID or the Bridge, is refused by
+`"set": false` says nothing is stored for it. What is in force then, Tervin's default or a value from
+your Ghostty configuration, is not given. The patterns that cover secrets are withheld, because a
+pattern can hold the value it covers. A setting the file does not take, such as the rules, Touch ID or the Bridge, is refused by
 name with the reason. No verb changes a setting, and a request that carries a value is refused.
 
 ### Reading a pane's screen
@@ -2359,8 +2363,8 @@ line and mean the verb beside them, with its rules and its limits:
 | `capture-pane -p -t` | `read-screen` |
 | `display-message -t` | `notify` |
 
-`-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` is
-Tervin's own and prints JSON. Any other tmux word or flag is refused by name, with why, rather than
+`-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` and
+`list-windows` are Tervin's own and print JSON, the second of Tervin's windows, where tmux's are tabs. Any other tmux word or flag is refused by name, with why, rather than
 passed over: `resize-pane`, `split-window -t` and `wait-for` among them.
 
 ### Notices

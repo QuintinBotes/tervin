@@ -743,14 +743,15 @@ pub static CTL: WordSpec = WordSpec {
             flags: KEY_AND_PANE,
             operands: &[],
             sentence: "bring forward the window holding a pane, among the windows of Tervin and \
-                       never in front of another application; refused while the person is typing",
+                       never in front of another application; waits four seconds for a person who \
+                       is typing to stop, and is refused if they do not",
         },
         VerbSpec {
             verb: VERB_LIST_SETTINGS,
             flags: &[],
             operands: &[],
             sentence: "list, as JSON, every setting settings.toml may hold, by its name there, \
-                       with the value stored or that it was never changed; no verb changes one",
+                       with the value stored, or that none is; no verb changes one",
         },
         VerbSpec {
             verb: VERB_GET_SETTING,

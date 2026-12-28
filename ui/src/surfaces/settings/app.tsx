@@ -1,7 +1,8 @@
 /**
  * The app around the terminal (#985): which editor a file opens in, starting at login, and the
- * Dock icon, with the picture it has (#1020). Each row draws what the host answered and never what was asked for: macOS can
- * refuse the second, and Tervin refuses the third while there is no other way back.
+ * Dock icon, with the picture it has (#1020). Each row draws what the host answered and never what
+ * was asked for: macOS can refuse the second, and Tervin refuses the third while there is no other
+ * way back.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -48,7 +49,12 @@ function useHostAnswer<T>(read: () => Promise<T>) {
       if (answered.current === asked.current) ask(read());
     };
     window.addEventListener("focus", again);
-    return () => window.removeEventListener("focus", again);
+    // A saved `settings.toml` moves these rows under this page.
+    const heard = api.on("config://reloaded", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      void heard.then((stop) => stop(), () => {});
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return { value, problem, take };

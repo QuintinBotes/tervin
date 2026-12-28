@@ -595,6 +595,12 @@ pub(super) fn acted(
     match decision {
         // Recorded before it is done, and not done unrecorded (#587): this is Tervin acting.
         Decision::Allow { reason, .. } => {
+            // Before anything is recorded as allowed, since it can wait for the person.
+            if let Some(why) = super::windows::interrupts_still(deps, &act) {
+                let why = format!("Nothing was done: {why}.");
+                audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
+                return error(why);
+            }
             if audit_pair(deps, &ctx.actor, action, "allowed", &at(&reason, &pane.id)).is_none() {
                 return error(crate::recorder::NOT_RECORDED);
             }

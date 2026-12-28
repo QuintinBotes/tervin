@@ -907,14 +907,18 @@ the old tab's panes. The window does not answer, so a held verb's `request-statu
 handed to the window, not that it was done.
 
 **`focus-window` does not take the keyboard from a person who is typing, and the settings verbs read
-what a file may set** (#1020). Bringing a window forward moves where keys land, so an allowed
-`focus-window` is refused while a key went down in the last three seconds, in any application, that
-was not the Return of a line sent to a pane (`a_window_is_not_brought_forward_while_the_person_types`).
-Tervin asks macOS how long ago that was, never which key, and keeps nothing. It never activates
-Tervin. Conceded: a caller can ask again until the person pauses. A rule can deny it. `list-settings` and `get-setting` are ungated reads
+what a file may set** (#1020). Bringing a window forward moves where keys land, so a
+`focus-window` waits while a key went down in the last three seconds, in any application, and is
+refused if that goes on for four (`a_window_is_not_brought_forward_while_the_person_types`), after
+your approval too (`an_approved_focus_window_still_waits_for_the_person_to_stop_typing`). It is asked
+once more on the main thread as the window is moved. Tervin asks macOS how long ago a key went down,
+never which, and keeps nothing. It never activates Tervin. Conceded: a caller can ask again until the
+person pauses, and `focus-pane` and `focus-tab`, which move the keyboard inside a window, do not wait.
+A rule can deny any of them. `list-settings` and `get-setting` are ungated reads
 of what is in your `settings.toml` already; the settings that file refuses, because they say how
 Tervin is guarded or what leaves the machine, are refused here by name with the reason, and an editor
-command of your own is said to be there and not shown (`a_setting_the_file_refuses_is_refused_by_name_and_with_the_reason`).
+command of your own and the patterns that cover secrets, since a pattern can hold the secret, are said
+to be there and not shown (`a_setting_the_file_refuses_is_refused_by_name_and_with_the_reason`).
 No verb writes a setting (`no_ctl_verb_changes_a_setting`).
 
 **`notify` takes a program's path, and cannot pass for Tervin** (#558). It is rated Low and

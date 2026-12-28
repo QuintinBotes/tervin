@@ -133,8 +133,8 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - Settings, Advanced, App icon: the standard one, a light one, a grey one or a black and white one, in the Dock while Tervin
   runs. Finder, and the Dock while Tervin is closed, keep the standard one.
-- `tervin ctl list-windows` names the windows and the panes in each, and `focus-window --pane <id>` brings one forward. It is
-  refused while you are typing, and never puts Tervin in front of another application.
+- `tervin ctl list-windows` names the windows and the panes in each, and `focus-window --pane <id>` brings one forward. It
+  waits while you are typing, and is refused if you go on; it never puts Tervin in front of another application.
 - `tervin ctl list-settings` and `get-setting <name>` read the settings `settings.toml` may hold. No verb changes one.
 
 ### A script can open a pane beside its own

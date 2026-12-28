@@ -80,7 +80,7 @@ pub async fn app_icon(
             crate::settings_file::set(&store, PICTURE_KEY, name).map_err(CommandError::from)
         })
         .await?;
-        draw(&app, name);
+        draw(&app, &state.store);
     }
     use base64::Engine as _;
     let address = |name| {
@@ -94,23 +94,29 @@ pub async fn app_icon(
     })
 }
 
-/// Whether the Dock has a picture Tervin put there. Until it has, the built one is left alone:
-/// `tauri dev` has set one of its own, which taking ours away would remove.
+/// Whether the Dock has a picture Tervin put there. Until it has, the built one is left alone.
 static DRAWN: AtomicBool = AtomicBool::new(false);
 
+/// Give the Dock icon the picture stored when the main thread comes to it, so of two changes at once
+/// the one stored last is the one drawn last.
+///
+/// Also from `RunEvent::Ready`: under `tauri dev` Tauri sets an icon of its own after `setup`.
 #[cfg(target_os = "macos")]
-fn draw(app: &AppHandle, name: &'static str) {
+pub fn draw(app: &AppHandle, store: &Arc<block_engine::Store>) {
     use objc2::{AnyThread, MainThreadMarker};
     use objc2_app_kit::{NSApplication, NSImage};
     use objc2_foundation::NSData;
-    if !DRAWN.swap(name != BUILT, Ordering::SeqCst) && name == BUILT {
-        return;
-    }
+    let store = Arc::clone(store);
     let drawn = app.run_on_main_thread(move || {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
-        let png = picture(name).filter(|_| name != BUILT);
+        let name = chosen(&store).unwrap_or(BUILT);
+        if !DRAWN.swap(name != BUILT, Ordering::SeqCst) && name == BUILT {
+            return;
+        }
+        // The program `tauri dev` starts has no bundle to take the built one from.
+        let png = picture(name).filter(|_| name != BUILT || tauri::is_dev());
         let image =
             png.and_then(|png| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png)));
         // SAFETY: AppKit documents nil as "the icon in the bundle again".
@@ -122,7 +128,7 @@ fn draw(app: &AppHandle, name: &'static str) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn draw(_: &AppHandle, _: &'static str) {}
+pub fn draw(_: &AppHandle, _: &Arc<block_engine::Store>) {}
 
 fn wanted(store: &block_engine::Store) -> Result<bool> {
     Ok(store.kv_get(KEY).map_err(CommandError::from)?.as_deref() == Some(HIDE))
@@ -158,7 +164,7 @@ pub async fn dock_icon(
         .await?;
         put(&app, hide);
         // Shown again, the tile is a new one.
-        draw(&app, chosen(&state.store)?);
+        draw(&app, &state.store);
     }
     Ok(DockIcon {
         hidden: HIDDEN.load(Ordering::SeqCst),
@@ -176,7 +182,7 @@ pub fn apply(app: &AppHandle, state: &AppState) {
         Err(why) if hide => state.notice(format!("The Dock icon was not hidden. {why}")),
         Err(_) => {}
     }
-    draw(app, chosen(&state.store).unwrap_or(BUILT));
+    draw(app, &state.store);
 }
 
 /// Whether the icon is hidden now. macOS starts an application with its icon showing.

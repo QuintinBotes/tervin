@@ -798,7 +798,7 @@ fn deliver_act(
     not_sent: impl Fn(String),
 ) {
     let unfit = || super::acting::unfit(deps, &d.pane_id, &d.cwd, &d.host, act);
-    if let Some(why) = unfit() {
+    if let Some(why) = unfit().or_else(|| super::windows::interrupts_still(deps, act)) {
         return not_sent(why);
     }
     // "Handed", not "done": the window does not answer, and a pane gone from it by then is
@@ -817,7 +817,7 @@ fn deliver_act(
         return not_sent("Tervin could not write it to the audit log".to_string());
     }
     // Asked again: the audit row can wait seconds for SQLite, and the pane can change meanwhile.
-    if let Some(why) = unfit() {
+    if let Some(why) = unfit().or_else(|| super::windows::would_interrupt(deps, act)) {
         return not_sent(why);
     }
     match super::acting::carry_out(deps, &d.pane_id, &d.tool, act) {

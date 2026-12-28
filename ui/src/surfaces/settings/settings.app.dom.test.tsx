@@ -107,6 +107,19 @@ describe("the app's own rows in Settings", () => {
     await waitFor(() => expect(grey.getAttribute("aria-pressed")).toBe("true"));
   });
 
+  it("a_saved_settings_toml_moves_the_chosen_icon_under_the_open_page", async () => {
+    let reloaded!: () => void;
+    vi.spyOn(api, "on").mockImplementation(async (_event, heard) => {
+      reloaded = heard as () => void;
+      return () => {};
+    });
+    const view = render(<AppRows />);
+    const grey = await view.findByTestId("settings-icon-grey");
+    vi.mocked(api.appIcon).mockResolvedValue(icons("grey"));
+    reloaded();
+    await waitFor(() => expect(grey.getAttribute("aria-pressed")).toBe("true"));
+  });
+
   it("the_dock_icon_cannot_be_hidden_without_a_way_back_and_can_always_be_shown", async () => {
     vi.mocked(api.dockIcon).mockResolvedValue({ hidden: false, wanted: false, refused: "The menu bar item is not there." });
     const view = render(<AppRows />);

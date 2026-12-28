@@ -2251,9 +2251,6 @@ pub fn pty_write(
         still_there(&state, &pane, state.origins.decided_for(id))?;
     }
     match_acts(&state, trigger_match, crate::state::MatchAct::Run)?;
-    if data.ends_with(b"\r") {
-        crate::ctl::windows::returned();
-    }
     write_to_pane(&state, &pane, &data, origin)
 }
 

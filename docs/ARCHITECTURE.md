@@ -4936,9 +4936,9 @@ request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is
 `tervin-app/src/ctl/windows.rs` is `list-windows`, `focus-window`, `list-settings` and `get-setting` (#1020).
 The first is made from `list-panes`' own rows. `focus-window` names a pane, as the tab verbs do, and
 is put to the rules in `acting.rs` as they are; the host carries it out and not the webview, because
-it moves windows. Two things are its own: it is refused while a key went down in the last three
-seconds that was not a pane's Return, which macOS answers and Tervin never stores, and it does not
-activate the application. The settings verbs read the two lists in `settings_file.rs`, so what may be
+it moves windows. Two things are its own: it waits up to four seconds for the person
+to have pressed no key for three, on an approval as well, which macOS answers and Tervin never stores,
+and it does not activate the application. The settings verbs read the two lists in `settings_file.rs`, so what may be
 read from outside is what a file may set, and a setting kept out of the file is refused by name.
 Nothing in the module writes: `no_ctl_verb_changes_a_setting` holds it over the real socket.
 

@@ -9,7 +9,6 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::Manager;
@@ -44,6 +43,11 @@ pub(super) struct Named {
     name: String,
 }
 
+/// What a verb takes that takes nothing, for the same reason.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Nothing {}
+
 pub(super) fn settings(deps: &CtlDeps) -> Value {
     match crate::settings_file::list(&deps.store) {
         Ok(rows) => json!({ "ok": true, "settings": rows }),
@@ -66,27 +70,14 @@ pub(super) fn setting(deps: &CtlDeps, asked: &Named) -> Value {
 /// for a person who is thinking.
 const PAUSE: f64 = 3.0;
 
-/// How much later than its key a Return reaches the host, through the webview and one IPC call.
-/// Milliseconds in practice; more than this and the next key could have come.
-const ON_ITS_WAY: f64 = 0.15;
+/// How long a `focus-window` waits for that pause before it is refused: one second more, so a
+/// person who types the command, or presses Return on its approval, and then rests gets it.
+const WAIT: Duration = Duration::from_secs(4);
 
-static RETURNED: Mutex<Option<Instant>> = Mutex::new(None);
-
-/// The window sent a pane bytes that end in Return.
-pub fn returned() {
-    *RETURNED.lock() = Some(Instant::now());
-}
-
-/// Whether the person is typing now, in any application: a key went down within [`PAUSE`], and it
-/// was not the Return that sent a pane a line. That Return is how they run `focus-window`.
+/// Whether the person is typing now, in any application. Every key counts, the Return that ran the
+/// command too: macOS says when a key went down and not which.
 pub fn typing() -> bool {
-    let returned = RETURNED.lock().map(|at| at.elapsed());
-    is_typing(since_last_key(), returned)
-}
-
-fn is_typing(key: f64, returned: Option<Duration>) -> bool {
-    let sent = returned.is_some_and(|at| at.as_secs_f64() <= key + ON_ITS_WAY);
-    key < PAUSE && !sent
+    since_last_key() < PAUSE
 }
 
 /// Seconds since a key went down, from macOS. It does not say which, and asks no permission.
@@ -110,8 +101,8 @@ fn since_last_key() -> f64 {
     0.0
 }
 
-/// Why `act`, allowed without a question, is not done now: it would take the keyboard from a
-/// person who is using it. Not asked of an act they approved, since that is their answer.
+/// Why `act` is not done now: it would take the keyboard from a person who is using it. Asked of an
+/// act they approved as well, since they may have gone on typing after their answer.
 pub(super) fn would_interrupt(deps: &CtlDeps, act: &Act) -> Option<String> {
     let focuses = matches!(
         act,
@@ -124,15 +115,30 @@ pub(super) fn would_interrupt(deps: &CtlDeps, act: &Act) -> Option<String> {
         .then(|| "the person is typing; ask again once they have stopped".to_string())
 }
 
-/// Bring the window `label` in front of Tervin's others, and give it the keyboard only where
-/// Tervin has it already.
+/// The same after waiting [`WAIT`] for them to stop. Blocks, so on a thread that may.
+pub(super) fn interrupts_still(deps: &CtlDeps, act: &Act) -> Option<String> {
+    let until = Instant::now() + WAIT;
+    loop {
+        let why = would_interrupt(deps, act)?;
+        if Instant::now() >= until {
+            return Some(why);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Bring the window `label` in front of Tervin's others.
+///
+/// `show` orders the window and makes it the one keys go to where Tervin has them already.
+/// `set_focus`, which every other summon ends in, would activate Tervin over another application.
 pub(super) fn bring_forward(app: &tauri::AppHandle, label: String) {
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
-        if in_front() {
-            return crate::hotkey::summon_window(&handle, &label);
+        // Asked a last time where keys are handled, so none can come between this and the move.
+        if typing() {
+            tracing::info!("a window was not brought forward: the person began to type");
+            return;
         }
-        // `show` orders a window without activating the application; `set_focus` would do both.
         if let Some(window) = handle.get_webview_window(&label) {
             let _ = window.unminimize();
             let _ = window.show();
@@ -143,32 +149,9 @@ pub(super) fn bring_forward(app: &tauri::AppHandle, label: String) {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn in_front() -> bool {
-    objc2::MainThreadMarker::new()
-        .is_some_and(|mtm| objc2_app_kit::NSApplication::sharedApplication(mtm).isActive())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn in_front() -> bool {
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_key_is_typing_until_a_pause_and_the_return_of_a_line_is_not() {
-        let ago = |s: f64| Some(Duration::from_secs_f64(s));
-        assert!(is_typing(0.1, None));
-        assert!(!is_typing(PAUSE, None));
-        // The Return is the last key, and arrived a moment after it.
-        assert!(!is_typing(0.40, ago(0.39)));
-        assert!(!is_typing(0.40, ago(0.41)));
-        // A key after the Return is typing again.
-        assert!(is_typing(0.1, ago(1.0)));
-    }
 
     #[test]
     #[cfg(target_os = "macos")]

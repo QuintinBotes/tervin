@@ -747,17 +747,33 @@ pub fn refused(path: &Path, problems: &[String]) -> String {
 // refuses says how Tervin is guarded, or what leaves the machine, and is refused here for that
 // reason by the same name. Nothing below writes.
 
+/// A setting the file may hold whose value is not told: settings history keeps it out as well.
+const UNTOLD: &str = "appearance.hideSecretPatterns";
+
+/// Whether the file could hold `value` as it stands. [`to_toml`] writes every null as `false`, which
+/// is right of an unbound chord alone.
+fn may_hold(kind: Kind, value: &Json) -> bool {
+    let null = value.is_null()
+        || value
+            .as_object()
+            .is_some_and(|fields| fields.values().any(Json::is_null));
+    (matches!(kind, Kind::Chords) || !null) && to_toml(kind, value).is_ok()
+}
+
 /// One setting as `tervin ctl` answers it, under the name this file has for it.
 ///
 /// A stored value the file could not hold, such as an editor command of the person's own, is said
 /// to be there and not shown.
 fn told(name: String, kind: Kind, stored: Option<&Json>) -> Json {
+    let withheld = |why: String| serde_json::json!({ "name": name, "set": true, "value": null, "withheld": why });
     match stored {
         None => serde_json::json!({ "name": name, "set": false, "value": null }),
-        Some(value) if to_toml(kind, value).is_err() => serde_json::json!({
-            "name": name, "set": true, "value": null,
-            "withheld": format!("What is stored is not something {FILE_NAME} may hold."),
-        }),
+        Some(_) if name == UNTOLD => {
+            withheld("A pattern can hold the value it is there to cover.".to_string())
+        }
+        Some(value) if !may_hold(kind, value) => withheld(format!(
+            "What is stored is not something {FILE_NAME} may hold."
+        )),
         // An unbound chord is `false` in the file.
         Some(Json::Null) => {
             serde_json::json!({ "name": name, "set": true, "value": false })

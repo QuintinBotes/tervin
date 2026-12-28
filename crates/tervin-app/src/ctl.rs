@@ -1284,13 +1284,13 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
-    ListWindows,
+    ListWindows(windows::Nothing),
     FocusWindow {
         pane_id: String,
         #[serde(default)]
         tool: Option<String>,
     },
-    ListSettings,
+    ListSettings(windows::Nothing),
     GetSetting(windows::Named),
     ClosePane {
         pane_id: String,
@@ -2186,11 +2186,11 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::FocusTab { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusTab, tool)
         }
-        Request::ListWindows => windows::list(deps),
+        Request::ListWindows(_) => windows::list(deps),
         Request::FocusWindow { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusWindow, tool)
         }
-        Request::ListSettings => windows::settings(deps),
+        Request::ListSettings(_) => windows::settings(deps),
         Request::GetSetting(asked) => windows::setting(deps, &asked),
         Request::ClosePane { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::ClosePane { ending: false }, tool)

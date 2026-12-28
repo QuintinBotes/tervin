@@ -1994,6 +1994,9 @@ pub fn run() -> anyhow::Result<()> {
             }
             open_link(app, &link_state, url);
         }
+        if matches!(event, tauri::RunEvent::Ready) {
+            dock_icon::draw(app, &link_state.store);
+        }
         // The Dock icon, which is the route back that macOS provides itself and the only
         // one a person finds without being told. `RunEvent::Reopen` is
         // `applicationShouldHandleReopen:` and, like `Opened` above, reaches this

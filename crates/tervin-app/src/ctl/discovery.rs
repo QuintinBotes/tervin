@@ -138,19 +138,20 @@ const LIMITS: &[(&str, &str)] = &[
     ),
     (
         "focus-window",
-        "Among Tervin's windows only: it never comes in front of another application. Refused while \
-         the person is typing, which is a key in the last three seconds that was not the Return of \
-         a line; ask again after it. Not the quick terminal's pane.",
+        "Among Tervin's windows only: it never comes in front of another application. While the \
+         person is typing, which is any key in the last three seconds, it waits four seconds for \
+         them to stop and is then refused; ask again. Not the quick terminal's pane.",
     ),
     (
         "list-settings",
-        "Only what settings.toml may hold. A setting never changed says set: false and not its \
-         default, which the window knows.",
+        "Only what settings.toml may hold. set: false says nothing is stored for it; what \
+         is in force then, a default or a Ghostty configuration's value, the window knows. The \
+         patterns that cover secrets are withheld.",
     ),
     (
         "get-setting",
         "Reads one of list-settings' names. What settings.toml refuses is refused here, with the \
-         reason. A chord nobody changed answers set: false, and so does an action there is not.",
+         reason. A chord with nothing stored answers set: false, and so does an action there is not.",
     ),
     (
         "close-pane",
