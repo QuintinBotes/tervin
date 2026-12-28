@@ -610,7 +610,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Plán je připraven k vašemu rozhodnutí. Je uveden nahoře v postranní liště a pod Specy na Boardu.",
   "app.waiting.title": "Otevře plochu Agenti.",
   "app.trigger.suppressed":
-    "Některý trigger nachází shody ve výstupu rychleji, než je Tervin hlásí. Některé shody se neukázaly.",
+    "Některý spouštěč nachází shody ve výstupu rychleji, než je Tervin hlásí. Některé shody se neukázaly.",
   "app.rail.agents":
     "Pracující Thready a Thready, které se zastavily a čekají na vás. Vypisuje je plocha Agenti.",
   "app.rail.tasks": "Práce na pozadí, kterou Tervin spustil, včetně dokončené.",
@@ -760,7 +760,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.member.notebook": "Notebook",
   "workspace.member.savedCommands": "Uložené příkazy",
   "workspace.member.layout": "Konfigurace spuštění",
-  "workspace.member.triggers": "Triggery",
+  "workspace.member.triggers": "Spouštěče",
   "workspace.member.sidecars": "Sidecary",
   "workspace.member.routing": "Pravidla směrování",
   "workspace.member.policy": "Pravidla pro Tervin Rules",
@@ -863,7 +863,7 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.program.asks": "O co smí Tervin žádat:",
   "extensions.program.asksNothing": "Od Tervinu nežádá nic.",
   "extensions.program.switches":
-    "O co smí Tervin žádat. Co vypnete, se od jeho dalšího volání odmítá. Přepínač nemění to, co program dělá sám od sebe.",
+    "Co smí program po Tervinu chtít. Co vypnete, se od jeho dalšího volání odmítá. Přepínač nemění to, co program dělá sám od sebe.",
   "extensions.program.switch": "{ask}, pro {id}",
   "extensions.program.reason": "Důvod uvedený autorem:",
   "extensions.program.start.label": "Spustit program rozšíření {id}",
@@ -983,12 +983,12 @@ export const LINES: LanguageFile["LINES"] = {
   "form.number": "{label}: zadejte číslo.",
   "workspace.entry.panes": " · {n, plural, one {# panel} few {# panely} other {# panelů}}",
   "workspace.tag.notRunning": "neběží",
-  "workspace.tag.notRunning.why": "Tento trigger neběží, takže se s ničím neshoduje.",
+  "workspace.tag.notRunning.why": "Tento spouštěč neběží, takže se s ničím neshoduje.",
   "workspace.tag.offInFile": "vypnuto v souboru",
-  "workspace.tag.offInFile.why": "Commitnutý soubor tento trigger vypnul. S ničím se neshoduje.",
+  "workspace.tag.offInFile.why": "Commitnutý soubor tento spouštěč vypnul. S ničím se neshoduje.",
   "workspace.tag.outputAttached": "výstup přiložen",
   "workspace.tag.outputAttached.why":
-    "Tento trigger žádá, aby se s promptem poslal výstup příkazu, ve kterém našel shodu.",
+    "Tento spouštěč žádá, aby se s promptem poslal výstup příkazu, ve kterém našel shodu.",
   "workspace.tag.noOutputAttached": "výstup nepřiložen",
   "workspace.tag.noOutputAttached.why":
     "Nežádal o přiložení výstupu shodného příkazu a tato akce bez něj nic nedělá.",
@@ -996,7 +996,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.tag.enabled.why": "Pokrývá to odpověď zaznamenaná níže.",
   "workspace.tag.notEnabled": "nepovoleno",
   "workspace.tag.notEnabled.why":
-    "Tervin to našel a nebylo mu řečeno, že to smí použít. Trigger se stále shoduje; tato akce se neprovede.",
+    "Tervin to našel a nebylo mu řečeno, že to smí použít. Spouštěč se stále shoduje; tato akce se neprovede.",
   "workspace.tag.found": "nalezeno · nepovoleno",
   "workspace.tag.found.why": "Tervin tento soubor našel a nebylo mu řečeno, že ho smí použít.",
   "workspace.tag.matchingNow": "shoduje se nyní",
@@ -1012,7 +1012,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.active.highlight":
     "Neprovádí se: nic v tomto sestavení neoznačuje řádek uvnitř panelu. Značkou, kterou shoda zanechá, je poznámka u jejího Blocku.",
   "workspace.active.notify":
-    "Už aktivní: jeden řádek v liště oznámení s názvem tohoto triggeru z tohoto souboru. Nic nespouští a nic neposílá.",
+    "Už aktivní: jeden řádek v liště oznámení s názvem tohoto spouštěče z tohoto souboru. Nic nespouští a nic neposílá.",
   "workspace.active.capture": "Už aktivní: nic to nespouští a nic neposílá.",
   "workspace.reach.notebook.prose": "Jen text: tento notebook nemá žádné příkazové buňky.",
   "workspace.reach.notebook.cells": "Příkazové buňky, spouštějí se po jedné z panelu Notebooky.",
@@ -1036,11 +1036,11 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.decision.rules":
     "{lines} a {n, plural, one {# pravidlo směrování} few {# pravidla směrování} other {# pravidel směrování}}",
   "workspace.reach.triggers":
-    "Tyto se teď porovnávají s výstupem tohoto projektu. Povolení pokrývá jen dvě akce, které opouštějí panel: spuštění příkazu a zahájení Threadu s přiloženým výstupem shodného příkazu. Příkaz, který trigger spustí, stále jde do Tervin Rules jako ten, který napíšete.",
+    "Tyto se teď porovnávají s výstupem tohoto projektu. Povolení pokrývá jen dvě akce, které opouštějí panel: spuštění příkazu a zahájení Threadu s přiloženým výstupem shodného příkazu. Příkaz, který spouštěč spustí, stále jde do Tervin Rules jako ten, který napíšete.",
   "workspace.stale":
     "Tyto soubory se změnily od povolení dne {when}, takže tehdejší odpověď už nepokrývá to, co je výše. Nic odsud se nespustí ani nezahájí, dokud to nebude znovu přečteno.",
   "workspace.stale.matching":
-    " {n, plural, one {# jeho trigger se stále porovnává} few {# jeho triggery se stále porovnávají} other {# jeho triggerů se stále porovnává}} s výstupem tohoto projektu, což nic nespouští.",
+    " {n, plural, one {# jeho spouštěč se stále porovnává} few {# jeho spouštěče se stále porovnávají} other {# jeho spouštěčů se stále porovnává}} s výstupem tohoto projektu, což nic nespouští.",
   "workspace.unattended.lead": "Co povolení spustí bez vás: ",
   "workspace.unattended.runs":
     "{n, plural, one {# příkaz spouštěný zdejším triggerem} few {# příkazy spouštěné zdejším triggerem} other {# příkazů spouštěných zdejším triggerem}}",
@@ -1048,7 +1048,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# Thread zahajovaný zdejším triggerem} few {# Thready zahajované zdejším triggerem} other {# Threadů zahajovaných zdejším triggerem}}",
   "workspace.unattended.and": ", a také ",
   "workspace.unattended.rules":
-    ". Trigger se spustí, když se vzor shoduje s výstupem tohoto projektu, aniž by byl kdokoli přítomen. Příkaz, který spustí, se předkládá Tervin Rules jako každý jiný: zastaví to, co pravidlo jmenuje a co klasifikátor označí za riskantní, a zbytek povolí bez dotazu.",
+    ". Spouštěč se spustí, když se vzor shoduje s výstupem tohoto projektu, aniž by byl kdokoli přítomen. Příkaz, který spustí, se předkládá Tervin Rules jako každý jiný: zastaví to, co pravidlo jmenuje a co klasifikátor označí za riskantní, a zbytek povolí bez dotazu.",
   "workspace.unattended.output":
     " Thread, který také žádá o přiložení výstupu shodného příkazu, pošle tento výstup agentovi, který ho provozuje; to je jediná věc v tomto adresáři, která opouští tento počítač.",
   "workspace.decision.lines":
@@ -1113,7 +1113,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.reading": "Čte se ledger…",
   "ledger.actor.you": "Vy, u výzvy na tomto stroji.",
   "ledger.actor.agent": "Kolo agenta. Runtime se představil jako {id}.",
-  "ledger.actor.trigger": "Trigger z vašeho nastavení s názvem {name}.",
+  "ledger.actor.trigger": "Spouštěč z vašeho nastavení s názvem {name}.",
   "ledger.actor.external":
     "Něco mimo Tervin, co si samo říká {tool}. Socket nemůže prokázat, kdo se k němu připojil.",
   "ledger.actor.sidecar":
@@ -1131,7 +1131,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Žádné pravidlo se na tohle neptalo, takže to nic nepozdrželo. To není totéž jako povolení.",
   "ledger.column.stoppable": "Zda to Tervin před spuštěním pozdržel, nebo jen sledoval, jak to prošlo.",
   "ledger.when.unrecorded": "Tervin nezaznamenal, kdy to začalo.",
-  "ledger.filter.notYou": "Agenti, triggery a cokoli mimo Tervin.",
+  "ledger.filter.notYou": "Agenti, spouštěče a cokoli mimo Tervin.",
   "ledger.filter.couldntStop": "Tervin je viděl projít a nemohl jim zabránit.",
   "ledger.filter.stopped": "Odmítnuto před spuštěním, nebo zastaveno v průběhu.",
   "ledger.controls.label": "Zúžit ledger",
@@ -1287,7 +1287,7 @@ export const LINES: LanguageFile["LINES"] = {
   "inbox.detail.elsewhere":
     "List odpovídá na tu žádost, která přišla první, ne na tuto. Odpovězte na ni raději tady.",
   "approval.notConfirmed.reEvaluate":
-    "Původní žádost byla zamítnuta. Upravený řádek může spustit jen běžící workflow, notebook nebo trigger a musí nejprve projít přes Tervin Rules.",
+    "Původní žádost byla zamítnuta. Upravený řádek může spustit jen běžící workflow, notebook nebo spouštěč a musí nejprve projít přes Tervin Rules.",
   "approval.notConfirmed.unknown": "Už nečeká: odpovědělo na ni něco jiného. Tady se nic nerozhodlo.",
   "approval.notConfirmed.unconfirmed":
     "Touch ID to nepotvrdilo, takže se nic nerozhodlo. Akce se nespustila a žádost stále čeká. Zkuste stisknout tutéž odpověď znovu.",
@@ -1347,7 +1347,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nic se nerozhodlo. Žádost zůstává čekat a přesouvá se sem: {where}. Tervin této akci tak či tak nemohl zabránit.",
   "approval.defer.label": "Odpovědět jinde: {where}",
   "approval.edit.why":
-    "Zamítne původní řádek. Upravený řádek může spustit jen běžící workflow, notebook nebo trigger a musí nejprve projít přes Tervin Rules. Žádost agenta upravit nelze: jeho runtimu nelze předat jiný příkaz.",
+    "Zamítne původní řádek. Upravený řádek může spustit jen běžící workflow, notebook nebo spouštěč a musí nejprve projít přes Tervin Rules. Žádost agenta upravit nelze: jeho runtimu nelze předat jiný příkaz.",
   "approval.edit.label": "Spustit upravený řádek, pokud ho Tervin Rules povolí",
   "approval.allowOnce": "Povolit jednou",
   "approval.attachOnce": "Přiložit jednou",
@@ -2701,7 +2701,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.consent.given": ".tervin/ tohoto projektu je schválen.",
   "triggers.consent.none": ".tervin/ tohoto projektu nebyl schválen.",
   "triggers.consent.otherFiles":
-    ".tervin/ tohoto projektu je schválen a tyto triggery se načetly z jiných souborů než ze schválených.",
+    ".tervin/ tohoto projektu je schválen a tyto spouštěče se načetly z jiných souborů než ze schválených.",
   "triggers.consent.stale":
     ".tervin/ tohoto projektu byl schválen a od té doby se změnil, takže odpověď se na něj už nevztahuje.",
   "triggers.notOffered.highlight":
@@ -3184,7 +3184,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.off": "Vypnuto",
   "settings.rules.title": "Vaše pravidla",
   "settings.rules.readOnly":
-    "Pravidla, která tu přidáte, zamítají příkaz, kdykoli je předložen Tervin Rules: agentem, kterého Tervin hlídá, krokem workflow, triggerem nebo tervin ctl. Vestavěná pravidla se dodávají s Tervinem a nelze je odstranit; pravidlo, které se ptá, lze vypnout.",
+    "Pravidla, která tu přidáte, zamítají příkaz, kdykoli je předložen Tervin Rules: agentem, kterého Tervin hlídá, krokem workflow, spouštěčem nebo tervin ctl. Vestavěná pravidla se dodávají s Tervinem a nelze je odstranit; pravidlo, které se ptá, lze vypnout.",
   "settings.rules.none": "Nejsou nastavena žádná pravidla.",
   "settings.rules.readAsGit": "a každý zápis, který Tervin čte jako tentýž příkaz git",
   "settings.rules.whose.builtIn": "Vestavěné",
@@ -3248,7 +3248,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.switch": "Ptát se na: {name}",
   "settings.rules.off.title": "Přestat se na to ptát?",
   "settings.rules.off.warning":
-    "Tervin nechá tyto běžet bez dotazu: {names}. To zahrnuje agenta, krok workflow, trigger a tervin ctl. To, co změní, nemusí jít vrátit.",
+    "Tervin nechá tyto běžet bez dotazu: {names}. To zahrnuje agenta, krok workflow, spouštěč a tervin ctl. To, co změní, nemusí jít vrátit.",
   "settings.rules.off.rest":
     "Zamítací pravidla stále odmítají a Tervin se stále ptá na cokoli dalšího na tomtéž řádku, co považuje za riskantní. Zapnout to lze znovu tady.",
   "settings.rules.off.keep": "Ptát se dál",
@@ -3544,13 +3544,13 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.field.pattern": "Vzor",
   "triggers.field.promptForTheThread": "Prompt pro Thread",
   "triggers.field.sampleOutput": "Ukázkový výstup",
-  "triggers.field.triggerName": "Název triggeru",
-  "triggers.label.thisProjectSOwn": "Vlastní triggery tohoto projektu",
-  "triggers.label.yourTriggers": "Vaše triggery",
+  "triggers.field.triggerName": "Název spouštěče",
+  "triggers.label.thisProjectSOwn": "Vlastní spouštěče tohoto projektu",
+  "triggers.label.yourTriggers": "Vaše spouštěče",
   "triggers.placeholder.command": "cargo check --message-format short",
   "triggers.placeholder.prompt": "Toto sestavení selhalo. Zjistěte proč.",
   "triggers.placeholder.sample": "error[E0308]: mismatched types",
-  "triggers.title.offInFile": "Commitnutý soubor tento trigger vypnul.",
+  "triggers.title.offInFile": "Commitnutý soubor tento spouštěč vypnul.",
   "settings.section.appearance": "Jak moc se Tervin vysvětluje a jak u toho vypadá.",
   "settings.section.keys": "Platná zkratka pro každou akci a ty, které si terminál nechává pro sebe.",
   "settings.section.shell": "Hook, který z toho, co píšete, dělá Blocky, a které zdejší shelly ho mají.",
@@ -3647,7 +3647,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.changes.covers":
     "Posledních {n} změn vzhledu, rozložení, údajů, míry vysvětlování Tervinu a klávesových zkratek, uchovávaných na tomto stroji.",
   "settings.changes.leftOut":
-    "Nezaznamenává se a odsud se nevrací: pravidla a schvalování, zápisy do schránky, historie vkládání, znovuotevření poslední relace, triggery, oznámení, agenti a jejich oprávnění, externí ovládání, konektory, tokeny, profily terminálu, vaše vlastní vazby a palety, dvě zkratky, které schvalují žádost nebo mění režim agenta, a to, zda je otevřený průzkumník souborů. Tyto změňte tam, kde se nastavují.",
+    "Nezaznamenává se a odsud se nevrací: pravidla a schvalování, zápisy do schránky, historie vkládání, znovuotevření poslední relace, spouštěče, oznámení, agenti a jejich oprávnění, externí ovládání, konektory, tokeny, profily terminálu, vaše vlastní vazby a palety, dvě zkratky, které schvalují žádost nebo mění režim agenta, a to, zda je otevřený průzkumník souborů. Tyto změňte tam, kde se nastavují.",
   "settings.changes.none": "Zatím nejsou zaznamenány žádné změny.",
   "settings.changes.unread":
     "Historii změn se nepodařilo přečíst, takže se v tomto okně změny nezaznamenávají.",
@@ -4153,10 +4153,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Totéž rozložení a písmo na jiné sadě tokenů. Jímka terminálu zůstává pod oběma tmavá, takže se barvy programu nemění.",
   "settings.chrome.systemDeciding": "volí systém",
   "triggers.project.hint":
-    "Commitnuté do repozitáře v .tervin/triggers.toml a čtené z něj. Tervin do .tervin/ nezapisuje, takže jsou zde vypsány a mění se tam. S výstupem tohoto projektu se už porovnávají, protože porovnávání nic nespouští; na odpověď o tom adresáři čeká příkaz, který trigger spustí, a Thread, který zahájí.",
+    "Commitnuté do repozitáře v .tervin/triggers.toml a čtené z něj. Tervin do .tervin/ nezapisuje, takže jsou zde vypsány a mění se tam. S výstupem tohoto projektu se už porovnávají, protože porovnávání nic nespouští; na odpověď o tom adresáři čeká příkaz, který spouštěč spustí, a Thread, který zahájí.",
   "triggers.editing.hint": "Nic zde neplatí, dokud se sada neuloží.",
   "triggers.own.hint":
-    "Regulární výraz nad výstupem každého otevřeného panelu, porovnávaný po jednom řádku. Samo porovnávání nic nespouští a nic neposílá: co shoda udělá, se volí pro každý trigger níže.",
+    "Regulární výraz nad výstupem každého otevřeného panelu, porovnávaný po jednom řádku. Samo porovnávání nic nespouští a nic neposílá: co shoda udělá, se volí pro každý spouštěč níže.",
   "connections.layouts.hint":
     "Pojmenovaná uspořádání panelů, která lze znovu otevřít. Uložený příkaz se nabídne a Return stisknete vy, pokud se uspořádání na nic neptá: pak uvidíte každý příkaz a Otevřít je spustí.",
   "connections.wsl.hint": "Distribuce Windows Subsystem for Linux.",
@@ -4270,7 +4270,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Posloupnost se zastaví na prvním kroku, který neuspěje, a panel s fokusem nemůže nahlásit, co krok udělal, takže se mu nic neodesílá.",
   "tasks.consent.ready":
     "Toto jsou vlastní řádky souboru, i s dírami. Každý se předloží Tervin Rules, napíše k výzvě panelu s fokusem a odešle a běh se zastaví na prvním kroku, který neuspěje.",
-  "tasks.triggers.reading": "Čtou se vaše triggery…",
+  "tasks.triggers.reading": "Čtou se vaše spouštěče…",
   "tasks.triggers.inForce": "platí: {n}",
   "tasks.trigger.fromProject": "z .tervin/",
   "tasks.trigger.fromProject.why":
@@ -5231,8 +5231,8 @@ export const LINES: LanguageFile["LINES"] = {
   "blocksPanel.running": "Běží",
   "blocksPanel.commands": "Příkazy: {n}",
   "blocksPanel.noBlocksMatchThisFilter":
-    "Tomuto filtru neodpovídají žádné Blocks. Vymažte vyhledávací pole výše nebo vypněte čipy vedle něj; kterýkoli z nich může držet tento seznam prázdný.",
-  "blocksPanel.noBlocksYet": "Zatím žádné Blocks.",
+    "Tomuto filtru neodpovídají žádné Blocky. Vymažte vyhledávací pole výše nebo vypněte čipy vedle něj; kterýkoli z nich může držet tento seznam prázdný.",
+  "blocksPanel.noBlocksYet": "Zatím žádné Blocky.",
   "blocksPanel.newTabInTheCommand": "Nová karta v paletě příkazů",
   "blocksPanel.opensAShellAndEach":
     "otevře shell a každý příkaz, který v něm spustíte, se stane Blockem. K tomu je potřeba integrace se shellem: Nastavení → Integrace se shellem ukazuje jeden řádek, který přidá.",
@@ -5547,9 +5547,9 @@ export const LINES: LanguageFile["LINES"] = {
   "connectionsPanel.noAnswer": "bez odpovědi",
   "connectionsPanel.unknownName": "neznámé jméno",
   "connectionsPanel.notCheckable": "nelze ověřit",
-  "connectionsPanel.someBlocks": "některé Blocks",
-  "connectionsPanel.blocksUnverified": "Blocks neověřené",
-  "connectionsPanel.noBlocks": "žádné Blocks",
+  "connectionsPanel.someBlocks": "některé Blocky",
+  "connectionsPanel.blocksUnverified": "Blocky neověřené",
+  "connectionsPanel.noBlocks": "žádné Blocky",
   "connectionsPanel.isNotInTheAgent":
     "{path} není v agentovi, takže připojení se zeptá na heslovou frázi. Přidejte ho příkazem: ssh-add --apple-use-keychain {path2}",
   "connectionsPanel.keyNotLoaded": "klíč nenačten",
@@ -5767,7 +5767,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.olderRunReferencesWere":
     "{n, plural, one {# starší odkaz na běh byl} few {# starší odkazy na běh byly} other {# starších odkazů na běh bylo}}",
   "notebook.droppedANotebookKeepsThe":
-    "vypuštěno: notebook uchovává u každé buňky jen několik nejnovějších. Samotné Blocks jsou stále v historii.",
+    "vypuštěno: notebook uchovává u každé buňky jen několik nejnovějších. Samotné Blocky jsou stále v historii.",
   "notebook.line": "Řádek {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Tento notebook je prázdný.",
   "notebook.edit": "Upravit",
@@ -5781,12 +5781,12 @@ export const LINES: LanguageFile["LINES"] = {
     "Export zapíše markdown na tomto stroji tam, kam ukážete. Nic se nikam neposílá.",
   "notebook.thisPutsWhatEachRun":
     "Tímto se do exportovaného souboru vloží, co vypsal každý běh. Výstup běžně obsahuje token, název hostitele nebo domovský adresář; commitnutý notebook ho nikdy neobsahuje.",
-  "notebook.whatEachRunPrintedStays": "Co vypsal každý běh, zůstává v historii Blocks a v souboru není.",
+  "notebook.whatEachRunPrintedStays": "Co vypsal každý běh, zůstává v historii Blocky a v souboru není.",
   "notebook.theExportIsTheFile": "Export je soubor na disku, takže nic neuloženého odsud v něm není.",
   "notebook.notWrittenYetSavingRecords":
     "Zatím nezapsáno. Uložením se zaznamená text a odkaz na každý běh: jeho id Blocku, návratový kód a čas. Nikdy jeho výstup.",
   "notebook.aCellIsPutTo":
-    "Buňka se předloží Tervin Rules, napíše do výzvy panelu s fokusem a odešle. Co vypíše, zůstává v historii Blocks.",
+    "Buňka se předloží Tervin Rules, napíše do výzvy panelu s fokusem a odešle. Co vypíše, zůstává v historii Blocky.",
   "notebook.nothingHereDiffersFromThe": "Nic se tu neliší od souboru.",
   "notebook.saving": "Ukládá se…",
   "notebook.save": "Uložit",
@@ -5892,7 +5892,7 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.yourHomeDirectorySoEvery": "váš domovský adresář, tedy každý projekt",
   "projectInstructions.projectRoot": "kořen projektu",
   "promptHistory.keptTheLastDaysOf":
-    "Ponecháno posledních {days} dní historie agentů a odstraněny starší události: {n}. Záznamy auditu starší než to se mažou na pozadí. Blocks zůstaly nedotčeny.",
+    "Ponecháno posledních {days} dní historie agentů a odstraněny starší události: {n}. Záznamy auditu starší než to se mažou na pozadí. Blocky zůstaly nedotčeny.",
   "promptHistory.agentHistoryAndTheAudit": "Historie agentů a auditní protokol se uchovají bez omezení.",
   "promptHistory.agentHistoryIsKeptFor":
     "Historie agentů se uchovává po dobu (dny: {days}) a nic nebylo tak staré, aby se to odstranilo. Záznamy auditu starší než to se mažou na pozadí.",
@@ -5980,18 +5980,18 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.aPaneWasReattachedIts": "Panel byl znovu připojen{boundary}; jeho relace stále běží.",
   "terminalPane.notEverythingCameBack": "Ne všechno se vrátilo: {missing}.",
   "terminalPane.blocksResumeAtItsShells":
-    "Blocks pokračují od další výzvy jeho shellu; příkaz, který už běží, se nezaznamenává.",
+    "Blocky pokračují od další výzvy jeho shellu; příkaz, který už běží, se nezaznamenává.",
   "terminalPane.aCommandStartedInThis":
-    "V tomto panelu začal příkaz bez značky konce výzvy před ním. Blocks se stále zaznamenávají; panel je nedokáže vykreslit a řádek, který píšete, nelze přečíst.",
+    "V tomto panelu začal příkaz bez značky konce výzvy před ním. Blocky se stále zaznamenávají; panel je nedokáže vykreslit a řádek, který píšete, nelze přečíst.",
   "terminalPane.aPromptWasDrawnHere":
     "Tady se vykreslila výzva a následoval výstup bez značky konce výzvy i značky příkazu mezi nimi. Nic v tomto panelu se jako Block nezaznamenává.",
   "terminalPane.theShellAtThisPrompt":
-    "Shell u této výzvy značí své příkazy, ale značky nenesou podpis tohoto panelu, takže je Tervin nezaznamenává. Pro Blocks otevřete nový panel na tomto stroji.",
+    "Shell u této výzvy značí své příkazy, ale značky nenesou podpis tohoto panelu, takže je Tervin nezaznamenává. Pro Blocky otevřete nový panel na tomto stroji.",
   "terminalPane.thisShellPrintedTheSecret":
-    "Tento shell vypsal tajný údaj, který podepisuje jeho značky, takže Tervin tady nezaznamená nic dalšího. Pro Blocks otevřete nový panel.",
+    "Tento shell vypsal tajný údaj, který podepisuje jeho značky, takže Tervin tady nezaznamená nic dalšího. Pro Blocky otevřete nový panel.",
   "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` převádí {target} na {configuredTarget}.",
   "terminalPane.blocksAreNotFormingIn":
-    "V tomto panelu se netvoří Blocks: běží `{command}` a zevnitř nedorazily žádné značky výzvy.{resolved}",
+    "V tomto panelu se netvoří Blocky: běží `{command}` a zevnitř nedorazily žádné značky výzvy.{resolved}",
   "terminalPane.thisPaneHasNoTerminal": "Tento panel zatím nemá terminál, takže není co zvýrazňovat.",
   "terminalPane.hintModeIsNotAvailable":
     "Režim nápověd není dostupný, když běží celoobrazovkový program: štítky tam nelze vykreslit.",
@@ -6003,7 +6003,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.theseRowsWereNotCaptured": "tyto řádky nebyly zachyceny",
   "terminalPane.thisShell": "tento shell",
   "terminalPane.commandsInThisPaneWill":
-    "Příkazy v tomto panelu se nebudou zachytávat jako Blocks: Tervin nemá shell hook pro {shell}.",
+    "Příkazy v tomto panelu se nebudou zachytávat jako Blocky: Tervin nemá shell hook pro {shell}.",
   "terminalPane.lostTheConnectionToThe":
     "Ztraceno spojení se správcem panelů: {reason} Každý panel, který držel, to říká a nabízí hledat znovu svou relaci; nic nebylo nahlášeno jako skončené, protože nebylo pozorováno, že by něco skončilo.",
   "terminalPane.interactiveSession": "interaktivní relace",
@@ -6197,7 +6197,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.writesTheMatchedLineOnto":
     "Zapíše odpovídající řádek k Blocku, ve kterém příkaz běžel. Potřebuje Block: panel bez integrace se shellem nebo panel otevřený přímo na jiný stroj se porovná a nemá kam poznámku zapsat.",
   "triggers.noOpenPaneIsForming":
-    "Žádný otevřený panel právě netvoří Blocks, takže poznámka nemá kam dopadnout.",
+    "Žádný otevřený panel právě netvoří Blocky, takže poznámka nemá kam dopadnout.",
   "triggers.runACommand": "Spustit příkaz",
   "triggers.waitsForTheMatchedCommand":
     "Počká, až odpovídající příkaz skončí, a pak ho předloží Tervin Rules jako bezobslužného aktéra: napíše se do výzvy, jen když to dovolí pravidlo nebo člověk. Spouštěč, který už něco spouští, to nespustí znovu, a shoda v panelu bez hranic příkazů je výslovně odmítnuta.",
@@ -6236,7 +6236,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.theOutputItAttachesTo": "výstup, který přikládá k Threadu",
   "triggers.thePromptItWouldType": "výzva, do které by napsal svůj příkaz",
   "triggers.noOpenPaneIsForming2":
-    "Žádný otevřený panel netvoří Blocks, takže {n, plural, one {se nemá k čemu vázat toto} few {se nemá k čemu vázat následující} other {se nemá k čemu vázat následující}}: {what}. Shoda se stále hlásí.",
+    "Žádný otevřený panel netvoří Blocky, takže {n, plural, one {se nemá k čemu vázat toto} few {se nemá k čemu vázat následující} other {se nemá k čemu vázat následující}}: {what}. Shoda se stále hlásí.",
   "universalSearch.anyTime": "Kdykoli",
   "universalSearch.pastDay": "Poslední den",
   "universalSearch.pastWeek": "Poslední týden",
@@ -6244,9 +6244,9 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.and": "{controls} a {last}",
   "universalSearch.theFiltersCouldNotBe":
     "{n, plural, one {Filtr se nepodařilo sestavit} few {Filtry se nepodařilo sestavit} other {Filtry se nepodařilo sestavit}} ({named}): {reasons} {n, plural, one {Chybí} few {Chybějí} other {Chybí}} tu, protože selhalo čtení, ne proto, že by nebylo z čeho vybírat.",
-  "universalSearch.blocks": "Blocks",
+  "universalSearch.blocks": "Blocky",
   "universalSearch.noBlockMatchesBlocksNeed":
-    "„{query}“ neodpovídá žádný Block. Blocks potřebují integraci se shellem: spusťte v terminálu příkaz a jeho text, výstup i návratový kód tu půjdou hledat.",
+    "„{query}“ neodpovídá žádný Block. Blocky potřebují integraci se shellem: spusťte v terminálu příkaz a jeho text, výstup i návratový kód tu půjdou hledat.",
   "universalSearch.prompts": "Prompty",
   "universalSearch.noPromptOrReplyMatches":
     "„{query}“ neodpovídá žádný prompt ani odpověď. Uvažování agenta je z indexu záměrně vynecháno, takže frázi, která se objevila jen tam, nelze najít.",
@@ -6268,7 +6268,7 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.typeToSearchWhatThe":
     "Pište a hledejte v tom, co drží otevřené panely, ve spuštěných příkazech, promptech a odpovědích každého Threadu, názvech a textu souborů v tomto projektu a commitech tohoto repozitáře.",
   "universalSearch.blocksPromptsFileNamesAnd":
-    "{failure} Blocks, prompty, názvy souborů a commity se neprohledaly.",
+    "{failure} Blocky, prompty, názvy souborů a commity se neprohledaly.",
   "universalSearch.enterTypesACommandAt":
     "Enter napíše příkaz do výzvy panelu s fokusem. Return se s ním neposílá; platí klávesové zkratky vašeho shellu. Prompt otevře svůj Thread; řádek historie posouvání otevře panel, ve kterém je, a řádek souboru tam otevře soubor.",
   "universalSearch.searching": "Hledá se…",
@@ -7174,7 +7174,7 @@ export const LINES: LanguageFile["LINES"] = {
   "session.tabsSplitsEachPanesDirectory":
     "Karty, rozdělení, adresář každého panelu a jeho nedávný výstup se při spuštění vrátí.",
   "session.recentOutputIsSavedUnencrypted":
-    "Nedávný výstup se ukládá nešifrovaně, každých 30 sekund, dokud panel vypisuje, do téže místní databáze jako Blocks a zastarává ve stejné době uchovávání. Vypnutím se smaže a řekne se, zda se to povedlo.",
+    "Nedávný výstup se ukládá nešifrovaně, každých 30 sekund, dokud panel vypisuje, do téže místní databáze jako Blocky a zastarává ve stejné době uchovávání. Vypnutím se smaže a řekne se, zda se to povedlo.",
   "session.aPaneWhoseSessionThe":
     "Panel, jehož relaci démon stále drží, se vrátí běžící pod řádkem, že relace nad ním je živá; panel, který nedokáže vrátit, spustí pod starým výstupem čerstvý shell, pod řádkem, že nic výše neběží. Každý panel říká, který z těch dvou to je.",
   "session.theProcessesDoNotThey":
@@ -7624,11 +7624,11 @@ export const LINES: LanguageFile["LINES"] = {
   "fleet.deferred": "odloženo",
   "fleet.handoff": "předání",
   "fleet.spec": "SPEC {specById}",
-  "history.noBlocksMatchThisFilter": "Tomuto filtru neodpovídají žádné Blocks.",
+  "history.noBlocksMatchThisFilter": "Tomuto filtru neodpovídají žádné Blocky.",
   "history.clearFilters": "Vymazat filtry",
   "history.clearTheSearchBoxAbove":
     "Vymažte vyhledávací pole výše nebo vypněte čipy vedle něj; kterýkoli z nich může držet tento seznam prázdný.",
-  "history.noBlocksYet": "Zatím žádné Blocks.",
+  "history.noBlocksYet": "Zatím žádné Blocky.",
   "history.newTabInTheCommand": "Nová karta v paletě příkazů",
   "history.opensAShellAndEach":
     "otevře shell a každý příkaz, který v něm spustíte, se stane Blockem. K tomu je potřeba integrace se shellem: Nastavení → Integrace se shellem ukazuje jeden řádek, který přidá.",
@@ -8266,7 +8266,7 @@ export const LINES: LanguageFile["LINES"] = {
   "about.theAgentNativeTerminalWorkspace": "Terminálový pracovní prostor nativní pro agenty.",
   "about.version": "Verze {version}",
   "about.workspaceDatabaseBlocksEventsAnd":
-    "Databáze pracovního prostoru, Blocks, události a auditní protokol se ukládají místně.",
+    "Databáze pracovního prostoru, Blocky, události a auditní protokol se ukládají místně.",
   "about.noTelemetryNoCloudSync": "Žádná telemetrie. Žádná cloudová synchronizace. Žádný účet.",
   "about.tervinItselfReachesTheNetwork":
     "Tervin sám se na síť dostává jen na místech uvedených v SECURITY.md, u každého s tím, co nese. Agent, kterého spustíte, je samostatný program a připojuje se ke svému vlastnímu poskytovateli. U každého HTTP MCP serveru, který zapnete, předá Tervin kompatibilnímu ACP agentovi URL a hlavičky včetně případného bearer tokenu. Agent se k serveru připojí.",
@@ -9190,9 +9190,9 @@ export const LINES: LanguageFile["LINES"] = {
   "store.keptStartedIn":
     "{n, plural, one {už běžící Thread si ponechá adresář, ve kterém} few {už běžící Thready si ponechají adresáře, ve kterých} other {už běžící Thready si ponechají adresáře, ve kterých}} začal",
   "tmuxtabs.notReportedYet":
-    "Příkazy se tu nezachytávají jako Blocks: bajty tohoto panelu přicházejí režimem ovládání tmux a žádný shell v něm se Tervinu zatím nenahlásil.",
+    "Příkazy se tu nezachytávají jako Blocky: bajty tohoto panelu přicházejí režimem ovládání tmux a žádný shell v něm se Tervinu zatím nenahlásil.",
   "tmuxtabs.notBracketed":
-    "Příkazy se tu nezachytávají jako Blocks: bajty tohoto panelu přicházejí režimem ovládání tmux, který Tervin neohraničuje.",
+    "Příkazy se tu nezachytávají jako Blocky: bajty tohoto panelu přicházejí režimem ovládání tmux, který Tervin neohraničuje.",
   "triggers.named": "Spouštěč „{name}“",
   "triggers.matched": "Spouštěč „{name}“ odpovídal: {line}",
   "templates.worktreeTab": "Nová karta v Git worktree",
