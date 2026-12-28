@@ -32,6 +32,7 @@ pub mod completion;
 pub mod correction;
 pub mod help_parse;
 pub mod injection;
+pub mod option_help;
 pub mod set_up;
 
 pub use aliases::{AppliedAlias, Expansion, ShellAliases};

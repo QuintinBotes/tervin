@@ -179,6 +179,10 @@ pub struct ShellCompletions {
     /// user's completion system already knew, the other is what a program said about
     /// itself when Tervin ran it.
     pub help_program: Option<String>,
+    /// The options typed so far, each with its line of that program's help (#1008). Empty where no
+    /// program was run.
+    #[serde(default)]
+    pub options: Vec<crate::option_help::OptionHelp>,
 }
 
 impl ShellCompletions {
@@ -190,6 +194,7 @@ impl ShellCompletions {
             // `bash_offers_the_branch_when_a_completion_for_git_is_registered`.
             support: CapabilityLevel::Supported,
             help_program: None,
+            options: Vec::new(),
         }
     }
 
@@ -199,6 +204,7 @@ impl ShellCompletions {
             candidates: Vec::new(),
             support: CapabilityLevel::partial(note),
             help_program: None,
+            options: Vec::new(),
         }
     }
 
@@ -215,6 +221,7 @@ impl ShellCompletions {
             candidates: Vec::new(),
             support: CapabilityLevel::unsupported(shell.reason.clone()),
             help_program: None,
+            options: Vec::new(),
         }
     }
 }

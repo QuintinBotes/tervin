@@ -66,6 +66,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::completion::ShellCompletion;
+use crate::option_help::{explain_options, OptionHelp};
 
 /// Whether Tervin may run a program to find out what its flags are.
 ///
@@ -123,6 +124,8 @@ pub enum HelpOutcome {
     Ran {
         program: PathBuf,
         candidates: Vec<ShellCompletion>,
+        /// What the same output says of the options already on the line.
+        options: Vec<OptionHelp>,
     },
     /// The program ran and could not be read: it hung, or it could not be started.
     Failed { program: PathBuf, reason: String },
@@ -219,6 +222,7 @@ pub fn fall_back_to_help_within(
         HelpOutcome::Ran {
             program,
             candidates,
+            options,
         } => {
             let program = program.display().to_string();
             if candidates.is_empty() {
@@ -232,6 +236,7 @@ pub fn fall_back_to_help_within(
                          stated in its output."
                     )),
                     help_program: Some(program),
+                    options,
                 };
             }
             crate::ShellCompletions {
@@ -240,6 +245,7 @@ pub fn fall_back_to_help_within(
                 // (`turning_the_setting_on_is_what_runs_the_program`, tests/help_parse.rs).
                 support: CapabilityLevel::Supported,
                 help_program: Some(program),
+                options,
             }
         }
         HelpOutcome::Failed { program, reason } => {
@@ -250,6 +256,7 @@ pub fn fall_back_to_help_within(
                     "{from_the_shell}`{program} --help` could not be read: {reason}."
                 )),
                 help_program: Some(program),
+                options: Vec::new(),
             }
         }
     }
@@ -323,6 +330,7 @@ pub fn help_completions(
             HelpOutcome::Ran {
                 program,
                 candidates,
+                options: explain_options(line, &text),
             }
         }
         Err(reason) => HelpOutcome::Failed { program, reason },
@@ -512,7 +520,7 @@ pub fn parse_help(text: &str) -> Vec<ShellCompletion> {
 ///
 /// Byte scanning is safe on UTF-8: tab and space are ASCII, and no byte of a
 /// multi-byte character is ever an ASCII byte.
-fn split_description(body: &str) -> (&str, Option<&str>) {
+pub(crate) fn split_description(body: &str) -> (&str, Option<&str>) {
     let bytes = body.as_bytes();
     for i in 0..bytes.len() {
         if bytes[i] == b'\t' {
@@ -539,7 +547,7 @@ fn split_description(body: &str) -> (&str, Option<&str>) {
 /// the column. Taken only when the line below is indented further than the flag line
 /// and is not itself a flag, which is what keeps the next entry in a list from being
 /// read as the previous entry's description.
-fn description_below(lines: &[&str], at: usize, indent: usize) -> Option<String> {
+pub(crate) fn description_below(lines: &[&str], at: usize, indent: usize) -> Option<String> {
     let next = lines.get(at + 1)?;
     let body = next.trim();
     if body.is_empty() || body.starts_with('-') {
@@ -571,7 +579,7 @@ fn flags_in(part: &str) -> Vec<String> {
 /// means this was never a token on its own and it is dropped. `--config=PATH` keeps
 /// its `=`, because that form does not accept a space and inserting `--config` alone
 /// would produce a command line the program rejects.
-fn flag_token(token: &str) -> Option<String> {
+pub(crate) fn flag_token(token: &str) -> Option<String> {
     let stripped = token.trim_start_matches('-');
     let dashes = token.len() - stripped.len();
     // `---x` is not a flag anywhere, and `x` is not one either.

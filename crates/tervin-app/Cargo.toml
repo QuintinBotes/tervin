@@ -158,10 +158,11 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
 # lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
 # is how the folder Finder was pointing at arrives. `NSAlert` is spec 046's refused database,
-# said before quitting because no window opens over it. Nothing else here draws anything: Tervin's
+# said before quitting because no window opens over it. `NSSound`, and `NSBeep` in `NSGraphics`,
+# play the notice sound a person chose (#1011). Nothing else here draws anything: Tervin's
 # window is Tauri's, and this crate is linked into the process already — tao and muda
 # both depend on it — so this makes an existing edge direct rather than adding a crate.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSGraphics", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSSound", "NSWindow"] }
 # `src/variable_sets.rs`: the login Keychain. In the lock file already, as wry's own.
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 objc2-security = { version = "0.3.2", default-features = false, features = ["std", "SecBase", "SecItem"] }
@@ -170,7 +171,7 @@ objc2-security = { version = "0.3.2", default-features = false, features = ["std
 # category of actions registered up front, and the answer arrives on a delegate as a
 # response naming the notification and the button. `UNNotificationActionIcon` stays out —
 # an SF Symbol beside "Approve" is decoration, and it would pull a framework in for it.
-objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 # The authorisation request takes a completion block and will not accept `nil` for it.
 # Slice 18.4b's Touch ID prompt takes a reply block on the same terms.
 block2 = "0.6.2"

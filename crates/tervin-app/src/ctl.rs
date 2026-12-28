@@ -1009,13 +1009,18 @@ pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
     use tauri::Emitter;
     Arc::new(move |news| {
         let notice = match news {
-            News::Asked(request) => {
+            News::Asked(request, pane) => {
                 let prefs = crate::state::notification_prefs_in(&store);
                 if crate::macos::notify::should_notify_approval(prefs) {
                     crate::notices::deliver(
                         crate::notices::Kind::Approval,
                         &prefs,
                         &crate::macos::notify::approval::banner(request),
+                        &crate::past_notices::Source {
+                            pane: (!pane.is_empty())
+                                .then(|| tervin_core::PaneId::from_external(pane)),
+                            ..crate::past_notices::Source::request(request)
+                        },
                     );
                 }
                 None

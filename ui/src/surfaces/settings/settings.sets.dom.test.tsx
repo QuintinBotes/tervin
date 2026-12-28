@@ -82,7 +82,7 @@ it("nothing_that_guards_anything_is_in_a_set_or_comes_out_of_an_edited_one", asy
   await saveSet("Now");
   const settings = stored()[0]!.settings;
   for (const kept of [
-    "disclosure", "appearance.ghosttyConfig", "appearance.keepTerminals", "appearance.clipboardWrites",
+    "disclosure", "appearance.ghosttyConfig", "appearance.keepTerminals", "appearance.pauseAgentsAfter", "appearance.clipboardWrites",
     "appearance.pasteHistory", "appearance.restoreSession", "appearance.hideSecretPatterns",
   ]) {
     expect(settings).not.toHaveProperty([kept]);

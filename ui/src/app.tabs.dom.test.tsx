@@ -9,12 +9,14 @@
 
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth } from "./app.harness";
 import { FOLDER_COLOURS, useFolderColours } from "./lib/foldercolours";
 import * as api from "./lib/api";
-import { useWorkspace, type Pane } from "./lib/store";
+import { fromWorkspace } from "./lib/layouts";
+import { panePlaces, useWorkspace, type Pane } from "./lib/store";
 import { PALETTES } from "./design/themes";
+import { thread } from "./surfaces/graph/fleet.fixture";
 import { pickTabs } from "./surfaces/terminal/pickedtabs";
 
 let rows: Record<string, string>;
@@ -157,6 +159,59 @@ describe("a pinned tab", () => {
       ["C", true],
       ["D", false],
     ]);
+  });
+});
+
+describe("a muted tab", () => {
+  const mark = (c: HTMLElement, title: string) =>
+    tabNamed(c, title).querySelector("[data-tab-muted]")?.textContent;
+  const patch = (over: Partial<Pane>) =>
+    useWorkspace.setState((s) => ({ panes: { ...s.panes, "pane-B": { ...s.panes["pane-B"]!, ...over } } }));
+
+  it("says_so_tells_the_host_and_comes_back_muted", async () => {
+    let saved: string | null = null;
+    vi.spyOn(api, "workspaceSave").mockImplementation(async (_id, _name, json) => void (saved = json));
+    vi.spyOn(api, "workspaceLoad").mockImplementation(async () => saved);
+    const container = await fourTabs();
+    await act(async () => patch({ backendId: "host-B" }));
+
+    await menu(container, "B", "Mute tab");
+    expect(mark(container, "B")).toBe("muted");
+    expect(mark(container, "C")).toBeUndefined();
+    expect(panePlaces(store()).find((p) => p.paneId === "host-B")?.muted).toBe(true);
+
+    await act(async () => store().saveSession(() => null));
+    await act(async () => resetWorkspace());
+    await act(async () => void (await store().restoreSession((p) => pane(`new-${p.id}`, p.cwd))));
+    expect(store().tabs.map((t) => Boolean(t.muted))).toEqual([false, true, false, false]);
+  });
+
+  it("still_says_that_an_agent_in_it_waits_and_that_a_program_rang", async () => {
+    const container = await fourTabs();
+    await act(async () => {
+      patch({ bell: true, threadId: "thr_1" });
+      useWorkspace.setState({ threads: { thr_1: thread({ id: "thr_1", state: "awaiting_input" }) } });
+    });
+    const heard = () => screen.getByTestId("waiting-announcement").textContent;
+    const drawn = tabNamed(container, "B").innerHTML;
+    expect(heard()).toBe("1 agent is waiting on you");
+
+    await menu(container, "B", "Mute tab");
+    expect(mark(container, "B")).toBe("muted");
+    expect(heard()).toBe("1 agent is waiting on you");
+    // Everything else the tab draws is as it was.
+    tabNamed(container, "B").querySelector("[data-tab-muted]")!.remove();
+    expect(tabNamed(container, "B").innerHTML).toBe(drawn);
+  });
+
+  it("is_not_opened_muted_by_a_layout_that_says_so", async () => {
+    await fourTabs();
+    await act(async () => store().setTabsMuted([id("B")], true));
+    const config = fromWorkspace(store(), { id: "l", name: "L", savedAt: "2026-12-28T00:00:00Z", tabId: id("B") });
+    expect(config.tabs[0]!.muted).toBe(true);
+    await act(async () => store().openLayout(config));
+    expect(store().tabs).toHaveLength(5);
+    expect(store().tabs[4]!.muted).toBeUndefined();
   });
 });
 

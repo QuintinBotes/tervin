@@ -394,6 +394,8 @@ export interface Pane {
    * `SavedPane`, for the reasons `progress` is. See `applyProgramStatusChange`.
    */
   programStatus?: api.ProgramStatus;
+  /** Tervin paused the idle agent in this pane (#1006). Not saved: it goes on before a restart. */
+  agentPaused?: boolean;
   /**
    * A line an external tool put on this pane's header with `tervin ctl set-status`, under
    * that tool's name as the host recorded it. A claim like `programStatus`, so it changes
@@ -600,6 +602,10 @@ export interface Pane {
     kept?: string;
     /** tmux's own name for it, set where its tab is kept in step with tmux (`tmuxtabs.ts`). */
     tmuxId?: string;
+    /** The pane's size in tmux, and its window's, where that is not this window's to choose. */
+    held?: { cols: number; rows: number; window: string };
+    /** Another client shows it too, and is held to the size drawn here. */
+    shared?: boolean;
   };
 }
 
@@ -638,6 +644,8 @@ export interface Tab {
   groupCollapsed?: boolean;
   /** Kept at the front of the strip, and left by Close others (#975). Saved with the session. */
   pinned?: boolean;
+  /** No macOS banner, sound or bounce from this tab (#1011). Saved with the session. */
+  muted?: boolean;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -1281,7 +1289,7 @@ export interface Appearance {
   completions: "key" | "tab" | "typing";
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
-  /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
+  /** Panes opened from now on measure emoji by grapheme cluster (#338); see `lib/graphemes`. Off by default. */
   graphemes: boolean;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
@@ -1451,6 +1459,8 @@ export interface Appearance {
   restoreSession: boolean;
   /** Whether a launch starts the process that keeps terminals running (`kept.rs`, #992). */
   keepTerminals: boolean;
+  /** Minutes until an agent nobody uses is paused (`agent_pause.rs`, #1006). 0 is never. */
+  pauseAgentsAfter: number;
   /**
    * How far a pane without the keyboard fades toward the terminal background, as a
    * fraction from 0 to `MAX_INACTIVE_PANE_DIM`.
@@ -1735,6 +1745,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   keyHints: false,
   restoreSession: true,
   keepTerminals: true,
+  pauseAgentsAfter: 0,
   inactivePaneDim: 0,
   theme: "dark",
   terminalColours: "follow",
@@ -2647,6 +2658,8 @@ interface WorkspaceState {
   commandFile: api.CommandFile | null;
   /** The template whose questions are on screen; nothing of it is open yet (#982). */
   tabTemplate: LaunchConfiguration | null;
+  /** The section or group of Settings a link asked for, until the page has shown it (#1003). */
+  settingsPage: string | null;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -3891,6 +3904,8 @@ interface WorkspaceActions {
   moveTabs: (tabIds: string[], gap: number) => void;
   /** Keep tabs at the front of the strip, or let them go. A pinned tab is in no group. */
   setTabsPinned: (tabIds: string[], pinned: boolean) => void;
+  /** Hold back macOS's notices from these tabs, or let them through. What waits stays drawn. */
+  setTabsMuted: (tabIds: string[], muted: boolean) => void;
   /** Raise or dismiss the close question. Null dismisses; the tab stays. */
   setPendingClose: (pending: PendingClose | null) => void;
   /** Split the focused pane, returning the id the new pane should use. */
@@ -4077,6 +4092,7 @@ interface WorkspaceActions {
    * until replaced, withdrawn, or the pane's process ends.
    */
   applyProgramStatusChange: (paneId: string, change: api.ProgramStatusChange) => void;
+  setPaneAgentPaused: (paneId: string, paused: boolean) => void;
   /**
    * Record, or withdraw, this pane's reason for recording no command boundaries.
    *
@@ -5323,6 +5339,7 @@ export function panePlaces(s: Pick<WorkspaceState, "tabs" | "panes">): api.PaneP
               tab: t + 1,
               pane: p + 1,
               ...(pane.sshProfile ? { sshProfile: pane.sshProfile } : {}),
+              ...(tab.muted ? { muted: true } : {}),
             },
           ]
         : [];
@@ -6016,6 +6033,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   describeCommandOpen: false,
   commandFile: null,
   tabTemplate: null,
+  settingsPage: null,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,
@@ -6772,6 +6790,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true } : {}),
       ...(tab.pinned ? { pinned: true } : {}),
+      ...(tab.muted ? { muted: true } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -7059,6 +7078,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           root: tab.root,
           activePaneId: tab.activePaneId,
           zoomedPaneId: tab.zoomedPaneId,
+          ...(tab.muted ? { muted: true } : {}),
         },
       ],
       panes: { ...s.panes, ...panes },
@@ -7100,6 +7120,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         }),
       ),
     })),
+
+  setTabsMuted: (tabIds, muted) =>
+    set((s) => ({ tabs: s.tabs.map((tab) => (tabIds.includes(tab.id) ? { ...tab, muted } : tab)) })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
   setPendingCopy: (pendingCopy) => set({ pendingCopy }),
@@ -7575,7 +7598,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // and `error` outlive the program that said them, and leaves how long to the
       // terminal; here the process that ended is the pane's own, so nothing is left in it
       // for a result to be found beside.
-      const { secureInput: _ended, progress: _stated, programStatus: _claimed, ...rest } = pane;
+      const { secureInput: _ended, progress: _stated, programStatus: _claimed, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -7610,7 +7633,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // not written here.
       // The program's reported status goes for the same reason, and silently: a pane
       // that dropped "working" must not be read as one whose program finished.
-      const { progress: _unobservable, programStatus: _unseen, ...rest } = pane;
+      const { progress: _unobservable, programStatus: _unseen, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, supervisorLost: reason, connecting: false } },
       };
@@ -7651,7 +7674,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The restored key is consumed either way. It was a question — "is this one
       // still running?" — and by the time a session id arrives or is cleared, that
       // question has been answered by the supervisor rather than by this store.
-      const { backendId: _was, attachId: _tried, ...rest } = pane;
+      const { backendId: _was, attachId: _tried, agentPaused: _p, ...rest } = pane;
       const next: Pane = backendId ? { ...rest, backendId } : rest;
       return { panes: { ...s.panes, [paneId]: next } };
     }),
@@ -7759,6 +7782,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
       const { programStatus: _withdrawn, ...without } = pane;
       return { panes: { ...s.panes, [paneId]: without } };
+    }),
+
+  setPaneAgentPaused: (paneId, agentPaused) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      return pane ? { panes: { ...s.panes, [paneId]: { ...pane, agentPaused } } } : {};
     }),
 
   setPaneNoBlocks: (paneId, reason) =>
@@ -10257,6 +10286,11 @@ function followFocusChanges(
 }
 
 useWorkspace.subscribe(followFocusChanges);
+
+/** The backend id of the pane the keyboard is in, for the host: null while no pane has it. */
+export function paneLookedAt(s: WorkspaceState): string | null {
+  return s.surface === "terminal" ? (focusedPane(s)?.backendId ?? null) : null;
+}
 
 /** One record and the Ghostty config, as they are drawn together. */
 function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceState, "appearance" | "ghostty"> {

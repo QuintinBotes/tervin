@@ -277,7 +277,7 @@ describe("a picker that is refused says so and stays where it was", () => {
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [{ value: "evil\nname", description: null }],
       support: { level: "supported" },
-      help_program: null,
+      help_program: null, options: [],
     });
     const subject = { paneId: PANE, line: "cat ", cwd: "/proj" };
     focusOnPane({ completionMenu: subject });
@@ -481,7 +481,7 @@ async function acceptCompletion(line: string, value: string) {
   vi.spyOn(api, "shellComplete").mockResolvedValue({
     candidates: [{ value, description: null }],
     support: { level: "supported" },
-    help_program: null,
+    help_program: null, options: [],
   });
   const subject = { paneId: PANE, line, cwd: "/proj" };
   act(() => useWorkspace.setState({ completionMenu: subject }));
@@ -643,7 +643,7 @@ describe("a completion that cannot be sent exactly is refused whole, with no byt
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [{ value: "X", description: null }],
       support: { level: "supported" },
-      help_program: null,
+      help_program: null, options: [],
     });
     const subject = { paneId: PANE, line: "echo \u{1F600}", cwd: "/proj" };
     focusOnPane({ completionMenu: subject });
@@ -663,7 +663,7 @@ describe("a completion that cannot be sent exactly is refused whole, with no byt
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [{ value: "X", description: null }],
       support: { level: "supported" },
-      help_program: null,
+      help_program: null, options: [],
     });
     const subject = { paneId: PANE, line: "echo ^A", cwd: "/proj" };
     focusOnPane({ completionMenu: subject });

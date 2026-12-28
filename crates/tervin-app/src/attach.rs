@@ -107,8 +107,9 @@ static LEAVING: AtomicBool = AtomicBool::new(false);
 /// Where a signal handler and the client's thread wake the loop.
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 
-/// Before the pane: the title is saved, and its keyboard mode starts from none.
-const ENTER: &[u8] = b"\x1b[22;0t\x1b[>u";
+/// Before the pane: the title and how text is measured are saved, and its keyboard mode starts
+/// from none.
+const ENTER: &[u8] = b"\x1b[22;0t\x1b[?2027s\x1b[>u";
 
 /// What terminal programs switch on, switched off. Each is a mode a shell sets again at its
 /// next prompt if it wants it. The first two end a sequence that was cut short. The margins
@@ -116,7 +117,7 @@ const ENTER: &[u8] = b"\x1b[22;0t\x1b[>u";
 const LEAVE: &[u8] = b"\x1b\\\x1b[?5l\x1b[?9l\x1b[?69l\x1b[?66l\x1b[20l\x1b[?2026l\x1b[<99u\x1b[>4m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\
 \x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?1004l\x1b[?2004l\x1b[?2031l\x1b[?2048l\x1b[?1l\x1b>\x1b[4l\
 \x1b7\x1b[?6l\x1b[r\x1b8\x1b[?7h\x1b[?25h\x1b[0 q\x1b]8;;\x1b\\\x1b]104\x07\x1b]110\x07\x1b]111\x07\
-\x1b]112\x07\x1b(B\x0f\x1b[0m\x1b[23;0t";
+\x1b]112\x07\x1b(B\x0f\x1b[0m\x1b[?2027r\x1b[23;0t";
 
 /// Put the terminal back. Safe to call more than once and from any thread.
 fn put_back() {

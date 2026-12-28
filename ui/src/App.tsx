@@ -44,6 +44,7 @@ import {
   keyedApproval,
   paneHoldsApproval,
   newPaneCwd,
+  paneLookedAt,
   panePlaces,
   passwordWaits,
   profileAppearance,
@@ -137,6 +138,8 @@ import {
 } from "./lib/triggers";
 // `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
 // the window is: the sidebar, the surface area beside it and the toast host.
+import { useNoticeMuteReads } from "./lib/noticemutes";
+import { MutedMark } from "./surfaces/terminal/MutedMark";
 import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
 import { rangeTo, toggled } from "./lib/taborder";
 import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
@@ -192,6 +195,7 @@ import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
 import { TabTemplates } from "./components/TabTemplates";
+import { openLinked, showWaitingLinks } from "./components/openedlink";
 import { newWindow, openChosenTab, openWindowOpening, openWorktreeTab } from "./components/templatestart";
 import { arrangementOf, asksFirst } from "./lib/templates";
 import type { NewPlace } from "./lib/startfolder";
@@ -750,6 +754,7 @@ export default function App() {
       takeMoves();
       // One that Tervin was opened with has waited for the tabs of the last session.
       void showNextCommandFile();
+      void showWaitingLinks();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -898,34 +903,13 @@ export default function App() {
       // the reason it is there: a link can land Tervin in a project whose shell
       // integration or `.tervin/` raises a notice the window has not been told about.
       api.on<api.LinkOpened>(api.LINK_OPENED_EVENT, (link) => {
-        void (async () => {
-          const s = store();
-          try {
-            if (link.kind === "project") {
-              // First, and the gap here is wider than the picker's: the payload is a
-              // report of a move the host has already made, so the window has been
-              // behind since before this event was delivered.
-              s.beginProjectSwitch();
-              await s.refreshEnvironment();
-              // The host's own path, already opened and already contained — the payload
-              // is a report of what it did, not a request to do it.
-              await s.adoptProject(link.path);
-              return;
-            }
-            // Loaded from the event store rather than looked up in memory: a link can
-            // name a Thread that ended weeks ago, which is exactly the reason to have a
-            // link to one. The same route the prompt history's Open Thread takes.
-            await s.openStoredThread(link.threadId);
-            s.setSurface("agents");
-          } catch (e) {
-            // The one thing a link may put on the rail, and only because this half is
-            // Tervin's own failure rather than the link's: the host already validated the
-            // id, so a refusal here is a read that did not work. A refusal of the *link*
-            // is logged and never shown — a sentence chosen by whatever sent it would be
-            // a web page writing into the workspace.
-            s.pushNotice(describeError(e));
-          }
-        })();
+        void openLinked(link);
+      }),
+      // The links that are for one window (#1003), asked for once listening as well, because the one
+      // Tervin was launched with was held before this window could hear of it.
+      api.on(api.LINK_WAITING_EVENT, () => void showWaitingLinks()).then((unlisten) => {
+        void showWaitingLinks();
+        return unlisten;
       }),
       // `tervin ctl open-tab`, validated before it was emitted: the host held the
       // directory to the same containment rule a `tervin://project` link passes, and
@@ -1093,6 +1077,7 @@ export default function App() {
       api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
       // #976: its pane is in another window, which marks its own tab.
       api.on<string>("pane://password-elsewhere", (said) => store().pushNotice(said)),
+      api.on<string>(api.NOTICE_SOUND_FALLBACK_EVENT, (said) => store().pushNotice(said)),
       api.on<string>("checkpoint://forgotten", (threadId) => store().dropCheckpoints(threadId)),
       api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
@@ -1183,6 +1168,7 @@ export default function App() {
         t.group,
         t.groupCollapsed,
         t.pinned,
+        t.muted,
       ]),
       Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
     ]),
@@ -1496,6 +1482,21 @@ export default function App() {
   useEffect(() => {
     void api.panePlacesSet(JSON.parse(places) as api.PanePlace[]).catch(() => {});
   }, [places]);
+  useNoticeMuteReads();
+
+  // Which pane the keyboard is in, for the host: an agent paused there goes on (#1006).
+  const lookedAt = paneLookedAt(s);
+  useEffect(() => {
+    const tell = () =>
+      void api.paneLookedAt(document.hasFocus() ? lookedAt : null).catch(() => {});
+    tell();
+    window.addEventListener("focus", tell);
+    window.addEventListener("blur", tell);
+    return () => {
+      window.removeEventListener("focus", tell);
+      window.removeEventListener("blur", tell);
+    };
+  }, [lookedAt]);
 
   return (
     <>
@@ -2985,6 +2986,7 @@ export function TabStrip({
                 named
               </span>
             )}
+            <MutedMark tab={tab} />
             {/* Only when split, and marked as a count: a bare number after the title
                 reads as part of the name, which made a new pane look like a rename. */}
             {/* The program's own progress, via OSC 9;4, worded by the same function
@@ -2998,6 +3000,12 @@ export function TabStrip({
             )}
             {/* What a program in this tab says about itself, with whose words they are
                 written out on the tab and not left to a tooltip. */}
+            {/* Here as well as on the pane's head, which a pane alone in its tab does not draw. */}
+            {panes.some((id) => s.panes[id]?.agentPaused) && (
+              <span className="text-muted-foreground" title={t("pane.agentPaused.title")}>
+                {t("pane.agentPaused")}
+              </span>
+            )}
             {programStatus && (
               <span className="text-muted-foreground" data-program-status={programStatus.state}>
                 {programStatusLabel(programStatus.state)}
@@ -3092,6 +3100,11 @@ export function TabStrip({
           y={menu.y}
           count={acting.length}
           pinned={acting.every((id) => s.tabs.find((t) => t.id === id)?.pinned)}
+          muted={acting.every((id) => s.tabs.find((t) => t.id === id)?.muted)}
+          onMute={() => {
+            s.setTabsMuted(acting, !acting.every((id) => s.tabs.find((t) => t.id === id)?.muted));
+            setMenu(null);
+          }}
           windows={windows}
           onWindow={(to) => {
             void sendToWindow(acting.map((tabId) => ({ tabId })), to);

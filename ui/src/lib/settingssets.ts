@@ -2,9 +2,9 @@
  * Named sets of settings (#1015): copies of the ordinary settings to switch between.
  *
  * **What a set holds is what the settings history covers**, so nothing `settings.toml` keeps out can
- * be in one, and a switch is changes the history can put back. Without three of them: how much
- * Tervin explains is not a look, `ghosttyConfig` would read another file, and `keepTerminals` decides
- * what goes on running. A key the person made themselves is not in one either.
+ * be in one, and a switch is changes the history can put back. Without four of them: how much
+ * Tervin explains is not a look, `ghosttyConfig` would read another file, and `keepTerminals` and
+ * `pauseAgentsAfter` decide what goes on running. A key the person made themselves is not in one either.
  *
  * In a `kv` row of their own and not in `settings.toml`: that file is what is in force, merged field
  * by field, and this is a list of whole copies. A row read back is held to the same names and types
@@ -26,7 +26,12 @@ export const MAX_SETS = 32;
 /** A palette row holds about this much. */
 const MAX_NAME = 60;
 
-const NOT_IN_A_SET = ["disclosure", "appearance.ghosttyConfig", "appearance.keepTerminals"];
+const NOT_IN_A_SET = [
+  "disclosure",
+  "appearance.ghosttyConfig",
+  "appearance.keepTerminals",
+  "appearance.pauseAgentsAfter",
+];
 
 export interface SettingsSet {
   name: string;

@@ -1066,11 +1066,37 @@ and the scanner above is still what finds every signal. Five things follow from 
 
 What it cannot give back, `Replay.missing` says: history past a bound, image or file data the pane
 wrote, terminal colours a program changed, and a cursor position a program saved (`ESC 7`), which the
-library does not expose. `None` claims that nothing known was left out. One difference is not in it:
-xterm measures text by Unicode 11 and the library by a later version, so a character added since can
-take one cell in one and two in the other, and shift the rest of its line. The library's grapheme
-clustering (mode 2027) is kept off, because xterm has none
-(`an_emoji_takes_the_cells_it_takes_in_the_window_whatever_mode_a_program_asked_for`).
+library does not expose. `None` claims that nothing known was left out.
+
+**The two measure text alike, one of two ways.** A character that takes one cell in the window and
+two in the library shifts the rest of its line, so `ui/src/lib/graphemes.ts` measures with what the
+library says of every code point, recorded in `terminal-widths.json`
+(`the_window_measures_every_character_as_the_library_does`), and both are held to one corpus
+(`the_columns_the_window_is_held_to_are_the_ones_a_held_pane_gives`, and `graphemes.dom.test.ts` over
+the same file). DEC mode 2027 chooses: off, each character has its own width; on, a flag, a ZWJ family
+or a letter with its marks is one character. The mode travels only in the pane's bytes. A pane opened
+with the setting on has `CSI ? 2027 h` ahead of the program's first byte, and a replay begins with how
+the pane was opened and then what it is in now, so a pane keeps its widths when the setting changes,
+the window is another one, or the daemon is from before the mode was followed.
+
+Some differences are left. With the mode off a flag takes two cells in the window, which is what
+programs count, and four in the library. With it on, U+FE0E after an emoji that is wide takes a cell
+back in the library, and xterm cannot. In either, a combining mark with nothing before it on its row
+takes a cell in xterm and none in the library. And a replay is laid out in one mode, so joined
+characters written before a program changed it are measured again, and an attach between the two
+halves of one leaves them two. A daemon from before #1013 switches the mode off again after every
+read, so a program that asked for it is measured without it in a pane that daemon gives back.
+
+**It is off by default because of zsh and bash.** Their line editors add up the characters of a
+cluster. On 2026-12-28 a line holding each of 41 texts was typed and edited four ways on a real
+pseudo-terminal, and what was drawn was compared with what the shell then ran. It was wrong this many
+times in 164:
+
+| | before #1013 | mode off | mode on |
+|---|---|---|---|
+| zsh 5.9 | 48 | 48 | 72 |
+| bash 3.2 | 11 | 9 | 38 |
+| fish 4.10 | 69 | 60 | 44 |
 
 **The bytes are still kept, for when the model fails.** The library can refuse a call, a pane over
 1,000 cells on a side is not modelled, and off macOS there is no library. Such a pane is replayed from
@@ -1147,6 +1173,23 @@ waiting. Version 5 was taken for the client's half of that claim, not for the wi
 app on a version 4 daemon would read every refusal as about the connection.
 `an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
 holds the refusal at the handshake.
+
+**An idle agent in a pane can be paused** (#1006), off by default (`pauseAgentsAfter`, minutes, 0 is never).
+`tervin-app/src/agent_pause.rs` decides and `terminal-core/src/job.rs` signals. It pauses only what
+was seen to be idle: the agent said its turn ended, nothing since, and nobody gave it a line; no output, input or focus for that long;
+the job in front is the one that spoke, by id and start time, and its leader has the agent's own name, which the `ssh` or `tmux` in
+front of a far agent has not; and everything else in the job is a server, started within 30 seconds of an agent Tervin saw start and
+before it was first asked anything. All of it together used under 1% of a core between two looks. A server that is waiting on the
+network cannot be told from an idle one.
+- **The shell is stopped first and goes on last.** A stopped foreground job alone makes zsh, bash and fish take
+  the prompt back. Tested on all three
+  (`an_idle_agent_is_paused_and_its_shell_notices_neither_that_nor_the_going_on`). A shell inside the pane's
+  shell is therefore left alone: the outer one would see it stop.
+- **It never needs Tervin to go on.** A `/bin/sh` holding a pipe from Tervin is started before anything is stopped, and
+  lets it go on when the pipe ends (`an_agent_paused_by_a_tervin_that_was_killed_goes_on`).
+- **What another process types or ends is seen at the terminal.** `tervin attach` writes to the daemon and not through the window,
+  so once a second the window asks a paused pane's terminal whether bytes wait there unread, and whether its job is still stopped
+  (`what_is_typed_from_elsewhere_reaches_a_paused_agent_and_the_pane_says_it_goes_on`). The daemon has no part in it, so an older one will do.
 
 **A pane's answer names its child.** `PaneStatus.child` is the pane's process id with the start time
 `terminal-core/src/process.rs` read from the kernel (`proc_pidinfo`, `PROC_PIDTBSDINFO`) once, at the
@@ -2678,6 +2721,20 @@ marked; and no key at all until the echo of the last one is on the screen, becau
 would be typed after another line than the one it was drawn for. `promptLine` in `TerminalPane.tsx`
 says where either may ask. `a_tab_sent_on_late_completes_the_word_in_a_real_zsh` holds the shell's half.
 
+**What an option means is the program's own line or nothing** (#1008). `shell-integration/src/option_help.rs`
+reads the help text the rules above allowed, for the options already typed, and starts nothing itself.
+⌘E's menu asks about the line as far as its last option, so a program whose options the shell completes
+is not run for this either, and the menu says so. The reader stops being sure at the first word it cannot
+place: `docker --help` has a `-v`, and `docker run -v` is another. A line it cannot read leaves the
+flags on it unsettled, and a value in small letters is taken for the value itself (`--format=json`). `ui/src/components/LineHelp.tsx` draws it.
+
+**An alias is offered from what the pane's own shell said, and that shell expands it** (#1008). The zsh hook
+says its aliases, and its functions' names with nothing they stand for, in a signed `7373;aliases=` when they change, and `signed_marks` passes that to the window.
+The snapshot of `aliases.rs` is another shell's, taken at launch, and is not used. A press sends `ESC[7375~`,
+a key of the hook's, and no text: an erase is the line editor's to interpret. `ui/src/terminal/aliasoffer.ts`
+leaves out an alias whose text would not run the same once typed, `ls='ls -G'` among them. It is under
+the completions setting, not one of its own: in ⌘E's menu for everyone, and under the line only while typing.
+
 ### A mistyped command is put right from names on this machine
 
 `shell-integration/src/correction.rs` answers one whole line or nothing (#973). After an exit of 127 it
@@ -2711,8 +2768,8 @@ the watch adds there is only *when* the user learns the file is broken.
 
 **`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
 `tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
-keybinding overrides, the disclosure level, where the quick terminal opens, and three things about notices: the
-length worth one, the sounds and the Dock bounce) into the `kv` rows the
+keybinding overrides, the disclosure level, where the quick terminal opens, and four things about notices: the
+length worth one, which kinds make a sound, that sound with its volume, and the Dock bounce) into the `kv` rows the
 window already reads, at launch before the window does and on every save after, and the window reads
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
@@ -2721,11 +2778,11 @@ overwrites the other; a missing file is written whole from the store, and one th
 The file reaches the store only through the two lists in that module, so the rules and their switches,
 Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
 writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
-or change what an agent may do, quiet hours and the switches that turn a notice on or off cannot be set from it: a program or a cloned
+or change what an agent may do, quiet hours, a mute and the switches that turn a notice on or off cannot be set from it: a program or a cloned
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
-**The app around the terminal** (#985) is four modules, each holding one decision and its commands.
+**The app around the terminal** (#985) is five modules, each holding one decision and its commands.
 
 - `tervin-app/src/editor.rs` opens a file in an editor at its line and column. The editors are looked
   for with `tervin_core::binaries`, then inside the application, and "not found" is said only of
@@ -2734,6 +2791,10 @@ file does not reset its setting; the row keeps what it last held.
   command is split once, before a file is put in it; one that names a shell, or puts the file in a
   word with a space, is refused, because the name would be parsed again. `settings.toml` may choose
   among the known editors and cannot name a program.
+- `tervin-app/src/web_links.rs` (#1003) opens a web address in the application a rule of the person's names.
+  The address is parsed once, and that parsed text is both matched and handed over, as one argument. With no
+  rule it answers false and the window opens the default browser. An application that is gone is a macOS
+  alert and not a sheet, because the quick terminal's window has no overlays.
 - `tervin-app/src/login_item.rs` asks `SMAppService`. Nothing is stored: macOS's own status is the
   setting, read again after every change, so a refusal is never drawn as on.
 - `tervin-app/src/dock_icon.rs` hides the Dock icon only while the menu bar item exists, because the
@@ -2761,7 +2822,7 @@ change back calls the setter its control calls, and only while the setting still
 says it became.
 
 **A named set of settings is a copy of what that history covers** (#1015), without the disclosure level,
-the Ghostty switch and `keepTerminals`. `ui/src/lib/settingssets.ts` keeps the list in a `kv` row,
+the Ghostty switch, `keepTerminals` and `pauseAgentsAfter`. `ui/src/lib/settingssets.ts` keeps the list in a `kv` row,
 `settingsSets`, and not in `settings.toml`, which is what is in force, merged field by field. A row read back is
 held to the history's own names and types. A switch calls the setters the controls call, inside `inOnePress`,
 which marks its changes as one press: the history then keeps the whole of a press its fiftieth row is part of,
@@ -3048,8 +3109,14 @@ differs goes to the window whole as `CcEvent::Arranged`, so a late or repeated e
 drawn at, through the ordinary resize; when every pane of a tmux window has one, `Follow::settle` states the window's size and the exact
 layout, so a divider dragged here is a resize there. **What Tervin told tmux is not reported back to the window**,
 or the two would answer each other for ever over a rounded cell. Where another client holds the window at its own
-size, only the size is stated. In the window `ui/src/lib/tmuxtabs.ts` draws the session and puts New tab, split,
-zoom, swap and close in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, and
+size, only the size is stated. In control mode a stated size caps the window for every client, whatever `window-size` says, so
+`Follow::share` sets tmux's `ignore-size` on Tervin's own client while a terminal shows the session (#1005): that terminal keeps
+its size, `CcWindow::held` carries it, and `ui/src/terminal/heldgrid.ts` draws each pane at tmux's grid while the pane goes on
+telling the grid it has room for. The flag must go where the only other clients are in other sessions, because tmux then
+counts nobody for this one; a terminal that joins at that moment is shrunk until tmux has told Tervin of it. The flag is the client's and not a
+window's, so a terminal that shows one linked window of the session decides for all of them. Another control client is not given way to; both windows say they share. The tabs stand in tmux's order among the places
+they hold in the strip; tmux tells nobody of a swap, so a subscription to the list of windows asks for it. In the window `ui/src/lib/tmuxtabs.ts` draws the session and puts New tab, split,
+zoom, swap, close, moving a tab and moving a pane to another tab in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, the one for a tab ends the panes it was asked about and not one that came since, and
 only the close question's answer sends them: `pty_close`, which an unmounted pane sends, hides the pane on that
 connection and kills nothing. A Task's run and a kept shell are not followed and keep what is described above.
 
@@ -3209,6 +3276,12 @@ uncompressed ustar archive, which nothing in Tervin reads yet. `docs/EXTENSION-A
 and `extension_program.rs`'s tests compare it with `OPERATIONS`, the refusal words, the asks, the
 manifest's keys and every bound, both ways. An install keeps its folder under `extension.folder:<id>`
 beside the digest agreed to, so the record holds only while those are the files in use.
+
+`tervin-app/src/extension_listing.rs` is `tervin extension catalogue` (#961), the check of a catalogue's own repository, of which
+`catalogue/` is the first. Entries are one file each and `index.json` is written from them, so what people read is always a list whose
+signature holds. The signed list is also the only record: `waiting` and `given`, two fields the reader ignores, hold when a version
+was first named and whose an id is, by GitHub's numbers for the account and the repository. So neither a pull request nor a commit's date can move them. Fetching, the digest, the
+manifest and the list's shape are the reader's own functions, and what is written goes through the reader's `parse` first.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
@@ -4549,6 +4622,20 @@ second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate cla
 the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
 A log out, restart or shut down is never asked about, and neither is an `e2e` build.
 
+**`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
+draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
+what programs said. A press sends the entry's number, and the host answers with the pane, the Thread, or that it is gone.
+A tab's mute comes with its panes in `pane_places`, is kept by pane because a pane that moves is in no window's list for a moment, and is saved with the session; a project's is a row of folders on this Mac,
+which covers the linked worktrees too, found by reading a worktree's `.git` file: no git command runs between a request and its notice. A muted notice is listed, marked, and gets no banner, sound or bounce. The waiting slot,
+the live regions and the marks on tabs never ask, so a mute cannot hide an agent that waits. A saved or
+committed layout, `settings.toml` and `.tervin/` cannot mute anything.
+
+`notice_sound.rs` plays a chosen sound with `NSSound`. A notification takes a volume only as a critical alert,
+which needs Apple's entitlement, so macOS's default sound stays on the notification with no volume offered. Any
+other is played after macOS took the notice, when its settings let Tervin make a sound; a Focus does not
+silence it, and Settings says so. A file of the person's own is copied into the data directory. Where a sound cannot be
+played, the Mac's alert sound is, and the window says why.
+
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest
 program notification in `AppState::program_notices`, cleaned by `program::clean`, before
@@ -4629,11 +4716,15 @@ writes no Run.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not
-say where it goes. That is true by construction: `Navigation` has two variants, a directory and a
-Thread already on record, and no variant carries a command, a prompt, a program, a setting or bytes
-for a pane. What the parser adds is that everything else is refused *by name*, so a link that did
+say where it goes. That is true by construction: every variant of `Navigation` names something already
+there, a directory for a project or a tab, a Thread on record, a layout the person saved or a page of
+Settings, and no variant carries a command, a prompt, a program, a setting's value or bytes
+for a pane. A saved layout holds commands, so `ui/src/components/openedlink.ts` only ever puts one in the
+sheet of #982, which shows them and asks. All but a project link are held in
+`tervin-app/src/opened_links.rs` until the window asks, because the link that launches Tervin
+arrives before the window listens. What the parser adds is that everything else is refused *by name*, so a link that did
 something surprising can be found in the log. `nothing_on_the_link_path_can_run_a_command` scans for
-the second half and `the_allowlist_is_two_verbs_and_neither_of_them_is_a_thing_to_do` for the first.
+the second half and `the_allowlist_is_five_verbs_and_none_of_them_is_a_thing_to_do` for the first.
 
 ### The global hotkey is registered by the host, never by the webview
 

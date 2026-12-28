@@ -111,7 +111,7 @@ function completions(values: string[]): api.ShellCompletions {
   return {
     candidates: values.map((value) => ({ value, description: null })),
     support: { level: "supported" },
-    help_program: null,
+    help_program: null, options: [],
   };
 }
 

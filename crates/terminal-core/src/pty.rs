@@ -107,6 +107,9 @@ fn flush_deadline(len: usize) -> Duration {
     }
 }
 
+/// DEC mode 2027, see [`PtyConfig::graphemes`].
+pub(crate) const GRAPHEMES_ON: &[u8] = b"\x1b[?2027h";
+
 /// Flush early once a batch reaches this size, to bound per-message cost during
 /// heavy output such as a build log or `cat` of a large file.
 const FLUSH_BYTES: usize = 32 * 1024;
@@ -300,6 +303,11 @@ pub struct PtyConfig {
     /// shell loads Tervin's hook. `None` for every other program, and then no prompt mark in
     /// the pane counts (#161).
     pub mark_key_dir: Option<PathBuf>,
+    /// Measure this pane's text by grapheme cluster, DEC mode 2027 (#1013).
+    ///
+    /// The session's first bytes set the mode, ahead of the program's own. In the stream and
+    /// not beside it, so everything that measures the pane turns it on at the same byte.
+    pub graphemes: bool,
 }
 
 impl PtyConfig {
@@ -326,6 +334,7 @@ impl PtyConfig {
             rows: 24,
             term: "xterm-256color".to_string(),
             mark_key_dir: None,
+            graphemes: false,
         }
     }
 
@@ -346,6 +355,7 @@ impl PtyConfig {
             rows: 24,
             term: "xterm-256color".to_string(),
             mark_key_dir: None,
+            graphemes: false,
         }
     }
 }
@@ -401,7 +411,7 @@ pub struct PtyChunk {
     /// consumer that starts mid-stream still knows the current state.
     pub alternate_screen: bool,
     /// The OSC 133 payloads in `bytes` that were signed by the pane's shell, in order, as
-    /// they were written after `133;`.
+    /// they were written after `133;`, and its list of aliases (#1008), whole from `7373;`.
     ///
     /// The window reads the same marks out of the same bytes and cannot check them, so it
     /// is told which ones counted.
@@ -630,6 +640,10 @@ impl ChunkAssembler {
             if let Some(mark) = prompt_mark {
                 self.signed_marks
                     .push(String::from_utf8_lossy(mark).into_owned());
+            } else if payload.starts_with(b"7373;aliases=") {
+                // Whole, so the window cannot take it for a prompt mark.
+                self.signed_marks
+                    .push(String::from_utf8_lossy(payload).into_owned());
             }
             return signals::parse(read.body);
         }
@@ -913,10 +927,14 @@ impl PtySession {
         {
             let pane = config.pane_id.clone();
             let child_for_exit = child.clone();
+            let graphemes = config.graphemes;
             std::thread::Builder::new()
                 .name(format!("tervin-pty-pump-{pane}"))
                 .spawn(move || {
                     let mut batch = ChunkAssembler::with_marks(marks);
+                    if graphemes {
+                        batch.push(GRAPHEMES_ON);
+                    }
                     let mut first_byte_at: Option<Instant> = None;
                     // Screen and repaint state, tracked across the whole session.
                     let mut alternate_screen = false;
@@ -986,7 +1004,11 @@ impl PtySession {
                                 }
                             }
                             Err(RecvTimeoutError::Timeout) => {
-                                if !sync.holding(Instant::now(), batch.len()) {
+                                // Not the mode a pane opens with on its own: a chunk is
+                                // read above as the program having written something.
+                                if first_byte_at.is_some()
+                                    && !sync.holding(Instant::now(), batch.len())
+                                {
                                     flush!();
                                 }
                             }

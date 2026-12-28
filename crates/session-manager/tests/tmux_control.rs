@@ -642,7 +642,7 @@ fn a_line_without_end_closes_the_connection_in_bounded_memory() {
 #[test]
 fn a_reply_without_end_closes_the_connection_in_bounded_memory() {
     ends_in_bounded_memory(
-        "printf '%%begin 1 2 0\\n'\nexec yes \"$(printf '%0100d' 0)\"",
+        "printf '%%begin 1 2 1\\n'\nexec yes \"$(printf '%0100d' 0)\"",
         "an answer longer than 128 MiB",
     );
 }
@@ -653,7 +653,7 @@ fn a_reply_without_end_closes_the_connection_in_bounded_memory() {
 fn a_host_that_writes_much_to_stderr_is_drained_and_not_kept() {
     let (_dir, spec) = stand_in(
         "yes \"$(printf '%0100d' 0)\" | head -c 1500000000 >&2\n\
-         printf '%%begin 1 2 0\\n%%end 1 2 0\\n'\nread -r _",
+         printf '%%begin 1 2 1\\n%%end 1 2 1\\n'\nread -r _",
     );
     let control = ControlMode::attach(&spec, Heard::default().sink()).unwrap();
     let before = resident_mib();
@@ -672,8 +672,8 @@ fn a_host_that_writes_much_to_stderr_is_drained_and_not_kept() {
 #[test]
 fn a_reply_handler_can_send_a_command_and_the_end_is_heard_once() {
     let (_dir, spec) = stand_in(
-        "printf '%%begin 1 2 0\\n%%end 1 2 0\\n'\nread -r _\n\
-         printf '%%begin 1 3 0\\n%%end 1 3 0\\n%%exit\\n%%exit\\n'",
+        "printf '%%begin 1 2 1\\n%%end 1 2 1\\n'\nread -r _\n\
+         printf '%%begin 1 3 1\\n%%end 1 3 1\\n%%exit\\n%%exit\\n'",
     );
     let heard = Heard::default();
     let control = Arc::new(ControlMode::attach(&spec, heard.sink()).unwrap());
@@ -698,8 +698,8 @@ fn a_reply_handler_can_send_a_command_and_the_end_is_heard_once() {
 #[test]
 fn the_largest_capture_tervin_asks_for_is_answered_whole() {
     let (_dir, spec) = stand_in(
-        "printf '%%begin 1 2 0\\n'\nyes \"$(printf '%01200d' 0)\" | head -n 100000\n\
-         printf '%%end 1 2 0\\n'\nread -r _",
+        "printf '%%begin 1 2 1\\n'\nyes \"$(printf '%01200d' 0)\" | head -n 100000\n\
+         printf '%%end 1 2 1\\n'\nread -r _",
     );
     let control = ControlMode::attach(&spec, Heard::default().sink()).unwrap();
     let (send, answer) = std::sync::mpsc::channel();
