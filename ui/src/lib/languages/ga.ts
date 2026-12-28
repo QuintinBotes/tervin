@@ -4282,6 +4282,487 @@ export const LINES: LanguageFile["LINES"] = {
     "Tá feidhm aige ag an gcéad lainseáil eile. Múchta, críochnaíonn teirminéil nua le Tervin, agus fanann na cinn atá coinnithe cheana go dtí go stopann tú iad.",
   "settings.keepTerminals.needsRestore":
     "Tá Athoscail an seisiún deireanach múchta, mar sin ní thiocfadh aon phána ar ais chucu.",
+  "settings.keepTerminals.none": "Níl aon teirminéal á choinneáil.",
+  "settings.keepTerminals.attach": "Is féidir le haon teirminéal eile iad a thaispeáint: tervin attach.",
+  "settings.label.attachPrefix": "Eochair réimír tervin attach",
+  "settings.attachPrefix.hint":
+    "Amhail ctrl+a. Folamh, is é an ceann i do tmux.conf é, agus Ctrl-b murach sin. Tagann eochair a thugtar le --prefix roimh an dá cheann.",
+  "settings.keepTerminals.unnamed": "Teirminéal",
+  "settings.keepTerminals.tab": "cluaisín {n}",
+  "settings.keepTerminals.notShown": "ní san fhuinneog seo",
+  "settings.keepTerminals.otherVersion":
+    "Is leagan eile de Tervin a choinníonn an ceann seo, mar sin ní féidir leis an leagan seo é a thaispeáint.",
+  "settings.keepTerminals.readAgain": "Léigh arís",
+  "settings.keepTerminals.stop": "Stop",
+  "settings.keepTerminals.stopOne": "Stop {name}",
+  "settings.keepTerminals.stopping": "Á stopadh…",
+  "settings.keepTerminals.sure": "Stop é agus a bhfuil ag rith ann",
+  "settings.keepTerminals.keep": "Coinnigh é",
+  "settings.shellIntegration.hint":
+    "Roghnach: leis, déantar Block de gach ordú le téacs beacht, stádas scoir, fad agus comhadlann oibre. Cuireann Tervin líne fhálaithe amháin leis agus déanann sé cúltaca den chomhad ar dtús.",
+  "settings.orphanBindings.hint":
+    "Gníomhartha nach bhfuil ag an leagan seo de Tervin: ní cheanglaíonn aon cheann acu rud ar bith anois, agus má bhaintear ceann ní athraítear ach a bhfuil stóráilte.",
+  "settings.customBindings.hint":
+    "Gníomh ar theaglaim nó ar sheicheamh dhá theaglaim; ní thairgtear titim tríd ach do ghníomhartha ar féidir leo a fhreagairt ar tharla rud ar bith.",
+  "settings.hotkey.hint":
+    "Teaglaim amháin, i seilbh an chórais oibriúcháin, a thugann Tervin chun tosaigh agus a chuireann uaidh arís é.",
+  "settings.quickHotkey.hint":
+    "Dara teaglaim a osclaíonn blaosc amháin ag imeall an scáileáin, os cionn aon fheidhmchláir, agus a chuireann uaidh arís í. Ní bhaintear le fuinneog an spáis oibre.",
+  "settings.renderer.hint":
+    "Is é WebGL a choinníonn loga tógála sruthaithe ag ráta frámaí; tá an rindreálaí DOM níos moille agus chomh ceart céanna.",
+  "settings.promptEditing.hint":
+    "An bosca teachtaireachta amháin; faigheann pána teirminéil gach eochairbhrú gan athrú i gcónaí. Seolann ⌘⏎ i ngach mód, is líne nua é ⏎ lom.",
+  "settings.layout.hint": "Cá bhfuil stiall na gcluaisíní agus an taiscéalaí comhad.",
+  "settings.screenReader.hint":
+    "Déantar scáthán de na línte a tharraingíonn an teirminéal i réigiún beo ar féidir le léitheoir scáileáin é a léamh; ní chlúdaíonn sé ach an ghreille.",
+  "settings.accessibility.hint":
+    "Iompraíonn cróm an spáis oibre róil agus ainmneacha, agus is réigiún beo é líon na ndaoine ag feitheamh; léitear greille an teirminéil ar bhealach eile, arb í an lasc thíos.",
+  "settings.graphemes.hint":
+    "Sroicheann sé pánaí a osclaítear tar éis é a athrú. Tomhaiseann zsh agus bash emoji ceangailte carachtar ar charachtar, mar sin agus é seo ar siúl is féidir leis an gcúrsóir a bheith cill nó níos mó amach fad a chuireann tú ordú ina bhfuil ceann in eagar.",
+  "settings.ligatures.toggle":
+    "Rindreálann sé => agus != mar ghlifeanna aonair, áit a soláthraíonn an cló iad.",
+  "settings.ligatures.hint":
+    "Téacs aonleithid Tervin féin, agus greille an teirminéil ar a lasc féin. Ceanglaíonn an ghreille liosta seasta seichimh (=> != === -> agus a leithéidí), mar sin ní tharraingítear ligatúr atá ag do chló do rud ar bith eile.",
+  "settings.keyHints.hint":
+    "Ró os cionn an ráille stádais a ainmníonn na ceangail atá i bhfeidhm, a liostaíonn a dtéann isteach agus a deir cé mhéad a d'fhág sé ar lár.",
+  "settings.audibleBell.hint": "Seinneann sé ton gearr ag airde aschuir do chórais.",
+  "settings.visualBell.hint":
+    "Marcálann sé teorainn an phána ar feadh nóiméid, agus an cluaisín nuair a bhuail sé i bpána nach bhfuil tú ann.",
+  "settings.editorVim.hint":
+    "Sa phainéal a osclaíonn ón gcrann comhad. Fágann Escape mód, agus sa ghnáthmhód dúnann sé an painéal agus coinníonn sé d'athrú. Is é :w Sábháil.",
+  "settings.guessTyping": "Taispeáin a gclóscríobhann tú láithreach ar nasc mall",
+  "settings.guessTyping.hint":
+    "I bpána a bhfuil a bhlaosc ar mheaisín eile. Cuirtear líne faoi litreacha go dtí go mbíonn siad taispeánta aici. Ní tharraingítear iad ach nuair a chonacthas go dtaispeánann sí a gclóscríobhann tú, mar sin ní ag ceist focail faire, agus ní ar nasc tapa.",
+  "settings.commandField": "Cuir orduithe in eagar i réimse téacs",
+  "settings.commandField.hint":
+    "Do zsh agus bash ar an Mac seo. Ní oibríonn eochracha do bhlaoisce féin, mód vi ná moltaí ann.",
+  "commandField.label": "Ordú do",
+  "commandField.placeholder": "Scríobh ordú. Ritheann Return é, cuireann Shift-Return líne leis.",
+  "commandField.here": "Réimse téacs d'ordú",
+  "commandField.gone": "Tá an réimse téacs ar shiúl",
+  "commandField.shell": "Cuir in eagar sa bhlaosc",
+  "commandField.sending": "Ag feitheamh le do bhlaosc",
+  "commandField.history": "Seolta mar a scríobhadh: ní dhéanann {what} athrá ar ordú níos luaithe anseo.",
+  "commandField.unknown": "Ní féidir le Tervin a insint ar rith sé seo. Féach thuas sula seolann tú arís é.",
+  "commandField.refused.held":
+    "Tá carachtar rialaithe sa téacs sin ({held}), a léann blaosc mar eochair. Níor cuireadh rud ar bith isteach.",
+  "commandField.refused.control":
+    "Tá carachtar rialaithe anseo, a léann blaosc mar eochair. Níor ritheadh rud ar bith.",
+  "commandField.refused.lines":
+    "Ritheann bash gach líne mar ordú dá cuid féin, mar sin ní sheoltar níos mó ná líne amháin ansin. Níor ritheadh rud ar bith.",
+  "commandField.refused.lineBreaks":
+    "Ní chuirfeadh an teirminéal seo na bristí líne ar aghaidh mar a scríobh tú iad. Níor ritheadh rud ar bith.",
+  "commandField.refused.tooLong":
+    "Is féidir le zsh tuairteáil ar ordú chomh fada seo. Giorraigh é nó cuir i script é. Níor ritheadh rud ar bith.",
+  "commandField.refused.notNow": "Níl do bhlaosc ag leid fholamh a thuilleadh. Níor ritheadh rud ar bith.",
+  "commandField.refused.notEmptied":
+    "Níor fhreagair do bhlaosc go bhfuil a líne folamh. D'fhéadfadh cuardach nó mód eile dá líne a bheith oscailte. Níor ritheadh rud ar bith.",
+  "commandField.refused.changed":
+    "Níor ghlac do bhlaosc leis an líne seo go beacht: d'athraigh rud de do chuid í, nó níor shroich sí ina hiomláine. Féach thuas sula seolann tú arís í.",
+  "commandField.refused.shellLines":
+    "Glacann líne do bhlaoisce líne amháin gan táib, mar is Return é briseadh líne ansin. Níor bogadh rud ar bith.",
+  "commandField.refused.shell":
+    "Níl do bhlaosc ag leid ar féidir léi é seo a ghlacadh. Níor bogadh rud ar bith.",
+  "commandField.never.tmux":
+    "Níl réimse téacs sa phána seo: ní féidir le Tervin a insint cén meaisín ar a bhfuil pána tmux.",
+  "commandField.never.elsewhere": "Níl réimse téacs sa phána seo: is do bhlaosc ar an Mac seo é.",
+  "commandField.never.otherShell":
+    "Níl réimse téacs sa phána seo: teastaíonn zsh nó bash ar an Mac seo uaidh, le comhtháthú blaoisce Tervin.",
+  "commandField.never.keyTaken":
+    "Níl réimse téacs sa phána seo: tá ceangal eochrach eile in áit an chinn a dtugann Tervin líne anonn leis, nó tá eagarthóireacht líne múchta.",
+  "settings.fileAutosave.hint":
+    "Sa phainéal comhad, soicind tar éis duit stopadh de chlóscríobh agus ní ach fad atá an comhad ar an scáileán. Ní shábháiltear leis féin riamh comhad a d'athraigh ar an diosca, ná ceann nach féidir a scríobh.",
+  "settings.formatOnSave.hint":
+    "Sa phainéal comhad, ag an bhfreastalaí teanga a chuir tú ar siúl don tionscadal, roimh gach sábháil. Tá sé shoicind aige. Gan freagra sábháiltear an comhad mar atá, agus deir an painéal é sin.",
+  "settings.scrollOnInput.hint":
+    "Cuireann eochairbhrú an t-amharc ar ais ag an deireadh beo; ní tharraingíonn aschur an t-amharc leis riamh.",
+  "settings.translucency.refused":
+    "Diúltaithe, ní ar iarraidh: teastaíonn lasc am tiomsaithe uaidh nach bhfuil sa leagan seo.",
+  "settings.translucency.why":
+    "Teastaíonn fuinneog thrédhearcach don dá rud, rud atá ar macOS ina API príobháideach a thiomsaíonn Tauri isteach ar fud an leagain taobh thiar de macOSPrivateApi. An t-ionadaí, an teirminéal a chéimniú as laistigh d'fhuinneog teimhneach, thaispeánfadh sé cúlra Tervin, ní an deasc.",
+  "settings.terminalFont.hint":
+    "Teastaíonn Nerd Font ó ghlifeanna powerlevel10k agus starship; gan ceann, taispeánann leideanna boscaí.",
+  "settings.disclosure.hint":
+    "Ní bhaineann aon leibhéal deimhniú sábháilteachta ná ní athraíonn sé a bhfuil cead ag gníomhaire a dhéanamh.",
+  "settings.chrome.hint":
+    "An leagan amach agus an cló céanna ar thacar comharthaí eile. Fanann an tobar dorcha faoin dá cheann, mar sin ní bhogann dathanna cláir.",
+  "settings.chrome.systemDeciding": "tá an córas ag roghnú",
+  "triggers.project.hint":
+    "Tiomnaithe sa stór in .tervin/triggers.toml agus léite uaidh. Ní scríobhann Tervin .tervin/, mar sin liostaítear anseo iad agus athraítear ansin iad. Meaitseálann siad aschur an tionscadail seo cheana, mar nach ritheann meaitseáil rud ar bith; is é a fhanann leis an bhfreagra faoin gcomhadlann sin ná an t-ordú a ritheann truicear agus an Thread a thosaíonn sé.",
+  "triggers.editing.hint": "Níl rud ar bith anseo i bhfeidhm go dtí go sábháiltear an tacar.",
+  "triggers.own.hint":
+    "Slonn ionadaíochta thar aschur gach pána oscailte, meaitseáilte líne ar líne. Ní ritheann an mheaitseáil féin rud ar bith agus ní sheolann sí rud ar bith: roghnaítear thíos in aghaidh an truiceir a ndéanann meaitseáil.",
+  "connections.layouts.hint":
+    "Socruithe pánaí ainmnithe is féidir leat a athoscailt. Tairgtear ordú sábháilte agus is leatsa Return, mura bhfiafraíonn an socrú rud éigin díot: ansin feiceann tú gach ordú, agus ritheann Oscail iad.",
+  "connections.wsl.hint": "Dáiltí Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Seisiúin atá ann cheana. Athúsáideann ceangal an seisiún seachas ceann nua a thosú.",
+  "connections.shells.hint":
+    "Do bhlaoscanna suiteáilte. Ritheann Tervin iad mar bhlaoscanna logála isteach, mar sin ní bhaintear le do leid, d'ailiasanna ná do bhreiseáin.",
+  "connections.saved.hint":
+    "D'ainmneacha féin do na naisc a úsáideann tú. Is le Tervin an t-ainm: ní athraíonn sé ~/.ssh/config, agus ní stóráiltear rud ar bith rúnda.",
+  "palette.text.hint": "A léitear an tobar tríd nuair nach n-ainmníonn clár dath ar bith.",
+  "palette.ansi.hint":
+    "Roghnaíonn cláir sliotán, ní dath, mar sin cinneann na sé cinn déag seo an chuma atá ar ls, git agus creat leide.",
+  "plan.revision": "molta {at}",
+  "plan.proposedBy.fallback": "An gníomhaire",
+  "plan.save": "Sábháil sa chomhad",
+  "plan.save.busy": "Á shábháil…",
+  "plan.save.why": "Scríobh é seo ar ais chuig {path}, in áit a scríobh an gníomhaire",
+  "plan.save.unchanged": "Níor athraíodh rud ar bith fós",
+  "plan.save.done": "Sábháladh an plean chuig {path}.",
+  "plan.save.matches": "Meaitseálann an comhad an plean seo.",
+  "plan.save.notYet": "Níl an plean seo sa chomhad fós.",
+  "plan.rendered": "Léigh é rindreáilte",
+  "plan.rendered.why": "Léigh é leagtha amach, in amharc markdown Tervin",
+  "plan.pane": "An pána ina ritheann sé",
+  "plan.pane.why":
+    "Taispeáin an pána ina bhfuil an Thread seo ag obair, agus tairg bealach ar ais anseo. Taifeadann Tervin an pána in aghaidh an Thread agus ní in aghaidh na céime, mar sin is é seo pána an phlean ar fad seachas pána céime amháin.",
+  "plan.takeSteps":
+    "{n, plural, one {Tóg amach an # chéim atá aige} two {Tóg amach an # chéim atá aige} few {Tóg amach na # chéim atá aige} many {Tóg amach na # gcéim atá aige} other {Tóg amach na # céim atá aige}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Déan céim den # mhír uimhrithe} two {Déan céimeanna den # mhír uimhrithe} few {Déan céimeanna de na # mír uimhrithe} many {Déan céimeanna de na # mír uimhrithe} other {Déan céimeanna de na # mír uimhrithe}} is féidir leat a athordú agus a scipeáil. Déantar do leagan athbhreithnithe díobh, ní plean an ghníomhaire.",
+  "plan.backToDocument": "Cuir an doiciméad in eagar",
+  "plan.backToDocument.why": "Téigh ar ais chuig an bplean mar dhoiciméad, le gach athordú ann cheana",
+  "plan.onDisk": "Ar an diosca ag",
+  "plan.document.note":
+    "Doiciméad seachas liosta céimeanna: níl rud ar bith anseo le hathordú ná le scipeáil, agus tá an markdown thíos mar a scríobh an gníomhaire é.",
+  "plan.document.asWritten": "Mar a scríobh an gníomhaire é",
+  "plan.document.asStands": "An plean mar atá sé",
+  "plan.steps.label": "Céimeanna",
+  "plan.state.observedSuffix": " · breathnaithe",
+  "plan.step.skipped": "scipeáilte",
+  "plan.step.included": "san áireamh",
+  "plan.step.skip": "Scipeáil",
+  "plan.step.include": "Cuir san áireamh",
+  "plan.dragHint": "Tarraing céim chun athordú.",
+  "plan.refused.staysOnRecord": "agus fanann sé ar an taifead",
+  "plan.guidance.ended":
+    "Tá deireadh leis an Thread seo, mar sin ní féidir rud ar bith a sheoladh ar ais chuige. Is féidir an plean a rith fós: cuir in eagar anseo é agus tosaigh Thread nua.",
+  "plan.guidance.waiting.document":
+    "Tá an gníomhaire ag feitheamh. Faomh é, nó cuir an plean thuas in eagar agus seol an leagan athbhreithnithe ar ais.",
+  "plan.guidance.waiting.steps":
+    "Tá an gníomhaire ag feitheamh. Faomh, athbhreithnigh na céimeanna, nó aistrigh ó cheanntásc an Thread.",
+  "plan.guidance.working":
+    "Tá an gníomhaire bogtha ar aghaidh ón bplean seo agus tá sé ag obair. Níl rud ar bith le faomhadh.",
+  "plan.guidance.idle.document":
+    "Tá an gníomhaire stoptha agus níl geata ar rud ar bith anseo. Cuir an plean thuas in eagar agus seol an leagan athbhreithnithe ar ais mar leid.",
+  "plan.guidance.idle.steps":
+    "Tá an gníomhaire stoptha agus níl geata ar rud ar bith anseo. Má athbhreithníonn tú na céimeanna seoltar ar ais mar leid iad.",
+  "plan.sending": "Á sheoladh…",
+  "plan.approve": "Faomh agus lean ar aghaidh",
+  "plan.approve.why": "Abair leis an ngníomhaire dul ar aghaidh leis an bplean seo",
+  "plan.approve.notWaiting": "Níl an gníomhaire ag feitheamh ar chinneadh faoi láthair",
+  "plan.sendRevision": "Seol an plean athbhreithnithe",
+  "plan.sendRevision.why": "Seol an plean athordaithe ar ais chuig an ngníomhaire",
+  "plan.sendRevision.nothingEdited": "Athordaigh, cuir in eagar nó scipeáil céim ar dtús",
+  "plan.newThread": "Rith i Thread nua é",
+  "plan.newThread.why":
+    "Cuir an plean seo sa bhosca teachtaireachta mar leid Thread nua. Ní sheoltar rud ar bith go dtí go mbrúnn tú Seol.",
+  "plan.newThread.done":
+    "Tá an plean sa bhosca teachtaireachta, a thosaíonn Thread nua anois. Níor seoladh rud ar bith fós.",
+  "tasks.title": "Tiomnaithe sa stór seo",
+  "tasks.couldNotRead": "Níorbh fhéidir a léamh",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Ag léamh .tervin/…",
+  "tasks.notice.noPane": "Níl pána le seicheamh a rith ann.",
+  "tasks.state.runsNothing": "liostaithe, ní ritheann rud ar bith",
+  "tasks.state.consented": "toilithe",
+  "tasks.state.stale": "as dáta, athraíodh na bearta",
+  "tasks.state.notEnabled": "liostaithe, gan chumasú",
+  "tasks.notEnabled.stale":
+    "D'athraigh .tervin/ an tionscadail seo ó cumasaíodh é, mar sin ní féidir rud ar bith ann a thosú go dtí go léitear arís é.",
+  "tasks.notEnabled.unasked":
+    "Níl .tervin/ an tionscadail seo cumasaithe, mar sin ní féidir rud ar bith ann a thosú go dtí go léitear na línte orduithe.",
+  "tasks.openDirectory": "Oscail Comhadlann an tionscadail",
+  "tasks.openInWorkflows": "Oscail i Sreafaí oibre é",
+  "tasks.fillInWorkflows": "Líon i Sreafaí oibre iad",
+  "tasks.run": "Rith",
+  "tasks.cancel": "Cealaigh",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {is eochair é nach ngníomhaíonn an leagan seo air} two {is eochracha iad nach ngníomhaíonn an leagan seo orthu} few {is eochracha iad nach ngníomhaíonn an leagan seo orthu} many {is eochracha iad nach ngníomhaíonn an leagan seo orthu} other {is eochracha iad nach ngníomhaíonn an leagan seo orthu}}",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {fógraithe} two {fógraithe} few {fógraithe} many {fógraithe} other {fógraithe}} agus gan úsáid ag aon ordú",
+  "tasks.unused.adoptedByNothing": ". Léite agus liostaithe, agus níor ghlac rud ar bith leis.",
+  "tasks.detail.reading": "Ag léamh na n-orduithe a chuirfeadh an seicheamh seo isteach…",
+  "tasks.detail.unfilled":
+    "{names}: {n, plural, one {níl luach ná réamhshocrú fógraithe aige} two {níl luach ná réamhshocrú fógraithe acu} few {níl luach ná réamhshocrú fógraithe acu} many {níl luach ná réamhshocrú fógraithe acu} other {níl luach ná réamhshocrú fógraithe acu}}, mar sin ní féidir an seicheamh seo a thosú ón áit seo.",
+  "tasks.step.notClassified": "gan rangú",
+  "tasks.run.inFlight": "Níor chríochnaigh “{name}”.",
+  "tasks.run.unfilled": "Tá luachanna gan réamhshocrú sa seicheamh seo.",
+  "tasks.run.unread": "Níor léadh na horduithe a chuirfeadh an seicheamh seo isteach.",
+  "tasks.run.unobserved": "Ní féidir leis an bpána seo a thuairisciú cad a rinne céim.",
+  "tasks.consent.noCommandLine":
+    "Níl líne ordaithe sa chomhad seo: níl rud ar bith le rith, ná le toiliú leis.",
+  "tasks.consent.stale":
+    "D'athraigh .tervin/ an tionscadail seo tar éis duit toiliú. Léigh na línte nua agus toiligh arís: Oscail Comhadlann an tionscadail, thuas.",
+  "tasks.consent.unasked":
+    "Níor cumasaíodh .tervin/ an tionscadail seo, mar sin ní féidir rud ar bith anseo a thosú. Oscail Comhadlann an tionscadail, thuas.",
+  "tasks.consent.notRead":
+    "Is línte an chomhaid féin iad na línte thuas. Níor léadh a gcuirfeadh an seicheamh seo isteach, mar sin ní thairgtear Rith.",
+  "tasks.consent.inFlight": "Ní chuirfear rud ar bith isteach fad atá “{name}” fós ar siúl.",
+  "tasks.consent.hole":
+    "Fágtar luach gan réamhshocrú san ordú mar pholl, mar sin ní féidir an seicheamh seo a thosú ón áit seo.",
+  "tasks.consent.unreadable":
+    "Níorbh fhéidir na línte a chuirfeadh an seicheamh seo isteach a léamh, mar sin ní féidir rud ar bith a thosú uaidh. Is línte an chomhaid féin iad na línte thuas.",
+  "tasks.consent.reading":
+    "Tá na horduithe á léamh. Ní féidir rud ar bith a thosú sula mbíonn siad ar an scáileán.",
+  "tasks.consent.unobserved":
+    "Stopann seicheamh ag an gcéad chéim nach n-éiríonn léi, agus ní féidir leis an bpána faoi fhócas a thuairisciú cad a rinne céim, mar sin ní chuirtear rud ar bith isteach ann.",
+  "tasks.consent.ready":
+    "Is iad seo línte an chomhaid féin, poill san áireamh. Cuirtear gach ceann faoi bhráid Tervin Rules, clóscríobhtar ag leid an phána faoi fhócas é agus seoltar é, agus stopann an rith ag an gcéad chéim nach n-éiríonn léi.",
+  "tasks.triggers.reading": "Ag léamh do thruicear…",
+  "tasks.triggers.inForce": "{n} i bhfeidhm",
+  "tasks.trigger.fromProject": "ó .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Tiomnaithe in .tervin/triggers.toml an tionscadail seo. Léann Tervin an chomhadlann sin agus ní scríobhann sé riamh í, mar sin ní féidir an ceann seo a chur in eagar anseo ná i Socruithe.",
+  "tasks.trigger.neverMatched": "Níor mheaitseáil sé ó osclaíodh an fhuinneog seo",
+  "tasks.trigger.lastMatched": "Meaitseáilte go deireanach {at}",
+  "tasks.background.count": "{n} an seisiún seo",
+  "tasks.background.running": "{n} ag rith",
+  "tasks.reindex.why": "Cuireann sé in áit an innéacs a léann comhlánú @path agus cuardach comhad.",
+  "tasks.reindex.failed": "Níorbh fhéidir innéacs na gcomhad a atógáil: {error}",
+  "impact.dependents":
+    "{n, plural, one {Tá # áit ag brath} two {Tá # áit ag brath} few {Tá # áit ag brath} many {Tá # n-áit ag brath} other {Tá # áit ag brath}} ar {what}, laistigh de thrí chéim.",
+  "impact.dependents.atLeast":
+    "Ar a laghad, {n, plural, one {tá # áit ag brath} two {tá # áit ag brath} few {tá # áit ag brath} many {tá # n-áit ag brath} other {tá # áit ag brath}} ar {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {D'fhéadfadh # áit} two {D'fhéadfadh # áit} few {D'fhéadfadh # áit} many {D'fhéadfadh # n-áit} other {D'fhéadfadh # áit}} a bheith ag brath ar {what}, cuid acu aimsithe de réir meaitseáil ainm.",
+  "impact.dependents.none": "Ní bhfuair sé rud ar bith atá ag brath ar {what}.",
+  "impact.tests":
+    "{n, plural, one {Ritheann # tástáil} two {Ritheann # thástáil} few {Ritheann # thástáil} many {Ritheann # dtástáil} other {Ritheann # tástáil}} é.",
+  "impact.tests.atLeast":
+    "Ar a laghad, {n, plural, one {ritheann # tástáil} two {ritheann # thástáil} few {ritheann # thástáil} many {ritheann # dtástáil} other {ritheann # tástáil}} é.",
+  "impact.tests.inferred":
+    "{n, plural, one {D'fhéadfadh # tástáil} two {D'fhéadfadh # thástáil} few {D'fhéadfadh # thástáil} many {D'fhéadfadh # dtástáil} other {D'fhéadfadh # tástáil}} é a rith, cuid acu aimsithe de réir meaitseáil ainm.",
+  "impact.tests.none": "Ní bhfuair sé tástáil ar bith a ritheann é.",
+  "impact.what.file": "an comhad seo",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} agus {n} eile",
+  "impact.read.none_seen": "Proofmesh, ag léamh tiomantas {commit}:",
+  "impact.read.other_file":
+    "Léigh Proofmesh, ag léamh tiomantas {commit}, leagan eile den chomhad seo seachas an ceann atá á chur in eagar:",
+  "impact.read.not_compared":
+    "Proofmesh, ag léamh tiomantas {commit}; níorbh fhéidir le Tervin a insint ar léigh sé an comhad seo mar atá sé á chur in eagar:",
+  "impact.list.dependents": "Ag brath air",
+  "thread.event.claim": "seiceáil Proofmesh an ghníomhaire: {verdict}",
+  "recipe.read": "Léigh an t-oideas",
+  "recipe.reading": "Ag léamh an oidis ó do Proofmesh…",
+  "recipe.lead":
+    "D'ullmhaigh an gníomhaire é seo do Proofmesh le rith uair amháin, i gcóip de chomhaid snapshot. Ceanglaíonn faomhadh é ar fad:",
+  "recipe.expires": "Coinníonn Proofmesh é go dtí {at}.",
+  "recipe.state": "Deir Proofmesh go bhfuil an t-oideas seo {state}, mar sin ní féidir é a fhaomhadh anseo.",
+  "recipe.run": "Faomh agus rith",
+  "recipe.running": "Á fhaomhadh agus á rith…",
+  "recipe.asYou":
+    "Is leatsa an dá ordú: fiafraítear de Tervin Rules faoi gach ceann, agus is ró de do chuid sa Ledger gach ceann.",
+  "recipe.unsandboxed":
+    "Ritheann Tervin é gan coimeádán: ní chuireann Proofmesh teorainn ansin ach lena am agus lena aschur. Ritheann an t-ordú mar ghnáthphróiseas ar an Mac seo, le do chomhaid agus do líonra, is cuma cad a deir an ceangal.",
+  "review.deletion.used":
+    "Proofmesh, ag léamh tiomantas {commit}: {n, plural, one {úsáideann # áit} two {úsáideann # áit} few {úsáideann # áit} many {úsáideann # n-áit} other {úsáideann # áit}} {name}, a scriosann sé seo:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, ag léamh tiomantas {commit}: úsáideann rud éigin {name}, a scriosann sé seo, cé nach n-ainmníonn sé áit ar bith: {why}",
+  "review.deletion.unused":
+    "Proofmesh, ag léamh tiomantas {commit}: ní úsáideann rud ar bith a fheiceann sé {name}, a scriosann sé seo.",
+  "review.deletion.unknown":
+    "Proofmesh, ag léamh tiomantas {commit}, níorbh fhéidir a insint an úsáideann rud ar bith {name}, a scriosann sé seo.",
+  "impact.list.tests": "Tástálacha a ritheann é",
+  "impact.list.more": "agus {n} eile",
+  "impact.list.inferred": "(de réir meaitseáil ainm)",
+  "impact.list.limits": "A ndeir sé nach féidir leis a fheiceáil",
+  "impact.mainCheckout":
+    "Léann Proofmesh príomhchóip oibre an tionscadail, ní worktree gníomhaire riamh, agus d'fhéadfadh sé athruithe nár thiomnaigh aon duine a bheith léite aige; níor cuireadh i gcomparáid ach an comhad seo. Ní athraíonn sé rud ar bith a chinneann Tervin Rules.",
+  "unknot.map": "de réir unknot {version} ag {commit}",
+  "unknot.noCommit": "tiomantas anaithnid",
+  "unknot.stale": "as dáta: léarscáil ag {mapped}, HEAD ag {head}; athnuann `unknot map` í",
+  "unknot.reaches": "Sroicheann, de réir léarscáil Unknot",
+  "unknot.reading": "ag léamh léarscáil Unknot",
+  "unknot.outside": "Níl nód ag léarscáil Unknot ag an gconair seo.",
+  "unknot.importer": "iompórtáilte ag {id}",
+  "unknot.importers": "iompórtáilte ag {n} modúl",
+  "unknot.hub": "rang mol {rank} as an {listed} is airde de réir fan-in {edge_type}",
+  "unknot.cut": "{n} taispeánta, gearrtha ag uasteorainn Unknot",
+  "unknot.confidence": "muinín {value}",
+  "unknot.mcp":
+    "laistigh de run Unknot, diúltaíonn crúcaí Unknot d'fhreastalaithe MCP lasmuigh de mcp.allowed_servers Unknot",
+  "unknot.verdict":
+    "Is faomhadh ar leith é faomhadh athraithe Unknot: `unknot approve {slice} --role <role> --as <you>` i bpána a gclóscríobhann tú ann; tá an slice seo {state} de réir unknot",
+  "unknot.override": "Faomh in ainneoin Unknot",
+  "unknot.bundle.ledger": "Taifeadann an chéad léamh tuairisc Unknot sa ledger.",
+  "unknot.bundle.read": "Léigh beart cruthúnais Unknot",
+  "unknot.bundle.title": "Beart cruthúnais Unknot",
+  "unknot.bundle.broker": "fíoraithe ag bróicéir Unknot",
+  "unknot.bundle.human": "duine",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Ailtireacht, de réir Unknot",
+  "unknot.hubs": "Moil de réir fan-in {type}",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Timthriallta",
+  "unknot.cycleCut": "Ghiorraigh Unknot an liosta timthriallta seo.",
+  "unknot.none": "Níor tuairiscíodh ceann ar bith",
+  "unknot.diagnose": "Rith unknot diagnose (taifeadann sé run in .unknot/)",
+  "unknot.ran": "Diagnóis dheireanach ag {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · tosaíocht {priority}, {source}",
+  "unknot.unknown": "anaithnid",
+  "unknot.explain": "Mínigh",
+  "unknot.noAnswer": "ní féidir freagairt",
+  "unknot.alternatives": "Roghanna eile",
+  "unknot.accept": "unknot accept {id} --rationale \"\"",
+  "unknot.fill": "Líon pána le {command}",
+  "unknot.slice": "{state} de réir unknot",
+  "unknot.campaign": "Plean ó fheachtas Unknot",
+  "unknot.campaigns": "Feachtais",
+  "unknot.write": "Scríobh an comhad Spec",
+  "unknot.file":
+    "Cláraigh {n, plural, one {an # Task molta} two {an # Task molta} few {na # Task molta} many {na # Task molta} other {na # Task molta}}",
+  "unknot.filed": "Plean cláraithe",
+  "unknot.replayed": "Cláraíodh an plean seo cheana. Tá a chuid Task ar an Board.",
+  "unknot.created":
+    "{n, plural, one {Cláraíodh # Task} two {Cláraíodh # Task} few {Cláraíodh # Task} many {Cláraíodh # Task} other {Cláraíodh # Task}} ar an Board.",
+  "unknot.diagnosing": "Ag rith unknot diagnose agus ag taifeadadh run in .unknot/…",
+  "unknot.bundle.reading": "Ag léamh beart cruthúnais Unknot…",
+  "unknot.specs.loading": "Ag léamh comhaid Spec an tionscadail…",
+  "unknot.specs.busy": "Ag feitheamh go gcríochnóidh an oibríocht Spec reatha.",
+  "approvalCard.heading": "Tá an gníomhaire ag feitheamh le faomhadh",
+  "approvalCard.headingObserved": "Gníomh gníomhaire breathnaithe",
+  "approvalCard.stages": "Conas a scoilt {agent} an t-ordú",
+  "approvalCard.stage.incomplete": "(ní hé an t-iomlán é)",
+  "approvalCard.stage.resolution": "Marcálann {agent} é:",
+  "approvalCard.stage.prefix": "Molann {agent} ceadú i gcónaí:",
+  "approvalCard.stage.noRule": ". Ní scríobhann Tervin riail ar bith den sórt.",
+  "approvalCard.waited": "{agent} · ag feitheamh {age}",
+  "approvalCard.age.now": "faoi 1 nóim",
+  "approvalCard.age.minutes": "{n} nóim",
+  "approvalCard.age.hours": "{n} u",
+  "approvalCard.command": "Ordú atá {agent} ag iarraidh a rith",
+  "approvalCard.commandObserved": "Ordú a rith {agent}",
+  "approvalCard.why": "Cén fáth ar cuireadh bratach air seo",
+  "approvalCard.rule": "Meaitseálann sé do riail {rule}.",
+  "approvalCard.where": "Cá háit",
+  "approvalCard.host": "Ar {host}",
+  "approvalCard.more": "Tuilleadh freagraí",
+  "approvalCard.position": "Iarratas {n} as {total} sa phána seo",
+  "approvalCard.recorded": "Taifeadtar do fhreagra i Stair.",
+  "approvalCard.paused": "Tá {agent} ar sos go dtí go bhfreagraíonn tú.",
+  "tokenLimit.title": "Teorainn chomharthaí",
+  "tokenLimit.field": "Comharthaí",
+  "tokenLimit.hint":
+    "Ag an líon comharthaí seo cuireann gníomhaire an Task sos air féin agus fiafraíonn sé díot. Comhairtear gach comhartha a thuairiscíonn a runtime, na cinn sa taisce san áireamh, agus ní stoptar riamh gníomhaire nach dtuairiscíonn ceann ar bith. Fág folamh é chun gan teorainn a bheith ann.",
+  "tokenLimit.notANumber": "Slánuimhir os cionn náid, amhail 50,000.",
+  "tokenLimit.save": "Sábháil",
+  "tokenLimit.raise": "Ardaigh an teorainn",
+  "tokenLimit.raise.above": "Socraigh os cionn na {used} atá úsáidte cheana.",
+  "tokenLimit.stop": "Stop an gníomhaire",
+  "tokenLimit.stop.reason": "Stoptha ag teorainn chomharthaí a Task.",
+  "tokenLimit.card": "{used} as {limit} comhartha úsáidte",
+  "tokenLimit.card.none": "Teorainn {limit} comhartha, níor tuairiscíodh ceann",
+  "approvalCard.keysHeld": "Coinnítear clóscríobh sa phána seo go dtí go bhfreagraíonn tú.",
+  "paneHead.split": "Scoilt an pána",
+  "paneHead.close": "Dún an pána",
+  "paneHead.broadcast": "Craol",
+  "paneHead.broadcast.why":
+    "Téann eochairbhrúnna a chlóscríobhtar i bpána ball chuig gach ball. Ní ball é pána a fágadh ar lár nuair a cuireadh ar siúl é, ná ceann a osclaíodh ó shin, ná pána i gcluaisín eile mura gcuir tú leis é.",
+  "paneHead.keyPrefix": "{chord} ar feitheamh",
+  "paneHead.keyPrefix.why":
+    "Tosaíonn {chord} seicheamh eochracha. Cealaíonn Escape é. Téann eochair nach cuid de cheann í chuig an bpána, i ndiaidh na n-eochracha a coinníodh anseo.",
+  "paneHead.focused": "faoi fhócas",
+  "paneHead.zoomed": "Súmáilte · {n} i bhfolach",
+  "paneHead.zoomed.waiting": "{n} ag feitheamh",
+  "paneHead.zoomed.why":
+    "Líonann an pána seo a chluaisín. {n, plural, one {Tá an pána eile i bhfolach agus ag rith fós} two {Tá na # phána eile i bhfolach agus ag rith fós} few {Tá na # phána eile i bhfolach agus ag rith fós} many {Tá na # bpána eile i bhfolach agus ag rith fós} other {Tá na # pána eile i bhfolach agus ag rith fós}}; taispeánann Súmáil an pána arís iad.",
+  "paneHead.rename": "Déchliceáil chun an pána seo a athainmniú.",
+  "paneHead.runsIn.python": "py {name}",
+  "paneHead.runsIn.python.why":
+    "An timpeallacht Python a thuairiscigh blaosc an phána seo ag a leid dheireanach.",
+  "paneHead.runsIn.node": "node {name}",
+  "paneHead.runsIn.node.why":
+    "An leagan i bhfillteán an node a thosódh blaosc an phána seo. Níor rith Tervin é.",
+  "paneHead.runsIn.kube": "k8s {name}",
+  "paneHead.runsIn.kube.why":
+    "An comhthéacs reatha sa chomhad a thugann blaosc an phána seo do kubectl, léite ag an leid dheireanach in aon phána. Feictear athrú a rinneadh lasmuigh de Tervin ag an gcéad cheann eile, agus sáraíonn --context ar ordú é.",
+  "paneHead.runsIn.none":
+    "Níor thuairiscigh blaosc an phána faoi fhócas timpeallacht Python, leagan Node is féidir le Tervin a léamh ná comhthéacs Kubernetes ar bith.",
+  "paneHead.branchOutside":
+    "Ní tharraingítear brainse: tá an chomhadlann seo lasmuigh den tionscadal oscailte, agus ní léann Tervin git ach laistigh de.",
+  "glyph.running": "Ag rith",
+  "glyph.waitingApproval": "Ag feitheamh le faomhadh",
+  "glyph.waitingAnswer": "Ag feitheamh le freagra",
+  "glyph.observed": "Breathnaithe",
+  "glyph.queued": "Sa scuaine",
+  "glyph.merging": "Á chumasc",
+  "glyph.finished": "Críochnaithe",
+  "glyph.failed": "Theip air",
+  "glyph.stopped": "Stoptha",
+  "glyph.exit": "scoir {code}",
+  "glyph.done": "Déanta",
+  "glyph.cancelled": "Cealaithe",
+  "glyph.notReviewed": "Gan athbhreithniú",
+  "glyph.accepted": "Glactha",
+  "glyph.found": "Aimsithe",
+  "glyph.notFound": "Gan aimsiú",
+  "glyph.couldNotCheck": "Níorbh fhéidir a sheiceáil",
+  "card.feed": "Orduithe críochnaithe",
+  "card.copy": "Cóipeáil an t-aschur",
+  "card.checkpoint.title":
+    "Seicphointe {sha}, tógtha díreach tar éis don ordú seo críochnú: an chóip seo den stór mar a bhí sí ansin. Osclaíonn sé in Review é, áit ar féidir é a aischur.",
+  "card.copied": "Cóipeáladh aschur {command}",
+  "card.copiedCommands":
+    "{n, plural, one {Cóipeáladh # ordú} two {Cóipeáladh # ordú} few {Cóipeáladh # ordú} many {Cóipeáladh # n-ordú} other {Cóipeáladh # ordú}}",
+  "card.copiedOutputs": "Cóipeáladh aschur {n} ordú",
+  "card.copiedBoth":
+    "{n, plural, one {Cóipeáladh # ordú agus a aschur} two {Cóipeáladh # ordú agus a n-aschur} few {Cóipeáladh # ordú agus a n-aschur} many {Cóipeáladh # n-ordú agus a n-aschur} other {Cóipeáladh # ordú agus a n-aschur}}",
+  "card.copyEmpty": "Níl aschur le cóipeáil, mar sin níor cóipeáladh rud ar bith.",
+  "card.copyRefused": "Dhiúltaigh an ghearrthaisce don téacs, mar sin níor cóipeáladh rud ar bith.",
+  "card.menu": "Gníomhartha do {command}",
+  "card.menu.footer":
+    "Clóscríobhann Cuir ar ais an t-ordú ag leid an phána seo. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "card.menu.copyCommand": "Cóipeáil an t-ordú",
+  "card.menu.copyBoth": "Cóipeáil an t-ordú agus an t-aschur",
+  "card.menu.bookmark": "Cuir leabharmharc leis",
+  "card.menu.unbookmark": "Bain an leabharmharc",
+  "card.menu.put": "Cuir ar ais ag an leid",
+  "card.menu.putSudo": "Cuir ar ais le sudo",
+  "card.menu.find": "Aimsigh san aschur seo",
+  "card.menu.filter": "Taispeáin línte meaitseála amháin",
+  "card.filter.name": "Cuardaigh aschur {command}",
+  "card.filter.query": "Téacs le haimsiú",
+  "card.filter.regex": "Slonn ionadaíochta",
+  "card.filter.case": "Meaitseáil cás",
+  "card.filter.invert": "Inbhéartaigh",
+  "card.filter.invert.name": "Línte nach meaitseálann",
+  "card.filter.only": "Meaitseálacha amháin",
+  "card.filter.context": "Línte timpeall",
+  "card.filter.prev": "An líne mheaitseála roimhe",
+  "card.filter.next": "An chéad líne mheaitseála eile",
+  "card.filter.clear": "Glan",
+  "card.filter.reading": "Ag léamh an aschuir stóráilte",
+  "card.filter.searching": "Ag cuardach",
+  "card.filter.invalid": "Ní slonn ionadaíochta iomlán é fós",
+  "card.filter.aside": "Taispeántar gach líne fad atá aimsiú an phána féin ar an ordú seo.",
+  "card.filter.stopped": "Rith an patrún seo ar feadh 2 shoicind agus stopadh é. Taispeántar gach líne.",
+  "card.filter.failed": "Níorbh fhéidir an t-aschur a chuardach: {detail}",
+  "card.filter.count":
+    "{n, plural, one {meaitseálann # líne} two {meaitseálann # líne} few {meaitseálann # líne} many {meaitseálann # líne} other {meaitseálann # líne}} as {total}, {hidden} i bhfolach",
+  "card.filter.at": "Meaitseáil {at}:",
+  "card.filter.unread":
+    "{n, plural, one {Níor léadh an chéad líne} two {Níor léadh an chéad # líne} few {Níor léadh na chéad # líne} many {Níor léadh na chéad # líne} other {Níor léadh na chéad # líne}}, mar sin níor comhaireadh.",
+  "card.filter.more":
+    "{n, plural, one {Taispeáin # líne mheaitseála eile} two {Taispeáin # líne mheaitseála eile} few {Taispeáin # líne mheaitseála eile} many {Taispeáin # líne meaitseála eile} other {Taispeáin # líne meaitseála eile}}",
+  "card.filter.window":
+    "Tarraingítear línte {from} go {to} as {total}. Céimnigh chuig meaitseáil chun na cinn eile a fheiceáil.",
+  "card.menu.save": "Sábháil i gcomhad…",
+  "card.menu.agent": "Ceangail le leid gníomhaire",
+  "card.menu.select": "Roghnaigh",
+  "card.menu.deselect": "Bain den roghnúchán",
+  "card.bookmarked": "Leabharmharcáilte",
+  "card.selected": "Roghnaithe",
+  "card.selection":
+    "{n, plural, one {# ordú roghnaithe} two {# ordú roghnaithe} few {# ordú roghnaithe} many {# n-ordú roghnaithe} other {# ordú roghnaithe}}",
+  "card.selection.commands": "Cóipeáil na horduithe",
+  "card.selection.outputs": "Cóipeáil na haschuir",
+  "card.selection.both": "Cóipeáil an dá rud",
 };
 
 export const READ: LanguageFile["READ"] = {};
