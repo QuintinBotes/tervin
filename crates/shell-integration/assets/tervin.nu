@@ -99,7 +99,7 @@ if $__tervin_file != '' and ($__tervin_file | path exists) {
                 # nushell's own, and says when a definition or an alias comes before any file. In a
                 # `try`, so that a value nobody thought of costs the label and not the prompt.
                 let runs_in = try {
-                    let node = (which node | where type == 'external' | get --optional 0.path | default '')
+                    let node = (which node | where type == 'external' | get 0?.path? | default '')
                     let kube = ($env.KUBECONFIG? | default '')
                     let kube = if $kube == '' { $"($env.HOME? | default '')/.kube/config" } else { $kube }
                     [

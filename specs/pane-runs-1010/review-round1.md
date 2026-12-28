@@ -37,3 +37,12 @@ those shells are not installed here, and the tests for them return early.
 | A test asks fish for its bash version | Removed. |
 | No test of reversed answers or of a lost supervisor | Added. |
 | The label's assertion in `columns.test.ts` is gone | Left out: that test reads literal test ids, and these three are built from the name. |
+
+## Run afterwards
+
+The coordinator ran the final hooks in throwaway containers on 2026-12-28, at a real prompt for fish 4.8.1 and nushell
+0.118.0 and by calling `prompt` in PowerShell 7.4: no `node`, a `node` function, odd characters, a value over the limit, a
+`KUBECONFIG` that is a list or no text at all, one that is not exported, an autoloaded `node.fish` (not run), and
+PowerShell's strict mode. All gave the label they should. Strict mode showed two faults older than this work, both fixed: the
+hook read `__TervinLoaded`, `__TervinK0` and `LASTEXITCODE` before they were set. nushell before 0.106 has no
+`get --optional`, which the hook used already, so it does not load there.

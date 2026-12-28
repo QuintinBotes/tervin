@@ -35,10 +35,12 @@ if ($env:TERVIN_MARK_KEY) {
 
 if ($env:TERM_PROGRAM -ne 'Tervin') { return }
 if ($env:TERVIN_SHELL_INTEGRATION -eq '0') { return }
-if ($global:__TervinLoaded) { return }
+# Asked for by name, because your strict mode makes reading one that is not set an error.
+if (Test-Path Variable:global:__TervinLoaded) { return }
 $global:__TervinLoaded = $true
 $global:__TervinLastHistoryId = -1
 [long]$global:__TervinCount = 0
+if (-not (Test-Path Variable:global:__TervinK0)) { $global:__TervinK0 = $null }
 
 function global:__Tervin-Osc([string]$Payload) {
     $esc = [char]27
@@ -136,7 +138,10 @@ if (-not (Get-Command __Tervin-OriginalPrompt -ErrorAction SilentlyContinue)) {
     }
 
     function global:prompt {
-        $exitCode = if ($global:LASTEXITCODE -ne $null) { $global:LASTEXITCODE } elseif ($?) { 0 } else { 1 }
+        # First, because asking for anything else sets it.
+        $ok = $?
+        # Not set until a program has run, and your strict mode makes reading it then an error.
+        $exitCode = if ((Test-Path Variable:global:LASTEXITCODE) -and $global:LASTEXITCODE -ne $null) { $global:LASTEXITCODE } elseif ($ok) { 0 } else { 1 }
 
         $last = Get-History -Count 1 -ErrorAction SilentlyContinue
         if ($last -and $last.Id -ne $global:__TervinLastHistoryId) {
