@@ -7410,6 +7410,279 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.whichThisLayoutDoesNot":
     ", nach sainíonn an leagan amach seo, mar sin fágtar an chuid sin dá chrann ar lár.{notOpened}",
   "layouts.holdsNoPaneSoIt": "níl pána ar bith ann, mar sin ní osclaítear é.",
+  "layouts.opensInAnotherWindowNumber":
+    "osclaíonn sé i bhfuinneog eile, uimhir {number} den leagan amach seo.",
+  "layouts.putsPanesBehindOneAnother":
+    "cuireann sé pánaí taobh thiar dá chéile i scoilt amháin, mar sin ní fheictear gach pána atá liostaithe anseo nuair a osclaíonn sé.",
+  "layouts.hasASplitWhoseWritten":
+    "tá scoilt ann nach aon uimhir dheimhneach amháin do gach cuid a choinníonn sí iad na codanna scríofa uirthi, mar sin leagtar amach an scoilt sin i gcodanna cothroma.",
+  "layouts.hasATitleHoldingA":
+    "tá teideal air a choinníonn cód-phointe atá tarraingthe mar éalú anseo, mar sin osclaítear é leis an teideal Shell.",
+  "layouts.thePane": "Tá an pána",
+  "layouts.isDefinedAndNoTab": "sainithe agus ní ainmníonn aon chluaisín é, mar sin ní osclaíonn sé.",
+  "layouts.andItsCommandIsTyped": ", agus clóscríobhtar a ordú ansin.",
+  "layouts.climbsOutOfTheRepository":
+    "dreapann sé amach as an stór, mar sin osclaíonn an pána seo ag {place},",
+  "layouts.thisPaneOpensAt": "Osclaíonn an pána seo ag {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Tá cód-phointe atá tarraingthe mar éalú anseo ina ainm nó ina theideal, mar sin osclaítear é leis an ainm Shell, seachas é sin a iompar isteach ina cheanntásc agus i stiall na gcluaisíní.",
+  "layouts.noTabInThisLayout":
+    "Níl pána ar féidir é a oscailt ag aon chluaisín sa leagan amach seo, mar sin ní osclaítear rud ar bith.",
+  "linediff.theseTwoDifferOverLines":
+    "Tá difríocht idir an dá cheann seo thar {n} líne ar thaobh amháin agus {n2} ar an taobh eile, rud atá níos mó ná mar a ailíníonn Tervin. Tá an dá leagan thíos, gan ailíniú. Níor scríobhadh rud ar bith ar an dá thaobh.",
+  "links.open": "Oscail {what}",
+  "links.composeTo": "Cum chuig {what}",
+  "links.openAtLine": "Oscail {what} ag líne {what2}",
+  "links.openAt": "Oscail {what} ag {what2}:{what3}",
+  "links.openAtLine2": "Oscail {path} ag líne {what}",
+  "links.openHttpLocalhost": "Oscail http://localhost:{port}",
+  "links.searchFor": "Cuardaigh {what}",
+  "links.openIssue": "Oscail ceist {what}",
+  "links.showCommit": "Taispeáin tiomantas {text}",
+  "links.commitHash": "hais tiomantais",
+  "links.emailAddress": "seoladh ríomhphoist",
+  "links.issueReference": "tagairt do cheist",
+  "links.stackFrame": "fráma cruaiche",
+  "links.thisPasteContainsLinesWithout":
+    "Tá {lines} líne sa ghreamú seo. Gan greamú idir lúibíní ritheann an bhlaosc gach ceann de réir mar a thagann sé.",
+  "links.thisPasteIsCharacters": "Tá an greamú seo {length} carachtar.",
+  "markdown.thisLinkHasNoDestination": "Níl ceann scríbe ag an nasc seo.",
+  "markdown.thisLinksDestinationContainsControl": "Tá carachtair rialaithe i gceann scríbe an naisc seo.",
+  "markdown.thisLinkStartsWithAnd": "Tosaíonn an nasc seo le // agus ainmníonn sé óstach seachas conair.",
+  "markdown.isNotASchemeTervin": "{name}: ní scéim í a osclaíonn Tervin.",
+  "overlap.youInYourProjectDirectory": "tusa, i gcomhadlann do thionscadail",
+  "overlap.anAgent": "gníomhaire",
+  "overlap.on": "{by} ar {taskKey}",
+  "overlap.yourProjectDirectory": "Comhadlann do thionscadail",
+  "overlap.anAgentsCopy": "Cóip ghníomhaire",
+  "overlap.on2": "{who} ar {runtimeName}",
+  "overlap.yourProjectDirectory2": "comhadlann do thionscadail",
+  "overlap.theCopyOfTheRepo": "an chóip den stór ina n-oibríonn {checkout}",
+  "overlap.filesAlsoChangedBy":
+    "{n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}} athraithe freisin ag {who}",
+  "panes.sideBySide": "taobh le taobh",
+  "panes.stacked": "cruachta",
+  "panes.grid": "greille",
+  "panes.columnsThatScroll": "colúin a scrollaíonn",
+  "panes.mainAndStack": "príomhphána agus cruach",
+  "placement.tervinStartedThisThreadIn":
+    "Thosaigh Tervin an Thread seo i {path}, agus tuairiscíonn an runtime go bhfuil sé ag obair i {reportedCwd} ina ionad.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Níl an dá cheann sin ag teacht le chéile, mar sin ní deir Tervin cé na comhaid ina dtuirlingíonn a chuid eagarthóireachtaí.",
+  "placement.notWhereItStarted": "ní sa áit inar thosaigh sé",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Ag eagarthóireacht chomhadlann an tionscadail go díreach. Beidh coinbhleacht ann má chuireann Thread eile na comhaid chéanna in eagar.",
+  "placement.sharedTree": "crann comhroinnte",
+  "placement.tervinCutThisThreadA":
+    "Ghearr Tervin worktree don Thread seo ar {branch}, agus tuairiscíonn an runtime go bhfuil sé ag obair i {reportedCwd} ina ionad.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Níl an dá cheann sin ag teacht le chéile, mar sin ní éilíonn Tervin go bhfuil eagarthóireachtaí an Thread seo leithlisithe ó do chrann féin.",
+  "placement.notInItsWorktree": "ní ina worktree",
+  "placement.workingInItsOwnWorktree":
+    "Ag obair ina worktree féin ar {branch}. Coinnítear athruithe gan tiomnú nuair a stopann an Thread seo.",
+  "placement.itWasCheckedOutAt": "Rinneadh checkout de ag HEAD, mar sin níl obair nár thiomnaigh tú ann.",
+  "renderer.rendererPinnedToInSettings": "Rindreálaí pionnáilte le {forced} sna socruithe.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Stop an rith roimhe seo de bheith ag freagairt agus é ag úsáid an rindreálaí {attempted}, mar sin d'athraigh Tervin go {next}. Is féidir le Socruithe → Cuma rindreálaí a phionnáil.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "Stopadh review-voice tar éis {stoppedAfterSecs} s; ní fios ar athraigh sé a stór.",
+  "reviewvoice.reviewVoiceWasEndedBy": "Chuir comhartha deireadh le review-voice.",
+  "reviewvoice.reviewVoiceExited": "Scoir review-voice {exit}.",
+  "runrecord.neverRunFromTervin": "Níor ritheadh ó Tervin riamh",
+  "runrecord.atStepOf": "ag céim {what} as {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Diúltaithe sular seoladh rud ar bith",
+  "runrecord.failedExit": "Theip{where}, scoir {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Stopadh den fheitheamh{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Diúltaithe{where}: roinnt línte ordaithe",
+  "runrecord.paneStoppedReporting": "Stop an pána de thuairisciú{where} · {took}",
+  "scrollback.scrollbackViMode": "Scrollback sa mhód vi",
+  "scrollback.lineOf": "líne {line} as {total}",
+  "scrollback.selectingLines": "línte á roghnú",
+  "scrollback.pending": "{pending} ar feitheamh",
+  "session.tabsSplitsEachPanesDirectory":
+    "Tagann cluaisíní, scoilteanna, comhadlann gach pána agus a aschur le déanaí ar ais ag an lainseáil.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Sábháiltear aschur le déanaí gan chriptiú, gach 30 soicind fad atá pána ag clóbhualadh, sa bhunachar sonraí áitiúil céanna leis na Blocks, agus téann sé as feidhm ar an bhfuinneog choinneála chéanna. Má mhúchann tú é seo, scriostar é agus deirtear ar oibrigh sé sin.",
+  "session.aPaneWhoseSessionThe":
+    "Tagann pána a bhfuil a sheisiún á choinneáil fós ag an deamhan ar ais agus é ag rith, faoi líne a deir go bhfuil an seisiún os a chionn beo; maidir le pána nach féidir leis a thabhairt ar ais, tosaíonn sé blaosc úr faoi bhun a sheanaschuir, faoin líne a deir nach bhfuil rud ar bith thuas ag rith. Deir gach pána cé acu den dá cheann é.",
+  "session.theProcessesDoNotThey":
+    "Ní thagann na próisis; scoir siad leis an aip, mar sin tosaíonn gach pána blaosc úr faoi bhun a sheanaschuir, agus deir sé amhlaidh.",
+  "severity.refused": "Diúltaithe",
+  "severity.error": "Earráid",
+  "severity.warning": "Rabhadh",
+  "steprunner.tervinDidNotSayWhich":
+    "Níor dhúirt Tervin cén chomhadlann ar cinneadh an chéim seo di. Tosaigh arís é.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Níor seoladh an # chéim ina dhiaidh.} two {Níor seoladh an # chéim ina dhiaidh.} few {Níor seoladh na # céim ina dhiaidh.} many {Níor seoladh na # gcéim ina dhiaidh.} other {Níor seoladh na # céim ina dhiaidh.}}",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {rith # chéim} two {rith # chéim} few {rith # chéim} many {rith # gcéim} other {rith # céim}}, agus d'éirigh le gach ceann acu.",
+  "steprunner.wasNotStarted": "Níor tosaíodh {name}. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "Stop {name} roimh {where}: {reason} Níor seoladh rud ar bith di.{rest}",
+  "steprunner.stoppedAt": "Stop {name} ag {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "Stop {name} den fheitheamh ag {where}: níor tháinig Block di laistigh de {n, plural, one {# nóiméad} two {# nóiméad} few {# nóiméad} many {# nóiméad} other {# nóiméad}}. D'fhéadfadh sí a bheith fós ag rith sa phána. Níor maraíodh rud ar bith, agus níor seoladh rud ar bith eile.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "Stop {name} ag {where}: chríochnaigh `{command}` sa phána seo agus níorbh é an rith a sheol é, mar sin ní hé an seicheamh seo atá á dhéanamh ag an bpána a thuilleadh.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "Stop {name} roimh {where}: is {n, plural, one {# líne ordaithe} two {# líne ordaithe} few {# líne ordaithe} many {# líne ordaithe} other {# líne ordaithe}} í, agus níor chuir an clár sa phána seo greamú idir lúibíní ar siúl, mar sin thiocfaidís mar {n, plural, one {# ordú ar leith} two {# ordú ar leith} few {# ordú ar leith} many {# n-ordú ar leith} other {# ordú ar leith}} seachas mar chéim amháin. Níor seoladh rud ar bith di.{rest}",
+  "steprunner.stoppedAt2": "Stop {name} ag {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "Cealaíodh {name} ag {where}. Níor seoladh rud ar bith ina dhiaidh; tá aon rud atá ag rith sa phána cheana fós ag rith.{rest}",
+  "steprunner.exit": "{status} · scoir {exitCode}",
+  "steprunner.beingChecked": "á sheiceáil",
+  "steprunner.waitingForPermission": "ag feitheamh le cead",
+  "steprunner.waitingItsTurn": "ag fanacht lena sheal",
+  "steprunner.notSubmitted": "gan seoladh",
+  "steprunner.theSequence": "an seicheamh",
+  "steprunner.stepOf": "céim {what} as {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "ag feitheamh le cead do",
+  "steprunner.finishedAt": "críochnaithe ag",
+  "steprunner.itFailed": "theip air.",
+  "steprunner.itExited": "scoir sé {exitCode}.",
+  "steprunner.itWasInterrupted": "idirbhriseadh é.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Níorbh fhéidir le Tervin a rá ar éirigh léi, mar sin stop an seicheamh ansin.",
+  "steprunner.thisPaneHasNoShell":
+    "Níl blaosc ag rith sa phána seo, mar sin níl rud ar bith ann le seicheamh a sheoladh chuige.",
+  "steprunner.aSequenceStopsOnThe":
+    "Stopann seicheamh ag an gcéad chéim nach n-éiríonn léi, agus ní féidir leis an bpána seo a thuairisciú cad a rinne céim. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "Tá an carachtar rialaithe {control} i {which}, a ngníomhaíonn teirminéal air mar eochair seachas é a chlóscríobh mar théacs, mar sin ní thiocfadh sé mar an t-aon ordú atá liostaithe.",
+  "steprunner.containsWhichIsNotDrawn":
+    "Tá {unseen} i {which}, nach dtarraingítear mar é féin san áit a liostaítear an chéim, mar sin níorbh é an rud a ritheadh an líne a taispeánadh.",
+  "steprunner.isCommandLinesAndTervin":
+    "Is é atá i {which} ná {n, plural, one {# líne ordaithe} two {# líne ordaithe} few {# líne ordaithe} many {# líne ordaithe} other {# líne ordaithe}}, agus seolann Tervin céim mar líne amháin: bheadh gach líne nua ina Return, nó léifeadh eagarthóir nach bhfeiceann Tervin mar eochracha iad. Rith de láimh é, nó roinn ina chéimeanna é.",
+  "steprunner.isBlankSoItsReturn":
+    "Tá {which} bán, mar sin rithfeadh a Return cibé rud atá clóscríofa ag an leid.",
+  "steprunner.thisSequenceHasNoSteps": "Níl céim ar bith sa seicheamh seo.",
+  "steprunner.stepOf2": "Céim {what} as {n}",
+  "steprunner.tervinHasNoWayTo": "Níl aon bhealach ag Tervin scríobh chuig an bpána seo a thuilleadh.",
+  "steprunner.theSequenceEndedBeforeThis": "Chríochnaigh an seicheamh “{name}” sular freagraíodh é seo.",
+  "steprunner.tervinRulesCouldNotBe": "Níorbh fhéidir fiafraí de Tervin Rules faoin gcéim seo: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Diúltaíodh an t-iarratas cead.",
+  "steprunner.thisStepWasEditedTimes":
+    "Cuireadh an chéim seo in eagar {mAXEDITSPERSTEP} uair gan í a fhaomhadh.",
+  "steprunner.theEditedCommand": "An t-ordú curtha in eagar",
+  "steprunner.thePermissionRequestCameBack":
+    "Tháinig an t-iarratas cead ar ais mar “{result}”, nach freagra é ar féidir leis an tógáil seo gníomhú air.",
+  "store.terminalFirst": "Teirminéal ar dtús",
+  "store.terminalInspectorClosed": "Teirminéal, iniúchóir dúnta",
+  "store.missionControl": "Ionad rialaithe misin",
+  "store.agentsNoInspectorBesideIt": "Gníomhairí, gan iniúchóir taobh leis",
+  "store.reviewDesk": "Deasc athbhreithnithe",
+  "store.reviewInspectorOpen": "Review, iniúchóir oscailte",
+  "store.debugBench": "Binse dífhabhtaithe",
+  "store.diagnosticsInspectorOpen": "Diagnóisic, iniúchóir oscailte",
+  "store.panesInTabs": "pánaí i {tabs} cluaisín",
+  "store.broadcast": "Craoladh · {total} {panes}",
+  "store.oneShellHasExited": "tá deireadh le blaosc amháin",
+  "store.shellsHaveExited": "tá deireadh le {exited} blaosc",
+  "store.oneHasNoSessionYet": "níl seisiún fós ag ceann amháin",
+  "store.haveNoSessionYet": "níl seisiún fós ag {starting}",
+  "store.oneHasLostItsSupervisor": "chaill ceann amháin a mhaoirseoir",
+  "store.haveLostTheirSupervisor": "chaill {lost} a maoirseoir",
+  "store.broadcastOf": "Craoladh · {reachable} as {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Tá craoladh ar siúl: téann a gclóscríobhann tú i bpána a chlúdaíonn sé chuig gach pána a chlúdaíonn sé ag an am céanna. Ní chuireann rud ar bith geata air, agus seoltar greamú a dheimhníonn tú uair amháin chuig gach ceann acu. Ní cheanglaíonn pánaí nua; múch é agus cuir ar siúl arís é chun iad a chur san áireamh.",
+  "store.broadcastIsHoldingAPane":
+    "Tá craoladh á choinneáil siar: tá pána a chlúdaíonn sé ag léamh ionchur nach macallaíonn sé (leid fhocail faire), mar sin ní shroicheann a gclóscríobhann tú na cinn eile. Atosaíonn sé nuair a fhreagraítear an leid sin.",
+  "store.aShell": "blaosc",
+  "store.n1PaneRunningAnAgent": "Fágadh 1 phána ar lár ina raibh gníomhaire ag rith: {agents}.",
+  "store.panesRunningAnAgentWere": "Fágadh {n} pána ar lár ina raibh gníomhaire ag rith: {agents}.",
+  "store.n1PaneOnTheAlternate": "Fágadh 1 phána ar an scáileán malartach ar lár: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Fágadh {n} pána ar an scáileán malartach ar lár: {fullScreen}.",
+  "store.thisMachine": "an meaisín seo",
+  "store.theWindowIsTooNarrow":
+    "Tá an fhuinneog róchúng chun an t-iniúchóir a chur taobh leis an teirminéal gan an teirminéal a thabhairt faoi bhun 80 colún. Leathnaigh an fhuinneog agus tiocfaidh an t-iniúchóir ar ais má bhí sé oscailte.",
+  "store.theAgentsSurfaceIsThe":
+    "Is é dromchla na nGníomhairí an Thread, mar sin níl aon rud ag an iniúchóir le cur leis taobh leis. Osclaíonn sé ar gach dromchla eile.",
+  "store.sWorktreeIsNotOn":
+    "Níl worktree {title}, {worktree}, ar an diosca a thuilleadh, mar sin níor osclaíodh teirminéal ann. {reason}",
+  "store.nothingToDetachThisPane":
+    "Níl rud ar bith le dícheangal: is é an pána seo an t-aon cheann ina chluaisín.",
+  "store.broadcastNeedsASecondPane":
+    "Teastaíonn an dara pána sa chluaisín seo le haghaidh craolta: clúdaíonn sé na pánaí atá oscailte nuair a chuireann tú ar siúl é, agus ní cheanglaíonn pánaí a osclaítear ina dhiaidh sin.",
+  "store.broadcastWasNotSwitchedOn":
+    "Níor cuireadh craoladh ar siúl: teastaíonn dhá phána ar a laghad nach bhfágann sé ar lár, agus tá {n} sa chluaisín seo. {leftOut}",
+  "store.whatYouTypeInThis": "A gclóscríobhann tú sa phána seo, ní shroicheann sé ach é.",
+  "store.focusOneAndChooseIn": "Cuir fócas ar cheann agus roghnaigh “{add}” sa phailéad chun é a chur leis.",
+  "store.moreWereAlsoRefused": "Diúltaíodh {n} eile freisin.",
+  "store.customPalettesLoadedRefused":
+    "Lódáladh {n, plural, one {# phailéad saincheaptha} two {# phailéad saincheaptha} few {# phailéad saincheaptha} many {# bpailéad saincheaptha} other {# pailéad saincheaptha}}. Diúltaithe: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Tugadh {n} eile chun tosaigh freisin.",
+  "store.theStoredWindowThemeIs":
+    "Ní ceann atá ag an tógáil seo é an téama fuinneoige stóráilte {jSON}, mar sin tá an fhuinneog dorcha. Roghnaigh téama i Socruithe → Cuma.",
+  "store.theStoredTerminalPaletteIs":
+    "Níl an pailéad teirminéil stóráilte {jSON} suiteáilte anseo, mar sin tarraingítear pánaí i {findPalette}. Roghnaigh ceann i Socruithe → Cuma ina áit.",
+  "store.tervinCouldNotReadWhat":
+    "Níorbh fhéidir le Tervin a léamh cén obair chúlra a rinne sé sa seisiún seo, mar sin ní liostaíonn an Deck aon chuid di. {reason}",
+  "store.aProgramOnAskedTo":
+    "D'iarr clár ar {where} {bytes} beart a scríobh chuig an ngearrthaisce. Tá scríobh chuig an ngearrthaisce socraithe ar Diúltaigh, mar sin níor scríobhadh rud ar bith.",
+  "store.aProgramOnWroteTo":
+    "Scríobh clár ar {where} chuig an ngearrthaisce. Ceadaíonn tú an t-óstach seo i gcónaí; cealaíonn Socruithe → Tervin Rules é sin.",
+  "store.aProgramOnAskedTo2":
+    "D'iarr clár ar {where} {bytes} beart a scríobh chuig an ngearrthaisce. Ceadaíonn tú an t-óstach seo, ach dhiúltaigh an córas an scríobh, mar sin níl an ghearrthaisce athraithe. Caithfidh an fhuinneog a bheith faoi fhócas le go dtuirlingeoidh scríobh.",
+  "store.theClipboardWriteFromWas":
+    "Ceadaíodh an scríobh chuig an ngearrthaisce ó {host}, ach dhiúltaigh an córas é, mar sin níl an ghearrthaisce athraithe. Ní féidir le webview scríobh chuici fad nach bhfuil a fhuinneog faoi fhócas.",
+  "store.thereIsNoTerminalProfile": "Níl próifíl teirminéil darb ainm {id} ann.",
+  "store.couldNotBeRead": "Níorbh fhéidir {name} a léamh: {reason}",
+  "store.isStoredAsALaunch":
+    "Tá {name} stóráilte mar chumraíocht lainseála agus ní ceann í a thuilleadh. Déan dearmad air agus sábháil an socrú arís.",
+  "store.aLaunchConfigurationNeedsA": "Teastaíonn ainm ó chumraíocht lainseála.",
+  "store.thereIsNothingHereThat":
+    "Níl rud ar bith anseo ar féidir é a athoscailt, mar sin níl rud ar bith le sábháil. Ní féidir pána ina bhfuil gníomhaire ag rith a atosú; tá a Thread i Stair.",
+  "store.describesNoPaneThatCan":
+    "Ní dhéanann “{name}” cur síos ar aon phána is féidir a oscailt, mar sin níor osclaíodh rud ar bith.",
+  "store.tervinCouldNotReadIts":
+    "Níorbh fhéidir le Tervin a iarratais cead atá ar feitheamh a léamh, mar sin d'fhéadfadh ceann atá ag feitheamh gan a bheith ar an scáileán, agus d'fhéadfadh ceann a freagraíodh in áit eile a bheith fós ann. {reason}",
+  "store.backTo": "Ar ais go {title}",
+  "store.thePane": "an pána",
+  "store.backTo2": "Ar ais go {panes}",
+  "store.theSessionEndedBeforeA":
+    "Chríochnaigh an seisiún sula bhféadfaí leid choinnithe a sheoladh. Tá sí coinnithe os cionn bhosca na teachtaireachta: “{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Chríochnaigh an seisiún sula bhféadfaí {n} leid choinnithe a sheoladh. Tá siad coinnithe os cionn bhosca na teachtaireachta.",
+  "store.sendingAHeldPromptFailed": "Theip ar leid choinnithe a sheoladh: {unsent} (“{summarise}”)",
+  "store.hasNoWindowsToAttach":
+    "Níl fuinneoga ag “{session}” le ceangal, mar sin níor osclaíodh rud ar bith.",
+  "store.aTmuxSession": "seisiún tmux",
+  "store.tmuxAddedAWindowTo":
+    "Chuir tmux fuinneog le {session}, nach dtaispeántar anseo. Dícheangail agus ceangail arís chun é a fheiceáil mar chluaisín.",
+  "store.tmuxControlModeEnded": "Tá deireadh le mód rialaithe tmux",
+  "store.controlModeToEnded": "Tá deireadh leis an mód rialaithe le {session}. {ended}",
+  "store.files":
+    "{n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}}",
+  "store.commands": "{n, plural, one {# ordú} two {# ordú} few {# ordú} many {# n-ordú} other {# ordú}}",
+  "store.openProjectDirectoryInThe":
+    "Oscail “Comhadlann an tionscadail” sa phailéad orduithe chun é a léamh.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Tá a # truicear} two {Tá a # thruicear} few {Tá a # thruicear} many {Tá a # dtruicear} other {Tá a # truicear}} ag meaitseáil aschur an tionscadail seo cheana, rud nach ritheann rud ar bith; is éard a chlúdaíonn an cumasú ansin ná na horduithe a ritheann siad agus na Thread a thosaíonn siad.",
+  "store.itsPolicyYamlHas1":
+    "Tá 1 riail ina policy.yaml a dhiúltaíonn nó a fhiafraíonn, agus ní fhanann sí go gcumasófar an chomhadlann seo. Deir Socruithe, Faomhadh an bhfuil sí i bhfeidhm.",
+  "store.itsPolicyYamlHasRules":
+    "Tá {restricting} riail ina policy.yaml a dhiúltaíonn nó a fhiafraíonn, agus ní fhanann siad go gcumasófar an chomhadlann seo. Deir Socruithe, Faomhadh cé na cinn atá i bhfeidhm.",
+  "store.theRestOfTheDirectory":
+    "{rules} Níl an chuid eile den chomhadlann cumasaithe go mbeidh sí léite arís.",
+  "store.nothingFromItIsEnabled": "Níl aon chuid di cumasaithe go mbeidh sí léite arís.",
+  "store.hasACommittedTervinDirectory":
+    "Tá comhadlann .tervin/ thiomanta ag {projectRoot} a athraíodh ó chumasaigh tú í: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2":
+    "{rules} Níl an chuid eile den chomhadlann cumasaithe, agus níor ritheadh rud ar bith.",
+  "store.nothingInItIsEnabled": "Níl aon chuid di cumasaithe, agus níor ritheadh rud ar bith.",
+  "store.hasACommittedTervinDirectory2":
+    "Tá comhadlann .tervin/ thiomanta ag {projectRoot}: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Is é {root} fréamh an tionscadail anois; {kept}, agus baineann an t-aistriú leis an gcéad Thread eile a thosaítear.",
+  "store.aFew": "cúpla",
+  "tasklist.inProgress": "ar siúl",
+  "tasklist.toDo": "le déanamh",
+  "tasklist.withNoStateGiven": "gan staid tugtha",
+  "templates.opensinIsNeitherFolderNor": "ní `folder` ná `worktree` é `opensIn`",
+  "templates.questionsIsNotAList": "ní liosta de {mAXQUESTIONS} ar a mhéad é `questions`",
+  "templates.question": "ceist {index} {why}",
+  "templates.isNotAQuestion": "ní ceist í",
+  "templates.hasNoUsableName": "níl `name` inúsáidte aici",
 };
 
 export const READ: LanguageFile["READ"] = {};
