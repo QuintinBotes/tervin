@@ -713,12 +713,12 @@ const OUTBOUND: &[Site] = &[
         path: "crates/tervin-app/src/secret_address.rs",
         logs: Logs::Under(Feature::SecretAddress),
         constructs: &["reqwest", "TcpListener", "TcpStream", "connect_timeout"],
-        reaches: "the one site the person named for a secret in Settings, Agents, over HTTPS on \
+        reaches: "the one site the person named for each secret in Settings, Agents, over HTTPS on \
                   port 443, when an agent they started by hand asks its local address for \
                   something: `GET` and `HEAD` only, no redirect followed, no proxy used, sent \
                   once. The listener and the callers it takes are on `127.0.0.1`, and one that \
                   does not hold the launch's stand-in is refused.",
-        carries: "the secret, in `Authorization`, and what the agent chose: the path, the query, \
+        carries: "that site's secret, in `Authorization`, and what the agent chose: the path, the query, \
                   and five headers by name (`PASSED_ON`). No other header and no body.",
     },
     Site {

@@ -209,11 +209,11 @@ fn a_task_is_not_launched_on_a_profile_that_uses_a_secret_by_a_local_address() {
     }
     let f = Fixture::new();
     let mut with_secret = profile();
-    with_secret.secret_address = Some(agent_runtime::profile::SecretAddress {
+    with_secret.secret_addresses = vec![agent_runtime::profile::SecretAddress {
         name: "MADE_UP_TOKEN".into(),
         host: "api.example.test".into(),
         address_env: "MADE_UP_URL".into(),
-    });
+    }];
     let unmet = |profile: AgentProfile| {
         preview_launch(
             &f.board,

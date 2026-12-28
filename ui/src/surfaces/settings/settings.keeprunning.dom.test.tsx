@@ -69,7 +69,7 @@ it("turning_it_on_saves_that_profile_and_leaves_the_others_as_they_were", async 
 });
 
 it("a_profile_whose_secret_ends_with_tervin_is_refused_with_the_reason", () => {
-  withProfiles(profile({ secret_address: { name: "T", host: "h", address_env: "U" } }));
+  withProfiles(profile({ secret_addresses: [{ name: "T", host: "h", address_env: "U" }] }));
   const save = vi.spyOn(api, "agentsSaveProfiles");
   const view = render(<KeepRunningGroup />);
   expect(view.container.textContent).toContain("that address closes with Tervin");

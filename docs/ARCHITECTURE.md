@@ -602,9 +602,11 @@ variable would hand it to every agent in a pane, and an agent could then approve
 Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since
 nothing on the board reads it.
 
-`tervin-app/src/secret_address.rs` (#916) lets an agent use a secret it is never given. The route, three
-names, is on the `AgentProfile`; the value is in `Desk`, in memory, with the whole profile it was
-pasted for, so any change to it asks for a new paste. Whoever replaces the profiles does it through
+`tervin-app/src/secret_address.rs` (#916) lets an agent use a secret it is never given. A route, three
+names, is on the `AgentProfile`, which may have several (#1028), one to a host; the value is in `Desk`, in memory, with the
+whole profile it was pasted for and that route alone, so any change to it asks for a new paste and a second
+secret beside it does not. Each route of a launch is a `Grant` of its own, with a listener and a stand-in, and `spend`
+reads the value pasted for the very route the address was built from. Whoever replaces the profiles does it through
 `put_in_force` under `Desk::changing`, so a paste, a Forget and a reload are each whole. `start_thread_agent` and
 `resume_thread_agent` call `Desk::issue` as the last thing before the adapter starts, and it either adds a
 stand-in and a loopback address to `LaunchConfig::env` or refuses the launch. `ThreadStartRequest::by_hand` is

@@ -3669,7 +3669,7 @@ export const STRINGS = {
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
   "settings.label.keepRunning": "Keep running when Tervin closes",
-  "settings.label.secretAddress": "A secret by a local address",
+  "settings.label.secretAddress": "Secrets by a local address",
   "settings.label.mcpFile": "MCP servers for ACP agents",
   "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
@@ -4136,7 +4136,7 @@ export const STRINGS = {
   "settings.keepRunning.none":
     "None of your agent profiles can be kept: only Codex, through its app-server, can.",
   "settings.secretAddress.hint":
-    "Lets an agent read from one site with a secret, without Tervin handing it the secret. Off until you set it up here.",
+    "Lets an agent read from a site with a secret, without Tervin handing it the secret. Each secret is for one site. Off until you set one up here.",
   "settings.secretAddress.route":
     "{profile} is given a stand-in as {name}, and an address on this Mac as {address_env}. Requests to that address go to {host}.",
   "settings.secretAddress.profile": "Agent profile",
@@ -4144,6 +4144,12 @@ export const STRINGS = {
   "settings.secretAddress.host": "Site it goes to",
   "settings.secretAddress.address": "Variable for the address",
   "settings.secretAddress.value": "The secret itself",
+  "settings.secretAddress.valueFor": "The secret itself, for {host}",
+  "settings.secretAddress.add": "Add a secret",
+  "settings.secretAddress.row": "{host}, for {profile}",
+  "settings.secretAddress.last": "Last used: {method} at {time} by {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "No answer yet",
+  "settings.secretAddress.unused": "Not used since Tervin opened.",
   "settings.secretAddress.allows":
     "Tervin will send the secret to {host} only, over HTTPS, as Authorization: Bearer, and only to read (GET and HEAD). Some sites change things on a read, and Tervin cannot tell.",
   "settings.secretAddress.hold": "Hold it until Tervin closes",
@@ -4152,7 +4158,7 @@ export const STRINGS = {
   "settings.secretAddress.forget": "Forget the secret",
   "settings.secretAddress.remove": "Remove",
   "settings.secretAddress.partial":
-    "Tervin passes a stand-in under this name. A copy of the value elsewhere may still be found, and an agent can misuse what the secret allows. Only a Thread you start in the composer or resume may use it. Changing the profile forgets the secret.",
+    "Tervin passes a stand-in under each name. A copy of the value elsewhere may still be found, and an agent can misuse what the secret allows. Only a Thread you start in the composer or resume may use it. Changing the profile forgets its secrets; adding another does not.",
   "settings.mcp.hint":
     "Tervin hands these to agents that speak ACP as a session starts. Claude Code and Codex read their own configuration and do their own sign-in. Nothing is asked or opened here until you press for it.",
   "settings.mcp.none": "There are no servers in {path}.",
