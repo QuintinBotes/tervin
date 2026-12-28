@@ -4640,6 +4640,318 @@ export const LINES: LanguageFile["LINES"] = {
   "card.selection.outputs": "Copiați output-urile",
   "card.selection.both": "Copiați ambele",
   "card.selection.clear": "Goliți selecția",
+  "card.put.running":
+    "O comandă rulează în acest panou, deci nu există un prompt la care să fie pusă. Nu s-a tastat nimic.",
+  "card.put.noShell":
+    "Acest panou nu are un shell la care această fereastră să ajungă, deci nu s-a tastat nimic.",
+  "card.saved": "S-au scris {bytes} octeți în {path}.",
+  "app.notice.noEarlierBookmark":
+    "Nu există o comandă marcată mai veche în acest panou. Istoricul listează fiecare marcaj.",
+  "app.notice.noLaterBookmark": "Nu există o comandă marcată mai nouă în acest panou.",
+  "card.copyFailed":
+    "Output-ul stocat al comenzii {command} nu a putut fi citit, deci nu s-a copiat nimic: {detail}",
+  "card.fold.more":
+    "{n, plural, one {Arătați încă # linie} few {Arătați încă # linii} other {Arătați încă # de linii}}",
+  "card.fold.full": "Arătați tot output-ul ({size})",
+  "card.fold.fewer": "Arătați mai puține linii",
+  "card.fold.showing": "Se arată ultimele {shown} din {total} linii",
+  "card.fold.showingLast": "Se arată ultimele {shown} linii",
+  "card.earlier":
+    "{n, plural, one {Arătați # linie mai veche} few {Arătați liniile mai vechi, # mai sus} other {Arătați liniile mai vechi, # mai sus}}",
+  "card.stored.failed": "Output-ul stocat nu a putut fi citit, deci acesta este ce ținea ecranul: {detail}",
+  "card.stored.aboveFailed":
+    "{n, plural, one {# linie} few {# linii} other {# de linii}} de mai sus nu au putut fi citite din output-ul stocat: {detail}",
+  "card.ended": "Încheiată, încă nicio stare raportată",
+  "card.stillRunning": "Încă rulează",
+  "card.interrupted": "Întreruptă",
+  "card.unknown": "Niciun cod de ieșire raportat",
+  "card.unrecorded": "Nicio înregistrare a acestei comenzi nu a ajuns la fereastră. Desenată din ecran.",
+  "card.trimmed":
+    "Primele ei linii ieșiseră din scrollback înainte de crearea acestui card. Istoric are output-ul stocat.",
+  "card.source.replay": "Output reluat de supervizorul panourilor",
+  "card.source.restore": "Restaurat din ultima sesiune",
+  "card.source.before": "Afișat înainte de primul prompt",
+  "card.source.unpaired": "Output pe care nicio comandă capturată de Tervin nu îl deține",
+  "card.agent.ran": "{agent} a rulat asta",
+  "card.agent.someone": "Agentul",
+  "card.agent.excerpt": "Cum a raportat-o agentul. Poate fi incomplet.",
+  "card.group": "Comenzi rulate de {agent} în acest panou, în afara unei comenzi capturate de Tervin",
+  "typedCompletions.name": "Completări pentru cuvântul tastat",
+  "typedCompletions.keys": "↓ ca să alegeți, esc ca să închideți",
+  "typedCompletions.keysMarked": "↵ îl tastează fără Return, esc ca să închideți",
+  "typedCompletions.count": "{count} în total",
+  "typedCompletions.quoting": "încă {count} au nevoie de ghilimele",
+  "describe.noPrompt":
+    "Tervin nu vede niciun prompt în panoul cu focus: un program ar putea citi acolo sau shell-ul lui nu spune unde îi este promptul. Tervin nu tastează linia acolo. Copiați-o în schimb.",
+  "describe.fullScreen":
+    "Un program pe ecran complet folosește panoul cu focus și ar citi linia ca taste proprii, deci Tervin nu o tastează acolo. Copiați-o în schimb.",
+  "describe.password":
+    "Panoul cu focus citește o intrare pe care nu o afișează, cum ar fi o parolă, deci Tervin nu tastează acolo. Copiați linia în schimb.",
+  "describe.taken": "Panoul cu focus nu mai este la un prompt, deci nu s-a tastat nimic.",
+  "describe.copy": "Copiați",
+  "describe.copied": "S-a copiat linia.",
+  "describe.notCopied": "Linia nu a putut fi copiată.",
+  "aliasOffer.row": "este un alias pentru {expansion}",
+  "aliasOffer.sentence": "{name} este un alias pentru",
+  "aliasOffer.type": "Puneți-l în linie",
+  "aliasOffer.gone": "Linia sau aliasul nu mai este ce s-a arătat, deci nu s-a schimbat nimic.",
+  "optionHelp.name": "Opțiuni pe această linie",
+  "optionHelp.source": "În cuvintele {program} --help",
+  "optionHelp.unsaid":
+    "Shell-ul acestui panou nu își spune funcțiile și aliasurile, deci unul creat aici sub acel nume nu este văzut.",
+  "optionHelp.none": "nu s-a găsit ajutor",
+  "optionHelp.noneFor": "Nu s-a găsit ajutor pentru {options}.",
+  "optionHelp.off":
+    "Tervin citește ajutorul propriu al unui program doar cu comutatorul --help activat în Setări, Integrarea cu shell-ul.",
+  "optionHelp.notRun":
+    "Nu s-a rulat niciun program: Tervin rulează --help doar pentru un nume din PATH-ul dumneavoastră ale cărui opțiuni shell-ul nu le completează.",
+  "optionHelp.rest": "Ce este după un ghilimel sau un operator nu se citește.",
+  "completionMenu.filter": "Filtrați completările",
+  "completionMenu.noMatch": "Niciuna dintre cele {count} completări nu se potrivește cu ce ați tastat aici.",
+  "completionMenu.tab": "Un al doilea Tab o lasă shell-ului dumneavoastră.",
+  "card.correction": "Ați vrut să spuneți",
+  "card.correction.title":
+    "Tastează asta la prompt. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului.",
+  "card.correction.busy":
+    "Există deja text la acest prompt sau rulează o comandă, deci nu s-a tastat nimic. Goliți linia și apăsați din nou.",
+  "card.evicted":
+    "{n, plural, one {# comandă mai veche este în Istoric} few {# comenzi mai vechi sunt în Istoric} other {# de comenzi mai vechi sunt în Istoric}}",
+  "paneHead.agentCommands":
+    "{n, plural, one {# comandă în rulare} few {# comenzi în rulare} other {# de comenzi în rulare}}",
+  "decisions.gate.enforced_allow": "Permisă",
+  "decisions.gate.enforced_deny": "Refuzată",
+  "decisions.gate.enforced_unanswered": "Fără răspuns",
+  "decisions.gate.observed": "Observată",
+  "decisions.gate.ungated": "Neîntrebată",
+  "decisions.gate.unreadable": "Ilizibilă",
+  "glyph.connected": "Conectată",
+  "glyph.ownedHere": "Deținută de această fereastră",
+  "glyph.lost": "Pierdută",
+  "glyph.unreachable": "Inaccesibilă",
+  "launchpad.title": "Launchpad",
+  "launchpad.where":
+    "Launchpad listează problemele (issues) și pull request-urile deschise ale acestui repository și face dintr-o problemă un Task. Deschideți-l din paletă sau dintr-un set de modificări.",
+  "launchpad.reading": "Se citesc problemele și pull request-urile deschise prin gh.",
+  "launchpad.sentence":
+    "Deschise pe github.com/{repo}, așa cum le-a citit gh. „Creați un Task” citește acea problemă prin gh și o înregistrează pe Board. Nu schimbă nimic pe GitHub și nu pornește niciun agent.",
+  "launchpad.more": "GitHub poate avea mai multe decât cele {n} din fiecare citite.",
+  "launchpad.issues": "Probleme (issues)",
+  "launchpad.pulls": "Pull request-uri",
+  "launchpad.none": "Niciuna deschisă.",
+  "launchpad.take": "Creați un Task",
+  "launchpad.takeOne": "Creați un Task din #{n}",
+  "launchpad.held": "Pe {key}",
+  "launchpad.voice": "Întrebați Review Voice ce are nevoie de review-ul dumneavoastră",
+  "launchpad.voice.sentence":
+    "Rulează review-voice cu autentificarea pe care o are gh. Caută în tot contul GitHub pull request-urile care vă solicită, vă sunt atribuite sau pe care le-ați verificat și le listează pe cele din repository-urile numite de .review-voice/config.yaml al acestui proiect. Acel fișier îl poate face și să citească echipele, CODEOWNERS și pull request-uri despre care nu v-a întrebat nimeni. Nu pornește niciun review.",
+  "launchpad.voice.title": "Au nevoie de review-ul dumneavoastră, conform review-voice",
+  "launchpad.voice.none": "Nu listează niciunul.",
+  "launchpad.voice.more":
+    "{reached} neatinse în această trecere, {outside} rezultate de căutare în afara repository-urilor pe care le listează.",
+  "launchpad.voice.cut": "Spune că e posibil ca această căutare să fie incompletă.",
+  "launchpad.voice.asking": "Se întreabă review-voice",
+  "launchpad.took": "#{n} este {key} pe Board.",
+  "mergeQueue.title": "Coada de merge",
+  "mergeQueue.reading": "Se citește coada de merge.",
+  "mergeQueue.unread": "Coada de merge nu a putut fi citită: {why}",
+  "mergeQueue.empty":
+    "Nimic în coadă. „Aprobați și faceți merge” face merge imediat unui Task când nimic nu e înaintea lui, nu este în niciun set, iar branch-ul lui are cel mai nou commit al țintei. Orice altul așteaptă aici.",
+  "mergeQueue.how":
+    "Branch-urile fac merge pe rând, iar un set într-o singură mișcare. În afara unui set, fiecare este rebazat peste cel dinaintea lui, făcut un singur commit și {checks}, apoi acel commit este integrat. „Trimiteți înapoi” sau „Refuzați” scoate un Task.",
+  "mergeQueue.checks.none": "nu este verificat, pentru că acest proiect nu are verificări",
+  "mergeQueue.checks.one": "are rulată pe el singura verificare a proiectului",
+  "mergeQueue.checks.many": "are rulate pe el cele {n} verificări ale proiectului",
+  "mergeQueue.next": "Următorul merge",
+  "mergeQueue.first": "Următorul de integrat în {target}.",
+  "mergeQueue.now": "Se integrează acum în {target}.",
+  "mergeQueue.behind": "În coadă după {key}.",
+  "mergeQueue.behind.paths": "În coadă după {key}. Ambele ating {path}.",
+  "mergeQueue.behind.more": "În coadă după {key}. Ambele ating {path} și încă {n}.",
+  "mergeQueue.stopped.override":
+    "„Următorul merge” îl încearcă din nou. „Aprobați și faceți merge” din verdict îl integrează cum este, fără aceste verificări, unde branch-ul lui are cel mai nou commit al țintei.",
+  "mergeQueue.stopped.candidate":
+    "„Următorul merge” îl încearcă din nou. „Aprobați și faceți merge” din verdict repornește de la candidatul Orbit, iar aceste verificări rulează din nou.",
+  "mergeQueue.breaker": "circuit-breaker, întrebat înainte de merge: {words}.",
+  "mergeQueue.voice": "review-voice: {words}.",
+  "mergeQueue.lane": "Lane Arena {lane}, ales de dumneavoastră. {then}",
+  "mergeQueue.check": "{name}: {said}, cum a observat Tervin.",
+  "mergeQueue.with": "Face merge împreună cu {key}, toate sau niciunul.",
+  "mergeQueue.waits": "Aprobat. Așteaptă {keys} din setul lui.",
+  "mergeQueue.stopped.set":
+    "„Următorul merge” încearcă din nou tot setul. Desfaceți setul ca să faceți merge fiecăruia separat.",
+  "mergeSet.title": "Merge împreună",
+  "mergeSet.how":
+    "Alegeți Task-uri în Review pentru ca coada să facă merge tuturor împreună sau niciunuia. Tervin nu știe dacă Task-urile sunt independente. „Uitați-vă” arată ce vede din ele.",
+  "mergeSet.look": "Uitați-vă",
+  "mergeSet.looking": "Se verifică",
+  "mergeSet.dependency": "Board-ul înregistrează că {key} așteaptă după {on}.",
+  "mergeSet.dependency.none":
+    "Board-ul nu înregistrează nicio dependență directă între ele. Doar Task-urile importate dintr-un singur tasks.md pot avea una.",
+  "mergeSet.shared": "{keys} au modificat fiecare {path}.",
+  "mergeSet.shared.none":
+    "Nu s-a observat suprapunere: niciun fișier nu este modificat de mai multe dintre ele.",
+  "mergeSet.trial":
+    "Încercat pe {target} la {at}, cu commit-urile lor integrate unul după altul fără conflict. Nu s-a mutat nimic.",
+  "mergeSet.trial.conflict": "Încercat la {at}, {key} nu s-a integrat după {after}: conflict în {files}.",
+  "mergeSet.uncommitted":
+    "Nu sunt în acea încercare: modificările pe care niciun commit nu le conține, la {keys}.",
+  "mergeSet.then":
+    "Un set așteaptă până este aprobat fiecare Task. Verificările proiectului rulează apoi o singură dată, pe toate împreună într-un checkout proaspăt, și toate fac merge sau niciunul.",
+  "mergeSet.make": "Creați un set",
+  "mergeSet.break": "Desfaceți",
+  "mergeSet.approved": "{key}: aprobat",
+  "mergeSet.unapproved": "{key}: încă neaprobat",
+  "mergeSet.left": "{key}: nu mai este în Review",
+  "mergeSet.deleted": "{key}: șters de pe Board",
+  "mergeQueue.approved":
+    "Aprobat și în coada de merge. Încă nu s-a integrat nimic. Primul din coadă pornește acum; „Următorul merge” pornește fiecare de după el. Un Task dintr-un set așteaptă restul setului.",
+  "mergeQueue.approve.waits": "Deja aprobat: este în coada de merge de mai jos",
+  "verdict.approve.reading": "Se citește modificarea acestui Task",
+  "verdict.approve.unread":
+    "Modificarea acestui Task nu a putut fi citită aici, deci încă nu este nimic de aprobat. {why}",
+  "verdict.approve.elsewhere":
+    "Checkout-ul acestui Task s-a schimbat în timp ce îl citea Review. Reîmprospătați Review.",
+  "verdict.change.title": "Commit-uri pe branch-ul acestui Task",
+  "verdict.change.below":
+    "Mai jos, întâi ce a pus în commit branch-ul Task-ului de când a părăsit ținta de merge, adică ce aprobați, apoi modificările fără commit din checkout-ul lui, pe care niciun merge nu le ia.",
+  "verdict.change.none":
+    "Acest Task nu are checkout, deci nu are o modificare proprie de arătat. Un diff de mai jos este al altui set de modificări.",
+  "verdict.on_host":
+    "Lucrul este încă pe {host}. Apăsați „Preluați branch-ul” pe cardul Task-ului, citiți-l aici, apoi aprobați.",
+  "verdict.gate.observed":
+    "Gate-ul a fost observat, nu aprobat. Tervin a văzut ceva ce a făcut agentul acestui Task și nu a putut să îl oprească.",
+  "diagnostics.daemon": "Daemon",
+  "diagnostics.daemon.connected":
+    "Daemonul de la {socket} ține panourile acestei ferestre, deci supraviețuiesc unei reporniri a ferestrei.",
+  "diagnostics.daemon.window": "Această fereastră își ține propriile panouri: {reason}",
+  "diagnostics.daemon.lost":
+    "Această fereastră nu poate ajunge la daemon: {reason}. Nu știe dacă procesele din acele panouri încă rulează.",
+  "diagnostics.daemon.asking": "Se cer daemonului de la {socket} panourile lui.",
+  "diagnostics.daemon.unreachable": "Daemonul de la {socket} nu a răspuns acestei ferestre: {reason}",
+  "diagnostics.daemon.notAttached":
+    "{n, plural, one {# panou este activ în daemon și neatașat de această fereastră} few {# panouri sunt active în daemon și neatașate de această fereastră} other {# de panouri sunt active în daemon și neatașate de această fereastră}}.",
+  "diagnostics.renderer": "Renderer",
+  "diagnostics.renderer.none": "Niciun panou nu desenează încă.",
+  "diagnostics.renderer.fellBack": "S-a trecut la {to} după ce o rulare a încetat să răspundă.",
+  "diagnostics.renderer.idle": "Inactiv, nimic de măsurat.",
+  "diagnostics.renderer.frames":
+    "{n, plural, one {# cadru} few {# cadre} other {# de cadre}} în ultima secundă, {late} întârziate.",
+  "diagnostics.renderer.panes":
+    "{n, plural, one {# panou} few {# panouri} other {# de panouri}} în această fereastră.",
+  "diagnostics.daemon.pending":
+    "Mediul nu a răspuns încă, deci nu se spune nimic despre cine ține panourile.",
+  "diagnostics.index": "Index de fișiere",
+  "diagnostics.index.held":
+    "{files, plural, one {# fișier} few {# fișiere} other {# de fișiere}} și {directories, plural, one {# director} few {# directoare} other {# de directoare}} sub {root}, parcurse în {ms} ms.",
+  "diagnostics.index.truncated":
+    "Parcurgerea s-a oprit la limita ei, deci fișierele de dincolo nu sunt în index.",
+  "diagnostics.index.reading": "Se citește indexul de fișiere…",
+  "diagnostics.index.unread": "Indexul de fișiere nu a putut fi citit: {detail}",
+  "diagnostics.index.rebuild": "Reconstruiți indexul",
+  "diagnostics.index.rebuilding": "Se parcurge din nou proiectul…",
+  "diagnostics.tools": "Versiunile instrumentelor",
+  "diagnostics.tools.reading": "Se întreabă shell-ul de login…",
+  "diagnostics.tools.unread": "Versiunile nu au putut fi citite: {detail}",
+  "diagnostics.tasks": "Lucrări de fundal",
+  "diagnostics.tasks.running": "{n} în rulare",
+  "diagnostics.tasks.none": "Nimic nu a rulat în fundal în această sesiune.",
+  "diagnostics.search": "Căutare în proiect",
+  "diagnostics.search.line":
+    "Căutați cuvintele din fișierele acestui proiect. Activată, Tervin citește fișierele text ale proiectului într-un index de pe această mașină; dezactivată, nu citește niciunul și uită ce a citit. Textul lui pleacă de pe această mașină doar la un embedder pe care îl alegeți pentru acest proiect mai jos, iar la unul din afara acestei mașini doar după ce ați văzut folderele care i s-ar trimite.",
+  "diagnostics.search.switch": "Căutare în {project}",
+  "diagnostics.search.on": "Activată",
+  "diagnostics.search.off": "Dezactivată",
+  "diagnostics.search.reading": "Se citește dacă este activată căutarea…",
+  "diagnostics.search.unread": "Indexul de căutare nu a putut fi citit: {detail}",
+  "diagnostics.search.never": "Încă neindexat.",
+  "diagnostics.search.indexed":
+    "{files, plural, one {# fișier} few {# fișiere} other {# de fișiere}}, {chunks, plural, one {# pasaj} few {# pasaje} other {# de pasaje}}, {skipped} sărite ca binare sau prea mari. Citit {when}.",
+  "diagnostics.search.truncated":
+    "Parcurgerea s-a oprit la limita de dimensiune sau adâncime, deci o parte din proiect nu este în index.",
+  "diagnostics.search.running": "Se citesc fișierele proiectului…",
+  "diagnostics.search.reindex": "Reindexați",
+  "diagnostics.search.query": "Cuvinte de găsit în acest proiect",
+  "diagnostics.search.find": "Căutați",
+  "diagnostics.search.none": "Nimic din index nu se potrivește.",
+  "diagnostics.search.lines": "{path}:{start}–{end}",
+  "diagnostics.search.transcripts": "Citiți în această căutare Thread-urile de agent din {project}",
+  "diagnostics.search.transcripts.hint":
+    "Prompturi, răspunsuri și comenzile rulate de ele, doar în această fereastră: tervin mcp nu servește niciodată o transcriere și niciuna nu se trimite unui embedder.",
+  "diagnostics.search.embedder.answered": "{model} la {host}, a răspuns {when}",
+  "diagnostics.search.embedder.chosen": "{model} la {host}",
+  "diagnostics.search.embedder.local": "Pe această mașină: textul proiectului rămâne pe această mașină.",
+  "diagnostics.search.embedder.remote":
+    "La distanță: i s-a trimis textul din {folders}, la care ați spus da.",
+  "diagnostics.search.embedder.address": "Adresa embedder-ului",
+  "diagnostics.search.embedder.model": "Model de embedding",
+  "diagnostics.search.embedder.key": "Variabila cu cheia (opțional)",
+  "diagnostics.search.embedder.useLocal": "Folosiți de pe această mașină",
+  "diagnostics.search.embedder.useRemote": "Folosiți ca embedder la distanță…",
+  "diagnostics.search.embedder.stop": "Nu îl mai folosiți",
+  "diagnostics.search.consent.title": "Trimiteți textul acestui proiect la {host}?",
+  "diagnostics.search.consent.body":
+    "Tervin va trimite la {host} textul fiecărui fișier indexat din acest proiect, din folderele de mai jos, și cuvintele fiecărei căutări. Un folder adăugat ulterior nu se trimite până nu spuneți da aici.",
+  "diagnostics.search.consent.root": "Fișierele de la rădăcina proiectului",
+  "diagnostics.search.consent.none":
+    "Încă nu este indexat nimic, deci nu există foldere de listat. Reindexați mai întâi.",
+  "diagnostics.search.consent.cancel": "Anulați",
+  "diagnostics.search.consent.send": "Trimiteți aceste foldere",
+  "diagnostics.search.mode.fused": "După cuvinte și sens, combinate.",
+  "diagnostics.search.mode.fts": "După cuvinte.",
+  "diagnostics.search.mode.ftsWhy": "După cuvinte: {reason}",
+  "diagnostics.requests": "Cereri",
+  "diagnostics.requests.line":
+    "Ce a trimis Tervin însuși de pe acest Mac de când s-a deschis. Păstrate doar în memorie și dispar când se închide Tervin. Dimensiunile sunt doar ale corpului, fără antete sau criptare, iar ce s-a trimis se numără odată ce începe un răspuns. O cerere pe care un server o redirecționează pe același host este un singur rând.",
+  "diagnostics.requests.unseen":
+    "Nu sunt în această listă: ce trimit singuri agenții, shell-urile și programele pe care le întreabă Tervin, căutările de nume, linkurile deschise în browser și o comandă tervin tastată într-un terminal. Ce rămâne pe acest Mac este omis.",
+  "diagnostics.requests.filter": "Arătați cererile pentru",
+  "diagnostics.requests.all": "Tot",
+  "diagnostics.requests.refresh": "Reîmprospătați",
+  "diagnostics.requests.copy": "Copiați",
+  "diagnostics.requests.copied":
+    "{n, plural, one {S-a copiat # cerere.} few {S-au copiat # cereri.} other {S-au copiat # de cereri.}}",
+  "diagnostics.requests.reading": "Se citesc cererile…",
+  "diagnostics.requests.unread": "Cererile nu au putut fi citite: {detail}",
+  "diagnostics.requests.none": "Tervin nu a trimis nimic de pe acest Mac de când s-a deschis.",
+  "diagnostics.requests.table": "Cereri, cele mai noi primele",
+  "diagnostics.requests.when": "Când",
+  "diagnostics.requests.what": "Pentru",
+  "diagnostics.requests.where": "Către",
+  "diagnostics.requests.ended": "Cum s-a încheiat",
+  "diagnostics.requests.sent": "Octeți trimiși",
+  "diagnostics.requests.received": "Octeți citiți",
+  "diagnostics.requests.asked": "a cerut lui {name} să ajungă la {to}",
+  "diagnostics.requests.askedUnknown": "a cerut lui {name}; Tervin nu știe la ce host a ajuns, dacă a ajuns",
+  "diagnostics.requests.page": "{to}, pentru pagină",
+  "diagnostics.requests.proxied": "{to} sau proxy-ul setat în mediul lui Tervin",
+  "diagnostics.requests.unread.address": "o adresă pe care Tervin nu a putut să o citească",
+  "diagnostics.requests.notCounted": "nenumărat",
+  "diagnostics.requests.ended.open": "se așteaptă un răspuns",
+  "diagnostics.requests.ended.answered": "a răspuns",
+  "diagnostics.requests.ended.noConnection": "fără conexiune",
+  "diagnostics.requests.ended.notStarted": "nu a pornit",
+  "diagnostics.requests.ended.timedOut": "niciun răspuns la timp",
+  "diagnostics.requests.ended.failed": "încheiată fără răspuns",
+  "diagnostics.requests.ended.cutOff": "răspunsul s-a oprit la mijloc",
+  "diagnostics.requests.ended.stopped": "oprită",
+  "diagnostics.requests.ended.asked": "nevăzută de Tervin",
+  "diagnostics.requests.more":
+    "Cele mai noi {shown} din {n}. Alegeți un singur tip ca să vedeți toate cererile lui.",
+  "diagnostics.requests.gone":
+    "{label}: {n, plural, one {# cerere mai veche nu mai este listată} few {# cereri mai vechi nu mai sunt listate} other {# de cereri mai vechi nu mai sunt listate}}. Tervin păstrează cele mai noi {kept} din fiecare tip.",
+  "diagnostics.knowledge": "Note de proiect",
+  "diagnostics.knowledge.line":
+    "Ce trebuie să știe agenții despre acest proiect. Notele aprobate se scriu în {path}, iar un Task pe care îl lansați începe cu acel fișier. Niciunui agent nu i se arată o notă pe care nu ați aprobat-o, dacă nu o aprobă acolo un agent care poate scrie fișierele proprii ale Tervin: unul care rulează în numele dumneavoastră în afara unui container, sau într-unul căruia i-ați dat un montaj al folderului de date al Tervin.",
+  "diagnostics.knowledge.reading": "Se citesc notele despre acest proiect…",
+  "diagnostics.knowledge.unread": "Notele nu au putut fi citite: {detail}",
+  "diagnostics.knowledge.written": "S-a scris {path}.",
+  "diagnostics.knowledge.proposed": "Propuse",
+  "diagnostics.knowledge.approved": "Aprobate",
+  "diagnostics.knowledge.refused": "{n, plural, one {# refuzată} few {# refuzate} other {# de refuzate}}",
+  "diagnostics.knowledge.reason": "Refuzată: {reason}",
+  "diagnostics.knowledge.byYou": "Scrisă de dumneavoastră",
+  "diagnostics.knowledge.byProgram":
+    "Propusă de un program care își spune {name}, un nume pe care Tervin nu îl poate verifica",
 };
 
 export const READ: LanguageFile["READ"] = {};
