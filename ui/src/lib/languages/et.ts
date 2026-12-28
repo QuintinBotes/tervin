@@ -7375,6 +7375,182 @@ export const LINES: LanguageFile["LINES"] = {
   "store.nothingInItIsEnabled": "Miski seal pole lubatud ja midagi pole käivitunud.",
   "store.hasACommittedTervinDirectory2":
     "Kaustas {projectRoot} on commit'itud .tervin/: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Projekti juurkataloog on nüüd {root}; {kept} ja kolimine kehtib järgmisele käivitatud Thread'ile.",
+  "store.aFew": "mõned",
+  "tasklist.inProgress": "töös",
+  "tasklist.toDo": "teha",
+  "tasklist.withNoStateGiven": "olekut andmata",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` pole `folder` ega `worktree`",
+  "templates.questionsIsNotAList": "`questions` pole loend, milles on kuni {mAXQUESTIONS} küsimust",
+  "templates.question": "küsimus {index} {why}",
+  "templates.isNotAQuestion": "pole küsimus",
+  "templates.hasNoUsableName": "puudub kasutatav `name`",
+  "templates.hasTheNameOfAn": "kannab varasema nime",
+  "templates.hasAKindTervinDoes": "on `kind`, mida Tervin ei tunne",
+  "templates.hasAChoicesCommandWhich": "on `choices_command`, mida paigutuse küsimusel olla ei saa",
+  "templates.hasAThatIsNot": "on `{key}`, mis pole lihttekst",
+  "templates.hasChoicesThatAreNot": "on `choices`, mis pole lihtteksti loend",
+  "templates.didNotSayWhatIt": "{silent} ei öelnud, mida ta hoiab.",
+  "templates.aLayoutHoldsAtMost":
+    "Paigutus sisaldab kuni {mAXLAYOUTWINDOWS} akent, seega seda ei salvestatud.",
+  "templates.thisLayoutsSoItWas": "Selle paigutuse {problem}, seega seda ei salvestatud.",
+  "terminalimage.thePictureIsDamagedAnd": "Pilt on kahjustatud ja seda ei saa joonistada.",
+  "terminalimage.thisWindowCouldNotDraw": "See aken ei saanud pilti joonistada.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin näeb, mida see Thread teeb, kuid ei saa seda peatada, seega on see kirje, mitte gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Selle run'i üle otsustavad SCF-i gate'id. Vastake neile SCF-is või Board'ilt: SCF, „Heakskiidud“; suunake seda SCF-is.",
+  "threadstate.structured": "Struktureeritud",
+  "threadstate.enhancedCli": "Täiustatud CLI",
+  "threadstate.genericTerminal": "Üldine terminal",
+  "threadstate.answers": "Vastused",
+  "threadstate.cannotAct": "ei saa tegutseda",
+  "toastverbs.view": "Näita",
+  "toastverbs.review": "Vaata üle",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Auditilogi",
+  "toastverbs.refusedRecordedInTheAudit": "Keeldutud. Auditis salvestatud.",
+  "toastverbs.verdictRequestedOn": "Otsust küsitud: {title}",
+  "triggers.notEnabled": "pole lubatud",
+  "triggers.projectDirectoryShowsWhatIs": "„Projekti kataloog“ näitab, mis seal on ja mida lubamine hõlmab.",
+  "triggers.enabledForFilesThatHave": "lubatud failidele, mis on sellest ajast muutunud",
+  "triggers.enabledButForOtherFiles": "lubatud, kuid teistele failidele kui need, millest see trigger loeti",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin laadib lubatud ise mõne sekundi jooksul.",
+  "triggers.runACommand2": "käivita käsk",
+  "triggers.runCommands": "käivita {run} käsku",
+  "triggers.startAThread": "alusta Thread'i",
+  "triggers.startThreads": "alusta {startThread} Thread'i",
+  "triggers.triggerMatchedAndItComes":
+    "Trigger „{triggerName}“ leidis vaste ja see pärineb selle projekti .tervin/ kaustast, mis on {because}. See küsis: {asked}. Tervin seda ei teinud.",
+  "triggers.noOtherTriggerRunsA":
+    "Ükski teine trigger ei käivita sellel paanil selle asemel käsku, kuni vaste leidnud käsk lõpetab.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Trigger „{triggerName}“ leidis uue vaste, kui see alles ootas vaste leidnud käsu lõpetamist, seega käsku `{first}` ei sisestatud kaks korda. Vaste leidnud käsu kohta käivitatakse üks käsk, mitte üks iga selle rea kohta.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Trigger „{triggerName}“ leidis uue vaste, kui eelmisel korral käivitatud käsk veel töötas, seega käsku `{first}` teist korda ei käivitatud.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Trigger „{triggerName}“ leidis uue vaste {round} sekundi jooksul omaenda käivitusest, seega käsku `{first}` uuesti ei käivitatud. See takistab triggeril käivituda omaenda käivitatud käsu väljundi peale.",
+  "triggers.triggerMatchedInAPane":
+    "Trigger „{triggerName}“ leidis vaste paanil, mis pole enam avatud, seega käsku `{first}` ei käivitatud.",
+  "triggers.triggerMatchedAndThatPane":
+    "Trigger „{triggerName}“ leidis vaste ja seda paani hoitakse selle projekti .tervin/ triggeri jaoks, mille käsk kinni peeti, kuni vaste leidnud käsk lõpetab, seega käsku `{first}` selle asemel ei sisestatud.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Trigger „{triggerName}“ leidis vaste ja Tervin juba käitab midagi selle paani viibal, seega käsku `{first}` ei sisestatud.",
+  "triggers.triggerMatchedAndThePane":
+    "Trigger „{triggerName}“ leidis vaste ja paan, kus see leiti, ei teatanud käsupiire: paan, mis on `ssh` sees, või mille shellil pole Tervini integratsiooni. Tervin ei saa öelda, kas see paan on viibal, seega käsku `{first}` sinna ei tipitud.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Trigger „{triggerName}“ ootas {round} minutit ega näinud, et vaste leidnud käsk oleks viibani jõudnud, seega käsku `{first}` ei sisestatud. Tervin tipib triggeri käsu ainult viibale.",
+  "triggers.triggerCouldNotWatchFor":
+    "Trigger „{triggerName}“ ei saanud jälgida vaste leidnud käsu lõpetamist, seega käsku `{first}` ei sisestatud: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Trigger „{triggerName}“ leidis vaste paanil, mis suleti enne vaste leidnud käsu lõpetamist, seega käsku `{first}` ei käivitatud.",
+  "triggers.triggerWaitedForTheCommand":
+    "Trigger „{triggerName}“ ootas vaste leidnud käsu lõpetamist ja selleks ajaks käitas Tervin selle paani viibal midagi muud, seega käsku `{first}` ei sisestatud.",
+  "triggers.triggerCouldNotBeRun":
+    "Triggerit „{triggerName}“ ei õnnestunud käitada: {reason} Pole teada, kas `{first}` jõudis paanile.",
+  "triggers.triggerAsksToStartA":
+    "Trigger „{triggerName}“ küsib Thread'i alustamist ega küsi leitud väljundi lisamist, seega midagi ei alustatud ja midagi sellest masinast ei lahkunud. See tegevus lisab vaste leidnud käsu väljundi ja teeb seda ainult trigger, mis seda ütleb.",
+  "triggers.triggerAsksToStartA2":
+    "Trigger „{triggerName}“ küsib Thread'i alustamist koos vaste leidnud käsu väljundiga ja paan, kus see leiti, ei teatanud käsupiire: paan, mis on `ssh` sees, või mille shellil pole Tervini integratsiooni. Lisamiseks pole talletatud väljundit, seega Thread'i ei alustatud.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Trigger „{triggerName}“ leidis uue vaste, kui see juba ootas vaste leidnud käsu lõpetamist. Selle käsu kohta alustatakse üks Thread, mitte üks iga sobinud rea kohta.",
+  "triggers.triggerStartedAThreadLess":
+    "Trigger „{triggerName}“ alustas Thread'i vähem kui {round} sekundit tagasi, seega selle käsu jaoks uut ei alustatud. See takistab ebaõnnestuvate käskude tsüklil muutuda agendiks iga käsu kohta.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Trigger „{triggerName}“ ootas {round} minutit ega näinud vaste leidnud käsku lõpetamas, seega Thread'i ei alustatud ja midagi ei saadetud.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Trigger „{triggerName}“ ei saanud jälgida vaste leidnud käsu lõpetamist, seega Thread'i ei alustatud: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Trigger „{triggerName}“ ei saanud lugeda käsu `{command}` väljundit, seega Thread'i ei alustatud: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Trigger „{triggerName}“ alustas Thread'i, millele on lisatud käsu `{command}` väljund.",
+  "triggers.triggerCouldNotStartA":
+    "Trigger „{triggerName}“ ei saanud käsu `{command}` jaoks Thread'i alustada: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Trigger „{name}“ on leidnud {n} rida. Viimane: {line}",
+  "triggers.markTheMatchedLine": "märgi leitud rida",
+  "triggers.saySoInTheNotice2": "teata sellest teateribal",
+  "triggers.noteTheMatchOnThe2": "märgi vaste Block'ile",
+  "triggers.runACommand3": "käivita käsk",
+  "triggers.startAThread2": "alusta Thread'i",
+  "triggers.notPerformed": "{highlight} (ei tehta)",
+  "triggers.withTheOutputAttached": "{startThread} koos väljundiga",
+  "triggers.notStartedNoOutputAttached": "{startThread} (ei alustata: väljundit pole lisatud)",
+  "triggers.nothingThisTriggerMatchesIn": "mitte midagi: see trigger leiab vaste vaikselt",
+  "triggers.whenOutputMatches": "kui väljund vastab mustrile /{pattern}/ · {trigger}",
+  "triggers.waiting": "ootab",
+  "triggers.aCommandThisTriggerAsked":
+    "Käsk, mille käivitamist see trigger küsis, ootab otsust. Midagi ei sisestata enne, kui sellele on vastatud, ja trigger ise sellele vastata ei saa.",
+  "triggers.off": "väljas",
+  "triggers.theCommittedFileSwitchedThis": "Commit'itud fail lülitas selle triggeri välja.",
+  "triggers.notRunning": "ei tööta",
+  "triggers.inForce": "kehtib",
+  "triggers.commandsItRuns": "{n, plural, one {# käsk} other {# käsku}}, mida see käivitab",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Thread'i}}, mida see alustab",
+  "triggers.withheldThisProjectsTervinIs":
+    "Kinni peetud: {held}. Selle projekti .tervin/ on heaks kiidetud ja see trigger loeti teistest failidest kui heaks kiidetud, mille Tervin laadib ise mõne sekundi jooksul. Muster kontrollib nüüd väljundit, mis ei käivita midagi.",
+  "triggers.offUntilThisProjectsTervin":
+    "Väljas, kuni selle projekti .tervin/ on{again} heaks kiidetud: {held}. Muster kontrollib nüüd väljundit, mis ei käivita midagi.",
+  "viewport.linesBelow": "{n, plural, one {# rida} other {# rida}} allpool",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Teated",
+  "toastHost.dismiss": "Loobu",
+  "agents.answerTo": "Vastus küsimusele: {question}",
+  "agents.howThisWasSettled": "Kuidas see lahendati",
+  "agents.resolve": "Lahenda",
+  "agents.nothingIsWaitingOnYou": "Miski ei oota teid.",
+  "agents.readingTheThreadsThisProject": "Loen selle projekti käivitatud Thread'e.",
+  "agents.theThreadsThisProjectHas":
+    "Selle projekti käivitatud Thread'e ei õnnestunud lugeda, seega see tühi loend ei näita nende arvu.",
+  "agents.noAgentThreadsYet": "Agendi Thread'e veel pole.",
+  "previews.previews": "Eelvaated",
+  "previews.isDrivingThisPage": "{name} juhib seda lehte",
+  "previews.noAgentIsDrivingThis": "Ükski agent ei juhi seda lehte",
+  "previews.lastAction": "Viimane tegevus: {last}",
+  "previews.stopDrivingAndCloseThis": "Lõpeta juhtimine ja sulge see eelvaade",
+  "previews.stop": "Peata",
+  "previews.letAnAgentDrive": "Lase agendil juhtida",
+  "agents.you": "Teie",
+  "agents.observed": "{label} · täheldatud",
+  "agents.approved": "Heaks kiidetud.",
+  "agents.startAgentAbove": "Ülalolev „Käivita agent“",
+  "agents.startsOne": "käivitab ühe.",
+  "agents.historyUnderMoreInThe": "Ajalugu külgribal jaotise „Veel“ all",
+  "agents.holdsThemUnderDecisions": "hoiab neid jaotises „Otsused“.",
+  "agents.agents": "Agendid",
+  "phases.circuitBreaker": "{state}, kaitselüliti",
+  "phases.sinceCircuitBreaker": "{state} alates {day}{at}, kaitselüliti",
+  "phases.circuitBreakerSessionOpenCb": "kaitselüliti seanss on avatud; `cb`-lt ei saadud küsida",
+  "board.board": "Board",
+  "board.newTask": "Uus Task",
+  "board.theBoardCouldNotBe": "Board'i ei õnnestunud lugeda",
+  "board.readTheBoardAgain": "Loe Board uuesti",
+  "board.nothingOnTheBoardYet": "Board'il pole veel midagi.",
+  "board.openSpecs": "Ava Spec'id",
+  "board.aTaskIsOnePiece":
+    "Task on üks delegeeritud tükk tööd: kellegi kirjutatud spec, roll ja haru, millel see töötab. Spec'id on failid selle projekti kaustas .tervin/specs/ ja spec-kit'i omad kaustas specs/. Plaani heakskiitmine või tasks.md importimine jaotises „Spec'id“ lisab selle Task'id siia ja ülalolev „Uus Task“ lisab ühe.",
+  "board.deleteThisTask": "Kas kustutada see Task?",
+  "board.goesWithItsTransitionsIts":
+    "{key} kaob koos oma üleminekute, otsuste ja kõigi sellel ootavate gate'i taotlustega. Selle Ledger'i read on pitseeritud ja jäävad alles. Midagi siin ei saa tagasi võtta.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} kaob koos oma {criteria} vastuvõtukriteeriumiga, üleminekute, otsuste ja kõigi sellel ootavate gate'i taotlustega. Selle Ledger'i read on pitseeritud ja jäävad alles. Midagi siin ei saa tagasi võtta.",
+  "board.archiveKeepsTheCardAnd":
+    "Arhiveerimine jätab kaardi ja kõik selle salvestatu alles ning võtab selle Board'ilt maha.",
+  "board.keepIt": "Jäta alles",
+  "board.delete": "Kustuta",
+  "newTask.theOpenProjectHasNot": "Avatud projekti pole veel loetud, seega pole Board'i, kuhu see lisada.",
+  "newTask.filed": "{key} lisatud.",
+  "newTask.newTask": "Uus Task",
+  "newTask.anAgentLaunchedOnIt":
+    "Sellel käivitatud agendile saadetakse pealkiri ja kriteeriumid. Spec'i all, mida keegi pole heaks kiitnud, ootab see ootel, kuni keegi seda teeb.",
+  "newTask.title": "Pealkiri",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Spec puudub",
+  "newTask.role": "Roll",
+  "newTask.noRole": "Roll puudub",
+  "newTask.acceptanceCriteriaOneOnEach": "Vastuvõtukriteeriumid, üks igal real",
+  "newTask.notesFromTheBlock": "Märkmed Block'ist",
 };
 
 export const READ: LanguageFile["READ"] = {};
