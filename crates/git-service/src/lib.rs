@@ -437,6 +437,9 @@ fn contained(
         .iter()
         .map(|(key, value)| (key.as_bytes().to_vec(), *value))
         .collect();
+    // `diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, unless this is off. A list of
+    // names then holds a file that was only touched; a patch and `--numstat` do not.
+    settings.push((b"diff.autoRefreshIndex".to_vec(), "false"));
     let mut emptied = Vec::new();
     if args
         .first()
@@ -1072,12 +1075,16 @@ impl GitService {
             None => "HEAD".to_string(),
         };
         let mut args = DIFF.to_vec();
-        args.extend(["--name-only", "--no-renames", "-z", &since, "--"]);
-        let mut raw = self.run_bytes(root, &args, &[root])?;
+        args.extend(["--numstat", "--no-renames", "-z", &since, "--"]);
+        let mut counted = self.run_bytes(root, &args, &[root])?;
         // What is staged and then undone on disk is in neither the files nor a commit.
         args.insert(1, "--cached");
-        raw.extend(self.run_bytes(root, &args, &[root])?);
-        raw.extend(self.run_bytes(
+        counted.extend(self.run_bytes(root, &args, &[root])?);
+        // `added TAB removed TAB path`.
+        let changed = utf8_records(&counted)?
+            .into_iter()
+            .filter_map(|entry| entry.splitn(3, '\t').nth(2));
+        let raw = self.run_bytes(
             root,
             &[
                 "ls-files",
@@ -1087,9 +1094,10 @@ impl GitService {
                 "--full-name",
             ],
             &[root],
-        )?);
+        )?;
         Ok(utf8_records(&raw)?
             .into_iter()
+            .chain(changed)
             .filter(|path| !path.is_empty())
             .map(str::to_string)
             .collect::<std::collections::BTreeSet<_>>()
@@ -2811,6 +2819,44 @@ mod tests {
         assert_eq!(repo.read_git(&["ls-files"]), "");
         let kept = std::fs::read_to_string(repo.path().join("sub/b.txt")).unwrap();
         assert_eq!(kept, "two\n");
+    }
+
+    #[test]
+    fn no_diff_rewrites_the_index_or_lists_a_file_only_touched() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        for name in ["touched", "changed", "mode", "tab\there", "gone"] {
+            repo.commit_file(name, "one\n", name);
+        }
+        let old = std::time::UNIX_EPOCH + Duration::from_secs(1_500_000_000);
+        let file = std::fs::File::options()
+            .write(true)
+            .open(repo.path().join("touched"))
+            .unwrap();
+        file.set_modified(old).unwrap();
+        repo.write("changed", "two\n");
+        repo.write("tab\there", "two\n");
+        repo.write("empty", "");
+        repo.git(&["add", "empty"]);
+        std::fs::remove_file(repo.path().join("gone")).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(repo.path().join("mode"), mode).unwrap();
+
+        let index = || std::fs::read(repo.path().join(".git/index")).unwrap();
+        let before = index();
+        let drawn = svc()
+            .diff(repo.path(), DiffMode::Unstaged, "")
+            .unwrap()
+            .len();
+        svc().diff(repo.path(), DiffMode::WorkingTree, "").unwrap();
+        let touched = svc().diff_file(repo.path(), DiffMode::Unstaged, "touched");
+        let paths = svc().changed_paths(repo.path(), None).unwrap();
+        assert!(index() == before, "a diff wrote the index");
+        assert_eq!(drawn, 4);
+        assert!(touched.unwrap().is_none());
+        assert_eq!(paths, ["changed", "empty", "gone", "mode", "tab\there"]);
     }
 
     #[test]
