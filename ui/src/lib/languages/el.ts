@@ -7261,6 +7261,307 @@ export const LINES: LanguageFile["LINES"] = {
     "Το \\{next} δεν είναι διαφυγή που διαβάζει αυτό το πεδίο. Ολόκληρη η λίστα: \\\\, \\r, \n, \\t, \\xHH και \\uXXXX.",
   "keymap.goToATabBy": "Μετάβαση σε καρτέλα κατά τη θέση της",
   "keymap.goToTab": "Μετάβαση στην καρτέλα {arg}",
+  "keymap.sendTextToThePane": "Αποστολή κειμένου στο πλαίσιο",
+  "keymap.theTextAsItWill":
+    "Το κείμενο όπως θα σταλεί, με κάθε byte ορατό: κυριολεκτικοί χαρακτήρες και \\\\, \\r, \n, \\t, \\xHH (00-7F) και \\uXXXX. Δεν προστίθεται τίποτα, οπότε μια σύνδεση πλήκτρου που εννοεί να πατήσει Return τελειώνει σε \\r.",
+  "keymap.then": "μετά {label}",
+  "keymap.movesToTheStartOf": "πηγαίνει στην αρχή της γραμμής",
+  "keymap.interruptsTheRunningCommand": "διακόπτει την εντολή που εκτελείται",
+  "keymap.signalsEndOfFile": "σηματοδοτεί τέλος αρχείου",
+  "keymap.movesToTheEndOf": "πηγαίνει στο τέλος της γραμμής",
+  "keymap.killsToTheEndOf": "διαγράφει ως το τέλος της γραμμής",
+  "keymap.searchesHistoryBackwards": "αναζητά το ιστορικό προς τα πίσω",
+  "keymap.killsTheLine": "διαγράφει τη γραμμή",
+  "keymap.deletesTheWordBeforeThe": "διαγράφει τη λέξη πριν από τον δρομέα",
+  "keymap.suspendsTheRunningCommand": "αναστέλλει την εντολή που εκτελείται",
+  "keymap.anOverlayIsAField": "μια επικάλυψη είναι ένα πεδίο με μια λίστα από κάτω",
+  "keymap.theComposerIsABox": "το πεδίο μηνύματος είναι ένα πλαίσιο όπου πληκτρολογείτε ένα prompt",
+  "keymap.aChordWithNoModifier":
+    "Ένας συνδυασμός χωρίς πλήκτρο τροποποίησης είναι κανονική πληκτρολόγηση, και {field}: το πλήκτρο θα απαντούσε σε αυτήν την ενέργεια αντί να φτάσει στο πεδίο. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} Μια σύνδεση πλήκτρου εδώ θα το έπαιρνε από το terminal. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "Ένας συνδυασμός χωρίς πλήκτρο τροποποίησης είναι κανονική πληκτρολόγηση, και το terminal δεν θα λάμβανε ποτέ το πλήκτρο. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Το Ctrl-{chord} {taken} σε προτροπή shell. Αν το συνδέσετε εδώ, το παίρνετε από το terminal.",
+  "keymap.isNotAValidChord": "Το «{keys}» δεν είναι έγκυρος συνδυασμός ή ακολουθία συνδυασμών.",
+  "layouts.theTerminalProfileIsNo":
+    "Το προφίλ terminal {profileId} δεν είναι πια στο terminals.toml, οπότε τα {titles} στο «{name}» ανοίγουν χωρίς το θέμα και τη γραμματοσειρά του. Όσα εκτελούν δεν επηρεάζονται: η εντολή, ο κατάλογος και το περιβάλλον αποθηκεύτηκαν με τη διαμόρφωση.",
+  "layouts.and": "{quoted} και {quoted2}",
+  "layouts.aControlCharacterWhichA":
+    "έναν χαρακτήρα ελέγχου, που ένας επεξεργαστής γραμμής διαβάζει ως πλήκτρο",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "έναν χαρακτήρα αμφίδρομης μορφοποίησης, που αλλάζει τη σειρά με την οποία σχεδιάζεται η εντολή",
+  "layouts.aLineOrParagraphSeparator":
+    "ένα διαχωριστικό γραμμής ή παραγράφου, που μια προβολή μπορεί να σχεδιάσει ως τέλος γραμμής",
+  "layouts.aLoneSurrogateHalfOf": "ένα μοναχικό surrogate, μισό χαρακτήρα, που θα πληκτρολογούνταν ως U+FFFD",
+  "layouts.notTypedItHoldsThe":
+    "Δεν πληκτρολογήθηκε: περιέχει {named}. Το πλαίσιο ανοίγει χωρίς να έχει πληκτρολογηθεί τίποτα.",
+  "layouts.tab": "Καρτέλα {index},",
+  "layouts.theRepositoryRoot": "η ρίζα του repository",
+  "layouts.thisLayoutIsNotValid": "Αυτή η διάταξη δεν είναι έγκυρο JSON, οπότε τίποτα σε αυτήν δεν ανοίγει.",
+  "layouts.thisLayoutDoesNotName":
+    "Αυτή η διάταξη δεν κατονομάζει έκδοση διάταξης που να διαβάζει αυτή η έκδοση, οπότε τίποτα σε αυτήν δεν ανοίγει.",
+  "layouts.thisLayoutsSoNothingIn": "Σε αυτήν τη διάταξη, {problem}, οπότε τίποτα σε αυτήν δεν ανοίγει.",
+  "layouts.thisLayoutHasNoList": "Αυτή η διάταξη δεν έχει λίστα πλαισίων, οπότε τίποτα σε αυτήν δεν ανοίγει.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Αυτή η διάταξη ορίζει πάνω από {mAXCOMMITTEDPANES} πλαίσια ({n}), οπότε τίποτα σε αυτήν δεν ανοίγει: η αξιολόγηση απαριθμεί κάθε πλαίσιο, και μια τόσο μακριά λίστα δεν τη διαβάζει κανείς.",
+  "layouts.paneOfThisLayoutHas":
+    "Το πλαίσιο {index} αυτής της διάταξης δεν έχει id, οπότε τίποτα σε αυτήν δεν ανοίγει.",
+  "layouts.thisLayoutDefinesThePane": "Αυτή η διάταξη ορίζει το πλαίσιο",
+  "layouts.moreThanOnceSoNothing":
+    "πάνω από μία φορά, οπότε τίποτα σε αυτήν δεν ανοίγει: η αξιολόγηση δεν μπορούσε να πει ποιος ορισμός θα άνοιγε.",
+  "layouts.thisLayoutHasNoList2":
+    "Αυτή η διάταξη δεν έχει λίστα καρτελών, οπότε τίποτα σε αυτήν δεν ανοίγει.",
+  "layouts.tabOfThisLayoutHas":
+    "Η καρτέλα {index} αυτής της διάταξης δεν έχει δέντρο που να αναλύεται, οπότε τίποτα σε αυτήν δεν ανοίγει.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Τα δέντρα αυτής της διάταξης έχουν πάνω από {mAXCOMMITTEDNODES} κόμβους, οπότε τίποτα σε αυτήν δεν ανοίγει.",
+  "layouts.tabSTreeIsNested":
+    "Το δέντρο της καρτέλας {index} είναι ένθετο σε πάνω από {mAXCOMMITTEDDEPTH} επίπεδα, οπότε τίποτα σε αυτήν τη διάταξη δεν ανοίγει.",
+  "layouts.thisTabHoldsNoOther": "Αυτή η καρτέλα δεν έχει άλλο πλαίσιο, οπότε δεν ανοίγει.",
+  "layouts.names": "κατονομάζει",
+  "layouts.andAnother": ", και",
+  "layouts.which": ", το οποίο",
+  "layouts.holds": "περιέχει",
+  "layouts.aPaneOpensInOne": ". Ένα πλαίσιο ανοίγει μόνο σε μία καρτέλα, οπότε ανοίγει εκεί.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", το οποίο αυτή η διάταξη δεν ορίζει, οπότε εκείνο το μέρος του δέντρου της παραλείπεται.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "δεν έχει κανένα πλαίσιο, οπότε δεν ανοίγει.",
+  "layouts.opensInAnotherWindowNumber": "ανοίγει σε άλλο παράθυρο, αριθμός {number} αυτής της διάταξης.",
+  "layouts.putsPanesBehindOneAnother":
+    "βάζει πλαίσια το ένα πίσω από το άλλο σε έναν διαχωρισμό, οπότε δεν φαίνεται κάθε πλαίσιο που απαριθμείται εδώ όταν ανοίγει.",
+  "layouts.hasASplitWhoseWritten":
+    "έχει έναν διαχωρισμό όπου τα γραμμένα μερίδια δεν είναι ένας θετικός αριθμός για κάθε μέρος που περιέχει, οπότε εκείνος ο διαχωρισμός διατάσσεται σε ίσα μερίδια.",
+  "layouts.hasATitleHoldingA":
+    "έχει τίτλο με code point που σχεδιάζεται εδώ ως διαφυγή, οπότε ανοίγει με τίτλο Shell.",
+  "layouts.thePane": "Το πλαίσιο",
+  "layouts.isDefinedAndNoTab": "ορίζεται και καμία καρτέλα δεν το κατονομάζει, οπότε δεν ανοίγει.",
+  "layouts.andItsCommandIsTyped": ", και η εντολή του πληκτρολογείται εκεί.",
+  "layouts.climbsOutOfTheRepository":
+    "βγαίνει έξω από το repository, οπότε αυτό το πλαίσιο ανοίγει στο {place},",
+  "layouts.thisPaneOpensAt": "Αυτό το πλαίσιο ανοίγει στο {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Το όνομα ή ο τίτλος του περιέχει code point που σχεδιάζεται εδώ ως διαφυγή, οπότε ανοίγει με όνομα Shell, αντί να το μεταφέρει στην κεφαλίδα του και στη γραμμή καρτελών.",
+  "layouts.noTabInThisLayout":
+    "Καμία καρτέλα σε αυτήν τη διάταξη δεν έχει πλαίσιο που να μπορεί να ανοίξει, οπότε δεν ανοίγει τίποτα.",
+  "linediff.theseTwoDifferOverLines":
+    "Αυτά τα δύο διαφέρουν σε {n} γραμμές από τη μία πλευρά και {n2} από την άλλη, κάτι περισσότερο από όσα ευθυγραμμίζει το Tervin. Και οι δύο εκδόσεις είναι πιο κάτω, χωρίς ευθυγράμμιση. Δεν έχει γραφτεί τίποτα προς καμία κατεύθυνση.",
+  "links.open": "Άνοιγμα {what}",
+  "links.composeTo": "Σύνταξη προς {what}",
+  "links.openAtLine": "Άνοιγμα {what} στη γραμμή {what2}",
+  "links.openAt": "Άνοιγμα {what} στο {what2}:{what3}",
+  "links.openAtLine2": "Άνοιγμα {path} στη γραμμή {what}",
+  "links.openHttpLocalhost": "Άνοιγμα http://localhost:{port}",
+  "links.searchFor": "Αναζήτηση για {what}",
+  "links.openIssue": "Άνοιγμα issue {what}",
+  "links.showCommit": "Εμφάνιση commit {text}",
+  "links.commitHash": "hash commit",
+  "links.emailAddress": "διεύθυνση email",
+  "links.issueReference": "αναφορά issue",
+  "links.stackFrame": "stack frame",
+  "links.thisPasteContainsLinesWithout":
+    "Αυτή η επικόλληση έχει {lines} γραμμές. Χωρίς bracketed paste το shell εκτελεί καθεμία καθώς φτάνει.",
+  "links.thisPasteIsCharacters": "Αυτή η επικόλληση έχει {length} χαρακτήρες.",
+  "markdown.thisLinkHasNoDestination": "Αυτός ο σύνδεσμος δεν έχει προορισμό.",
+  "markdown.thisLinksDestinationContainsControl":
+    "Ο προορισμός αυτού του συνδέσμου περιέχει χαρακτήρες ελέγχου.",
+  "markdown.thisLinkStartsWithAnd": "Αυτός ο σύνδεσμος αρχίζει με // και κατονομάζει host και όχι διαδρομή.",
+  "markdown.isNotASchemeTervin": "{name}: δεν είναι σχήμα που ανοίγει το Tervin.",
+  "overlap.youInYourProjectDirectory": "εσείς, στον κατάλογο του έργου σας",
+  "overlap.anAgent": "ένας agent",
+  "overlap.on": "{by} στο {taskKey}",
+  "overlap.yourProjectDirectory": "Ο κατάλογος του έργου σας",
+  "overlap.anAgentsCopy": "Αντίγραφο ενός agent",
+  "overlap.on2": "{who} σε {runtimeName}",
+  "overlap.yourProjectDirectory2": "ο κατάλογος του έργου σας",
+  "overlap.theCopyOfTheRepo": "το αντίγραφο του repo στο οποίο δουλεύει το {checkout}",
+  "overlap.filesAlsoChangedBy":
+    "{n, plural, one {# αρχείο άλλαξε} other {# αρχεία άλλαξαν}} επίσης από {who}",
+  "panes.sideBySide": "δίπλα δίπλα",
+  "panes.stacked": "το ένα πάνω στο άλλο",
+  "panes.grid": "πλέγμα",
+  "panes.columnsThatScroll": "στήλες με κύλιση",
+  "panes.mainAndStack": "κύριο και στοίβα",
+  "placement.tervinStartedThisThreadIn":
+    "Το Tervin ξεκίνησε αυτό το Thread στο {path}, και το runtime αναφέρει ότι δουλεύει στο {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Αυτά διαφωνούν, οπότε το Tervin δεν λέει σε ποια αρχεία καταλήγουν οι επεξεργασίες του.",
+  "placement.notWhereItStarted": "όχι εκεί που ξεκίνησε",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Επεξεργάζεται απευθείας τον κατάλογο του έργου. Ένα άλλο Thread που επεξεργάζεται τα ίδια αρχεία θα έρθει σε σύγκρουση.",
+  "placement.sharedTree": "κοινό δέντρο",
+  "placement.tervinCutThisThreadA":
+    "Το Tervin έφτιαξε για αυτό το Thread ένα worktree στο {branch}, και το runtime αναφέρει ότι δουλεύει στο {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Αυτά διαφωνούν, οπότε το Tervin δεν ισχυρίζεται ότι οι επεξεργασίες αυτού του Thread είναι απομονωμένες από το δικό σας δέντρο.",
+  "placement.notInItsWorktree": "όχι στο worktree του",
+  "placement.workingInItsOwnWorktree":
+    "Δουλεύει στο δικό του worktree στο {branch}. Οι αλλαγές χωρίς commit κρατούνται όταν σταματήσει αυτό το Thread.",
+  "placement.itWasCheckedOutAt":
+    "Έγινε checkout στο HEAD, οπότε η δουλειά που δεν έχετε κάνει commit δεν είναι σε αυτό.",
+  "renderer.rendererPinnedToInSettings": "Ο renderer είναι καρφιτσωμένος στο {forced} στις ρυθμίσεις.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Η προηγούμενη εκτέλεση σταμάτησε να αποκρίνεται με τον renderer {attempted}, οπότε το Tervin άλλαξε σε {next}. Οι Ρυθμίσεις → Εμφάνιση μπορούν να καρφιτσώσουν έναν renderer.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "Το review-voice διακόπηκε μετά από {stoppedAfterSecs} s. Δεν είναι γνωστό αν άλλαξε το αποθετήριό του.",
+  "reviewvoice.reviewVoiceWasEndedBy": "Το review-voice τερματίστηκε από σήμα.",
+  "reviewvoice.reviewVoiceExited": "Το review-voice βγήκε με κωδικό {exit}.",
+  "runrecord.neverRunFromTervin": "Δεν εκτελέστηκε ποτέ από το Tervin",
+  "runrecord.atStepOf": "στο βήμα {what} από {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Απορρίφθηκε με άρνηση πριν υποβληθεί τίποτα",
+  "runrecord.failedExit": "Απέτυχε{where}, έξοδος {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Σταμάτησε η αναμονή{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Άρνηση{where}: πολλές γραμμές εντολών",
+  "runrecord.paneStoppedReporting": "Το πλαίσιο σταμάτησε να αναφέρει{where} · {took}",
+  "scrollback.scrollbackViMode": "Λειτουργία vi του scrollback",
+  "scrollback.lineOf": "γραμμή {line} από {total}",
+  "scrollback.selectingLines": "επιλογή γραμμών",
+  "scrollback.pending": "{pending} σε εκκρεμότητα",
+  "session.tabsSplitsEachPanesDirectory":
+    "Οι καρτέλες, οι διαχωρισμοί, ο κατάλογος κάθε πλαισίου και η πρόσφατη έξοδός του επιστρέφουν στην εκκίνηση.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Η πρόσφατη έξοδος αποθηκεύεται χωρίς κρυπτογράφηση, κάθε 30 δευτερόλεπτα όσο ένα πλαίσιο τυπώνει, στην ίδια τοπική βάση δεδομένων με τα Block, και λήγει στο ίδιο διάστημα διατήρησης. Η απενεργοποίηση τη διαγράφει και λέει αν πέτυχε.",
+  "session.aPaneWhoseSessionThe":
+    "Ένα πλαίσιο του οποίου τη συνεδρία κρατά ακόμη ο daemon επιστρέφει σε εκτέλεση, κάτω από μια γραμμή που λέει ότι η συνεδρία πιο πάνω είναι ζωντανή. Ένα πλαίσιο που δεν μπορεί να δώσει πίσω ξεκινά νέο shell κάτω από την παλιά του έξοδο, κάτω από τη γραμμή που λέει ότι δεν εκτελείται τίποτα πιο πάνω. Κάθε πλαίσιο λέει ποιο από τα δύο είναι.",
+  "session.theProcessesDoNotThey":
+    "Οι διεργασίες όχι. Τερματίστηκαν με την εφαρμογή, οπότε κάθε πλαίσιο ξεκινά νέο shell κάτω από την παλιά του έξοδο, και το λέει.",
+  "severity.refused": "Άρνηση",
+  "severity.error": "Σφάλμα",
+  "severity.warning": "Προειδοποίηση",
+  "steprunner.tervinDidNotSayWhich":
+    "Το Tervin δεν είπε για ποιον κατάλογο αποφασίστηκε αυτό το βήμα. Ξεκινήστε το ξανά.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Το # βήμα μετά από αυτό δεν υποβλήθηκε} other {Τα # βήματα μετά από αυτό δεν υποβλήθηκαν}}.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {εκτελέστηκε # βήμα} other {εκτελέστηκαν # βήματα}}, και κάθε ένα πέτυχε.",
+  "steprunner.wasNotStarted": "Το {name} δεν ξεκίνησε. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "Το {name} σταμάτησε πριν από {where}: {reason} Δεν υποβλήθηκε τίποτα για αυτό.{rest}",
+  "steprunner.stoppedAt": "Το {name} σταμάτησε στο {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "Το {name} σταμάτησε να περιμένει στο {where}: δεν έφτασε Block για αυτό μέσα σε {n, plural, one {# λεπτό} other {# λεπτά}}. Ίσως εκτελείται ακόμη στο πλαίσιο. Δεν τερματίστηκε τίποτα, και δεν υποβλήθηκε τίποτα άλλο.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "Το {name} σταμάτησε στο {where}: η `{command}` τελείωσε σε αυτό το πλαίσιο και δεν την υπέβαλε το run, οπότε ό,τι κάνει το πλαίσιο δεν είναι πια αυτή η ακολουθία.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "Το {name} σταμάτησε πριν από {where}: είναι {n, plural, one {# γραμμή εντολής} other {# γραμμές εντολών}}, και το πρόγραμμα σε αυτό το πλαίσιο δεν έχει ενεργοποιήσει το bracketed paste, οπότε θα έφταναν ως {n, plural, one {# ξεχωριστή εντολή} other {# ξεχωριστές εντολές}} και όχι ως ένα βήμα. Δεν υποβλήθηκε τίποτα για αυτό.{rest}",
+  "steprunner.stoppedAt2": "Το {name} σταμάτησε στο {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "Το {name} ακυρώθηκε στο {where}. Δεν υποβλήθηκε τίποτα μετά από αυτό. Ό,τι εκτελείται ήδη στο πλαίσιο εκτελείται ακόμη.{rest}",
+  "steprunner.exit": "{status} · έξοδος {exitCode}",
+  "steprunner.beingChecked": "ελέγχεται",
+  "steprunner.waitingForPermission": "περιμένει άδεια",
+  "steprunner.waitingItsTurn": "περιμένει τη σειρά του",
+  "steprunner.notSubmitted": "δεν υποβλήθηκε",
+  "steprunner.theSequence": "η ακολουθία",
+  "steprunner.stepOf": "βήμα {what} από {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "περιμένει άδεια για",
+  "steprunner.finishedAt": "τελείωσε στο",
+  "steprunner.itFailed": "απέτυχε.",
+  "steprunner.itExited": "βγήκε με κωδικό {exitCode}.",
+  "steprunner.itWasInterrupted": "διακόπηκε.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Το Tervin δεν μπορούσε να καταλάβει αν πέτυχε, οπότε η ακολουθία σταμάτησε εκεί.",
+  "steprunner.thisPaneHasNoShell":
+    "Σε αυτό το πλαίσιο δεν εκτελείται shell, οπότε δεν υπάρχει πού να υποβληθεί μια ακολουθία.",
+  "steprunner.aSequenceStopsOnThe":
+    "Μια ακολουθία σταματά στο πρώτο βήμα που δεν πετυχαίνει, και αυτό το πλαίσιο δεν μπορεί να αναφέρει τι έκανε ένα βήμα. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "Το {which} περιέχει τον χαρακτήρα ελέγχου {control}, στον οποίο ένα terminal ενεργεί ως πλήκτρο αντί να τον πληκτρολογεί ως κείμενο, οπότε δεν θα έφτανε ως η μία εντολή της λίστας.",
+  "steprunner.containsWhichIsNotDrawn":
+    "Το {which} περιέχει {unseen}, που δεν σχεδιάζεται ως ο εαυτός του όπου εμφανίζεται το βήμα, οπότε ό,τι εκτελέστηκε δεν θα ήταν η γραμμή που φάνηκε.",
+  "steprunner.isCommandLinesAndTervin":
+    "Το {which} είναι {n, plural, one {# γραμμή εντολής} other {# γραμμές εντολών}}, και το Tervin υποβάλλει ένα βήμα ως μία γραμμή: κάθε αλλαγή γραμμής θα ήταν ένα Return, ή θα διαβαζόταν ως πλήκτρα από έναν επεξεργαστή που το Tervin δεν βλέπει. Εκτελέστε το με το χέρι ή χωρίστε το σε βήματα.",
+  "steprunner.isBlankSoItsReturn":
+    "Το {which} είναι κενό, οπότε το Return του θα εκτελούσε ό,τι είναι πληκτρολογημένο στην προτροπή.",
+  "steprunner.thisSequenceHasNoSteps": "Αυτή η ακολουθία δεν έχει βήματα.",
+  "steprunner.stepOf2": "Βήμα {what} από {n}",
+  "steprunner.tervinHasNoWayTo": "Το Tervin δεν έχει πια τρόπο να γράψει σε αυτό το πλαίσιο.",
+  "steprunner.theSequenceEndedBeforeThis": "Η ακολουθία «{name}» τελείωσε πριν απαντηθεί αυτό.",
+  "steprunner.tervinRulesCouldNotBe":
+    "Το Tervin Rules δεν ήταν δυνατό να ερωτηθεί για αυτό το βήμα: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Το αίτημα άδειας απορρίφθηκε.",
+  "steprunner.thisStepWasEditedTimes":
+    "Αυτό το βήμα υποβλήθηκε σε επεξεργασία {mAXEDITSPERSTEP} φορές χωρίς να εγκριθεί.",
+  "steprunner.theEditedCommand": "Η επεξεργασμένη εντολή",
+  "steprunner.thePermissionRequestCameBack":
+    "Το αίτημα άδειας επέστρεψε ως «{result}», που δεν είναι απάντηση στην οποία μπορεί να ενεργήσει αυτή η έκδοση.",
+  "store.terminalFirst": "Πρώτα το terminal",
+  "store.terminalInspectorClosed": "Terminal, ο επιθεωρητής κλειστός",
+  "store.missionControl": "Κέντρο ελέγχου",
+  "store.agentsNoInspectorBesideIt": "Agents, χωρίς επιθεωρητή δίπλα",
+  "store.reviewDesk": "Γραφείο αξιολόγησης",
+  "store.reviewInspectorOpen": "Review, ο επιθεωρητής ανοιχτός",
+  "store.debugBench": "Πάγκος αποσφαλμάτωσης",
+  "store.diagnosticsInspectorOpen": "Διαγνωστικά, ο επιθεωρητής ανοιχτός",
+  "store.panesInTabs": "πλαίσια σε {tabs} καρτέλες",
+  "store.broadcast": "Μετάδοση · {total} {panes}",
+  "store.oneShellHasExited": "ένα shell τερματίστηκε",
+  "store.shellsHaveExited": "{exited} shell τερματίστηκαν",
+  "store.oneHasNoSessionYet": "ένα δεν έχει ακόμη συνεδρία",
+  "store.haveNoSessionYet": "{starting} δεν έχουν ακόμη συνεδρία",
+  "store.oneHasLostItsSupervisor": "ένα έχασε τον επόπτη του",
+  "store.haveLostTheirSupervisor": "{lost} έχασαν τον επόπτη τους",
+  "store.broadcastOf": "Μετάδοση · {reachable} από {total} {panes}. {why}",
+  "store.broadcastIsOnWhatYou":
+    "Η μετάδοση είναι ενεργή: ό,τι πληκτρολογείτε σε πλαίσιο που καλύπτει πηγαίνει συγχρόνως σε κάθε πλαίσιο που καλύπτει. Τίποτα δεν το ελέγχει, και μια επικόλληση που επιβεβαιώνετε μία φορά στέλνεται σε όλα. Νέα πλαίσια δεν συμμετέχουν. Απενεργοποιήστε και ενεργοποιήστε την ξανά για να τα συμπεριλάβετε.",
+  "store.broadcastIsHoldingAPane":
+    "Η μετάδοση κρατείται: ένα πλαίσιο που καλύπτει διαβάζει είσοδο που δεν εμφανίζει (ερώτηση για κωδικό), οπότε τίποτα από όσα πληκτρολογείτε δεν φτάνει στα άλλα. Συνεχίζει όταν απαντηθεί η ερώτηση.",
+  "store.aShell": "ένα shell",
+  "store.n1PaneRunningAnAgent": "Παραλείφθηκε 1 πλαίσιο που εκτελεί agent: {agents}.",
+  "store.panesRunningAnAgentWere": "Παραλείφθηκαν {n} πλαίσια που εκτελούν agent: {agents}.",
+  "store.n1PaneOnTheAlternate": "Παραλείφθηκε 1 πλαίσιο στην εναλλακτική οθόνη: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Παραλείφθηκαν {n} πλαίσια στην εναλλακτική οθόνη: {fullScreen}.",
+  "store.thisMachine": "αυτός ο υπολογιστής",
+  "store.theWindowIsTooNarrow":
+    "Το παράθυρο είναι πολύ στενό για να μπει ο επιθεωρητής δίπλα στο terminal χωρίς να πέσει το terminal κάτω από 80 στήλες. Διευρύνετε το παράθυρο και ο επιθεωρητής επιστρέφει αν ήταν ανοιχτός.",
+  "store.theAgentsSurfaceIsThe":
+    "Η επιφάνεια Agents είναι το Thread, οπότε ο επιθεωρητής δεν έχει κάτι να προσθέσει δίπλα. Ανοίγει σε κάθε άλλη επιφάνεια.",
+  "store.sWorktreeIsNotOn":
+    "Το worktree του {title}, {worktree}, δεν υπάρχει πια στον δίσκο, οπότε δεν άνοιξε terminal εκεί. {reason}",
+  "store.nothingToDetachThisPane":
+    "Δεν υπάρχει τίποτα να αποσυνδεθεί: αυτό το πλαίσιο είναι το μόνο στην καρτέλα του.",
+  "store.broadcastNeedsASecondPane":
+    "Η μετάδοση χρειάζεται δεύτερο πλαίσιο σε αυτήν την καρτέλα: καλύπτει τα πλαίσια που είναι ανοιχτά όταν την ενεργοποιείτε, και όσα ανοίγουν μετά δεν συμμετέχουν.",
+  "store.broadcastWasNotSwitchedOn":
+    "Η μετάδοση δεν ενεργοποιήθηκε: χρειάζεται τουλάχιστον δύο πλαίσια που δεν αφήνει έξω, και αυτή η καρτέλα έχει {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Όσα πληκτρολογείτε σε αυτό το πλαίσιο φτάνουν μόνο σε αυτό.",
+  "store.focusOneAndChooseIn": "Εστιάστε σε ένα και επιλέξτε «{add}» στην παλέτα για να το προσθέσετε.",
+  "store.moreWereAlsoRefused": "Ακόμη {n} απορρίφθηκαν επίσης.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {Φορτώθηκε # προσαρμοσμένη παλέτα} other {Φορτώθηκαν # προσαρμοσμένες παλέτες}}. Απορρίφθηκαν: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Ακόμη {n} ήρθαν επίσης μπροστά.",
+  "store.theStoredWindowThemeIs":
+    "Το αποθηκευμένο θέμα παραθύρου {jSON} δεν είναι ένα που έχει αυτή η έκδοση, οπότε το παράθυρο είναι σκοτεινό. Επιλέξτε θέμα στις Ρυθμίσεις → Εμφάνιση.",
+  "store.theStoredTerminalPaletteIs":
+    "Η αποθηκευμένη παλέτα terminal {jSON} δεν είναι εγκατεστημένη εδώ, οπότε τα πλαίσια σχεδιάζονται σε {findPalette}. Επιλέξτε μία στις Ρυθμίσεις → Εμφάνιση για να την αντικαταστήσετε.",
+  "store.tervinCouldNotReadWhat":
+    "Το Tervin δεν μπόρεσε να διαβάσει τι εργασίες έκανε στο παρασκήνιο σε αυτήν τη συνεδρία, οπότε το Deck δεν απαριθμεί καμία. {reason}",
+  "store.aProgramOnAskedTo":
+    "Ένα πρόγραμμα στο {where} ζήτησε να γράψει {bytes} byte στο πρόχειρο. Η εγγραφή στο πρόχειρο έχει οριστεί σε Απόρριψη, οπότε δεν γράφτηκε τίποτα.",
+  "store.aProgramOnWroteTo":
+    "Ένα πρόγραμμα στο {where} έγραψε στο πρόχειρο. Επιτρέπετε πάντα αυτόν τον host. Οι Ρυθμίσεις → Tervin Rules το αναιρούν.",
+  "store.aProgramOnAskedTo2":
+    "Ένα πρόγραμμα στο {where} ζήτησε να γράψει {bytes} byte στο πρόχειρο. Επιτρέπετε αυτόν τον host, αλλά το σύστημα αρνήθηκε την εγγραφή, οπότε το πρόχειρο δεν άλλαξε. Το παράθυρο πρέπει να έχει την εστίαση για να γίνει μια εγγραφή.",
+  "store.theClipboardWriteFromWas":
+    "Η εγγραφή στο πρόχειρο από {host} επιτράπηκε, αλλά το σύστημα την αρνήθηκε, οπότε το πρόχειρο δεν άλλαξε. Ένα webview δεν μπορεί να γράψει σε αυτό όσο το παράθυρό του δεν έχει την εστίαση.",
+  "store.thereIsNoTerminalProfile": "Δεν υπάρχει προφίλ terminal με όνομα {id}.",
+  "store.couldNotBeRead": "Το {name} δεν ήταν δυνατό να διαβαστεί: {reason}",
+  "store.isStoredAsALaunch":
+    "Το {name} είναι αποθηκευμένο ως διαμόρφωση εκκίνησης και δεν είναι πια τέτοια. Διαγράψτε το και αποθηκεύστε ξανά τη σύνθεση.",
+  "store.aLaunchConfigurationNeedsA": "Μια διαμόρφωση εκκίνησης χρειάζεται όνομα.",
+  "store.thereIsNothingHereThat":
+    "Δεν υπάρχει τίποτα εδώ που να μπορεί να ξανανοίξει, οπότε δεν υπάρχει τίποτα να αποθηκευτεί. Ένα πλαίσιο που εκτελεί agent δεν μπορεί να επανεκκινηθεί. Το Thread του είναι στο Ιστορικό.",
+  "store.describesNoPaneThatCan":
+    "Το «{name}» δεν περιγράφει πλαίσιο που να μπορεί να ανοίξει, οπότε δεν άνοιξε τίποτα.",
+  "store.tervinCouldNotReadIts":
+    "Το Tervin δεν μπόρεσε να διαβάσει τα εκκρεμή αιτήματα άδειας, οπότε ένα που περιμένει ίσως δεν φαίνεται στην οθόνη, και ένα που απαντήθηκε αλλού ίσως φαίνεται ακόμη. {reason}",
+  "store.backTo": "Πίσω στο {title}",
+  "store.thePane": "το πλαίσιο",
+  "store.backTo2": "Πίσω σε {panes}",
+  "store.theSessionEndedBeforeA":
+    "Η συνεδρία τελείωσε πριν σταλεί ένα prompt σε αναμονή. Κρατείται πάνω από το πεδίο μηνύματος: «{summarise}»",
+  "store.theSessionEndedBeforeHeld":
+    "Η συνεδρία τελείωσε πριν σταλούν {n} prompt σε αναμονή. Κρατούνται πάνω από το πεδίο μηνύματος.",
 };
 
 export const READ: LanguageFile["READ"] = {};
