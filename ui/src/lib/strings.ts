@@ -2324,6 +2324,7 @@ export const STRINGS = {
   "keptSignIns.cancel": "Cancel",
   "keptSignIns.close": "Close",
   "keptSignIns.forget": "Forget everything",
+  "keptSignIns.forget.sure": "Yes, forget everything",
   "keptSignIns.settings": "The window that keeps sign-ins",
   "keptSignIns.settings.hint":
     "Open a web page and stay signed in, in the command palette, opens it. Cookies and what sites store are in one encrypted file, whose key is in your Keychain. Agents cannot use the window.",
@@ -2332,6 +2333,7 @@ export const STRINGS = {
   "keptSignIns.settings.broken": "The key is in your Keychain and its file is gone, so nothing can be opened.",
   "keptSignIns.settings.last": "Last used {when}. Deleted after 30 days without use.",
   "keptSignIns.settings.sites": "Sites with something kept: {sites}",
+  "keptSignIns.settings.notYet": "The window is open. Its sites are listed once a page in it has loaded.",
   "keptSignIns.settings.noSites": "The window is open. No site has anything kept yet.",
   "keptSignIns.settings.closed": "Which sites are in it is inside the encrypted file, so it is listed only while the window is open.",
   "keptSignIns.settings.sure": "This closes the window and signs you out of every site in it. It cannot be undone.",

@@ -576,12 +576,12 @@ list, read or act on it, and Tervin tells none that it exists (`no_agent_can_ope
 `an_agent_that_asks_for_a_read_is_never_told_of_a_window_that_keeps_sign_ins`).
 
 *What is kept.* Cookies with an end date, and local storage. WebKit still keeps no site's data on disk: the window's own process
-takes both out of memory, at a finished load, at most once a minute, and as it closes, and seals them in one file,
+takes both out of memory, at the first finished load, once a minute after it, and as it closes, and seals them in one file,
 `browser-profile/profile.sealed` in Tervin's data folder, readable by you only. It is encrypted with AES-256 and authenticated with HMAC-SHA256,
 under a random key in your Keychain, "Tervin browser profile" (`the_profile_file_holds_no_cookie_a_reader_could_find`). Only the window's process opens it,
 after Touch ID where the Mac has it; the main app never holds a cookie (`only_the_windows_own_process_opens_the_seal`). While the window is open it tells the
 main app the names of the sites, which Settings, Browser lists and nothing writes down. The audit has a row when the profile is
-opened, deleted, or emptied after 30 days without use, with no site in it. A file that was changed or does not open is refused and left as it is
+opened, deleted, or emptied after 30 days without use, with no site in it. A file that was changed or does not open is refused and left as it is, also when it changes under an open window
 (`a_changed_profile_file_is_refused_and_never_replaced_by_an_empty_one`). Nothing is taken from Safari, Chrome or another browser.
 
 *Forgetting.* Forget everything, in the window's bar and in Settings, Browser, ends the window and deletes the key, then the file, and names
@@ -593,7 +593,7 @@ narrowing and not a wall.** The build is not signed, so after a rebuild macOS ma
 Allow. If a program asks for "Tervin browser profile" and you did not just open this window, answer Deny. Such a program can also
 delete the file, change its date, which is what the 30 days are counted from, put an older copy back, which then opens, see that the file and the audit row are
 there, and take a picture of the screen if you allowed it that. On a Mac without Touch ID nothing more is asked of whoever opens the window. A flaw in WebKit reaches what is kept while the
-window is open. Up to a minute of changes is lost if the window is killed. It was watched on macOS 27 only, against a server on this Mac; no test
+window is open. Up to a minute of changes is lost if the window is killed; if the last sealing fails, Tervin says so (`what_could_not_be_kept_as_the_window_closed_is_said`). It was watched on macOS 27 only, against a server on this Mac; no test
 has asked for a finger, and none has shown the question another program gets.
 
 **Driving a preview: a Thread you let drive one acts through the gate, one action at a time**
@@ -2242,7 +2242,7 @@ to an identity the only person building it already has.
 
 **What it decides elsewhere: one thing is in the Keychain.** Keychain item ACLs bind to the application's
 code signature, so unsigned, with an ad-hoc signature that changes on every rebuild, a stored item
-either re-prompts on every launch or becomes unreadable. So Tervin stores no secret of its own, and
+either re-prompts on every launch or becomes unreadable. So Tervin
 writes to the Keychain only the secrets you type into a [set of variables](#sets-of-variables-whose-secrets-are-in-the-keychain)
 and the key of [the window that keeps sign-ins](#an-internet-window-that-keeps-your-sign-ins),
 where that prompt after a rebuild is the price: each agent authenticates through its own CLI, and a profile that

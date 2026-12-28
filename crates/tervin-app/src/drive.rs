@@ -360,10 +360,22 @@ enum Profile {
         child: Child,
         /// The window lives as long as this end does. Nothing is written to it.
         channel: UnixStream,
-        /// For Settings, which is the person's alone. Here and nowhere else.
-        sites: Vec<String>,
+        /// For Settings, which is the person's alone. Here and nowhere else. `None` until the
+        /// window has first said.
+        sites: Option<Vec<String>>,
     },
 }
+
+/// What the window that keeps sign-ins says that Tervin has to act on.
+pub enum ProfileSaid {
+    /// The person pressed Forget everything in it.
+    ForgetAll,
+    /// It closed, and what was new in it is not kept, for this reason.
+    NotKept(String),
+}
+
+/// Called on a thread of its own, because an answer may end the window and wait for that.
+pub type ProfileHeard = Arc<dyn Fn(ProfileSaid) + Send + Sync>;
 
 /// Every preview this app opened and has not seen close.
 pub struct Previews {
@@ -741,17 +753,16 @@ impl Previews {
     }
 
     /// [`Self::open_internet`] for the window that keeps sign-ins (#1038), of which there is one.
-    /// `make` is the person's Make the profile, and `forget_all` runs when they press Forget
-    /// everything in the window.
+    /// `make` is the person's Make the profile, and `heard` is told what [`ProfileSaid`] lists.
     ///
     /// The profile is asked for on the channel, so the arguments are any internet window's. It is
-    /// kept in a place of its own that no list, read, action or grant looks in. What it says is
-    /// the sites' names and that press, and it is told nothing.
+    /// kept in a place of its own that no list, read, action or grant looks in, and it is told
+    /// nothing.
     pub fn open_profile(
         &self,
         typed: &str,
         make: bool,
-        forget_all: Box<dyn FnOnce() + Send>,
+        heard: ProfileHeard,
     ) -> Result<u32, String> {
         let url = crate::preview::internet_address(typed)?;
         {
@@ -793,25 +804,24 @@ impl Previews {
         *profile = Profile::Open {
             child,
             channel,
-            sites: Vec::new(),
+            sites: None,
         };
         drop(profile);
         let (profile, shared) = (Arc::clone(&self.profile), Arc::clone(&self.shared));
         std::thread::spawn(move || {
-            let mut forget_all = Some(forget_all);
+            let tell = |said| {
+                let heard = Arc::clone(&heard);
+                std::thread::spawn(move || heard(said));
+            };
             for line in reading.lines().map_while(Result::ok) {
                 match serde_json::from_str::<Said>(&line) {
                     Ok(Said::Sites { sites: now }) => {
                         if let Profile::Open { sites, .. } = &mut *slot(&profile) {
-                            *sites = now;
+                            *sites = Some(now);
                         }
                     }
-                    // Elsewhere, because it ends the window and this thread is what sees it go.
-                    Ok(Said::ForgetAll) => {
-                        if let Some(forget_all) = forget_all.take() {
-                            std::thread::spawn(forget_all);
-                        }
-                    }
+                    Ok(Said::ForgetAll) => tell(ProfileSaid::ForgetAll),
+                    Ok(Said::NotKept { why }) => tell(ProfileSaid::NotKept(why)),
                     _ => {}
                 }
             }
@@ -825,8 +835,9 @@ impl Previews {
         Ok(pid)
     }
 
-    /// The sites with something in the profile, or `None` where its window is not open.
-    pub fn profile_sites(&self) -> Option<Vec<String>> {
+    /// `None` where the window is not open; then the sites with something in the profile, once
+    /// it has said them.
+    pub fn profile_sites(&self) -> Option<Option<Vec<String>>> {
         match &*slot(&self.profile) {
             Profile::Open { sites, .. } => Some(sites.clone()),
             Profile::Closed | Profile::Opening => None,

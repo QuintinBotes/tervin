@@ -5366,8 +5366,8 @@ export interface BrowserProfileStatus {
   there: boolean;
   last_used_ms: number | null;
   open: boolean;
-  /** Only while `open`. */
-  sites: string[];
+  /** Null while the window is closed, and until it has first said. */
+  sites: string[] | null;
 }
 export const browserProfileStatus = () => invoke<BrowserProfileStatus>("browser_profile_status");
 /** `make` is the person's Make the profile. Waits for Touch ID and the Keychain. */

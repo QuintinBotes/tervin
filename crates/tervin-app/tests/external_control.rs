@@ -8230,7 +8230,8 @@ fn an_agent_that_asks_for_a_read_is_never_told_of_an_internet_window() {
 fn an_agent_that_asks_for_a_read_is_never_told_of_a_window_that_keeps_sign_ins() {
     told_nothing_of(
         |previews| {
-            let opened = previews.open_profile("example.com/private", false, Box::new(|| {}));
+            let opened =
+                previews.open_profile("example.com/private", false, std::sync::Arc::new(|_| {}));
             opened.unwrap()
         },
         "keep https://example.com/private",

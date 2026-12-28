@@ -31,6 +31,7 @@ export function KeptSignIns({ address, problem }: { address: string; problem: st
   const [there, setThere] = useState(false);
   const [left, setLeft] = useState<string | null>(null);
   const [forgetting, setForgetting] = useState(false);
+  const [sure, setSure] = useState(false);
   const first = useRef<HTMLButtonElement | null>(null);
   const close = () => useWorkspace.setState({ keptSignIns: null });
   useEffect(() => {
@@ -63,15 +64,17 @@ export function KeptSignIns({ address, problem }: { address: string; problem: st
             <p key={part} className="m-0 text-pretty">{t(`keptSignIns.${part}`)}</p>
           ))
         )}
+        {sure && <p role="status" className="m-0">{t("keptSignIns.settings.sure")}</p>}
         {left && <p role="alert" className="m-0 text-destructive select-text">{left}</p>}
       </div>
       <div className="flex flex-none items-center justify-end gap-2 border-t px-4 py-3">
         <Button ref={first} variant="outline" size="sm" onClick={close}>
           {t(problem ? "keptSignIns.close" : "keptSignIns.cancel")}
         </Button>
-        {problem && there && (
-          <Button variant="destructive" size="sm" onClick={() => void forget()}>
-            {t("keptSignIns.forget")}
+        {/* Only where the host's reason names it as the way out: a mistyped address does not. */}
+        {there && problem?.includes(t("keptSignIns.forget")) && (
+          <Button variant="destructive" size="sm" onClick={() => (sure ? void forget() : setSure(true))}>
+            {t(sure ? "keptSignIns.forget.sure" : "keptSignIns.forget")}
           </Button>
         )}
         {!problem && (

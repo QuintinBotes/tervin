@@ -1132,6 +1132,7 @@ export default function App() {
       // answer to say so in, and a Thread whose checkpoints went with its copy of the repo.
       api.on<api.BlockCheckpoint>("block://checkpoint", (checkpoint) => store().noteCheckpoint(checkpoint)),
       api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
+      api.on<string>("browser-profile://said", (why) => store().pushNotice(why)),
       // #976: its pane is in another window, which marks its own tab.
       api.on<string>("pane://password-elsewhere", (said) => store().pushNotice(said)),
       api.on<string>(api.NOTICE_SOUND_FALLBACK_EVENT, (said) => store().pushNotice(said)),

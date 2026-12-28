@@ -25,7 +25,12 @@ export function BrowserSection() {
   const [problem, setProblem] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
   const [forgetting, setForgetting] = useState(false);
-  const read = () => api.browserProfileStatus().then(setStatus, (e) => setProblem(describeError(e)));
+  // An older answer does not stand where the newest could not be had.
+  const read = () =>
+    api.browserProfileStatus().then(setStatus, (e) => {
+      setStatus(null);
+      setProblem(describeError(e));
+    });
   useEffect(() => {
     void read();
     const again = setInterval(() => void read(), ASK_AGAIN_MS);
@@ -71,9 +76,11 @@ export function BrowserSection() {
       )}
       {status?.open && (
         <div className="text-xs" data-testid="kept-sign-ins-sites">
-          {status.sites.length === 0
-            ? t("keptSignIns.settings.noSites")
-            : t("keptSignIns.settings.sites", { sites: status.sites.join(", ") })}
+          {status.sites === null
+            ? t("keptSignIns.settings.notYet")
+            : status.sites.length === 0
+              ? t("keptSignIns.settings.noSites")
+              : t("keptSignIns.settings.sites", { sites: status.sites.join(", ") })}
         </div>
       )}
       {status?.there && !status.open && <SettingsNote>{t("keptSignIns.settings.closed")}</SettingsNote>}

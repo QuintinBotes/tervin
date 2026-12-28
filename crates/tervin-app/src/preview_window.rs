@@ -55,7 +55,7 @@ use crate::preview::{
 };
 use crate::preview_control::{self as control, Message, Observer, PageBar, PaneAct, Reply, Said};
 use crate::preview_guard::{self, Guard, Internet, Lets};
-use crate::preview_keeps::{Keeping, Outcome};
+use crate::preview_keeps::{closed, while_tervin_waits, Keeping, Outcome};
 use crate::profile_seal::Seal;
 
 /// The first frame. Wide enough for a desktop layout's first breakpoint (1024) with a
@@ -1820,7 +1820,10 @@ pub fn show(
         .as_ref()
         .filter(|_| matches!(reach, Reach::Local(_)));
     // First: with no profile to keep things in there is no window.
-    let kept = keeps.map(Seal::open).transpose();
+    let gone = || control.as_ref().is_some_and(closed);
+    let kept = keeps
+        .map(|make| while_tervin_waits(move || Seal::open(make), gone))
+        .transpose();
     let opened = kept
         .and_then(|kept| {
             prepare(
@@ -1834,6 +1837,9 @@ pub fn show(
             )
         })
         .and_then(|ready| {
+            if keeps.is_some() && gone() {
+                return Err("Tervin has closed".into());
+            }
             let listened = steered.is_some() || pane || keeps.is_some();
             if let Some(channel) = control.as_ref().filter(|_| listened) {
                 listen(channel, tell.clone(), reach == Reach::Internet)?;
@@ -1892,7 +1898,9 @@ pub fn show(
         if let Some(keeping) = &ready.keeping {
             if matches!(event, Event::LoopDestroyed) {
                 // Every way the window goes comes past here, but for its process being ended.
-                keeping.keep_last();
+                if let Err(why) = keeping.keep_last() {
+                    say(&mut channel, &Said::NotKept { why });
+                }
                 return;
             }
             let tell = tell.clone();
@@ -2151,10 +2159,10 @@ pub fn show(
                     }
                 };
                 if let Some(bar) = &ready.bar {
+                    // The title says it from the next page on: now it may be saying why the
+                    // last address was refused.
                     bar.say(&words, true);
                 }
-                let title = title_of(&reach, &shown, None, ready.guarded, &kept);
-                ready.window.set_title(&title);
             }
             // Twice, because it cannot be undone. Tervin does it, and ends this process first.
             Event::UserEvent(Told::ForgetPressed) => {

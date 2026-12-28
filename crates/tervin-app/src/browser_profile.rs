@@ -14,10 +14,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{Emitter, State};
 use tervin_core::paths::CheckedDir;
 
 use crate::commands::{blocking, CommandError, Result};
+use crate::drive::ProfileSaid;
 use crate::state::AppState;
 use crate::variable_sets::{Login, Secrets};
 
@@ -65,7 +66,7 @@ impl Place {
         }
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, test))]
     pub(crate) fn at(data: PathBuf) -> Self {
         let account = format!("test {}", data.display());
         Self { data, account }
@@ -95,10 +96,20 @@ impl Place {
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(folder.join(LOCK))
             .map_err(no)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Lock(file)),
-            Err(std::fs::TryLockError::WouldBlock) => Err(IN_USE.into()),
-            Err(std::fs::TryLockError::Error(e)) => Err(no(e)),
+        // A program this process starts holds what it has open for the instant before it runs, so
+        // one let go just now can still look held.
+        let end = Instant::now() + Duration::from_millis(500);
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Lock(file)),
+                Err(std::fs::TryLockError::Error(e)) => return Err(no(e)),
+                Err(std::fs::TryLockError::WouldBlock) if Instant::now() >= end => {
+                    return Err(IN_USE.into())
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
         }
     }
 
@@ -141,19 +152,32 @@ impl Place {
         Ok(self.written().is_some() || KEYCHAIN.has(&self.account)?)
     }
 
-    /// The file, and any a write was cut off in.
-    fn delete_files(&self) -> std::io::Result<()> {
-        let folder = match CheckedDir::open(&self.data, &self.folder()) {
-            Ok(folder) => folder,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(e),
+    /// The file, and any a write was cut off in, which `write_private_within` names. The answer
+    /// is each that is still there, and why.
+    fn delete_files(&self) -> Vec<String> {
+        let at = |name: &str, why: std::io::Error| {
+            format!(
+                "the sealed file, {}: {why}",
+                self.folder().join(name).display()
+            )
         };
-        for name in folder.names()? {
-            if name.to_string_lossy().starts_with(FILE) {
-                folder.remove(&name)?;
-            }
-        }
-        Ok(())
+        let named = CheckedDir::open(&self.data, &self.folder())
+            .and_then(|folder| folder.names().map(|names| (folder, names)));
+        let (folder, names) = match named {
+            Ok(both) => both,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+            Err(e) => return vec![at(FILE, e)],
+        };
+        let cut_off = format!("{FILE}.tmp-");
+        let ours = |name: &str| name == FILE || name.starts_with(&cut_off);
+        names
+            .iter()
+            .filter(|name| ours(&name.to_string_lossy()))
+            .filter_map(|name| {
+                let gone = folder.remove(name);
+                gone.err().map(|why| at(&name.to_string_lossy(), why))
+            })
+            .collect()
     }
 }
 
@@ -168,12 +192,7 @@ fn delete(place: &Place, keychain: &dyn Secrets, _held: &Lock) -> std::result::R
             KEYCHAIN.0
         ));
     }
-    if let Err(why) = place.delete_files() {
-        left.push(format!(
-            "the sealed file, {}: {why}",
-            place.folder().join(FILE).display()
-        ));
-    }
+    left.extend(place.delete_files());
     if left.is_empty() {
         return Ok(());
     }
@@ -193,8 +212,9 @@ pub struct ProfileStatus {
     /// In milliseconds since 1970: when the file was last written.
     last_used_ms: Option<u64>,
     open: bool,
-    /// Only while the window is open: the list is inside the sealed file.
-    sites: Vec<String>,
+    /// Only while the window is open, and `None` until it has said: the list is inside the
+    /// sealed file.
+    sites: Option<Vec<String>>,
 }
 
 fn unavailable(macos: Option<u32>) -> Option<String> {
@@ -231,9 +251,10 @@ fn audit(state: &AppState, actor: &str, action: &str, detail: Option<&str>) {
     );
     if let Err(e) = kept {
         // What the person did stands, and they are told it went unrecorded (#587).
-        state.notice(format!(
-            "Tervin could not write “{action}” to its audit log: {e}"
-        ));
+        say(
+            state,
+            format!("Tervin could not write “{action}” to its audit log: {e}"),
+        );
     }
 }
 
@@ -262,27 +283,33 @@ fn unused(written: Option<SystemTime>, now: SystemTime) -> bool {
         .is_some_and(|age| age > UNUSED)
 }
 
-/// [`forget`] by itself, thirty days after the last use. Called on the app's timer.
-pub fn sweep(state: &AppState) {
-    static LOOKED: parking_lot::Mutex<Option<Instant>> = parking_lot::Mutex::new(None);
-    {
-        let mut looked = LOOKED.lock();
-        if looked.is_some_and(|at| at.elapsed() < LOOK_EVERY) {
-            return;
-        }
-        *looked = Some(Instant::now());
+/// Said in every window now, and by one that opens later.
+fn say(state: &AppState, why: String) {
+    if let Some(app) = crate::work::ORBIT_APP.get() {
+        let _ = app.emit("browser-profile://said", &why);
     }
-    let place = Place::mine();
+    state.notice(why);
+}
+
+/// Delete what has gone unused for thirty days. `None` where there was nothing to.
+fn expire(place: &Place, keychain: &dyn Secrets) -> Option<std::result::Result<(), String>> {
     if !unused(place.written(), SystemTime::now()) {
-        return;
+        return None;
     }
     // Held by a window that is open, which is in use whatever the date says.
-    let Ok(held) = place.lock() else { return };
+    let held = place.lock().ok()?;
     // Again under the lock: a window that has closed since wrote it last.
     if !unused(place.written(), SystemTime::now()) {
-        return;
+        return None;
     }
-    let gone = delete(&place, &KEYCHAIN, &held);
+    Some(delete(place, keychain, &held))
+}
+
+/// [`expire`], with its audit row. Before a window opens too, so that none opens what is due.
+fn empty_unused(state: &AppState) {
+    let Some(gone) = expire(&Place::mine(), &KEYCHAIN) else {
+        return;
+    };
     audit(
         state,
         "tervin",
@@ -293,8 +320,21 @@ pub fn sweep(state: &AppState) {
         }),
     );
     if let Err(left) = gone {
-        state.notice(left);
+        say(state, left);
     }
+}
+
+/// [`empty_unused`], now and then. Called on the app's timer.
+pub fn sweep(state: &AppState) {
+    static LOOKED: parking_lot::Mutex<Option<Instant>> = parking_lot::Mutex::new(None);
+    {
+        let mut looked = LOOKED.lock();
+        if looked.is_some_and(|at| at.elapsed() < LOOK_EVERY) {
+            return;
+        }
+        *looked = Some(Instant::now());
+    }
+    empty_unused(state);
 }
 
 fn from_a_workspace(window: &tauri::Window) -> Result<()> {
@@ -329,7 +369,7 @@ pub async fn browser_profile_status(
                 .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
                 .and_then(|since| u64::try_from(since.as_millis()).ok()),
             open: sites.is_some(),
-            sites: sites.unwrap_or_default(),
+            sites: sites.flatten(),
         })
     })
     .await
@@ -352,17 +392,27 @@ pub async fn browser_profile_open(
             return Err(refused(why));
         }
         let asked = Arc::downgrade(&state);
-        // The window's own Forget everything, on a thread of its own: it waits for that window.
-        let forget_all = move || {
-            if let Some(state) = asked.upgrade() {
-                if let Err(left) = forget(&state) {
-                    state.notice(left);
+        let heard = move |said| {
+            let Some(state) = asked.upgrade() else { return };
+            match said {
+                ProfileSaid::ForgetAll => {
+                    if let Err(left) = forget(&state) {
+                        say(&state, left);
+                    }
                 }
+                ProfileSaid::NotKept(why) => say(
+                    &state,
+                    format!(
+                        "The window that keeps sign-ins closed, and what was new in it is not \
+                         kept: {why}."
+                    ),
+                ),
             }
         };
+        empty_unused(&state);
         state
             .previews
-            .open_profile(&address, make, Box::new(forget_all))
+            .open_profile(&address, make, Arc::new(heard))
             .map_err(refused)?;
         audit(&state, "user", "browser profile opened", None);
         Ok(())
@@ -459,11 +509,14 @@ mod tests {
 
         place.write(b"sealed").unwrap();
         std::fs::write(&leftover, b"half").unwrap();
+        let another = place.folder().join(format!("{FILE}.notes"));
+        std::fs::write(&another, b"the person's").unwrap();
         let keychain = watched(false);
         assert_eq!(delete(&place, &keychain, &held), Ok(()));
         // The key went first, while the file was still there.
         assert_eq!(*keychain.file_was_there.borrow(), Some(true));
         assert!(place.written().is_none() && !leftover.exists());
+        assert!(another.exists());
 
         // A key that will not go is named, and the file goes all the same.
         place.write(b"sealed").unwrap();
@@ -475,10 +528,17 @@ mod tests {
         assert!(!left.contains("the sealed file"), "{left}");
         assert!(place.written().is_none());
 
-        // And a file that will not go: a folder at its name, which no unlink removes.
-        std::fs::create_dir(place.folder().join(FILE)).unwrap();
+        // And one that will not go: a folder at its name, which no unlink removes. It alone is
+        // named, and the file goes all the same.
+        place.write(b"sealed").unwrap();
+        std::fs::create_dir(&leftover).unwrap();
         let left = delete(&place, &watched(false), &held).unwrap_err();
-        assert!(left.contains("the sealed file"), "{left}");
+        assert!(
+            left.contains("the sealed file") && left.contains("cut-off"),
+            "{left}"
+        );
+        assert!(!left.contains(&format!("{FILE}:")), "{left}");
+        assert!(place.written().is_none());
         assert!(!left.contains("the key"), "{left}");
     }
 
@@ -504,7 +564,7 @@ mod tests {
         assert!(place.lock().is_err());
         assert!(place.read(100).is_err());
         assert!(place.write(b"sealed").is_err());
-        assert!(place.delete_files().is_err());
+        assert_eq!(place.delete_files().len(), 1);
 
         std::fs::remove_file(place.folder()).unwrap();
         let _held = place.lock().unwrap();
@@ -512,7 +572,7 @@ mod tests {
         assert!(place.read(100).is_err());
         assert!(place.write(b"sealed").is_err());
         // Forgetting takes the link and not what it names.
-        place.delete_files().unwrap();
+        assert_eq!(place.delete_files(), Vec::<String>::new());
         assert_eq!(std::fs::read(other.join(FILE)).unwrap(), b"somebody's");
     }
 
@@ -525,6 +585,25 @@ mod tests {
         // No file, and one dated in the future.
         assert!(!unused(None, now));
         assert!(!unused(Some(now + day), now));
+
+        let dir = tempfile::tempdir().unwrap();
+        let place = Place::at(dir.path().to_path_buf());
+        let keychain = Watched {
+            place: &place,
+            refuses: false,
+            file_was_there: RefCell::new(None),
+        };
+        place.write(b"sealed").unwrap();
+        assert_eq!(expire(&place, &keychain), None);
+        let file = std::fs::File::open(place.folder().join(FILE)).unwrap();
+        file.set_modified(now - 31 * day).unwrap();
+        // In a window that is open it is in use.
+        let held = place.lock().unwrap();
+        assert_eq!(expire(&place, &keychain), None);
+        assert!(place.written().is_some());
+        drop(held);
+        assert_eq!(expire(&place, &keychain), Some(Ok(())));
+        assert!(place.written().is_none() && keychain.file_was_there.borrow().is_some());
     }
 
     #[test]

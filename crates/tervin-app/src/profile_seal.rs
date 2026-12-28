@@ -9,6 +9,7 @@
 //! CommonCrypto: none of the dependencies has authenticated encryption, and CommonCrypto's own is
 //! not public.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::Arc;
 
@@ -125,6 +126,11 @@ impl Keys {
         Ok(sealed)
     }
 
+    /// What tells one sealed file from any other, a damaged copy of it included.
+    fn mark(&self, sealed: &[u8]) -> [u8; TAG] {
+        hmac(&self.tag, sealed)
+    }
+
     /// `None` for anything these keys did not seal, one bit's difference included.
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
         let (said, tag) = sealed.split_at_checked(sealed.len().checked_sub(TAG)?)?;
@@ -156,6 +162,8 @@ fn read_key(text: &str) -> Option<[u8; KEY]> {
 pub(crate) struct Seal {
     place: Place,
     keys: Keys,
+    /// [`Keys::mark`] of the file as this window last left it.
+    file: Cell<[u8; TAG]>,
     _held: Lock,
 }
 
@@ -202,7 +210,7 @@ impl Seal {
         let key = keychain
             .get(&place.account)
             .map_err(|e| format!("The key could not be read from your Keychain. {e}"))?;
-        let (keys, plain) = match (sealed, key) {
+        let (keys, plain, file) = match (sealed, key) {
             (None, None) if make => {
                 let mut key = [0; KEY];
                 getrandom::fill(&mut key)
@@ -212,18 +220,19 @@ impl Seal {
                     .map_err(|e| format!("The key could not be put in your Keychain. {e}"))?;
                 let keys = Keys::of(&key);
                 // Written at once, so a key without a file always means that the file is gone.
-                if let Err(e) = keys
-                    .seal(&[])
-                    .and_then(|sealed| place.write(&sealed).map_err(|e| e.to_string()))
-                {
+                let made = keys.seal(&[]).and_then(|sealed| {
+                    place.write(&sealed).map_err(|e| e.to_string())?;
+                    Ok(keys.mark(&sealed))
+                });
+                let file = made.map_err(|e| {
                     let left = keychain.forget(&place.account).err();
                     let left = left.map(|why| format!(" Its key is still in your Keychain: {why}"));
-                    return Err(format!(
+                    format!(
                         "The sealed file could not be made: {e}.{}",
                         left.unwrap_or_default()
-                    ));
-                }
-                (keys, Vec::new())
+                    )
+                })?;
+                (keys, Vec::new(), file)
             }
             (None, None) => return Err("Nothing is kept yet, so there was nothing to open.".into()),
             (Some(_), _) if make => {
@@ -242,7 +251,11 @@ impl Seal {
             }
             (Some(sealed), Some(text)) => {
                 let keys = read_key(&text).as_ref().map(Keys::of);
-                let opened = keys.and_then(|keys| keys.open(&sealed).map(|plain| (keys, plain)));
+                let opened = keys.and_then(|keys| {
+                    let plain = keys.open(&sealed)?;
+                    let file = keys.mark(&sealed);
+                    Some((keys, plain, file))
+                });
                 opened.ok_or_else(|| {
                     format!(
                         "What was kept cannot be opened: the file was changed or damaged, or the \
@@ -255,6 +268,7 @@ impl Seal {
             Self {
                 place,
                 keys,
+                file: Cell::new(file),
                 _held: held,
             },
             plain,
@@ -267,7 +281,15 @@ impl Seal {
         if sealed.len() as u64 > MOST {
             return Err("sites stored more than Tervin keeps".into());
         }
-        self.place.write(&sealed).map_err(|e| e.to_string())
+        // Looked at again each time: one that something else changed, put there or took away
+        // since is the person's to see, and is not written over.
+        let there = self.place.read(MOST).map_err(|e| e.to_string())?;
+        if there.map(|there| self.keys.mark(&there)) != Some(self.file.get()) {
+            return Err("something else changed the sealed file, so it was left as it is".into());
+        }
+        self.place.write(&sealed).map_err(|e| e.to_string())?;
+        self.file.set(self.keys.mark(&sealed));
+        Ok(())
     }
 }
 
@@ -313,7 +335,7 @@ mod rehearsal {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
     use parking_lot::Mutex;
@@ -385,6 +407,17 @@ mod tests {
             open(dir.path(), false, &keychain).unwrap().1,
             b"what was kept"
         );
+
+        // Nor by a window that had opened the good one.
+        let (seal, _) = open(dir.path(), false, &keychain).unwrap();
+        seal.keep(b"and more").unwrap();
+        std::fs::write(file(dir.path()), b"damaged").unwrap();
+        assert!(seal.keep(b"later").is_err());
+        assert_eq!(std::fs::read(file(dir.path())).unwrap(), b"damaged");
+        std::fs::remove_file(file(dir.path())).unwrap();
+        assert!(seal.keep(b"later").is_err());
+        assert!(!file(dir.path()).exists());
+        drop(seal);
 
         let refused = |bytes: &[u8], what: &str| {
             std::fs::write(file(dir.path()), bytes).unwrap();

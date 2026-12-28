@@ -203,6 +203,8 @@ pub enum Said {
     Sites { sites: Vec<String> },
     /// The person pressed Forget everything in that window's bar, twice.
     ForgetAll,
+    /// As that window went, what is in it could not be sealed.
+    NotKept { why: String },
 }
 
 /// What Tervin says above a page in a pane. Nothing in it is the page's own words.
@@ -558,6 +560,7 @@ mod tests {
             sites: vec!["a.test".into()],
         });
         all.push(Said::ForgetAll);
+        all.push(Said::NotKept { why: "no".into() });
         for said in &all {
             match said {
                 Said::Ready
@@ -568,7 +571,8 @@ mod tests {
                 | Said::Left { .. }
                 | Said::Off { .. }
                 | Said::Sites { .. }
-                | Said::ForgetAll => {}
+                | Said::ForgetAll
+                | Said::NotKept { .. } => {}
             }
         }
         all

@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import * as api from "../../lib/api";
 import { BrowserSection } from "./browser";
 
-const none: api.BrowserProfileStatus = { unavailable: null, there: false, last_used_ms: null, open: false, sites: [] };
+const none: api.BrowserProfileStatus = { unavailable: null, there: false, last_used_ms: null, open: false, sites: null };
 
 async function draw(over: Partial<api.BrowserProfileStatus>) {
   cleanup();
@@ -33,6 +33,7 @@ it("says_what_is_kept_and_names_the_sites_only_while_the_window_is_open", async 
   const kept = { there: true, last_used_ms: 1_700_000_000_000 };
   expect(await draw(kept)).toContain("listed only while the window is open");
   expect(await draw({ ...kept, open: true, sites: ["a.test", "b.test"] })).toContain("a.test, b.test");
+  expect(await draw({ ...kept, open: true })).not.toContain("No site has anything kept");
   expect(await draw({ there: true })).toContain("its file is gone");
 });
 

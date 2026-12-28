@@ -47,8 +47,7 @@ pub(crate) struct Keeping {
     seal: Seal,
     store: Retained<WKWebsiteDataStore>,
     /// WebKit's network process, which holds what is in the store: another one holds nothing.
-    network: Cell<i32>,
-    last: Cell<Option<Instant>>,
+    network: i32,
     due: Cell<Option<Instant>>,
     ended: Cell<bool>,
 }
@@ -63,6 +62,35 @@ fn wait_for(limit: Duration, done: impl Fn() -> bool) -> bool {
         NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.02));
     }
     true
+}
+
+/// Run `opening`, which waits for a person, on a thread of its own: macOS may need this one's loop
+/// to draw what it asks on. Given up once `gone` says that Tervin is.
+pub(crate) fn while_tervin_waits<T: Send + 'static>(
+    opening: impl FnOnce() -> Result<T, String> + Send + 'static,
+    gone: impl Fn() -> bool,
+) -> Result<T, String> {
+    let opening = std::thread::spawn(opening);
+    let mut left = false;
+    while !left && !opening.is_finished() {
+        wait_for(Duration::from_millis(100), || opening.is_finished());
+        left = gone();
+    }
+    if left {
+        return Err("Tervin has closed".into());
+    }
+    opening
+        .join()
+        .unwrap_or_else(|_| Err("opening what was kept failed".into()))
+}
+
+/// Whether the other end of `channel` has closed. Reads nothing from it.
+pub(crate) fn closed(channel: &std::os::unix::net::UnixStream) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut byte = 0u8;
+    let look = libc::MSG_PEEK | libc::MSG_DONTWAIT;
+    // SAFETY: the channel is open, and `byte` has room for the one asked for.
+    unsafe { libc::recv(channel.as_raw_fd(), (&raw mut byte).cast(), 1, look) == 0 }
 }
 
 fn local_storage() -> Retained<NSSet<NSString>> {
@@ -91,40 +119,40 @@ impl Keeping {
         {
             return Err("this macOS's WebKit lacks something that keeping sign-ins needs".into());
         }
+        // Asked before anything is given, which starts it: one that takes its place on the way has
+        // lost what the first was given.
+        if !wait_for(GIVE_WAIT, || network_of(store) != 0) {
+            return Err("WebKit's network process did not start".into());
+        }
+        let network = network_of(store);
         if !plain.is_empty() {
             give(store, plain)?;
         }
+        if network_of(store) != network {
+            return Err("WebKit restarted while it was given what was kept".into());
+        }
         Ok(Self {
             seal,
-            network: Cell::new(network_of(store)),
+            network,
             store: store.clone(),
-            last: Cell::default(),
             due: Cell::default(),
             ended: Cell::default(),
         })
     }
 
-    /// A page finished loading: seal soon, and no more than once in [`EVERY`].
+    /// A page finished loading: seal now if it is the first, and then each [`EVERY`], because a
+    /// page signs a person in without loading again.
     pub(crate) fn loaded(&self) {
-        if self.network.get() == 0 {
-            self.network.set(network_of(&self.store));
-        }
         if self.due.get().is_none() && !self.ended.get() {
-            let now = Instant::now();
-            self.due.set(Some(
-                self.last.get().map_or(now, |last| now.max(last + EVERY)),
-            ));
+            self.due.set(Some(Instant::now()));
         }
     }
 
     /// For a test: end this store's own network process, as a crash of it would.
     #[cfg(debug_assertions)]
     pub(crate) fn lose_the_network(&self) {
-        let pid = self.network.get();
-        if pid > 0 {
-            // SAFETY: a process WebKit started for this one alone.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
-        }
+        // SAFETY: a process WebKit started for this one alone.
+        assert_eq!(unsafe { libc::kill(self.network, libc::SIGKILL) }, 0);
     }
 
     /// When [`Self::look`] has something to do.
@@ -137,17 +165,17 @@ impl Keeping {
         if self.due.get().is_none_or(|due| Instant::now() < due) {
             return;
         }
-        self.due.set(None);
-        self.last.set(Some(Instant::now()));
+        self.due.set(Some(Instant::now() + EVERY));
         take(&self.store, done);
     }
 
     /// Seal what was taken, and answer the sites in it. An error is a sentence for the title, and
     /// what was kept before is still there.
     pub(crate) fn keep(&self, taken: Outcome) -> Result<Vec<String>, String> {
-        if self.network.get() != network_of(&self.store) {
+        if self.network != network_of(&self.store) {
             // An empty store is not to be sealed over a full one.
             self.ended.set(true);
+            self.due.set(None);
             return Err("WebKit restarted, so open this window again to keep more".into());
         }
         let Taken { plain, sites } = taken?;
@@ -155,10 +183,12 @@ impl Keeping {
         Ok(sites)
     }
 
-    /// Once more, as the window goes.
-    pub(crate) fn keep_last(&self) {
+    /// Once more, as the window goes. An error is for Tervin to say: the last time it was sealed
+    /// stands, and the window that said so is gone.
+    pub(crate) fn keep_last(&self) -> Result<(), String> {
         if self.ended.get() {
-            return;
+            // Its bar has said it since.
+            return Ok(());
         }
         let taken: Rc<RefCell<Option<Outcome>>> = Rc::default();
         let told = taken.clone();
@@ -167,8 +197,8 @@ impl Keeping {
         });
         wait_for(LAST_WAIT, || taken.borrow().is_some());
         let taken = taken.borrow_mut().take();
-        // Nobody is left to read why it could not be: the last time it was sealed stands.
-        let _ = taken.map(|taken| self.keep(taken));
+        let late = || Err("WebKit did not answer in time".into());
+        self.keep(taken.unwrap_or_else(late)).map(drop)
     }
 }
 
@@ -230,17 +260,20 @@ fn take(store: &Retained<WKWebsiteDataStore>, done: impl FnOnce(Outcome) + 'stat
     let cookies = once(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
         let mut sites = BTreeSet::new();
         // SAFETY: WebKit's array lives for the length of the call.
-        let kept: Vec<_> = unsafe { cookies.as_ref() }
+        let kept: Option<Vec<_>> = unsafe { cookies.as_ref() }
             .iter()
             // One a site marked "until the browser closes" is not kept (FR-006).
             .filter(|cookie| !cookie.isSessionOnly())
-            .filter_map(|cookie| {
-                let properties = cookie.properties()?;
+            .map(|cookie| {
                 let site = cookie.domain().to_string();
                 sites.insert(site.trim_start_matches('.').to_string());
-                Some(properties)
+                cookie.properties()
             })
             .collect();
+        // Without one of them it is not what the person had, and what was kept before stands.
+        let Some(kept) = kept else {
+            return done(Err("macOS did not hand out every cookie".into()));
+        };
         let kept = NSArray::from_retained_slice(&kept);
         let from = of.clone();
         let local = RcBlock::new(once_two(move |data: *mut NSData, error: *mut NSError| {
@@ -298,5 +331,22 @@ fn list(cookies: &NSArray<NSDictionary<NSString, AnyObject>>, local: &NSData) ->
         NSPropertyListSerialization::dataWithPropertyList_format_options_error(&kept, FORMAT, 0)
             .ok()
             .map(|data| data.to_vec())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_left_open_is_given_up_when_tervin_goes() {
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert!(!closed(&ours));
+        assert_eq!(while_tervin_waits(|| Ok(7), || closed(&ours)), Ok(7));
+        drop(theirs);
+        let (never, waits) = std::sync::mpsc::channel::<()>();
+        let asked = move || waits.recv().map_err(|e| e.to_string());
+        assert!(while_tervin_waits(asked, || closed(&ours)).is_err());
+        drop(never);
     }
 }

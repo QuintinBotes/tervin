@@ -162,7 +162,7 @@ describe("the palette's four groups", () => {
   });
 
   it("keeping_sign_ins_is_offered_where_it_can_be_and_nothing_is_made_before_the_person_said_so", async () => {
-    const status = { unavailable: "Needs macOS 26.", there: false, last_used_ms: null, open: false, sites: [] };
+    const status = { unavailable: "Needs macOS 26.", there: false, last_used_ms: null, open: false, sites: null };
     const said = vi.spyOn(api, "browserProfileStatus").mockResolvedValue(status);
     const opened = vi.spyOn(api, "browserProfileOpen").mockResolvedValue(undefined);
     const forgot = vi.spyOn(api, "browserProfileForget").mockResolvedValue(undefined);
@@ -194,15 +194,25 @@ describe("the palette's four groups", () => {
 
     // Something kept: straight to the window, which here does not open and says why.
     said.mockResolvedValue({ ...status, unavailable: null, there: true });
-    opened.mockRejectedValue({ code: "browser_profile", message: "The file was changed." });
+    opened.mockRejectedValue({ code: "browser_profile", message: "The file was changed. “Forget everything” deletes it." });
     await ask("example.org");
     expect((await view.findByTestId("kept-sign-ins")).textContent).toContain("The file was changed.");
     expect(opened).toHaveBeenLastCalledWith("example.org", false);
     expect(view.queryByRole("button", { name: "Make the profile" })).toBeNull();
     expect(forgot).not.toHaveBeenCalled();
     fireEvent.click(await view.findByRole("button", { name: "Forget everything" }));
+    expect(forgot).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: "Yes, forget everything" }));
     expect(forgot).toHaveBeenCalledTimes(1);
     expect(await view.findByRole("button", { name: "Make the profile" })).toBeTruthy();
+    act(() => useWorkspace.setState({ keptSignIns: null }));
+
+    // A window that is open already is no reason to offer it.
+    opened.mockRejectedValue({ code: "browser_profile", message: "The window is open already." });
+    await ask("example.org");
+    expect((await view.findByTestId("kept-sign-ins")).textContent).toContain("open already");
+    await act(async () => {});
+    expect(view.queryByRole("button", { name: "Forget everything" })).toBeNull();
   });
 
   it("draws_no_waiting_group_while_nothing_waits", async () => {

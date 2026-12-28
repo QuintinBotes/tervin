@@ -46,7 +46,7 @@ through a type of Tervin's.
 
 ## Keeping
 
-At a finished load, at most once a minute with the last one not lost, and as the loop ends (close, ⌘Q, Dock, Tervin
+At the first finished load, each minute after it, and as the loop ends (close, ⌘Q, Dock, Tervin
 gone). Cookies without an end date are left out. A fetch that fails writes nothing. If WebKit's network process was
 replaced since the start, its memory went with it, so nothing is written any more and the title says so: an empty
 store must not be sealed over a full one.
