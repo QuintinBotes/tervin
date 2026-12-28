@@ -264,3 +264,13 @@ it("a_palette_chosen_on_a_new_install_does_not_change_the_theme_at_the_next_laun
   await settle();
   expect((await openWindow("main-5")).s().appearance).toMatchObject({ theme, themeId: light.id });
 });
+
+it("a_read_that_failed_after_the_row_moved_is_made_again", async () => {
+  const { readRow, rowMoved } = await import("./settingsrows");
+  const get = vi.fn(async () => {
+    if (get.mock.calls.length > 1) return "new";
+    rowMoved("k");
+    throw new Error("busy");
+  });
+  await expect(readRow("k", get)).resolves.toBe("new");
+});

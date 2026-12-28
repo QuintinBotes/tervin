@@ -122,27 +122,68 @@ describe("the Slack column", () => {
 
   it("turning_a_cell_on_names_the_host_and_the_fields", async () => {
     const { save } = await open();
-    save.mockImplementation(async (prefs) => ({ ...settings(), prefs }));
+    save.mockResolvedValue();
+    vi.mocked(api.notificationSettings).mockResolvedValue(settings({ runFailed: true }));
     fireEvent.click(within(screen.getByTestId("slack-cell-runFailed")).getByRole("switch"));
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({ approval: true, slack: { ...OFF, runFailed: true } }),
-      ),
-    );
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ fields: { set: { slack: { runFailed: true } } } }));
     const named = await screen.findByTestId("slack-sends");
     expect(named.textContent).toContain("hooks.slack.com");
     expect(named.textContent).toContain("the Thread's title");
   });
 
-  it("a_cell_change_is_applied_to_what_the_host_holds_now_not_to_the_windows_copy", async () => {
-    // Review finding 4: another window may have switched Slack off since this one read it.
+  it("a_cell_change_from_an_old_window_never_says_command_text_is_on", async () => {
+    // #1024: another window switched it off since this one read it. The host's half of the claim
+    // is `command_text_for_slack_switched_off_never_comes_back_through_another_windows_notice`.
     const { save } = await open({ settings: settings({ approval: true, includeCommand: true }) });
-    save.mockImplementation(async (prefs) => ({ ...settings(), prefs }));
-    vi.mocked(api.notificationSettings).mockResolvedValue(settings());
+    const text = () => within(screen.getByTestId("slack-include-command")).getByRole("switch");
+    expect(text().getAttribute("aria-checked")).toBe("true");
+    save.mockResolvedValue();
+    vi.mocked(api.notificationSettings).mockResolvedValue(settings({ runFailed: true }));
     fireEvent.click(within(screen.getByTestId("slack-cell-runFailed")).getByRole("switch"));
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(expect.objectContaining({ slack: { ...OFF, runFailed: true } })),
+    await waitFor(() => expect(text().getAttribute("aria-checked")).toBe("false"));
+    expect(save.mock.calls).toEqual([[{ fields: { set: { slack: { runFailed: true } } } }]]);
+  });
+
+  it("a_change_that_was_not_saved_is_drawn_as_it_is_stored", async () => {
+    const { save } = await open();
+    save.mockRejectedValue(new Error("no"));
+    const cell = () => within(screen.getByTestId("slack-cell-runFailed")).getByRole("switch");
+    fireEvent.click(cell());
+    expect(cell().getAttribute("aria-checked")).toBe("true");
+    await waitFor(() => expect(cell().getAttribute("aria-checked")).toBe("false"));
+  });
+
+  it("reads_the_settings_only_once_it_would_hear_another_window_change_them", async () => {
+    let listening = () => {};
+    vi.spyOn(api, "on").mockImplementation(
+      () => new Promise((resolve) => {
+        const before = listening;
+        listening = () => (before(), resolve(() => {}));
+      }),
     );
+    const opened = open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.notificationSettings).not.toHaveBeenCalled();
+    listening();
+    await opened;
+    expect(api.notificationSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows_a_notice_changed_in_another_window_or_in_the_file", async () => {
+    const heard = new Map<string, (payload: unknown) => void>();
+    vi.spyOn(api, "on").mockImplementation(async (event, listen) => {
+      heard.set(event, listen as (payload: unknown) => void);
+      return () => {};
+    });
+    await open({ settings: settings({ includeCommand: true }) });
+    const text = () => within(screen.getByTestId("slack-include-command")).getByRole("switch");
+    const says = async (on: boolean, event: string, payload: unknown) => {
+      vi.mocked(api.notificationSettings).mockResolvedValue(settings({ includeCommand: on }));
+      heard.get(event)!(payload);
+      await waitFor(() => expect(text().getAttribute("aria-checked")).toBe(String(on)));
+    };
+    await says(false, api.SETTING_CHANGED_EVENT, { key: api.NOTIFICATIONS_KEY, emptiesPasteHistory: false });
+    await says(true, "config://reloaded", { file: "settings", applied: true });
   });
 
   it("include_the_command_text_is_off_and_its_own_switch", async () => {
@@ -200,9 +241,7 @@ describe("how a macOS notice arrives", () => {
   async function options(prefs: Partial<api.NotificationPrefs> = {}) {
     const held = { ...settings(), prefs: { ...PREFS, ...prefs } };
     vi.spyOn(api, "notificationSettings").mockResolvedValue(held);
-    const save = vi
-      .spyOn(api, "notificationSettingsSave")
-      .mockImplementation(async (next) => ({ ...held, prefs: next }));
+    const save = vi.spyOn(api, "notificationSettingsSave").mockResolvedValue();
     const view = render(<NoticeOptions />);
     await view.findByTestId("notice-quiet");
     return { view, save };
@@ -215,7 +254,7 @@ describe("how a macOS notice arrives", () => {
     for (const one of switches) expect(one.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(within(screen.getByTestId("notice-sound-password")).getByRole("switch"));
     await waitFor(() =>
-      expect(save).toHaveBeenCalledWith({ ...PREFS, sounds: { ...PREFS.sounds, password: true } }),
+      expect(save).toHaveBeenCalledWith({ fields: { set: { sounds: { password: true } } } }),
     );
   });
 
@@ -236,10 +275,7 @@ describe("how a macOS notice arrives", () => {
     expect(save).not.toHaveBeenCalled();
     fireEvent.blur(from);
     await waitFor(() =>
-      expect(save).toHaveBeenCalledWith({
-        ...PREFS,
-        quietHours: { on: true, from: "23:30", to: "07:00:00" },
-      }),
+      expect(save).toHaveBeenCalledWith({ fields: { set: { quietHours: { from: "23:30" } } } }),
     );
   });
 });

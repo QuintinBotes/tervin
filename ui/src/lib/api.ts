@@ -2543,16 +2543,12 @@ export function outcomeLabel(run: Pick<SealedRun, "outcome" | "exit_code">): str
 
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
 
-/**
- * Record every switch together, desktop and Slack.
- *
- * All of them rather than one at a time, because the host stores them as one row: a
- * per-switch call would read, modify and write, and two of them racing would drop one of
- * the answers. Returns the settings as they now stand, so the caller renders what was
- * stored rather than what it sent.
- */
-export const notificationSettingsSave = (prefs: NotificationPrefs) =>
-  invoke<NotificationSettings>("notification_settings_save", { prefs });
+/** `state::NOTIFICATIONS_KEY`: the row {@link SETTING_CHANGED_EVENT} names. */
+export const NOTIFICATIONS_KEY = "notifications.enabled";
+
+/** Store what changed, desktop and Slack: the host merges it into the settings as they are now. */
+export const notificationSettingsSave = (change: RowChange) =>
+  invoke<void>("notification_settings_save", { change });
 
 /** Opening Settings must be able to show the last answer without sending a request. */
 export const integrationList = (kind: string | null = null) =>

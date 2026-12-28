@@ -493,12 +493,9 @@ fn switches(names: &[&str], table: &dyn toml_edit::TableLike) -> Option<Json> {
 }
 
 /// Apply the file's text to the store. `Ok(true)` when a row changed; `Err` names every
-/// line that stopped it, and then nothing was written.
+/// line that stopped it, and then nothing was written. The caller holds [`lock`].
 pub fn apply(store: &Store, text: &str) -> Result<bool, Vec<String>> {
     let rows = read(text)?;
-    // Held across each row's read and write, so a save from the window in between is not
-    // overwritten with the row as it was before it.
-    let _guard = lock();
     let mut changed = false;
     for (key, patch) in rows {
         let stored = store.kv_get(key).map_err(|e| vec![e.to_string()])?;
@@ -524,6 +521,14 @@ pub fn apply(store: &Store, text: &str) -> Result<bool, Vec<String>> {
         }
     }
     Ok(changed)
+}
+
+/// Apply the file as it is now. Read under the lock, so that a key a window has just reset in the
+/// row and in the file does not come back from a text read before that (#1024).
+pub fn reload(store: &Store, path: &Path) -> Result<bool, Vec<String>> {
+    let _guard = lock();
+    let text = std::fs::read_to_string(path).map_err(|e| vec![e.to_string()])?;
+    apply(store, &text)
 }
 
 fn merge(into: &mut Json, from: Json) {
@@ -571,6 +576,22 @@ pub enum RowChange {
 }
 
 impl RowChange {
+    /// The row with only what [`Self::Fields`] adds where there is nothing, which nobody chose.
+    pub fn filled(&self, stored: Option<&str>) -> Option<String> {
+        match self {
+            Self::Fields { absent, .. } if !absent.is_empty() => {
+                let fill = Self::Fields {
+                    set: Map::new(),
+                    drop: Vec::new(),
+                    drop_if: Map::new(),
+                    absent: absent.clone(),
+                };
+                Some(fill.onto(stored))
+            }
+            _ => stored.map(str::to_string),
+        }
+    }
+
     /// Whether this switches paste history off, which empties every window's list. Said as an act
     /// of its own: a window that only read the row again would miss one that was undone at once.
     pub fn empties_paste_history(&self, key: &str) -> bool {
@@ -691,6 +712,28 @@ const HEADER: &str = "\
 # notices are posted, starting at login and an editor command of your own. Set those in Settings.
 ";
 
+/// Change a row and, where this file mirrors it, the file, under the lock: true when the row moved.
+///
+/// `to` gives, for the stored row, the one before the change and the one after it. Only what differs
+/// between those two goes into the file, so that a default the host filled in does not replace what
+/// somebody has just saved there.
+pub fn change_row<E: From<block_engine::StoreError>>(
+    store: &Store,
+    path: &Path,
+    key: &str,
+    to: impl FnOnce(Option<&str>) -> Result<(Option<String>, String), E>,
+) -> Result<bool, E> {
+    let _guard = lock();
+    let stored = store.kv_get(key)?;
+    let (before, after) = to(stored.as_deref())?;
+    if stored.as_deref() == Some(after.as_str()) {
+        return Ok(false);
+    }
+    store.kv_set(key, &after)?;
+    write_back(store, path, key, before.as_deref(), &after);
+    Ok(true)
+}
+
 /// After the window stored `after` under `key`, put the change into the file: only the
 /// fields that moved, each in place. A file that does not exist is written whole from the
 /// store; one that does not parse is left alone, because rewriting it would lose the
@@ -754,9 +797,20 @@ fn write_back_once(
             .as_table_like_mut()
             .ok_or_else(|| anyhow::anyhow!("`{}` is not a table", section.table))?;
         for (field, value) in &after {
-            if before.get(field) == Some(value) {
+            let was = before.get(field);
+            if was == Some(value) {
                 continue;
             }
+            // Of a table only the switches that moved: another may have been changed in the file
+            // since, and not be applied yet.
+            let value = &match (was, value) {
+                (Some(Json::Object(was)), Json::Object(now)) => now
+                    .iter()
+                    .filter(|(name, on)| was.get(*name) != Some(*on))
+                    .map(|(name, on)| (name.clone(), on.clone()))
+                    .collect(),
+                _ => value.clone(),
+            };
             // A field the file may not hold, or a value it would refuse, stays out of it.
             let Some(kind) = kind_of(section, field) else {
                 continue;
@@ -887,10 +941,10 @@ fn write_whole(store: &Store, path: &Path) -> anyhow::Result<()> {
 /// At launch: apply the file, or write one from the store when there is none, so there is
 /// something to edit. What went wrong is a sentence for the notice rail.
 pub fn load(store: &Store, path: &Path) -> Option<String> {
+    let _guard = lock();
     match std::fs::read_to_string(path) {
         Ok(text) => apply(store, &text).err().map(|p| refused(path, &p)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let _guard = lock();
             write_whole(store, path).err().map(|e| {
                 format!(
                     "Could not write {}: {e}",
@@ -1410,6 +1464,28 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "[appearance]\nfontSize = 25\nreadouts = { versions = true, tokens = true }\n"
         );
+    }
+
+    #[test]
+    fn a_key_reset_in_a_window_does_not_come_back_from_a_reload_that_waited_for_it() {
+        let store = store();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, "[keybindings]\n\"tab.new\" = \"mod+9\"\n").unwrap();
+        assert_eq!(reload(&store, &path), Ok(true));
+        std::thread::scope(|threads| {
+            let guard = lock();
+            let watcher = threads.spawn(|| reload(&store, &path));
+            // Long enough for the watcher to have read the file, were it not to wait.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let before = store.kv_get("keybindings").unwrap();
+            store.kv_set("keybindings", "{}").unwrap();
+            write_back(&store, &path, "keybindings", before.as_deref(), "{}");
+            drop(guard);
+            assert_eq!(watcher.join().unwrap(), Ok(false));
+        });
+        assert_eq!(store.kv_get("keybindings").unwrap().as_deref(), Some("{}"));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("tab.new"));
     }
 
     #[cfg(unix)]
