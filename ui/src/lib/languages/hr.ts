@@ -2447,6 +2447,253 @@ export const LINES: LanguageFile["LINES"] = {
   "pagePane.local": "Web-stranica na ovom Macu",
   "pagePane.internet": "Internetska stranica",
   "pagePane.keys": "Tipke idu stranici. ⌘L ih vraća",
+  "pagePane.hidden":
+    "Stranica je skrivena dok je nešto preko nje ili dok je dio ovog okna izvan vida. Pritisnite Return ovdje da u nju tipkate kad se vrati.",
+  "pagePane.gone": "Stranica se zatvorila. Ništa od nje nije sačuvano.",
+  "pagePane.again": "Otvori je ponovno",
+  "pagePane.notKept":
+    "Tervin ne zapisuje kamo ste išli na internetu, pa adrese ove stranice više nema. Upišite je da ponovno otvorite stranicu.",
+  "pagePane.address": "Adresa",
+  "pagePane.open": "Otvori",
+  "pagePane.notTerminal": "Ovo okno prikazuje web-stranicu, a ne terminal. Najprije fokusirajte terminal.",
+  "pagePane.noFind": "Pronalaženje radi u terminalu ili datoteci, a ovo okno prikazuje web-stranicu.",
+  "previews.split": "Otvori u podjeli",
+  "previews.split.why": "Ponovno otvorite ovu adresu u oknu pokraj onog u fokusu. Ovaj prozor ostaje.",
+  "filePane.unsaved": "Nespremljeno",
+  "filePane.kept":
+    "Nespremljeni tekst za {path} ostaje u ovom prozoru dok se Tervin ne zatvori. Ponovno otvorite datoteku da je spremite.",
+  "filePane.notTerminal": "Ovo okno prikazuje datoteku, a ne terminal. Najprije fokusirajte terminal.",
+  "filePane.noFind": "Ova datoteka nije otvorena u uređivaču, pa ovdje nema što pretraživati.",
+  "viewer.closeAll": "{n, plural, one {Zatvori} few {Zatvori sve #} other {Zatvori sve #}}",
+  "viewer.tabs.label": "Datoteke otvorene u ovoj ploči",
+  "viewer.tabs.close": "Zatvori {name}",
+  "viewer.changed.reloaded": "Ova se datoteka promijenila na disku i ploča ju je ponovno učitala.",
+  "viewer.changed.goneClean": "Ove datoteke više nema na disku. Ovo je ono što je sadržavala.",
+  "viewer.changed.gone": "Ove datoteke više nema na disku. Vaša je izmjena još ovdje.",
+  "viewer.changed.conflict": "Ova se datoteka promijenila na disku dok ste je uređivali.",
+  "viewer.changed.counts":
+    "{added, plural, one {# redak dodan} few {# retka dodana} other {# redaka dodano}} i {removed, plural, one {# uklonjen} few {# uklonjena} other {# uklonjeno}} na disku.",
+  "viewer.changed.reading": "Čitam verziju na disku…",
+  "viewer.changed.others":
+    "{n, plural, one {# druga otvorena datoteka promijenila se na disku} few {# druge otvorene datoteke promijenile su se na disku} other {# drugih otvorenih datoteka promijenilo se na disku}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin ne prati ovu datoteku, pa vam ne može reći ako se promijeni: {reason} Spremanje i dalje uspoređuje cijelu datoteku i i dalje odbija pisati preko tuđe izmjene.",
+  "viewer.keepMine": "Zadrži moje",
+  "viewer.keepMine.why":
+    "Zadržava vašu izmjenu i čini verziju na disku onom koju bi spremanje zamijenilo. Ništa se ne zapisuje dok ne pritisnete Spremi.",
+  "viewer.takeTheirs": "Uzmi njihovo",
+  "viewer.takeTheirs.why": "Zamjenjuje vašu izmjenu verzijom na disku; tražit će se potvrda",
+  "viewer.takeTheirs.ask": "Uzeti verziju na disku? Vaša izmjena nestaje i Tervin je ne može vratiti.",
+  "viewer.takeTheirs.confirm": "Uzmi njihovo",
+  "viewer.takeTheirs.cancel": "Zadrži moje",
+  "viewer.compare": "Usporedi",
+  "viewer.compare.close": "Natrag na datoteku",
+  "viewer.compare.why": "Prikazuje vašu izmjenu i verziju na disku jednu uz drugu. Nijedna se ne zapisuje.",
+  "viewer.compare.mine": "Vaša izmjena",
+  "viewer.compare.theirs": "Na disku",
+  "viewer.reading": "Čitam…",
+  "viewer.mode.label": "Kako se prikazuje ova datoteka",
+  "viewer.mode.edit": "Uredi",
+  "viewer.mode.edit.why": "Znakovi u datoteci, u polju u koje možete tipkati",
+  "viewer.mode.preview": "Pregled",
+  "viewer.mode.preview.why": "Dokument koji ti znakovi čine, uključujući vašu nespremljenu izmjenu",
+  "viewer.discard.ask": "Odbaciti ovu izmjenu? Tervin je ne može vratiti.",
+  "viewer.discard.confirm": "Odbaci",
+  "viewer.discard.cancel": "Zadrži",
+  "viewer.discard": "Odbaci izmjenu",
+  "viewer.discard.why": "Baca ovu izmjenu; tražit će se potvrda",
+  "viewer.state.edited": "Ova izmjena još nije u datoteci.",
+  "viewer.state.saved": "Datoteka odgovara onome što je na zaslonu.",
+  "viewer.save": "Spremi",
+  "viewer.saving": "Spremam…",
+  "viewer.save.why": "Zapiši ovo natrag u {path}, umjesto onoga što je ondje",
+  "viewer.save.nothing": "Još ništa nije izmijenjeno",
+  "viewer.save.unformatted": "Nije formatirano: {why}",
+  "viewer.autosave.done": "Spremljeno samo od sebe.",
+  "viewer.autosave.held":
+    "Ne sprema se samo od sebe jer datoteka nije ono od čega je ova izmjena počela ili je posljednje spremanje odbijeno. Pritisnite Spremi da pokušate.",
+  "viewer.picture.damaged": "Slika je oštećena ili je vrste koju ovaj prozor ne može nacrtati.",
+  "viewer.pdf.page": "Stranica {page} od {pages}",
+  "viewer.pdf.previous": "Prethodna stranica",
+  "viewer.pdf.next": "Sljedeća stranica",
+  "viewer.code.prompt": "Stavi u prompt",
+  "viewer.code.prompt.why":
+    "Upisuje ovo u prompt okna u fokusu i zatvara ovu ploču. S njim se ne šalje Return; vrijede vezanja tipki vašeg shella.",
+  "viewer.code.noPane": "Nema okna u koje bi se ovo upisalo.",
+  "viewer.code.password":
+    "Okno u fokusu čita unos koji ne ponavlja, poput lozinke, pa ondje ništa nije upisano.",
+  "viewer.code.noPrompt":
+    "Tervin ne vidi prompt u oknu u fokusu: ondje možda čita neki program ili njegov shell ne kaže gdje mu je prompt. Ništa nije upisano.",
+  "viewer.code.lines":
+    "Ovaj blok ima više od jednog retka, a shell izvršava svaki redak koji završava prijelomom, pa ništa nije upisano. Odaberite željeni redak i kopirajte ga.",
+  "viewer.diagram.alt": "Dijagram nacrtan iz Mermaid teksta u ovoj datoteci, koji prikazuje Uredi",
+  "viewer.diagram.broken": "Nije nacrtano, pa se prikazuje njegov tekst. {why}",
+  "viewer.editable.label": "{name}, uredivo",
+  "viewer.refused.copyPath": "Kopiraj putanju",
+  "viewer.refused.copyPath.why": "Kopira {path} da ga možete otvoriti drugdje",
+  "viewer.find": "Pronađi",
+  "viewer.vim.missing": "Vim tipke uključene su u Postavkama i nisu se učitale, pa ih ovaj uređivač nema.",
+  "viewer.find.why": "Pronađi i zamijeni u ovoj datoteci",
+  "viewer.language.none": "Običan tekst",
+  "viewer.language.none.why":
+    "Tervin nema gramatiku za ovu vrstu datoteke, pa nije obojana. Datoteka je u svakom slučaju nepromijenjena.",
+  "viewer.language.why":
+    "Raščlanjeno kao {name}, odabrano prema nazivu ove datoteke. Boja je to raščlanjivanje i ništa drugo nije provjereno.",
+  "viewer.footer.editor":
+    "Nespremljena izmjena zadržava se dok gledate druge datoteke i dok je ova ploča zatvorena te se vraća kad i datoteka. Boja je raščlanjivanje: naziv datoteke bira jednu gramatiku iz fiksne tablice, naziv koji nije ni u jednom unosu ne boja se, a Tervin ne provjerava prevodi li se datoteka. Što kaže jezični poslužitelj koji ste uključili, nalazi se na traci gore.",
+  "viewer.footer.editor.press": "Ništa se ne zapisuje dok ne pritisnete Spremi.",
+  "viewer.footer.editor.autosave":
+    "Izmjena se zapisuje sekundu nakon što prestanete tipkati, dok je ova datoteka na zaslonu. Ne zapisuje se ondje gdje se datoteka promijenila na disku.",
+  "viewer.footer.picture": "Pročitano pri otvaranju. Izmjena datoteke prikazuje se kad je ponovno otvorite.",
+  "viewer.footer.svg":
+    "Slika koju ovaj tekst crta. Nijedna skripta u njoj se ne izvršava i ništa što imenuje ne dohvaća se.",
+  "viewer.footer.pdf":
+    "Svaka se stranica crta kao slika. Poveznice, bilješke i polja obrazaca ne crtaju se, ništa u datoteci se ne izvršava, a njezin se tekst ovdje ne može odabrati.",
+  "viewer.footer.rendered.edit": "vaše nespremljene izmjene",
+  "viewer.footer.rendered.file": "vlastitog teksta datoteke",
+  "viewer.footer.rendered":
+    "Prikazano iz {from}. HTML se prikazuje kako je napisan, a ne crta, slike se imenuju, a ne dohvaćaju, a poveznica se otvara preko Tervina (u vašem pregledniku, u vašem uređivaču ili ovdje) i nikad u ovom prozoru.",
+  "viewer.footer.plain":
+    "Ništa nije obojano prema jeziku: na kojem je jeziku datoteka bilo bi nagađanje iz njezina naziva, a Tervin ne boja nagađanje.",
+  "viewer.footer.noEditor":
+    " Ovdje nema uređivača: pisanje u ovu datoteku nije bilo moguće, a razlog je gore.",
+  "viewer.noNewline": "Nema novog retka na kraju datoteke.",
+  "lsp.label": "Jezični poslužitelj",
+  "lsp.off":
+    "Pogreške, lebdeće informacije i odlazak na definiciju od {server} isključeni su za ovaj projekt.",
+  "lsp.absent": "Ovdje nema pogrešaka, lebdećih informacija ni definicija: {why}",
+  "lsp.idle": "{server} uključen je za ovaj projekt i ne radi.",
+  "lsp.starting": "{server} se pokreće.",
+  "lsp.stopped": "{server} se zaustavio, pa ništa ne provjerava ovu datoteku: {why}",
+  "lsp.waiting": "{server} radi i još nije odgovorio o ovom tekstu.",
+  "lsp.busy": "Još radi: {what}.",
+  "lsp.nothing": "{server} nije ništa prijavio o ovom tekstu.",
+  "lsp.nothingYet": "{server} dosad nije ništa prijavio o ovom tekstu.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {# pogreška} few {# pogreške} other {# pogrešaka}}, {warnings, plural, one {# upozorenje} few {# upozorenja} other {# upozorenja}}, {notes, plural, one {# napomena} few {# napomene} other {# napomena}} u ovom tekstu.",
+  "lsp.unnumbered": "Ne kaže na koju se izmjenu odnose njegova izvješća, pa se mogu odnositi i na raniju.",
+  "lsp.notRead": "Jezični poslužitelj još nije pročitao ovaj tekst. Pokušajte ponovno za trenutak.",
+  "lsp.moved": "Tekst se promijenio dok je jezični poslužitelj odgovarao.",
+  "lsp.said": "{server} kaže: {words}",
+  "lsp.refused": "{server} zatražio je od Tervina da {what}. Tervin je odbio.",
+  "lsp.severity.error": "Pogreška",
+  "lsp.severity.warning": "Upozorenje",
+  "lsp.severity.information": "Napomena",
+  "lsp.severity.hint": "Savjet",
+  "lsp.list.show": "Prikaži popis",
+  "lsp.list.hide": "Sakrij popis",
+  "lsp.list.more":
+    "{n, plural, one {Još # nije navedena.} few {Još # nisu navedene.} other {Još # nije navedeno.}}",
+  "lsp.describe": "Opiši",
+  "lsp.describe.why": "Što jezični poslužitelj kaže o nazivu na pokazivaču",
+  "lsp.describe.none": "Jezični poslužitelj nema što reći o ovom mjestu.",
+  "lsp.define": "Idi na definiciju",
+  "lsp.define.why": "Otvara mjesto gdje je naziv na pokazivaču definiran ({key} u uređivaču)",
+  "lsp.define.none": "Jezični poslužitelj nije pronašao definiciju za ovo mjesto.",
+  "lsp.define.closed": "Nije otvoreno: {why}",
+  "lsp.format.none": "Tervin nema jezični poslužitelj za ovu vrstu datoteke.",
+  "lsp.format.notRunning": "{server} ne radi za ovaj projekt.",
+  "lsp.format.cannot": "{server} kaže da ne formatira.",
+  "lsp.format.notYet": "Tervin još nije potražio jezični poslužitelj za ovu datoteku.",
+  "lsp.format.outside": "{server} zatražio je izmjenu redaka koje ova datoteka nema.",
+  "lsp.format.large": "Formatirana bi bila veća od onoga što ova ploča sprema.",
+  "lsp.format.slow": "{server} nije odgovorio na vrijeme.",
+  "lsp.look": "Provjeri ponovno",
+  "lsp.turnOn": "Uključi…",
+  "lsp.turnOff": "Isključi",
+  "lsp.turnOff.why": "Zaustavlja ga i zaboravlja vaše da za ovaj projekt",
+  "lsp.again": "Pokreni ponovno",
+  "lsp.consent.what":
+    "Pokrenuti {server} za ovaj projekt? Tervin ga pokreće sada, i svaki put kad ovdje otvorite datoteku koju čita, dok ga ne isključite.",
+  "lsp.consent.program": "Program",
+  "lsp.consent.real": "Što je zapravo",
+  "lsp.consent.args": "Argumenti",
+  "lsp.consent.noArgs": "nema",
+  "lsp.consent.folder": "Mapa",
+  "lsp.consent.can":
+    "Radi s vašim pravima: može izvršavati kod ovog projekta i koristiti mrežu, a Tervin to ne prati i ne zaustavlja. Dobiva tekst datoteka koje ovdje otvorite, uključujući nespremljene izmjene.",
+  "lsp.consent.yes": "Pokreni ga za ovaj projekt",
+  "lsp.consent.no": "Ne sada",
+  "viewer.link.external": "Otvara {url} u vašem pregledniku ili aplikaciji koju ste za to odabrali",
+  "viewer.link.here": "Otvara {path} ovdje",
+  "viewer.link.anchor": "Pomiče na to mjesto u ovom dokumentu",
+  "viewer.link.noOpener": "{url} nije se mogao otvoriti: ova verzija nema otvarač.",
+  "review.count": "{n, plural, one {# skup izmjena} few {# skupa izmjena} other {# skupova izmjena}}",
+  "review.files": "{n, plural, one {# datoteka} few {# datoteke} other {# datoteka}}",
+  "review.filesChanged":
+    "{n, plural, one {# datoteka izmijenjena} few {# datoteke izmijenjene} other {# datoteka izmijenjeno}}",
+  "review.position": "Datoteka {i} od {n}",
+  "review.more":
+    "{n, plural, one {Prikaži još # datoteku} few {Prikaži još # datoteke} other {Prikaži još # datoteka}}",
+  "review.scopeWord.uncommitted": "Nezapisano",
+  "review.refresh": "Osvježi",
+  "review.refresh.busy": "Osvježavam",
+  "review.checkout.project": "Vaša mapa projekta",
+  "review.notice.noChangeInScope": "{path} nema nezapisanih izmjena. Review prikazuje ono što ih ima.",
+  "review.notice.worktreeGone":
+    "Kopija repozitorija tog agenta više nije otvorena. Review prikazuje mapu projekta.",
+  "review.changedBy": "izmijenio {who}",
+  "review.changedBy.none": "nijedan agent nije prijavio da ju je izmijenio",
+  "review.empty.worktree":
+    "Nema nezapisanih izmjena u {branch}. Rad koji je taj agent commitao na granu ovdje se ne prikazuje.",
+  "review.empty.committed":
+    "Nema nezapisanih izmjena u {branch}. Ono što je njegova grana commitala nalazi se gore.",
+  "review.empty.project":
+    "Ni jedna ovdje navedena kopija repozitorija nema ih. Kopija Taska nije na ovom popisu: prikazuje se kad je Task u pregledu i odabran gore. Tervin nikad ne commita u vaše ime.",
+  "review.acceptFile": "Prihvati datoteku",
+  "review.rejectFile": "Odbaci datoteku",
+  "review.acceptHunk": "Prihvati hunk",
+  "review.rejectHunk": "Odbaci hunk",
+  "review.reject.hunk.confirm":
+    "Odbaciti ovaj hunk datoteke {path}? Nije ni u jednom commitu ni u indeksu, pa ga Tervin ne može vratiti.",
+  "review.acceptAll":
+    "{n, plural, one {Prihvati # datoteku} few {Prihvati sve # datoteke} other {Prihvati svih # datoteka}}",
+  "review.rejectAll": "Odbaci sve",
+  "review.reject.file.confirm":
+    "Odbaciti neprihvaćene izmjene datoteke {path}? Nisu ni u jednom commitu ni u indeksu, pa ih Tervin ne može vratiti.",
+  "review.reject.all.confirm":
+    "Odbaciti neprihvaćene izmjene u {n, plural, one {# datoteci} few {# datoteke} other {# datoteka}}? Nisu ni u jednom commitu ni u indeksu, pa ih Tervin ne može vratiti.",
+  "review.reject.do": "Odbaci",
+  "review.reject.cancel": "Odustani",
+  "review.applying": "Primjenjujem",
+  "review.applied":
+    "Primijenjeno: {done} od {n, plural, one {# datoteke} few {# datoteke} other {# datoteka}}.",
+  "review.failed": "{path} nije primijenjen: {reason}",
+  "review.changedSince":
+    "promijenila se nakon što ju je Review pročitao. Pogledajte je ponovno prije prihvaćanja ili odbacivanja.",
+  "review.nothingToAccept":
+    "Ovdje se ništa ne može prihvatiti: svaka je izmjena dodana u indeks ili je u datoteci koju Tervin ne može dodati u indeks.",
+  "review.accepted": "Svaka izmjena ove datoteke dodana je u indeks.",
+  "review.cannot.untracked":
+    "git još ne prati ovu datoteku, pa je Tervin ne može dodati u indeks ni odbaciti. Upotrijebite git add ili je izbrišite u shellu.",
+  "review.cannot.outside":
+    "Tervin nije napravio ovu kopiju repozitorija, pa u njoj ništa ne dodaje u indeks i ne odbacuje. Upotrijebite git u shellu.",
+  "review.cannot.binary":
+    "Tervin ne može dodati u indeks ni odbaciti binarnu datoteku. Upotrijebite git u shellu.",
+  "review.cannot.unmerged": "Ova datoteka ima konflikt spajanja. Riješite ga pod Konflikti, gore.",
+  "review.binary": "{path} je binarna datoteka. Tervin pokazuje da se promijenila, a ne kako.",
+  "review.tests": "Testovi: {passed} prošlo, {failed} nije prošlo",
+  "review.tests.skipped": ", {n} preskočeno",
+  "review.tests.from": "posljednje izvršavanje koje je ovaj agent zabilježio: {command}",
+  "review.tests.show": "Prikaži test koji nije prošao",
+  "review.attribution.noMerge": "Tervin ih ne spaja.",
+  "review.attribution.fileLevel":
+    "Pripisivanje je na razini datoteke: događaji imenuju datoteku koja se promijenila, a ne retke.",
+  "review.attribution.fileLevel.overlap":
+    "Pripisivanje je na razini datoteke: događaji imenuju datoteku koja se promijenila, a ne retke, pa je to ista datoteka, a ne nužno isto područje.",
+  "connections.forwards.idle":
+    "Pokreni otvara jednu ssh vezu koja nosi svako gore deklarirano prosljeđivanje.",
+  "connections.shortcut.palette": "Veze u paleti naredbi",
+  "palette.id.fixed": "Fiksno: to je naziv datoteke i ono što radni prostor sprema.",
+  "palette.id.new": "Naziv datoteke koju izvoz zapisuje i ono što radni prostor sprema.",
+  "settings.acp.addedRunner":
+    "Dodano: {name}. {runner} je pronađen; dodavanje ovog profila nije izvršilo {package}.",
+  "settings.acp.replaces":
+    "Već imate profil kojemu ovaj naziv pripada, {name}. Dodaj ga zamjenjuje, s naredbom, okruženjem i postavkama.",
+  "settings.acp.thePackage": "paket koji imenuje",
+  "settings.acp.unconfirmed": "Tervin nije mogao potvrditi da se naredba izvršava.",
+  "settings.binding.noChord": "Najprije snimite kombinaciju ili slijed: vezanje nema na što reagirati.",
+  "settings.binding.pressChord": "Pritisnite kombinaciju. Escape odustaje.",
 };
 
 export const READ: LanguageFile["READ"] = {};
