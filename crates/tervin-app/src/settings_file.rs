@@ -129,7 +129,9 @@ const APPEARANCE: &[(&str, Kind)] = &[
     // `ui/src/lib/language.ts` has a file for each past the first two.
     (
         "language",
-        Kind::OneOf(&["system", "en", "af", "de", "es", "fr", "nl", "zh-Hans"]),
+        Kind::OneOf(&[
+            "system", "en", "af", "de", "es", "fr", "hu", "nl", "zh-Hans",
+        ]),
     ),
     ("tabCycle", Kind::OneOf(&["recent", "position"])),
     ("sideTabFolder", Kind::Bool),

@@ -150,7 +150,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.changes.name.sideTabChanges": "Módosított sorok az oldalsó lapokon",
   "settings.changes.name.sideTabAgent": "Agent az oldalsó lapokon",
   "tabMenu.pin": "Lap rögzítése",
-  "tabMenu.unpin": "Rögzítés feloldása",
+  "tabMenu.unpin": "Lap rögzítésének feloldása",
   "tabMenu.pinSeveral": "{n} lap rögzítése",
   "tabMenu.unpinSeveral": "{n} lap rögzítésének feloldása",
   "tabMenu.mute": "Lap némítása",
@@ -323,9 +323,9 @@ export const LINES: LanguageFile["LINES"] = {
   "judge.unread":
     "A(z) {letter} sáv branch-ét nem lehetett beolvasni, ezért nem tudni, hogy azóta változott-e.",
   "criterion.passed":
-    "{text}: a(z) {test} teszt itt sikeresnek látszott, ebben: {command}, ekkor: {time}. A későbbi módosításokat nem veti össze vele.",
+    "{text}: a(z) {test} teszt sikerét itt megfigyelte, ebben: {command}, ekkor: {time}. A későbbi módosításokat nem veti össze vele.",
   "criterion.failed":
-    "{text}: a(z) {test} teszt itt sikertelennek látszott, ebben: {command}, ekkor: {time}. A későbbi módosításokat nem veti össze vele.",
+    "{text}: a(z) {test} teszt sikertelenségét itt megfigyelte, ebben: {command}, ekkor: {time}. A későbbi módosításokat nem veti össze vele.",
   "criterion.notSeen":
     "{text}: a legújabb itteni tesztkimenetben nem látszott eredmény ehhez a teszthez: {test}",
   "criterion.noTest": "{text}: nem nevez meg tesztet, ezért semmit nem keresett",
@@ -441,7 +441,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.before":
     "Ebből a Taskból már kértek futást az SCF-től: {id}. Az újraindítás az új futást teszi ide a helyébe, a régit az SCF-ben nem állítja le és nem módosítja.",
   "scf.start.beforeUnseen":
-    "Az SCF már kapott indítást ebből a Taskból, és a válasza nem érkezett meg. Nézz körül az SCF-ben, mielőtt újat küldesz.",
+    "Az SCF már kapott indítást ebből a Taskból, és a válaszát a Tervin nem látta. Nézz körül az SCF-ben, mielőtt újat küldesz.",
   "scf.start.server": "SCF-szerver",
   "scf.start.repo": "Repository",
   "scf.start.objective": "Célkitűzés",
@@ -455,7 +455,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.press": "Küldés és indítás az SCF-ben",
   "scf.start.close": "Bezárás",
   "scf.card": "SCF-futás {id} itt: {server}, kérve: {at}. Az SCF-é, nem ennek a Tasknak az állapota.",
-  "scf.card.unseen": "Az SCF indítást kapott ekkor: {at}, és a válasza nem érkezett meg.",
+  "scf.card.unseen": "Az SCF indítást kapott ekkor: {at}, és a válaszát a Tervin nem látta.",
   "scf.steer": "Ez a futás az SCF-é. Az SCF-ben irányítsd.",
   "scf.runner.label": "Futtatás ezen a Macen",
   "scf.runner.what":
@@ -627,7 +627,7 @@ export const LINES: LanguageFile["LINES"] = {
   "clipboardRead.ask":
     "Egy program itt: {at}, ezen: {where}, a vágólap olvasását kéri: {bytes, plural, one {# bájt} other {# bájt}} szöveget. Ha átadod, a program az egészet megkapja.",
   "clipboardRead.offer":
-    "Egy program itt: {at} a vágólap olvasását kérte, és megtagadtuk: ezen fut: {where}, amely nem kérheti. Ha engeded, hogy kérje, akkor is minden alkalommal te válaszolsz.",
+    "Egy program itt: {at} a vágólap olvasását kérte, és meg lett tagadva: ezen fut: {where}, amely nem kérheti. Ha engeded, hogy kérje, akkor is minden alkalommal te válaszolsz.",
   "clipboardRead.refuse": "Megtagadás",
   "clipboardRead.handOver": "Átadás",
   "clipboardRead.keepRefusing": "Maradjon a megtagadás",
@@ -1095,7 +1095,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Maga a Thread üzenetmezője kezeli; az itteni átkötés nem mozdítja el. A ⌘I és a ⌃I egyaránt átváltja az útvonalat, és az üzenetmező Agent | Terminál vezérlője ugyanez a kapcsoló kattintásra.",
   "keymap.sendText.empty": "Nincs mit küldeni. Írd be a szöveget, az escape-ekkel együtt.",
   "keymap.sendText.controlChar":
-    "A szöveg szó szerinti vezérlőkaraktert tartalmaz, amelyet a kötés felirata nem tud megmutatni. Írd inkább így: \\r, \n, \\t vagy \\xHH.",
+    "A szöveg szó szerinti vezérlőkaraktert tartalmaz, amelyet a kötés felirata nem tud megmutatni. Írd inkább így: \\r, \\n, \\t vagy \\xHH.",
   "keymap.tabGoto.hint": "A lap helye a lapsávon, 1-től számozva.",
   "keymap.tabGoto.refusal": "Az argumentum egy lap helye: egész szám, 1-től számozva.",
   "keymap.hotkey.modifierOnly":
@@ -1115,7 +1115,7 @@ export const LINES: LanguageFile["LINES"] = {
   "disclosure.note.expert":
     "Nincs magyarázó szöveg, és nincs olyan megerősítés, amely nem biztonsági. A biztonsági megerősítések megmaradnak: a Tervinben egyik szint sem vesz el ilyet.",
   "disclosure.readsToday":
-    "Egy felület olvassa a szintet: Guided módban egy Block egy mondatot visz a parancs alatt, ahol a Tervin osztályozójának van ilyen, és semmit, ahol nincs. Más még nem változik. Az Expert nem vesz el szöveget, és egyik szint sem vesz el biztonsági megerősítést.",
+    "Egy felület olvassa a szintet: Vezetett szinten egy Block egy mondatot visz a parancs alatt, ahol a Tervin osztályozójának van ilyen, és semmit, ahol nincs. Más még nem változik. A Haladó nem vesz el szöveget, és egyik szint sem vesz el biztonsági megerősítést.",
   "ledger.unread":
     "A Ledgert nem lehetett beolvasni: ez az ablak nem tudott kérdezni, ami semmit nem mond arról, mi futott. {detail}",
   "ledger.reading": "A Ledger beolvasása…",
@@ -1739,7 +1739,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.briefing.edited.why":
     "Az eligazítás az elkészítése óta megváltozott. Amit ez a sáv mond, arra a feljegyzésre vonatkozik, amelyből készült, és az nem változott.",
   "thread.briefing.summary":
-    "{summary} Az adott Thread saját feljegyzéséből másolva, nem összefoglalva. Még semmi nem lett megosztva.",
+    "Tartalma: {summary}; az adott Thread saját feljegyzéséből másolva, nem összefoglalva. Még semmi nem lett megosztva.",
   "thread.briefing.tests":
     "Tesztfutások: {observed} a Tervin megfigyelése szerint, {reported} az agent jelentése szerint.",
   "thread.briefing.testsForeign":
@@ -1831,8 +1831,8 @@ export const LINES: LanguageFile["LINES"] = {
   "picture.alt": "A kép, {size}",
   "picture.kind": "A Tervin PNG-t vagy JPEG-et csatol, és ez a kép egyik sem.",
   "picture.large": "A kép nagyobb {most} MB-nál.",
-  "picture.refused": "Ennek az agentnek nem küldünk képet: {reason}",
-  "picture.unknown": "A Tervin nem tudja, hogy ez az agent fogad képeket, ezért nem küld neki.",
+  "picture.refused": "Ennek az agentnek nem megy kép: {reason}",
+  "picture.unknown": "A Tervin nem tudja, hogy ez az agent fogad-e képeket, ezért nem küld neki.",
   "picture.pathInstead": "Helyette az útvonal lett beírva.",
   "picture.terminal": "A Terminál útvonal szöveget ír egy prompthoz. Kép csatolásához válaszd az Agentet.",
   "picture.noPane": "Ezen a panelen nem fut shell, így semmi nem lett beírva.",
@@ -2202,7 +2202,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keys.line": "Ahol egy billentyűleütésre semmi nem felel, a sor megmondja, miért.",
   "keys.notBound": "Nincs kötve",
   "keys.unbound":
-    "A Beállítások Billentyűzet részében fel lett oldva. Állítsd vissza ott a sort az alapértékért.",
+    "A Beállítások Billentyűzet részében nincs hozzárendelve. Az alapértékhez állítsd vissza ott a sort.",
   "keys.unreadable":
     "Olyan billentyűkkel van tárolva, amelyeket ez a build nem tud olvasni. A Beállítások Billentyűzet része felsorolja.",
   "keys.footer":
@@ -2385,7 +2385,7 @@ export const LINES: LanguageFile["LINES"] = {
   "explorer.footer.click":
     "Egy kattintás panelben nyitja meg a fájlt: a markdown formázva, a kép vagy PDF megjelenítve, minden más a saját szövegeként, szerkeszthetően, ha a Tervin írni tudja.",
   "explorer.footer.menu":
-    "Kattints jobb gombbal egy sorra, vagy nyomd meg a Shift-F10-et a megnyitáshoz, másoláshoz, beszúráshoz, felfedéshez, létrehozáshoz, átnevezéshez vagy törléshez. A Beszúrás Return nélkül írja az útvonalat a prompthoz.",
+    "Kattints jobb gombbal egy sorra, vagy nyomd meg a Shift-F10-et a megnyitáshoz, másoláshoz, beszúráshoz, felfedéshez, létrehozáshoz, átnevezéshez vagy a Kukába helyezéshez. A Beszúrás Return nélkül írja az útvonalat a prompthoz.",
   "viewer.document": "Dokumentum",
   "viewer.file": "Fájl",
   "viewer.picture": "Kép",
@@ -3766,7 +3766,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Megnevezi az első sort, amely nem egyezik az előtte lévővel, vagy az utolsó sort, amely nem a rögzített vég. A manipuláció észrevehető, de nem aláírt: ami írni tudja ezt az adatbázist, minden sorát újra is pecsételheti.",
   "settings.seal.unread": "A bejárás nem fejeződött be: {reason}. A pecsétről semmi nem változott.",
   "settings.export.hint":
-    "Nincs mód a Ledger egészének exportálására; egy nyomvonal a Runokban másolható Markdownként vagy aláíratlan in-toto állításként. A pecsét a manipulációt észrevehetővé teszi, és az „igazolás” az az egy szó, amellyel nem írható le.",
+    "Nincs mód a Ledger egészének exportálására; egy nyomvonal a Runokban másolható Markdownként vagy aláíratlan in-toto állításként. A pecsét a manipulációt észrevehetővé teszi, és a „bizonyíték” az az egy szó, amellyel nem írható le.",
   "settings.export.control": "Export",
   "settings.aboutKeyboard.hint":
     "Az érvényes billentyűkombinációk; a Billentyűzet rész tartalmazza az összes műveletet, és ott lehet módosítani őket.",
@@ -3777,9 +3777,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.phone": "Telefon",
   "settings.phone.line":
     "Utasíts el egy várakozó agentet a saját telefonodról, amely soha nem engedélyezhet.",
-  "settings.phone.switch": "A telefonom elutasíthat kéréseket",
+  "settings.phone.switch": "A telefonom megtagadhat kéréseket",
   "settings.phone.hint":
-    "A telefonodon lévő oldal felsorolja a várakozó agenteket, és el tudja utasítani őket. Megmondja, milyen fajta a művelet és mennyire kockázatos, de a parancsot, a címet és a projektet soha. Az engedélyezés ezen a Macen marad.",
+    "A telefonodon lévő oldal felsorolja a várakozó agenteket, és meg tudja tagadni a kéréseiket. Megmondja, milyen fajta a művelet és mennyire kockázatos, de a parancsot, a címet és a projektet soha. Az engedélyezés ezen a Macen marad.",
   "settings.phone.needs":
     "Akkor működik, amíg a Tervin nyitva van és ez a Mac ébren, a saját Tailscale-eden keresztül. Bekapcsolt Tailscale https mellett ennek a Macnek a neve nyilvános a tanúsítványnaplókban.",
   "settings.phone.open": "Csak ezen a Macen nyitva, a(z) {port}. porton.",
@@ -4895,13 +4895,13 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.knowledge.written": "Kiírva: {path}.",
   "diagnostics.knowledge.proposed": "Javasolt",
   "diagnostics.knowledge.approved": "Jóváhagyott",
-  "diagnostics.knowledge.refused": "{n, plural, one {# elutasított} other {# elutasított}}",
-  "diagnostics.knowledge.reason": "Elutasítva: {reason}",
+  "diagnostics.knowledge.refused": "{n, plural, one {# megtagadott} other {# megtagadott}}",
+  "diagnostics.knowledge.reason": "Megtagadva: {reason}",
   "diagnostics.knowledge.byYou": "Te írtad",
   "diagnostics.knowledge.byProgram":
     "Egy program javasolta, amely {name} néven nevezi magát; ezt a nevet a Tervin nem tudja ellenőrizni",
   "diagnostics.knowledge.approve": "Jóváhagyás",
-  "diagnostics.knowledge.refuse": "Elutasítás",
+  "diagnostics.knowledge.refuse": "Megtagadás",
   "diagnostics.knowledge.takeBack": "Visszavétel",
   "diagnostics.knowledge.why": "Miért",
   "diagnostics.knowledge.keep": "Mégse",
@@ -6113,7 +6113,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A(z) {runtimeId} fut ebben a panelben. Ez megnyitja a Tervin feljegyzését róla: „{title}”.",
   "terminalPane.noBranch": "nincs branch",
   "terminalPane.readingInputItDoesNot":
-    "Olyan bevitelt olvas, amelyet nem ír vissza: a képernyő nincs mentve, a szórás visszatartva, a beillesztés nem marad meg",
+    "Olyan bevitelt olvas, amelyet nem ír vissza: a képernyő nincs mentve, a szétküldés visszatartva, a beillesztés nem marad meg",
   "terminalPane.searchScrollback": "Keresés a visszagörgethető kimenetben",
   "terminalPane.noMatchFor": "Nincs találat erre: „{missed}”",
   "terminalPane.hjklMoveWBWords":
@@ -7108,7 +7108,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.decreaseFontSize": "Betűméret csökkentése",
   "keymap.resetFontSize": "Betűméret visszaállítása",
   "keymap.completeThisCommand": "A parancs kiegészítése",
-  "keymap.broadcastInputToThisTab": "Bevitel szórása erre a lapra",
+  "keymap.broadcastInputToThisTab": "Bevitel szétküldése erre a lapra",
   "keymap.viModeScrollback": "Vi módú visszagörgetés",
   "keymap.hintLinksPathsAndHashes": "Linkek, útvonalak és hashek jelölése",
   "keymap.takeSuggestedWord": "Javasolt szó átvétele",
@@ -7127,12 +7127,12 @@ export const LINES: LanguageFile["LINES"] = {
     "A \\u{hex} egy helyettesítő pár fele, amelyet egyetlen UTF-8 bájtsorozat sem hordozhat egyedül. Írd magát a karaktert.",
   "keymap.theTextEndsInA": "A szöveg egy magányos visszaperjellel végződik. Szó szerinti jelhez írj \\\\-t.",
   "keymap.isNotAnEscapeThis":
-    "A \\{next} nem olyan escape, amelyet ez a mező olvas. A teljes lista: \\\\, \\r, \n, \\t, \\xHH és \\uXXXX.",
+    "A \\{next} nem olyan escape, amelyet ez a mező olvas. A teljes lista: \\\\, \\r, \\n, \\t, \\xHH és \\uXXXX.",
   "keymap.goToATabBy": "Ugrás egy lapra a helye szerint",
   "keymap.goToTab": "Ugrás a(z) {arg}. lapra",
   "keymap.sendTextToThePane": "Szöveg küldése a panelbe",
   "keymap.theTextAsItWill":
-    "A szöveg úgy, ahogy el lesz küldve, minden bájt látható: szó szerinti karakterek, valamint \\\\, \\r, \n, \\t, \\xHH (00-7F) és \\uXXXX. Semmi nem fűződik hozzá, tehát a Returnt nyomni szánt billentyű \\r-re végződik.",
+    "A szöveg úgy, ahogy el lesz küldve, minden bájt látható: szó szerinti karakterek, valamint \\\\, \\r, \\n, \\t, \\xHH (00-7F) és \\uXXXX. Semmi nem fűződik hozzá, tehát a Returnt nyomni szánt billentyű \\r-re végződik.",
   "keymap.then": "majd {label}",
   "keymap.movesToTheStartOf": "a sor elejére ugrik",
   "keymap.interruptsTheRunningCommand": "megszakítja a futó parancsot",
@@ -7358,18 +7358,18 @@ export const LINES: LanguageFile["LINES"] = {
   "store.debugBench": "Hibakereső pad",
   "store.diagnosticsInspectorOpen": "Diagnosztika, ellenőrző nyitva",
   "store.panesInTabs": "panel {tabs} lapon",
-  "store.broadcast": "Szórás · {total} {panes}",
+  "store.broadcast": "Szétküldés · {total} {panes}",
   "store.oneShellHasExited": "egy shell kilépett",
   "store.shellsHaveExited": "{exited} shell kilépett",
   "store.oneHasNoSessionYet": "egynek még nincs munkamenete",
   "store.haveNoSessionYet": "{starting} panelnek még nincs munkamenete",
   "store.oneHasLostItsSupervisor": "egy elvesztette a felügyelőjét",
   "store.haveLostTheirSupervisor": "{lost} elvesztette a felügyelőjét",
-  "store.broadcastOf": "Szórás · {reachable}/{total} {panes}; {why}",
+  "store.broadcastOf": "Szétküldés · {reachable}/{total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
-    "A szórás be van kapcsolva: amit egy általa lefedett panelben gépelsz, az egyszerre minden lefedett panelbe megy. Semmi nem áll kapuként előtte, és az egyszer megerősített beillesztés mindegyikbe elküldődik. Az új panelek nem csatlakoznak; kapcsold ki és be, hogy bekerüljenek.",
+    "A szétküldés be van kapcsolva: amit egy általa lefedett panelben gépelsz, az egyszerre minden lefedett panelbe megy. Semmi nem áll kapuként előtte, és az egyszer megerősített beillesztés mindegyikbe elküldődik. Az új panelek nem csatlakoznak; kapcsold ki és be, hogy bekerüljenek.",
   "store.broadcastIsHoldingAPane":
-    "A szórás visszatart: az egyik lefedett panel olyan bevitelt olvas, amelyet nem ír vissza (jelszókérés), ezért semmi, amit gépelsz, nem jut el a többihez. Folytatódik, amikor a kérdést megválaszolták.",
+    "A szétküldés visszatart: az egyik lefedett panel olyan bevitelt olvas, amelyet nem ír vissza (jelszókérés), ezért semmi, amit gépelsz, nem jut el a többihez. Folytatódik, amikor a kérdést megválaszolták.",
   "store.aShell": "egy shell",
   "store.n1PaneRunningAnAgent": "1 agentet futtató panel kimaradt: {agents}.",
   "store.panesRunningAnAgentWere": "{n} agentet futtató panel kimaradt: {agents}.",
@@ -7384,9 +7384,9 @@ export const LINES: LanguageFile["LINES"] = {
     "A(z) {title} worktree-je, {worktree}, már nincs a lemezen, ezért ott nem nyílt terminál. {reason}",
   "store.nothingToDetachThisPane": "Nincs mit leválasztani: ez a panel az egyetlen a lapján.",
   "store.broadcastNeedsASecondPane":
-    "A szóráshoz egy második panel kell ezen a lapon: azokat a paneleket fedi le, amelyek a bekapcsolásakor nyitva vannak, a később nyitottak nem csatlakoznak.",
+    "A szétküldéshoz egy második panel kell ezen a lapon: azokat a paneleket fedi le, amelyek a bekapcsolásakor nyitva vannak, a később nyitottak nem csatlakoznak.",
   "store.broadcastWasNotSwitchedOn":
-    "A szórás nem lett bekapcsolva: legalább két olyan panel kell, amelyet nem hagy ki, és ezen a lapon {n} van. {leftOut}",
+    "A szétküldés nem lett bekapcsolva: legalább két olyan panel kell, amelyet nem hagy ki, és ezen a lapon {n} van. {leftOut}",
   "store.whatYouTypeInThis": "Amit ebbe a panelbe gépelsz, csak ide jut el.",
   "store.focusOneAndChooseIn":
     "Fókuszálj egyre, és válaszd a „{add}” lehetőséget a palettában a hozzáadásához.",
@@ -8692,7 +8692,7 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.thisMacReportsItCannot": "ez a Mac azt jelzi, hogy nem tud ujjlenyomatot kérni",
   "macos.notifyMe": "Értesíts",
   "macos.thisIsOnAndThis":
-    "Ez be van kapcsolva, és ez a Mac nem tud kérdezni, ezért minden High és Critical jóváhagyás visszautasítva, nem megerősítve. Semmi nem futott, és egy kérés sem veszett el. Kapcsold ki, hogy újra a jóváhagyási lapon válaszolj rájuk.",
+    "Ez be van kapcsolva, és ez a Mac nem tud kérdezni, ezért minden High és Critical jóváhagyás megtagadva, nem megerősítve. Semmi nem futott, és egy kérés sem veszett el. Kapcsold ki, hogy újra a jóváhagyási lapon válaszolj rájuk.",
   "quickterminal.windowOfTheWidth": "Gyorsterminál ablak · a képernyő szélességének {round}%-a",
   "quickterminal.windowOfTheHeight": "Gyorsterminál ablak · a képernyő magasságának {round}%-a",
   "quickterminal.inForceAtTheNext":
@@ -8806,7 +8806,7 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.onARequestAddsOne": "jelölőt egy kérésen, ide felvesz egyet.",
   "rules.writesWithoutAsking": "kérdés nélkül ír",
   "rules.forget": "Elfelejtés",
-  "rules.noOtherHostMayAsk": "Más gazdagép nem kérdezhet. Egy visszautasított kérés felajánlja a",
+  "rules.noOtherHostMayAsk": "Más gazdagép nem kérdezhet. Egy megtagadott kérés felajánlja a",
   "rules.letThatHostAsk": "Ez a gazdagép kérdezhessen",
   "rules.whichAddsOneHere": "lehetőséget, amely ide felvesz egyet.",
   "rules.tervinCouldNotReadIts":

@@ -27,6 +27,7 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | --- | --- | --- |
 | allow, allowed | engedélyez, engedélyezve | |
 | approve, approval | jóváhagy, jóváhagyás | only where Tervin's gate waited for the answer |
+| broadcast | szétküldés | typing into several panes at once |
 | arrangement | összeállítás | the tabs and panes saved under a name |
 | audit log | auditnapló | |
 | change set | módosításkészlet | |
