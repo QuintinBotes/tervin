@@ -459,6 +459,55 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "SCF-task-id",
   "scf.start.press": "Stuur en begin in SCF",
   "scf.start.close": "Maak toe",
+  "move.row": "Skuif na 'n ander masjien…",
+  "move.off.agent":
+    "Slegs 'n Claude Code-agent kan geskuif word, want Tervin ken geen ander agent se gesprek nie",
+  "move.off.working": "Sy agent werk. Skuif dit sodra dit tot rus gekom het",
+  "move.off.waiting": "Sy agent wag vir jou antwoord. Antwoord dit voordat jy dit skuif",
+  "move.title": "Skuif die agent van {key} na 'n ander masjien",
+  "move.what":
+    "Dit word hier gestop en gaan daar voort, met sy gesprek en sy werk wat nie gecommit is nie. Alles gaan, of niks gaan nie.",
+  "move.noHosts": "Jou ssh-instellings noem geen masjien nie.",
+  "move.machine": "Masjien",
+  "move.machine.pick": "Kies 'n masjien",
+  "move.machines": "Hosts in jou ssh-konfigurasie",
+  "move.repo": "Die projek se gids op {host}",
+  "move.asks": "Kontroleer vra {host} wat dit het. Dit word van hierdie gids vertel en van niks anders nie.",
+  "move.asking": "Vra tans {host} wat dit het…",
+  "move.check": "Kontroleer",
+  "move.notStopped":
+    "Daar kan Tervin nie sy opdragte stop of jou daaroor vra nie. Die agent se eie vrae sal in sy paneel wag.",
+  "move.host": "Die masjien en sy sleutel",
+  "move.goes": "Wat gaan, en waarheen",
+  "move.goes.commits": "{n, plural, one {# commit} other {# commits}} wat {host} nie het nie.",
+  "move.changed": "{n, plural, one {Een veranderde lêer} other {# veranderde lêers}}, gestuur",
+  "move.new": "{n, plural, one {Een nuwe lêer} other {# nuwe lêers}}, gestuur",
+  "move.removed": "{n, plural, one {Een verwyderde lêer} other {# verwyderde lêers}}, ook daar verwyder",
+  "move.talk": "Die gesprek",
+  "move.talk.size": "{size} altesaam, met {n, plural, one {# lêer} other {# lêers}} daarby.",
+  "move.talk.secret": "Dit bevat alles wat die agent hier gelees of gedruk het, ook enige geheim.",
+  "move.ignored": "{n, plural, one {Een geïgnoreerde lêer} other {# geïgnoreerde lêers}}, nie gestuur nie",
+  "move.stays": "Wat nog hier bly",
+  "move.checks": "Op {host} gevind",
+  "move.misses": "Wat dit nie daar sal hê nie",
+  "move.command": "Die opdrag daar",
+  "move.message": "Die eerste boodskap wat dit daar kry",
+  "move.left":
+    "Op {host} agtergelaat deur 'n skuif wat nie klaargemaak het nie. Die skuif skrap dit eers, waar niks daarin sedertdien verander is nie",
+  "move.byHand":
+    "Die kopie hier bly, word as Moved gemerk, en Tervin begin dit nie weer nie. Om claude --resume met die hand te laat loop, word nie verhoed nie: dan sal dit op albei plekke loop.",
+  "move.press": "Skuif na {host}",
+  "move.cancel": "Kanselleer",
+  "move.close": "Maak toe",
+  "move.step.looking": "Kyk weer een keer na albei kante…",
+  "move.step.stopping": "Stop tans hier…",
+  "move.step.packing": "Pak tans…",
+  "move.step.sending": "Stuur tans…",
+  "move.step.checking": "Kontroleer tans daar…",
+  "move.step.starting": "Begin tans daar…",
+  "move.giveUp": "Gaan in elk geval hier voort",
+  "move.giveUp.why":
+    "Verbind weer vra die masjien en besleg dit. Om hier voort te gaan, vra niemand nie. As dit daar loop, sal dit dan twee keer loop.",
   "scf.card": "SCF-run {id} op {server}, gevra {at}. Dit is SCF s'n, nie hierdie Task se toestand nie.",
   "scf.card.unseen": "'n Begin is {at} aan SCF gestuur, en sy antwoord is nie gesien nie.",
   "scf.steer": "Hierdie run is SCF s'n. Lei dit in SCF.",
@@ -706,6 +755,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Reg so",
   "menu.keyboard.title": "Maak die sleutelbordverwysing oop: elke binding, soos dit nou gebind is.",
   "menu.log": "Ontfoutlog",
+  "menu.log.title":
+    "Maak Diagnostiek oop: die reëls wat hierdie venster in geheue gehou het. Die gebeurtenisse self is op skyf.",
   "menu.docs": "Dokumentasie",
   "menu.releases": "Vrystellingsnotas",
   "menu.issues": "Rapporteer 'n probleem",
@@ -1999,6 +2050,45 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "afgesny: die blad is langer as wat Tervin aanheg",
   "webpage.text": "Die teks van die blad",
   "webpage.close": "Maak toe",
+  "keptSignIns.palette": "Maak 'n webblad oop en bly aangemeld",
+  "keptSignIns.palette.ask":
+    "Tik 'n werf se https-adres in. Return maak dit oop in die venster wat jou aanmeldings hou: Tervin laat geen agent toe om dit oop te maak, te lees of te bestuur nie.",
+  "keptSignIns.label": "Jou aanmeldings hou?",
+  "keptSignIns.problem": "Die venster wat aanmeldings hou, het nie oopgemaak nie",
+  "keptSignIns.what":
+    "Wat gehou word: koekies wat 'n einddatum het, en wat werwe in die bladsy stoor. 'n Werf wat sy aanmelding op 'n ander manier hou, vra jou elke keer weer.",
+  "keptSignIns.where":
+    "Waar: een geënkripteerde lêer op hierdie Mac, waarvan die sleutel in jou Keychain is. Niks word van Safari of 'n ander blaaier af geneem nie.",
+  "keptSignIns.agents":
+    "Agents kan nie hierdie venster gebruik nie, en Tervin sê nie vir hulle dat dit daar is nie.",
+  "keptSignIns.programs":
+    "'n Agent is ook 'n program wat as jy loop. Wat so 'n program van die sleutel weghou, is macOS se eie vraag, wat nie 'n muur is nie: as 'n program vir “Tervin browser profile” vra en jy het nie pas hierdie venster oopgemaak nie, antwoord Deny.",
+  "keptSignIns.not":
+    "Om met Google aan te meld werk nie hier nie, en ook nie passkeys, opspringvensters en aflaaie nie. Ná 30 dae sonder gebruik skrap Tervin wat gehou is.",
+  "keptSignIns.make": "Maak die profiel",
+  "keptSignIns.cancel": "Kanselleer",
+  "keptSignIns.close": "Maak toe",
+  "keptSignIns.forget": "Vergeet alles",
+  "keptSignIns.forget.sure": "Ja, vergeet alles",
+  "keptSignIns.settings": "Die venster wat aanmeldings hou",
+  "keptSignIns.settings.hint":
+    "Maak 'n webblad oop en bly aangemeld, in die opdragpalet, maak dit oop. Koekies en wat werwe stoor, is in een geënkripteerde lêer, waarvan die sleutel in jou Keychain is. Agents kan nie die venster gebruik nie.",
+  "keptSignIns.settings.kept": "Op hierdie Mac gehou",
+  "keptSignIns.settings.none": "Niks word gehou nie.",
+  "keptSignIns.settings.broken":
+    "Die sleutel is in jou Keychain en sy lêer is weg, dus kan niks oopgemaak word nie.",
+  "keptSignIns.settings.last": "Laas gebruik {when}. Word ná 30 dae sonder gebruik geskrap.",
+  "keptSignIns.settings.sites": "Werwe met iets wat gehou word: {sites}",
+  "keptSignIns.settings.notYet": "Die venster is oop. Sy werwe word gelys sodra 'n bladsy daarin gelaai het.",
+  "keptSignIns.settings.noSites": "Die venster is oop. Geen werf het nog iets wat gehou word nie.",
+  "keptSignIns.settings.closed":
+    "Watter werwe daarin is, staan binne die geënkripteerde lêer, dus word dit slegs gelys terwyl die venster oop is.",
+  "keptSignIns.settings.sure":
+    "Dit maak die venster toe en meld jou by elke werf daarin af. Dit kan nie ontdoen word nie.",
+  "keptSignIns.settings.yes": "Vergeet",
+  "keptSignIns.settings.keep": "Hou",
+  "settings.nav.browser": "Blaaier",
+  "settings.section.browser": "Of 'n internetvenster jou aanmeldings hou, en om hulle te vergeet.",
   "agentsmd.ask": "Vra vir 'n eerste AGENTS.md",
   "agentsmd.exists":
     "Hierdie projek het reeds 'n AGENTS.md by sy wortel, dus is niks in die boodskapveld gesit nie.",
@@ -2263,6 +2353,8 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Nog # passing in hierdie lêer} other {Nog # passings in hierdie lêer}}",
   "pane.copy.refused":
     "Die knipbord het die skryf geweier, dus is niks gekopieer nie. Die seleksie is nog daar, en Command-C kopieer dit.",
+  "pane.paste.elsewhere":
+    "Niks is geplak nie: die paneel was op 'n ander plek toe die knipbord klaar gelees is.",
   "pane.paste.refused": "Die knipbord kon nie gelees word nie, dus is niks geplak nie. Command-V plak dit.",
   "pane.copy.joined": "Kopieer met reëls saamgevoeg",
   "pane.copy.joined.done":
@@ -3787,6 +3879,33 @@ export const LINES: LanguageFile["LINES"] = {
     "Volgens besluit ongeteken. Die kontrolesom doen die werk wat 'n handtekening sou doen.",
   "settings.signature.why":
     "'n Developer ID kos $99 per jaar, dus publiseer elke vrystelling 'n kontrolesom en die installasieroetes weier 'n aflaai wat nie ooreenstem nie. SECURITY.md sê wat dit verdedig en wat nie.",
+  "settings.phone": "Foon",
+  "settings.phone.line": "Weier 'n wagtende agent vanaf jou eie foon, wat nooit een kan toelaat nie.",
+  "settings.phone.switch": "Laat my foon versoeke weier",
+  "settings.phone.hint":
+    "'n Bladsy op jou foon lys die agents wat wag en kan hulle weier. Dit sê watter soort aksie en hoe riskant, en nooit die opdrag, die titel of die projek nie. Toelaat bly op hierdie Mac.",
+  "settings.phone.needs":
+    "Dit werk terwyl Tervin oop is en hierdie Mac wakker is, oor jou eie Tailscale. Met Tailscale se https aan is hierdie Mac se naam openbaar in die sertifikaatlogs.",
+  "settings.phone.open": "Slegs op hierdie Mac oop, op poort {port}.",
+  "settings.phone.run":
+    "Laat dit self loop, een keer. Tervin laat dit nie loop nie. Dit neem die plek in van enigiets wat Tailscale nou by daardie adres bedien:",
+  "settings.phone.end": "Om dit te beëindig, laat {line} loop. Om hierdie skakelaar af te sit, doen dit nie.",
+  "settings.phone.address": "Maak dan dit op jou foon oop:",
+  "settings.phone.never":
+    "Geen foon het nog aangemeld nie, dus kan Tervin nie sê of joune hierdie Mac kan bereik nie.",
+  "settings.phone.seen": "Dit het laas {time} aangemeld, dus kon dit toe hierdie Mac bereik.",
+  "settings.phone.pair": "Koppel 'n foon",
+  "settings.phone.code": "Tik hierdie kode binne twee minute op jou foon in. Dit werk een keer.",
+  "settings.phone.yours": "Is dit joune?",
+  "settings.phone.asking": "'n Foon wat homself {name} noem, het die kode geken en 'n passkey gemaak.",
+  "settings.phone.login":
+    "Tailscale se opskrif sê {login}. 'n Ander program op hierdie Mac kan dit ook skryf, dus is dit geen bewys nie.",
+  "settings.phone.yes": "Ja, koppel dit",
+  "settings.phone.no": "Nee",
+  "settings.phone.paired": "{name}, gekoppel {time}. Dit moet ná 30 dae weer gekoppel word.",
+  "settings.phone.forget": "Vergeet hierdie foon",
+  "settings.phone.lost":
+    "As jy dit verloor het, verwyder dit ook uit jou Tailscale-rekening. Tervin kan dit nie doen nie. Totdat jy Vergeet druk, werk sy passkey ook op jou ander toestelle wat dit deel.",
   "settings.newer": "Kyk vir 'n nuwer weergawe",
   "settings.newer.hint":
     "Vra api.github.com vir Tervin se jongste vrystelling, een keer per dag terwyl Tervin oop is en by Kyk nou. Niks oor jou, hierdie Mac of hierdie weergawe word gestuur nie; GitHub sien jou netwerkadres.",
@@ -4151,6 +4270,42 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.guessTyping": "Wys wat jy tik dadelik op 'n stadige skakel",
   "settings.guessTyping.hint":
     "In 'n paneel wie se shell op 'n ander masjien is. Letters is onderstreep totdat dit hulle gewys het. Slegs geteken nadat gesien is dat dit wys wat jy tik, dus nie by 'n wagwoordvraag nie, en nie op 'n vinnige skakel nie.",
+  "settings.commandField": "Redigeer opdragte in 'n teksveld",
+  "settings.commandField.hint":
+    "Vir zsh en bash op hierdie Mac. Jou shell se eie toetse, vi-modus en voorstelle werk nie daarin nie.",
+  "commandField.label": "Opdrag vir",
+  "commandField.placeholder": "Skryf 'n opdrag. Return laat dit loop, Shift-Return voeg 'n reël by.",
+  "commandField.here": "Teksveld vir 'n opdrag",
+  "commandField.gone": "Die teksveld is weg",
+  "commandField.shell": "Redigeer in die shell",
+  "commandField.sending": "Wag vir jou shell",
+  "commandField.history": "Gestuur soos geskryf: {what} herhaal hier nie 'n vroeër opdrag nie.",
+  "commandField.unknown": "Tervin kan nie sê of dit geloop het nie. Kyk hierbo voordat jy dit weer stuur.",
+  "commandField.refused.held":
+    "Daardie teks bevat 'n beheerkarakter ({held}), wat 'n shell as 'n toets lees. Niks is ingesit nie.",
+  "commandField.refused.control":
+    "Dit bevat 'n beheerkarakter, wat 'n shell as 'n toets lees. Niks het geloop nie.",
+  "commandField.refused.lines":
+    "bash laat elke reël as 'n eie opdrag loop, dus word meer as een reël nie daarheen gestuur nie. Niks het geloop nie.",
+  "commandField.refused.lineBreaks":
+    "Hierdie terminaal sou die reëlbreuke nie deurgee soos jy hulle geskryf het nie. Niks het geloop nie.",
+  "commandField.refused.tooLong":
+    "zsh kan op so 'n lang opdrag ineenstort. Verkort dit of sit dit in 'n skrip. Niks het geloop nie.",
+  "commandField.refused.notNow": "Jou shell is nie meer by 'n leë prompt nie. Niks het geloop nie.",
+  "commandField.refused.notEmptied":
+    "Jou shell het nie geantwoord dat sy reël leeg is nie. 'n Soektog of 'n ander modus van sy reël is dalk oop. Niks het geloop nie.",
+  "commandField.refused.changed":
+    "Jou shell het nie presies hierdie reël geneem nie: iets van jou het dit verander, of dit het nie heel aangekom nie. Kyk hierbo voordat jy dit weer stuur.",
+  "commandField.refused.shellLines":
+    "Jou shell se reël neem een reël sonder tabs, want 'n reëlbreuk daar is 'n Return. Niks is geskuif nie.",
+  "commandField.refused.shell": "Jou shell is nie by 'n prompt wat dit kan neem nie. Niks is geskuif nie.",
+  "commandField.never.tmux":
+    "Geen teksveld in hierdie paneel nie: Tervin kan nie sê op watter masjien 'n tmux-paneel is nie.",
+  "commandField.never.elsewhere": "Geen teksveld in hierdie paneel nie: dit is vir 'n shell op hierdie Mac.",
+  "commandField.never.otherShell":
+    "Geen teksveld in hierdie paneel nie: dit het zsh of bash op hierdie Mac nodig, met Tervin se shell-integrasie.",
+  "commandField.never.keyTaken":
+    "Geen teksveld in hierdie paneel nie: 'n ander toetsbinding is in die plek van die een waarmee Tervin 'n reël oorhandig, of reëlredigering is af.",
   "settings.fileAutosave.hint":
     "In die lêerpaneel, 'n sekonde nadat jy ophou tik en slegs terwyl die lêer op die skerm is. 'n Lêer wat op skyf verander het, of wat nie geskryf kan word nie, word nooit vanself gestoor nie.",
   "settings.formatOnSave.hint":
