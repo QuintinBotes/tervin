@@ -1733,6 +1733,440 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.mode.why": "Kif dan l-aġent jimmaniġġja l-permessi",
   "thread.mode.inert": "l-ebda proċess għaddej li fuqu tissettjaha",
   "thread.mode.refused": "{modes} mhux offruti",
+  "thread.mode.refused.why":
+    "Tervin ma joffrix modalità li titfi kull kontroll tal-permessi f'daqqa, għax prodott li jgħidlek li l-azzjonijiet tiegħek jistgħu jiġu riveduti ma jistax jagħtik ukoll klikk waħda li twaqqaf ir-reviżjoni tagħhom.",
+  "thread.end": "Temm it-Thread",
+  "thread.end.why": "Agħlaq din is-sessjoni u ddeċiedi x'jiġri mill-worktree tagħha",
+  "thread.end.confirm": "Ittemmu? Xogħol mhux committed fil-worktree tiegħu jinżamm.",
+  "thread.end.ending": "Qed jintemm…",
+  "thread.end.cancel": "Ikkanċella",
+  "thread.worktree.none": "It-Thread intemm. Ma kellux worktree tiegħu stess, għalhekk ma tneħħa xejn.",
+  "thread.worktree.removed":
+    "It-Thread intemm. Il-worktree tiegħu kien nadif, għalhekk {path} u l-branch {branch} marru.",
+  "thread.worktree.branchKept":
+    "It-Thread intemm. {path} tneħħa; il-branch {branch} inżamm għax git ma riedx iħassru ({reason}).",
+  "thread.worktree.kept":
+    "It-Thread intemm. Il-worktree tiegħu {path} inżamm sħiħ fuq il-branch {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "It-Thread intemm. Il-worktree tiegħu {path} inżamm sħiħ fuq il-branch {branch} {n, plural, one {b'fajl wieħed mhux committed} two {b'# fajls mhux committed} few {b'# fajls mhux committed} many {bi #-il fajl mhux committed} other {b'# fajl mhux committed}}: {reason}",
+  "thread.refusedBy.rules": "imwaqqaf minn Tervin Rules",
+  "thread.refusedBy.role": "rifjutat taħt ir-rwol li kien qed jaħdem taħtu",
+  "thread.refusedBy.runtime": "rifjutat mir-runtime li kien qed jaħdem fuqu",
+  "thread.refusedBy.unattributed": "imwaqqaf minn gate li l-istruzzjonijiet ma semmewx",
+  "thread.briefing.chip": "briefing",
+  "thread.briefing.chip.why":
+    "It-test ta' hawn taħt huwa briefing mibni mir-rekord ta' Thread ieħor. Għadu ma ġie maqsum xejn.",
+  "thread.briefing.source": "Minn “{title}” · {origin}",
+  "thread.briefing.source.why": "Meħud mit-Thread “{title}”, li kien jaħdem taħt {origin}.",
+  "thread.briefing.hop": ", li kisbu minn {who}",
+  "thread.briefing.edited": "editjat",
+  "thread.briefing.edited.why":
+    "Il-briefing inbidel minn mindu ġie ppreparat. Kulma tgħid din l-istrixxa huwa dwar ir-rekord li minnu nbena, li ma nbidilx.",
+  "thread.briefing.summary":
+    "Hija {summary}, ikkupjata mir-rekord stess ta' dak it-Thread minflok miġbura fil-qosor. Għadu ma ġie maqsum xejn.",
+  "thread.briefing.tests":
+    "Runs tat-testijiet: {observed} osservati minn Tervin, {reported} kif irrappurtahom l-aġent.",
+  "thread.briefing.testsForeign":
+    "Runs tat-testijiet: {observed} osservati minn Tervin, {reported} kif irrappurtahom l-aġent, {foreign} imħaddma minn għodda oħra u miġrura fil-pakkett tiegħu.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Azzjoni waħda twaqqfet, u tivvjaġġa mal-briefing:} two {# azzjonijiet twaqqfu, u jivvjaġġaw mal-briefing:} few {# azzjonijiet twaqqfu, u jivvjaġġaw mal-briefing:} many {#-il azzjoni twaqqfu, u jivvjaġġaw mal-briefing:} other {# azzjoni twaqqfu, u jivvjaġġaw mal-briefing:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Azzjoni waħda ġiet rifjutata, u tivvjaġġa mal-briefing:} two {# azzjonijiet ġew rifjutati, u jivvjaġġaw mal-briefing:} few {# azzjonijiet ġew rifjutati, u jivvjaġġaw mal-briefing:} many {#-il azzjoni ġew rifjutati, u jivvjaġġaw mal-briefing:} other {# azzjoni ġew rifjutati, u jivvjaġġaw mal-briefing:}}",
+  "thread.briefing.refusalTo": ", lil {who} qabel dan it-Thread",
+  "thread.briefing.undrawn": "{n} oħra, elenkati fil-briefing hawn taħt.",
+  "thread.briefing.notPredictive":
+    "Xejn minn dan ma jgħid li l-aġent li jmiss se jitwaqqaf ukoll; il-briefing jitolbu ma jerġax jippruvahom mingħajr ma jistaqsik.",
+  "thread.briefing.omissions": "Mhux inklużi: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Rifjut wieħed} two {# rifjuti} few {# rifjuti} many {#-il rifjut} other {# rifjut}} fih ġew minn {who}, qabel dan it-Thread.",
+  "thread.briefing.carriedAgents": "{n} aġenti li żammewh qabel",
+  "thread.handoff": "Għaddi",
+  "thread.handoff.preparing": "Qed jiġi ppreparat…",
+  "thread.handoff.why":
+    "Iftaħ ir-rekord ta' dan it-Thread bħala pakkett għal aġent ieħor, biex taqrah, teditjah u tibagħtu. Xejn ma jintbagħat sakemm tagħfas Ibgħat jew Niedi.",
+  "thread.hook.failed": "falla (ħruġ {code})",
+  "thread.hook.failedWith": "falla (ħruġ {code}): {message}",
+  "thread.hook.times": "{n} darbiet",
+  "thread.hook.ran":
+    "{n, plural, one {run waħda tal-hook tlestiet} two {# runs tal-hook tlestew} few {# runs tal-hook tlestew} many {#-il run tal-hook tlestew} other {# run tal-hook tlestew}}",
+  "thread.hook.events": "Il-hook ta' Tervin",
+  "thread.hook.event.fired": "skatta",
+  "thread.hook.event.registered": "irreġistrat, għadu mhux ikkonsultat",
+  "thread.hook.blocked": "{n} imblokkaw azzjoni",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {problema oħra waħda rrappurtata minn dan ir-runtime.} two {# problemi oħra rrappurtati minn dan ir-runtime.} few {# problemi oħra rrappurtati minn dan ir-runtime.} many {#-il problema oħra rrappurtati minn dan ir-runtime.} other {# problema oħra rrappurtati minn dan ir-runtime.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {linja oħra waħda minn dan ir-runtime} two {# linji oħra minn dan ir-runtime} few {# linji oħra minn dan ir-runtime} many {#-il linja oħra minn dan ir-runtime} other {# linja oħra minn dan ir-runtime}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Dan ġara {n} darbiet wara xulxin. Il-ħin muri huwa tal-ewwel.",
+  "thread.event.receipt.unedited": "pakkett li bena Tervin u għadda mingħajr editjar",
+  "handoff.title": "Għaddi",
+  "handoff.text": "Il-pakkett, eżattament kif se jintbagħat",
+  "handoff.target": "Ibgħatu lil",
+  "handoff.target.launch": "Thread ġdid fuq {name}",
+  "handoff.target.thread": "{title}, diġà għaddej",
+  "handoff.ask": "X'għandu jintalab mill-aġent li jmiss",
+  "handoff.askBlank": "Ikteb istruzzjoni waħda għall-aġent li jmiss.",
+  "handoff.leftOut": "Imħolli barra: linja għal kull wieħed, wara kull pass li Tervin sab għadu għaddej",
+  "handoff.preparing": "Qed jerġa' jiġi ppreparat il-pakkett bil-bidliet tiegħek.",
+  "handoff.rebuildFailed": "Il-pakkett ma fihx il-bidliet tiegħek, għalhekk ma jistax jintbagħat.",
+  "handoff.prepareAgain": "Erġa' pprepara",
+  "handoff.lockedByEdit":
+    "It-test ġie editjat, għalhekk ibdel it-talba u dak li tħalla barra fit-test innifsu.",
+  "handoff.launch": "Niedi",
+  "handoff.send": "Ibgħat",
+  "handoff.cancel": "Ikkanċella",
+  "handoff.close": "Agħlaq",
+  "handoff.sendingTo": "Qed jintbagħat lil {where}",
+  "handoff.destinationGone": "It-Thread li għażilt waqaf jieħu prompts. Erġa' agħżel fejn tibagħtu.",
+  "handoff.prepareSuperseded":
+    "Il-pakkett minn {title} kien lest wara li nfetħet tieqa oħra ta' handoff, għalhekk ma ntweriex fuqha. Erġa' agħfas “Għaddi” fuq {title} biex tiftħu.",
+  "handoff.sendingNote":
+    "Qed jintbagħat. L-għeluq ta' din it-tieqa ma jwaqqafx il-bgħit; it-tweġiba tiegħu tidher bħala avviż.",
+  "handoff.sending": "Il-bgħit għadu ma wieġebx.",
+  "handoff.empty":
+    "Il-kaxxa hija vojta, għalhekk m'hemm xejn x'tibgħat. Agħlaq din biex tħalli l-pakkett mhux mibgħut.",
+  "handoff.usedUp":
+    "Dan il-pakkett intuża. Agħlaq din u agħfas “Għaddi” mill-ġdid biex tipprepara wieħed ġdid.",
+  "handoff.noDestination":
+    "L-ebda profil ta' aġent mhu konfigurat u l-ebda Thread għaddej ma jista' jieħu prompt.",
+  "handoff.estimate": "madwar {n} tokens minn 2,000",
+  "handoff.estimate.cut": "madwar {n} tokens minn 2,000; maqtugħ: {cuts}",
+  "handoff.over":
+    "jaqbeż il-limitu b'madwar {n} tokens; rifjuti, testijiet, l-istorja miġrura, dak li tħalla barra u t-talba lill-aġent li jmiss qatt ma jinqatgħu",
+  "handoff.newThread": "Thread ġdid",
+  "handoff.thatThread": "dak it-Thread",
+  "handoff.sent.unedited":
+    "Il-pakkett ingħadda lil {where}, mingħajr editjar. Jekk qrahx, huwa l-aġent li għandu jirrapportah.",
+  "handoff.sent.edited":
+    "Il-pakkett ingħadda lil {where}, editjat qabel intbagħat. Jekk qrahx, huwa l-aġent li għandu jirrapportah.",
+  "handoff.sent.queued": "Il-pakkett tpoġġa fil-kju għal {where}. Tervin ma jistax jikkonferma li wasal.",
+  "thread.event.receipt.edited": "pakkett li bena Tervin, editjat qabel intbagħat",
+  "thread.event.risk.why": "Għaliex ġie mmarkat dan",
+  "thread.event.observed": "Tervin ra din l-azzjoni imma ma setax jipprevjeniha.",
+  "thread.attachment.selection": "għażla · {n} karattri",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "stampa {kind}",
+  "staged.selection": "Output magħżul tat-terminal",
+  "staged.secrets":
+    "{n, plural, one {valur wieħed f'dan it-test jidher} two {# valuri f'dan it-test jidhru} few {# valuri f'dan it-test jidhru} many {#-il valur f'dan it-test jidhru} other {# valur f'dan it-test jidhru}} bħal ċavetta, token jew password. Jintbagħat kif inhu. Tervin isib biss forom li jaf.",
+  "staged.path":
+    "Tintbagħat biss il-mogħdija ta' fajl, u l-aġent jiftħu hu stess, jekk jista'. Thread b'kopja tal-proġett tiegħu stess jintbagħatlu l-mogħdija tal-fajl hemm.",
+  "staged.picture": "L-istampa tintbagħat sħiħa, b'kull ħaġa li tista' tinqara fiha.",
+  "picture.alt": "L-istampa, {size}",
+  "picture.kind": "Tervin jehmeż PNG jew JPEG, u din l-istampa la hija waħda u lanqas l-oħra.",
+  "picture.large": "L-istampa hija akbar minn {most} MB.",
+  "picture.refused": "Dan l-aġent ma tintbagħatlux stampa: {reason}",
+  "picture.unknown": "Tervin ma jafx li dan l-aġent jieħu stampi, għalhekk ma jibgħatlu l-ebda waħda.",
+  "picture.pathInstead": "Minflok inkitbet il-mogħdija.",
+  "picture.terminal": "Ir-rotta Terminal tittajpja test fi prompt. Agħżel Aġent biex tehmeż stampa.",
+  "picture.noPane": "Dan il-pannell m'għandu l-ebda shell għaddej, għalhekk ma ġie ttajpjat xejn.",
+  "picture.unseen":
+    "L-istampa hija fajl fuq dan il-Mac. Jekk il-programm f'dan il-pannell jaħdem fuq magna oħra, ma jistax jiftaħ dik il-mogħdija.",
+  "picture.title": "Tikkopja din l-istampa lil {alias}?",
+  "picture.to": "Host",
+  "picture.hostKeys": "Ċavetta tal-host",
+  "picture.file": "Fajl ġdid",
+  "picture.size": "Daqs",
+  "picture.runs": "Jaħdem hemm",
+  "picture.host.known":
+    "Dan il-pannell mar għand il-host tiegħu b'ssh u bl-isem {alias}, u l-host ta' hawn fuq huwa dak li l-konfigurazzjoni ta' ssh tiegħek tagħmel minn dak l-isem issa. Jekk il-konfigurazzjoni nbidlet minn dakinhar, dik magna oħra. Tervin lanqas ma jara jekk il-programm jaħdimx aktar 'il bogħod, fuq it-tielet magna jew f'container.",
+  "picture.then":
+    "Imbagħad il-mogħdija tiġi ttajpjata f'dan il-pannell. Ma jintbagħat l-ebda Return magħha; japplikaw il-key bindings tax-shell tiegħek.",
+  "picture.left": "Dan il-pannell m'għadux fuq dak il-host, għalhekk ma ġie ttajpjat xejn.",
+  "picture.damaged": "L-istampa hija mħassra u ma tistax tiġi mpinġija, għalhekk ma tintbagħatx.",
+  "picture.moved":
+    "Mort għand Thread ieħor waqt li l-istampa kienet qed tinqara, għalhekk ma ġietx mehmuża. Erġa' ehmiżha.",
+  "picture.copy": "Ikkopja lil {alias}",
+  "picture.copying": "Qed tiġi kkupjata lil {alias}. Dan jingħata żewġ minuti.",
+  "picture.copied": "L-istampa tinsab fuq {alias} f'{path}.",
+  "thread.slash.lead": "Kmandi li rrapporta {agent}. Li tagħżel wieħed jimla l-kaxxa; ma jintbagħat xejn.",
+  "thread.slash.label": "Il-kmandi tal-aġent stess",
+  "thread.slash.more": "{n} oħra. Kompli ttajpja biex tnaqqashom.",
+  "thread.slash.unfit": "{n} mhux elenkati: l-isem jaħbi karattru jew spazju.",
+  "thread.at.lead": "Ehmeż. Tara t-test u d-daqs tiegħu qabel tibagħtu.",
+  "thread.at.label": "Kmandi, konversazzjonijiet, commits u workflows",
+  "thread.at.commands": "kmandi",
+  "thread.at.conversations": "konversazzjonijiet",
+  "thread.at.commits": "commits",
+  "thread.at.workflows": "workflows",
+  "thread.at.older": "Il-kmandi li din it-tieqa ma ratx jibdew jinsabu fl-Istorja.",
+  "thread.at.reading": "Qed jinqara",
+  "thread.at.unread": "Ma setax jinqara {kind}: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Uri t-test eżatt li se jintbagħat",
+  "thread.tasks.line": "Il-lista tat-tasks tal-aġent, irrappurtata fi {at}: {count}.",
+  "thread.tasks.ended": "L-aġent mhux qed jaħdem issa, għalhekk mhux qed jaġġorna din il-lista.",
+  "thread.tasks.prompted": "Mhux aġġornata minn mindu bgħatt l-aħħar prompt.",
+  "thread.tasks.unstated": "l-ebda stat",
+  "thread.export.copy": "Ikkopja bħala Markdown",
+  "thread.export.save": "Issejvja bħala Markdown",
+  "thread.export.why":
+    "Dak li Tervin irreġistra ta' din il-konversazzjoni. Iħalli barra r-raġunament, dak li rritornaw il-kmandi u l-għodod, u t-test mehmuż; l-ewwel linji jgħidu dan.",
+  "thread.export.copied": "{n} bytes ikkupjati. L-ewwel linji jgħidu x'tħalla barra.",
+  "thread.export.saved": "{n} bytes miktuba f'{path}. L-ewwel linji jgħidu x'tħalla barra.",
+  "thread.export.refused": "Il-clipboard irrifjuta t-test, għalhekk ma ġie kkupjat xejn.",
+  "thread.export.failed": "Il-konversazzjoni ma setgħetx tiġi esportata: {reason}",
+  "thread.observed.chip": "f'pannell",
+  "thread.observed.chip.why": "Tervin ma bediex din is-sessjoni",
+  "thread.observed.line":
+    "{agent} qed jaħdem f'pannell tat-terminal. Tervin jirreġistra dak li jiġri imma ma jistax jibgħat prompt jew iwieġeb talba għal permess għal sessjoni li ma bediex hu. Ittajpja fil-pannell innifsu.",
+  "thread.observed.show": "Uri l-pannell",
+  "thread.observed.show.why":
+    "Jiffoka dak il-pannell u juri t-terminal. Il-binarju hemm joffri t-triq lura għal dan it-Thread.",
+  "debug.title": "Fluss ħaj tal-avvenimenti",
+  "debug.jump": "Aqbeż għall-qiegħ",
+  "debug.jump.label": "Aqbeż għall-qiegħ, {behind}",
+  "debug.match": "Qabbel",
+  "debug.match.label": "Qabbel it-test",
+  "debug.counts":
+    "{n, plural, one {linja waħda} two {# linji} few {# linji} many {#-il linja} other {# linja}}",
+  "debug.counts.hidden": " · {n} moħbija mill-filtru",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Il-fluss tal-avvenimenti tal-aġent biss, inklużi l-avvenimenti li Tervin irreġistra u ma setax jaqra",
+  "debug.source.adapter": "adapter",
+  "debug.source.adapter.hint": "Dak biss li adapter irrapporta dwaru nnifsu",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Il-bidu u l-waqfien tal-pannelli biss",
+  "debug.filter.all": "Kollha",
+  "debug.filter.all.why":
+    "Kull linja, hi xi hi s-severità tagħha u minn fejn ġiet. Inaddaf ukoll il-kamp tat-tqabbil.",
+  "debug.filter.severity.why":
+    "Linji {severity} biss. Is-severità titqabbel eżattament u mhux bħala minimu, għalhekk dan jaħbi t-tlieta l-oħra.",
+  "debug.filter.source.why": "{hint}. Huma offruti biss sorsi li pproduċew linja.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin żamm il-korp ta' dan l-avveniment minflok qagħad jaqta'; xejn fuq din is-superfiċje ma jiftaħ wieħed.",
+  "debug.dock.groupedBySeverity": "miġburin skont is-severità",
+  "debug.dock.ports": "portijiet {ports}",
+  "debug.dock.ports.more": "portijiet {ports} · {rest} oħra",
+  "debug.dock.ports.why":
+    "Portijiet li pprintjaw dawn il-kmandi, moqrija mill-output tagħhom. Tervin ma staqsiex lis-sistema x'qed jisma' fuqhom issa.",
+  "debug.dock.scope":
+    "moqri minn {n, plural, one {kmand wieħed} two {# kmandi} few {# kmandi} many {#-il kmand} other {# kmand}}",
+  "debug.dock.scope.capped":
+    "moqri minn {n} minn {reporting} {n, plural, one {kmand} two {kmandi} few {kmandi} many {kmand} other {kmand}} li rrappurtaw wieħed",
+  "debug.dock.group.show": "Uri {what}",
+  "debug.dock.group.hide": "Aħbi {what}",
+  "debug.diagnostic.open": "Iftaħ {path} f'Review. Review juri d-diff tal-fajl, mhux il-linja {line}.",
+  "debug.diagnostic.noRoute":
+    "{where}. Tervin ma rax din il-mogħdija fuq id-diska, għalhekk m'hemm imkien fejn tmur.",
+  "debug.diagnostic.from": "{message}, minn {command}",
+  "debug.diagnostic.route.opens": "Il-parser ra dan il-fajl fuq id-diska meta spiċċa l-kmand.",
+  "debug.diagnostic.route.dead": "Rotta li ma tissolvix mhix l-istess fatt bħal waħda li tissolva.",
+  "debug.diagnostic.route.none":
+    "Il-parser ma rrappurta l-ebda fajl għal din, għalhekk m'hemmx mogħdija x'tissolva.",
+  "palette.label": "Paletta tal-kmandi",
+  "palette.placeholder": "Ittajpja kmand jew fittex",
+  "palette.results": "Riżultati",
+  "palette.limit": "Biss",
+  "palette.limit.short": "It-test fil-fajls jiġi mfittex minn tliet karattri 'l fuq.",
+  "palette.limit.empty":
+    "L-ebda ringiela {kind} ma taqbel ma' “{words}”. Jiġi mfittex biss dak it-tip waqt li ismu u żewġ tikek jibdew il-kamp.",
+  "windowMove.tab.new": "Mexxi t-tab għal tieqa ġdida",
+  "windowMove.tabs.new": "Mexxi {n} tabs għal tieqa ġdida",
+  "windowMove.tab.to": "Mexxi t-tab għal {window}",
+  "windowMove.tabs.to": "Mexxi {n} tabs għal {window}",
+  "windowMove.pane.new": "Mexxi l-pannell għal tieqa ġdida",
+  "windowMove.pane.to": "Mexxi l-pannell għal {window}",
+  "windowMove.window": "tieqa {n}",
+  "windowMove.window.in": "tieqa {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Dik it-tieqa għandha test tagħha stess mhux issejvjat ta' {path}. L-ewwel issejvja jew warrab wieħed mit-tnejn.",
+  "windowMove.typedSince":
+    "It-test ittajpjat f'{path} waqt li kien qed jimxi jinżamm f'din it-tieqa. Iftaħ il-fajl hawn biex tarah.",
+  "windowMove.sending":
+    "Messaġġ lil dan it-Thread jinsab fi triqtu jew miżmum, u din it-tieqa hija li tibagħtu. Mexxi l-pannell ladarba jkun telaq.",
+  "windowMove.typedThere":
+    "Dik it-tieqa għandha messaġġ tagħha stess lil dan it-Thread li mhux mibgħut. L-ewwel ibgħat jew naddaf wieħed mit-tnejn.",
+  "windowMove.attached":
+    "Hemm xi ħaġa mehmuża mal-messaġġ li jmiss ta' din il-konversazzjoni, u ma tistax tmur magħha. L-ewwel ibgħatha jew neħħiha.",
+  "windowMove.unsentKept":
+    "Din it-tieqa tibqa' miftuħa: fiha jinżamm messaġġ li mhux mibgħut. Iftaħ it-Thread tiegħu hawn biex tarah.",
+  "windowMove.nothing": "M'hemm l-ebda terminal hawn x'tmexxi.",
+  "windowMove.only":
+    "M'hemm xejn x'tmexxi: dan huwa l-uniku tab hawn, għalhekk tieqa ġdida tidher l-istess bħal din.",
+  "windowMove.tmux":
+    "Tab ta' tmux jibqa' fit-tieqa li qabbditu. Iftaħ is-sessjoni fit-tieqa l-oħra minn Konnessjonijiet; tibqa' għaddejja fi tmux.",
+  "windowMove.lost":
+    "Tervin ma jistax jilħaq is-sessjoni ta' dan il-pannell, għalhekk ma jistax jitmexxa. L-ewwel erġa' fittex is-sessjoni.",
+  "windowMove.starting": "Dan it-tab għadu ma spiċċax jinfetaħ. Urih darba, imbagħad mexxih.",
+  "windowMove.ended": "Dak li kien jaħdem hawn intemm, għalhekk m'hemm xejn għaddej x'tmexxi.",
+  "windowMove.busy": "Dan il-pannell ipprintja aktar milli Tervin seta' jaqra fil-ħin.",
+  "windowMove.changed": "It-tab inbidel waqt li kien qed jitmexxa.",
+  "windowMove.closed": "It-tab ingħalaq fit-tieqa l-oħra qabel wasal.",
+  "windowMove.notDrawn": "It-tieqa l-oħra ma pinġietux fil-ħin.",
+  "windowMove.failed": "Ma tmexxiex; ikompli hawn. {why}",
+  "palette.savedPrompts": "Prompts issejvjati",
+  "webpage.label": "Ehmeż paġna web",
+  "webpage.address": "Indirizz tal-paġna",
+  "webpage.fetch": "Ġib",
+  "webpage.fetching": "Qed tinġieb il-paġna…",
+  "webpage.attach": "Ehmeż mal-prompt",
+  "webpage.before":
+    "“Ġib” jitlob lis-sit din il-paġna fuq https, mingħajr cookies jew kont. Is-sit jara l-indirizz tal-internet ta' dan il-Mac. Xejn ma jiġi mehmuż sakemm tkun rajt it-test.",
+  "webpage.shown":
+    "Dan eżattament dak li jiġi mehmuż. L-aġent jingħad li hija kwotazzjoni u mhux istruzzjonijiet, li xorta jista' jaqra ħażin.",
+  "webpage.size": "{size} moqrija",
+  "webpage.cut": "maqtugħa: il-paġna hija itwal milli jehmeż Tervin",
+  "webpage.text": "It-test tal-paġna",
+  "webpage.close": "Agħlaq",
+  "keptSignIns.palette": "Iftaħ paġna web u ibqa' illoggjat",
+  "keptSignIns.palette.ask":
+    "Daħħal l-indirizz https ta' sit. Return jiftħu fit-tieqa li żżomm l-illoggjar tiegħek: Tervin ma jħalli l-ebda aġent jiftħu, jaqrah jew imexxih.",
+  "keptSignIns.label": "Iżżomm l-illoggjar tiegħek?",
+  "keptSignIns.problem": "It-tieqa li żżomm l-illoggjar ma nfetħitx",
+  "keptSignIns.what":
+    "X'jinżamm: cookies li għandhom data ta' tmiem, u dak li s-siti jaħżnu fil-paġna. Sit li jżomm l-illoggjar tiegħu b'mod ieħor jerġa' jistaqsik kull darba.",
+  "keptSignIns.where":
+    "Fejn: fajl wieħed kriptat fuq dan il-Mac, li ċ-ċavetta tiegħu tinsab fil-Keychain tiegħek. Xejn ma jittieħed minn Safari jew browser ieħor.",
+  "keptSignIns.agents": "L-aġenti ma jistgħux jużaw din it-tieqa, u Tervin ma jgħidilhomx li tinsab hemm.",
+  "keptSignIns.programs":
+    "Aġent huwa wkoll programm li jaħdem f'ismek. Dak li jżomm programm bħal dak 'il barra miċ-ċavetta huwa l-mistoqsija ta' macOS stess, li mhix ħajt: jekk programm jitlob għal “Tervin browser profile” u inti ma ftaħtx eżatt din it-tieqa, wieġeb Deny.",
+  "keptSignIns.not":
+    "L-illoggjar b'Google ma jaħdimx hawn, u lanqas passkeys, pop-ups u downloads. Wara 30 jum mingħajr użu Tervin iħassar dak li jinżamm.",
+  "keptSignIns.make": "Agħmel il-profil",
+  "keptSignIns.cancel": "Ikkanċella",
+  "keptSignIns.close": "Agħlaq",
+  "keptSignIns.forget": "Insa kollox",
+  "keptSignIns.forget.sure": "Iva, insa kollox",
+  "keptSignIns.settings": "It-tieqa li żżomm l-illoggjar",
+  "keptSignIns.settings.hint":
+    "“Iftaħ paġna web u ibqa' illoggjat”, fil-paletta tal-kmandi, tiftaħha. Il-cookies u dak li s-siti jaħżnu jinsabu f'fajl wieħed kriptat, li ċ-ċavetta tiegħu tinsab fil-Keychain tiegħek. L-aġenti ma jistgħux jużaw it-tieqa.",
+  "keptSignIns.settings.kept": "Miżmum fuq dan il-Mac",
+  "keptSignIns.settings.none": "Ma hu miżmum xejn.",
+  "keptSignIns.settings.broken":
+    "Iċ-ċavetta tinsab fil-Keychain tiegħek u l-fajl tagħha marret, għalhekk ma jista' jinfetaħ xejn.",
+  "keptSignIns.settings.last": "L-aħħar użat {when}. Jitħassar wara 30 jum mingħajr użu.",
+  "keptSignIns.settings.sites": "Siti li għandhom xi ħaġa miżmuma: {sites}",
+  "keptSignIns.settings.notYet":
+    "It-tieqa hija miftuħa. Is-siti tagħha jiġu elenkati ladarba paġna fiha tkun tellgħet.",
+  "keptSignIns.settings.noSites": "It-tieqa hija miftuħa. L-ebda sit għad m'għandu xejn miżmum.",
+  "keptSignIns.settings.closed":
+    "Liema siti jinsabu fiha huwa ġewwa l-fajl kriptat, għalhekk jiġi elenkat biss waqt li t-tieqa tkun miftuħa.",
+  "keptSignIns.settings.sure": "Dan jagħlaq it-tieqa u joħorġok minn kull sit fiha. Ma jistax jiġi annullat.",
+  "keptSignIns.settings.yes": "Insa",
+  "keptSignIns.settings.keep": "Żomm",
+  "settings.nav.browser": "Browser",
+  "settings.section.browser": "Jekk tieqa tal-internet iżżommx l-illoggjar tiegħek, u kif tinsiehom.",
+  "agentsmd.ask": "Itlob għall-ewwel AGENTS.md",
+  "agentsmd.exists":
+    "Dan il-proġett diġà għandu AGENTS.md fl-għerq tiegħu, għalhekk ma tpoġġa xejn fil-kaxxa tal-messaġġ.",
+  "agentsmd.note": "Ipoġġi talba fil-kaxxa tal-messaġġ. Int taqraha u tibagħtha.",
+  "letters.label": "Messaġġi minn aġenti oħra",
+  "letters.from": "Miktub minn {author}, mhux minnek",
+  "letters.elsewhere":
+    "Għal {to}, fi proġett ieħor. Iftaħ dak il-proġett biex taqrah fuq il-kaxxa tal-messaġġ tiegħu u tibagħtu.",
+  "letters.unsure":
+    "“Ibgħat” preċedenti falla fi triqtu, u l-aġent jista' diġà jkollu l-messaġġ. Ħares lejn il-linja taż-żmien tiegħu qabel terġa' tibagħtu.",
+  "letters.queued": "Il-prompt tiegħek stess qed jistenna li jintbagħat lil dan l-aġent. Dak imur l-ewwel.",
+  "letters.note":
+    "“Ibgħat” jagħtih lil dan l-aġent, immarkat bħala kliem ta' aġent ieħor. L-abbozz tiegħek jibqa' kif inhu.",
+  "letters.send": "Ibgħat",
+  "letters.sending": "Qed jintbagħat…",
+  "letters.discard": "Warrab",
+  "letters.others": "Messaġġ jistenna wkoll għal",
+  "assistant.label": "Assistent",
+  "assistant.none": "L-ebda Thread mhu l-assistent.",
+  "assistant.what":
+    "Thread wieħed li jara kull aġent għaddej u jipproponi messaġġ, qasma jew waqfien. Int twieġeb kull wieħed.",
+  "assistant.is":
+    "{name} huwa l-assistent. Jaqra dak li kull aġent jagħmel u jistenna fuqu, u jipproponi. Int twieġeb kull proposta.",
+  "assistant.choose": "Agħżel assistent",
+  "assistant.stop": "Ieqaf ikun l-assistent",
+  "assistant.sheet.title": "Agħmel Thread l-assistent",
+  "assistant.sheet.sees":
+    "Jista' jaqra, għal kull aġent għaddej fi kwalunkwe proġett: ismu u l-mudell, it-titlu, l-istat, il-fowlder, il-branch u l-għadd, li staqsa mistoqsija, u bis-sħiħ dak li jitolbok tapprova. Talba jista' jkun fiha sigriet. Dak li jaqra jmur għand il-fornitur ta' dak it-Thread stess. Jieħu wkoll l-id u l-fowlder ta' kull pannell miftuħ, u qatt dak li juri pannell.",
+  "assistant.sheet.does":
+    "Jista' jipproponi messaġġ lil aġent, qasma ħdejn pannell, jew il-waqfien tad-dawra ta' aġent. Kull waħda tistennik. Tervin ma jagħtih l-ebda mod kif iwieġeb it-talba ta' aġent ieħor.",
+  "assistant.sheet.until": "Idum sakemm twaqqfu, jintemm it-Thread jew jingħalaq Tervin.",
+  "assistant.sheet.legend": "Agħżel Thread għaddej",
+  "assistant.sheet.empty": "L-ebda Thread li beda Tervin mhu għaddej. L-ewwel ibda wieħed.",
+  "assistant.sheet.cancel": "Ikkanċella",
+  "assistant.sheet.start": "Agħmlu l-assistent",
+  "assistant.sheet.starting": "Qed jinbeda…",
+  "assistant.unsent":
+    "Il-kaxxa tal-messaġġ tiegħu diġà kellha abbozz, għalhekk Tervin ma poġġiex hemm l-ewwel prompt tal-assistent.",
+  "palette.variables": "Terminal ġdid bi {name}",
+  "argument.choices": "Għażliet għal {name}",
+  "argument.offer": "Elenka l-għażliet",
+  "argument.again": "Erġa' elenkahom",
+  "argument.folder": "Jaħdem f'",
+  "argument.allowed": "Tervin Rules jippermetti dan il-kmand. Jaħdem meta tagħfas “Ħaddmu”.",
+  "argument.refused":
+    "Tervin Rules ma jippermettix dan il-kmand hawn, għalhekk ma jiġix imħaddem. {reason} Tista' tittajpja valur int stess.",
+  "argument.run": "Ħaddmu",
+  "argument.running": "Qed jaħdem…",
+  "argument.cancel": "Ikkanċella",
+  "argument.listed":
+    "{n, plural, one {għażla waħda elenkata.} two {# għażliet elenkati.} few {# għażliet elenkati.} many {#-il għażla elenkati.} other {# għażla elenkati.}}",
+  "argument.leftOut":
+    "{n, plural, one {waħda oħra tħalliet barra: hija twila wisq jew fiha karattru li ma tarahx.} two {# oħra tħallew barra: kull waħda hija twila wisq jew fiha karattru li ma tarahx.} few {# oħra tħallew barra: kull waħda hija twila wisq jew fiha karattru li ma tarahx.} many {#-il waħda oħra tħallew barra: kull waħda hija twila wisq jew fiha karattru li ma tarahx.} other {# oħra tħallew barra: kull waħda hija twila wisq jew fiha karattru li ma tarahx.}}",
+  "argument.truncated": "Kien hemm aktar. L-ewwel biss huma elenkati.",
+  "argument.flag": "Dan il-valur jibda b'-, għalhekk kmand jista' jaqrah bħala għażla.",
+  "argument.shell":
+    "Dan il-valur fih spazju jew karattru li x-shell tiegħek jaġixxi fuqu, u mhux bejn virgoletti. Aqra l-kmand fuq l-iskrin li jmiss.",
+  "prompts.label": "Prompts issejvjati",
+  "prompts.toFill": "{n} x'jimtlew",
+  "prompts.note": "Prompt imur fil-kaxxa tal-messaġġ f'Aġenti. Ma jintbagħatx.",
+  "prompts.fill.note":
+    "Imur fil-kaxxa tal-messaġġ wara dak li hemm, u ma jintbagħatx. Parti mħollija vojta tieħu l-valur prestabbilit tagħha, jew tibqa' kif inhi miktuba.",
+  "prompts.compose": "Poġġih fil-kaxxa tal-messaġġ",
+  "prompts.edit": "Editja",
+  "prompts.edit.named": "Editja {name}",
+  "prompts.forget": "Insa",
+  "prompts.forget.named": "Insa {name}",
+  "prompts.back": "Lura",
+  "prompts.close": "Agħlaq",
+  "prompts.name": "Isem",
+  "prompts.text": "Test. Parti li tinbidel tinkiteb {{name}}, jew {{name:default}}",
+  "prompts.description": "Deskrizzjoni",
+  "prompts.choices": "Għażliet, waħda f'kull linja",
+  "prompts.command": "Jew kmand li jipprintjahom. Jaħdem biss meta tagħfas għalih",
+  "prompts.save": "Issejvja",
+  "prompts.save.needs": "Prompt jeħtieġ isem u test.",
+  "palette.workflows": "Workflows: sekwenzi committed ta' kmandi",
+  "palette.notebooks": "Notebooks: proża u kmandi committed",
+  "palette.pasteHistory": "Storja tal-waħħal: ikkupjat u mwaħħal f'Tervin",
+  "palette.broadcast.start": "Xandar l-input lill-pannelli ta' dan it-tab",
+  "palette.broadcast.stop": "Ieqaf xandar l-input",
+  "palette.threadInSplit": "Iftaħ fi qasma, {title}",
+  "palette.openInSplit": "Iftaħ fi qasma: {path}",
+  "palette.broadcast.add": "Żid dan il-pannell max-xandir",
+  "palette.group.new": "Iġbor dan it-tab fi grupp…",
+  "palette.group.join": "Mexxi dan it-tab fil-grupp: {group}",
+  "palette.group.leave": "Itlaq mill-grupp",
+  "palette.group.collapse": "Agħlaq il-grupp: {group}",
+  "palette.group.expand": "Espandi l-grupp: {group}",
+  "palette.group.collapseOthers": "Agħlaq il-gruppi l-oħra",
+  "palette.tab.pin": "Waħħal dan it-tab",
+  "palette.tab.unpin": "Aqla' dan it-tab",
+  "palette.tab.mute": "Sikket l-avviżi ta' dan it-tab",
+  "palette.tab.unmute": "Neħħi s-silenzju tal-avviżi ta' dan it-tab",
+  "palette.notices.past": "Avviżi tal-passat, f'Issettjar",
+  "palette.notices.mute": "Sikket l-avviżi minn {project}",
+  "palette.notices.unmute": "Neħħi s-silenzju tal-avviżi minn {project}",
+  "palette.tab.closePicked": "Agħlaq it-{n} tabs magħżula",
+  "palette.tab.groupPicked": "Iġbor it-{n} tabs magħżula fi grupp…",
+  "palette.tab.closeOthers": "Agħlaq it-tabs l-oħra",
+  "palette.tab.folderColour": "Ikkulurixxi l-fowlder {folder}: {colour}",
+  "palette.tab.folderNone": "Neħħi l-kulur mill-fowlder {folder}",
+  "palette.group.goto": "Mur fil-grupp: {group}",
+  "palette.group.prompt":
+    "Dan it-tab jingħaqad mal-grupp b'dak l-isem, jew jibda wieħed. Return jiġbru; Escape jagħlaq mingħajr ma jibdlu.",
+  "palette.group.placeholder": "Isem tal-grupp",
+  "palette.makeTask": "Agħmel Task mill-aħħar Block ta' dan il-pannell",
+  "maketask.notice": "Agħmel Task",
+  "maketask.unfinished":
+    "Dak il-Block għadu ma spiċċax, għalhekk għad m'hemm xejn irreġistrat li minnu tagħmel Task.",
+  "maketask.none": "Dan il-pannell m'għandu l-ebda Block lest li minnu tagħmel Task.",
+  "maketask.unread": "Il-Block ma setax jinqara, għalhekk ma nbeda l-ebda Task: {reason}",
+  "palette.fill.noPane": "M'hemm l-ebda pannell iffukat fejn tpoġġi “{text}”.",
+  "palette.fill.noShell":
+    "Il-pannell iffukat m'għandux shell li din it-tieqa tista' tilħaq, għalhekk “{text}” ma ntbagħatx.",
+  "search.label": "Fittex kullimkien",
 };
 
 export const READ: LanguageFile["READ"] = {};
