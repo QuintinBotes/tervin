@@ -4217,6 +4217,301 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.editing.hint": "Mikään tässä ei ole voimassa ennen kuin joukko tallennetaan.",
   "triggers.own.hint":
     "Säännöllinen lauseke jokaisen avoimen paneelin tulosteeseen, verrattuna rivi kerrallaan. Itse osuminen ei aja eikä lähetä mitään: se, mitä osuma tekee, valitaan liipaisinkohtaisesti alla.",
+  "connections.layouts.hint":
+    "Nimettyjä paneelijärjestelyjä, jotka voit avata uudelleen. Tallennettu komento tarjotaan ja Return on sinun, ellei järjestely kysy sinulta jotain: silloin näet jokaisen komennon, ja Avaa ajaa ne.",
+  "connections.wsl.hint": "Windows Subsystem for Linux -jakelut.",
+  "connections.multiplexers.hint":
+    "Olemassa olevat istunnot. Liittäminen käyttää istuntoa uudelleen eikä aloita uutta.",
+  "connections.shells.hint":
+    "Asennetut shellisi. Tervin ajaa ne kirjautumisshelleinä, joten kehotteesi, aliaksesi ja liitännäisesi ovat koskemattomia.",
+  "connections.saved.hint":
+    "Omat nimesi käyttämillesi yhteyksille. Nimi on Tervinin: se ei muuta tiedostoa ~/.ssh/config, eikä mitään salaista tallenneta.",
+  "palette.text.hint": "Minkä läpi terminaalin pinta luetaan, kun ohjelma ei nimeä mitään väriä.",
+  "palette.ansi.hint":
+    "Ohjelmat valitsevat paikan, eivät väriä, joten nämä kuusitoista päättävät, miltä ls, git ja kehotekehys näyttävät.",
+  "plan.revision": "ehdotettu {at}",
+  "plan.proposedBy.fallback": "Agentti",
+  "plan.save": "Tallenna tiedostoon",
+  "plan.save.busy": "Tallennetaan…",
+  "plan.save.why": "Kirjoita tämä takaisin polkuun {path} agentin kirjoittaman tilalle",
+  "plan.save.unchanged": "Mitään ei ole vielä muutettu",
+  "plan.save.done": "Suunnitelma tallennettu polkuun {path}.",
+  "plan.save.matches": "Tiedosto vastaa tätä suunnitelmaa.",
+  "plan.save.notYet": "Tämä suunnitelma ei ole vielä tiedostossa.",
+  "plan.rendered": "Lue renderöitynä",
+  "plan.rendered.why": "Lue se aseteltuna Tervinin markdown-näkymässä",
+  "plan.pane": "Paneeli, jossa se ajetaan",
+  "plan.pane.why":
+    "Näytä paneeli, jossa tämä Thread työskentelee, ja tarjoa tie takaisin tänne. Tervin kirjaa paneelin Threadia kohti eikä vaihetta kohti, joten tämä on koko suunnitelman paneeli eikä yhden vaiheen.",
+  "plan.takeSteps": "{n, plural, one {Ota sen # vaihe erilleen} other {Ota sen # vaihetta erilleen}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Muuta # numeroitu kohta vaiheeksi, jonka voit järjestää ja ohittaa} other {Muuta # numeroitua kohtaa vaiheiksi, jotka voit järjestää ja ohittaa}}. Niistä tulee sinun versiosi, ei agentin suunnitelma.",
+  "plan.backToDocument": "Muokkaa dokumenttia",
+  "plan.backToDocument.why": "Palaa suunnitelmaan dokumenttina, jokainen järjestyksen muutos jo mukana",
+  "plan.onDisk": "Levyllä polussa",
+  "plan.document.note":
+    "Dokumentti eikä vaiheluettelo: tässä ei ole mitään järjestettävää tai ohitettavaa, ja alla oleva markdown on agentin kirjoittama.",
+  "plan.document.asWritten": "Agentin kirjoittamana",
+  "plan.document.asStands": "Suunnitelma sellaisena kuin se on",
+  "plan.steps.label": "Vaiheet",
+  "plan.state.observedSuffix": " · havaittu",
+  "plan.step.skipped": "ohitettu",
+  "plan.step.included": "mukana",
+  "plan.step.skip": "Ohita",
+  "plan.step.include": "Ota mukaan",
+  "plan.dragHint": "Järjestä vetämällä vaihetta.",
+  "plan.refused.staysOnRecord": "ja se jää tallenteeseen",
+  "plan.guidance.ended":
+    "Tämä Thread on päättynyt, joten sille ei voi lähettää mitään takaisin. Suunnitelman voi silti ajaa: muokkaa sitä tässä ja käynnistä uusi Thread.",
+  "plan.guidance.waiting.document":
+    "Agentti odottaa. Hyväksy se, tai muokkaa yllä olevaa suunnitelmaa ja lähetä versio takaisin.",
+  "plan.guidance.waiting.steps": "Agentti odottaa. Hyväksy, muokkaa vaiheita tai luovuta Threadin otsikosta.",
+  "plan.guidance.working":
+    "Agentti on siirtynyt tästä suunnitelmasta eteenpäin ja työskentelee. Ei hyväksyttävää.",
+  "plan.guidance.idle.document":
+    "Agentti on pysähtynyt eikä mitään tässä ole portitettu. Muokkaa yllä olevaa suunnitelmaa ja lähetä versio takaisin kehotteena.",
+  "plan.guidance.idle.steps":
+    "Agentti on pysähtynyt eikä mitään tässä ole portitettu. Vaiheiden muokkaaminen lähettää ne takaisin kehotteena.",
+  "plan.sending": "Lähetetään…",
+  "plan.approve": "Hyväksy ja jatka",
+  "plan.approve.why": "Käske agenttia etenemään tällä suunnitelmalla",
+  "plan.approve.notWaiting": "Agentti ei juuri nyt odota päätöstä",
+  "plan.sendRevision": "Lähetä muokattu suunnitelma",
+  "plan.sendRevision.why": "Lähetä uudelleen järjestetty suunnitelma takaisin agentille",
+  "plan.sendRevision.nothingEdited": "Järjestä, muokkaa tai ohita ensin vaihe",
+  "plan.newThread": "Aja se uudessa Threadissa",
+  "plan.newThread.why":
+    "Laita tämä suunnitelma viestikenttään uuden Threadin kehotteeksi. Mitään ei lähetetä ennen kuin painat Lähetä.",
+  "plan.newThread.done":
+    "Suunnitelma on viestikentässä, joka nyt käynnistää uuden Threadin. Mitään ei ole vielä lähetetty.",
+  "tasks.title": "Commitoitu tähän repositorioon",
+  "tasks.couldNotRead": "Ei voitu lukea",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Luetaan .tervin/-hakemistoa…",
+  "tasks.notice.noPane": "Paneelia, jossa ajaa sarja, ei ole.",
+  "tasks.state.runsNothing": "listattu, ei aja mitään",
+  "tasks.state.consented": "hyväksytty",
+  "tasks.state.stale": "vanhentunut, tavut muuttuneet",
+  "tasks.state.notEnabled": "listattu, ei käytössä",
+  "tasks.notEnabled.stale":
+    "Tämän projektin .tervin/ on muuttunut käyttöönoton jälkeen, joten mitään siellä olevaa ei voi käynnistää ennen kuin se on luettu uudelleen.",
+  "tasks.notEnabled.unasked":
+    "Tämän projektin .tervin/ ei ole käytössä, joten mitään siellä olevaa ei voi käynnistää ennen kuin komentorivit on luettu.",
+  "tasks.openDirectory": "Avaa projektihakemisto",
+  "tasks.openInWorkflows": "Avaa se Työnkuluissa",
+  "tasks.fillInWorkflows": "Täytä ne Työnkuluissa",
+  "tasks.run": "Aja",
+  "tasks.cancel": "Peruuta",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {on avain, jonka mukaan tämä koontiversio ei toimi} other {ovat avaimia, joiden mukaan tämä koontiversio ei toimi}}",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {on määritelty eikä mikään komento käytä sitä} other {on määritelty eikä mikään komento käytä niitä}}",
+  "tasks.unused.adoptedByNothing": ". Luettu ja listattu, eikä mikään omaksu sitä.",
+  "tasks.detail.reading": "Luetaan komentoja, jotka tämä sarja lähettäisi…",
+  "tasks.detail.unfilled":
+    "{names}: ei arvoa eikä määriteltyä oletusta, {n, plural, one {joten tätä sarjaa ei voi käynnistää täältä} other {joten tätä sarjaa ei voi käynnistää täältä}}.",
+  "tasks.step.notClassified": "ei luokiteltu",
+  "tasks.run.inFlight": "”{name}” ei ole päättynyt.",
+  "tasks.run.unfilled": "Tässä sarjassa on arvoja ilman oletusta.",
+  "tasks.run.unread": "Komentoja, jotka tämä sarja lähettäisi, ei ole luettu.",
+  "tasks.run.unobserved": "Tämä paneeli ei voi ilmoittaa, mitä vaihe teki.",
+  "tasks.consent.noCommandLine":
+    "Tässä tiedostossa ei ole komentoriviä: ei mitään ajettavaa, ei mitään hyväksyttävää.",
+  "tasks.consent.stale":
+    "Tämän projektin .tervin/ muuttui hyväksyntäsi jälkeen. Lue uudet rivit ja hyväksy uudelleen: Avaa projektihakemisto, yllä.",
+  "tasks.consent.unasked":
+    "Tämän projektin .tervin/-hakemistoa ei ole otettu käyttöön, joten mitään tässä ei voi käynnistää. Avaa projektihakemisto, yllä.",
+  "tasks.consent.notRead":
+    "Yllä olevat rivit ovat tiedoston omia. Sitä, mitä tämä sarja lähettäisi, ei ole luettu, joten Aja-toimintoa ei tarjota.",
+  "tasks.consent.inFlight": "Mitään ei lähetetä, kun ”{name}” on vielä käynnissä.",
+  "tasks.consent.hole":
+    "Oletuksettomasta arvosta jää komentoon aukko, joten tätä sarjaa ei voi käynnistää täältä.",
+  "tasks.consent.unreadable":
+    "Rivejä, jotka tämä sarja lähettäisi, ei voitu lukea, joten siitä ei voi käynnistää mitään. Yllä olevat rivit ovat tiedoston omia.",
+  "tasks.consent.reading": "Komentoja luetaan. Mitään ei voi käynnistää ennen kuin ne ovat ruudulla.",
+  "tasks.consent.unobserved":
+    "Sarja pysähtyy ensimmäiseen epäonnistuvaan vaiheeseen, ja kohdistettu paneeli ei voi ilmoittaa, mitä vaihe teki, joten sille ei lähetetä mitään.",
+  "tasks.consent.ready":
+    "Nämä ovat tiedoston omat rivit, aukkoineen. Kukin viedään Tervin Rulesille, kirjoitetaan kohdistetun paneelin kehotteeseen ja lähetetään, ja ajo pysähtyy ensimmäiseen epäonnistuvaan vaiheeseen.",
+  "tasks.triggers.reading": "Luetaan liipaisimiasi…",
+  "tasks.triggers.inForce": "{n} voimassa",
+  "tasks.trigger.fromProject": "hakemistosta .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Commitoitu tämän projektin tiedostoon .tervin/triggers.toml. Tervin lukee sitä hakemistoa eikä koskaan kirjoita sitä, joten tätä ei voi muokata tässä eikä Asetuksissa.",
+  "tasks.trigger.neverMatched": "Ei ole osunut tämän ikkunan avaamisen jälkeen",
+  "tasks.trigger.lastMatched": "Osui viimeksi {at}",
+  "tasks.background.count": "{n} tässä istunnossa",
+  "tasks.background.running": "{n} käynnissä",
+  "tasks.reindex.why": "Korvaa indeksin, jota @path-täydennys ja tiedostohaku lukevat.",
+  "tasks.reindex.failed": "Tiedostoindeksiä ei voitu rakentaa uudelleen: {error}",
+  "impact.dependents":
+    "{n, plural, one {# paikka riippuu} other {# paikkaa riippuu}} kohteesta {what}, kolmen askeleen sisällä.",
+  "impact.dependents.atLeast":
+    "Vähintään {n, plural, one {# paikka riippuu} other {# paikkaa riippuu}} kohteesta {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# paikka saattaa} other {# paikkaa saattaa}} riippua kohteesta {what}, osa löydetty nimen perusteella.",
+  "impact.dependents.none": "Se ei löytänyt mitään, mikä riippuisi kohteesta {what}.",
+  "impact.tests": "{n, plural, one {# testi ajaa} other {# testiä ajaa}} sen.",
+  "impact.tests.atLeast": "Vähintään {n, plural, one {# testi ajaa} other {# testiä ajaa}} sen.",
+  "impact.tests.inferred":
+    "{n, plural, one {# testi saattaa} other {# testiä saattaa}} ajaa sen, osa löydetty nimen perusteella.",
+  "impact.tests.none": "Se ei löytänyt testiä, joka ajaisi sen.",
+  "impact.what.file": "tämä tiedosto",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} ja {n} muuta",
+  "impact.read.none_seen": "Proofmesh, lukien commitia {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, lukien commitia {commit}, luki tästä tiedostosta eri version kuin muokattava:",
+  "impact.read.not_compared":
+    "Proofmesh, lukien commitia {commit}; Tervin ei voinut päätellä, lukiko se tämän tiedoston sellaisena kuin sitä muokataan:",
+  "impact.list.dependents": "Riippuu siitä",
+  "thread.event.claim": "agentin Proofmesh-tarkistus: {verdict}",
+  "recipe.read": "Lue resepti",
+  "recipe.reading": "Luetaan reseptiä Proofmeshistasi…",
+  "recipe.lead":
+    "Agentti valmisteli tämän Proofmeshin ajettavaksi kerran, kopiossa tilannekuvan tiedostoista. Hyväksyminen sitoo kaiken:",
+  "recipe.expires": "Proofmesh pitää sitä {at} asti.",
+  "recipe.state": "Proofmeshin mukaan tämän reseptin tila on {state}, joten sitä ei voi hyväksyä tässä.",
+  "recipe.run": "Hyväksy ja aja",
+  "recipe.running": "Hyväksytään ja ajetaan…",
+  "recipe.asYou":
+    "Kumpikin komento on sinun: Tervin Rulesilta kysytään kummastakin, ja kumpikin on omasi rivi Ledgerissä.",
+  "recipe.unsandboxed":
+    "Tervin ajaa sen ilman konttia: Proofmesh rajoittaa silloin vain sen aikaa ja tulostetta. Komento ajetaan tavallisena prosessina tällä Macilla, tiedostoinesi ja verkkoinesi, sanoipa sidonta mitä tahansa.",
+  "review.deletion.used":
+    "Proofmesh, lukien commitia {commit}: {n, plural, one {# paikka käyttää} other {# paikkaa käyttää}} tätä, jonka tämä poistaa: {name}",
+  "review.deletion.used_unnamed":
+    "Proofmesh, lukien commitia {commit}: jokin käyttää tätä, jonka tämä poistaa: {name}, vaikka se ei nimeä paikkaa: {why}",
+  "review.deletion.unused":
+    "Proofmesh, lukien commitia {commit}: mikään sen näkemä ei käytä tätä, jonka tämä poistaa: {name}.",
+  "review.deletion.unknown":
+    "Proofmesh, lukien commitia {commit}, ei voinut päätellä, käyttääkö mikään tätä, jonka tämä poistaa: {name}.",
+  "impact.list.tests": "Testit, jotka ajavat sen",
+  "impact.list.more": "ja {n} lisää",
+  "impact.list.inferred": "(nimen perusteella)",
+  "impact.list.limits": "Mitä se sanoo, ettei voi nähdä",
+  "impact.mainCheckout":
+    "Proofmesh lukee projektin pääuloskuittausta, ei koskaan agentin omaa worktreetä, ja on voinut lukea muutoksia, joita kukaan ei ole commitoinut; vain tätä tiedostoa verrattiin. Se ei muuta mitään, mitä Tervin Rules päättää.",
+  "unknot.map": "unknot {version} mukaan commitissa {commit}",
+  "unknot.noCommit": "tuntematon commit",
+  "unknot.stale":
+    "vanhentunut: kartta commitissa {mapped}, HEAD commitissa {head}; `unknot map` päivittää sen",
+  "unknot.reaches": "Ulottuu, Unknotin kartan mukaan",
+  "unknot.reading": "luetaan Unknotin karttaa",
+  "unknot.outside": "Unknotin kartassa ei ole solmua tässä polussa.",
+  "unknot.importer": "sen tuo {id}",
+  "unknot.importers": "sen tuo {n} moduulia",
+  "unknot.hub": "keskittimen sija {rank} {listed} parhaan joukossa {edge_type}-fan-inin mukaan",
+  "unknot.cut": "{n} näytetään, Unknotin ylärajan katkaisemina",
+  "unknot.confidence": "luottamus {value}",
+  "unknot.mcp":
+    "Unknot-runin sisällä Unknotin hookit kieltävät MCP-palvelimet, jotka eivät ole Unknotin mcp.allowed_servers-luettelossa",
+  "unknot.verdict":
+    "Unknotin muutoshyväksyntä on erillinen: `unknot approve {slice} --role <role> --as <you>` paneelissa, johon kirjoitat; unknotin mukaan tämän siivun tila on {state}",
+  "unknot.override": "Hyväksy Unknotin yli",
+  "unknot.bundle.ledger": "Ensimmäinen lukeminen kirjaa Unknotin raportin Ledgeriin.",
+  "unknot.bundle.read": "Lue Unknotin todistuspaketti",
+  "unknot.bundle.title": "Unknotin todistuspaketti",
+  "unknot.bundle.broker": "Unknotin välittäjän todentama",
+  "unknot.bundle.human": "ihminen",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Arkkitehtuuri Unknotin mukaan",
+  "unknot.hubs": "Keskittimet {type}-fan-inin mukaan",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Syklit",
+  "unknot.cycleCut": "Unknot katkaisi tämän sykliluettelon.",
+  "unknot.none": "Ei ilmoitettuja",
+  "unknot.diagnose": "Aja unknot diagnose (kirjaa runin hakemistoon .unknot/)",
+  "unknot.ran": "Viimeisin diagnoosi {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · prioriteetti {priority}, {source}",
+  "unknot.unknown": "tuntematon",
+  "unknot.explain": "Selitä",
+  "unknot.noAnswer": "ei voi vastata",
+  "unknot.alternatives": "Vaihtoehdot",
+  "unknot.accept": "unknot accept {id} --rationale \"\"",
+  "unknot.fill": "Täytä paneeli komennolla {command}",
+  "unknot.slice": "unknotin mukaan {state}",
+  "unknot.campaign": "Suunnittele Unknot-kampanjasta",
+  "unknot.campaigns": "Kampanjat",
+  "unknot.write": "Kirjoita Spec-tiedosto",
+  "unknot.file": "Kirjaa {n, plural, one {# ehdotettu Task} other {# ehdotettua Taskia}}",
+  "unknot.filed": "Suunnitelma kirjattu",
+  "unknot.replayed": "Tämä suunnitelma oli jo kirjattu. Sen Taskit ovat Boardissa.",
+  "unknot.created": "{n, plural, one {# Task kirjattu} other {# Taskia kirjattu}} Boardiin.",
+  "unknot.diagnosing": "Ajetaan unknot diagnose ja kirjataan runia hakemistoon .unknot/…",
+  "unknot.bundle.reading": "Luetaan Unknotin todistuspakettia…",
+  "unknot.specs.loading": "Luetaan projektin Spec-tiedostoja…",
+  "unknot.specs.busy": "Odotetaan nykyisen Spec-toiminnon päättymistä.",
+  "approvalCard.heading": "Agentti odottaa hyväksyntää",
+  "approvalCard.headingObserved": "Agentin toiminto havaittu",
+  "approvalCard.stages": "Miten {agent} jakoi komennon",
+  "approvalCard.stage.incomplete": "(ei koko komento)",
+  "approvalCard.stage.resolution": "{agent} merkitsee sen:",
+  "approvalCard.stage.prefix": "{agent} ehdottaa sallimaan aina:",
+  "approvalCard.stage.noRule": ". Tervin ei kirjoita sellaista sääntöä.",
+  "approvalCard.waited": "{agent} · odottanut {age}",
+  "approvalCard.age.now": "alle 1 min",
+  "approvalCard.age.minutes": "{n} min",
+  "approvalCard.age.hours": "{n} h",
+  "approvalCard.command": "Komento, jonka {agent} haluaa ajaa",
+  "approvalCard.commandObserved": "Komento, jonka {agent} ajoi",
+  "approvalCard.why": "Miksi tämä merkittiin",
+  "approvalCard.rule": "Vastaa sääntöäsi {rule}.",
+  "approvalCard.where": "Missä",
+  "approvalCard.host": "Isäntä: {host}",
+  "approvalCard.more": "Lisää vastauksia",
+  "approvalCard.position": "Pyyntö {n}/{total} tässä paneelissa",
+  "approvalCard.recorded": "Vastauksesi kirjataan Historiaan.",
+  "approvalCard.paused": "{agent} on keskeytetty, kunnes vastaat.",
+  "tokenLimit.title": "Tokenraja",
+  "tokenLimit.field": "Tokenit",
+  "tokenLimit.hint":
+    "Näin monen tokenin kohdalla Taskin agentti keskeytyy ja kysyy sinulta. Jokainen sen runtimen ilmoittama token lasketaan, välimuistiin tallennetut mukaan lukien, eikä agenttia, joka ei ilmoita yhtään, koskaan pysäytetä. Jätä tyhjäksi, niin rajaa ei ole.",
+  "tokenLimit.notANumber": "Nollaa suurempi kokonaisluku, kuten 50 000.",
+  "tokenLimit.save": "Tallenna",
+  "tokenLimit.raise": "Nosta rajaa",
+  "tokenLimit.raise.above": "Aseta se jo käytetyn määrän {used} yläpuolelle.",
+  "tokenLimit.stop": "Pysäytä agentti",
+  "tokenLimit.stop.reason": "Pysäytetty Taskinsa tokenrajalla.",
+  "tokenLimit.card": "{used}/{limit} tokenia käytetty",
+  "tokenLimit.card.none": "Raja {limit} tokenia, ei ilmoitettuja",
+  "approvalCard.keysHeld": "Kirjoittaminen tähän paneeliin on pidossa, kunnes vastaat.",
+  "paneHead.split": "Jaa paneeli",
+  "paneHead.close": "Sulje paneeli",
+  "paneHead.broadcast": "Lähetys",
+  "paneHead.broadcast.why":
+    "Jäsenpaneeliin kirjoitetut näppäimet menevät jokaiselle jäsenelle. Paneeli, joka jätettiin pois, kun se kytkettiin päälle, tai joka on avattu sen jälkeen, ei ole jäsen, eikä toisen välilehden paneeli, ellet lisännyt sitä.",
+  "paneHead.keyPrefix": "{chord} odottaa",
+  "paneHead.keyPrefix.why":
+    "{chord} aloittaa näppäinsarjan. Escape peruuttaa sen. Näppäin, joka ei kuulu sellaiseen, menee paneelille tässä pidettyjen näppäinten jälkeen.",
+  "paneHead.focused": "kohdistettu",
+  "paneHead.zoomed": "Zoomattu · {n} piilossa",
+  "paneHead.zoomed.waiting": "{n} odottaa",
+  "paneHead.zoomed.why":
+    "Tämä paneeli täyttää välilehtensä. {n, plural, one {Toinen paneeli on} other {# muuta paneelia on}} piilossa ja yhä käynnissä; Zoomaa paneeli näyttää ne taas.",
+  "paneHead.rename": "Nimeä tämä paneeli uudelleen kaksoisnapsauttamalla.",
+  "paneHead.runsIn.python": "py {name}",
+  "paneHead.runsIn.python.why":
+    "Python-ympäristö, jonka tämän paneelin shell ilmoitti viimeisimmässä kehotteessaan.",
+  "paneHead.runsIn.node": "node {name}",
+  "paneHead.runsIn.node.why":
+    "Versio sen noden kansiossa, jonka tämän paneelin shell käynnistäisi. Tervin ei ajanut sitä.",
+  "paneHead.runsIn.kube": "k8s {name}",
+  "paneHead.runsIn.kube.why":
+    "Nykyinen konteksti tiedostossa, jonka tämän paneelin shell antaa kubectlille, luettuna minkä tahansa paneelin viimeisimmässä kehotteessa. Tervinin ulkopuolella tehty muutos näkyy seuraavassa, ja komennon --context ohittaa sen.",
+  "paneHead.runsIn.none":
+    "Kohdistetun paneelin shell ei ole ilmoittanut Python-ympäristöä, Tervinin luettavissa olevaa Node-versiota eikä Kubernetes-kontekstia.",
+  "paneHead.branchOutside":
+    "Haaraa ei piirretä: tämä hakemisto on avoimen projektin ulkopuolella, ja Tervin lukee gitiä vain sen sisällä.",
+  "glyph.running": "Käynnissä",
+  "glyph.waitingApproval": "Odottaa hyväksyntää",
+  "glyph.waitingAnswer": "Odottaa vastausta",
+  "glyph.observed": "Havaittu",
+  "glyph.queued": "Jonossa",
+  "glyph.merging": "Yhdistetään",
+  "glyph.finished": "Päättynyt",
 };
 
 export const READ: LanguageFile["READ"] = {};
