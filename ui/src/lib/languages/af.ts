@@ -7061,6 +7061,496 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.aSpaceAtEitherEnd":
     "'n Spasie aan enige kant sou onsigbaar wees in die binding se etiket. Skryf \\x20 waar 'n randspasie bedoel word, sodat die ry wys wat dit stuur.",
   "keymap.xNeedsTwoHexDigits": "\\x benodig twee heks-syfers, soos in \\x1b.",
+  "keymap.xIsPastTheOne":
+    "\\x{hex} is verby die een-greep-bereik wat hierdie escape dek (00–7F). Vir 'n kodepunt daarbo, skryf \\uXXXX, of die karakter self.",
+  "keymap.uNeedsFourHexDigits": "\\u benodig vier heks-syfers, soos in \\u00e9.",
+  "keymap.uIsHalfOfA":
+    "\\u{hex} is die helfte van 'n surrogaatpaar, wat geen UTF-8-greepreeks alleen kan dra nie. Skryf die karakter self.",
+  "keymap.theTextEndsInA": "Die teks eindig in 'n alleenstaande backslash. Skryf \\\\ vir 'n letterlike een.",
+  "keymap.isNotAnEscapeThis":
+    "\\{next} is nie 'n escape wat hierdie veld lees nie. Die hele lys: \\\\, \\r, \\n, \\t, \\xHH en \\uXXXX.",
+  "keymap.goToATabBy": "Gaan na 'n tab volgens sy posisie",
+  "keymap.goToTab": "Gaan na tab {arg}",
+  "keymap.sendTextToThePane": "Stuur teks na die paneel",
+  "keymap.theTextAsItWill":
+    "Die teks soos dit gestuur sal word, elke greep sigbaar: letterlike karakters plus \\\\, \\r, \\n, \\t, \\xHH (00-7F) en \\uXXXX. Niks word aangeheg nie, dus eindig 'n binding wat Return moet druk in \\r.",
+  "keymap.then": "dan {label}",
+  "keymap.movesToTheStartOf": "gaan na die begin van die reël",
+  "keymap.interruptsTheRunningCommand": "onderbreek die lopende opdrag",
+  "keymap.signalsEndOfFile": "gee die einde van die lêer aan",
+  "keymap.movesToTheEndOf": "gaan na die einde van die reël",
+  "keymap.killsToTheEndOf": "maak dood tot die einde van die reël",
+  "keymap.searchesHistoryBackwards": "soek agteruit in die geskiedenis",
+  "keymap.killsTheLine": "maak die reël dood",
+  "keymap.deletesTheWordBeforeThe": "skrap die woord voor die wyser",
+  "keymap.suspendsTheRunningCommand": "skort die lopende opdrag op",
+  "keymap.anOverlayIsAField": "'n oorlêer is 'n veld met 'n lys daaronder",
+  "keymap.theComposerIsABox": "die boodskapveld is 'n blokkie waarin jy 'n prompt tik",
+  "keymap.aChordWithNoModifier":
+    "'n Toetskombinasie sonder 'n modifiseerder is gewone tikwerk, en {field}: die toets sou hierdie aksie beantwoord in plaas daarvan om die veld te bereik. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} 'n Binding hier sou dit van die terminaal wegneem. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "'n Toetskombinasie sonder 'n modifiseerder is gewone tikwerk, en die terminaal sou nooit die toets ontvang nie. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Ctrl-{chord} {taken} by 'n shell-prompt. Om dit hier te bind, neem dit van die terminaal weg.",
+  "keymap.isNotAValidChord": "“{keys}” is nie 'n geldige toetskombinasie of reeks toetskombinasies nie.",
+  "layouts.theTerminalProfileIsNo":
+    "Die terminaalprofiel {profileId} is nie meer in terminals.toml nie, dus maak {titles} in “{name}” oop sonder sy tema en lettertipe. Wat hulle laat loop, word nie geraak nie: die opdrag, gids en omgewing is saam met die konfigurasie gestoor.",
+  "layouts.and": "{quoted} en {quoted2}",
+  "layouts.aControlCharacterWhichA": "'n beheerkarakter, wat 'n reëlredigeerder as 'n toets lees",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "'n tweerigtingformateringskarakter, wat die volgorde verander waarin die opdrag geteken word",
+  "layouts.aLineOrParagraphSeparator": "'n reël- of paragraafskeier, wat 'n aansig as 'n reëleinde kan teken",
+  "layouts.aLoneSurrogateHalfOf":
+    "'n alleenstaande surrogaat, die helfte van 'n karakter, wat as U+FFFD getik sou word",
+  "layouts.notTypedItHoldsThe": "Nie getik nie: dit bevat {named}. Die paneel maak oop met niks getik nie.",
+  "layouts.tab": "Tab {index},",
+  "layouts.theRepositoryRoot": "die repository-wortel",
+  "layouts.thisLayoutIsNotValid": "Hierdie uitleg is nie geldige JSON nie, dus maak niks daarin oop nie.",
+  "layouts.thisLayoutDoesNotName":
+    "Hierdie uitleg noem nie 'n uitlegweergawe wat hierdie bou lees nie, dus maak niks daarin oop nie.",
+  "layouts.thisLayoutsSoNothingIn": "Hierdie uitleg se {problem}, dus maak niks daarin oop nie.",
+  "layouts.thisLayoutHasNoList": "Hierdie uitleg het geen lys panele nie, dus maak niks daarin oop nie.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Hierdie uitleg definieer meer as {mAXCOMMITTEDPANES} panele ({n}), dus maak niks daarin oop nie: die oorsig lys elke paneel, en 'n lys so lank is nie een wat enigiemand lees nie.",
+  "layouts.paneOfThisLayoutHas":
+    "Paneel {index} van hierdie uitleg het geen id nie, dus maak niks daarin oop nie.",
+  "layouts.thisLayoutDefinesThePane": "Hierdie uitleg definieer die paneel",
+  "layouts.moreThanOnceSoNothing":
+    "meer as een keer, dus maak niks daarin oop nie: die oorsig kon nie sê watter definisie sou nie.",
+  "layouts.thisLayoutHasNoList2": "Hierdie uitleg het geen lys tabs nie, dus maak niks daarin oop nie.",
+  "layouts.tabOfThisLayoutHas":
+    "Tab {index} van hierdie uitleg het geen boom wat ontleed kan word nie, dus maak niks daarin oop nie.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Hierdie uitleg se bome bevat meer as {mAXCOMMITTEDNODES} nodusse, dus maak niks daarin oop nie.",
+  "layouts.tabSTreeIsNested":
+    "Tab {index} se boom is meer as {mAXCOMMITTEDDEPTH} vlakke diep genes, dus maak niks in hierdie uitleg oop nie.",
+  "layouts.thisTabHoldsNoOther": "Hierdie tab bevat geen ander paneel nie, dus word dit nie oopgemaak nie.",
+  "layouts.which": ", wat",
+  "layouts.aPaneOpensInOne": ". 'n Paneel maak slegs in een tab oop, dus maak dit daar oop.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", wat hierdie uitleg nie definieer nie, dus word daardie deel van sy boom weggelaat.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "bevat geen paneel nie, dus word dit nie oopgemaak nie.",
+  "layouts.opensInAnotherWindowNumber": "maak in 'n ander venster oop, nommer {number} van hierdie uitleg.",
+  "layouts.putsPanesBehindOneAnother":
+    "sit panele agter mekaar in een verdeling, dus word nie elke paneel wat hier gelys is, gesien wanneer dit oopmaak nie.",
+  "layouts.hasASplitWhoseWritten":
+    "het 'n verdeling waarvan die geskrewe aandele nie een positiewe getal vir elke deel wat dit hou, is nie, dus word daardie verdeling in gelyke aandele uitgelê.",
+  "layouts.hasATitleHoldingA":
+    "het 'n titel met 'n kodepunt wat hier as 'n escape geteken word, dus maak dit oop met die titel Shell.",
+  "layouts.thePane": "Die paneel",
+  "layouts.isDefinedAndNoTab": "is gedefinieer en geen tab noem dit nie, dus maak dit nie oop nie.",
+  "layouts.andItsCommandIsTyped": ", en sy opdrag word daar getik.",
+  "layouts.climbsOutOfTheRepository": "klim uit die repository, dus maak hierdie paneel oop by {place},",
+  "layouts.thisPaneOpensAt": "Hierdie paneel maak oop by {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Sy naam of titel bevat 'n kodepunt wat hier as 'n escape geteken word, dus maak dit oop met die naam Shell, eerder as om dit in sy opskrif en die tabstrook in te dra.",
+  "layouts.noTabInThisLayout":
+    "Geen tab in hierdie uitleg bevat 'n paneel wat kan oopmaak nie, dus maak niks oop nie.",
+  "linediff.theseTwoDifferOverLines":
+    "Hierdie twee verskil oor {n} reëls aan die een kant en {n2} aan die ander, wat meer is as wat Tervin belyn. Albei weergawes is hieronder, nie belyn nie. Niks is in enige geval geskryf nie.",
+  "links.open": "Maak {what} oop",
+  "links.composeTo": "Stel op aan {what}",
+  "links.openAtLine": "Maak {what} by reël {what2} oop",
+  "links.openAt": "Maak {what} by {what2}:{what3} oop",
+  "links.openAtLine2": "Maak {path} by reël {what} oop",
+  "links.openHttpLocalhost": "Maak http://localhost:{port} oop",
+  "links.searchFor": "Soek na {what}",
+  "links.openIssue": "Maak issue {what} oop",
+  "links.showCommit": "Wys commit {text}",
+  "links.commitHash": "commit-hash",
+  "links.emailAddress": "e-posadres",
+  "links.issueReference": "issue-verwysing",
+  "links.stackFrame": "stapelraam",
+  "links.thisPasteContainsLinesWithout":
+    "Hierdie plak bevat {lines} reëls. Sonder bracketed paste laat die shell elkeen loop soos dit aankom.",
+  "links.thisPasteIsCharacters": "Hierdie plak is {length} karakters.",
+  "markdown.thisLinkHasNoDestination": "Hierdie skakel het geen bestemming nie.",
+  "markdown.thisLinksDestinationContainsControl": "Hierdie skakel se bestemming bevat beheerkarakters.",
+  "markdown.thisLinkStartsWithAnd": "Hierdie skakel begin met // en noem 'n host eerder as 'n pad.",
+  "markdown.isNotASchemeTervin": "{name}: is nie 'n skema wat Tervin oopmaak nie.",
+  "overlap.youInYourProjectDirectory": "jy, in jou projekgids",
+  "overlap.anAgent": "'n agent",
+  "overlap.on": "{by} op {taskKey}",
+  "overlap.yourProjectDirectory": "Jou projekgids",
+  "overlap.anAgentsCopy": "'n Agent se kopie",
+  "overlap.on2": "{who} op {runtimeName}",
+  "overlap.yourProjectDirectory2": "jou projekgids",
+  "overlap.theCopyOfTheRepo": "die kopie van die repo waarin {checkout} werk",
+  "overlap.filesAlsoChangedBy": "{n, plural, one {# lêer} other {# lêers}} ook deur {who} verander",
+  "panes.sideBySide": "langs mekaar",
+  "panes.stacked": "gestapel",
+  "panes.grid": "rooster",
+  "panes.columnsThatScroll": "kolomme wat rol",
+  "panes.mainAndStack": "hoof en stapel",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin het hierdie Thread in {path} begin, en die runtime rapporteer dat dit eerder in {reportedCwd} werk.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Dit stem nie ooreen nie, dus sê Tervin nie in watter lêers sy redigerings beland nie.",
+  "placement.notWhereItStarted": "nie waar dit begin het nie",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Redigeer die projekgids regstreeks. 'n Ander Thread wat dieselfde lêers redigeer, sal bots.",
+  "placement.sharedTree": "gedeelde boom",
+  "placement.tervinCutThisThreadA":
+    "Tervin het vir hierdie Thread 'n worktree op {branch} gemaak, en die runtime rapporteer dat dit eerder in {reportedCwd} werk.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Dit stem nie ooreen nie, dus beweer Tervin nie dat hierdie Thread se redigerings van jou eie boom geïsoleer is nie.",
+  "placement.notInItsWorktree": "nie in sy worktree nie",
+  "placement.workingInItsOwnWorktree":
+    "Werk in sy eie worktree op {branch}. Nie-gecommitte veranderings word gehou wanneer hierdie Thread stop.",
+  "placement.itWasCheckedOutAt":
+    "Dit is by HEAD uitgecheck, dus is werk wat jy nie gecommit het nie, nie daarin nie.",
+  "renderer.rendererPinnedToInSettings": "Weergaweprogram vasgespeld op {forced} in instellings.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Die vorige lopie het opgehou reageer terwyl die {attempted}-weergaweprogram gebruik is, dus het Tervin na {next} oorgeskakel. Instellings → Voorkoms kan 'n weergaweprogram vasspeld.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice is ná {stoppedAfterSecs} s gestop; of dit sy stoor verander het, is nie bekend nie.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice is deur 'n sein beëindig.",
+  "reviewvoice.reviewVoiceExited": "review-voice het afgesluit {exit}.",
+  "runrecord.neverRunFromTervin": "Nooit vanuit Tervin geloop nie",
+  "runrecord.atStepOf": "by stap {what} van {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Geweier voordat enigiets ingedien is",
+  "runrecord.failedExit": "Misluk{where}, afsluitkode {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Opgehou wag{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Geweier{where}: verskeie opdragreëls",
+  "runrecord.paneStoppedReporting": "Paneel het opgehou rapporteer{where} · {took}",
+  "scrollback.scrollbackViMode": "Scrollback-vi-modus",
+  "scrollback.lineOf": "reël {line} van {total}",
+  "scrollback.selectingLines": "kies tans reëls",
+  "scrollback.pending": "{pending} hangende",
+  "session.tabsSplitsEachPanesDirectory":
+    "Tabs, verdelings, elke paneel se gids en sy onlangse uitvoer kom by die begin terug.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Onlangse uitvoer word ongeënkripteer gestoor, elke 30 sekondes terwyl 'n paneel druk, in dieselfde plaaslike databasis as Blocks, en verouder op dieselfde behoudsvenster. Om dit af te skakel, skrap dit en sê of dit gewerk het.",
+  "session.aPaneWhoseSessionThe":
+    "'n Paneel waarvan die daemon nog die sessie hou, kom lopend terug, onder 'n reël wat sê die sessie daarbo is lewendig; 'n paneel wat dit nie kan teruggee nie, begin 'n vars shell onder sy ou uitvoer, onder die reël wat sê niks hierbo loop nie. Elke paneel sê watter van die twee dit is.",
+  "session.theProcessesDoNotThey":
+    "Die prosesse nie; hulle het saam met die toepassing afgesluit, dus begin elke paneel 'n vars shell onder sy ou uitvoer, en sê so.",
+  "severity.refused": "Geweier",
+  "severity.error": "Fout",
+  "severity.warning": "Waarskuwing",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin het nie gesê vir watter gids hierdie stap besluit is nie. Begin dit weer.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Die # stap daarna is} other {Die # stappe daarna is}} nie ingedien nie.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {# stap} other {# stappe}} het geloop, en elkeen het geslaag.",
+  "steprunner.wasNotStarted": "{name} is nie begin nie. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} het voor {where} gestop: {reason} Niks is daarvoor ingedien nie.{rest}",
+  "steprunner.stoppedAt": "{name} het by {where} gestop: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} het opgehou wag by {where}: geen Block daarvoor het binne {n, plural, one {# minuut} other {# minute}} aangekom nie. Dit loop dalk nog in die paneel. Niks is doodgemaak nie, en niks verder is ingedien nie.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} het by {where} gestop: `{command}` het in hierdie paneel klaargemaak en die run het dit nie ingedien nie, dus is wat die paneel doen nie meer hierdie reeks nie.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} het voor {where} gestop: dit is {n, plural, one {# opdragreël} other {# opdragreëls}}, en die program in hierdie paneel het nie bracketed paste aangeskakel nie, dus sou hulle as {n, plural, one {# afsonderlike opdrag} other {# afsonderlike opdragte}} aankom eerder as een stap. Niks is daarvoor ingedien nie.{rest}",
+  "steprunner.stoppedAt2": "{name} het by {where} gestop: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} is by {where} gekanselleer. Niks daarna is ingedien nie; enigiets wat reeds in die paneel loop, loop nog.{rest}",
+  "steprunner.exit": "{status} · afsluitkode {exitCode}",
+  "steprunner.beingChecked": "word nagegaan",
+  "steprunner.waitingForPermission": "wag vir toestemming",
+  "steprunner.waitingItsTurn": "wag sy beurt",
+  "steprunner.notSubmitted": "nie ingedien nie",
+  "steprunner.theSequence": "die reeks",
+  "steprunner.stepOf": "stap {what} van {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "wag vir toestemming vir",
+  "steprunner.finishedAt": "klaargemaak by",
+  "steprunner.itFailed": "dit het misluk.",
+  "steprunner.itExited": "dit het met {exitCode} afgesluit.",
+  "steprunner.itWasInterrupted": "dit is onderbreek.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin kon nie sê of dit geslaag het nie, dus het die reeks daar gestop.",
+  "steprunner.thisPaneHasNoShell":
+    "Hierdie paneel het geen shell wat loop nie, dus is daar niks om 'n reeks aan in te dien nie.",
+  "steprunner.aSequenceStopsOnThe":
+    "'n Reeks stop by die eerste stap wat nie slaag nie, en hierdie paneel kan nie rapporteer wat 'n stap gedoen het nie. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} bevat die beheerkarakter {control}, wat 'n terminaal as 'n toets hanteer eerder as om dit as teks te tik, dus sou dit nie as die een gelyste opdrag aankom nie.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} bevat {unseen}, wat nie as homself geteken word waar die stap gelys is nie, dus sou wat geloop het, nie die reël wees wat gewys is nie.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} is {n, plural, one {# opdragreël} other {# opdragreëls}}, en Tervin dien 'n stap as een reël in: hul nuwe reëls sou elkeen 'n Return wees, of as toetse gelees word deur 'n redigeerder wat Tervin nie kan sien nie. Laat dit met die hand loop, of verdeel dit in stappe.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} is leeg, dus sou sy Return laat loop wat ook al by die prompt getik is.",
+  "steprunner.thisSequenceHasNoSteps": "Hierdie reeks het geen stappe nie.",
+  "steprunner.stepOf2": "Stap {what} van {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin het geen manier meer om na hierdie paneel te skryf nie.",
+  "steprunner.theSequenceEndedBeforeThis": "Die reeks “{name}” het geëindig voordat dit beantwoord is.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules kon nie oor hierdie stap gevra word nie: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Die toestemmingsversoek is geweier.",
+  "steprunner.thisStepWasEditedTimes":
+    "Hierdie stap is {mAXEDITSPERSTEP} keer geredigeer sonder om goedgekeur te word.",
+  "steprunner.theEditedCommand": "Die geredigeerde opdrag",
+  "steprunner.thePermissionRequestCameBack":
+    "Die toestemmingsversoek het teruggekom as “{result}”, wat nie 'n antwoord is waarop hierdie bou kan optree nie.",
+  "store.terminalFirst": "Terminaal eerste",
+  "store.terminalInspectorClosed": "Terminaal, inspekteur toe",
+  "store.missionControl": "Missiebeheer",
+  "store.agentsNoInspectorBesideIt": "Agents, geen inspekteur langsaan nie",
+  "store.reviewDesk": "Review-lessenaar",
+  "store.reviewInspectorOpen": "Review, inspekteur oop",
+  "store.debugBench": "Ontfoutingsbank",
+  "store.diagnosticsInspectorOpen": "Diagnostiek, inspekteur oop",
+  "store.panesInTabs": "panele in {tabs} tabs",
+  "store.broadcast": "Uitsaai · {total} {panes}",
+  "store.oneShellHasExited": "een shell het afgesluit",
+  "store.shellsHaveExited": "{exited} shells het afgesluit",
+  "store.oneHasNoSessionYet": "een het nog geen sessie nie",
+  "store.haveNoSessionYet": "{starting} het nog geen sessie nie",
+  "store.oneHasLostItsSupervisor": "een het sy toesighouer verloor",
+  "store.haveLostTheirSupervisor": "{lost} het hul toesighouer verloor",
+  "store.broadcastOf": "Uitsaai · {reachable} van {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Uitsaai is aan: wat jy in 'n paneel tik wat dit dek, gaan na elke paneel wat dit dek gelyktydig. Niks beheer dit nie, en 'n plak wat jy een keer bevestig, word na almal gestuur. Nuwe panele sluit nie aan nie; skakel dit af en weer aan om hulle in te sluit.",
+  "store.broadcastIsHoldingAPane":
+    "Uitsaai hou terug: 'n paneel wat dit dek, lees invoer wat dit nie wys nie ('n wagwoordprompt), dus bereik niks wat jy tik die ander nie. Dit hervat wanneer daardie prompt beantwoord is.",
+  "store.aShell": "'n shell",
+  "store.n1PaneRunningAnAgent": "1 paneel wat 'n agent laat loop, is weggelaat: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} panele wat 'n agent laat loop, is weggelaat: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 paneel op die alternatiewe skerm is weggelaat: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "{n} panele op die alternatiewe skerm is weggelaat: {fullScreen}.",
+  "store.thisMachine": "hierdie masjien",
+  "store.theWindowIsTooNarrow":
+    "Die venster is te smal om die inspekteur langs die terminaal te sit sonder om die terminaal onder 80 kolomme te bring. Maak die venster wyer en die inspekteur kom terug as dit oop was.",
+  "store.theAgentsSurfaceIsThe":
+    "Die Agents-oppervlak is die Thread, dus het die inspekteur niks om langsaan by te voeg nie. Dit maak op elke ander oppervlak oop.",
+  "store.sWorktreeIsNotOn":
+    "{title} se worktree, {worktree}, is nie meer op skyf nie, dus is geen terminaal daar oopgemaak nie. {reason}",
+  "store.nothingToDetachThisPane": "Niks om los te maak nie: hierdie paneel is die enigste een in sy tab.",
+  "store.broadcastNeedsASecondPane":
+    "Uitsaai benodig 'n tweede paneel in hierdie tab: dit dek die panele wat oop is wanneer jy dit aanskakel, en panele wat daarna oopgemaak word, sluit nie aan nie.",
+  "store.broadcastWasNotSwitchedOn":
+    "Uitsaai is nie aangeskakel nie: dit benodig minstens twee panele wat dit nie weglaat nie, en hierdie tab het {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Wat jy in hierdie paneel tik, bereik slegs dit.",
+  "store.focusOneAndChooseIn": "Fokus een en kies “{add}” in die palet om dit by te voeg.",
+  "store.moreWereAlsoRefused": "{n} meer is ook geweier.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# pasgemaakte palet} other {# pasgemaakte palette}} gelaai. Geweier: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "{n} meer is ook vorentoe gebring.",
+  "store.theStoredWindowThemeIs":
+    "Die gestoorde venstertema {jSON} is nie een wat hierdie bou het nie, dus is die venster donker. Kies 'n tema in Instellings → Voorkoms.",
+  "store.theStoredTerminalPaletteIs":
+    "Die gestoorde terminaalpalet {jSON} is nie hier geïnstalleer nie, dus word panele in {findPalette} geteken. Kies een in Instellings → Voorkoms om dit te vervang.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin kon nie lees watter agtergrondwerk dit hierdie sessie gedoen het nie, dus lys die Deck niks daarvan nie. {reason}",
+  "store.aProgramOnAskedTo":
+    "'n Program op {where} het gevra om {bytes} grepe na die knipbord te skryf. Knipbordskryfwerk is op Weier gestel, dus is niks geskryf nie.",
+  "store.aProgramOnWroteTo":
+    "'n Program op {where} het na die knipbord geskryf. Jy laat hierdie host altyd toe; Instellings → Tervin Rules maak dit ongedaan.",
+  "store.aProgramOnAskedTo2":
+    "'n Program op {where} het gevra om {bytes} grepe na die knipbord te skryf. Jy laat hierdie host toe, maar die stelsel het die skryf geweier, dus is die knipbord onveranderd. Die venster moet gefokus wees sodat 'n skryf kan land.",
+  "store.theClipboardWriteFromWas":
+    "Die knipbordskryf van {host} is toegelaat, maar die stelsel het dit geweier, dus is die knipbord onveranderd. 'n Webview kan nie daarna skryf terwyl sy venster nie gefokus is nie.",
+  "store.thereIsNoTerminalProfile": "Daar is geen terminaalprofiel met die naam {id} nie.",
+  "store.couldNotBeRead": "{name} kon nie gelees word nie: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} is as 'n beginkonfigurasie gestoor en is nie meer een nie. Vergeet dit en stoor die rangskikking weer.",
+  "store.aLaunchConfigurationNeedsA": "'n Beginkonfigurasie benodig 'n naam.",
+  "store.thereIsNothingHereThat":
+    "Daar is niks hier wat weer oopgemaak kan word nie, dus is daar niks om te stoor nie. 'n Paneel wat 'n agent laat loop, kan nie herbegin word nie; sy Thread is in Geskiedenis.",
+  "store.describesNoPaneThatCan":
+    "“{name}” beskryf geen paneel wat oopgemaak kan word nie, dus is niks oopgemaak nie.",
+  "store.tervinCouldNotReadIts":
+    "Tervin kon nie sy hangende toestemmingsversoeke lees nie, dus is een wat wag dalk nie op die skerm nie, en een wat elders beantwoord is, dalk nog wel. {reason}",
+  "store.backTo": "Terug na {title}",
+  "store.thePane": "die paneel",
+  "store.backTo2": "Terug na {panes}",
+  "store.theSessionEndedBeforeA":
+    "Die sessie het geëindig voordat 'n teruggehoue prompt gestuur kon word. Dit word bokant die boodskapblokkie gehou: “{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Die sessie het geëindig voordat {n} teruggehoue prompts gestuur kon word. Hulle word bokant die boodskapblokkie gehou.",
+  "store.sendingAHeldPromptFailed": "Om 'n teruggehoue prompt te stuur, het misluk: {unsent} (“{summarise}”)",
+  "store.hasNoWindowsToAttach": "“{session}” het geen vensters om aan te heg nie, dus is niks oopgemaak nie.",
+  "store.aTmuxSession": "'n tmux-sessie",
+  "store.tmuxAddedAWindowTo":
+    "tmux het 'n venster by {session} gevoeg, wat nie hier gewys word nie. Ontkoppel en heg weer aan om dit as 'n tab te sien.",
+  "store.tmuxControlModeEnded": "tmux-beheermodus het geëindig",
+  "store.controlModeToEnded": "Beheermodus na {session} het geëindig. {ended}",
+  "store.files": "{n, plural, one {# lêer} other {# lêers}}",
+  "store.commands": "{n, plural, one {# opdrag} other {# opdragte}}",
+  "store.openProjectDirectoryInThe": "Maak “Projekgids” in die opdragpalet oop om dit te lees.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Sy # trigger pas} other {Sy # triggers pas}} reeds by hierdie projek se uitvoer, wat niks laat loop nie; wat aktivering daar dek, is die opdragte wat hulle laat loop en die Threads wat hulle begin.",
+  "store.itsPolicyYamlHas1":
+    "Sy policy.yaml het 1 reël wat weier of vra, wat nie wag vir hierdie gids om geaktiveer te word nie. Instellings, Goedkeurings sê of dit geld.",
+  "store.itsPolicyYamlHasRules":
+    "Sy policy.yaml het {restricting} reëls wat weier of vra, wat nie wag vir hierdie gids om geaktiveer te word nie. Instellings, Goedkeurings sê watter geld.",
+  "store.theRestOfTheDirectory":
+    "{rules} Die res van die gids is nie geaktiveer nie totdat dit weer gelees is.",
+  "store.nothingFromItIsEnabled": "Niks daaruit is geaktiveer nie totdat dit weer gelees is.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} het 'n gecommitte .tervin/-gids wat verander het sedert jy dit geaktiveer het: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2":
+    "{rules} Die res van die gids is nie geaktiveer nie, en niks het geloop nie.",
+  "store.nothingInItIsEnabled": "Niks daarin is geaktiveer nie, en niks het geloop nie.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} het 'n gecommitte .tervin/-gids: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Die projekwortel is nou {root}; {kept}, en die skuif geld vir die volgende Thread wat begin word.",
+  "store.aFew": "'n paar",
+  "tasklist.inProgress": "aan die gang",
+  "tasklist.toDo": "om te doen",
+  "tasklist.withNoStateGiven": "met geen toestand gegee nie",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` is nóg `folder` nóg `worktree`",
+  "templates.questionsIsNotAList": "`questions` is nie 'n lys van hoogstens {mAXQUESTIONS} nie",
+  "templates.question": "vraag {index} {why}",
+  "templates.isNotAQuestion": "is nie 'n vraag nie",
+  "templates.hasNoUsableName": "het geen bruikbare `name` nie",
+  "templates.hasTheNameOfAn": "het die naam van 'n vroeëre een",
+  "templates.hasAKindTervinDoes": "het 'n `kind` wat Tervin nie ken nie",
+  "templates.hasAChoicesCommandWhich": "het 'n `choices_command`, wat 'n uitleg se vraag nie kan hê nie",
+  "templates.hasAThatIsNot": "het 'n `{key}` wat nie gewone teks is nie",
+  "templates.hasChoicesThatAreNot": "het `choices` wat nie 'n lys gewone teks is nie",
+  "templates.didNotSayWhatIt": "{silent} het nie gesê wat dit bevat nie.",
+  "templates.aLayoutHoldsAtMost":
+    "'n Uitleg bevat hoogstens {mAXLAYOUTWINDOWS} vensters, dus is dit nie gestoor nie.",
+  "templates.thisLayoutsSoItWas": "Hierdie uitleg se {problem}, dus is dit nie gestoor nie.",
+  "terminalimage.thePictureIsDamagedAnd": "Die prent is beskadig en kan nie geteken word nie.",
+  "terminalimage.thisWindowCouldNotDraw": "Hierdie venster kon nie die prent teken nie.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin kan sien wat hierdie Thread doen, maar kan dit nie stop nie, dus is dit 'n rekord eerder as 'n gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "SCF se gates besluit hierdie run. Beantwoord een in SCF, of vanaf Board, SCF, Approvals; stuur dit in SCF.",
+  "threadstate.structured": "Gestruktureerd",
+  "threadstate.enhancedCli": "Verbeterde CLI",
+  "threadstate.genericTerminal": "Generiese terminaal",
+  "threadstate.answers": "Antwoorde",
+  "threadstate.cannotAct": "kan nie optree nie",
+  "toastverbs.view": "Besigtig",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Terminaal",
+  "toastverbs.auditLog": "Ouditlog",
+  "toastverbs.refusedRecordedInTheAudit": "Geweier. In die oudit aangeteken.",
+  "toastverbs.verdictRequestedOn": "Uitspraak op {title} gevra",
+  "triggers.notEnabled": "nie geaktiveer nie",
+  "triggers.projectDirectoryShowsWhatIs": "Projekgids wys wat daarin is en wat aktivering dek.",
+  "triggers.enabledForFilesThatHave": "geaktiveer vir lêers wat sedertdien verander het",
+  "triggers.enabledButForOtherFiles":
+    "geaktiveer, maar vir ander lêers as dié waaruit hierdie trigger gelees is",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin laai die geaktiveerdes self binne 'n paar sekondes.",
+  "triggers.runACommand2": "laat 'n opdrag loop",
+  "triggers.runCommands": "laat {run} opdragte loop",
+  "triggers.startAThread": "begin 'n Thread",
+  "triggers.startThreads": "begin {startThread} Threads",
+  "triggers.triggerMatchedAndItComes":
+    "Trigger “{triggerName}” het gepas, en dit kom uit hierdie projek se .tervin/-gids, wat {because} is. Dit het gevra om te {asked}. Tervin het nie.",
+  "triggers.noOtherTriggerRunsA":
+    "Geen ander trigger laat 'n opdrag in daardie paneel in sy plek loop totdat die opdrag waarin dit gepas het, klaarmaak nie.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Trigger “{triggerName}” het weer gepas terwyl dit nog gewag het vir die opdrag waarin dit gepas het om klaar te maak, dus is `{first}` nie twee keer ingedien nie. Een opdrag word vir die opdrag wat gepas het, laat loop, nie een vir elke reël daarvan nie.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Trigger “{triggerName}” het weer gepas terwyl die opdrag wat dit laas keer laat loop het, nog geloop het, dus is `{first}` nie 'n tweede keer laat loop nie.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Trigger “{triggerName}” het weer binne {round} sekondes van sy eie run gepas, dus is `{first}` nie weer laat loop nie. Dit is wat keer dat 'n trigger afgaan op die uitvoer van die opdrag wat dit laat loop het.",
+  "triggers.triggerMatchedInAPane":
+    "Trigger “{triggerName}” het gepas in 'n paneel wat nie meer oop is nie, dus is `{first}` nie laat loop nie.",
+  "triggers.triggerMatchedAndThatPane":
+    "Trigger “{triggerName}” het gepas, en daardie paneel word gehou vir 'n trigger van hierdie projek se .tervin/ wie se opdrag teruggehou is, totdat die opdrag waarin dit gepas het, klaarmaak, dus is `{first}` nie in sy plek ingedien nie.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Trigger “{triggerName}” het gepas, en Tervin laat reeds iets by daardie paneel se prompt loop, dus is `{first}` nie ingedien nie.",
+  "triggers.triggerMatchedAndThePane":
+    "Trigger “{triggerName}” het gepas, en die paneel waarin dit gepas het, het geen opdraggrens gerapporteer nie: 'n paneel binne `ssh`, of een wie se shell geen Tervin-integrasie het nie. Tervin kan nie sê of daardie paneel by 'n prompt is nie, dus is `{first}` nie daarin getik nie.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Trigger “{triggerName}” het {round} minute gewag en nie gesien dat die opdrag waarin dit gepas het, 'n prompt bereik nie, dus is `{first}` nie ingedien nie. Tervin tik 'n trigger se opdrag by 'n prompt en nêrens anders nie.",
+  "triggers.triggerCouldNotWatchFor":
+    "Trigger “{triggerName}” kon nie kyk of die opdrag waarin dit gepas het, klaarmaak nie, dus is `{first}` nie ingedien nie: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Trigger “{triggerName}” het gepas in 'n paneel wat toegemaak is voordat die opdrag waarin dit gepas het, klaargemaak het, dus is `{first}` nie laat loop nie.",
+  "triggers.triggerWaitedForTheCommand":
+    "Trigger “{triggerName}” het gewag vir die opdrag waarin dit gepas het om klaar te maak, en teen dan het Tervin iets anders by daardie paneel se prompt laat loop, dus is `{first}` nie ingedien nie.",
+  "triggers.triggerCouldNotBeRun":
+    "Trigger “{triggerName}” kon nie laat loop word nie: {reason} Of `{first}` die paneel bereik het, is nie bekend nie.",
+  "triggers.triggerAsksToStartA":
+    "Trigger “{triggerName}” vra om 'n Thread te begin en vra nie om die uitvoer wat dit gepas het, aan te heg nie, dus is niks begin nie en niks het hierdie masjien verlaat nie. Daardie aksie heg die uitvoer van die opdrag waarin dit gepas het aan, en doen dit slegs vir 'n trigger wat so sê.",
+  "triggers.triggerAsksToStartA2":
+    "Trigger “{triggerName}” vra om 'n Thread te begin met die gepaste opdrag se uitvoer aangeheg, en die paneel waarin dit gepas het, het geen opdraggrens gerapporteer nie: 'n paneel binne `ssh`, of een wie se shell geen Tervin-integrasie het nie. Daar is geen gestoorde uitvoer om aan te heg nie, dus is geen Thread begin nie.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Trigger “{triggerName}” het weer gepas terwyl dit reeds gewag het vir die opdrag waarin dit gepas het om klaar te maak. Een Thread word vir daardie opdrag begin, nie een vir elke reël wat gepas het nie.",
+  "triggers.triggerStartedAThreadLess":
+    "Trigger “{triggerName}” het minder as {round} sekondes gelede 'n Thread begin, dus het dit nie nog een vir hierdie opdrag begin nie. Dit is wat keer dat 'n lus van mislukkende opdragte 'n agent vir elkeen word.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Trigger “{triggerName}” het {round} minute gewag en nie gesien dat die opdrag waarin dit gepas het, klaarmaak nie, dus is geen Thread begin nie en niks is gestuur nie.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Trigger “{triggerName}” kon nie kyk of die opdrag waarin dit gepas het, klaarmaak nie, dus is geen Thread begin nie: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Trigger “{triggerName}” kon nie die uitvoer van `{command}` lees nie, dus is geen Thread begin nie: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Trigger “{triggerName}” het 'n Thread begin met die uitvoer van `{command}` aangeheg.",
+  "triggers.triggerCouldNotStartA":
+    "Trigger “{triggerName}” kon nie 'n Thread vir `{command}` begin nie: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Trigger “{name}” het by {n} reëls gepas. Die mees onlangse: {line}",
+  "triggers.markTheMatchedLine": "merk die gepaste reël",
+  "triggers.saySoInTheNotice2": "sê so in die kennisgewingstrook",
+  "triggers.noteTheMatchOnThe2": "noteer die passing op die Block",
+  "triggers.runACommand3": "laat 'n opdrag loop",
+  "triggers.startAThread2": "begin 'n Thread",
+  "triggers.notPerformed": "{highlight} (nie uitgevoer nie)",
+  "triggers.withTheOutputAttached": "{startThread} met die uitvoer aangeheg",
+  "triggers.notStartedNoOutputAttached": "{startThread} (nie begin nie: geen uitvoer aangeheg nie)",
+  "triggers.nothingThisTriggerMatchesIn": "niks: hierdie trigger pas in stilte",
+  "triggers.whenOutputMatches": "wanneer uitvoer by /{pattern}/ pas · {trigger}",
+  "triggers.waiting": "wag",
+  "triggers.aCommandThisTriggerAsked":
+    "'n Opdrag wat hierdie trigger gevra het om te laat loop, wag vir 'n besluit. Niks word ingedien totdat dit beantwoord is nie, en om dit te beantwoord is nie iets wat 'n trigger vir homself kan doen nie.",
+  "triggers.off": "af",
+  "triggers.theCommittedFileSwitchedThis": "Die gecommitte lêer het hierdie trigger afgeskakel.",
+  "triggers.notRunning": "loop nie",
+  "triggers.inForce": "geld",
+  "triggers.commandsItRuns": "{n, plural, one {# opdrag} other {# opdragte}} wat dit laat loop",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} wat dit begin",
+  "triggers.withheldThisProjectsTervinIs":
+    "Teruggehou: {held}. Hierdie projek se .tervin/ is goedgekeur, en hierdie trigger is uit ander lêers as die goedgekeurdes gelees, wat Tervin self binne 'n paar sekondes laai. Die patroon pas nou, wat niks laat loop nie.",
+  "triggers.offUntilThisProjectsTervin":
+    "Af totdat hierdie projek se .tervin/{again} goedgekeur is: {held}. Die patroon pas nou, wat niks laat loop nie.",
+  "viewport.linesBelow": "{n, plural, one {# reël} other {# reëls}} onder",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Kennisgewings",
+  "toastHost.dismiss": "Wys af",
+  "agents.answerTo": "Antwoord op: {question}",
+  "agents.howThisWasSettled": "Hoe dit beslis is",
+  "agents.resolve": "Los op",
+  "agents.nothingIsWaitingOnYou": "Niks wag vir jou nie.",
+  "agents.readingTheThreadsThisProject": "Lees tans die Threads wat hierdie projek laat loop het.",
+  "agents.theThreadsThisProjectHas":
+    "Die Threads wat hierdie projek laat loop het, kon nie gelees word nie, dus is hierdie leë lys geen telling daarvan nie.",
+  "agents.noAgentThreadsYet": "Nog geen agent-Threads nie.",
+  "previews.previews": "Voorskoue",
+  "previews.isDrivingThisPage": "{name} bestuur hierdie bladsy",
+  "previews.noAgentIsDrivingThis": "Geen agent bestuur hierdie bladsy nie",
+  "previews.lastAction": "Laaste aksie: {last}",
+  "previews.stopDrivingAndCloseThis": "Hou op bestuur en maak hierdie voorskou toe",
+  "previews.stop": "Stop",
+  "previews.letAnAgentDrive": "Laat 'n agent bestuur",
+  "agents.you": "Jy",
+  "agents.observed": "{label} · waargeneem",
+  "agents.approved": "Goedgekeur.",
+  "agents.startAgentAbove": "Begin agent hierbo",
+  "agents.startsOne": "begin een.",
+  "agents.historyUnderMoreInThe": "Geskiedenis, onder Meer in die kantbalk,",
+  "agents.holdsThemUnderDecisions": "hou hulle onder Besluite.",
+  "agents.agents": "Agents",
+  "phases.circuitBreaker": "{state}, stroombreker",
+  "phases.sinceCircuitBreaker": "{state} sedert {day}{at}, stroombreker",
+  "phases.circuitBreakerSessionOpenCb": "stroombreker-sessie oop; `cb` kon nie gevra word nie",
+  "board.board": "Board",
+  "board.newTask": "Nuwe task",
+  "board.theBoardCouldNotBe": "Die bord kon nie gelees word nie",
+  "board.readTheBoardAgain": "Lees die bord weer",
+  "board.nothingOnTheBoardYet": "Nog niks op die bord nie.",
+  "board.openSpecs": "Maak Specs oop",
+  "board.aTaskIsOnePiece":
+    "'n Task is een stuk gedelegeerde werk: 'n spec wat iemand geskryf het, 'n Role, en 'n branch waarop dit loop. Specs is die lêers onder .tervin/specs/ in hierdie projek, en spec-kit s'n onder specs/. Om 'n plan goed te keur of 'n tasks.md onder Specs in te voer, plaas sy Tasks hier, en Nuwe task hierbo plaas een.",
+  "board.deleteThisTask": "Skrap hierdie Task?",
+  "board.goesWithItsTransitionsIts":
+    "{key} gaan, met sy oorgange, sy uitsprake en enige gate-versoek wat daarop staan. Sy Ledger-rye is verseël en bly. Niks hier kan ontdoen word nie.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} gaan, met sy {criteria} aanvaardingskriteria, sy oorgange, sy uitsprake en enige gate-versoek wat daarop staan. Sy Ledger-rye is verseël en bly. Niks hier kan ontdoen word nie.",
+  "board.archiveKeepsTheCardAnd":
+    "Argiveer hou die kaart en alles wat dit aangeteken het, en neem dit van die bord af.",
+  "board.keepIt": "Hou dit",
 };
 
 export const READ: LanguageFile["READ"] = {};
