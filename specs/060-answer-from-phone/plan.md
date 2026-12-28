@@ -71,4 +71,4 @@ Stop (T007). Requests that no agent's Thread made (`tervin ctl submit`, a check,
 
 On 2026-12-28 the page was driven in headless Chromium against this door, through a small TLS proxy standing in for
 `tailscale serve` and with Chromium's virtual authenticator standing in for a face. It paired, signed in, listed two held
-requests and refused one. That is a browser's own encoding of a passkey's answer, and still no phone, no Safari and no Tailscale.
+requests and refused one, and again after the review's fixes with a passkey that says it is synced. That is a browser's own encoding of a passkey's answer, and still no phone, no Safari and no Tailscale.
