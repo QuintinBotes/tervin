@@ -7883,6 +7883,510 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.launchpad": "Launchpad",
   "changes.rebase": "Rebase",
   "changes.checkpoints": "Checkpoints",
+  "comments.sentButCouldNotBe":
+    "Gesendet, aber {what} ließ sich nicht vom Task entfernen und wird erneut gelistet: {list}",
+  "comments.sentCommentsToAt":
+    "{n, plural, one {# Kommentar} other {# Kommentare}} an {to} um {at} gesendet.",
+  "comments.theSendFailedTheComments": "Senden fehlgeschlagen: {reason} Die Kommentare bleiben hier.",
+  "comments.theCommentWasNotKept": "Der Kommentar wurde nicht behalten: {reason}",
+  "comments.theCommentWasNotRemoved": "Der Kommentar wurde nicht entfernt: {reason}",
+  "comments.sending": "Sende",
+  "comments.everyCommentHereWasWritten":
+    "Jeder Kommentar hier wurde zu einem früheren Diff geschrieben. Nimm einen auf, um ihn zu senden.",
+  "comments.readingTheCommentsKeptOn": "Lese die am Task behaltenen Kommentare.",
+  "comments.sendBackCarriesThemWith": "Zurückschicken nimmt sie mit der Notiz mit.",
+  "comments.commentsAreKeptOnThe": "Kommentare bleiben am Task, bis sie gesendet werden.{threadId}",
+  "comments.theCommentsKeptOnThis": "Die am Task behaltenen Kommentare ließen sich nicht lesen: {unread}",
+  "comments.commentsAreHeldInThis":
+    "{typeof}Kommentare bleiben in diesem Fenster, bis du das Review verlässt oder das Projekt wechselst. Sie werden nicht am Task gespeichert.",
+  "comments.commentOn": "{draft} kommentieren",
+  "comments.writtenAgainstAnEarlierDiff":
+    "Zu einem früheren Diff geschrieben: Der Hunk hat sich geändert oder ist weg. Wird nur gesendet, wenn aufgenommen.",
+  "comments.sendCommentsTo": "{n, plural, one {# Kommentar} other {# Kommentare}} an {to} senden",
+  "comments.sendComments": "Kommentare senden",
+  "commit.readingWhatIsStaged": "Lese das Gestagte.",
+  "commit.nothingIsStagedAcceptA":
+    "Nichts ist gestagt. Nimm unter „Änderungen“ eine Datei oder einen Hunk an, oder nutze git add in einem Pane: Eine von git noch nicht verfolgte Datei lässt sich nur dort hinzufügen.",
+  "commit.on": ", auf {branch}",
+  "commit.onNoBranch": ", ohne Branch",
+  "commit.as": ", als {author}",
+  "commit.thisIsWhatTheCommit":
+    "Das nimmt der Commit mit{branch}{author}. Nicht gestagte Änderungen bleiben, wie sie sind.",
+  "commit.noBranch": "kein Branch",
+  "commit.committing": "Committe",
+  "commit.commit": "Committen",
+  "commit.gitIsRunningWithYour":
+    "git läuft, mit deinen eigenen Hooks und Signaturen. Tervin stoppt es nach 10 Minuten.",
+  "commit.committedNothingWasPushed": "{commit} committet. Nichts wurde gepusht.{made}",
+  "commit.readingWhereThisBranchGoes": "Lese, wohin dieser Branch geht.",
+  "commit.isFetchedFromAnotherAddress":
+    "{remote} wird von einer anderen Adresse geholt, als dorthin gepusht wird, deshalb kann dieser Klon nicht sagen, was dort ist. {n, plural, one {# Commit hier ist} other {# Commits hier sind}} nicht auf dem, das geholt wird.",
+  "commit.thisCloneHasNotSeen":
+    "Dieser Klon hat {branch} auf {remote} nicht gesehen, der Push legt ihn also an, falls es ihn dort nicht schon gibt. {count}",
+  "commit.thisAddsToLastSeen": "Das fügt zu {to} hinzu, zuletzt bei {known} gesehen. {count}",
+  "commit.remote": "Remote",
+  "commit.branch": "Branch",
+  "commit.at": "{branch} bei {head}",
+  "commit.upstream": "Upstream",
+  "commit.noneYetThePushSets": "noch keiner; der Push setzt ihn auf {to}",
+  "commit.whichThisDoesNotPush": "{upstream}, wohin das nicht pusht",
+  "commit.olderOnesGoToo": "auch {n} ältere gehen mit.",
+  "commit.pushing": "Pushe",
+  "commit.pushTo": "Nach {to} pushen",
+  "commit.gitIsRunningWithYour2": "git läuft, mit deinen eigenen Hooks. Tervin stoppt es nach 10 Minuten.",
+  "commit.pushedAtTo": "{branch} bei {head} nach {to} gepusht.{pushed}",
+  "commit.chooseABranchOrType": "Wähle einen Branch oder tippe einen Branch, Tag oder Commit.",
+  "commit.readingWhatChangedSince": "Lese, was sich seit {against} geändert hat.",
+  "commit.noFileCommittedHereDiffers": "Keine hier committete Datei weicht vom Abzweig von {against} ab.",
+  "commit.whatWasCommittedHereSince":
+    "Was hier seit dem Abzweig von {against} committet wurde, bei {base}. Nicht committete Arbeit ist nicht darin.",
+  "conflicts.andMore": "{list} und {n} weitere",
+  "conflicts.isMarkedResolved": "{path} ist als gelöst markiert.",
+  "conflicts.writtenStillHasSomethingTo": "Geschrieben. In {path} ist noch etwas zu klären.",
+  "conflicts.takeAllOf": "Alles von {kind} nehmen",
+  "conflicts.deleteItAsDid": "Löschen, wie {kind} es tat",
+  "conflicts.takesAllOfFrom": "nimmt ganz {path} von {kind}",
+  "conflicts.deletes": "löscht {path}",
+  "conflicts.thisTheOtherSidesChanges":
+    "Das {exists}. Die Änderungen der anderen Seite daran und bisher Gelöstes gehen verloren.",
+  "conflicts.markResolvedAsItIs": "Wie es ist als gelöst markieren",
+  "conflicts.thisTakesAsItIs": "Das nimmt {path}, wie es jetzt auf der Platte liegt.",
+  "conflicts.thisFileIsNotText": "Diese Datei ist kein Text und wird deshalb im Ganzen geklärt.",
+  "conflicts.blockOf": "Block {block} von {n}",
+  "conflicts.ours": "Ours",
+  "conflicts.bothStartedFrom": "Beide begannen bei",
+  "conflicts.theirs": "Theirs",
+  "conflicts.takeOurs": "Ours nehmen",
+  "conflicts.takeTheirs": "Theirs nehmen",
+  "conflicts.takeBoth": "Beide nehmen",
+  "conflicts.edit": "Bearbeiten",
+  "conflicts.whatHoldsInPlaceOf": "Was {path} anstelle von Block {block} enthält",
+  "conflicts.conflict": "Konflikt",
+  "conflicts.in": "{label} in {checkout}",
+  "conflicts.noMergeOrRebaseIs":
+    "Hier läuft kein Merge oder Rebase, es gibt also nichts fortzusetzen: Wenn jede Datei gelöst ist, committe wie gewohnt.",
+  "conflicts.tervinDoesNotFinishThis":
+    "Tervin schließt diesen nicht ab: Setze ihn mit git in einem Pane fort oder brich ihn ab.",
+  "conflicts.nothingIsLeftToResolve": "Nichts ist mehr zu lösen.",
+  "conflicts.inARebaseOursIs":
+    "Bei einem Rebase ist „ours“ das, worauf die Commits neu aufgesetzt werden, und „theirs“ der gerade aufgesetzte Commit.",
+  "conflicts.oursIsWhatWasHere": "„Ours“ ist, was hier war, und „theirs“, was hereinkam.",
+  "conflicts.continueThe": "{word} fortsetzen",
+  "conflicts.gitGoesOnWithThe":
+    "Git setzt den {word} fort und committet das hier Gelöste mit der vorbereiteten Nachricht.",
+  "conflicts.itThenRuns": "Danach läuft: {runs}",
+  "conflicts.theWentOn": "Der {word} ging weiter.",
+  "conflicts.abortThe": "{word} abbrechen",
+  "conflicts.thisPutsBackToBefore":
+    "Das setzt {checkout} auf den Stand vor dem {word} zurück. Jede Lösung geht verloren",
+  "conflicts.andSoIsAnythingUncommitted": ", ebenso alles Nicht-Committete in {lost}.",
+  "conflicts.theWasAborted": "Der {word} wurde abgebrochen.",
+  "conflicts.whatYouTypedForWhich":
+    "Was du für {path} getippt hast, das sich seitdem geändert hat. Kopiere es, um es zu nutzen.",
+  "conflicts.conflictsCouldNotBeRead": "Konflikte ließen sich nicht lesen: {problem}",
+  "conflicts.readingConflicts": "Lese Konflikte.",
+  "conflicts.noConflictInAnyCheckout": "Kein Konflikt in einem Checkout, den git lesen konnte.",
+  "conflicts.noConflictInAnyCheckout2": "Kein Konflikt in einem Checkout, und kein Merge oder Rebase läuft.",
+  "conflicts.notRead": "Nicht gelesen: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "Der Diff hat sich seit diesem Review geändert.",
+  "findings.on": "{at} am {date}",
+  "findings.theReviewersCouldNotBe": "Die Reviewer ließen sich nicht lesen: {reason}",
+  "findings.theFindingsKeptOnThis": "Die am Task behaltenen Befunde ließen sich nicht lesen: {reason}",
+  "findings.itDidNotRun": "Es lief nicht: {reason}",
+  "findings.theProcessEndedOnSignal": "Der Prozess endete durch Signal {signal}.",
+  "findings.theProcessHadAlreadyExited":
+    "Der Prozess hatte sich schon mit {code} beendet; etwas, das er gestartet hat, läuft vielleicht noch.",
+  "findings.theProcessWasNotSeen": "Das Ende des Prozesses wurde nicht gesehen; er läuft vielleicht noch.",
+  "findings.stoppedNothingItPrintedWas": "Gestoppt. Nichts, was er ausgab, wurde gelesen. {a}",
+  "findings.itsOutputPassed1Mib":
+    "Seine Ausgabe überschritt 1 MiB, deshalb stoppte Tervin ihn und las nichts. {a}",
+  "findings.itsOutputCouldNotBe":
+    "Seine Ausgabe ließ sich nicht lesen, deshalb stoppte Tervin ihn und las nichts. {a}",
+  "findings.endedBySignalNoFinding": "Durch Signal {signal} beendet. Daraus wird kein Befund gezogen.",
+  "findings.exitNoFindingIsDrawn": "Exit {code}. Aus Teilausgabe wird kein Befund gezogen.",
+  "findings.itClosedItsInputAfter":
+    "Er schloss seine Eingabe, nachdem {bytes} von {textEncoder} Bytes hineingeschrieben waren, deshalb wird daraus kein Befund gezogen.",
+  "findings.itsLastErrorOutput": "Seine letzte Fehlerausgabe: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Seine Befunde bleiben an dem Task, der diesen Änderungssatz beim Lauf hielt, was er nicht mehr tut.",
+  "findings.notTheFindingsShape": "Nicht in der Form von Befunden: {reason}",
+  "findings.thatWasNotRecorded": "Das wurde nicht erfasst: {reason}",
+  "findings.shortenedByTervin": "Von Tervin gekürzt: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Unter seiner Datei gelistet: Tervin konnte ihn nicht in den Änderungen dieses Task verorten, als der Sidecar ihn nannte.",
+  "findings.readItsOwnDiffSo":
+    "{reviewer} las seinen eigenen Diff, deshalb ist das nicht auf dem hier gezeichneten verortet.",
+  "findings.orItsHunkIsOver": ", oder sein Hunk ist über 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Unter seiner Datei gelistet: Diese Zeile ist nicht im geprüften Diff{held}.",
+  "findings.theHunkItIsOn": "Der Hunk hat sich seit dem Review geändert.",
+  "findings.candidateTheReviewersClaimNot": "Kandidat: die Behauptung des Reviewers, nicht verifiziert",
+  "findings.verifiedObservedInBlock": "Verifiziert: beobachtet in Block {judgedBy},",
+  "findings.anUnrecordedTime": "zu unbekannter Zeit",
+  "findings.at": "{judgedBy} um {judgedAt}",
+  "findings.perItRead": "Laut {reviewer} las er {head}.",
+  "findings.moreFindingsWereNotDrawn": "{n} weitere Befunde wurden nicht gezeichnet.",
+  "findings.reviewWith": "Mit {name} prüfen",
+  "findings.wasNotRead": "{file} wurde nicht gelesen: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Sendet diesen Diff ({n, plural, one {# Datei} other {# Dateien}}) an {program}. Dieses Programm sendet ihn vielleicht anderswohin.",
+  "findings.theProjectDirectory": "das Projektverzeichnis",
+  "findings.theChangeAgainstHeadStaged":
+    "Die Änderung gegenüber HEAD, gestagt und ungestagt zusammen, genau wie sie gesendet wird:",
+  "findings.itIsHandedTheseArguments":
+    "Es bekommt diese Argumente, diesen Diff auf der Standardeingabe, das Verzeichnis oben, dein HOME und PATH=/usr/bin:/bin:/usr/sbin:/sbin. Es läuft als du, kann deine Dateien lesen und selbst das Netz erreichen, und es hat kein Zeitlimit. „Stoppen“ beendet den von Tervin gestarteten Prozess, nicht einen, den er im Hintergrund startet.",
+  "findings.perRun": "laut {name}, Run {id}",
+  "findings.stopping": "Stoppe",
+  "findings.runningFor": "Läuft seit {elapsed}",
+  "findings.perRun2": "laut {reviewer}, Run {id}",
+  "gitHistory.noTervinRecordForThis": "kein Tervin-Eintrag zu diesem Commit",
+  "gitHistory.whoseRoleIsNow": ", dessen Role jetzt {roleName} ist",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, von {runtimeId}, laut Commit-Nachricht",
+  "gitHistory.latestRunOf": "Letzter Run von {taskKey}",
+  "gitHistory.theHistoryCouldNotBe": "Die Historie ließ sich nicht lesen: {problem}",
+  "gitHistory.readingTheHistory": "Lese die Historie.",
+  "gitHistory.thereIsNoCommitHere": "Hier gibt es noch keinen Commit.",
+  "gitHistory.theNewestCommitsGitLog": "Die neuesten {n} Commits. git log hat den Rest.",
+  "gitHistory.isAtOlderThanThese": "{checkout} ist bei {sha}, älter als diese.",
+  "gitHistory.nameAFileByIts": "Nenne eine Datei mit ihrem Pfad im Repository.",
+  "gitHistory.reading": "Lese {path}.",
+  "gitHistory.isNotText": "{path} ist kein Text.",
+  "gitHistory.isEmpty": "{path} ist leer.",
+  "gitHistory.onlyItsFirst5000": "Nur die ersten 5.000 Zeilen werden gelesen.",
+  "gitHistory.asLastCommittedHereA":
+    "{path} wie zuletzt hier committet; eine seither geänderte Zeile ist nicht markiert.{found}",
+  "overlap.whoseSessionCanContinue": "dessen Sitzung weitergehen kann",
+  "overlap.notObservedRunningInThis": "in diesem Fenster nicht als laufend beobachtet",
+  "overlap.overlapCouldNotBeRead": "Überschneidung ließ sich nicht lesen: {problem}",
+  "overlap.readingWhichFilesChanged": "Lese, welche Dateien sich geändert haben.",
+  "overlap.noFileIsChangedIn": "Keine Datei ist in mehr als einem aktiven Checkout geändert.",
+  "overlap.noFileIsChangedIn2":
+    "Keine Datei ist in mehr als einem der Checkouts geändert, die git um {at} lesen konnte.",
+  "overlap.changedInMoreThanOne":
+    "In mehr als einem aktiven Checkout geändert, laut git um {at}. Wer als Zweiter mergt, muss den Ersten aufnehmen.",
+  "overlap.notRead": "Nicht gelesen: {checkout}. {why}",
+  "overlap.andBy": "; und von",
+  "overlap.changedBy": "Geändert von {changedIn}.",
+  "overlap.open": "{taskKey} öffnen",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub hat Pull Request #{number} gemergt. Worktree und Branch bleiben.",
+  "pullRequest.sendsToGithubCom": "Sendet an github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin ist ein Pfad auf diesem Rechner, {path}, kein Host.",
+  "pullRequest.originIsWhichIsNot": "origin ist {url}, was nicht github.com ist.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Dieses Repository hat kein Remote origin.",
+  "pullRequest.took": ", dauerte {ms}",
+  "pullRequest.startedBeforeThisRead": ", begann {ms} vor diesem Lesen",
+  "pullRequest.aDeletedAccount": "ein gelöschtes Konto",
+  "pullRequest.opened": "{url} geöffnet.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub nahm den Merge an und meldet ihn noch nicht als gemergt. „Aktualisieren“ liest erneut.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Für diesen Task ist kein Thread erfasst, es gibt also nichts, wohin gesendet werden kann.",
+  "pullRequest.thisTasksThreadIsNot": "Der Thread dieses Task läuft in diesem Fenster nicht.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Tervin beobachtet diesen Thread in einem Pane und kann ihm nichts senden.",
+  "pullRequest.sending": "Sende",
+  "pullRequest.anotherActionIsRunning": "Eine andere Aktion läuft",
+  "pullRequest.tickAFailedCheckOr":
+    "Hake einen fehlgeschlagenen Check oder einen Review-Thread an, um ihn zu senden",
+  "pullRequest.readingTheLog": "Lese das Log",
+  "pullRequest.sentItemsToTheAgent":
+    "{n, plural, one {# Eintrag} other {# Einträge}} um {at} an den Agenten gesendet.",
+  "pullRequest.openingThePullRequest": "Öffne den Pull Request",
+  "pullRequest.merging": "Merge läuft",
+  "pullRequest.recordingTheVerdict": "Erfasse das Urteil",
+  "pullRequest.readingThePullRequest": "Lese den Pull Request",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} war bei {pushedHead}, als dieser Klon es zuletzt sah, und der Branch hier ist bei {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Dieser Klon hat {branch} nicht auf origin gesehen.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Pushe ihn unter „Committen und pushen“ in der Repo-Kopie dieses Task oder mit git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Der Pull Request ließ sich nicht lesen",
+  "pullRequest.theBranchIsOnOrigin":
+    "Der Branch ist auf origin, und ob er einen offenen Pull Request hat, ließ sich nicht lesen",
+  "pullRequest.theTasksBranchCouldNot": "Der Branch des Task ließ sich nicht lesen",
+  "pullRequest.theBranchThePullRequest": "Der Branch, in den der Pull Request mergt, ließ sich nicht lesen",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull Request #{number} ist offen. „Genehmigen“ erfasst das Urteil zu Commit {short} und lässt den Branch in Ruhe; „Mergen“ steht unten, sobald dieser Commit genehmigt ist.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Nicht committete Änderungen im Worktree gehören nicht zu diesem Commit. „Ablehnen“ und „Zurückschicken“ lassen den Pull Request auf GitHub offen.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub hat Pull Request #{number} gemergt. „Genehmigen“ setzt den Task auf „Fertig“ und mergt hier nichts; Worktree und Branch bleiben.",
+  "pullRequest.theBranchHereIsAt":
+    "Der Branch hier ist bei {localHead}, was nicht {head} ist, der Commit, den GitHub gemergt hat.",
+  "pullRequest.refreshPullRequest": "Pull Request aktualisieren",
+  "pullRequest.readThroughGhAt": "Über gh um {at} gelesen.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Bei seiner letzten Antwort war Pull Request #{number} {state}: {url}",
+  "pullRequest.draft": ", Entwurf",
+  "pullRequest.intoAt": "{state}{draft}, nach {base}, bei {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub meldet keine Checks.",
+  "pullRequest.send": "{check} senden",
+  "pullRequest.readingTheLog2": "Lese das Log.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Name und Link werden gesendet.",
+  "pullRequest.moreReviewThreadsWereNot": "{threadsUnread} weitere Review-Threads wurden nicht gelesen.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub meldet keine Review-Threads.",
+  "pullRequest.noAuthor": "Kein Autor",
+  "pullRequest.on": "{said} am {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "{commentsUnread} weitere Kommentare wurden nicht gelesen.",
+  "pullRequest.sendTheThreadOn": "Thread zu {t} senden",
+  "pullRequest.sendTickedToTheAgent": "Angehakte an Agent senden",
+  "pullRequest.composingTheDraft": "Verfasse den Entwurf",
+  "pullRequest.runsThisWithTheTitle": "Führt das aus, mit Titel und Text oben:",
+  "pullRequest.draftThePullRequestTo": "Entwirf den Pull Request, um ihn vor dem Erstellen zu lesen.",
+  "pullRequest.mergeIsNotOffered": "„Mergen“ wird nicht angeboten. {reason}",
+  "reach.anUnnamedCommit": "ein unbenannter Commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# abhängige Stelle ist} other {# abhängige Stellen sind}} weder geändert noch getestet, von {total}, die {m, plural, one {das # geänderte Symbol hat} other {die # geänderten Symbole haben}}, laut Proofmesh bei Snapshot {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Frage Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Prüfen, was diese Änderung erreicht (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh konnte nicht antworten: {problem}",
+  "reach.commits": "Commits {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Nicht committete Arbeit hier ist nicht erfasst: Proofmesh liest Commits, sie wird also geprüft, sobald der Agent committet.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), das sich geändert hat; weder geändert noch getestet. Grundlage: {basis}.",
+  "reach.moreNotListed": "{n} weitere nicht gelistet.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh fand keinen Test, der diese Änderung erreicht.",
+  "reach.testsThatReachThisChange": "Tests, die diese Änderung erreichen, laut Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Die Liste kann Tests auslassen: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Kein Blatt, und nichts wurde gesendet: {reason}",
+  "reviewVoice.itDidNotRun": "Es lief nicht: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin hat zu diesem Review keine Antwort, und es kann gelaufen sein: {reason}",
+  "reviewVoice.stopDidNotReachThe": "„Stoppen“ hat das Review nicht erreicht.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} Im Speicher von review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice gab keinen Bericht zu Run {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Lese die Commits…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Commits mit Review Voice prüfen",
+  "reviewVoice.reviewAgainstWithReviewVoice": "{head} gegen {base} mit review-voice {version} prüfen",
+  "reviewVoice.withTheConfigurationIn": "mit der Konfiguration in {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Sendet den Diff der Commits von {mergeBase} bis {head} ({length}) an Claude, über Claude Code unter {claude}{sheet}. Abgerechnet wird über das dort angemeldete Konto, das Tervin nicht geprüft hat.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Seine Agenten können jede Datei dieses Commits lesen und alles, was review-voice in den Ordner des Reviews legt: die geänderten Dateien im Stand davor, die letzten zehn Commits jeder, wer die Commits schrieb, seine Berichte zur Änderung und seine Konfiguration beim Basis-Commit, samt Reviewernamen und Befehlen. Was sie lesen, geht auch an Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Auszüge früherer Reviews aus {store} können mitgehen: deine und solche von anderen oder aus anderen Repositories, die review-voice dorthin synchronisiert hat. Das Review wird dort erfasst, unter {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Nicht committete Änderungen werden nicht geprüft. Nichts wird auf GitHub veröffentlicht, und die eigenen Befehle des Repository werden nicht ausgeführt. Seine Agenten laufen unter den Grenzen von review-voice, nicht unter Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice hat ein Konventionsdokument ausgelassen: {line}",
+  "reviewVoice.reviewingAgainst": "Prüfe {head} gegen {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} zu {short} gegen {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice hinterließ keinen Diff zum Vergleich mit dem im Blatt.",
+  "reviewVoice.theDiffReviewVoiceTook": "Der Diff, den review-voice nahm, ist nicht der im Blatt gezeigte.",
+  "reviewVoice.heldBack": "Zurückgehalten, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Run {runId} im Speicher von review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Es gibt keinen Bericht zu zeichnen. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Nach {stoppedAfterSecs} s gestoppt, das ist also kein vollständiges Review.",
+  "reviewVoice.onASignal": "durch ein Signal",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice beendete sich mit {exit}, das ist also kein abgeschlossenes Review. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice hat keinen Befund erhoben",
+  "reviewVoice.raised": "{n} erhoben",
+  "reviewVoice.heldBack2": ", {n} zurückgehalten",
+  "rewrite.yourProjectDirectory": "Dein Projektverzeichnis",
+  "rewrite.readingTheStashes": "Lese die Stashes.",
+  "rewrite.thereIsNoStashIn": "In diesem Repository gibt es keinen Stash.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stashes gehören zum ganzen Repository, egal in welchem Checkout sie entstanden.",
+  "rewrite.apply": "Anwenden",
+  "rewrite.appliedToAndKept": "Auf {where} angewendet und behalten.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Auf {where} angewendet und aus der Liste genommen. git stash store {sha} legt es zurück.",
+  "rewrite.drop": "Verwerfen",
+  "rewrite.thisTakesOffTheList": "Das nimmt „{subject}“ aus der Liste, ohne es anzuwenden.",
+  "rewrite.droppedUntilGitCleansUp": "Verworfen. Bis git aufräumt, legt git stash store {sha} es zurück.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe": "Wähle, wessen Repo-Kopie auf dein Projektverzeichnis rebast werden soll.",
+  "rewrite.readingTheCommits": "Lese die Commits.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# Commit} other {# Commits}} von {branch}, älteste zuerst, auf {target}, wo dein Projektverzeichnis steht.",
+  "rewrite.thisCopyOfTheRepo":
+    "Diese Repo-Kopie oder dein Projektverzeichnis hat sich seit dem Lesen der Commits bewegt. Aktualisiere, um sie neu zu lesen.",
+  "rewrite.runTheRebase": "Rebase ausführen",
+  "rewrite.andLeavesOut": "und lässt {dropped} weg",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin legt jede neue Nachricht zuerst in git ab; der Befehl nennt sie mit ihrer ID.",
+  "rewrite.thisRewritesRunItWhen":
+    "Das schreibt {branch}{dropped} um. Führe es aus, wenn kein Agent in dieser Repo-Kopie arbeitet. git branch <name> {headSha} holt das Ersetzte zurück.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Der Rebase ist mittendrin gestoppt. Kläre ihn unter Konflikte. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Der Rebase ist mittendrin gestoppt.",
+  "rewrite.rebasedGitBranchNameBrings": "Rebast. git branch <name> {before} holt das Ersetzte zurück.",
+  "rewrite.chooseWhoseCopyOfThe2": "Wähle, für wessen Repo-Kopie du die Checkpoints sehen willst.",
+  "rewrite.readingTheCheckpoints": "Lese die Checkpoints.",
+  "rewrite.noCheckpointYetOneIs":
+    "Noch kein Checkpoint. Einer wird vor jedem Prompt an den Agenten genommen und nach jedem hier beendeten Befehl.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Vor jedem Prompt an den Agenten und nach jedem hier beendeten Befehl genommen, neueste zuerst. Von git ignorierte Dateien und darin geklonte Repositories sind nicht enthalten, und ein Wiederherstellen lässt sie in Ruhe. Stoppe den Agenten vor dem Wiederherstellen.",
+  "rewrite.restore": "Wiederherstellen",
+  "rewrite.thisPutsTheFilesIn":
+    "Das setzt die Dateien dieser Repo-Kopie auf den Stand von hier zurück. Commits bleiben, wie sie sind. Tervin nimmt zuerst einen Checkpoint vom jetzigen Stand, nichts geht also verloren.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Wiederhergestellt. Checkpoint {before} hält den Stand von zuvor, und ihn wiederherzustellen bringt ihn zurück.",
+  "verdict.currentRole": "{roleName} (aktuelle Role)",
+  "verdict.noRole": "Keine Role",
+  "verdict.runtimeNotRecorded": "Runtime nicht erfasst",
+  "verdict.runtimeLastRecorded": "{runtimeName} (zuletzt erfasste Runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", Tests in der Ausgabe von {testsCommand} gemeldet: {passed} bestanden, {failed} fehlgeschlagen",
+  "verdict.noTestRunObserved": ", kein Testlauf beobachtet",
+  "verdict.on": "{role} auf {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Seine Änderung ließ sich nicht lesen",
+  "verdict.changedSinceTheBase": "{files} seit der Basis geändert",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} außerhalb des Projektverzeichnisses, die eine Genehmigung mitmergt",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} nicht committet, die eine Genehmigung nicht mergt",
+  "verdict.testsReportedInTheOutput2":
+    "Tests in der Ausgabe von {testsCommand} gemeldet: {passed} bestanden, {failed} fehlgeschlagen",
+  "verdict.noTestRunObserved2": "Kein Testlauf beobachtet",
+  "verdict.pendingVerdictsCouldNotBe":
+    "{failure} Ausstehende Urteile ließen sich nicht aktualisieren: {reason}",
+  "verdict.approve": "Genehmigen",
+  "verdict.approveAndMerge": "Genehmigen und mergen",
+  "verdict.pickedOnTheVerdictIs": "{title} für {key} gewählt. Das Urteil gilt seiner Arbeit.",
+  "verdict.recordingTheVerdict": "Erfasse das Urteil",
+  "verdict.waitingForGithub": "Warte auf GitHub",
+  "verdict.readingPendingVerdicts": "Lese ausstehende Urteile",
+  "verdict.chooseTheTaskThisVerdict": "Task für dieses Urteil wählen",
+  "verdict.pickALaneFirst": "Zuerst Lane wählen",
+  "verdict.thePickedLanesBranchCould": "Der Branch der gewählten Lane ließ sich nicht lesen",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Unvollständigen Start vor „Genehmigen und mergen“ bereinigen",
+  "verdict.writeANoteBeforeSend": "Vor „Zurückschicken“ oder „Ablehnen“ eine Notiz schreiben",
+  "verdict.writeTheReasonForApproving": "Grund für die Genehmigung gegen Unknot in die Notiz schreiben",
+  "verdict.approvedAtNothingIsMerged": "{key}: bei {head} genehmigt. Nichts wird gemergt.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Genehmigt. GitHub hatte schon gemergt; Worktree und Branch bleiben.",
+  "verdict.approvedAndSquashMergedThe": "Genehmigt und squash-gemergt; Worktree und Branch wurden gelöscht.",
+  "verdict.approvedNoWorktreeToDelete":
+    "Genehmigt. Kein Worktree zu löschen, und kein Merge wurde ausgeführt.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Abgelehnt und abgebrochen; ein Worktree bleibt bis zum Archivieren.",
+  "verdict.sentBackToInProgress": "Mit der Notiz als nächstem Prompt nach „In Arbeit“ zurückgeschickt.",
+  "verdict.sentBackToReadyFor":
+    "Mit angehängter Notiz nach „Bereit für Agent“ zurückgeschickt. In diesem Fenster gibt es keinen Thread für einen Prompt.",
+  "verdict.itsCardSaysWhatBecame": "Die Karte sagt, was aus den anderen Lanes wurde.",
+  "verdict.pickTheLaneThisVerdict":
+    "Wähle die Lane, der dieses Urteil gilt. Ihre Arbeit wird die des Task, und die Wahl gilt einmal.",
+  "verdict.rejectNeedsNoPickIt":
+    "„Ablehnen“ braucht keine Wahl: Es stoppt jede Lane und behält ihre Worktrees, bis der Task archiviert ist.",
+  "verdict.anyVerdictStopsTheOther":
+    "Jedes Urteil stoppt die anderen Lanes. „Genehmigen“ entfernt dann ihre Worktrees, wo nichts uncommittet ist, und behält ihre Branches. Von git ignorierte Dateien gehen mit einem Worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Unvollständigen Start vor „Genehmigen und mergen“ bereinigen; sein Branch- oder Worktree-Eintrag fehlt.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. „Ablehnen“ behält ihn bis zum Archivieren; „Genehmigen und mergen“ löscht ihn und seinen Branch, nachdem der Merge gelandet ist.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Kein Worktree zu löschen. „Genehmigen“ erfasst das Urteil, ohne zu mergen.",
+  "verdict.or": "{approveLabel} oder",
+  "verdict.aRunningThreadWasObserved":
+    "Beim letzten Aktualisieren wurde in diesem Fenster ein laufender Thread beobachtet. „Zurückschicken“ prüft vor dem Senden der Notiz erneut; {github}„Ablehnen“ bittet ihn zu stoppen.",
+  "verdict.noThreadToPromptWas":
+    "Beim letzten Aktualisieren wurde in diesem Fenster kein Thread für einen Prompt beobachtet. „Zurückschicken“ prüft erneut und hängt die Notiz an „Bereit für Agent“, wenn keiner läuft.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Ob ein Thread lebt, gilt nur für dieses Fenster; ein Thread unter einem Daemon, den dieses Fenster nie gestartet hat, wird hier nicht beobachtet.",
+  "verdict.squashIntoAsReviewLast": "Squash in {landsOn}, wie das Review es zuletzt las",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash in den Branch des Projekts, der hier genannt wird, sobald die Änderung des Task gelesen ist",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Projektweise Einstellungen für Squash, Merge oder Rebase gibt es noch nicht.",
+  "verdict.theCommitMessageUsesThe":
+    "Die Commit-Nachricht nutzt Task-Schlüssel, Titel und verfügbare Zuschreibung; sie hier zu bearbeiten gibt es noch nicht.",
+  "verdict.theLanesConvergedEveryOne":
+    "Die Lanes sind zusammengelaufen: Jede gelaufene committete denselben Inhalt",
+  "verdict.taskAwaitingVerdict": "Task wartet auf ein Urteil",
+  "verdict.chooseATask": "Task wählen",
+  "verdict.tasksInReview": "Tasks im Review",
+  "verdict.noGateWasRecordedFor": "Für diesen Task wurde kein Gate erfasst",
+  "verdict.sendBack": "Zurückschicken",
+  "verdict.reject": "Ablehnen",
+  "runs.theRunsCouldNotBe": "Die Runs ließen sich nicht lesen",
+  "runs.readRunsAgain": "Runs erneut lesen",
+  "runs.noRunsMatchThisPage": "Keine Runs passen zu dieser Seite",
+  "runs.showNewestRuns": "Neueste Runs zeigen",
+  "runs.newTabInTheCommand": "„Neuer Tab“ in der Befehlspalette",
+  "runs.opensAShellItsFinished": "öffnet eine Shell; ihre beendeten Befehle erscheinen hier.",
+  "runs.theTraceCouldNotBe": "Der Verlauf ließ sich nicht lesen",
+  "runs.readTraceAgain": "Verlauf erneut lesen",
+  "runCheckpoints.passed": "{passed} bestanden",
+  "runCheckpoints.failed": "{failed} fehlgeschlagen",
+  "runCheckpoints.theSameFilesAsThe": "Dieselben Dateien wie der ausgecheckte Commit",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Seit dem vorigen Checkpoint unverändert",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} seit dem vorigen Checkpoint",
+  "runCheckpoints.checkpointsOnRun": "Checkpoints auf run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Lese die Checkpoints.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Noch keine Checkpoints. Einer wird nach jedem Befehl genommen, der in der Repo-Kopie dieses Thread endet.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin hat keinen Checkpoint zu den Befehlen dieses Thread. Sie werden nur für einen Agenten mit eigener Repo-Kopie genommen und verschwinden, wenn sie entfernt wird.",
+  "runs.you": "Du",
+  "runs.sidecarTervinStarted": "{name} (von Tervin gestarteter Sidecar)",
+  "runs.extensionsProgram": "{id} (Programm einer Erweiterung)",
+  "runs.notKnown": "unbekannt",
+  "runs.anActorThisBuildCannot": "ein Akteur, den dieser Build nicht lesen kann",
+  "runs.notObserved": "nicht beobachtet",
+  "runs.rowsCheckedEverySealAgreed": "{checked} Zeilen geprüft; jedes Siegel stimmte.",
+  "runs.firstBrokenSealRowRun":
+    "Erstes gebrochenes Siegel: Zeile {atSeq}, Run {runId}; {checked} Zeilen geprüft. {detail}",
+  "runs.cannotReadRowRunRows": "Zeile {atSeq}, Run {runId} nicht lesbar; {checked} Zeilen geprüft. {detail}",
+  "runs.theEndDoesNotMatch": "Das Ende passt nicht: {detail}; {checked} Zeilen geprüft.",
+  "runs.sealCannotDecideAtRow":
+    "Siegel nicht entscheidbar bei Zeile {atSeq}, Run {runId}; {checked} Zeilen geprüft. {detail}",
+  "runs.theTraceCouldNotBe2": "Der Verlauf ließ sich nicht kopieren: {reason}",
+  "runs.theChainCouldNotBe": "Die Kette ließ sich nicht prüfen: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Runs erfassen, was geschah; Thread-Ereignisse zeigen, was beobachtet wurde.",
+  "runs.thisPageReachedItsLimit": "; diese Seite erreichte ihre Grenze, es können also weitere übrig sein",
+  "runs.rowsReadNewestFirst": "{n} Zeilen gelesen, neueste zuerst{runs}.",
+  "runs.traceCopiedAsMarkdown": "Verlauf als Markdown kopiert.",
+  "runs.theClipboardRefusedTheTrace": "Die Zwischenablage lehnte den Verlauf ab.",
+  "runs.copiedAsAnUnsignedIn":
+    "Als unsigniertes in-toto-Statement kopiert. Das ist keine Signatur: Wer die ganze Datei umschreiben kann, kann auch die Kette darin umschreiben.",
+  "runs.theClipboardRefusedTheStatement": "Die Zwischenablage lehnte das Statement ab.",
+  "settings.typeACommandLineTo": "Tippe zuerst eine Befehlszeile zum Ausprobieren.",
+  "about.theAgentNativeTerminalWorkspace": "Der agent-native Terminal-Arbeitsplatz.",
+  "about.version": "Version {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Workspace-Datenbank, Blocks, Ereignisse und Audit-Log werden lokal gespeichert.",
+  "about.noTelemetryNoCloudSync": "Keine Telemetrie. Keine Cloud-Synchronisierung. Kein Konto.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin selbst erreicht das Netz nur an den Stellen, die SECURITY.md listet, jeweils mit dem, was sie tragen. Ein von dir ausgeführter Agent ist ein eigenes Programm und verbindet sich mit seinem eigenen Anbieter. Für jeden aktivierten HTTP-MCP-Server gibt Tervin einem kompatiblen ACP-Agenten URL und Header, samt Bearer-Token. Der Agent verbindet sich mit dem Server.",
+  "agents.tervinDidNotFindThe":
+    "Tervin fand {displayName} nicht. Die Notiz unten sagt, wie man es installiert.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin fand {displayName} startbereit. Die Suche führt keine Runde aus, das ist also kein Beleg, dass es funktioniert.",
+  "agents.tervinFoundAndItIs":
+    "Tervin fand {displayName}, und es ist nicht bereit. Die Notiz unten sagt, warum.",
+  "agents.duplicateId": "doppelte ID: {shadowedProfileNote}",
+  "agents.sharedAccount": "geteiltes Konto",
+  "agents.aVariableShownAs": "Eine Variable, gezeigt als",
+  "agents.isReadFromTheEnvironment":
+    "wird aus der Umgebung gelesen, in der Tervin gestartet wurde; Tervin speichert ihren Wert nicht. Ist sie dort nicht gesetzt, startet der Thread nicht und sagt, welche fehlt.",
+  "agents.profilesLiveIn": "Profile liegen in",
+  "agents.theTervinConfigDirectory": "dem Tervin-Konfigurationsverzeichnis",
+  "agents.andAnEditThatDoes":
+    ", und eine Änderung, die sich nicht parsen lässt, wird gemeldet, während die geladenen Profile weiter gelten.",
+  "agents.mcpServersForAcpAgents": "MCP-Server für ACP-Agenten liegen in",
+  "agents.readByEachSessionAs": ", von jeder Sitzung beim Start gelesen.",
+  "agents.addProfile": "Profil hinzufügen",
+  "agents.lookingForInstalledAgents": "Suche installierte Agenten…",
+  "agents.tervinGates": "Tervin prüft",
+  "agents.observed2": "Beobachtet",
+  "agents.theListsBelowAreThings":
+    "Die Listen unten sind Dinge, die geschahen, und eine Runtime ohne beides fehlt, statt als null gezeigt zu werden.",
+  "agents.supportedWhereARuntimeSupports":
+    "Unterstützt, wo eine Runtime es unterstützt, und nirgends verlangt: Tervins eigenes Erlaubnis-Gate sowie Plan- und Tool-Ereignisse laufen nicht über MCP.",
+  "agents.channelRelay": "Channel-Relay {level}: {channelRelay}",
+  "agents.servers": "{n} Server",
+  "agents.n1ToolInTheSession": "1 Tool in der Sitzung",
+  "agents.toolsInTheSession": "{tools} Tools in der Sitzung",
+  "agents.mcpServersForAcpAgents2": "MCP-Server für ACP-Agenten werden konfiguriert in",
 };
 
 export const READ: LanguageFile["READ"] = {};
