@@ -1421,6 +1421,8 @@ pub struct AppState {
     pub open_files: Mutex<HashMap<String, Arc<crate::open_files::OpenFiles>>>,
     /// What each window says it holds in files. See [`crate::window_files`].
     pub window_files: crate::window_files::AllFiles,
+    /// The pages in panes. See [`crate::page_pane`].
+    pub pages: Arc<crate::page_pane::Pages>,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
@@ -1872,6 +1874,7 @@ impl AppState {
             unseen: Mutex::default(),
             open_files: Mutex::new(HashMap::new()),
             window_files: crate::window_files::AllFiles::default(),
+            pages: Arc::default(),
             spill_dir,
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),

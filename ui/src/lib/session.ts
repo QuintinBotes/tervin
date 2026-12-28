@@ -130,8 +130,35 @@ export interface ThreadContent {
   threadId: string;
 }
 
+/**
+ * A pane that shows a browser page, in a process of its own. `internet` is which of the two kinds of
+ * preview it is, for good: one that reached both would be a page's way to a dev server. `address` is
+ * as it was typed, or null for an internet page that came back, whose address is not kept.
+ */
+export interface PageContent {
+  kind: "page";
+  address: string | null;
+  internet: boolean;
+}
+
 /** What a pane shows where that is not a terminal, told apart by `kind` (#1029). */
-export type PaneContent = FileContent | ThreadContent;
+export type PaneContent = FileContent | ThreadContent | PageContent;
+
+/**
+ * An address on this machine without what can hold a sign-in token: its query, its fragment and a
+ * user name. What is written down, and what an agent is told, is made of this.
+ */
+export const plainAddress = (address: string): string =>
+  address.replace(/[?#].*$/s, "").replace(/^([a-z][a-z0-9+.-]*:\/\/)?[^/]*@/i, "$1");
+
+/**
+ * `content` as it is written down. Where the person went on the internet is not: an agent can read
+ * what is written, and none is told (#940).
+ */
+const keptContent = (content: PaneContent): PaneContent =>
+  content.kind !== "page"
+    ? content
+    : { ...content, address: content.internet || content.address === null ? null : plainAddress(content.address) };
 
 /** The file this shows, or undefined for a conversation and for a terminal. */
 export const fileOf = (content: PaneContent | undefined): string | undefined =>
@@ -148,9 +175,11 @@ export const conversationOf = (content: PaneContent | undefined): string | undef
  */
 function contentFrom(raw: unknown): { content?: PaneContent } {
   if (!raw || typeof raw !== "object") return {};
-  const { kind, path, threadId } = raw as Record<string, unknown>;
+  const { kind, path, threadId, address, internet } = raw as Record<string, unknown>;
   if (kind === "file" && typeof path === "string" && path.startsWith("/")) return { content: { kind, path } };
   if (kind === "thread" && typeof threadId === "string" && threadId) return { content: { kind, threadId } };
+  if (kind === "page" && internet === true) return { content: { kind, internet, address: null } };
+  if (kind === "page" && typeof address === "string" && address) return { content: { kind, internet: false, address } };
   return {};
 }
 
@@ -490,7 +519,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.name) saved.name = pane.name;
       // Nothing below is about a pane that never had a process.
-      if (pane.content) return [{ ...saved, content: pane.content }];
+      if (pane.content) return [{ ...saved, content: keptContent(pane.content) }];
       // A session never records the program of a pane an agent was seen in (T040, IPC round 3
       // I9): it can be `claude --resume <id> "<prompt>"`, and a restore would run it with no
       // press. Asked of `threadId` and not of `agentSession` below, which is absent when the

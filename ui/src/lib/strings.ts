@@ -266,6 +266,8 @@ export const STRINGS = {
     "{n, plural, one {1 pane showing a file was left out} other {# panes showing a file were left out}}: {names}.",
   "broadcast.leftOut.talks":
     "{n, plural, one {1 pane showing a conversation was left out} other {# panes showing a conversation were left out}}: {names}.",
+  "broadcast.leftOut.pages":
+    "{n, plural, one {1 pane showing a web page was left out} other {# panes showing a web page were left out}}: {names}.",
   "broadcast.leftOut.unseen":
     "{n, plural, one {1 pane out of sight was left out} other {# panes out of sight were left out}}: {names}.",
   "broadcast.otherTabs": "For a pane in another tab, search the palette for “Broadcast also to”.",
@@ -2757,6 +2759,28 @@ export const STRINGS = {
     "This is addressed to “{title}”, and this pane sends only to its own Thread. Send it from the box under the terminals, or take the @name out.",
   "threadPane.notTerminal": "This pane shows an agent's conversation, not a terminal. Focus a terminal first.",
   "threadPane.noFind": "Find works in a terminal or a file, and this pane shows a conversation.",
+  "pagePane.name": "Web page",
+  "pagePane.bar": "This page",
+  "pagePane.back": "Back",
+  "pagePane.forward": "Forward",
+  "pagePane.reload": "Reload",
+  "pagePane.stop": "Stop loading",
+  "pagePane.opening": "Opening…",
+  "pagePane.local": "Web page on this Mac",
+  "pagePane.internet": "Internet page",
+  "pagePane.keys": "Keys go to the page. ⌘L brings them back",
+  "pagePane.hidden":
+    "The page is hidden while something is over it, or while part of this pane is out of sight. Press Return here to type in it once it is back.",
+  "pagePane.gone": "The page has closed. Nothing of it was kept.",
+  "pagePane.again": "Open it again",
+  "pagePane.notKept":
+    "Tervin does not write down where you went on the internet, so this page's address is not here any more. Enter it to open the page again.",
+  "pagePane.address": "Address",
+  "pagePane.open": "Open",
+  "pagePane.notTerminal": "This pane shows a web page, not a terminal. Focus a terminal first.",
+  "pagePane.noFind": "Find works in a terminal or a file, and this pane shows a web page.",
+  "previews.split": "Open in a split",
+  "previews.split.why": "Open this address again in a pane beside the one in focus. This window stays.",
   "filePane.unsaved": "Unsaved",
   "filePane.kept": "The unsaved text of {path} is kept in this window until Tervin quits. Open the file again to save it.",
   "filePane.notTerminal": "This pane shows a file, not a terminal. Focus a terminal first.",

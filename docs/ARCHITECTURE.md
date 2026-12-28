@@ -5084,6 +5084,17 @@ type 23, and `Delegate::sign_in` never answers for a certificate it does not acc
 fails has CFNetwork judge the certificate again with fetching on, and trustd then sends a plain `GET`
 to the issuer address in it. `spikes.md`, "S1, finished for internet windows", has the measurements.
 
+**A page in a pane is that same process, with a window that follows the pane** (#1029, `tervin-app/src/page_pane.rs`,
+`specs/page-pane-1029/plan.md`). A second web view in Tervin's own process would give up "a process with
+no Tauri", so there is none: `--in-pane` puts the preview's view in a borderless panel that does not
+activate, `ui/src/lib/pagecover.ts` says each frame where the pane is seen, and `page_place` passes it on.
+Nothing Tervin draws can lie over another process's window, so the page is taken off the screen for
+whatever would. **The host does not take the page's word that it went**: it reads macOS's list of windows on
+screen, and a page still there after 250 ms has its process killed. `OncePagesAway` keeps the approval sheet, a
+server's form and the close question from being drawn until `pages_away` has answered. A page is shown on a lease the window renews, so
+a window that hangs leaves none behind. An internet page's pane keeps its channel, which an internet window lets go of, and
+its process reads one kind of line from it, `pane`; `drive.rs` keeps that channel out of every list an agent's verb reads.
+
 ### Workspace windows are webviews of one process (#330)
 
 ⇧⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
@@ -6068,7 +6079,7 @@ prototype be deleted as a directory.
 ### What a pane holds is on its record, not in the tree
 
 A pane holds a terminal unless its record carries `content`, a union told apart by `kind`: `file`, with a
-path, or `thread`, with the id of the Thread whose conversation it shows (#1029). The tree orders ids and knows nothing of it, so a split, a move,
+path, `thread`, with the id of the Thread whose conversation it shows, or `page`, a browser page (#1029). The tree orders ids and knows nothing of it, so a split, a move,
 a zoom, a dock and a space needed no change. **A file pane has no session, and that is what keeps bytes
 from it**: every write goes through `handlesByPane` in the window and the pane registry in the host, and
 it is in neither. It has no fallback either, so a verb or a chord that needs a terminal says that the
@@ -6084,8 +6095,8 @@ one Thread, and closing it stops nothing. `Pane.threadId` is another thing, the 
 pane's own terminal, and stays null. One Thread can have a box in a pane, on Agents and under the
 terminals: they share a draft and one lock per box, in `lib/threadsend.ts`, so it is sent once.
 
-`tervin-app/src/window_files.rs` is the host's half: each window says which panes show a file or a Thread
-and which files hold unsaved text. `list-panes` prints the first with `kind` `file` or `thread`, and `quit.rs` asks about the
+`tervin-app/src/window_files.rs` is the host's half: each window says which panes show a file, a Thread or a page
+and which files hold unsaved text. `list-panes` prints the first with `kind` `file`, `thread` or `page`, and `quit.rs` asks about the
 second before Tervin quits or a later window closes, since either ends the memory the text is in.
 
 ### Pane layouts are tree functions

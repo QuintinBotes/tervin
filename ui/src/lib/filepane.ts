@@ -1,18 +1,29 @@
 /**
- * Panes that show a file or an agent's conversation instead of a terminal (#1029): how one is made,
+ * Panes that show a file, an agent's conversation or a browser page instead of a terminal (#1029): how one is made,
  * opened and, for a file, pointed at another. What such a pane is, is `PaneContent` in `session.ts`;
- * what it draws is `components/FilePane.tsx` or `components/ThreadPane.tsx`.
+ * what it draws is `components/FilePane.tsx`, `components/ThreadPane.tsx` or `components/PagePane.tsx`.
  *
  * Nothing here can reach a shell. A pane without a session has no entry among the terminals, which
  * is what refuses it every write.
  */
 
-import type { FileContent, PaneContent } from "./session";
+import { plainAddress, type FileContent, type PageContent, type PaneContent } from "./session";
 import { useWorkspace, type Pane } from "./store";
 import { t } from "./strings";
 import { followed } from "./tmuxtabs";
 
 const nameOf = (path: string): string => path.split("/").pop() || path;
+
+/** An internet page's pane is not named by where it is, because a pane's name is written down. */
+const pageName = ({ address, internet }: PageContent): string =>
+  internet || address === null ? t("pagePane.name") : plainAddress(address);
+
+const titleOf = (content: PaneContent): string =>
+  content.kind === "file"
+    ? nameOf(content.path)
+    : content.kind === "page"
+      ? pageName(content)
+      : (useWorkspace.getState().threads[content.threadId]?.title ?? t("threadPane.name"));
 
 /**
  * A pane on `content`. Its folder is the open project and never the file's or the agent's own: the
@@ -20,10 +31,10 @@ const nameOf = (path: string): string => path.split("/").pop() || path;
  * A conversation is named by its Thread, once that is known (`ThreadPane`).
  */
 export function contentPane(content: PaneContent): Pane {
-  const { environment, threads } = useWorkspace.getState();
+  const { environment } = useWorkspace.getState();
   return {
     id: crypto.randomUUID(),
-    title: content.kind === "file" ? nameOf(content.path) : (threads[content.threadId]?.title ?? t("threadPane.name")),
+    title: titleOf(content),
     cwd: environment?.project_root ?? "/",
     content,
     threadId: null,
@@ -41,6 +52,20 @@ export function openFileInSplit(path: string, line?: number): void {
 /** Open a Thread's conversation beside the pane in focus. It starts nothing and selects nothing. */
 export function openThreadInSplit(threadId: string): void {
   openInSplit(contentPane({ kind: "thread", threadId }));
+}
+
+/** Open a browser page beside the pane in focus. The person's act: no verb, tool or layout calls it. */
+export function openPageInSplit(address: string, internet: boolean): void {
+  openInSplit(contentPane({ kind: "page", address: address.trim(), internet }));
+}
+
+/** The address for an internet page that came back without one. */
+export function setPageAddress(paneId: string, address: string): void {
+  useWorkspace.setState((s) => {
+    const pane = s.panes[paneId];
+    if (pane?.content?.kind !== "page") return {};
+    return { panes: { ...s.panes, [paneId]: { ...pane, content: { ...pane.content, address } } } };
+  });
 }
 
 /** In a tab of its own where tmux arranges the one in front. */

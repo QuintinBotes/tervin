@@ -174,16 +174,22 @@ pub fn may_navigate(to: &str, reach: &Reach) -> bool {
     })
 }
 
+/// Where a page on this machine is, as its title and a pane's bar say it: the site and the
+/// path, and neither the query nor the fragment, where a sign-in token can be.
+pub fn place(shown: &Url) -> String {
+    let host = shown.host_str().unwrap_or_default();
+    match shown.port() {
+        Some(port) => format!("{host}:{port}{}", shown.path()),
+        None => format!("{host}{}", shown.path()),
+    }
+}
+
 /// The window's title: Tervin's words and the address, never the page's own title.
 ///
 /// A page writes its title, so showing it here would let a page name the window it is
 /// in. The address is the one thing in this bar the page cannot choose freely.
 pub fn title(shown: &Url, refused: Option<&str>, guarded: bool) -> String {
-    let place = match shown.port() {
-        Some(port) => format!("{}:{port}", shown.host_str().unwrap_or_default()),
-        None => shown.host_str().unwrap_or_default().to_string(),
-    };
-    let mut title = format!("Tervin preview · {place}{} · nothing is kept", shown.path());
+    let mut title = format!("Tervin preview · {} · nothing is kept", place(shown));
     if !guarded {
         title.push_str(" · this page may load from the internet");
     }
@@ -197,14 +203,19 @@ pub fn title(shown: &Url, refused: Option<&str>, guarded: bool) -> String {
 /// the part that says whose it is and a window's title is cut at the end.
 const HOST_SHOWN: usize = 60;
 
-/// An internet window's title: Tervin's words and the host alone, which `Url` holds in
-/// punycode when it is not ASCII (D7).
-pub fn internet_title(shown: &Url, refused: Option<&str>) -> String {
+/// Where an internet page is, as its title and a pane's bar say it: the host alone, which `Url`
+/// holds in punycode when it is not ASCII (D7).
+pub fn internet_place(shown: &Url) -> String {
     let host = shown.host_str().unwrap_or_default();
-    let host = match host.len().checked_sub(HOST_SHOWN) {
+    match host.len().checked_sub(HOST_SHOWN) {
         Some(over) if over > 0 => format!("…{}", &host[over..]),
         _ => host.to_string(),
-    };
+    }
+}
+
+/// An internet window's title: Tervin's words and the host.
+pub fn internet_title(shown: &Url, refused: Option<&str>) -> String {
+    let host = internet_place(shown);
     let mut title = format!("{host} · Tervin internet window · nothing is kept");
     if let Some(refused) = refused {
         title.push_str(&format!(" · refused: {refused}"));
@@ -257,30 +268,37 @@ pub fn internet_refusal(to: &str) -> String {
 }
 
 /// What was typed after `open`: the address to open, every site the window may reach, and
-/// the descriptor of the main app's channel when the app started it.
-type Opened = Result<(Url, Vec<Site>, Option<i32>), String>;
+/// the descriptor of the main app's channel when the app started it, and whether the page is
+/// drawn in a pane.
+type Opened = Result<(Url, Vec<Site>, Option<i32>, bool), String>;
 
 /// `None` is a line that does not read, which is answered with the usage.
 fn opened(typed: &[String]) -> Option<Opened> {
-    let (mut page, mut also, mut control) = (None, Vec::new(), None);
+    let (mut page, mut also, mut control, mut pane) = (None, Vec::new(), None, false);
     let mut words = typed.iter();
     while let Some(word) = words.next() {
         if word == crate::cli::ALSO_FLAG {
             also.push(words.next()?);
         } else if word == crate::cli::CONTROL_FD_FLAG && control.is_none() {
             control = Some(words.next()?.parse::<i32>().ok().filter(|fd| *fd >= 0)?);
+        } else if word == crate::cli::IN_PANE_FLAG {
+            pane = true;
         } else if word.starts_with('-') || page.replace(word).is_some() {
             return None;
         }
     }
     let page = page?;
+    // Nobody at a prompt has a pane to put it in, nor a way to say where that is.
+    if pane && control.is_none() {
+        return None;
+    }
     Some((|| {
         let url = address(page)?;
         let mut sites = Vec::new();
         for url in std::iter::once(Ok(url.clone())).chain(also.into_iter().map(|a| address(a))) {
             sites.extend(Site::of(&url?));
         }
-        Ok((url, sites, control))
+        Ok((url, sites, control, pane))
     })())
 }
 
@@ -356,12 +374,16 @@ const ADDRESS_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// `tervin preview internet --control-fd <n>`, which only the app runs. The address comes
 /// over the channel: every program of the person's can read a process's arguments.
-fn run_internet(typed: &[String]) -> Result<(Url, std::os::unix::net::UnixStream), String> {
+fn run_internet(typed: &[String]) -> Result<(Url, std::os::unix::net::UnixStream, bool), String> {
     use std::io::BufRead;
     let only_tervin = || {
         "an internet window is opened from Tervin's own window, by a press there. Nothing \
          else can open one."
             .to_string()
+    };
+    let (pane, typed) = match typed {
+        [pane, rest @ ..] if pane == crate::cli::IN_PANE_FLAG => (true, rest),
+        _ => (false, typed),
     };
     let [flag, fd] = typed else {
         return Err(only_tervin());
@@ -381,7 +403,7 @@ fn run_internet(typed: &[String]) -> Result<(Url, std::os::unix::net::UnixStream
         Ok(line)
     };
     let line = read().map_err(|e| format!("could not read the address: {e}"))?;
-    Ok((internet_address(&line)?, channel))
+    Ok((internet_address(&line)?, channel, pane))
 }
 
 /// `tervin preview open <address>`. Answers before the app starts, for `ctl`'s reason
@@ -394,7 +416,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if let Some((verb, typed)) = rest.split_first() {
         if verb == crate::cli::VERB_PREVIEW_INTERNET {
             return Some(match run_internet(typed) {
-                Ok((url, channel)) => show(url, Reach::Internet, Some(channel)),
+                Ok((url, channel, pane)) => show(url, Reach::Internet, Some(channel), pane),
                 Err(problem) => {
                     eprintln!("tervin preview: {problem}");
                     crate::cli::EXIT_FAILED
@@ -407,10 +429,14 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
         _ => None,
     };
     let opened = opened.map(|read| {
-        read.and_then(|(url, sites, control)| Ok((url, sites, control.map(channel).transpose()?)))
+        read.and_then(|(url, sites, control, pane)| {
+            Ok((url, sites, control.map(channel).transpose()?, pane))
+        })
     });
     match opened {
-        Some(Ok((url, sites, control))) => Some(show(url, Reach::Local(sites), control)),
+        Some(Ok((url, sites, control, pane))) => {
+            Some(show(url, Reach::Local(sites), control, pane))
+        }
         Some(Err(problem)) => {
             eprintln!("tervin preview: {problem}");
             Some(crate::cli::EXIT_FAILED)
@@ -423,7 +449,12 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn show(_url: Url, _reach: Reach, _control: Option<std::os::unix::net::UnixStream>) -> i32 {
+fn show(
+    _url: Url,
+    _reach: Reach,
+    _control: Option<std::os::unix::net::UnixStream>,
+    _pane: bool,
+) -> i32 {
     eprintln!("tervin preview: built for macOS only so far.");
     crate::cli::EXIT_FAILED
 }
@@ -582,7 +613,7 @@ mod tests {
     fn a_page_may_go_to_another_port_only_where_the_person_named_it() {
         let reach = |line: &[&str]| {
             let typed: Vec<String> = line.iter().map(|w| w.to_string()).collect();
-            opened(&typed).map(|read| read.map(|(url, sites, _)| (url.to_string(), sites)))
+            opened(&typed).map(|read| read.map(|(url, sites, ..)| (url.to_string(), sites)))
         };
         let (url, sites) = reach(&["3000"]).unwrap().unwrap();
         let sites = Reach::Local(sites);
@@ -606,7 +637,7 @@ mod tests {
         assert!(reach(&["3000", "--also", "example.com"]).unwrap().is_err());
         // The app's channel is a number after the address, and changes nothing it may reach.
         let typed: Vec<String> = ["3000", "--control-fd", "7"].map(String::from).to_vec();
-        let (_, with, control) = opened(&typed).unwrap().unwrap();
+        let (_, with, control, _) = opened(&typed).unwrap().unwrap();
         assert_eq!(
             (with, control),
             (reach(&["3000"]).unwrap().unwrap().1, Some(7))

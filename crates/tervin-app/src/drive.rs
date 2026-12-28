@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::preview_control::{Message, Reply, Said, Told, ATTACHED, LONGEST_WAIT};
+use crate::preview_control::{Message, PageBar, Reply, Said, Told, ATTACHED, LONGEST_WAIT};
 
 /// Four previews at once. Each is a process of its own with WebKit's page, network and GPU
 /// processes behind it: for a one-line page on macOS 27.2.1 (2026-12-16) the preview held
@@ -305,6 +305,7 @@ fn act_word(message: &Message) -> &'static str {
         Message::Document => "document",
         Message::Stop => "stop",
         Message::Driving { .. } => "driving",
+        Message::Pane { .. } => "pane",
     }
 }
 
@@ -374,6 +375,50 @@ fn note(record: &Recorder, ended: Option<Record>) {
     }
 }
 
+/// What a page in a pane says about itself (#1029), for the window its pane is in and nobody else.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageSaid {
+    Bar(PageBar),
+    /// The person gave the keyboard back from inside the page, or closed the pane from there.
+    Left {
+        close: bool,
+    },
+    /// Its process has ended, or is about to: said before the process is reaped, so its number is
+    /// still its own while this is heard.
+    Gone,
+}
+
+/// Hears [`PageSaid`], on a thread of the page's own.
+pub type PageHeard = Arc<dyn Fn(PageSaid) + Send + Sync>;
+
+/// A page's process, started for a pane.
+pub struct PageProcess {
+    pub pid: u32,
+    /// Where the pane's own messages go, `Message::Pane` and nothing else.
+    pub channel: UnixStream,
+}
+
+/// Hand on what is about the pane, and say whether it was.
+fn heard_page(heard: Option<&PageHeard>, said: &Said) -> bool {
+    let said = match said {
+        Said::Page(bar) => PageSaid::Bar(bar.clone()),
+        Said::Left { close } => PageSaid::Left { close: *close },
+        _ => return false,
+    };
+    if let Some(heard) = heard {
+        heard(said);
+    }
+    true
+}
+
+/// A page in a pane has closed its channel, and so goes: nothing could take it off the screen.
+fn page_gone(heard: Option<&PageHeard>, child: &mut Child) {
+    if let Some(heard) = heard {
+        heard(PageSaid::Gone);
+        let _ = child.kill();
+    }
+}
+
 /// A preview that has said it opened, before it is listed.
 struct Started {
     child: Child,
@@ -436,10 +481,79 @@ impl Previews {
 
     /// [`Self::open`], with the preview's stderr sent where the caller says.
     pub fn open_with(&self, typed: &str, stderr: Stdio) -> Result<PreviewRow, String> {
+        self.open_local(typed, stderr, None).map(|(row, _)| row)
+    }
+
+    /// Open a page for a pane (#1029). The person's act alone, called by the `page_open` command
+    /// and nothing else. A page on this machine is a preview as any other, listed and readable
+    /// once attached; an internet one is known to its pane alone, as its window is to nobody.
+    pub fn open_page(
+        &self,
+        typed: &str,
+        internet: bool,
+        heard: PageHeard,
+    ) -> Result<PageProcess, String> {
+        if internet {
+            return self.internet_page(typed, heard);
+        }
+        self.open_local(typed, Stdio::null(), Some(heard))
+            .map(|(row, channel)| PageProcess {
+                pid: row.pid,
+                channel,
+            })
+    }
+
+    /// [`Self::open_internet`] for a pane: its channel stays, for its place and its bar. The
+    /// page's process reads nothing else from it, and it is kept by `page_pane.rs`, which no
+    /// verb, tool or grant asks.
+    fn internet_page(&self, typed: &str, heard: PageHeard) -> Result<PageProcess, String> {
+        let url = crate::preview::internet_address(typed)?;
+        self.room_for_one()?;
+        let started = self.start(
+            &[crate::cli::VERB_PREVIEW_INTERNET, crate::cli::IN_PANE_FLAG],
+            Some(url.as_str()),
+            Stdio::null(),
+        );
+        let mut shared = lock(&self.shared);
+        shared.starting -= 1;
+        let Started {
+            mut child,
+            channel,
+            reading,
+        } = started?;
+        // `start` leaves the wait for "ready" on a channel nothing more is read from.
+        if channel.set_read_timeout(None).is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("The preview could not open: it closed as it opened.".to_string());
+        }
+        shared.internet += 1;
+        drop(shared);
+        let (pid, shared) = (child.id(), Arc::clone(&self.shared));
+        std::thread::spawn(move || {
+            for line in reading.lines().map_while(Result::ok) {
+                if let Ok(said) = serde_json::from_str::<Said>(&line) {
+                    heard_page(Some(&heard), &said);
+                }
+            }
+            page_gone(Some(&heard), &mut child);
+            let _ = child.wait();
+            lock(&shared).internet -= 1;
+        });
+        Ok(PageProcess { pid, channel })
+    }
+
+    fn open_local(
+        &self,
+        typed: &str,
+        stderr: Stdio,
+        heard: Option<PageHeard>,
+    ) -> Result<(PreviewRow, UnixStream), String> {
         let url = crate::preview::address(typed)?;
         let site = crate::preview::Site::of(&url).ok_or("that address is not on this machine")?;
         self.room_for_one()?;
-        let page = [crate::cli::VERB_PREVIEW_OPEN, url.as_str()];
+        let mut page = vec![crate::cli::VERB_PREVIEW_OPEN, url.as_str()];
+        page.extend(heard.is_some().then_some(crate::cli::IN_PANE_FLAG));
         let started = self.start(&page, None, stderr);
         let mut shared = lock(&self.shared);
         shared.starting -= 1;
@@ -448,6 +562,14 @@ impl Previews {
             channel,
             reading,
         } = started?;
+        let second = match channel.try_clone() {
+            Ok(second) => second,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("could not use the channel: {e}"));
+            }
+        };
 
         let id = shared.next_preview;
         shared.next_preview += 1;
@@ -475,6 +597,9 @@ impl Previews {
                     eprintln!("tervin: preview {id} said something unreadable");
                     continue;
                 };
+                if heard_page(heard.as_ref(), &said) {
+                    continue;
+                }
                 let mut held = lock(&shared);
                 let Some(open) = held.open.get_mut(&id) else {
                     break;
@@ -536,9 +661,10 @@ impl Previews {
             held.open.remove(&id);
             drop(held);
             note(&record, ended);
+            page_gone(heard.as_ref(), &mut child);
             let _ = child.wait();
         });
-        Ok(listed)
+        Ok((listed, second))
     }
 
     /// Count one more window as starting, if there is room for it.

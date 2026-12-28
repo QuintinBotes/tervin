@@ -995,6 +995,7 @@ function leftOutSentence(
   fullScreen: string[],
   files: string[],
   talks: string[],
+  pages: string[],
   unseen: string[] = [],
 ): string | null {
   const named = (ids: string[]) =>
@@ -1020,6 +1021,7 @@ function leftOutSentence(
   if (unseen.length > 0) parts.push(t("broadcast.leftOut.unseen", { n: unseen.length, names: named(unseen) }));
   if (files.length > 0) parts.push(t("broadcast.leftOut.files", { n: files.length, names: named(files) }));
   if (talks.length > 0) parts.push(t("broadcast.leftOut.talks", { n: talks.length, names: named(talks) }));
+  if (pages.length > 0) parts.push(t("broadcast.leftOut.pages", { n: pages.length, names: named(pages) }));
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
@@ -7745,14 +7747,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // review round 1, run B).
     const files = inTab.filter((id) => fileOf(s.panes[id]?.content));
     const talks = inTab.filter((id) => conversationOf(s.panes[id]?.content));
+    const pages = inTab.filter((id) => s.panes[id]?.content?.kind === "page");
     const agents = inTab.filter((id) => s.panes[id]?.threadId);
     const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
     // Typing reaches no pane the person did not see when they switched it on, unless they name it.
     const inSight = panesInSight(tab.root!, s.columnViews);
-    const unseen = inTab.filter((id) => ![...files, ...talks, ...agents, ...fullScreen, ...inSight].includes(id));
-    const paneIds = inTab.filter((id) => ![...files, ...talks, ...agents, ...fullScreen, ...unseen].includes(id));
+    const unseen = inTab.filter((id) => ![...files, ...talks, ...pages, ...agents, ...fullScreen, ...inSight].includes(id));
+    const paneIds = inTab.filter((id) => ![...files, ...talks, ...pages, ...agents, ...fullScreen, ...unseen].includes(id));
     const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
-    const leftOut = leftOutSentence(named, agents, fullScreen, files, talks, unseen);
+    const leftOut = leftOutSentence(named, agents, fullScreen, files, talks, pages, unseen);
     if (paneIds.length < 2) {
       // A broadcast of one member is ordinary typing with a mark over it, and of none a
       // mark over nothing. Whether the members it would have can be reached is a separate
@@ -7768,13 +7771,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // one place typing does not go where the marks suggest.
     const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
     // Files and conversations last and apart: the palette has no way to add one.
-    const canJoin = leftOutSentence(named, agents, fullScreen, [], [], unseen);
+    const canJoin = leftOutSentence(named, agents, fullScreen, [], [], [], unseen);
     const second =
       [
         canJoin,
         focusedOut && "What you type in this pane reaches only it.",
         canJoin && `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`,
-        leftOutSentence(named, [], [], files, talks),
+        leftOutSentence(named, [], [], files, talks, pages),
       ]
         .filter(Boolean)
         .join(" ") || undefined;

@@ -18,7 +18,7 @@ The second is built. Its weak point is the fourth row, and it is answered so:
 - Tervin asks the page's process to take its window off, then **looks for itself**, in macOS's list of
   windows on screen. The page's process saying so is not taken for it.
 - A page still on screen after 250 ms has its process killed, and its window goes with it.
-- The approval sheet, which is the question drawn over panes, is **not drawn until that has ended**.
+- The approval sheet, a server's form and the close question are **not drawn until that has ended**.
 - A page is shown on a lease of 1.5 s that the window renews. A Tervin whose window has stopped, crashed or
   been reloaded leaves no page behind.
 
@@ -42,6 +42,11 @@ in a borderless panel that does not activate. No window took the focus.
 | The page's process stopped, so that it hears nothing | Its window stays. Killed: gone in 4 to 8 ms |
 | One look at the list | 1.0 to 1.2 ms |
 
+The built page did worse at first: macOS animates a panel as it comes and goes, and with the screen locked it
+stayed in the list. Every page asked to go was then ended after 250 ms, which is the rule working and the page
+lost. It has no animation now, and `no_page_is_on_the_screen_once_away_has_answered_however_busy_the_page_is` asks
+twenty times and fails if the page was ended.
+
 **Not seen, because the screen was locked and nobody was there**: a press in the page, which window then has the
 keyboard, full screen, and more than one display. A person has to look.
 
@@ -63,7 +68,7 @@ keyboard, full screen, and more than one display. A person has to look.
 ## The walls
 
 None moves. The page's process is started by the same code, builds the same view and reads the same walls
-back; only the window round it differs (`--pane`, taken only with the app's channel).
+back; only the window round it differs (`--in-pane`, taken only with the app's channel).
 
 An internet window let its channel go once it was open, so that nothing could be asked of it. In a pane the
 channel stays, since the window has to be told where to be. So the page's process reads **one kind** of line

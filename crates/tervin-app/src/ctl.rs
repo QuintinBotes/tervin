@@ -3194,10 +3194,10 @@ fn list_panes(deps: &CtlDeps) -> Value {
 /// Why `pane_id` is no terminal here: none has that id, or the pane shows something else (#1029).
 pub(crate) fn no_terminal(deps: &CtlDeps, pane_id: &str) -> String {
     if let Some(row) = (deps.files)().iter().find(|row| row["id"] == pane_id) {
-        let shows = if row["kind"] == "thread" {
-            "an agent's conversation"
-        } else {
-            "a file"
+        let shows = match row["kind"].as_str() {
+            Some("thread") => "an agent's conversation",
+            Some("page") => "a web page",
+            _ => "a file",
         };
         return format!(
             "Pane {pane_id} shows {shows} and not a terminal: there is no shell to send to and no \

@@ -87,7 +87,40 @@ pub enum Message {
     Driving {
         by: Option<String>,
     },
+    /// About the pane the page is drawn in (#1029). The person's, through the window: no session
+    /// carries one, and it is the only kind an internet page's process reads.
+    Pane {
+        act: PaneAct,
+    },
 }
+
+/// What the window asks of a page that is drawn in one of its panes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PaneAct {
+    /// Be here, for [`PLACE_LEASE`]: left, bottom, width and height on the screen, as macOS
+    /// counts them. `front` is while Tervin has the keyboard; otherwise directly above `over`,
+    /// the number of Tervin's window.
+    Place {
+        frame: [f64; 4],
+        over: i64,
+        front: bool,
+    },
+    /// Off the screen.
+    Away,
+    Back,
+    Forward,
+    Reload,
+    /// Stop loading. Not [`Message::Stop`], which ends a session and the window with it.
+    StopLoading,
+    /// Take the keyboard.
+    Keys,
+}
+
+/// How long a page stays on the screen after it was last told to be there. The window says so
+/// every 400 ms, so this is three missed: a window that has hung, crashed or been reloaded leaves
+/// no page behind for longer.
+pub const PLACE_LEASE: Duration = Duration::from_millis(1500);
 
 /// Who wrote what comes back. Only the page's word is ever handed on (FR-010).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +189,25 @@ pub enum Said {
     },
     /// The person pressed Stop in the preview's own bar.
     StoppedHere { session: u64 },
+    /// What the bar above a page in a pane shows (#1029).
+    Page(PageBar),
+    /// The person pressed ⌘L or ⌘W in a page in a pane: the keyboard goes back to Tervin, and
+    /// with the second the pane closes. Menu keys, which a page's script cannot press.
+    Left { close: bool },
+}
+
+/// What Tervin says above a page in a pane. Nothing in it is the page's own words.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PageBar {
+    /// The site and path on this machine, the host alone on the internet.
+    pub at: String,
+    /// What was refused last, or that the page did not come.
+    pub note: Option<String>,
+    pub loading: bool,
+    pub back: bool,
+    pub forward: bool,
+    /// The keyboard is in the page.
+    pub keys: bool,
 }
 
 /// Read one line from the app. Anything that is not one of the kinds above is refused, and
@@ -172,7 +224,7 @@ pub fn read(line: &str) -> Result<Told, Reply> {
         }
         Some(
             "navigate" | "click" | "type" | "wait-for-text" | "console" | "network" | "capture"
-            | "screenshot" | "snapshot" | "document" | "stop" | "driving",
+            | "screenshot" | "snapshot" | "document" | "stop" | "driving" | "pane",
         ) => {
             // Read the original so duplicate fields are still refused.
             if let Ok(told) = serde_json::from_str(line) {
