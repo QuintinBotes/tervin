@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### zsh in a pane uses your own history and your own folder
+
+- On a Mac, zsh in a pane kept its history in a file of Tervin's, unless your `.zshrc` names one. Ctrl-R and the up arrow did
+  not know what you ran in other terminals. It now uses the file they use. What Tervin's file holds is not deleted: it is
+  `shell/zdotdir/.zsh_history` in Tervin's folder in Application Support (#1045).
+- Where your `.zshenv` or `.zprofile` sets `ZDOTDIR`, your `.zshrc` there was not read in a pane. It is now.
+
 ### Stage all stages only what is listed
 
 - A changed file called `*.txt` no longer brings every other `.txt` file with it, for Stage all and Unstage all. A deleted
