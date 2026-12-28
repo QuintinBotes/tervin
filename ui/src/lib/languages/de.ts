@@ -596,6 +596,700 @@ export const LINES: LanguageFile["LINES"] = {
   "history.view.decisions": "Entscheidungen",
   "history.view.label": "Was der Verlauf zeigt",
   "nav.places": "Orte",
+  "nav.search": "Suchen",
+  "nav.more": "Mehr",
+  "nav.more.on": "Mehr, auf {place}",
+  "nav.surface": "Ansicht",
+  "waiting.label": "Wartet auf dich",
+  "waiting.none": "Nichts wartet auf dich",
+  "waiting.agents": "{n, plural, one {# Agent wartet} other {# Agenten warten}} auf dich",
+  "waiting.commands": "{n, plural, one {# Befehl wartet} other {# Befehle warten}} auf dich",
+  "waiting.command": "Ein Befehl, den du ausgeführt hast",
+  "waiting.kind.approval": "Genehmigung",
+  "waiting.kind.question": "Frage",
+  "waiting.kind.plan": "Plan",
+  "waiting.kind.review": "Review",
+  "waiting.kind.waiting": "wartet",
+  "problem.count": "{n, plural, one {# Problem} other {# Probleme}}",
+  "problem.daemonLost":
+    "Tervin erreicht den Daemon nicht, der diese Panes hält: {reason}. Es kann nicht sagen, ob ihre Befehle noch laufen.",
+  "problem.deliveryFailed": "Eine {channel}-Mitteilung ist nicht angekommen: {outcome}",
+  "problem.logErrors":
+    "{n, plural, one {# Fehler} other {# Fehler}} protokolliert, seit du zuletzt Diagnose geöffnet hast",
+  "problem.remoteEnded": "Die Sitzung zu {host} ist beendet",
+  "app.notice.planReady":
+    "Ein Plan wartet auf deine Entscheidung. Er steht oben in der Seitenleiste und unter Specs im Board.",
+  "app.waiting.title": "Öffnet die Agents-Ansicht.",
+  "app.trigger.suppressed":
+    "Ein Trigger passt schneller auf die Ausgabe, als Tervin Treffer meldet. Einige Treffer wurden nicht gezeigt.",
+  "app.rail.agents":
+    "Arbeitende Threads und Threads, die angehalten auf dich warten. Die Agents-Ansicht listet sie.",
+  "app.rail.tasks": "Hintergrundarbeit, die Tervin gestartet hat, auch die schon beendete.",
+  "app.rail.mode":
+    "Der Modus, in dem diese Sitzung laut eigener Angabe ist. Sie nannte keine Beschreibung dafür.",
+  "app.rail.back": "Geht zurück zu der Ansicht, dem Thread und dem Pane, von denen du kamst.",
+  "app.rail.decisions": "{n, plural, one {# Entscheidung} other {# Entscheidungen}}",
+  "app.remote.ended": "Die Sitzung auf diesem Host ist beendet. „Neu verbinden“ im Pane startet eine neue.",
+  "app.remote.pending": "Tervin hat eine Sitzung auf diesem Host angefragt und noch keine Antwort.",
+  "app.remote.other": "Dieses Pane läuft auf einem anderen Rechner.",
+  "app.remote.noHost":
+    "Für dieses Pane wurde kein anderer Host gemeldet. Ein ssh, das ein Skript oder eine Shell darin gestartet hat, wird nicht gesehen und zählt als dieser Rechner.",
+  "clipboardRead.ask":
+    "Ein Programm in {at}, auf {where}, möchte die Zwischenablage lesen: {bytes, plural, one {# Byte} other {# Byte}} Text. Gibst du sie heraus, hat das Programm alles davon.",
+  "clipboardRead.offer":
+    "Ein Programm in {at} wollte die Zwischenablage lesen und wurde abgelehnt: Es ist auf {where}, das nicht fragen darf. Lässt du es fragen, antwortest du trotzdem jedes Mal.",
+  "clipboardRead.refuse": "Ablehnen",
+  "clipboardRead.handOver": "Herausgeben",
+  "clipboardRead.keepRefusing": "Weiter ablehnen",
+  "clipboardRead.mayAsk": "Host fragen lassen",
+  "clipboardRead.refused":
+    "Ein Programm in {at} wollte die Zwischenablage lesen. Nichts wurde herausgegeben: {why}",
+  "clipboardRead.why.not-in-front": "dieses Fenster war nicht im Vordergrund.",
+  "clipboardRead.why.no-place-to-ask":
+    "Tervin kann zu einem Pane, das tmux hält, oder im Schnellterminal nicht fragen.",
+  "clipboardRead.why.unknown-host": "es ist auf einem Rechner, den Tervin nicht benennen kann.",
+  "clipboardRead.why.no-command": "seine Shell sagt Tervin nicht, welcher Befehl gefragt hat.",
+  "clipboardRead.why.bad-request": "es hat eine Zwischenablage genannt, die es nicht gibt.",
+  "clipboardRead.why.no-text": "die Zwischenablage enthält keinen Text.",
+  "clipboardRead.why.too-large": "der Text ist größer als 256 KB.",
+  "clipboardRead.why.timed-out": "niemand hat innerhalb von 30 Sekunden geantwortet.",
+  "clipboardRead.why.program-gone": "das Programm ist beendet.",
+  "clipboardRead.why.clipboard-changed": "die Zwischenablage hat sich nach der Frage geändert.",
+  "app.notice.noPaneToClose": "Kein Pane hat den Fokus, es gibt keines zu schließen.",
+  "app.notice.noTabToClose": "Kein Tab ist offen, es gibt keinen zu schließen.",
+  "app.notice.nothingToReopen":
+    "In der letzten Minute wurde nichts geschlossen, es gibt nichts wieder zu öffnen.",
+  "app.notice.noPaneForText": "Kein Pane hat den Fokus, der Text hat kein Ziel.",
+  "app.notice.noShellForText":
+    "Das fokussierte Pane hat keine Shell, die dieses Fenster erreicht, deshalb wurde nichts gesendet.",
+  "app.notice.notOneLine":
+    "Der Befehl ist mehr als eine Zeile, und ein Pane führt jede Zeile aus, die ein Umbruch beendet, deshalb wurde nichts getippt und nichts ausgeführt.",
+  "app.notice.controlCharacter":
+    "Der Text enthält ein Steuerzeichen, das eine Shell als Tastendruck liest und von denen manche die Zeile ausführen, deshalb wurde nichts getippt und nichts ausgeführt.",
+  "app.notice.completionDoesNotExtend":
+    "Diese Vervollständigung beginnt nicht mit dem Wort am Prompt. Sie zu tippen hieße, das Wort erst zu löschen, und was Backspace löscht, bestimmen die Tastenbelegungen deiner Shell, die Tervin nicht sehen kann. Nichts wurde getippt und nichts ausgeführt.",
+  "app.notice.dropNoShell":
+    "Das Pane, auf dem die Dateien abgelegt wurden, hat keine Shell, die dieses Fenster erreicht, deshalb wurde nichts getippt.",
+  "app.notice.storedCommandNoShell":
+    "Das Pane, in dem dieser Befehl wiederhergestellt wurde, hat keine Shell, die dieses Fenster erreicht, deshalb wurde er nicht getippt.",
+  "app.toast.storedCommand":
+    "„{title}“ hat einen wartenden Befehl. „Tippen“ setzt ihn an den Prompt des Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten. Der Befehl: {command}",
+  "app.toast.storedCommand.type": "Tippen",
+  "app.toast.resumeAgent":
+    "Vor Tervins Neustart wurde in „{title}“ eine Claude-Code-Sitzung gesehen. „Tippen“ setzt den Befehl, der sie fortsetzt, an den Prompt des Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten. Ihn auszuführen kann Token kosten. Der Befehl: {command}",
+  "app.toast.heldCommand":
+    "„{title}“ wurde mit einem Befehl geöffnet, der einen Agenten starten könnte, deshalb hat Tervin ihn nicht selbst gestartet. „Tippen“ setzt ihn an den Prompt des Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten. Ihn auszuführen kann Token kosten. Der Befehl: {command}",
+  "app.notice.noThreadToInterrupt": "Kein Thread ist ausgewählt, es gibt keine Runde zu unterbrechen.",
+  "app.notice.noPaneToClear": "Kein Pane hat den Fokus, es gibt kein Terminal zu leeren.",
+  "app.notice.directoryGone": "{gone} ist nicht vorhanden, deshalb wurde diese Shell in {root} gestartet.",
+  "app.notice.noPaneWaiting": "Kein anderes Pane wartet auf dich.",
+  "app.notice.nothingToArrange": "Nichts anzuordnen: Dieser Tab hat ein Pane.",
+  "app.notice.programNotification": "Ein Programm in einem Pane: {text}",
+  "app.notice.programNotificationEmpty": "Ein Programm in einem Pane hat eine Mitteilung gesendet.",
+  "app.notice.ctlActed": "{actor} hat {verb} über die externe Steuerung ausgeführt.",
+  "app.notice.ctlSplitRefused":
+    "Kein Pane wurde geöffnet: {actor} hat {verb} in einem Tab verlangt, den tmux anordnet. Den teilt tmux.",
+  "app.notice.ctlCloseRefused":
+    "Nichts wurde geschlossen: {actor} hat {verb} verlangt, und nachdem Tervin nachgesehen hatte, lief etwas an oder der Tab änderte sich.",
+  "app.notice.noPaneToSelect": "Kein Pane hat den Fokus, es gibt kein Terminal zum Auswählen.",
+  "app.notice.noPaneForBlocks": "Kein Pane hat den Fokus, es gibt keine Befehlsgrenzen zum Wechseln.",
+  "app.notice.noBlockBoundaries":
+    "In diesem Pane wurden noch keine Befehlsgrenzen erfasst, es gibt nichts zum Wechseln.",
+  "menu.label": "Programmmenü",
+  "menu.title":
+    "Tervin: dieser Build und wo seine Einstellungen, Tastatur, Protokoll und Dokumentation sind.",
+  "menu.heading": "Tervin",
+  "menu.version": "Version {version}",
+  "menu.newer": "Tervin {latest} ist erschienen",
+  "menu.settings": "Einstellungen",
+  "menu.settings.title": "Öffnet die Einstellungen über der Ansicht, in der du bist.",
+  "menu.keyboard": "Tastenkürzel",
+  "menu.welcome": "Willkommen bei Tervin",
+  "welcome.title": "Willkommen bei Tervin",
+  "welcome.close": "Verstanden",
+  "menu.keyboard.title": "Öffnet die Tastaturreferenz: jede Belegung, wie sie jetzt gilt.",
+  "menu.log": "Debug-Protokoll",
+  "menu.log.title":
+    "Öffnet Debug: die Zeilen, die dieses Fenster im Speicher hält. Die Ereignisse selbst liegen auf der Platte.",
+  "menu.docs": "Dokumentation",
+  "menu.releases": "Versionshinweise",
+  "menu.issues": "Problem melden",
+  "menu.external.title": "Öffnet {url} in deinem Browser oder der App, die du dafür gewählt hast.",
+  "menu.external.none": "Dieser Build hat keinen Opener, ein Link lässt sich nicht an deinen Browser geben.",
+  "inspector.label": "Kontext-Inspektor",
+  "inspector.noThread": "Kein Thread",
+  "inspector.tierUnknown": "Tier unbekannt",
+  "inspector.pin.unpinHeld":
+    "Wieder dem fokussierten Thread folgen. Die hierher verschobene Frage hält diesen Thread sichtbar, bis sie beantwortet ist.",
+  "inspector.pin.unpin": "Wieder dem fokussierten Thread folgen",
+  "inspector.pin.pinHeld":
+    "Diesen Thread im Inspektor behalten, nachdem die hierher verschobene Frage beantwortet ist",
+  "inspector.pin.pin": "Diesen Thread im Inspektor behalten, während der Fokus wandert",
+  "inspector.pin.on": "Lösen",
+  "inspector.pin.off": "Anheften",
+  "inspector.close": "Inspektor schließen",
+  "inspector.close.label": "Schließen",
+  "inspector.risk": "{level} Risiko",
+  "inspector.observed": "beobachtet",
+  "inspector.observed.why":
+    "Tervin hat diese Aktion eingestuft und erfasst und kann den ganzen Thread stoppen, aber „Ablehnen“ hier verhindert genau diese Aktion nicht.",
+  "inspector.deny": "Ablehnen",
+  "inspector.approve": "Einmal genehmigen",
+  "inspector.acknowledge": "Zur Kenntnis nehmen",
+  "inspector.deciding": "Entscheidung wird festgehalten…",
+  "inspector.allDecisions": "Alle Entscheidungen",
+  "inspector.allDecisions.why":
+    "Die volle Anfrage: ein editierbarer Befehl und die weiteren Geltungsbereiche.",
+  "inspector.activity": "Aktivität",
+  "inspector.changedFiles": "Geänderte Dateien",
+  "inspector.noGitStatus": "Kein git-Status.",
+  "inspector.noChanges": "Keine nicht committeten Änderungen.",
+  "inspector.openFile": "{path} im Review öffnen",
+  "inspector.openDirectory": "Alles Unversionierte unter {path}, im Review",
+  "inspector.moreFiles": "{n} weitere im Review",
+  "inspector.allFiles": "Jede geänderte Datei mit ihrem Diff",
+  "inspector.state.waitingForPermission":
+    "Wartet auf Erlaubnis. Tervin hat keine Anfrage für diesen Thread, die Frage kann dieses Panel also nicht zeigen.",
+  "inspector.state.awaitingInput":
+    "Der Agent hat eine Frage gestellt. Beantwortet wird sie im Eingabefeld der Agents-Ansicht.",
+  "inspector.state.reviewRequired": "Fertig und wartet auf ein Review seiner Änderungen.",
+  "inspector.state.completed": "Fertig. Nichts wartet auf dich.",
+  "inspector.state.failed": "Fehlgeschlagen. Die Zeitleiste der Agents-Ansicht nennt den Grund.",
+  "inspector.state.interrupted": "Gestoppt. Nichts wartet auf dich.",
+  "inspector.state.disconnected":
+    "Tervin ist nicht mehr mit dieser Sitzung verbunden. Nichts wartet auf dich.",
+  "inspector.state.unknown": "Tervin hat von diesem Thread nichts gehört.",
+  "inspector.state.idle": "Untätig. Nichts wartet auf dich.",
+  "inspector.state.derived": "{label}. Nichts wartet auf dich.",
+  "inspector.block.label": "Block",
+  "inspector.block.note": "Notiz",
+  "inspector.block.clear": "Leeren",
+  "inspector.block.clear.why":
+    "Diesen Block nicht mehr zeigen. Das Panel geht zurück zum fokussierten Thread.",
+  "inspector.block.output": "Ausgabe",
+  "inspector.block.reading": "Die gespeicherte Vorschau, während die volle Ausgabe gelesen wird.",
+  "inspector.block.full": "Die ganze Ausgabe, wie beim Ende des Befehls gespeichert.",
+  "inspector.block.unreadable":
+    "Die volle Ausgabe konnte nicht gelesen werden: {reason}. Oben steht die gespeicherte Vorschau.",
+  "inspector.block.empty": "Dieser Befehl hat nichts ausgegeben.",
+  "workspace.label": "Projektverzeichnis",
+  "workspace.header.at": ".tervin/ in {root}",
+  "workspace.header.reading": "Lese .tervin/…",
+  "workspace.close": "Schließen",
+  "workspace.truncated":
+    "Die Suche endete an ihrer Obergrenze, das ist also nur ein Teil dessen, was dort liegt.",
+  "workspace.member.workflow": "Workflow",
+  "workspace.member.notebook": "Notebook",
+  "workspace.member.savedCommands": "Gespeicherte Befehle",
+  "workspace.member.layout": "Launch-Konfiguration",
+  "workspace.member.triggers": "Trigger",
+  "workspace.member.sidecars": "Sidecars",
+  "workspace.member.routing": "Routing-Regeln",
+  "workspace.member.policy": "Regeln für Tervin Rules",
+  "workspace.policy.rules": "{n, plural, one {# Regel} other {# Regeln}}",
+  "settings.section.sidecars":
+    "Programme, die laut .tervin/sidecars.toml dieses Projekts Tervin am Laufen halten soll.",
+  "settings.section.extensions":
+    "Paletten, Workflows, gespeicherte Befehle und Programme, die du aus einem Ordner oder einer Git-Adresse installiert hast.",
+  "extensions.about":
+    "Eine Erweiterung ist ein Ordner mit Dateien, den Tervin kopiert und für dich aufbewahrt, egal welches Projekt offen ist. Eine kann auch ein Programm ausführen, das erst startet, wenn du „Starten“ drückst. Einen Workflow daraus startest du selbst, und jeder Schritt geht durch Tervin Rules.",
+  "extensions.heading.installed": "Installiert",
+  "extensions.heading.notUsed": "Von Tervin nicht genutzt",
+  "extensions.heading.add": "Erweiterung hinzufügen",
+  "extensions.loading": "Lese die installierten Erweiterungen.",
+  "extensions.none": "Keine Erweiterungen installiert.",
+  "extensions.unread":
+    "Tervin konnte nicht lesen, welche Erweiterungen installiert sind, eine Liste hier kann also älter sein.",
+  "extensions.unread.again": "Liste erneut lesen",
+  "extensions.switch": "{id} nutzen",
+  "extensions.switchedOff": "{id} ist aus. Nichts davon wird angeboten oder gestartet.",
+  "extensions.stillNotUsed": "{id} wird nicht genutzt. {why}",
+  "extensions.busy": "Tervin macht noch, was du davor gedrückt hast. Drücke erneut, wenn es fertig ist.",
+  "extensions.switchedOn": "{id} ist an. Nichts wurde gestartet.",
+  "extensions.pick": "Aus Ordner installieren",
+  "extensions.git.address": "Git-Adresse",
+  "extensions.git.revision": "Commit, Branch oder Tag",
+  "extensions.git.pick": "Aus Git-Adresse installieren",
+  "extensions.git.about":
+    "Tervin kontaktiert diese Adresse nur, wenn du den Knopf drückst. Es sendet keine Anmeldung. Bei einer github.com-Adresse fragt es auch api.github.com nach der Nummer des Repository, über Besitzer und Name, damit eine spätere Prüfung erkennt, wenn der Name zu einem anderen Repository gehört. Nach einem neueren Commit sucht es erst, wenn du „Nach Update suchen“ drückst.",
+  "extensions.git.reading": "Lese {address}",
+  "extensions.fromUnknown": "Tervin weiß nicht, woher diese Dateien stammen.",
+  "extensions.fromSource": "Installiert aus {source}, {when}.",
+  "extensions.update.check": "Nach Update suchen",
+  "extensions.update.check.label": "Nach Update für {id} suchen",
+  "extensions.update.revision": "Commit, Branch oder Tag von {id}",
+  "extensions.update.none": "{id}: keine Datei weicht ab. Die Dateien unter {source} sind die, die du hast.",
+  "extensions.update.title": "{id} von {was} auf {now} aktualisieren?",
+  "extensions.update.take": "Aktualisieren",
+  "extensions.update.leave": "So lassen",
+  "extensions.update.until":
+    "Version {version} bleibt installiert, bis du „Aktualisieren“ drückst. Tervin behält sie dann, du kannst also zurück.",
+  "extensions.update.untilSame":
+    "Version {version} bleibt installiert, bis du „Aktualisieren“ drückst. Die Dateien sind dieselben, es ändert also, woher sie laut Tervin stammen, und behält nichts zum Zurückgehen.",
+  "extensions.update.untilProgram":
+    "Ihr Programm bleibt bis dahin, wie es ist. „Aktualisieren“ stoppt es zuerst und startet nichts.",
+  "extensions.update.anotherRepository":
+    "Das ist ein anderes Repository als das, aus dem du installiert hast. GitHubs Nummer dafür war {was} und ist jetzt {now}, behandle es also als neuen Herausgeber: Lies alles darin wie beim ersten Mal.",
+  "extensions.update.elsewhere":
+    "Diese Dateien kommen nicht von dort, woher die installierten stammen. Jene kamen aus {source}. Behandle das als neuen Herausgeber: Lies alles darin wie beim ersten Mal.",
+  "extensions.update.sameRepository": "GitHubs Nummer für das Repository ist weiterhin {now}.",
+  "extensions.update.notKnown": "Ob es noch derselbe Herausgeber ist, ist nicht bekannt.",
+  "extensions.update.wider": "Sie würde mehr erreichen als deine Version:",
+  "extensions.update.asks": "Sie verlangt neu von Tervin:",
+  "extensions.update.off": "Du hast sie zuvor ausgeschaltet, und sie bleibt aus.",
+  "extensions.update.dropped": "Sie verlangt nicht mehr:",
+  "extensions.update.program.new": "Version {version} hatte kein Programm. Diese führt eines aus:",
+  "extensions.update.program.gone": "Sie führt kein Programm mehr aus. Das war ihr Befehl:",
+  "extensions.update.program.was": "Ihr Befehl hat sich geändert. Er war:",
+  "extensions.update.program.now": "Er wäre:",
+  "extensions.update.nothingNew": "Sie verlangt von Tervin nichts Neues, und ihr Befehl ist derselbe.",
+  "extensions.update.noFile": "Keine Datei weicht von Version {version} ab.",
+  "extensions.update.files":
+    "{n, plural, one {# Datei weicht} other {# Dateien weichen}} von Version {version} ab.",
+  "extensions.update.everything": "Alles in Version {version}",
+  "extensions.update.differs": "Was von Version {version} abweicht",
+  "extensions.update.added": "Neue Datei.",
+  "extensions.update.gone": "Entfernt.",
+  "extensions.update.madeExecutable": "Sie kann jetzt als Programm ausgeführt werden.",
+  "extensions.update.notExecutable": "Sie kann nicht mehr als Programm ausgeführt werden.",
+  "extensions.update.sameBytes": "Ihr Inhalt ist derselbe.",
+  "extensions.update.notText": "Kein Text, deshalb kann Tervin nicht zeigen, was sich darin geändert hat.",
+  "extensions.update.tooLong":
+    "Nicht gezeigt: Dieser Unterschied ist größer als das, was Tervin auf einer Seite zeichnet.",
+  "extensions.update.notCompared": "Nicht gezeigt: Tervin konnte den Text nicht vergleichen.",
+  "extensions.update.failed": "Tervin konnte den Text der Dateien nicht vergleichen. {why}",
+  "extensions.update.hash.was": "SHA-256 vorher: {hash}",
+  "extensions.update.hash.now": "SHA-256 jetzt: {hash}",
+  "extensions.previous": "Tervin behält die Version vor dieser, {version}, aus {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Zurück zu {version}",
+  "extensions.previous.back.label": "Zurück zu Version {version} von {id}",
+  "extensions.previous.done": "{id} ist wieder bei {version}. Nichts wurde gestartet.",
+  "extensions.source.git": "{address} bei Commit {commit}",
+  "extensions.source.folder": "dem Ordner {folder}",
+  "extensions.source.unknown": "einem Ort, den Tervin nicht kennt",
+  "extensions.dataOnly": "Nur Daten",
+  "extensions.runsProgram": "Führt ein Programm aus",
+  "extensions.kindUnknown": "Unbekannt, ob sie ein Programm ausführt",
+  "extensions.program.warning":
+    "Führt ein Programm als du aus. Tervin stoppt nicht, was dieses Programm von sich aus tut.",
+  "extensions.program.confined":
+    "macOS hält dieses Programm von deinen Dateien und vom Netzwerk fern. Tervin hat das auf diesem Mac beim Start geprüft. Das Programm kann seinen eigenen Ordner und die von macOS, Xcode und Homebrew lesen und in einen eigenen Ordner schreiben.",
+  "extensions.program.confined.network":
+    "Es kann das Netzwerk nutzen, auch Server auf diesem Mac. macOS hält es von deinen Dateien fern.",
+  "extensions.program.confined.unchecked":
+    "Führt ein Programm aus, das macOS von deinen Dateien und vom Netzwerk fernhalten soll. Tervin prüft das auf diesem Mac, bevor es das Programm startet, und startet es nicht, wenn die Prüfung fehlschlägt.",
+  "extensions.program.confined.network.unchecked":
+    "Führt ein Programm aus, das das Netzwerk nutzen kann, auch Server auf diesem Mac, und das macOS von deinen Dateien fernhalten soll. Tervin prüft das auf diesem Mac, bevor es das Programm startet, und startet es nicht, wenn die Prüfung fehlschlägt.",
+  "extensions.program.network.asked": "Es verlangt, das Netzwerk zu nutzen, auch Server auf diesem Mac.",
+  "extensions.program.starts":
+    "Installieren startet es nicht. Du startest es hier in den Einstellungen, und Tervin Rules entscheidet jedes Mal über diesen Befehl. Entfernen der Erweiterung stoppt es, aber Tervin weiß nicht, was es anderswo geschrieben hat.",
+  "extensions.program.asks": "Worum es Tervin bitten darf:",
+  "extensions.program.asksNothing": "Es bittet Tervin um nichts.",
+  "extensions.program.switches":
+    "Worum es Tervin bitten darf. Was du abschaltest, wird ab seinem nächsten Aufruf abgelehnt. Ein Schalter ändert nicht, was das Programm von sich aus tut.",
+  "extensions.program.switch": "{ask}, für {id}",
+  "extensions.program.reason": "Begründung des Autors:",
+  "extensions.program.start.label": "Programm von {id} starten",
+  "extensions.program.stop.label": "Programm von {id} stoppen",
+  "extensions.program.log.label": "Protokoll von {id}",
+  "extensions.program.loading": "Lese, wo sein Programm steht.",
+  "extensions.program.unread": "Tervin konnte nicht lesen, wo sein Programm steht: {why}",
+  "extensions.executable": "Kann als Programm ausgeführt werden",
+  "extensions.summary":
+    "{palettes, plural, one {# Palette} other {# Paletten}}, {workflows, plural, one {# Workflow} other {# Workflows}}, {commands, plural, one {# gespeicherter Befehl} other {# gespeicherte Befehle}}.",
+  "extensions.notUsed": "Nicht in Gebrauch.",
+  "extensions.again": "Dateien lesen",
+  "extensions.again.label": "Dateien von {id} erneut lesen",
+  "extensions.remove": "Entfernen",
+  "extensions.remove.label": "{id} entfernen",
+  "extensions.installed": "{id} installiert.",
+  "extensions.removed":
+    "{id} entfernt. Tervin hat seine Kopie, die ältere Version, falls es eine behielt, und jeden privaten Ordner, den es dafür angelegt hatte, gelöscht und sonst nichts.",
+  "extensions.bytes": "{n, plural, one {# Byte} other {# Bytes}}",
+  "extensions.adds.manifest": "Benennt die Erweiterung.",
+  "extensions.adds.program": "Das Programm, das sie ausführt.",
+  "extensions.adds.palette": "Terminal-Palette:",
+  "extensions.adds.workflow": "{n, plural, one {Workflow mit # Befehl:} other {Workflow mit # Befehlen:}}",
+  "extensions.adds.commands": "{n, plural, one {# gespeicherter Befehl.} other {# gespeicherte Befehle.}}",
+  "extensions.adds.nothing": "Fügt nichts hinzu. Wird mit dem Rest kopiert.",
+  "extensions.sheet.title": "{id} {version} installieren?",
+  "extensions.sheet.adds": "Was sie hinzufügt",
+  "extensions.sheet.program": "Ihr Programm",
+  "extensions.sheet.noProgram": "Ihr Manifest nennt kein Programm.",
+  "extensions.sheet.files": "Ihre Dateien",
+  "extensions.sheet.off": "Du hast {id} ausgeschaltet. Es bleibt aus, bis du es einschaltest.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Das ist die # Datei} other {Das sind alle # Dateien}} im Ordner. Tervin kopiert sie, und niemand hat sie für dich geprüft. Ändert sich später eine der Kopien, nutzt Tervin die Erweiterung nicht mehr und fragt dich erneut.",
+  "extensions.sheet.from": "Aus {address} bei Commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Das ist die # Datei} other {Das sind alle # Dateien}} bei diesem Commit. Tervin kopiert sie, und niemand hat sie für dich geprüft. Ändert sich später eine der Kopien, nutzt Tervin die Erweiterung nicht mehr und fragt dich erneut.",
+  "extensions.sheet.replaces":
+    "Du hast {id} bereits, und diese Kopie wird nicht genutzt, deshalb vergleicht Tervin diese Dateien nicht mit ihr. Die Installation ersetzt sie.",
+  "extensions.sheet.digest":
+    "SHA-256 über jeden Namen, jedes Byte und welche Dateien ausführbar sind: {digest}",
+  "extensions.sheet.install": "Installieren",
+  "extensions.sheet.cancel": "Abbrechen",
+  "extensions.sheet.listed":
+    "Gelistet vom Katalog unter {address}. Die Dateien passen zu den Hashes des Katalogs. Niemand hat den Code für dich geprüft.",
+  "extensions.revoked":
+    "Der Katalog unter {by} hat diese Dateien widerrufen, so wie Tervin ihn am {when} gelesen hat. Die Begründung:",
+  "extensions.revoked.on": "Du hast sie wieder eingeschaltet.",
+  "extensions.turnOn": "Wieder einschalten",
+  "extensions.turnOn.label": "{id} wieder einschalten",
+  "extensions.turnedOn":
+    "{id} wieder eingeschaltet. Eine neue Begründung eines Katalogs schaltet sie wieder aus. Ihr Programm, falls vorhanden, wurde nicht gestartet.",
+  "catalogues.title": "Kataloge",
+  "catalogues.about":
+    "Ein Katalog ist eine signierte Liste von Erweiterungen, die jemand in einem öffentlichen Git-Repository führt. Tervin liefert keinen mit. Es kontaktiert eine Adresse nur, wenn du hier einen Knopf drückst, was ein Katalog widerruft, erreicht dich also erst, wenn du ihn erneut liest.",
+  "catalogues.loading": "Lese die hinzugefügten Kataloge.",
+  "catalogues.none": "Kein Katalog ist eingetragen.",
+  "catalogues.unread": "Tervin konnte nicht lesen, welche Kataloge du hinzugefügt hast.",
+  "catalogues.address": "Katalogadresse",
+  "catalogues.look": "Katalog lesen, um ihn hinzuzufügen",
+  "catalogues.read": "Erneut lesen",
+  "catalogues.read.label": "{address} erneut lesen",
+  "catalogues.read.when":
+    "Zuletzt am {when} gelesen. Seine Liste hat die Nummer {number}, mit {n, plural, one {# Erweiterung} other {# Erweiterungen}}.",
+  "catalogues.stopped": "Das Lesen am {when} wurde gestoppt, und das zuvor Gelesene bleibt.",
+  "catalogues.key": "Signiert mit {key}",
+  "catalogues.search": "Namen und Beschreibungen durchsuchen",
+  "catalogues.listed":
+    "Gelistet ist nicht geprüft: Ein Katalog sagt, wo die Dateien einer Erweiterung liegen, und niemand hat den Code für dich geprüft. Die Liste sagt nicht, was ein Programm ausführt; die Seite vor einer Installation sagt es.",
+  "catalogues.found": "{n, plural, one {# Erweiterung.} other {# Erweiterungen.}}",
+  "catalogues.found.first": "Die ersten {n} sind gezeichnet.",
+  "catalogues.more": "{n} weitere zeichnen",
+  "catalogues.entry.from": "Aus {repository}, gelistet von {address}",
+  "catalogues.install": "Installieren",
+  "catalogues.install.label": "{id} {version} aus {address} installieren",
+  "catalogues.sheet.title": "Diesen Katalog hinzufügen?",
+  "catalogues.sheet.key": "Die Liste ist mit dem Schlüssel mit diesem Fingerabdruck signiert:",
+  "catalogues.sheet.means":
+    "Vergleiche ihn mit dem, den der Betreuer anderswo veröffentlicht. Tervin weiß nicht, wessen Schlüssel das ist. Ab jetzt stoppt es ein Lesen, das einen anderen Schlüssel findet.",
+  "catalogues.sheet.lists":
+    "Die Liste hat die Nummer {number}, mit {n, plural, one {# Erweiterung} other {# Erweiterungen}}.",
+  "catalogues.sheet.add": "Hinzufügen",
+  "extensions.from": "aus {id}",
+  "extensions.planChanged":
+    "Die Dateien von {id} haben sich geändert, nachdem diese Zeilen aufgelistet wurden. Nichts wurde ausgeführt. Das sind jetzt seine Zeilen.",
+  "extensions.notice":
+    "Die Erweiterung {id} wird nicht genutzt. {why} Du findest sie unter Einstellungen, Erweitert, Erweiterungen.",
+  "sidecars.unread": "Tervin konnte die Sidecars dieses Projekts nicht lesen: {why}",
+  "sidecars.none": "{project} deklariert keine Sidecars.",
+  "sidecars.held":
+    "Tervin Rules hat wegen des Starts von {name} nachgefragt. Antworte auf dem Genehmigungsblatt.",
+  "sidecars.cwd": "Läuft in {cwd}",
+  "sidecars.file": "{path}, eine Datei in diesem Repository, SHA-256 {sha}…",
+  "sidecars.start": "Starten",
+  "sidecars.stop": "Stoppen",
+  "sidecars.log": "Protokoll",
+  "sidecars.log.whose": "Eigene Worte von {name}, wie ausgegeben:",
+  "sidecars.log.none": "Tervin hat es nicht gestartet.",
+  "contributions.title": "Aus Sidecars",
+  "contributions.none": "Kein Sidecar hat etwas beigetragen.",
+  "contributions.from": "Aus Sidecar {name}",
+  "contributions.badge": "Aus Sidecar {name}, über {target}",
+  "contributions.extension.title": "Was sie zeigt",
+  "contributions.extension.from": "Aus der Erweiterung {name}",
+  "contributions.extension.badge": "Aus der Erweiterung {name}, über {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, als Warnung: {text}",
+  "contributions.more": "{n} weitere unter Einstellungen, Sidecars",
+  "contributions.answer": "Frage von {name} beantworten: {title}",
+  "form.asks": "{name} fragt",
+  "form.no_password": "Tippe hier kein Passwort. Das geht an {name}.",
+  "form.send": "An {name} senden",
+  "form.decline": "Ablehnen",
+  "form.choose": "Nicht gewählt",
+  "form.required": "{label} braucht eine Antwort, bevor das gesendet werden kann.",
+  "form.requiredMark": "(braucht eine Antwort)",
+  "form.whole": "{label} erwartet eine ganze Zahl.",
+  "form.number": "{label} erwartet eine Zahl.",
+  "workspace.entry.panes": " · {n, plural, one {# Pane} other {# Panes}}",
+  "workspace.tag.notRunning": "läuft nicht",
+  "workspace.tag.notRunning.why": "Dieser Trigger läuft nicht, er passt also auf nichts.",
+  "workspace.tag.offInFile": "in der Datei aus",
+  "workspace.tag.offInFile.why":
+    "Die committete Datei hat diesen Trigger ausgeschaltet. Er passt auf nichts.",
+  "workspace.tag.outputAttached": "Ausgabe angehängt",
+  "workspace.tag.outputAttached.why":
+    "Dieser Trigger verlangt, dass mit diesem Prompt die Ausgabe des Befehls gesendet wird, auf den er passte.",
+  "workspace.tag.noOutputAttached": "keine Ausgabe angehängt",
+  "workspace.tag.noOutputAttached.why":
+    "Er hat nicht verlangt, die Ausgabe des passenden Befehls anzuhängen, und ohne sie tut diese Aktion nichts.",
+  "workspace.tag.enabled": "aktiviert",
+  "workspace.tag.enabled.why": "Von der unten festgehaltenen Antwort abgedeckt.",
+  "workspace.tag.notEnabled": "nicht aktiviert",
+  "workspace.tag.notEnabled.why":
+    "Tervin hat das gefunden und nicht gesagt bekommen, dass es genutzt werden darf. Der Trigger passt weiterhin; diese Aktion passiert nicht.",
+  "workspace.tag.found": "gefunden · nicht aktiviert",
+  "workspace.tag.found.why":
+    "Tervin hat diese Datei gefunden und nicht gesagt bekommen, dass es sie nutzen darf.",
+  "workspace.tag.matchingNow": "passt jetzt",
+  "workspace.tag.matchingNow.why":
+    "Beim Öffnen des Projekts kompiliert und passt auf die Ausgabe dieses Projekts. Was die Antwort unten entscheidet, gilt je Aktion.",
+  "workspace.tag.unreadable": "nicht lesbar",
+  "workspace.tag.unreadable.why":
+    "Tervin konnte diese Datei nicht lesen, es gibt hier also nichts zu aktivieren.",
+  "workspace.action.runs": "Führt aus",
+  "workspace.action.startsThread": "Startet einen Thread",
+  "workspace.action.highlight": "Markiert die Zeile",
+  "workspace.action.notify": "Meldet es",
+  "workspace.action.capture": "Vermerkt es am Block",
+  "workspace.active.highlight":
+    "Wird nicht ausgeführt: Nichts in diesem Build markiert eine Zeile in einem Pane. Die Spur eines Treffers ist die Notiz an seinem Block.",
+  "workspace.active.notify":
+    "Bereits aktiv: eine Zeile in deiner Meldungsleiste mit dem Namen dieses Triggers aus dieser Datei. Es führt nichts aus und sendet nichts.",
+  "workspace.active.capture": "Bereits aktiv: Das führt nichts aus und sendet nichts.",
+  "workspace.reach.notebook.prose": "Nur Text: Dieses Notebook hat keine Befehlszellen.",
+  "workspace.reach.notebook.cells":
+    "Befehlszellen, eine nach der anderen aus dem Notebooks-Panel ausgeführt.",
+  "workspace.reach.savedCommands":
+    "Hier aufgelistet und nicht übernommen: „Gespeicherte Befehle“ bietet die, die du auf diesem Rechner gespeichert hast. Aktivieren fügt diese nicht hinzu.",
+  "workspace.reach.layout":
+    "Wird nur von hier geöffnet, über „Prüfen“: Es listet Verzeichnis und Befehl jedes Pane und verwirft alles, was die Datei zum Ausführen nennt, bevor etwas öffnet, und nichts öffnet, bis du dort „Öffnen“ drückst. Zum Lesen muss dieses Verzeichnis aktiviert sein. Verbindungen → Launch-Konfigurationen bietet nur die auf diesem Rechner gespeicherten.",
+  "workspace.layout.review": "Prüfen",
+  "workspace.reach.sidecars":
+    "Programme, die dieses Projekt Tervin am Laufen halten lassen will. Aktivieren startet keines: Jedes startet erst, wenn du unter Einstellungen, Erweitert, Sidecars „Starten“ drückst, mit eingeschalteter externer Steuerung, und seine Befehlszeile geht trotzdem an Tervin Rules. Was ein Sidecar über das Netzwerk sendet, ist seine Sache, und Tervin beobachtet es nicht.",
+  "workspace.reach.routing":
+    "Regeln, die vorschlagen, an welchen Agenten ein Task geht. Aktivieren lässt die eingeschalteten Regeln den Agenten vor deinen wählen, unter deinen eigenen Profilen; eine Regel nennt eine Runtime und nichts weiter und führt nichts aus.",
+  "workspace.reach.policy":
+    "Nicht durch das Aktivieren dieses Verzeichnisses abgedeckt. Einstellungen, Genehmigungen sagt, welche dieser Regeln in Kraft sind, und dort wird eine erlaubende Regel genehmigt.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# davon erlaubt und ist} other {# davon erlauben und sind}} nur in Kraft, solange du dort genau die Bytes dieser Datei genehmigt hast.",
+  "workspace.routing.keywords": "wenn der Task sagt",
+  "workspace.routing.categories": "oder für die Kategorie",
+  "workspace.routing.off.why": "Die committete Datei hat diese Regel ausgeschaltet. Sie wählt nichts.",
+  "workspace.routing.always": "nie von selbst: kein Schlüsselwort und keine Kategorie",
+  "workspace.decision.rules": "{lines} und {n, plural, one {# Routing-Regel} other {# Routing-Regeln}}",
+  "workspace.reach.triggers":
+    "Diese passen jetzt auf die Ausgabe dieses Projekts. Aktivieren deckt nur die zwei Aktionen ab, die das Pane verlassen: einen Befehl ausführen und einen Thread mit angehängter Ausgabe des passenden Befehls starten. Ein Befehl, den ein Trigger ausführt, geht trotzdem an Tervin Rules, wie ein getippter.",
+  "workspace.stale":
+    "Diese Dateien haben sich geändert, seit du sie am {when} aktiviert hast, diese Antwort deckt das Obige also nicht mehr ab. Nichts von hier läuft oder startet, bis es erneut gelesen wurde.",
+  "workspace.stale.matching":
+    " {n, plural, one {Sein # Trigger passt} other {Seine # Trigger passen}} weiterhin auf die Ausgabe dieses Projekts, was nichts ausführt.",
+  "workspace.unattended.lead": "Was Aktivieren ohne dich startet: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# Befehl, den} other {# Befehle, die}} ein Trigger hier ausführt",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread, den} other {# Threads, die}} ein Trigger hier startet",
+  "workspace.unattended.and": ", und ",
+  "workspace.unattended.rules":
+    ". Ein Trigger feuert, wenn ein Muster auf die Ausgabe dieses Projekts passt, ohne dass jemand da ist. Ein Befehl, den er ausführt, wird Tervin Rules vorgelegt wie jeder andere: Sie stoppen, was eine Regel nennt und was der Klassifizierer riskant nennt, und erlauben den Rest ohne Nachfrage.",
+  "workspace.unattended.output":
+    " Ein Thread, der auch verlangt, die Ausgabe des passenden Befehls anzuhängen, sendet diese Ausgabe an den Agenten, der ihn ausführt; das ist das Einzige in diesem Verzeichnis, was diesen Rechner verlässt.",
+  "workspace.decision.lines": "{n, plural, one {diese # Befehlszeile} other {diese # Befehlszeilen}}",
+  "workspace.decision.above": "das Obige",
+  "workspace.decision.notPolicy": "{lines}, nicht policy.yaml",
+  "workspace.decision.given":
+    "Am {when} aktiviert, für genau {lines}. Jede Änderung an einer davon fragt erneut.",
+  "workspace.decision.pending":
+    "Aktivieren hält fest, dass du {lines} gelesen hast. Ein Workflow, eine Notebook-Zelle und eine Launch-Konfiguration werden weiterhin von Hand gestartet, und jeder Schritt geht an Tervin Rules; eine Änderung an einer dieser Dateien fragt erneut, statt diese Antwort zu übernehmen.",
+  "workspace.decision.withdraw": "Zurückziehen",
+  "workspace.decision.enable": "Für dieses Projekt aktivieren",
+  "keymap.scope.global": "Überall",
+  "keymap.scope.global.hint":
+    "Gilt überall, wo die Tastatur ist, auch in einem Pane. Eine Kombination hier erreicht nie das Terminal.",
+  "keymap.scope.terminal": "In einem Terminal-Pane",
+  "keymap.scope.terminal.hint":
+    "Wird vor den globalen Belegungen geprüft, solange ein Pane den Fokus hat, eine Belegung hier verdeckt also eine gleiche globale, statt mit ihr zu kollidieren.",
+  "keymap.scope.overlay": "Während ein Overlay offen ist",
+  "keymap.scope.overlay.hint":
+    "Die Palette, die Suche, die Einstellungen und der Rest. Diese halten die Tastatur bereits, Escape ist hier also eine Belegung und ein bloßer Buchstabe weiterhin nicht.",
+  "keymap.scope.composer": "In einem Agent-Eingabefeld",
+  "keymap.scope.composer.hint": "Das Prompt-Feld in der Agents-Ansicht.",
+  "keymap.scope.approval": "In einem Pane mit Genehmigung",
+  "keymap.scope.approval.hint":
+    "Ein Pane, dessen Agent auf eine Anfrage wartet, die Tervin noch stoppen kann. Die Tasten des Terminals funktionieren auch hier. Nur eine Ablehnung ist belegt: Erlauben braucht einen Druck auf der Karte.",
+  "keymap.none.searchNext":
+    "Nichts löst es aus. Durch Treffer gehen gibt es nur im Such-Overlay, mit Enter und ⇧Enter.",
+  "keymap.none.searchPrev": "Nichts löst es aus. ⇧Enter geht im Such-Overlay rückwärts.",
+  "keymap.none.agentMode":
+    "Nichts löst es aus, und es gibt keinen Agent-Modus zum Wechseln: Ein Thread läuft unter einem Agent-Profil, das ⇧⌘P öffnet.",
+  "keymap.component.composerSend":
+    "Wird vom Eingabefeld des Thread selbst behandelt; Umbelegen hier verschiebt es nicht. ⌘⏎ und ⌃⏎ senden beide.",
+  "keymap.component.agentInterrupt":
+    "Wird vom Eingabefeld des Thread selbst behandelt; Umbelegen hier verschiebt es nicht. Escape unterbricht die Runde nur im nativen Prompt-Bearbeitungsmodus, und nur wo die Runtime sagt, dass eine Runde unterbrochen werden kann; in den Modi vim und emacs tut es ⌘.",
+  "keymap.component.composerRoute":
+    "Wird vom Eingabefeld des Thread selbst behandelt; Umbelegen hier verschiebt es nicht. ⌘I und ⌃I wechseln beide die Route, und die Steuerung Agent | Terminal am Eingabefeld ist derselbe Schalter als Klick.",
+  "keymap.sendText.empty": "Es gibt nichts zu senden. Schreibe den Text, Escapes inklusive.",
+  "keymap.sendText.controlChar":
+    "Der Text enthält ein wörtliches Steuerzeichen, das die Beschriftung der Belegung nicht zeigen kann. Schreibe es stattdessen als \\r, \\n, \\t oder \\xHH.",
+  "keymap.tabGoto.hint": "Die Position des Tabs in der Leiste, ab 1 gezählt.",
+  "keymap.tabGoto.refusal": "Das Argument ist eine Tab-Position: eine ganze Zahl, ab 1 gezählt.",
+  "keymap.hotkey.modifierOnly": "Das ist nur eine Zusatztaste, also der Anfang einer Kombination und keine.",
+  "keymap.hotkey.noModifier":
+    "Einen globalen Hotkey ohne Zusatztaste belegt das Betriebssystem für jedes Programm, die Taste käme also bei nichts mehr an, worin du tippst. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin kann diese Taste dem Betriebssystem nicht benennen. Nutze einen Buchstaben, eine Ziffer, eine Funktionstaste, eine Pfeiltaste oder ein Satzzeichen.",
+  "keymap.advice.apple": "Füge Command, Control oder Option hinzu.",
+  "keymap.advice.other": "Füge Control oder Alt hinzu.",
+  "keymap.terminal.tab": "Tab vervollständigt in zsh und fish ein Wort.",
+  "keymap.terminal.escape": "Escape ist ein Tastendruck, auf den vim und readline angewiesen sind.",
+  "keymap.terminal.enter": "Enter führt den Befehl aus.",
+  "keymap.terminal.backspace": "Backspace bearbeitet die Befehlszeile.",
+  "disclosure.note.guided": "Ein Satz in einfacher Sprache unter einem Befehl, und kein zweiter.",
+  "disclosure.note.standard": "Der Standard. Erklärungen, wo eine Ansicht eine zu geben hat.",
+  "disclosure.note.expert":
+    "Kein Erklärtext und keine Bestätigung, die nicht der Sicherheit dient. Sicherheitsbestätigungen bleiben: Keine Stufe in Tervin entfernt eine.",
+  "disclosure.readsToday":
+    "Eine Ansicht liest die Stufe: In Guided trägt ein Block einen Satz unter dem Befehl, wo Tervins Klassifizierer einen hat, und keinen, wo nicht. Sonst ändert sich noch nichts. Expert entfernt keinen Text, und keine Stufe entfernt eine Sicherheitsbestätigung.",
+  "ledger.unread":
+    "Das Ledger konnte nicht gelesen werden: Dieses Fenster konnte nicht fragen, was nichts darüber sagt, was lief. {detail}",
+  "ledger.reading": "Lese das Ledger…",
+  "ledger.actor.you": "Du, an einem Prompt auf diesem Rechner.",
+  "ledger.actor.agent": "Eine Agent-Runde. Die Runtime nannte sich {id}.",
+  "ledger.actor.trigger": "Ein von dir eingerichteter Trigger namens {name}.",
+  "ledger.actor.external":
+    "Etwas außerhalb von Tervin, das sich {tool} nannte. Ein Socket kann nicht beweisen, wer sich mit ihm verbunden hat.",
+  "ledger.actor.sidecar":
+    "Das Sidecar {name} aus .tervin/ dieses Projekts, das Tervin gestartet hat: Die Anfrage trug die Nonce, die Tervin ihm übergeben hat. Ein als du laufender Prozess, der die Umgebung des Sidecar liest, hätte dieselbe Nonce.",
+  "ledger.actor.extension":
+    "Das Programm der Erweiterung {id}, dessen Start du verlangt hast. Tervin Rules hat darüber entschieden, und Tervin stoppt nicht, was das Programm von sich aus tut.",
+  "ledger.actor.unresolved":
+    "Tervin konnte nicht erkennen, wer das ausgeführt hat. Es lief in einem für einen Thread geöffneten Pane, und kein von Tervin gesehener Auftrag passte dazu.",
+  "ledger.actor.unreadable":
+    "Ein Akteur, den dieser Build nicht lesen kann. Wer das ausgeführt hat, ist hier nicht bekannt.",
+  "ledger.gate.unreadable":
+    "Ein Gate, das dieser Build nicht lesen kann. Nichts hier sagt, ob es das hätte stoppen können.",
+  "ledger.gate.held": "Tervin hat das vor dem Lauf angehalten und auf eine Antwort gewartet.",
+  "ledger.gate.observed":
+    "Tervin hat das gesehen und konnte es nicht stoppen. Es ist erfasst, nicht genehmigt.",
+  "ledger.gate.ungated":
+    "Keine Regel hat hierzu gefragt, deshalb hat nichts es angehalten. Das ist nicht dasselbe wie erlauben.",
+  "ledger.column.stoppable": "Ob Tervin das vor dem Lauf angehalten hat oder nur beim Vorbeilaufen sah.",
+  "ledger.when.unrecorded": "Tervin hat nicht erfasst, wann das startete.",
+  "ledger.filter.notYou": "Agenten, Trigger und alles außerhalb von Tervin.",
+  "ledger.filter.couldntStop": "Tervin hat sie vorbeilaufen sehen und hätte sie nicht verhindern können.",
+  "ledger.filter.stopped": "Vor dem Lauf abgelehnt oder unterwegs gestoppt.",
+  "ledger.controls.label": "Ledger eingrenzen",
+  "ledger.search.label": "Ledger per Text eingrenzen",
+  "ledger.search.placeholder": "nach Befehl, Ausführer oder Verzeichnis eingrenzen",
+  "ledger.count": "{shown} von {loaded} gezeigt · neueste zuerst",
+  "ledger.count.paged":
+    "{shown} von {loaded} gezeigt · neueste zuerst · die neuesten {limit}, so weit reicht diese Liste",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Tervins Aufzeichnung der Agent-Sitzung öffnen, unter der dieser Lauf abgelegt ist: ihre Prompts, was sie geändert hat und was abgelehnt wurde.",
+  "ledger.thread.gone":
+    "Dieser Thread ist nicht mehr in diesem Workspace. Die Aufbewahrung kürzt den Agent-Verlauf, und eine Ledger-Zeile überlebt, was sie benennt.",
+  "ledger.back": "Zurück zum Ledger",
+  "ledger.seal.check": "Siegel prüfen",
+  "ledger.seal.checking": "Prüfe…",
+  "ledger.seal.checkRunning": "der Durchlauf läuft",
+  "ledger.seal.export": "Ledger exportieren",
+  "ledger.seal.exportRefused":
+    "Kein Weg exportiert das Ledger als Ganzes; eine Trace lässt sich unter Runs kopieren, als Markdown oder unsignierte in-toto-Erklärung.",
+  "ledger.seal.state.checking": "Siegel wird geprüft",
+  "ledger.seal.detail.checking": "gehe jede Zeile durch",
+  "ledger.seal.why.checking": "Bis der Durchlauf endet, ist nichts verifiziert.",
+  "ledger.seal.state.unchecked": "Siegel nicht geprüft",
+  "ledger.seal.detail.unchecked": "nichts hat es durchlaufen",
+  "ledger.seal.why.unchecked":
+    "In diesem Fenster hat nichts diese Datei verifiziert. Ein ungeprüftes Siegel ist kein intaktes.",
+  "ledger.seal.state.intact": "Siegel geprüft",
+  "ledger.seal.detail.empty": "das Ledger ist leer",
+  "ledger.seal.detail.walked": "{n, plural, one {# Zeile geprüft} other {# Zeilen geprüft}}",
+  "ledger.seal.why.intact": "Das Siegel jeder Zeile stimmt mit der vorigen überein.",
+  "ledger.seal.state.broken": "Siegel gebrochen",
+  "ledger.seal.detail.broken": "Zeile {seq} stimmt nicht",
+  "ledger.seal.why.broken": "Eine Zeile passt nicht zu ihrem eigenen Siegel.",
+  "ledger.seal.state.unsealable": "Siegel unentscheidbar",
+  "ledger.seal.detail.unsealable": "Zeile {seq} lässt sich nicht siegeln",
+  "ledger.seal.why.unsealable":
+    "Eine Zeile enthält das Byte, mit dem das Siegel Felder trennt, deshalb kann nichts sagen, ob sie geändert wurde.",
+  "ledger.seal.state.unreadable": "Siegel nicht lesbar",
+  "ledger.seal.detail.unreadable": "Zeile {seq} nicht lesbar",
+  "ledger.seal.why.unreadable":
+    "Eine Zeile enthält ein Gate, Ergebnis oder einen Akteur, den dieser Build nicht lesen kann, ihr Siegel lässt sich hier also nicht prüfen.",
+  "ledger.unreadable": "nicht lesbar",
+  "ledger.seal.state.endMismatch": "Ende passt nicht",
+  "ledger.seal.detail.endMismatch": "die letzte Zeile ist nicht das erfasste Ende",
+  "ledger.seal.why.endMismatch":
+    "Jede vorhandene Zeile stimmt mit der vorigen überein, und die Aufzeichnung des Ledger über seine letzte Zeile fehlt oder nennt ein anderes Ende.",
+  "ledger.endMismatch.empty": "Das Ende passt nicht: {detail}.",
+  "ledger.endMismatch":
+    "Das Ende passt nicht: {detail}. {n, plural, one {Die # vorhandene Zeile ist verifiziert.} other {Die # vorhandenen Zeilen sind verifiziert.}}",
+  "ledger.intact.empty": "Keine Zeilen vorhanden. Ein leeres Ledger ist intakt.",
+  "ledger.intact.walked":
+    "{n, plural, one {# Lauf geprüft. Sein Siegel passt.} other {Alle # Läufe geprüft. Jedes Siegel passt zur vorigen Zeile.}}",
+  "ledger.row.seal": "Zeile {seq}, Siegel {hash}",
+  "ledger.intact.head":
+    "Die zuletzt geprüfte Zeile ist Zeile {seq}, Siegel {hash}. Zeilen, die samt der Aufzeichnung des Ledger über sein Ende abgeschnitten wurden, ließen sich von hier nicht erkennen.",
+  "ledger.broken":
+    "Zeile {seq} stimmt nicht: {detail} {n, plural, one {Die # Zeile davor ist verifiziert.} other {Die # Zeilen davor sind verifiziert.}}",
+  "ledger.unsealable":
+    "Zeile {seq} lässt sich nicht siegeln: {detail} {n, plural, one {Die # Zeile davor ist verifiziert.} other {Die # Zeilen davor sind verifiziert.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Was das Audit-Log zu dieser Ablehnung sagt. Das Siegel deckt es nicht ab.",
+  "ledger.row.does":
+    "Tippt das an den Prompt des fokussierten Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten.",
+  "ledger.fill.noPane": "Kein Pane hat den Fokus, der Befehl hat kein Ziel.",
+  "ledger.fill.noShell":
+    "Das fokussierte Pane hat keine Shell, die dieses Fenster erreicht, deshalb wurde nichts getippt.",
+  "ledger.nomatch.lead": "Kein Lauf passt dazu.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Die eine Zeile, die dieses Fenster geladen hat, ist es nicht.} other {Keine der # Zeilen, die dieses Fenster geladen hat, ist es.}}",
+  "ledger.nomatch.clear": "Suche und Filter leeren",
+  "history.list.commands": "Verlauf",
+  "history.list.prompts": "Prompts",
+  "history.controls.label": "Verlauf durchsuchen und eingrenzen",
+  "history.count.noMatches": "Keine Treffer",
+  "history.count.nothingCaptured": "Noch nichts erfasst",
+  "history.count.blocks": "{n, plural, one {# Block} other {# Blocks}}",
+  "history.count.shownOf": "{shown} von {matched} Blocks",
+  "history.count.running": "{n} laufen",
+  "history.count.searches": "durchsucht Befehlstext, Ausgabe und Notizen",
+  "history.count.capped":
+    "die neuesten {n} Treffer; die Abfrage endet dort, ältere können also dahinter liegen",
+  "history.filter.all": "Alle",
+  "history.filter.all.hint": "Jeder Befehl dieser Abfrage, ohne eingrenzenden Chip",
+  "history.filter.failed": "Fehlgeschlagen",
+  "history.filter.failed.hint": "Nur Befehle, die mit Exit ungleich null endeten oder Fehler erzeugten",
+  "history.filter.slow": "Langsam",
+  "history.filter.slow.hint":
+    "Nur Befehle ab einer Sekunde, ab der die Dauer in der Zeile nicht mehr in Millisekunden steht",
+  "history.filter.noted": "Mit Notiz",
+  "history.filter.noted.hint": "Nur Befehle mit einer Notiz von dir",
+  "history.filter.bookmarked": "Lesezeichen",
+  "history.filter.bookmarked.hint": "Die absichtlich behaltenen Befehle",
+  "history.filter.thisProject": "Dieses Projekt",
+  "history.filter.thisProject.hint": "Nur Befehle aus dem gerade offenen Projekt",
+  "history.filter.tag": "Nur Blocks mit Tag {name} zeigen",
+  "history.filter.host": "Host",
+  "history.filter.host.hint":
+    "Nur auf einem Rechner erfasste Befehle. Ein Block ohne gemeldeten Host wird als unbekannt geführt und ist hier nicht wählbar.",
+  "history.filter.host.all": "Alle Hosts",
+  "history.search.placeholder": "Befehle, Ausgabe und Notizen durchsuchen",
+  "history.search.label": "Verlauf durchsuchen",
+  "history.stat.blocks": "Blocks",
+  "history.stat.failures": "Fehlschläge",
+  "history.stat.withTests": "Mit Testergebnissen",
+  "history.stat.outputStored": "Gespeicherte Ausgabe",
+  "history.stat.truncated": "Gekürzt",
+  "history.stat.truncated.hint":
+    "Die Ausgabe überschritt das Inline-Limit und wurde auf die Platte ausgelagert. Aufklappen einer Zeile holt alles.",
+  "history.notes":
+    "Auch Notizen werden durchsucht. Öffne einen Block und schreibe eine, dann finden deine Worte ihn später, auch wenn nichts in der Ausgabe sie enthält.",
+  "history.about.show": "Zeigen, was diese Ergebnisse ergeben",
+  "history.about.hide": "Ausblenden, was diese Ergebnisse ergeben",
+  "history.group.today": "Heute",
+  "history.group.yesterday": "Gestern",
+  "history.group.noProject": "kein Projekt erfasst",
+  "history.group.why":
+    "Ein Pane, auf einem Branch, an einem Tag. Ein anderswo oder nach Mitternacht ausgeführter Befehl beginnt die nächste Gruppe.",
+  "history.view.commands": "Befehle",
+  "history.view.commands.hint": "Jeder Befehl von dir, nach Ausgabe durchsuchbar",
+  "history.view.prompts": "Prompts",
+  "history.view.prompts.hint": "Alles, was du einen Agenten gefragt hast, und seine Antwort",
+  "history.detail.narrow":
+    "Das Fenster ist zu schmal für den Inspektor, deshalb öffnet eine Zeile in der Liste.",
+  "history.detail.closed": "Der Inspektor ist geschlossen, deshalb öffnet eine Zeile in der Liste.",
+  "history.detail.request":
+    "Der Inspektor hält eine Erlaubnisanfrage, deshalb öffnet eine Zeile in der Liste.",
+  "block.noCommand": "(kein Befehl erfasst)",
+  "block.noExitStatus": "kein Exit-Status gemeldet",
+  "block.noExitStatus.why": "Die Runtime hat das Ergebnis gemeldet, aber keinen Exit-Status",
 };
 
 export const READ: LanguageFile["READ"] = {};
