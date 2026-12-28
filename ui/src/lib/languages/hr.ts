@@ -6091,6 +6091,260 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.sessionEnded": "sesija je završila",
   "terminalPane.theProcessExitedNothingIs": "Proces je izašao; ništa se ne bilježi dok ne počne nova sesija.",
   "terminalPane.noSessionYet": "još nema sesije",
+  "terminalPane.tervinAskedForASession": "Tervin je ovdje zatražio sesiju i nije dobio odgovor.",
+  "terminalPane.notRecordingCommands": "naredbe se ne bilježe",
+  "terminalPane.somePromptMarks": "neke oznake prompta",
+  "terminalPane.shellIntegrationOn": "integracija sa shellom uključena",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Tervinov hook ovdje je učitan, pa svaka naredba koju prijavi postaje izvršavanje.",
+  "terminalPane.running": "radi: {running}",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Ovo okno seže dalje od ovog računala. Tervin nije pokrenuo prijenos, pa ga ne može imenovati.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} radi u ovom oknu. Ovo otvara Tervinov zapis o njemu, „{title}“.",
+  "terminalPane.noBranch": "nema grane",
+  "terminalPane.readingInputItDoesNot":
+    "Čita unos koji ne ispisuje: zaslon se ne sprema, emitiranje je zadržano, lijepljenje se ne čuva",
+  "terminalPane.searchScrollback": "Pretraži scrollback",
+  "terminalPane.noMatchFor": "Nema podudaranja za „{missed}“",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl pomicanje · w b riječi · gg G krajevi · / pretraga · n sljedeće · v V odabir · y kopiranje · Esc izlaz",
+  "terminalPane.finishedCommands": "· dovršenih naredbi: {finished}",
+  "terminalPane.recordingIsPausedThisProgram": "Bilježenje je pauzirano: ovaj program drži mrežu",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Dok je ovo gore, ništa se ne presreće, a popis izvršavanja vraća se kad nestane.",
+  "terminalPane.jumpToBottom": "Skoči na dno, {distance}",
+  "terminalPane.jumpToBottom2": "Skoči na dno",
+  "terminalPane.connecting": "Spajanje",
+  "terminalPane.disconnected": "Prekinuta veza",
+  "terminalPane.reconnect": "Ponovno spoji",
+  "terminalPane.controlModeEnded": "Kontrolni način je završio",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Ništa iznad se ne ažurira. {ended}",
+  "terminalPane.connections": "Veze",
+  "terminalPane.startingANewSession": "Pokretanje nove sesije",
+  "terminalPane.supervisorUnreachable": "Nadzornik je nedostupan",
+  "terminalPane.whateverWasRunningHereIs":
+    "Ono što je ovdje radilo ne nastavlja se, a možda i dalje radi ondje gdje ga ovaj prozor ne vidi.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Ništa iznad se ne ažurira. Sesija možda i dalje radi ondje gdje je ovaj prozor ne vidi, pa ništa nije prijavljeno kao izašlo. Ponovno priključi traži je od nadzornika",
+  "terminalPane.startsAFreshShell": "pokreće novi shell",
+  "terminalPane.runs": "izvršava {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Nova sesija {hostCommand}, a ono što je radilo ostaje gdje jest.",
+  "terminalPane.reattach": "Ponovno priključi",
+  "terminalPane.newSession": "Nova sesija",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin više nema naredbu kojom je došao do hosta, pa se ne može ponovno spojiti. Otvorite host ponovno iz Veza.",
+  "terminalPane.ended": "{command} je završio.",
+  "terminalPane.exitedWithStatus": "{command} je izašao sa statusom {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Ponovno spoji izvršava ga ponovno: {nEWSESSION}",
+  "terminalPane.runningAgain": "Ponovno izvršavam {command}: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "novi shell na hostu, ispod gornjeg izlaza. Veza s prethodnim je završila i ništa iznad nije vraćeno.",
+  "terminalPane.copy": "Kopiraj",
+  "terminalPane.nothingSelected": "ništa nije odabrano",
+  "terminalPane.paste": "Zalijepi",
+  "terminalPane.selectAll": "Odaberi sve",
+  "terminalPane.select": "Odaberi {kind}",
+  "terminalPane.openWithDefaultApplication": "Otvori zadanom aplikacijom",
+  "terminalPane.sendSelectionToAgent": "Pošalji odabir agentu",
+  "terminalPane.searchInThisPane": "Pretraži ovo okno",
+  "terminalPane.renamePane": "Preimenuj okno",
+  "terminalPane.clearTerminal": "Očisti terminal",
+  "terminalPane.movePaneToTab": "Premjesti okno u karticu: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Potvrdi lijepljenje",
+  "terminalPane.pasteLines": "Zalijepiti redaka: {lines}?",
+  "terminalPane.enablingBracketedPasteInYour": "Uključivanjem bracketed pastea u shellu ovaj upit nestaje.",
+  "terminalPane.cancel": "Odustani",
+  "terminalPane.confirmOpeningAPathOutside": "Potvrdi otvaranje putanje izvan projekta",
+  "terminalPane.openAPathOutsideThe": "Otvoriti putanju izvan projekta?",
+  "terminalPane.opensInTheEditorYou": "Otvara se u uređivaču koji ste odabrali u Postavkama.",
+  "terminalPane.opensWithYourDefaultApplication": "Otvara se zadanom aplikacijom za ovu datoteku.",
+  "terminalPane.open": "Otvori",
+  "themeEditor.defaultTextInTheWell": "Zadani tekst u bunaru",
+  "themeEditor.cursor": "Pokazivač",
+  "themeEditor.copy": "{name} kopija",
+  "themeEditor.thisIsNotAPalette": "Ovo još nije paleta.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Spremljena paleta već ima id {id}, a spremanjem ove ona bi se zamijenila. Dajte ovoj vlastiti id ili otvorite onu paletu i uredite je.",
+  "themeEditor.writtenTo": "Zapisano u {path}",
+  "themeEditor.theColoursOf": "boje palete {name}",
+  "themeEditor.into": "u {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Učitano {editing} iz {picked}{editing2}. Ništa se ne sprema dok ne spremite.",
+  "themeEditor.editing": "Uređivanje {name}",
+  "themeEditor.newPaletteFrom": "Nova paleta iz {name}",
+  "themeEditor.cancel": "Odustani",
+  "themeEditor.saveChanges": "Spremi promjene",
+  "themeEditor.saveAndApply": "Spremi i primijeni",
+  "themeEditor.name": "Naziv",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Nacrtano za",
+  "themeEditor.aDarkBackground": "Tamnu pozadinu",
+  "themeEditor.aLightBackground": "Svijetlu pozadinu",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Kaže prema čemu su ove nijanse odabrane. Paleta nacrtana za svijetlu stranicu slabo se čita na tamnom terminalu.",
+  "themeEditor.note": "Napomena",
+  "themeEditor.oneLineOnWhatThis": "Jedan redak o tome čemu služi ova paleta. Prikazuje se u biraču.",
+  "themeEditor.exportToAFile": "Izvezi u datoteku",
+  "themeEditor.importFromAFile": "Uvezi iz datoteke…",
+  "themeEditor.deleteConfirm": "Izbriši {name} · potvrdi",
+  "themeEditor.keepIt": "Zadrži",
+  "themeEditor.deletePalette": "Izbriši paletu",
+  "themeEditor.previewTerminal": "Pretpregled · terminal {name}",
+  "themeEditor.oneColourIsNotA":
+    "Jedna boja još nije heksadecimalna vrijednost, pa je ovo posljednja cijela paleta.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Kontrast se ne može izmjeriti dok svaka boja nije heksadecimalna vrijednost.",
+  "themeEditor.whatTheWellIsRead": "ono kroz što se čita bunar, gdje je WCAG AA {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "vlastiti izlaz programa, nečitljiv ispod {aaLarge}:1",
+  "themeEditor.contrast": "Kontrast",
+  "themeEditor.aWarningNotABlock": "Upozorenje, ne blokada: paleta se sprema u oba slučaja.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi crna točno je boja bunara, pa program koji njome ispuni blok ne naslika ništa",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · mjereno na terminalu {name2}, onome na snazi",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "mjesta u paleti na terminalu {name}: {n} · najslabije {name2} s {ratio} · ispod WCAG AA: {n2}, što je uobičajeno za svijetla i prigušena mjesta",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi crna · {ratio} · ispuna, a ne boja teksta, pa se mjeri, a ne broji gore",
+  "themeEditor.swatch": "{key} uzorak",
+  "threadPanel.noThreadOpenDescribeA":
+    "Nijedan Thread nije otvoren. Opišite zadatak u polju za poruku ispod i pošaljite ga pomoću",
+  "threadPanel.theSendButton": "gumba Pošalji",
+  "threadPanel.nothingHasHappenedOnThis": "Na ovom Threadu još se ništa nije dogodilo.",
+  "threadPanel.typesThisAtTheFocused":
+    "Upisuje ovo u prompt okna u fokusu. Uz to se ne šalje Return; vrijede prečaci vašeg shella.",
+  "threadPanel.plan": "Plan",
+  "threadPanel.resume": "Nastavi",
+  "threadPanel.tools": "Alati",
+  "threadPanel.edits": "Izmjene",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Trošak",
+  "threadRecord.inProgress": "u tijeku",
+  "threadRecord.toDo": "za napraviti",
+  "tmuxSessions.detach": "Odvoji",
+  "tmuxSessions.cancel": "Odustani",
+  "tmuxSessions.attachAsTabs": "Priključi kao kartice",
+  "triggers.newTrigger": "Novi okidač",
+  "triggers.yourTriggersCouldNotBe": "Vaši se okidači nisu mogli pročitati: {unavailable}",
+  "triggers.readingYourTriggers": "Čitam vaše okidače…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin sprema najviše {maxStored} okidača, a na ovom ih popisu već ima {n}. Ništa nije dodano.",
+  "triggers.theLastSaveIsStill": "Posljednje spremanje još traje. Ponovno pritisnite Spremi kad završi.",
+  "triggers.nothingWasSaved": "Ništa nije spremljeno. {blank}",
+  "triggers.nothingWasSaved2": "Ništa nije spremljeno. {reason}",
+  "triggers.nothingWasSaved3": "Ništa nije spremljeno. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Spremljeno. Izlaz sada uspoređuje {n, plural, one {# okidač} few {# okidača} other {# okidača}}.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Popis sada prikazuje njihove s vašim izmjenama preko njih; provjerite ga, zatim spremite.",
+  "triggers.matchingOutputNowOfStored":
+    "Sada uspoređuju izlaz: {inForce}, od {n} spremljenih ovdje i {n2} u ovom projektu. Odjednom se kompilira najviše {maxEnabled} uključenih okidača; sprema se najviše {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Uključenih je {enabled}, a odjednom se kompilira {maxEnabled}. Spremanjem ovog popisa ostali ostaju imenovani i ne podudaraju se ni s čim.",
+  "triggers.youHaveNoTriggers": "Nemate okidača.",
+  "triggers.addATrigger": "Dodaj okidač",
+  "triggers.belowWritesAPatternAnd":
+    "ispod zapisuje uzorak i ništa drugo: ništa se ne izvršava i ništa se ne šalje dok to radnja ne zatraži.",
+  "triggers.save": "Spremi",
+  "triggers.changesHereAreNotSaved":
+    "Ovdašnje izmjene nisu spremljene i ne podudaraju se ni s čim dok ne budu.",
+  "triggers.isSwitchedOn": "{name} je uključen",
+  "triggers.close": "Zatvori",
+  "triggers.edit": "Uredi",
+  "triggers.remove": "Ukloni",
+  "triggers.tervinCouldNotPutThis": "Tervin nije mogao predati ovaj uzorak pogonu: {reason}",
+  "triggers.editing": "Uređivanje „{name}“",
+  "triggers.name": "Naziv",
+  "triggers.patternMatchedOneLineAt":
+    "Uzorak. Uspoređuje se redak po redak, s već uklonjenim escape sekvencama, pa su",
+  "triggers.and": "i",
+  "triggers.areTheEndsOfThe": "krajevi retka.",
+  "triggers.sampleOutputPasteWhatA":
+    "Primjer izlaza. Zalijepite što je okno ispisalo: taj tekst pregledava pogon kojim radi okno, bez okna, datoteke ni procesa iza sebe.",
+  "triggers.whatAMatchDoesChosen":
+    "Što podudaranje čini, odabrano ovdje. Okidač koji ne traži ništa od toga podudara se u tišini.",
+  "triggers.saySoInTheNotice": "Javi to na traci obavijesti",
+  "triggers.oneLineNamingThisTrigger":
+    "Jedan redak koji imenuje ovaj okidač i redak s kojim se podudario, koji se broji umjesto da se ponavlja dok se podudaranja nastavljaju.",
+  "triggers.noteTheMatchOnThe": "Zabilježi podudaranje na Blocku",
+  "triggers.writesTheMatchedLineOnto":
+    "Zapisuje podudarni redak na Block u kojem se naredba izvršavala. Treba Block: okno bez integracije sa shellom, ili otvoreno ravno na drugom računalu, podudara se i nema na što zapisati bilješku.",
+  "triggers.noOpenPaneIsForming":
+    "Trenutačno nijedno otvoreno okno ne stvara Blockove, pa bilješka nema na što sjesti.",
+  "triggers.runACommand": "Izvrši naredbu",
+  "triggers.waitsForTheMatchedCommand":
+    "Čeka da podudarna naredba završi, zatim je daje na procjenu Tervin Rules kao akteru bez nadzora: upisuje se u prompt samo ako to dopusti pravilo ili osoba. Okidač koji već nešto izvršava ne pokreće to ponovno, a podudaranje u oknu bez granica naredbi odbija se po imenu.",
+  "triggers.startAThreadAboutThe": "Pokreni Thread o podudaranju",
+  "triggers.waitsForTheMatchedCommand2":
+    "Čeka da podudarna naredba završi, zatim pokreće jedan Thread s vašim promptom i priloženim izlazom te naredbe.",
+  "triggers.attachTheOutputOfThe": "Priloži izlaz naredbe koja se podudarila",
+  "triggers.theOnlyThingOnThis":
+    "Jedino na ovoj stranici što bilo što šalje s ovog računala, i jedini pristanak za to. Bez njega se uopće ne pokreće nijedan Thread.",
+  "triggers.thisTriggerAlsoAsksTo": "Ovaj okidač također traži {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Zalijepite izlaz gore da vidite s kojim se njegovim redcima ovaj uzorak podudara.",
+  "triggers.thePatternCompiledAndMatched":
+    "Uzorak se kompilirao i nije se podudario ni s jednim retkom ovog primjera, što je drugi odgovor od uzorka koji se nije mogao kompilirati.",
+  "triggers.matchingLines":
+    "{n, plural, one {# redak s podudaranjem} few {# retka s podudaranjem} other {# redaka s podudaranjem}}",
+  "triggers.theNumbersAreTheOnes": ". Brojevi su oni koje broji Block, od prvog retka izlaza.",
+  "triggers.lineCutToWhatThe": "redak skraćen na ono što skener čita",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Pronađeno je još {suppressed} podudaranja koja nisu navedena. Uzorak koji to dosegne na zalijepljenom primjeru dosegnut će to i na stvarnom izlazu.",
+  "triggers.onlyTheHeadOfThis":
+    "Pregledan je samo početak ovog primjera. Ostatak je dulji od onoga što Tervin odjednom ispituje, pa se o njemu ne tvrdi ništa ni u kojem smjeru.",
+  "triggers.thisProjectHasNoCommitted": "Ovaj projekt nema commitanih okidača. Oni su",
+  "triggers.inTheRepositoryWhichTervin": "u repozitoriju, koji Tervin čita i nikad ne piše.",
+  "triggers.openTheProjectDirectory": "Otvori direktorij projekta",
+  "triggers.showsWhereItGoes": "pokazuje gdje ide.",
+  "triggers.offInTheFile": "isključen u datoteci",
+  "triggers.runs": "Izvršava: {command}",
+  "triggers.startsAThread": "Pokreće Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(priložen izlaz podudarne naredbe)",
+  "triggers.noOutputAttachedSoNothing": "(nije priložen izlaz, pa se ništa ne pokreće)",
+  "triggers.asksToRunACommand":
+    "„{name}“ traži izvršavanje naredbe, a njegov je naredbeni redak prazan. Prazan naredbeni redak pritisne Return na promptu okna koje se podudarilo.",
+  "triggers.asksToStartAThread":
+    "„{name}“ traži pokretanje Threada, a njegov je prompt prazan. Prompt je sve što bi se poslalo.",
+  "triggers.theNoteOnTheBlock": "bilješka na Blocku",
+  "triggers.theOutputItAttachesTo": "izlaz koji prilaže Threadu",
+  "triggers.thePromptItWouldType": "prompt u koji bi upisao svoju naredbu",
+  "triggers.noOpenPaneIsForming2":
+    "Nijedno otvoreno okno ne stvara Blockove, pa {what} {n, plural, one {nema} few {nemaju} other {nemaju}} na što se vezati. Podudaranje se i dalje prijavljuje.",
+  "universalSearch.anyTime": "Bilo kada",
+  "universalSearch.pastDay": "Protekli dan",
+  "universalSearch.pastWeek": "Protekli tjedan",
+  "universalSearch.pastMonth": "Protekli mjesec",
+  "universalSearch.and": "{controls} i {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "Nije bilo moguće izgraditi {n, plural, one {filtar} few {filtre} other {filtre}} {named}: {reasons} {n, plural, one {Ovdje nedostaje} few {Ovdje nedostaju} other {Ovdje nedostaju}} jer čitanje nije uspjelo, a ne zato što nema iz čega birati.",
+  "universalSearch.blocks": "Blockovi",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Nijedan Block ne odgovara „{query}“. Blockovima treba integracija sa shellom: izvršite naredbu u terminalu i njezin tekst, izlaz i izlazni kod ovdje se mogu pretraživati.",
+  "universalSearch.prompts": "Promptovi",
+  "universalSearch.noPromptOrReplyMatches":
+    "Nijedan prompt ni odgovor ne odgovara „{query}“. Razmišljanje agenta namjerno je izostavljeno iz indeksa, pa se fraza koja se pojavila samo ondje ne može naći.",
+  "universalSearch.files": "Datoteke",
+  "universalSearch.noFileMatchesTheIndex":
+    "Nijedna datoteka ne odgovara „{query}“. Indeks prolazi kroz otvoreni projekt i poštuje .gitignore, pa se datoteka izvan korijena projekta ili ona koju git zanemaruje ne pretražuje.",
+  "universalSearch.commits": "Commitovi",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Nijedan commit ne odgovara „{query}“. Pretražuju se naslovi, imena autora i početak sha, kroz noviju povijest ovog repozitorija.",
+  "universalSearch.sessions": "Sesije",
+  "universalSearch.noSessionMatches": "Nijedna sesija ne odgovara „{query}“.",
+  "universalSearch.branch": "Grana",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Host",
+  "universalSearch.tag": "Oznaka",
+  "universalSearch.thereIsNoFocusedPane": "Nema okna u fokusu u koje bi se stavio „{command}“.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Ova verzija ne zna što pretražuje izvor „{source}“, pa ne može reći što bi se ovdje podudarilo. Host je noviji od ovog sučelja.",
+  "universalSearch.typeToSearchWhatThe":
+    "Tipkajte da pretražite ono što drže otvorena okna, naredbe koje ste izvršili, promptove i odgovore svakog Threada, nazive i tekst datoteka u ovom projektu i commitove ovog repozitorija.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blockovi, promptovi, nazivi datoteka i commitovi nisu pretraženi.",
 };
 
 export const READ: LanguageFile["READ"] = {};
