@@ -9,7 +9,7 @@
  * tests are skipped and say so. Not here: a window that paints, and a link that loses packets.
  */
 
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, connect, type AddressInfo } from "node:net";
 import { tmpdir, userInfo } from "node:os";
@@ -348,7 +348,9 @@ describe("Typed letters and a real shell behind a real ssh", () => {
   const prompted = (term: Terminal) =>
     waitFor(() => expect(line(term)).toMatch(/far\$$/), { timeout: 10_000 });
 
-  it.each([["bash", shell], ["zsh", zsh]])("letters_are_drawn_at_once_marked_and_become_the_shells_own: %s", async (_, run) => {
+  it.each([["bash", shell], ["zsh", zsh]])("letters_are_drawn_at_once_marked_and_become_the_shells_own: %s", async (name, run) => {
+    // The far side is this machine, and a Linux one need not have zsh.
+    if (spawnSync("which", [name]).status !== 0) return console.warn(`not run: ${name} is not installed`);
     const term = await reach(run);
     await prompted(term);
     // Three answers, and what they teach: how far away it is, and that it echoes.
