@@ -250,9 +250,11 @@ fn remove(thread: &ThreadId) -> std::result::Result<(), String> {
     }
 }
 
-/// The Threads with a record, which a prune keeps the rows of.
+/// The Threads with a record, here or of a move, which a prune keeps the rows of.
 pub fn threads() -> std::result::Result<Vec<ThreadId>, String> {
-    Ok(records()?.into_iter().map(|(id, _)| id).collect())
+    let mut threads = crate::remote::moving::threads()?;
+    threads.extend(records()?.into_iter().map(|(id, _)| id));
+    Ok(threads)
 }
 
 /// The agent of `record` is gone: give its Thread back what a Resume reads, and drop the record.
@@ -730,7 +732,7 @@ pub fn abandon(state: &AppState, thread: &ThreadId) {
 // ------------------------------------------------------------------ who may touch one
 
 /// Refuse `what` where a held agent may still be on `thread`, on `session` or in `folder` and is
-/// not this window's. **Blocking**: the store and the process table.
+/// not this window's, and where that agent leaves for or is on another machine (#1035). **Blocking**: the store and the process table.
 pub fn refuse(
     state: &AppState,
     what: &str,
@@ -747,6 +749,7 @@ pub fn refuse(
     .map(|t| t.id)
     .collect();
     let folder = folder.map(|f| f.canonicalize().unwrap_or_else(|_| f.to_path_buf()));
+    crate::remote::moving::refusal(what, thread, session, &ran_as, folder.as_deref())?;
     for (id, record) in records().map_err(unread)? {
         // A worktree is named after its Thread, which a record that cannot be read still is.
         let inside = |folder: &PathBuf| match &record {
@@ -777,6 +780,7 @@ pub fn refuse_forget(state: &AppState, thread: Option<&ThreadId>) -> Result<File
         let why = "Tervin could not make sure that no agent is being kept";
         CommandError::new("thread_held", format!("{why}: {e}. Nothing was deleted."))
     })?;
+    crate::remote::moving::refuse_forget(thread, what)?;
     let records = records().map_err(|why| {
         CommandError::new("thread_held", format!("{why}, so nothing was deleted."))
     })?;
@@ -788,9 +792,13 @@ pub fn refuse_forget(state: &AppState, thread: Option<&ThreadId>) -> Result<File
     Ok(turn)
 }
 
-/// Why the worktree or files of `thread` are not to be touched, if a held agent may be in them.
+/// Why the worktree or files of `thread` are not to be touched, if a held agent may be in them or
+/// they are what stayed of one that moved.
 pub fn holding(thread: &ThreadId) -> Option<String> {
     let what = "its files are left as they are";
+    if let Some(why) = crate::remote::moving::holding(thread, what) {
+        return Some(why);
+    }
     match read(thread) {
         Ok(None) => None,
         Ok(Some(record)) => said_of(&record.at(), &record, what),

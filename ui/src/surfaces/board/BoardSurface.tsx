@@ -33,6 +33,7 @@ import type { NewTaskFrom } from "../../lib/blocktask";
 import { NewTask } from "./NewTask";
 import { ScfView } from "./ScfView";
 import { StartScf } from "./StartScf";
+import { MoveAgent } from "./MoveAgent";
 import { ScfResult } from "./ScfResult";
 import { SendBack } from "./SendBack";
 import { useBoard } from "./useBoard";
@@ -207,7 +208,7 @@ function BoardTasks({
     if (!wanted) return;
     // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
     // request standing is the point: it is applied, and re-resolved, once the dialog goes.
-    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingPartner || board.pendingScf || board.pendingLease || board.pendingLimit) return;
+    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingPartner || board.pendingScf || board.pendingMove || board.pendingLease || board.pendingLimit) return;
     const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
       (wanted.kind === "card"
@@ -288,6 +289,7 @@ function BoardTasks({
           returnFocusTo={null} onClose={board.cancelPartner} />
       )}
       {board.pendingScf && <StartScf key={board.pendingScf.task.id} card={board.pendingScf} onClose={board.cancelScf} />}
+      {board.pendingMove && <MoveAgent key={board.pendingMove.task.id} card={board.pendingMove} onClose={board.cancelMove} onMoved={board.moved} />}
       {board.pendingLease && <ScfResult key={board.pendingLease.task.id} card={board.pendingLease} onClose={board.cancelLease} />}
       {board.pendingOrbit && (
         <OrbitSheet key={board.pendingOrbit.id} taskId={board.pendingOrbit.id}

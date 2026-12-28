@@ -12,6 +12,17 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Move an agent to another machine
+
+- On the board, a Claude Code agent at rest can be moved to a machine from your ssh settings, with its conversation and its
+  uncommitted work (#1035). Check shows what goes, what stays and what is on that machine, before any of it is sent.
+- **There, Tervin cannot stop its commands or ask you about them.** The agent's own questions wait in its pane. Its conversation
+  holds everything it read or printed, also any secret.
+- Everything goes or nothing does. If the connection is lost at the last moment it starts in neither place, and Reconnect asks
+  the machine. The copy here is kept, marked Moved, and not started again.
+- Both sides need the same version of Claude Code. Ignored files such as `.env` stay here. There is no move back yet; Fetch
+  brings the work.
+
 ### Start a Codex agent with Tervin closed
 
 - `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it

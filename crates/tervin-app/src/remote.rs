@@ -32,6 +32,7 @@ use tervin_work::{RemoteRun, Store as Board, Task};
 use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
 
+pub mod moving;
 pub mod picture;
 pub mod read;
 pub mod sessions;
@@ -192,6 +193,8 @@ pub struct RemoteCard {
     pub heard: Option<Heard>,
     /// "Resume on `<alias>`", once tmux has listed the run as ended or its session as gone.
     pub resume: Option<ResumeOffer>,
+    /// Where its agent was moved there from this Mac (spec 063).
+    pub moved: Option<moving::MovedCard>,
 }
 
 /// A resume as the card draws it: working only where the runtime's `resume` is `Supported`
@@ -489,6 +492,7 @@ pub fn card(
         },
     };
     Ok(Some(RemoteCard {
+        moved: moving::card(&task.id, &run.session),
         alias: run.alias,
         worktree: run.worktree,
         session: run.session,

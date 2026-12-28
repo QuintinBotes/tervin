@@ -73,7 +73,10 @@
 //! worktree and session are the ones the launch recorded on that Task, and the local
 //! worktree [`remote_fetch`] cuts goes under `worktrees_dir()`. [`remote_disconnect_settings`]
 //! takes nothing, and [`remote_disconnect_setting_save`] an alias `ssh` would accept and one
-//! of the two choices that are built.
+//! of the two choices that are built. `agent_move_check`, `agent_move` and `agent_move_give_up`
+//! in `remote/moving.rs` (spec 063) take a Task id of that board too; the first an alias and an
+//! absolute path on that host, which only its own shell reads, and the second the sheet the first
+//! answered, which is composed again and has to be the same.
 //!
 //! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
 //! board's `verdicts`, `gate_requests` and `task_transitions`, scoped to the open project's key
@@ -2690,6 +2693,7 @@ pub async fn task_archive(
 ) -> Result<Answered<TaskCard>> {
     let id = TaskId::from_external(task_id);
     not_leased(&state.store, &state.work, &id)?;
+    crate::remote::moving::refuse_unsettled(&id)?;
     archive_answer(verdict_host(&state), &id).await
 }
 
@@ -2715,6 +2719,7 @@ pub async fn task_delete(
     let app = Arc::clone(&state);
     blocking(move || {
         not_leased(&store, &board, &id)?;
+        crate::remote::moving::refuse_unsettled(&id)?;
         let went = delete_task(&board, &project, &id, &live, &records)?;
         crate::scf::unlink(&store, &id);
         crate::scf_runner::unlink(&store, &id);
@@ -11673,6 +11678,16 @@ pub async fn remote_reconnect(
             &project_key(&state.project_root()),
             &tervin_core::TaskId::from_external(&task_id),
         )?;
+        // One that may not have started there is not reached as a run that did (spec 063).
+        if let Some(report) =
+            crate::remote::moving::settle(&state, &task.id, &crate::remote::shell::ssh())?
+        {
+            return Ok(crate::remote::Reconnected {
+                heard: crate::remote::Heard::Missing,
+                report,
+                attached: None,
+            });
+        }
         let events: crate::tmux_cc::CcEventSink = std::sync::Arc::new(move |event| {
             let _ = app.emit("tmuxcc://event", &event);
         });
@@ -11770,6 +11785,7 @@ pub async fn launch_prepared(
             "The open project changed after this launch was prepared. Nothing was launched.",
         ));
     }
+    crate::remote::moving::refuse_unsettled(&prepared.task.id)?;
     if prepared.view.host.is_some() {
         return launch_on_host(state, prepared, crate::remote::Ssh::default()).await;
     }

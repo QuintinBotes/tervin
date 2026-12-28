@@ -1651,6 +1651,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "A sheet over one Task. SCF's board with no rows is said in ScfView's own sentence, where the person asked for it.",
   },
+  "surfaces/board/MoveAgent.tsx": {
+    sites: false,
+    because: "A sheet over one Task. With no machine in the ssh settings one sentence says so, and a part with no names is not drawn.",
+  },
   "surfaces/board/ScfRunner.tsx": {
     sites: false,
     because: "A form over one SCF run, named by its id. It lists nothing.",

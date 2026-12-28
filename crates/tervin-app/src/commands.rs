@@ -15073,6 +15073,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::scf::KEY_PREFIX, "scf_settings_save"),
     (crate::remote::shell::KEPT_KEY, "remote_shell_open"),
+    (crate::remote::moving::LEFT_KEY, "agent_move"),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
     (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
     (

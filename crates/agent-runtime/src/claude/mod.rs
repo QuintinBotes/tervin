@@ -506,7 +506,7 @@ impl Default for ClaudeCodeRuntime {
 }
 
 /// The version in a `claude --version` answer: "2.1.220 (Claude Code)".
-fn version_in(stdout: &[u8]) -> Option<String> {
+pub fn version_in(stdout: &[u8]) -> Option<String> {
     String::from_utf8_lossy(stdout)
         .split_whitespace()
         .next()
@@ -1258,6 +1258,7 @@ impl ClaudeCodeRuntime {
             crate::isolation::Armed::new(config.container.clone(), pid, stop_tx, reaped_rx.clone())
                 .await?;
         let session = ClaudeSession {
+            pid,
             shared: shared.clone(),
             stdin,
             raw_rx: Mutex::new(Some(raw_rx)),
@@ -1462,6 +1463,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
 
 /// A live Claude Code session.
 pub struct ClaudeSession {
+    pid: Option<u32>,
     shared: Arc<Shared>,
     stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     /// Raw payload stream, taken once by the host.
@@ -1635,6 +1637,14 @@ impl AgentSession for ClaudeSession {
     /// Claude Code has no turn a prompt is refused for, so this is the state it was last seen in.
     fn mid_turn(&self) -> bool {
         at_work(self.shared.normalizer.lock().state())
+    }
+
+    fn background_tasks(&self) -> usize {
+        self.shared.normalizer.lock().background()
+    }
+
+    fn process_id(&self) -> Option<u32> {
+        self.pid
     }
 
     async fn interrupt(&self) -> Result<()> {
@@ -2249,12 +2259,16 @@ fn plans_dir(config: &LaunchConfig) -> Option<String> {
 
 /// The config directory this launch chooses, or the default one.
 fn config_dir(config: &LaunchConfig) -> Option<std::path::PathBuf> {
-    let configured = config
-        .env
-        .iter()
-        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
-        .map(|(_, v)| std::path::PathBuf::from(v));
-    configured.or_else(|| Some(dirs::home_dir()?.join(".claude")))
+    config_dir_under(config.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+}
+
+/// The config directory of a launch with these variables.
+pub fn config_dir_under<'a>(
+    mut env: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Option<std::path::PathBuf> {
+    env.find(|(k, v)| *k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
+        .map(|(_, v)| std::path::PathBuf::from(v))
+        .or_else(|| Some(dirs::home_dir()?.join(".claude")))
 }
 
 /// [`config_dir`] where nothing else can have moved it, for the arbiter to let writes into
@@ -2288,7 +2302,7 @@ pub fn project_folder(project: &str) -> Option<String> {
 
 /// The transcript of `session` under `<config dir>/projects/*`, which is where Claude Code keeps it
 /// whatever directory it ran in. `Ok(None)` is that there is none.
-fn transcript_of(
+pub fn transcript_of(
     config: &std::path::Path,
     session: &str,
 ) -> std::io::Result<Option<std::path::PathBuf>> {

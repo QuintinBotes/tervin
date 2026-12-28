@@ -136,6 +136,8 @@ export interface BoardCardView {
     fetch: (() => void) | null;
     /** "Resume on <alias>": a press where the CLI can resume, its note where it cannot. */
     resume: { label: string; press: (() => void) | null; note: string | null } | null;
+    /** Its agent was moved there, or may have been: then the person can carry on here anyway. */
+    moved: { words: string; giveUp: (() => void) | null } | null;
   } | null;
   /**
    * What this card shares with another, one sentence each: files another live checkout also
@@ -265,6 +267,10 @@ export interface BoardView {
   cancelPartner: () => void;
   pendingScf: api.TaskCard | null;
   cancelScf: () => void;
+  /** The Task whose agent is to be moved to another machine (spec 063), and what follows a move. */
+  pendingMove: api.TaskCard | null;
+  cancelMove: () => void;
+  moved: (alias: string) => void;
   /** The Task whose leased SCF run is open (#328). */
   pendingLease: api.TaskCard | null;
   cancelLease: () => void;
@@ -514,6 +520,7 @@ export function useBoard(scf = false): BoardView {
   const [orbitRuns, setOrbitRuns] = useState(() => new Map<string, api.OrbitRunView>());
   const [partnerId, setPartnerId] = useState<string | null>(null);
   const [scfId, setScfId] = useState<string | null>(null);
+  const [moveId, setMoveId] = useState<string | null>(null);
   const [leaseId, setLeaseId] = useState<string | null>(null);
   const [partnerRuns, setPartnerRuns] = useState(() => new Map<string, api.PartnerRun>());
   /**
@@ -575,6 +582,7 @@ export function useBoard(scf = false): BoardView {
     setLaunching(null);
     setOrbitId(null);
     setScfId(null);
+    setMoveId(null);
     setLeaseId(null);
     setOrbitRuns(new Map());
     setFocus(null);
@@ -726,18 +734,43 @@ export function useBoard(scf = false): BoardView {
   }
 
   /** One press, one host: what its tmux says, and its session as tabs where it listed one. */
-  async function reconnectCard(id: string) {
+  async function reconnectCard(id: string, to?: string) {
     if (!stillThisProject()) return;
-    const alias = cards.find(({ task }) => task.id === id)?.remote?.alias;
+    const remote = cards.find(({ task }) => task.id === id)?.remote;
+    const alias = to ?? remote?.alias;
     try {
       // tmux's own size when no client states one; the panes resize once drawn.
       const back = await api.remoteReconnect(id, 80, 24);
       if (back.attached && sameProject()) useWorkspace.getState().attachTmuxAsTabs(back.attached, alias);
+      // One that never started there takes the remote lines off the card, so it is said here.
+      else if (remote?.moved?.unknown) pushNotice(back.report);
     } catch (error) {
       pushNotice(describeError(error));
     }
     if (sameProject()) await read();
   }
+
+  /** The person's own word, with the warning beside the press: nobody asks the machine. */
+  async function giveMoveUp(id: string) {
+    if (!stillThisProject()) return;
+    try {
+      await api.agentMoveGiveUp(id);
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    if (sameProject()) await read();
+  }
+
+  /** Why the agent of a card is not moved now, where this window sees it at work. */
+  const moveOff = ({ task }: api.TaskCard): string | null => {
+    const thread = task.thread_id === null ? undefined : threads[task.thread_id];
+    const glyph = thread ? boardGlyph(thread, pendingApprovals) : null;
+    if (glyph === "waitingApproval" || glyph === "waitingAnswer") return t("move.off.waiting");
+    return glyph === "running" || glyph === "observed" ? t("move.off.working") : null;
+  };
+  /** Only an agent here, in a worktree of its own. The host refuses the rest and says why. */
+  const movesAway = ({ task, remote }: api.TaskCard): boolean =>
+    task.status === "in_progress" && task.thread_id !== null && task.worktree !== null && !remote;
 
   async function resumeCard(id: string) {
     if (!stillThisProject()) return;
@@ -920,6 +953,13 @@ export function useBoard(scf = false): BoardView {
         : []),
       ...((task.status === "in_progress" || task.status === "in_review") && task.thread_id !== null && task.worktree !== null
         ? [{ label: "Run checks", onSelect: () => void runChecks(task.id) }]
+        : []),
+      ...(movesAway(entry)
+        ? [{
+            label: t("move.row"),
+            disabled: moveOff(entry) !== null,
+            onSelect: () => { if (stillThisProject()) setMoveId(task.id); },
+          }]
         : []),
       {
         label: "Duplicate",
@@ -1142,6 +1182,9 @@ export function useBoard(scf = false): BoardView {
               note: entry.remote.resume.note,
             }
           : null,
+        moved: entry.remote.moved
+          ? { words: entry.remote.moved.words, giveUp: entry.remote.moved.unknown ? () => void giveMoveUp(task.id) : null }
+          : null,
       } : null,
       shared: shared[task.id] ?? [],
       checks: checksOf(entry),
@@ -1200,6 +1243,7 @@ export function useBoard(scf = false): BoardView {
             ? "Resolve open questions in this spec first"
             : null,
         task.spec_id === null ? t("grill.noSpec") : null,
+        movesAway(entry) ? moveOff(entry) : null,
       ].filter(Boolean).join(". ") || undefined,
     };
   };
@@ -1291,6 +1335,9 @@ export function useBoard(scf = false): BoardView {
     cancelPartner: () => { setPartnerId(null); void read(); },
     pendingScf: cards.find((entry) => entry.task.id === scfId) ?? null,
     cancelScf: () => { setScfId(null); void read(); },
+    pendingMove: cards.find((entry) => entry.task.id === moveId) ?? null,
+    cancelMove: () => { setMoveId(null); void read(); },
+    moved: (alias) => { if (moveId) void reconnectCard(moveId, alias); },
     pendingLease: cards.find((entry) => entry.task.id === leaseId) ?? null,
     cancelLease: () => { setLeaseId(null); void read(); },
     orbitLaunched: () => {
