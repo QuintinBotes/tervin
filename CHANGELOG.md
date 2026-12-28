@@ -599,7 +599,10 @@ marked superseded. Each entry below says what a person who used one of them does
 - **Any program that runs as you may be able to reach the agent meanwhile**, and approve what it asks.
   `SECURITY.md` says why, and it is why this is off.
 - A resumed or forked Thread, a Task's, one in your own files and every other agent end with Tervin, as before.
-  So does a kept one whose record could not be stored whole. Do not update Tervin while one is kept.
+  So does a kept one whose record could not be stored whole.
+- **Updating Tervin keeps the agent** when the new Tervin is put where the old one was, which was tried with two builds and not
+  with an installed app. An older Tervin may only be able to stop it. One in another folder can do neither, and says which can.
+- A kept agent whose program was replaced meanwhile, by an update of Codex say, is no longer called one that could not be checked.
 
 ### Settings lists Muse's plugins too
 

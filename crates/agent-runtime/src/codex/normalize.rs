@@ -105,7 +105,8 @@ pub struct CodexNormalizer {
     compacted: Option<(Option<String>, bool)>,
 }
 
-/// What a later line depends on, for a Codex that outlives the window that read it (#911).
+/// What a later line depends on, for a Codex that outlives the window that read it (#911). Another
+/// build may read it: see [`crate::hold::STATE`] before changing it.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Saved {
     codex_session: Option<String>,
@@ -115,6 +116,7 @@ pub(super) struct Saved {
     raw_seq: u64,
     tokens: Option<u64>,
     unstarted: HashMap<String, TervinEvent>,
+    compacted: Option<(Option<String>, bool)>,
 }
 
 impl CodexNormalizer {
@@ -127,6 +129,7 @@ impl CodexNormalizer {
             raw_seq: self.raw_seq,
             tokens: self.tokens,
             unstarted: self.unstarted.clone(),
+            compacted: self.compacted.clone(),
         }
     }
 
@@ -138,6 +141,7 @@ impl CodexNormalizer {
         self.raw_seq = saved.raw_seq;
         self.tokens = saved.tokens;
         self.unstarted = saved.unstarted;
+        self.compacted = saved.compacted;
     }
 
     pub fn new(

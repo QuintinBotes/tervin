@@ -1,0 +1,193 @@
+[
+  {
+    "accepted_items": [
+      "c1"
+    ],
+    "active_turn": "turn_1",
+    "applying_mode": null,
+    "bridge_confirmed": true,
+    "codex_thread": "0198c0de-0000-7000-8000-000000000001",
+    "collab_seen": true,
+    "decided": [
+      "599"
+    ],
+    "declined_items": [
+      "c2"
+    ],
+    "dropping": false,
+    "model": "gpt-6.3-astra",
+    "next_id": 5,
+    "normalizer": {
+      "codex_session": "0198c0de-0000-7000-8000-000000000001",
+      "compacted": [
+        "turn_0",
+        true
+      ],
+      "cost_model": "gpt-6.3-astra",
+      "hook_runs": [
+        [
+          "hook-1",
+          {
+            "name": "PreToolUse",
+            "event": "PreToolUse",
+            "exit_code": 0,
+            "outcome": "success",
+            "message": "said",
+            "is_tervin": false
+          }
+        ]
+      ],
+      "raw_seq": 3,
+      "tokens": 1200,
+      "unrecognised": 1,
+      "unstarted": {
+        "c600": {
+          "agent": {
+            "display_name": "Codex",
+            "runtime_id": "codex",
+            "tier": "structured"
+          },
+          "cwd": "/",
+          "id": "evt_of_held_state_1",
+          "links": [],
+          "payload": {
+            "call_id": "c600",
+            "command": "rm -rf build/",
+            "type": "command.started"
+          },
+          "project": "project",
+          "raw": null,
+          "summary": "$ rm -rf build/",
+          "thread_id": "THREAD",
+          "ts": "2026-12-28T10:28:16.374016Z"
+        }
+      }
+    },
+    "open": [
+      {
+        "again": true,
+        "at": "2026-12-28T10:28:16.374Z",
+        "id": 600,
+        "method": "item/commandExecution/requestApproval",
+        "params": {
+          "command": "rm -rf build/",
+          "itemId": "c600",
+          "kind": "command",
+          "startedAtMs": 0,
+          "threadId": "0198c0de-0000-7000-8000-000000000001",
+          "turnId": "turn_1"
+        }
+      }
+    ],
+    "pending_mode": "ReadOnly",
+    "sandbox": "WorkspaceWrite",
+    "seen": [
+      "599",
+      "600"
+    ],
+    "steered": true,
+    "waiting": true,
+    "compacting": true
+  },
+  {
+    "calls": [
+      [
+        "run-1",
+        {
+          "allowed": false,
+          "block": {
+            "artifacts": [],
+            "bookmarked": false,
+            "command": "cargo test",
+            "cwd": "/",
+            "duration_ms": null,
+            "ended_at": null,
+            "exit_code": null,
+            "git": {
+              "branch": "main",
+              "dirty": true,
+              "head_sha": "0123456789abcdef0123456789abcdef01234567",
+              "repo_root": "/"
+            },
+            "host": "local",
+            "id": "BLOCK-OF-HELD-STATE-1",
+            "note": null,
+            "output": {
+              "inline": "",
+              "spill_path": null,
+              "total_bytes": 0,
+              "truncated": false
+            },
+            "pane_id": "thread:THREAD",
+            "parsed": {
+              "diagnostics": [],
+              "error_count": 0,
+              "paths": [],
+              "ports": [],
+              "tests": null,
+              "urls": [],
+              "warning_count": 0
+            },
+            "project": "project",
+            "session_id": "ses_of_held_state_1",
+            "shell": null,
+            "started_at": "2026-12-28T10:28:16.373994Z",
+            "status": "running",
+            "tags": [],
+            "thread_id": "THREAD"
+          },
+          "by_person": false,
+          "output": "running 3 tests\n",
+          "over_cap": false
+        }
+      ]
+    ],
+    "plain": {
+      "allowed": false,
+      "block": {
+        "artifacts": [],
+        "bookmarked": false,
+        "command": "ls",
+        "cwd": "/",
+        "duration_ms": null,
+        "ended_at": null,
+        "exit_code": null,
+        "git": {
+          "branch": "main",
+          "dirty": true,
+          "head_sha": "0123456789abcdef0123456789abcdef01234567",
+          "repo_root": "/"
+        },
+        "host": "local",
+        "id": "BLOCK-WITH-NO-CALL",
+        "note": null,
+        "output": {
+          "inline": "",
+          "spill_path": null,
+          "total_bytes": 0,
+          "truncated": false
+        },
+        "pane_id": "thread:THREAD",
+        "parsed": {
+          "diagnostics": [],
+          "error_count": 0,
+          "paths": [],
+          "ports": [],
+          "tests": null,
+          "urls": [],
+          "warning_count": 0
+        },
+        "project": "project",
+        "session_id": "ses_of_held_state_1",
+        "shell": null,
+        "started_at": "2026-12-28T10:28:16.373994Z",
+        "status": "running",
+        "tags": [],
+        "thread_id": "THREAD"
+      },
+      "by_person": false,
+      "output": "running 3 tests\n",
+      "over_cap": false
+    }
+  }
+]

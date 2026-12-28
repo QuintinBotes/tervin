@@ -31,7 +31,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -214,7 +214,8 @@ struct Asked {
     again: bool,
 }
 
-/// What a later line of Codex's depends on, handed to the next Tervin of the same build.
+/// What a later line of Codex's depends on, handed to the next Tervin, which can be a later build:
+/// see [`hold::STATE`] before changing it. The sets are ordered, so that two builds write one alike.
 #[derive(Serialize, Deserialize)]
 struct Saved {
     codex_thread: Option<String>,
@@ -225,15 +226,17 @@ struct Saved {
     active_turn: Option<String>,
     next_id: u64,
     open: Vec<Asked>,
-    seen: HashSet<String>,
-    decided: HashSet<String>,
-    declined_items: HashSet<String>,
-    accepted_items: HashSet<String>,
+    seen: BTreeSet<String>,
+    decided: BTreeSet<String>,
+    declined_items: BTreeSet<String>,
+    accepted_items: BTreeSet<String>,
     waiting: bool,
     bridge_confirmed: bool,
     collab_seen: bool,
     steered: bool,
     dropping: bool,
+    /// Codex is shortening the conversation, and takes no prompt until it has.
+    compacting: bool,
     normalizer: super::normalize::Saved,
 }
 
@@ -1314,8 +1317,18 @@ fn printed_at(ms: u64) -> Option<tervin_core::Timestamp> {
     tervin_core::Timestamp::from_timestamp_millis(i64::try_from(ms).ok()?)
 }
 
-/// Go on with a held Codex another run of this same build handed over: no handshake and no
-/// prompt, because this is the process it was. Returns the host's own part of the state.
+/// Ends the agent of a take-back that was dropped before it was done.
+struct EndOnDrop(Option<Arc<Link>>);
+
+impl Drop for EndOnDrop {
+    fn drop(&mut self) {
+        if let Some(link) = &self.0 {
+            link.stop();
+        }
+    }
+}
+
+/// Go on with a held Codex another run of Tervin handed over: no handshake and no prompt, because this is the process it was. Returns the host's own part of the state.
 pub async fn take_back(
     config: &LaunchConfig,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
@@ -1325,19 +1338,16 @@ pub async fn take_back(
         .hold
         .as_ref()
         .ok_or_else(|| RuntimeError::Protocol("nothing says where this agent is held".into()))?;
-    let taken = hold::take(hold).await.map_err(RuntimeError::Protocol)?;
-    let read = serde_json::from_value::<(Saved, Value)>(taken.state.clone());
-    let (saved, host) = match read {
-        Ok(read) => read,
-        Err(e) => {
-            // Given back as it was: letting go of it any other way would end the agent.
-            let (through, state) = (taken.through, taken.state.clone());
-            let _ = taken.link.detach(through, state).await;
-            return Err(RuntimeError::Protocol(format!(
-                "what was kept of this Thread could not be read: {e}"
-            )));
-        }
+    let read = |state: &Value| {
+        let (saved, host) = hold::read_whole::<(Saved, Value)>(state)?;
+        hold.reads.map_or(Ok(()), |reads| reads(&host))?;
+        Ok((saved, host))
     };
+    let (taken, (saved, host)) = hold::take_if(hold, read)
+        .await
+        .map_err(RuntimeError::Protocol)?;
+    // A caller that gives up from here leaves tasks that would go on reading for nobody.
+    let mut given_up = EndOnDrop(Some(taken.link.clone()));
     let (events, events_rx) = mpsc::unbounded_channel();
     let (raws, raws_rx) = mpsc::unbounded_channel();
     let open: HashSet<String> = saved.open.iter().map(|a| a.id.to_string()).collect();
@@ -1349,16 +1359,20 @@ pub async fn take_back(
         codex_thread: Mutex::new(saved.codex_thread),
         model: Mutex::new(saved.model),
         active_turn: Mutex::new(saved.active_turn),
-        compacting: Mutex::new(None),
-        decided: Mutex::new(saved.decided),
+        compacting: Mutex::new(saved.compacting.then(tokio::time::Instant::now)),
+        decided: Mutex::new(saved.decided.into_iter().collect()),
         bridge_confirmed: AtomicBool::new(saved.bridge_confirmed),
         waiting: AtomicBool::new(saved.waiting),
         collab_seen: AtomicBool::new(saved.collab_seen),
         steered: AtomicBool::new(saved.steered),
         // The open ones are asked again, which is a second admission.
-        seen: Mutex::new(saved.seen.difference(&open).cloned().collect()),
-        declined_items: Mutex::new(saved.declined_items),
-        accepted_items: Mutex::new(saved.accepted_items),
+        seen: Mutex::new(
+            (saved.seen.into_iter())
+                .filter(|id| !open.contains(id))
+                .collect(),
+        ),
+        declined_items: Mutex::new(saved.declined_items.into_iter().collect()),
+        accepted_items: Mutex::new(saved.accepted_items.into_iter().collect()),
         ..Shared::new(config, arbiter, forms, events, raws, None)
     };
     shared.normalizer.get_mut().restore(saved.normalizer);
@@ -1368,6 +1382,7 @@ pub async fn take_back(
     *shared.stop.lock() = Some(connected.stop);
     // Until then its turn and its questions are as they were, and not as they are.
     shared.read_up().await;
+    given_up.0 = None;
     shared.read_skills();
     let session = Box::new(AppServerSession {
         shared,
@@ -2790,15 +2805,16 @@ impl AgentSession for AppServerSession {
             active_turn: turn,
             next_id: shared.next_id.load(Ordering::SeqCst),
             open: open.collect(),
-            seen: shared.seen.lock().clone(),
-            decided: shared.decided.lock().clone(),
-            declined_items: shared.declined_items.lock().clone(),
-            accepted_items: shared.accepted_items.lock().clone(),
+            seen: shared.seen.lock().iter().cloned().collect(),
+            decided: shared.decided.lock().iter().cloned().collect(),
+            declined_items: shared.declined_items.lock().iter().cloned().collect(),
+            accepted_items: shared.accepted_items.lock().iter().cloned().collect(),
             waiting: shared.waiting.load(Ordering::SeqCst),
             bridge_confirmed: shared.bridge_confirmed.load(Ordering::SeqCst),
             collab_seen: shared.collab_seen.load(Ordering::SeqCst),
             steered: shared.steered.load(Ordering::SeqCst),
             dropping: read.dropping,
+            compacting: self.compacting(),
             normalizer: shared.normalizer.lock().saved(),
         };
         let state = serde_json::to_value(saved).map_err(|e| {

@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 use agent_runtime::hold::{self, End, Hold, Link, Now, Piece, Taken};
 use serde_json::{json, Value};
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
 
 const SOON: Duration = Duration::from_secs(15);
@@ -30,6 +33,7 @@ impl Held {
             build: "this build".into(),
             socket: dir.path().join("a.sock"),
             unattended: hold::UNATTENDED,
+            reads: None,
             recorded: None,
         };
         Self { dir, hold }
@@ -345,18 +349,230 @@ async fn a_second_owner_is_refused_and_the_first_is_not_disturbed() {
     read(&mut taken, &mut said, |said| said == b"mine\n").await;
 }
 
+/// A frame as any build of Tervin sends one: `[u32 length][0 = control]` and JSON.
+async fn send(to: &mut UnixStream, message: &str) {
+    let len = (message.len() as u32 + 1).to_be_bytes();
+    let frame = [&len[..], &[0], message.as_bytes()].concat();
+    to.write_all(&frame).await.unwrap();
+}
+
+/// The next control frame, past what the agent printed.
+async fn heard(from: &mut UnixStream) -> Value {
+    loop {
+        let mut len = [0; 4];
+        timeout(SOON, from.read_exact(&mut len))
+            .await
+            .unwrap()
+            .unwrap();
+        let mut frame = vec![0; u32::from_be_bytes(len) as usize];
+        from.read_exact(&mut frame).await.unwrap();
+        if frame[0] == 0 {
+            return serde_json::from_slice(&frame[1..]).unwrap();
+        }
+    }
+}
+
 #[tokio::test]
-async fn an_agent_held_by_another_build_is_not_taken_and_can_be_ended() {
+async fn an_agent_is_taken_by_another_build_that_speaks_as_its_holder_does() {
+    let held = Held::new();
+    held.start("read go; echo \"$go\"; read end").await;
+    let taken = held.take().await;
+    taken.link.detach(0, json!("left")).await.unwrap();
+    let mut other = held.hold.clone();
+    other.build = "another build".into();
+    let mut second = hold::take(&other).await.unwrap();
+    assert_eq!(second.state, json!("left"));
+    second.link.write("mine\n".into()).await.unwrap();
+    read(&mut second, &mut Vec::new(), |said| said == b"mine\n").await;
+    assert_eq!(second.link.agent, taken.link.agent);
+    assert_eq!(hold::look(&other).await.unwrap().1.build, "this build");
+}
+
+#[tokio::test]
+async fn a_holder_refuses_what_another_build_says_that_it_does_not_know_and_goes_on() {
     let held = Held::new();
     held.start("read go").await;
     let taken = held.take().await;
+    taken.link.detach(0, json!("left")).await.unwrap();
+    let mut raw = UnixStream::connect(&held.hold.socket).await.unwrap();
+    // As the first builds that could hold an agent took one, a later protocol, one that looked
+    // before another had it, and a message of no build yet.
+    for (said, refused) in [
+        (r#"{"take":{"build":"this build"}}"#, "another build"),
+        (r#"{"take":{"protocol":3,"owners":1}}"#, "another build"),
+        (
+            r#"{"take":{"protocol":2,"owners":0}}"#,
+            "another Tervin had it meanwhile",
+        ),
+        (r#"{"rename":{"to":"x"}}"#, "does not know that message"),
+    ] {
+        send(&mut raw, said).await;
+        let answer = heard(&mut raw).await;
+        let reason = answer["refused"]["reason"].as_str().unwrap();
+        assert!(reason.contains(refused), "{said}: {answer}");
+    }
+    drop(raw);
+    let taken = held.take().await;
+    assert_eq!(taken.state, json!("left"));
+    assert_eq!(hold::look(&held.hold).await.unwrap().1.owners, 2);
+}
+
+/// What every build may rely on, in the bytes it is said in. A change here strands the agents of
+/// each build before it: see `hold::PROTOCOL`.
+#[tokio::test]
+async fn any_build_can_look_at_a_holder_and_stop_it_with_the_same_two_messages() {
+    let held = Held::new();
+    held.start("read go").await;
+    let mut raw = UnixStream::connect(&held.hold.socket).await.unwrap();
+    send(&mut raw, r#""hello""#).await;
+    let welcome = heard(&mut raw).await["welcome"].clone();
+    let agent = &welcome["agent"];
+    for number in [
+        &welcome["protocol"],
+        &welcome["owners"],
+        &agent["pid"],
+        &agent["start_sec"],
+        &agent["start_usec"],
+    ] {
+        assert!(number.is_u64(), "{welcome}");
+    }
+    assert!(welcome["build"].is_string(), "{welcome}");
+    assert!(welcome["owned_by"].is_null() && welcome["ended"].is_null());
+    send(&mut raw, r#""stop""#).await;
+    let ended = heard(&mut raw).await["exited"].clone();
+    assert!(ended["at"].is_u64() && ended["left"] == false, "{ended}");
+}
+
+#[tokio::test]
+async fn a_holder_of_another_protocol_or_state_is_asked_for_nothing_but_can_be_stopped() {
+    let older = json!({ "protocol": 1 });
+    let of = |protocol: u32, format: u32| json!({ "protocol": protocol, "format": format });
+    let unknown = "in a form this one does not know";
+    for (says, which) in [
+        (older, "an older one"),
+        (of(hold::PROTOCOL + 1, hold::STATE), unknown),
+        (of(hold::PROTOCOL, hold::STATE + 1), unknown),
+        (of(hold::PROTOCOL, 0), unknown),
+    ] {
+        let mut held = Held::new();
+        // This test is the holder too, so it is the program at the other end.
+        held.hold.tervin = held.hold.client.clone();
+        let me = hold::Process::read(std::process::id()).unwrap();
+        let mut welcome = json!({ "build": "x", "agent": me, "owners": 1, "owned_by": null,
+            "ended": null, "something new": true });
+        (welcome.as_object_mut().unwrap()).extend(says.as_object().unwrap().clone());
+        let listener = UnixListener::bind(&held.hold.socket).unwrap();
+        let (asked_tx, mut asked) = mpsc::unbounded_channel();
+        let holder = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut len = [0; 4];
+                while stream.read_exact(&mut len).await.is_ok() {
+                    let mut frame = vec![0; u32::from_be_bytes(len) as usize];
+                    stream.read_exact(&mut frame).await.unwrap();
+                    let said: Value = serde_json::from_slice(&frame[1..]).unwrap();
+                    let answer = match said.as_str() {
+                        Some("hello") => json!({ "welcome": welcome }),
+                        _ => json!({ "exited": { "code": 0, "signal": null, "at": 1, "left": false,
+                            "cut": false, "unattended": true, "something new": 1 } }),
+                    };
+                    asked_tx.send(said).unwrap();
+                    send(&mut stream, &answer.to_string()).await;
+                }
+            }
+        });
+        let refused = hold::take(&held.hold).await.err().unwrap();
+        assert!(refused.contains(which), "{refused}");
+        assert_eq!(asked.recv().await.unwrap(), json!("hello"));
+        assert!(asked.try_recv().is_err(), "it was asked for the agent");
+        hold::stop_unowned(&held.hold).await.unwrap();
+        assert_eq!(asked.recv().await.unwrap(), json!("hello"));
+        assert_eq!(asked.recv().await.unwrap(), json!("stop"));
+        holder.abort();
+        std::fs::remove_file(&held.hold.socket).unwrap();
+    }
+}
+
+/// A real holder of the first protocol: `TERVIN_HELD_BY_THE_FIRST` names a `tervin` built from
+/// before `hold::PROTOCOL` 2. Skipped without it.
+#[tokio::test]
+async fn an_agent_a_first_build_holds_is_left_running_and_can_be_stopped() {
+    let Some(first) = std::env::var_os("TERVIN_HELD_BY_THE_FIRST") else {
+        eprintln!("skipped: TERVIN_HELD_BY_THE_FIRST names no build");
+        return;
+    };
+    let mut held = Held::new();
+    held.hold.tervin = PathBuf::from(first).canonicalize().unwrap();
+    held.start("while :; do sleep 1; done").await;
+    let mut raw = UnixStream::connect(&held.hold.socket).await.unwrap();
+    send(&mut raw, r#"{"take":{"build":"this build"}}"#).await;
+    assert!(heard(&mut raw).await["taken"].is_object());
+    send(&mut raw, r#"{"detach":{"through":0,"state":"left"}}"#).await;
+    while heard(&mut raw).await != "detached" {}
+    let agent = hold::look(&held.hold).await.unwrap().1.agent;
+    let refused = hold::take(&held.hold).await.err().unwrap();
+    assert!(refused.contains("an older one"), "{refused}");
+    assert_eq!(agent.now(), Now::Running);
+    hold::stop_unowned(&held.hold).await.unwrap();
+    assert_eq!(agent.now(), Now::Gone);
+}
+
+#[tokio::test]
+async fn an_agent_whose_state_cannot_be_read_is_never_owned() {
+    let held = Held::new();
+    held.start("read go; sleep 1; echo about it >&2; read end")
+        .await;
+    let taken = held.take().await;
+    taken.link.write("go\n".into()).await.unwrap();
+    taken.link.detach(0, json!("left")).await.unwrap();
+    sleep(Duration::from_secs(2)).await;
+    let refused = hold::take_if(&held.hold, |state| {
+        assert_eq!(state, "left");
+        Err::<(), _>("not this one".into())
+    });
+    assert!(refused.await.err().unwrap().contains("not this one"));
+    let (_, welcome) = hold::look(&held.hold).await.unwrap();
+    assert_eq!((welcome.owners, welcome.owned_by), (1, None));
+    // What it said meanwhile is still there for the one that can read the rest.
+    let mut taken = held.take().await;
+    assert_eq!(taken.state, "left");
+    loop {
+        match timeout(SOON, taken.pieces.recv()).await.unwrap().unwrap() {
+            Piece::Err(said) => break assert_eq!(said, b"about it\n"),
+            _ => continue,
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_holder_whose_program_was_replaced_and_deleted_gives_its_agent_back() {
+    let mut held = Held::new();
+    let app = held.path("Tervin.app");
+    std::fs::create_dir(&app).unwrap();
+    let program = app.join("tervin");
+    std::fs::copy(env!("CARGO_BIN_EXE_tervin"), &program).unwrap();
+    held.hold.tervin = program.clone();
+    held.start("i=0; while :; do i=$((i+1)); echo \"line $i\"; sleep 0.1; done")
+        .await;
+    let (holder, welcome) = hold::look(&held.hold).await.unwrap();
+    held.hold.recorded = Some((hold::Process::read(holder).unwrap(), welcome.agent));
+    let taken = held.take().await;
+    taken.link.detach(0, json!("left")).await.unwrap();
+    // As an update does it: the old one aside, the new one at its place, and the old one gone.
+    let aside = held.path("old.app");
+    std::fs::rename(&app, &aside).unwrap();
+    hold::look(&held.hold).await.expect("moved aside");
+    std::fs::create_dir(&app).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_tervin"), &program).unwrap();
+    std::fs::remove_dir_all(&aside).unwrap();
+    sleep(Duration::from_millis(500)).await;
+    let mut taken = held.take().await;
+    assert_eq!(taken.state, json!("left"));
+    let mut said = Vec::new();
+    read(&mut taken, &mut said, |said| said.len() > 60).await;
+    assert!(said.starts_with(b"line 1\nline 2\nline 3\n"));
     taken.link.detach(0, Value::Null).await.unwrap();
-    let mut other = held.hold.clone();
-    other.build = "another build".into();
-    let refused = hold::take(&other).await.err().unwrap();
-    assert!(refused.contains("another build"), "{refused}");
-    assert_eq!(taken.link.agent.now(), Now::Running);
-    hold::stop_unowned(&other).await.unwrap();
+    hold::stop_unowned(&held.hold).await.unwrap();
     assert_eq!(taken.link.agent.now(), Now::Gone);
 }
 

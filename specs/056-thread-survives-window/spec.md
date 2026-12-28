@@ -121,7 +121,7 @@ so, as Claude Code's does (`claude/mod.rs:130`).
 | Agent ends while nobody is there | The holder keeps the status, the time and the unread output until an app takes them. "Ended at 14:02 while Tervin was closed" |
 | Holder dies | **Lost, not ended**: "Tervin lost the process holding this agent and did not see the agent end", with a time only if an app was attached. Tervin reads the recorded process id and start time and says still running, not there, or could not check. Unless it is not there, Resume and worktree removal are refused. Tervin does not signal a process it no longer holds: it names the id, and the person ends it |
 | Reboot or logout | The same: lost, and not there. Resume is offered |
-| Another build of Tervin opens | It leaves the holder alone: "held by another build of Tervin." The agent waits at its next question. Stop works, because it is the one message no version may change. Taking it back across builds is slice 2 |
+| Another build of Tervin opens | One put where the last one was takes the agent back (slice 2, built 2026-12-28). One that does not know the form it was left in leaves it alone: "held by another build of Tervin", and Stop works, because that is the one message no version may change. One in another folder can do neither |
 | Two Tervins on one database | A holder has one owner. The second says "held by another Tervin" and may not Resume, Forget, fork or Stop it, nor start another agent on its session or in its worktree |
 | Two windows of one Tervin | No change: they are one process |
 | Nobody comes back | After 24 h with no app attached the holder ends the agent and keeps that answer (Q2) |
@@ -218,8 +218,8 @@ It is safe alone because every failure in it lands on today's behaviour or on "l
 
 ## Later slices, in order
 
-2. A new build takes the agent back, so that updating Tervin keeps it. Needs a state every later build can
-   still read, and a look at what macOS does to a holder whose app was replaced.
+2. A new build takes the agent back, so that updating Tervin keeps it. **Built 2026-12-28**:
+   `../held-update-911/plan.md` has the form and what macOS does to a holder whose app was replaced.
 3. Claude Code (D6). Begins with a live observation of the hook timeout; if that fails, it stops there.
 4. A crash of Tervin: a cursor stored with the events and repeat-safe effects. Schema change.
 5. Threads of a Task or a Role, with the holder keeping the Task's lock.
