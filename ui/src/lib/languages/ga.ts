@@ -8427,6 +8427,271 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.askingProofmesh": "Ag fiafraí de Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Seiceáil cad a shroicheann an t-athrú seo (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Níorbh fhéidir le Proofmesh freagra a thabhairt: {problem}",
+  "reach.commits": "Tiomantais {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Níl obair gan tiomnú anseo clúdaithe: léann Proofmesh tiomantais, mar sin seiceáiltear í a luaithe a thiomnaíonn an gníomhaire.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), a athraíodh; níor athraíodh agus níor tástáladh é. Bunús: {basis}.",
+  "reach.moreNotListed": "{n} eile gan liostú.",
+  "reach.proofmeshFoundNoTestThat": "Ní bhfuair Proofmesh tástáil ar bith a shroicheann an t-athrú seo.",
+  "reach.testsThatReachThisChange": "Tástálacha a shroicheann an t-athrú seo, de réir Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "D'fhéadfadh tástálacha a bheith ar iarraidh ón liosta: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Níl bileog ann, agus níor seoladh rud ar bith: {reason}",
+  "reviewVoice.itDidNotRun": "Níor rith sé: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Níl freagra ag Tervin faoin athbhreithniú seo, agus d'fhéadfadh gur rith sé: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Níor shroich Stop an t-athbhreithniú.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} I stór review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "Níor thug review-voice cuntas ar bith ar rith {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Ag léamh na dtiomantas…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Athbhreithnigh tiomantais le Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice":
+    "Athbhreithnigh {head} in aghaidh {base} le review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "leis an gcumraíocht in {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Seolann sé diff na dtiomantas ó {mergeBase} go {head} ({length}) chuig Claude, trí Claude Code ag {claude}{sheet}. Gearrtar é ar cibé cuntas atá an clár sin sínithe isteach ann, rud nár sheiceáil Tervin.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Is féidir lena ghníomhairí aon chomhad den tiomantas sin a léamh agus gach rud a chuireann review-voice i bhfillteán an athbhreithnithe: na comhaid athraithe mar a bhí siad roimhe, na deich dtiomantas dheireanacha ar gach ceann, cé a scríobh na tiomantais, a thuairiscí ar an athrú, agus a chumraíocht ag an mbun-tiomantas, ainmneacha agus orduithe na léirmheastóirí san áireamh. Téann a léann siad chuig Claude freisin.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "D'fhéadfadh sleachta ó athbhreithnithe roimhe seo ó {store} dul leis: do chuidse, agus aon chinn de chuid daoine eile nó i stórtha eile a shioncronaigh review-voice ann. Taifeadtar an t-athbhreithniú ansin, faoi {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Ní dhéantar athbhreithniú ar athruithe gan tiomnú. Ní phostáiltear rud ar bith chuig GitHub, agus ní ritear orduithe an stóir féin. Ritheann a ghníomhairí faoi theorainneacha review-voice, ní faoi Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "D'fhág review-voice doiciméad gnáis amach: {line}",
+  "reviewVoice.reviewingAgainst": "Ag athbhreithniú {head} in aghaidh {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} ar {short} in aghaidh {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff":
+    "Níor fhág review-voice diff ar bith le cur i gcomparáid le diff na bileoige.",
+  "reviewVoice.theDiffReviewVoiceTook":
+    "Ní hé an diff a ghlac review-voice an ceann a thaispeáin an bhileog.",
+  "reviewVoice.heldBack": "Coinnithe siar, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Rith {runId} i stór review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Níl tuarascáil ar bith le tarraingt. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Stopadh é tar éis {stoppedAfterSecs} s, mar sin ní athbhreithniú iomlán iad seo.",
+  "reviewVoice.onASignal": "ar chomhartha",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "Scoir review-voice {exit}, mar sin ní athbhreithniú críochnaithe é seo. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "Níor ardaigh review-voice toradh ar bith",
+  "reviewVoice.raised": "{n} ardaithe",
+  "reviewVoice.heldBack2": ", {n} coinnithe siar",
+  "rewrite.yourProjectDirectory": "Comhadlann do thionscadail",
+  "rewrite.readingTheStashes": "Ag léamh na stashes.",
+  "rewrite.thereIsNoStashIn": "Níl stash ar bith sa stór seo.",
+  "rewrite.stashesBelongToTheWhole":
+    "Is leis an stór ar fad na stashes, is cuma cén checkout ina ndearnadh iad.",
+  "rewrite.apply": "Cuir i bhfeidhm",
+  "rewrite.appliedToAndKept": "Cuireadh i bhfeidhm ar {where}, agus coinníodh é.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Cuireadh i bhfeidhm ar {where}, agus baineadh den liosta é. Cuireann git stash store {sha} ar ais é.",
+  "rewrite.drop": "Caith amach",
+  "rewrite.thisTakesOffTheList": "Baineann sé seo “{subject}” den liosta gan é a chur i bhfeidhm.",
+  "rewrite.droppedUntilGitCleansUp":
+    "Caite amach. Go nglanann git suas, cuireann git stash store {sha} ar ais é.",
+  "rewrite.pick": "Roghnaigh",
+  "rewrite.squash": "Brúigh le chéile (squash)",
+  "rewrite.reword": "Athraigh an teachtaireacht",
+  "rewrite.drop2": "Caith amach",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Roghnaigh cé leis an chóip den stór ar a ndéanfar rebase ar chomhadlann do thionscadail.",
+  "rewrite.readingTheCommits": "Ag léamh na dtiomantas.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# tiomantas} two {# thiomantas} few {# thiomantas} many {# dtiomantas} other {# tiomantas}} de {branch}, an ceann is sine ar dtús, ar {target}, áit a bhfuil comhadlann do thionscadail.",
+  "rewrite.thisCopyOfTheRepo":
+    "Bhog an chóip seo den stór, nó comhadlann do thionscadail, ó léadh na tiomantais seo. Athnuaigh chun iad a léamh arís.",
+  "rewrite.runTheRebase": "Rith an rebase",
+  "rewrite.andLeavesOut": "agus fágann sé {dropped} amach",
+  "rewrite.tervinStoresEachNewMessage":
+    "Stórálann Tervin gach teachtaireacht nua i git ar dtús; ainmníonn an t-ordú í de réir a id.",
+  "rewrite.thisRewritesRunItWhen":
+    "Athscríobhann sé seo {branch}{dropped}. Rith é nuair nach bhfuil aon ghníomhaire ag obair sa chóip seo den stór. Tugann git branch <name> {headSha} ar ais an rud a chuir sé ina áit.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Stop an rebase leath bealaigh. Socraigh é faoi Choinbhleachtaí. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Stop an rebase leath bealaigh.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Rinneadh rebase. Tugann git branch <name> {before} ar ais an rud a chuir sé ina áit.",
+  "rewrite.chooseWhoseCopyOfThe2": "Roghnaigh cé leis an chóip den stór a bhfeicfidh tú a seicphointí.",
+  "rewrite.readingTheCheckpoints": "Ag léamh na seicphointí.",
+  "rewrite.noCheckpointYetOneIs":
+    "Níl seicphointe ar bith fós. Tógtar ceann sula dtéann gach leid chuig an ngníomhaire, agus tar éis gach ordú a chríochnaíonn anseo.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Tógtha sula ndeachaigh gach leid chuig an ngníomhaire agus tar éis gach ordú a chríochnaigh anseo, na cinn is nuaí ar dtús. Níl comhaid a ndéanann git neamhaird díobh, ná stórtha atá clónáilte laistigh den cheann seo, iontu, agus ní bhaineann aischur leo. Stop an gníomhaire sula ndéanann tú aischur.",
+  "rewrite.restore": "Aischuir",
+  "rewrite.thisPutsTheFilesIn":
+    "Cuireann sé seo na comhaid sa chóip seo den stór ar ais mar a bhí siad anseo. Fanann na tiomantais mar atá. Tógann Tervin seicphointe de na comhaid mar atá siad anois ar dtús, mar sin ní chailltear rud ar bith.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Aischurtha. Coinníonn seicphointe {before} na comhaid mar a bhí siad, agus cuireann a aischur ar ais iad.",
+  "verdict.currentRole": "{roleName} (Role reatha)",
+  "verdict.noRole": "Gan Role",
+  "verdict.runtimeNotRecorded": "níor taifeadadh runtime",
+  "verdict.runtimeLastRecorded": "{runtimeName} (an runtime a taifeadadh an uair dheireanach)",
+  "verdict.testsReportedInTheOutput":
+    ", tástálacha a tuairiscíodh in aschur {testsCommand}: {passed} rite, {failed} theip",
+  "verdict.noTestRunObserved": ", níor breathnaíodh rith tástála",
+  "verdict.on": "{role} ar {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Níorbh fhéidir a athrú a léamh",
+  "verdict.changedSinceTheBase": "{files} athraithe ón mbun",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} lasmuigh de chomhadlann an tionscadail seo, a chumascann faomhadh freisin",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} gan tiomnú, nach gcumascann faomhadh",
+  "verdict.testsReportedInTheOutput2":
+    "Tástálacha a tuairiscíodh in aschur {testsCommand}: {passed} rite, {failed} theip",
+  "verdict.noTestRunObserved2": "Níor breathnaíodh rith tástála",
+  "verdict.pendingVerdictsCouldNotBe":
+    "{failure} Níorbh fhéidir na breithiúnais ar feitheamh a athnuachan: {reason}",
+  "verdict.approve": "Faomh",
+  "verdict.approveAndMerge": "Faomh agus cumaisc",
+  "verdict.pickedOnTheVerdictIs": "{title} roghnaithe ar {key}. Baineann an breithiúnas lena obair.",
+  "verdict.recordingTheVerdict": "Ag taifeadadh an bhreithiúnais",
+  "verdict.waitingForGithub": "Ag feitheamh le GitHub",
+  "verdict.readingPendingVerdicts": "Ag léamh na mbreithiúnas ar feitheamh",
+  "verdict.chooseTheTaskThisVerdict": "Roghnaigh an Task a mbaineann an breithiúnas seo leis",
+  "verdict.pickALaneFirst": "Roghnaigh lána ar dtús",
+  "verdict.thePickedLanesBranchCould": "Níorbh fhéidir brainse an lána roghnaithe a léamh",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Réitigh an lainseáil neamhiomlán roimh Faomh agus cumaisc",
+  "verdict.writeANoteBeforeSend": "Scríobh nóta roimh Seol ar ais nó Diúltaigh",
+  "verdict.writeTheReasonForApproving": "Scríobh an chúis le faomhadh thar Unknot sa nóta",
+  "verdict.approvedAtNothingIsMerged": "{key}: Faofa ag {head}. Ní chumasctar rud ar bith.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Faofa. Bhí sé cumaiscthe ag GitHub cheana; coinnítear an worktree agus an brainse.",
+  "verdict.approvedAndSquashMergedThe":
+    "Faofa agus cumaiscthe le squash; scriosadh an worktree agus an brainse.",
+  "verdict.approvedNoWorktreeToDelete": "Faofa. Níl worktree le scriosadh agus ní dhearnadh cumasc.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Diúltaithe agus curtha ar ceal; coinnítear aon worktree go gcartlannaítear é.",
+  "verdict.sentBackToInProgress": "Seolta ar ais go In progress leis an nóta mar an chéad leid eile.",
+  "verdict.sentBackToReadyFor":
+    "Seolta ar ais go Ready for agent agus an nóta ceangailte leis. Níl Thread le leid a thabhairt dó san fhuinneog seo.",
+  "verdict.itsCardSaysWhatBecame": "Deir a chárta cad a tharla do na lánaí eile.",
+  "verdict.pickTheLaneThisVerdict":
+    "Roghnaigh an lána a mbaineann an breithiúnas seo leis. Is obair an Task a chuid oibre agus ní dhéantar an rogha ach uair amháin.",
+  "verdict.rejectNeedsNoPickIt":
+    "Ní theastaíonn rogha ó Diúltaigh: stopann sé gach lána agus coinníonn sé a worktrees go gcartlannaítear an Task.",
+  "verdict.anyVerdictStopsTheOther":
+    "Stopann aon bhreithiúnas na lánaí eile. Baineann Faomh a worktrees ansin san áit nach bhfuil rud ar bith gan tiomnú, agus coinníonn sé a mbrainsí. Imíonn comhaid a ndéanann git neamhaird díobh le worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Réitigh an lainseáil neamhiomlán roimh Faomh agus cumaisc; tá a taifead brainse nó worktree ar iarraidh.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Coinníonn Diúltaigh é go gcartlannaítear é; scriosann Faomh agus cumaisc é féin agus a bhrainse tar éis don chumasc tuirlingt.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Níl worktree le scriosadh. Taifeadann Faomh an breithiúnas gan cumasc a dhéanamh.",
+  "verdict.or": "{approveLabel} nó",
+  "verdict.aRunningThreadWasObserved":
+    "Breathnaíodh Thread ag rith san fhuinneog seo ag an athnuachan dheireanach. Seiceálann Seol ar ais arís sula seolann sé an nóta seo; {github}Iarrann Diúltaigh air stopadh.",
+  "verdict.noThreadToPromptWas":
+    "Níor breathnaíodh Thread le leid a thabhairt dó san fhuinneog seo ag an athnuachan dheireanach. Seiceálann Seol ar ais arís agus ceanglaíonn sé an nóta le Ready for agent mura bhfuil ceann ar bith ag rith.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Ní chlúdaíonn beocht na Thread ach an fhuinneog seo; ní bhreathnaítear anseo Thread faoi dheamhan nár thosaigh an fhuinneog seo riamh.",
+  "verdict.squashIntoAsReviewLast": "Squash isteach i {landsOn}, mar a léigh Review é an uair dheireanach",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash isteach i mbrainse an tionscadail, a ainmnítear anseo a luaithe a léitear athrú an Task",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Níl socruithe squash, cumaisc nó rebase in aghaidh an tionscadail tógtha fós.",
+  "verdict.theCommitMessageUsesThe":
+    "Úsáideann an teachtaireacht thiomantais eochair an Task, an teideal agus an sannadh atá ar fáil; níl eagarthóireacht air anseo tógtha fós.",
+  "verdict.theLanesConvergedEveryOne":
+    "Tháinig na lánaí le chéile: thiomnaigh gach ceann a rith an t-ábhar céanna",
+  "verdict.taskAwaitingVerdict": "Task ag feitheamh le breithiúnas",
+  "verdict.chooseATask": "Roghnaigh Task",
+  "verdict.tasksInReview": "Tasks in Review",
+  "verdict.noGateWasRecordedFor": "Níor taifeadadh geata don Task seo",
+  "verdict.sendBack": "Seol ar ais",
+  "verdict.reject": "Diúltaigh",
+  "runs.theRunsCouldNotBe": "Níorbh fhéidir na ritheanna a léamh",
+  "runs.readRunsAgain": "Léigh na ritheanna arís",
+  "runs.noRunsMatchThisPage": "Ní mheaitseálann aon rith an leathanach seo",
+  "runs.showNewestRuns": "Taispeáin na ritheanna is nuaí",
+  "runs.newTabInTheCommand": "Cluaisín nua sa phailéad orduithe",
+  "runs.opensAShellItsFinished": "osclaíonn sé blaosc; feictear a horduithe críochnaithe anseo.",
+  "runs.theTraceCouldNotBe": "Níorbh fhéidir an rian a léamh",
+  "runs.readTraceAgain": "Léigh an rian arís",
+  "runCheckpoints.passed": "{passed} rite",
+  "runCheckpoints.failed": "{failed} theip",
+  "runCheckpoints.theSameFilesAsThe": "Na comhaid chéanna leis an tiomantas atá amuigh",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Gan athrú ón seicphointe roimhe",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} ón seicphointe roimhe",
+  "runCheckpoints.checkpointsOnRun": "Seicphointí ar run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Ag léamh na seicphointí.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Níl seicphointí ar bith fós. Tógtar ceann tar éis gach ordú a chríochnaíonn i gcóip an Thread seo den stór.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Níl aon seicphointe d'orduithe an Thread seo ag Tervin. Ní thógtar iad ach do ghníomhaire a bhfuil cóip dá chuid féin den stór aige, agus imíonn siad nuair a bhaintear an chóip sin.",
+  "runs.you": "Tusa",
+  "runs.sidecarTervinStarted": "{name} (sidecar a thosaigh Tervin)",
+  "runs.extensionsProgram": "{id} (clár an tsínte)",
+  "runs.notKnown": "ní fios",
+  "runs.anActorThisBuildCannot": "aisteoir nach féidir leis an tógáil seo a léamh",
+  "runs.notObserved": "níor breathnaíodh",
+  "runs.rowsCheckedEverySealAgreed": "Seiceáladh {checked} ró; d'aontaigh gach séala.",
+  "runs.firstBrokenSealRowRun":
+    "An chéad séala briste: ró {atSeq}, Run {runId}; seiceáladh {checked} ró. {detail}",
+  "runs.cannotReadRowRunRows": "Ní féidir ró {atSeq}, Run {runId} a léamh; seiceáladh {checked} ró. {detail}",
+  "runs.theEndDoesNotMatch": "Níl an deireadh ag teacht leis: {detail}; seiceáladh {checked} ró.",
+  "runs.sealCannotDecideAtRow":
+    "Ní féidir leis an séala cinneadh a dhéanamh ag ró {atSeq}, Run {runId}; seiceáladh {checked} ró. {detail}",
+  "runs.theTraceCouldNotBe2": "Níorbh fhéidir an rian a chóipeáil: {reason}",
+  "runs.theChainCouldNotBe": "Níorbh fhéidir an slabhra a sheiceáil: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Taifeadann ritheanna cad a tharla; taispeánann imeachtaí Thread cad a breathnaíodh.",
+  "runs.thisPageReachedItsLimit":
+    "; shroich an leathanach seo a theorainn, mar sin d'fhéadfadh tuilleadh a bheith fágtha",
+  "runs.rowsReadNewestFirst": "Léadh {n} ró, na cinn is nuaí ar dtús{runs}.",
+  "runs.traceCopiedAsMarkdown": "Cóipeáladh an rian mar Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Dhiúltaigh an ghearrthaisce don rian.",
+  "runs.copiedAsAnUnsignedIn":
+    "Cóipeáladh é mar ráiteas in-toto gan síniú. Ní síniú é seo: is féidir le haon duine ar féidir leis an comhad ar fad a athscríobh an slabhra a athscríobh leis.",
+  "runs.theClipboardRefusedTheStatement": "Dhiúltaigh an ghearrthaisce don ráiteas.",
+  "settings.typeACommandLineTo": "Clóscríobh líne ordaithe le triail a bhaint aisti ar dtús.",
+  "about.theAgentNativeTerminalWorkspace": "An spás oibre teirminéil atá dírithe ar ghníomhairí.",
+  "about.version": "Leagan {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Stóráiltear bunachar sonraí an spáis oibre, na Blocks, na himeachtaí agus an loga iniúchta go háitiúil.",
+  "about.noTelemetryNoCloudSync": "Gan teiliméadracht. Gan sioncronú néil. Gan chuntas.",
+  "about.tervinItselfReachesTheNetwork":
+    "Ní shroicheann Tervin féin an líonra ach sna háiteanna a liostaíonn SECURITY.md, gach ceann lena n-iompraíonn sé. Is clár ar leith é gníomhaire a ritheann tú agus ceanglaíonn sé lena sholáthraí féin. I gcás gach freastalaí HTTP MCP a chumasaíonn tú, tugann Tervin an URL agus na ceanntásca do ghníomhaire ACP comhoiriúnach, aon chomhartha iompróra san áireamh. Ceanglaíonn an gníomhaire leis an bhfreastalaí.",
+  "agents.tervinDidNotFindThe": "Ní bhfuair Tervin {displayName}. Deir an nóta thíos conas é a shuiteáil.",
+  "agents.tervinFoundReadyToStart":
+    "Fuair Tervin {displayName} réidh le tosú. Ní ritheann an fionnachtain aon bhabhta, mar sin ní cruthúnas é sin go n-oibríonn sé.",
+  "agents.tervinFoundAndItIs": "Fuair Tervin {displayName}, agus níl sé réidh. Deir an nóta thíos cén fáth.",
+  "agents.duplicateId": "id dúblach: {shadowedProfileNote}",
+  "agents.sharedAccount": "cuntas comhroinnte",
+  "agents.aVariableShownAs": "Athróg a thaispeántar mar",
+  "agents.isReadFromTheEnvironment":
+    "léitear í ón timpeallacht inar lainseáladh Tervin; ní stórálann Tervin a luach. Mura bhfuil sí socraithe ansin, ní thosaíonn an Thread agus deir sé cé acu atá ar iarraidh.",
+  "agents.profilesLiveIn": "Tá próifílí i",
+  "agents.theTervinConfigDirectory": "chomhadlann chumraíochta Tervin",
+  "agents.andAnEditThatDoes":
+    ", agus tuairiscítear eagarthóireacht nach bparsálann, agus na próifílí luchtaithe fágtha in úsáid.",
+  "agents.mcpServersForAcpAgents": "Tá freastalaithe MCP do ghníomhairí ACP i",
+  "agents.readByEachSessionAs": ", a léann gach seisiún nuair a thosaíonn sé.",
+  "agents.addProfile": "Cuir próifíl leis",
+  "agents.lookingForInstalledAgents": "Ag lorg gníomhairí suiteáilte…",
+  "agents.tervinGates": "Tervin ag cur geata",
+  "agents.observed2": "Breathnaithe",
+  "agents.theListsBelowAreThings":
+    "Is rudaí a tharla iad na liostaí thíos, agus runtime nach bhfuil ceachtar acu aige, níl sé ann seachas a bheith á thaispeáint mar náid.",
+  "agents.supportedWhereARuntimeSupports":
+    "Tacaítear leis san áit a dtacaíonn runtime leis, agus ní theastaíonn sé áit ar bith: ní thaistealaíonn geata cead, imeachtaí plean agus uirlisí Tervin féin thar MCP.",
+  "agents.channelRelay": "Athsheachadadh cainéil {level}: {channelRelay}",
+  "agents.servers": "{n} freastalaí",
+  "agents.n1ToolInTheSession": "1 uirlis sa seisiún",
+  "agents.toolsInTheSession": "{tools} uirlis sa seisiún",
+  "agents.mcpServersForAcpAgents2": "Cumraítear freastalaithe MCP do ghníomhairí ACP i",
+  "agents.whichEachSessionReadsAs":
+    ", a léann gach seisiún agus é ag tosú; feictear freastalaí thuas a luaithe a thuairiscíonn seisiún é.",
+  "agents.notSupported": "gan tacaíocht",
+  "agents.askingTheHostWhetherThe": "Ag fiafraí den óstach an bhfuil an freastalaí MCP ar siúl…",
+  "agents.add": "Cuir leis",
+  "agents.asAnMcpServerIn":
+    "mar fhreastalaí MCP i gcumraíocht do ghníomhaire. Ní éisteann rud ar bith go dtosaíonn gníomhaire é: gan soicéad agus gan phort, ach stdin agus stdout an phróisis sin.",
+  "agents.askingTheHostWhetherProject": "Ag fiafraí den óstach an bhfreastalaítear ar nótaí tionscadail…",
+  "agents.askingTheHostWhetherPassages":
+    "Ag fiafraí den óstach an bhfreastalaítear ar shleachta de chomhaid tionscadail…",
+  "agents.askingTheHostWhetherExternal": "Ag fiafraí den óstach an bhfuil rialú seachtrach ar siúl…",
+  "agents.noSocketIsBoundSo":
+    "Níl soicéad ceangailte, mar sin níl rud ar bith ag tervin ctl le ceangal leis. Freagraíonn an dá bhriathar AppleScript fós na cláir a ligeann an rogha thíos isteach. Múch é seo chun iad a dhúnadh, nó múch agus cuir ar siúl arís chun an soicéad a thriail arís.",
+  "agents.messages": "{n} teachtaireacht",
+  "agents.mostRecent": "Is déanaí, {row}",
 };
 
 export const READ: LanguageFile["READ"] = {};
