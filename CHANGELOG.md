@@ -39,7 +39,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - A word of a message that spells one of Tervin's own hidden flags is only a word: `tervin ctl send-text … -- --tervin-daemon notes.txt`
   started a daemon and deleted the file.
 - Saving an agent profile no longer writes over an edit of `agents.toml` that Tervin has not read yet, or a change made in another
-  window. Nothing is saved, Tervin says so and reads the profiles again.
+  window. Nothing is saved, Tervin says so and reads the profiles again. An edit saved in the same instant
+  as the profile can still be lost.
 
 ### Model endpoints
 

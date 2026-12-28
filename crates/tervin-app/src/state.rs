@@ -1344,6 +1344,9 @@ pub struct AppState {
     /// [`crate::config_watch`] when the file changes under a running Tervin — but only
     /// ever by a file that parsed. A failed reload leaves this exactly as it was.
     pub profiles: RwLock<ProfileConfig>,
+    /// Set where a save found the file saying something else (#1042), so that the watcher reads it
+    /// again though its time and size are the ones it has read.
+    pub profiles_again: std::sync::atomic::AtomicBool,
     /// The terminal profiles in force.
     ///
     /// The same arrangement as `profiles` above and for the same reasons — loaded from
@@ -1652,8 +1655,7 @@ impl AppState {
         // disk that is not mounted, and `load` has said it cannot be read (#532).
         if ProfileConfig::path().symlink_metadata().is_err() {
             match profiles.save() {
-                // As it reads back, which is what a later save compares the file with (#1042).
-                Ok(path) => profiles = ProfileConfig::read(&path).unwrap_or(profiles),
+                Ok(_) => profiles = profiles.as_written(),
                 Err(e) => notices.push(format!("Could not write the agent profile file: {e}")),
             }
         }
@@ -1825,6 +1827,7 @@ impl AppState {
             discovery: crate::providers::DiscoveryCache::default(),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
+            profiles_again: std::sync::atomic::AtomicBool::new(false),
             terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
             handoff_snapshots,

@@ -224,6 +224,12 @@ impl WatchedConfigs {
 
     /// One pass over all three files. Emits only when something is worth saying.
     fn poll(&mut self, state: &AppState, emit: &dyn Fn(ConfigReloaded)) {
+        if state
+            .profiles_again
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            self.profiles.applied = None;
+        }
         if self.profiles.should_read() {
             if let Some(event) = reload_profiles(state, &mut self.profiles) {
                 emit(event);

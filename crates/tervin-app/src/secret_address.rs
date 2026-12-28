@@ -1127,12 +1127,16 @@ pub fn profiles_changed() -> CommandError {
 pub fn put_in_force(state: &AppState, next: ProfileConfig) -> Result<std::path::PathBuf> {
     let path = ProfileConfig::path();
     if ProfileConfig::read(&path).is_ok_and(|on_disk| on_disk != *state.profiles.read()) {
+        state
+            .profiles_again
+            .store(true, std::sync::atomic::Ordering::Release);
         return Err(profiles_changed());
     }
+    let next = next.as_written();
+    // shortcut: an edit saved between the comparison and this is lost, as no editor would take a
+    // lock Tervin made; upgrade if the file ever has a second writer of Tervin's own.
     next.save()
         .map_err(|e| CommandError::new("save_profiles", e))?;
-    // As it reads back, so that the next save finds the file saying what is in force.
-    let next = ProfileConfig::read(&path).unwrap_or(next);
     state.secret_address.keep_if_unchanged(&next);
     *state.profiles.write() = next;
     Ok(path)

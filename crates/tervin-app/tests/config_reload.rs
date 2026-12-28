@@ -499,8 +499,8 @@ fn repairing_agents_toml_says_so_rather_than_leaving_the_error_as_the_last_word(
 
 /// The file is rebuilt whole from what is loaded, so a save made before the watcher has read an
 /// edit would write the edit away (#1042).
-#[tokio::test]
-async fn no_save_of_a_profile_overwrites_an_edit_tervin_has_not_read() {
+#[test]
+fn no_save_of_a_profile_overwrites_an_edit_tervin_has_not_read() {
     let _serial = one_at_a_time();
     let mut app = start_unwatched(ONE_PROFILE, ONE_TERMINAL, "{}");
     app.write(app.agents_toml(), TWO_PROFILES);
@@ -513,14 +513,13 @@ async fn no_save_of_a_profile_overwrites_an_edit_tervin_has_not_read() {
         ),
         (
             "a model endpoint",
-            add_local_model(
+            tauri::async_runtime::block_on(add_local_model(
                 &app.state,
                 "Upstairs".into(),
                 "http://127.0.0.1:9".into(),
                 None,
                 None,
-            )
-            .await
+            ))
             .map(|_| ()),
         ),
         (
@@ -551,6 +550,54 @@ async fn no_save_of_a_profile_overwrites_an_edit_tervin_has_not_read() {
     let kept = ProfileConfig::read(&app.agents_toml()).unwrap();
     assert_eq!(kept.profiles.len(), 2);
     assert_eq!(kept.default_profile.as_deref(), None);
+}
+
+/// From the review of #1042: a file put back with the time and size of the one that was read would
+/// have every save refused until somebody touched it.
+#[test]
+fn a_refused_save_has_the_file_read_again_though_its_time_and_size_are_the_same() {
+    let _serial = one_at_a_time();
+    let app = start(ONE_PROFILE, ONE_TERMINAL, "{}");
+    app.write(app.agents_toml(), TWO_PROFILES);
+    assert!(app.next_reload(ConfigFile::Profiles).applied);
+    let at = std::fs::metadata(app.agents_toml()).unwrap().modified();
+
+    app.write(app.agents_toml(), &TWO_PROFILES.replace("Review", "Revise"));
+    let file = std::fs::File::options()
+        .write(true)
+        .open(app.agents_toml())
+        .unwrap();
+    file.set_modified(at.unwrap()).unwrap();
+    // The watcher may have looked between those two, and then there is nothing left to hold here.
+    if save_from_settings(&app.state).is_err() {
+        assert!(app.next_reload(ConfigFile::Profiles).applied);
+        save_from_settings(&app.state).unwrap();
+    }
+    let kept = std::fs::read_to_string(app.agents_toml()).unwrap();
+    assert!(kept.contains("Revise"), "{kept}");
+}
+
+/// The file and the host agree here, and only the window is behind (#1042).
+#[test]
+fn a_window_that_had_not_heard_of_a_change_does_not_undo_it() {
+    let _serial = one_at_a_time();
+    let app = start(ONE_PROFILE, ONE_TERMINAL, "{}");
+    let shown = app.state.profiles.read().clone();
+    let was = tervin_app::commands::ShownProfiles {
+        profiles: shown.profiles.clone(),
+        default_profile: shown.default_profile.clone(),
+    };
+    app.write(app.agents_toml(), TWO_PROFILES);
+    assert!(app.next_reload(ConfigFile::Profiles).applied);
+
+    let refused =
+        tervin_app::commands::save_profiles(&app.state, &was, shown.profiles, None).unwrap_err();
+    assert_eq!(refused.code, "profiles_changed");
+    assert_eq!(app.profile_ids(), ["writing", "review"]);
+    assert_eq!(
+        std::fs::read_to_string(app.agents_toml()).unwrap(),
+        TWO_PROFILES
+    );
 }
 
 /// The default taken off, which is the smallest thing Settings saves.
