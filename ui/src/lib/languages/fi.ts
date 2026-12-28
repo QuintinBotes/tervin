@@ -2121,6 +2121,316 @@ export const LINES: LanguageFile["LINES"] = {
   "search.filter.failed": "Epäonnistuneet",
   "search.filter.failed.hint": "Vain nollasta poikkeavasti päättyneet Blockit",
   "search.filter.errors": "Virheet",
+  "search.filter.errors.hint":
+    "Vain Blockit, joiden tulosteessa oli vähintään yksi virhe, mukana nekin, jotka silti päättyivät nollaan",
+  "search.filter.thisProject": "Tämä projekti",
+  "search.filter.thisProject.hint":
+    "Vain tulokset, jotka on tallennettu avoinna olevassa projektissa {project}",
+  "search.filter.branch": "Haara",
+  "search.filter.branch.all": "Mikä tahansa haara",
+  "search.filter.branch.hint":
+    "Haara, joka oli uloskuitattuna, kun komento ajettiin. Haarat tulevat tallennetusta, joten sittemmin poistettu on yhä tässä.",
+  "search.filter.agent": "Agentti",
+  "search.filter.agent.all": "Mikä tahansa agentti",
+  "search.filter.agent.hint":
+    "Vain se, mitä yhden agentin Threadit tuottivat. Tavalliseen paneeliin kirjoitetulla komennolla ei ole Threadia eikä se ole tässä.",
+  "search.filter.host": "Isäntä",
+  "search.filter.host.all": "Mikä tahansa isäntä",
+  "search.filter.host.hint":
+    "Vain yhdellä koneella tallennetut komennot. Blockin isäntä on se, minkä OSC 7 viimeksi ilmoitti sen paneelissa.",
+  "search.filter.tag": "Tagi",
+  "search.filter.tag.all": "Mikä tahansa tagi",
+  "search.filter.tag.hint": "Vain Blockit, joissa on yksi tagi",
+  "search.filter.within": "Ajalta",
+  "search.filter.within.hint":
+    "Kuinka kauas taaksepäin katsotaan. Blockit ja kehotteet suodatetaan tallennusajan mukaan; commit tekoajan mukaan.",
+  "search.row.search": "Haku",
+  "search.row.narrow": "Rajaus",
+  "search.kind.suffix": "{hint}. Kun mitään ei ole valittu, haetaan joka lajista.",
+  "search.mode.case": "Huomioi kirjainkoko",
+  "search.mode.case.hint": "Huomioi kirjainkoko tiedostojen ja terminaalien tekstissä",
+  "search.mode.regex": "Säännöllinen lauseke",
+  "search.mode.regex.hint": "Hae tiedostojen tekstistä säännöllisellä lausekkeella",
+  "search.mode.stores":
+    "Blockeista, kehotteista, tiedostonimistä ja commiteista ei haeta, kun Huomioi kirjainkoko tai Säännöllinen lauseke on päällä.",
+  "search.stop": "Pysäytä",
+  "search.stop.hint": "Lopeta tämä haku ja säilytä löydetty",
+  "search.stopped": "Pysäytit tämän haun, joten loppuja ei luettu.",
+  "search.text.heading": "Teksti tiedostoissa",
+  "search.text.none": "Yksikään luettujen tiedostojen rivi ei vastaa hakua ”{query}”.",
+  "search.text.none.yet": "Ei vielä osumia.",
+  "search.text.reading": "{n, plural, one {# tiedosto} other {# tiedostoa}} luettu toistaiseksi.",
+  "search.text.read": "{n, plural, one {# tiedosto} other {# tiedostoa}} luettu.",
+  "search.text.scope": "Gitin ohittamista ja piilotiedostoista, kuten .env, ei haeta.",
+  "search.text.matches":
+    "Se pysähtyi {n} osumaan. Valitse vain Teksti tiedostoissa, niin saat enintään {most}.",
+  "search.text.matches.all": "Se pysähtyi {n} osumaan, joten niitä voi olla enemmän.",
+  "search.text.time": "Aika loppui 20 sekunnin jälkeen, joten loppuja ei luettu.",
+  "search.text.cut":
+    "{n, plural, one {# tiedostossa} other {# tiedostossa}} on enemmän osuvia rivejä kuin näytetään.",
+  "search.text.left": "Jätetty pois: {left}.",
+  "search.text.left.large": "{n, plural, one {# yli 4 Mt:n tiedosto} other {# yli 4 Mt:n tiedostoa}}",
+  "search.text.left.binary":
+    "{n, plural, one {# tiedosto, joka ei ole UTF-8-tekstiä} other {# tiedostoa, jotka eivät ole UTF-8-tekstiä}}",
+  "search.text.left.unreadable":
+    "{n, plural, one {# tiedosto tai kansio, jota ei voitu lukea} other {# tiedostoa tai kansiota, joita ei voitu lukea}}",
+  "search.text.left.deep": "{n, plural, one {# kansion} other {# kansion}} sisältö 24 tasoa alempana",
+  "search.text.left.lines": "{n, plural, one {# yli 64 kt:n rivi} other {# yli 64 kt:n riviä}}",
+  "search.text.filtered":
+    "Ei haettu: tiedoston teksti ei kerro, kuka sen kirjoitti, missä tai milloin. {named} {n, plural, one {on asetettu} other {ovat asetettuina}}. Hae tiedostoista taas tyhjentämällä se.",
+  "search.scrollback.bound":
+    "{panes, plural, one {# paneelista haettiin} other {# paneelista haettiin}}, uusin rivi ensin, enintään {rows} osuvaa riviä paneelia kohti. Avaamattomalla välilehdellä ei ole terminaalia, josta hakea. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# paneeli lukee syötettä, jota se ei näytä, kuten salasanaa, eikä siitä haettu.} other {# paneelia lukee syötettä, jota ne eivät näytä, kuten salasanaa, eikä niistä haettu.}}",
+  "search.scrollback.inPart":
+    "{n, plural, one {# pitkästä komennosta} other {# pitkästä komennosta}} haettiin vain osa. Blockit hakee niiden tulostamasta.",
+  "search.scrollback.regex":
+    "Ei haettu: avoimista terminaaleista haetaan vain tavallista tekstiä, koska säännöllinen lauseke voisi jumittaa ikkunan. {find}",
+  "search.scrollback.filtered":
+    "Ei haettu: paneelissa on tekstiä eikä mitään siitä, mistä se tuli (ei haaraa, konetta, poistumistilaa eikä agenttia). {named} {n, plural, one {on asetettu} other {ovat asetettuina}}. Hae avoimista paneeleista taas tyhjentämällä se.",
+  "search.scrollback.heading": "Paneelien scrollback",
+  "search.scrollback.none":
+    "Yhdelläkään paneelilla ei ole vielä terminaalia, joten scrollbackia, josta hakea, ei ole. Välilehti, joka ei ole koskaan ollut ruudulla, ei ole käynnistänyt shelliä.",
+  "search.scrollback.empty":
+    "Yksikään avoimista terminaaleista luettu rivi ei vastaa hakua ”{query}”. Se, mitä komento tulosti suljetussa paneelissa, on Blockien alla.",
+  "search.scrollback.covered":
+    "Tuo rivi on päättyneen komennon kortissa, joka on poissa näkyvistä, kun käynnissä oleva vie koko paneelin.",
+  "search.scrollback.closed": "Tuo paneeli on suljettu, joten sen scrollbackia ei enää ole.",
+  "search.scrollback.gone":
+    "Tuo rivi ei ole enää paneelissa: se tyhjennettiin tai vieritettiin pois siitä, mitä paneeli säilyttää.",
+  "search.scrollback.find": "{chord} hakee edessäsi olevasta paneelista, koko sisällöstä.",
+  "search.scrollback.findUnbound": "Etsi terminaalista hakee edessäsi olevasta paneelista, koko sisällöstä.",
+  "search.prompt.noThread": "Tämä tallennettiin ilman Threadia, joten avattavaa ei ole.",
+  "keys.label": "Näppäimistöohje",
+  "keys.title": "Näppäimet",
+  "keys.filter": "Rajaa toiminnon tai näppäinten mukaan",
+  "keys.filter.label": "Rajaa näppäinoikoteitä",
+  "keys.line": "Missä mikään ei vastaa näppäinpainallukseen, rivi kertoo miksi.",
+  "keys.notBound": "Ei sidottu",
+  "keys.unbound":
+    "Sidonta poistettu Asetuksissa, kohdassa Näppäimistö. Ota oletus takaisin nollaamalla rivi siellä.",
+  "keys.unreadable":
+    "Tallennettu näppäimillä, joita tämä koontiversio ei osaa lukea. Asetukset, Näppäimistö, listaa sen.",
+  "keys.footer":
+    "Sinulla voimassa olevat yhdistelmät, oletukset mukana. Yhdistelmä, johon Tervin ei vastaa, päätyy paneelin ohjelmalle koskemattomana.",
+  "keys.settings": "Avaa Asetukset",
+  "keys.close": "Sulje",
+  "explorer.label": "Tiedostot",
+  "explorer.root.none": "Ei hakemistoa",
+  "explorer.dotfiles.show": "Pistetiedostot",
+  "explorer.dotfiles.hide": "Piilota pistetiedostot",
+  "explorer.dotfiles.show.why": "Näytä pistealkuiset tiedostot",
+  "explorer.dotfiles.hide.why": "Piilota pistealkuiset tiedostot",
+  "explorer.ignored.show": "Ohitetut",
+  "explorer.ignored.hide": "Piilota ohitetut",
+  "explorer.ignored.show.why": "Näytä gitignoren ohittamat",
+  "explorer.ignored.hide.why": "Piilota gitignoren ohittamat",
+  "explorer.ignored.mark": "ohitettu",
+  "explorer.reveal": "Näytä Finderissa",
+  "explorer.reveal.why": "Näytä {name} Finderissa",
+  "explorer.reveal.outside": "{reason} Näytä se silti painamalla uudelleen.",
+  "explorer.refresh": "Päivitä",
+  "explorer.refresh.why": "Lue jokainen avoin hakemisto uudelleen",
+  "explorer.refresh.notice":
+    "Lue jokainen avoin hakemisto uudelleen. Tarkkailijaa ei ole, joten se lukee uudelleen myös kohdistuksessa.",
+  "explorer.reading": "Luetaan…",
+  "explorer.symlink": "{path} (symlink)",
+  "explorer.search.placeholder": "Hae tiedostoja",
+  "explorer.search.label": "Hae tiedostoja nimellä ja avoimia tiedostoja sisällöllä",
+  "explorer.search.clear": "Tyhjennä",
+  "explorer.search.clear.why": "Tyhjennä haku ja näytä puu taas",
+  "explorer.search.searching": "Haetaan…",
+  "explorer.search.paths": "Polut",
+  "explorer.search.content": "Avoimissa tiedostoissa",
+  "explorer.search.paths.none":
+    "Yksikään polku ei vastaa hakua; indeksoitu {count} {n, plural, one {tiedosto} other {tiedostoa}}.",
+  "explorer.search.paths.unindexed":
+    "Yksikään polku ei vastaa hakua. Tälle hakemistolle ei ole rakennettu tiedostoindeksiä.",
+  "explorer.search.truncated":
+    "Indeksi rajattiin {count} merkintään eikä ulottunut jokaiseen tiedostoon. Rakenna se uudelleen Taskeista.",
+  "explorer.search.content.none":
+    "Ei tekstiosumia, {n, plural, one {# avoimessa tiedostossa} other {# avoimessa tiedostossa}}.",
+  "explorer.search.content.empty":
+    "Yhtään tiedostoa ei ole auki, joten haettavaa tekstiä ei ole. Tiedoston avaaminen lisää sen tänne.",
+  "explorer.search.content.refused": "{name}: ei haettu. {reason}",
+  "explorer.search.content.line": "rivi {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {# osuma lisää tässä tiedostossa} other {# osumaa lisää tässä tiedostossa}}",
+  "pane.copy.refused":
+    "Leikepöytä torjui kirjoituksen, joten mitään ei kopioitu. Valinta on yhä tallella, ja Command-C kopioi sen.",
+  "pane.paste.elsewhere": "Mitään ei liitetty: paneeli oli toisessa kohdassa, kun leikepöytä oli luettu.",
+  "pane.paste.refused": "Leikepöytää ei voitu lukea, joten mitään ei liitetty. Command-V liittää sen.",
+  "pane.copy.joined": "Kopioi rivit yhdistettyinä",
+  "pane.copy.joined.done":
+    "{n, plural, one {Kopioitu, # rivinvaihto poistettu.} other {Kopioitu, # rivinvaihtoa poistettu.}}",
+  "pane.copy.joined.none":
+    "Mitään ei kopioitu: yhtään valittua riviä ei ollut katkaistu paneelin reunassa. Command-C kopioi valinnan sellaisenaan.",
+  "cover.word": "[peitetty]",
+  "cover.spoken": "peitetty",
+  "cover.press": "Peitetty arvo. Näytä se 10 sekunniksi painamalla.",
+  "cover.none": "Tämän paneelin ruudulla ei ole peitettyä arvoa.",
+  "cover.copy.title": "Kopioidaanko peitetty arvo?",
+  "cover.copy.body":
+    "Kopioimassasi tai tallentamassasi on arvo, joka on ruudulla peitetty, tai rivi, jota omat kuviosi eivät ole lukeneet. Se kirjoitetaan sellaisena kuin ohjelma tulosti sen, paikkaan, josta muut ohjelmat voivat lukea sen.",
+  "cover.copy.yes": "Kopioi",
+  "cover.copy.no": "Älä kopioi",
+  "cover.pattern.invalid":
+    "Kuvio {pattern} ei ole säännöllinen lauseke, jonka Tervin osaisi lukea, joten se ei peitä mitään.",
+  "cover.pattern.stopped":
+    "Kuvio {pattern} kesti yli 2 sekuntia ja pysäytettiin. Se ei peitä mitään ennen kuin muutat sitä tai käynnistät Tervinin uudelleen.",
+  "cover.pattern.unavailable":
+    "Kuviota {pattern} ei voitu ajaa, joten se ei peitä mitään ennen kuin muutat sitä tai käynnistät Tervinin uudelleen.",
+  "cover.settings.switch": "Peitä avaimet, tokenit ja salasanat",
+  "cover.settings.switch.hint":
+    "Terminaalissa, koko näytön ohjelmissa, komentokorteissa, Historiassa, haussa ja kopioidussa tekstissä. Painallus näyttää yhden 10 sekunniksi, ja kopioiminen kysyy ensin.",
+  "cover.settings.hint":
+    "Tämä muuttaa vain sen, mitä piirretään. Ohjelma tulosti arvon silti, se tallennetaan yhä Historiaan, ja agentit ja skriptit lukevat sen kuten ennenkin. Arvo tunnistetaan muodostaan, joten kuvio voi ohittaa sellaisen. Hyväksyntöjä, agenttien Threadeja, Review-näkymää ja tiedostoeditoria ei peitetä.",
+  "cover.settings.patterns":
+    "Omat kuviosi · yksi säännöllinen lauseke riviä kohti, säilytetään selkotekstinä, joten kirjoita arvon muoto äläkä itse arvoa",
+  "dictation.off":
+    "Sanelu on pois päältä, joten mikrofonia ei avattu. Ota se käyttöön kohdassa Asetukset, Ulkoasu, Sanelu.",
+  "dictation.nowhere": "Sanele Terminaali-näkymästä, viestikenttään tai paneelin kehotteeseen.",
+  "dictation.noPrompt":
+    "Tämä paneeli ei ole kehotteessa, jonka Tervin näkisi, ja ohjelma lukee sanat näppäiminä, joten mitään ei kirjoitettu. Sanele viestikenttään, lue se ja paina sitten Kirjoita.",
+  "dictation.password":
+    "Tämä paneeli lukee jotain, mitä se ei näytä, kuten salasanaa. Mikrofoni on pois päältä eikä mitään kirjoitettu.",
+  "dictation.gone": "Siellä ei ole mitään, mihin sanella, joten mitään ei kirjoitettu.",
+  "dictation.paneGone":
+    "Paneeli, johon sanelit, on päättynyt. Mikrofoni on pois päältä eikä sanoja säilytetty.",
+  "dictation.limit": "Mikrofoni sulkeutuu kahden minuutin kuluttua. Jatka painamalla uudelleen.",
+  "dictation.microphone": "Mikrofoni pysähtyi itsestään, kuten silloin, kun kuulokemikrofoni otetaan pois.",
+  "dictation.failed": "macOS lopetti kuuntelemisen: {reason}",
+  "dictation.nothing": "Sanoja ei kuultu.",
+  "dictation.unheard": "Tämä ikkuna ei voinut kuulla tunnistimen vastauksia, joten mikrofonia ei avattu.",
+  "dictation.stillOn":
+    "Tervin ei voinut sulkea mikrofonia: {reason}. Se sulkeutuu itsestään kahden minuutin kuluttua avaamisesta.",
+  "dictation.mark.asking": "Mikrofonia avataan",
+  "dictation.mark.on": "Mikrofoni päällä",
+  "dictation.mark.closing": "Mikrofoni pois, viimeiset sanat",
+  "dictation.mark.composer": "viestikentälle",
+  "dictation.mark.pane": "tämän paneelin kehotteelle",
+  "dictation.mark.stop": "Pysäytä",
+  "dictation.mark.discard": "Hylkää",
+  "dictation.mark.cancel": "Peruuta",
+  "dictation.button": "Sanele",
+  "dictation.button.stop": "Lopeta sanelu",
+  "dictation.settings": "Sanelu",
+  "dictation.settings.hint":
+    "macOS muuttaa puheesi tekstiksi tällä Macilla. Kieli, jonka se osaa tunnistaa vain lähettämällä äänen Applelle, torjutaan. Tervin ei säilytä ääntä eikä lataa mitään.",
+  "dictation.settings.programs":
+    "macOS kysyy sinulta ensimmäisellä kerralla kahdesti. Kun se antaa Tervinin käyttää mikrofonia, myös paneelin ohjelma, agentti mukaan lukien, voi käyttää sitä, eikä macOS kysy uudelleen.",
+  "dictation.settings.switch": "Tarjoa sanelua",
+  "dictation.settings.switch.hint":
+    "Painallus avaa mikrofonin, ja toinen painallus, Escape tai kaksi minuuttia sulkee sen. Sanat odottavat viestikentässä tai kehotteessa eikä niitä lähetetä.",
+  "dictation.settings.language": "Sanelukieli",
+  "dictation.settings.language.why":
+    "Vain kielet, jotka macOS tunnistaa tällä Macilla. Lisää sellainen kohdassa Järjestelmäasetukset, Näppäimistö, Sanelu.",
+  "dictation.settings.own": "Tämän Macin kieli",
+  "dictation.settings.absent": "{language} (ei tällä Macilla)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Yksi kieli lisää on} other {# kieltä lisää on}} jätetty pois, koska macOS lähettäisi äänen Applelle.",
+  "pane.mouse.keep": "Pidä hiiri poissa ohjelmilta täällä",
+  "pane.mouse.give": "Anna ohjelmien käyttää hiirtä täällä",
+  "pane.mouse.kept": "Tämän paneelin ohjelmat eivät enää saa hiirtä: vetäminen valitsee tekstiä.",
+  "pane.mouse.given": "Tämän paneelin ohjelmat saavat taas hiiren, kun ne pyytävät sitä.",
+  "pane.mouse.none": "Täällä ei ole terminaalia, jonka hiirtä voisi muuttaa.",
+  "pane.duplicate.noCommand":
+    "Mitään ei monistettu. Tervinillä ei ole enää komentoa, joka yltäisi tämän paneelin isännälle, ja tässä avattu shell olisi tällä koneella.",
+  "pane.link.remoteFile":
+    "Tuo tiedosto on paneelin isännällä. Tervin ei avannut mitään, koska sama polku tällä koneella on eri tiedosto.",
+  "pane.attachScreen": "Anna agentin lukea tai katsella tätä ruutua kerran",
+  "pane.attachScreen.noTerminal": "Tässä paneelissa ei ole elävää terminaalia luettavaksi.",
+  "pane.attachScreen.done":
+    "Viiden minuutin sisällä agentti voi saada tämän ruudun kerran komennolla tervin ctl read-screen tai vahtia paneelia kerran tekstin varalta komennolla wait-text, jolle kerrotaan vain kyllä tai ei.",
+  "pane.watchScreen.began":
+    "Agentti vahtii liittämääsi paneelia jonkin tekstin varalta. Sen valikossa on Ota tämä ruutu takaisin.",
+  "pane.takeScreenBack": "Ota tämä ruutu takaisin",
+  "pane.takeScreenBack.done": "Yksikään agentti ei voi nyt lukea eikä katsella tuota ruutua.",
+  "pane.takeScreenBack.late":
+    "Takaisin otettavaa ei ollut: agentti oli jo käyttänyt sen, tai viisi minuuttia oli kulunut.",
+  "explorer.copyPath": "Kopioi polku",
+  "explorer.menu.label": "Toiminnot: {name}",
+  "explorer.menu.open": "Avaa",
+  "explorer.menu.insert": "Lisää polku terminaaliin",
+  "explorer.menu.agent": "Liitä agentin kehotteeseen",
+  "explorer.menu.file": "Uusi tiedosto",
+  "explorer.menu.folder": "Uusi kansio",
+  "explorer.menu.rename": "Nimeä uudelleen",
+  "explorer.menu.trash": "Siirrä roskakoriin",
+  "explorer.new": "Uusi",
+  "explorer.new.why": "Tee tiedosto tai kansio: {name}.",
+  "explorer.change.name": "Nimi",
+  "explorer.change.cancel": "Peruuta",
+  "explorer.change.keep": "Säilytä",
+  "explorer.change.file.title": "Uusi tiedosto kansioon",
+  "explorer.change.file.go": "Tee tiedosto",
+  "explorer.change.folder.title": "Uusi kansio kansioon",
+  "explorer.change.folder.go": "Tee kansio",
+  "explorer.change.rename.title": "Nimeä uudelleen",
+  "explorer.change.rename.go": "Nimeä uudelleen",
+  "explorer.change.trash.title": "Siirretäänkö roskakoriin:",
+  "explorer.change.trash.go": "Siirrä roskakoriin",
+  "explorer.change.trash.folder": "ja kaikki sen sisällä.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Täällä on tallentamaton muokkaus, ja sekin lähtee. Se ei ole missään tiedostossa, joten Tervin ei voi palauttaa sitä.} other {Täällä on # tallentamatonta muokkausta, ja nekin lähtevät. Ne eivät ole missään tiedostossa, joten Tervin ei voi palauttaa niitä.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Täällä on tallentamaton muokkaus. Se siirtyy uudelle nimelle tiedoston mukana eikä ole vieläkään tallennettu.} other {Täällä on # tallentamatonta muokkausta. Ne siirtyvät uudelle nimelle tiedostojensa mukana eivätkä ole vieläkään tallennettuja.}}",
+  "explorer.change.busy": "Pyydetty, ja vastausta odotetaan.",
+  "explorer.change.needsName": "Kirjoita ensin uusi nimi.",
+  "explorer.change.reads": "Nimessä on piilomerkki:",
+  "explorer.change.editLeft":
+    "Tervinillä on yhä tallentamaton muokkaus polussa {path}, jossa ei nyt ole tiedostoa. Saat muokkauksen takaisin tekemällä samannimisen tiedoston ja avaamalla sen.",
+  "explorer.change.editThere":
+    "Mitään ei nimetty uudelleen. Tervinillä on yhä tallentamaton muokkaus sillä nimellä, ja tämä korvaisi sen.",
+  "explorer.menu.insert.nopane": "Yhtään paneelia ei ole auki, joten polkua ei voi kirjoittaa minnekään.",
+  "explorer.copyPath.why": "Kopioi polku: {name}.",
+  "explorer.copyPath.done": "Kopioitiin {path}.",
+  "explorer.copyPath.refused":
+    "Leikepöytä torjui kirjoituksen, joten mitään ei kopioitu. Polku on tämän rivin työkaluvihjeessä.",
+  "explorer.footer.click":
+    "Napsautus avaa tiedoston paneeliin: markdown renderöitynä, kuva tai PDF näytettynä, muu omana tekstinään, muokattavana, kun Tervin voi kirjoittaa sen.",
+  "explorer.footer.menu":
+    "Napsauta riviä hiiren kakkospainikkeella tai paina Shift-F10 avataksesi, kopioidaksesi, lisätäksesi, näyttääksesi, tehdäksesi, nimetäksesi uudelleen tai siirtääksesi roskakoriin. Lisää kirjoittaa polun kehotteeseen ilman Returnia.",
+  "viewer.document": "Dokumentti",
+  "viewer.file": "Tiedosto",
+  "viewer.picture": "Kuva",
+  "viewer.bytes": " · {n} tavua",
+  "viewer.back": "Takaisin",
+  "viewer.split": "Avaa jaossa",
+  "viewer.split.why":
+    "Näytä tämä tiedosto paneelissa kohdistetun vieressä. Tallentamaton muokkaus siirtyy mukana.",
+  "viewer.save.otherView": "se on täällä auki kahdesti, ja kielipalvelin toimii toisen kanssa",
+  "threadPane.name": "Keskustelu",
+  "threadPane.reading": "Luetaan tätä Threadia…",
+  "threadPane.missing":
+    "Tätä Threadia ei ole täällä. Se unohdettiin, se vanheni pois historiasta tai toinen Tervinin kopio tallensi sen. Paneeli säilytetään: sulje se, kun olet valmis.",
+  "threadPane.unread": "Tätä Threadia ei voitu lukea: {reason}",
+  "threadPane.again": "Lue uudelleen",
+  "threadPane.deaf":
+    "Tämä Thread ei ota nyt viestejä: sen agentti ei ole käynnissä. Kirjoittamasi säilytetään tässä eikä mitään lähetetä.",
+  "threadPane.astray":
+    "Tämä on osoitettu kohteelle ”{title}”, ja tämä paneeli lähettää vain omalle Threadilleen. Lähetä se terminaalien alla olevasta kentästä tai poista @nimi.",
+  "threadPane.notTerminal":
+    "Tämä paneeli näyttää agentin keskustelua, ei terminaalia. Kohdista ensin terminaali.",
+  "threadPane.noFind": "Etsi toimii terminaalissa tai tiedostossa, ja tämä paneeli näyttää keskustelua.",
+  "pagePane.name": "Verkkosivu",
+  "pagePane.bar": "Tämä sivu",
+  "pagePane.back": "Takaisin",
+  "pagePane.forward": "Eteenpäin",
+  "pagePane.reload": "Lataa uudelleen",
+  "pagePane.stop": "Lopeta lataus",
+  "pagePane.opening": "Avataan…",
+  "pagePane.local": "Verkkosivu tällä Macilla",
+  "pagePane.internet": "Internetsivu",
+  "pagePane.keys": "Näppäimet menevät sivulle. ⌘L tuo ne takaisin",
+  "pagePane.hidden":
+    "Sivu on piilossa, kun sen päällä on jotain tai osa tästä paneelista on näkymättömissä. Paina Return tässä, niin voit kirjoittaa siihen, kun se on palannut.",
+  "pagePane.gone": "Sivu on sulkeutunut. Siitä ei säilytetty mitään.",
+  "pagePane.again": "Avaa uudelleen",
+  "pagePane.notKept":
+    "Tervin ei kirjoita muistiin, missä internetissä kävit, joten tämän sivun osoitetta ei enää ole täällä. Avaa sivu uudelleen antamalla se.",
+  "pagePane.address": "Osoite",
+  "pagePane.open": "Avaa",
 };
 
 export const READ: LanguageFile["READ"] = {};
