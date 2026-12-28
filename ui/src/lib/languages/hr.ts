@@ -5131,6 +5131,255 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Jedini run} few {Sva # runa} other {Svih # runova}} u Ledgeru ovog računala, prema onome što je stajalo između svakoga i izvršavanja.",
   "usage.gates.newest":
     "Najnovijih {n} runova u Ledgeru ovog računala, prema onome što je stajalo između svakoga i izvršavanja. Stariji runovi, ako ih ima, nalaze se u Povijesti.",
+  "usage.gates.count": "{count} od {n}",
+  "usage.gates.unknown":
+    "Riječ za gate koju ova verzija ne poznaje broji se kao nečitljiva, nikad kao jedan od gornjih gateova.",
+  "usage.gates.reading": "Čitam Ledger…",
+  "usage.board": "Na boardu ovog projekta",
+  "usage.board.about":
+    "Posljednjih 30 lokalnih dana, uključujući dosad današnji. Redak koji ne bilježi projekt broji se zasebno, kad god bio zapisan, jer se ne može smjestiti ni u jedan.",
+  "usage.board.reading": "Čitam board…",
+  "usage.board.unread": "Board se nije mogao pročitati: {problem}",
+  "usage.verdicts": "Ishodi ocjena",
+  "usage.verdicts.total":
+    "{n, plural, one {# ocjena zabilježena} few {# ocjene zabilježene} other {# ocjena zabilježeno}} u razdoblju. To su odluke koje su još spremljene: Task vraćen pa odobren broji se po jednom za svako, a ocjene izbrisanog Taska nestaju s njim.",
+  "usage.verdicts.none": "U razdoblju nije zabilježena nijedna ocjena.",
+  "usage.verdicts.approve": "Odobri",
+  "usage.verdicts.sendBack": "Vrati",
+  "usage.verdicts.reject": "Odbaci",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# ocjena na ovom boardu nije se mogla pročitati i nije} few {# ocjene na ovom boardu nisu se mogle pročitati i nisu} other {# ocjena na ovom boardu nije se moglo pročitati i nisu}} ni u jednom ishodu.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# ocjena na Tasku koji ne bilježi projekt ne broji se, kad god bila dana: ne može} few {# ocjene na Taskovima koji ne bilježe projekt ne broje se, kad god bile dane: ne mogu} other {# ocjena na Taskovima koji ne bilježe projekt ne broji se, kad god bile dane: ne mogu}} se smjestiti u projekt.",
+  "usage.waits": "Koliko su gateovi čekali",
+  "usage.waits.about":
+    "Gateovi za pregled na boardu, svaki u razdoblju prema tome kad je zatražen. Zahtjev agenta za dopuštenje nije jedan od njih.",
+  "usage.waits.median":
+    "Medijan čekanja {wait}, na odgovorene {answered} od {requests, plural, one {# zahtjeva za gate} few {# zahtjeva za gate} other {# zahtjeva za gate}} u razdoblju.",
+  "usage.waits.noMedian":
+    "{requests, plural, one {# zahtjev za gate} few {# zahtjeva za gate} other {# zahtjeva za gate}} u razdoblju, nijedan s odgovorenim čekanjem, pa nema medijana.",
+  "usage.waits.none": "U razdoblju nije zatražen nijedan gate.",
+  "usage.waits.open":
+    "{n, plural, one {# je još otvoren} few {# su još otvorena} other {# je još otvoreno}}.",
+  "usage.waits.negative":
+    "{n, plural, one {# odgovoren je prije nego što je zatražen i nije} few {# odgovorena su prije nego što su zatražena i nisu} other {# odgovorenih je prije nego što je zatraženo i nisu}} ni u jednom medijanu.",
+  "usage.waits.unreadable":
+    "{n, plural, one {# gate na ovom boardu nije se mogao} few {# gatea na ovom boardu nisu se mogla} other {# gateova na ovom boardu nije se moglo}} pročitati.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# gate ne bilježi projekt i ne broji se, kad god bio zatražen: ne može} few {# gatea ne bilježe projekt i ne broje se, kad god bili zatraženi: ne mogu} other {# gateova ne bilježi projekt i ne broji se, kad god bili zatraženi: ne mogu}} se smjestiti u projekt.",
+  "verdicts.title": "Ocjene",
+  "verdicts.reading": "Čitam ocjene boarda…",
+  "verdicts.none":
+    "Za board ovog projekta nije spremljena nijedna ocjena. Ocjena se daje u Reviewu, na Tasku koji ondje čeka.",
+  "verdicts.noneListed": "Nijedna ocjena na boardu ovog projekta nije se mogla ispisati.",
+  "verdicts.total":
+    "{n, plural, one {# ocjena} few {# ocjene} other {# ocjena}} na boardu ovog projekta, najnovije prvo.",
+  "verdicts.capped": "Najnovijih {shown} od {n} ocjena na boardu ovog projekta.",
+  "verdicts.unreadable":
+    "{n, plural, one {# ocjena nije se mogla pročitati i nije navedena} few {# ocjene nisu se mogle pročitati i nisu navedene} other {# ocjena nije se moglo pročitati i nisu navedene}}.",
+  "verdicts.unscoped":
+    "{n, plural, one {# ocjena je na Tasku koji ne bilježi projekt i nije navedena} few {# ocjene su na Taskovima koji ne bilježe projekt i nisu navedene} other {# ocjena je na Taskovima koji ne bilježe projekt i nisu navedene}}.",
+  "verdicts.search": "Pretraži ocjene",
+  "verdicts.search.placeholder": "Pretražujte po Tasku, ishodu, napomeni ili tome tko",
+  "verdicts.matching": "podudara se: {k} od {n}",
+  "verdicts.noMatch": "Nijedna ocjena ne odgovara ovoj pretrazi.",
+  "verdicts.noMatch.capped": "Nijedna od najnovijih {shown} ocjena ne odgovara ovoj pretrazi.",
+  "verdicts.outcome.approve": "Odobreno",
+  "verdicts.outcome.sendBack": "Vraćeno",
+  "verdicts.outcome.reject": "Odbačeno",
+  "verdicts.who.person": "Vi",
+  "verdicts.note.none": "bez napomene",
+  "verdicts.column.task": "Task",
+  "verdicts.column.outcome": "Ocjena",
+  "verdicts.column.note": "Napomena",
+  "verdicts.column.who": "Tko",
+  "verdicts.column.when": "Kada",
+  "usage.cycles": "Koliko su Taskovi trajali",
+  "usage.cycles.about":
+    "Svaki Task od prvog prelaska u In progress do prvog prelaska u Done, u razdoblju prema tome kad je prvi put dovršen.",
+  "usage.cycles.median":
+    "Medijan {time} od prvog početka do prvog završetka, na {n, plural, one {# Tasku} few {# Taska} other {# Taskova}} prvi put dovršenih u razdoblju. Vrati ne pokreće sat iznova.",
+  "usage.cycles.none": "Nijedan Task nije prvi put dovršen u razdoblju.",
+  "usage.cycles.noMedian":
+    "{n, plural, one {# Task prvi je put dovršen} few {# Taska prvi su put dovršena} other {# Taskova prvi je put dovršeno}} u razdoblju, nijedan nakon što je pokrenut, pa nema medijana.",
+  "usage.cycles.unstarted":
+    "{n, plural, one {# dovršen je bez prethodnog pokretanja i nema} few {# dovršena su bez prethodnog pokretanja i nemaju} other {# dovršenih je bez prethodnog pokretanja i nemaju}} vrijeme.",
+  "usage.cycles.unreadable":
+    "{n, plural, one {# Task na ovom boardu ima} few {# Taska na ovom boardu imaju} other {# Taskova na ovom boardu ima}} prelazak koji se nije mogao pročitati.",
+  "usage.cycles.unscoped":
+    "{n, plural, one {# Task ne bilježi projekt i ne broji se: ne može} few {# Taska ne bilježe projekt i ne broje se: ne mogu} other {# Taskova ne bilježi projekt i ne broji se: ne mogu}} se smjestiti u projekt.",
+  "usage.routines": "Što su rutine radile",
+  "usage.routines.about":
+    "Po datumu kad se rutina aktivirala ili propustila. Od onoga što je pokrenula, koliko ih je zadržano za vas ili je propalo čita se sada, a zahtjev se ne čuva preko ponovnog pokretanja.",
+  "usage.routines.none": "Nijedna rutina nije se aktivirala u ovom razdoblju.",
+  "usage.routines.some":
+    "{n, plural, one {# rutina aktivirala se ili propustila} few {# rutine aktivirale su se ili propustile} other {# rutina aktiviralo se ili propustilo}} neki datum u ovom razdoblju.",
+  "usage.routines.count":
+    "aktivirano: {fired}, propušteno: {missed}; pokrenuto: {launched}, od toga zadržano za vas: {held}, propalo: {failed}; odbijeno: {refused}, nije se uspjelo pokrenuti: {notStarted}",
+  "usage.routines.unfinished":
+    "{n, plural, one {# aktivacija nema} few {# aktivacije nemaju} other {# aktivacija nema}} zabilježen kraj i {n, plural, one {ne broji se} few {ne broje se} other {ne broje se}} kao aktivirana.",
+  "usage.routines.unread":
+    "{n, plural, one {# pokrenuti Thread nije se mogao} few {# pokrenuta Threada nisu se mogla} other {# pokrenutih Threadova nije se moglo}} pročitati, pa nije poznato {n, plural, one {je li zadržan ili propao} few {jesu li zadržani ili propali} other {jesu li zadržani ili propali}}.",
+  "usage.notDrawn": "Još nije nacrtano",
+  "usage.notDrawn.days": "Trošak i tokeni po danu",
+  "usage.notDrawn.days.why":
+    "Ne kaže svako spremljeno izvješće o potrošnji jesu li njegovi brojevi tekući zbroj ili jednoga kruga, a tekući zbroj ne kaže koliki je bio kad je dan počeo, pa se ta izvješća ne mogu pouzdano zbrojiti po danima.",
+  "usage.notDrawn.waits": "Koliko su čekali zahtjevi agenata za dopuštenje",
+  "usage.notDrawn.waits.why":
+    "Čekanje na odobrenje ne bilježi se: nijedan odgovor nije vezan uz trenutak kad je zahtjev postavljen.",
+  "usage.notDrawn.where":
+    "Zašto se svako ne računa i što bi to promijenilo nalazi se u specs/011-overview-insights/review-gate.md.",
+  "app.terminal": "Terminal",
+  "app.board": "Board",
+  "app.agents": "Agenti",
+  "app.review": "Review",
+  "app.history": "Povijest",
+  "app.graph": "Graph",
+  "app.usage": "Potrošnja",
+  "app.diagnostics": "Dijagnostika",
+  "app.settings": "Postavke",
+  "app.thisShellEnds": "Ovaj shell završava:",
+  "app.theseShellsEnd": "Ovi shellovi završavaju:",
+  "app.cancel": "Odustani",
+  "app.closePane": "Zatvori okno",
+  "app.replaceTab": "Zamijeni karticu",
+  "app.repository": "Repozitorij",
+  "app.connections": "Veze",
+  "app.close": "Zatvori",
+  "app.finishedInAPaneYou": "{command} je završio ({status}) u oknu koje ne gledate",
+  "app.andMore": ", i još {others}",
+  "app.changeSetsToReview":
+    "za pregled: {n, plural, one {# skup izmjena} few {# skupa izmjena} other {# skupova izmjena}}",
+  "app.commandsStillRunningOldest": "naredbi još radi: {n}, najstarija: {masked}",
+  "app.stillRunning": "Još radi: {masked}",
+  "app.aPaneInThisTab": "Jedno okno u ovoj kartici je izašlo",
+  "app.expandGroup": "Rasklopi grupu",
+  "app.collapseGroup": "Sklopi grupu",
+  "app.tabs": "· kartica: {members}",
+  "app.groupName": "Naziv grupe",
+  "app.tabName": "Naziv kartice",
+  "app.colour": "Boja: {colour}",
+  "app.renamed": "{shown} · preimenovana",
+  "app.named": "imenovana",
+  "app.close2": "Zatvori {shown}",
+  "app.closeTab": "Zatvori karticu",
+  "app.ownsTheGridNotRecording": "posjeduje rešetku: ne bilježi",
+  "app.notFormingRuns": "ne tvori izvršavanja",
+  "app.recordingRunsNotDrawingThem": "bilježi izvršavanja, ne crta ih",
+  "app.recordingEveryLine": "bilježi svaki redak",
+  "app.moreForAllOfThem": "još {dropped} · {referenceChord} za sve",
+  "app.moreInSettingsUnderKeyboard": "još {dropped} u Postavkama, pod Tipkovnica",
+  "app.hide": "Sakrij",
+  "app.cacheRead": "čitanje iz predmemorije",
+  "app.cacheWrite": "zapis u predmemoriju",
+  "app.theProgramNamedSelectionNot":
+    "Program je imenovao odabir „{selection}“, a ne međuspremnik; macOS ima samo jedan međuspremnik, pa dopuštanje ovoga zapisuje ondje.",
+  "app.aProgramOnAskedTo": "Program na {where} zatražio je zapisati {bytes} bajtova u međuspremnik.",
+  "app.alwaysAllowFrom": "Uvijek dopusti s {where}",
+  "app.deny": "Odbij",
+  "app.allow": "Dopusti",
+  "app.aShell": "shell",
+  "app.thisPane": "ovo okno",
+  "app.newTab": "Nova kartica",
+  "app.newPane": "Novo okno",
+  "app.newWindow": "Novi prozor",
+  "app.noTabToGoTo": "Nema kartice {arg}; kartica na traci: {n}.",
+  "app.theTurnWasNotInterrupted": "Krug nije prekinut, pa i dalje radi: {reason}",
+  "app.openAProject": "Otvori projekt",
+  "app.noProject": "nema projekta",
+  "approvalSheet.thisLineHoldsCharactersThat":
+    "Ovaj redak sadrži znakove koji ništa ne crtaju, pa nije točno ono što izgleda: {unseenIn}.",
+  "approvalSheet.whoAsked": "Tko je pitao",
+  "approvalSheet.itReaches": "Seže do",
+  "approvalSheet.stoppable": "Može se zaustaviti",
+  "approvalSheet.afterwards": "Nakon toga",
+  "approvalSheet.tervinCannotUndoItYour":
+    "Tervin to ne može poništiti. Vaš odgovor ide u zapisnik revizije, u Postavkama pod Pravila.",
+  "approvalSheet.workingDirectory": "Radna mapa",
+  "approvalSheet.host": "Host",
+  "approvalSheet.whateverYouChooseGoesTo":
+    "Što god odaberete, ide u zapisnik revizije kao vaša odluka, a Postavke navode one koje nije mogao zapisati. Dopuštanje ovoga dopušta točno ovu radnju i nijednu drugu: da za",
+  "approvalSheet.isNeverAYesTo": "nikad nije da za",
+  "approvalSheet.tervinDidNotWorkThis": "Tervin ovo nije izračunao: ovaj zahtjev nije naredbeni redak.",
+  "approvalSheet.tervinCouldNotTellThe":
+    "Tervin to nije mogao utvrditi. Redak se sastoji od supstitucija, pa se kamo pokazuje odlučuje pri izvršavanju.",
+  "approvalSheet.nothingThisBuildCouldName": "Ništa što bi ova verzija mogla imenovati u retku.",
+  "approvalSheet.pathsOutsideTheCopyOf": "Putanje izvan kopije repozitorija koju je ovaj Thread dobio.",
+  "approvalSheet.pathsInsideTheCopyOf": "Putanje unutar kopije repozitorija koju je ovaj Thread dobio.",
+  "blocksPanel.running": "Radi",
+  "blocksPanel.commands": "naredbi: {n}",
+  "blocksPanel.noBlocksMatchThisFilter":
+    "Nijedan Block ne odgovara ovom filtru. Očistite polje za pretraživanje gore ili isključite oznake pokraj njega; bilo koja od njih može držati ovaj popis praznim.",
+  "blocksPanel.noBlocksYet": "Još nema Blockova.",
+  "blocksPanel.newTabInTheCommand": "Nova kartica u paleti naredbi",
+  "blocksPanel.opensAShellAndEach":
+    "otvara shell, a svaka naredba koju u njemu izvršite postaje Block. Za to je potrebna integracija sa shellom: Postavke → Integracija sa shellom pokazuje jedan redak koji dodaje.",
+  "blocksPanel.failing": "neuspjelih: {failed}",
+  "blocksPanel.passed": "prošlo: {passed}",
+  "blocksPanel.runByAnAgentNot": "Izvršio agent, nije upisano u oknu",
+  "blocksPanel.agent": "agent",
+  "blocksPanel.portsMentionedInOutput": "Portovi spomenuti u izlazu",
+  "blocksPanel.exit": "izlaz {exitCode}",
+  "blocksPanel.removeBookmark": "Ukloni oznaku",
+  "blocksPanel.bookmark": "Označi",
+  "blocksPanel.bookmarked": "S oznakom",
+  "blocksPanel.copyCommand": "Kopiraj naredbu",
+  "blocksPanel.copyOutput": "Kopiraj izlaz",
+  "blocksPanel.typeThisCommandAtThe": "Upiši ovu naredbu u prompt okna u fokusu, bez Returna",
+  "blocksPanel.noPaneIsFocusedSo": "Nijedno okno nije u fokusu, pa nema kamo staviti naredbu.",
+  "blocksPanel.theFocusedPaneHasNo":
+    "Okno u fokusu nema shell do kojeg ovaj prozor može doći, pa ništa nije upisano.",
+  "blocksPanel.reRun": "Izvrši ponovno",
+  "blocksPanel.note": "Bilješka",
+  "blocksPanel.addANoteSearchableIn": "Dodajte bilješku. Može se pretraživati u Povijesti.",
+  "blocksPanel.line": "redak {first}",
+  "blocksPanel.linesTo": "retci od {first} do {last}",
+  "blocksPanel.line2": "Redak {n}",
+  "blocksPanel.clickALineNumberTo":
+    "Kliknite broj retka da ga anotirate. Shift-klik na drugi pokriva raspon.",
+  "blocksPanel.annotate": "Anotiraj {describeRange}",
+  "blocksPanel.annotation": "Anotacija",
+  "blocksPanel.whatThisShows": "Što ovo prikazuje",
+  "blocksPanel.save": "Spremi",
+  "blocksPanel.cancel": "Odustani",
+  "blocksPanel.keptAgainstTheseLinesOf":
+    "Čuva se uz ove retke spremljenog izlaza ovog Blocka, pa je ovdje i nakon ponovnog pokretanja i može se pretražiti u Povijesti po onome što kaže.",
+  "blocksPanel.theFullOutputCouldNot":
+    "Cijeli izlaz nije se mogao pročitati: {unreadable}. Brojevi redaka broje se po njemu, pa je gore spremljeni pregled i ovdje nema ničega za anotirati.",
+  "blocksPanel.thisOutputIsLinesThe":
+    "Ovaj izlaz ima redaka: {n}. Margina s brojevima crta se do {aNNOTATABLELINES}, pa se ovdje ne nudi anotiranje njegova područja.",
+  "blocksPanel.annotationsPointingPastTheEnd": "Anotacije koje pokazuju iza kraja ovog izlaza",
+  "blocksPanel.annotationsOnThisBlock": "Anotacije na ovom Blocku",
+  "blocksPanel.trigger": "Okidač",
+  "blocksPanel.removeTheAnnotationOn": "Ukloni anotaciju na {where}",
+  "blocksPanel.remove": "Ukloni",
+  "blocksPanel.theProgramReportsDoneBy": "Program prijavljuje {percent}% dovršeno, po vlastitom brojenju",
+  "blocksPanel.theProgramReportsItsOperation": "Program prijavljuje da mu operacija nije uspjela",
+  "blocksPanel.theProgramReportsItsOperation2":
+    "Program prijavljuje da mu operacija nije uspjela na {percent}%",
+  "blocksPanel.theProgramReportsItIs": "Program prijavljuje da je pauziran",
+  "blocksPanel.theProgramReportsItIs2": "Program prijavljuje da je pauziran na {percent}%",
+  "blocksPanel.theProgramReportsActivityAnd":
+    "Program prijavljuje aktivnost, a nije naveo iznos, pa se postotak ne može prikazati",
+  "codeBlock.thisFenceIsNotClosed":
+    "Ova ograda nije zatvorena u datoteci, pa se sve iza nje prikazuje kao kod.",
+  "commandHistory.moreLines": "{n, plural, one {još # redak} few {… još # retka} other {… još # redaka}}",
+  "commandHistory.thereIsNoPaneTo": "Nema okna kojemu bi se poslala naredba.",
+  "commandHistory.theFocusedPaneHasNo":
+    "Okno u fokusu nema shell do kojeg ovaj prozor može doći, pa ništa nije upisano.",
+  "commandHistory.commandHistory": "Povijest naredbi",
+  "commandHistory.searchEveryCommandYouHave": "Pretražite svaku naredbu koju ste izvršili",
+  "commandHistory.searchCommandHistory": "Pretraži povijest naredbi",
+  "commandHistory.noCommandYouRanIn":
+    "Nijedna naredba koju ste izvršili u {project} ne odgovara „{query}“. Isključite „samo {project2}“ u nastavku da pretražite svaki projekt.",
+  "commandHistory.noCommandYouHaveRun": "Nijedna naredba koju ste izvršili ne odgovara „{query}“.",
+  "commandHistory.commandsAppearHereAsYou":
+    "Naredbe se ovdje pojavljuju kako ih izvršavate, kroz svako okno i projekt.",
+  "commandHistory.closeBelow": "Zatvori u nastavku",
+  "commandHistory.returnsToThePane": "vraća na okno.",
+  "commandHistory.commandHistoryResults": "Rezultati povijesti naredbi",
+  "commandHistory.thisFailedTheLastTime": "Zadnji put kad ste je izvršili nije uspjela",
+  "commandHistory.failedLastTime": "zadnji put nije uspjela",
 };
 
 export const READ: LanguageFile["READ"] = {};
