@@ -71,7 +71,10 @@ impl Host {
             root,
             yes: Default::default(),
         };
-        let key = host_key(ALIAS, &host.ssh()).ok_or("no host key")?;
+        let key = host_key(ALIAS, &host.ssh())
+            .ok()
+            .flatten()
+            .ok_or("no host key")?;
         host.keep(&key);
         Ok(host)
     }
@@ -884,7 +887,7 @@ fn status_says_the_branch_the_operation_and_where_the_folder_is() {
     // The shell was opened below the top of the repository.
     let row = serde_json::json!({
         "alias": ALIAS, "folder": dir.join("web"), "session": host.session,
-        "hostKey": host_key(ALIAS, &host.ssh()), "openedAt": tervin_core::now(), "lastHeardAt": null,
+        "hostKey": host_key(ALIAS, &host.ssh()).unwrap(), "openedAt": tervin_core::now(), "lastHeardAt": null,
     });
     host.store
         .kv_set(&format!("{KEPT_KEY}{}", host.session), &row.to_string())

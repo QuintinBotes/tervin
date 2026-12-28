@@ -206,7 +206,7 @@ pub(super) struct Way {
 
 /// Reads this machine's ssh config and known-hosts files and connects to nothing.
 pub(super) fn way(alias: &str, ssh: &Ssh) -> Result<Way> {
-    let keys = host_key(alias, ssh).ok_or_else(|| {
+    let keys = host_key(alias, ssh)?.ok_or_else(|| {
         CommandError::new(
             "host_key_unread",
             format!(
@@ -215,7 +215,7 @@ pub(super) fn way(alias: &str, ssh: &Ssh) -> Result<Way> {
             ),
         )
     })?;
-    let resolved = resolve(alias, ssh).unwrap_or_default();
+    let resolved = resolve(alias, ssh)?;
     let value = |key: &str| setting(&resolved, key).filter(|value| value != "none");
     let mut reached = format!(
         "{}@{} port {}",

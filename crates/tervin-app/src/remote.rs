@@ -883,7 +883,7 @@ fn still_that_host(alias: &str, recorded: Option<&str>, then: &str, ssh: &Ssh) -
             ),
         ));
     };
-    let now = host_key(alias, ssh);
+    let now = host_key(alias, ssh)?;
     let held: Vec<&str> = now.as_deref().unwrap_or_default().split(' ').collect();
     if !recorded.split(' ').any(|key| held.contains(&key)) {
         return Err(CommandError::new(
@@ -1188,6 +1188,10 @@ const HOST_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// The same for a `git fetch`, which moves what the agent committed: half an hour is about 3 GB at
 /// 2 MB/s. A fetch that is stopped starts from nothing the next time, so this errs long.
 const FETCH_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// How long a read on this Mac of how a host is reached may take. It opens no connection, so what is
+/// slow in it is a `Match exec` of the person's, which may ask a network whether it is there.
+const CONFIG_LIMIT: Duration = Duration::from_secs(30);
 
 /// What a wait that ran out says: what Tervin did, and nothing about what the host did.
 fn stopped_waiting(alias: &str, limit: Duration) -> String {
@@ -1808,19 +1812,40 @@ pub fn preview(
     })
 }
 
+/// What a program on this Mac printed about how `alias` is reached: a read of the person's ssh
+/// config or of a known-hosts file. Empty where it could not start. One that has not ended by
+/// [`CONFIG_LIMIT`] is a refusal, because what it would have said is not known.
+fn read_here(alias: &str, command: &mut Command, ssh: &Ssh) -> Result<String> {
+    let limit = ssh.wait.map_or(CONFIG_LIMIT, |wait| wait.min(CONFIG_LIMIT));
+    let program = Path::new(command.get_program()).file_name();
+    let program = program.unwrap_or_default().to_string_lossy().into_owned();
+    match binaries::run_bounded_whole(command.stdin(Stdio::null()), limit) {
+        Ok((_, stdout, _)) => Ok(String::from_utf8_lossy(&stdout).into_owned()),
+        Err(RunFailure::NotStarted(_)) => Ok(String::new()),
+        Err(RunFailure::TimedOut | RunFailure::Overflow { .. }) => Err(CommandError::new(
+            "host_config_slow",
+            format!(
+                "Tervin asked {program} on this Mac how {alias} is reached and had no answer \
+                 after {} seconds, so it did not connect. A Match exec line in your ssh config \
+                 that does not end can cause this.",
+                limit.as_secs()
+            ),
+        )),
+    }
+}
+
 /// What `ssh -G` says it would use for `alias`: a read of the person's config that opens no
-/// connection. `None` where it does not answer. Asked with the options and a command, as a real
-/// connection has them, because a `Match sessiontype exec` can name another machine for those.
-fn resolve(alias: &str, ssh: &Ssh) -> Option<String> {
-    let real = ssh.command(alias, &["sh", "-s"]).ok()?;
-    let resolved = Command::new(real.get_program())
+/// connection. Asked with the options and a command, as a real connection has them, because a
+/// `Match sessiontype exec` can name another machine for those.
+fn resolve(alias: &str, ssh: &Ssh) -> Result<String> {
+    let real = ssh.command(alias, &["sh", "-s"])?;
+    let mut command = Command::new(real.get_program());
+    command
         .env_clear()
         .envs(ssh_env(std::env::vars_os()))
         .arg("-G")
-        .args(real.get_args())
-        .output()
-        .ok()?;
-    Some(String::from_utf8_lossy(&resolved.stdout).into_owned())
+        .args(real.get_args());
+    read_here(alias, &mut command, ssh)
 }
 
 /// The first value `ssh -G` printed for `key`.
@@ -1833,15 +1858,17 @@ fn setting(resolved: &str, key: &str) -> Option<String> {
 }
 
 /// The host key `ssh` would check for `alias`, as this machine's known-hosts files hold it:
-/// `ssh -G` and `ssh-keygen -F`, both local reads. `None` where neither answers.
-pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
+/// `ssh -G` and `ssh-keygen -F`, both local reads. `None` where they name none.
+pub fn host_key(alias: &str, ssh: &Ssh) -> Result<Option<String>> {
     let resolved = resolve(alias, ssh)?;
     let value = |key: &str| setting(&resolved, key);
     // `HostKeyAlias` is the name ssh looks the key up under, where the config sets one.
     let name = match value("hostkeyalias").filter(|a| a != "none") {
         Some(alias) => alias,
         None => {
-            let name = value("hostname")?;
+            let Some(name) = value("hostname") else {
+                return Ok(None);
+            };
             match value("port").as_deref() {
                 Some("22") | None => name,
                 Some(port) => format!("[{name}]:{port}"),
@@ -1849,9 +1876,10 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
         }
     };
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let keygen = tervin_core::binaries::locate("ssh")
-        .path()?
-        .with_file_name("ssh-keygen");
+    let ssh_at = tervin_core::binaries::locate("ssh");
+    let Some(keygen) = ssh_at.path().map(|at| at.with_file_name("ssh-keygen")) else {
+        return Ok(None);
+    };
     let mut keys = Vec::new();
     let files = [value("userknownhostsfile"), value("globalknownhostsfile")];
     for file in files.iter().flatten().flat_map(|f| f.split_whitespace()) {
@@ -1859,15 +1887,10 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
             (Some(rest), Some(home)) => home.join(rest),
             _ => PathBuf::from(file),
         };
-        let Ok(out) = Command::new(&keygen)
-            .args(["-l", "-F", &name, "-f"])
-            .arg(&file)
-            .output()
-        else {
-            continue;
-        };
+        let mut command = Command::new(&keygen);
+        command.args(["-l", "-F", &name, "-f"]).arg(&file);
         keys.extend(
-            String::from_utf8_lossy(&out.stdout)
+            read_here(alias, &mut command, ssh)?
                 .lines()
                 .filter(|line| !line.starts_with('#'))
                 .filter_map(|line| line.split_whitespace().nth(2).map(str::to_string)),
@@ -1875,7 +1898,7 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
     }
     keys.sort();
     keys.dedup();
-    (!keys.is_empty()).then(|| keys.join(" "))
+    Ok((!keys.is_empty()).then(|| keys.join(" ")))
 }
 
 /// The status line the launch script printed last, if it printed one.
@@ -1911,7 +1934,7 @@ pub fn launch(
     crate::work::routing_still_consented(ledger, prepared)?;
     // Every later connection compares with this key, so a launch that cannot read one is
     // refused before anything is sent.
-    let key = host_key(alias, ssh).ok_or_else(|| {
+    let key = host_key(alias, ssh)?.ok_or_else(|| {
         CommandError::new(
             "host_key_unread",
             format!(

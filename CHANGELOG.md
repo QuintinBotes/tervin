@@ -1228,6 +1228,17 @@ marked superseded. Each entry below says what a person who used one of them does
   instead of measuring a viewport that no longer exists, so the width at which the
   context inspector force-closes moved from 1048 to 1047.
 
+### Small faults put right
+
+- A file copied from a host arrives under a name of its own first, so one you save under the new name meanwhile is not
+  replaced (#1012).
+- Stage all refuses, and names the file, when one of them has become a conflict since the list was drawn (#1041).
+- Unstage all works before a repository's first commit.
+- Showing a diff no longer rewrites the repository's index.
+- An ssh config that does not answer within 30 seconds, such as a `Match exec` that hangs, refuses the step on that host.
+- In the find bar, a regular expression that runs for two seconds is stopped, and the bar says so. The window stays free.
+- A handoff packet no longer lists a refused call under Commands run.
+
 ## 2.2.0
 
 Shipped on 2026-09-01. A file dragged into the window used to replace the workspace with

@@ -58,7 +58,7 @@ impl There {
             "tervin-{}",
             &uuid::Uuid::new_v4().simple().to_string()[..12]
         );
-        let held = remote::host_key(ALIAS, &self.ssh()).unwrap();
+        let held = remote::host_key(ALIAS, &self.ssh()).unwrap().unwrap();
         let row = serde_json::json!({
             "alias": ALIAS, "folder": folder, "session": session, "hostKey": key.unwrap_or(&held),
             "openedAt": tervin_core::now(), "lastHeardAt": null,
@@ -382,7 +382,7 @@ fn a_launch_is_refused_where_the_alias_is_no_longer_the_machine_the_shell_was_op
     still().unwrap();
     let key = format!("{KEPT_KEY}{}", there.session);
     let row = there.store.kv_get(&key).unwrap().unwrap();
-    let held = remote::host_key(ALIAS, &ssh).unwrap();
+    let held = remote::host_key(ALIAS, &ssh).unwrap().unwrap();
     let moved = row.replace(&held, "SHA256:another");
     assert_ne!(row, moved);
     there.store.kv_set(&key, &moved).unwrap();

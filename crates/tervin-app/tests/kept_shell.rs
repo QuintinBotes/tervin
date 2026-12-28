@@ -485,6 +485,42 @@ fn a_host_whose_key_is_unknown_or_changed_is_not_connected_to() {
 }
 
 #[test]
+fn an_ssh_config_that_does_not_answer_holds_nothing_and_agrees_to_nothing() {
+    let host = host_or_return!(Tmux::Real);
+    let window = Window::new();
+    let shown = host.sheet();
+    window.open(&host, &shown).unwrap();
+    let reached = host.reached().len();
+    let config = host.sshd.client_config();
+    let good = std::fs::read_to_string(&config).unwrap();
+    // What `ssh-keygen` opens and never reaches the end of.
+    let pipe = config.with_file_name("a-pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let ssh = Ssh {
+        wait: Some(Duration::from_secs(1)),
+        ..host.ssh()
+    };
+    for (line, asked) in [
+        ("Match exec \"sleep 20\"\n".to_string(), "asked ssh on"),
+        (
+            format!("GlobalKnownHostsFile \"{}\"\n", pipe.display()),
+            "asked ssh-keygen on",
+        ),
+    ] {
+        std::fs::write(&config, format!("{line}{good}")).unwrap();
+        let began = Instant::now();
+        let slow = shell::sheet(ALIAS, &host.folder(), &ssh).unwrap_err();
+        assert_eq!(slow.code, "host_config_slow", "{}", slow.message);
+        assert!(slow.message.contains(asked), "{}", slow.message);
+        let slow = shell::end(&window.store, &shown.session, &ssh).unwrap_err();
+        assert_eq!(slow.code, "host_config_slow", "{}", slow.message);
+        assert!(began.elapsed() < Duration::from_secs(15));
+    }
+    assert_eq!(host.reached().len(), reached);
+}
+
+#[test]
 fn a_session_that_is_gone_is_said_to_be_gone_and_no_exit_is_claimed() {
     let host = host_or_return!(Tmux::Real);
     let window = Window::new();
