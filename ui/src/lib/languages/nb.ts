@@ -452,6 +452,57 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "SCF-oppgavens id",
   "scf.start.press": "Send og start i SCF",
   "scf.start.close": "Lukk",
+  "move.row": "Flytt til en annen maskin…",
+  "move.off.agent":
+    "Bare en Claude Code-agent kan flyttes, fordi Tervin ikke kjenner samtalen til noen annen agent",
+  "move.off.working": "Agenten arbeider. Flytt den når den er i ro",
+  "move.off.waiting": "Agenten venter på svaret ditt. Svar den før du flytter den",
+  "move.title": "Flytt agenten til {key} til en annen maskin",
+  "move.what":
+    "Den stoppes her og fortsetter der, med samtalen og arbeidet som ikke er committet. Enten går alt, eller ingenting.",
+  "move.noHosts": "ssh-innstillingene dine nevner ingen maskin.",
+  "move.machine": "Maskin",
+  "move.machine.pick": "Velg en maskin",
+  "move.machines": "Verter i ssh config",
+  "move.repo": "Prosjektmappen på {host}",
+  "move.asks": "Kontroller spør {host} om hva den har. Den får vite denne mappen og ingenting annet.",
+  "move.asking": "Spør {host} om hva den har…",
+  "move.check": "Kontroller",
+  "move.notStopped":
+    "Der kan ikke Tervin stoppe kommandoene dens eller spørre deg om dem. Agentens egne spørsmål venter i panelet dens.",
+  "move.host": "Maskinen og nøkkelen dens",
+  "move.goes": "Hva som flyttes, og hvor",
+  "move.goes.commits": "{n, plural, one {# commit} other {# commits}} som {host} ikke har.",
+  "move.changed": "{n, plural, one {Én endret fil, sendes} other {# endrede filer, sendes}}",
+  "move.new": "{n, plural, one {Én ny fil, sendes} other {# nye filer, sendes}}",
+  "move.removed":
+    "{n, plural, one {Én fjernet fil, fjernes der også} other {# fjernede filer, fjernes der også}}",
+  "move.talk": "Samtalen",
+  "move.talk.size": "{size} totalt, med {n, plural, one {# fil} other {# filer}} ved siden av.",
+  "move.talk.secret":
+    "Den inneholder alt agenten har lest eller skrevet ut her, også eventuelle hemmeligheter.",
+  "move.ignored": "{n, plural, one {Én ignorert fil, sendes ikke} other {# ignorerte filer, sendes ikke}}",
+  "move.stays": "Hva annet som blir her",
+  "move.checks": "Funnet på {host}",
+  "move.misses": "Hva den ikke vil ha der",
+  "move.command": "Kommandoen der",
+  "move.message": "Den første meldingen den får der",
+  "move.left":
+    "Ligger igjen på {host} etter en flytting som ikke ble fullført. Flytt sletter det først, der ingenting i det er endret siden",
+  "move.byHand":
+    "Kopien her blir liggende, merkes Moved, og Tervin starter den ikke igjen. Å kjøre claude --resume for hånd hindres ikke: da ville den kjøre begge steder.",
+  "move.press": "Flytt til {host}",
+  "move.cancel": "Avbryt",
+  "move.close": "Lukk",
+  "move.step.looking": "Ser på begge sider en gang til…",
+  "move.step.stopping": "Stopper her…",
+  "move.step.packing": "Pakker…",
+  "move.step.sending": "Sender…",
+  "move.step.checking": "Kontrollerer der…",
+  "move.step.starting": "Starter der…",
+  "move.giveUp": "Fortsett her likevel",
+  "move.giveUp.why":
+    "Koble til på nytt spør maskinen og avklarer det. Å fortsette her spør ingen. Hvis den kjører der, vil den da kjøre to ganger.",
   "scf.card": "SCF-kjøring {id} på {server}, bedt om {at}. SCFs, ikke denne Taskens tilstand.",
   "scf.card.unseen": "SCF fikk en start {at}, og svaret ble ikke sett.",
   "scf.steer": "Denne kjøringen er SCFs. Styr den i SCF.",
@@ -691,6 +742,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Skjønner",
   "menu.keyboard.title": "Åpner tastaturoversikten: hver binding, slik den er bundet nå.",
   "menu.log": "Feilsøkingslogg",
+  "menu.log.title":
+    "Åpner Diagnostikk: linjene dette vinduet har holdt i minnet. Selve hendelsene ligger på disken.",
   "menu.docs": "Dokumentasjon",
   "menu.releases": "Utgivelsesnotater",
   "menu.issues": "Meld et problem",
@@ -1963,6 +2016,44 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "kuttet: siden er lengre enn det Tervin legger ved",
   "webpage.text": "Teksten på siden",
   "webpage.close": "Lukk",
+  "keptSignIns.palette": "Åpne en nettside og forbli innlogget",
+  "keptSignIns.palette.ask":
+    "Skriv inn https-adressen til et nettsted. Return åpner den i vinduet som beholder innloggingene dine: Tervin lar ingen agent åpne, lese eller styre det.",
+  "keptSignIns.label": "Beholde innloggingene dine?",
+  "keptSignIns.problem": "Vinduet som beholder innlogginger, åpnet seg ikke",
+  "keptSignIns.what":
+    "Hva som beholdes: informasjonskapsler med utløpsdato, og det nettsteder lagrer i siden. Et nettsted som holder på innloggingen sin på en annen måte, spør deg på nytt hver gang.",
+  "keptSignIns.where":
+    "Hvor: én kryptert fil på denne Macen, med nøkkelen i Keychain. Ingenting hentes fra Safari eller en annen nettleser.",
+  "keptSignIns.agents": "Agenter kan ikke bruke dette vinduet, og Tervin forteller dem ikke at det finnes.",
+  "keptSignIns.programs":
+    "En agent er også et program som kjører som deg. Det som holder et slikt program unna nøkkelen, er macOS sitt eget spørsmål, og det er ingen mur: hvis et program ber om «Tervin browser profile» og du ikke nettopp åpnet dette vinduet, svar Deny.",
+  "keptSignIns.not":
+    "Innlogging med Google virker ikke her, og heller ikke passkeys, popup-vinduer og nedlastinger. Etter 30 dager uten bruk sletter Tervin det som er beholdt.",
+  "keptSignIns.make": "Lag profilen",
+  "keptSignIns.cancel": "Avbryt",
+  "keptSignIns.close": "Lukk",
+  "keptSignIns.forget": "Glem alt",
+  "keptSignIns.forget.sure": "Ja, glem alt",
+  "keptSignIns.settings": "Vinduet som beholder innlogginger",
+  "keptSignIns.settings.hint":
+    "Åpne en nettside og forbli innlogget, i kommandopaletten, åpner det. Informasjonskapsler og det nettsteder lagrer, ligger i én kryptert fil, med nøkkelen i Keychain. Agenter kan ikke bruke vinduet.",
+  "keptSignIns.settings.kept": "Beholdt på denne Macen",
+  "keptSignIns.settings.none": "Ingenting er beholdt.",
+  "keptSignIns.settings.broken": "Nøkkelen ligger i Keychain, og filen er borte, så ingenting kan åpnes.",
+  "keptSignIns.settings.last": "Sist brukt {when}. Slettes etter 30 dager uten bruk.",
+  "keptSignIns.settings.sites": "Nettsteder med noe beholdt: {sites}",
+  "keptSignIns.settings.notYet":
+    "Vinduet er åpent. Nettstedene vises i listen når en side i det er lastet inn.",
+  "keptSignIns.settings.noSites": "Vinduet er åpent. Ingen nettsted har noe beholdt ennå.",
+  "keptSignIns.settings.closed":
+    "Hvilke nettsteder som er i det, ligger inne i den krypterte filen, så de vises bare mens vinduet er åpent.",
+  "keptSignIns.settings.sure":
+    "Dette lukker vinduet og logger deg ut av alle nettsteder i det. Det kan ikke angres.",
+  "keptSignIns.settings.yes": "Glem",
+  "keptSignIns.settings.keep": "Behold",
+  "settings.nav.browser": "Nettleser",
+  "settings.section.browser": "Om et internettvindu beholder innloggingene dine, og å glemme dem.",
   "agentsmd.ask": "Be om en første AGENTS.md",
   "agentsmd.exists":
     "Dette prosjektet har allerede en AGENTS.md i roten, så ingenting ble lagt i meldingsfeltet.",
