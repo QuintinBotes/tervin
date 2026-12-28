@@ -30,6 +30,7 @@ interface Hit {
 }
 
 interface PatternFind {
+  pattern: string;
   stop: () => void;
   matches: CardMatch[];
   hits: Hit[];
@@ -38,6 +39,9 @@ interface PatternFind {
 const finds = new Map<string, PatternFind>();
 
 const NONE: CardMatch[] = [];
+
+/** The pattern a pane's find bar is on, or null where it is on plain text or shut. */
+export const patternOn = (paneId: string): string | null => finds.get(paneId)?.pattern ?? null;
 
 /** The cards' lines a pane's last pattern matched, oldest first. */
 export const patternMatches = (paneId: string): CardMatch[] => finds.get(paneId)?.matches ?? NONE;
@@ -137,6 +141,7 @@ export async function findByPattern(
   const mark = type === "normal" ? term.registerMarker(0) : undefined;
   const runners = [patternRunner(lines.map((l) => l.text)), patternRunner(grid.map((l) => l.text))] as const;
   const mine: PatternFind = {
+    pattern: String(pattern),
     stop: () => runners.forEach((r) => r.dispose()),
     matches: last?.matches ?? NONE,
     hits: last?.hits ?? [],

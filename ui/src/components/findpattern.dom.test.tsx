@@ -16,7 +16,7 @@ import { PATTERN_MS } from "../terminal/filterlines";
 import { NodeBackedWorker, endThreads } from "../terminal/fixtures/nodeworker";
 import { session } from "../terminal/fixtures/osc133";
 import { historyCards } from "../terminal/history";
-import { paneObservability, paneTerminal } from "./TerminalPane";
+import { findPattern, paneObservability, paneTerminal } from "./TerminalPane";
 
 const globals = globalThis as unknown as Record<string, unknown>;
 let feed: (bytes: Uint8Array) => void = () => {};
@@ -112,4 +112,17 @@ it("finished_commands_and_the_grid_are_one_find_and_later_output_is_found_at_the
     await waitFor(() => expect(status()).toBe("in 1 command and on screen"));
   }
   expect([...seen].sort()).toEqual(["e4", "one e1", "three e3"]);
+}, 30_000);
+
+it("an_older_find_whose_output_was_read_late_does_not_end_the_one_that_took_its_place", async () => {
+  const { pane } = await finding("red\r\nBLUE\r\n");
+  const regex = { regex: true };
+  const older = findPattern(pane, "r.d", regex, true);
+  const newer = findPattern(pane, "b.ue", regex, true);
+  // What `findInStored` does once the store has answered it, for the query before and for the
+  // same words with other settings.
+  expect(await findPattern(pane, "r.d", regex, false)).toBeNull();
+  expect(await findPattern(pane, "b.ue", { regex: true, caseSensitive: true }, false)).toBeNull();
+  expect(await older).toBeNull();
+  expect(await newer).toMatchObject({ found: true, onScreen: true });
 }, 30_000);

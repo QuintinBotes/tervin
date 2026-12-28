@@ -224,7 +224,7 @@ import {
   type CardMatch,
   type FindStop,
 } from "../terminal/historyfind";
-import { endPattern, findByPattern, patternMatches, stepOnGrid } from "../terminal/patternfind";
+import { endPattern, findByPattern, patternMatches, patternOn, stepOnGrid } from "../terminal/patternfind";
 import { runningAgentCommands } from "../terminal/nesting";
 import { attachScreen, screenIsShared, takeScreenBack } from "../terminal/sharedscreen";
 import { PaneDrawing } from "../terminal/drawing";
@@ -1567,7 +1567,7 @@ export async function findInStored(paneId: string, query: string, options: Searc
   if (!(await loadTexts(paneId))) return null;
   if (options.regex) return findPattern(paneId, query, options, false);
   const held = findStops.get(paneId);
-  if (held?.query !== query) return null;
+  if (held?.query !== query || patternOn(paneId) !== null) return null;
   const matches = cardMatches(historyCards(paneId), query, options);
   if (!held.stop) standAt(paneId, query, firstStop(matches, held.grid), held.grid);
   return findResult(paneId, matches, held.grid);
@@ -1584,6 +1584,8 @@ export async function findPattern(paneId: string, query: string, options: Search
   const term = paneTerminal(paneId);
   const pattern = patternOf(query, options);
   if (!term || !pattern) return null;
+  // A find that waited for the store, and whose place another took meanwhile.
+  if (!restart && patternOn(paneId) !== String(pattern)) return null;
   if (restart) {
     clearDrawn(paneId);
     standAt(paneId, query, null, false);
