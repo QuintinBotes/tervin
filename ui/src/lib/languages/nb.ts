@@ -4135,6 +4135,267 @@ export const LINES: LanguageFile["LINES"] = {
   "commandField.refused.tooLong":
     "zsh kan krasje på en så lang kommando. Forkort den eller legg den i et skript. Ingenting kjørte.",
   "commandField.refused.notNow": "Shellet ditt står ikke lenger ved et tomt prompt. Ingenting kjørte.",
+  "commandField.refused.notEmptied":
+    "Shellet ditt svarte ikke at linjen er tom. Et søk eller en annen modus for linjen kan være åpen. Ingenting kjørte.",
+  "commandField.refused.changed":
+    "Shellet ditt tok ikke imot nøyaktig denne linjen: noe av ditt endret den, eller den kom ikke frem i sin helhet. Se ovenfor før du sender den på nytt.",
+  "commandField.refused.shellLines":
+    "Linjen i shellet tar én linje uten tabulatorer, fordi et linjeskift der er en Return. Ingenting ble flyttet.",
+  "commandField.refused.shell":
+    "Shellet ditt står ikke ved et prompt som kan ta dette. Ingenting ble flyttet.",
+  "commandField.never.tmux":
+    "Ikke noe tekstfelt i dette panelet: Tervin kan ikke si hvilken maskin et tmux-panel er på.",
+  "commandField.never.elsewhere": "Ikke noe tekstfelt i dette panelet: det er for et shell på denne Mac-en.",
+  "commandField.never.otherShell":
+    "Ikke noe tekstfelt i dette panelet: det trenger zsh eller bash på denne Mac-en, med Tervins shell-integrasjon.",
+  "commandField.never.keyTaken":
+    "Ikke noe tekstfelt i dette panelet: en annen tastebinding står i stedet for den Tervin overleverer en linje med, eller linjeredigering er av.",
+  "settings.fileAutosave.hint":
+    "I filpanelet, ett sekund etter at du slutter å skrive og bare mens filen er på skjermen. En fil som er endret på disk, eller ikke kan skrives, lagres aldri av seg selv.",
+  "settings.formatOnSave.hint":
+    "I filpanelet, av språktjeneren du slo på for prosjektet, før hver lagring. Den har seks sekunder. Uten svar lagres filen som den er, og panelet sier det.",
+  "settings.scrollOnInput.hint":
+    "Et tastetrykk flytter visningen tilbake til den levende enden; utdata drar aldri visningen med seg.",
+  "settings.translucency.refused":
+    "Nektet, ikke manglende: det krever en kompileringsbryter denne utgaven ikke har.",
+  "settings.translucency.why":
+    "Begge trenger et gjennomsiktig vindu, noe som på macOS er et privat API Tauri kompilerer inn for hele bygget bak macOSPrivateApi. Erstatningen, å tone ned terminalen inne i et ugjennomsiktig vindu, ville vist bakgrunnen til Tervin, ikke skrivebordet.",
+  "settings.terminalFont.hint":
+    "Glyfene til powerlevel10k og starship trenger en Nerd Font; uten en viser promptene bokser.",
+  "settings.disclosure.hint":
+    "Ingen nivå fjerner en sikkerhetsbekreftelse eller endrer hva en agent får lov til.",
+  "settings.chrome.hint":
+    "Samme oppsett og skrift på et annet tokensett. Brønnen forblir mørk under begge, så fargene til et program flytter seg ikke.",
+  "settings.chrome.systemDeciding": "systemet velger",
+  "triggers.project.hint":
+    "Committet til repoet i .tervin/triggers.toml og lest derfra. Tervin skriver ikke .tervin/, så de listes her og endres der. De treffer prosjektets utdata allerede, fordi treffing ikke kjører noe; det som venter på svaret om den mappen, er kommandoen en trigger kjører og Thread-en den starter.",
+  "triggers.editing.hint": "Ingenting her gjelder før settet er lagret.",
+  "triggers.own.hint":
+    "Et regulært uttrykk over utdataene til hvert åpne panel, matchet én linje om gangen. Treffingen kjører ingenting og sender ingenting: hva et treff gjør, velges per trigger nedenfor.",
+  "connections.layouts.hint":
+    "Navngitte paneloppstillinger du kan åpne igjen. En lagret kommando tilbys, og Return er din, med mindre oppstillingen spør deg om noe: da ser du hver kommando, og Åpne kjører dem.",
+  "connections.wsl.hint": "Distribusjoner i Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Eksisterende økter. Å koble til gjenbruker økten i stedet for å starte en ny.",
+  "connections.shells.hint":
+    "De installerte shellene dine. Tervin kjører dem som innloggingsshell, så prompten, aliasene og pluginene dine er urørt.",
+  "connections.saved.hint":
+    "Dine egne navn på tilkoblingene du bruker. Navnet er Tervins: det endrer ikke ~/.ssh/config, og ingenting hemmelig lagres.",
+  "palette.text.hint": "Det brønnen leses gjennom når et program ikke navngir noen farge i det hele tatt.",
+  "palette.ansi.hint":
+    "Programmer velger en plass, ikke en farge, så disse seksten avgjør hvordan ls, git og et promptrammeverk ser ut.",
+  "plan.revision": "foreslått {at}",
+  "plan.proposedBy.fallback": "Agenten",
+  "plan.save": "Lagre til filen",
+  "plan.save.busy": "Lagrer…",
+  "plan.save.why": "Skriv dette tilbake til {path}, og erstatt det agenten skrev",
+  "plan.save.unchanged": "Ingenting er endret ennå",
+  "plan.save.done": "Planen lagret til {path}.",
+  "plan.save.matches": "Filen samsvarer med denne planen.",
+  "plan.save.notYet": "Denne planen er ikke i filen ennå.",
+  "plan.rendered": "Les den gjengitt",
+  "plan.rendered.why": "Les den satt opp, i Tervins markdown-visning",
+  "plan.pane": "Panelet den kjører i",
+  "plan.pane.why":
+    "Vis panelet denne Thread-en arbeider i, og tilby veien tilbake hit. Tervin registrerer panelet per Thread og ikke per steg, så dette er panelet til hele planen og ikke til ett steg.",
+  "plan.takeSteps": "{n, plural, one {Ta ut # steg} other {Ta ut de # stegene}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Gjør det # nummererte punktet om til et steg} other {Gjør de # nummererte punktene om til steg}} du kan omorganisere og hoppe over. De blir din revisjon, ikke agentens plan.",
+  "plan.backToDocument": "Rediger dokumentet",
+  "plan.backToDocument.why": "Gå tilbake til planen som et dokument, med hver omorganisering allerede med",
+  "plan.onDisk": "På disk i",
+  "plan.document.note":
+    "Et dokument og ikke en liste av steg: ingenting her å omorganisere eller hoppe over, og markdownen nedenfor er slik agenten skrev den.",
+  "plan.document.asWritten": "Slik agenten skrev den",
+  "plan.document.asStands": "Planen slik den står",
+  "plan.steps.label": "Steg",
+  "plan.state.observedSuffix": " · observert",
+  "plan.step.skipped": "hoppet over",
+  "plan.step.included": "med",
+  "plan.step.skip": "Hopp over",
+  "plan.step.include": "Ta med",
+  "plan.dragHint": "Dra et steg for å endre rekkefølgen.",
+  "plan.refused.staysOnRecord": "og den blir stående i registreringen",
+  "plan.guidance.ended":
+    "Denne Thread-en er avsluttet, så ingenting kan sendes tilbake til den. Planen kan fortsatt kjøres: rediger den her og start en ny Thread.",
+  "plan.guidance.waiting.document":
+    "Agenten venter. Godkjenn den, eller rediger planen ovenfor og send revisjonen tilbake.",
+  "plan.guidance.waiting.steps":
+    "Agenten venter. Godkjenn, revider stegene, eller overlever fra Thread-hodet.",
+  "plan.guidance.working": "Agenten har gått videre fra denne planen og arbeider. Ingenting å godkjenne.",
+  "plan.guidance.idle.document":
+    "Agenten har stoppet og ingenting her er gatet. Rediger planen ovenfor og send revisjonen tilbake som en prompt.",
+  "plan.guidance.idle.steps":
+    "Agenten har stoppet og ingenting her er gatet. Å revidere stegene sender dem tilbake som en prompt.",
+  "plan.sending": "Sender…",
+  "plan.approve": "Godkjenn og fortsett",
+  "plan.approve.why": "Be agenten gå videre med denne planen",
+  "plan.approve.notWaiting": "Agenten venter ikke på en avgjørelse akkurat nå",
+  "plan.sendRevision": "Send revidert plan",
+  "plan.sendRevision.why": "Send den omorganiserte planen tilbake til agenten",
+  "plan.sendRevision.nothingEdited": "Omorganiser, rediger eller hopp over et steg først",
+  "plan.newThread": "Kjør den i en ny Thread",
+  "plan.newThread.why":
+    "Legg denne planen i meldingsfeltet som prompt for en ny Thread. Ingenting sendes før du trykker Send.",
+  "plan.newThread.done": "Planen er i meldingsfeltet, som nå starter en ny Thread. Ingenting er sendt ennå.",
+  "tasks.title": "Committet til dette repoet",
+  "tasks.couldNotRead": "Kunne ikke leses",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Leser .tervin/…",
+  "tasks.notice.noPane": "Det er ikke noe panel å kjøre en sekvens i.",
+  "tasks.state.runsNothing": "listet, kjører ingenting",
+  "tasks.state.consented": "samtykket",
+  "tasks.state.stale": "utdatert, bytene er endret",
+  "tasks.state.notEnabled": "listet, ikke aktivert",
+  "tasks.notEnabled.stale":
+    "Dette prosjektets .tervin/ er endret siden det ble aktivert, så ingenting i det kan startes før det er lest på nytt.",
+  "tasks.notEnabled.unasked":
+    "Dette prosjektets .tervin/ er ikke aktivert, så ingenting i det kan startes før kommandolinjene er lest.",
+  "tasks.openDirectory": "Åpne Prosjektmappe",
+  "tasks.openInWorkflows": "Åpne den i Arbeidsflyter",
+  "tasks.fillInWorkflows": "Fyll dem ut i Arbeidsflyter",
+  "tasks.run": "Kjør",
+  "tasks.cancel": "Avbryt",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {er en nøkkel} other {er nøkler}} denne utgaven ikke gjør noe med",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {er erklært} other {er erklært}} og brukt av ingen kommando",
+  "tasks.unused.adoptedByNothing": ". Lest og listet, og tatt i bruk av ingenting.",
+  "tasks.detail.reading": "Leser kommandoene denne sekvensen ville sendt…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {har} other {har}} ingen verdi og ingen erklært standard, så denne sekvensen kan ikke startes herfra.",
+  "tasks.step.notClassified": "ikke klassifisert",
+  "tasks.run.inFlight": "«{name}» er ikke ferdig.",
+  "tasks.run.unfilled": "Denne sekvensen har verdier uten standard.",
+  "tasks.run.unread": "Kommandoene denne sekvensen ville sendt, er ikke lest.",
+  "tasks.run.unobserved": "Dette panelet kan ikke rapportere hva et steg gjorde.",
+  "tasks.consent.noCommandLine":
+    "Denne filen har ingen kommandolinje: ingenting å kjøre, ingenting å samtykke til.",
+  "tasks.consent.stale":
+    "Dette prosjektets .tervin/ endret seg etter at du samtykket. Les de nye linjene og samtykk igjen: Åpne Prosjektmappe, ovenfor.",
+  "tasks.consent.unasked":
+    "Dette prosjektets .tervin/ er ikke aktivert, så ingenting her kan startes. Åpne Prosjektmappe, ovenfor.",
+  "tasks.consent.notRead":
+    "Linjene ovenfor er filens egne. Hva denne sekvensen ville sendt, er ikke lest, så Kjør tilbys ikke.",
+  "tasks.consent.inFlight": "Ingenting sendes mens «{name}» fortsatt pågår.",
+  "tasks.consent.hole":
+    "En verdi uten standard står igjen som et hull i kommandoen, så denne sekvensen kan ikke startes herfra.",
+  "tasks.consent.unreadable":
+    "Linjene denne sekvensen ville sendt, kunne ikke leses, så ingenting kan startes fra den. Linjene ovenfor er filens egne.",
+  "tasks.consent.reading": "Kommandoene leses. Ingenting kan startes før de er på skjermen.",
+  "tasks.consent.unobserved":
+    "En sekvens stopper ved det første steget som ikke lykkes, og panelet med fokus kan ikke rapportere hva et steg gjorde, så ingenting sendes til det.",
+  "tasks.consent.ready":
+    "Dette er filens egne linjer, hull og alt. Hver legges frem for Tervin Rules, skrives ved prompten i panelet med fokus og sendes, og kjøringen stopper ved det første steget som ikke lykkes.",
+  "tasks.triggers.reading": "Leser triggerne dine…",
+  "tasks.triggers.inForce": "{n} gjelder",
+  "tasks.trigger.fromProject": "fra .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Committet til dette prosjektets .tervin/triggers.toml. Tervin leser den mappen og skriver den aldri, så denne kan ikke redigeres her eller i Innstillinger.",
+  "tasks.trigger.neverMatched": "Har ikke truffet siden dette vinduet ble åpnet",
+  "tasks.trigger.lastMatched": "Traff sist {at}",
+  "tasks.background.count": "{n} denne økten",
+  "tasks.background.running": "{n} kjører",
+  "tasks.reindex.why": "Erstatter indeksen @path-fullføring og filsøk leser.",
+  "tasks.reindex.failed": "Filindeksen kunne ikke bygges på nytt: {error}",
+  "impact.dependents":
+    "{n, plural, one {# sted avhenger} other {# steder avhenger}} av {what}, innen tre steg.",
+  "impact.dependents.atLeast":
+    "Minst {n, plural, one {# sted avhenger} other {# steder avhenger}} av {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# sted} other {# steder}} kan avhenge av {what}, noen funnet ved navnetreff.",
+  "impact.dependents.none": "Det fant ingenting som avhenger av {what}.",
+  "impact.tests": "{n, plural, one {# test kjører} other {# tester kjører}} den.",
+  "impact.tests.atLeast": "Minst {n, plural, one {# test kjører} other {# tester kjører}} den.",
+  "impact.tests.inferred":
+    "{n, plural, one {# test} other {# tester}} kan kjøre den, noen funnet ved navnetreff.",
+  "impact.tests.none": "Det fant ingen test som kjører den.",
+  "impact.what.file": "denne filen",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} og {n} til",
+  "impact.read.none_seen": "Proofmesh, som leser commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, som leser commit {commit}, leste en annen versjon av denne filen enn den som redigeres:",
+  "impact.read.not_compared":
+    "Proofmesh, som leser commit {commit}; Tervin kunne ikke si om det leste denne filen slik den redigeres:",
+  "impact.list.dependents": "Avhenger av den",
+  "thread.event.claim": "agentens Proofmesh-sjekk: {verdict}",
+  "recipe.read": "Les oppskriften",
+  "recipe.reading": "Leser oppskriften fra din Proofmesh…",
+  "recipe.lead":
+    "Agenten forberedte dette for at Proofmesh skal kjøre det én gang, i en kopi av filene i snapshot. Å godkjenne binder alt:",
+  "recipe.expires": "Proofmesh holder den til {at}.",
+  "recipe.state": "Proofmesh sier denne oppskriften er {state}, så den kan ikke godkjennes her.",
+  "recipe.run": "Godkjenn og kjør",
+  "recipe.running": "Godkjenner og kjører…",
+  "recipe.asYou":
+    "Begge kommandoene er dine: Tervin Rules spørres om hver, og hver er en rad for deg i Ledger.",
+  "recipe.unsandboxed":
+    "Tervin kjører den uten en container: Proofmesh begrenser da bare tid og utdata. Kommandoen kjører som en vanlig prosess på denne Mac-en, med filene og nettverket ditt, uansett hva bindingen sier.",
+  "review.deletion.used":
+    "Proofmesh, som leser commit {commit}: {n, plural, one {# sted bruker} other {# steder bruker}} {name}, som dette sletter:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, som leser commit {commit}: noe bruker {name}, som dette sletter, men det navngir ingen sted: {why}",
+  "review.deletion.unused":
+    "Proofmesh, som leser commit {commit}: ingenting det kan se, bruker {name}, som dette sletter.",
+  "review.deletion.unknown":
+    "Proofmesh, som leser commit {commit}, kunne ikke si om noe bruker {name}, som dette sletter.",
+  "impact.list.tests": "Tester som kjører den",
+  "impact.list.more": "og {n} til",
+  "impact.list.inferred": "(ved navnetreff)",
+  "impact.list.limits": "Hva det sier det ikke kan se",
+  "impact.mainCheckout":
+    "Proofmesh leser prosjektets hovedutsjekking, aldri en agents eget worktree, og kan ha lest endringer ingen har committet; bare denne filen ble sammenlignet. Det endrer ingenting Tervin Rules avgjør.",
+  "unknot.map": "ifølge unknot {version} ved {commit}",
+  "unknot.noCommit": "ukjent commit",
+  "unknot.stale": "utdatert: kart ved {mapped}, HEAD ved {head}; `unknot map` oppdaterer det",
+  "unknot.reaches": "Når, ifølge Unknots kart",
+  "unknot.reading": "leser Unknots kart",
+  "unknot.outside": "Unknots kart har ingen node på denne stien.",
+  "unknot.importer": "importert av {id}",
+  "unknot.importers": "importert av {n} moduler",
+  "unknot.hub": "knutepunktrang {rank} av de øverste {listed} etter {edge_type}-innstrøm",
+  "unknot.cut": "{n} vist, kuttet av Unknots grense",
+  "unknot.confidence": "tillit {value}",
+  "unknot.mcp":
+    "inne i en Unknot-kjøring avslås MCP-servere utenfor Unknots mcp.allowed_servers av Unknots hooks",
+  "unknot.verdict":
+    "Unknots endringsgodkjenning er separat: `unknot approve {slice} --role <role> --as <you>` i et panel du skriver i; denne skiven er {state} ifølge unknot",
+  "unknot.override": "Godkjenn på tvers av Unknot",
+  "unknot.bundle.ledger": "Den første lesingen registrerer Unknots rapport i Ledger.",
+  "unknot.bundle.read": "Les Unknots bevispakke",
+  "unknot.bundle.title": "Unknots bevispakke",
+  "unknot.bundle.broker": "verifisert av Unknots broker",
+  "unknot.bundle.human": "menneske",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Arkitektur, ifølge Unknot",
+  "unknot.hubs": "Knutepunkter etter {type}-innstrøm",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Sykluser",
+  "unknot.cycleCut": "Unknot kuttet denne listen over sykluser.",
+  "unknot.none": "Ingen rapportert",
+  "unknot.diagnose": "Kjør unknot diagnose (registrerer en kjøring i .unknot/)",
+  "unknot.ran": "Siste diagnose {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · prioritet {priority}, {source}",
+  "unknot.unknown": "ukjent",
+  "unknot.explain": "Forklar",
+  "unknot.noAnswer": "kan ikke svare",
+  "unknot.alternatives": "Alternativer",
+  "unknot.accept": "unknot accept {id} --rationale \"\"",
+  "unknot.fill": "Fyll et panel med {command}",
+  "unknot.slice": "{state} ifølge unknot",
+  "unknot.campaign": "Planlegg fra en Unknot-kampanje",
+  "unknot.campaigns": "Kampanjer",
+  "unknot.write": "Skriv Spec-filen",
+  "unknot.file": "Opprett {n, plural, one {# foreslått Task} other {# foreslåtte Tasks}}",
+  "unknot.filed": "Planen opprettet",
+  "unknot.replayed": "Denne planen var allerede opprettet. Tasks-ene ligger på Board.",
+  "unknot.created": "{n, plural, one {# Task opprettet} other {# Tasks opprettet}} på Board.",
+  "unknot.diagnosing": "Kjører unknot diagnose og registrerer en kjøring i .unknot/…",
+  "unknot.bundle.reading": "Leser Unknots bevispakke…",
+  "unknot.specs.loading": "Leser prosjektets Spec-filer…",
 };
 
 export const READ: LanguageFile["READ"] = {};
