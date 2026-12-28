@@ -125,6 +125,10 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          process opens the socket.",
     ),
     (
+        "program: \"mosh\"",
+        "the same, for a pane resolved to run mosh",
+    ),
+    (
         "locate(\"ssh\")",
         "resolving ssh in order to spawn it directly — the forward manager's child is \
          `Command::new` on this answer, so the resolution is the scannable shape the \
@@ -431,10 +435,10 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/session-manager/src/lib.rs",
-        constructs: &["program: \"ssh\""],
+        constructs: &["program: \"ssh\"", "program: \"mosh\""],
         reaches: "the host behind a saved connection, when the user opens it. This is a \
-                  pane running `ssh`, so the bytes on it are the user's own session.",
-        carries: "one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
+                  pane running `ssh`, or `mosh` where the user pressed that, so the bytes on it are the user's own session.",
+        carries: "with `mosh`, nothing of Tervin's. With `ssh`, one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
                   is the whole of the exception to the promise, it is a constant rather \
                   than anything read from this machine, and `SECURITY.md` states it where \
                   the promise about environment variables is made.",

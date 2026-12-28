@@ -108,9 +108,10 @@ pub(crate) struct Far {
 }
 
 /// Whether Tervin offers to set up a shell reached this way. A named shell has to be one the line
-/// was tried in. A shell run as another user is not offered: nobody decided that it may be.
+/// was tried in. A shell run as another user is not offered: nobody decided that it may be. Nor is
+/// one over mosh, which passes no mark on, so the line could never be answered.
 pub fn offered(env: &NestedEnvironment) -> bool {
-    !matches!(env.kind, NestedKind::Elevated)
+    !matches!(env.kind, NestedKind::Elevated | NestedKind::Mosh)
         && matches!(env.shell.as_deref(), None | Some("bash" | "zsh"))
 }
 
@@ -124,6 +125,7 @@ pub fn is_far(block: &Block) -> bool {
 pub fn host_name(env: &NestedEnvironment) -> String {
     let what = match env.kind {
         NestedKind::Ssh => "ssh",
+        NestedKind::Mosh => "mosh",
         NestedKind::Container => "container",
         NestedKind::Cluster => "pod",
         NestedKind::Subshell | NestedKind::Elevated => "shell",
@@ -562,6 +564,7 @@ mod tests {
         assert!(offered(&env(NestedKind::Container, Some("bash"))));
         assert!(offered(&env(NestedKind::Subshell, Some("zsh"))));
         assert!(offered(&env(NestedKind::Ssh, None)));
+        assert!(!offered(&env(NestedKind::Mosh, None)));
         for shell in ["sh", "dash", "ash", "fish", "ksh", "nu"] {
             assert!(!offered(&env(NestedKind::Container, Some(shell))));
         }

@@ -540,6 +540,9 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             {warning}
           </div>
         ))}
+        {(c.mosh?.level === "partial" || c.mosh?.level === "unsupported") && c.ssh_hosts.length > 0 && (
+          <div className={NOTE}>{c.mosh.level === "partial" ? c.mosh.note : c.mosh.reason}</div>
+        )}
         {c.ssh_hosts.map((host) => {
           const forwards = declaredForwards(host);
           const recordedName = recordedHostFor(host, blockHosts);
@@ -570,6 +573,16 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                         onClick={() => openHostHistory(recordedName)}
                       >
                         history
+                      </Button>
+                    )}
+                    {c.mosh?.level === "partial" && !host.proxy_jump && !host.proxy_command && (
+                      <Button
+                        size="xs" variant="ghost"
+                        title={`Runs: mosh ${host.alias}`}
+                        disabled={busy}
+                        onClick={() => void open({ kind: "mosh", alias: host.alias }, host.alias)}
+                      >
+                        {t("connections.mosh")}
                       </Button>
                     )}
                     <Button

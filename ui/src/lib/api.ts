@@ -1470,7 +1470,7 @@ export interface ClipboardReadRefusal {
 }
 
 /** The kind of environment a command line handed a pane to — `NestedKind` in Rust. */
-export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevated";
+export type NestedKind = "ssh" | "mosh" | "container" | "cluster" | "subshell" | "elevated";
 
 /**
  * `pane://integration` — what a pane can currently see of the shell at its prompt.
@@ -7064,12 +7064,15 @@ export interface Connections {
    * button it gates — never summarised into a promise.
    */
   tmux_control_mode: CapabilityLevel;
+  /** Whether a host can be opened with `mosh`, and what was not seen of it. */
+  mosh?: CapabilityLevel;
 }
 
 /** What a pane can be attached to. Mirrors `session_manager::SessionKind`. */
 export type SessionKind =
   | { kind: "shell"; profile_id: string }
   | { kind: "ssh"; alias: string }
+  | { kind: "mosh"; alias: string }
   | { kind: "multiplexer"; program: "tmux"; session: string }
   | { kind: "wsl"; distribution: string }
   | { kind: "command"; program: string; args: string[] };

@@ -177,7 +177,7 @@ fn place(state: &AppState, id: &PaneId) -> Result<Place> {
         .ok_or_else(|| refused("This pane has no program this window can reach."))?;
     let builder = &pane.builder;
     match builder.far_kind() {
-        Some(NestedKind::Ssh) => {
+        Some(NestedKind::Ssh | NestedKind::Mosh) => {
             alias_in(builder.far_command().unwrap_or_default()).map(Place::Host)
         }
         Some(NestedKind::Container | NestedKind::Cluster) => Err(refused(

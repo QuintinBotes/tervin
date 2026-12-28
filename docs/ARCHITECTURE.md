@@ -3150,6 +3150,11 @@ a pattern to `scp`, so `a[1].txt` is escaped. A name that exists on this Mac is 
 name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
 not offered. Signed out, stopped and not installed are each a sentence and never an empty list.
 
+`mosh` is another road to the same machine, so `tervin-core/src/mosh.rs` reads its command line once for the two crates
+that ask: `block-engine`, which machine the pane is on, and `rules-engine`, what runs there. An option it does not know
+leaves a machine without a name and a line Tervin says it did not read. No set-up line is offered over `mosh`: it draws a
+screen of its own and passes no mark on, so no answer could arrive.
+
 ## The project's `.tervin/` is somebody else's text
 
 The three files above are ones the user wrote on their own machine. `.tervin/` is committed to the

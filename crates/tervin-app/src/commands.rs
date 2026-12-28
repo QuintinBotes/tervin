@@ -2228,7 +2228,8 @@ fn integration_payload_with(
     // per chunk, which is why it can sit on the pump thread the ordering above
     // depends on.
     let configured = match env.kind {
-        NestedKind::Ssh => env.target.as_deref().and_then(configured_target),
+        // mosh finds its host through the same `ssh` config.
+        NestedKind::Ssh | NestedKind::Mosh => env.target.as_deref().and_then(configured_target),
         _ => None,
     };
 

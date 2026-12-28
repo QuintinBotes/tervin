@@ -2887,6 +2887,7 @@ export const STRINGS = {
   "keptShell.label": "Shells that stay on a host",
   "keptShell.hint":
     "Kept by the host's own tmux, so they outlive the connection and Tervin. Nothing is reached until you press Reconnect or End.",
+  "connections.mosh": "Open with mosh",
   "tailscale.label": "Tailscale",
   "tailscale.hint": "Read with your own tailscale when you press, and not before. A machine opens over ssh, as any host does.",
   "tailscale.ask": "List machines",

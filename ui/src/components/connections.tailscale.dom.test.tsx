@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Tailscale's machines in Connections (#1012). What is read of the program's answer is proven in
+ * Tailscale's machines and Open with mosh in Connections (#1012). What is read of the program's answer is proven in
  * `crates/session-manager/src/tailscale.rs`; here, that nothing asks before a press.
  */
 
@@ -11,8 +11,11 @@ import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 
+const { openConnection: real } = useWorkspace.getState();
+
 beforeEach(() => {
   useWorkspace.setState({
+    openConnection: real,
     tabs: [],
     panes: {},
     connections: {
@@ -56,4 +59,25 @@ it("draws_the_reason_there_is_no_list_and_no_empty_one", async () => {
   fireEvent.click(screen.getByText("List machines"));
   expect((await screen.findByRole("alert")).textContent).toBe("Tailscale is signed out on this Mac.");
   expect(screen.queryByText(/knows no other machine/)).toBeNull();
+});
+
+it("offers_mosh_only_where_there_is_one_and_the_host_is_reached_directly_and_marks_its_pane_remote", async () => {
+  const host = { hostname: null, user: null, port: null, identity_file: null, proxy_command: null, forward_agent: null, request_tty: null, source_file: null, is_pattern: false };
+  const hosts = [
+    { ...host, alias: "direct", proxy_jump: null },
+    { ...host, alias: "behind", proxy_jump: "bastion" },
+  ];
+  const seen = useWorkspace.getState().connections!;
+  useWorkspace.setState({ connections: { ...seen, ssh_hosts: hosts, mosh: { level: "unsupported", reason: "`mosh` is not installed." } } });
+  const { rerender } = render(<ConnectionsPanel />);
+  expect(screen.queryByText("Open with mosh")).toBeNull();
+  expect(screen.getByText("`mosh` is not installed.")).toBeDefined();
+
+  useWorkspace.setState({ connections: { ...seen, ssh_hosts: hosts, mosh: { level: "partial", note: "Tried with a stand-in." } } });
+  rerender(<ConnectionsPanel />);
+  const spec = vi.spyOn(api, "connectionLaunchSpec").mockResolvedValue({ program: "mosh", args: ["direct"], cwd: null, env: [], description: "" });
+  fireEvent.click(screen.getByText("Open with mosh"));
+  await vi.waitFor(() => expect(Object.values(useWorkspace.getState().panes)).toHaveLength(1));
+  expect(spec).toHaveBeenCalledWith({ kind: "mosh", alias: "direct" });
+  expect(Object.values(useWorkspace.getState().panes)[0]).toMatchObject({ program: "mosh", args: ["direct"], remote: true });
 });

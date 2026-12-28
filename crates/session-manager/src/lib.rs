@@ -65,6 +65,8 @@ pub enum SessionKind {
     Shell { profile_id: String },
     /// A remote host from the user's SSH config.
     Ssh { alias: String },
+    /// The same host, reached with the person's own `mosh`.
+    Mosh { alias: String },
     /// An existing tmux session.
     Multiplexer {
         program: MultiplexerKind,
@@ -81,7 +83,7 @@ impl SessionKind {
     pub fn label(&self) -> String {
         match self {
             Self::Shell { profile_id } => profile_id.clone(),
-            Self::Ssh { alias } => alias.clone(),
+            Self::Ssh { alias } | Self::Mosh { alias } => alias.clone(),
             Self::Multiplexer { program, session } => {
                 format!("{} · {session}", program.binary())
             }
@@ -97,7 +99,7 @@ impl SessionKind {
     /// The status rail and the rules engine both need this: a destructive command
     /// on a remote host is not the same action as the same command locally.
     pub fn is_remote(&self) -> bool {
-        matches!(self, Self::Ssh { .. })
+        matches!(self, Self::Ssh { .. } | Self::Mosh { .. })
     }
 
     /// Whether a directory handed to [`resolve`] reaches the program.
@@ -598,6 +600,22 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
             description: format!("SSH to {alias}"),
         },
 
+        // No `SendEnv`: mosh passes no mark on, so a hook there would have nothing to say.
+        SessionKind::Mosh { alias } => LaunchSpec {
+            program: "mosh".to_string(),
+            args: vec![alias.clone()],
+            cwd: None,
+            // It refuses to start without a UTF-8 locale, and macOS gives an app none.
+            env: match ["LC_ALL", "LC_CTYPE", "LANG"]
+                .iter()
+                .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+            {
+                true => Vec::new(),
+                false => vec![("LANG".to_string(), "en_US.UTF-8".to_string())],
+            },
+            description: format!("mosh to {alias}"),
+        },
+
         SessionKind::Multiplexer { program, session } => MultiplexerSession {
             program: *program,
             name: session.clone(),
@@ -715,6 +733,25 @@ pub struct Connections {
     /// and the UI shows it verbatim rather than summarising it into a promise.
     #[serde(default = "capability_unknown")]
     pub tmux_control_mode: CapabilityLevel,
+    /// Whether a host can be opened with `mosh` (#1012), and what was not seen of it.
+    #[serde(default = "capability_unknown")]
+    pub mosh: CapabilityLevel,
+}
+
+/// Whether there is a `mosh` to run. Never more than partial: nothing here has seen one connect.
+fn mosh_capability(found: &tervin_core::binaries::Located) -> CapabilityLevel {
+    match found.path() {
+        Some(_) => CapabilityLevel::partial(
+            "Open with mosh runs your own mosh. Tervin has only been tried with a stand-in for it. \
+             The host needs mosh-server, and UDP to it has to be open, so a host behind a jump \
+             host or a proxy command is not offered it. No Blocks form over mosh.",
+        ),
+        None => CapabilityLevel::unsupported(
+            found
+                .note("mosh")
+                .unwrap_or_else(|| "`mosh` was not found.".to_string()),
+        ),
+    }
 }
 
 /// The deserialisation default for a capability field: nothing was probed.
@@ -734,6 +771,7 @@ impl Default for Connections {
             // has probed, and claiming either arm from here would be the
             // upgrade-by-assumption the honesty rule forbids.
             tmux_control_mode: CapabilityLevel::Unknown,
+            mosh: CapabilityLevel::Unknown,
         }
     }
 }
@@ -749,6 +787,7 @@ impl Connections {
             multiplexers: list_multiplexer_sessions(),
             wsl: list_wsl_distributions(),
             tmux_control_mode: tmux_control::capability(),
+            mosh: mosh_capability(&tervin_core::binaries::locate("mosh")),
         }
     }
 }
@@ -1096,6 +1135,32 @@ mod tests {
             profile_id: "zsh".into()
         }
         .is_remote());
+    }
+
+    #[test]
+    fn a_mosh_pane_is_its_host_and_is_offered_only_where_there_is_a_mosh() {
+        use tervin_core::binaries::Located;
+        let kind = SessionKind::Mosh {
+            alias: "prod".into(),
+        };
+        assert!(kind.is_remote() && !kind.honours_cwd());
+        let spec = resolve(&kind, &[], Some("/tmp".to_string()));
+        assert_eq!(
+            (spec.program.as_str(), spec.args),
+            ("mosh", vec!["prod".to_string()])
+        );
+        assert_eq!(spec.cwd, None);
+
+        let found = mosh_capability(&Located::OnPath("/opt/homebrew/bin/mosh".into()));
+        assert!(
+            matches!(found, CapabilityLevel::Partial { .. }),
+            "{found:?}"
+        );
+        let absent = mosh_capability(&Located::NotInstalled);
+        assert!(
+            matches!(absent, CapabilityLevel::Unsupported { .. }),
+            "{absent:?}"
+        );
     }
 
     #[test]

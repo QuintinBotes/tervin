@@ -225,9 +225,9 @@ export interface HeldCommand {
   unasked?: true;
 }
 
-/** Whether a program is `ssh`, the one Tervin opens another machine with. */
-export function runsSsh(program: unknown): boolean {
-  return typeof program === "string" && /(^|\/)ssh$/.test(program);
+/** Whether a program is `ssh` or `mosh`, the two Tervin opens another machine with. */
+export function reachesHost(program: unknown): boolean {
+  return typeof program === "string" && /(^|\/)(ssh|mosh)$/.test(program);
 }
 
 /** An agent session seen in a pane: which agent, and the id its own resume command takes. */
@@ -516,7 +516,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // press Return on, so anything that is not text has no meaning here.
         ...(typeof p.command === "string" && p.command ? { command: p.command } : {}),
         // A pane saved before a profile's `ssh` was marked says so by its program (#486).
-        ...(p.remote === true || runsSsh(p.program) ? { remote: true } : {}),
+        ...(p.remote === true || reachesHost(p.program) ? { remote: true } : {}),
         // A string and nothing else. It is handed straight back to `pty_attach`,
         // which asks a supervisor about it — so a value that is not text has no
         // meaning here and dropping it costs a replay rather than a session.
@@ -753,7 +753,7 @@ export function planRestore(
               ...rest,
               program: was.program,
               args: was.args,
-              ...(runsSsh(was.program) ? { remote: true } : {}),
+              ...(reachesHost(was.program) ? { remote: true } : {}),
               ...(saved.backendId ? { heldCommand: was } : {}),
             }
           : saved;
