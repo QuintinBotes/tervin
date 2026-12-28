@@ -413,6 +413,7 @@ const SHAPE: Record<ArrangePreset, { columns: number; rows: number }> = {
   grid: { columns: 2, rows: 2 },
   // The focused pane on the left half, three stacked on the right: its top is the first's.
   "main-and-stack": { columns: 2, rows: 3 },
+  columns: { columns: 4, rows: 1 },
 };
 
 /**

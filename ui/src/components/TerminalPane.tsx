@@ -8701,6 +8701,7 @@ const NEW_SESSION =
 const PANE_MENU_ACTIONS = [
   "pane.split.right",
   "pane.split.down",
+  "pane.tab.new",
   "pane.zoom",
   "pane.detach",
   "pane.float",

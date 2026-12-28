@@ -5338,6 +5338,14 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
+**Tabs in one split, and columns that scroll, are two fields on a split** (#1030): `front`, the pane its children
+stand behind, and `columns`, how many pixels wide each child is. On the node and not on the tab, so whatever carries a
+tree carries them, and a Tervin that knows neither draws the same panes in a row and loses none. A pane behind another
+is hidden as one behind a zoom is and never unmounted. `fronted` in `spaces.ts` runs inside every write to the store
+and puts the pane with the keyboard in front, so no action has to. Where a row was scrolled to is in `columnViews`,
+written when a scroll comes to rest and not per frame; `panesInSight` reads it, so a bell in a column scrolled away
+stays marked. `ui/src/lib/innertabs.ts` has the acts.
+
 **A docked or floating pane is a tab record with a place of its own** (#930). `ui/src/lib/spaces.ts` keeps it in
 `tabs` with an `aside`, after the strip's tabs, and the strip does not draw it. So it holds a tree, and every rule
 that finds a pane by walking `tabs` finds it: closing, saving, the bell, undo, `ctl`. The other place it could
@@ -5997,7 +6005,7 @@ second before Tervin quits or a later window closes, since either ends the memor
 
 ### Pane layouts are tree functions
 
-Spec 051 added directional focus, resize and move, four arrangement presets, a pane carried by
+Spec 051 added directional focus, resize and move, four arrangement presets (columns are a fifth, #1030), a pane carried by
 its header onto another pane or tab, and a zoom that says what it hides. Every one of them is a
 pure function over the pane tree in `ui/src/lib/panes.ts`, and the store applies its answer.
 

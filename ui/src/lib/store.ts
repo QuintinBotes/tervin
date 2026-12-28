@@ -26,12 +26,14 @@ import {
   closePane as closePaneNode,
   detachPane as detachPaneNode,
   evenSizes,
+  heir,
   leaf,
   listPanes,
   movePane,
   neighbour,
   nextPane as nextPaneOf,
   paneRects,
+  panesInSight,
   prevPane as prevPaneOf,
   resizeSplit,
   resizeToward,
@@ -39,6 +41,7 @@ import {
   splitPane,
   swapPanes,
   type ArrangePreset,
+  type ColumnView,
   type DropEdge,
   type PaneDirection,
   type PaneNode,
@@ -982,7 +985,13 @@ export const BROADCAST_SECURE_INPUT_NOTICE =
  * which it is. A pane that is both is counted once, as an agent's. A literal at its call
  * site, as {@link BROADCAST_NOTICE} is.
  */
-function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[], files: string[]): string | null {
+function leftOutSentence(
+  panes: Pane[],
+  agents: string[],
+  fullScreen: string[],
+  files: string[],
+  unseen: string[] = [],
+): string | null {
   const named = (ids: string[]) =>
     ids
       .map((id) => panes.find((p) => p.id === id))
@@ -1003,6 +1012,7 @@ function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[], 
         : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
     );
   }
+  if (unseen.length > 0) parts.push(t("broadcast.leftOut.unseen", { n: unseen.length, names: named(unseen) }));
   if (files.length > 0) parts.push(t("broadcast.leftOut.files", { n: files.length, names: named(files) }));
   return parts.length > 0 ? parts.join(" ") : null;
 }
@@ -1959,10 +1969,11 @@ function visiblePanes(state: WorkspaceState): string[] {
   // way on purpose: `setActiveTab` clears a whole tab's markers for the same reason, and
   // splitting the two rules apart would mean a sibling's dot staying lit on the tab in
   // front of the user with no way to reach it except unzooming.
-  // One that a floating pane covers has not been looked at.
+  // One that a floating pane covers has not been looked at, nor one behind another in its split
+  // or in a column scrolled away: their waiting stays marked until they are.
   const { under } = stacked(state);
   return shownTabs(state)
-    .flatMap((tab) => (tab.root ? listPanes(tab.root) : []))
+    .flatMap((tab) => (tab.root ? panesInSight(tab.root, state.columnViews) : []))
     .filter((id) => !under.has(id));
 }
 
@@ -2800,6 +2811,8 @@ interface WorkspaceState {
   spaces: Space[];
   /** The tab last in front in each space; `spaces.ts` keeps it. */
   fronts: Record<string, string>;
+  /** Where each split of columns was last scrolled to, written once a scroll has come to rest (#1030). */
+  columnViews: Record<string, ColumnView>;
   /**
    * A tab whose close is waiting on an answer, or null.
    *
@@ -6147,6 +6160,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   activeTabId: null,
   spaces: [],
   fronts: {},
+  columnViews: {},
   pendingClose: null,
   pendingCopy: null,
   recentlyClosed: [],
@@ -7003,12 +7017,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         .map((tab) => {
           if (!tab.root || !listPanes(tab.root).includes(paneId)) return tab;
           const root = closePaneNode(tab.root, paneId);
-          const remaining = root ? listPanes(root) : [];
           return {
             ...tab,
             root,
             activePaneId:
-              tab.activePaneId === paneId ? (remaining[0] ?? null) : tab.activePaneId,
+              tab.activePaneId === paneId ? heir(tab.root, paneId) : tab.activePaneId,
             // A zoom on a closed pane has nothing left to show.
             zoomedPaneId: tab.zoomedPaneId === paneId ? null : tab.zoomedPaneId,
           };
@@ -7424,7 +7437,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // lands beside becomes one half of a split.
     markReshape(from.root);
     markReshape(to.root);
-    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
     const tabs = s.tabs.flatMap((t): Tab[] => {
       if (t.id === from.id) {
         // `closeTab` is not reused: it deletes the records of the panes it held.
@@ -7433,7 +7445,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           {
             ...t,
             root: moved.remaining,
-            activePaneId: t.activePaneId === paneId ? (remaining[0] ?? null) : t.activePaneId,
+            activePaneId: t.activePaneId === paneId ? heir(from.root!, paneId) : t.activePaneId,
             zoomedPaneId: t.zoomedPaneId === paneId ? null : t.zoomedPaneId,
           },
         ];
@@ -7558,12 +7570,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const moved = detachPaneNode(from.root, paneId);
     // `from` was found by searching for this pane, so the tree does hold it.
     if (!moved) return false;
-    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
     const tabs = [...s.tabs];
     tabs[index] = {
       ...from,
       root: moved.remaining,
-      activePaneId: from.activePaneId === paneId ? (remaining[0] ?? null) : from.activePaneId,
+      activePaneId: from.activePaneId === paneId ? heir(from.root, paneId) : from.activePaneId,
       // A zoom on a pane that has left has nothing to show.
       zoomedPaneId: from.zoomedPaneId === paneId ? null : from.zoomedPaneId,
     };
@@ -7644,9 +7655,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const files = inTab.filter((id) => s.panes[id]?.content);
     const agents = inTab.filter((id) => s.panes[id]?.threadId);
     const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
-    const paneIds = inTab.filter((id) => ![...files, ...agents, ...fullScreen].includes(id));
+    // Typing reaches no pane the person did not see when they switched it on, unless they name it.
+    const inSight = panesInSight(tab.root!, s.columnViews);
+    const unseen = inTab.filter((id) => ![...files, ...agents, ...fullScreen, ...inSight].includes(id));
+    const paneIds = inTab.filter((id) => ![...files, ...agents, ...fullScreen, ...unseen].includes(id));
     const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
-    const leftOut = leftOutSentence(named, agents, fullScreen, files);
+    const leftOut = leftOutSentence(named, agents, fullScreen, files, unseen);
     if (paneIds.length < 2) {
       // A broadcast of one member is ordinary typing with a mark over it, and of none a
       // mark over nothing. Whether the members it would have can be reached is a separate
@@ -7662,7 +7676,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // one place typing does not go where the marks suggest.
     const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
     // Files last and apart: the palette has no way to add one.
-    const canJoin = leftOutSentence(named, agents, fullScreen, []);
+    const canJoin = leftOutSentence(named, agents, fullScreen, [], unseen);
     const second =
       [
         canJoin,

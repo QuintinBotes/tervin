@@ -1068,6 +1068,14 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
     });
   });
 
+  it("the_review_says_that_a_pane_opens_behind_another", () => {
+    const panes = [{ id: "p", command: "make" }, { id: "q" }];
+    const tab = (front?: string) => [{ title: "shop", tree: JSON.stringify({ ...JSON.parse(rowOf(["p", "q"])), front }), activePaneId: "q" }];
+    const said = (front?: string) => JSON.stringify(fromCommitted(committedText(panes, tab(front)), ROOT).notes);
+    expect(said("q")).toContain("puts panes behind one another");
+    expect(said()).not.toContain("behind one another");
+  });
+
   it("a_committed_panes_name_is_on_the_review_and_in_what_opens", () => {
     // Run B, (b)1.
     const review = fromCommitted(committedText([{ id: "p", name: "Logs", cwd: "" }]), ROOT);

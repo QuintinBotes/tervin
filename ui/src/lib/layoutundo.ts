@@ -83,6 +83,8 @@ function same(a: PaneNode | null | undefined, b: PaneNode | null | undefined): b
   }
   return (
     a.direction === b.direction &&
+    (a.front === undefined) === (b.front === undefined) &&
+    a.columns === b.columns &&
     a.children.length === b.children.length &&
     a.sizes.every((size, i) => sameSize(size, b.sizes[i] ?? -1)) &&
     a.children.every((child, i) => same(child, b.children[i]))
@@ -212,7 +214,11 @@ function renamed(change: Change, panes: Map<string, string>, tabs: Map<string, s
   const node = (root: PaneNode): PaneNode =>
     root.type === "leaf"
       ? { ...root, paneId: panes.get(root.paneId) ?? root.paneId }
-      : { ...root, children: root.children.map(node) };
+      : {
+          ...root,
+          ...(root.front !== undefined ? { front: panes.get(root.front) ?? root.front } : {}),
+          children: root.children.map(node),
+        };
   const tab = (one: Tab | null): Tab | null =>
     one && {
       ...one,
