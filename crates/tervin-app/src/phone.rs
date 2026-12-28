@@ -21,9 +21,11 @@ use tauri::State;
 use tervin_core::{RequestId, RiskLevel, ThreadId, Timestamp};
 use tokio::sync::Notify;
 
-use crate::commands::{blocking, resolve_request, CommandError, Result};
+use crate::commands::{blocking, resolve_told, CommandError, Result};
 use crate::macos::notify::program::clean_to;
-use crate::phone_passkey::{answered, challenge_of, made, url64, Answer, Made, Passkey, Site};
+use crate::phone_passkey::{
+    answered, challenge_of, made, url64, Answer, Made, Passkey, Site, USER,
+};
 use crate::recorder::audit_row;
 use crate::state::AppState;
 
@@ -51,12 +53,19 @@ const LONGEST_NAME: usize = 40;
 /// An agent's name is the person's own word for it, and a row on a phone is one line.
 const LONGEST_PROGRAM: usize = 60;
 
+/// How long a refusal waits to read the record again before it goes by the last reading. A database
+/// that is free answers in a few milliseconds, and an agent's hook may wait only seconds.
+const READ_FIRST: Duration = Duration::from_millis(250);
+
 /// How long answers already begun may take once the door closes.
 const LAST_ANSWERS: Duration = Duration::from_secs(1);
 
 const SHUT: &str =
     "The phone's door closed itself: five passkey answers in ten minutes were wrong. \
      Turn it on again to open it.";
+const FORGET_AGAIN: &str =
+    "This phone is shut out until Tervin closes, and Tervin could not write \
+     that down. Press Forget again.";
 const NOT_PAIRED: &str = "No phone is paired. On your Mac, open Tervin, Settings, Phone.";
 const CLOSED: &str = "The phone's door is closed on your Mac.";
 const SIGN_IN_AGAIN: &str = "Sign in again.";
@@ -90,6 +99,9 @@ struct Paired {
     /// The passkey, both parts in base64url. Neither is a secret: the key only checks.
     id: String,
     key: String,
+    /// Its counter at the last sign-in, and whether it may sync: see [`Passkey`].
+    count: u32,
+    syncs: bool,
     /// The name it was paired at. A passkey answers at no other.
     host: String,
     paired_at: Timestamp,
@@ -139,11 +151,25 @@ pub struct Waiting {
     pub until: Option<Timestamp>,
 }
 
+/// What came of refusing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    /// The agent was told no.
+    Refused,
+    /// It is on record as refused, and the agent had stopped waiting a moment before.
+    Late,
+    /// Nothing was waiting on it any more, and nothing was done.
+    Gone,
+}
+
+type Refuse = Box<dyn Fn(&RequestId, &str) -> Refusal + Send + Sync>;
+
 /// What the phone's side can do in Tervin, whole.
 pub struct Hands {
     pub waiting: Box<dyn Fn() -> Vec<Waiting> + Send + Sync>,
-    /// Refuse this request, as this phone. `false` where nothing was waiting on it any more.
-    pub refuse: Box<dyn Fn(&RequestId, &str) -> bool + Send + Sync>,
+    /// Refuse this request, as this phone.
+    pub refuse: Refuse,
 }
 
 /// Told of a refusal: the request, who refused, and whether the audit has both its rows.
@@ -164,7 +190,7 @@ impl Hands {
                 let state = &refuses;
                 let pending = state.rules.pending_requests();
                 if !(pending.iter()).any(|r| r.id == *request && refusable(state, r)) {
-                    return false;
+                    return Refusal::Gone;
                 }
                 let actor = actor(name);
                 let asked = audit_row(
@@ -176,20 +202,26 @@ impl Hands {
                 );
                 // Queued and not waited for: the refusal does not wait for the database.
                 let asked = state.recorder.start(move |rows| rows.record(asked).is_ok());
-                let answer = resolve_request(
+                let mut heard = true;
+                let answer = resolve_told(
                     state,
                     request.as_str(),
                     ApprovalOutcome::Deny {
                         reason: Some("Refused from the person's paired phone.".to_string()),
                     },
                     &actor,
+                    &mut heard,
                 );
                 let asked = asked.wait() == Some(true);
-                let refused = answer["result"] == "denied";
-                if refused {
-                    tell(request, &actor, asked && answer["recorded"] == true);
+                if answer["result"] != "denied" {
+                    return Refusal::Gone;
                 }
-                refused
+                tell(request, &actor, asked && answer["recorded"] == true);
+                if heard {
+                    Refusal::Refused
+                } else {
+                    Refusal::Late
+                }
             }),
         }
     }
@@ -297,6 +329,7 @@ struct Session {
 
 struct Open {
     port: u16,
+    host: String,
     stop: Arc<Notify>,
     serving: tokio::task::JoinHandle<()>,
 }
@@ -313,6 +346,10 @@ struct Desk {
     session: Option<Session>,
     challenges: Vec<Challenge>,
     wrong: Vec<Timestamp>,
+    /// The record as it was last read, for a refusal that cannot wait to read it again.
+    last_read: Option<Row>,
+    /// The counter of the paired passkey since it last signed in.
+    count: u32,
     /// Passkeys forgotten since Tervin opened, in case the row could not be written.
     forgotten: Vec<String>,
     /// "Thread 2": numbered as they are first shown, and nothing else about them.
@@ -379,6 +416,15 @@ fn random() -> Said<[u8; 32]> {
 
 // ------------------------------------------------------------------------------ the phone's side
 
+fn read(store: &Store) -> Said<(Option<String>, Row)> {
+    let text = store.kv_get(KEY).map_err(|e| e.to_string())?;
+    // One this build cannot read is no phone and no open door.
+    let row = (text.as_deref())
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default();
+    Ok((text, row))
+}
+
 pub struct Phone {
     store: Arc<Store>,
     hands: OnceLock<Hands>,
@@ -403,12 +449,7 @@ impl Phone {
     }
 
     fn stored(&self) -> Said<(Option<String>, Row)> {
-        let text = self.store.kv_get(KEY).map_err(|e| e.to_string())?;
-        // One this build cannot read is no phone and no open door.
-        let row = (text.as_deref())
-            .and_then(|text| serde_json::from_str(text).ok())
-            .unwrap_or_default();
-        Ok((text, row))
+        read(&self.store)
     }
 
     fn change(&self, f: impl Fn(&mut Row)) -> Said<Row> {
@@ -423,18 +464,35 @@ impl Phone {
         }
     }
 
-    /// The row, where the door may answer at all.
-    fn open_row(&self) -> Said<Row> {
-        let (_, row) = self.stored().map_err(|_| NOT_READ.to_string())?;
-        if !row.on || self.desk.lock().shut {
+    /// The row, where the door may answer at all. `hurried` is a refusal's last step: it has read the
+    /// row within the minute, to ask for its challenge, and goes by that where the database is busy.
+    fn open_row(&self, hurried: bool) -> Said<Row> {
+        let read = if hurried {
+            let store = Arc::clone(&self.store);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || drop(tx.send(read(&store))));
+            rx.recv_timeout(READ_FIRST).ok()
+        } else {
+            Some(read(&self.store))
+        };
+        let mut desk = self.desk.lock();
+        let row = match read {
+            Some(read) => read.map_err(|_| NOT_READ.to_string())?.1,
+            None => desk.last_read.clone().ok_or(NOT_READ)?,
+        };
+        desk.last_read = Some(row.clone());
+        if !row.on || desk.shut {
             return no(CLOSED);
         }
         Ok(row)
     }
 
-    /// The one site the page is served at and a passkey answers at.
+    /// The one site the page is served at and a passkey answers at. From memory: it is asked before
+    /// anything is known of a caller.
     pub fn host(&self) -> Option<String> {
-        self.open_row().ok()?.host
+        let desk = self.desk.lock();
+        let open = desk.open.as_ref().filter(|_| !desk.shut);
+        open.map(|open| open.host.clone())
     }
 
     fn audit(&self, actor: &str, action: &str, outcome: &str) {
@@ -457,7 +515,23 @@ impl Phone {
     /// Do what a phone asked, or say why not. `login` is Tailscale's word for who is calling, which
     /// any program on this Mac can write too, so it is shown at the Mac and decides nothing.
     pub fn act(&self, act: Act, login: Option<&str>, now: Timestamp) -> Said<Value> {
-        let row = self.open_row()?;
+        let said = self.done(act, login, now);
+        // After the desk is let go: a refusal beside this one must not wait for the database.
+        if said.as_ref().is_err_and(|why| why == SHUT) {
+            let written = self.change(|row| {
+                row.on = false;
+                row.shut = true;
+            });
+            if let Err(e) = written {
+                tracing::warn!("the phone's door closed, and that could not be written down: {e}");
+            }
+            self.audit("tervin", "phone door", SHUT);
+        }
+        said
+    }
+
+    fn done(&self, act: Act, login: Option<&str>, now: Timestamp) -> Said<Value> {
+        let row = self.open_row(matches!(act, Act::RefuseFinish { .. }))?;
         let host = row.host.clone().ok_or(CLOSED)?;
         let mut desk = self.desk.lock();
         match act {
@@ -481,7 +555,8 @@ impl Phone {
                 }
                 desk.pairing = None;
                 let challenge = desk.challenge(Purpose::Pair, now)?;
-                Ok(json!({ "challenge": challenge, "host": host }))
+                let user = url64(USER.as_bytes());
+                Ok(json!({ "challenge": challenge, "host": host, "user": user }))
             }
             Act::PairFinish { name, made: given } => {
                 let challenge = desk.take(&given.client_data, now)?;
@@ -516,6 +591,7 @@ impl Phone {
                     return no(TOO_LATE);
                 }
                 let token = url64(&random()?);
+                let count = desk.count;
                 desk.session = Some(Session {
                     token: token.clone(),
                     passkey: phone.id.clone(),
@@ -526,6 +602,7 @@ impl Phone {
                 let _ = self.change(|row| {
                     if let Some(now_paired) = row.phone.as_mut().filter(|p| p.id == phone.id) {
                         now_paired.seen_at = Some(now);
+                        now_paired.count = count;
                     }
                 });
                 self.audit(
@@ -537,7 +614,10 @@ impl Phone {
             }
             Act::List { session } => {
                 desk.signed_in(&session, self.usable(&desk, &row, now)?, now)?;
-                let waiting = self.hands()?.waiting.as_ref()();
+                // Its names are in the database, which a refusal must not wait behind.
+                drop(desk);
+                let waiting = (self.hands()?.waiting)();
+                let mut desk = self.desk.lock();
                 let rows: Vec<Value> = waiting.iter().map(|w| desk.row(w)).collect();
                 desk.requests
                     .retain(|id, _| waiting.iter().any(|w| w.request == *id));
@@ -560,8 +640,8 @@ impl Phone {
                     return no(TOO_LATE);
                 };
                 drop(desk);
-                let refused = (self.hands()?.refuse)(&request, &phone.name);
-                Ok(json!({ "refused": refused }))
+                let result = (self.hands()?.refuse)(&request, &phone.name);
+                Ok(json!({ "result": result }))
             }
         }
     }
@@ -601,9 +681,17 @@ impl Phone {
         let passkey = Passkey {
             id: read(&phone.id)?,
             key: read(&phone.key)?,
+            count: desk.count.max(phone.count),
+            syncs: phone.syncs,
         };
-        let Err(wrong) = answered(&Site(host), &challenge.text, &passkey, answer) else {
-            return Ok(challenge.purpose);
+        // Signing in, the person picks the passkey. Refusing, the page names the one that signed in.
+        let chosen = challenge.purpose == Purpose::SignIn;
+        let wrong = match answered(&Site(host), &challenge.text, &passkey, answer, chosen) {
+            Ok(count) => {
+                desk.count = count;
+                return Ok(challenge.purpose);
+            }
+            Err(wrong) => wrong,
         };
         tracing::info!("a passkey answer from a phone was refused: {wrong:?}");
         desk.wrong
@@ -618,14 +706,6 @@ impl Phone {
         if let Some(open) = &desk.open {
             open.stop.notify_one();
         }
-        let written = self.change(|row| {
-            row.on = false;
-            row.shut = true;
-        });
-        if let Err(e) = written {
-            tracing::warn!("the phone's door closed, and that could not be written down: {e}");
-        }
-        self.audit("tervin", "phone door", SHUT);
         no(SHUT)
     }
 
@@ -633,7 +713,7 @@ impl Phone {
 
     /// Listen on this Mac alone, at the kept port where there is one. `another` takes a new port
     /// where that one is taken, which is for a press: the person's `tailscale serve` names the old.
-    async fn open(self: &Arc<Self>, another: bool) -> Said<()> {
+    async fn open(self: &Arc<Self>, host: String, another: bool) -> Said<()> {
         self.close().await;
         let kept = self.stored()?.1.port;
         let listener = match (crate::phone_door::bind(kept.unwrap_or(0)).await, kept) {
@@ -661,6 +741,7 @@ impl Phone {
         desk.wrong.clear();
         desk.open = Some(Open {
             port,
+            host,
             stop,
             serving,
         });
@@ -689,7 +770,7 @@ impl Phone {
             self.desk.lock().problem = None;
             return self.change(|row| row.on = false).map(drop);
         };
-        self.open(true).await?;
+        self.open(host.clone(), true).await?;
         let port = self.port();
         let written = self.change(|row| {
             row.on = true;
@@ -707,10 +788,18 @@ impl Phone {
     /// At launch, where the switch was left on.
     pub async fn resume(self: &Arc<Self>) {
         let _changing = self.changing.lock().await;
-        if !self.stored().is_ok_and(|(_, row)| row.on) {
+        let Ok((
+            _,
+            Row {
+                on: true,
+                host: Some(host),
+                ..
+            },
+        )) = self.stored()
+        else {
             return;
-        }
-        if let Err(why) = self.open(false).await {
+        };
+        if let Err(why) = self.open(host, false).await {
             tracing::warn!("the phone's door did not open: {why}");
             self.desk.lock().problem = Some(why);
         }
@@ -725,7 +814,7 @@ impl Phone {
 
     /// Show a code. One phone at a time: a paired one is forgotten first.
     pub fn pair(&self, now: Timestamp) -> Said<()> {
-        let row = self.open_row()?;
+        let row = self.open_row(false)?;
         if self.port().is_none() {
             return no(CLOSED);
         }
@@ -770,6 +859,8 @@ impl Phone {
             name: asking.name,
             id: url64(&asking.passkey.id),
             key: url64(&asking.passkey.key),
+            count: asking.passkey.count,
+            syncs: asking.passkey.syncs,
             host: asking.host,
             paired_at: now,
             seen_at: None,
@@ -782,7 +873,11 @@ impl Phone {
         if row.phone.as_ref() != Some(&phone) {
             return no("Another phone was paired meanwhile. Forget it first.");
         }
-        self.desk.lock().forgotten.retain(|id| *id != phone.id);
+        {
+            let mut desk = self.desk.lock();
+            desk.forgotten.retain(|id| *id != phone.id);
+            desk.count = 0;
+        }
         self.audit("user", &format!("phone pair {who}"), "Paired for 30 days.");
         Ok(())
     }
@@ -796,12 +891,8 @@ impl Phone {
             desk.forgotten
                 .extend(was.iter().map(|phone| phone.id.clone()));
         }
-        self.change(|row| row.phone = None).map_err(|e| {
-            format!(
-                "The phone is shut out until Tervin closes, but Tervin could not write that down: \
-                 {e}. Press Forget again."
-            )
-        })?;
+        self.change(|row| row.phone = None)
+            .map_err(|e| format!("{FORGET_AGAIN} It said: {e}"))?;
         if let Some(phone) = was {
             self.audit(
                 "user",
@@ -840,11 +931,16 @@ impl Phone {
                 name: a.name.clone(),
                 login: a.login.clone(),
             }),
-            phone: (row.phone.as_ref().filter(|phone| !forgotten(phone))).map(|phone| PhoneShown {
+            phone: (row.phone.as_ref()).map(|phone| PhoneShown {
                 name: phone.name.clone(),
                 paired_at: phone.paired_at,
                 seen_at: phone.seen_at,
-                ended: row.usable(now).err(),
+                // Still shown, with its button: what is left is to write the Forget down.
+                ended: if forgotten(phone) {
+                    Some(FORGET_AGAIN.to_string())
+                } else {
+                    row.usable(now).err()
+                },
             }),
         })
     }

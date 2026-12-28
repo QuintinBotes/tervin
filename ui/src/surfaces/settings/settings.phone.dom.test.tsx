@@ -88,3 +88,10 @@ it("a_paired_phone_can_be_forgotten_also_with_the_switch_off", async () => {
   expect(forget).toHaveBeenCalled();
   expect(screen.queryByTestId("phone-paired")).toBeNull();
 });
+
+it("a_forget_that_could_not_be_written_down_can_be_pressed_again", async () => {
+  const shut = "This phone is shut out until Tervin closes, and Tervin could not write that down. Press Forget again.";
+  await draw({ ...OPEN, phone: { name: "Mine", paired_at: "2026-12-28T10:00:00Z", seen_at: null, ended: shut } });
+  expect(screen.getByTestId("phone-paired").textContent).toContain(shut);
+  expect(screen.getByRole("button", { name: "Forget this phone" })).toBeTruthy();
+});

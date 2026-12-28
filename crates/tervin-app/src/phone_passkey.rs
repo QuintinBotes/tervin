@@ -1,7 +1,8 @@
 //! The check of a passkey's answer, for the phone's page (#929).
 //!
 //! WebAuthn Level 3, sections 7.1 and 7.2, for the one kind Tervin asks for: ES256, no attestation,
-//! the person verified. Bytes in, and what is wrong with them out; nothing here keeps anything.
+//! the person verified. The page passes on the authenticator's data and not the attestation round it,
+//! which with `none` says nothing. Bytes in, and what is wrong with them out; nothing here keeps anything.
 //! `ring` checks the signature. The rest is Tervin's own code, tried with answers the tests make
 //! with real P-256 keys, and never yet with one a real phone made.
 
@@ -28,6 +29,10 @@ pub struct Answer {
     pub client_data: String,
     pub authenticator_data: String,
     pub signature: String,
+    /// The user the passkey says it was made for. A browser gives it where the person chose the
+    /// passkey, which is a sign-in.
+    #[serde(default)]
+    pub user: Option<String>,
 }
 
 /// A passkey as it is kept: which one, and the key its answers are signed with.
@@ -36,6 +41,10 @@ pub struct Passkey {
     pub id: Vec<u8>,
     /// An uncompressed P-256 point, as `ring` reads one.
     pub key: Vec<u8>,
+    /// The highest counter seen. A passkey that syncs keeps it at zero.
+    pub count: u32,
+    /// Whether it may sync to other devices, which is fixed when it is made.
+    pub syncs: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,12 +59,19 @@ pub enum Wrong {
     /// Neither a face, a fingerprint nor a passcode was asked for.
     PersonNotVerified,
     Credential,
+    /// Its user is not the one Tervin made it for.
+    User,
+    /// The counter did not go up, so there may be a copy of the passkey.
+    Counter,
     Signature,
 }
 
 /// Bits of the flags: somebody was there, and they were known by a face, a finger or a passcode.
 const PRESENT: u8 = 1 << 0;
 const VERIFIED: u8 = 1 << 2;
+/// It may sync, and it does now.
+const MAY_SYNC: u8 = 1 << 3;
+const SYNCED: u8 = 1 << 4;
 const HAS_KEY: u8 = 1 << 6;
 const HAS_EXTENSIONS: u8 = 1 << 7;
 
@@ -67,6 +83,10 @@ const HEAD: usize = 37;
 /// entry, so there is one spelling of it and it is compared, with no CBOR reader.
 const COSE_X: [u8; 10] = [0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20];
 const COSE_Y: [u8; 3] = [0x22, 0x58, 0x20];
+
+/// The one user a passkey is made for. The same at every pairing, so a phone that pairs again puts
+/// the new passkey in the old one's place.
+pub const USER: &str = "tervin-phone";
 
 /// The longest a credential's id may be, by the standard.
 const LONGEST_ID: usize = 1023;
@@ -122,7 +142,15 @@ fn head(data: &[u8], site: &Site) -> Result<u8, Wrong> {
     if flags & (PRESENT | VERIFIED) != PRESENT | VERIFIED {
         return Err(Wrong::PersonNotVerified);
     }
+    if flags & (MAY_SYNC | SYNCED) == SYNCED {
+        return Err(Wrong::Form);
+    }
     Ok(flags)
+}
+
+fn count(data: &[u8]) -> Result<u32, Wrong> {
+    let bytes = data.get(33..HEAD).and_then(|b| b.try_into().ok());
+    bytes.map(u32::from_be_bytes).ok_or(Wrong::Form)
 }
 
 /// A new passkey, made for `challenge`.
@@ -157,28 +185,45 @@ pub fn made(site: &Site, challenge: &str, made: &Made) -> Result<Passkey, Wrong>
     Ok(Passkey {
         id: id.to_vec(),
         key: [&[0x04], x, y].concat(),
+        count: count(&data)?,
+        syncs: flags & MAY_SYNC != 0,
     })
 }
 
-/// An answer to `challenge` by `passkey`, with the person verified. The counter is not looked at: a
-/// passkey that syncs between a person's devices keeps it at zero.
+/// An answer to `challenge` by `passkey`, with the person verified. Its counter is handed back, for
+/// the next answer to be above. `chosen` is where the person picked the passkey, so that whose it is
+/// has to be said by the passkey.
 pub fn answered(
     site: &Site,
     challenge: &str,
     passkey: &Passkey,
     answer: &Answer,
-) -> Result<(), Wrong> {
+    chosen: bool,
+) -> Result<u32, Wrong> {
     if bytes(&answer.credential)? != passkey.id {
         return Err(Wrong::Credential);
+    }
+    match &answer.user {
+        Some(user) if bytes(user)? == USER.as_bytes() => {}
+        None if !chosen => {}
+        _ => return Err(Wrong::User),
     }
     let said = bytes(&answer.client_data)?;
     client_data(&said, site, "webauthn.get", challenge)?;
     let mut signed = bytes(&answer.authenticator_data)?;
-    head(&signed, site)?;
+    let flags = head(&signed, site)?;
+    if (flags & MAY_SYNC != 0) != passkey.syncs {
+        return Err(Wrong::Form);
+    }
+    let count = count(&signed)?;
     signed.extend_from_slice(&Sha256::digest(&said));
     UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, &passkey.key)
         .verify(&signed, &bytes(&answer.signature)?)
-        .map_err(|_| Wrong::Signature)
+        .map_err(|_| Wrong::Signature)?;
+    if (count, passkey.count) != (0, 0) && count <= passkey.count {
+        return Err(Wrong::Counter);
+    }
+    Ok(count)
 }
 
 #[cfg(test)]
@@ -233,8 +278,8 @@ mod tests {
     fn a_right_answer_is_taken_and_one_wrong_in_any_field_is_not() {
         let (phone, passkey) = paired();
         let says = Says::right("get", HOST, ASKED);
-        let check = |given: &Answer| answered(&Site(HOST), ASKED, &passkey, given);
-        assert_eq!(check(&answer(&phone, &says)), Ok(()));
+        let check = |given: &Answer| answered(&Site(HOST), ASKED, &passkey, given, true);
+        assert_eq!(check(&answer(&phone, &says)), Ok(0));
 
         for (break_it, wrong) in BROKEN {
             let mut says = says.clone();
@@ -277,6 +322,63 @@ mod tests {
             forged(&|a| a.signature = String::new()),
             Err(Wrong::Signature)
         );
+    }
+
+    #[test]
+    fn a_passkeys_user_its_counter_and_whether_it_syncs_are_held_to_what_it_was_made_with() {
+        let (phone, mut passkey) = paired();
+        let says = Says::right("get", HOST, ASKED);
+        let check = |passkey: &Passkey, given: &Answer, chosen| {
+            answered(&Site(HOST), ASKED, passkey, given, chosen)
+        };
+        // Named where the person chose it, and never another's.
+        let good = answer(&phone, &says);
+        let unnamed = Answer {
+            user: None,
+            ..good.clone()
+        };
+        assert_eq!(check(&passkey, &unnamed, true), Err(Wrong::User));
+        assert_eq!(check(&passkey, &unnamed, false), Ok(0));
+        let other = Answer {
+            user: Some(url64(b"another")),
+            ..good
+        };
+        assert_eq!(check(&passkey, &other, true), Err(Wrong::User));
+        assert_eq!(check(&passkey, &other, false), Err(Wrong::User));
+
+        let counted = |count| {
+            let says = Says {
+                count,
+                ..says.clone()
+            };
+            answer(&phone, &says)
+        };
+        assert_eq!(check(&passkey, &counted(7), true), Ok(7));
+        passkey.count = 7;
+        assert_eq!(check(&passkey, &counted(8), true), Ok(8));
+        for not_above in [7, 6, 0] {
+            let checked = check(&passkey, &counted(not_above), true);
+            assert_eq!(checked, Err(Wrong::Counter));
+        }
+
+        // Says it is synced and may not be, and says it may be when it was made so that it may not.
+        for (flags, syncs) in [
+            (SYNCED, false),
+            (SYNCED, true),
+            (MAY_SYNC, false),
+            (0, true),
+        ] {
+            let mut says = says.clone();
+            says.flags |= flags;
+            passkey.syncs = syncs;
+            passkey.count = 0;
+            let checked = check(&passkey, &answer(&phone, &says), true);
+            assert_eq!(checked, Err(Wrong::Form));
+        }
+        let mut making = Says::right("create", HOST, ASKED);
+        making.flags |= MAY_SYNC | SYNCED;
+        let made = super::made(&Site(HOST), ASKED, &make(&phone, &making)).unwrap();
+        assert!(made.syncs);
     }
 
     #[test]

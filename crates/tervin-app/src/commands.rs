@@ -6070,6 +6070,19 @@ pub fn resolve_request(
     outcome: ApprovalOutcome,
     actor: &str,
 ) -> serde_json::Value {
+    resolve_told(state, request_id, outcome, actor, &mut true)
+}
+
+/// [`resolve_request`], and whether the agent heard a denial: `heard` is made false where it had
+/// stopped waiting before the denial was sent. For the phone, which tells a person who cannot look
+/// whether the agent was refused (#929).
+pub fn resolve_told(
+    state: &Arc<AppState>,
+    request_id: &str,
+    outcome: ApprovalOutcome,
+    actor: &str,
+    heard: &mut bool,
+) -> serde_json::Value {
     let id = tervin_core::RequestId::from_external(request_id);
 
     // Before `RulesEngine::resolve`, whose first act is to take the request out of the
@@ -6342,7 +6355,7 @@ pub fn resolve_request(
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
             let reason = reason.clone();
-            state.holds.release(
+            *heard = state.holds.release(
                 &id,
                 match notice {
                     Some(_) => crate::state::HeldAnswer::Refused {

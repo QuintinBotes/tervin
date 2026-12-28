@@ -521,7 +521,8 @@ looks for its window in macOS's own list. A page that does not do both in a quar
 `a_page_that_is_still_to_come_is_ended_before_a_question_is_asked`). Six questions are not drawn until that was seen
 (`draws_the_approval_sheet_only_once_the_host_has_seen_the_pages_go`,
 `asks_the_host_again_and_draws_no_sheet_until_the_page_was_seen_to_go`): the approval sheet, a server's form, closing something that runs,
-a paste that asks first, a file that asks before it opens, and copying a covered value. *What it does not stop.* Any other dialog, a
+a paste that asks first, a file that asks before it opens, and copying a covered value. *What it does not stop.* While another program holds Tervin's database, a refusal goes by the record as read within the last
+minute, so a Forget made just then in a second Tervin can be missed once. Any other dialog, a
 menu or a notice is not waited for, and can lie under the page for a few frames before the page goes. A page in another Tervin
 window is asked to go as well, but a question in a window with no page of its own does not wait for it. A page can draw what
 looks like Tervin inside its own box; the bar above it says "Web page on this Mac" or "Internet page". A key goes to the page or to
@@ -1992,7 +1993,8 @@ the certificate logs. Nothing relies on the network being private: a line of you
 everybody the sign-in page, and no more.
 
 *What proves it is you.* A passkey made on the phone, checked in Tervin's own code with `ring` for the signature: the
-challenge, the site, the relying party, the person verified, and the signature. One answer signs in for ten minutes, and each
+challenge, the site, the relying party, the person verified, whose passkey it is, whether it may sync, its counter where it
+keeps one, and the signature. The person is verified by a face, a fingerprint or the phone's passcode, and Tervin is not told which. One answer signs in for ten minutes, and each
 refusal asks for another, over a challenge Tervin filed for that one request, good once and for a minute
 (`an_answer_for_one_request_never_refuses_another`). To pair, the phone needs a code from the Mac's screen, and you say at the
 Mac that it is yours. What Tailscale's header says of who is calling is shown there as no proof, because any program on this

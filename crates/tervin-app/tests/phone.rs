@@ -292,7 +292,7 @@ fn nothing_a_phone_can_send_allows_a_request() {
         json!({ "outcome": "edit_and_run", "command": "ls" }),
         json!({ "allow": true }),
         json!({ "decision": "approved" }),
-        json!({ "refused": false }),
+        json!({ "result": "refused" }),
     ];
     for grant in &grants {
         let with = |mut act: Value| {
@@ -340,7 +340,10 @@ fn nothing_a_phone_can_send_allows_a_request() {
 
     // The one thing it can do to a request.
     let answer = phone.answer(&mac.refusing(&session, &row));
-    assert_eq!(mac.ok(finish(&session, answer)), json!({ "refused": true }));
+    assert_eq!(
+        mac.ok(finish(&session, answer)),
+        json!({ "result": "refused" })
+    );
     assert!(matches!(mac.heard(asked), ArbiterDecision::Deny { .. }));
     let decided: Vec<_> = (mac.audit().into_iter())
         .filter(|row| row.phase == "decided")
@@ -407,7 +410,10 @@ fn a_refusal_from_a_phone_reaches_the_agent_and_the_command_does_not_run() {
             "a hook stops waiting, and the row says when"
         );
         let answer = phone.answer(&mac.refusing(&session, &row));
-        assert_eq!(mac.ok(finish(&session, answer)), json!({ "refused": true }));
+        assert_eq!(
+            mac.ok(finish(&session, answer)),
+            json!({ "result": "refused" })
+        );
         agent.join().unwrap()
     });
     assert_eq!(reply["exit_code"], 2, "{reply}");
@@ -439,7 +445,10 @@ fn a_refusal_stands_when_it_cannot_be_written_down_and_the_mac_is_told() {
         )
         .unwrap();
     let answer = phone.answer(&mac.refusing(&session, &row));
-    assert_eq!(mac.ok(finish(&session, answer)), json!({ "refused": true }));
+    assert_eq!(
+        mac.ok(finish(&session, answer)),
+        json!({ "result": "refused" })
+    );
     assert!(matches!(mac.heard(asked), ArbiterDecision::Deny { .. }));
     assert_eq!(*mac.told.lock().unwrap(), [(ACTOR.to_string(), false)]);
 }
@@ -457,10 +466,10 @@ fn a_request_answered_at_the_mac_first_is_not_said_to_be_refused() {
     };
     let id = mac.newest();
     tervin_app::commands::resolve_request(&mac.state, id.as_str(), approve, "user");
-    assert!(matches!(mac.heard(asked), ArbiterDecision::Allow { .. }));
+    assert!(matches!(mac.heard(asked), ArbiterDecision::Allow));
 
     let said = mac.ok(finish(&session, phone.answer(&says)));
-    assert_eq!(said, json!({ "refused": false }));
+    assert_eq!(said, json!({ "result": "gone" }));
     assert!(mac.told.lock().unwrap().is_empty());
     assert!(mac.rows(&session).is_empty());
 }
@@ -548,7 +557,7 @@ fn an_answer_for_one_request_never_refuses_another() {
 
     // As it was made, it refuses the one it was made for.
     answer.as_object_mut().unwrap().remove("request");
-    assert_eq!(mac.ok(answer), json!({ "refused": true }));
+    assert_eq!(mac.ok(answer), json!({ "result": "refused" }));
     let left = mac.rows(&session);
     assert_eq!(left, [rows[1].clone()], "the other still waits, as it was");
     assert_eq!(
@@ -707,7 +716,98 @@ fn a_phone_forgotten_elsewhere_or_unwritten_is_shut_out_too() {
     assert!(why.contains("could not write"), "{why}");
     mac.no(json!({ "act": "list", "session": session }));
     mac.no(json!({ "act": "sign_in_start" }));
+    // Still there to press Forget on, and the press that is written down ends it.
+    let shown = mac.status().phone.expect("nothing is left to forget");
+    assert!(shown.ended.unwrap().contains("Press Forget again"));
+    other_connection()
+        .execute_batch("DROP TRIGGER full;")
+        .unwrap();
+    mac.state.phone.forget().unwrap();
     assert!(mac.status().phone.is_none());
+}
+
+fn other_connection() -> rusqlite::Connection {
+    rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap()
+}
+
+/// The recorder waits on another process's write, and holds the one connection while it does.
+#[test]
+fn a_refusal_reaches_the_agent_while_another_process_holds_the_database() {
+    let mac = Mac::open();
+    let phone = mac.paired();
+    let asked = mac.ask();
+    let session = mac.sign_in(&phone);
+    let row = mac.rows(&session).remove(0);
+    let answer = phone.answer(&mac.refusing(&session, &row));
+    assert!(mac.state.recorder.settle(Duration::from_secs(10)));
+
+    let other = other_connection();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    mac.state.recorder.queue(|rows| {
+        rows.audit(tervin_app::recorder::audit_row(
+            None,
+            "user",
+            "a row that waits",
+            "completed",
+            None,
+        ));
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let from = Instant::now();
+    std::thread::scope(|scope| {
+        let pressed = scope.spawn(|| mac.ok(finish(&session, answer)));
+        let told = mac.heard(asked);
+        // SQLite's own wait is five seconds.
+        assert!(from.elapsed() < Duration::from_secs(3), "{told:?}");
+        assert!(matches!(told, ArbiterDecision::Deny { .. }));
+        drop(other);
+        assert_eq!(pressed.join().unwrap(), json!({ "result": "refused" }));
+    });
+}
+
+/// The end of a hold can fall between Tervin's look and its denial, and the phone is told.
+#[test]
+fn a_denial_the_agent_did_not_wait_for_is_not_said_to_be_heard() {
+    let mac = Mac::open();
+    let phone = mac.paired();
+    let _asked = mac.ask();
+    let session = mac.sign_in(&phone);
+    let row = mac.rows(&session).remove(0);
+    let says = mac.refusing(&session, &row);
+    let id = mac.newest();
+    assert!(mac.state.holds.stop_waiting(&id));
+    // Seen before the denial, nothing is done at all.
+    assert!(mac.rows(&session).is_empty());
+    let said = mac.ok(finish(&session, phone.answer(&says)));
+    assert_eq!(said, json!({ "result": "gone" }));
+    assert_eq!(mac.pending(), 1);
+    let mut heard = true;
+    let deny = rules_engine::ApprovalOutcome::Deny { reason: None };
+    tervin_app::commands::resolve_told(&mac.state, id.as_str(), deny, "user", &mut heard);
+    assert!(!heard);
+}
+
+/// A phone whose passkey counts: a copy of it that lags behind is not taken.
+#[test]
+fn a_counter_that_does_not_go_up_is_refused() {
+    let mac = Mac::open();
+    let phone = mac.paired();
+    let sign_in = |count| {
+        let mut says = right(&mac.ok(json!({ "act": "sign_in_start" })));
+        says.count = count;
+        mac.act(json!({ "act": "sign_in_finish", "answer": phone.answer(&says) }))
+            .0
+    };
+    assert_eq!(sign_in(5), 200);
+    assert_eq!(sign_in(5), 403);
+    assert_eq!(sign_in(6), 200);
+    let row = mac
+        .state
+        .store
+        .kv_get(tervin_app::phone::KEY)
+        .unwrap()
+        .unwrap();
+    assert!(row.contains("\"count\":6"), "it outlives Tervin: {row}");
 }
 
 #[test]
@@ -830,5 +930,17 @@ fn what_is_kept_about_a_phone_holds_no_secret() {
     let kept: Value = serde_json::from_str(&row).unwrap();
     let mut keys: Vec<_> = kept["phone"].as_object().unwrap().keys().collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["host", "id", "key", "name", "paired_at", "seen_at"]);
+    assert_eq!(
+        keys,
+        [
+            "count",
+            "host",
+            "id",
+            "key",
+            "name",
+            "paired_at",
+            "seen_at",
+            "syncs"
+        ]
+    );
 }

@@ -25,6 +25,7 @@ pub struct Says {
     pub origin: String,
     pub relying_party: String,
     pub flags: u8,
+    pub count: u32,
     pub cross_origin: bool,
 }
 
@@ -40,6 +41,7 @@ impl Says {
             origin: format!("https://{host}"),
             relying_party: host.into(),
             flags: PRESENT | VERIFIED,
+            count: 0,
             cross_origin: false,
         }
     }
@@ -58,7 +60,7 @@ impl Says {
     fn head(&self, more: u8) -> Vec<u8> {
         let mut data = Sha256::digest(&self.relying_party).to_vec();
         data.push(self.flags | more);
-        data.extend([0; 4]);
+        data.extend(self.count.to_be_bytes());
         data
     }
 }
@@ -100,6 +102,7 @@ impl StandIn {
             "client_data": url64(&said),
             "authenticator_data": url64(&data),
             "signature": url64(signature.as_ref()),
+            "user": url64(b"tervin-phone"),
         })
     }
 }

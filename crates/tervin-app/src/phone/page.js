@@ -26,7 +26,7 @@ async function ask(act) {
   }
   const answer = await reply.json().catch(() => ({ error: "Your Mac did not answer in a way this page can read." }));
   if (reply.ok) return answer;
-  throw new Error(answer.error);
+  throw Object.assign(new Error(answer.error), { refused: true });
 }
 
 async function prove({ challenge, host }) {
@@ -46,6 +46,7 @@ async function prove({ challenge, host }) {
       client_data: text(given.response.clientDataJSON),
       authenticator_data: text(given.response.authenticatorData),
       signature: text(given.response.signature),
+      user: given.response.userHandle ? text(given.response.userHandle) : null,
     },
   };
 }
@@ -58,7 +59,6 @@ async function doing(button, what) {
   } catch (e) {
     // The browser's own word for a prompt that was closed or ran out.
     said(e.name === "NotAllowedError" ? "Nothing was done: the passkey was not given." : e.message);
-    if (e.message === "Sign in again.") signedOut();
   } finally {
     button.disabled = false;
   }
@@ -99,21 +99,37 @@ function draw(row) {
   button.setAttribute("aria-label", `Refuse ${row.name}, waiting since ${time(row.since)}`);
   button.onclick = () =>
     doing(button, async () => {
-      const { answer } = await prove(await ask({ act: "refuse_start", session, request: row.request }));
-      const { refused } = await ask({ act: "refuse_finish", session, answer });
-      await list();
-      said(
-        refused
-          ? `Refused: ${row.name}.`
-          : `${row.name} was answered already, or stopped waiting. Nothing was done.`,
+      let result;
+      try {
+        const { answer } = await prove(await ask({ act: "refuse_start", session, request: row.request }));
+        ({ result } = await ask({ act: "refuse_finish", session, answer }));
+      } catch (e) {
+        // The list may be of a phone that was forgotten since, and looking says so.
+        if (e.refused) await list().catch(() => {});
+        throw e;
+      }
+      // Said whatever becomes of the list: the answer has arrived.
+      const done = {
+        refused: `Refused: ${row.name}.`,
+        late: `${row.name} is refused on record, but its agent had stopped waiting and did not hear it.`,
+        gone: `${row.name} was answered already, or stopped waiting. Nothing was done.`,
+      }[result];
+      const again = await list().then(
+        () => "",
+        (e) => ` The list below is old. ${e.message}`,
       );
+      said(done + again);
     });
   item.append(button);
   return item;
 }
 
 async function list() {
-  const { rows } = await ask({ act: "list", session });
+  const { rows } = await ask({ act: "list", session }).catch((e) => {
+    // Only a phone that may no longer look is refused a list.
+    if (e.refused) signedOut();
+    throw e;
+  });
   at("rows").replaceChildren(...rows.map(draw));
   said(rows.length ? `${rows.length} waiting.` : "Nothing is waiting.");
 }
@@ -134,13 +150,12 @@ at("sign-in").onclick = () =>
 at("pair").onsubmit = (event) => {
   event.preventDefault();
   void doing(event.submitter, async () => {
-    const { challenge, host } = await ask({ act: "pair_start", code: at("code").value });
+    const { challenge, host, user } = await ask({ act: "pair_start", code: at("code").value });
     const { response } = await navigator.credentials.create({
       publicKey: {
         challenge: bytes(challenge),
         rp: { id: host, name: "Tervin" },
-        // The same for every pairing, so pairing again replaces this phone's old passkey.
-        user: { id: new TextEncoder().encode("tervin-phone"), name: "Tervin", displayName: "Tervin" },
+        user: { id: bytes(user), name: "Tervin", displayName: "Tervin" },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }],
         authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
         attestation: "none",

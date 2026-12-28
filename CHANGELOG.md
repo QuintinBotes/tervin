@@ -15,7 +15,7 @@ marked superseded. Each entry below says what a person who used one of them does
 ### Refuse a waiting agent from your phone
 
 - Settings, Approvals, Phone opens a page your own phone can reach over your own Tailscale. It lists the agents that wait and can refuse
-  them, with your face or fingerprint each time. It can never allow one, and never shows the command, the title or the project (#929).
+  them, with your passkey each time: a face, a fingerprint or the phone's passcode. It can never allow one, and never shows the command, the title or the project (#929).
 - It is off until you turn it on. Tervin shows the `tailscale serve` line and you run it. One phone at a time, paired again after 30
   days. It works while Tervin is open and the Mac is awake. No real phone has been tried with it yet, and it cannot stop an agent yet.
 

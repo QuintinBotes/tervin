@@ -31,7 +31,8 @@ hooks are not touched. No new crate in `Cargo.lock`: `ring` is already built int
    fixes the key's encoding for ES256, 77 bytes, so it is compared with that form and no CBOR reader is needed.
    `ciborium` is in the lock file for benchmarks only and would have been new in the app.
 6. **The stored record is the truth.** Switch, port, this Mac's name and the paired phone are one `kv` row, read again at
-   every act. A Forget in another window, or another Tervin on the same database, therefore works at once.
+   every act. A refusal's last step waits a quarter of a second for that and then goes by the last reading, so a busy
+   database does not let an agent's time run out. A Forget in another window, or another Tervin on the same database, therefore works at once.
    `settings_set` refuses the key.
 7. **The port is kept.** macOS picks it once and Tervin asks for the same one later, because the `tailscale serve` line
    names it. At launch a taken port is an error in Settings, never a silent other port.
@@ -43,6 +44,24 @@ hooks are not touched. No new crate in `Cargo.lock`: `ring` is already built int
 
 A passkey answer to a challenge Tervin is holding that fails the check. One for a used, unknown or expired challenge is
 refused and not counted: nothing in it can be right, and a person slower than a minute must not be shut out.
+
+## The review
+
+One round, by Codex, of `7e84203e`: `review-round1.md`. Its verdict was no-go, with five P2 and two P3. It found no way to
+allow a request, to refuse another one or to read a field that is not shown.
+
+| Finding | Done | Test |
+|---|---|---|
+| P2 A refusal waited behind a busy database | `Host` is answered from memory; the last step waits 250 ms for the record; nothing reads the database under the desk's lock | `a_refusal_reaches_the_agent_while_another_process_holds_the_database` |
+| P2 "Refused" was said of an agent that had just stopped waiting | `resolve_told` says whether the denial was heard, and the page has three answers | `a_denial_the_agent_did_not_wait_for_is_not_said_to_be_heard`, `a_refusal_that_arrived_is_said_also_when_the_list_cannot_be_read_after_it` |
+| P2 A Forget that could not be written took its own button away | The phone stays shown, as shut out | `a_phone_forgotten_elsewhere_or_unwritten_is_shut_out_too`, `a_forget_that_could_not_be_written_down_can_be_pressed_again` |
+| P2 The passkey check left out the user, the counter and the backup flags | All three are checked | `a_passkeys_user_its_counter_and_whether_it_syncs_are_held_to_what_it_was_made_with`, `a_counter_that_does_not_go_up_is_refused` |
+| P2 The page lost "Refused" when the list after it failed | Said first, with the list's failure after it | `a_refusal_that_arrived_is_said_also_when_the_list_cannot_be_read_after_it` |
+| P3 Rows stayed on the page of a forgotten phone | Any refusal of the list signs the page out | `a_phone_that_was_forgotten_keeps_no_rows_on_its_page` |
+| P3 The changelog promised a face or fingerprint | It says a passcode too | none: words |
+
+What stays: while another process holds the database, a Forget made in a second Tervin within the last minute can be missed
+by a refusal already begun. A Forget in this Tervin is in memory and is not.
 
 ## Not in this slice
 

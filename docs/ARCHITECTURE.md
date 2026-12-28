@@ -639,7 +639,8 @@ outcome, so a mistake in the page or the door has nothing to carry a grant in. `
 command or a title is left out by there being no field for it, and the ids it does hold are swapped for numbers. A
 challenge is filed with what it is for, and what is refused is read from that and never from the answer. The switch, the
 port and the phone are one `kv` row read again at every act, so another window or another Tervin that forgets the phone has
-forgotten it for a page already open. `tervin-app/src/phone_door.rs` is the listener on `127.0.0.1` and checks `Host` and `Origin`;
+forgotten it for a page already open. A refusal's last step waits 250 ms for that read and then goes by the last one, because
+an agent's hold can end while another process has the database. `tervin-app/src/phone_door.rs` is the listener on `127.0.0.1` and checks `Host` and `Origin`;
 who is calling is never read from the network. `tervin-app/src/phone_passkey.rs` is the WebAuthn check, for ES256 alone: the standard
 fixes that key's encoding to the byte, so it is compared and there is no CBOR reader. The port is kept between launches because
 the person's `tailscale serve` names it, and one that is taken is said and not replaced quietly.

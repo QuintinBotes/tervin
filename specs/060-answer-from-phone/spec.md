@@ -12,7 +12,8 @@ request or **stop** the agent. They cannot allow anything. There is no hidden or
 that serves the phone has no word for it.
 
 The phone reaches the Mac over the person's own private network (Tailscale). Tervin runs no service and holds no
-account. A face or fingerprint is needed for every refusal and every stop. The page never shows the command, because
+account. The passkey is needed for every refusal and every stop: a face, a fingerprint or the phone's passcode, whichever
+the phone asks for. Tervin learns that the person was verified, and not how. The page never shows the command, because
 a command can hold a secret.
 
 ## What the owner has already decided
@@ -30,7 +31,7 @@ a command can hold a secret.
 2. Tervin shows one line for them to run: a `tailscale serve` command. Tervin does not run it. Settings says
    "reachable from your phone" only after a phone has really reached it.
 3. **Pair a phone**: the Mac shows a code, good for two minutes and one use. On the phone they open the address, type
-   the code and make a passkey with their face or fingerprint. The Mac shows the phone's name and asks **Is this
+   the code and make a passkey with their face, fingerprint or passcode. The Mac shows the phone's name and asks **Is this
    yours?** Pairing is finished on the Mac, not on the phone.
 
 **Later, away from the Mac**
