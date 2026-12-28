@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 146 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 147 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 114 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 146 expressions and 145 controls, all of them accounted for in
+the tree, and it is current: 147 expressions and 146 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-146 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 146 are below: 145 controls and, as in §1's `.catch` count, one comment
+147 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 147 are below: 146 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -395,6 +395,7 @@ settles it, and nobody has done that hover.
 | `settings/terminal.tsx` · Install / Remove | that shell's install is running | the label | fixed here |
 | `settings/terminal.tsx` · Reload from shell | the aliases are being read again | the label becomes "Reading your shell…". It is a subprocess and two round trips, the same cost Install and Remove above carry a changing label for, and it had neither the label nor the flag: the counts line beside it does not move until the answer lands, so the button read as dead | added here, with the missing `.catch` beside it, §4 |
 | `settings/agents.tsx` · Add (local model), Add (ACP) | busy, or a required field is empty | the label while busy; the empty field itself while not | present. The unmet precondition is the empty input the button sits beside, which is on screen and cannot be missed |
+| `settings/agents.tsx` · Add profile, on a profile found in a file of another tool | the agent profiles have not been read yet, so a save would not say what it was made from (#1042) | nothing of its own: the profile list above it is empty for the same moment, and the button is live as soon as that is drawn | present, for the length of one read |
 | `settings/agents.tsx` · the agent profile list's default-profile radio, on a second row under one id | `agents.toml` holds two profiles saved under the same id, and everything that resolves one takes the first, so pressing this radio would save a default that resolves to the row above and read as applied while nothing had changed | `duplicate id` on the row in the quiet ink, plus a `title` naming the id and the file, the same sentence the picker and the top bar's menu use, from one function rather than a third copy. The word and not only the `title` because of this section's own caveat: a browser dispatches no pointer events to a disabled control, and a radio is the one shape here with no label of its own to change. Refused rather than dropped, for the reason the `ThreadPanel` row above gives: this is the panel that names the file, so it is the last place that may quietly show one of two profiles a person can read in their own | added with the duplicate-key fix, which is where React reported the collision |
 | `settings/macos.tsx` · Require a fingerprint | this Mac reports it cannot ask for one | the row's own `reason`, drawn underneath in full, which is macOS's answer rather than a paraphrase. It is disabled only while it is *off*: a machine whose sensor stops working must not take away the control that turns the resulting refusals back off | present, added by spec 18 and read by the re-run |
 | `settings/agents.tsx` · Look again (Agents) | a discovery walk is already running | the label itself, which reads "Looking…" for as long as it is. The same answer the two seal checks give, and for the same reason: the control is where the reader is already looking, so nothing has to be hovered. The walk probes nine loopback ports and resolves an agent binary per runtime, which is long enough that a second press without this would look like the first had done nothing | added with the refresh |
