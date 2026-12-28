@@ -2167,6 +2167,511 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.fill.noShell":
     "Il-pannell iffukat m'għandux shell li din it-tieqa tista' tilħaq, għalhekk “{text}” ma ntbagħatx.",
   "search.label": "Fittex kullimkien",
+  "search.placeholder": "Fittex fit-terminals, Blocks, prompts, fajls, it-test tagħhom u commits",
+  "search.kind.scrollback": "Scrollback",
+  "search.kind.scrollback.hint": "Dak li l-pannelli miftuħa qed iżommu bħalissa",
+  "search.kind.blocks": "Blocks",
+  "search.kind.blocks.hint": "Kmandi li ħaddimt, bl-output u l-kodiċi tal-ħruġ tagħhom",
+  "search.kind.prompts": "Prompts",
+  "search.kind.prompts.hint": "Dak li staqsejt lill-aġenti, u x'wieġbu",
+  "search.kind.files": "Fajls",
+  "search.kind.files.hint": "Mogħdijiet fl-indiċi tal-proġett miftuħ",
+  "search.kind.text": "Test fil-fajls",
+  "search.kind.text.hint": "Linji tal-fajls fil-proġett miftuħ, kif inhuma issa",
+  "search.kind.commits": "Commits",
+  "search.kind.commits.hint": "L-istorja riċenti ta' dan ir-repository",
+  "search.filter.failed": "Fallew",
+  "search.filter.failed.hint": "Blocks biss li ħarġu b'mhux żero",
+  "search.filter.errors": "Żbalji",
+  "search.filter.errors.hint":
+    "Blocks biss li l-output tagħhom kellu mill-inqas żball wieħed, inklużi dawk li xorta ħarġu b'żero",
+  "search.filter.thisProject": "Dan il-proġett",
+  "search.filter.thisProject.hint": "Riżultati biss irreġistrati fi {project}, il-proġett miftuħ bħalissa",
+  "search.filter.branch": "Branch",
+  "search.filter.branch.all": "Kwalunkwe branch",
+  "search.filter.branch.hint":
+    "Il-branch li kien checked out meta ħadem il-kmand. Il-branches jiġu minn dak li ġie rreġistrat, għalhekk wieħed li minn dakinhar tħassar għadu hawn.",
+  "search.filter.agent": "Aġent",
+  "search.filter.agent.all": "Kwalunkwe aġent",
+  "search.filter.agent.hint":
+    "Dak biss li pproduċew it-Threads ta' aġent wieħed. Kmand ittajpjat f'pannell sempliċi m'għandux Thread u mhux hawn.",
+  "search.filter.host": "Host",
+  "search.filter.host.all": "Kwalunkwe host",
+  "search.filter.host.hint":
+    "Kmandi biss irreġistrati fuq magna waħda. Il-host ta' Block huwa dak li OSC 7 irrapporta l-aħħar fil-pannell tiegħu.",
+  "search.filter.tag": "Tag",
+  "search.filter.tag.all": "Kwalunkwe tag",
+  "search.filter.tag.hint": "Blocks biss li jġorru tag waħda",
+  "search.filter.within": "Fi żmien",
+  "search.filter.within.hint":
+    "Kemm għandek tħares lura. Il-Blocks u l-prompts jiġu ffiltrati skont meta ġew irreġistrati; commit skont meta sar.",
+  "search.row.search": "Fittex",
+  "search.row.narrow": "Naqqas",
+  "search.kind.suffix": "{hint}. Meta ma tagħżel xejn, jiġi mfittex kull tip.",
+  "search.mode.case": "Qabbel il-kapitali",
+  "search.mode.case.hint": "Qabbel il-kapitali, fit-test tal-fajls u tat-terminals",
+  "search.mode.regex": "Espressjoni regolari",
+  "search.mode.regex.hint": "Fittex fit-test tal-fajls b'espressjoni regolari",
+  "search.mode.stores":
+    "Blocks, prompts, ismijiet ta' fajls u commits ma jiġux imfittxija waqt li “Qabbel il-kapitali” jew “Espressjoni regolari” tkun mixgħula.",
+  "search.stop": "Waqqaf",
+  "search.stop.hint": "Temm din it-tiftixa u żomm dak li sabet",
+  "search.stopped": "Int waqqaft din it-tiftixa, għalhekk il-bqija ma nqratx.",
+  "search.text.heading": "Test fil-fajls",
+  "search.text.none": "L-ebda linja tal-fajls li nqraw ma taqbel ma' “{query}”.",
+  "search.text.none.yet": "Għad m'hemm l-ebda tqabbil.",
+  "search.text.reading":
+    "{n, plural, one {fajl wieħed moqri} two {# fajls moqrija} few {# fajls moqrija} many {#-il fajl moqrija} other {# fajl moqrija}} s'issa.",
+  "search.text.read":
+    "{n, plural, one {fajl wieħed moqri.} two {# fajls moqrija.} few {# fajls moqrija.} many {#-il fajl moqrija.} other {# fajl moqrija.}}",
+  "search.text.scope": "Fajls li git jinjora u fajls moħbija, bħal .env, ma jiġux imfittxija.",
+  "search.text.matches": "Waqfet wara {n} tqabbil. Agħżel biss “Test fil-fajls” għal sa {most}.",
+  "search.text.matches.all": "Waqfet wara {n} tqabbil, għalhekk jista' jkun hemm aktar.",
+  "search.text.time": "Spiċċalha l-ħin wara 20 sekonda, għalhekk il-bqija ma nqratx.",
+  "search.text.cut":
+    "{n, plural, one {fajl wieħed għandu} two {# fajls għandhom} few {# fajls għandhom} many {#-il fajl għandhom} other {# fajl għandhom}} aktar linji li jaqblu minn dawk murija.",
+  "search.text.left": "Imħolli barra: {left}.",
+  "search.text.left.large":
+    "{n, plural, one {fajl wieħed} two {# fajls} few {# fajls} many {#-il fajl} other {# fajl}} 'il fuq minn 4 MB",
+  "search.text.left.binary":
+    "{n, plural, one {fajl wieħed li mhux} two {# fajls li mhumiex} few {# fajls li mhumiex} many {#-il fajl li mhumiex} other {# fajl li mhumiex}} test UTF-8",
+  "search.text.left.unreadable":
+    "{n, plural, one {fajl jew fowlder wieħed} two {# fajls jew fowlders} few {# fajls jew fowlders} many {#-il fajl jew fowlder} other {# fajl jew fowlder}} li ma setgħux jinqraw",
+  "search.text.left.deep":
+    "dak li hemm ġewwa {n, plural, one {fowlder wieħed} two {# fowlders} few {# fowlders} many {#-il fowlder} other {# fowlder}} 24 livell 'l isfel",
+  "search.text.left.lines":
+    "{n, plural, one {linja waħda} two {# linji} few {# linji} many {#-il linja} other {# linja}} 'il fuq minn 64 KB",
+  "search.text.filtered":
+    "Ma ġiex imfittex: it-test ta' fajl ma jgħid xejn dwar min kitbu, fejn jew meta. {named} {n, plural, one {huwa ssettjat} two {huma ssettjati} few {huma ssettjati} many {huma ssettjati} other {huma ssettjati}}. Neħħih biex terġa' tfittex fil-fajls.",
+  "search.scrollback.bound":
+    "{panes, plural, one {pannell wieħed imfittex} two {# pannelli mfittxija} few {# pannelli mfittxija} many {#-il pannell imfittxija} other {# pannell imfittxija}}, il-linja l-aktar ġdida l-ewwel, b'mhux aktar minn {rows} linji li jaqblu kull pannell. Tab li ma ftaħtx m'għandux terminal x'tfittex. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {pannell wieħed qed jaqra input li ma jurix, bħal password, u ma} two {# pannelli qed jaqraw input li ma jurux, bħal password, u ma} few {# pannelli qed jaqraw input li ma jurux, bħal password, u ma} many {#-il pannell qed jaqraw input li ma jurux, bħal password, u ma} other {# pannell qed jaqraw input li ma jurux, bħal password, u ma}} ġiex imfittex.",
+  "search.scrollback.inPart":
+    "{n, plural, one {kmand twil wieħed ġie mfittex} two {# kmandi twal ġew imfittxija} few {# kmandi twal ġew imfittxija} many {#-il kmand twil ġew imfittxija} other {# kmand twil ġew imfittxija}} parzjalment. Blocks ifittex f'dak li pprintjaw.",
+  "search.scrollback.regex":
+    "Ma ġiex imfittex: it-terminals miftuħa jiġu mfittxija biss għal test sempliċi, għax espressjoni regolari tista' tiblokka t-tieqa. {find}",
+  "search.scrollback.filtered":
+    "Ma ġiex imfittex: pannell iżomm test u xejn dwar minn fejn ġie (la branch, la magna, la status ta' ħruġ, la aġent). {named} {n, plural, one {huwa ssettjat} two {huma ssettjati} few {huma ssettjati} many {huma ssettjati} other {huma ssettjati}}. Neħħih biex terġa' tfittex fil-pannelli miftuħa.",
+  "search.scrollback.heading": "Scrollback tal-pannelli kollha",
+  "search.scrollback.none":
+    "L-ebda pannell għad m'għandu terminal, għalhekk m'hemm l-ebda scrollback x'tfittex. Tab li qatt ma deher fuq l-iskrin ma bediex shell.",
+  "search.scrollback.empty":
+    "L-ebda linja li nqrat fit-terminals miftuħa ma taqbel ma' “{query}”. Dak li pprintja kmand f'pannell li ngħalaq jinsab taħt Blocks.",
+  "search.scrollback.covered":
+    "Dik il-linja qiegħda fil-kard ta' kmand lest, li ma tidhirx waqt li dak li għaddej jieħu l-pannell kollu.",
+  "search.scrollback.closed": "Dak il-pannell ingħalaq, għalhekk l-iscrollback tiegħu m'għadux hemm.",
+  "search.scrollback.gone":
+    "Dik il-linja m'għadhiex fil-pannell: tnaddfet, jew ħarġet minn dak li l-pannell iżomm.",
+  "search.scrollback.find": "{chord} ifittex fil-pannell ta' quddiemek u kollu kemm hu.",
+  "search.scrollback.findUnbound": "“Fittex fit-terminal” ifittex fil-pannell ta' quddiemek u kollu kemm hu.",
+  "search.prompt.noThread": "Dan ġie rreġistrat mingħajr Thread, għalhekk m'hemm l-ebda wieħed x'tiftaħ.",
+  "keys.label": "Referenza tat-tastiera",
+  "keys.title": "Tasti",
+  "keys.filter": "Iffiltra bl-azzjoni jew bit-tasti",
+  "keys.filter.label": "Iffiltra l-iskorċjaturi tat-tastiera",
+  "keys.line": "Fejn xejn ma jwieġeb għafsa, ir-ringiela tgħid għaliex.",
+  "keys.notBound": "Mhux marbut",
+  "keys.unbound":
+    "Maqlugħ f'Issettjar, taħt Tastiera. Irrisettja r-ringiela hemm biex tieħu lura l-prestabbilit.",
+  "keys.unreadable": "Maħżun b'tasti li din il-verżjoni ma tistax taqra. Issettjar, taħt Tastiera, jelenkah.",
+  "keys.footer":
+    "Il-kombinazzjonijiet fis-seħħ għalik, il-prestabbiliti inklużi. Kombinazzjoni li Tervin ma jwiġibx tilħaq il-programm fil-pannell kif inhi.",
+  "keys.settings": "Iftaħ Issettjar",
+  "keys.close": "Agħlaq",
+  "explorer.label": "Fajls",
+  "explorer.root.none": "L-ebda direttorju",
+  "explorer.dotfiles.show": "Dotfiles",
+  "explorer.dotfiles.hide": "Aħbi d-dotfiles",
+  "explorer.dotfiles.show.why": "Uri l-fajls bit-tikka",
+  "explorer.dotfiles.hide.why": "Aħbi l-fajls bit-tikka",
+  "explorer.ignored.show": "Injorati",
+  "explorer.ignored.hide": "Aħbi l-injorati",
+  "explorer.ignored.show.why": "Uri l-entrati li git jinjora",
+  "explorer.ignored.hide.why": "Aħbi l-entrati li git jinjora",
+  "explorer.ignored.mark": "injorat",
+  "explorer.reveal": "Uri f'Finder",
+  "explorer.reveal.why": "Uri {name} f'Finder",
+  "explorer.reveal.outside": "{reason} Erġa' agħfas biex turih xorta.",
+  "explorer.refresh": "Aġġorna",
+  "explorer.refresh.why": "Erġa' aqra kull direttorju miftuħ",
+  "explorer.refresh.notice":
+    "Erġa' aqra kull direttorju miftuħ. M'hemmx watcher, għalhekk jerġa' jaqra wkoll meta jieħu l-fokus.",
+  "explorer.reading": "Qed jinqara…",
+  "explorer.symlink": "{path} (symlink)",
+  "explorer.search.placeholder": "Fittex fil-fajls",
+  "explorer.search.label": "Fittex fil-fajls bl-isem, u fil-fajls miftuħa bil-kontenut",
+  "explorer.search.clear": "Naddaf",
+  "explorer.search.clear.why": "Naddaf it-tiftixa u erġa' uri s-siġra",
+  "explorer.search.searching": "Qed jiġi mfittex…",
+  "explorer.search.paths": "Mogħdijiet",
+  "explorer.search.content": "Fil-fajls miftuħa",
+  "explorer.search.paths.none":
+    "L-ebda mogħdija ma taqbel, fi {count} {n, plural, one {fajl} two {fajls} few {fajls} many {fajl} other {fajl}} indiċjati.",
+  "explorer.search.paths.unindexed":
+    "L-ebda mogħdija ma taqbel. L-indiċi tal-fajls ma nbeniex għal dan id-direttorju.",
+  "explorer.search.truncated":
+    "L-indiċi ġie limitat għal {count} entrati u ma laħaqx kull fajl. Erġa' ibnih minn Tasks.",
+  "explorer.search.content.none":
+    "L-ebda test ma jaqbel, {n, plural, one {f'fajl miftuħ wieħed} two {f'# fajls miftuħa} few {f'# fajls miftuħa} many {fi #-il fajl miftuħa} other {f'# fajl miftuħa}}.",
+  "explorer.search.content.empty":
+    "L-ebda fajl mhu miftuħ, għalhekk m'hemm l-ebda test x'tfittex. Meta tiftaħ fajl jiżdied hawn.",
+  "explorer.search.content.refused": "{name} ma ġiex imfittex. {reason}",
+  "explorer.search.content.line": "linja {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {tqabbil ieħor f'dan il-fajl} two {# tqabbil ieħor f'dan il-fajl} few {# tqabbil ieħor f'dan il-fajl} many {#-il tqabbil ieħor f'dan il-fajl} other {# tqabbil ieħor f'dan il-fajl}}",
+  "pane.copy.refused":
+    "Il-clipboard irrifjuta l-kitba, għalhekk ma ġie kkupjat xejn. L-għażla għadha hemm, u Command-C tikkopjaha.",
+  "pane.paste.elsewhere": "Ma ġie mwaħħal xejn: il-pannell kien f'post ieħor meta nqara l-clipboard.",
+  "pane.paste.refused": "Il-clipboard ma setax jinqara, għalhekk ma ġie mwaħħal xejn. Command-V iwaħħlu.",
+  "pane.copy.joined": "Ikkopja b'linji magħqudin",
+  "pane.copy.joined.done":
+    "{n, plural, one {Ikkupjat, b'qasma ta' linja mneħħija.} two {Ikkupjat, b'# qasmiet ta' linji mneħħija.} few {Ikkupjat, b'# qasmiet ta' linji mneħħija.} many {Ikkupjat, bi #-il qasma ta' linji mneħħija.} other {Ikkupjat, b'# qasma ta' linji mneħħija.}}",
+  "pane.copy.joined.none":
+    "Ma ġie kkupjat xejn: l-ebda linja magħżula ma nqasmet fit-tarf tal-pannell. Command-C tikkopja l-għażla kif inhi.",
+  "cover.word": "[mgħotti]",
+  "cover.spoken": "mgħotti",
+  "cover.press": "Valur mgħotti. Agħfas biex turih għal 10 sekondi.",
+  "cover.none": "M'hemm l-ebda valur mgħotti fuq l-iskrin ta' dan il-pannell.",
+  "cover.copy.title": "Tikkopja valur mgħotti?",
+  "cover.copy.body":
+    "Dak li qed tikkopja jew tissejvja fih valur li huwa mgħotti fuq l-iskrin, jew linja li l-mudelli tiegħek stess ma qrawx. Jinkiteb kif ipprintjah il-programm, fejn programmi oħra jistgħu jaqrawh.",
+  "cover.copy.yes": "Ikkopjah",
+  "cover.copy.no": "Tikkopjahx",
+  "cover.pattern.invalid":
+    "Il-mudell {pattern} mhux espressjoni regolari li Tervin jista' jaqra, għalhekk xejn mhu mgħotti bih.",
+  "cover.pattern.stopped":
+    "Il-mudell {pattern} ħa aktar minn 2 sekondi u twaqqaf. Xejn mhu mgħotti bih sakemm tibdlu jew terġa' tibda Tervin.",
+  "cover.pattern.unavailable":
+    "Il-mudell {pattern} ma setax jitħaddem, għalhekk xejn mhu mgħotti bih sakemm tibdlu jew terġa' tibda Tervin.",
+  "cover.settings.switch": "Għatti ċwievet, tokens u passwords",
+  "cover.settings.switch.hint":
+    "Fit-terminal, fi programmi full-screen, fil-kards tal-kmandi, fl-Istorja, fit-tiftix u fit-test ikkupjat. Għafsa turi wieħed għal 10 sekondi, u li tikkopja wieħed jistaqsi l-ewwel.",
+  "cover.settings.hint":
+    "Dan jibdel dak li jiġi mpinġi u xejn aktar. Il-programm xorta pprintja l-valur, xorta huwa rreġistrat fl-Istorja, u l-aġenti u l-scripts jaqrawh bħal qabel. Valur jinstab bil-forma tiegħu, għalhekk mudell jista' jaqbżu. Approvazzjonijiet, Threads ta' aġenti, Review u l-editur tal-fajls mhumiex mgħottija.",
+  "cover.settings.patterns":
+    "Il-mudelli tiegħek stess · espressjoni regolari waħda f'kull linja, miżmuma bħala test sempliċi, għalhekk ikteb il-forma ta' valur u mhux il-valur",
+  "dictation.off":
+    "Id-dettatura hija mitfija, għalhekk il-mikrofonu ma nfetaħx. Ixgħelha f'Issettjar, Dehra, Dettatura.",
+  "dictation.nowhere": "Iddetta mis-superfiċje Terminal, fil-kaxxa tal-messaġġ jew fil-prompt ta' pannell.",
+  "dictation.noPrompt":
+    "Dan il-pannell mhux fi prompt li Tervin jista' jara, u programm jaqra l-kliem bħala tasti, għalhekk ma ġie ttajpjat xejn. Iddetta fil-kaxxa tal-messaġġ, aqraha, imbagħad agħfas Ittajpja.",
+  "dictation.password":
+    "Dan il-pannell qed jaqra xi ħaġa li ma jurix, bħal password. Il-mikrofonu huwa mitfi u ma ġie ttajpjat xejn.",
+  "dictation.gone": "M'hemm xejn hemm li fih tiddetta, għalhekk ma ġie ttajpjat xejn.",
+  "dictation.paneGone": "Il-pannell li ddettajt fih intemm. Il-mikrofonu huwa mitfi u l-kliem ma nżammx.",
+  "dictation.limit": "Il-mikrofonu jingħalaq wara żewġ minuti. Erġa' agħfas biex tkompli.",
+  "dictation.microphone": "Il-mikrofonu waqaf waħdu, bħal meta jitneħħa headset.",
+  "dictation.failed": "macOS waqaf jisma': {reason}",
+  "dictation.nothing": "Ma nstema' l-ebda kliem.",
+  "dictation.unheard":
+    "Din it-tieqa ma setgħetx tisma' t-tweġibiet tar-rikonoxxitur, għalhekk il-mikrofonu ma nfetaħx.",
+  "dictation.stillOn":
+    "Tervin ma setax jagħlaq il-mikrofonu: {reason}. Jingħalaq waħdu żewġ minuti wara li nfetaħ.",
+  "dictation.mark.asking": "Qed jinfetaħ il-mikrofonu",
+  "dictation.mark.on": "Mikrofonu mixgħul",
+  "dictation.mark.closing": "Mikrofonu mitfi, l-aħħar kliem",
+  "dictation.mark.composer": "għall-kaxxa tal-messaġġ",
+  "dictation.mark.pane": "għall-prompt ta' dan il-pannell",
+  "dictation.mark.stop": "Waqqaf",
+  "dictation.mark.discard": "Warrab",
+  "dictation.mark.cancel": "Ikkanċella",
+  "dictation.button": "Iddetta",
+  "dictation.button.stop": "Ieqaf iddetta",
+  "dictation.settings": "Dettatura",
+  "dictation.settings.hint":
+    "macOS jibdel id-diskors tiegħek f'test fuq dan il-Mac. Lingwa li jista' jagħraf biss billi jibgħat il-ħoss lil Apple tiġi rrifjutata. Tervin ma jżomm l-ebda ħoss u ma jniżżel xejn.",
+  "dictation.settings.programs":
+    "L-ewwel darba macOS jistaqsik darbtejn. Ladarba jħalli lil Tervin juża l-mikrofonu, programm f'pannell, inkluż aġent, jista' jużah ukoll, u macOS ma jerġax jistaqsi.",
+  "dictation.settings.switch": "Offri d-dettatura",
+  "dictation.settings.switch.hint":
+    "Għafsa tiftaħ il-mikrofonu, u t-tieni għafsa, Escape jew żewġ minuti jagħlquh. Il-kliem jistenna fil-kaxxa tal-messaġġ jew fil-prompt u ma jintbagħatx.",
+  "dictation.settings.language": "Lingwa tad-dettatura",
+  "dictation.settings.language.why":
+    "Il-lingwi biss li macOS jagħraf fuq dan il-Mac. Żid waħda f'System Settings, Keyboard, Dictation.",
+  "dictation.settings.own": "Il-lingwa ta' dan il-Mac",
+  "dictation.settings.absent": "{language} (mhux fuq dan il-Mac)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Lingwa oħra waħda tħalliet} two {# lingwi oħra tħallew} few {# lingwi oħra tħallew} many {#-il lingwa oħra tħallew} other {# lingwa oħra tħallew}} barra, għax macOS kien jibgħat il-ħoss lil Apple.",
+  "pane.mouse.keep": "Żomm il-maws 'il bogħod mill-programmi hawn",
+  "pane.mouse.give": "Ħalli lill-programmi hawn jużaw il-maws",
+  "pane.mouse.kept": "Il-programmi f'dan il-pannell m'għadhomx jieħdu l-maws: kaxkir jagħżel test.",
+  "pane.mouse.given": "Il-programmi f'dan il-pannell jerġgħu jieħdu l-maws meta jitolbuh.",
+  "pane.mouse.none": "M'hemm l-ebda terminal hawn li l-maws tiegħu jista' jinbidel.",
+  "pane.duplicate.noCommand":
+    "Ma ġie dduplikat xejn. Tervin m'għadux għandu kmand li jilħaq il-host ta' dan il-pannell, u shell hawn kieku jkun fuq din il-magna.",
+  "pane.link.remoteFile":
+    "Dak il-fajl jinsab fuq il-host tal-pannell. Tervin ma fetaħ xejn, peress li l-istess mogħdija fuq din il-magna hija fajl ieħor.",
+  "pane.attachScreen": "Ħalli aġent jaqra jew josserva dan l-iskrin darba",
+  "pane.attachScreen.noTerminal": "Dan il-pannell m'għandu l-ebda terminal ħaj x'jinqara.",
+  "pane.attachScreen.done":
+    "Fi żmien ħames minuti, aġent jista' jikseb dan l-iskrin darba b'tervin ctl read-screen, jew josserva l-pannell darba għal test b'wait-text, li jingħad biss iva jew le.",
+  "pane.watchScreen.began":
+    "Aġent qed josserva pannell li int ehmiżt għal xi test. Il-menu tiegħu għandu “Ħu lura dan l-iskrin”.",
+  "pane.takeScreenBack": "Ħu lura dan l-iskrin",
+  "pane.takeScreenBack.done": "L-ebda aġent issa ma jista' jaqra jew josserva dak l-iskrin.",
+  "pane.takeScreenBack.late":
+    "Ma kien hemm xejn x'tieħu lura: aġent kien diġà użah, jew kienu għaddew ħames minuti.",
+  "explorer.copyPath": "Ikkopja l-mogħdija",
+  "explorer.menu.label": "Azzjonijiet għal {name}",
+  "explorer.menu.open": "Iftaħ",
+  "explorer.menu.insert": "Daħħal il-mogħdija fit-terminal",
+  "explorer.menu.agent": "Ehmeż ma' prompt ta' aġent",
+  "explorer.menu.file": "Fajl ġdid",
+  "explorer.menu.folder": "Fowlder ġdid",
+  "explorer.menu.rename": "Ibdel l-isem",
+  "explorer.menu.trash": "Mexxi għall-landa taż-żibel",
+  "explorer.new": "Ġdid",
+  "explorer.new.why": "Agħmel fajl jew fowlder fi {name}.",
+  "explorer.change.name": "Isem",
+  "explorer.change.cancel": "Ikkanċella",
+  "explorer.change.keep": "Żommu",
+  "explorer.change.file.title": "Fajl ġdid fi",
+  "explorer.change.file.go": "Agħmel il-fajl",
+  "explorer.change.folder.title": "Fowlder ġdid fi",
+  "explorer.change.folder.go": "Agħmel il-fowlder",
+  "explorer.change.rename.title": "Ibdel l-isem",
+  "explorer.change.rename.go": "Ibdel l-isem",
+  "explorer.change.trash.title": "Mexxi għall-landa taż-żibel:",
+  "explorer.change.trash.go": "Mexxi għall-landa taż-żibel",
+  "explorer.change.trash.folder": "u kulma fih.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Hawn hemm editjar mhux issejvjat, u dan imur ukoll. Mhu fl-ebda fajl, għalhekk Tervin ma jistax iġibu lura.} two {Hawn hemm # editjar mhux issejvjati, u dawn imorru wkoll. Mhuma fl-ebda fajl, għalhekk Tervin ma jistax iġibhom lura.} few {Hawn hemm # editjar mhux issejvjati, u dawn imorru wkoll. Mhuma fl-ebda fajl, għalhekk Tervin ma jistax iġibhom lura.} many {Hawn hemm #-il editjar mhux issejvjati, u dawn imorru wkoll. Mhuma fl-ebda fajl, għalhekk Tervin ma jistax iġibhom lura.} other {Hawn hemm # editjar mhux issejvjati, u dawn imorru wkoll. Mhuma fl-ebda fajl, għalhekk Tervin ma jistax iġibhom lura.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Hawn hemm editjar mhux issejvjat. Imur għall-isem il-ġdid mal-fajl u xorta ma jkunx issejvjat.} two {Hawn hemm # editjar mhux issejvjati. Imorru għall-isem il-ġdid mal-fajls tagħhom u xorta ma jkunux issejvjati.} few {Hawn hemm # editjar mhux issejvjati. Imorru għall-isem il-ġdid mal-fajls tagħhom u xorta ma jkunux issejvjati.} many {Hawn hemm #-il editjar mhux issejvjati. Imorru għall-isem il-ġdid mal-fajls tagħhom u xorta ma jkunux issejvjati.} other {Hawn hemm # editjar mhux issejvjati. Imorru għall-isem il-ġdid mal-fajls tagħhom u xorta ma jkunux issejvjati.}}",
+  "explorer.change.busy": "Mitlub, u qed jistenna t-tweġiba.",
+  "explorer.change.needsName": "L-ewwel ittajpja isem ġdid.",
+  "explorer.change.reads": "L-isem fih karattru moħbi:",
+  "explorer.change.editLeft":
+    "Tervin għadu jżomm editjar mhux issejvjat taħt {path}, fejn issa m'hemm l-ebda fajl. Agħmel fajl b'dak l-isem u iftħu biex ikollok l-editjar lura.",
+  "explorer.change.editThere":
+    "Ma nbidel l-ebda isem. Tervin għadu jżomm editjar mhux issejvjat taħt dak l-isem, u dan kien jieħu postu.",
+  "explorer.menu.insert.nopane":
+    "L-ebda pannell mhu miftuħ, għalhekk m'hemm imkien fejn tinkiteb il-mogħdija.",
+  "explorer.copyPath.why": "Ikkopja l-mogħdija ta' {name}.",
+  "explorer.copyPath.done": "Ikkupjat {path}.",
+  "explorer.copyPath.refused":
+    "Il-clipboard irrifjuta l-kitba, għalhekk ma ġie kkupjat xejn. Il-mogħdija tinsab fit-tooltip ta' din ir-ringiela.",
+  "explorer.footer.click":
+    "Klikk tiftaħ il-fajl f'panel: markdown ipproċessat, stampa jew PDF murija, kull ħaġa oħra bħala t-test tagħha stess, editjabbli fejn Tervin jista' jiktbu.",
+  "explorer.footer.menu":
+    "Ikklikkja ringiela bil-lemin, jew agħfas Shift-F10, biex tiftaħ, tikkopja, iddaħħal, turi, toħloq, tibdel l-isem jew tarmi. “Daħħal” jittajpja l-mogħdija fil-prompt mingħajr Return.",
+  "viewer.document": "Dokument",
+  "viewer.file": "Fajl",
+  "viewer.picture": "Stampa",
+  "viewer.bytes": " · {n} bytes",
+  "viewer.back": "Lura",
+  "viewer.split": "Iftaħ fi qasma",
+  "viewer.split.why": "Uri dan il-fajl f'pannell ħdejn dak iffukat. Editjar mhux issejvjat imur miegħu.",
+  "viewer.save.otherView": "huwa miftuħ darbtejn hawn, u l-language server jaħdem mal-ieħor",
+  "threadPane.name": "Konversazzjoni",
+  "threadPane.reading": "Qed jinqara dan it-Thread…",
+  "threadPane.missing":
+    "Dan it-Thread mhux hawn. Ġie minsi, xjieħ u ħareġ mill-istorja, jew ġie rreġistrat minn kopja oħra ta' Tervin. Il-pannell jinżamm: agħlqu meta tkun lest bih.",
+  "threadPane.unread": "Dan it-Thread ma setax jinqara: {reason}",
+  "threadPane.again": "Erġa' aqrah",
+  "threadPane.deaf":
+    "Dan it-Thread ma jieħu l-ebda messaġġ issa: l-aġent tiegħu mhux għaddej. Dak li tittajpja jinżamm hawn, u ma jintbagħat xejn.",
+  "threadPane.astray":
+    "Dan huwa indirizzat lil “{title}”, u dan il-pannell jibgħat biss lit-Thread tiegħu stess. Ibagħtu mill-kaxxa taħt it-terminals, jew neħħi l-@name.",
+  "threadPane.notTerminal":
+    "Dan il-pannell juri l-konversazzjoni ta' aġent, mhux terminal. L-ewwel iffoka terminal.",
+  "threadPane.noFind": "It-tiftix jaħdem f'terminal jew fajl, u dan il-pannell juri konversazzjoni.",
+  "pagePane.name": "Paġna web",
+  "pagePane.bar": "Din il-paġna",
+  "pagePane.back": "Lura",
+  "pagePane.forward": "Quddiem",
+  "pagePane.reload": "Erġa' tella'",
+  "pagePane.stop": "Waqqaf it-tagħbija",
+  "pagePane.opening": "Qed tinfetaħ…",
+  "pagePane.local": "Paġna web fuq dan il-Mac",
+  "pagePane.internet": "Paġna tal-internet",
+  "pagePane.keys": "It-tasti jmorru fil-paġna. ⌘L iġibhom lura",
+  "pagePane.hidden":
+    "Il-paġna hija moħbija waqt li hemm xi ħaġa fuqha, jew waqt li parti minn dan il-pannell ma tidhirx. Agħfas Return hawn biex tittajpja fiha ladarba terġa' lura.",
+  "pagePane.gone": "Il-paġna ngħalqet. Xejn minnha ma nżamm.",
+  "pagePane.again": "Erġa' iftaħha",
+  "pagePane.notKept":
+    "Tervin ma jiktibx fejn mort fuq l-internet, għalhekk l-indirizz ta' din il-paġna m'għadux hawn. Daħħlu biex terġa' tiftaħ il-paġna.",
+  "pagePane.address": "Indirizz",
+  "pagePane.open": "Iftaħ",
+  "pagePane.notTerminal": "Dan il-pannell juri paġna web, mhux terminal. L-ewwel iffoka terminal.",
+  "pagePane.noFind": "It-tiftix jaħdem f'terminal jew fajl, u dan il-pannell juri paġna web.",
+  "previews.split": "Iftaħ fi qasma",
+  "previews.split.why": "Erġa' iftaħ dan l-indirizz f'pannell ħdejn dak iffukat. Din it-tieqa tibqa'.",
+  "filePane.unsaved": "Mhux issejvjat",
+  "filePane.kept":
+    "It-test mhux issejvjat ta' {path} jinżamm f'din it-tieqa sakemm Tervin jagħlaq. Erġa' iftaħ il-fajl biex tissejvjah.",
+  "filePane.notTerminal": "Dan il-pannell juri fajl, mhux terminal. L-ewwel iffoka terminal.",
+  "filePane.noFind": "Dan il-fajl mhux miftuħ f'editur, għalhekk m'hemm xejn x'tfittex hawn.",
+  "viewer.closeAll":
+    "{n, plural, one {Agħlaq} two {Agħlaqhom # kollha} few {Agħlaqhom # kollha} many {Agħlaqhom #-il kollha} other {Agħlaqhom # kollha}}",
+  "viewer.tabs.label": "Fajls miftuħa f'dan il-panel",
+  "viewer.tabs.close": "Agħlaq {name}",
+  "viewer.changed.reloaded": "Dan il-fajl inbidel fuq id-diska u l-panel reġa' tellgħu.",
+  "viewer.changed.goneClean": "Dan il-fajl m'għadux fuq id-diska. Dan hu li kien fih.",
+  "viewer.changed.gone": "Dan il-fajl m'għadux fuq id-diska. L-editjar tiegħek għadu hawn.",
+  "viewer.changed.conflict": "Dan il-fajl inbidel fuq id-diska waqt li kont qed teditjah.",
+  "viewer.changed.counts":
+    "{added, plural, one {linja waħda} two {# linji} few {# linji} many {#-il linja} other {# linja}} miżjuda u {removed, plural, one {waħda mneħħija} two {# mneħħija} few {# mneħħija} many {#-il waħda mneħħija} other {# mneħħija}} fuq id-diska.",
+  "viewer.changed.reading": "Qed tinqara l-verżjoni fuq id-diska…",
+  "viewer.changed.others":
+    "{n, plural, one {fajl miftuħ ieħor inbidel fuq id-diska} two {# fajls miftuħa oħra nbidlu fuq id-diska} few {# fajls miftuħa oħra nbidlu fuq id-diska} many {#-il fajl miftuħ ieħor inbidlu fuq id-diska} other {# fajl miftuħ ieħor inbidlu fuq id-diska}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin mhux qed jissorvelja dan il-fajl, għalhekk ma jistax jgħidlek jekk jinbidilx: {reason} Issejvjar xorta jqabbel il-fajl kollu u xorta jirrifjuta li jikteb fuq l-editjar ta' ħaddieħor.",
+  "viewer.keepMine": "Żomm tiegħi",
+  "viewer.keepMine.why":
+    "Iżomm l-editjar tiegħek u jagħmel il-verżjoni fuq id-diska dik li issejvjar jissostitwixxi. Xejn ma jinkiteb sakemm tagħfas Issejvja.",
+  "viewer.takeTheirs": "Ħu tagħhom",
+  "viewer.takeTheirs.why": "Jissostitwixxi l-editjar tiegħek bil-verżjoni fuq id-diska; tintalab tikkonferma",
+  "viewer.takeTheirs.ask":
+    "Tieħu l-verżjoni fuq id-diska? L-editjar tiegħek imur, u Tervin ma jistax iġibu lura.",
+  "viewer.takeTheirs.confirm": "Ħu tagħhom",
+  "viewer.takeTheirs.cancel": "Żomm tiegħi",
+  "viewer.compare": "Qabbel",
+  "viewer.compare.close": "Lura għall-fajl",
+  "viewer.compare.why":
+    "Juri l-editjar tiegħek u l-verżjoni fuq id-diska ħdejn xulxin. L-ebda waħda ma tinkiteb.",
+  "viewer.compare.mine": "L-editjar tiegħek",
+  "viewer.compare.theirs": "Fuq id-diska",
+  "viewer.reading": "Qed jinqara…",
+  "viewer.mode.label": "Kif jintwera dan il-fajl",
+  "viewer.mode.edit": "Editja",
+  "viewer.mode.edit.why": "Il-karattri fil-fajl, f'kaxxa li tista' tittajpja fiha",
+  "viewer.mode.preview": "Previżjoni",
+  "viewer.mode.preview.why":
+    "Id-dokument li jagħmlu dawk il-karattri, inkluż l-editjar mhux issejvjat tiegħek",
+  "viewer.discard.ask": "Twarrab dan l-editjar? Tervin ma jistax iġibu lura.",
+  "viewer.discard.confirm": "Warrab",
+  "viewer.discard.cancel": "Żommu",
+  "viewer.discard": "Warrab l-editjar",
+  "viewer.discard.why": "Jarmi dan l-editjar; tintalab tikkonferma",
+  "viewer.state.edited": "Dan l-editjar għadu mhux fil-fajl.",
+  "viewer.state.saved": "Il-fajl jaqbel ma' dak li hemm fuq l-iskrin.",
+  "viewer.save": "Issejvja",
+  "viewer.saving": "Qed jiġi ssejvjat…",
+  "viewer.save.why": "Ikteb dan lura f'{path}, u ssostitwixxi dak li hemm",
+  "viewer.save.nothing": "Għadu ma nbidel xejn",
+  "viewer.save.unformatted": "Ma ġiex ifformattjat: {why}",
+  "viewer.autosave.done": "Issejvja ruħu.",
+  "viewer.autosave.held":
+    "Ma jiġix issejvjat waħdu, għax il-fajl mhux dak li minnu beda dan l-editjar jew l-aħħar issejvjar ġie rifjutat. Agħfas Issejvja biex tipprovah.",
+  "viewer.picture.damaged": "L-istampa hija mħassra jew hija ta' tip li din it-tieqa ma tistax tpinġi.",
+  "viewer.pdf.page": "Paġna {page} minn {pages}",
+  "viewer.pdf.previous": "Paġna preċedenti",
+  "viewer.pdf.next": "Paġna li jmiss",
+  "viewer.code.prompt": "Poġġih fil-prompt",
+  "viewer.code.prompt.why":
+    "Jittajpja dan fil-prompt tal-pannell iffukat u jagħlaq dan il-panel. Ma jintbagħat l-ebda Return miegħu; japplikaw il-key bindings tax-shell tiegħek.",
+  "viewer.code.noPane": "M'hemm l-ebda pannell fejn tittajpja dan.",
+  "viewer.code.password":
+    "Il-pannell iffukat qed jaqra input li ma jurix, bħal password, għalhekk ma ġie ttajpjat xejn hemm.",
+  "viewer.code.noPrompt":
+    "Tervin ma jara l-ebda prompt fil-pannell iffukat: programm jista' jkun qed jaqra hemm, jew ix-shell tiegħu ma jgħidx fejn hu l-prompt tiegħu. Ma ġie ttajpjat xejn.",
+  "viewer.code.lines":
+    "Dan il-blokk huwa aktar minn linja waħda, u shell iħaddem kull linja li tmiem ta' linja jtemm, għalhekk ma ġie ttajpjat xejn. Agħżel il-linja li trid u kkopjaha.",
+  "viewer.diagram.alt": "Dijagramma mpinġija mit-test Mermaid f'dan il-fajl, li “Editja” juri",
+  "viewer.diagram.broken": "Mhux impinġija, għalhekk jintwera t-test tagħha. {why}",
+  "viewer.editable.label": "{name}, editjabbli",
+  "viewer.refused.copyPath": "Ikkopja l-mogħdija",
+  "viewer.refused.copyPath.why": "Jikkopja {path} biex tkun tista' tiftħu band'oħra",
+  "viewer.find": "Fittex",
+  "viewer.vim.missing":
+    "It-tasti ta' Vim huma mixgħula f'Issettjar u ma tellgħux, għalhekk dan l-editur m'għandux.",
+  "viewer.find.why": "Fittex u ssostitwixxi f'dan il-fajl",
+  "viewer.language.none": "Test sempliċi",
+  "viewer.language.none.why":
+    "Tervin m'għandux grammatika għal dan it-tip ta' fajl, għalhekk mhux ikkulurit. Il-fajl ma jinbidilx fi kwalunkwe każ.",
+  "viewer.language.why":
+    "Analizzat bħala {name}, magħżul mill-isem ta' dan il-fajl. Il-kulur huwa dik l-analiżi u xejn aktar ma ġie ċċekkjat.",
+  "viewer.footer.editor":
+    "Editjar mhux issejvjat jinżamm waqt li tħares lejn fajls oħra u waqt li dan il-panel ikun magħluq, u jiġi lura meta jiġi lura l-fajl. Il-kulur huwa analiżi: l-isem tal-fajl jagħżel grammatika waħda minn tabella fissa, isem li mhux f'ebda entrata ma jiġix ikkulurit, u Tervin ma jiċċekkjax jekk il-fajl jikkompilax. Dak li jgħid language server li xgħelt jinsab fil-binarju ta' fuq.",
+  "viewer.footer.editor.press": "Xejn ma jinkiteb sakemm tagħfas Issejvja.",
+  "viewer.footer.editor.autosave":
+    "Editjar jinkiteb sekonda wara li tieqaf tittajpja, waqt li dan il-fajl ikun fuq l-iskrin. Ma jinkitibx fejn il-fajl inbidel fuq id-diska.",
+  "viewer.footer.picture": "Inqara meta nfetaħ. Bidla fil-fajl tintwera meta terġa' tiftħu.",
+  "viewer.footer.svg":
+    "L-istampa li jpinġi dan it-test. L-ebda script fiha ma jaħdem, u xejn li ssemmi ma jinġieb.",
+  "viewer.footer.pdf":
+    "Kull paġna tiġi mpinġija bħala stampa. Links, noti u kampi ta' formoli mhumiex impinġija, xejn fil-fajl ma jaħdem, u t-test tiegħu ma jistax jintagħżel hawn.",
+  "viewer.footer.rendered.edit": "l-editjar mhux issejvjat tiegħek",
+  "viewer.footer.rendered.file": "it-test tal-fajl stess",
+  "viewer.footer.rendered":
+    "Ipproċessat minn {from}. HTML jintwera kif miktub minflok jiġi mpinġi, l-immaġnijiet jissemmew minflok jinġiebu, u link jinfetaħ permezz ta' Tervin (fil-browser tiegħek, fl-editur tiegħek, jew hawn) u qatt f'din it-tieqa.",
+  "viewer.footer.plain":
+    "Xejn mhu kkulurit skont il-lingwa: f'liema lingwa jinsab fajl kien ikun suppożizzjoni minn ismu, u Tervin ma jikkulurixxix suppożizzjoni.",
+  "viewer.footer.noEditor":
+    " M'hemm l-ebda editur hawn: il-kitba f'dan il-fajl ma kinitx possibbli, u r-raġuni hija hawn fuq.",
+  "viewer.noNewline": "L-ebda newline fi tmiem il-fajl.",
+  "lsp.label": "Language server",
+  "lsp.off": "Żbalji, hover u “mur għad-definizzjoni” minn {server} huma mitfija għal dan il-proġett.",
+  "lsp.absent": "L-ebda żbalji, hover jew definizzjonijiet hawn: {why}",
+  "lsp.idle": "{server} huwa mixgħul għal dan il-proġett u mhux għaddej.",
+  "lsp.starting": "{server} qed jibda.",
+  "lsp.stopped": "{server} waqaf, għalhekk xejn ma jiċċekkja dan il-fajl: {why}",
+  "lsp.waiting": "{server} għaddej u għadu ma wieġebx dwar dan it-test.",
+  "lsp.busy": "Għadu jaħdem: {what}.",
+  "lsp.nothing": "{server} ma rrappurta xejn dwar dan it-test.",
+  "lsp.nothingYet": "{server} s'issa ma rrappurta xejn dwar dan it-test.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {żball wieħed} two {# żbalji} few {# żbalji} many {#-il żball} other {# żball}}, {warnings, plural, one {twissija waħda} two {# twissijiet} few {# twissijiet} many {#-il twissija} other {# twissija}}, {notes, plural, one {nota waħda} two {# noti} few {# noti} many {#-il nota} other {# nota}} f'dan it-test.",
+  "lsp.unnumbered":
+    "Ma jgħidx dwar liema editjar huma r-rapporti tiegħu, għalhekk jistgħu jkunu dwar wieħed preċedenti.",
+  "lsp.notRead": "Il-language server għadu ma qarax dan it-test. Erġa' pprova wara ftit.",
+  "lsp.moved": "It-test inbidel waqt li l-language server kien qed iwieġeb.",
+  "lsp.said": "{server} jgħid: {words}",
+  "lsp.refused": "{server} talab lil Tervin biex {what}. Tervin irrifjuta.",
+  "lsp.severity.error": "Żball",
+  "lsp.severity.warning": "Twissija",
+  "lsp.severity.information": "Nota",
+  "lsp.severity.hint": "Ħjiel",
+  "lsp.list.show": "Uri l-lista",
+  "lsp.list.hide": "Aħbi l-lista",
+  "lsp.list.more":
+    "{n, plural, one {waħda oħra mhix} two {# oħra mhumiex} few {# oħra mhumiex} many {#-il waħda oħra mhumiex} other {# oħra mhumiex}} elenkati.",
+  "lsp.describe": "Iddeskrivi",
+  "lsp.describe.why": "Dak li l-language server jgħid dwar l-isem fil-kursur",
+  "lsp.describe.none": "Il-language server m'għandux x'jgħid dwar dan il-post.",
+  "lsp.define": "Mur għad-definizzjoni",
+  "lsp.define.why": "Jiftaħ fejn huwa definit l-isem fil-kursur ({key} fl-editur)",
+  "lsp.define.none": "Il-language server ma sab l-ebda definizzjoni għal dan il-post.",
+  "lsp.define.closed": "Ma nfetaħx: {why}",
+  "lsp.format.none": "Tervin m'għandux language server għal dan it-tip ta' fajl.",
+  "lsp.format.notRunning": "{server} mhux għaddej għal dan il-proġett.",
+  "lsp.format.cannot": "{server} jgħid li ma jifformattjax.",
+  "lsp.format.notYet": "Tervin għadu ma fittixx il-language server ta' dan il-fajl.",
+  "lsp.format.outside": "{server} talab li jibdel linji li dan il-fajl m'għandux.",
+  "lsp.format.large": "Ifformattjat, ikun akbar minn dak li dan il-panel jissejvja.",
+  "lsp.format.slow": "{server} ma wieġebx fil-ħin.",
+  "lsp.look": "Erġa' ara",
+  "lsp.turnOn": "Ixgħel…",
+  "lsp.turnOff": "Itfi",
+  "lsp.turnOff.why": "Iwaqqfu, u jinsa l-iva tiegħek għal dan il-proġett",
+  "lsp.again": "Erġa' ibda",
+  "lsp.consent.what":
+    "Tibda {server} għal dan il-proġett? Tervin jibdih issa, u kull darba li tiftaħ fajl li jaqra hawn, sakemm titfih.",
+  "lsp.consent.program": "Programm",
+  "lsp.consent.real": "Li huwa",
+  "lsp.consent.args": "Argumenti",
+  "lsp.consent.noArgs": "l-ebda",
+  "lsp.consent.folder": "Fowlder",
+  "lsp.consent.can":
+    "Jaħdem bid-drittijiet tiegħek: jista' jħaddem il-kodiċi ta' dan il-proġett u juża n-netwerk, u Tervin ma jissorveljax u ma jwaqqafx dan. Jingħata t-test tal-fajls li tiftaħ hawn, inklużi editjar mhux issejvjat.",
+  "lsp.consent.yes": "Ibdih għal dan il-proġett",
+  "lsp.consent.no": "Mhux issa",
+  "viewer.link.external": "Jiftaħ {url} fil-browser tiegħek, jew fl-app li għażilt għalih",
+  "viewer.link.here": "Jiftaħ {path} hawn",
+  "viewer.link.anchor": "Imur f'dak il-post f'dan id-dokument",
+  "viewer.link.noOpener": "{url} ma setax jinfetaħ: din il-verżjoni m'għandhiex ftuħ.",
+  "review.count":
+    "{n, plural, one {sett ta' bidliet wieħed} two {# settijiet ta' bidliet} few {# settijiet ta' bidliet} many {#-il sett ta' bidliet} other {# sett ta' bidliet}}",
+  "review.files":
+    "{n, plural, one {fajl wieħed} two {# fajls} few {# fajls} many {#-il fajl} other {# fajl}}",
+  "review.filesChanged":
+    "{n, plural, one {fajl wieħed mibdul} two {# fajls mibdula} few {# fajls mibdula} many {#-il fajl mibdula} other {# fajl mibdul}}",
+  "review.position": "Fajl {i} minn {n}",
+  "review.more":
+    "{n, plural, one {Uri fajl ieħor} two {Uri # fajls oħra} few {Uri # fajls oħra} many {Uri #-il fajl ieħor} other {Uri # fajl ieħor}}",
 };
 
 export const READ: LanguageFile["READ"] = {};
