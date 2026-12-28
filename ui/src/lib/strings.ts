@@ -102,7 +102,7 @@ export const STRINGS = {
   "tmux.host.button": "tmux",
   "tmux.host.button.why": "List the tmux sessions on this host, to open one as tabs.",
   "tmux.host.why":
-    "Runs tmux list-sessions on {host} through ssh, once for each press. Nothing is started there.",
+    "Runs tmux list-sessions on {host} through ssh, once for each press. Nothing is started there. In a session you open, that tmux keeps what you type in its message log for a while, a password too.",
   "tmux.host.ask": "Ask {host}",
   "tmux.host.asking": "Asking…",
   "tmux.host.none": "tmux on {host} has no sessions.",
@@ -111,6 +111,8 @@ export const STRINGS = {
   "tmux.host.ours": "Kept by Tervin: open it from the Task's card or the shell's row",
   "tmux.host.live": "{session} on {host}, open as tabs",
   "tmux.host.lost": "Attach again from Connections, with the tmux button beside the host.",
+  "tmux.notTyped":
+    "Tervin cannot confirm that what you typed at a hidden prompt in {session} arrived: {reason}. It was not sent again, and what you typed right after it was not sent. Press Control-U to clear the line, then type it again.",
   "tmux.ended":
     "Tervin ended nothing in the session. If tmux still runs it, attach again from Connections.",
   // Spaces, and docked and floating panes (#930).
@@ -3153,7 +3155,7 @@ export const STRINGS = {
   "host.reconnecting": "Connecting…",
   "keptShell.label": "Shells that stay on a host",
   "keptShell.hint":
-    "Kept by the host's own tmux, so they outlive the connection and Tervin. Nothing is reached until you press Reconnect or End.",
+    "Kept by the host's own tmux, so they outlive the connection and Tervin. Nothing is reached until you press Reconnect or End. That tmux keeps what you type in its message log for a while, a password too.",
   "connections.mosh": "Open with mosh",
   "tailscale.label": "Tailscale",
   "tailscale.hint": "Read with your own tailscale when you press, and not before. A machine opens over ssh, as any host does.",

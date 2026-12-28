@@ -3288,6 +3288,14 @@ after it until what waits has gone, since a Return after a refused paste would r
 detach have a bound of their own. A command whose time runs out while it still waits is taken back, so a window whose
 closing was reported as failed is not closed later. A detach nobody answers stops the client.
 
+**A line read without being shown is typed past tmux's message log** (`tmux_cc/unlogged.rs`, #1046), which keeps every `send-keys`.
+Each write to a pane of this Mac's tmux opens the pane's terminal, reads its settings and closes it: kept open, it would keep tmux from
+seeing the pane end. Where that says a password is read, the bytes go to a `tmux load-buffer - ; paste-buffer` of their own on standard
+input, from one thread per pane that lives while something waits. It first asks the control connection a question, whose answer
+comes after all that was typed there, and until it is done all typing in that pane goes behind it, so the order holds at both changes.
+A paste goes past copy mode, which a tab here does not draw, and into each synchronized pane. A failure drops what waits behind it, is
+said as `CcEvent::NotTyped`, and never falls back to `send-keys`.
+
 ### A saved connection is stored, and a row this version cannot read survives the write
 
 `Connections::discover` re-reads `~/.ssh/config`, `/etc/shells` and tmux on every call, which is

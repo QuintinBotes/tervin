@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A password typed in a tmux tab stays out of tmux's log
+
+- tmux keeps what it is sent in its message log, so a password typed at `sudo` in a tmux tab could be read there afterwards. On this
+  Mac it no longer goes there (#1046). If tmux does not take it, Tervin says so and does not send it again.
+- Still in that log: what you type before the question appears, all you type in a tmux on a host, and a password asked behind an
+  `ssh` or a container in the pane, or with a star for each letter.
+
 ### zsh in a pane uses your own history and your own folder
 
 - On a Mac, zsh in a pane kept its history in a file of Tervin's, unless your `.zshrc` names one. Ctrl-R and the up arrow did

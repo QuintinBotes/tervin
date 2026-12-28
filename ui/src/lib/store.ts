@@ -10398,6 +10398,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             "to see it as a tab.",
         );
         break;
+      case "notTyped":
+        // Every window hears this, and one of them draws the pane.
+        if (get().panes[event.paneId]) {
+          get().pushNotice(t("tmux.notTyped", { session, reason: event.reason }));
+        }
+        break;
       case "ended": {
         // Every window hears this. One that holds no such connection drew none of it, or is still
         // being handed it, so it keeps the event for `attachTmuxAsTabs` and says nothing.

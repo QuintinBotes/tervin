@@ -385,6 +385,8 @@ pub struct PaneRef {
     pub top: u16,
     /// The process tmux started in it, which is another one once the pane was respawned.
     pub pid: String,
+    /// Its terminal, on the machine tmux runs on.
+    pub tty: String,
     /// The pane's working directory as tmux reports it — an observation of the
     /// server's, not a guess of ours, and current only as of the listing.
     pub path: String,
@@ -427,13 +429,13 @@ pub fn arranged(reply: &Reply) -> Result<Vec<Arranged>, ControlError> {
 /// last for the reason the window name is: it is the one field that can hold
 /// commas, and `splitn` leaves the final field whole.
 pub const PANES_COMMAND: &str = "list-panes -s -F \
-    '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_pid},#{pane_current_path}'";
+    '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_pid},#{pane_tty},#{pane_current_path}'";
 
 pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
     Ok(listed(reply)?
         .lines()
         .filter_map(|line| {
-            let mut fields = line.splitn(9, ',');
+            let mut fields = line.splitn(10, ',');
             Some(PaneRef {
                 id: tmux_id('%', fields.next()?)?,
                 window: tmux_id('@', fields.next()?)?,
@@ -443,6 +445,7 @@ pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
                 left: fields.next()?.parse().ok()?,
                 top: fields.next()?.parse().ok()?,
                 pid: fields.next()?.to_string(),
+                tty: fields.next()?.to_string(),
                 path: fields.next().unwrap_or("").to_string(),
             })
         })
@@ -1245,7 +1248,11 @@ pub fn capability_for(tmux: &Located) -> CapabilityLevel {
              and flow control beyond pipe backpressure. \
              Command cards: for a zsh or bash that New tab, split or New session here starts on \
              this machine. One that tmux already had is offered a line that sets it up, and a \
-             tmux on a host has none.",
+             tmux on a host has none. \
+             tmux keeps what you type in its message log for a while. On this machine, what a \
+             program such as sudo reads without showing it is kept out of that log. What you type \
+             before it asks is not, nor is a password asked in a tmux on a host, behind an ssh \
+             or a container in the pane, or with a star for each letter.",
         ),
         // Absence established: both PATHs were read and neither had it, so the action
         // is the one that changes the answer.
