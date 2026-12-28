@@ -751,6 +751,28 @@ fn a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed() {
     assert_eq!(block.host, "shell zsh");
     assert!(block.note.unwrap().contains("Tervin cannot check"));
     assert_eq!(text(&pane.runs("echo again")).trim(), "again");
+    // Its completions too, under the same terms (#1033).
+    let completed = |pane: &Pane| {
+        pane.write("ls /etc/host");
+        far_shell::ask(&pane.state, &pane.id, WAIT).unwrap()
+    };
+    let names = completed(&pane).names;
+    assert!(names.contains(&"/etc/hosts".to_string()), "{names:?}");
+    far_shell::fill(&state, &pane.id, "s").unwrap();
+    pane.write("\r");
+    pane.ran("ls /etc/hosts");
+    completed(&pane);
+    let other = Window::attach(&state, server.spec(), None);
+    assert!(far_shell::fill(&state, &pane.id, "s").is_err());
+    assert!(far_shell::ask(&state, &pane.id, WAIT).is_err());
+    other.detach_only();
+    pane.write("\u{3}");
+    pane.runs("true");
+    completed(&pane);
+    // Typed by somebody else meanwhile, which only tmux can see.
+    server.tmux(&["send-keys", "-t", "%0", "-l", "x"]);
+    assert!(far_shell::fill(&state, &pane.id, "s").is_err());
+    pane.write("\u{3}");
     // Attached again and set up again, it is one shell with one hook.
     window.detach();
     let window = Window::attach(&state, server.spec(), None);

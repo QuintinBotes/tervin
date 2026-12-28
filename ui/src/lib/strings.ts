@@ -284,7 +284,7 @@ export const STRINGS = {
   "farshell.title": "Show what the shell in here runs as cards",
   "farshell.sends": "Tervin types this line, all of it as you see it, and one Return into the shell inside",
   "farshell.changes":
-    "It changes that shell until the shell ends, and creates no file there. It works in bash 5.1 or later and in zsh.",
+    "It changes that shell until the shell ends, and creates no file there. It works in bash 5.1 or later and in zsh. The second half binds a key there, which Tervin presses only when you open completions.",
   "farshell.history.bash": "bash is told to drop the line from its history.",
   "farshell.history.zsh":
     "zsh keeps the line in its history, which it may save to its history file there, unless HIST_IGNORE_SPACE is set.",
@@ -297,6 +297,13 @@ export const STRINGS = {
   "farshell.close": "Close",
   "farshell.waiting": "Sent. Waiting up to {n} seconds for the shell to answer.",
   "farshell.seeing": "cards from the shell in here",
+  "farshell.asking": "Asking the shell inside `{command}`…",
+  "farshell.completes":
+    "The shell inside `{command}` offered these, on its machine. Tervin cannot check them. Asking sent it one key and typed nothing.",
+  "farshell.none": "The shell inside `{command}` offered nothing for this line.",
+  "farshell.cut": "There are more than Tervin reads, so some are missing.",
+  "farshell.left":
+    "{n, plural, one {# name needs quoting and is} other {# names need quoting and are}} not listed. That shell's own Tab can type it.",
   "farshell.reports":
     "The cards in this pane are what the shell inside `{command}` reports. Tervin cannot check it.",
   "pane.zoomed": "zoomed, {n, plural, one {# other pane} other {# other panes}} hidden",

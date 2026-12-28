@@ -16,6 +16,11 @@
  * answer, and Tab again closes it and goes to the shell: the shell asked here is started without
  * the person's own configuration, and theirs may know more.
  *
+ * ## In a shell Tervin set up inside the pane's, that shell answers
+ *
+ * One in `ssh` or a container, set up with the line of #994, is asked with a key that line bound
+ * (#1033). What it sends is that machine's text, line included, and the host types the choice.
+ *
  * ## The field filters, and asks nothing
  *
  * What is typed here narrows the rows by the palette's own matching and never reaches the prompt
@@ -51,6 +56,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace, type CompletionSubject } from "../lib/store";
 import { t } from "../lib/strings";
+import { Runs } from "../design/tervin/Literal";
+import { askSetUpShell } from "../terminal/farshell";
 import { rank } from "./CommandPalette";
 import { AliasOffer, OptionLines } from "./LineHelp";
 import { giveTab, paneWriteRefusal, writeToPane } from "./TerminalPane";
@@ -124,11 +131,14 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   const filterRef = useRef<HTMLInputElement | null>(null);
   const selectedRef = useRef<HTMLButtonElement | null>(null);
 
-  const line = subject.line;
+  const { far } = subject;
+  // A set-up shell sends its line with the answer (#1033).
+  const [line, setLine] = useState(subject.line);
+  const [notes, setNotes] = useState("");
   // A line with nothing on it is not asked about. zsh answers it with every command on
   // `PATH`, which is several thousand rows and half a second spent producing them, and
   // "what commands exist" is not the question ⌘E was pressed to ask.
-  const askable = line !== null && line.trim() !== "";
+  const askable = far !== undefined || (line !== null && line.trim() !== "");
 
   // The filter takes the keyboard, or the panel where there is no line to have rows for.
   // Without this the arrows would reach whatever had focus before the overlay opened.
@@ -137,10 +147,31 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   }, []);
 
   useEffect(() => {
+    if (!far) return;
+    let cancelled = false;
+    // A task later, so the development build's second run of this presses no second key.
+    const press = setTimeout(() => {
+      askSetUpShell(far).then(
+        (said) => {
+          if (cancelled) return;
+          setLine(said.line);
+          setNotes(said.notes);
+          setAnswer({ kind: "answered", result: said.result });
+        },
+        (e) => !cancelled && setAnswer({ kind: "failed", message: describeError(e), code: errorCode(e) }),
+      );
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(press);
+    };
+  }, [far]);
+
+  useEffect(() => {
     // The same condition `askable` names, written out so the compiler can see the
     // narrowing: `line` is `string | null` and a boolean computed elsewhere does not
     // carry that.
-    if (line === null || line.trim() === "" || subject.answer) return;
+    if (far || line === null || line.trim() === "" || subject.answer) return;
     let cancelled = false;
     api
       .shellComplete(line, subject.cwd)
@@ -156,7 +187,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     return () => {
       cancelled = true;
     };
-  }, [line, subject.cwd, subject.answer]);
+  }, [far, line, subject.cwd, subject.answer]);
 
   // Keeps the highlighted row on screen when the list is longer than the panel. Guarded
   // for the one environment without it rather than for a browser: jsdom implements no
@@ -199,6 +230,13 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     const text = insertionFor(line, candidate.value);
     if (text === null) {
       useWorkspace.getState().pushNotice(t("app.notice.completionDoesNotExtend"));
+      return;
+    }
+    if (far) {
+      // The host types it, only at the prompt it was offered for.
+      api.farShellFill(far.backendId, text).then(close, (e) =>
+        useWorkspace.getState().pushNotice(describeError(e)),
+      );
       return;
     }
     const wrote = writeToPane(subject.paneId, text);
@@ -276,13 +314,15 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
             className="min-w-0 flex-1 overflow-hidden font-mono text-[15px] text-ellipsis whitespace-nowrap text-foreground"
             data-testid="completion-line"
           >
-            {line ?? ""}
+            <Runs text={line ?? ""} />
           </span>
           {answer.kind === "asking" && askable && (
             // Said rather than left blank: the shell takes a fifth of a second at best
             // and two thirds of one for `git checkout `, which is long enough for an
             // empty panel to read as a broken one.
-            <span className="text-xs text-muted-foreground">Asking your shell…</span>
+            <span className="text-xs text-muted-foreground">
+              {far ? t("farshell.asking", { command: far.command }) : "Asking your shell…"}
+            </span>
           )}
           {offered.length > 0 && (
             <span className="text-xs text-muted-foreground tabular-nums" data-testid="completion-count">
@@ -335,7 +375,13 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               ran. Either way the lookup writes nothing to the pane, which is all the
               last clause claims. */}
           <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty" data-testid="completion-source">
-            {ranHelp ? (
+            {far ? (
+              answer.kind === "answered" && (
+                <>
+                  <Runs text={t("farshell.completes", { command: far.command })} /> {notes}
+                </>
+              )
+            ) : ranHelp ? (
               // "Nothing came back from your shell", not "your shell had nothing": for a
               // shell Tervin has no driver for, the shell was never asked, and the two
               // are not the same fact about the user's setup.
@@ -370,10 +416,11 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           />
         )}
 
-        {askable && line !== null && <AliasOffer paneId={subject.paneId} line={line} onDone={close} />}
-        {askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
+        {/* This Mac's aliases, Rules and help say nothing of a line on that machine. */}
+        {!far && askable && line !== null && <AliasOffer paneId={subject.paneId} line={line} onDone={close} />}
+        {!far && askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
         {/* Not with a Tab's menu, whose question runs no program whatever Settings says. */}
-        {askable && line !== null && !subject.answer && !elsewhere && (
+        {!far && askable && line !== null && !subject.answer && !elsewhere && (
           <OptionLines
             paneId={subject.paneId}
             line={line}
@@ -410,7 +457,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
                       long flag, and fixed so the descriptions line up into a column that
                       can be read down. */}
                   <span className="min-w-[180px] flex-none font-mono text-sm text-foreground">
-                    {candidate.value}
+                    <Runs text={candidate.value} />
                   </span>
                   <span
                     className="min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground"
@@ -701,6 +748,14 @@ function tierVariant(level: api.RiskLevel): "destructive" | "outline" {
  */
 function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: Answer }) {
   const inTmux = useWorkspace((s) => Boolean(s.panes[subject.paneId]?.tmuxCc));
+  if (subject.far) {
+    const { command } = subject.far;
+    if (answer.kind === "asking") return <Runs text={t("farshell.asking", { command })} />;
+    if (answer.kind === "failed") return <>{answer.message}</>;
+    const { candidates, support } = answer.result;
+    if (candidates.length > 0) return <>{t("completionMenu.noMatch", { count: candidates.length })}</>;
+    return <Runs text={support.level === "partial" ? support.note : ""} />;
+  }
   if (inTmux) return <>Tervin does not complete in a pane that tmux runs. Its shell&apos;s own Tab does.</>;
   if (subject.line === null) {
     return (

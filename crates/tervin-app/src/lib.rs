@@ -1545,6 +1545,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write_not_run,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
+            far_shell::far_shell_complete,
+            far_shell::far_shell_fill,
             runs_in::pane_runs_in,
             hand_over::dropped_image,
             hand_over::pane_image_offer,

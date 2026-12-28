@@ -335,6 +335,8 @@ pub struct Recording {
     heard: bool,
     /// A prompt mark was read since this pane was opened, so what was missed is known.
     settled: bool,
+    /// How the pane stood when its set-up shell was asked what completes the line (#1033).
+    pub(crate) asked: Option<Front>,
 }
 
 /// What a pane's bytes come to, in the order they are used: the window is told which marks in
@@ -380,6 +382,7 @@ impl Recording {
             alternate: found.alternate,
             heard,
             settled: false,
+            asked: None,
         }
     }
 

@@ -14,21 +14,30 @@
 //! Tervin Rules are not asked. They judge a line somebody else wrote; this one is fixed.
 //!
 //! What the shell says afterwards is that machine's word: `block-engine/src/far.rs`.
+//!
+//! **The line also binds one key, which asks that shell what completes the line at its prompt**
+//! (#1033). [`ask`] sends it, on ⌘E and only while that shell's prompt has the keys, and [`fill`]
+//! types the rest of a word it offered, with no Return and only while nothing was written since.
 
 use crate::commands::{CommandError, Result};
 use crate::state::AppState;
 use crate::tmux_cc::cards::{is_offered, Front, NotAlone};
-use block_engine::far::{FarAnswer, FarRefusal};
+use block_engine::far::{FarAnswer, FarOffered, FarOffers, FarRefusal, ASK_KEY};
 use block_engine::BlockBuilder;
+use parking_lot::MutexGuard;
 use serde::Serialize;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::State;
 use tervin_core::PaneId;
 
 /// How long the shell has to answer. It draws its next prompt at once; the rest is the round trip,
 /// and a slow prompt of the person's own on the other machine.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+
+/// How long a question may take: the four seconds the line gives it at most, and the way there and
+/// back.
+const OFFERS_WITHIN: Duration = Duration::from_secs(8);
 
 /// The line, for the person to read.
 #[derive(Debug, Clone, Serialize)]
@@ -77,6 +86,24 @@ fn refused(refusal: FarRefusal) -> CommandError {
             "far_shell_busy",
             "Tervin cannot tell whether the shell is waiting for the rest of a line. Press \
              Control-C at the prompt, then try again.",
+        ),
+        FarRefusal::NotSetUp => (
+            "far_shell_not_set_up",
+            "No shell in this pane was set up to answer.",
+        ),
+        FarRefusal::NoKey => (
+            "far_shell_no_key",
+            "The shell in here did not say that it can be asked for completions. Its own Tab still \
+             works.",
+        ),
+        FarRefusal::StillAsked => (
+            "far_shell_busy",
+            "The shell in here has not answered the last question. Press Control-C at its prompt, \
+             then try again.",
+        ),
+        FarRefusal::LineChanged => (
+            "far_shell_changed",
+            "The line at that prompt changed since the shell was asked. Ask again.",
         ),
     };
     CommandError::new(code, format!("{why} Nothing was sent."))
@@ -172,26 +199,113 @@ pub fn send(state: &AppState, id: &PaneId, line: &str, within: Duration) -> Resu
         // Not under the lock above: the pane's output waits for it, and a shell that cannot
         // print its echo stops reading.
         let keys = format!("{line}\r");
-        let typed = match &front {
-            Some(front) => state
-                .tmux_write_if(&order, id, front, keys.as_bytes())
-                .map(Some),
-            None => (state.pane_write_now(&order, id, keys.as_bytes())).map(|()| None),
-        };
-        Ok::<_, CommandError>((token, typed.map_err(|e| CommandError::new("pty_write", e))?))
+        let typed = write(state, &order, id, front.as_ref(), keys.as_bytes())?;
+        Ok::<_, CommandError>((token, typed))
     })?;
-    // Not while the order is held, which every pane's typing waits for.
+    was_typed(typed, within)
+        .map(|()| token.clone())
+        .inspect_err(|_| {
+            // No answer to it is waited for, so another line can be asked for.
+            let _ = reachable(state, id, |builder| {
+                builder.expect_far(&token, Duration::ZERO);
+                Ok(())
+            });
+        })
+}
+
+/// Whether tmux typed it, for a pane of the person's tmux.
+type Typed = Option<std::sync::mpsc::Receiver<bool>>;
+
+/// Write `data` to the pane, in a tmux only while it stands as `front` says.
+fn write(
+    state: &AppState,
+    order: &MutexGuard<'_, ()>,
+    id: &PaneId,
+    front: Option<&Front>,
+    data: &[u8],
+) -> Result<Typed> {
+    let typed = match front {
+        Some(front) => state.tmux_write_if(order, id, front, data).map(Some),
+        None => state.pane_write_now(order, id, data).map(|()| None),
+    };
+    typed.map_err(|e| CommandError::new("pty_write", e))
+}
+
+/// Not while the order is held, which every pane's typing waits for.
+fn was_typed(typed: Typed, within: Duration) -> Result<()> {
     let why = match typed.map(|typed| typed.recv_timeout(within)) {
-        None | Some(Ok(true)) => return Ok(token),
+        None | Some(Ok(true)) => return Ok(()),
         Some(Ok(false)) => "The pane changed just before the line was typed. Nothing was sent.",
         Some(Err(_)) => "tmux did not say whether the line was typed.",
     };
-    // No answer to it is waited for, so another line can be asked for.
-    let _ = reachable(state, id, |builder| {
-        builder.expect_far(&token, Duration::ZERO);
-        Ok(())
-    });
     Err(CommandError::new("far_shell_busy", why))
+}
+
+/// Ask the set-up shell in `id` what completes the line at its prompt, and wait for its answer.
+pub fn ask(state: &AppState, id: &PaneId, within: Duration) -> Result<FarOffers> {
+    let front = alone_in_tmux(state, id)?;
+    let typed = state.origins.write_in_order(id.as_str(), None, || {
+        let order = state.pane_order();
+        reachable(state, id, |builder| builder.ask_far().map_err(refused))?;
+        Ok::<_, CommandError>(write(state, &order, id, front.as_ref(), ASK_KEY))
+    })?;
+    typed
+        .and_then(|typed| was_typed(typed, within))
+        .inspect_err(|_| {
+            let _ = reachable(state, id, |builder| {
+                builder.far_not_asked();
+                Ok(())
+            });
+        })?;
+    if let Some(pane) = state.tmux_panes.write().get_mut(id) {
+        pane.asked = front;
+    }
+    let until = Instant::now() + within;
+    loop {
+        let answer = reachable(state, id, |builder| {
+            builder.far_offered().map(|o| o.cloned()).map_err(refused)
+        })?;
+        let why = match answer {
+            Some(FarOffered::Offers(offers)) => return Ok(offers),
+            Some(FarOffered::TooSlow) => {
+                "What completes this line there took more than three seconds, and was stopped."
+            }
+            Some(FarOffered::NotAsked) => {
+                "Tervin does not ask that shell about a line that holds a `(`, a backquote or `${`, \
+                 or more than one row, nor in vi's command mode. Its own Tab still works."
+            }
+            None if Instant::now() >= until => {
+                "The shell in here did not answer in time. Press Control-C at its prompt if it does \
+                 not take keys."
+            }
+            None => {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+        };
+        return Err(CommandError::new("far_shell_no_answer", why));
+    }
+}
+
+/// Type `rest`, the rest of a word that shell offered, with no Return. Refused where anything was
+/// written to the pane since it was asked.
+pub fn fill(state: &AppState, id: &PaneId, rest: &str) -> Result<()> {
+    // As the pane stood then, which tmux compares: another client's keys are not seen here.
+    let front = alone_in_tmux(state, id)?
+        .map(|_| {
+            let mut panes = state.tmux_panes.write();
+            panes.get_mut(id).and_then(|pane| pane.asked.take())
+        })
+        .map(|asked| asked.ok_or_else(|| refused(FarRefusal::LineChanged)))
+        .transpose()?;
+    let typed = state.origins.write_in_order(id.as_str(), None, || {
+        let order = state.pane_order();
+        reachable(state, id, |builder| {
+            builder.may_fill_far(rest).map_err(refused)
+        })?;
+        write(state, &order, id, front.as_ref(), rest.as_bytes())
+    })?;
+    was_typed(typed, OFFERS_WITHIN)
 }
 
 /// Wait for the shell to print a mark with `token`, or for the time [`send`] gave it to be over.
@@ -221,6 +335,33 @@ pub fn wait(state: &AppState, id: &PaneId, token: &str) -> Result<()> {
         };
         return Err(CommandError::new(code, why));
     }
+}
+
+/// What the set-up shell in this pane offers for the line at its prompt.
+#[tauri::command]
+pub async fn far_shell_complete(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+) -> Result<FarOffers> {
+    let state = Arc::clone(&state);
+    let pane = PaneId::from_external(pane_id);
+    tauri::async_runtime::spawn_blocking(move || ask(&state, &pane, OFFERS_WITHIN))
+        .await
+        .map_err(|e| CommandError::new("far_shell_complete", e))?
+}
+
+/// Type the rest of a word it offered.
+#[tauri::command]
+pub async fn far_shell_fill(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    rest: String,
+) -> Result<()> {
+    let state = Arc::clone(&state);
+    let pane = PaneId::from_external(pane_id);
+    tauri::async_runtime::spawn_blocking(move || fill(&state, &pane, &rest))
+        .await
+        .map_err(|e| CommandError::new("far_shell_fill", e))?
 }
 
 /// The line that would set up the shell inside this pane's own, or why none can be sent now.

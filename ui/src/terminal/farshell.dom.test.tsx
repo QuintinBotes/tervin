@@ -13,6 +13,8 @@ import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { TerminalPane, currentLine, paneObservability } from "../components/TerminalPane";
 import { fromItsShell } from "../signedmarks.harness";
+import { CompletionMenu } from "../components/CompletionMenu";
+import { setUpShell } from "./farshell";
 
 const PANE = "pane_far";
 const LINE = " [ -n \"$BASH_VERSION$ZSH_VERSION\" ] && eval 'far=ab12'";
@@ -197,5 +199,60 @@ describe("a shell inside a pane's own", () => {
     await print("\r\n\x1b]133;A\x07% \x1b]133;B\x07ls");
     expect(currentLine(PANE)).toBe("ls");
     expect(paneObservability(PANE).kind).toBe("observed");
+  });
+
+  describe("asked for completions (#1033)", () => {
+    const fill = vi.fn<(rest: string) => Promise<void>>();
+    async function menu(answer: () => Promise<api.FarShellOffers>) {
+      const ask = vi.spyOn(api, "farShellComplete").mockReset().mockImplementation(answer);
+      fill.mockReset().mockResolvedValue(undefined);
+      vi.spyOn(api, "farShellFill").mockImplementation((_pane, rest) => fill(rest));
+      await inside("set_up");
+      write.mockClear();
+      const subject = { paneId: PANE, line: null, cwd: "/", far: setUpShell(backend) };
+      expect(subject.far).toEqual({ backendId: backend, command: "ssh build" });
+      useWorkspace.setState({ completionMenu: subject, notices: [] } as never);
+      render(<CompletionMenu subject={subject} />);
+      await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+      await act(async () => new Promise((done) => setTimeout(done, 0)));
+    }
+    const rows = () => screen.queryAllByTestId("completion-candidate").map((row) => row.textContent);
+
+    it("draws_what_that_shell_offered_as_its_word_and_the_host_types_the_choice", async () => {
+      const local = vi.spyOn(api, "shellComplete");
+      const rules = vi.spyOn(api, "commandInspect");
+      await menu(async () =>
+        ({ line: "cat ~/no", names: ["~/notes.md", "~/no\u202eok", "~/no;reboot", "~/no te"], cut: true }),
+      );
+      expect(screen.getByTestId("completion-line").textContent).toBe("cat ~/no");
+      expect(rows()).toEqual(["~/notes.md", "~/noU+202Eok"]);
+      const from = screen.getByTestId("completion-source").textContent;
+      expect(from).toContain("The shell inside `ssh build` offered these");
+      expect(from).toContain("some are missing");
+      expect(from).toContain("2 names need quoting");
+      expect(local).not.toHaveBeenCalled();
+      expect(rules, "Rules cannot name that place").not.toHaveBeenCalled();
+
+      fireEvent.keyDown(screen.getByTestId("completion-filter"), { key: "Enter" });
+      expect(fill).toHaveBeenCalledWith("tes.md");
+      await waitFor(() => expect(useWorkspace.getState().completionMenu).toBeNull());
+      expect(write, "the window types nothing itself").not.toHaveBeenCalled();
+    });
+
+    it("says_why_nothing_was_offered_and_why_a_choice_was_not_typed", async () => {
+      await menu(() => Promise.reject({ code: "far_shell_no_key", message: "It cannot be asked." }));
+      expect(screen.getByTestId("completion-empty").textContent).toBe("It cannot be asked.");
+      cleanup();
+      await menu(() => Promise.resolve({ line: "zz", names: [], cut: false }));
+      expect(screen.getByTestId("completion-empty").textContent).toContain("offered nothing for this line");
+      cleanup();
+      await menu(() => Promise.resolve({ line: "l", names: ["ls"], cut: false }));
+      fill.mockRejectedValue({ code: "far_shell_changed", message: "The line changed." });
+      fireEvent.keyDown(screen.getByTestId("completion-filter"), { key: "Enter" });
+      await waitFor(() =>
+        expect(useWorkspace.getState().notices.map((n) => n.message).join()).toContain("The line changed."),
+      );
+      expect(useWorkspace.getState().completionMenu).not.toBeNull();
+    });
   });
 });
