@@ -3767,6 +3767,411 @@ export const LINES: LanguageFile["LINES"] = {
     "{value} dabar vykdo {rivals}. Pirmiausia pakeiskite tą spartųjį klavišą skiltyje „Klaviatūra“. Niekas nepakeista.",
   "settings.changes.chord": "Spartusis klavišas: {name}",
   "settings.changes.chord.none": "nėra sparčiojo klavišo",
+  "settings.changes.chord.default": "numatytasis ({value})",
+  "settings.changes.empty": "tuščia",
+  "settings.changes.unset": "Tervin nenustatyta",
+  "settings.changes.name.gridLigatures": "Ligatūros terminalo tinklelyje",
+  "settings.changes.name.inlineSuggestions": "Įterpti pasiūlymai",
+  "settings.changes.name.commandColours": "Komandų spalvos",
+  "settings.changes.name.hideSecrets": "Raktai ir slaptažodžiai ekrane",
+  "settings.changes.name.shellSuggestions": "Pasiūlymai iš shell užbaigimų",
+  "settings.changes.name.completions": "Kada rodomi užbaigimai",
+  "settings.changes.name.suggestionAcceptKey": "Klavišas, priimantis pasiūlymą",
+  "settings.changes.name.graphemes": "Emoji matuojami pagal grafemų sankaupas",
+  "settings.changes.name.blocksEnabled": "Block blokai",
+  "settings.changes.name.wordSeparators": "Žodį baigiantys simboliai",
+  "settings.changes.name.optionAsMeta": "Option kaip Meta",
+  "settings.changes.name.tabBarPosition": "Kortelių vieta",
+  "settings.changes.name.explorerSide": "Failų naršyklės pusė",
+  "settings.changes.name.explorerShowHidden": "Paslėpti failai naršyklėje",
+  "settings.changes.name.explorerShowIgnored": "Ignoruojami failai naršyklėje",
+  "settings.changes.name.newButtonAction": "Ką atveria „Naujas terminalas“ ir mygtukas +",
+  "settings.section.about": "Kas yra ši versija, kur ji laiko jūsų duomenis ir kur ji pasiekia tinklą.",
+  "settings.group.show": "Rodyti {name}",
+  "settings.group.hide": "Slėpti {name}",
+  "settings.group.showLabel": "Rodyti",
+  "settings.advanced.more": "Daugiau išplėstinių nustatymų",
+  "settings.fold.terminal": "Terminalo šriftas ir daugiau",
+  "settings.fold.terminal.line":
+    "Paletė, šriftas ir dydis, žymeklis, slinkties istorija, ligatūros, piešimo priemonė, seansas, įklijavimo istorija, pritaikomumas, išdėstymas ir užklausos redagavimas.",
+  "settings.fold.approvals": "Daugiau patvirtinimų nustatymų",
+  "settings.fold.approvals.line":
+    "Kiek Tervin aiškina, programų įrašymas į iškarpinę, politikos taisyklės ir audito žurnalas.",
+  "settings.group.hideLabel": "Slėpti",
+  "settings.retention.hint":
+    "Apkarpo agentų transkripcijas, išsaugotą išvestį ir audito žurnalą paleidimo metu; nulis tai išjungia. Ledger neliečiamas: duomenų bazė atsisako trinti užantspauduotą vykdymą.",
+  "settings.retention.never": "Niekada neapkarpo",
+  "settings.retention.days": "{n, plural, one {# diena} few {# dienos} many {# dienos} other {# dienų}}",
+  "settings.retention.unread":
+    "Tervin nepavyko to perskaityti. Langas, kurio jis negali perskaityti, nieko neištrina.",
+  "settings.retention.open": "Atverti Istoriją",
+  "settings.retention.route":
+    "Uždaro Nustatymus ir atveria Istoriją, kur laikotarpis nustatomas šalia jo apkarpomų transkripcijų.",
+  "settings.seal.hint":
+    "Nurodo pirmą eilutę, nesutampančią su prieš ją esančia, arba paskutinę eilutę, kuri nėra įrašytoji pabaiga. Klastojimas pastebimas, bet tai ne parašas: kas gali rašyti į šią duomenų bazę, gali ir iš naujo užantspauduoti kiekvieną jos eilutę.",
+  "settings.seal.unread": "Ėjimas nebaigtas: {reason}. Antspaudo atžvilgiu niekas nepasikeitė.",
+  "settings.export.hint":
+    "Nėra būdo eksportuoti visą Ledger; vieną pėdsaką galima nukopijuoti skiltyje „Run“ kaip Markdown arba nepasirašytą in-toto pareiškimą. Antspaudas leidžia pastebėti klastojimą, o „įrodymas“ yra vienintelis žodis, kuriuo jo apibūdinti negalima.",
+  "settings.export.control": "Eksportuoti",
+  "settings.aboutKeyboard.hint":
+    "Galiojantys deriniai; skiltyje „Klaviatūra“ yra visi veiksmai ir ten jie keičiami.",
+  "settings.signature.refused": "Nepasirašyta sprendimu. Kontrolinė suma atlieka parašo darbą.",
+  "settings.signature.why":
+    "Developer ID kainuoja 99 $ per metus, todėl kiekviena versija skelbia kontrolinę sumą, o diegimo būdai atmeta nesutampantį atsisiuntimą. SECURITY.md nurodo, ką tai apsaugo ir ko ne.",
+  "settings.phone": "Telefonas",
+  "settings.phone.line": "Atsisakyti laukiančio agento iš savo telefono, kuris niekada negali jam leisti.",
+  "settings.phone.switch": "Leisti mano telefonui atsisakyti prašymų",
+  "settings.phone.hint":
+    "Puslapis jūsų telefone išvardija laukiančius agentus ir gali jų atsisakyti. Jis nurodo veiksmo rūšį ir riziką, bet niekada komandos, pavadinimo ar projekto. Leisti galima tik šiame Mac.",
+  "settings.phone.needs":
+    "Veikia, kol Tervin atvertas ir šis Mac budi, per jūsų pačių Tailscale. Įjungus Tailscale https, šio Mac pavadinimas tampa viešas sertifikatų žurnaluose.",
+  "settings.phone.open": "Atverta tik šiame Mac, prievade {port}.",
+  "settings.phone.run":
+    "Įvykdykite tai patys, vieną kartą. Tervin to nevykdo. Tai pakeičia viską, ką Tailscale dabar teikia tuo adresu:",
+  "settings.phone.end": "Norėdami tai baigti, įvykdykite {line}. Šio jungiklio išjungimas to nepadaro.",
+  "settings.phone.address": "Tada telefone atidarykite:",
+  "settings.phone.never":
+    "Joks telefonas dar neprisijungė, todėl Tervin negali pasakyti, ar jūsiškis pasiekia šį Mac.",
+  "settings.phone.seen": "Paskutinį kartą prisijungė {time}, taigi tada galėjo pasiekti šį Mac.",
+  "settings.phone.pair": "Susieti telefoną",
+  "settings.phone.code": "Per dvi minutes įveskite šį kodą telefone. Jis galioja vieną kartą.",
+  "settings.phone.yours": "Ar tai jūsų?",
+  "settings.phone.asking": "Telefonas, save vadinantis {name}, žinojo kodą ir sukūrė passkey raktą.",
+  "settings.phone.login":
+    "Tailscale antraštė sako {login}. Kita šio Mac programa tai gali įrašyti taip pat, todėl tai ne įrodymas.",
+  "settings.phone.yes": "Taip, susieti",
+  "settings.phone.no": "Ne",
+  "settings.phone.paired": "{name}, susieta {time}. Po 30 dienų jį reikia susieti iš naujo.",
+  "settings.phone.forget": "Pamiršti šį telefoną",
+  "settings.phone.lost":
+    "Jei jį praradote, pašalinkite jį ir iš savo Tailscale paskyros. Tervin to padaryti negali. Kol nepaspaudžiate „Pamiršti“, jo passkey veikia ir kituose jūsų įrenginiuose, kurie juo dalijasi.",
+  "settings.newer": "Tikrinti, ar yra naujesnė versija",
+  "settings.newer.hint":
+    "Klausia api.github.com naujausio Tervin leidimo, kartą per dieną, kol Tervin atvertas, ir paspaudus „Tikrinti dabar“. Nieko apie jus, šį Mac ar šią versiją nesiunčiama; GitHub mato jūsų tinklo adresą.",
+  "settings.newer.check": "Tikrinti dabar",
+  "settings.newer.checking": "Tikrinama…",
+  "settings.newer.notChecked": "Dar netikrinta.",
+  "settings.newer.newer": "Išleista Tervin {latest}. Ši versija sako esanti {build}.",
+  "settings.newer.same":
+    "Naujesnio leidimo nėra. Naujausias yra {latest}, o ši versija sako būtent tokia esanti.",
+  "settings.newer.ahead":
+    "Naujesnio leidimo nėra. Ši versija sako esanti {build}, t. y. naujesnė už naujausią leidimą {latest}.",
+  "settings.newer.failed": "Nepavyko patikrinti. {reason}",
+  "settings.newer.asked": "Klausta {time}.",
+  "settings.newer.numbers":
+    "Lyginami tik versijų numeriai. Iš šaltinio sukompiliuota versija gali turėti kitokį kodą, nei nurodo jos numeris.",
+  "settings.newer.steps": "Tervin jos neįdiegia. Norėdami ją sukompiliuoti, savo Tervin kopijoje:",
+  "settings.newer.releases":
+    "Tada išeikite iš Tervin ir atverkite naują versiją. Leidimai yra https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Išėjus iš Tervin Thread gijos netęsia: agentai, kuriuos jis paleido šiame Mac, praranda su juo ryšį, o tas, kuris to nepaiso, gali veikti toliau. Jo paleisti prievadų peradresavimai, gate, pagalbinės programos, peržiūros ir partnerių vykdymai sustabdomi, o skydelių shell veikia toliau, nebent terminalų laikymas veikiančių išjungtas. Nauja versija gali negalėti naudotis juos laikančiu procesu. Tada ji juos įvardija ir paklausia prieš baigdama nors vieną.",
+  "settings.localFirst.hint":
+    "Tervin kaip ėjimo turinį siunčia tik jūsų užklausą ir jūsų pasirinktus priedus.",
+  "settings.auditLog.hint":
+    "Įrašo, ko prašyta, kas nuspręsta, kieno ir kas vykdyta. Įrašai, senesni už istorijos nustatymą, ištrinami.",
+  "settings.policyRules.hint":
+    "Patvirtinimai priklauso Tervin, kad ir kuris agentas veiktų. Patvirtinimas susietas su konkrečiu veiksmu: patvirtinus `rm -rf build`, niekada nepatvirtinama `rm -rf /`.",
+  "settings.label.boardRules": "Lentos taisyklės",
+  "settings.boardRules.hint":
+    "Daugiausiai 10 perkėlimų pagal taisyklę po vieno pakeitimo. Tai peržengusi taisyklė pati išsijungia ir čia tai pasako.",
+  "settings.label.routines": "Rutinos",
+  "settings.routines.hint":
+    "Kol Tervin atvertas, įjungta rutina paleidžia šio projekto agentui paruoštas Task užduotis, daugiausiai 10 per kartą, niekam nespaudžiant. Kiekviena gali naudoti mokamus token. Tai, kam reikia jūsų patvirtinimo, jūsų laukia.",
+  "routines.unread": "Tervin nepavyko perskaityti šio projekto rutinų, todėl nė viena neišvardyta. {problem}",
+  "routines.unreadable": "{name} niekada nesuveikia: jos tvarkaraščio perskaityti nepavyko. {why}",
+  "routines.line": "{name}: {at} dienomis {days} paleisti agentui paruoštas Task užduotis su {agent}.",
+  "routines.name": "Pavadinimas",
+  "routines.at": "Laikas, 24 valandų",
+  "routines.days": "Dienos",
+  "routines.agent": "Agentas",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Keisti",
+  "routines.change.off": "Pakeitimas įrašomas išjungtas. Vėl įjunkite jį iš jos eilutės.",
+  "routines.change.named": "Keisti {name}",
+  "roles.level.ask": "klausia prieš keisdamas",
+  "roles.level.plan": "tik planas",
+  "settings.label.checks": "Patikros",
+  "settings.checks.hint":
+    "Vykdomos šia tvarka Task užduoties worktree kaskart, kai jos agentas baigia, iki pirmos nepraėjusios. Rules pirma perskaito kiekvieną komandą, o ta, kuriai reikia patvirtinimo, laukia jūsų.",
+  "settings.checks.noproject":
+    "Atvertas projektas dar neperskaitytas, todėl jo patikrų perskaityti negalima.",
+  "settings.roleForm.instructions":
+    "Įtraukiama į paleidimo užklausą, kuriai pritariate; užantspauduota Ledger užklausa yra to, kas vykdyta, įrašas.",
+  "settings.roleForm.skillsNoneLeft": "Kitų jūsų įgūdžių, kuriuos būtų galima pridėti, nerasta.",
+  "settings.roleForm.skillsProject": "Projekto įgūdžiai nesiūlomi: sutikimas dėl jų baitų nesukurtas.",
+  "settings.roleForm.skillsLaunch":
+    "Paleidimas kiekvieną įvardija savo užklausoje, kai pagal dokumentaciją host jį skaito, o kai ne, pasako kodėl.",
+  "settings.roles.hint":
+    "Kaip paleidžiama Task: pavadinimas, plytelė, akcento spalva ir jai skirtas tekstas. Apibrėžiama kiekvienam projektui, o paleidimas įrašo jūsų pasirinktą.",
+  "settings.roleForm.hint":
+    "Plytelės forma yra viena iš penkių dizaino formų, o jos spalva – Role akcentas. Ji piešiama šalia pavadinimo, todėl niekada nėra vienintelis būdas pasakyti, kuris tai Role.",
+  "settings.roles.held":
+    "Skaičiuota perskaičius šį sąrašą: {live, plural, one {# Task lentoje} few {# Task lentoje} many {# Task lentoje} other {# Task lentoje}} ir {archived, plural, one {# archyvuota Task} few {# archyvuotos Task} many {# archyvuotos Task} other {# archyvuotų Task}}.",
+  "settings.roles.unassign":
+    "Ištrynus ji bus atskirta nuo {live, plural, one {# Task lentoje} few {# Task lentoje} many {# Task lentoje} other {# Task lentoje}} ir {archived, plural, one {# archyvuotos Task} few {# archyvuotų Task} many {# archyvuotos Task} other {# archyvuotų Task}}. Kiekviena išlaiko savo šaką, būseną ir istoriją.",
+  "settings.roles.unassigned":
+    "{name} nebėra. Atskirta nuo {live, plural, one {# Task lentoje} few {# Task lentoje} many {# Task lentoje} other {# Task lentoje}} ir {archived, plural, one {# archyvuotos Task} few {# archyvuotų Task} many {# archyvuotos Task} other {# archyvuotų Task}}.",
+  "settings.roles.recount":
+    "Sąrašas sakė {live} lentoje ir {archived} archyvuotų; štai ką suskaičiavo ištrynimas.",
+  "settings.roles.unbound":
+    "Apibrėžta prieš tai, kai Role tapo projekto, todėl siūloma kiekviename projekte, ir bet kurio iš jų Task gali ją turėti. Įrašius čia, ji susiejama su šiuo.",
+  "settings.clipboard.hint":
+    "Programa skydelyje gali paprašyti iškarpinės su OSC 52, o per SSH ta programa yra kitame kompiuteryje. „Klausti“ nurodo serverį ir pirmą eilutę pranešimų juostoje. „Leisti“ čia tyčia nėra: tai apimtų visus skydelius ir serverius iš karto. „Visada leisti“ atsakoma apie vieną įvardytą kompiuterį žemiau. Serveris yra tai, ką shell pranešė per OSC 7, todėl ssh seansas be shell integracijos prisimenamas kaip šis kompiuteris, o ne pats.",
+  "settings.label.clipboardReadsFromPrograms": "Programų iškarpinės skaitymai",
+  "settings.clipboardReads.hint":
+    "Tervin klausia kaskart, nurodydamas dydį, o ne tekstą. Po „ne“ skydelis negali klausti minutę. Serveris gali klausti, kai jam leidžiate; jo pavadinimas yra tolimojo shell pasakytas, o scenarijaus pradėtas ssh praleidžiamas.",
+  "settings.clipboardReads.asks": "gali klausti",
+  "settings.acpAgent.hint":
+    "Bet kuris agentas, kalbantis Agent Client Protocol, čia gauna tikrą leidimų gate, nes prieš veikdamas klausia Tervin. Nurodykite komandą, paleidžiančią jį ACP režimu.",
+  "settings.registry.read": "Skaityti ACP registrą iš cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Skaitomas ACP registras…",
+  "settings.registry.head":
+    "Perskaityta {time} iš {url}. Skelbia ACP projektas. Perskaičius sąrašą, jo įrašai nevykdomi ir netikrinami.",
+  "settings.registry.empty": "Registre agentų nėra.",
+  "settings.registry.unreadable":
+    "{n, plural, one {# įrašo perskaityti nepavyko arba jis per didelis, ir jis neišvardytas.} few {# įrašų perskaityti nepavyko arba jie per dideli, ir jie neišvardyti.} many {# įrašo perskaityti nepavyko arba jis per didelis, ir jis neišvardytas.} other {# įrašų perskaityti nepavyko arba jie per dideli, ir jie neišvardyti.}}",
+  "settings.registry.version": "Paskelbta versija",
+  "settings.registry.choose": "Pasirinkti {kind}",
+  "settings.registry.chooseFor": "Pasirinkti {kind}, skirtą {name}",
+  "settings.registry.noDistribution": "Registras nenurodo būdo jį paleisti.",
+  "settings.registry.unknownKind": "Tervin negali perskaityti šio platinimo:",
+  "settings.registry.command": "Paskelbta komanda:",
+  "settings.registry.npx":
+    "Paleidžiant ši komanda liepia npm parsisiųsti {package} ir vykdyti jį su jūsų teisėmis. `-y` praleidžia paties npm patvirtinimą, nes agento įvestis yra protokolas. npm gali vykdyti jau šiame kompiuteryje esančią kopiją, o ne parsisiųsti naują.",
+  "settings.registry.uvx":
+    "Paleidžiant ši komanda liepia uv parsisiųsti {package} ir vykdyti jį su jūsų teisėmis. uv gali vykdyti jau šiame kompiuteryje esančią kopiją, o ne parsisiųsti naują.",
+  "settings.registry.needsEnv":
+    "Šiam įrašui reikia aplinkos kintamųjų, kurių pridėjimo forma neperduoda; nustatykite jį agents.toml faile.",
+  "settings.registry.notTypable":
+    "Šio įrašo komandos negalima įvesti į komandų eilutės lauką jos nepakeitus; nustatykite jį agents.toml faile.",
+  "settings.registry.notPinned":
+    "Šis įrašas nenurodo vienos vieno paketo versijos, todėl Tervin negali pasakyti, ką vykdytų jo komanda; nustatykite jį agents.toml faile.",
+  "settings.registry.archive": "Paskelbtas archyvas:",
+  "settings.registry.noArchive": "Registras neskelbia archyvo šiai platformai, {platform}.",
+  "settings.registry.digest": "Registro paskelbtas SHA-256:",
+  "settings.registry.noDigest": "Registras jam neskelbė SHA-256.",
+  "settings.registry.install": "Įdiekite jį, tada čia įveskite jo kelią. Tervin nieko neatsisiunčia.",
+  "settings.modelEndpoint.hint":
+    "Visa, kas kalba OpenAI dialektu adresu, kurio Tervin dar netikrina. Modelis atsako į klausimus ir perneša kontekstą tarp agentų; vykdyti komandų ar redaguoti failų jis negali.",
+  "settings.unclassified.hint":
+    "Visa, ką atsiuntė runtime ir joks adapteris negalėjo sumodeliuoti, čia išsaugoma ir skaičiuojama, o ne išmetama. Išsaugota žinutė yra tai, ką Tervin matė, o ne tai, ką jis iš to padarė.",
+  "settings.externalControl.hint":
+    "Pagal numatymą išjungta. Įjungus Tervin teikia vietinį lizdą tervin ctl (išvardyti skydelius, perskaityti Block, įdėti tekstą į raginimą, paprašyti kortelės, išvardyti sulaikytus leidimų prašymus ir vieno atsisakyti) ir atsako į du AppleScript veiksmažodžius, new tab ir run workflow; išjungus lizdo nėra ir abu veiksmažodžiai atsisako žodžiais, nurodančiais šį jungiklį. Į raginimą dedamas tekstas įvedamas be Return ir be valdymo simbolių. Su --submit siųsta komanda eina per Tervin Rules kaip išorinis veikėjas, prireikus patvirtinimo pateikiama jums čia ir bet kuriuo atveju patenka į audito žurnalą. Trys žodyno tik skaitomos savybės (skydelių skaičius, projekto šaknis, versija) atsako bet kuriuo atveju ir veikti negali. Kol įjungta, lizdą gali pasiekti viskas, kas veikia jūsų vardu; žemiau esantis pasirinkimas nusprendžia, kurioms iš tų programų jis atsako.",
+  "settings.ctlMode.spawned.why":
+    "Tik Tervin skydelyje paleistai programai, tikrinama kiekvienam prašymui, įskaitant new tab ir run workflow. Tai susiaurinimas, ne riba: jūsų vardu veikianti programa vis tiek gali rašyti į skydelį.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin atsako kiekvienai jūsų vykdomai programai bet kur šiame Mac, kaip ir prieš šį pasirinkimą, įskaitant new tab ir run workflow. Jo vardu veikti gali tik pagalbinė programa ir jos paleistos programos.",
+  "settings.agentTeams.why":
+    "Pagal numatymą išjungta. Įjungus naujame skydelyje ties raginimu paleistam claude pasakoma, kad jis veikia tmux viduje, ir duodamas Tervin pakaitalas, todėl kiekvienas agentų komandos narys atsiveria kaip padalijimas, daugiausiai keturi. Kiekvieną narį patvirtinate prieš jam pradedant, po vieną kartą, kad ir ką leistų jūsų taisyklės. Bet koks kitas tmux kvietimas vykdo jūsų pačių tmux. Claude Code skydelius atveria tik įjungus agentų komandas ir nustatymuose teammateMode nustačius auto. Kol tai įjungta, jo paveikslėliai, pranešimai ir kopijavimas apvilkti tmux ir gali nepasiekti Tervin. Shell kitame kompiuteryje ar konteineryje nieko iš to negauna.",
+  "settings.agentTeams.needs":
+    "Išorinis valdymas išjungtas, todėl claude laiko savo komandą savo lange, kol jo neįjungsite.",
+  "settings.mcpServer.hint":
+    "Pagal numatymą išjungta. Įjungus `tervin mcp` vykdantis agentas gali perskaityti, kas vykdyta šiame kompiuteryje, ką kiekviena agento Thread gija darė paskutinį kartą, ir patikrinti, ar Ledger antspaudai tebesutampa. Jūsų kompiuteryje jis nieko nedaro, ir iš kliento į shell kelio nėra. Jis nesiunčia komandų išvesties, failų turinio ar aplinkos, o kiekvienas atsakymas įrašomas Ledger kaip išorinio įrankio, niekada kaip jūsų.",
+  "settings.knowledge.hint":
+    "Pagal numatymą išjungta ir tik kol įjungtas aukščiau esantis serveris. Įjungus `tervin mcp` vykdantis agentas gali siūlyti pastabą apie savo projektą ir skaityti jūsų patvirtintas pastabas. Per Tervin patvirtinti jis negali: tai darote Diagnostikoje, ir nė vienas agentas pastabos nemato, kol nepatvirtinote. Worktree paleistas agentas veikia jūsų vardu ir galėtų ją pažymėti patvirtinta pačiuose Tervin failuose, todėl šis pažadas galioja prieš agentus Container ar gVisor, jei joks šiam projektui įrašytas prijungimas nepasiekia Tervin duomenų aplanko. Failų turinio jis nesiunčia, o kiekvienas atsakymas įrašomas Ledger kaip išorinio įrankio, niekada kaip jūsų.",
+  "settings.passages.hint":
+    "Pagal numatymą išjungta ir tik kol įjungti abu aukščiau esantys jungikliai. Įjungus `tervin mcp` vykdantis agentas gali ieškoti projekto, kuriam Diagnostikoje įjungėte paiešką, tekste ir gauna rastas eilutes: iki 20 failo ištraukų kiekvieną kartą, tokias, kokios buvo paskutinį kartą indeksuojant. Tai failų turinys, keliaujantis tam agentui, kuris vykdo serverį, todėl tai atskiras jungiklis. Išjungus paieška atsako be teksto. Kiekviena paieška įrašoma Ledger kaip išorinio įrankio, su jos žodžiais ir kiek ištraukų išsiųsta.",
+  "settings.completions.key":
+    "Tervin klausia shell, kuo užbaigti eilutę, kai paspaudžiate ⌘E, ir jokiu kitu metu. Kiekvienas Tab priklauso jūsų shell.",
+  "settings.completions.tab":
+    "Tab laukia iki sekundės, kol Tervin klausia shell, kurį paleidžia šiame aplanke, be tinklo. Du ar daugiau atsakymų atveria meniu; kitu atveju Tab gauna jūsų shell. Dar vienas Tab meniu atiduoda jį jūsų shell, kurio konfigūracija gali žinoti daugiau. Jūsų užbaigimo scenarijai vykdomi kiekvieną tokį Tab ir dar kartą, kai jį gauna jūsų shell.",
+  "settings.completions.typing":
+    "Kai nustojate rašyti žodžio viduryje, Tervin klausia shell, kurį paleidžia šiame aplanke, be tinklo, ir išvardija atsakymus po eilute. Jūsų užbaigimo scenarijai vykdomi be klavišo paspaudimo ir gali ten vykdyti programas. ↓ pereina į sąrašą, o Escape jį uždaro; Return vykdo jūsų eilutę, nebent pažymėjote eilutę sąraše.",
+  "settings.completions.where":
+    "Tab ir rašymas paliekami ramybėje viso ekrano programose, slaptažodžio klausimuose, kitame kompiuteryje ir ten, kur po žymeklio yra teksto arba jūsų shell kažką nupiešė po eilute.",
+  "settings.completion.hint": "Ko Tervin negalėjo paklausti jūsų shell.",
+  "settings.mcpSessions.hint":
+    "Serveriai, apie kuriuos seansas pranešė veikdamas, su praneštu statusu. Ne iš mcp.json: sukonfigūruotas ir niekada nepaleistas serveris nėra ant tilto.",
+  "settings.adapters.hint":
+    "Po eilutę kiekvienam runtime ir jo adapterio deklaruojamas MCP palaikymas: adapterio teiginys, o ne pastebėjimas.",
+  "settings.bypass.refused":
+    "Tyčia nėra. Vieno paspaudimo visų patikrų išjungimas nesuderinamas su teiginiu, kad jūsų veiksmus galima peržiūrėti.",
+  "settings.bypass.why":
+    "Tervin jį pašalina iš bet kurio agento režimų sąrašo, tai pasako tame seanse ir atmeta jį bet kokia rašyba: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint": "Visi Tervin atpažįstami agentai, turintys gilų adapterį ar ne.",
+  "settings.breaker.none": "Nėra kuo naudotis",
+  "settings.breaker.link":
+    "Tervin klausia `cb` tik ten, kur atvertas grandinės pertraukiklio seansas, ir tada jo atsisakymas galioja, kad ir ką leistų jūsų taisyklės. Įskiepis nededa `cb` į jokį PATH: susiekite circuit-breaker bin/cb į katalogą PATH, arba kiekvienas veiksmas atvertame seanse bus atmestas.",
+  "settings.breaker.evals":
+    "Jo paties vertinimai įskiepio variantą įvertino blogiau trimis iš penkių atvejų ir geriau nė vienu (vidutinis skirtumas -0.147), nuo tada pakartotinai nevertinta.",
+  "settings.foundAgents.hint":
+    "Perskaityta iš jūsų shell aliasų ir konfigūracijos katalogų, ir niekas nepriimama automatiškai.",
+  "settings.agentProfiles.hint":
+    "Po profilį kiekvienam įdiegimui ar paskyrai, ir jis visiškai nulemia, kuri paskyra veikia: shell aliasai netaikomi, o aplinkos CLAUDE_CONFIG_DIR išvalomas ir niekada nepaveldimas.",
+  "settings.keepRunning.hint":
+    "Išjungta, kol neįjungsite. Tada nauja Codex Thread gija, kurią paleidžiate atskirame worktree, veikia toliau išėjus iš Tervin, kol jo vėl neatversite arba nepraeis diena. Bet kuri kita Thread gija baigiasi kartu su Tervin, kaip dabar.",
+  "settings.keepRunning.asks":
+    "Kol Tervin uždarytas, jis neatsako į nieką: ko agentas klausia, laukia ir pateikiama jums atvėrus Tervin. Tai, ką Codex daro neklausęs, vyksta niekam nestebint: komandos, kurias leidžia jo smėlio dėžė, ir jūsų pačių MCP serverių įrankiai, veikiantys už tos smėlio dėžės ribų.",
+  "settings.keepRunning.risk":
+    "Rizika: bet kuri jūsų vardu veikianti programa gali pasiekti agentą, kol Tervin uždarytas, ir patvirtinti tai, ko jis prašo. Tervin patikros tai apsunkina, bet neužkerta.",
+  "settings.keepRunning.limits":
+    "Nepastebėta, kad Tervin tai darytų su tikru Codex ėjimu ar per įdiegtos programėlės atnaujinimą. Naujesnis Tervin, įdėtas ten, kur šis, tęsia su agentu. Kitame aplanke esantis negali nei tęsti su juo, nei jo sustabdyti. Neatverkite senesnio, kol agentas laikomas: jis gali galėti jį tik sustabdyti arba nežinoti, kad jis ten yra.",
+  "settings.keepRunning.switch": "Palikti {name} veikti Tervin užsidarius",
+  "settings.keepRunning.secret":
+    "Šis profilis naudoja paslaptį per vietinį adresą, o tas adresas užsidaro kartu su Tervin.",
+  "settings.keepRunning.none":
+    "Nė vieno iš jūsų agentų profilių palikti negalima: tai gali tik Codex per savo app-server.",
+  "settings.secretAddress.hint":
+    "Leidžia agentui skaityti iš svetainės su paslaptimi, Tervin paslapties jam neperduodant. Kiekviena paslaptis skirta vienai svetainei. Išjungta, kol čia vienos nenustatysite.",
+  "settings.secretAddress.route":
+    "{profile} gauna pakaitalą kaip {name} ir adresą šiame Mac kaip {address_env}. Užklausos tuo adresu keliauja į {host}.",
+  "settings.secretAddress.profile": "Agento profilis",
+  "settings.secretAddress.name": "Paslapties kintamasis",
+  "settings.secretAddress.host": "Svetainė, į kurią keliauja",
+  "settings.secretAddress.address": "Kintamasis adresui",
+  "settings.secretAddress.value": "Pati paslaptis",
+  "settings.secretAddress.valueFor": "Pati paslaptis, skirta {host}",
+  "settings.secretAddress.add": "Pridėti paslaptį",
+  "settings.secretAddress.row": "{host}, skirta {profile}",
+  "settings.secretAddress.last": "Paskutinį kartą naudota: {method} {time}, {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Atsakymo dar nėra",
+  "settings.secretAddress.unused": "Nenaudota nuo Tervin atvėrimo.",
+  "settings.secretAddress.allows":
+    "Tervin siųs paslaptį tik į {host}, per HTTPS, kaip Authorization: Bearer, ir tik skaitymui (GET ir HEAD). Kai kurios svetainės skaitant ką nors keičia, ir Tervin to nežino.",
+  "settings.secretAddress.hold": "Laikyti, kol Tervin užsidarys",
+  "settings.secretAddress.held":
+    "Tervin laiko paslaptį atmintyje. {n, plural, one {# Thread gija} few {# Thread gijos} many {# Thread gijos} other {# Thread gijų}} gali ją dabar naudoti.",
+  "settings.secretAddress.forget": "Pamiršti paslaptį",
+  "settings.secretAddress.remove": "Pašalinti",
+  "settings.secretAddress.partial":
+    "Tervin po kiekvienu pavadinimu perduoda pakaitalą. Reikšmės kopiją vis tiek galima rasti kitur, o agentas gali piktnaudžiauti tuo, ką paslaptis leidžia. Naudoti ją gali tik Thread gija, kurią paleidžiate žinutės lauke arba tęsiate. Profilio pakeitimas pamiršta jo paslaptis; kito pridėjimas – ne.",
+  "settings.mcp.hint":
+    "Tervin juos perduoda ACP kalbantiems agentams prasidėjus seansui. Claude Code ir Codex skaito savo pačių konfigūraciją ir prisijungia patys. Niekas čia neklausiama ir neatveriama, kol nepaspaudžiate.",
+  "settings.mcp.none": "{path} serverių nėra.",
+  "settings.mcp.kind": "Rūšis",
+  "settings.mcp.kind.stdio": "programa",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, senesnė rūšis",
+  "settings.mcp.off": "išjungta mcp.json",
+  "settings.mcp.tokenFrom": "Jo token skaitomas iš {name}.",
+  "settings.mcp.check": "Tikrinti",
+  "settings.mcp.checkFor": "Tikrinti {name}",
+  "settings.mcp.checking": "Klausiama {name}…",
+  "settings.mcp.answers": "{name} atsako ir prisijungimo neprašo.",
+  "settings.mcp.answersSignedIn": "{name} atsako su jūsų prisijungimu.",
+  "settings.mcp.isOlder": "{name} kalba senesne SSE rūšimi, o mcp.json nurodo HTTP.",
+  "settings.mcp.setOlder": "Įrašyti kaip SSE",
+  "settings.mcp.olderSet": "{name} įrašytas kaip SSE.",
+  "settings.mcp.signedInAt": "Prisijungta per {issuer}, {time}.",
+  "settings.mcp.again": "Prisijungimas atmestas. Paspauskite „Tikrinti“, kad prisijungtumėte iš naujo.",
+  "settings.mcp.unsaved":
+    "Jūsų Keychain nepriėmė atnaujinto token. Jis veikia, kol Tervin neužsidaro, o tada prisijungiate iš naujo.",
+  "settings.mcp.signOut": "Atsijungti",
+  "settings.mcp.signOutOf": "Atsijungti nuo {name}",
+  "settings.mcp.signingOut": "Atsijungiama…",
+  "settings.mcp.signedOut.yes": "Token ištrinti čia ir panaikinti paslaugoje.",
+  "settings.mcp.signedOut.notOffered":
+    "Token ištrinti čia. Paslauga nesiūlo būdo juos panaikinti, todėl jie baigia galioti savaime.",
+  "settings.mcp.signedOut.failed": "Token ištrinti čia. Paslauga nepatvirtino, kad juos panaikino.",
+  "settings.mcp.signedOut.nothing": "Token nebuvo laikoma.",
+  "settings.mcp.left": "Prisijungta, o mcp.json nebėra:",
+  "settings.mcp.remove": "Pašalinti",
+  "settings.mcp.removeNamed": "Pašalinti {name}",
+  "settings.mcp.removing": "Šalinamas {name}…",
+  "settings.mcp.removed": "{name} nebėra mcp.json. Dabar veikiantis agentas jį turi, kol baigiasi.",
+  "settings.mcp.saving": "Įrašoma mcp.json…",
+  "settings.mcp.waiting": "Laukiama jūsų naršyklėje. Tai baigiasi po penkių minučių.",
+  "settings.mcp.cancel": "Atšaukti prisijungimą",
+  "settings.mcp.signedIn": "Prisijungta prie {name}. Agentas jį turės nuo kito seanso.",
+  "settings.mcp.sheet.title": "Prisijungti prie {name}",
+  "settings.mcp.sheet.server": "Token keliauja į",
+  "settings.mcp.sheet.issuer": "Prisijungimą atlieka",
+  "settings.mcp.sheet.opens": "Jūsų naršyklė atveria",
+  "settings.mcp.sheet.exchanges": "Iškeičiama",
+  "settings.mcp.sheet.registers": "Tervin registruojasi",
+  "settings.mcp.sheet.scopes": "Prašo",
+  "settings.mcp.sheet.noScopes": "nieko pagal pavadinimą, todėl sprendžia paslauga",
+  "settings.mcp.sheet.kept":
+    "Šiuos adresus nurodė serveris, ir niekas čia nepatikrino, kas už jų. Token laikomas jūsų Keychain. Agentui vietoj token duodamas adresas šiame Mac, ir jis gali naudoti tai, ką leidžia prisijungimas.",
+  "settings.mcp.sheet.needsId":
+    "Kliento id, kurio reikia šiai paslaugai. Užregistruokite ten http://127.0.0.1/callback su bet kuriuo prievadu",
+  "settings.mcp.sheet.ownId": "Kliento id, jei turite savo",
+  "settings.mcp.sheet.idFirst": "Pirmiausia nurodykite kliento id.",
+  "settings.mcp.sheet.signIn": "Atverti naršyklę ir prisijungti",
+  "settings.mcp.close": "Uždaryti",
+  "settings.mcp.addOne": "Pridėti serverį…",
+  "settings.mcp.form": "Pridėti MCP serverį",
+  "settings.mcp.add": "Pridėti į mcp.json",
+  "settings.mcp.added": "{name} yra mcp.json. Agentas jį turės nuo kito seanso.",
+  "settings.mcp.name": "Pavadinimas",
+  "settings.mcp.command": "Programa",
+  "settings.mcp.args": "Argumentai, po vieną eilutėje",
+  "settings.mcp.envFrom": "Jai duodami kintamieji, pagal pavadinimą",
+  "settings.mcp.url": "Adresas",
+  "settings.mcp.tokenEnv": "Kintamasis su jo token, jei reikia",
+  "settings.mcp.willRun": "ACP kalbantis agentas paleidžia šią programą su jūsų prieiga nuo kito seanso.",
+  "settings.mcp.willReach":
+    "ACP kalbantis agentas gali naudotis šiuo serveriu nuo kito seanso, jei priima serverius per HTTP. Negalinčiam pasakoma, kad jis praleistas.",
+  "settings.mcp.hidden":
+    "Tame įraše yra kažkas, ko šie laukai negali parodyti, pavyzdžiui, paslėptas simbolis ar tuščias argumentas, todėl jis neužpildytas.",
+  "settings.mcp.choose": "Pasirinkti iš sąrašo…",
+  "settings.mcp.unreviewed":
+    "Nė vieno iš šių serverių niekas Tervin neperžiūrėjo. „Naudoti“ užpildo formą, ir niekas nepridedama, kol ten nepaspaudžiate „Pridėti“.",
+  "settings.mcp.from.app": "Įrašyta į Tervin, kiekvienas iš savo leidėjo puslapio:",
+  "settings.mcp.from.files":
+    "Įvardyti jūsų kitų įrankių failuose. „Naudoti“ parodo tą vieną įrašą be jo kintamųjų ir antraščių reikšmių:",
+  "settings.mcp.from.noFiles": "Jūsų kitų įrankių failuose serverių nenurodyta.",
+  "settings.mcp.from.registry":
+    "Iš registro, kurio adresą įvedate. Tervin nė vieno nesiūlo. Skaitant siunčiama užklausa ir jūsų ieškomi žodžiai ir nieko daugiau.",
+  "settings.mcp.publisher": "Iš {name}:",
+  "settings.mcp.use": "Naudoti",
+  "settings.mcp.useNamed": "Naudoti {name}",
+  "settings.mcp.registry.address": "Registro adresas",
+  "settings.mcp.registry.words": "Ko ieškoti, jei norite",
+  "settings.mcp.registry.read": "Skaityti šį registrą",
+  "settings.mcp.registry.reading": "Skaitomas registras…",
+  "settings.mcp.registry.head":
+    "{n, plural, one {# serveris} few {# serveriai} many {# serverio} other {# serverių}}, kaip išvardyta",
+  "settings.mcp.registry.more": "Registre yra daugiau nei šis puslapis. Ieškokite, kad susiaurintumėte.",
+  "settings.mcp.registry.noWay": "Čia nėra nieko, ką Tervin galėtų įrašyti kaip vieną programą ar adresą.",
+  "settings.routing.rules":
+    "{n, plural, one {# taisyklė} few {# taisyklės} many {# taisyklės} other {# taisyklių}}",
+  "settings.routing.off": "išjungta: {n}",
+  "settings.routing.default": "numatytasis {runtime}",
+  "settings.routing.refused":
+    "Tai, ką Tervin yra įkėlęs, o ne tai, kas dabar faile, kurio naudoti negalima: {problem}",
+  "settings.routing.open": "Atidaryti failą",
+  "settings.routing.outside":
+    "{reason} Tai {path}. Paspauskite „Atidaryti failą“ dar kartą, kad atidarytumėte.",
+  "settings.projectInstructions.hint":
+    "Šioje repozitorijoje jau esantys nurodymų failai ir ar jūsų pasirinktas runtime kiekvieno laikysis.",
+  "settings.terminalProfileForm.hint":
+    "Programą palikite tuščią, kad būtų naudojamas jūsų prisijungimo shell; argumentams reikia programos, kuriai juos perduoti.",
+  "settings.terminalProfiles.hint":
+    "Po profilį kiekvienam pavadintam terminalui: programa, argumentai, katalogas, aplinka, išvaizda. Čia nustatyta tema nuspalvina tik tą skydelį ir nekeičia lango.",
+  "settings.helpCompletion.hint":
+    "Analizuoti --help komandoms, kurioms jūsų shell neturi užbaigimų. Pagal numatymą išjungta, nes vėliavėlėms perskaityti programa vykdoma.",
+  "settings.aliases.hint":
+    "Perskaitoma iš jūsų shell, kad aliasas būtų išskleistas prieš klasifikuojant riziką ir matytumėte, kas iš tiesų bus vykdoma.",
+  "settings.supervisor.hint":
+    "Kuris procesas valdo jūsų skydelių pseudoterminalus: atskiras fone veikiantis procesas, vadinamas daemon, arba šis langas, kai jo naudoti nepavyko. Daemon laiko skydelius veikiančius ir po užstrigusio lango, kiekvienas skydelis pagal savo įrodymus pasako, ar jo seansas grįžo, o skydelis, kurio daemon dingo, niekada nepranešamas kaip pasibaigęs: niekas nepastebėjo, kad jis baigėsi.",
+  "settings.pauseAgents": "Pristabdyti neveiklius agentus",
+  "settings.pauseAgents.hint":
+    "Skydelyje esančiam agentui, kuris pasako, kada baigiasi jo ėjimas, kaip Claude Code. Niekada, kol jis dirba ar jūsų laukia. Tada jis ir jo MCP serveriai nieko nedaro, kol ten nenueinate ar nerašote.",
+  "settings.pauseAgents.never": "Niekada",
+  "settings.pauseAgents.after": "{n} min.",
+  "settings.keepTerminals": "Terminalai, kurie veikia toliau",
+  "settings.label.keepTerminals": "Palikti terminalus veikiančius išėjus iš Tervin",
+  "settings.keepTerminals.hint":
+    "Juos laiko atskiras Tervin procesas, todėl jie veikia toliau išėjus, atnaujinant ar užstrigus. Jis paleidžiamas kartu su Tervin, niekada prisijungiant. Jei septynias dienas niekas prie jo neprisijungia, jis baigiasi kartu su jame esančiais terminalais.",
+  "settings.keepTerminals.next":
+    "Taikoma nuo kito paleidimo. Išjungus nauji terminalai baigiasi su Tervin, o jau laikomi lieka, kol jų nesustabdote.",
+  "settings.keepTerminals.needsRestore":
+    "„Atverti paskutinį seansą“ išjungta, todėl prie jų negrįžtų joks skydelis.",
+  "settings.keepTerminals.none": "Nelaikomas joks terminalas.",
+  "settings.keepTerminals.attach": "Juos gali parodyti bet kuris kitas terminalas: tervin attach.",
+  "settings.label.attachPrefix": "tervin attach prefikso klavišas",
+  "settings.attachPrefix.hint":
+    "Pavyzdžiui, ctrl+a. Tuščias – tas, kuris jūsų tmux.conf, kitaip Ctrl-b. Su --prefix duotas klavišas turi pirmenybę prieš abu.",
+  "settings.keepTerminals.unnamed": "Terminalas",
+  "settings.keepTerminals.tab": "kortelė {n}",
+  "settings.keepTerminals.notShown": "ne šiame lange",
+  "settings.keepTerminals.otherVersion": "Šį laiko kita Tervin versija, todėl ši versija jo parodyti negali.",
+  "settings.keepTerminals.readAgain": "Skaityti dar kartą",
+  "settings.keepTerminals.stop": "Sustabdyti",
+  "settings.keepTerminals.stopOne": "Sustabdyti {name}",
+  "settings.keepTerminals.stopping": "Stabdoma…",
+  "settings.keepTerminals.sure": "Sustabdyti jį ir tai, kas jame vykdoma",
 };
 
 export const READ: LanguageFile["READ"] = {};
