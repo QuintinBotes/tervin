@@ -7248,6 +7248,250 @@ export const LINES: LanguageFile["LINES"] = {
     "Ce collage contient {lines} lignes. Sans bracketed paste, le shell exécute chacune à mesure qu’elle arrive.",
   "links.thisPasteIsCharacters": "Ce collage fait {length} caractères.",
   "markdown.thisLinkHasNoDestination": "Ce lien n’a pas de destination.",
+  "markdown.thisLinksDestinationContainsControl":
+    "La destination de ce lien contient des caractères de contrôle.",
+  "markdown.thisLinkStartsWithAnd": "Ce lien commence par // et nomme un hôte plutôt qu’un chemin.",
+  "markdown.isNotASchemeTervin": "{name}: n’est pas un schéma que Tervin ouvre.",
+  "overlap.youInYourProjectDirectory": "vous, dans votre répertoire de projet",
+  "overlap.anAgent": "un agent",
+  "overlap.on": "{by} sur {taskKey}",
+  "overlap.yourProjectDirectory": "Votre répertoire de projet",
+  "overlap.anAgentsCopy": "La copie d’un agent",
+  "overlap.on2": "{who} sur {runtimeName}",
+  "overlap.yourProjectDirectory2": "votre répertoire de projet",
+  "overlap.theCopyOfTheRepo": "la copie du dépôt dans laquelle {checkout} travaille",
+  "overlap.filesAlsoChangedBy": "{n, plural, one {# fichier} other {# fichiers}} aussi modifiés par {who}",
+  "panes.sideBySide": "côte à côte",
+  "panes.stacked": "empilés",
+  "panes.grid": "grille",
+  "panes.columnsThatScroll": "colonnes qui défilent",
+  "panes.mainAndStack": "principal et pile",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin a démarré ce Thread dans {path}, et le runtime déclare travailler dans {reportedCwd} à la place.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Les deux ne concordent pas, Tervin ne dit donc pas dans quels fichiers ses modifications arrivent.",
+  "placement.notWhereItStarted": "pas là où il a démarré",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Modification directe du répertoire du projet. Un autre Thread modifiant les mêmes fichiers entrera en conflit.",
+  "placement.sharedTree": "arbre partagé",
+  "placement.tervinCutThisThreadA":
+    "Tervin a créé pour ce Thread un worktree sur {branch}, et le runtime déclare travailler dans {reportedCwd} à la place.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Les deux ne concordent pas, Tervin n’affirme donc pas que les modifications de ce Thread sont isolées de votre propre arbre.",
+  "placement.notInItsWorktree": "pas dans son worktree",
+  "placement.workingInItsOwnWorktree":
+    "Travaille dans son propre worktree sur {branch}. Les changements non commités sont gardés quand ce Thread s’arrête.",
+  "placement.itWasCheckedOutAt":
+    "Il a été extrait à HEAD, le travail que vous n’avez pas commité n’y est donc pas.",
+  "renderer.rendererPinnedToInSettings": "Moteur de rendu fixé à {forced} dans les réglages.",
+  "renderer.thePreviousRunStoppedResponding":
+    "L’exécution précédente a cessé de répondre avec le moteur de rendu {attempted}, Tervin est donc passé à {next}. Réglages → Apparence permet de fixer un moteur de rendu.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice a été arrêté après {stoppedAfterSecs} s ; on ne sait pas s’il a modifié son stockage.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice a été terminé par un signal.",
+  "reviewvoice.reviewVoiceExited": "review-voice est sorti avec {exit}.",
+  "runrecord.neverRunFromTervin": "Jamais exécuté depuis Tervin",
+  "runrecord.atStepOf": "à l’étape {what} sur {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Refusé avant que quoi que ce soit ait été envoyé",
+  "runrecord.failedExit": "Échec{where}, code de sortie {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Attente abandonnée{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Refusé{where} : plusieurs lignes de commande",
+  "runrecord.paneStoppedReporting": "Le volet a cessé de rapporter{where} · {took}",
+  "scrollback.scrollbackViMode": "Mode vi du scrollback",
+  "scrollback.lineOf": "ligne {line} sur {total}",
+  "scrollback.selectingLines": "sélection de lignes",
+  "scrollback.pending": "{pending} en attente",
+  "session.tabsSplitsEachPanesDirectory":
+    "Les onglets, les divisions, le répertoire de chaque volet et sa sortie récente reviennent au lancement.",
+  "session.recentOutputIsSavedUnencrypted":
+    "La sortie récente est enregistrée non chiffrée, toutes les 30 secondes tant qu’un volet affiche, dans la même base de données locale que les Blocks, et expire avec la même durée de conservation. Désactiver ceci la supprime et dit si cela a fonctionné.",
+  "session.aPaneWhoseSessionThe":
+    "Un volet dont le daemon détient encore la session revient en cours d’exécution, sous une ligne disant que la session au-dessus est active ; un volet qu’il ne peut pas rendre démarre un shell neuf sous son ancienne sortie, sous la ligne disant que rien au-dessus ne s’exécute. Chaque volet dit de quel cas il s’agit.",
+  "session.theProcessesDoNotThey":
+    "Les processus ne reviennent pas ; ils se sont terminés avec l’application, chaque volet démarre donc un shell neuf sous son ancienne sortie, et le dit.",
+  "severity.refused": "Refusé",
+  "severity.error": "Erreur",
+  "severity.warning": "Avertissement",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin n’a pas dit pour quel répertoire cette étape a été décidée. Redémarrez-la.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {L’étape # qui la suit n’a pas été envoyée} other {Les # étapes qui la suivent n’ont pas été envoyées}}.",
+  "steprunner.stepsRanAndEachOne":
+    "{name} : {n, plural, one {# étape exécutée} other {# étapes exécutées}}, et chacune a réussi.",
+  "steprunner.wasNotStarted": "{name} n’a pas été démarré. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} s’est arrêté avant {where} : {reason} Rien n’a été envoyé pour elle.{rest}",
+  "steprunner.stoppedAt": "{name} s’est arrêté à {where} : {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} a cessé d’attendre à {where} : aucun Block n’est arrivé pour elle en {n, plural, one {# minute} other {# minutes}}. Elle est peut-être encore en cours dans le volet. Rien n’a été tué, et rien d’autre n’a été envoyé.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} s’est arrêté à {where} : `{command}` s’est terminée dans ce volet et le run ne l’avait pas envoyée, ce que fait le volet n’est donc plus cette séquence.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} s’est arrêté avant {where} : elle fait {n, plural, one {# ligne de commande} other {# lignes de commande}}, et le programme de ce volet n’a pas activé le bracketed paste, elles arriveraient donc comme {n, plural, one {# commande distincte} other {# commandes distinctes}} au lieu d’une seule étape. Rien n’a été envoyé pour elle.{rest}",
+  "steprunner.stoppedAt2": "{name} s’est arrêté à {where} : {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} a été annulé à {where}. Rien après n’a été envoyé ; ce qui s’exécutait déjà dans le volet s’exécute toujours.{rest}",
+  "steprunner.exit": "{status} · code de sortie {exitCode}",
+  "steprunner.beingChecked": "vérification en cours",
+  "steprunner.waitingForPermission": "attend une permission",
+  "steprunner.waitingItsTurn": "attend son tour",
+  "steprunner.notSubmitted": "non envoyée",
+  "steprunner.theSequence": "la séquence",
+  "steprunner.stepOf": "l’étape {what} sur {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "en attente d’une permission pour",
+  "steprunner.finishedAt": "terminé à",
+  "steprunner.itFailed": "elle a échoué.",
+  "steprunner.itExited": "elle est sortie avec {exitCode}.",
+  "steprunner.itWasInterrupted": "elle a été interrompue.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin n’a pas pu savoir si elle avait réussi, la séquence s’est donc arrêtée là.",
+  "steprunner.thisPaneHasNoShell":
+    "Aucun shell n’est en cours dans ce volet, il n’y a donc rien à quoi envoyer une séquence.",
+  "steprunner.aSequenceStopsOnThe":
+    "Une séquence s’arrête à la première étape qui ne réussit pas, et ce volet ne peut pas rapporter ce qu’une étape a fait. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} contient le caractère de contrôle {control}, sur lequel un terminal agit comme sur une touche au lieu de le taper comme du texte, il n’arriverait donc pas comme la commande listée.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} contient {unseen}, qui n’est pas dessiné tel quel là où l’étape est listée, ce qui s’exécuterait ne serait donc pas la ligne montrée.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} fait {n, plural, one {# ligne de commande} other {# lignes de commande}}, et Tervin envoie une étape comme une seule ligne : leurs retours à la ligne seraient chacun un Return, ou seraient lus comme des touches par un éditeur que Tervin ne voit pas. Exécutez-la à la main, ou découpez-la en étapes.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} est vide, son Return exécuterait donc ce qui est tapé à l’invite.",
+  "steprunner.thisSequenceHasNoSteps": "Cette séquence n’a aucune étape.",
+  "steprunner.stepOf2": "Étape {what} sur {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin n’a plus aucun moyen d’écrire dans ce volet.",
+  "steprunner.theSequenceEndedBeforeThis": "La séquence « {name} » s’est terminée avant qu’on y réponde.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules n’a pas pu être interrogé sur cette étape : {reason}",
+  "steprunner.thePermissionRequestWasDenied": "La demande de permission a été refusée.",
+  "steprunner.thisStepWasEditedTimes":
+    "Cette étape a été modifiée {mAXEDITSPERSTEP} fois sans être approuvée.",
+  "steprunner.theEditedCommand": "La commande modifiée",
+  "steprunner.thePermissionRequestCameBack":
+    "La demande de permission est revenue avec « {result} », ce qui n’est pas une réponse sur laquelle cette version peut agir.",
+  "store.terminalFirst": "Terminal d’abord",
+  "store.terminalInspectorClosed": "Terminal, inspecteur fermé",
+  "store.missionControl": "Contrôle de mission",
+  "store.agentsNoInspectorBesideIt": "Agents, sans inspecteur à côté",
+  "store.reviewDesk": "Poste de relecture",
+  "store.reviewInspectorOpen": "Review, inspecteur ouvert",
+  "store.debugBench": "Établi de débogage",
+  "store.diagnosticsInspectorOpen": "Diagnostic, inspecteur ouvert",
+  "store.panesInTabs": "volets dans {tabs} onglets",
+  "store.broadcast": "Diffusion · {total} {panes}",
+  "store.oneShellHasExited": "un shell s’est terminé",
+  "store.shellsHaveExited": "{exited} shells se sont terminés",
+  "store.oneHasNoSessionYet": "un n’a pas encore de session",
+  "store.haveNoSessionYet": "{starting} n’ont pas encore de session",
+  "store.oneHasLostItsSupervisor": "un a perdu son superviseur",
+  "store.haveLostTheirSupervisor": "{lost} ont perdu leur superviseur",
+  "store.broadcastOf": "Diffusion · {reachable} sur {total} {panes} ; {why}",
+  "store.broadcastIsOnWhatYou":
+    "La diffusion est activée : ce que vous tapez dans un volet qu’elle couvre va à tous les volets qu’elle couvre à la fois. Rien ne le filtre, et un collage que vous confirmez une fois est envoyé à tous. Les nouveaux volets ne la rejoignent pas ; désactivez-la puis réactivez-la pour les inclure.",
+  "store.broadcastIsHoldingAPane":
+    "La diffusion est suspendue : un volet qu’elle couvre lit une saisie sans écho (une demande de mot de passe), rien de ce que vous tapez n’atteint donc les autres. Elle reprend quand cette demande a reçu une réponse.",
+  "store.aShell": "un shell",
+  "store.n1PaneRunningAnAgent": "1 volet exécutant un agent a été laissé de côté : {agents}.",
+  "store.panesRunningAnAgentWere": "{n} volets exécutant un agent ont été laissés de côté : {agents}.",
+  "store.n1PaneOnTheAlternate": "1 volet sur l’écran alternatif a été laissé de côté : {fullScreen}.",
+  "store.panesOnTheAlternateScreen":
+    "{n} volets sur l’écran alternatif ont été laissés de côté : {fullScreen}.",
+  "store.thisMachine": "cette machine",
+  "store.theWindowIsTooNarrow":
+    "La fenêtre est trop étroite pour mettre l’inspecteur à côté du terminal sans le faire passer sous 80 colonnes. Élargissez la fenêtre et l’inspecteur revient s’il était ouvert.",
+  "store.theAgentsSurfaceIsThe":
+    "La surface Agents est le Thread, l’inspecteur n’a donc rien à ajouter à côté. Il s’ouvre sur toutes les autres surfaces.",
+  "store.sWorktreeIsNotOn":
+    "Le worktree de {title}, {worktree}, n’est plus sur le disque, aucun terminal n’y a donc été ouvert. {reason}",
+  "store.nothingToDetachThisPane": "Rien à détacher : ce volet est le seul de son onglet.",
+  "store.broadcastNeedsASecondPane":
+    "La diffusion demande un second volet dans cet onglet : elle couvre les volets ouverts quand vous l’activez, et les volets ouverts ensuite ne la rejoignent pas.",
+  "store.broadcastWasNotSwitchedOn":
+    "La diffusion n’a pas été activée : il faut au moins deux volets qu’elle ne laisse pas de côté, et cet onglet en a {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Ce que vous tapez dans ce volet n’atteint que lui.",
+  "store.focusOneAndChooseIn": "Donnez-lui le focus et choisissez « {add} » dans la palette pour l’ajouter.",
+  "store.moreWereAlsoRefused": "{n} autres ont aussi été refusés.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# palette personnalisée chargée} other {# palettes personnalisées chargées}}. Refusé : {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "{n} autres ont aussi été mis en avant.",
+  "store.theStoredWindowThemeIs":
+    "Le thème de fenêtre stocké {jSON} n’est pas un thème qu’a cette version, la fenêtre est donc sombre. Choisissez un thème dans Réglages → Apparence.",
+  "store.theStoredTerminalPaletteIs":
+    "La palette de terminal stockée {jSON} n’est pas installée ici, les volets sont donc dessinés en {findPalette}. Choisissez-en une dans Réglages → Apparence pour la remplacer.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin n’a pas pu lire quel travail en arrière-plan il a fait dans cette session, le Deck n’en liste donc aucun. {reason}",
+  "store.aProgramOnAskedTo":
+    "Un programme sur {where} a demandé à écrire {bytes} octets dans le presse-papiers. Les écritures dans le presse-papiers sont réglées sur Refuser, rien n’a donc été écrit.",
+  "store.aProgramOnWroteTo":
+    "Un programme sur {where} a écrit dans le presse-papiers. Vous autorisez toujours cet hôte ; Réglages → Tervin Rules annule cela.",
+  "store.aProgramOnAskedTo2":
+    "Un programme sur {where} a demandé à écrire {bytes} octets dans le presse-papiers. Vous autorisez cet hôte, mais le système a refusé l’écriture, le presse-papiers est donc inchangé. La fenêtre doit avoir le focus pour qu’une écriture passe.",
+  "store.theClipboardWriteFromWas":
+    "L’écriture dans le presse-papiers venant de {host} a été autorisée, mais le système l’a refusée, le presse-papiers est donc inchangé. Une webview ne peut pas y écrire tant que sa fenêtre n’a pas le focus.",
+  "store.thereIsNoTerminalProfile": "Aucun profil de terminal ne s’appelle {id}.",
+  "store.couldNotBeRead": "{name} n’a pas pu être lu : {reason}",
+  "store.isStoredAsALaunch":
+    "{name} est stocké comme configuration de lancement et n’en est plus une. Oubliez-le et enregistrez de nouveau l’agencement.",
+  "store.aLaunchConfigurationNeedsA": "Une configuration de lancement a besoin d’un nom.",
+  "store.thereIsNothingHereThat":
+    "Rien ici ne peut être rouvert, il n’y a donc rien à enregistrer. Un volet exécutant un agent ne peut pas être redémarré ; son Thread est dans Historique.",
+  "store.describesNoPaneThatCan":
+    "« {name} » ne décrit aucun volet qui puisse être ouvert, rien n’a donc été ouvert.",
+  "store.tervinCouldNotReadIts":
+    "Tervin n’a pas pu lire ses demandes de permission en attente, une demande qui attend peut donc ne pas être à l’écran, et une demande répondue ailleurs peut encore y être. {reason}",
+  "store.backTo": "Retour à {title}",
+  "store.thePane": "le volet",
+  "store.backTo2": "Retour à {panes}",
+  "store.theSessionEndedBeforeA":
+    "La session s’est terminée avant qu’un prompt retenu puisse être envoyé. Il est gardé au-dessus de la zone de message : « {summarise} »",
+  "store.theSessionEndedBeforeHeld":
+    "La session s’est terminée avant que {n} prompts retenus puissent être envoyés. Ils sont gardés au-dessus de la zone de message.",
+  "store.sendingAHeldPromptFailed": "L’envoi d’un prompt retenu a échoué : {unsent} (« {summarise} »)",
+  "store.hasNoWindowsToAttach": "« {session} » n’a aucune fenêtre à attacher, rien n’a donc été ouvert.",
+  "store.aTmuxSession": "une session tmux",
+  "store.tmuxAddedAWindowTo":
+    "tmux a ajouté une fenêtre à {session}, non montrée ici. Détachez et attachez de nouveau pour la voir comme un onglet.",
+  "store.tmuxControlModeEnded": "Le mode contrôle tmux s’est terminé",
+  "store.controlModeToEnded": "Le mode contrôle vers {session} s’est terminé. {ended}",
+  "store.files": "{n, plural, one {# fichier} other {# fichiers}}",
+  "store.commands": "{n, plural, one {# commande} other {# commandes}}",
+  "store.openProjectDirectoryInThe":
+    "Ouvrez « Répertoire du projet » dans la palette de commandes pour le lire.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Son # déclencheur compare} other {Ses # déclencheurs comparent}} déjà la sortie de ce projet, ce qui n’exécute rien ; l’activation couvre là les commandes qu’ils exécutent et les Threads qu’ils démarrent.",
+  "store.itsPolicyYamlHas1":
+    "Son policy.yaml a 1 règle qui refuse ou demande, qui n’attend pas que ce répertoire soit activé. Réglages, Approbations dit si elle est en vigueur.",
+  "store.itsPolicyYamlHasRules":
+    "Son policy.yaml a {restricting} règles qui refusent ou demandent, qui n’attendent pas que ce répertoire soit activé. Réglages, Approbations dit lesquelles sont en vigueur.",
+  "store.theRestOfTheDirectory":
+    "{rules} Le reste du répertoire n’est pas activé tant qu’il n’a pas été relu.",
+  "store.nothingFromItIsEnabled": "Rien de ce qu’il contient n’est activé tant qu’il n’a pas été relu.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} a un répertoire .tervin/ commité qui a changé depuis que vous l’avez activé : {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Le reste du répertoire n’est pas activé, et rien n’a été exécuté.",
+  "store.nothingInItIsEnabled": "Rien de ce qu’il contient n’est activé, et rien n’a été exécuté.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} a un répertoire .tervin/ commité : {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "La racine du projet est maintenant {root} ; {kept}, et le déplacement s’applique au prochain Thread démarré.",
+  "store.aFew": "quelques",
+  "tasklist.inProgress": "en cours",
+  "tasklist.toDo": "à faire",
+  "tasklist.withNoStateGiven": "sans état indiqué",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` n’est ni `folder` ni `worktree`",
+  "templates.questionsIsNotAList": "`questions` n’est pas une liste d’au plus {mAXQUESTIONS}",
+  "templates.question": "la question {index} {why}",
+  "templates.isNotAQuestion": "n’est pas une question",
+  "templates.hasNoUsableName": "n’a pas de `name` utilisable",
+  "templates.hasTheNameOfAn": "a le nom d’une précédente",
+  "templates.hasAKindTervinDoes": "a un `kind` que Tervin ne connaît pas",
+  "templates.hasAChoicesCommandWhich":
+    "a un `choices_command`, qu’une question de disposition ne peut pas avoir",
+  "templates.hasAThatIsNot": "a un `{key}` qui n’est pas du texte simple",
+  "templates.hasChoicesThatAreNot": "a des `choices` qui ne sont pas une liste de texte simple",
+  "templates.didNotSayWhatIt": "{silent} n’a pas dit ce qu’il contient.",
+  "templates.aLayoutHoldsAtMost":
+    "Une disposition contient au plus {mAXLAYOUTWINDOWS} fenêtres, elle n’a donc pas été enregistrée.",
+  "templates.thisLayoutsSoItWas": "{problem} dans cette disposition, elle n’a donc pas été enregistrée.",
 };
 
 export const READ: LanguageFile["READ"] = {};
