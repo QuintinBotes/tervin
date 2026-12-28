@@ -143,7 +143,10 @@ pub fn pdf_page(own: &Path, target: &Path, page: u32) -> Result<Vec<u8>, String>
             "was not drawn in {} seconds, so it was stopped.",
             DRAW_FOR.as_secs()
         )),
-        Err(e) => Err(format!("could not be drawn: {e:?}")),
+        Err(RunFailure::Overflow { .. }) => {
+            Err("could not be drawn: the picture of this page is too large.".into())
+        }
+        Err(_) => Err("could not be drawn: the program that draws it did not start.".into()),
     }
 }
 
@@ -192,11 +195,12 @@ fn draw(bytes: &[u8], page: u32) -> Result<(u32, Vec<u8>), String> {
     };
     use objc2_foundation::{NSData, NSDictionary, NSPoint, NSRect, NSSize};
 
-    let pdf = NSPDFImageRep::imageRepWithData(&NSData::with_bytes(bytes))
-        .ok_or("could not be read as a PDF. It is damaged, or it needs a password.")?;
+    let unread = "could not be read as a PDF. It is damaged, or it needs a password.";
+    let pdf = NSPDFImageRep::imageRepWithData(&NSData::with_bytes(bytes)).ok_or(unread)?;
+    // What AppKit answers for bytes that are no PDF is one with no pages.
     let pages = u32::try_from(pdf.pageCount()).unwrap_or(0);
     if pages == 0 {
-        return Err("has no page Tervin can draw. It can need a password.".into());
+        return Err(unread.into());
     }
     if page == 0 || page > pages {
         return Err(format!("has no page {page}. It has {pages}."));

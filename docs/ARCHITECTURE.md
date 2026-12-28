@@ -2939,6 +2939,25 @@ behind, and only the newest is kept, so a server that stops reading costs one te
 command. cargo runs in a group of its own under `rust-analyzer`, so the processes under a server are
 remembered by id and start time while it lives and are ended with it.
 
+A format (#1014) is one more question about a numbered text. The host hands back the server's edits, all of
+them in order or none, and changes nothing: the window puts them in the editor, so the cursor moves with
+them and one undo takes them back, and only where the text is still the one that was asked about. The save
+that asked waits six seconds at most and goes on without it.
+
+### A picture is an `<img>` and a PDF is a picture of a page
+
+`tervin-app/src/file_picture.rs` (#1014) hands the window a picture's bytes, after reading its kind and its
+size from its header, and the window gives them to an `<img>` as a `blob:` address. The same `<img>` is the
+whole of what an SVG or a Mermaid diagram is given: there no script runs, no link works and nothing is
+fetched, whatever the file says. The library that draws a diagram needs no page, so nothing a file wrote is
+ever an element of this window.
+
+A PDF would need `object-src` or `frame-src` opened, or a PDF reader in the window's own JavaScript. Neither
+happens. The host draws one page with AppKit and sends a PNG. A PDF parser reads bytes from anybody, so it
+runs in a process of its own: this binary again, started with `--pdf-page`, under a sandbox profile with no
+network and no file writes, given the open file as its input, and ended after fifteen seconds. What that
+costs is a page whose text cannot be selected.
+
 ### The text cap is an editor's number now
 
 `MAX_TEXT_FILE` was a mebibyte, and the largest file in the tree,

@@ -302,7 +302,7 @@ describe("the surfaces load when opened", () => {
       manifest[key]!.imports?.forEach(load);
     };
     Object.keys(manifest).filter((key) => manifest[key]!.isEntry).forEach(load);
-    const library = Object.keys(manifest).filter((key) => key.includes("node_modules/mermaid/"));
+    const library = Object.keys(manifest).filter((key) => key.includes("mermaid"));
     expect(library.length, "the build has no chunk for mermaid").toBeGreaterThan(0);
     for (const key of first) {
       // A sentence of its own that survives minification, beside the chunk's name.

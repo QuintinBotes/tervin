@@ -2603,7 +2603,7 @@ export const STRINGS = {
     "An edit is written a second after you stop typing, while this file is on screen. It is not where the file changed on disk.",
   "viewer.footer.picture": "Read when it was opened. A change to the file is shown when you open it again.",
   "viewer.footer.svg":
-    "The picture this text draws. A script in it does not run, and nothing it names is fetched.",
+    "The picture this text draws. No script in it runs, and nothing it names is fetched.",
   "viewer.footer.pdf":
     "Each page is drawn as a picture. Links, notes and form fields are not drawn, nothing in the file runs, and its text cannot be selected here.",
   "viewer.footer.rendered.edit": "your unsaved edit",

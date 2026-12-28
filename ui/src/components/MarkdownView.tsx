@@ -4,7 +4,8 @@
  * `README.md`, `AGENTS.md`, a design document, a notebook — read inside Tervin instead
  * of in a pager that loses the table or an editor that opens a second window. And, since
  * the panel widened, any other readable file in the project: `FileView` draws those as
- * their own text and everything below this line is about the markdown half.
+ * their own text and everything below this line is about the markdown half. A picture or a
+ * PDF is `PictureFile`'s.
  *
  * The module is still called `MarkdownView` because `App.tsx` mounts it, `SpecsSurface`
  * and `Notebook` reach it, and renaming a component across four files is a second
@@ -86,7 +87,7 @@
  * that quietly stopped being a link would be exactly the silent-disabled-control this
  * project treats as a defect.
  *
- * ## Images are named, not fetched
+ * ## A document's images are named, not fetched
  *
  * A document from a clone must not cause a request to somebody's server because
  * somebody opened it; a tracking pixel in a README would otherwise report every read.

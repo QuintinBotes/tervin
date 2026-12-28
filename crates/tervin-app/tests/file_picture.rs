@@ -171,8 +171,8 @@ fn a_picture_or_a_pdf_that_a_link_takes_out_of_the_project_is_not_shown() {
     let (project, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let root = project.path().canonicalize().unwrap();
     pdf(outside.path(), &[LANDSCAPE], "");
-    std::fs::write(outside.path().join("a.gif"), b"GIF89a\x01\0\x01\0").unwrap();
-    std::fs::write(root.join("in.gif"), b"GIF89a\x01\0\x01\0").unwrap();
+    std::fs::write(outside.path().join("a.gif"), b"GIF89a\x01\0\x01\0\0\0\0").unwrap();
+    std::fs::write(root.join("in.gif"), b"GIF89a\x01\0\x01\0\0\0\0").unwrap();
     for name in ["a.pdf", "a.gif"] {
         std::os::unix::fs::symlink(outside.path().join(name), root.join(name)).unwrap();
     }
@@ -180,7 +180,7 @@ fn a_picture_or_a_pdf_that_a_link_takes_out_of_the_project_is_not_shown() {
         let path = root.join(name).display().to_string();
         tervin_app::commands::project_picture(path, page, &root, &[], own())
     };
-    assert_eq!(show("in.gif", None).unwrap().len(), 10);
+    assert_eq!(show("in.gif", None).unwrap().len(), 13);
     for (name, page) in [("a.gif", None), ("a.pdf", Some(1))] {
         let why = show(name, page).unwrap_err();
         assert_ne!(why.code, "not_shown", "{name} was opened: {}", why.message);

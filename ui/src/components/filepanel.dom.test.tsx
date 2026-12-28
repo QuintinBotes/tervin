@@ -140,9 +140,9 @@ describe("pictures and PDFs", () => {
   });
 
   it("a_picture_the_host_refuses_shows_the_hosts_sentence_and_no_picture", async () => {
-    vi.spyOn(api, "fsReadPicture").mockRejectedValue(new Error("a.gif is 40 MB. At most 32 MB is shown."));
+    vi.spyOn(api, "fsReadPicture").mockRejectedValue(new Error("a.gif is 40 MB. At most 20 MB is shown."));
     open("a.gif");
-    expect(await screen.findByText(/At most 32 MB is shown/)).toBeTruthy();
+    expect(await screen.findByText(/At most 20 MB is shown/)).toBeTruthy();
     expect(screen.queryByTestId("picture")).toBeNull();
   });
 

@@ -1329,6 +1329,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "which is legible, and the two nothings that need a sentence are `MarkdownView`'s: " +
       "a file it refused to read, and a file with no characters that cannot be written.",
   },
+  "components/CodeBlock.tsx": {
+    sites: false,
+    because: "One block of a document. An empty one is the file's own, and a diagram that is not drawn is its text.",
+  },
+  "components/PictureFile.tsx": {
+    sites: false,
+    because: "One picture or one page. A file with nothing to draw is the host's refusal, which `MarkdownView` draws.",
+  },
   "components/FileCompare.tsx": { sites: true },
   "components/ConnectionsPanel.tsx": { sites: true },
   // Spec 041. Neither is a list a person fills, so neither draws an empty-state block.
