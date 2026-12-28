@@ -1612,6 +1612,8 @@ export interface SpawnRequest {
   thread_id?: string | null;
   /** The place `tervin ctl split-pane` holds for this pane; see {@link CtlWindowAct.split}. */
   split_token?: string | null;
+  /** Measure emoji and joined characters by grapheme cluster; see `lib/graphemes`. */
+  graphemes?: boolean;
 }
 
 export interface SpawnResponse {

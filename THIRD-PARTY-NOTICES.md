@@ -84,7 +84,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Unicode Character Database
 
-Unicode-3.0. inside uucode.
+Unicode-3.0. inside uucode. `ui/src/lib/__fixtures__/terminal-widths.txt`, a test's data, holds lines of
+its `GraphemeBreakTest.txt` and `emoji-test.txt`.
 
 ```text
 UNICODE LICENSE V3

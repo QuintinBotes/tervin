@@ -3888,7 +3888,7 @@ export const STRINGS = {
   "settings.accessibility.hint":
     "The workspace chrome carries roles and names, and the waiting count is a live region; the terminal grid is read a different way, which is the switch below.",
   "settings.graphemes.hint":
-    "Reaches output written after it is turned on. The shell measures emoji with its own tables, so a command line holding one can sit a cell off while you edit it.",
+    "Reaches panes opened after it is changed. zsh and bash measure a joined emoji one character at a time, so with this on the cursor can sit a cell or more off while you edit a command that holds one.",
   "settings.ligatures.toggle": "Renders => and != as single glyphs, where the font provides them.",
   "settings.ligatures.hint":
     "Tervin's own monospaced text, and the terminal grid on its own switch. The grid joins a fixed list of sequences (=> != === -> and the like), so a ligature your font has for anything else is not drawn.",

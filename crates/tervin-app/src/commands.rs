@@ -382,6 +382,9 @@ pub struct SpawnRequest {
     /// The place `tervin ctl split-pane` held for this pane, which its caller's count needs.
     #[serde(default)]
     pub split_token: Option<String>,
+    /// Measure emoji and joined characters by grapheme cluster ([`PtyConfig::graphemes`]).
+    #[serde(default)]
+    pub graphemes: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -422,6 +425,7 @@ pub async fn pty_spawn(
     config.cols = request.cols.max(1);
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
+    config.graphemes = request.graphemes;
     // Refused before the pane exists, so one that lacks a variable never opens.
     if let Some(id) = request.variable_set.clone() {
         config

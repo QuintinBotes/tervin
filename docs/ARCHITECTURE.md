@@ -1066,11 +1066,35 @@ and the scanner above is still what finds every signal. Five things follow from 
 
 What it cannot give back, `Replay.missing` says: history past a bound, image or file data the pane
 wrote, terminal colours a program changed, and a cursor position a program saved (`ESC 7`), which the
-library does not expose. `None` claims that nothing known was left out. One difference is not in it:
-xterm measures text by Unicode 11 and the library by a later version, so a character added since can
-take one cell in one and two in the other, and shift the rest of its line. The library's grapheme
-clustering (mode 2027) is kept off, because xterm has none
-(`an_emoji_takes_the_cells_it_takes_in_the_window_whatever_mode_a_program_asked_for`).
+library does not expose. `None` claims that nothing known was left out.
+
+**The two measure text alike, one of two ways.** A character that takes one cell in the window and
+two in the library shifts the rest of its line, so `ui/src/lib/graphemes.ts` measures with what the
+library says of every code point, recorded in `terminal-widths.json`
+(`the_window_measures_every_character_as_the_library_does`), and both are held to one corpus
+(`the_columns_the_window_is_held_to_are_the_ones_a_held_pane_gives`, and `graphemes.dom.test.ts` over
+the same file). DEC mode 2027 chooses: off, each character has its own width; on, a flag, a ZWJ family
+or a letter with its marks is one character. The mode travels only in the pane's bytes. A pane opened
+with the setting on has `CSI ? 2027 h` ahead of the program's first byte, and a replay begins with how
+the pane was opened and then what it is in now, so a pane keeps its widths when the setting changes,
+the window is another one, or the daemon is from before the mode was followed.
+
+Four differences are left. With the mode off a flag takes two cells in the window, which is what
+programs count, and four in the library. With it on, U+FE0E after an emoji that is wide takes a cell
+back in the library, and xterm cannot. In either, a combining mark with nothing before it on its row
+takes a cell in xterm and none in the library. And a replay is laid out in one mode, so joined
+characters written before a program changed it are measured again.
+
+**It is off by default because of zsh and bash.** Their line editors add up the characters of a
+cluster. On 2026-12-28 a line holding each of 41 texts was typed and edited four ways on a real
+pseudo-terminal, and what was drawn was compared with what the shell then ran. It was wrong this many
+times in 164:
+
+| | before #1013 | mode off | mode on |
+|---|---|---|---|
+| zsh 5.9 | 48 | 48 | 72 |
+| bash 3.2 | 11 | 9 | 38 |
+| fish 4.10 | 69 | 60 | 44 |
 
 **The bytes are still kept, for when the model fails.** The library can refuse a call, a pane over
 1,000 cells on a side is not modelled, and off macOS there is no library. Such a pane is replayed from

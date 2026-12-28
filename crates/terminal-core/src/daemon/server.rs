@@ -91,7 +91,7 @@ use crate::daemon::protocol::{
 };
 use crate::daemon::screen::{Screen, ScreenReplay};
 use crate::osc::{PendingMarker, PrivateMode};
-use crate::pty::{PositionedSignal, PtyChunk, PtyError, PtyEvent, PtySession};
+use crate::pty::{PositionedSignal, PtyChunk, PtyError, PtyEvent, PtySession, GRAPHEMES_ON};
 use crate::registry::TerminalRegistry;
 use crate::signals::ShellSignal;
 use parking_lot::{Condvar, Mutex};
@@ -500,7 +500,7 @@ impl Supervisor {
         // The buffer is in place before the pane can produce a byte, for the same
         // reason. A backlog created after the spawn returned would begin at the
         // second thing the shell said.
-        let backlog = Arc::new(Mutex::new(Backlog::new(config.cols, config.rows)));
+        let backlog = Arc::new(Mutex::new(Backlog::new(&config)));
         self.backlogs
             .lock()
             .insert(pane_id.clone(), Arc::clone(&backlog));
@@ -1017,6 +1017,8 @@ const ALTERNATE_SCREEN_REPLAY: &str =
 pub(super) struct Backlog {
     screen: Screen,
     /// The columns and rows the pane has.
+    /// How the pane was opened to measure text, for a replay whose own first bytes are gone.
+    graphemes: bool,
     size: (u16, u16),
     /// Whether the program is reading input it does not echo.
     secure_input: bool,
@@ -1041,9 +1043,11 @@ pub(super) struct Backlog {
 }
 
 impl Backlog {
-    fn new(cols: u16, rows: u16) -> Self {
+    fn new(config: &SpawnConfig) -> Self {
+        let (cols, rows) = (config.cols, config.rows);
         Self {
-            screen: Screen::new(cols, rows),
+            screen: Screen::new(cols, rows, config.graphemes),
+            graphemes: config.graphemes,
             size: (cols, rows),
             secure_input: false,
             secret_printed: false,
@@ -1169,7 +1173,7 @@ struct Sent {
 fn replay(client: &Arc<Client>, pane_id: &PaneId, backlog: &Backlog) -> Sent {
     match backlog.screen.replay() {
         Ok(screen) => replay_screen(client, pane_id, backlog, screen),
-        Err(why) => replay_bytes(client, backlog, why),
+        Err(why) => replay_bytes(client, pane_id, backlog, why),
     }
 }
 
@@ -1210,9 +1214,19 @@ fn replay_screen(
 
 /// Queue the pane's recent bytes, for want of its screen. `why` is what became of the
 /// screen, where something did.
-fn replay_bytes(client: &Arc<Client>, backlog: &Backlog, why: Option<String>) -> Sent {
+fn replay_bytes(
+    client: &Arc<Client>,
+    pane_id: &PaneId,
+    backlog: &Backlog,
+    why: Option<String>,
+) -> Sent {
     let mut bytes = 0u64;
     let mut unframed = 0u64;
+    // Not in `bytes` until the reasons are made: it is none of the pane's output.
+    let mode = if backlog.graphemes { GRAPHEMES_ON } else { &[] };
+    if !mode.is_empty() {
+        push_chunk(client, &PtyChunk::plain(pane_id.clone(), mode.to_vec()));
+    }
     for chunk in backlog.replayable() {
         let mut wire = Vec::new();
         match encode_chunk(chunk, &mut wire) {
@@ -1242,7 +1256,7 @@ fn replay_bytes(client: &Arc<Client>, backlog: &Backlog, why: Option<String>) ->
     ];
     let reasons: Vec<String> = reasons.into_iter().flatten().collect();
     Sent {
-        bytes,
+        bytes: bytes + mode.len() as u64,
         missing: (!reasons.is_empty()).then(|| reasons.join("; ")),
         ..Sent::default()
     }

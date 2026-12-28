@@ -1278,7 +1278,7 @@ export interface Appearance {
   completions: "key" | "tab" | "typing";
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
-  /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
+  /** Panes opened from now on measure emoji by grapheme cluster (#338); see `lib/graphemes`. Off by default. */
   graphemes: boolean;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;

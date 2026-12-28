@@ -22,6 +22,7 @@
 
 import type { IMarker, Terminal } from "@xterm/xterm";
 import { blockOutputPage, type BlockSummary } from "../lib/api";
+import { byCluster } from "../lib/graphemes";
 import { parseOutput } from "./outputparse";
 import { fullRow, logicalLines, markFullRow, type CardRow } from "./wellc";
 
@@ -440,7 +441,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       try {
         const page = await blockOutputPage(id, from?.start ?? null);
         if (page.paneOnly) return put((c) => ({ ...c, stored: { kind: "screen" } }));
-        const rows = await parseOutput(page.bytes, term.cols, term.options.theme);
+        const rows = await parseOutput(page.bytes, term.cols, term.options.theme, byCluster(term));
         const { start, linesAbove: above } = page;
         if (!from) {
           const last = { lines: rows, start, above };
@@ -741,7 +742,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
     readPage,
     async readRows(id, before) {
       const { start, linesAbove: above, bytes, paneOnly } = await blockOutputPage(id, before);
-      return { start, above, paneOnly, rows: await parseOutput(bytes, term.cols, term.options.theme) };
+      return { start, above, paneOnly, rows: await parseOutput(bytes, term.cols, term.options.theme, byCluster(term)) };
     },
     async readText(id, before) {
       const { start, above, rows } = await history.readRows(id, before);
