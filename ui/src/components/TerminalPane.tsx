@@ -223,6 +223,7 @@ import { attachScreen, screenIsShared, takeScreenBack } from "../terminal/shared
 import { PaneDrawing } from "../terminal/drawing";
 import { HeldTab } from "../terminal/heldtab";
 import { PromptColours, type PromptContext } from "../terminal/promptcolours";
+import { aliasOffer, aliasesIn, EXPAND_KEY, NO_ALIASES, type Aliases } from "../terminal/aliasoffer";
 import { TypedMenu, type PromptLine } from "../terminal/typedmenu";
 import { GridCover } from "../terminal/gridcover";
 import { cardsAsAnsi } from "../terminal/historyansi";
@@ -726,6 +727,8 @@ interface Handles {
    * yet, each with how many times (#161). A mark that is not in here is output.
    */
   signedMarks: Map<string, number>;
+  /** The aliases this pane's shell last said it has (#1008). None until it has. */
+  aliases: Aliases;
   /**
    * Ask a supervisor for this pane's session again.
    *
@@ -3726,7 +3729,29 @@ function promptLine(paneId: string, when: Appearance["completions"]): PromptLine
   for (let y = buffer.cursorY + 1; y < term.rows; y++) {
     if (buffer.getLine(buffer.baseY + y)?.translateToString(true)) return null;
   }
-  return { line, cwd: pane.cwd ?? null, prompt: handles.prompt };
+  return { line, cwd: pane.cwd ?? null, prompt: handles.prompt, alias: aliasAt(paneId, line) };
+}
+
+/**
+ * The alias at the start of `line` in this pane and what it stands for (#1008), or null. Not in a
+ * pane whose prompt is another machine's, nor under a broadcast, where a key is for every pane.
+ */
+export function aliasAt(paneId: string, line: string): ReturnType<typeof aliasOffer> {
+  const state = useWorkspace.getState();
+  const handles = handlesByPane.get(paneId);
+  const pane = state.panes[paneId];
+  if (!pane || pane.remote || pane.tmuxCc || pane.secureInput) return null;
+  if (state.broadcast?.paneIds.includes(paneId)) return null;
+  if (!atItsPrompt(handles) || handles.takingBack || currentLine(paneId) !== line) return null;
+  return aliasOffer(line, handles.aliases);
+}
+
+/** What this pane's shell last said its aliases are. */
+export const paneAliases = (paneId: string): Aliases => handlesByPane.get(paneId)?.aliases ?? NO_ALIASES;
+
+/** Have the shell put the alias's text in its place, with no Return. False where it is not offered. */
+export function expandAlias(paneId: string, line: string): boolean {
+  return aliasAt(paneId, line) !== null && submitToPane(paneId, EXPAND_KEY);
 }
 
 /**
@@ -4432,6 +4457,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         term,
         () => promptLine(paneId, "typing"),
         (text) => typeAtPrompt(paneId, text),
+        (line) => void expandAlias(paneId, line),
       );
       term.attachCustomKeyEventHandler((event) => {
         trackOption(optionHeld, event);
@@ -4557,6 +4583,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         backendPaneId: null,
         supervisorLost: null,
         signedMarks: new Map(),
+        aliases: NO_ALIASES,
         takingBack: null,
         earlyInput: [],
         reattach: null,
@@ -5109,6 +5136,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         },
       };
       handles.takingBack = taking;
+      // Its shell can have changed them since, and a replay need not hold that.
+      handles.aliases = NO_ALIASES;
       const readyForReplay = () => {
         if (ready) return;
         ready = true;
@@ -5288,6 +5317,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       }
 
       handles.earlyInput ??= [];
+      handles.aliases = NO_ALIASES;
       if (again) {
         setPaneConnecting(paneId, true);
         // Said in the terminal as well as in the banner. The scrollback above belongs
@@ -6631,6 +6661,13 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       return false;
     });
 
+    const aliasHandler = term.parser.registerOscHandler(7373, (data) => {
+      if (!handles.disposed && takeSignedMark(handles, `7373;${data}`)) {
+        handles.aliases = aliasesIn(data) ?? handles.aliases;
+      }
+      return false;
+    });
+
     /**
      * A command a launch configuration saved with this pane, offered rather than typed.
      *
@@ -6941,6 +6978,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // the terminal, and a pane being moved keeps its terminal. Disposing it here is
       // what stops a re-mount from stacking a second handler on the same instance.
       promptHandler.dispose();
+      aliasHandler.dispose();
       // The pane may only be moving, and the mount on the other side starts its own.
       // Left running, this one would report a command the new mount is still waiting to
       // type.

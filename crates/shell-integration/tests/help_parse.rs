@@ -421,6 +421,7 @@ mod help_parse {
             }],
             support: CapabilityLevel::Supported,
             help_program: None,
+            options: Vec::new(),
         };
         let answer = fall_back_to_help(
             from_the_shell.clone(),
@@ -455,6 +456,7 @@ mod help_parse {
                 "bash has nothing registered for 'tervin-silent-probe'.",
             ),
             help_program: None,
+            options: Vec::new(),
         };
 
         // `UNDER_LOAD` rather than `HELP_TIMEOUT`: the claim below is that the run

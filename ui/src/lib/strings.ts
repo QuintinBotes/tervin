@@ -4363,6 +4363,28 @@ export const STRINGS = {
   "typedCompletions.keysMarked": "↵ types it with no Return, esc to close",
   "typedCompletions.count": "{count} in all",
   "typedCompletions.quoting": "{count} more need quoting",
+  "describe.fullScreen":
+    "A full-screen program is using the focused pane and would read the line as its own keys, so Tervin does not type it there. Copy it instead.",
+  "describe.password":
+    "The focused pane is reading input it does not echo, such as a password, so Tervin does not type there. Copy the line instead.",
+  "describe.taken":
+    "A program in the focused pane has just taken the screen or asked for a password, so nothing was typed.",
+  "describe.copy": "Copy",
+  "describe.copied": "Copied the line.",
+  "describe.notCopied": "The line could not be copied.",
+  "aliasOffer.row": "is an alias for {expansion}",
+  "aliasOffer.sentence": "{name} is an alias for",
+  "aliasOffer.type": "Put it in the line",
+  "aliasOffer.gone": "That line is not at the prompt any more, so nothing was changed.",
+  "optionHelp.name": "Options on this line",
+  "optionHelp.source": "In the words of {program} --help",
+  "optionHelp.none": "no help found",
+  "optionHelp.noneFor": "No help found for {options}.",
+  "optionHelp.off":
+    "Tervin reads a program's own help only with the --help switch on in Settings, Shell integration.",
+  "optionHelp.notRun":
+    "No program was run: Tervin runs --help only for a name on your PATH whose options your shell does not complete.",
+  "optionHelp.rest": "What is after a quote or an operator is not read.",
   "completionMenu.filter": "Filter completions",
   "completionMenu.noMatch": "None of the {count} completions match what you typed here.",
   "completionMenu.tab": "Tab again leaves it to your shell.",

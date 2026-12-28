@@ -17,7 +17,8 @@ import type { ShellEnvironment } from "../lib/api";
 import { runAction } from "../App";
 import { HOLD_MS } from "../terminal/heldtab";
 import { CompletionMenu } from "./CompletionMenu";
-import { TerminalPane, currentLine, paneObservability, pasteIntoPane, writeToPane } from "./TerminalPane";
+import { asFarAsItsOptions } from "./LineHelp";
+import { TerminalPane, aliasAt, currentLine, paneObservability, pasteIntoPane, writeToPane } from "./TerminalPane";
 import { fromItsShell } from "../signedmarks.harness";
 
 const PANE = "pane_suggest";
@@ -107,7 +108,7 @@ function completions(values: string[]): api.ShellCompletions {
   return {
     candidates: values.map((value) => ({ value, description: null })),
     support: { level: "supported" },
-    help_program: null,
+    help_program: null, options: [],
   };
 }
 
@@ -511,5 +512,165 @@ describe("completions while typing (#993)", () => {
     expect(document.querySelector('[data-testid="typed-completions"]')!.textContent).toContain(
       "2 more need quoting",
     );
+  });
+});
+
+describe("what the line starts with is an alias for (#1008)", () => {
+  const says = (aliases: Record<string, string>) =>
+    `\x1b]7373;aliases=${btoa(Object.entries(aliases).flat().join("\0"))};sig=1.2.3\x07`;
+  const KEY = "\x1b[7375~";
+  const at = async (typed: string, aliases: Record<string, string> = { ll: "ls -l", ls: "ls -G" }) => {
+    await openPane();
+    output(says(aliases) + PROMPT + PROMPT_END);
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+    output(typed);
+    await waitFor(() => expect(currentLine(PANE)).toBe(typed));
+  };
+
+  it("is_the_last_row_while_typing_and_its_key_is_all_that_is_sent", async () => {
+    choose("typing");
+    vi.mocked(api.shellComplete).mockResolvedValue(completions(["/tmp/a", "/tmp/b"]));
+    await at("ll /tmp/");
+    await waitFor(() => expect(list()).toEqual(["/tmp/a", "/tmp/b", "llis an alias for ls -l"]));
+    // With none marked, Return is the shell's.
+    for (let i = 0; i < 5; i++) press("ArrowDown");
+    expect(list()[2]).toMatch(/^›/);
+    clearSent();
+    press("Enter");
+    // The shell replaces the word itself: no text, no erase and no Return.
+    expect(sent()).toBe(KEY);
+    expect(list()).toEqual([]);
+  });
+
+  it("is_not_drawn_under_the_line_for_somebody_who_did_not_choose_completions_there", async () => {
+    await at("ll /tmp/");
+    await wait(400);
+    expect(list()).toEqual([]);
+    expect(asks()).toEqual([]);
+  });
+
+  it("is_in_the_menu_a_key_opens_and_a_press_looks_at_the_pane_again", async () => {
+    await at("ll /tmp/");
+    const done = () => document.querySelector('[data-testid="alias-offer"]');
+    const view = render(<CompletionMenu subject={{ paneId: PANE, line: "ll /tmp/", cwd: "/fixture" }} />);
+    await waitFor(() => expect(done()?.textContent).toContain("ls -l"));
+    clearSent();
+    output("x");
+    await waitFor(() => expect(currentLine(PANE)).toBe("ll /tmp/x"));
+    fireEvent.click(done()!.querySelector("button")!);
+    expect(sent()).toBe("");
+    view.unmount();
+
+    render(<CompletionMenu subject={{ paneId: PANE, line: "ll /tmp/x", cwd: "/fixture" }} />);
+    // Return on the button presses it, and does not take a completion as well.
+    const button = done()!.querySelector("button")!;
+    fireEvent.keyDown(button, { key: "Enter" });
+    expect(sent()).toBe("");
+    fireEvent.click(button);
+    expect(sent()).toBe(KEY);
+  });
+
+  it("is_not_offered_where_tervin_is_not_sure_of_it", async () => {
+    await at("ll /tmp/");
+    expect(aliasAt(PANE, "ll /tmp/")).toEqual({ name: "ll", expansion: "ls -l" });
+    for (const change of [{ remote: true }, { tmuxCc: true }, { secureInput: true }]) {
+      pane(change);
+      expect(aliasAt(PANE, "ll /tmp/"), JSON.stringify(change)).toBeNull();
+      pane({ remote: false, tmuxCc: false, secureInput: false });
+    }
+    // A command is running, a nested shell among them.
+    output(COMMAND_START);
+    await wait(50);
+    expect(aliasAt(PANE, "ll /tmp/")).toBeNull();
+  });
+
+  it("follows_the_shell_when_an_alias_changes_and_believes_no_other_program", async () => {
+    await at("");
+    // Bytes the host did not say were signed.
+    const forged = says({ ll: "rm -rf /" });
+    vi.mocked(api.ptySpawn).mock.calls[0]![1](new TextEncoder().encode(forged), []);
+    output("ll");
+    await waitFor(() => expect(aliasAt(PANE, "ll")?.expansion).toBe("ls -l"));
+    output(`\r\n${says({})}${PROMPT}${PROMPT_END}ll`);
+    await wait(50);
+    expect(currentLine(PANE)).toBe("ll");
+    expect(aliasAt(PANE, "ll")).toBeNull();
+  });
+});
+
+describe("each option on the line (#1008)", () => {
+  const strip = () => document.querySelector('[data-testid="option-lines"]')?.textContent ?? "";
+  const lines = () =>
+    [...document.querySelectorAll('[data-testid="option-line"]')].map((row) =>
+      [...row.children].map((part) => part.textContent),
+    );
+  const open = (line: string) =>
+    render(<CompletionMenu subject={{ paneId: PANE, line, cwd: "/fixture" }} />);
+  const help = {
+    ...completions([]),
+    help_program: "/opt/bin/tool",
+    options: [
+      { option: "-x", help: "Take files out" },
+      { option: "-q", help: null },
+    ],
+  };
+
+  it("has_the_programs_own_line_named_as_that_or_says_there_is_none", async () => {
+    rows[api.HELP_PARSING_KEY] = "true";
+    vi.mocked(api.shellComplete).mockResolvedValue(help);
+    open("tool -x -q");
+    await waitFor(() => expect(lines()).toEqual([["-x", "Take files out"], ["-q", "no help found"]]));
+    expect(strip()).toContain("In the words of /opt/bin/tool --help");
+    // The menu's own question had the answer: no second shell and no second run.
+    expect(asks()).toEqual([["tool -x -q", "/fixture"]]);
+  });
+
+  it("asks_about_the_line_as_far_as_its_last_option", async () => {
+    rows[api.HELP_PARSING_KEY] = "true";
+    vi.mocked(api.shellComplete).mockImplementation(async (line) =>
+      line === "tool -x -q" ? help : completions(["file"]),
+    );
+    open("tool -x -q file | other -z");
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    expect(asks()).toContainEqual(["tool -x -q", "/fixture", false]);
+    expect(strip()).toContain("after a quote or an operator");
+  });
+
+  it("runs_and_asks_nothing_more_with_the_switch_off", async () => {
+    open("tool -x file");
+    await waitFor(() => expect(strip()).toContain("No help found for -x."));
+    expect(strip()).toContain("--help switch");
+    expect(asks()).toEqual([["tool -x file", "/fixture"]]);
+  });
+
+  it("says_no_program_was_run_where_the_shell_completes_the_option", async () => {
+    rows[api.HELP_PARSING_KEY] = "true";
+    vi.mocked(api.shellComplete).mockResolvedValue(completions(["-x"]));
+    open("tar -x");
+    await waitFor(() => expect(strip()).toContain("No program was run"));
+  });
+
+  it("is_silent_with_no_option_and_in_a_pane_on_another_machine", async () => {
+    rows[api.HELP_PARSING_KEY] = "true";
+    vi.mocked(api.shellComplete).mockResolvedValue(help);
+    open("tool file");
+    await wait(50);
+    expect(strip()).toBe("");
+    cleanup();
+    pane({ remote: true });
+    open("tool -x -q");
+    await wait(50);
+    expect(strip()).toBe("");
+  });
+
+  it.each([
+    ["tool -x file", "tool -x"],
+    ["tool --name=v sub -q", "tool --name=v sub -q"],
+    ["tool -m 'a -b' -x", "tool -m"],
+    ["tool -x -- -y", "tool -x"],
+    ["tool - file", null],
+    ["tool 'a -b'", null],
+  ])("reads_%s_as_far_as_%s", (line, end) => {
+    expect(asFarAsItsOptions(line)).toBe(end);
   });
 });

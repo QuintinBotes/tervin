@@ -11,6 +11,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
+import { publishAltScreen } from "../lib/altscreen";
+import * as clipboard from "../lib/clipboard";
 import { useWorkspace } from "../lib/store";
 import * as pane from "./TerminalPane";
 import { DescribeCommand } from "./DescribeCommand";
@@ -48,6 +50,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  publishAltScreen("p", false);
   writes.mockClear();
   vi.restoreAllMocks();
 });
@@ -160,5 +163,29 @@ describe("Describing a command", () => {
     });
     await waitFor(() => expect(byTestId("describe-command-failed")?.textContent).toContain("model not found"));
     expect(byTestId("describe-command-fill")).toHaveProperty("disabled", true);
+  });
+
+  it.each([
+    ["a_full_screen_program", () => publishAltScreen("p", true), "full-screen program"],
+    ["a_password_question", () => useWorkspace.setState({ panes: { p: { id: "p", secureInput: true } } as never }), "does not echo"],
+  ])("types_nothing_into_%s_and_leaves_the_line_to_copy", async (_name, begin, says) => {
+    vi.spyOn(api, "proposeCommandLine").mockResolvedValue("du -sh *");
+    const written = vi.spyOn(clipboard, "writeClipboard").mockResolvedValue(true);
+    render(<DescribeCommand />);
+    const input = byTestId("describe-command-input")!;
+    fireEvent.change(input, { target: { value: "sizes" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(byTestId("describe-command-line")).not.toBeNull());
+    expect(byTestId("describe-command-held")).toBeNull();
+
+    act(begin);
+    expect(byTestId("describe-command-held")?.textContent).toContain(says);
+    expect(byTestId("describe-command-fill")).toHaveProperty("disabled", true);
+    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+    expect(writes).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().describeCommandOpen).toBe(true);
+
+    fireEvent.click(buttons().find((b) => b.textContent === "Copy")!);
+    await waitFor(() => expect(written).toHaveBeenCalledWith("du -sh *"));
   });
 });

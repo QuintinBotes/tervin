@@ -5121,6 +5121,8 @@ export interface ShellCompletions {
    * program's account of itself as something the user's completion system knew.
    */
   help_program: string | null;
+  /** The options on the line, each with its line of that program's help, or null for none (#1008). */
+  options: { option: string; help: string | null }[];
 }
 
 /**

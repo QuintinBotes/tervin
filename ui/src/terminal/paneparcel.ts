@@ -34,6 +34,8 @@ export interface DrawnPane {
   startPairing: { marked: number; evented: number };
   ends: { marked: number; ordinalOf: Map<string, number> };
   markedCommandOpen: boolean;
+  /** What its shell's aliases are, which the shell will not say again (#1008). */
+  aliases?: ReadonlyMap<string, string>;
   noBlocksReason: string | null;
   unplacedBlocksReason: string | null;
 }
@@ -65,6 +67,7 @@ export interface PackedPane {
   open: boolean;
   /** The cursor stands after a full line, and the next character goes on the one below. */
   wraps: boolean;
+  aliases?: [string, string][];
   noBlocks: string | null;
   unplacedBlocks: string | null;
 }
@@ -149,6 +152,7 @@ export function packPane(pane: DrawnPane): { state: PackedPane; screen: PackedSc
       ordinals: [...pane.ends.ordinalOf],
       open: pane.markedCommandOpen,
       wraps: term.buffer.active.cursorX === term.cols,
+      aliases: [...(pane.aliases ?? [])],
       noBlocks: pane.noBlocksReason,
       unplacedBlocks: pane.unplacedBlocksReason,
     },
@@ -205,6 +209,7 @@ export async function unpackPane(pane: DrawnPane, state: PackedPane, screen: Pac
   pane.ends.marked = state.ends;
   for (const [id, ordinal] of state.ordinals) pane.ends.ordinalOf.set(id, ordinal);
   pane.markedCommandOpen = state.open;
+  pane.aliases = new Map(state.aliases);
   pane.noBlocksReason = state.noBlocks;
   pane.unplacedBlocksReason = state.unplacedBlocks;
   await write(screen.rest);

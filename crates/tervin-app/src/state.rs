@@ -8313,6 +8313,7 @@ mod tests {
                     .collect(),
                 support: tervin_core::CapabilityLevel::Supported,
                 help_program: None,
+                options: Vec::new(),
             }
         }
 
