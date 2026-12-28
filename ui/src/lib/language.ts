@@ -25,6 +25,7 @@ export interface LanguageFile {
 /** Every language there is beside English: its own name for itself, and its file. */
 export const LANGUAGES = {
   af: { name: "Afrikaans", load: () => import("./languages/af") },
+  bg: { name: "Български", load: () => import("./languages/bg") },
   cs: { name: "Čeština", load: () => import("./languages/cs") },
   de: { name: "Deutsch", load: () => import("./languages/de") },
   el: { name: "Ελληνικά", load: () => import("./languages/el") },
