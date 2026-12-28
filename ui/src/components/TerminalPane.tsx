@@ -5118,7 +5118,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           makeRoomForReplay(term.rows, covered ? lookingAgainBanner() : ""),
         );
       };
-      handles.graphemes.begin(true);
+      // Behind whatever the last session wrote that is not read yet.
+      handles.images.writeAfter("", () => handles.graphemes.begin(true));
       try {
         const response = await api.ptyAttach(
           sessionId,
@@ -5325,7 +5326,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           return now?.splitToken ? { panes: { ...s.panes, [paneId]: { ...now, splitToken: undefined } } } : {};
         });
       const { graphemes } = useWorkspace.getState().appearance;
-      handles.graphemes.begin(graphemes);
+      handles.images.writeAfter("", () => handles.graphemes.begin(graphemes));
       void api
       .ptySpawn(
         {

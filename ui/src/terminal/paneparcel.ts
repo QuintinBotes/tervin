@@ -69,6 +69,8 @@ export interface PackedPane {
   open: boolean;
   /** The cursor stands after a full line, and the next character goes on the one below. */
   wraps: boolean;
+  /** What the last character was, as `lib/graphemes` packs it: the next may join it. */
+  joining: number;
   noBlocks: string | null;
   unplacedBlocks: string | null;
 }
@@ -80,6 +82,7 @@ export interface PackedScreen {
 }
 
 interface Core {
+  _inputHandler: { _parser: { precedingJoinState: number } };
   coreMouseService: { activeEncoding: string };
   coreService: {
     isCursorHidden: boolean;
@@ -154,6 +157,7 @@ export function packPane(pane: DrawnPane): { state: PackedPane; screen: PackedSc
       ordinals: [...pane.ends.ordinalOf],
       open: pane.markedCommandOpen,
       wraps: term.buffer.active.cursorX === term.cols,
+      joining: coreOf(term)._inputHandler._parser.precedingJoinState,
       noBlocks: pane.noBlocksReason,
       unplacedBlocks: pane.unplacedBlocksReason,
     },
@@ -216,4 +220,6 @@ export async function unpackPane(pane: DrawnPane, state: PackedPane, screen: Pac
   await write(screen.rest);
   // Past the last column, where the next character wraps: no sequence puts a cursor there.
   if (state.wraps) coreOf(term).buffer.x = term.cols;
+  // Every escape sequence above ended the character it stood after.
+  coreOf(term)._inputHandler._parser.precedingJoinState = state.joining;
 }

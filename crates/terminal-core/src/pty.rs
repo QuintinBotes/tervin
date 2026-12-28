@@ -1000,7 +1000,11 @@ impl PtySession {
                                 }
                             }
                             Err(RecvTimeoutError::Timeout) => {
-                                if !sync.holding(Instant::now(), batch.len()) {
+                                // Not the mode a pane opens with on its own: a chunk is
+                                // read above as the program having written something.
+                                if first_byte_at.is_some()
+                                    && !sync.holding(Instant::now(), batch.len())
+                                {
                                     flush!();
                                 }
                             }

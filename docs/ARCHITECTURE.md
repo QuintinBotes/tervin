@@ -1079,11 +1079,13 @@ with the setting on has `CSI ? 2027 h` ahead of the program's first byte, and a 
 the pane was opened and then what it is in now, so a pane keeps its widths when the setting changes,
 the window is another one, or the daemon is from before the mode was followed.
 
-Four differences are left. With the mode off a flag takes two cells in the window, which is what
+Some differences are left. With the mode off a flag takes two cells in the window, which is what
 programs count, and four in the library. With it on, U+FE0E after an emoji that is wide takes a cell
 back in the library, and xterm cannot. In either, a combining mark with nothing before it on its row
 takes a cell in xterm and none in the library. And a replay is laid out in one mode, so joined
-characters written before a program changed it are measured again.
+characters written before a program changed it are measured again, and an attach between the two
+halves of one leaves them two. A daemon from before #1013 switches the mode off again after every
+read, so a program that asked for it is measured without it in a pane that daemon gives back.
 
 **It is off by default because of zsh and bash.** Their line editors add up the characters of a
 cluster. On 2026-12-28 a line holding each of 41 texts was typed and edited four ways on a real

@@ -1017,8 +1017,10 @@ const ALTERNATE_SCREEN_REPLAY: &str =
 pub(super) struct Backlog {
     screen: Screen,
     /// The columns and rows the pane has.
-    /// How the pane was opened to measure text, for a replay whose own first bytes are gone.
+    /// How the pane was opened to measure text, and how it did where `chunks` begins, for a
+    /// replay from them. `None` until something has said.
     graphemes: bool,
+    measured: Option<bool>,
     size: (u16, u16),
     /// Whether the program is reading input it does not echo.
     secure_input: bool,
@@ -1048,6 +1050,7 @@ impl Backlog {
         Self {
             screen: Screen::new(cols, rows, config.graphemes),
             graphemes: config.graphemes,
+            measured: config.graphemes.then_some(true),
             size: (cols, rows),
             secure_input: false,
             secret_printed: false,
@@ -1088,11 +1091,13 @@ impl Backlog {
             // to a screen that is no longer the one on display.
             self.full_screen += self.bytes as u64 + bytes as u64;
             self.forget();
+            self.follow_widths(&chunk.bytes);
             return;
         }
         if self.alternate_screen {
             // Kept out rather than kept and withheld: see `ALTERNATE_SCREEN_REPLAY`.
             self.full_screen += bytes as u64;
+            self.follow_widths(&chunk.bytes);
             return;
         }
         if bytes > MAX_REPLAY_BYTES {
@@ -1100,6 +1105,7 @@ impl Backlog {
             // alongside it, and half of it is not a thing that can be sent.
             self.evicted += self.bytes as u64 + bytes as u64;
             self.forget();
+            self.follow_widths(&chunk.bytes);
             return;
         }
 
@@ -1109,6 +1115,7 @@ impl Backlog {
             let Some(old) = self.chunks.pop_front() else {
                 break;
             };
+            self.follow_widths(&old.bytes);
             self.bytes -= old.bytes.len();
             self.evicted += old.bytes.len() as u64;
         }
@@ -1151,8 +1158,43 @@ impl Backlog {
         (!reasons.is_empty()).then(|| reasons.join("; "))
     }
 
+    /// Follow mode 2027 through bytes a replay will not hold.
+    ///
+    /// shortcut: one cut across two chunks, or set among other modes, is missed; read it in the
+    /// scanner if a pane without a model is ever common.
+    fn follow_widths(&mut self, bytes: &[u8]) {
+        // From the end and by the escape, because this is every byte a busy pane writes.
+        let escapes = (0..bytes.len()).rev().filter(|at| bytes[*at] == 0x1b);
+        let said = escapes.map(|at| &bytes[at..]).find_map(|from| {
+            if from.starts_with(GRAPHEMES_ON) {
+                Some(true)
+            } else if from.starts_with(b"\x1b[?2027l") {
+                Some(false)
+            } else {
+                from.starts_with(b"\x1bc").then_some(self.graphemes)
+            }
+        });
+        self.measured = said.or(self.measured);
+    }
+
+    /// What a replay from bytes opens with: how the pane was opened, then how it measured where
+    /// they begin. Nothing for a pane that nothing was ever said in.
+    fn widths(&self) -> Vec<u8> {
+        let mut now = self.measured;
+        for chunk in &self.chunks {
+            if chunk.bytes.windows(7).any(|at| at == b"\x1b[?2027") {
+                now = now.or(Some(self.graphemes));
+            }
+        }
+        let Some(now) = now else { return Vec::new() };
+        let word = |on: bool| format!("\x1b[?2027{}", if on { 'h' } else { 'l' });
+        (word(self.graphemes) + &word(now)).into_bytes()
+    }
+
     fn forget(&mut self) {
-        self.chunks.clear();
+        for chunk in std::mem::take(&mut self.chunks) {
+            self.follow_widths(&chunk.bytes);
+        }
         self.bytes = 0;
     }
 }
@@ -1223,9 +1265,9 @@ fn replay_bytes(
     let mut bytes = 0u64;
     let mut unframed = 0u64;
     // Not in `bytes` until the reasons are made: it is none of the pane's output.
-    let mode = if backlog.graphemes { GRAPHEMES_ON } else { &[] };
-    if !mode.is_empty() {
-        push_chunk(client, &PtyChunk::plain(pane_id.clone(), mode.to_vec()));
+    let widths = backlog.widths();
+    if !widths.is_empty() {
+        push_chunk(client, &PtyChunk::plain(pane_id.clone(), widths.clone()));
     }
     for chunk in backlog.replayable() {
         let mut wire = Vec::new();
@@ -1256,7 +1298,7 @@ fn replay_bytes(
     ];
     let reasons: Vec<String> = reasons.into_iter().flatten().collect();
     Sent {
-        bytes: bytes + mode.len() as u64,
+        bytes: bytes + widths.len() as u64,
         missing: (!reasons.is_empty()).then(|| reasons.join("; ")),
         ..Sent::default()
     }

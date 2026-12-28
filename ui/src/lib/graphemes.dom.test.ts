@@ -97,6 +97,14 @@ describe("mode 2027", () => {
     expect(byCluster(term)).toBe(false);
   });
 
+  it("is_put_back_to_what_it_was_when_a_program_saved_it", async () => {
+    const { term, write } = opened();
+    await write(`\x1b[?2027s${ON}\x1b[?2027r`);
+    expect(byCluster(term)).toBe(false);
+    await write(`${ON}\x1b[?2027s${OFF}\x1b[?2027r`);
+    expect(byCluster(term)).toBe(true);
+  });
+
   it("is_answered_when_a_program_asks_and_another_mode_is_left_to_xterm", async () => {
     const { term, write } = opened();
     const said: string[] = [];

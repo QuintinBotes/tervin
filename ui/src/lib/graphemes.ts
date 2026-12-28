@@ -15,9 +15,6 @@
  * the setting is on, and a screen handed back says which one it was drawn with, so an open pane
  * keeps its widths whatever the setting does. Off by default: zsh and bash add up the characters
  * of a cluster, so they lose their place in a line that holds one (docs/ARCHITECTURE.md).
- *
- * shortcut: mode 2027 saved and restored with XTSAVE is not followed; add it when a program is
- * found that does.
  */
 
 import type { IUnicodeVersionProvider, Terminal } from "@xterm/xterm";
@@ -165,6 +162,7 @@ export function attachGraphemes(term: Terminal): GraphemeMode {
   term.unicode.register(clusters);
   let reset = false;
   let opening = false;
+  let saved = false;
   const measure = (graphemes: boolean) => {
     term.unicode.activeVersion = graphemes ? CLUSTERS : SINGLE;
   };
@@ -179,6 +177,15 @@ export function attachGraphemes(term: Terminal): GraphemeMode {
   };
   term.parser.registerCsiHandler({ prefix: "?", final: "h" }, follow(true));
   term.parser.registerCsiHandler({ prefix: "?", final: "l" }, follow(false));
+  // XTSAVE and XTRESTORE, which `tervin attach` puts a terminal back with.
+  term.parser.registerCsiHandler({ prefix: "?", final: "s" }, (params) => {
+    if (params.includes(MODE)) saved = byCluster(term);
+    return false;
+  });
+  term.parser.registerCsiHandler({ prefix: "?", final: "r" }, (params) => {
+    if (params.includes(MODE)) measure(saved);
+    return false;
+  });
   term.parser.registerCsiHandler({ prefix: "?", intermediates: "$", final: "p" }, (params) => {
     if (params[0] !== MODE) return false;
     term.input(`\x1b[?${MODE};${byCluster(term) ? 1 : 2}$y`, false);

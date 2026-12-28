@@ -812,6 +812,48 @@ fn a_pane_opened_to_join_characters_says_so_ahead_of_everything_and_again_on_eve
     }
 }
 
+/// Past what is modelled, so from bytes: what a program asked for is not how the pane opened,
+/// and a request older than the bytes kept still stands.
+#[test]
+fn a_replay_from_bytes_says_how_the_pane_opened_and_what_was_asked_for_before_they_begin() {
+    let daemon = Daemon::start();
+    let lines = "0123456789abcde\n".repeat(20 * 1024);
+    for (name, written, opens) in [
+        (
+            "pane_asked",
+            "\x1b[?2027hready".to_string(),
+            "\x1b[?2027l\x1b[?2027l\x1b[?2027hready",
+        ),
+        (
+            "pane_evicted",
+            format!("\x1b[?2027h{lines}ready"),
+            "\x1b[?2027l\x1b[?2027h",
+        ),
+    ] {
+        let pane = PaneId::from(name);
+        daemon.write("one", written);
+        daemon
+            .open(&pane, PRINT, (MAX_SIDE + 1, ROWS))
+            .wait_for("ready");
+        let back = daemon.attach(&pane, None);
+        assert!(back.replayed().starts_with(opens.as_bytes()), "{name}");
+        assert_eq!(back.boundary().bytes, back.replayed().len() as u64);
+    }
+}
+
+/// A chunk is read as the program having written something, a prompt on another machine say.
+#[test]
+fn a_program_that_has_written_nothing_is_not_made_to_look_as_if_it_had() {
+    let daemon = Daemon::start();
+    let pane = PaneId::from("pane_silent");
+    let window = Window::connect(daemon.supervisor.socket_path());
+    let mut config = PtyConfig::command(pane, "/bin/sleep", vec!["60".into()], None);
+    config.graphemes = true;
+    window.client.spawn(config, window.sink()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(window.all(), b"");
+}
+
 /// The window keeps the first as what a reset goes back to, and a pane nobody turned it on in
 /// is sent what it always was.
 #[test]

@@ -157,6 +157,16 @@ describe("a pane drawn again in another window", () => {
     }
   });
 
+  it("a_character_whose_second_half_comes_after_the_move_is_still_one", async () => {
+    for (const [half, rest] of [["👩\u200d", "💻|"], ["❤", "\ufe0f|"], ["e", "\u0301|"]] as const) {
+      const one = drawn();
+      await write(one.term, `\x1b[?2027h${half}`);
+      const two = await moved(one);
+      for (const pane of [one, two]) await write(pane.term, rest);
+      expectAlike(one.term, two.term);
+    }
+  });
+
   it("a_line_filled_to_its_last_column_goes_on_below_and_loses_no_character", async () => {
     for (const region of ["", "\x1b[2;3r\x1b[2;1H", "\x1b[?1049h\x1b[2;3r\x1b[2;1H"]) {
       const one = drawn(8, 4);
