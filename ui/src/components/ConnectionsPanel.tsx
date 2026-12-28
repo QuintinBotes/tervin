@@ -50,6 +50,7 @@ import { asksFirst, byWindow, finished, otherWindows, questionsOf, type Template
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { TemplateEditor } from "./TabTemplates";
+import { HostCopySheet } from "./HostCopy";
 import { KeptShells, KeptShellSheet } from "./KeptShells";
 import { HostTmuxAttached, HostTmuxSessions, NewTmuxSession } from "./TmuxSessions";
 import { paneGrid } from "./TerminalPane";
@@ -124,6 +125,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
   const [keeping, setKeeping] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [tried, setTried] = useState(0);
+  const [copying, setCopying] = useState<string | null>(null);
 
   async function refreshForwards() {
     try {
@@ -563,6 +565,13 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                     )}
                     <Button
                       size="xs" variant="ghost"
+                      title={t("hostCopy.open.why")}
+                      onClick={() => setCopying(copying === host.alias ? null : host.alias)}
+                    >
+                      {t("hostCopy.open")}
+                    </Button>
+                    <Button
+                      size="xs" variant="ghost"
                       title={t("keptShell.open.why")}
                       disabled={busy}
                       onClick={() => setKeeping(host.alias)}
@@ -597,6 +606,16 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                 onName={() => void startNaming({ kind: "ssh", alias: host.alias }, host.alias)}
                 disabled={busy}
               />
+              {copying === host.alias && (
+                <HostCopySheet
+                  alias={host.alias}
+                  onClose={() => setCopying(null)}
+                  onOpened={() => {
+                    setCopying(null);
+                    if (editing) s.setSurface("terminal");
+                  }}
+                />
+              )}
               {keeping === host.alias && (
                 <KeptShellSheet
                   alias={host.alias}

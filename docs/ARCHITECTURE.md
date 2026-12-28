@@ -3137,6 +3137,15 @@ write untouched.** That is "do not drop what you cannot classify" applied to sto
 kept, and `SavedConnections::unreadable` carries one sentence per row that did not parse, rendered
 verbatim.
 
+### Copying files is a line the person runs
+
+`session-manager/src/copy.rs` composes one `scp` command (#1012) and `tervin-app/src/hosts.rs` hands it to the window.
+Neither runs it: the press opens a new pane with the line waiting, offered as a saved layout's command is, and the Return
+is the person's, so `scp`'s questions and progress are where they are and a restart never copies again. It asks for the
+SFTP protocol by name, because under the old one a remote path is a line for the host's shell. A path it fetches is still
+a pattern to `scp`, so `a[1].txt` is escaped. A name that exists on this Mac is refused rather than warned about, since
+`scp` has no way to refuse it itself.
+
 ## The project's `.tervin/` is somebody else's text
 
 The three files above are ones the user wrote on their own machine. `.tervin/` is committed to the

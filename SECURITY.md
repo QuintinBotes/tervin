@@ -255,6 +255,11 @@ which hosts have one and a hook you put there by hand would otherwise sit loaded
 else in a pane's environment is ever forwarded, and `docker exec`, `kubectl exec` and a hand-typed
 `ssh` are given nothing at all.
 
+**A file is copied to or from a host by a command you run** (#1012). Connections shows the whole `scp` line and leaves it
+waiting in a new pane; Tervin starts no copy and presses no Return. It refuses a name that is already on this Mac when the line
+is shown and again when you press. `scp` itself never asks, so a file made between that press and your Return is replaced, and
+so is a file with that name on the host, where Tervin does not look.
+
 **Everything persists locally.** Blocks, events and raw runtime payloads live in SQLite under
 your data directory. Agent events, their payloads and the audit log are deleted once they are older
 than your history setting, 30 days by default; Blocks and the Ledger are not. An audit entry leaves a

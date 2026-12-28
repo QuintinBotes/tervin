@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Copy files to and from a host
+
+- Connections, Copy files, beside a host: say what to copy and where, and Tervin shows the whole `scp` command. A press opens a
+  pane with it waiting; you press Return, answer what `scp` asks and see its progress there. Tervin never copies onto a name
+  that is already on your Mac, and says that it has not looked on the host.
+
 ### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
 
 - Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an

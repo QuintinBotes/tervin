@@ -600,7 +600,7 @@ export const STRINGS = {
   "app.notice.storedCommandNoShell":
     "The pane this command was restored into has no shell this window can reach, so it was not typed.",
   "app.toast.storedCommand":
-    "“{title}” was saved with a command. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. The command: {command}",
+    "“{title}” has a command waiting. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. The command: {command}",
   "app.toast.storedCommand.type": "Type it",
   "app.toast.resumeAgent":
     "A Claude Code session was seen in “{title}” before Tervin restarted. Type it puts the command that continues it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
@@ -2887,6 +2887,24 @@ export const STRINGS = {
   "keptShell.label": "Shells that stay on a host",
   "keptShell.hint":
     "Kept by the host's own tmux, so they outlive the connection and Tervin. Nothing is reached until you press Reconnect or End.",
+  "hostCopy.open": "Copy files",
+  "hostCopy.open.why": "Shows the scp command first. You press Return on it yourself.",
+  "hostCopy.sheet": "Copy files: {host}",
+  "hostCopy.from": "From {host}",
+  "hostCopy.to": "To {host}",
+  "hostCopy.remote.from": "File or folder on {host}. Without a leading / it starts at your home there.",
+  "hostCopy.remote.to": "Where it goes on {host}: a folder, or a new name. Empty is your home there.",
+  "hostCopy.local.into": "Folder on this Mac to put it in",
+  "hostCopy.local.what": "File or folder on this Mac",
+  "hostCopy.name": "Name on this Mac. Empty keeps the name it has there.",
+  "hostCopy.pick.file": "Choose a file",
+  "hostCopy.pick.folder": "Choose a folder",
+  "hostCopy.show": "Show the command",
+  "hostCopy.agree": "Opens a pane with this command waiting. Nothing is copied until you press Return there.",
+  "hostCopy.press": "Open a pane with it",
+  "hostCopy.pane": "Copy · {host}",
+  "hostCopy.shell":
+    "A path here holds a quote or a backslash, which your shell reads in its own way, so Tervin cannot write the command for it.",
   "keptShell.open": "Open a shell that stays",
   "keptShell.open.why":
     "Kept by the host's own tmux. You read what it does there before anything is sent.",

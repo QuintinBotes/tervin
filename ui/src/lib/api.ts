@@ -7029,6 +7029,19 @@ export const sshKeyStatus = () => invoke<[string, KeyStatus][]>("ssh_key_status"
 /** Probe one host, on demand. Never called for a whole config at once. */
 export const sshProbe = (alias: string) => invoke<Reachability>("ssh_probe", { alias });
 
+/** One copy between this Mac and a host. `name` is what it is called here, on the way from one. */
+export interface CopyRequest {
+  alias: string;
+  way: "to_host" | "from_host";
+  local: string;
+  remote: string;
+  name: string;
+}
+
+/** The `scp` command that makes a copy, as words. Runs nothing and reaches no host. */
+export const hostCopyPlan = (request: CopyRequest) =>
+  invoke<{ argv: string[]; notes: string[] }>("host_copy_plan", { request });
+
 export interface Connections {
   shells: ShellProfile[];
   ssh_hosts: SshHostInfo[];
