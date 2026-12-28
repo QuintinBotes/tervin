@@ -1863,8 +1863,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Potem ścieżka jest wpisywana w tym panelu. Nie jest z nią wysyłany Return; obowiązują skróty klawiszowe twojego shella.",
   "picture.left": "Ten panel nie jest już na tamtym hoście, więc niczego nie wpisano.",
   "picture.damaged": "Obraz jest uszkodzony i nie da się go narysować, więc nie jest wysyłany.",
-  "picture.moved":
-    "Podczas odczytu obrazu przeszedłeś do innego Threadu, więc go nie dołączono. Dołącz go ponownie.",
+  "picture.moved": "Podczas odczytu obrazu otwarto inny Thread, więc go nie dołączono. Dołącz go ponownie.",
   "picture.copy": "Kopiuj na {alias}",
   "picture.copying": "Kopiowanie na {alias}. Ma na to dwie minuty.",
   "picture.copied": "Obraz jest na {alias} pod {path}.",
@@ -1945,6 +1944,351 @@ export const LINES: LanguageFile["LINES"] = {
     "Trasa, która nie prowadzi donikąd, to nie ten sam fakt co taka, która prowadzi.",
   "debug.diagnostic.route.none": "Parser nie zgłosił pliku dla tego, więc nie ma ścieżki do rozwiązania.",
   "palette.label": "Paleta poleceń",
+  "palette.placeholder": "Wpisz polecenie albo wyszukaj",
+  "palette.results": "Wyniki",
+  "palette.limit": "Tylko",
+  "palette.limit.short": "Tekst w plikach jest przeszukiwany od trzech znaków.",
+  "palette.limit.empty":
+    "Żaden wiersz typu {kind} nie pasuje do „{words}”. Przeszukiwany jest tylko ten typ, dopóki pole zaczyna się od jego nazwy i dwukropka.",
+  "windowMove.tab.new": "Przenieś kartę do nowego okna",
+  "windowMove.tabs.new": "Przenieś karty ({n}) do nowego okna",
+  "windowMove.tab.to": "Przenieś kartę do: {window}",
+  "windowMove.tabs.to": "Przenieś karty ({n}) do: {window}",
+  "windowMove.pane.new": "Przenieś panel do nowego okna",
+  "windowMove.pane.to": "Przenieś panel do: {window}",
+  "windowMove.window": "okno {n}",
+  "windowMove.window.in": "okno {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Tamto okno ma własny niezapisany tekst w {path}. Najpierw zapisz lub odrzuć jeden z nich.",
+  "windowMove.typedSince":
+    "Tekst wpisany w {path} podczas przenoszenia został w tym oknie. Otwórz tu plik, aby go zobaczyć.",
+  "windowMove.sending":
+    "Wiadomość do tego Threadu jest w drodze albo wstrzymana i to to okno ją wysyła. Przenieś panel, gdy już pójdzie.",
+  "windowMove.typedThere":
+    "Tamto okno ma własną niewysłaną wiadomość do tego Threadu. Najpierw wyślij lub wyczyść jedną z nich.",
+  "windowMove.attached":
+    "Do następnej wiadomości tej rozmowy jest coś dołączone i nie może pójść razem z nią. Najpierw wyślij to albo odłącz.",
+  "windowMove.unsentKept":
+    "To okno zostaje otwarte: trzymana jest w nim niewysłana wiadomość. Otwórz tu jej Thread, aby ją zobaczyć.",
+  "windowMove.nothing": "Nie ma tu terminala do przeniesienia.",
+  "windowMove.only":
+    "Nie ma czego przenosić: to jedyna karta tutaj, więc nowe okno wyglądałoby tak samo jak to.",
+  "windowMove.tmux":
+    "Karta tmux zostaje w oknie, które ją podłączyło. Otwórz sesję w drugim oknie z Połączeń; dalej działa w tmux.",
+  "windowMove.lost":
+    "Tervin nie może dotrzeć do sesji tego panelu, więc nie da się go przenieść. Najpierw poszukaj sesji ponownie.",
+  "windowMove.starting": "Ta karta nie skończyła się otwierać. Pokaż ją raz, a potem przenieś.",
+  "windowMove.ended": "To, co tu działało, się zakończyło, więc nie ma nic działającego do przeniesienia.",
+  "windowMove.busy": "Ten panel wypisał więcej, niż Tervin zdążył odczytać na czas.",
+  "windowMove.changed": "Karta zmieniła się podczas przenoszenia.",
+  "windowMove.closed": "Kartę zamknięto w drugim oknie, zanim dotarła.",
+  "windowMove.notDrawn": "Drugie okno nie narysowało jej na czas.",
+  "windowMove.failed": "Nie przeniesiono; działa dalej tutaj. {why}",
+  "palette.savedPrompts": "Zapisane prompty",
+  "webpage.label": "Dołącz stronę WWW",
+  "webpage.address": "Adres strony",
+  "webpage.fetch": "Pobierz",
+  "webpage.fetching": "Pobieranie strony…",
+  "webpage.attach": "Dołącz do promptu",
+  "webpage.before":
+    "Pobierz prosi witrynę o tę stronę przez https, bez ciasteczek i konta. Witryna widzi adres internetowy tego Maca. Nic nie jest dołączane, dopóki nie zobaczysz tekstu.",
+  "webpage.shown":
+    "To dokładnie to, co jest dołączone. Agent dostaje informację, że to cytat, a nie instrukcje, co wciąż może źle odczytać.",
+  "webpage.size": "odczytano {size}",
+  "webpage.cut": "ucięte: strona jest dłuższa, niż Tervin dołącza",
+  "webpage.text": "Tekst strony",
+  "webpage.close": "Zamknij",
+  "agentsmd.ask": "Poproś o pierwszy AGENTS.md",
+  "agentsmd.exists":
+    "Ten projekt ma już AGENTS.md w katalogu głównym, więc niczego nie wstawiono do pola wiadomości.",
+  "agentsmd.note": "Wstawia prośbę do pola wiadomości. Czytasz ją i wysyłasz.",
+  "letters.label": "Wiadomości od innych agentów",
+  "letters.from": "Napisane przez {author}, nie przez ciebie",
+  "letters.elsewhere":
+    "Dla {to}, w innym projekcie. Otwórz ten projekt, aby przeczytać ją nad jego polem wiadomości i wysłać.",
+  "letters.unsure":
+    "Wcześniejsze Wyślij nie powiodło się po drodze i agent może to już mieć. Spójrz na jego oś czasu, zanim wyślesz ponownie.",
+  "letters.queued": "Twój własny prompt czeka na wysłanie do tego agenta. Idzie pierwszy.",
+  "letters.note":
+    "Wyślij przekazuje to temu agentowi, oznaczone jako słowa innego agenta. Twój szkic zostaje bez zmian.",
+  "letters.send": "Wyślij",
+  "letters.sending": "Wysyłanie…",
+  "letters.discard": "Odrzuć",
+  "letters.others": "Wiadomość czeka też na",
+  "assistant.label": "Asystent",
+  "assistant.none": "Żaden Thread nie jest asystentem.",
+  "assistant.what":
+    "Jeden Thread, który widzi każdego działającego agenta i proponuje wiadomość, podział albo zatrzymanie. Na każdą propozycję odpowiadasz ty.",
+  "assistant.is":
+    "{name} jest asystentem. Czyta, co robi każdy agent i na co czeka, i proponuje. Na każdą propozycję odpowiadasz ty.",
+  "assistant.choose": "Wybierz asystenta",
+  "assistant.stop": "Przestań być asystentem",
+  "assistant.sheet.title": "Zrób z Threadu asystenta",
+  "assistant.sheet.sees":
+    "Może odczytać dla każdego agenta działającego w dowolnym projekcie: nazwę i model, tytuł, stan, folder, branch i liczby, że zadał pytanie, i w całości to, o co prosi o zatwierdzenie. Żądanie może zawierać sekret. To, co czyta, trafia do dostawcy tamtego Threadu. Dostaje też identyfikator i folder każdego otwartego panelu, a nigdy to, co panel pokazuje.",
+  "assistant.sheet.does":
+    "Może zaproponować wiadomość do agenta, podział obok panelu albo zatrzymanie tury agenta. Każda czeka na ciebie. Tervin nie daje mu sposobu na odpowiadanie na żądania innego agenta.",
+  "assistant.sheet.until":
+    "Trwa, dopóki go nie zatrzymasz, Thread się nie skończy albo Tervin się nie zamknie.",
+  "assistant.sheet.legend": "Wybierz działający Thread",
+  "assistant.sheet.empty": "Nie działa żaden Thread uruchomiony przez Tervina. Najpierw uruchom jeden.",
+  "assistant.sheet.cancel": "Anuluj",
+  "assistant.sheet.start": "Zrób asystentem",
+  "assistant.sheet.starting": "Uruchamianie…",
+  "assistant.unsent":
+    "W jego polu wiadomości był już szkic, więc Tervin nie wstawił tam pierwszego promptu asystenta.",
+  "palette.variables": "Nowy terminal z {name}",
+  "argument.choices": "Opcje dla {name}",
+  "argument.offer": "Wypisz opcje",
+  "argument.again": "Wypisz je ponownie",
+  "argument.folder": "Działa w",
+  "argument.allowed": "Tervin Rules zezwalają na to polecenie. Uruchamia się, gdy naciśniesz Uruchom.",
+  "argument.refused":
+    "Tervin Rules nie zezwalają tu na to polecenie, więc nie jest uruchamiane. {reason} Możesz wpisać wartość ręcznie.",
+  "argument.run": "Uruchom",
+  "argument.running": "Działa…",
+  "argument.cancel": "Anuluj",
+  "argument.listed":
+    "{n, plural, one {Wypisano # opcję.} few {Wypisano # opcje.} many {Wypisano # opcji.} other {Wypisano # opcji.}}",
+  "argument.leftOut":
+    "{n, plural, one {Pominięto jeszcze #: jest za długa albo ma znak, którego nie widać.} few {Pominięto jeszcze #: każda jest za długa albo ma znak, którego nie widać.} many {Pominięto jeszcze #: każda jest za długa albo ma znak, którego nie widać.} other {Pominięto jeszcze #: każda jest za długa albo ma znak, którego nie widać.}}",
+  "argument.truncated": "Było ich więcej. Wypisano tylko pierwsze.",
+  "argument.flag": "Ta wartość zaczyna się od -, więc polecenie może ją odczytać jako opcję.",
+  "argument.shell":
+    "Ta wartość ma spację lub znak, na który reaguje twój shell, i nie jest w cudzysłowie. Przeczytaj polecenie na następnym ekranie.",
+  "prompts.label": "Zapisane prompty",
+  "prompts.toFill": "do wypełnienia: {n}",
+  "prompts.note": "Prompt trafia do pola wiadomości w Agents. Nie jest wysyłany.",
+  "prompts.fill.note":
+    "Trafia do pola wiadomości po tym, co tam jest, i nie jest wysyłany. Część zostawiona pusta przyjmuje wartość domyślną albo zostaje tak, jak jest napisana.",
+  "prompts.compose": "Wstaw do pola wiadomości",
+  "prompts.edit": "Edytuj",
+  "prompts.edit.named": "Edytuj {name}",
+  "prompts.forget": "Zapomnij",
+  "prompts.forget.named": "Zapomnij {name}",
+  "prompts.back": "Wstecz",
+  "prompts.close": "Zamknij",
+  "prompts.name": "Nazwa",
+  "prompts.text": "Tekst. Część, która się zmienia, zapisuje się jako {{name}} albo {{name:default}}",
+  "prompts.description": "Opis",
+  "prompts.choices": "Opcje, po jednej w wierszu",
+  "prompts.command": "Albo polecenie, które je wypisuje. Uruchamia się tylko po naciśnięciu przez ciebie",
+  "prompts.save": "Zapisz",
+  "prompts.save.needs": "Prompt wymaga nazwy i tekstu.",
+  "palette.workflows": "Workflow: zacommitowane sekwencje poleceń",
+  "palette.notebooks": "Notebooki: zacommitowany tekst i polecenia",
+  "palette.pasteHistory": "Historia wklejania: skopiowane i wklejone w Tervinie",
+  "palette.broadcast.start": "Nadawaj wpisywane do paneli tej karty",
+  "palette.broadcast.stop": "Przestań nadawać",
+  "palette.threadInSplit": "Otwórz w podziale, {title}",
+  "palette.openInSplit": "Otwórz w podziale: {path}",
+  "palette.broadcast.add": "Dodaj ten panel do nadawania",
+  "palette.group.new": "Zgrupuj tę kartę…",
+  "palette.group.join": "Przenieś tę kartę do grupy: {group}",
+  "palette.group.leave": "Opuść grupę",
+  "palette.group.collapse": "Zwiń grupę: {group}",
+  "palette.group.expand": "Rozwiń grupę: {group}",
+  "palette.group.collapseOthers": "Zwiń pozostałe grupy",
+  "palette.tab.pin": "Przypnij tę kartę",
+  "palette.tab.unpin": "Odepnij tę kartę",
+  "palette.tab.mute": "Wycisz powiadomienia tej karty",
+  "palette.tab.unmute": "Wyłącz wyciszenie powiadomień tej karty",
+  "palette.notices.past": "Wcześniejsze powiadomienia, w Ustawieniach",
+  "palette.notices.mute": "Wycisz powiadomienia z {project}",
+  "palette.notices.unmute": "Wyłącz wyciszenie powiadomień z {project}",
+  "palette.tab.closePicked": "Zamknij zaznaczone karty: {n}",
+  "palette.tab.groupPicked": "Zgrupuj zaznaczone karty: {n}…",
+  "palette.tab.closeOthers": "Zamknij pozostałe karty",
+  "palette.tab.folderColour": "Pokoloruj folder {folder}: {colour}",
+  "palette.tab.folderNone": "Zdejmij kolor z folderu {folder}",
+  "palette.group.goto": "Przejdź do grupy: {group}",
+  "palette.group.prompt":
+    "Ta karta dołącza do grupy o tej nazwie albo ją zakłada. Return grupuje; Escape zamyka bez zmian.",
+  "palette.group.placeholder": "Nazwa grupy",
+  "palette.makeTask": "Zrób Taska z ostatniego Blocku tego panelu",
+  "maketask.notice": "Utwórz Taska",
+  "maketask.unfinished":
+    "Ten Block się nie skończył, więc nie ma jeszcze nic zapisanego, z czego zrobić Taska.",
+  "maketask.none": "W tym panelu nie ma zakończonego Blocku, z którego zrobić Taska.",
+  "maketask.unread": "Nie udało się odczytać Blocku, więc nie rozpoczęto Taska: {reason}",
+  "palette.fill.noPane": "Nie ma panelu z fokusem, w którym umieścić „{text}”.",
+  "palette.fill.noShell":
+    "Panel z fokusem nie ma shella, do którego to okno może dotrzeć, więc „{text}” nie wysłano.",
+  "search.label": "Szukaj wszędzie",
+  "search.placeholder": "Szukaj w terminalach, Blockach, promptach, plikach, ich tekście i commitach",
+  "search.kind.scrollback": "Scrollback",
+  "search.kind.scrollback.hint": "To, co otwarte panele trzymają teraz",
+  "search.kind.blocks": "Blocki",
+  "search.kind.blocks.hint": "Uruchomione polecenia z wyjściem i kodami wyjścia",
+  "search.kind.prompts": "Prompty",
+  "search.kind.prompts.hint": "O co proszono agentów i co odpowiedzieli",
+  "search.kind.files": "Pliki",
+  "search.kind.files.hint": "Ścieżki w indeksie otwartego projektu",
+  "search.kind.text": "Tekst w plikach",
+  "search.kind.text.hint": "Wiersze plików w otwartym projekcie, takie, jakie są teraz",
+  "search.kind.commits": "Commity",
+  "search.kind.commits.hint": "Niedawna historia tego repozytorium",
+  "search.filter.failed": "Nieudane",
+  "search.filter.failed.hint": "Tylko Blocki z kodem wyjścia różnym od zera",
+  "search.filter.errors": "Błędy",
+  "search.filter.errors.hint":
+    "Tylko Blocki, których wyjście zawierało co najmniej jeden błąd, także te z kodem wyjścia zero",
+  "search.filter.thisProject": "Ten projekt",
+  "search.filter.thisProject.hint": "Tylko wyniki zapisane w {project}, otwartym teraz projekcie",
+  "search.filter.branch": "Branch",
+  "search.filter.branch.all": "Dowolny branch",
+  "search.filter.branch.hint":
+    "Branch wyciągnięty w chwili uruchomienia polecenia. Branche pochodzą z zapisu, więc usunięty później nadal tu jest.",
+  "search.filter.agent": "Agent",
+  "search.filter.agent.all": "Dowolny agent",
+  "search.filter.agent.hint":
+    "Tylko to, co dały Thready jednego agenta. Polecenie wpisane w zwykłym panelu nie ma Threadu i go tu nie ma.",
+  "search.filter.host": "Host",
+  "search.filter.host.all": "Dowolny host",
+  "search.filter.host.hint":
+    "Tylko polecenia zapisane na jednej maszynie. Host Blocku to to, co ostatnio zgłosiło OSC 7 w jego panelu.",
+  "search.filter.tag": "Tag",
+  "search.filter.tag.all": "Dowolny tag",
+  "search.filter.tag.hint": "Tylko Blocki z jednym tagiem",
+  "search.filter.within": "W zakresie",
+  "search.filter.within.hint":
+    "Jak daleko wstecz szukać. Blocki i prompty filtruje się po czasie zapisu; commit po czasie utworzenia.",
+  "search.row.search": "Szukaj",
+  "search.row.narrow": "Zawęź",
+  "search.kind.suffix": "{hint}. Gdy nic nie wybrano, przeszukiwane są wszystkie typy.",
+  "search.mode.case": "Uwzględnij wielkość liter",
+  "search.mode.case.hint": "Uwzględnia wielkość liter w tekście plików i terminali",
+  "search.mode.regex": "Wyrażenie regularne",
+  "search.mode.regex.hint": "Przeszukuje tekst plików wyrażeniem regularnym",
+  "search.mode.stores":
+    "Blocków, promptów, nazw plików i commitów nie przeszukuje się, gdy włączone jest Uwzględnij wielkość liter lub Wyrażenie regularne.",
+  "search.stop": "Zatrzymaj",
+  "search.stop.hint": "Zakończ to wyszukiwanie i zachowaj to, co znalazło",
+  "search.stopped": "Wyszukiwanie zatrzymano, więc reszty nie odczytano.",
+  "search.text.heading": "Tekst w plikach",
+  "search.text.none": "Żaden wiersz odczytanych plików nie pasuje do „{query}”.",
+  "search.text.none.yet": "Na razie brak dopasowań.",
+  "search.text.reading":
+    "{n, plural, one {Odczytano dotąd # plik.} few {Odczytano dotąd # pliki.} many {Odczytano dotąd # plików.} other {Odczytano dotąd # pliku.}}",
+  "search.text.read":
+    "{n, plural, one {Odczytano # plik.} few {Odczytano # pliki.} many {Odczytano # plików.} other {Odczytano # pliku.}}",
+  "search.text.scope": "Plików ignorowanych przez git i ukrytych, takich jak .env, nie przeszukuje się.",
+  "search.text.matches":
+    "Zatrzymano na {n} dopasowaniach. Wybierz tylko Tekst w plikach, aby uzyskać do {most}.",
+  "search.text.matches.all": "Zatrzymano na {n} dopasowaniach, więc może być ich więcej.",
+  "search.text.time": "Po 20 sekundach skończył się czas, więc reszty nie odczytano.",
+  "search.text.cut":
+    "{n, plural, one {# plik ma} few {# pliki mają} many {# plików ma} other {# pliku ma}} więcej pasujących wierszy, niż pokazano.",
+  "search.text.left": "Pominięto: {left}.",
+  "search.text.left.large":
+    "{n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}} ponad 4 MB",
+  "search.text.left.binary":
+    "{n, plural, one {# plik niebędący tekstem} few {# pliki niebędące tekstem} many {# plików niebędących tekstem} other {# pliku niebędącego tekstem}} UTF-8",
+  "search.text.left.unreadable":
+    "{n, plural, one {# plik lub folder} few {# pliki lub foldery} many {# plików lub folderów} other {# pliku lub folderu}}, których nie udało się odczytać",
+  "search.text.left.deep":
+    "zawartość {n, plural, one {# folderu} few {# folderów} many {# folderów} other {# folderu}} na głębokości 24 poziomów",
+  "search.text.left.lines":
+    "{n, plural, one {# wiersz} few {# wiersze} many {# wierszy} other {# wiersza}} ponad 64 KB",
+  "search.text.filtered":
+    "Nie przeszukano: tekst pliku nic nie mówi o tym, kto go napisał, gdzie ani kiedy. {named} {n, plural, one {jest ustawiony} few {są ustawione} many {są ustawione} other {są ustawione}}. Wyczyść, aby znowu przeszukać pliki.",
+  "search.scrollback.bound":
+    "{panes, plural, one {Przeszukano # panel} few {Przeszukano # panele} many {Przeszukano # paneli} other {Przeszukano # panelu}}, od najnowszego wiersza, z co najwyżej {rows} pasującymi wierszami na panel. Karta, której nie otwarto, nie ma terminala do przeszukania. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# panel czyta dane, których nie pokazuje, na przykład hasło, i nie został przeszukany.} few {# panele czytają dane, których nie pokazują, na przykład hasło, i nie zostały przeszukane.} many {# paneli czyta dane, których nie pokazuje, na przykład hasło, i nie zostało przeszukanych.} other {# panelu czyta dane, których nie pokazuje, na przykład hasło, i nie zostało przeszukane.}}",
+  "search.scrollback.inPart":
+    "{n, plural, one {# długie polecenie przeszukano częściowo.} few {# długie polecenia przeszukano częściowo.} many {# długich poleceń przeszukano częściowo.} other {# długiego polecenia przeszukano częściowo.}} Blocki przeszukują to, co wypisały.",
+  "search.scrollback.regex":
+    "Nie przeszukano: otwarte terminale przeszukuje się tylko zwykłym tekstem, bo wyrażenie regularne mogłoby zawiesić okno. {find}",
+  "search.scrollback.filtered":
+    "Nie przeszukano: panel trzyma tekst i nic o tym, skąd pochodzi (brancha, maszyny, kodu wyjścia, agenta). {named} {n, plural, one {jest ustawiony} few {są ustawione} many {są ustawione} other {są ustawione}}. Wyczyść, aby znowu przeszukać otwarte panele.",
+  "search.scrollback.heading": "Scrollback ze wszystkich paneli",
+  "search.scrollback.none":
+    "Żaden panel nie ma jeszcze terminala, więc nie ma scrollbacku do przeszukania. Karta, która nigdy nie była na ekranie, nie uruchomiła shella.",
+  "search.scrollback.empty":
+    "Żaden odczytany wiersz w otwartych terminalach nie pasuje do „{query}”. To, co polecenie wypisało w zamkniętym panelu, jest w Blockach.",
+  "search.scrollback.covered":
+    "Ten wiersz jest w karcie zakończonego polecenia, niewidocznej, gdy to, co działa, zajmuje cały panel.",
+  "search.scrollback.closed": "Ten panel zamknięto, więc jego scrollbacku już nie ma.",
+  "search.scrollback.gone":
+    "Tego wiersza nie ma już w panelu: wyczyszczono go albo wypadł z tego, co panel przechowuje.",
+  "search.scrollback.find": "{chord} przeszukuje panel przed tobą i cały jego zapis.",
+  "search.scrollback.findUnbound": "Znajdź w terminalu przeszukuje panel przed tobą i cały jego zapis.",
+  "search.prompt.noThread": "To zapisano bez Threadu, więc nie ma czego otworzyć.",
+  "keys.label": "Lista klawiatury",
+  "keys.title": "Klawisze",
+  "keys.filter": "Filtruj po działaniu lub klawiszach",
+  "keys.filter.label": "Filtruj skróty klawiszowe",
+  "keys.line": "Gdy nic nie odpowiada na naciśnięcie klawisza, wiersz mówi dlaczego.",
+  "keys.notBound": "Nieprzypisane",
+  "keys.unbound":
+    "Odpięte w Ustawieniach, w sekcji Klawiatura. Zresetuj tam wiersz, aby wrócić do domyślnego.",
+  "keys.unreadable":
+    "Zapisane z klawiszami, których ta kompilacja nie potrafi odczytać. Wymienia je Ustawienia, Klawiatura.",
+  "keys.footer":
+    "Skróty, które u ciebie obowiązują, z domyślnymi. Skrót, na który Tervin nie odpowiada, dociera do programu w panelu bez zmian.",
+  "keys.settings": "Otwórz Ustawienia",
+  "keys.close": "Zamknij",
+  "explorer.label": "Pliki",
+  "explorer.root.none": "Brak katalogu",
+  "explorer.dotfiles.show": "Pliki z kropką",
+  "explorer.dotfiles.hide": "Ukryj pliki z kropką",
+  "explorer.dotfiles.show.why": "Pokaż pliki z kropką",
+  "explorer.dotfiles.hide.why": "Ukryj pliki z kropką",
+  "explorer.ignored.show": "Ignorowane",
+  "explorer.ignored.hide": "Ukryj ignorowane",
+  "explorer.ignored.show.why": "Pokaż wpisy ignorowane przez git",
+  "explorer.ignored.hide.why": "Ukryj wpisy ignorowane przez git",
+  "explorer.ignored.mark": "ignorowany",
+  "explorer.reveal": "Pokaż w Finderze",
+  "explorer.reveal.why": "Pokaż {name} w Finderze",
+  "explorer.reveal.outside": "{reason} Naciśnij ponownie, aby mimo to pokazać.",
+  "explorer.refresh": "Odśwież",
+  "explorer.refresh.why": "Odczytaj ponownie każdy otwarty katalog",
+  "explorer.refresh.notice":
+    "Odczytuje ponownie każdy otwarty katalog. Bez obserwatora, więc odczytuje też przy powrocie fokusu.",
+  "explorer.reading": "Odczytywanie…",
+  "explorer.symlink": "{path} (dowiązanie)",
+  "explorer.search.placeholder": "Szukaj plików",
+  "explorer.search.label": "Szukaj plików po nazwie, a otwartych plików po treści",
+  "explorer.search.clear": "Wyczyść",
+  "explorer.search.clear.why": "Wyczyść wyszukiwanie i znowu pokaż drzewo",
+  "explorer.search.searching": "Szukanie…",
+  "explorer.search.paths": "Ścieżki",
+  "explorer.search.content": "W otwartych plikach",
+  "explorer.search.paths.none":
+    "Żadna ścieżka nie pasuje; w indeksie {count} {n, plural, one {plik} few {pliki} many {plików} other {pliku}}.",
+  "explorer.search.paths.unindexed":
+    "Żadna ścieżka nie pasuje. Nie zbudowano indeksu plików dla tego katalogu.",
+  "explorer.search.truncated":
+    "Indeks ograniczono do {count} wpisów i nie objął każdego pliku. Przebuduj go z Tasków.",
+  "explorer.search.content.none":
+    "Żaden tekst nie pasuje w {n, plural, one {# otwartym pliku} few {# otwartych plikach} many {# otwartych plikach} other {# otwartego pliku}}.",
+  "explorer.search.content.empty":
+    "Nie są otwarte żadne pliki, więc nie ma tekstu do przeszukania. Otwarcie pliku dodaje go tutaj.",
+  "explorer.search.content.refused": "{name} nie przeszukano. {reason}",
+  "explorer.search.content.line": "wiersz {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {jeszcze # dopasowanie w tym pliku} few {jeszcze # dopasowania w tym pliku} many {jeszcze # dopasowań w tym pliku} other {jeszcze # dopasowania w tym pliku}}",
+  "pane.copy.refused":
+    "Schowek odrzucił zapis, więc niczego nie skopiowano. Zaznaczenie nadal jest, a Command-C je kopiuje.",
+  "pane.paste.refused": "Nie udało się odczytać schowka, więc niczego nie wklejono. Command-V to wkleja.",
+  "pane.copy.joined": "Kopiuj ze złączonymi wierszami",
+  "pane.copy.joined.done":
+    "{n, plural, one {Skopiowano, usuwając # złamanie wiersza.} few {Skopiowano, usuwając # złamania wierszy.} many {Skopiowano, usuwając # złamań wierszy.} other {Skopiowano, usuwając # złamania wiersza.}}",
+  "pane.copy.joined.none":
+    "Niczego nie skopiowano: żaden zaznaczony wiersz nie był złamany na krawędzi panelu. Command-C kopiuje zaznaczenie tak, jak jest.",
+  "cover.word": "[zakryte]",
+  "cover.spoken": "zakryte",
+  "cover.press": "Zakryta wartość. Naciśnij, aby pokazać ją na 10 sekund.",
+  "cover.none": "Na ekranie tego panelu nie ma zakrytej wartości.",
+  "cover.copy.title": "Skopiować zakrytą wartość?",
+  "cover.copy.body":
+    "To, co kopiujesz lub zapisujesz, zawiera wartość zakrytą na ekranie albo wiersz, którego twoje wzorce nie przeczytały. Jest zapisywane tak, jak wypisał je program, gdzie mogą je przeczytać inne programy.",
+  "cover.copy.yes": "Kopiuj",
+  "cover.copy.no": "Nie kopiuj",
+  "cover.pattern.invalid":
+    "Wzorzec {pattern} nie jest wyrażeniem regularnym, które Tervin potrafi odczytać, więc nic nim nie jest zakrywane.",
 };
 
 export const READ: LanguageFile["READ"] = {};
