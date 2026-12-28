@@ -106,7 +106,7 @@ describe("the quick terminal's window", () => {
     );
     await mountQuick();
     fontSize = 16;
-    emit(api.SETTING_CHANGED_EVENT, "appearance");
+    emit(api.SETTING_CHANGED_EVENT, { key: "appearance", emptiesPasteHistory: false });
     await settle(() => useWorkspace.getState().appearance.fontSize === 16);
     expect(useWorkspace.getState().appearance.fontSize).toBe(16);
     fontSize = 18;

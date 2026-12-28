@@ -1039,8 +1039,8 @@ export default function App() {
           void store().loadAppearance({ records: p.recorder === api.windowLabel() });
       }),
       // Another window changed a setting (#1022). One it keeps to itself is not read again here.
-      api.on<string>(api.SETTING_CHANGED_EVENT, (key) => {
-        void rereadSetting(key);
+      api.on<api.SettingChanged>(api.SETTING_CHANGED_EVENT, ({ key, emptiesPasteHistory }) => {
+        void rereadSetting(key, emptiesPasteHistory);
         rereadSettingsSets(key);
       }),
       // Spec 015: a Slack post the person switched on, and what came of it.

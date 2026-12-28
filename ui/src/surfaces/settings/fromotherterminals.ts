@@ -21,7 +21,7 @@ import {
 import { keymapInForce, overlap } from "../../lib/ghostty";
 import { canPutBack } from "../../lib/settingssets";
 import { APPEARANCE_NAMES, inOnePress } from "../../lib/settingshistory";
-import { DEFAULT_APPEARANCE, useWorkspace, type Appearance } from "../../lib/store";
+import { CUSTOM_THEMES_KEY, DEFAULT_APPEARANCE, rereadSetting, useWorkspace, type Appearance } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { relativeLuminance } from "../../design/contrast";
 import { themeIdFromName } from "../../design/theme-file";
@@ -329,6 +329,8 @@ export async function takeOffers(ticked: Offer[]): Promise<string> {
     return refused ? null : palette.id;
   };
 
+  // So that a palette another window saved a moment ago keeps its name.
+  if (takes.some((take) => "palette" in take && take.palette)) await rereadSetting(CUSTOM_THEMES_KEY);
   const look: Partial<Appearance> = {};
   const keys: BindingOverrides = {};
   const chords: BindingOverrides = {};

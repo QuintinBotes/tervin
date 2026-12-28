@@ -12,12 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { QUICK_DEFAULT, QuickTerminalLook } from "./quickterminal";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 let row: string | null;
 
 beforeEach(() => {
   row = null;
   vi.spyOn(api, "settingsGet").mockImplementation(async () => row);
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     expect(key).toBe("quickTerminal");
     row = value;
@@ -49,7 +51,7 @@ describe("the quick terminal's window in Settings", () => {
     const view = await mount();
     fireEvent.click(view.getByText("Left"));
     await act(async () => {});
-    expect(JSON.parse(row!)).toEqual({ ...QUICK_DEFAULT, edge: "left" });
+    expect(JSON.parse(row!)).toEqual({ edge: "left" });
     expect(view.container.textContent).toContain("40% of the screen's width");
 
     // `settings.toml` was saved while Settings stood open.

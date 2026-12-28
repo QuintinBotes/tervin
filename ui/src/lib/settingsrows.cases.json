@@ -23,6 +23,12 @@
     "after": { "theme": "light", "readouts": { "cost": true, "load": true } }
   },
   {
+    "says": "a default is taken out only where nobody has set the field since",
+    "row": "{\"fontSize\":17,\"lineHeight\":1.4,\"scrollback\":10000.0}",
+    "change": { "fields": { "drop_if": { "fontSize": 13, "lineHeight": 1.4, "scrollback": 10000, "gone": 1 } } },
+    "after": { "fontSize": 17 }
+  },
+  {
     "says": "a list of values replaces the one before it",
     "row": "{\"hideSecretPatterns\":[\"a\",\"b\"]}",
     "change": { "fields": { "set": { "hideSecretPatterns": ["c"] } } },

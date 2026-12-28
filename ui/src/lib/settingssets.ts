@@ -22,7 +22,7 @@ import { describeError, useWorkspace, type Appearance } from "./store";
 import { t } from "./strings";
 
 const SETTINGS_SETS_KEY = "settingsSets";
-/** Each is about 3 KB in one row that is written whole, and a row in the palette. */
+/** Each is about 3 KB in one row that is stored again on a change, and a row in the palette. */
 export const MAX_SETS = 32;
 /** A palette row holds about this much. */
 const MAX_NAME = 60;
@@ -157,6 +157,9 @@ async function read(): Promise<SettingsSet[]> {
 /**
  * One read or write at a time, each over the row as it stands, so an old read never lands on a
  * newer write.
+ *
+ * shortcut: two windows saving a set of the same name within the same few milliseconds keep the
+ * later one; a refusal by the host itself is the answer if that is ever seen.
  */
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -167,7 +170,7 @@ export function loadSettingsSets(): void {
 
 /** Another window changed the row, or another one, which this list does not follow. */
 export function rereadSettingsSets(key: string): void {
-  if (key === SETTINGS_SETS_KEY && sets !== null) loadSettingsSets();
+  if (key === SETTINGS_SETS_KEY) loadSettingsSets();
 }
 
 export function useSettingsSets(): SettingsSet[] | null {

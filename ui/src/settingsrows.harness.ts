@@ -5,6 +5,7 @@
  * `settingsSet` with. `settingsrows.cases.json` is read by a test on each side, so the two agree.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import { vi } from "vitest";
 import * as api from "./lib/api";
 
@@ -28,14 +29,15 @@ export function changed(raw: string | null, change: api.RowChange): string {
   // Over IPC an undefined field is no field.
   const sent = JSON.parse(JSON.stringify(change)) as api.RowChange;
   if ("fields" in sent) {
-    const { set = {}, drop = [], absent = {} } = sent.fields;
+    const { set = {}, drop = [], drop_if = {}, absent = {} } = sent.fields;
     const row = { ...absent, ...(isFields(stored) ? stored : {}) };
     for (const field of drop) delete row[field];
+    for (const field in drop_if) if (isDeepStrictEqual(row[field], drop_if[field])) delete row[field];
     return JSON.stringify(merge(row, set));
   }
   const { by, put = [], drop = [], front = false } = sent.list;
   const same = (a: unknown, b: unknown) =>
-    JSON.stringify(by === null ? a : (a as Fields)[by]) === JSON.stringify(by === null ? b : (b as Fields)[by]);
+    by === null ? isDeepStrictEqual(a, b) : isDeepStrictEqual((a as Fields)[by], (b as Fields)[by]);
   const rows: unknown[] = Array.isArray(stored) ? [...stored] : [];
   const fresh: unknown[] = [];
   for (const entry of put) {

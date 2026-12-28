@@ -24,11 +24,11 @@ async function openWindow(label: string) {
   const sets = await import("./settingssets");
   const pasteboard = await import("./pasteboard");
 
-  const tell = async (key: string) => {
+  const tell = async (key: string, empties = false) => {
     for (const other of open.filter((w) => w.label !== label)) {
       const hears = async () => {
         other.sets.rereadSettingsSets(key);
-        await other.rereadSetting(key);
+        await other.rereadSetting(key, empties);
       };
       if (untold) untold.push(hears);
       else await hears();
@@ -43,14 +43,14 @@ async function openWindow(label: string) {
     const after = changed(rows[key] ?? null, change);
     if (after === rows[key]) return;
     rows[key] = after;
-    void tell(key);
+    void tell(key, "fields" in change && change.fields.set?.pasteHistory === false);
   });
   vi.spyOn(api, "extensionList").mockResolvedValue([]);
   vi.spyOn(api, "systemAppearance").mockResolvedValue("dark");
   vi.spyOn(api, "colorSchemeSet").mockResolvedValue(0);
   vi.spyOn(api, "ghosttyConfig").mockResolvedValue({ files: [], lines: [], themes: [] } as never);
   await useWorkspace.getState().loadAppearance();
-  return { label, api, s: useWorkspace.getState, rereadSetting, sets, pasteboard };
+  return { label, api, useWorkspace, s: useWorkspace.getState, rereadSetting, sets, pasteboard };
 }
 
 const stored = (key = "appearance") => JSON.parse(rows[key] ?? "null");
@@ -106,6 +106,59 @@ it("a_change_in_one_window_is_in_force_in_the_other_and_paste_history_going_off_
   expect(b!.s().appearance).toMatchObject({ pasteHistory: false, fontSize: 18 });
   expect(b!.s().disclosure).toBe("expert");
   expect(open.map((w) => w.pasteboard.entries())).toEqual([[], []]);
+});
+
+it("paste_history_off_and_straight_on_again_still_empties_the_other_window", async () => {
+  const [a, b] = open;
+  b!.pasteboard.record("hunter2");
+  untold = [];
+  a!.s().setAppearance({ pasteHistory: false });
+  a!.s().setAppearance({ pasteHistory: true });
+  await settle();
+  for (const hears of untold) await hears();
+  expect(b!.s().appearance.pasteHistory).toBe(true);
+  expect(b!.pasteboard.entries()).toEqual([]);
+});
+
+it("ghostty_switched_on_for_the_first_time_keeps_a_size_another_window_has_just_set", async () => {
+  const { scrollback } = (await import("./store")).DEFAULT_APPEARANCE;
+  delete rows.ghosttyUsed;
+  rows.appearance = JSON.stringify({ theme: "dark", fontSize: 13, scrollback, readouts: {} });
+  open = [];
+  open.push(await openWindow("main"));
+  open.push(await openWindow("main-2"));
+  untold = [];
+  open[0]!.s().setAppearance({ fontSize: 17 });
+  await settle();
+  open[1]!.s().setAppearance({ ghosttyConfig: true });
+  await settle();
+  expect(stored()).toMatchObject({ ghosttyConfig: true, fontSize: 17 });
+  expect(stored()).not.toHaveProperty("scrollback");
+});
+
+it("ghostty_switched_off_while_the_record_is_read_stays_off_on_screen", async () => {
+  delete rows.ghosttyUsed;
+  rows.appearance = JSON.stringify({ theme: "dark", ghosttyConfig: true });
+  const w = open[0]!;
+  const get = vi.mocked(w.api.settingsGet).getMockImplementation()!;
+  let arrive = () => {};
+  vi.mocked(w.api.settingsGet).mockImplementation(async (key) => {
+    const raw = await get(key);
+    // The second read of the record is the one the switch is answered with.
+    if (key === "appearance" && ++reads === 2) await new Promise<void>((go) => (arrive = go));
+    return raw;
+  });
+  let reads = 0;
+  w.useWorkspace.setState({ ghostty: { ...w.s().ghostty, kept: null } });
+  const loaded = w.s().loadAppearance();
+  await settle();
+  w.s().setAppearance({ ghosttyConfig: false });
+  await settle();
+  arrive();
+  await loaded;
+  expect(reads).toBe(2);
+  expect(stored().ghosttyConfig).toBe(false);
+  expect(w.s().appearance.ghosttyConfig).toBe(false);
 });
 
 it("the_ghostty_switch_going_on_in_one_window_reads_the_config_in_the_other", async () => {

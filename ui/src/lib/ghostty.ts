@@ -869,9 +869,12 @@ export interface GhosttyHost {
   defaults: Appearance;
   /** The appearance record as it is stored now, or an empty one. */
   stored: () => Promise<Record<string, unknown>>;
-  /** Change these fields of it, and take those out. */
-  change: (set: Record<string, unknown>, drop: string[]) => Promise<unknown>;
+  /** Change these fields of it, and take those out that still hold the value given. */
+  change: (set: Record<string, unknown>, dropIf: Record<string, unknown>) => Promise<unknown>;
 }
+
+export const pick = (from: object, fields: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(from).filter(([field]) => fields.includes(field)));
 
 const messageOf = (e: unknown) =>
   typeof e === "object" && e !== null && "message" in e ? String(e.message) : String(e);
@@ -907,6 +910,8 @@ export async function loadGhostty(host: GhosttyHost): Promise<void> {
   const answer = async (on: boolean) => {
     const record = await stored();
     const own = ownAppearance(get());
+    // Answered the other way while the record was being read.
+    if (get().ghostty.decided && own.ghosttyConfig !== on) return;
     // Only where nobody has, so an answer another window has given since is not undone.
     const answered = get().ghostty.decided ? {} : { ghosttyConfig: on };
     const present = GHOSTTY_FIELDS.filter((field) => field in record);
@@ -917,7 +922,7 @@ export async function loadGhostty(host: GhosttyHost): Promise<void> {
         ? present
         : present.filter((field) => own[field] !== defaults[field]);
     set({ ...own, ghosttyConfig: on }, { ...get().ghostty, decided: true, kept });
-    await change(answered, kept ? present.filter((field) => !kept.includes(field)) : []);
+    await change(answered, kept ? pick(record, present.filter((field) => !kept.includes(field))) : {});
     if (on) await storeUsed();
   };
   try {
@@ -925,8 +930,8 @@ export async function loadGhostty(host: GhosttyHost): Promise<void> {
     if (used) {
       const record = await stored();
       const older = used !== USED;
-      const unset = older ? LATER_FIELDS.filter((field) => field in record && record[field] === defaults[field]) : [];
-      for (const field of unset) delete record[field];
+      const unset = pick(record, older ? LATER_FIELDS.filter((field) => record[field] === defaults[field]) : []);
+      for (const field in unset) delete record[field];
       set(ownAppearance(get()), ghosttyFromStored({ ...get().ghostty, kept: [] }, record));
       if (older) {
         await change({}, unset);

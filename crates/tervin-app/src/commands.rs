@@ -14545,7 +14545,7 @@ pub async fn settings_set(
     blocking(move || {
         if !crate::settings_file::mirrors(&key) {
             write_setting(&store, &key, &value)?;
-            setting_changed(&window, &key);
+            setting_changed(&window, &key, false);
             return Ok(());
         }
         // Into `settings.toml` as well (#333), under the lock its reload takes, so the row
@@ -14556,7 +14556,7 @@ pub async fn settings_set(
         write_setting(&store, &key, &value)?;
         let path = crate::settings_file::path();
         crate::settings_file::write_back(&store, &path, &key, before.as_deref(), &value);
-        setting_changed(&window, &key);
+        setting_changed(&window, &key, false);
         Ok(())
     })
     .await
@@ -14572,8 +14572,9 @@ pub async fn settings_merge(
 ) -> Result<()> {
     let store = state.store.clone();
     blocking(move || {
+        let empties = change.empties_paste_history(&key);
         if merge_setting(&store, &crate::settings_file::path(), &key, change)? {
-            setting_changed(&window, &key);
+            setting_changed(&window, &key, empties);
         }
         Ok(())
     })
@@ -14602,10 +14603,14 @@ pub fn merge_setting(
 }
 
 /// Every window but the one that did it, which knows, reads the row again.
-fn setting_changed(window: &tauri::WebviewWindow, key: &str) {
+fn setting_changed(window: &tauri::WebviewWindow, key: &str, empties_paste_history: bool) {
+    let changed = crate::settings_file::Changed {
+        key: key.to_string(),
+        empties_paste_history,
+    };
     for (label, other) in window.app_handle().webview_windows() {
         if label != window.label() {
-            let _ = other.emit_to(&label, crate::settings_file::CHANGED_EVENT, key);
+            let _ = other.emit_to(&label, crate::settings_file::CHANGED_EVENT, &changed);
         }
     }
 }

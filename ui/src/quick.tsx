@@ -56,7 +56,7 @@ export function QuickTerminal() {
   // What Settings, in another window, or a saved `settings.toml` changed.
   useEffect(() => {
     const heard = [
-      api.on<string>(api.SETTING_CHANGED_EVENT, (key) => void rereadSetting(key)),
+      api.on<api.SettingChanged>(api.SETTING_CHANGED_EVENT, (p) => void rereadSetting(p.key, p.emptiesPasteHistory)),
       api.on<api.ConfigReloaded>("config://reloaded", (p) => {
         if (p.file !== "settings" || !p.applied) return;
         void useWorkspace.getState().loadAppearance({ records: p.recorder === api.windowLabel() });

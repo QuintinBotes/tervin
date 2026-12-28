@@ -61,6 +61,7 @@ import {
   keymapInForce,
   loadGhostty,
   ownAppearance,
+  pick,
   refreshGhostty,
   storeUsed,
   type GhosttyField,
@@ -4209,13 +4210,8 @@ interface WorkspaceActions {
    * Apply several binding changes as one.
    *
    * Resolving a conflict is two changes that are one decision — the chord moves to the
-   * action that just took it, and the action that had it is unbound — and issuing them
-   * as two `setKeybinding` calls stored them as a race. Each call serialises the whole
-   * map and hands it to `settings_set`, which runs its body on a blocking task; two
-   * tasks submitted in the same tick reach `kv_set`'s mutex in whichever order the pool
-   * gives them. The first-issued map still has the loser bound, so landing last stores
-   * both actions on one chord — the state the dialog says is not stored until you
-   * answer, restored by the write that was meant to prevent it.
+   * action that just took it, and the action that had it is unbound — so they are one
+   * write, and one row with both actions on one chord is never stored between the two.
    *
    * A patch rather than a whole map, so a caller cannot silently drop a row it did not
    * know about. `null` unbinds, exactly as in `setKeybinding`, and `undefined` drops the
@@ -7934,18 +7930,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // wrong one at the next launch (#437). And only what was asked for, because this record can
     // be older than one another window has changed (#1022).
     const { kept } = get().ghostty;
-    const fields = (Object.keys(patch) as (keyof Appearance)[]).filter((field) => patch[field] !== undefined);
-    const moved: Record<string, unknown> = Object.fromEntries(fields.map((field) => [field, appearance[field]]));
+    const moved = pick(appearance, Object.keys(patch).filter((field) => patch[field as keyof Appearance] !== undefined));
     if (patch.readouts) {
       const was: Record<string, boolean> = { ...before.readouts };
       moved.readouts = Object.fromEntries(Object.entries(appearance.readouts).filter(([key, on]) => was[key] !== on));
     }
-    const drop = GHOSTTY_FIELDS.filter(
-      (field) => (field in patch && patch[field] === undefined) || (unused && kept && !kept.includes(field)),
-    );
+    const drop = GHOSTTY_FIELDS.filter((field) => field in patch && patch[field] === undefined);
+    // The switch going on for the first time: a default nobody chose makes room for Ghostty's.
+    const drop_if = unused && kept ? pick(before, GHOSTTY_FIELDS.filter((field) => !kept.includes(field))) : {};
     // Without these two a record is read as an old build's, which had the theme in its palette.
     const absent = { theme: before.theme, readouts: before.readouts };
-    void changeRow(APPEARANCE_KEY, { fields: { set: moved, drop, absent } })
+    void changeRow(APPEARANCE_KEY, { fields: { set: moved, drop, drop_if, absent } })
       .catch((e) => {
         if (appearance.restoreSession === before.restoreSession) return;
         get().pushNotice(t("settings.notice.reopenNotStored", { reason: describeError(e) }));
@@ -8185,7 +8180,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               // Best-effort and unawaited, as everywhere else this list is written: the
               // registry is already correct in memory, and a slow settings write must
               // not hold up the first paint.
-              void changeRow(CUSTOM_THEMES_KEY, { list: { by: "id", put: registered } }).catch(() => {});
+              // Only those brought forward: another window may have changed one of the others.
+              void changeRow(CUSTOM_THEMES_KEY, listChange("id", parsedThemes, registered)).catch(() => {});
             }
           }
         }
@@ -10317,7 +10313,7 @@ const ghosttyHost: GhosttyHost = {
   set: (own, ghostty) => useWorkspace.setState(withGhostty(own, ghostty)),
   defaults: DEFAULT_APPEARANCE,
   stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,
-  change: (set, drop) => changeRow(APPEARANCE_KEY, { fields: { set, drop } }),
+  change: (set, drop_if) => changeRow(APPEARANCE_KEY, { fields: { set, drop_if } }),
 };
 
 /** The rows a window reads again after another one changed them. What is open or how wide is its own. */
@@ -10332,7 +10328,8 @@ const FOLLOWED = [
 ];
 
 /** Another window changed this row, and recorded that it did (#1022). */
-export async function rereadSetting(key: string): Promise<void> {
+export async function rereadSetting(key: string, emptiesPasteHistory = false): Promise<void> {
+  if (emptiesPasteHistory) clearPasteHistory();
   if (!FOLLOWED.includes(key)) return;
   rowMoved(key);
   await useWorkspace.getState().loadAppearance({ only: key, records: false });

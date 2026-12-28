@@ -2786,9 +2786,10 @@ file does not reset its setting; the row keeps what it last held.
 the appearance record, the keys, the palettes, the settings history and the hosts a clipboard write is allowed
 from, and a copy can be old. So `settings_merge` takes a `settings_file::RowChange`, fields to set and drop or
 list entries to put and drop, and changes the stored row under the lock above; nothing sends one of these rows
-whole. The host then says the row's key to every other window on `settings://changed`, and
+whole. A named set, and where the quick terminal opens, go the same way. The host then says the row's key to every other window on `settings://changed`, and
 `ui/src/lib/settingsrows.ts` reads it again once no write of its own is under way. That reread does what the
-control does beside the setting: paste history that went off empties that window's list too.
+control does beside the setting. That paste history went off is said in the event itself, because a reread
+after it went on again would not empty that window's list.
 
 **The app around the terminal** (#985) is five modules, each holding one decision and its commands.
 

@@ -5249,17 +5249,24 @@ export const settingsGet = (key: string) =>
 export const settingsSet = (key: string, value: string) =>
   invoke<void>("settings_set", { key, value });
 
+type Fields = Record<string, unknown>;
+
 /** `settings_file::RowChange`: what one window changed of a row that every window has a copy of. */
 export type RowChange =
-  | { fields: { set?: Record<string, unknown>; drop?: string[]; absent?: Record<string, unknown> } }
+  | { fields: { set?: Fields; drop?: string[]; drop_if?: Fields; absent?: Fields } }
   | { list: { by: string | null; put?: unknown[]; drop?: unknown[]; front?: boolean } };
 
 /** Change part of a row; the host merges it into what is stored. See `settingsrows.ts`. */
 export const settingsMerge = (key: string, change: RowChange) =>
   invoke<void>("settings_merge", { key, change });
 
-/** Said with the row's key to every window but the one that wrote it. */
+/** Said to every window but the one that wrote the row. */
 export const SETTING_CHANGED_EVENT = "settings://changed";
+/** `settings_file::Changed`. */
+export interface SettingChanged {
+  key: string;
+  emptiesPasteHistory: boolean;
+}
 
 /** One hole in a saved command. */
 export interface SavedParameter {

@@ -536,6 +536,10 @@ pub enum RowChange {
         set: Map<String, Json>,
         #[serde(default)]
         drop: Vec<String>,
+        /// Taken out only while the row still holds this value, so that what a window took for a
+        /// default is kept when another one has set it since.
+        #[serde(default)]
+        drop_if: Map<String, Json>,
         /// Written only where the row has no such field.
         #[serde(default)]
         absent: Map<String, Json>,
@@ -555,12 +559,24 @@ pub enum RowChange {
 }
 
 impl RowChange {
+    /// Whether this switches paste history off, which empties every window's list. Said as an act
+    /// of its own: a window that only read the row again would miss one that was undone at once.
+    pub fn empties_paste_history(&self, key: &str) -> bool {
+        matches!(self, Self::Fields { set, .. }
+            if key == "appearance" && set.get("pasteHistory") == Some(&Json::Bool(false)))
+    }
+
     /// The row with the change in it. One that is not what the change is for holds nothing to
     /// keep, as every reader has it.
     pub fn onto(self, stored: Option<&str>) -> String {
         let stored: Option<Json> = stored.and_then(|s| serde_json::from_str(s).ok());
         match self {
-            Self::Fields { set, drop, absent } => {
+            Self::Fields {
+                set,
+                drop,
+                drop_if,
+                absent,
+            } => {
                 let mut row = stored
                     .filter(Json::is_object)
                     .unwrap_or_else(|| Json::Object(Map::new()));
@@ -571,6 +587,12 @@ impl RowChange {
                     for field in &drop {
                         fields.remove(field);
                     }
+                    fields.retain(|field, value| {
+                        // A number read from `settings.toml` is 13.0 where a window says 13.
+                        !drop_if.get(field).is_some_and(|was| {
+                            was == value || (was.is_number() && was.as_f64() == value.as_f64())
+                        })
+                    });
                 }
                 merge(&mut row, Json::Object(set));
                 row.to_string()
@@ -610,8 +632,16 @@ impl RowChange {
     }
 }
 
-/// Said to every window but the one that changed a row, with the row's key.
+/// Said to every window but the one that changed a row.
 pub const CHANGED_EVENT: &str = "settings://changed";
+
+/// What [`CHANGED_EVENT`] carries: the row to read again, and never its value.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Changed {
+    pub key: String,
+    pub empties_paste_history: bool,
+}
 
 /// Serialises every read-modify-write of the rows this file mirrors and of the file itself.
 static WRITING: Mutex<()> = Mutex::new(());
@@ -896,6 +926,16 @@ mod tests {
             serde_json::json!({"fontSize":16,"clipboardWrites":"deny"})
         );
         assert_eq!(apply(&store, "[appearance]\nfontSize = 16\n"), Ok(false));
+    }
+
+    #[test]
+    fn only_switching_paste_history_off_empties_the_lists() {
+        let change = |json| serde_json::from_value::<RowChange>(json).unwrap();
+        let off = change(serde_json::json!({"fields": {"set": {"pasteHistory": false}}}));
+        assert!(off.empties_paste_history("appearance"));
+        assert!(!off.empties_paste_history("keybindings"));
+        let on = change(serde_json::json!({"fields": {"set": {"pasteHistory": true}}}));
+        assert!(!on.empties_paste_history("appearance"));
     }
 
     #[test]

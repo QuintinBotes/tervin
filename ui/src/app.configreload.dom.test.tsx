@@ -240,8 +240,8 @@ describe("a config file reloaded under the running workspace", () => {
     const { listColumnWidth } = useWorkspace.getState();
 
     stored = { appearance: JSON.stringify({ theme: "dark", hideSecrets: true }), listColumnWidth: "500" };
-    await emit(api.SETTING_CHANGED_EVENT, "listColumnWidth");
-    await emit(api.SETTING_CHANGED_EVENT, "appearance");
+    await emit(api.SETTING_CHANGED_EVENT, { key: "listColumnWidth", emptiesPasteHistory: false });
+    await emit(api.SETTING_CHANGED_EVENT, { key: "appearance", emptiesPasteHistory: false });
     await settle();
     expect(useWorkspace.getState().appearance.hideSecrets).toBe(true);
     expect(useWorkspace.getState().listColumnWidth).toBe(listColumnWidth);

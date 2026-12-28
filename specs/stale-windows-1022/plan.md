@@ -9,7 +9,8 @@ heard of a change in another one wrote the old value back.
 One new command, `settings_merge(key, change)`. A `change` is one of two shapes:
 
 - `fields`: `set` is merged into the stored object, inner objects too; `drop` names fields to take
-  out; `absent` is written only where the row has no such field.
+  out; `drop_if` takes one out only while it holds the value given; `absent` is written only where the
+  row has no such field.
 - `list`: `put` and `drop` are entries, told apart by the field named in `by` (or by the whole
   entry without one). An entry that is there is replaced in its place. A new one goes to the
   end, to the front, or to the place of the first one dropped.
@@ -33,8 +34,9 @@ After the store, the host sends `settings://changed` with the row's key to every
 
 - It waits for its own writes of that row first, and reads again if one began meanwhile. So it never
   replaces a newer value on its own screen, and needs no second copy of the merge.
-- What a control does beside the setting, the reread does: paste history off empties the list,
-  and the Ghostty switch reads or lets go of the config. Covering secrets already follows the store,
+- What a control does beside the setting, the other window does too. That paste history went off is in the
+  event itself, so the list is emptied also when it went on again at once. The Ghostty switch reads or
+  lets go of the config. Covering secrets already follows the store,
   and terminals kept running, pausing agents and the saved session are read from the row by the host.
 - The quick terminal listens too, and now also to a saved `settings.toml`.
 
