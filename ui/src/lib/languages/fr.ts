@@ -6820,6 +6820,231 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.colour": "Couleur : {c}",
   "tabMenu.noColour": "Aucune couleur",
   "tabMenu.group": "Groupe…",
+  "tabMenu.group2": "Groupe : {g}",
+  "tabMenu.leaveGroup": "Quitter le groupe",
+  "tabMenu.closeTab": "Fermer l’onglet",
+  "timeline.approvalRequested": "approbation demandée",
+  "timeline.at": "{kind} à {at}",
+  "timeline.playhead": "Tête de lecture",
+  "timeline.pause": "Pause",
+  "timeline.play": "Lire",
+  "timeline.playbackSpeedTimesPressTo": "Vitesse de lecture, {speed} fois. Appuyez pour changer.",
+  "timeline.playbackSpeed": "Vitesse de lecture",
+  "timeline.live": "En direct",
+  "timeline.scrubbed": "Parcouru",
+  "toast.dismiss": "Écarter",
+  "themefile.readAndNotKeptAs": "Lu et non gardé, car une palette n’a aucune place pour eux : {dropped}.",
+  "themefile.anIdMayHoldLowercase":
+    "Un identifiant peut contenir des lettres minuscules, des chiffres, - et _, commencer par une lettre ou un chiffre, et aller jusqu’à {mAXTHEMEID} caractères. {jSON} ne peut pas être un nom de fichier, et une palette est exportée sous son identifiant.",
+  "themefile.thatFileIsNotJson": "Ce fichier n’est pas du JSON : {reason}",
+  "themefile.lineOfThatFileIs":
+    "La ligne {what} de ce fichier n’est pas une ligne clé = valeur, ce n’est donc pas un thème Ghostty.",
+  "themefile.thatFileSetsWhichTervin":
+    "Ce fichier définit {key}, que Tervin ne lit pas. Seul un thème Ghostty ne contenant que ses couleurs est lu, une configuration entière est donc refusée plutôt qu’utilisée à moitié.",
+  "themefile.paletteIsNotOneOf":
+    "« palette = {value} » n’est pas l’une des palettes 0 à 15 suivie d’une couleur.",
+  "themefile.thatFileSetsTwiceAnd":
+    "Ce fichier définit {slot} deux fois, et il n’y a aucun moyen de savoir lequel était voulu.",
+  "themefile.thatFileGivesAsWhich":
+    "Ce fichier donne à {slot} la valeur {jSON}, qui n’est pas une couleur #rrggbb.",
+  "themefile.thatGhosttyThemeHasNo": "Ce thème Ghostty n’a pas de {missing}.",
+  "themefile.thatFileIsNotA":
+    "Ce fichier n’est pas une liste de propriétés contenant un seul dictionnaire, ce n’est donc pas un jeu de couleurs iTerm2.",
+  "themefile.thatFileHoldsWhichIs":
+    "Ce fichier contient {jSON}, qui n’est pas une couleur. Seul un jeu de couleurs iTerm2 est lu, un fichier de préférences entier est donc refusé plutôt qu’utilisé à moitié.",
+  "themefile.thatFileGivesItsTwice":
+    "Ce fichier donne à {slot} son {field} deux fois, et il n’y a aucun moyen de savoir lequel était voulu.",
+  "themefile.thatFileGivesWithoutA":
+    "Ce fichier donne {slot} sans composante rouge, verte et bleue entre 0 et 1.",
+  "themefile.thatIterm2ColourSchemeHas": "Ce jeu de couleurs iTerm2 n’a pas de {missing}.",
+  "themes.dark": "Sombre",
+  "themes.light": "Clair",
+  "themes.aStoredTheme": "un thème stocké",
+  "themes.notAnObject": "pas un objet",
+  "themes.noId": "pas d’identifiant",
+  "themes.paletteHasNoName": "la palette {id} n’a pas de nom",
+  "themes.paletteHasNoNote": "la palette {id} n’a pas de note",
+  "themes.paletteDoesNotSayWhether":
+    "la palette {id} ne dit pas si elle a été dessinée pour un fond sombre ou clair",
+  "themes.paletteHasNoAnsiColours": "la palette {id} n’a pas de couleurs ANSI",
+  "themes.paletteIsNotAHex": "palette {id} : {key} n’est pas une couleur hex",
+  "themes.paletteBackgroundIsNotA": "palette {id} : le fond n’est pas une couleur hex",
+  "themes.paletteAnsiIsNotA": "palette {id} : ansi.{key} n’est pas une couleur hex",
+  "themes.moreThanCustomPalettesThe":
+    "plus de {mAXCUSTOMPALETTES} palettes personnalisées ; les autres n’ont pas été chargées",
+  "themes.paletteUsesTheIdOf": "la palette {jSON} utilise l’identifiant d’une palette intégrée",
+  "themes.paletteUsesAnIdKept": "la palette {jSON} utilise un identifiant réservé aux extensions",
+  "themes.paletteUsesAnIdKept2":
+    "la palette {jSON} utilise un identifiant réservé à votre configuration Ghostty",
+  "themes.paletteIsListedTwice": "la palette {jSON} figure deux fois",
+  "api.inThisWorktree": "dans ce worktree",
+  "api.inTheProjectOutsideThis": "dans le projet, hors de ce worktree",
+  "api.inYourHomeDirectory": "dans votre répertoire personnel",
+  "api.outsideTheProject": "hors du projet",
+  "api.inASystemDirectory": "dans un répertoire système",
+  "api.partOfThisLineCould":
+    "Une partie de cette ligne n’a pas pu être lue, car les guillemets ne sont pas équilibrés, aucun chemin qui s’y trouve ne figure donc dans la liste ci-dessous.",
+  "api.isExpandedByTheShell":
+    "`{text}` est développé par le shell, ce qu’il nomme est donc décidé après que Tervin a regardé.",
+  "api.isASubstitutionSoWhat":
+    "`{text}` est une substitution, ce qu’il nomme est donc décidé par le shell et peut se trouver n’importe où.",
+  "api.wasGivenARecursiveFlag":
+    "`{program}` a reçu une option récursive, il atteint donc tout ce qui se trouve sous les chemins ci-dessous, pas seulement les chemins eux-mêmes.",
+  "api.allowedByAGate": "Autorisé par un gate",
+  "api.refusedByAGate": "Refusé par un gate",
+  "api.heldAndNobodyAnswered": "Retenu, et personne n’a répondu",
+  "api.observedNotGated": "Observé, sans gate",
+  "api.nothingAsked": "Rien demandé",
+  "api.aGateThisBuildCannot": "Un gate que cette version ne peut pas lire",
+  "api.succeeded": "Réussi",
+  "api.failed": "Échoué",
+  "api.interrupted": "Interrompu",
+  "api.endedUnobserved": "Terminé, non observé",
+  "api.neverRan": "Jamais exécuté",
+  "api.anEndingThisBuildCannot": "Une fin que cette version ne peut pas lire",
+  "api.endedNoExitStatus": "Terminé, sans statut de sortie",
+  "arena.notObservedRunningInThis": "non observé en cours dans cette fenêtre",
+  "arena.tokensOnlyTok": "tokens seulement, {tokens} tok",
+  "arena.notReported": "non signalé",
+  "board.backlog": "Backlog",
+  "board.inProgress": "En cours",
+  "board.reviewAndApproval": "Relecture et approbation",
+  "board.toDo": "À faire",
+  "board.inReview": "En relecture",
+  "board.done": "Terminé",
+  "board.workNobodyHasStartedHas": "un travail que personne n’a commencé n’a rien à relire",
+  "board.aHeldCardHasNot": "une carte retenue n’a pas été travaillée, il n’y a donc aucun résultat à juger",
+  "board.queuedForAnAgentIs": "mis en file pour un agent n’est pas la même chose que terminé par un agent",
+  "board.aBlockedCardIsUnblocked":
+    "une carte bloquée est débloquée avant d’être relue, pas relue pendant qu’elle est coincée",
+  "board.thisMoveIsNotIn":
+    "ce déplacement n’est pas dans la table des transitions, et aucune raison n’est enregistrée pour lui",
+  "broadcasttabs.aShell": "un shell",
+  "broadcasttabs.pane": "{name} (volet {ids})",
+  "disclosure.guided": "Guidé",
+  "disclosure.standard": "Standard",
+  "disclosure.expert": "Expert",
+  "disclosure.tervinHasNoLevelThat": "Tervin n’a aucun niveau qui supprime une confirmation de sécurité.",
+  "disclosure.yourDisclosureLevelWasStored":
+    "Votre niveau de divulgation était stocké comme {quoted}, qui n’est pas un niveau qu’a Tervin, {disclosure} est donc en vigueur.{bypass} En choisir un dans les Réglages le remplace.",
+  "ghostty.aLaterLineReplacesIt": "Une ligne plus loin le remplace.",
+  "ghostty.aLaterLineClearsIt": "Une ligne plus loin l’efface.",
+  "ghostty.itCountsBytesAndTervin":
+    "Il compte des octets et Tervin compte des lignes. scrollback-limit-lines est utilisé.",
+  "ghostty.programsInAPaneCan":
+    "Les programmes d’un volet peuvent utiliser la souris dans Tervin, et Activer ou désactiver le rapport de souris la retire à un volet à la fois.",
+  "ghostty.settingsAppearancePasteWithA":
+    "Réglages, Apparence, Coller avec un clic a le bouton du milieu. Tervin colle avec un seul bouton.",
+  "ghostty.aDimmedPaneFadesToward": "Un volet estompé s’efface vers le fond propre du terminal.",
+  "ghostty.tervinAsksYouEachTime":
+    "Tervin vous demande à chaque fois qu’un programme veut lire le presse-papiers, et aucun fichier ne change cela.",
+  "ghostty.whetherAProgramMayWrite":
+    "La question de savoir si un programme peut écrire le presse-papiers est posée ou refusée dans Tervin, et aucun fichier ne change cela.",
+  "ghostty.tervinsOwnQuestionBeforeA":
+    "La question propre de Tervin avant un collage reste, quoi que dise un fichier.",
+  "ghostty.tervinHasItsOwnSetting": "Tervin a son propre réglage pour cela, qui n’est pas repris de Ghostty.",
+  "ghostty.tervinHasItsOwnSettings":
+    "Tervin a ses propres réglages pour la cloche, qui ne sont pas repris de Ghostty.",
+  "ghostty.tervinLeavesWhatIsOver":
+    "Tervin laisse à droite et en bas ce qui reste après les colonnes et lignes entières.",
+  "ghostty.tervinDrawsThatSpaceAs": "Tervin dessine cet espace comme le fond propre du terminal.",
+  "ghostty.usedAsTheLeastTervin": "Utilisé comme {least}, le minimum que Tervin autorise.",
+  "ghostty.usedAsTheMostTervin": "Utilisé comme {most}, le maximum que Tervin autorise.",
+  "ghostty.tervinTakesOnlyTheName": "Tervin ne prend ici que le nom d’une graisse, comme Light ou SemiBold.",
+  "ghostty.ofAFontsAxesTervin": "Parmi les axes d’une police, Tervin règle la graisse, wght, et aucun autre.",
+  "ghostty.itIsNotAWeight": "Ce n’est pas une graisse.",
+  "ghostty.ofAFontWithFixed": "D’une police à graisses fixes, Tervin dessine la plus proche.",
+  "ghostty.tervinCopiesToTheClipboard":
+    "Tervin copie dans le presse-papiers. Il n’en a pas de second pour les sélections.",
+  "ghostty.ghosttyCopiesToASecond":
+    "Ghostty copie ici dans un second presse-papiers, que Tervin n’a pas, rien n’est donc copié.",
+  "ghostty.itIsNotOneOf": "Ce n’est pas l’une des valeurs de Ghostty.",
+  "ghostty.itAsksFirstAsV":
+    "Il demande d’abord comme le fait ⌘V, et pas tant qu’un programme utilise la souris.",
+  "ghostty.aRightClickOpensThe": "Un clic droit ouvre le menu du volet dans Tervin, ou colle.",
+  "ghostty.itIsNotAnOpacity": "Ce n’est pas une opacité.",
+  "ghostty.dimmedByTheMostTervin": "Estompé de {dim}%, le maximum que Tervin autorise.",
+  "ghostty.itIsNotASize": "Ce n’est pas une taille.",
+  "ghostty.itIsNotANumber": "Ce n’est pas un nombre de lignes.",
+  "ghostty.itIsNotAContrast": "Ce n’est pas un rapport de contraste.",
+  "ghostty.itIsNotANumber2": "Ce n’est pas un nombre de points, ni deux.",
+  "ghostty.theLeftAndTheRight": "la gauche et la droite",
+  "ghostty.theTopAndTheBottom": "le haut et le bas",
+  "ghostty.usedAsForBothTervin":
+    "Utilisé comme {space} pour les deux : Tervin a un seul nombre pour {sides}.",
+  "ghostty.tervinDrawsABlockA": "Tervin dessine un bloc, une barre ou un soulignement.",
+  "ghostty.itIsNotTrueOr": "Ce n’est ni true ni false.",
+  "ghostty.line": "{config}, ligne {line}",
+  "ghostty.thisLine": "Cette ligne",
+  "ghostty.notUsed": "Non utilisé : {problem}.",
+  "ghostty.tervinHasNoSettingFor": "Tervin n’a aucun réglage pour cela.",
+  "ghostty.tervinsPaletteHoldsTheColours": "La palette de Tervin contient les couleurs 0 à 15.",
+  "ghostty.itHoldsACharacterA": "Il contient un caractère que le nom d’une police ne peut pas avoir.",
+  "ghostty.ghosttyUsesItOnlyWith": "Ghostty ne l’utilise qu’avec une font-family, et aucune n’est définie.",
+  "ghostty.theLineSetsTheWeight": "La ligne {key} définit la graisse.",
+  "ghostty.tervinTakesTheBackgroundThe":
+    "Tervin prend d’un thème le fond, le texte, le curseur et les couleurs 0 à 15.",
+  "ghostty.tervinStopsAtTheFirst":
+    "Tervin s’arrête au premier onglet, là où Ghostty fait le tour jusqu’au dernier.",
+  "ghostty.tervinStopsAtTheLast":
+    "Tervin s’arrête au dernier onglet, là où Ghostty fait le tour jusqu’au premier.",
+  "ghostty.tervinHasNoKeyTables":
+    "Tervin n’a pas de tables de touches, dans lesquelles une touche veut dire autre chose tant qu’on n’a pas quitté la table.",
+  "ghostty.thatActionTakesNoParameter": "Cette action ne prend aucun paramètre.",
+  "ghostty.itDoesNotSayBy": "Il ne dit pas de combien.",
+  "ghostty.itWouldSendSomethingTo":
+    "Il enverrait quelque chose au terminal, et Tervin ne prend aucune touche de ce genre d’un fichier.",
+  "ghostty.withFewerTabsTervinSays": "Avec moins d’onglets, Tervin le dit, là où Ghostty va au dernier.",
+  "ghostty.tervinsStepIs1": "Le pas de Tervin est 1.",
+  "ghostty.tervinsStepIsItsOwn": "Le pas de Tervin est le sien.",
+  "ghostty.tervinsQuickTerminalHasA":
+    "Le terminal rapide de Tervin a sa propre touche à l’échelle du système, dans Réglages, Clavier.",
+  "ghostty.copyIsMacossOwnC": "La copie est le ⌘C propre à macOS dans Tervin.",
+  "ghostty.tervinHasNoActionFor": "Tervin n’a aucune action pour cela.",
+  "ghostty.itAsksForTheKey":
+    "Il redemande la touche quand rien ne se passe, ce que Tervin ne fait que pour fermer, déplacer et aller à un onglet ou un volet par son numéro.",
+  "ghostty.itClearsTheLinesAbove":
+    "Il efface les lignes au-dessus, ce qui est fait. Les touches propres à Tervin restent ; Réglages, Clavier les change.",
+  "ghostty.theKeyItAddsAn": "La touche à laquelle il ajoute une action n’est pas utilisée.",
+  "ghostty.tervinCannotGoOnIn": "Tervin ne peut pas continuer dans une fenêtre qu’il vient d’ouvrir.",
+  "ghostty.aChainLineAddsAn":
+    "Une ligne chain lui ajoute une action que Tervin ne peut pas faire, et la moitié n’est pas ce que dit votre configuration.",
+  "ghostty.itActsOnThePane": "Il agit sur le volet qui a le clavier à ce moment-là.",
+  "ghostty.aKeyHeldSystemWide":
+    "Une touche détenue à l’échelle du système se définit dans Réglages, Clavier.",
+  "ghostty.tervinSendsAKeysAction": "Tervin envoie l’action d’une touche à un seul volet.",
+  "ghostty.tervinDoesNotBothAct": "Tervin n’agit pas sur une touche et ne la transmet pas à la fois.",
+  "ghostty.tervinsOwnKeysStaySettings":
+    "Les touches propres à Tervin restent ; Réglages, Clavier les change.",
+  "ghostty.tervinCannotNameThatKey": "Tervin ne peut pas nommer cette touche.",
+  "ghostty.escapeLetsGoOfA": "Escape abandonne une séquence dans Tervin.",
+  "ghostty.tervinHasNoActionThat": "Tervin n’a aucune action qui ne fait rien.",
+  "ghostty.youChoseTheKeyFor": "Vous avez choisi la touche de {label} dans Tervin.",
+  "ghostty.youGaveToInTervin": "Vous avez donné {keys} à {label} dans Tervin.",
+  "ghostty.yourGhosttyConfigCouldNot": "Votre configuration Ghostty n’a pas pu être lue : {e}",
+  "ghostty.tervinIsUsingYourGhostty":
+    "Tervin utilise votre configuration Ghostty. Réglages, Apparence dit ce qu’il en a pris et la désactive.",
+  "ghostty.tervinCanUseYourGhostty":
+    "Tervin peut utiliser votre configuration Ghostty : sa police, son thème, son curseur, son scrollback et ses touches. Activez-le dans Réglages, Apparence.",
+  "hostinstall.installOnMuse": "Installer {plugin} sur Muse",
+  "hostinstall.installOn": "Installer {plugin} sur {host}",
+  "hostinstall.activateOnMuse": "Activer {plugin} sur Muse",
+  "keymap.newPane": "Nouveau volet",
+  "keymap.splitRight": "Diviser à droite",
+  "keymap.splitDown": "Diviser en bas",
+  "keymap.closePane": "Fermer le volet",
+  "keymap.focusNextPane": "Aller au volet suivant",
+  "keymap.focusPreviousPane": "Aller au volet précédent",
+  "keymap.focusPaneLeft": "Aller au volet de gauche",
+  "keymap.focusPaneRight": "Aller au volet de droite",
+  "keymap.focusPaneUp": "Aller au volet du haut",
+  "keymap.focusPaneDown": "Aller au volet du bas",
+  "keymap.moveDividerLeft": "Déplacer le séparateur à gauche",
+  "keymap.moveDividerRight": "Déplacer le séparateur à droite",
+  "keymap.moveDividerUp": "Déplacer le séparateur vers le haut",
+  "keymap.moveDividerDown": "Déplacer le séparateur vers le bas",
+  "keymap.undoLayoutChange": "Annuler le changement d’agencement",
+  "keymap.redoLayoutChange": "Rétablir le changement d’agencement",
 };
 
 export const READ: LanguageFile["READ"] = {};
