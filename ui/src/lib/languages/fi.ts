@@ -5947,6 +5947,310 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.tervinHasNoVerifiedEntry":
     "Tervinillä ei ole tälle runtimelle varmennettua tietoa. Se voi lukea tämän tiedoston tai ohittaa sen, ja arvaaminen olisi pahempaa kuin sen sanominen.",
   "projectInstructions.unknown": "tuntematon",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code hakee CLAUDE.md / AGENTS.md -tiedostot kiinteästi (varmennettu versiossa 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex lukee AGENTS.md-tiedoston ohjetiedostonaan",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse lukee AGENTS.md-tiedoston, tai CLAUDE.md-tiedoston, jos sen vierellä ei ole AGENTS.md-tiedostoa, ja vain sen jälkeen, kun olet luottanut työtilaan Musessa (havaittu versiossa 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI lukee GEMINI.md-tiedoston kontekstitiedostonaan",
+  "projectInstructions.cursorReadsCursorrulesAndCursor":
+    "Cursor lukee tiedostot .cursorrules ja .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "Copilot lukee tiedoston .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code lataa AGENTS.md-tiedoston itsestään vain, kun projektissa ei ole tiedostoa CLAUDE.md tai CLAUDE.local.md (versiosta 2.1.277 alkaen; varmennettu versiossa 2.1.352). CLAUDE.md, joka tuo @AGENTS.md-tiedoston, tai Clauden instructionFiles-asetus lataa sen silti, eikä Tervin lue kumpaakaan",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse lukee yhden tiedoston kansiota kohden, ja AGENTS.md on ennen CLAUDE.md-tiedostoa (havaittu versiossa 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "kotihakemistosi, eli jokainen projekti",
+  "projectInstructions.projectRoot": "projektin juuri",
+  "promptHistory.keptTheLastDaysOf":
+    "Agenttihistoriasta säilytettiin viimeiset {days} päivää ja poistettiin {n} vanhempaa tapahtumaa. Sitä vanhemmat auditointimerkinnät poistetaan taustalla. Blockeihin ei koskettu.",
+  "promptHistory.agentHistoryAndTheAudit":
+    "Agenttihistoria ja auditointiloki säilytetään rajoittamattoman ajan.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Agenttihistoria säilytetään {days} päivää, eikä mikään ollut niin vanhaa, että sen olisi voinut poistaa. Sitä vanhemmat auditointimerkinnät poistetaan taustalla.",
+  "promptHistory.prompts": "Kehotteet",
+  "promptHistory.searching": "Haetaan…",
+  "promptHistory.noMatches": "Ei osumia",
+  "promptHistory.nothingRecordedYet": "Vielä ei ole tallennettu mitään",
+  "promptHistory.results": "{n, plural, one {# tulos} other {# tulosta}}",
+  "promptHistory.searchWhatYouAskedAnd": "Hae, mitä kysyit ja mitä agentit vastasivat",
+  "promptHistory.searchPrompts": "Hae kehotteista",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Mikään ei vastaa hakua ”{query}”. Haku kattaa kehotteesi ja agenttien vastaukset.",
+  "promptHistory.noAgentPromptsRecordedYet": "Agentin kehotteita ei ole vielä tallennettu.",
+  "promptHistory.newThreadOnTheAgents": "Uusi Thread Agentit-näkymässä",
+  "promptHistory.startsAThreadItsPrompts":
+    "aloittaa Threadin; sen kehotteet ja vastaukset säilytetään tässä haettavina.",
+  "promptHistory.projectThisWasAskedIn": "Projekti, jossa tätä kysyttiin",
+  "promptHistory.copy": "Kopioi",
+  "promptHistory.loadThisPromptIntoThe":
+    "Lataa tämä kehote Agentit-näkymän viestikenttään. Sitä ei lähetetä.",
+  "promptHistory.reuse": "Käytä uudelleen",
+  "promptHistory.openThread": "Avaa Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin ei voinut lukea, kuinka kauan agenttihistoria säilytetään, joten alla ei ole merkitty mitään jaksoa. Asetus, jota se ei voi lukea, ei poista mitään. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Säilytä agenttihistoria",
+  "promptHistory.neverDeleteAgentHistoryOr": "Älä koskaan poista agenttihistoriaa tai auditointimerkintöjä",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Poista agentin tapahtumat ja auditointimerkinnät, jotka ovat vanhempia kuin {days} päivää",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Tämä kattaa agenttihistorian, tallennetun paneelitulosteen ja auditointilokin. Komennot ja niiden Blockeihin tallennettu tuloste säilytetään.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts":
+    "Proofmesh: luetaan, kuinka ajantasainen sen tilannevedos on.",
+  "proofmeshFresh.stopKeepingItFresh": "Lopeta ajantasaisena pitäminen",
+  "proofmeshFresh.keepItFresh": "Pidä ajantasaisena",
+  "proofmeshFresh.runs": "Ajaa: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh sanoi: {last}",
+  "savedCommands.thereIsNoPaneTo": "Paneelia, johon komennon voisi lähettää, ei ole.",
+  "savedCommands.fillIn": "Täydennä {name}",
+  "savedCommands.saveACommand": "Tallenna komento",
+  "savedCommands.savedCommands": "Tallennetut komennot",
+  "savedCommands.searchSavedCommands": "Hae tallennetuista komennoista",
+  "savedCommands.searchSavedCommands2": "Hae tallennetuista komennoista",
+  "savedCommands.nothingSavedMatches": "Mikään tallennettu ei vastaa hakua ”{query}”.",
+  "savedCommands.nothingSavedYet": "Mitään ei ole vielä tallennettu.",
+  "savedCommands.belowWritesOneWithThe": "alla kirjoittaa sellaisen, jossa muuttuvat osat on nimetty:",
+  "savedCommands.toFill": "{n} täytettävää",
+  "savedCommands.forgetThisCommand": "Unohda tämä komento",
+  "savedCommands.forget": "Unohda",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter täyttää kehotteen komennolla kirjoitettuna tekstinä. Returnia ei lähetetä sen mukana; shellisi näppäinsidonnat pätevät.",
+  "savedCommands.close": "Sulje",
+  "savedCommands.thisIsWhatWillBe": "Tämä kirjoitetaan",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} jäi täyttämättä. Jos sillä on oletusarvo, lähetetään oletus; muuten lähetetään sen paikkamerkki sellaisenaan.",
+  "savedCommands.itIsTypedIntoThe":
+    "Se kirjoitetaan paneeliin ilman Returnia; shellisi näppäinsidonnat pätevät.",
+  "savedCommands.back": "Takaisin",
+  "savedCommands.typeIntoThePane": "Kirjoita paneeliin",
+  "savedCommands.name": "Nimi",
+  "savedCommands.commandNameThePartsThat": "Komento. Nimeä muuttuvat osat:",
+  "savedCommands.or": "tai",
+  "savedCommands.whatItDoesOptional": "Mitä se tekee (valinnainen)",
+  "savedCommands.noPartsToFillIn": "Täytettäviä osia ei ole; se menee suoraan paneeliin.",
+  "savedCommands.youWillBeAskedFor": "Sinulta kysytään: {unique}",
+  "savedCommands.save": "Tallenna",
+  "savedPrompts.noPromptIsKeptYet": "Yhtään kehotetta ei ole vielä säilytetty.",
+  "savedPrompts.keepAPrompt": "Säilytä kehote",
+  "savedPrompts.belowWritesOneWithThe": "alla kirjoittaa sellaisen, jossa muuttuvat osat on nimetty:",
+  "searchOverlay.n1LongCommand": "1 pitkä komento",
+  "searchOverlay.longCommands": "{inPart} pitkää komentoa",
+  "searchOverlay.searchedInPart": ", {result} haettu osittain",
+  "searchOverlay.noMatch": "ei osumia{inPart}",
+  "searchOverlay.inCommands": "{commands} komennossa",
+  "searchOverlay.andOnScreen": "{commands} ja näytöllä",
+  "searchOverlay.regularExpression": "Säännöllinen lauseke",
+  "searchOverlay.findInScrollback": "Etsi vierityshistoriasta",
+  "searchOverlay.findInTerminal": "Etsi terminaalista",
+  "searchOverlay.noPane": "ei paneelia",
+  "searchOverlay.matchCase": "Sama kirjainkoko",
+  "searchOverlay.wholeWord": "Koko sana",
+  "searchOverlay.previousMatch": "Edellinen osuma",
+  "searchOverlay.previous": "Edellinen (⇧⏎)",
+  "searchOverlay.nextMatch": "Seuraava osuma",
+  "searchOverlay.next": "Seuraava (⏎)",
+  "searchOverlay.closeFindInTerminal": "Sulje haku terminaalista",
+  "searchOverlay.closeEsc": "Sulje (Esc)",
+  "terminalPane.onTheAlternateScreen": "vaihtoruudulla",
+  "terminalPane.aPaneWasReattachedIts":
+    "Paneeli liitettiin uudelleen{boundary}; sen istunto on yhä käynnissä.",
+  "terminalPane.notEverythingCameBack": "Kaikkea ei saatu takaisin: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blockit jatkuvat sen shellin seuraavasta kehotteesta; jo käynnissä olevaa komentoa ei tallenneta.",
+  "terminalPane.aCommandStartedInThis":
+    "Komento alkoi tässä paneelissa ilman kehotteen lopun merkkiä sen edellä. Blockeja tallennetaan yhä; kuoppa ei voi piirtää niitä, eikä kirjoittamaasi riviä voi lukea.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Tähän piirrettiin kehote, ja sen jälkeen tuli tulostetta ilman kehotteen lopun tai komennon merkkiä niiden välissä. Mitään tässä paneelissa ei tallenneta Blockina.",
+  "terminalPane.theShellAtThisPrompt":
+    "Tämän kehotteen shell merkitsee komentonsa, mutta merkeissä ei ole tämän paneelin allekirjoitusta, joten Tervin ei tallenna niitä. Avaa uusi paneeli tällä koneella saadaksesi Blockit.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Tämä shell tulosti salaisuuden, joka allekirjoittaa sen merkit, joten Tervin ei tallenna täällä enää mitään. Avaa uusi paneeli saadaksesi Blockit.",
+  "terminalPane.sshConfigResolvesTo":
+    "`~/.ssh/config` selvittää kohteen {target} muotoon {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Tässä paneelissa ei muodostu Blockeja: `{command}` on käynnissä, eikä sen sisältä ole saapunut kehotemerkkejä.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal":
+    "Tällä paneelilla ei ole vielä terminaalia, joten vihjattavaa ei ole.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Vihjetila ei ole käytettävissä koko näytön ohjelman ollessa käynnissä: nimiöitä ei voi piirtää siihen.",
+  "terminalPane.noLinkPathOrHash": "Tässä paneelissa ei ole näytöllä linkkiä, polkua eikä tiivistettä.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Tällä paneelilla ei ole vielä terminaalia, joten vierityshistoriaa ei ole selattavana.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Vi-tilan vierityshistoria ei ole käytettävissä koko näytön ohjelman ollessa käynnissä: vaihtoruutu ei säilytä vierityshistoriaa.",
+  "terminalPane.theseRowsWereNotCaptured": "näitä rivejä ei kaapattu",
+  "terminalPane.thisShell": "tätä shelliä",
+  "terminalPane.commandsInThisPaneWill":
+    "Tämän paneelin komentoja ei kaapata Blockeiksi: Tervinillä ei ole shell-koukkua, jota {shell} voisi käyttää.",
+  "terminalPane.lostTheConnectionToThe":
+    "Yhteys paneelien valvojaan katkesi: {reason} Jokainen sen hallussa ollut paneeli sanoo niin ja tarjoaa etsiä istuntonsa uudelleen; minkään ei ilmoitettu päättyneen, koska päättymistä ei havaittu.",
+  "terminalPane.interactiveSession": "vuorovaikutteinen istunto",
+  "terminalPane.localPty": "paikallinen pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC SSH:n yli",
+  "terminalPane.on": "isännällä {host}: {cwd}",
+  "terminalPane.alternateScreen": "vaihtoruutu",
+  "terminalPane.aProgramIsPaintingThe":
+    "Ohjelma piirtää koko ruudukkoa; mitään ei tallenneta sen pitäessä sitä.",
+  "terminalPane.sessionEnded": "istunto päättyi",
+  "terminalPane.theProcessExitedNothingIs":
+    "Prosessi päättyi; mitään ei tallenneta ennen kuin uusi istunto alkaa.",
+  "terminalPane.noSessionYet": "ei vielä istuntoa",
+  "terminalPane.tervinAskedForASession": "Tervin pyysi tähän istuntoa eikä ole saanut vastausta.",
+  "terminalPane.notRecordingCommands": "komentoja ei tallenneta",
+  "terminalPane.somePromptMarks": "joitain kehotemerkkejä",
+  "terminalPane.shellIntegrationOn": "shell-integraatio päällä",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Tervinin koukku on ladattu tänne, joten jokaisesta sen ilmoittamasta komennosta tulee run.",
+  "terminalPane.running": "{running} käynnissä",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Tämä paneeli ulottuu tämän koneen ulkopuolelle. Tervin ei käynnistänyt kuljetusta, joten se ei voi nimetä sitä.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} on käynnissä tässä paneelissa. Tämä avaa Tervinin tallenteen siitä, ”{title}”.",
+  "terminalPane.noBranch": "ei haaraa",
+  "terminalPane.readingInputItDoesNot":
+    "Luetaan syötettä, jota se ei kaiuta: näyttöä ei tallenneta, lähetys kaikille on pidossa, liitettä ei säilytetä",
+  "terminalPane.searchScrollback": "Hae vierityshistoriasta",
+  "terminalPane.noMatchFor": "Ei osumia haulle ”{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl siirry · w b sanat · gg G päät · / haku · n seuraava · v V valitse · y kopioi · Esc poistu",
+  "terminalPane.finishedCommands": "· {finished} valmista komentoa",
+  "terminalPane.recordingIsPausedThisProgram": "Tallennus on tauolla: tämä ohjelma hallitsee ruudukkoa",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Mitään ei siepata, kun tämä on esillä, ja runiluettelo palaa, kun se poistuu.",
+  "terminalPane.jumpToBottom": "Siirry loppuun, {distance}",
+  "terminalPane.jumpToBottom2": "Siirry loppuun",
+  "terminalPane.connecting": "Yhdistetään",
+  "terminalPane.disconnected": "Yhteys katkaistu",
+  "terminalPane.reconnect": "Yhdistä uudelleen",
+  "terminalPane.controlModeEnded": "Ohjaustila päättyi",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Mikään yllä ei päivity. {ended}",
+  "terminalPane.connections": "Yhteydet",
+  "terminalPane.startingANewSession": "Aloitetaan uutta istuntoa",
+  "terminalPane.supervisorUnreachable": "Valvojaa ei tavoiteta",
+  "terminalPane.whateverWasRunningHereIs":
+    "Sitä, mikä täällä oli käynnissä, ei jatketa, ja se voi yhä olla käynnissä siellä, missä tämä ikkuna ei näe sitä.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Mikään yllä ei päivity. Istunto voi yhä olla käynnissä siellä, missä tämä ikkuna ei näe sitä, joten minkään ei ilmoiteta päättyneen. Liitä uudelleen pyytää valvojalta sitä",
+  "terminalPane.startsAFreshShell": "käynnistää uuden shellin",
+  "terminalPane.runs": "ajaa {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Uusi istunto {hostCommand}, ja se, mikä oli käynnissä, jää paikalleen.",
+  "terminalPane.reattach": "Liitä uudelleen",
+  "terminalPane.newSession": "Uusi istunto",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervinillä ei enää ole komentoa, jolla isäntään päästiin, joten se ei voi yhdistää uudelleen. Avaa isäntä uudelleen Yhteyksistä.",
+  "terminalPane.ended": "{command} päättyi.",
+  "terminalPane.exitedWithStatus": "{command} päättyi poistumiskoodilla {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Yhdistä uudelleen ajaa sen uudelleen: {nEWSESSION}",
+  "terminalPane.runningAgain": "{command} ajetaan uudelleen: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "uusi shell isännällä, yllä olevan tulosteen alla. Yhteys edelliseen on päättynyt, eikä mitään yllä olevaa palauteta.",
+  "terminalPane.copy": "Kopioi",
+  "terminalPane.nothingSelected": "mitään ei ole valittu",
+  "terminalPane.paste": "Liitä",
+  "terminalPane.selectAll": "Valitse kaikki",
+  "terminalPane.select": "Valitse {kind}",
+  "terminalPane.openWithDefaultApplication": "Avaa oletussovelluksella",
+  "terminalPane.sendSelectionToAgent": "Lähetä valinta agentille",
+  "terminalPane.searchInThisPane": "Hae tästä paneelista",
+  "terminalPane.renamePane": "Nimeä paneeli uudelleen",
+  "terminalPane.clearTerminal": "Tyhjennä terminaali",
+  "terminalPane.movePaneToTab": "Siirrä paneeli välilehteen: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Vahvista liittäminen",
+  "terminalPane.pasteLines": "Liitetäänkö {lines} riviä?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Kun otat bracketed paste -tilan käyttöön shellissäsi, tämä kysymys poistuu.",
+  "terminalPane.cancel": "Peruuta",
+  "terminalPane.confirmOpeningAPathOutside": "Vahvista projektin ulkopuolisen polun avaaminen",
+  "terminalPane.openAPathOutsideThe": "Avataanko projektin ulkopuolinen polku?",
+  "terminalPane.opensInTheEditorYou": "Avautuu Asetuksissa valitsemaasi editoriin.",
+  "terminalPane.opensWithYourDefaultApplication": "Avautuu tämän tiedoston oletussovelluksessa.",
+  "terminalPane.open": "Avaa",
+  "themeEditor.defaultTextInTheWell": "Kuopan oletusteksti",
+  "themeEditor.cursor": "Kohdistin",
+  "themeEditor.copy": "{name}, kopio",
+  "themeEditor.thisIsNotAPalette": "Tämä ei ole vielä paletti.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Tallennetulla paletilla on jo tunnus {id}, ja tämän tallentaminen korvaisi sen. Anna tälle oma tunnus tai avaa se paletti ja muokkaa sitä.",
+  "themeEditor.writtenTo": "Kirjoitettiin kohteeseen {path}",
+  "themeEditor.theColoursOf": "paletin {name} värit",
+  "themeEditor.into": "palettiin {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Ladattu {editing} lähteestä {picked}{editing2}. Mitään ei tallenneta ennen kuin tallennat sen.",
+  "themeEditor.editing": "Muokataan: {name}",
+  "themeEditor.newPaletteFrom": "Uusi paletti pohjasta {name}",
+  "themeEditor.cancel": "Peruuta",
+  "themeEditor.saveChanges": "Tallenna muutokset",
+  "themeEditor.saveAndApply": "Tallenna ja ota käyttöön",
+  "themeEditor.name": "Nimi",
+  "themeEditor.id": "Tunnus",
+  "themeEditor.drawnFor": "Piirretty taustalle",
+  "themeEditor.aDarkBackground": "Tumma tausta",
+  "themeEditor.aLightBackground": "Vaalea tausta",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Kertoo, mitä vastaan nämä sävyt valittiin. Vaalealle sivulle piirretty paletti näkyy heikosti tummassa terminaalissa.",
+  "themeEditor.note": "Huomautus",
+  "themeEditor.oneLineOnWhatThis": "Yksi rivi siitä, mihin tämä paletti on tarkoitettu. Näkyy valitsimessa.",
+  "themeEditor.exportToAFile": "Vie tiedostoon",
+  "themeEditor.importFromAFile": "Tuo tiedostosta…",
+  "themeEditor.deleteConfirm": "Poista {name} · vahvista",
+  "themeEditor.keepIt": "Säilytä se",
+  "themeEditor.deletePalette": "Poista paletti",
+  "themeEditor.previewTerminal": "Esikatselu · terminaali {name}",
+  "themeEditor.oneColourIsNotA":
+    "Yksi väri ei vielä ole heksa-arvo, joten tässä on viimeisin kokonainen paletti.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Kontrastia ei voi mitata ennen kuin jokainen väri on heksa-arvo.",
+  "themeEditor.whatTheWellIsRead": "jonka läpi kuoppaa luetaan, kun WCAG AA on {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "ohjelman oma tuloste, lukukelvoton alle {aaLarge}:1",
+  "themeEditor.contrast": "Kontrasti",
+  "themeEditor.aWarningNotABlock": "Varoitus, ei esto: paletti tallentuu kummassakin tapauksessa.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi-musta on täsmälleen kuoppa, joten ohjelma, joka täyttää lohkon sillä, ei piirrä mitään",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · mitattu voimassa olevassa terminaalissa {name2}",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} palettipaikkaa terminaalissa {name} · heikoin {name2} suhteella {ratio} · {n2} alle WCAG AA -tason, mikä on tavallista kirkkaille ja himmeille paikoille",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi-musta · {ratio} · täyttöväri eikä tekstiväri, joten se mitataan eikä lasketa yllä",
+  "themeEditor.swatch": "{key}, värinäyte",
+  "threadPanel.noThreadOpenDescribeA":
+    "Yhtään Threadia ei ole auki. Kuvaile tehtävä alla olevaan viestikenttään ja lähetä se",
+  "threadPanel.theSendButton": "Lähetä-painikkeella",
+  "threadPanel.nothingHasHappenedOnThis": "Tässä Threadissa ei ole vielä tapahtunut mitään.",
+  "threadPanel.typesThisAtTheFocused":
+    "Kirjoittaa tämän kohdistetun paneelin kehotteeseen. Returnia ei lähetetä sen mukana; shellisi näppäinsidonnat pätevät.",
+  "threadPanel.plan": "Suunnitelma",
+  "threadPanel.resume": "Jatka",
+  "threadPanel.tools": "Työkalut",
+  "threadPanel.edits": "Muokkaukset",
+  "threadPanel.gate": "Portti",
+  "threadPanel.cost": "Kustannus",
+  "threadRecord.inProgress": "käynnissä",
+  "threadRecord.toDo": "tekemättä",
+  "tmuxSessions.detach": "Irrota",
+  "tmuxSessions.cancel": "Peruuta",
+  "tmuxSessions.attachAsTabs": "Liitä välilehtinä",
+  "triggers.newTrigger": "Uusi liipaisin",
+  "triggers.yourTriggersCouldNotBe": "Liipaisimiasi ei voitu lukea: {unavailable}",
+  "triggers.readingYourTriggers": "Luetaan liipaisimiasi…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin tallentaa enintään {maxStored} liipaisinta, ja tässä luettelossa on jo {n}. Mitään ei lisätty.",
+  "triggers.theLastSaveIsStill":
+    "Viimeisintä tallennusta tehdään yhä. Paina Tallenna uudelleen, kun se on valmis.",
+  "triggers.nothingWasSaved": "Mitään ei tallennettu. {blank}",
+  "triggers.nothingWasSaved2": "Mitään ei tallennettu. {reason}",
+  "triggers.nothingWasSaved3": "Mitään ei tallennettu. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Tallennettu. {n, plural, one {# liipaisin} other {# liipaisinta}} tarkkailee nyt tulostetta.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Luettelossa näkyvät nyt niiden versiot, joiden päällä ovat sinun muutoksesi; tarkista se ja tallenna sitten.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} tarkkailee nyt tulostetta; tässä on tallennettu {n} ja tässä projektissa {n2}. Enintään {maxEnabled} päällä olevaa liipaisinta käännetään kerrallaan; enintään {maxStored} tallennetaan.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Näistä {enabled} on päällä, ja {maxEnabled} käännetään kerrallaan. Tämän luettelon tallentaminen jättää loput nimetyiksi eivätkä ne osu mihinkään.",
+  "triggers.youHaveNoTriggers": "Sinulla ei ole liipaisimia.",
 };
 
 export const READ: LanguageFile["READ"] = {};
