@@ -5900,6 +5900,280 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.costBasis": "Βάση κόστους",
   "launchModal.mergeApproval": "Έγκριση merge",
   "launchModal.host": "Host",
+  "launchModal.repositoryThere": "Repository εκεί",
+  "launchModal.tmuxSession": "συνεδρία tmux",
+  "launchModal.commandLine": "Γραμμή εντολών",
+  "launchModal.launchOnAHost": "Εκκίνηση σε host: {note}",
+  "launchModal.scriptSentToShOn": "Script που στάλθηκε στο sh στο {alias}",
+  "launchModal.promptSentToEveryLane": "Prompt που στάλθηκε σε κάθε λωρίδα",
+  "launchModal.promptSentToTheAgent": "Prompt που στάλθηκε στον agent",
+  "launchModal.readTheNewPrompt": "Ανάγνωση του νέου prompt",
+  "launchModal.readTheNewTools": "Ανάγνωση των νέων εργαλείων",
+  "launchModal.readTheNewRestrictions": "Ανάγνωση των νέων περιορισμών",
+  "launchModal.cancel": "Ακύρωση",
+  "launchModal.launchAgents": "Εκκίνηση {others} agent",
+  "launchModal.launchAgent": "Εκκίνηση agent",
+  "markdownView.viewing": "Προβολή του {path}",
+  "markdownView.savedBytesTo": "Αποθηκεύτηκαν {bytes} byte στο {path}. {unformatted}",
+  "markdownView.thisFileIsEmpty": "Αυτό το αρχείο είναι κενό.",
+  "markdownView.switchTo": "Μετάβαση σε",
+  "markdownView.edit": "Επεξεργασία",
+  "markdownView.toPutTheFirstLine": "για να βάλετε την πρώτη γραμμή σε αυτό.",
+  "markdownView.nothingCanBeAddedTo": "Δεν μπορεί να προστεθεί τίποτα σε αυτό εδώ: {notWritable}",
+  "markdownView.imageNotLoaded": "[η εικόνα δεν φορτώθηκε",
+  "notebook.isStillBeingSavedIt": "Το {path} αποθηκεύεται ακόμη. Ανοίγει όταν ολοκληρωθεί.",
+  "notebook.wroteBytesTo": "Γράφτηκαν {bytes} byte στο {path}.",
+  "notebook.noRunsOutputWentInto": "Η έξοδος κανενός run δεν μπήκε σε αυτό.",
+  "notebook.whatRunsPrintedIsIn":
+    "{n, plural, one {Όσα τύπωσε # run είναι} other {Όσα τύπωσαν # run είναι}} στο αρχείο.",
+  "notebook.recordedRunsAreNamedIn":
+    "{n, plural, one {# καταγεγραμμένο run κατονομάζεται σε αυτό χωρίς έξοδο, επειδή αυτός ο υπολογιστής δεν έχει όσα τύπωσε.} other {# καταγεγραμμένα run κατονομάζονται σε αυτό χωρίς έξοδο, επειδή αυτός ο υπολογιστής δεν έχει όσα τύπωσαν.}}",
+  "notebook.thereIsNoPaneTo": "Δεν υπάρχει πλαίσιο όπου να εκτελεστεί ένα κελί.",
+  "notebook.thisCellReadsHereAnd":
+    "Αυτό το κελί γράφει «{command}» εδώ και το αρχείο έχει τώρα «{command2}». Δεν υποβλήθηκε τίποτα. Αποθηκεύστε αυτό το σημειωματάριο ή ανοίξτε το ξανά για να δείτε τι έχει το αρχείο.",
+  "notebook.notebooks": "Σημειωματάρια",
+  "notebook.tervinNotebooksIn": ".tervin/notebooks/ στο {projectRoot}",
+  "notebook.close": "Κλείσιμο",
+  "notebook.isStillBeingSavedSo":
+    "Το {path} αποθηκεύεται ακόμη, οπότε δεν δημιουργήθηκε σημειωματάριο με αυτό το όνομα.",
+  "notebook.readingThisProjectsNotebooks": "Ανάγνωση των σημειωματαρίων αυτού του έργου…",
+  "notebook.thisProjectHasNoNotebooks": "Αυτό το έργο δεν έχει σημειωματάρια.",
+  "notebook.newNotebook": "Νέο σημειωματάριο",
+  "notebook.belowWritesOneAMarkdown": "πιο κάτω γράφει ένα: ένα αρχείο markdown στο",
+  "notebook.committedToTheRepositoryHolding":
+    ", με commit στο repository, που περιέχει πεζό κείμενο και κελιά εντολών που εκτελούνται ένα κάθε φορά.",
+  "notebook.commands": "{n, plural, one {# εντολή} other {# εντολές}}",
+  "notebook.runs": "{n, plural, one {# run} other {# run}}",
+  "notebook.recorded": "καταγεγραμμένα",
+  "notebook.discoveryStoppedAtItsCap":
+    "Η ανακάλυψη σταμάτησε στο όριό της, οπότε αυτό είναι μέρος όσων υπάρχουν εκεί και όχι όλα.",
+  "notebook.newNotebookName": "Όνομα νέου σημειωματαρίου",
+  "notebook.typeANameFirst": "Πρώτα πληκτρολογήστε ένα όνομα.",
+  "notebook.thisNotebookHasNotBeen":
+    "Αυτό το σημειωματάριο δεν έχει γραφτεί ακόμη. Ένα κελί εκτελείται όπως το έχει το αρχείο, οπότε πρώτα αποθηκεύστε το.",
+  "notebook.hasNotFinishedTervinFollows":
+    "Το «{name}» δεν έχει τελειώσει. Το Tervin ακολουθεί μία ακολουθία κάθε φορά.",
+  "notebook.theFocusedPaneHasNo":
+    "Στο εστιασμένο πλαίσιο δεν εκτελείται shell, οπότε δεν υπάρχει πού να υποβληθεί μια εντολή.",
+  "notebook.olderRunReferencesWere":
+    "{n, plural, one {# παλιότερη αναφορά run} other {# παλιότερες αναφορές run}}",
+  "notebook.droppedANotebookKeepsThe":
+    "αφαιρέθηκαν: ένα σημειωματάριο κρατά τις λίγες πιο πρόσφατες ανά κελί. Τα ίδια τα Block είναι ακόμη στο ιστορικό.",
+  "notebook.line": "Γραμμή {line}: {detail}",
+  "notebook.thisNotebookIsEmpty": "Αυτό το σημειωματάριο είναι κενό.",
+  "notebook.edit": "Επεξεργασία",
+  "notebook.belowAddsProseAndCommand":
+    "πιο κάτω προσθέτει πεζό κείμενο και κελιά εντολών. Ένα κελί είναι μία εντολή, που εκτελείται μία κάθε φορά.",
+  "notebook.thisNotebookHasNotBeen2":
+    "Αυτό το σημειωματάριο δεν έχει γραφτεί ακόμη. Η εξαγωγή είναι του αρχείου, οπότε πρώτα αποθηκεύστε το.",
+  "notebook.exportToAFile": "Εξαγωγή σε αρχείο",
+  "notebook.includeWhatEachRunPrinted": "Να περιληφθούν όσα τύπωσε κάθε run",
+  "notebook.exportWritesTheMarkdownWhere":
+    "Η Εξαγωγή γράφει το markdown όπου της δείξετε σε αυτόν τον υπολογιστή. Δεν στέλνεται τίποτα πουθενά.",
+  "notebook.thisPutsWhatEachRun":
+    "Αυτό βάζει όσα τύπωσε κάθε run στο εξαγόμενο αρχείο. Η έξοδος συνήθως έχει token, όνομα host ή αρχικό κατάλογο. Το σημειωματάριο με commit δεν τα περιέχει ποτέ.",
+  "notebook.whatEachRunPrintedStays":
+    "Όσα τύπωσε κάθε run μένουν στο ιστορικό των Block και δεν είναι στο αρχείο.",
+  "notebook.theExportIsTheFile":
+    "Η εξαγωγή είναι το αρχείο στον δίσκο, οπότε τίποτα μη αποθηκευμένο εδώ δεν είναι σε αυτήν.",
+  "notebook.notWrittenYetSavingRecords":
+    "Δεν έχει γραφτεί ακόμη. Η αποθήκευση καταγράφει το πεζό κείμενο και μια αναφορά σε κάθε run: το id του Block του, τον κωδικό εξόδου και την ώρα. Ποτέ την έξοδό του.",
+  "notebook.aCellIsPutTo":
+    "Ένα κελί περνά από το Tervin Rules, πληκτρολογείται στην προτροπή του εστιασμένου πλαισίου και στέλνεται. Όσα τυπώνει μένουν στο ιστορικό των Block.",
+  "notebook.nothingHereDiffersFromThe": "Τίποτα εδώ δεν διαφέρει από το αρχείο.",
+  "notebook.saving": "Αποθήκευση…",
+  "notebook.save": "Αποθήκευση",
+  "notebook.cancel": "Ακύρωση",
+  "notebook.run": "Εκτέλεση",
+  "notebook.ranJustNow": "Εκτελέστηκε μόλις τώρα: {status}",
+  "notebook.exit": "· έξοδος {exitCode}",
+  "notebook.notInTheFileUntil": ". Όχι στο αρχείο μέχρι να αποθηκεύσετε.",
+  "notebook.recordedHere": "Καταγεγραμμένα εδώ:",
+  "notebook.blockIsNotInThis":
+    "Το Block {blockId} δεν είναι στο ιστορικό αυτού του υπολογιστή, οπότε δεν μπορεί να εμφανιστεί τι τύπωσε. Το run ίσως έγινε σε άλλον υπολογιστή και έφτασε εδώ με το αρχείο.",
+  "notebook.showAllBytes": "Εμφάνιση και των {outputBytes} byte",
+  "notebook.commandCell": "Κελί εντολής",
+  "notebook.runsRecorded": "· {n, plural, one {# run} other {# run}} καταγεγραμμένα",
+  "notebook.remove": "Αφαίρεση",
+  "notebook.addProse": "Προσθήκη πεζού κειμένου",
+  "notebook.addCommandCell": "Προσθήκη κελιού εντολής",
+  "notebook.theFileIsMarkdownProse":
+    "Το αρχείο είναι markdown: το πεζό κείμενο γράφεται ως markdown και κάθε κελί εντολής είναι ένα fenced block που το Tervin σημειώνει ως εκτελέσιμο. Μένει αναγνώσιμο σε κάθε πρόγραμμα επεξεργασίας και σε pull request.",
+  "paneTree.remote": "απομακρυσμένο",
+  "paneTree.processExitedClosesThisPane":
+    "Η διεργασία τερματίστηκε. Το {closeChord} κλείνει αυτό το πλαίσιο.",
+  "paneTree.processExited": "Η διεργασία τερματίστηκε.",
+  "paneTree.resizePanes": "Αλλαγή μεγέθους πλαισίων",
+  "partnerSheet.reported": "{command}: ανέφερε {passed}",
+  "pasteHistory.thereIsNoPaneTo": "Δεν υπάρχει πλαίσιο όπου να γίνει επικόλληση.",
+  "pasteHistory.pasteHistory": "Ιστορικό επικόλλησης",
+  "pasteHistory.searchWhatYouCopiedOr": "Αναζητήστε όσα αντιγράψατε ή επικολλήσατε εδώ",
+  "pasteHistory.searchPasteHistory": "Αναζήτηση στο ιστορικό επικόλλησης",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "Το ιστορικό επικόλλησης είναι απενεργοποιημένο στις Ρυθμίσεις, οπότε δεν κρατείται τίποτα.",
+  "pasteHistory.settingsUnderMoreInThe": "Οι Ρυθμίσεις, στο Περισσότερα της πλαϊνής στήλης,",
+  "pasteHistory.opensTheSettingThatSwitches": "ανοίγει τη ρύθμιση που το ενεργοποιεί ξανά.",
+  "pasteHistory.nothingYouCopiedOrPasted":
+    "Τίποτα που αντιγράψατε ή επικολλήσατε εδώ δεν ταιριάζει με «{query}».",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Όσα αντιγράφετε ή επικολλάτε μέσα στο Tervin εμφανίζονται εδώ. Όσα αντιγράφονται σε άλλη εφαρμογή όχι: το Tervin δεν μπορεί να διαβάσει το πρόχειρο του συστήματος και δεν το παρακολουθεί.",
+  "pasteHistory.closeBelow": "Το κλείσιμο πιο κάτω",
+  "pasteHistory.returnsToThePane": "επιστρέφει στο πλαίσιο.",
+  "pasteHistory.pasteHistoryEntries": "Καταχωρίσεις ιστορικού επικόλλησης",
+  "pasteHistory.enterPastesItAtThe":
+    "Το Enter το επικολλά στην προτροπή του πλαισίου όπως θα έκανε το ⌘V. Δεν στέλνεται Return μαζί του. Κρατείται μόνο στη μνήμη, έως {pASTEHISTORYCAP} καταχωρίσεις, και χάνεται όταν τερματίζεται το Tervin.",
+  "pasteHistory.forgetEveryEntryNowRather": "Ξεχάστε κάθε καταχώριση τώρα και όχι στον τερματισμό",
+  "pasteHistory.clear": "Καθαρισμός",
+  "pasteHistory.close": "Κλείσιμο",
+  "pathComplete.couldNotCompletePaths": "Δεν ήταν δυνατή η συμπλήρωση διαδρομών: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Κανένα αρχείο δεν ταιριάζει με «{query}». Το ευρετήριο διασχίζει το ανοιχτό έργο και σέβεται το .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Πληκτρολογήστε για αναζήτηση στα αρχεία του έργου. Το ευρετήριο διασχίζει το ανοιχτό έργο και σέβεται το .gitignore.",
+  "pathComplete.fileCompletions": "Συμπληρώσεις αρχείων",
+  "projectInstructions.cursorRules": "Κανόνες Cursor",
+  "projectInstructions.copilotInstructions": "Οδηγίες Copilot",
+  "projectInstructions.windsurfRules": "Κανόνες Windsurf",
+  "projectInstructions.clineRules": "Κανόνες Cline",
+  "projectInstructions.aLocalModel": "Ένα τοπικό μοντέλο",
+  "projectInstructions.couldNotReadTheProject": "Δεν ήταν δυνατό να διαβαστεί το έργο: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Αναζήτηση αρχείων οδηγιών…",
+  "projectInstructions.instructionsInForce": "Οδηγίες που ισχύουν",
+  "projectInstructions.readingAs": "Ανάγνωση ως",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime για το οποίο να αναφερθεί τι διαβάζει",
+  "projectInstructions.noInstructionFilesHere": "Δεν υπάρχουν αρχεία οδηγιών εδώ.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Η αναζήτηση στους υποφακέλους περιορίστηκε. Ίσως υπάρχουν και άλλα βαθύτερα στο δέντρο. Οι περισσότεροι agent διαβάζουν ένα AGENTS.md στη ρίζα του έργου.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "Ένα AGENTS.md που κάνετε commit στη ρίζα του έργου διαβάζεται από τους περισσότερους agent, όπως το Claude Code και το Codex. Το Tervin απαριθμεί τι υπάρχει και δεν γράφει τίποτα από αυτά.",
+  "projectInstructions.personalNotCommitted": "· προσωπικό, χωρίς commit",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Η αναζήτηση στους υποφακέλους περιορίστηκε, οπότε ίσως υπάρχουν περισσότερα.",
+  "projectInstructions.mcpServers": "Server MCP",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Ρυθμισμένοι σε αρχεία άλλων εργαλείων. Μόνο ονόματα: το Tervin δεν διαβάζει εδώ την εντολή ή το περιβάλλον ενός server.",
+  "projectInstructions.couldNotBeParsed": "δεν ήταν δυνατό να αναλυθεί: {error}",
+  "projectInstructions.noServersConfigured": "δεν έχουν ρυθμιστεί server",
+  "projectInstructions.couldBeAdopted": "Μπορούν να υιοθετηθούν",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Το Tervin δίνει server MCP στους agent ACP, που δεν έχουν δική τους διαμόρφωση. Η αντιγραφή ενός προσθέτει εργαλεία σε έναν agent, οπότε δεν υιοθετείται τίποτα αυτόματα: επιλέξτε τον στις Ρυθμίσεις, Agents, server MCP για agent ACP.",
+  "projectInstructions.from": "από {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· το Tervin έχει ήδη αυτό το όνομα",
+  "projectInstructions.ignoredIsPresent": "αγνοείται, υπάρχει {beside}",
+  "projectInstructions.readAfterWorkspaceTrust": "διαβάζεται μετά την εμπιστοσύνη στο workspace",
+  "projectInstructions.inForce": "σε ισχύ",
+  "projectInstructions.afterTrust": "μετά την εμπιστοσύνη",
+  "projectInstructions.thisRuntimeDoesNotRead": "Αυτό το runtime δεν διαβάζει αυτό το αρχείο.",
+  "projectInstructions.notRead": "δεν διαβάζεται",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Αυτό το runtime δεν διαβάζει αρχεία οδηγιών, οπότε το Tervin μπορεί να περάσει το κείμενο. Όχι αυτόματα: αλλάζει ό,τι ειπώθηκε στον agent.",
+  "projectInstructions.tervinCanPassIn": "Το Tervin μπορεί να περάσει",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Το Tervin δεν έχει επαληθευμένη καταχώριση για αυτό το runtime. Ίσως διαβάζει αυτό το αρχείο ή το αγνοεί, και μια εικασία θα ήταν χειρότερη από το να το πει.",
+  "projectInstructions.unknown": "άγνωστο",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Το Claude Code έχει σταθερή ανακάλυψη για CLAUDE.md / AGENTS.md (επαληθεύτηκε στην 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Το Codex διαβάζει το AGENTS.md ως αρχείο οδηγιών του",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Το Muse διαβάζει το AGENTS.md, ή το CLAUDE.md όπου δεν υπάρχει AGENTS.md δίπλα του, και μόνο αφού εμπιστευτείτε το workspace στο Muse (παρατηρήθηκε στην 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Το Gemini CLI διαβάζει το GEMINI.md ως αρχείο context του",
+  "projectInstructions.cursorReadsCursorrulesAndCursor":
+    "Το Cursor διαβάζει τα .cursorrules και .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "Το Copilot διαβάζει το .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Το Claude Code φορτώνει το AGENTS.md από μόνο του μόνο όπου το έργο δεν έχει CLAUDE.md ή CLAUDE.local.md (από την 2.1.277. επαληθεύτηκε στην 2.1.352). Ένα CLAUDE.md που εισάγει το @AGENTS.md, ή η ρύθμιση instructionFiles του Claude, το φορτώνει και πάλι, και το Tervin δεν διαβάζει κανένα από τα δύο",
+  "projectInstructions.museReadsOneFilePer":
+    "Το Muse διαβάζει ένα αρχείο ανά φάκελο, και το AGENTS.md προηγείται του CLAUDE.md (παρατηρήθηκε στην 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "ο αρχικός σας κατάλογος, άρα κάθε έργο",
+  "projectInstructions.projectRoot": "ρίζα του έργου",
+  "promptHistory.keptTheLastDaysOf":
+    "Κρατήθηκαν οι τελευταίες {days} ημέρες του ιστορικού agent και αφαιρέθηκαν {n} παλιότερα συμβάντα. Οι καταχωρίσεις ελέγχου που είναι παλιότερες διαγράφονται στο παρασκήνιο. Τα Block δεν πειράχτηκαν.",
+  "promptHistory.agentHistoryAndTheAudit":
+    "Το ιστορικό agent και το αρχείο ελέγχου θα κρατούνται επ' αόριστον.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Το ιστορικό agent κρατείται για {days} ημέρες, και τίποτα δεν ήταν αρκετά παλιό για αφαίρεση. Οι καταχωρίσεις ελέγχου που είναι παλιότερες διαγράφονται στο παρασκήνιο.",
+  "promptHistory.prompts": "Prompt",
+  "promptHistory.searching": "Αναζήτηση…",
+  "promptHistory.noMatches": "Καμία αντιστοιχία",
+  "promptHistory.nothingRecordedYet": "Δεν έχει καταγραφεί ακόμη τίποτα",
+  "promptHistory.results": "{n, plural, one {# αποτέλεσμα} other {# αποτελέσματα}}",
+  "promptHistory.searchWhatYouAskedAnd": "Αναζητήστε τι ζητήσατε και τι απάντησαν οι agent",
+  "promptHistory.searchPrompts": "Αναζήτηση prompt",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Δεν ταιριάζει τίποτα με «{query}». Η αναζήτηση καλύπτει τα prompt σας και τις απαντήσεις των agent.",
+  "promptHistory.noAgentPromptsRecordedYet": "Δεν έχουν καταγραφεί ακόμη prompt agent.",
+  "promptHistory.newThreadOnTheAgents": "Το Νέο Thread στην επιφάνεια Agents",
+  "promptHistory.startsAThreadItsPrompts":
+    "ξεκινά ένα Thread. Τα prompt και οι απαντήσεις του κρατούνται εδώ και αναζητούνται.",
+  "promptHistory.projectThisWasAskedIn": "Το έργο στο οποίο ζητήθηκε",
+  "promptHistory.copy": "Αντιγραφή",
+  "promptHistory.loadThisPromptIntoThe":
+    "Φόρτωση αυτού του prompt στο πεδίο μηνύματος του Agents. Δεν στέλνεται.",
+  "promptHistory.reuse": "Επαναχρησιμοποίηση",
+  "promptHistory.openThread": "Άνοιγμα Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Το Tervin δεν μπόρεσε να διαβάσει πόσο κρατείται το ιστορικό agent, οπότε δεν σημειώνεται περίοδος πιο κάτω. Τίποτα δεν διαγράφεται από ρύθμιση που δεν μπορεί να διαβάσει. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Διατήρηση ιστορικού agent για",
+  "promptHistory.neverDeleteAgentHistoryOr": "Να μη διαγράφεται ποτέ ιστορικό agent ή καταχωρίσεις ελέγχου",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Διαγραφή συμβάντων agent και καταχωρίσεων ελέγχου παλιότερων από {days} ημέρες",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Αυτό καλύπτει το ιστορικό agent, την αποθηκευμένη έξοδο πλαισίων και το αρχείο ελέγχου. Οι εντολές, και η έξοδος που καταγράφεται στα Block τους, κρατούνται.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts":
+    "Proofmesh: ανάγνωση του πόσο τρέχον είναι το στιγμιότυπό του.",
+  "proofmeshFresh.stopKeepingItFresh": "Διακοπή της ενημέρωσής του",
+  "proofmeshFresh.keepItFresh": "Να μένει ενημερωμένο",
+  "proofmeshFresh.runs": "Εκτελεί: {command}",
+  "proofmeshFresh.proofmeshSaid": "Το Proofmesh είπε: {last}",
+  "savedCommands.thereIsNoPaneTo": "Δεν υπάρχει πλαίσιο όπου να σταλεί μια εντολή.",
+  "savedCommands.fillIn": "Συμπληρώστε το {name}",
+  "savedCommands.saveACommand": "Αποθήκευση εντολής",
+  "savedCommands.savedCommands": "Αποθηκευμένες εντολές",
+  "savedCommands.searchSavedCommands": "Αναζήτηση στις αποθηκευμένες εντολές",
+  "savedCommands.searchSavedCommands2": "Αναζήτηση στις αποθηκευμένες εντολές",
+  "savedCommands.nothingSavedMatches": "Τίποτα αποθηκευμένο δεν ταιριάζει με «{query}».",
+  "savedCommands.nothingSavedYet": "Δεν έχει αποθηκευτεί ακόμη τίποτα.",
+  "savedCommands.belowWritesOneWithThe": "πιο κάτω γράφει μία, με κατονομασμένα τα μέρη που αλλάζουν:",
+  "savedCommands.toFill": "{n} προς συμπλήρωση",
+  "savedCommands.forgetThisCommand": "Διαγραφή αυτής της εντολής",
+  "savedCommands.forget": "Διαγραφή",
+  "savedCommands.enterFillsThePromptWith":
+    "Το Enter γεμίζει την προτροπή με την εντολή ως πληκτρολογημένο κείμενο. Δεν στέλνεται Return μαζί της. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας.",
+  "savedCommands.close": "Κλείσιμο",
+  "savedCommands.thisIsWhatWillBe": "Αυτό θα πληκτρολογηθεί",
+  "savedCommands.notFilledInOneWith":
+    "Δεν συμπληρώθηκαν: {unfilled}. Ένα με προεπιλογή στέλνεται ως αυτή η προεπιλογή. Ένα χωρίς στέλνεται ως το placeholder του, όπως είναι γραμμένο.",
+  "savedCommands.itIsTypedIntoThe":
+    "Πληκτρολογείται στο πλαίσιο χωρίς Return. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας.",
+  "savedCommands.back": "Πίσω",
+  "savedCommands.typeIntoThePane": "Πληκτρολόγηση στο πλαίσιο",
+  "savedCommands.name": "Όνομα",
+  "savedCommands.commandNameThePartsThat": "Εντολή. Κατονομάστε τα μέρη που αλλάζουν:",
+  "savedCommands.or": "ή",
+  "savedCommands.whatItDoesOptional": "Τι κάνει (προαιρετικό)",
+  "savedCommands.noPartsToFillIn": "Δεν υπάρχουν μέρη προς συμπλήρωση. Πηγαίνει κατευθείαν στο πλαίσιο.",
+  "savedCommands.youWillBeAskedFor": "Θα σας ζητηθούν: {unique}",
+  "savedCommands.save": "Αποθήκευση",
+  "savedPrompts.noPromptIsKeptYet": "Δεν κρατείται ακόμη κανένα prompt.",
+  "savedPrompts.keepAPrompt": "Διατήρηση prompt",
+  "savedPrompts.belowWritesOneWithThe": "πιο κάτω γράφει ένα, με κατονομασμένα τα μέρη που αλλάζουν:",
+  "searchOverlay.n1LongCommand": "1 μακριά εντολή",
+  "searchOverlay.longCommands": "{inPart} μακριές εντολές",
+  "searchOverlay.searchedInPart": ", {result} αναζητήθηκαν μερικώς",
+  "searchOverlay.noMatch": "καμία αντιστοιχία{inPart}",
+  "searchOverlay.inCommands": "σε {commands} εντολές",
+  "searchOverlay.andOnScreen": "{commands} και στην οθόνη",
+  "searchOverlay.regularExpression": "Κανονική έκφραση",
+  "searchOverlay.findInScrollback": "Εύρεση στο scrollback",
+  "searchOverlay.findInTerminal": "Εύρεση στο terminal",
+  "searchOverlay.noPane": "χωρίς πλαίσιο",
+  "searchOverlay.matchCase": "Διάκριση πεζών-κεφαλαίων",
+  "searchOverlay.wholeWord": "Ολόκληρη λέξη",
+  "searchOverlay.previousMatch": "Προηγούμενη αντιστοιχία",
+  "searchOverlay.previous": "Προηγούμενη (⇧⏎)",
+  "searchOverlay.nextMatch": "Επόμενη αντιστοιχία",
+  "searchOverlay.next": "Επόμενη (⏎)",
 };
 
 export const READ: LanguageFile["READ"] = {};
