@@ -2032,6 +2032,335 @@ export const LINES: LanguageFile["LINES"] = {
     "Puede leer, de cada agente en ejecución en cualquier proyecto: su nombre y modelo, título, estado, carpeta, rama y recuentos, que hizo una pregunta, y por entero lo que te pide aprobar. Una solicitud puede contener un secreto. Lo que lee va al propio proveedor de ese Thread. También recibe el id y la carpeta de cada panel abierto, y nunca lo que muestra un panel.",
   "assistant.sheet.does":
     "Puede proponer un mensaje a un agente, una división junto a un panel o detener el turno de un agente. Cada propuesta te espera. Tervin no le da ninguna forma de responder a la solicitud de otro agente.",
+  "assistant.sheet.until": "Dura hasta que lo detengas, el Thread termine o Tervin se cierre.",
+  "assistant.sheet.legend": "Elegir un Thread en ejecución",
+  "assistant.sheet.empty": "No hay ningún Thread iniciado por Tervin en ejecución. Inicia uno primero.",
+  "assistant.sheet.cancel": "Cancelar",
+  "assistant.sheet.start": "Hacerlo el asistente",
+  "assistant.sheet.starting": "Iniciando…",
+  "assistant.unsent":
+    "Su cuadro de mensaje ya tenía un borrador, así que Tervin no puso allí el primer prompt del asistente.",
+  "palette.variables": "Nueva terminal con {name}",
+  "argument.choices": "Opciones para {name}",
+  "argument.offer": "Listar las opciones",
+  "argument.again": "Volver a listarlas",
+  "argument.folder": "Se ejecuta en",
+  "argument.allowed": "Tervin Rules permite este comando. Se ejecuta cuando pulsas Ejecutarlo.",
+  "argument.refused":
+    "Tervin Rules no permite este comando aquí, así que no se ejecuta. {reason} Puedes escribir un valor tú mismo.",
+  "argument.run": "Ejecutarlo",
+  "argument.running": "Ejecutando…",
+  "argument.cancel": "Cancelar",
+  "argument.listed": "{n, plural, one {# opción listada.} other {# opciones listadas.}}",
+  "argument.leftOut":
+    "{n, plural, one {Se omitió # más: es demasiado larga o tiene un carácter que no verías.} other {Se omitieron # más: cada una es demasiado larga o tiene un carácter que no verías.}}",
+  "argument.truncated": "Había más. Solo se listan las primeras.",
+  "argument.flag": "Este valor empieza por -, así que un comando puede leerlo como una opción.",
+  "argument.shell":
+    "Este valor tiene un espacio o un carácter sobre el que actúa tu shell, y no va entre comillas. Lee el comando en la siguiente pantalla.",
+  "prompts.label": "Prompts guardados",
+  "prompts.toFill": "{n} por rellenar",
+  "prompts.note": "Un prompt va al cuadro de mensaje de Agentes. No se envía.",
+  "prompts.fill.note":
+    "Va al cuadro de mensaje después de lo que ya hay, y no se envía. Una parte que se deja vacía toma su valor predeterminado, o se queda como está escrita.",
+  "prompts.compose": "Poner en el cuadro de mensaje",
+  "prompts.edit": "Editar",
+  "prompts.edit.named": "Editar {name}",
+  "prompts.forget": "Olvidar",
+  "prompts.forget.named": "Olvidar {name}",
+  "prompts.back": "Volver",
+  "prompts.close": "Cerrar",
+  "prompts.name": "Nombre",
+  "prompts.text": "Texto. Una parte que cambia se escribe {{name}}, o {{name:default}}",
+  "prompts.description": "Descripción",
+  "prompts.choices": "Opciones, una por línea",
+  "prompts.command": "O un comando que las imprima. Solo se ejecuta cuando pulsas para ello",
+  "prompts.save": "Guardar",
+  "prompts.save.needs": "Un prompt necesita un nombre y un texto.",
+  "palette.workflows": "Workflows: secuencias de comandos con commit",
+  "palette.notebooks": "Notebooks: prosa y comandos con commit",
+  "palette.pasteHistory": "Historial de pegado: copiado y pegado en Tervin",
+  "palette.broadcast.start": "Difundir la entrada a los paneles de esta pestaña",
+  "palette.broadcast.stop": "Dejar de difundir la entrada",
+  "palette.threadInSplit": "Abrir en una división, {title}",
+  "palette.openInSplit": "Abrir en una división: {path}",
+  "palette.broadcast.add": "Añadir este panel a la difusión",
+  "palette.group.new": "Agrupar esta pestaña…",
+  "palette.group.join": "Mover esta pestaña al grupo: {group}",
+  "palette.group.leave": "Salir del grupo",
+  "palette.group.collapse": "Plegar el grupo: {group}",
+  "palette.group.expand": "Desplegar el grupo: {group}",
+  "palette.group.collapseOthers": "Plegar los demás grupos",
+  "palette.tab.pin": "Fijar esta pestaña",
+  "palette.tab.unpin": "Dejar de fijar esta pestaña",
+  "palette.tab.mute": "Silenciar los avisos de esta pestaña",
+  "palette.tab.unmute": "Activar los avisos de esta pestaña",
+  "palette.notices.past": "Avisos anteriores, en Ajustes",
+  "palette.notices.mute": "Silenciar los avisos de {project}",
+  "palette.notices.unmute": "Activar los avisos de {project}",
+  "palette.tab.closePicked": "Cerrar las {n} pestañas seleccionadas",
+  "palette.tab.groupPicked": "Agrupar las {n} pestañas seleccionadas…",
+  "palette.tab.closeOthers": "Cerrar las demás pestañas",
+  "palette.tab.folderColour": "Dar color a la carpeta {folder}: {colour}",
+  "palette.tab.folderNone": "Quitar el color a la carpeta {folder}",
+  "palette.group.goto": "Ir al grupo: {group}",
+  "palette.group.prompt":
+    "Esta pestaña se une al grupo con ese nombre, o crea uno. Return la agrupa; Escape cierra sin cambiarla.",
+  "palette.group.placeholder": "Nombre del grupo",
+  "palette.makeTask": "Crear una Task a partir del último Block de este panel",
+  "maketask.notice": "Crear una Task",
+  "maketask.unfinished":
+    "Ese Block no ha terminado, así que todavía no hay nada registrado con lo que crear una Task.",
+  "maketask.none": "Este panel no tiene ningún Block terminado con el que crear una Task.",
+  "maketask.unread": "No se pudo leer el Block, así que no se inició ninguna Task: {reason}",
+  "palette.fill.noPane": "No hay ningún panel enfocado en el que poner “{text}”.",
+  "palette.fill.noShell":
+    "El panel enfocado no tiene ninguna shell a la que esta ventana pueda llegar, así que no se envió “{text}”.",
+  "search.label": "Buscar en todas partes",
+  "search.placeholder": "Buscar en terminales, Blocks, prompts, archivos, su texto y commits",
+  "search.kind.scrollback": "Scrollback",
+  "search.kind.scrollback.hint": "Lo que los paneles abiertos contienen ahora mismo",
+  "search.kind.blocks": "Blocks",
+  "search.kind.blocks.hint": "Comandos que has ejecutado, con su salida y sus códigos de salida",
+  "search.kind.prompts": "Prompts",
+  "search.kind.prompts.hint": "Lo que pediste a los agentes, y lo que respondieron",
+  "search.kind.files": "Archivos",
+  "search.kind.files.hint": "Rutas del índice del proyecto abierto",
+  "search.kind.text": "Texto en archivos",
+  "search.kind.text.hint": "Líneas de los archivos del proyecto abierto, tal como están ahora",
+  "search.kind.commits": "Commits",
+  "search.kind.commits.hint": "El historial reciente de este repositorio",
+  "search.filter.failed": "Fallidos",
+  "search.filter.failed.hint": "Solo los Blocks que terminaron con un código distinto de cero",
+  "search.filter.errors": "Errores",
+  "search.filter.errors.hint":
+    "Solo los Blocks cuya salida contenía al menos un error, incluidos los que aun así terminaron con cero",
+  "search.filter.thisProject": "Este proyecto",
+  "search.filter.thisProject.hint": "Solo los resultados registrados en {project}, el proyecto abierto ahora",
+  "search.filter.branch": "Rama",
+  "search.filter.branch.all": "Cualquier rama",
+  "search.filter.branch.hint":
+    "La rama activa cuando se ejecutó el comando. Las ramas salen de lo que se registró, así que una eliminada desde entonces sigue aquí.",
+  "search.filter.agent": "Agente",
+  "search.filter.agent.all": "Cualquier agente",
+  "search.filter.agent.hint":
+    "Solo lo que produjeron los Threads de un agente. Un comando escrito en un panel normal no tiene Thread y no está aquí.",
+  "search.filter.host": "Host",
+  "search.filter.host.all": "Cualquier host",
+  "search.filter.host.hint":
+    "Solo los comandos registrados en una máquina. El host de un Block es lo último que OSC 7 informó en su panel.",
+  "search.filter.tag": "Etiqueta",
+  "search.filter.tag.all": "Cualquier etiqueta",
+  "search.filter.tag.hint": "Solo los Blocks que llevan una etiqueta",
+  "search.filter.within": "Periodo",
+  "search.filter.within.hint":
+    "Cuánto mirar hacia atrás. Los Blocks y los prompts se filtran por cuándo se registraron; un commit, por cuándo se hizo.",
+  "search.row.search": "Buscar",
+  "search.row.narrow": "Acotar",
+  "search.kind.suffix": "{hint}. Si no se elige nada, se busca en todos los tipos.",
+  "search.mode.case": "Distinguir mayúsculas",
+  "search.mode.case.hint": "Distinguir mayúsculas en el texto de archivos y terminales",
+  "search.mode.regex": "Expresión regular",
+  "search.mode.regex.hint": "Buscar en el texto de los archivos con una expresión regular",
+  "search.mode.stores":
+    "No se busca en Blocks, prompts, nombres de archivo ni commits mientras Distinguir mayúsculas o Expresión regular esté activado.",
+  "search.stop": "Detener",
+  "search.stop.hint": "Terminar esta búsqueda y conservar lo que encontró",
+  "search.stopped": "Detuviste esta búsqueda, así que el resto no se leyó.",
+  "search.text.heading": "Texto en archivos",
+  "search.text.none": "Ninguna línea de los archivos que se leyeron coincide con “{query}”.",
+  "search.text.none.yet": "Todavía no hay ninguna coincidencia.",
+  "search.text.reading": "{n, plural, one {# archivo leído} other {# archivos leídos}} hasta ahora.",
+  "search.text.read": "{n, plural, one {# archivo leído.} other {# archivos leídos.}}",
+  "search.text.scope": "No se busca en los archivos que git ignora ni en los archivos ocultos, como .env.",
+  "search.text.matches":
+    "Se detuvo en {n} coincidencias. Elige solo Texto en archivos para llegar hasta {most}.",
+  "search.text.matches.all": "Se detuvo en {n} coincidencias, así que puede haber más.",
+  "search.text.time": "Se agotó el tiempo a los 20 segundos, así que el resto no se leyó.",
+  "search.text.cut":
+    "{n, plural, one {# archivo tiene} other {# archivos tienen}} más líneas coincidentes de las que se muestran.",
+  "search.text.left": "Omitidos: {left}.",
+  "search.text.left.large": "{n, plural, one {# archivo} other {# archivos}} de más de 4 MB",
+  "search.text.left.binary":
+    "{n, plural, one {# archivo que no es} other {# archivos que no son}} texto UTF-8",
+  "search.text.left.unreadable":
+    "{n, plural, one {# archivo o carpeta} other {# archivos o carpetas}} que no se pudieron leer",
+  "search.text.left.deep":
+    "lo que hay dentro de {n, plural, one {# carpeta} other {# carpetas}} a 24 niveles de profundidad",
+  "search.text.left.lines": "{n, plural, one {# línea} other {# líneas}} de más de 64 KB",
+  "search.text.filtered":
+    "No se buscó: el texto de un archivo no dice nada sobre quién lo escribió, dónde ni cuándo. {named} {n, plural, one {está activo} other {están activos}}. Quítalo para volver a buscar en los archivos.",
+  "search.scrollback.bound":
+    "{panes, plural, one {Se buscó en # panel} other {Se buscó en # paneles}}, primero la línea más nueva, con un máximo de {rows} líneas coincidentes por panel. Una pestaña que no has abierto no tiene terminal en la que buscar. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {No se buscó en # panel que está leyendo una entrada que no muestra, como una contraseña.} other {No se buscó en # paneles que están leyendo una entrada que no muestran, como una contraseña.}}",
+  "search.scrollback.inPart":
+    "{n, plural, one {En # comando largo se buscó solo en parte.} other {En # comandos largos se buscó solo en parte.}} Blocks busca en lo que imprimieron.",
+  "search.scrollback.regex":
+    "No se buscó: en las terminales abiertas solo se busca texto sin formato, porque una expresión regular podría bloquear la ventana. {find}",
+  "search.scrollback.filtered":
+    "No se buscó: un panel contiene texto y nada sobre su procedencia (ni rama, ni máquina, ni estado de salida, ni agente). {named} {n, plural, one {está activo} other {están activos}}. Quítalo para volver a buscar en los paneles abiertos.",
+  "search.scrollback.heading": "Scrollback de todos los paneles",
+  "search.scrollback.none":
+    "Ningún panel tiene todavía una terminal, así que no hay scrollback en el que buscar. Una pestaña que nunca ha estado en pantalla no ha iniciado ninguna shell.",
+  "search.scrollback.empty":
+    "Ninguna línea leída en las terminales abiertas coincide con “{query}”. Lo que imprimió un comando en un panel que se ha cerrado está en Blocks.",
+  "search.scrollback.covered":
+    "Esa línea está en la tarjeta de un comando terminado, que queda fuera de la vista mientras lo que se está ejecutando ocupa todo el panel.",
+  "search.scrollback.closed": "Ese panel se ha cerrado, así que su scrollback ya no está.",
+  "search.scrollback.gone":
+    "Esa línea ya no está en el panel: se borró, o salió de lo que el panel conserva.",
+  "search.scrollback.find": "{chord} busca en el panel que tienes delante, y en todo él.",
+  "search.scrollback.findUnbound":
+    "Buscar en la terminal busca en el panel que tienes delante, y en todo él.",
+  "search.prompt.noThread": "Esto se registró sin un Thread, así que no hay ninguno que abrir.",
+  "keys.label": "Referencia del teclado",
+  "keys.title": "Teclas",
+  "keys.filter": "Filtrar por acción o teclas",
+  "keys.filter.label": "Filtrar los atajos de teclado",
+  "keys.line": "Cuando nada responde a una pulsación, la fila dice por qué.",
+  "keys.notBound": "Sin asignar",
+  "keys.unbound":
+    "Desasignado en Ajustes, en Teclado. Restablece allí la fila para recuperar el valor predeterminado.",
+  "keys.unreadable": "Guardado con teclas que esta compilación no puede leer. Ajustes, en Teclado, lo lista.",
+  "keys.footer":
+    "Los atajos en vigor para ti, incluidos los predeterminados. Un atajo al que Tervin no responde llega intacto al programa del panel.",
+  "keys.settings": "Abrir Ajustes",
+  "keys.close": "Cerrar",
+  "explorer.label": "Archivos",
+  "explorer.root.none": "Ningún directorio",
+  "explorer.dotfiles.show": "Archivos con punto",
+  "explorer.dotfiles.hide": "Ocultar archivos con punto",
+  "explorer.dotfiles.show.why": "Mostrar los archivos con punto",
+  "explorer.dotfiles.hide.why": "Ocultar los archivos con punto",
+  "explorer.ignored.show": "Ignorados",
+  "explorer.ignored.hide": "Ocultar ignorados",
+  "explorer.ignored.show.why": "Mostrar las entradas que git ignora",
+  "explorer.ignored.hide.why": "Ocultar las entradas que git ignora",
+  "explorer.ignored.mark": "ignorado",
+  "explorer.reveal": "Mostrar",
+  "explorer.reveal.why": "Mostrar {name} en Finder",
+  "explorer.reveal.outside": "{reason} Pulsa de nuevo para mostrarlo de todos modos.",
+  "explorer.refresh": "Actualizar",
+  "explorer.refresh.why": "Volver a leer todos los directorios abiertos",
+  "explorer.refresh.notice":
+    "Volver a leer todos los directorios abiertos. No hay vigilancia de cambios, así que también se releen al recibir el foco.",
+  "explorer.reading": "Leyendo…",
+  "explorer.symlink": "{path} (enlace simbólico)",
+  "explorer.search.placeholder": "Buscar archivos",
+  "explorer.search.label": "Buscar archivos por nombre, y archivos abiertos por contenido",
+  "explorer.search.clear": "Quitar",
+  "explorer.search.clear.why": "Borrar la búsqueda y volver a mostrar el árbol",
+  "explorer.search.searching": "Buscando…",
+  "explorer.search.paths": "Rutas",
+  "explorer.search.content": "En archivos abiertos",
+  "explorer.search.paths.none":
+    "Ninguna ruta coincide, en {count} {n, plural, one {archivo indexado} other {archivos indexados}}.",
+  "explorer.search.paths.unindexed":
+    "Ninguna ruta coincide. No se ha creado el índice de archivos de este directorio.",
+  "explorer.search.truncated":
+    "El índice se limitó a {count} entradas y no llegó a todos los archivos. Reconstrúyelo desde Tasks.",
+  "explorer.search.content.none":
+    "Ningún texto coincide, en {n, plural, one {# archivo abierto} other {# archivos abiertos}}.",
+  "explorer.search.content.empty":
+    "No hay archivos abiertos, así que no hay texto en el que buscar. Al abrir un archivo se añade aquí.",
+  "explorer.search.content.refused": "No se buscó en {name}. {reason}",
+  "explorer.search.content.line": "línea {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {# coincidencia más en este archivo} other {# coincidencias más en este archivo}}",
+  "pane.copy.refused":
+    "El portapapeles rechazó la escritura, así que no se copió nada. La selección sigue ahí, y Command-C la copia.",
+  "pane.paste.refused": "No se pudo leer el portapapeles, así que no se pegó nada. Command-V lo pega.",
+  "pane.copy.joined": "Copiar uniendo las líneas",
+  "pane.copy.joined.done":
+    "{n, plural, one {Copiado, quitando # salto de línea.} other {Copiado, quitando # saltos de línea.}}",
+  "pane.copy.joined.none":
+    "No se copió nada: ninguna línea seleccionada estaba partida en el borde del panel. Command-C copia la selección tal como está.",
+  "cover.word": "[tapado]",
+  "cover.spoken": "tapado",
+  "cover.press": "Valor tapado. Pulsa para mostrarlo durante 10 segundos.",
+  "cover.none": "No hay ningún valor tapado en la pantalla de este panel.",
+  "cover.copy.title": "¿Copiar un valor tapado?",
+  "cover.copy.body":
+    "Lo que estás copiando o guardando contiene un valor que en pantalla está tapado, o una línea que tus propios patrones no han leído. Se escribe tal como lo imprimió el programa, donde otros programas pueden leerlo.",
+  "cover.copy.yes": "Copiarlo",
+  "cover.copy.no": "No copiar",
+  "cover.pattern.invalid":
+    "El patrón {pattern} no es una expresión regular que Tervin pueda leer, así que no tapa nada.",
+  "cover.pattern.stopped":
+    "El patrón {pattern} tardó más de 2 segundos y se detuvo. No tapa nada hasta que lo cambies o reinicies Tervin.",
+  "cover.pattern.unavailable":
+    "El patrón {pattern} no se pudo ejecutar, así que no tapa nada hasta que lo cambies o reinicies Tervin.",
+  "cover.settings.switch": "Tapar claves, tokens y contraseñas",
+  "cover.settings.switch.hint":
+    "En la terminal, los programas a pantalla completa, las tarjetas de comandos, Historial, la búsqueda y el texto copiado. Al pulsar uno se muestra durante 10 segundos, y para copiarlo antes se pregunta.",
+  "cover.settings.hint":
+    "Esto cambia lo que se dibuja y nada más. El programa sí imprimió el valor, sigue registrado en Historial, y los agentes y los scripts lo leen como antes. Un valor se encuentra por su forma, así que un patrón puede pasar por alto alguno. Las aprobaciones, los Threads de agentes, Review y el editor de archivos no quedan cubiertos.",
+  "cover.settings.patterns":
+    "Tus propios patrones · una expresión regular por línea, guardados como texto sin cifrar, así que escribe la forma de un valor y no el valor",
+  "dictation.off":
+    "El dictado está desactivado, así que no se abrió el micrófono. Actívalo en Ajustes, Apariencia, Dictado.",
+  "dictation.nowhere":
+    "Dicta desde la superficie Terminal, en el cuadro de mensaje o en el prompt de un panel.",
+  "dictation.noPrompt":
+    "Este panel no está en un prompt que Tervin pueda ver, y un programa lee las palabras como teclas, así que no se escribió nada. Dicta en el cuadro de mensaje, léelo y después pulsa Escribir.",
+  "dictation.password":
+    "Este panel está leyendo algo que no muestra, como una contraseña. El micrófono está apagado y no se escribió nada.",
+  "dictation.gone": "Ahí no hay nada en lo que dictar, así que no se escribió nada.",
+  "dictation.paneGone":
+    "El panel en el que dictabas ha terminado. El micrófono está apagado y las palabras no se conservaron.",
+  "dictation.limit": "El micrófono se cierra a los dos minutos. Pulsa de nuevo para continuar.",
+  "dictation.microphone": "El micrófono se detuvo solo, como al quitarse unos auriculares.",
+  "dictation.failed": "macOS dejó de escuchar: {reason}",
+  "dictation.nothing": "No se oyó ninguna palabra.",
+  "dictation.unheard":
+    "Esta ventana no podía oír las respuestas del reconocedor, así que no se abrió el micrófono.",
+  "dictation.stillOn":
+    "Tervin no pudo cerrar el micrófono: {reason}. Se cierra solo a los dos minutos de haberse abierto.",
+  "dictation.mark.asking": "Abriendo el micrófono",
+  "dictation.mark.on": "Micrófono encendido",
+  "dictation.mark.closing": "Micrófono apagado, últimas palabras",
+  "dictation.mark.composer": "para el cuadro de mensaje",
+  "dictation.mark.pane": "para el prompt de este panel",
+  "dictation.mark.stop": "Detener",
+  "dictation.mark.discard": "Descartar",
+  "dictation.mark.cancel": "Cancelar",
+  "dictation.button": "Dictar",
+  "dictation.button.stop": "Dejar de dictar",
+  "dictation.settings": "Dictado",
+  "dictation.settings.hint":
+    "macOS convierte tu voz en texto en este Mac. Un idioma que solo pueda reconocer enviando el sonido a Apple se rechaza. Tervin no conserva ningún sonido y no descarga nada.",
+  "dictation.settings.programs":
+    "macOS te pregunta dos veces la primera vez. Una vez que permite a Tervin usar el micrófono, un programa de un panel, incluido un agente, también puede usarlo, y macOS no vuelve a preguntar.",
+  "dictation.settings.switch": "Ofrecer dictado",
+  "dictation.settings.switch.hint":
+    "Una pulsación abre el micrófono, y una segunda pulsación, Escape o dos minutos lo cierran. Las palabras esperan en el cuadro de mensaje o en el prompt y no se envían.",
+  "dictation.settings.language": "Idioma del dictado",
+  "dictation.settings.language.why":
+    "Solo los idiomas que macOS reconoce en este Mac. Añade uno en Ajustes del Sistema, Teclado, Dictado.",
+  "dictation.settings.own": "El idioma de este Mac",
+  "dictation.settings.absent": "{language} (no está en este Mac)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Se omite un idioma más} other {Se omiten # idiomas más}}, porque macOS enviaría el sonido a Apple.",
+  "pane.mouse.keep": "No dejar el ratón a los programas de aquí",
+  "pane.mouse.give": "Dejar que los programas de aquí usen el ratón",
+  "pane.mouse.kept": "Los programas de este panel ya no reciben el ratón: al arrastrar se selecciona texto.",
+  "pane.mouse.given": "Los programas de este panel vuelven a recibir el ratón cuando lo pidan.",
+  "pane.mouse.none": "Aquí no hay ninguna terminal cuyo ratón se pueda cambiar.",
+  "pane.duplicate.noCommand":
+    "No se duplicó nada. Tervin ya no tiene un comando que llegue al host de este panel, y una shell aquí estaría en esta máquina.",
+  "pane.link.remoteFile":
+    "Ese archivo está en el host del panel. Tervin no abrió nada, porque la misma ruta en esta máquina es otro archivo.",
+  "pane.attachScreen": "Dejar que un agente lea o vigile esta pantalla una vez",
+  "pane.attachScreen.noTerminal": "Este panel no tiene una terminal activa que leer.",
+  "pane.attachScreen.done":
+    "Durante cinco minutos, un agente puede obtener esta pantalla una vez con tervin ctl read-screen, o vigilar el panel una vez en busca de un texto con wait-text, al que solo se le responde sí o no.",
+  "pane.watchScreen.began":
+    "Un agente está vigilando en busca de un texto un panel que adjuntaste. Su menú tiene Retirar esta pantalla.",
+  "pane.takeScreenBack": "Retirar esta pantalla",
+  "pane.takeScreenBack.done": "Ahora ningún agente puede leer ni vigilar esa pantalla.",
+  "pane.takeScreenBack.late":
+    "No había nada que retirar: un agente ya lo había usado, o habían pasado cinco minutos.",
 };
 
 export const READ: LanguageFile["READ"] = {};
