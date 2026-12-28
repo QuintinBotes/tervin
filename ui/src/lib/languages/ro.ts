@@ -5846,6 +5846,320 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.mounts2": "Montaje",
   "launchModal.none": "Niciunul",
   "launchModal.writesInTheWorktree": "Scrie în worktree",
+  "launchModal.costBasis": "Baza costului",
+  "launchModal.mergeApproval": "Aprobarea merge-ului",
+  "launchModal.host": "Host",
+  "launchModal.repositoryThere": "Repository-ul de acolo",
+  "launchModal.tmuxSession": "Sesiunea tmux",
+  "launchModal.commandLine": "Linia de comandă",
+  "launchModal.launchOnAHost": "Lansare pe un host: {note}",
+  "launchModal.scriptSentToShOn": "Script trimis către sh pe {alias}",
+  "launchModal.promptSentToEveryLane": "Prompt trimis către fiecare lane",
+  "launchModal.promptSentToTheAgent": "Prompt trimis agentului",
+  "launchModal.readTheNewPrompt": "Citiți noul prompt",
+  "launchModal.readTheNewTools": "Citiți instrumentele noi",
+  "launchModal.readTheNewRestrictions": "Citiți restricțiile noi",
+  "launchModal.cancel": "Anulați",
+  "launchModal.launchAgents": "Lansați {others} agenți",
+  "launchModal.launchAgent": "Lansați agentul",
+  "markdownView.viewing": "Se vizualizează {path}",
+  "markdownView.savedBytesTo": "S-au salvat {bytes} octeți în {path}. {unformatted}",
+  "markdownView.thisFileIsEmpty": "Acest fișier este gol.",
+  "markdownView.switchTo": "Comutați la",
+  "markdownView.edit": "Editare",
+  "markdownView.toPutTheFirstLine": "ca să puneți prima linie în el.",
+  "markdownView.nothingCanBeAddedTo": "Nu i se poate adăuga nimic aici: {notWritable}",
+  "markdownView.imageNotLoaded": "[imagine neîncărcată",
+  "notebook.isStillBeingSavedIt": "{path} încă se salvează. Se deschide după ce se termină.",
+  "notebook.wroteBytesTo": "S-au scris {bytes} octeți în {path}.",
+  "notebook.noRunsOutputWentInto": "Output-ul niciunei rulări nu a intrat în el.",
+  "notebook.whatRunsPrintedIsIn":
+    "{n, plural, one {Ce a afișat # rulare este} few {Ce au afișat # rulări este} other {Ce au afișat # de rulări este}} în fișier.",
+  "notebook.recordedRunsAreNamedIn":
+    "{n, plural, one {# rulare înregistrată este numită în el fără output, pentru că această mașină nu are ce a afișat.} few {# rulări înregistrate sunt numite în el fără output, pentru că această mașină nu are ce au afișat.} other {# de rulări înregistrate sunt numite în el fără output, pentru că această mașină nu are ce au afișat.}}",
+  "notebook.thereIsNoPaneTo": "Nu există niciun panou în care să se ruleze o celulă.",
+  "notebook.thisCellReadsHereAnd":
+    "Această celulă se citește aici „{command}”, iar fișierul conține acum „{command2}”. Nu s-a trimis nimic. Salvați acest notebook sau deschideți-l din nou ca să vedeți ce este în fișier.",
+  "notebook.notebooks": "Notebook-uri",
+  "notebook.tervinNotebooksIn": ".tervin/notebooks/ în {projectRoot}",
+  "notebook.close": "Închideți",
+  "notebook.isStillBeingSavedSo": "{path} încă se salvează, deci nu s-a creat niciun notebook cu acel nume.",
+  "notebook.readingThisProjectsNotebooks": "Se citesc notebook-urile acestui proiect…",
+  "notebook.thisProjectHasNoNotebooks": "Acest proiect nu are notebook-uri.",
+  "notebook.newNotebook": "Notebook nou",
+  "notebook.belowWritesOneAMarkdown": "de mai jos scrie unul: un fișier markdown în",
+  "notebook.committedToTheRepositoryHolding":
+    ", adăugat în commit în repository, cu proză și celule de comandă care rulează pe rând.",
+  "notebook.commands": "{n, plural, one {# comandă} few {# comenzi} other {# de comenzi}}",
+  "notebook.runs": "{n, plural, one {# rulare} few {# rulări} other {# de rulări}}",
+  "notebook.recorded": "înregistrate",
+  "notebook.discoveryStoppedAtItsCap":
+    "Descoperirea s-a oprit la limita ei, deci aceasta este o parte din ce există acolo, nu totul.",
+  "notebook.newNotebookName": "Numele notebook-ului nou",
+  "notebook.typeANameFirst": "Tastați mai întâi un nume.",
+  "notebook.thisNotebookHasNotBeen":
+    "Acest notebook nu a fost încă scris. O celulă rulează așa cum o are fișierul, deci salvați-l mai întâi.",
+  "notebook.hasNotFinishedTervinFollows":
+    "„{name}” nu s-a terminat. Tervin urmărește o singură secvență la un moment dat.",
+  "notebook.theFocusedPaneHasNo":
+    "Panoul cu focus nu are un shell în rulare, deci nu există căruia să i se trimită o comandă.",
+  "notebook.olderRunReferencesWere":
+    "{n, plural, one {# referință de rulare mai veche a fost} few {# referințe de rulare mai vechi au fost} other {# de referințe de rulare mai vechi au fost}}",
+  "notebook.droppedANotebookKeepsThe":
+    "eliminate: un notebook păstrează câteva dintre cele mai recente pe celulă. Block-urile în sine sunt încă în istoric.",
+  "notebook.line": "Linia {line}: {detail}",
+  "notebook.thisNotebookIsEmpty": "Acest notebook este gol.",
+  "notebook.edit": "Editați",
+  "notebook.belowAddsProseAndCommand":
+    "de mai jos adaugă proză și celule de comandă; o celulă este o singură comandă, rulată pe rând.",
+  "notebook.thisNotebookHasNotBeen2":
+    "Acest notebook nu a fost încă scris. Un export este al fișierului, deci salvați-l mai întâi.",
+  "notebook.exportToAFile": "Exportați într-un fișier",
+  "notebook.includeWhatEachRunPrinted": "Includeți ce a afișat fiecare rulare",
+  "notebook.exportWritesTheMarkdownWhere":
+    "„Exportați” scrie markdown-ul unde îl îndreptați pe această mașină. Nu se trimite nimic nicăieri.",
+  "notebook.thisPutsWhatEachRun":
+    "Aceasta pune în fișierul exportat ce a afișat fiecare rulare. Output-ul conține de obicei un token, un nume de host sau un director personal; notebook-ul din commit-uri nu îl conține niciodată.",
+  "notebook.whatEachRunPrintedStays":
+    "Ce a afișat fiecare rulare rămâne în istoricul Block-urilor și nu este în fișier.",
+  "notebook.theExportIsTheFile":
+    "Exportul este fișierul de pe disc, deci nimic nesalvat de aici nu este în el.",
+  "notebook.notWrittenYetSavingRecords":
+    "Încă nescris. Salvarea înregistrează proza și o referință la fiecare rulare: ID-ul Block-ului, codul de ieșire și momentul. Niciodată output-ul.",
+  "notebook.aCellIsPutTo":
+    "O celulă este supusă Tervin Rules, tastată la promptul panoului cu focus și trimisă. Ce afișează rămâne în istoricul Block-urilor.",
+  "notebook.nothingHereDiffersFromThe": "Nimic de aici nu diferă de fișier.",
+  "notebook.saving": "Se salvează…",
+  "notebook.save": "Salvați",
+  "notebook.cancel": "Anulați",
+  "notebook.run": "Rulați",
+  "notebook.ranJustNow": "Rulat chiar acum: {status}",
+  "notebook.exit": "· cod {exitCode}",
+  "notebook.notInTheFileUntil": ". Nu este în fișier până nu salvați.",
+  "notebook.recordedHere": "Înregistrat aici:",
+  "notebook.blockIsNotInThis":
+    "Block-ul {blockId} nu este în istoricul acestei mașini, deci ce a afișat nu poate fi arătat. Rularea s-ar putea să fi avut loc pe altă mașină și să fi ajuns aici cu fișierul.",
+  "notebook.showAllBytes": "Arătați toți cei {outputBytes} octeți",
+  "notebook.commandCell": "Celulă de comandă",
+  "notebook.runsRecorded":
+    "· {n, plural, one {# rulare înregistrată} few {# rulări înregistrate} other {# de rulări înregistrate}}",
+  "notebook.remove": "Eliminați",
+  "notebook.addProse": "Adăugați proză",
+  "notebook.addCommandCell": "Adăugați o celulă de comandă",
+  "notebook.theFileIsMarkdownProse":
+    "Fișierul este markdown: proza se scrie ca markdown, iar fiecare celulă de comandă este un bloc delimitat pe care Tervin îl marchează ca rulabil. Rămâne lizibil în orice editor și într-un pull request.",
+  "paneTree.remote": "la distanță",
+  "paneTree.processExitedClosesThisPane": "Procesul s-a încheiat. {closeChord} închide acest panou.",
+  "paneTree.processExited": "Procesul s-a încheiat.",
+  "paneTree.resizePanes": "Redimensionați panourile",
+  "partnerSheet.reported": "{command}: a raportat {passed}",
+  "pasteHistory.thereIsNoPaneTo": "Nu există niciun panou în care să lipiți.",
+  "pasteHistory.pasteHistory": "Istoric de lipire",
+  "pasteHistory.searchWhatYouCopiedOr": "Căutați ce ați copiat sau lipit aici",
+  "pasteHistory.searchPasteHistory": "Căutați în istoricul de lipire",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "Istoricul de lipire este dezactivat în Setări, deci nu se păstrează nimic.",
+  "pasteHistory.settingsUnderMoreInThe": "Setări, la „Mai mult” în bara laterală,",
+  "pasteHistory.opensTheSettingThatSwitches": "deschide setarea care îl reactivează.",
+  "pasteHistory.nothingYouCopiedOrPasted":
+    "Nimic ce ați copiat sau lipit aici nu se potrivește cu „{query}”.",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Ce copiați sau lipiți în Tervin apare aici. Ce este copiat în altă aplicație nu apare: Tervin nu poate citi clipboardul sistemului și nu îl urmărește.",
+  "pasteHistory.closeBelow": "Închidere mai jos",
+  "pasteHistory.returnsToThePane": "revine la panou.",
+  "pasteHistory.pasteHistoryEntries": "Intrările din istoricul de lipire",
+  "pasteHistory.enterPastesItAtThe":
+    "Enter o lipește la promptul panoului cum ar face ⌘V. Nu se trimite niciun Return odată cu ea. Ținute doar în memorie, cel mult {pASTEHISTORYCAP} intrări, și dispar când se închide Tervin.",
+  "pasteHistory.forgetEveryEntryNowRather": "Uitați fiecare intrare acum, nu la închidere",
+  "pasteHistory.clear": "Goliți",
+  "pasteHistory.close": "Închideți",
+  "pathComplete.couldNotCompletePaths": "Nu s-au putut completa căile: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Niciun fișier nu se potrivește cu „{query}”. Indexul parcurge proiectul deschis și respectă .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Tastați ca să căutați în fișierele proiectului. Indexul parcurge proiectul deschis și respectă .gitignore.",
+  "pathComplete.fileCompletions": "Completări de fișiere",
+  "projectInstructions.cursorRules": "Reguli Cursor",
+  "projectInstructions.copilotInstructions": "Instrucțiuni Copilot",
+  "projectInstructions.windsurfRules": "Reguli Windsurf",
+  "projectInstructions.clineRules": "Reguli Cline",
+  "projectInstructions.aLocalModel": "Un model local",
+  "projectInstructions.couldNotReadTheProject": "Proiectul nu a putut fi citit: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Se caută fișiere de instrucțiuni…",
+  "projectInstructions.instructionsInForce": "Instrucțiuni în vigoare",
+  "projectInstructions.readingAs": "Se citește ca",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime-ul pentru care se raportează citirea",
+  "projectInstructions.noInstructionFilesHere": "Niciun fișier de instrucțiuni aici.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Căutarea în subdirectoare a fost limitată; pot exista altele mai adânc în arbore. Cei mai mulți agenți citesc un AGENTS.md de la rădăcina proiectului.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "Un AGENTS.md adăugat în commit la rădăcina proiectului este citit de cei mai mulți agenți, inclusiv Claude Code și Codex; Tervin listează ce există acolo și nu scrie nimic din el.",
+  "projectInstructions.personalNotCommitted": "· personal, fără commit",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Căutarea în subdirectoare a fost limitată, deci pot exista mai multe decât atât.",
+  "projectInstructions.mcpServers": "Servere MCP",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Configurate în fișierele altor instrumente. Doar nume: Tervin nu citește aici comanda sau mediul unui server.",
+  "projectInstructions.couldNotBeParsed": "nu a putut fi parsat: {error}",
+  "projectInstructions.noServersConfigured": "niciun server configurat",
+  "projectInstructions.couldBeAdopted": "Ar putea fi adoptate",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin furnizează servere MCP agenților ACP, care nu au o configurație proprie. Copierea unuia adaugă instrumente unui agent, deci nimic nu este adoptat automat: alegeți-l în Setări, Agenți, Servere MCP pentru agenții ACP.",
+  "projectInstructions.from": "din {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin are deja acest nume",
+  "projectInstructions.ignoredIsPresent": "ignorat, {beside} este prezent",
+  "projectInstructions.readAfterWorkspaceTrust": "citit după acordarea încrederii spațiului de lucru",
+  "projectInstructions.inForce": "în vigoare",
+  "projectInstructions.afterTrust": "după încredere",
+  "projectInstructions.thisRuntimeDoesNotRead": "Acest runtime nu citește acest fișier.",
+  "projectInstructions.notRead": "necitit",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Acest runtime nu citește fișiere de instrucțiuni, deci Tervin poate transmite textul. Nu automat: schimbă ce i s-a spus agentului.",
+  "projectInstructions.tervinCanPassIn": "Tervin poate transmite",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin nu are nicio intrare verificată pentru acest runtime. Poate citește acest fișier sau îl ignoră, iar a ghici ar fi mai rău decât a o spune.",
+  "projectInstructions.unknown": "necunoscut",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code are descoperirea CLAUDE.md / AGENTS.md fixată în cod (verificat în 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex citește AGENTS.md ca fișier de instrucțiuni",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse citește AGENTS.md, sau CLAUDE.md unde nu are un AGENTS.md lângă el, și doar după ce acordați încredere spațiului de lucru în Muse (observat în 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI citește GEMINI.md ca fișier de context",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor citește .cursorrules și .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "Copilot citește .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code încarcă AGENTS.md de la sine doar unde proiectul nu are CLAUDE.md sau CLAUDE.local.md (de la 2.1.277; verificat în 2.1.352). Un CLAUDE.md care importă @AGENTS.md sau setarea instructionFiles a lui Claude îl încarcă totuși, iar Tervin nu citește niciuna",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse citește un fișier pe folder, iar AGENTS.md vine înaintea CLAUDE.md (observat în 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "directorul dumneavoastră personal, deci fiecare proiect",
+  "projectInstructions.projectRoot": "rădăcina proiectului",
+  "promptHistory.keptTheLastDaysOf":
+    "S-au păstrat ultimele {days} zile de istoric al agenților și s-au eliminat {n} evenimente mai vechi. Intrările de audit mai vechi de atât se șterg în fundal. Block-urile nu au fost atinse.",
+  "promptHistory.agentHistoryAndTheAudit":
+    "Istoricul agenților și jurnalul de audit vor fi păstrate pe termen nelimitat.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Istoricul agenților este păstrat {days} zile și nimic nu era destul de vechi ca să fie eliminat. Intrările de audit mai vechi de atât se șterg în fundal.",
+  "promptHistory.prompts": "Prompturi",
+  "promptHistory.searching": "Se caută…",
+  "promptHistory.noMatches": "Nicio potrivire",
+  "promptHistory.nothingRecordedYet": "Nimic înregistrat încă",
+  "promptHistory.results": "{n, plural, one {# rezultat} few {# rezultate} other {# de rezultate}}",
+  "promptHistory.searchWhatYouAskedAnd": "Căutați ce ați cerut și ce au răspuns agenții",
+  "promptHistory.searchPrompts": "Căutați în prompturi",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Nimic nu se potrivește cu „{query}”. Căutarea acoperă prompturile dumneavoastră și ce au răspuns agenții.",
+  "promptHistory.noAgentPromptsRecordedYet": "Niciun prompt de agent înregistrat încă.",
+  "promptHistory.newThreadOnTheAgents": "Un „Thread nou” pe suprafața Agents",
+  "promptHistory.startsAThreadItsPrompts":
+    "pornește un Thread; prompturile și răspunsurile lui sunt păstrate aici și pot fi căutate.",
+  "promptHistory.projectThisWasAskedIn": "Proiectul în care s-a cerut asta",
+  "promptHistory.copy": "Copiați",
+  "promptHistory.loadThisPromptIntoThe":
+    "Încărcați acest prompt în caseta de mesaj din Agents. Nu este trimis.",
+  "promptHistory.reuse": "Refolosiți",
+  "promptHistory.openThread": "Deschideți Thread-ul",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin nu a putut citi cât timp se păstrează istoricul agenților, deci nicio perioadă nu este marcată mai jos. Nimic nu se șterge din cauza unei setări pe care nu o poate citi. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Păstrați istoricul agenților",
+  "promptHistory.neverDeleteAgentHistoryOr":
+    "Nu ștergeți niciodată istoricul agenților sau intrările de audit",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Ștergeți evenimentele agenților și intrările de audit mai vechi de {days} zile",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Aceasta acoperă istoricul agenților, output-ul salvat al panourilor și jurnalul de audit. Comenzile și output-ul înregistrat în Block-urile lor se păstrează.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: se citește cât de actual este snapshot-ul lui.",
+  "proofmeshFresh.stopKeepingItFresh": "Nu îl mai țineți actualizat",
+  "proofmeshFresh.keepItFresh": "Țineți-l actualizat",
+  "proofmeshFresh.runs": "Rulează: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh a spus: {last}",
+  "savedCommands.thereIsNoPaneTo": "Nu există niciun panou căruia să i se trimită o comandă.",
+  "savedCommands.fillIn": "Completați {name}",
+  "savedCommands.saveACommand": "Salvați o comandă",
+  "savedCommands.savedCommands": "Comenzi salvate",
+  "savedCommands.searchSavedCommands": "Căutați în comenzile salvate",
+  "savedCommands.searchSavedCommands2": "Căutați în comenzile salvate",
+  "savedCommands.nothingSavedMatches": "Nimic salvat nu se potrivește cu „{query}”.",
+  "savedCommands.nothingSavedYet": "Nimic salvat încă.",
+  "savedCommands.belowWritesOneWithThe": "de mai jos scrie una, cu părțile care se schimbă numite:",
+  "savedCommands.toFill": "{n} de completat",
+  "savedCommands.forgetThisCommand": "Uitați această comandă",
+  "savedCommands.forget": "Uitați",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter umple promptul cu comanda ca text tastat. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului.",
+  "savedCommands.close": "Închideți",
+  "savedCommands.thisIsWhatWillBe": "Aceasta este ce se va tasta",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} necompletate. Una cu valoare implicită se trimite cu acea valoare; una fără se trimite ca substituent, așa cum este scrisă.",
+  "savedCommands.itIsTypedIntoThe":
+    "Se tastează în panou fără Return; se aplică legăturile de taste ale shell-ului.",
+  "savedCommands.back": "Înapoi",
+  "savedCommands.typeIntoThePane": "Tastați în panou",
+  "savedCommands.name": "Nume",
+  "savedCommands.commandNameThePartsThat": "Comandă. Numiți părțile care se schimbă:",
+  "savedCommands.or": "sau",
+  "savedCommands.whatItDoesOptional": "Ce face (opțional)",
+  "savedCommands.noPartsToFillIn": "Nicio parte de completat; merge direct în panou.",
+  "savedCommands.youWillBeAskedFor": "Vi se vor cere: {unique}",
+  "savedCommands.save": "Salvați",
+  "savedPrompts.noPromptIsKeptYet": "Încă nu este păstrat niciun prompt.",
+  "savedPrompts.keepAPrompt": "Păstrați un prompt",
+  "savedPrompts.belowWritesOneWithThe": "de mai jos scrie unul, cu părțile care se schimbă numite:",
+  "searchOverlay.n1LongCommand": "1 comandă lungă",
+  "searchOverlay.longCommands": "{inPart} comenzi lungi",
+  "searchOverlay.searchedInPart": ", {result} căutate parțial",
+  "searchOverlay.noMatch": "nicio potrivire{inPart}",
+  "searchOverlay.inCommands": "în {commands} comenzi",
+  "searchOverlay.andOnScreen": "{commands} și pe ecran",
+  "searchOverlay.regularExpression": "Expresie regulată",
+  "searchOverlay.findInScrollback": "Căutare în scrollback",
+  "searchOverlay.findInTerminal": "Căutare în terminal",
+  "searchOverlay.noPane": "niciun panou",
+  "searchOverlay.matchCase": "Potrivire majuscule",
+  "searchOverlay.wholeWord": "Cuvânt întreg",
+  "searchOverlay.previousMatch": "Potrivirea anterioară",
+  "searchOverlay.previous": "Anterioara (⇧⏎)",
+  "searchOverlay.nextMatch": "Potrivirea următoare",
+  "searchOverlay.next": "Următoarea (⏎)",
+  "searchOverlay.closeFindInTerminal": "Închideți căutarea în terminal",
+  "searchOverlay.closeEsc": "Închideți (Esc)",
+  "terminalPane.onTheAlternateScreen": "pe ecranul alternativ",
+  "terminalPane.aPaneWasReattachedIts": "Un panou a fost reatașat{boundary}; sesiunea lui încă rulează.",
+  "terminalPane.notEverythingCameBack": "Nu totul s-a întors: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Block-urile se reiau la următorul prompt al shell-ului; o comandă deja în desfășurare nu se înregistrează.",
+  "terminalPane.aCommandStartedInThis":
+    "O comandă a pornit în acest panou fără un marcaj de sfârșit de prompt înaintea ei. Block-urile se înregistrează în continuare; terminalul nu le poate desena, iar linia pe care o tastați nu poate fi citită.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Aici s-a desenat un prompt și a urmat output fără un marcaj de sfârșit de prompt sau de comandă între ele. Nimic din acest panou nu se înregistrează ca Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Shell-ul de la acest prompt își marchează comenzile, dar marcajele nu poartă semnătura acestui panou, deci Tervin nu le înregistrează. Deschideți un panou nou pe această mașină pentru Block-uri.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Acest shell a afișat secretul care îi semnează marcajele, deci Tervin nu mai înregistrează nimic aici. Deschideți un panou nou pentru Block-uri.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` rezolvă {target} la {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Block-urile nu se formează în acest panou: `{command}` rulează și nu a sosit niciun marcaj de prompt din interiorul lui.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal": "Acest panou nu are încă un terminal, deci nu este nimic de indicat.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Modul de indicii nu este disponibil cât rulează un program pe ecran complet: etichetele nu pot fi desenate acolo.",
+  "terminalPane.noLinkPathOrHash": "Niciun link, cale sau hash nu este pe ecran în acest panou.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Acest panou nu are încă un terminal, deci nu există scrollback prin care să vă mutați.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Scrollback-ul în modul vi nu este disponibil cât rulează un program pe ecran complet: ecranul alternativ nu păstrează scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "aceste rânduri nu au fost capturate",
+  "terminalPane.thisShell": "acest shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Comenzile din acest panou nu vor fi capturate ca Block-uri: Tervin nu are un hook de shell pentru {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "S-a pierdut conexiunea cu supervizorul panourilor: {reason} Fiecare panou pe care îl ținea spune asta și oferă să își caute din nou sesiunea; nimic nu a fost raportat ca încheiat, pentru că nimic nu a fost observat încheindu-se.",
+  "terminalPane.interactiveSession": "sesiune interactivă",
+  "terminalPane.localPty": "pty local",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC prin ssh",
+  "terminalPane.on": "pe {host}: {cwd}",
+  "terminalPane.alternateScreen": "ecran alternativ",
+  "terminalPane.aProgramIsPaintingThe":
+    "Un program pictează toată grila; nu se înregistrează nimic cât o deține.",
 };
 
 export const READ: LanguageFile["READ"] = {};
