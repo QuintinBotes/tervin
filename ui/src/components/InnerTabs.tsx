@@ -154,7 +154,7 @@ export function Columns({
   }, [node.columns, rest]);
 
   return (
-    <div ref={box} data-split={node.id} data-columns="" style={{ ...style, overflowX: "auto", overscrollBehaviorX: "contain" }}>
+    <div ref={box} data-split={node.id} data-columns="" style={{ ...style, overflowX: "auto", overflowY: "hidden", overscrollBehaviorX: "contain" }}>
       {children}
     </div>
   );
