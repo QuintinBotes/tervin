@@ -7933,6 +7933,395 @@ export const LINES: LanguageFile["LINES"] = {
     "„Baigti“ užveria šį seansą, ir circuit-breaker nustoja laikyti čia agentus prie fazės.",
   "changes.noAgentReportedChangingThis":
     "Nė vienas agentas nepranešė keitęs šį failą. Pakeitimai pačioje agento repozitorijos kopijoje arba iš shell komandos čia įrašo nepalieka. Tervin autoriaus nespėlioja.",
+  "changes.authoredByInThread": "{uncommitted}. Autorius: {runtimeName}, Thread gija {threadId}.",
+  "changes.alsoChangedByInThread": "Taip pat pakeitė {runtimeName}, Thread gija {threadId}.",
+  "changes.thisIsYourProjectDirectory":
+    "Tai jūsų projekto katalogas, o ne agentui perduota repozitorijos kopija, todėl jo neparašė jokia Thread gija, kuriai būtų galima siųsti.",
+  "changes.noThreadIsRecordedFor":
+    "Šiam pakeitimų rinkiniui neįrašyta jokia Thread gija, todėl nėra kam siųsti.",
+  "changes.theThreadThatWroteThis": "Šį pakeitimų rinkinį parašiusi Thread gija šiame lange neveikia.",
+  "changes.tervinObservesThisThreadIn": "Tervin šią Thread giją stebi skydelyje ir negali jai siųsti.",
+  "changes.ofWereNotSaved":
+    "Neįrašyta: {what} iš {path} {n, plural, one {# eilutė} few {# eilutės} many {# eilutės} other {# eilučių}}. {failed}",
+  "changes.theDiffCouldNotBe": "Nepavyko perskaityti diff.",
+  "changes.tryAgain": "Bandyti dar kartą",
+  "changes.readingChanges": "Skaitomi pakeitimai.",
+  "changes.yourProjectDirectory": "Jūsų projekto katalogas",
+  "changes.theDiffHasNotAnswered": "diff dar neatsakė",
+  "changes.noUncommittedChangesInYour": "Jūsų projekto kataloge nėra į commit neįtrauktų pakeitimų.",
+  "changes.editingFilesFillsThisList":
+    "redaguojant failus šis sąrašas pildosi; Tervin niekada nedaro commit jūsų vardu",
+  "changes.sendBackCarriesCommentsFrom":
+    "„Grąžinti“ su pastaba perduoda žemiau esančio dėklo {n, plural, one {# komentarą} few {# komentarus} many {# komentaro} other {# komentarų}}, kiekvieną su jo hunk.",
+  "changes.copiesOfTheRepoFrom":
+    "{n, plural, one {# repozitorijos kopija iš ankstesnio seanso tebėra diske, ir Tervin jos čia neskaito.} few {# repozitorijos kopijos iš ankstesnio seanso tebėra diske, ir Tervin jų čia neskaito.} many {# repozitorijos kopijos iš ankstesnio seanso tebėra diske, ir Tervin jos čia neskaito.} other {# repozitorijos kopijų iš ankstesnio seanso tebėra diske, ir Tervin jų čia neskaito.}} Pašalinkite su git worktree remove.",
+  "changes.changed": "· pakeista: {uncommitted}",
+  "changes.moreGitWorktreeListPrints": "dar {n}; visas jas išvardija git worktree list.",
+  "changes.showingTheOpenProjectThe":
+    "Rodomas {project}, atvertas projektas. Skydelis, į kurį sutelktas dėmesys, yra {paneCwd}, už jo ribų. Atverkite tai kaip projektą, kad peržiūrėtumėte.",
+  "changes.allInYourProjectDirectory":
+    "Viskas jūsų projekto kataloge, o ne agento redaguojamoje repozitorijos kopijoje.",
+  "changes.allInsideTheAgentsOwn": "Viskas agento repozitorijos kopijoje.",
+  "changes.commitGraph": "Commit grafas",
+  "changes.stashes": "Stash įrašai",
+  "changes.launchpad": "Launchpad",
+  "changes.rebase": "Rebase",
+  "changes.checkpoints": "Checkpoint taškai",
+  "comments.sentButCouldNotBe":
+    "Išsiųsta, bet nepavyko pašalinti {what} iš Task užduoties, todėl vėl bus išvardyta: {list}",
+  "comments.sentCommentsToAt":
+    "{at} išsiųsta gavėjui {to}: {n, plural, one {# komentaras} few {# komentarai} many {# komentaro} other {# komentarų}}.",
+  "comments.theSendFailedTheComments": "Išsiųsti nepavyko: {reason} Komentarai lieka čia.",
+  "comments.theCommentWasNotKept": "Komentaras neišsaugotas: {reason}",
+  "comments.theCommentWasNotRemoved": "Komentaras nepašalintas: {reason}",
+  "comments.sending": "Siunčiama",
+  "comments.everyCommentHereWasWritten":
+    "Visi čia esantys komentarai parašyti dėl ankstesnio diff. Įtraukite bent vieną, kad išsiųstumėte.",
+  "comments.readingTheCommentsKeptOn": "Skaitomi šioje Task užduotyje išsaugoti komentarai.",
+  "comments.sendBackCarriesThemWith": "„Grąžinti“ juos perduoda kartu su pastaba.",
+  "comments.commentsAreKeptOnThe": "Komentarai laikomi Task užduotyje, kol išsiunčiami.{threadId}",
+  "comments.theCommentsKeptOnThis": "Nepavyko perskaityti šioje Task užduotyje išsaugotų komentarų: {unread}",
+  "comments.commentsAreHeldInThis":
+    "{typeof}Komentarai laikomi šiame lange, kol paliekate „Review“ arba perjungiate projektą. Jie neįrašomi Task užduotyje.",
+  "comments.commentOn": "Komentuoti {draft}",
+  "comments.writtenAgainstAnEarlierDiff":
+    "Parašyta dėl ankstesnio diff: hunk, ties kuriuo buvo, pasikeitė arba dingo. Nesiunčiama, jei neįtrauksite.",
+  "comments.sendCommentsTo":
+    "Siųsti {n, plural, one {# komentarą} few {# komentarus} many {# komentaro} other {# komentarų}} gavėjui {to}",
+  "comments.sendComments": "Siųsti komentarus",
+  "commit.readingWhatIsStaged": "Skaitoma, kas yra indekse.",
+  "commit.nothingIsStagedAcceptA":
+    "Indekse nieko nėra. Priimkite failą ar hunk skiltyje „Changes“ arba naudokite git add skydelyje: git dar nesekamą failą galima įtraukti tik ten.",
+  "commit.on": ", šakoje {branch}",
+  "commit.onNoBranch": ", be šakos",
+  "commit.as": ", kaip {author}",
+  "commit.thisIsWhatTheCommit":
+    "Tai paima commit{branch}{author}. Į indeksą neįtraukti pakeitimai lieka, kaip yra.",
+  "commit.noBranch": "nėra šakos",
+  "commit.committing": "Daromas commit",
+  "commit.commit": "Commit",
+  "commit.gitIsRunningWithYour":
+    "git veikia su jūsų pačių hook kabliukais ir pasirašymu. Tervin jį sustabdo po 10 minučių.",
+  "commit.committedNothingWasPushed": "Įtraukta į commit {commit}. Niekas neišsiųsta.{made}",
+  "commit.readingWhereThisBranchGoes": "Skaitoma, kur eina ši šaka.",
+  "commit.isFetchedFromAnotherAddress":
+    "{remote} atsisiunčiamas iš kito adreso, nei eina šis, todėl šis klonas negali pasakyti, kas ten yra. {n, plural, one {# čia esančio commit} few {# čia esančių commit} many {# čia esančio commit} other {# čia esančių commit}} nėra tame, iš kurio jis atsisiunčia.",
+  "commit.thisCloneHasNotSeen":
+    "Šis klonas nematė {branch} saugykloje {remote}, todėl push ją sukurs, nebent ji jau yra. {count}",
+  "commit.thisAddsToLastSeen": "Tai papildo {to}, paskutinį kartą matytą ties {known}. {count}",
+  "commit.remote": "Nuotolinė saugykla",
+  "commit.branch": "Šaka",
+  "commit.at": "{branch} ties {head}",
+  "commit.upstream": "Upstream",
+  "commit.noneYetThePushSets": "kol kas nėra; push nustato {to}",
+  "commit.whichThisDoesNotPush": "{upstream}, į kurį šis push nesiunčia",
+  "commit.olderOnesGoToo": "taip pat siunčiami senesni: {n}.",
+  "commit.pushing": "Siunčiama",
+  "commit.pushTo": "Daryti push į {to}",
+  "commit.gitIsRunningWithYour2":
+    "git veikia su jūsų pačių hook kabliukais. Tervin jį sustabdo po 10 minučių.",
+  "commit.pushedAtTo": "Nusiųsta {branch} ties {head} į {to}.{pushed}",
+  "commit.chooseABranchOrType": "Pasirinkite šaką arba įveskite šaką, žymą ar commit.",
+  "commit.readingWhatChangedSince": "Skaitoma, kas pasikeitė nuo {against}.",
+  "commit.noFileCommittedHereDiffers":
+    "Nė vienas čia į commit įtrauktas failas nesiskiria nuo to, kur atsiskyrė nuo {against}.",
+  "commit.whatWasCommittedHereSince":
+    "Kas čia įtraukta į commit nuo atsiskyrimo nuo {against}, ties {base}. Į commit neįtraukto darbo jame nėra.",
+  "conflicts.andMore": "{list} ir dar {n}",
+  "conflicts.isMarkedResolved": "{path} pažymėtas kaip išspręstas.",
+  "conflicts.writtenStillHasSomethingTo": "Įrašyta. {path} dar turi ką spręsti.",
+  "conflicts.takeAllOf": "Paimti visą {kind} versiją",
+  "conflicts.deleteItAsDid": "Ištrinti, kaip padarė {kind}",
+  "conflicts.takesAllOfFrom": "paima visą {path} iš {kind}",
+  "conflicts.deletes": "ištrina {path}",
+  "conflicts.thisTheOtherSidesChanges":
+    "Tai {exists}. Kitos pusės pakeitimai jam ir viskas, kas iki šiol jame išspręsta, prarandami.",
+  "conflicts.markResolvedAsItIs": "Pažymėti kaip išspręstą, koks yra",
+  "conflicts.thisTakesAsItIs": "Tai paima {path} tokį, koks dabar yra diske.",
+  "conflicts.thisFileIsNotText": "Šis failas nėra tekstinis, todėl sprendžiamas visas iš karto.",
+  "conflicts.blockOf": "{block} blokas iš {n}",
+  "conflicts.ours": "Mūsų",
+  "conflicts.bothStartedFrom": "Abu prasidėjo nuo",
+  "conflicts.theirs": "Jų",
+  "conflicts.takeOurs": "Paimti mūsų",
+  "conflicts.takeTheirs": "Paimti jų",
+  "conflicts.takeBoth": "Paimti abu",
+  "conflicts.edit": "Redaguoti",
+  "conflicts.whatHoldsInPlaceOf": "Ką {path} talpina vietoj {block} bloko",
+  "conflicts.conflict": "Konfliktas",
+  "conflicts.in": "{label}, {checkout}",
+  "conflicts.noMergeOrRebaseIs":
+    "Čia nevyksta joks merge ar rebase, todėl nėra ką tęsti: išsprendę kiekvieną failą, darykite commit kaip įprasta.",
+  "conflicts.tervinDoesNotFinishThis": "Šio Tervin neužbaigia: tęskite arba nutraukite jį su git skydelyje.",
+  "conflicts.nothingIsLeftToResolve": "Nebeliko ko spręsti.",
+  "conflicts.inARebaseOursIs":
+    "Rebase metu „mūsų“ yra tai, ant ko perkeliami commit, o „jų“ – perkeliamas commit.",
+  "conflicts.oursIsWhatWasHere": "„Mūsų“ yra tai, kas buvo čia, o „jų“ – tai, kas atėjo.",
+  "conflicts.continueThe": "Tęsti {word}",
+  "conflicts.gitGoesOnWithThe":
+    "Git tęsia {word} ir įtraukia į commit tai, kas čia išspręsta, su paruoštu pranešimu.",
+  "conflicts.itThenRuns": "Tada vykdo: {runs}",
+  "conflicts.theWentOn": "{word} tęsėsi.",
+  "conflicts.abortThe": "Nutraukti {word}",
+  "conflicts.thisPutsBackToBefore":
+    "Tai grąžina {checkout} į būseną prieš {word}. Visi sprendimai prarandami",
+  "conflicts.andSoIsAnythingUncommitted": ", taip pat ir visa, kas neįtraukta į commit, {lost}.",
+  "conflicts.theWasAborted": "{word} nutraukta.",
+  "conflicts.whatYouTypedForWhich":
+    "Ką įvedėte failui {path}, kuris nuo tada pasikeitė. Nukopijuokite, kad panaudotumėte.",
+  "conflicts.conflictsCouldNotBeRead": "Nepavyko perskaityti konfliktų: {problem}",
+  "conflicts.readingConflicts": "Skaitomi konfliktai.",
+  "conflicts.noConflictInAnyCheckout": "Nė viename git perskaitytame checkout konfliktų nėra.",
+  "conflicts.noConflictInAnyCheckout2":
+    "Nė viename checkout konfliktų nėra, ir nevyksta joks merge ar rebase.",
+  "conflicts.notRead": "Neperskaityta: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "Po šios peržiūros diff pasikeitė.",
+  "findings.on": "{at}, {date}",
+  "findings.theReviewersCouldNotBe": "Nepavyko perskaityti recenzentų: {reason}",
+  "findings.theFindingsKeptOnThis": "Nepavyko perskaityti šioje Task užduotyje laikomų radinių: {reason}",
+  "findings.itDidNotRun": "Nevykdyta: {reason}",
+  "findings.theProcessEndedOnSignal": "Procesas baigėsi signalu {signal}.",
+  "findings.theProcessHadAlreadyExited":
+    "Procesas jau buvo baigęsis su kodu {code}; tai, ką jis paleido, galbūt tebeveikia.",
+  "findings.theProcessWasNotSeen": "Nepastebėta, kad procesas būtų baigęsis; jis galbūt tebeveikia.",
+  "findings.stoppedNothingItPrintedWas": "Sustabdyta. Nieko, ką jis išspausdino, neperskaityta. {a}",
+  "findings.itsOutputPassed1Mib":
+    "Jo išvestis viršijo 1 MiB, todėl Tervin jį sustabdė ir nieko neperskaitė. {a}",
+  "findings.itsOutputCouldNotBe":
+    "Jo išvesties nepavyko perskaityti, todėl Tervin jį sustabdė ir nieko neperskaitė. {a}",
+  "findings.endedBySignalNoFinding": "Baigėsi signalu {signal}. Iš jo jokio radinio nepaimta.",
+  "findings.exitNoFindingIsDrawn": "išėjimo kodas {code}. Iš dalinės išvesties radinių neimama.",
+  "findings.itClosedItsInputAfter":
+    "Jis uždarė savo įvestį po to, kai į ją įrašyta {bytes} iš {textEncoder} baitų, todėl iš jo radinių neimama.",
+  "findings.itsLastErrorOutput": "Paskutinė klaidų išvestis: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Jo radiniai laikomi Task užduotyje, kuri laikė šį pakeitimų rinkinį jam veikiant ir nebelaiko.",
+  "findings.notTheFindingsShape": "Ne radinių pavidalas: {reason}",
+  "findings.thatWasNotRecorded": "Tai neįrašyta: {reason}",
+  "findings.shortenedByTervin": "Sutrumpino Tervin: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Nurodyta po savo failu: Tervin negalėjo jo priskirti šios Task užduoties pakeitimams, kai šalutinė programa jį įvardijo.",
+  "findings.readItsOwnDiffSo": "{reviewer} skaitė savo diff, todėl tai nepriskiriama čia nubraižytam.",
+  "findings.orItsHunkIsOver": ", arba jo hunk didesnis nei 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Nurodyta po savo failu: tos eilutės nėra diff, kurį jis peržiūrėjo{held}.",
+  "findings.theHunkItIsOn": "Hunk, ties kuriuo jis yra, po peržiūros pasikeitė.",
+  "findings.candidateTheReviewersClaimNot": "Kandidatas: recenzento teiginys, nepatikrintas",
+  "findings.verifiedObservedInBlock": "Patikrinta: pastebėta Block bloke {judgedBy},",
+  "findings.anUnrecordedTime": "neįrašytu laiku",
+  "findings.at": "{judgedBy}, {judgedAt}",
+  "findings.perItRead": "Pagal {reviewer}: skaitė {head}.",
+  "findings.moreFindingsWereNotDrawn": "nenupiešta dar radinių: {n}.",
+  "findings.reviewWith": "Peržiūrėti su {name}",
+  "findings.wasNotRead": "{file} neperskaitytas: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Siunčia šį diff ({n, plural, one {# failą} few {# failus} many {# failo} other {# failų}}) programai {program}. Ta programa gali siųsti jį kitur.",
+  "findings.theProjectDirectory": "projekto katalogas",
+  "findings.theChangeAgainstHeadStaged":
+    "Pakeitimas, lyginant su HEAD, kartu indekse ir neįtrauktas, lygiai toks, koks bus išsiųstas:",
+  "findings.itIsHandedTheseArguments":
+    "Jai perduodami šie argumentai, šis diff per standartinę įvestį, katalogas viršuje, jūsų HOME ir PATH=/usr/bin:/bin:/usr/sbin:/sbin. Ji veikia jūsų vardu, gali skaityti jūsų failus ir pati pasiekti tinklą, ir neturi laiko ribos. „Stabdyti“ baigia Tervin paleistą procesą, o ne tą, kurį ji paleidžia fone.",
+  "findings.perRun": "pagal {name}, paleidimas {id}",
+  "findings.stopping": "Stabdoma",
+  "findings.runningFor": "Veikia {elapsed}",
+  "findings.perRun2": "pagal {reviewer}, paleidimas {id}",
+  "gitHistory.noTervinRecordForThis": "šiam commit Tervin įrašo neturi",
+  "gitHistory.whoseRoleIsNow": ", kurio Role vaidmuo dabar yra {roleName}",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, {runtimeId}, pagal commit pranešimą",
+  "gitHistory.latestRunOf": "Naujausias {taskKey} paleidimas",
+  "gitHistory.theHistoryCouldNotBe": "Nepavyko perskaityti istorijos: {problem}",
+  "gitHistory.readingTheHistory": "Skaitoma istorija.",
+  "gitHistory.thereIsNoCommitHere": "Čia dar nėra commit.",
+  "gitHistory.theNewestCommitsGitLog": "Naujausi commit: {n}. Likusius rodo git log.",
+  "gitHistory.isAtOlderThanThese": "{checkout} yra ties {sha}, senesniu už šiuos.",
+  "gitHistory.nameAFileByIts": "Įvardykite failą jo keliu repozitorijoje.",
+  "gitHistory.reading": "Skaitomas {path}.",
+  "gitHistory.isNotText": "{path} nėra tekstas.",
+  "gitHistory.isEmpty": "{path} tuščias.",
+  "gitHistory.onlyItsFirst5000": "Skaitomos tik pirmos 5 000 eilučių.",
+  "gitHistory.asLastCommittedHereA":
+    "{path}, koks paskutinį kartą įtrauktas į commit čia; nuo tada pakeista eilutė nepažymėta.{found}",
+  "overlap.whoseSessionCanContinue": "kurio seansą galima tęsti",
+  "overlap.notObservedRunningInThis": "šiame lange nepastebėta veikiant",
+  "overlap.overlapCouldNotBeRead": "Nepavyko perskaityti persidengimo: {problem}",
+  "overlap.readingWhichFilesChanged": "Skaitoma, kurie failai pasikeitė.",
+  "overlap.noFileIsChangedIn": "Nė vienas failas nepakeistas daugiau nei viename veikiančiame checkout.",
+  "overlap.noFileIsChangedIn2":
+    "Nė vienas failas nepakeistas daugiau nei viename git perskaitytame checkout ({at}).",
+  "overlap.changedInMoreThanOne":
+    "Pakeista daugiau nei viename veikiančiame checkout, pagal git {at}. Kuris sujungiamas antras, turi priimti pirmąjį.",
+  "overlap.notRead": "Neperskaityta: {checkout}. {why}",
+  "overlap.andBy": "; ir",
+  "overlap.changedBy": "Pakeitė {changedIn}.",
+  "overlap.open": "Atverti {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub sujungė pull request #{number}. Worktree ir šaka paliekami.",
+  "pullRequest.sendsToGithubCom": "Siunčia į github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin yra kelias šiame kompiuteryje, {path}, o ne serveris.",
+  "pullRequest.originIsWhichIsNot": "origin yra {url}, o tai ne github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Ši repozitorija neturi origin nuotolinės saugyklos.",
+  "pullRequest.took": ", užtruko {ms}",
+  "pullRequest.startedBeforeThisRead": ", pradėta {ms} prieš šį skaitymą",
+  "pullRequest.aDeletedAccount": "ištrinta paskyra",
+  "pullRequest.opened": "Atverta {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub priėmė merge ir dar nepraneša, kad jis sujungtas. „Atnaujinti“ perskaito iš naujo.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Šiai Task užduočiai neįrašyta jokia Thread gija, todėl nėra kam siųsti.",
+  "pullRequest.thisTasksThreadIsNot": "Šios Task užduoties Thread gija šiame lange neveikia.",
+  "pullRequest.tervinObservesThisThreadIn": "Tervin šią Thread giją stebi skydelyje ir negali jai siųsti.",
+  "pullRequest.sending": "Siunčiama",
+  "pullRequest.anotherActionIsRunning": "Vyksta kitas veiksmas",
+  "pullRequest.tickAFailedCheckOr":
+    "Pažymėkite nepavykusį patikrinimą arba peržiūros giją, kad ją išsiųstumėte",
+  "pullRequest.readingTheLog": "Skaitomas žurnalas",
+  "pullRequest.sentItemsToTheAgent":
+    "{at} agentui išsiųsta: {n, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}.",
+  "pullRequest.openingThePullRequest": "Atveriamas pull request",
+  "pullRequest.merging": "Sujungiama",
+  "pullRequest.recordingTheVerdict": "Įrašomas sprendimas",
+  "pullRequest.readingThePullRequest": "Skaitomas pull request",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} buvo ties {pushedHead}, kai šis klonas matė paskutinį kartą, o čia šaka yra ties {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Šis klonas nematė {branch} origin saugykloje.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Nusiųskite per „Commit ir push“ šios Task repozitorijos kopijoje arba su git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Nepavyko perskaityti pull request",
+  "pullRequest.theBranchIsOnOrigin":
+    "Šaka yra origin saugykloje, o ar ji turi atvirą pull request, perskaityti nepavyko",
+  "pullRequest.theTasksBranchCouldNot": "Nepavyko perskaityti Task šakos",
+  "pullRequest.theBranchThePullRequest": "Nepavyko perskaityti šakos, į kurią sujungiamas pull request",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} atviras. „Patvirtinti“ įrašo sprendimą dėl commit {short} ir nekeičia šakos; „Merge“ yra žemiau, kai tas commit patvirtintas.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Į commit neįtraukti worktree pakeitimai nėra to commit dalis. „Atmesti“ ir „Grąžinti“ palieka pull request atvirą GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub sujungė pull request #{number}. „Patvirtinti“ pažymi Task užduotį kaip „Atlikta“ ir čia nieko nesujungia; worktree ir šaka paliekami.",
+  "pullRequest.theBranchHereIsAt": "Čia šaka yra ties {localHead}, o tai ne {head}, GitHub sujungtas commit.",
+  "pullRequest.refreshPullRequest": "Atnaujinti pull request",
+  "pullRequest.readThroughGhAt": "Perskaityta per gh {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Kai paskutinį kartą atsakė, pull request #{number} buvo {state}: {url}",
+  "pullRequest.draft": ", juodraštis",
+  "pullRequest.intoAt": "{state}{draft}, į {base}, ties {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub nepraneša jokių patikrinimų.",
+  "pullRequest.send": "Siųsti {check}",
+  "pullRequest.readingTheLog2": "Skaitomas žurnalas.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Siunčiami jo vardas ir nuoroda.",
+  "pullRequest.moreReviewThreadsWereNot": "neperskaityta dar peržiūros gijų: {threadsUnread}.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub nepraneša jokių peržiūros gijų.",
+  "pullRequest.noAuthor": "Autoriaus nėra",
+  "pullRequest.on": "{said}, {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "neperskaityta dar komentarų: {commentsUnread}.",
+  "pullRequest.sendTheThreadOn": "Siųsti giją, esančią {t}",
+  "pullRequest.sendTickedToTheAgent": "Siųsti pažymėtus agentui",
+  "pullRequest.composingTheDraft": "Rengiamas juodraštis",
+  "pullRequest.runsThisWithTheTitle": "Įvykdo tai su viršuje esančia antrašte ir tekstu:",
+  "pullRequest.draftThePullRequestTo":
+    "Parenkite pull request juodraštį, kad perskaitytumėte prieš sukurdami.",
+  "pullRequest.mergeIsNotOffered": "„Merge“ nesiūlomas. {reason}",
+  "reach.anUnnamedCommit": "neįvardytas commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "Nei pakeista, nei patikrinta {n, plural, one {# priklausantis elementas} few {# priklausantys elementai} many {# priklausančio elemento} other {# priklausančių elementų}} iš {total}, kuriuos turi {m, plural, one {# pakeistas simbolis} few {# pakeisti simboliai} many {# pakeisto simbolio} other {# pakeistų simbolių}}, pagal Proofmesh momentinį vaizdą {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Klausiama Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Patikrinti, ką pasiekia šis pakeitimas (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh negalėjo atsakyti: {problem}",
+  "reach.commits": "Commit {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Į commit neįtrauktas darbas čia neapimamas: Proofmesh skaito commit, todėl patikrinama, kai agentas padaro commit.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), kuris pasikeitė; nei pakeista, nei patikrinta. Pagrindas: {basis}.",
+  "reach.moreNotListed": "neišvardyta dar: {n}.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh nerado testo, kuris pasiektų šį pakeitimą.",
+  "reach.testsThatReachThisChange": "Šį pakeitimą pasiekiantys testai pagal Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Sąraše testų gali trūkti: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Lapo nėra, ir niekas neišsiųsta: {reason}",
+  "reviewVoice.itDidNotRun": "Nevykdyta: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin neturi atsakymo apie šią peržiūrą, o ji galėjo būti vykdoma: {reason}",
+  "reviewVoice.stopDidNotReachThe": "„Stabdyti“ nepasiekė peržiūros.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} review-voice saugykloje.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice nepateikė paleidimo {runId} ataskaitos. {out}",
+  "reviewVoice.readingTheCommits": "Skaitomi commit…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Peržiūrėti commit su Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice":
+    "Peržiūrėti {head} lyginant su {base} naudojant review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "su konfigūracija kataloge {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Siunčia commit nuo {mergeBase} iki {head} diff ({length}) į Claude per Claude Code ({claude}){sheet}. Mokestis priskiriamas tai paskyrai, prie kurios jis prisijungęs; to Tervin netikrino.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Jo agentai gali skaityti bet kurį to commit failą ir viską, ką review-voice įdeda į peržiūros aplanką: pakeistus failus, kokie buvo iki to, po dešimt paskutinių kiekvieno commit, kas juos parašė, jo ataskaitas apie pakeitimą ir konfigūraciją baziniame commit, įskaitant recenzentų vardus ir komandas. Tai, ką jie perskaito, taip pat keliauja į Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Kartu gali keliauti ankstesnių peržiūrų iš {store} ištraukos: jūsų ir bet kokios kitų žmonių ar kitų repozitorijų, kurias review-voice ten sinchronizavo. Peržiūra ten įrašoma po {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Į commit neįtraukti pakeitimai neperžiūrimi. Į GitHub niekas neskelbiama, ir pačios repozitorijos komandos nevykdomos. Jos agentai veikia pagal review-voice ribas, o ne Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice praleido susitarimų dokumentą: {line}",
+  "reviewVoice.reviewingAgainst": "Peržiūrima {head} lyginant su {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version}, {short} lyginant su {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice nepaliko diff, kurį būtų galima palyginti su lapo diff.",
+  "reviewVoice.theDiffReviewVoiceTook": "review-voice paimtas diff nėra tas, kurį rodė lapas.",
+  "reviewVoice.heldBack": "Sulaikyta, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Paleidimas {runId} review-voice saugykloje.",
+  "reviewVoice.thereIsNoReportTo": "Nėra ataskaitos, kurią būtų galima nupiešti. {out}",
+  "reviewVoice.stoppedAfterSSoThese": "Sustabdyta po {stoppedAfterSecs} s, todėl tai ne visa peržiūra.",
+  "reviewVoice.onASignal": "nuo signalo",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice baigėsi su kodu {exit}, todėl peržiūra nebaigta. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice nepateikė radinių",
+  "reviewVoice.raised": "pateikta: {n}",
+  "reviewVoice.heldBack2": ", sulaikyta: {n}",
+  "rewrite.yourProjectDirectory": "Jūsų projekto katalogas",
+  "rewrite.readingTheStashes": "Skaitomi stash įrašai.",
+  "rewrite.thereIsNoStashIn": "Šioje repozitorijoje stash įrašų nėra.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stash įrašai priklauso visai repozitorijai, kad ir kuriame checkout sukurti.",
+  "rewrite.apply": "Taikyti",
+  "rewrite.appliedToAndKept": "Pritaikyta {where} ir palikta.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Pritaikyta {where} ir nuimta nuo sąrašo. git stash store {sha} ją grąžina.",
+  "rewrite.drop": "Išmesti",
+  "rewrite.thisTakesOffTheList": "Tai nuima „{subject}“ nuo sąrašo, jos nepritaikant.",
+  "rewrite.droppedUntilGitCleansUp": "Išmesta. Kol git neišvalo, git stash store {sha} ją grąžina.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Pasirinkite, kieno repozitorijos kopiją perkelti (rebase) ant jūsų projekto katalogo.",
+  "rewrite.readingTheCommits": "Skaitomi commit.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} few {# commit} many {# commit} other {# commit}} iš {branch}, seniausi pirma, ant {target}, kur yra jūsų projekto katalogas.",
+  "rewrite.thisCopyOfTheRepo":
+    "Ši repozitorijos kopija arba jūsų projekto katalogas pasistūmėjo nuo tada, kai perskaityti šie commit. Atnaujinkite, kad perskaitytumėte iš naujo.",
+  "rewrite.runTheRebase": "Vykdyti rebase",
+  "rewrite.andLeavesOut": "ir praleidžia {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin kiekvieną naują pranešimą pirmiausia išsaugo git; komanda įvardija jį pagal jo id.",
+  "rewrite.thisRewritesRunItWhen":
+    "Tai perrašo {branch}{dropped}. Vykdykite, kai šioje repozitorijos kopijoje nedirba joks agentas. git branch <name> {headSha} grąžina tai, kas pakeista.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Rebase sustojo įpusėjus. Išspręskite jį skiltyje „Konfliktai“. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase sustojo įpusėjus.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Rebase atliktas. git branch <name> {before} grąžina tai, kas pakeista.",
+  "rewrite.chooseWhoseCopyOfThe2": "Pasirinkite, kieno repozitorijos kopijos checkpoint taškus matyti.",
+  "rewrite.readingTheCheckpoints": "Skaitomi checkpoint taškai.",
+  "rewrite.noCheckpointYetOneIs":
+    "Checkpoint dar nėra. Jis padaromas prieš kiekvieną užklausą agentui ir po kiekvienos čia baigtos komandos.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Daromi prieš kiekvieną agentui siunčiamą užklausą ir po kiekvienos čia baigtos komandos, naujausi pirma. git ignoruojamų failų ir jo viduje klonuotų repozitorijų juose nėra, ir atkūrimas jų neliečia. Prieš atkurdami sustabdykite agentą.",
+  "rewrite.restore": "Atkurti",
+  "rewrite.thisPutsTheFilesIn":
+    "Tai grąžina šios repozitorijos kopijos failus į tai, kokie buvo tada. Commit lieka, kaip yra. Tervin pirmiausia padaro dabartinių failų checkpoint, todėl niekas neprarandama.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Atkurta. Checkpoint {before} laiko failus tokius, kokie buvo, ir jį atkūrus jie grąžinami.",
+  "verdict.currentRole": "{roleName} (dabartinis Role)",
+  "verdict.noRole": "Be Role vaidmens",
+  "verdict.runtimeNotRecorded": "runtime neįrašytas",
+  "verdict.runtimeLastRecorded": "{runtimeName} (paskutinis įrašytas runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", testų rezultatai iš {testsCommand} išvesties: sėkmingų {passed}, nepavykusių {failed}",
 };
 
 export const READ: LanguageFile["READ"] = {};
