@@ -3855,6 +3855,286 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.registry.noArchive": "Registeret publiserer ikke noe arkiv for denne plattformen, {platform}.",
   "settings.registry.digest": "Registerets publiserte SHA-256:",
   "settings.registry.noDigest": "Registeret publiserte ingen SHA-256 for den.",
+  "settings.registry.install": "Installer den, og skriv så inn stien her. Tervin laster ikke ned noe.",
+  "settings.modelEndpoint.hint":
+    "Alt som snakker OpenAI-dialekten på en adresse Tervin ikke allerede prøver. En modell svarer på spørsmål og bærer kontekst mellom agenter; den kan ikke kjøre kommandoer eller redigere filer.",
+  "settings.unclassified.hint":
+    "Alt en runtime sendte som ingen adapter kunne modellere, beholdes og telles her, ikke forkastet. Den lagrede meldingen er det Tervin så, ikke det det gjorde ut av den.",
+  "settings.externalControl.hint":
+    "Av som standard. På: Tervin tilbyr en lokal socket for tervin ctl (liste paneler, lese en Block, sette tekst ved et prompt, be om en fane, liste holdte tillatelsesforespørsler og avvise en) og svarer på to AppleScript-verb, new tab og run workflow; av: det finnes ingen socket, og begge verbene avviser med ord som navngir denne bryteren. Tekst satt ved et prompt skrives uten Return og uten kontrolltegn. En kommando sendt med --submit passerer Tervin Rules som en ekstern aktør, legges frem for deg her hvis den trenger godkjenning, og havner i revisjonsloggen uansett. Ordbokens tre skrivebeskyttede egenskaper (antall paneler, prosjektrot, versjon) svarer uansett og kan ikke handle. Alt som kjører som brukeren din kan nå socketen mens den er på; valget nedenfor avgjør hvilke av disse programmene den svarer.",
+  "settings.ctlMode.spawned.why":
+    "Bare et program startet i et Tervin-panel, sjekket ved hver forespørsel, new tab og run workflow inkludert. Dette er en innsnevring, ikke en grense: et program som kjører som deg, kan fortsatt skrive i et panel.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin svarer hvert program du kjører, hvor som helst på denne Mac-en, slik det gjorde før dette valget fantes, new tab og run workflow inkludert. Bare en sidecar og programmene den starter, kan handle under dens navn.",
+  "settings.agentTeams.why":
+    "Av som standard. På: claude startet ved et prompt i et nytt panel får beskjed om at det kjører inne i tmux og får Tervins stedfortreder for det, så hvert medlem av et agentteam åpnes som en deling, høyst fire. Du godkjenner hvert medlem før det starter, én gang hver, uansett hva reglene dine tillater. Ethvert annet tmux-kall kjører din egen tmux. Claude Code åpner paneler bare med agentteam på og teammateMode satt til auto i innstillingene sine. Mens dette er på, pakkes bildene, varslene og kopiene inn for tmux og når kanskje ikke Tervin. Et shell på en annen maskin eller i en container får ikke noe av det.",
+  "settings.agentTeams.needs":
+    "Ekstern styring er av, så claude holder teamet i sitt eget vindu til du slår den på.",
+  "settings.mcpServer.hint":
+    "Av som standard. På: en agent som kjører `tervin mcp` kan lese hva som har kjørt på denne maskinen, hva hver agent-Thread sist gjorde, og sjekke at seglene i Ledger fortsatt stemmer. Det gjør ingenting på maskinen din, og det finnes ingen vei fra en klient til et shell. Det sender ingen kommandoutdata, filinnhold eller miljø, og hvert svar registreres i Ledger som et eksternt verktøy, aldri som deg.",
+  "settings.knowledge.hint":
+    "Av som standard, og bare mens tjeneren ovenfor er på. På: en agent som kjører `tervin mcp` kan foreslå et notat om prosjektet sitt og lese notatene du har godkjent. Den kan ikke godkjenne et gjennom Tervin: det gjør du i Diagnostikk, og ingen agent får se et notat før du har gjort det. En agent startet i et Worktree kjører som deg og kunne merket et som godkjent i Tervins egne filer, så det løftet holder mot agenter i en Container eller gVisor, så lenge ingen montering du har lagret for prosjektet når Tervins datamappe. Det sender ikke noe filinnhold, og hvert svar registreres i Ledger som et eksternt verktøy, aldri som deg.",
+  "settings.passages.hint":
+    "Av som standard, og bare mens begge bryterne ovenfor er på. På: en agent som kjører `tervin mcp` kan søke i teksten til et prosjekt du har slått på søk for i Diagnostikk, og får linjene den finner: opptil 20 utdrag av en fil hver gang, slik de var sist indeksert. Det er filinnhold, og det går til den agenten som kjører tjeneren, så det er sin egen bryter. Av: søket svarer uten tekst. Hvert søk registreres i Ledger som et eksternt verktøy, med ordene og hvor mange utdrag som gikk.",
+  "settings.completions.key":
+    "Tervin spør et shell hva som fullfører linjen når du trykker ⌘E, og ellers ikke. Hver Tab er shellets.",
+  "settings.completions.tab":
+    "Tab venter opptil ett sekund mens Tervin spør et shell det starter i denne mappen, uten nettverk. To svar eller flere åpner menyen; ellers får shellet ditt Tab-en. Tab en gang til i menyen gir den til shellet ditt, der egen konfigurasjon kan vite mer. Fullføringsskriptene dine kjører ved hver slik Tab, og en gang til når shellet ditt får den.",
+  "settings.completions.typing":
+    "Når du slutter å skrive inne i et ord, spør Tervin et shell det starter i denne mappen, uten nettverk, og lister svarene under linjen. Fullføringsskriptene dine kjører uten et tastetrykk, og kan kjøre programmer der. ↓ går inn i listen og Escape lukker den; Return kjører linjen din med mindre du har markert en rad.",
+  "settings.completions.where":
+    "Tab og skriving får være i fred i fullskjermprogrammer, ved passordspørsmål, på en annen maskin, og der det står tekst etter markøren eller shellet ditt har tegnet noe under linjen.",
+  "settings.completion.hint": "Det Tervin ikke kunne spørre shellet ditt om.",
+  "settings.mcpSessions.hint":
+    "Tjenere en økt rapporterte mens den kjørte, med statusen den rapporterte. Ikke lest fra mcp.json: en tjener som er satt opp og aldri startet, er ikke på broen.",
+  "settings.adapters.hint":
+    "Én rad per runtime, og MCP-støtten adapteren oppgir: en påstand fra adapteren, ikke en observasjon.",
+  "settings.bypass.refused":
+    "Med vilje fraværende. En måte å slå av hver sjekk med ett klikk kan ikke forenes med å si til deg at handlingene dine kan gjennomgås.",
+  "settings.bypass.why":
+    "Tervin fjerner den fra moduslisten til enhver agent, sier det i den økten, og avviser den under hver skrivemåte: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint":
+    "Hver agent Tervin gjenkjenner, enten den har en dyp adapter eller ikke.",
+  "settings.breaker.none": "Ingen å bruke",
+  "settings.breaker.link":
+    "Tervin spør `cb` bare der en circuit-breaker-økt er åpen, og da står avvisningen uansett hva reglene dine tillater. Pluginen legger ikke `cb` på noen PATH: lenk circuit-breakers egen bin/cb inn i en mappe på den, ellers avvises hver handling under en åpen økt.",
+  "settings.breaker.evals":
+    "Dens egne evalueringer scoret plugin-armen dårligere i tre av fem tilfeller og bedre i ingen (gjennomsnittlig differanse -0.147), ikke scoret på nytt siden.",
+  "settings.foundAgents.hint":
+    "Lest fra shell-aliasene og konfigurasjonsmappene dine, og ingenting tas i bruk automatisk.",
+  "settings.agentProfiles.hint":
+    "Én profil per installasjon eller konto, og den bestemmer fullt ut hvilken konto som kjører: shell-aliaser gjelder ikke, og en omgivende CLAUDE_CONFIG_DIR tømmes, aldri arvet.",
+  "settings.keepRunning.hint":
+    "Av til du slår det på. En ny Codex-Thread du starter i et eget worktree fortsetter da etter at du avslutter Tervin, til du åpner det igjen eller en dag har gått. Enhver annen Thread avsluttes med Tervin, som nå.",
+  "settings.keepRunning.asks":
+    "Mens Tervin er lukket, svarer det ikke på noe: det agenten spør om venter, og legges frem for deg når du åpner Tervin. Det Codex gjør uten å spørre, fortsetter uten at noen ser på: kommandoer sandkassen tillater, og verktøy fra dine egne MCP-servere, som kjører utenfor sandkassen.",
+  "settings.keepRunning.risk":
+    "Risikoen: ethvert program som kjører som deg, kan kanskje nå agenten mens Tervin er lukket, og godkjenne det den spør om. Tervins sjekker gjør det vanskeligere og hindrer det ikke.",
+  "settings.keepRunning.limits":
+    "Tervin er ikke sett å gjøre dette med en ekte Codex-runde, eller gjennom en oppdatering av en installert app. En nyere Tervin satt der denne er, fortsetter med agenten. En i en annen mappe kan verken fortsette med den eller stoppe den. Ikke åpne en eldre mens en agent holdes: den kan kanskje bare stoppe den, eller ikke vite at den er der.",
+  "settings.keepRunning.switch": "Hold {name} i gang når Tervin lukkes",
+  "settings.keepRunning.secret":
+    "Denne profilen bruker en hemmelighet via en lokal adresse, og den adressen lukkes med Tervin.",
+  "settings.keepRunning.none":
+    "Ingen av agentprofilene dine kan holdes i gang: bare Codex, gjennom app-server, kan det.",
+  "settings.secretAddress.hint":
+    "Lar en agent lese fra et nettsted med en hemmelighet, uten at Tervin gir den hemmeligheten. Hver hemmelighet er for ett nettsted. Av til du setter opp en her.",
+  "settings.secretAddress.route":
+    "{profile} får en stedfortreder som {name}, og en adresse på denne Mac-en som {address_env}. Forespørsler til den adressen går til {host}.",
+  "settings.secretAddress.profile": "Agentprofil",
+  "settings.secretAddress.name": "Variabelen til hemmeligheten",
+  "settings.secretAddress.host": "Nettstedet den går til",
+  "settings.secretAddress.address": "Variabel for adressen",
+  "settings.secretAddress.value": "Selve hemmeligheten",
+  "settings.secretAddress.valueFor": "Selve hemmeligheten, for {host}",
+  "settings.secretAddress.add": "Legg til en hemmelighet",
+  "settings.secretAddress.row": "{host}, for {profile}",
+  "settings.secretAddress.last": "Sist brukt: {method} {time} av {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Ikke noe svar ennå",
+  "settings.secretAddress.unused": "Ikke brukt siden Tervin ble åpnet.",
+  "settings.secretAddress.allows":
+    "Tervin sender hemmeligheten bare til {host}, over HTTPS, som Authorization: Bearer, og bare for å lese (GET og HEAD). Noen nettsteder endrer ting ved en lesing, og det kan ikke Tervin se.",
+  "settings.secretAddress.hold": "Hold den til Tervin lukkes",
+  "settings.secretAddress.held":
+    "Tervin holder hemmeligheten i minnet. {n, plural, one {Én Thread} other {# Threads}} kan bruke den nå.",
+  "settings.secretAddress.forget": "Glem hemmeligheten",
+  "settings.secretAddress.remove": "Fjern",
+  "settings.secretAddress.partial":
+    "Tervin gir en stedfortreder under hvert navn. En kopi av verdien et annet sted kan fortsatt finnes, og en agent kan misbruke det hemmeligheten tillater. Bare en Thread du starter i meldingsfeltet eller gjenopptar, får bruke den. Å endre profilen glemmer hemmelighetene dens; å legge til en annen gjør ikke det.",
+  "settings.mcp.hint":
+    "Tervin gir disse til agenter som snakker ACP når en økt starter. Claude Code og Codex leser sin egen konfigurasjon og logger inn selv. Ingenting spørres eller åpnes her før du trykker for det.",
+  "settings.mcp.none": "Det finnes ingen tjenere i {path}.",
+  "settings.mcp.kind": "Type",
+  "settings.mcp.kind.stdio": "program",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, den eldre typen",
+  "settings.mcp.off": "av i mcp.json",
+  "settings.mcp.tokenFrom": "Tokenet leses fra {name}.",
+  "settings.mcp.check": "Sjekk",
+  "settings.mcp.checkFor": "Sjekk {name}",
+  "settings.mcp.checking": "Spør {name}…",
+  "settings.mcp.answers": "{name} svarer, og ber ikke om innlogging.",
+  "settings.mcp.answersSignedIn": "{name} svarer med innloggingen din.",
+  "settings.mcp.isOlder": "{name} snakker den eldre SSE-typen, og mcp.json sier HTTP.",
+  "settings.mcp.setOlder": "Skriv den ned som SSE",
+  "settings.mcp.olderSet": "{name} er skrevet ned som SSE.",
+  "settings.mcp.signedInAt": "Logget inn med {issuer}, {time}.",
+  "settings.mcp.again": "Innloggingen ble avvist. Trykk Sjekk for å logge inn på nytt.",
+  "settings.mcp.unsaved":
+    "Nøkkelringen din tok ikke imot det fornyede tokenet. Det virker til Tervin lukkes, og så logger du inn på nytt.",
+  "settings.mcp.signOut": "Logg ut",
+  "settings.mcp.signOutOf": "Logg ut av {name}",
+  "settings.mcp.signingOut": "Logger ut…",
+  "settings.mcp.signedOut.yes": "Tokenene slettes her og avsluttes hos tjenesten.",
+  "settings.mcp.signedOut.notOffered":
+    "Tokenene slettes her. Tjenesten tilbyr ingen måte å avslutte dem på, så de utløper av seg selv.",
+  "settings.mcp.signedOut.failed": "Tokenene slettes her. Tjenesten bekreftet ikke at den avsluttet dem.",
+  "settings.mcp.signedOut.nothing": "Ingen tokens var lagret.",
+  "settings.mcp.left": "Logget inn, og ikke i mcp.json lenger:",
+  "settings.mcp.remove": "Fjern",
+  "settings.mcp.removeNamed": "Fjern {name}",
+  "settings.mcp.removing": "Fjerner {name}…",
+  "settings.mcp.removed":
+    "{name} er ute av mcp.json. En agent som kjører nå, beholder den til den avsluttes.",
+  "settings.mcp.saving": "Skriver mcp.json…",
+  "settings.mcp.waiting": "Venter på deg i nettleseren. Dette slutter etter fem minutter.",
+  "settings.mcp.cancel": "Avbryt innloggingen",
+  "settings.mcp.signedIn": "Logget inn på {name}. En agent har den fra neste økt.",
+  "settings.mcp.sheet.title": "Logg inn på {name}",
+  "settings.mcp.sheet.server": "Tokenet går til",
+  "settings.mcp.sheet.issuer": "Innlogging av",
+  "settings.mcp.sheet.opens": "Nettleseren din åpner",
+  "settings.mcp.sheet.exchanges": "Byttet hos",
+  "settings.mcp.sheet.registers": "Tervin registrerer seg hos",
+  "settings.mcp.sheet.scopes": "Det ber om",
+  "settings.mcp.sheet.noScopes": "ingenting ved navn, så tjenesten bestemmer",
+  "settings.mcp.sheet.kept":
+    "Serveren navnga disse adressene, og ingen her har sjekket hvem som står bak dem. Tokenet lagres i nøkkelringen din. En agent får en adresse på denne Mac-en i stedet for tokenet, og kan bruke det innloggingen tillater.",
+  "settings.mcp.sheet.needsId":
+    "Klient-id, som denne tjenesten trenger. Registrer http://127.0.0.1/callback der, med hvilken som helst port",
+  "settings.mcp.sheet.ownId": "Klient-id, hvis du har en egen",
+  "settings.mcp.sheet.idFirst": "Oppgi en klient-id først.",
+  "settings.mcp.sheet.signIn": "Åpne nettleseren og logg inn",
+  "settings.mcp.close": "Lukk",
+  "settings.mcp.addOne": "Legg til en tjener…",
+  "settings.mcp.form": "Legg til en MCP-server",
+  "settings.mcp.add": "Legg til i mcp.json",
+  "settings.mcp.added": "{name} er i mcp.json. En agent har den fra neste økt.",
+  "settings.mcp.name": "Navn",
+  "settings.mcp.command": "Program",
+  "settings.mcp.args": "Argumenter, ett per linje",
+  "settings.mcp.envFrom": "Variabler den får, ved navn",
+  "settings.mcp.url": "Adresse",
+  "settings.mcp.tokenEnv": "Variabel som holder tokenet, hvis den trenger et",
+  "settings.mcp.willRun":
+    "En agent som snakker ACP, starter dette programmet med din tilgang, fra neste økt.",
+  "settings.mcp.willReach":
+    "En agent som snakker ACP, kan bruke denne tjeneren fra neste økt, hvis den tar tjenere over HTTP. En som ikke kan, får beskjed om at den ble utelatt.",
+  "settings.mcp.hidden":
+    "Den oppføringen inneholder noe disse feltene ikke kan vise, som et skjult tegn eller et tomt argument, så den ble ikke fylt inn.",
+  "settings.mcp.choose": "Velg fra en liste…",
+  "settings.mcp.unreviewed":
+    "Ingen hos Tervin har gjennomgått noen av disse tjenerne. Bruk fyller ut skjemaet, og ingenting legges til før du trykker Legg til der.",
+  "settings.mcp.from.app": "Skrevet inn i Tervin, hver fra utgiverens egen side:",
+  "settings.mcp.from.files":
+    "Navngitt i filene til de andre verktøyene dine. Bruk viser den ene oppføringen, uten verdiene til variablene og headerne:",
+  "settings.mcp.from.noFiles": "Filene til de andre verktøyene dine navngir ingen tjenere.",
+  "settings.mcp.from.registry":
+    "Fra et register du skriver adressen til. Tervin foreslår ingen. Lesing sender forespørselen og ordene du søker etter, og ingenting annet.",
+  "settings.mcp.publisher": "Fra {name}:",
+  "settings.mcp.use": "Bruk",
+  "settings.mcp.useNamed": "Bruk {name}",
+  "settings.mcp.registry.address": "Registerets adresse",
+  "settings.mcp.registry.words": "Søk etter, om du vil",
+  "settings.mcp.registry.read": "Les dette registeret",
+  "settings.mcp.registry.reading": "Leser registeret…",
+  "settings.mcp.registry.head": "{n, plural, one {Én tjener} other {# tjenere}}, slik listet",
+  "settings.mcp.registry.more": "Registeret har mer enn denne siden. Søk for å avgrense.",
+  "settings.mcp.registry.noWay": "Ingenting her som Tervin kan skrive ned som ett program eller én adresse.",
+  "settings.routing.rules": "{n, plural, one {# regel} other {# regler}}",
+  "settings.routing.off": "{n} av",
+  "settings.routing.default": "standard {runtime}",
+  "settings.routing.refused":
+    "Det er det Tervin har lastet, og ikke det filen sier nå, som ikke kan brukes: {problem}",
+  "settings.routing.open": "Åpne filen",
+  "settings.routing.outside": "{reason} Den er {path}. Trykk Åpne filen igjen for å åpne den.",
+  "settings.projectInstructions.hint":
+    "Instruksjonsfiler dette repoet allerede har, med om runtimen du velger vil følge hver av dem.",
+  "settings.terminalProfileForm.hint":
+    "La programmet stå tomt for å bruke innloggingsshellet ditt; argumenter trenger et program å sendes til.",
+  "settings.terminalProfiles.hint":
+    "Én profil per navngitte terminal: program, argumenter, mappe, miljø, utseende. Et tema satt her farger bare det panelet og lar vindusrammen være i fred.",
+  "settings.helpCompletion.hint":
+    "Tolk --help for kommandoer shellet ditt ikke har fullføringer for. Av som standard, fordi det kjører programmet for å lese flaggene.",
+  "settings.aliases.hint":
+    "Lest fra shellet ditt, så et alias utvides før risikoen klassifiseres, og du ser hva som faktisk vil kjøre.",
+  "settings.supervisor.hint":
+    "Hvilken prosess som eier pseudo-terminalene til panelene dine: en egen prosess i bakgrunnen, kalt daemonen, eller dette vinduet der den ikke kunne brukes. Daemonen holder panelene i gang forbi et krasjet vindu, hvert panel sier på eget grunnlag om økten kom tilbake, og et panel der daemonen ble borte, rapporteres aldri som avsluttet: ingenting så det avslutte.",
+  "settings.pauseAgents": "Sett ledige agenter på pause",
+  "settings.pauseAgents.hint":
+    "For en agent i et panel som sier når runden slutter, slik Claude Code gjør. Aldri mens den arbeider eller venter på deg. Den og MCP-serverne dens gjør da ingenting før du går dit eller skriver.",
+  "settings.pauseAgents.never": "Aldri",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminaler som fortsetter å kjøre",
+  "settings.label.keepTerminals": "Hold terminaler i gang når Tervin avsluttes",
+  "settings.keepTerminals.hint":
+    "En egen Tervin-prosess holder dem, så de fortsetter når du avslutter, oppdaterer eller krasjer. Den starter med Tervin og aldri ved innlogging. Kobler ingenting seg til den på sju dager, avsluttes den sammen med terminalene i den.",
+  "settings.keepTerminals.next":
+    "Gjelder ved neste oppstart. Av: nye terminaler avsluttes med Tervin, og de som allerede er beholdt, blir til du stopper dem.",
+  "settings.keepTerminals.needsRestore":
+    "Åpne siste økt igjen er av, så ingen panel ville kommet tilbake til dem.",
+  "settings.keepTerminals.none": "Ingen terminal holdes.",
+  "settings.keepTerminals.attach": "Enhver annen terminal kan vise dem: tervin attach.",
+  "settings.label.attachPrefix": "Prefikstast for tervin attach",
+  "settings.attachPrefix.hint":
+    "Som ctrl+a. Tomt: den i tmux.conf, og ellers Ctrl-b. En tast gitt med --prefix går foran begge.",
+  "settings.keepTerminals.unnamed": "Terminal",
+  "settings.keepTerminals.tab": "fane {n}",
+  "settings.keepTerminals.notShown": "ikke i dette vinduet",
+  "settings.keepTerminals.otherVersion":
+    "En annen versjon av Tervin holder denne, så denne versjonen kan ikke vise den.",
+  "settings.keepTerminals.readAgain": "Les på nytt",
+  "settings.keepTerminals.stop": "Stopp",
+  "settings.keepTerminals.stopOne": "Stopp {name}",
+  "settings.keepTerminals.stopping": "Stopper…",
+  "settings.keepTerminals.sure": "Stopp den og det som kjører i den",
+  "settings.keepTerminals.keep": "Behold den",
+  "settings.shellIntegration.hint":
+    "Valgfritt: med den blir hver kommando til en Block med nøyaktig tekst, avslutningsstatus, varighet og arbeidsmappe. Tervin legger til én avgrenset linje og sikkerhetskopierer filen først.",
+  "settings.orphanBindings.hint":
+    "Handlinger denne versjonen av Tervin ikke har: ingen av dem binder noe nå, og å fjerne en endrer bare det som er lagret.",
+  "settings.customBindings.hint":
+    "En handling på en tastekombinasjon eller en sekvens med to; fall-gjennom tilbys bare for handlinger som kan svare på om noe skjedde.",
+  "settings.hotkey.hint":
+    "Én tastekombinasjon, holdt av operativsystemet, som henter Tervin frem og legger det bort igjen.",
+  "settings.quickHotkey.hint":
+    "En tastekombinasjon til som åpner ett shell ved en kant av skjermen, over hvilket som helst program, og legger det bort igjen. Arbeidsområdevinduet røres ikke.",
+  "settings.renderer.hint":
+    "WebGL er det som holder en strømmende byggelogg på bildefrekvens; DOM-rendereren er tregere og like korrekt.",
+  "settings.promptEditing.hint":
+    "Bare meldingsfeltet; et terminalpanel får alltid hvert tastetrykk urørt. ⌘⏎ sender i alle modus, vanlig ⏎ er en ny linje.",
+  "settings.layout.hint": "Hvor fanelinjen og filutforskeren bor.",
+  "settings.screenReader.hint":
+    "Linjene terminalen tegner, speiles inn i et live-område en skjermleser kan lese; det dekker bare rutenettet.",
+  "settings.accessibility.hint":
+    "Rammen rundt arbeidsområdet har roller og navn, og venteantallet er et live-område; terminalrutenettet leses på en annen måte, som er bryteren nedenfor.",
+  "settings.graphemes.hint":
+    "Gjelder paneler åpnet etter at den er endret. zsh og bash måler en sammensatt emoji ett tegn om gangen, så med denne på kan markøren stå en celle eller mer feil mens du redigerer en kommando som inneholder en.",
+  "settings.ligatures.toggle": "Tegner => og != som enkeltglyfer, der skriften har dem.",
+  "settings.ligatures.hint":
+    "Tervins egen tekst med fast bredde, og terminalrutenettet med sin egen bryter. Rutenettet slår sammen en fast liste sekvenser (=> != === -> og lignende), så en ligatur skriften din har for noe annet, tegnes ikke.",
+  "settings.keyHints.hint":
+    "En rad over statuslinjen som navngir bindingene som gjelder, med det som får plass, og sier hvor mange den utelot.",
+  "settings.audibleBell.hint": "Spiller en kort tone ved systemets utgangsvolum.",
+  "settings.visualBell.hint":
+    "Markerer panelkanten et øyeblikk, og fanen når den ringte i et panel du ikke er i.",
+  "settings.editorVim.hint":
+    "I panelet som åpnes fra filtreet. Escape forlater en modus, og i normalmodus lukker det panelet og beholder endringen. :w er Lagre.",
+  "settings.guessTyping": "Vis det du skriver med en gang på en treg tilkobling",
+  "settings.guessTyping.hint":
+    "I et panel der shellet er på en annen maskin. Bokstavene er understreket til det har vist dem. Tegnes bare når det er sett å vise det du skriver, så ikke ved et passordspørsmål, og ikke på en rask tilkobling.",
+  "settings.commandField": "Rediger kommandoer i et tekstfelt",
+  "settings.commandField.hint":
+    "For zsh og bash på denne Mac-en. Shellets egne taster, vi-modus og forslag virker ikke i det.",
+  "commandField.label": "Kommando til",
+  "commandField.placeholder": "Skriv en kommando. Return kjører den, Shift-Return legger til en linje.",
+  "commandField.here": "Tekstfelt for en kommando",
+  "commandField.gone": "Tekstfeltet er borte",
+  "commandField.shell": "Rediger i shellet",
+  "commandField.sending": "Venter på shellet ditt",
+  "commandField.history": "Sendt som skrevet: {what} gjentar ikke en tidligere kommando her.",
+  "commandField.unknown": "Tervin kan ikke si om denne kjørte. Se ovenfor før du sender den på nytt.",
+  "commandField.refused.held":
+    "Den teksten inneholder et kontrolltegn ({held}), som et shell leser som en tast. Ingenting ble satt inn.",
+  "commandField.refused.control":
+    "Denne inneholder et kontrolltegn, som et shell leser som en tast. Ingenting kjørte.",
+  "commandField.refused.lines":
+    "bash kjører hver linje som en egen kommando, så mer enn én linje sendes ikke der. Ingenting kjørte.",
+  "commandField.refused.lineBreaks":
+    "Denne terminalen ville ikke sendt linjeskiftene videre slik du skrev dem. Ingenting kjørte.",
+  "commandField.refused.tooLong":
+    "zsh kan krasje på en så lang kommando. Forkort den eller legg den i et skript. Ingenting kjørte.",
+  "commandField.refused.notNow": "Shellet ditt står ikke lenger ved et tomt prompt. Ingenting kjørte.",
 };
 
 export const READ: LanguageFile["READ"] = {};
