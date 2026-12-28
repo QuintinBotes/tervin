@@ -65,7 +65,7 @@ end. A finished turn does not: Codex's app server stays, idle, until one of thes
 | 2 | Fixed: the audit has the failure's code, the person its message |
 | 3 | Fixed: `Held::misplaced` compares the worktree's repository with the one the rules were asked about |
 | 4 | Fixed: the command deletes no approval |
-| 5 | Fixed for an agent that is kept. For other new Threads it is as before. The reported directory is not checked |
+| 5 | Fixed, for every Codex Thread. The reported directory is not checked |
 | 6 | Fixed: the lock is taken before the file is written, and a failure is a notice |
 | 7 | Fixed: no time limit on the wait |
 | 8 | Fixed: a form nobody can be shown stays open, which ends the agent and is said |
