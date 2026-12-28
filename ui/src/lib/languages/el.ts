@@ -7562,6 +7562,284 @@ export const LINES: LanguageFile["LINES"] = {
     "Η συνεδρία τελείωσε πριν σταλεί ένα prompt σε αναμονή. Κρατείται πάνω από το πεδίο μηνύματος: «{summarise}»",
   "store.theSessionEndedBeforeHeld":
     "Η συνεδρία τελείωσε πριν σταλούν {n} prompt σε αναμονή. Κρατούνται πάνω από το πεδίο μηνύματος.",
+  "store.sendingAHeldPromptFailed": "Η αποστολή ενός prompt σε αναμονή απέτυχε: {unsent} («{summarise}»)",
+  "store.hasNoWindowsToAttach": "Το «{session}» δεν έχει παράθυρα για σύνδεση, οπότε δεν άνοιξε τίποτα.",
+  "store.aTmuxSession": "μια συνεδρία tmux",
+  "store.tmuxAddedAWindowTo":
+    "Το tmux πρόσθεσε ένα παράθυρο στο {session}, που δεν εμφανίζεται εδώ. Αποσυνδεθείτε και συνδεθείτε ξανά για να το δείτε ως καρτέλα.",
+  "store.tmuxControlModeEnded": "Η λειτουργία ελέγχου tmux τελείωσε",
+  "store.controlModeToEnded": "Η λειτουργία ελέγχου στο {session} τελείωσε. {ended}",
+  "store.files": "{n, plural, one {# αρχείο} other {# αρχεία}}",
+  "store.commands": "{n, plural, one {# εντολή} other {# εντολές}}",
+  "store.openProjectDirectoryInThe": "Ανοίξτε το «Κατάλογος έργου» στην παλέτα εντολών για να το διαβάσετε.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Το # trigger του ταιριάζει} other {Τα # trigger του ταιριάζουν}} ήδη την έξοδο αυτού του έργου, κάτι που δεν εκτελεί τίποτα. Η ενεργοποίηση εκεί καλύπτει τις εντολές που εκτελούν και τα Thread που ξεκινούν.",
+  "store.itsPolicyYamlHas1":
+    "Το policy.yaml του έχει 1 κανόνα που απορρίπτει ή ρωτά, ο οποίος δεν περιμένει να ενεργοποιηθεί αυτός ο κατάλογος. Οι Ρυθμίσεις, Εγκρίσεις, λένε αν ισχύει.",
+  "store.itsPolicyYamlHasRules":
+    "Το policy.yaml του έχει {restricting} κανόνες που απορρίπτουν ή ρωτούν, οι οποίοι δεν περιμένουν να ενεργοποιηθεί αυτός ο κατάλογος. Οι Ρυθμίσεις, Εγκρίσεις, λένε ποιοι ισχύουν.",
+  "store.theRestOfTheDirectory":
+    "{rules} Ο υπόλοιπος κατάλογος δεν είναι ενεργοποιημένος μέχρι να διαβαστεί ξανά.",
+  "store.nothingFromItIsEnabled": "Τίποτα από αυτόν δεν είναι ενεργοποιημένο μέχρι να διαβαστεί ξανά.",
+  "store.hasACommittedTervinDirectory":
+    "Το {projectRoot} έχει έναν κατάλογο .tervin/ με commit που άλλαξε από τότε που τον ενεργοποιήσατε: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2":
+    "{rules} Ο υπόλοιπος κατάλογος δεν είναι ενεργοποιημένος, και δεν έχει εκτελεστεί τίποτα.",
+  "store.nothingInItIsEnabled": "Τίποτα σε αυτόν δεν είναι ενεργοποιημένο, και δεν έχει εκτελεστεί τίποτα.",
+  "store.hasACommittedTervinDirectory2":
+    "Το {projectRoot} έχει έναν κατάλογο .tervin/ με commit: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Η ρίζα του έργου είναι τώρα {root}. {kept}, και η μετακίνηση ισχύει για το επόμενο Thread που θα ξεκινήσει.",
+  "store.aFew": "μερικά",
+  "tasklist.inProgress": "σε εξέλιξη",
+  "tasklist.toDo": "προς εκτέλεση",
+  "tasklist.withNoStateGiven": "χωρίς δηλωμένη κατάσταση",
+  "templates.opensinIsNeitherFolderNor": "το `opensIn` δεν είναι ούτε `folder` ούτε `worktree`",
+  "templates.questionsIsNotAList": "το `questions` δεν είναι λίστα με το πολύ {mAXQUESTIONS}",
+  "templates.question": "ερώτηση {index} {why}",
+  "templates.isNotAQuestion": "δεν είναι ερώτηση",
+  "templates.hasNoUsableName": "δεν έχει χρησιμοποιήσιμο `name`",
+  "templates.hasTheNameOfAn": "έχει το όνομα μιας προηγούμενης",
+  "templates.hasAKindTervinDoes": "έχει `kind` που το Tervin δεν ξέρει",
+  "templates.hasAChoicesCommandWhich":
+    "έχει `choices_command`, που η ερώτηση μιας διάταξης δεν μπορεί να έχει",
+  "templates.hasAThatIsNot": "έχει `{key}` που δεν είναι απλό κείμενο",
+  "templates.hasChoicesThatAreNot": "έχει `choices` που δεν είναι λίστα απλού κειμένου",
+  "templates.didNotSayWhatIt": "{silent} δεν είπε τι περιέχει.",
+  "templates.aLayoutHoldsAtMost":
+    "Μια διάταξη έχει το πολύ {mAXLAYOUTWINDOWS} παράθυρα, οπότε δεν αποθηκεύτηκε.",
+  "templates.thisLayoutsSoItWas": "Σε αυτήν τη διάταξη, {problem}, οπότε δεν αποθηκεύτηκε.",
+  "terminalimage.thePictureIsDamagedAnd": "Η εικόνα είναι κατεστραμμένη και δεν μπορεί να σχεδιαστεί.",
+  "terminalimage.thisWindowCouldNotDraw": "Αυτό το παράθυρο δεν μπόρεσε να σχεδιάσει την εικόνα.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Το Tervin μπορεί να δει τι κάνει αυτό το Thread αλλά δεν μπορεί να το σταματήσει, οπότε αυτό είναι καταγραφή και όχι gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Τα gate του SCF αποφασίζουν αυτό το run. Απαντήστε σε ένα στο SCF ή από το Board, SCF, Εγκρίσεις. Καθοδηγήστε το στο SCF.",
+  "threadstate.structured": "Δομημένο",
+  "threadstate.enhancedCli": "Βελτιωμένο CLI",
+  "threadstate.genericTerminal": "Γενικό terminal",
+  "threadstate.answers": "Απαντά",
+  "threadstate.cannotAct": "δεν μπορεί να ενεργήσει",
+  "toastverbs.view": "Προβολή",
+  "toastverbs.review": "Αξιολόγηση",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Αρχείο ελέγχου",
+  "toastverbs.refusedRecordedInTheAudit": "Άρνηση. Καταγράφηκε στο αρχείο ελέγχου.",
+  "toastverbs.verdictRequestedOn": "Ζητήθηκε ετυμηγορία για το {title}",
+  "triggers.notEnabled": "μη ενεργοποιημένο",
+  "triggers.projectDirectoryShowsWhatIs":
+    "Ο Κατάλογος έργου δείχνει τι υπάρχει εκεί και τι καλύπτει η ενεργοποίηση.",
+  "triggers.enabledForFilesThatHave": "ενεργοποιημένο για αρχεία που άλλαξαν από τότε",
+  "triggers.enabledButForOtherFiles":
+    "ενεργοποιημένο, αλλά για άλλα αρχεία από εκείνα από τα οποία διαβάστηκε αυτό το trigger",
+  "triggers.tervinLoadsTheEnabledOnes":
+    "Το Tervin φορτώνει τα ενεργοποιημένα από μόνο του μέσα σε λίγα δευτερόλεπτα.",
+  "triggers.runACommand2": "να εκτελέσει εντολή",
+  "triggers.runCommands": "να εκτελέσει {run} εντολές",
+  "triggers.startAThread": "να ξεκινήσει Thread",
+  "triggers.startThreads": "να ξεκινήσει {startThread} Thread",
+  "triggers.triggerMatchedAndItComes":
+    "Το trigger «{triggerName}» ταίριαξε, και προέρχεται από τον κατάλογο .tervin/ αυτού του έργου, που είναι {because}. Ζήτησε {asked}. Το Tervin δεν το έκανε.",
+  "triggers.noOtherTriggerRunsA":
+    "Κανένα άλλο trigger δεν εκτελεί εντολή σε εκείνο το πλαίσιο στη θέση του μέχρι να τελειώσει η εντολή στην οποία ταίριαξε.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Το trigger «{triggerName}» ταίριαξε ξανά όσο ακόμη περίμενε να τελειώσει η εντολή στην οποία ταίριαξε, οπότε η `{first}` δεν υποβλήθηκε δύο φορές. Εκτελείται μία εντολή για την εντολή που ταίριαξε, όχι μία για κάθε γραμμή της.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Το trigger «{triggerName}» ταίριαξε ξανά όσο εκτελούνταν ακόμη η εντολή που είχε εκτελέσει την προηγούμενη φορά, οπότε η `{first}` δεν εκτελέστηκε δεύτερη φορά.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Το trigger «{triggerName}» ταίριαξε ξανά μέσα σε {round} δευτερόλεπτα από τη δική του εκτέλεση, οπότε η `{first}` δεν εκτελέστηκε ξανά. Αυτό εμποδίζει ένα trigger να πυροδοτείται από την έξοδο της εντολής που εκτέλεσε.",
+  "triggers.triggerMatchedInAPane":
+    "Το trigger «{triggerName}» ταίριαξε σε πλαίσιο που δεν είναι πια ανοιχτό, οπότε η `{first}` δεν εκτελέστηκε.",
+  "triggers.triggerMatchedAndThatPane":
+    "Το trigger «{triggerName}» ταίριαξε, και εκείνο το πλαίσιο κρατείται για ένα trigger του .tervin/ αυτού του έργου του οποίου η εντολή παρακρατήθηκε, μέχρι να τελειώσει η εντολή στην οποία ταίριαξε, οπότε η `{first}` δεν υποβλήθηκε στη θέση της.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Το trigger «{triggerName}» ταίριαξε, και το Tervin εκτελεί ήδη κάτι στην προτροπή εκείνου του πλαισίου, οπότε η `{first}` δεν υποβλήθηκε.",
+  "triggers.triggerMatchedAndThePane":
+    "Το trigger «{triggerName}» ταίριαξε, και το πλαίσιο όπου ταίριαξε δεν ανέφερε όριο εντολής: ένα πλαίσιο μέσα σε `ssh`, ή ένα του οποίου το shell δεν έχει ενσωμάτωση Tervin. Το Tervin δεν μπορεί να καταλάβει αν εκείνο το πλαίσιο είναι σε προτροπή, οπότε η `{first}` δεν πληκτρολογήθηκε σε αυτό.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Το trigger «{triggerName}» περίμενε {round} λεπτά και δεν είδε την εντολή στην οποία ταίριαξε να φτάνει σε προτροπή, οπότε η `{first}` δεν υποβλήθηκε. Το Tervin πληκτρολογεί την εντολή ενός trigger σε προτροπή και πουθενά αλλού.",
+  "triggers.triggerCouldNotWatchFor":
+    "Το trigger «{triggerName}» δεν μπόρεσε να παρακολουθήσει να τελειώνει η εντολή στην οποία ταίριαξε, οπότε η `{first}` δεν υποβλήθηκε: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Το trigger «{triggerName}» ταίριαξε σε πλαίσιο που έκλεισε πριν τελειώσει η εντολή στην οποία ταίριαξε, οπότε η `{first}` δεν εκτελέστηκε.",
+  "triggers.triggerWaitedForTheCommand":
+    "Το trigger «{triggerName}» περίμενε να τελειώσει η εντολή στην οποία ταίριαξε, και ως τότε το Tervin εκτελούσε κάτι άλλο στην προτροπή εκείνου του πλαισίου, οπότε η `{first}` δεν υποβλήθηκε.",
+  "triggers.triggerCouldNotBeRun":
+    "Το trigger «{triggerName}» δεν μπόρεσε να εκτελεστεί: {reason} Δεν είναι γνωστό αν η `{first}` έφτασε στο πλαίσιο.",
+  "triggers.triggerAsksToStartA":
+    "Το trigger «{triggerName}» ζητά να ξεκινήσει Thread και δεν ζητά να επισυνάψει την έξοδο που ταίριαξε, οπότε δεν ξεκίνησε τίποτα και δεν έφυγε τίποτα από αυτόν τον υπολογιστή. Εκείνη η ενέργεια επισυνάπτει την έξοδο της εντολής στην οποία ταίριαξε, και το κάνει μόνο για trigger που το λέει.",
+  "triggers.triggerAsksToStartA2":
+    "Το trigger «{triggerName}» ζητά να ξεκινήσει Thread με συνημμένη την έξοδο της εντολής που ταίριαξε, και το πλαίσιο όπου ταίριαξε δεν ανέφερε όριο εντολής: ένα πλαίσιο μέσα σε `ssh`, ή ένα του οποίου το shell δεν έχει ενσωμάτωση Tervin. Δεν υπάρχει αποθηκευμένη έξοδος προς επισύναψη, οπότε δεν ξεκίνησε Thread.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Το trigger «{triggerName}» ταίριαξε ξανά όσο ήδη περίμενε να τελειώσει η εντολή στην οποία ταίριαξε. Ξεκινά ένα Thread για εκείνη την εντολή, όχι ένα για κάθε γραμμή που ταίριαξε.",
+  "triggers.triggerStartedAThreadLess":
+    "Το trigger «{triggerName}» ξεκίνησε Thread πριν από λιγότερα από {round} δευτερόλεπτα, οπότε δεν ξεκίνησε άλλο για αυτήν την εντολή. Αυτό εμποδίζει έναν βρόχο αποτυχημένων εντολών να γίνει agent για καθεμία.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Το trigger «{triggerName}» περίμενε {round} λεπτά και δεν είδε να τελειώνει η εντολή στην οποία ταίριαξε, οπότε δεν ξεκίνησε Thread και δεν στάλθηκε τίποτα.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Το trigger «{triggerName}» δεν μπόρεσε να παρακολουθήσει να τελειώνει η εντολή στην οποία ταίριαξε, οπότε δεν ξεκίνησε Thread: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Το trigger «{triggerName}» δεν μπόρεσε να διαβάσει την έξοδο της `{command}`, οπότε δεν ξεκίνησε Thread: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Το trigger «{triggerName}» ξεκίνησε Thread με συνημμένη την έξοδο της `{command}`.",
+  "triggers.triggerCouldNotStartA":
+    "Το trigger «{triggerName}» δεν μπόρεσε να ξεκινήσει Thread για την `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Το trigger «{name}» ταίριαξε {n} γραμμές. Η πιο πρόσφατη: {line}",
+  "triggers.markTheMatchedLine": "σήμανση της γραμμής που ταίριαξε",
+  "triggers.saySoInTheNotice2": "αναφορά στη στήλη ειδοποιήσεων",
+  "triggers.noteTheMatchOnThe2": "σημείωση της αντιστοιχίας στο Block",
+  "triggers.runACommand3": "εκτέλεση εντολής",
+  "triggers.startAThread2": "έναρξη Thread",
+  "triggers.notPerformed": "{highlight} (δεν εκτελείται)",
+  "triggers.withTheOutputAttached": "{startThread} με συνημμένη την έξοδο",
+  "triggers.notStartedNoOutputAttached": "{startThread} (δεν ξεκινά: χωρίς συνημμένη έξοδο)",
+  "triggers.nothingThisTriggerMatchesIn": "τίποτα: αυτό το trigger ταιριάζει σιωπηλά",
+  "triggers.whenOutputMatches": "όταν η έξοδος ταιριάζει με /{pattern}/ · {trigger}",
+  "triggers.waiting": "σε αναμονή",
+  "triggers.aCommandThisTriggerAsked":
+    "Μια εντολή που ζήτησε να εκτελεστεί αυτό το trigger περιμένει απόφαση. Δεν υποβάλλεται τίποτα μέχρι να απαντηθεί, και την απάντηση δεν μπορεί να τη δώσει ένα trigger μόνο του.",
+  "triggers.off": "ανενεργό",
+  "triggers.theCommittedFileSwitchedThis": "Το αρχείο με commit απενεργοποίησε αυτό το trigger.",
+  "triggers.notRunning": "δεν εκτελείται",
+  "triggers.inForce": "σε ισχύ",
+  "triggers.commandsItRuns": "{n, plural, one {# εντολή} other {# εντολές}} που εκτελεί",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Thread}} που ξεκινά",
+  "triggers.withheldThisProjectsTervinIs":
+    "Παρακρατήθηκε: {held}. Το .tervin/ αυτού του έργου έχει εγκριθεί, και αυτό το trigger διαβάστηκε από άλλα αρχεία από τα εγκεκριμένα, που το Tervin φορτώνει από μόνο του μέσα σε λίγα δευτερόλεπτα. Το μοτίβο ταιριάζει τώρα, κάτι που δεν εκτελεί τίποτα.",
+  "triggers.offUntilThisProjectsTervin":
+    "Ανενεργό μέχρι να εγκριθεί{again} το .tervin/ αυτού του έργου: {held}. Το μοτίβο ταιριάζει τώρα, κάτι που δεν εκτελεί τίποτα.",
+  "viewport.linesBelow": "{n, plural, one {# γραμμή} other {# γραμμές}} πιο κάτω",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Ειδοποιήσεις",
+  "toastHost.dismiss": "Απόρριψη",
+  "agents.answerTo": "Απάντηση σε: {question}",
+  "agents.howThisWasSettled": "Πώς διευθετήθηκε αυτό",
+  "agents.resolve": "Επίλυση",
+  "agents.nothingIsWaitingOnYou": "Δεν σας περιμένει τίποτα.",
+  "agents.readingTheThreadsThisProject": "Ανάγνωση των Thread που έχει εκτελέσει αυτό το έργο.",
+  "agents.theThreadsThisProjectHas":
+    "Τα Thread που έχει εκτελέσει αυτό το έργο δεν ήταν δυνατό να διαβαστούν, οπότε αυτή η κενή λίστα δεν είναι καταμέτρησή τους.",
+  "agents.noAgentThreadsYet": "Δεν υπάρχουν ακόμη agent Thread.",
+  "previews.previews": "Προεπισκοπήσεις",
+  "previews.isDrivingThisPage": "Ο {name} οδηγεί αυτήν τη σελίδα",
+  "previews.noAgentIsDrivingThis": "Κανένας agent δεν οδηγεί αυτήν τη σελίδα",
+  "previews.lastAction": "Τελευταία ενέργεια: {last}",
+  "previews.stopDrivingAndCloseThis": "Διακοπή της οδήγησης και κλείσιμο αυτής της προεπισκόπησης",
+  "previews.stop": "Διακοπή",
+  "previews.letAnAgentDrive": "Να οδηγεί agent",
+  "agents.you": "Εσείς",
+  "agents.observed": "{label} · παρατηρήθηκε",
+  "agents.approved": "Εγκρίθηκε.",
+  "agents.startAgentAbove": "Η Έναρξη agent πιο πάνω",
+  "agents.startsOne": "ξεκινά έναν.",
+  "agents.historyUnderMoreInThe": "Το Ιστορικό, στο Περισσότερα της πλαϊνής στήλης,",
+  "agents.holdsThemUnderDecisions": "τα κρατά στις Αποφάσεις.",
+  "agents.agents": "Agents",
+  "phases.circuitBreaker": "{state}, circuit-breaker",
+  "phases.sinceCircuitBreaker": "{state} από {day}{at}, circuit-breaker",
+  "phases.circuitBreakerSessionOpenCb":
+    "ανοιχτή συνεδρία circuit-breaker. Το `cb` δεν ήταν δυνατό να ερωτηθεί",
+  "board.board": "Board",
+  "board.newTask": "Νέο Task",
+  "board.theBoardCouldNotBe": "Το board δεν ήταν δυνατό να διαβαστεί",
+  "board.readTheBoardAgain": "Νέα ανάγνωση του board",
+  "board.nothingOnTheBoardYet": "Δεν υπάρχει ακόμη τίποτα στο board.",
+  "board.openSpecs": "Άνοιγμα των Specs",
+  "board.aTaskIsOnePiece":
+    "Ένα Task είναι ένα κομμάτι ανατεθειμένης δουλειάς: ένα spec που έγραψε κάποιος, ένας ρόλος και ένα branch όπου εκτελείται. Τα Spec είναι τα αρχεία στο .tervin/specs/ σε αυτό το έργο, και του spec-kit στο specs/. Η έγκριση ενός σχεδίου ή η εισαγωγή ενός tasks.md στα Specs καταχωρίζει τα Task του εδώ, και το Νέο Task πιο πάνω καταχωρίζει ένα.",
+  "board.deleteThisTask": "Να διαγραφεί αυτό το Task;",
+  "board.goesWithItsTransitionsIts":
+    "Το {key} φεύγει, με τις μεταβάσεις του, τις ετυμηγορίες του και τυχόν αίτημα gate που εκκρεμεί πάνω του. Οι γραμμές του στο Καθολικό είναι σφραγισμένες και μένουν. Τίποτα εδώ δεν αναιρείται.",
+  "board.goesWithItsAcceptanceCriteria":
+    "Το {key} φεύγει, με τα {criteria} κριτήρια αποδοχής του, τις μεταβάσεις του, τις ετυμηγορίες του και τυχόν αίτημα gate που εκκρεμεί πάνω του. Οι γραμμές του στο Καθολικό είναι σφραγισμένες και μένουν. Τίποτα εδώ δεν αναιρείται.",
+  "board.archiveKeepsTheCardAnd":
+    "Η Αρχειοθέτηση κρατά την κάρτα και όλα όσα κατέγραψε, και την αφαιρεί από το board.",
+  "board.keepIt": "Να μείνει",
+  "board.delete": "Διαγραφή",
+  "newTask.theOpenProjectHasNot":
+    "Το ανοιχτό έργο δεν έχει διαβαστεί ακόμη, οπότε δεν υπάρχει board όπου να καταχωριστεί.",
+  "newTask.filed": "Καταχωρίστηκε το {key}.",
+  "newTask.newTask": "Νέο Task",
+  "newTask.anAgentLaunchedOnIt":
+    "Ένας agent που εκκινείται σε αυτό λαμβάνει τον τίτλο και τα κριτήρια. Κάτω από Spec που δεν έχει εγκρίνει κανείς περιμένει στο backlog μέχρι να το εγκρίνει κάποιος.",
+  "newTask.title": "Τίτλος",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Χωρίς Spec",
+  "newTask.role": "Ρόλος",
+  "newTask.noRole": "Χωρίς ρόλο",
+  "newTask.acceptanceCriteriaOneOnEach": "Κριτήρια αποδοχής, ένα σε κάθε γραμμή",
+  "newTask.notesFromTheBlock": "Σημειώσεις από το Block",
+  "newTask.ranInKeptOnThe":
+    "Εκτελέστηκε στο {cwd}. Κρατείται στο Task. Μια εκκίνηση δεν τα στέλνει στον agent της. Ένα Grill, ένα Orbit run και το πρόχειρο του pull request τα περιλαμβάνουν.",
+  "newTask.cancel": "Ακύρωση",
+  "newTask.filing": "Καταχώριση…",
+  "newTask.fileTask": "Καταχώριση Task",
+  "sendBack.sendBack": "Επιστροφή του {key}",
+  "sendBack.itsAgentIsSentThis":
+    "Ο agent του λαμβάνει αυτήν τη σημείωση. Όπου ο agent έχει φύγει, το Task περιμένει άλλον, που τη λαμβάνει στην εκκίνηση.",
+  "sendBack.note": "Σημείωση",
+  "sendBack.cancel": "Ακύρωση",
+  "sendBack.sendBack2": "Επιστροφή",
+  "lanes.lane": "Λωρίδα {lane}",
+  "lanes.port": "Θύρα {port}",
+  "lanes.tervinHasNoRecordThat": "Το Tervin δεν έχει καταγραφή ότι ξεκίνησε ο agent του.",
+  "lanes.pickedByYou": "Το {title} επιλέχθηκε από εσάς",
+  "lanes.ofLanesStillWorking": "{working} από {n} λωρίδες δουλεύουν ακόμη",
+  "lanes.lanesNotAllObservedIn": "{n} λωρίδες, δεν παρατηρήθηκαν όλες σε αυτό το παράθυρο",
+  "lanes.noLaneIsStillWorking": "Καμία λωρίδα δεν δουλεύει ακόμη. Επιλέξτε μία στο Review",
+  "board.backlog2": "Backlog",
+  "board.held": "Σε αναμονή",
+  "board.blocked": "Μπλοκαρισμένα",
+  "board.aVerdictIsPendingAnswer":
+    "Εκκρεμεί ετυμηγορία. Απαντήστε της στη γραμμή ετυμηγορίας του Review πριν μετακινήσετε αυτήν την κάρτα.",
+  "board.portIsAlsoRecordedOn": "Η θύρα {port} καταγράφεται επίσης στο {key}",
+  "board.portIsMentionedListeningIn": "Η θύρα {port} αναφέρεται ότι ακούει στο Block {id} του {key}",
+  "board.theProjectMovedWhileThat":
+    "Το έργο μετακινήθηκε όσο ήταν ανοιχτό εκείνο το μενού, οπότε δεν έγινε τίποτα σε εκείνη την κάρτα.",
+  "board.theProjectMovedDuringThat":
+    "Το έργο μετακινήθηκε κατά τη διάρκεια εκείνης της μεταφοράς, οπότε δεν έγινε τίποτα σε εκείνη την κάρτα.",
+  "board.openVerdictBar": "Άνοιγμα της γραμμής ετυμηγορίας",
+  "board.startAgentRun": "Έναρξη run agent",
+  "board.startArenaRun": "Έναρξη Arena run",
+  "board.moveToInProgress": "Μετακίνηση σε Σε εξέλιξη",
+  "board.runChecks": "Εκτέλεση ελέγχων",
+  "board.duplicate": "Διπλότυπο",
+  "board.archive": "Αρχειοθέτηση",
+  "board.isArchivedEverythingItRecorded": "Το {key} αρχειοθετήθηκε. Όλα όσα κατέγραψε κρατούνται.",
+  "board.delete2": "Διαγραφή",
+  "board.filedACopyOf": "Καταχωρίστηκε το {key}, αντίγραφο του {key2}.",
+  "board.filedACopyOfWith":
+    "Καταχωρίστηκε το {key}, αντίγραφο του {key2} με τα {n} κριτήρια αποδοχής του, κανένα δεν έχει καλυφθεί.",
+  "board.hasMovedOnSinceIts":
+    "Το {key} έχει προχωρήσει από τότε που σταμάτησαν οι έλεγχοί του. Δεν στάλθηκε τίποτα.",
+  "board.isSentBack": "Το {key} επιστράφηκε.",
+  "board.clarifying": "Σε διευκρίνιση",
+  "board.ofCriteriaMet": "{met} από {n} κριτήρια καλύφθηκαν",
+  "board.openQuestionsOn": "{n, plural, one {# ανοιχτή ερώτηση} other {# ανοιχτές ερωτήσεις}} στο {spec}",
+  "board.onGithub": "#{number} {entry} στο GitHub",
+  "board.port": "Θύρα {port}",
+  "board.on": "στο {alias}",
+  "board.noAgentIsOnThis": "Κανένας agent δεν είναι σε αυτό το Task εδώ. Ένα κλικ το επιλέγει.",
+  "board.clickToOpenItsThread": "Κάντε κλικ για να ανοίξετε το Thread του στο Terminal.",
+  "board.aVerdictIsPendingAnswer2":
+    "Εκκρεμεί ετυμηγορία. Απαντήστε της στη γραμμή ετυμηγορίας του Review πριν αρχειοθετήσετε αυτό το Task.",
+  "board.resolveOpenQuestionsInThis": "Πρώτα επιλύστε τις ανοιχτές ερωτήσεις σε αυτό το spec",
+  "board.noReasonWasRecorded": "δεν καταγράφηκε λόγος",
+  "board.noDestinationColumnIsAvailable": "Δεν είναι διαθέσιμη καμία στήλη προορισμού τώρα.",
+  "board.youCanDropThisCard": "Μπορείτε να αφήσετε αυτήν την κάρτα σε: {availableColumns}.",
+  "board.cannotDropInto": "Δεν μπορεί να αφεθεί στη στήλη {column}: {reason}{punctuation}",
+  "board.startedWithAProblem": "ξεκίνησε, με πρόβλημα",
+  "board.didNotStart": "δεν ξεκίνησε",
+  "board.lane": "Λωρίδα {lane} {what}: {said}",
+  "board.arenaLaunchedLanesOn": "Εκκινήθηκε Arena: {n, plural, one {# λωρίδα} other {# λωρίδες}} στο {title}",
+  "board.agentLaunchedOn": "Εκκινήθηκε agent: {agent} στο {title}",
+  "board.agentLaunchedOn2": "Εκκινήθηκε agent στο {title}",
+  "board.andItsCriteriaAreGone": "Το {key} και τα κριτήριά του διαγράφηκαν. Οι γραμμές του στο Καθολικό όχι.",
+  "debug.opensInReview": "ανοίγει στο Review",
+  "debug.noRoute": "χωρίς διαδρομή",
+  "debug.noPathReported": "δεν αναφέρθηκε διαδρομή",
+  "debug.numbers": "αριθμοί",
 };
 
 export const READ: LanguageFile["READ"] = {};
