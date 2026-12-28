@@ -1555,6 +1555,8 @@ pub struct AppState {
     pub tmux_cc: crate::tmux_cc::TmuxCc,
     /// Which window each pane's output goes to, and the panes on their way to another (#980).
     pub moves: crate::pane_move::Moves,
+    /// The panes whose shell is being given a line the person wrote in a text field (#1032).
+    pub giving: crate::ctl::command_line::Giving,
     /// The external control socket's listener, while one is running.
     ///
     /// `None` is the shipped default and the whole of the off state: no listener, no
@@ -1943,6 +1945,7 @@ impl AppState {
             assistant: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             moves: crate::pane_move::Moves::default(),
+            giving: Default::default(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test
             // building state must not open a socket another process could write to.
@@ -2543,11 +2546,30 @@ impl AppState {
         if self.moves.is_held(pane_id) {
             anyhow::bail!("This pane is moving to another window. Nothing was sent; try again.");
         }
+        if self.giving.holds(pane_id) {
+            anyhow::bail!(
+                "The person has just sent this pane a line. Nothing was sent; try again."
+            );
+        }
         self.pane_write_in(order, pane_id, data)
     }
 
     /// [`Self::pane_write`], for a caller that holds the order.
     pub fn pane_write_in(
+        &self,
+        order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        data: &[u8],
+    ) -> anyhow::Result<()> {
+        if self.giving.keep(pane_id, data) {
+            return Ok(());
+        }
+        self.pane_write_given(order, pane_id, data)
+    }
+
+    /// [`Self::pane_write_in`], for the one the pane is held for: see
+    /// [`crate::ctl::command_line::Giving`].
+    pub(crate) fn pane_write_given(
         &self,
         _order: &MutexGuard<'_, ()>,
         pane_id: &PaneId,

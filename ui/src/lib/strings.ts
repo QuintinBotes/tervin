@@ -2603,6 +2603,7 @@ export const STRINGS = {
 
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
+  "pane.paste.elsewhere": "Nothing was pasted: the pane was at another place when the clipboard had been read.",
   "pane.paste.refused": "The clipboard could not be read, so nothing was pasted. Command-V pastes it.",
   "pane.copy.joined": "Copy with lines joined",
   "pane.copy.joined.done": "{n, plural, one {Copied, with # line break taken out.} other {Copied, with # line breaks taken out.}}",
@@ -4583,7 +4584,7 @@ export const STRINGS = {
   "commandField.refused.notEmptied":
     "Your shell did not answer that its line is empty. A search or another mode of its line may be open. Nothing ran.",
   "commandField.refused.changed":
-    "Your shell did not take exactly this line: something of yours changed it, or it did not arrive whole. Nothing ran.",
+    "Your shell did not take exactly this line: something of yours changed it, or it did not arrive whole. Look above before you send it again.",
   "commandField.refused.shellLines":
     "Your shell's line takes one line without tabs, because a line break there is a Return. Nothing was moved.",
   "commandField.refused.shell": "Your shell is not at a prompt that can take this. Nothing was moved.",

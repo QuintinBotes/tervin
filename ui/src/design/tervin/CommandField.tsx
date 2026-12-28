@@ -144,7 +144,6 @@ export function CommandField({
                 onFocus();
               }}
               onInput={field.wrote.bind(field)}
-              onSelect={field.wrote.bind(field)}
               onKeyDown={onKeyDown}
               onPaste={(e) => {
                 const held = controlIn(e.clipboardData.getData("text/plain"));

@@ -73,9 +73,10 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * `hosts.rs` holds #1012's, and `dictation.rs` #1037's five, beside the one microphone.
  * `window_files.rs` holds #1029's one, beside what quitting and `ctl` read of it, and
  * `page_pane.rs` its four, beside the look that says a page has gone.
- * `clipboard_read.rs` holds #1025's one, beside what it hands over.
+ * `clipboard_read.rs` holds #1025's one, beside what it hands over, and `ctl/command_line.rs` #1032's one,
+ * beside the hand-over a submit uses.
  */
-const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|clipboard_read|dictation|newer_version|secret_address|text_search|far_shell|pull_request::branch|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move|web_links|opened_links|past_notices|notice_sound|web_page|runs_in|mcp_servers|hosts|window_files|page_pane|letters|assistant)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|clipboard_read|dictation|newer_version|secret_address|text_search|far_shell|pull_request::branch|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move|web_links|opened_links|past_notices|notice_sound|web_page|runs_in|mcp_servers|hosts|window_files|page_pane|letters|assistant|ctl::command_line)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

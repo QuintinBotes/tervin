@@ -11245,6 +11245,9 @@ export function useKeymap(): Keymap {
     keybindings: useWorkspace((s) => s.keybindings),
     customKeybindings: useWorkspace((s) => s.customKeybindings),
     ghostty: useWorkspace((s) => s.ghostty),
-    appearance: { tmuxKeys: useWorkspace((s) => s.appearance.tmuxKeys) },
+    appearance: {
+      tmuxKeys: useWorkspace((s) => s.appearance.tmuxKeys),
+      commandField: useWorkspace((s) => s.appearance.commandField),
+    },
   });
 }

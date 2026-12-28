@@ -71,7 +71,7 @@ what you type at once on a slow link turns it off. In `settings.toml` it is `gue
 
 **Writing commands in a text field.** Settings › Appearance › Edit commands in a text field draws a field at the foot
 of a pane whose shell waits for a command. The mouse, selection and undo work in it as in any Mac text. Return runs
-what you wrote, ⇧Return adds a line (in bash a command has one line), ↑ or ⌃R opens the command history and Tab lists
+what you wrote, ⇧Return adds a line (in bash a command has one line), ↑ opens the command history and Tab lists
 completions. ⌘L moves between the terminal and the field, and from the field puts your line at the shell's own prompt.
 Your shell's own keys, vi mode and suggestions do not work in the field, `!!` is not expanded, and what you have not
 sent is gone when the pane closes. It is there for zsh and bash on this Mac, not over `ssh`, in a container or in tmux.

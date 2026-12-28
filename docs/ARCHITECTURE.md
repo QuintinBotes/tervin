@@ -2865,7 +2865,9 @@ text it says whether the pane's shell could take a line, by its signed prompt an
 text it empties the line and hands the text over with the key a submit uses, and answers ran, refused or unknown.
 It is in `ctl/` for those helpers; no verb of the socket reaches it (`no_agent_can_read_or_send_the_field`).
 While zsh reads, its terminal swaps Return and line break, so a line break is written as a Return, and a zsh whose
-terminal does not swap them is refused. The field lies over the grid and moves the rows up, so no program
+terminal does not swap them is refused, and so is one that does not answer, for several lines, that its key is
+still there. Meanwhile `AppState::giving` holds the pane: what the window writes is kept and goes on after the
+answer, and what is sent only because of where the pane stands is refused. The field lies over the grid and moves the rows up, so no program
 is told of another size at each command.
 
 **What an option means is the program's own line or nothing** (#1008). `shell-integration/src/option_help.rs`

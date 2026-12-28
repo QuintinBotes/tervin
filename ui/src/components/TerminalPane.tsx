@@ -1732,7 +1732,8 @@ export function writeToPane(paneId: string, text: string): PaneWrite {
 export function writeAtPrompt(paneId: string, text: string): Exclude<PaneWrite, "written"> | Promise<void> {
   const field = handlesByPane.get(paneId)?.field;
   if (field?.takes) return field.insert(text) ? Promise.resolve() : "controlCharacter";
-  return onTheShellsLine(paneId, text);
+  // Not while a line of the field's own is on its way there.
+  return field?.sending ? "noShell" : onTheShellsLine(paneId, text);
 }
 
 /** {@link writeAtPrompt}, past a text field that is drawn. */
@@ -1741,7 +1742,7 @@ function onTheShellsLine(paneId: string, text: string): Exclude<PaneWrite, "writ
   if (refused !== null) return refused;
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
-  if (!target || handles.field.sending) return "noShell";
+  if (!target) return "noShell";
   handles.tab.release();
   return api.dictationType(target, text);
 }
@@ -1774,6 +1775,22 @@ function setFoot(paneId: string, px: number): void {
   };
   if (px === 0) handles.footTimer = setTimeout(write, FOOT_KEPT_MS);
   else write();
+}
+
+/**
+ * What completes `line`, for a Tab in the text field. Asked as {@link askForTab} asks: with no
+ * network and no `--help`, which only the key that asks for them brings.
+ */
+function completeInField(paneId: string, line: string): void {
+  const field = handlesByPane.get(paneId)?.field;
+  const cwd = useWorkspace.getState().panes[paneId]?.cwd ?? null;
+  api.shellComplete(line, cwd, true).then(
+    (answer) => {
+      if (!field?.takes || field.line !== line) return;
+      useWorkspace.getState().setCompletionMenu({ paneId, line, cwd, answer });
+    },
+    (e) => useWorkspace.getState().pushNotice(describeError(e)),
+  );
 }
 
 /** Give a pane the keyboard: its text field, where that is there and has it, and its terminal otherwise. */
@@ -2214,11 +2231,16 @@ export function pasteIntoPane(
  * same framing and the same question.
  */
 function pasteClipboard(paneId: string): void {
+  // Asked for at a password question, it is not to land in a text field that came meanwhile, and
+  // asked for in the field it is not a program's (#1032).
+  const inField = () => handlesByPane.get(paneId)?.field.takes ?? false;
+  const meant = inField();
   void navigator.clipboard.readText().then(
     (text) => {
       if (!text) return;
       noteClipboardText(text, paneId);
-      pasteIntoPane(paneId, text);
+      if (inField() === meant) pasteIntoPane(paneId, text);
+      else useWorkspace.getState().pushNotice(t("pane.paste.elsewhere"));
     },
     () => useWorkspace.getState().pushNotice(t("pane.paste.refused")),
   );
@@ -4003,12 +4025,15 @@ function atEmptyPrompt(paneId: string): boolean {
  * a running program it would be that program's input.
  */
 function fillEmptyPrompt(paneId: string, line: string): void {
-  if (!atEmptyPrompt(paneId)) {
+  const field = handlesByPane.get(paneId)?.field;
+  const writing = field?.takes && field.read().text !== "";
+  if (!atEmptyPrompt(paneId) || writing) {
     useWorkspace.getState().pushNotice(t("card.correction.busy"));
     return;
   }
   typeAtPrompt(paneId, line);
-  handlesByPane.get(paneId)?.term.focus();
+  if (field?.takes) field.enter();
+  else handlesByPane.get(paneId)?.term.focus();
 }
 
 /** Type `text` with no Return, and say so where it could not be. */
@@ -5205,6 +5230,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         // An exit that was held is heard by now, and its session is not one to take back.
         if (!useWorkspace.getState().panes[paneId]?.exited) setPaneBackend(paneId, backendId);
         markPaneSecureInput(paneId, heardSecure ?? secure);
+        handles.field.passwordRead();
         readMissedFinishes();
       }
       noteOutput();
@@ -5389,6 +5415,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         // Before anything can be written to the pane or fanned out from it: both turn on
         // whether it is reading a password.
         markPaneSecureInput(paneId, taking.secureInput ?? response.secure_input);
+        // Whether one was read before this window had the pane is not known.
+        handles.field.passwordRead();
         taking.answered = true;
         handles.backendPaneId = response.pane_id;
         // The gate on this pane's write paths comes off here and nowhere else: a pane
@@ -7336,7 +7364,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     if (active && !blocked) {
       if (!keyboardIsHeld()) focusPane(paneId);
     } else {
-      handles.field.blur();
+      handles.field.release();
       // Explicitly given up rather than left to the browser. A pane now stays mounted
       // when its tab is hidden and when another surface is up, and `active` going false
       // is the only signal that arrives in every one of those cases. Relying on
@@ -7767,7 +7795,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
               toShell={() => keeper.editInShell((text) => fieldToShell(paneId, text))}
               control={(key) => submitToPane(paneId, key === "c" ? "\x03" : "\x04")}
               history={() => useWorkspace.getState().setCommandHistory(true)}
-              complete={(line) => useWorkspace.getState().setCompletionMenu({ paneId, line, cwd: cwd ?? null })}
+              complete={(line) => completeInField(paneId, line)}
             />
           </div>
         )}

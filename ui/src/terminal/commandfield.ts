@@ -51,6 +51,8 @@ export interface FieldView {
   note: { key: StringKey; vars?: Record<string, string> } | null;
 }
 
+export type PackedField = Pick<FieldView, "text" | "note">;
+
 const NOWHERE: FieldView = { there: false, text: "", busy: false, note: null };
 
 const WHY: Record<api.CommandLineRefused, StringKey> = {
@@ -92,10 +94,14 @@ export class CommandField {
 
   /** When a key was last pressed in the terminal. */
   private pressed = -Infinity;
-  /** One was read here, and the person has not gone to the field since. */
+  /** One was read here, or can have been, and the person has not gone to the field since. */
   private password = false;
   /** The pause is over, so the next frame that shows an empty line may bring the field. */
   private due = false;
+  /** A line is on its way to the shell. Not `busy`: this one holds while the field is away too. */
+  private giving = false;
+  /** Text is being put in, which gives the box the focus and is not the person going there. */
+  private filling = false;
   /** The box is to have the keyboard once it is drawn. */
   private take = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -125,6 +131,8 @@ export class CommandField {
     if (!this.allowed || this.view.there) return;
     this.wanted = true;
     this.due = false;
+    // An answer still on its way is about the prompt before this one.
+    this.turn += 1;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.due = true;
@@ -135,6 +143,7 @@ export class CommandField {
 
   /** A command has begun. */
   started(): void {
+    this.giving = false;
     this.go(this.mine);
   }
 
@@ -142,14 +151,16 @@ export class CommandField {
   key(): void {
     this.pressed = performance.now();
     this.left = false;
+    this.turn += 1;
     if (this.view.there) this.go(false);
   }
 
   /** Whether a key for the terminal is to be dropped: a line is on its way to this shell. */
   get sending(): boolean {
-    return this.view.busy && this.view.there;
+    return this.giving;
   }
 
+  /** A password is being read, or one can have been where this window did not see it. */
   passwordRead(): void {
     this.password = true;
     this.go(false);
@@ -176,6 +187,18 @@ export class CommandField {
   isNever(why: StringKey): void {
     if (!this.toldNever) this.never(why);
     this.toldNever = true;
+  }
+
+  /** What another window is to be given of it: only what is written, and that it may have run. */
+  pack(): PackedField {
+    const { text, busy, note } = this.view;
+    return { text, note: busy ? { key: "commandField.unknown" } : note };
+  }
+
+  unpack({ text, note }: PackedField): void {
+    this.caret = { start: text.length, end: text.length };
+    this.password = true;
+    this.show({ text, note });
   }
 
   dispose(): void {
@@ -222,6 +245,7 @@ export class CommandField {
 
   /** The box itself, when it is drawn and when it goes. */
   attach = (box: HTMLTextAreaElement | null) => {
+    if (this.box) this.caret = { start: this.box.selectionStart, end: this.box.selectionEnd };
     this.box = box;
     if (!box) return;
     box.value = this.view.text;
@@ -237,12 +261,19 @@ export class CommandField {
     return true;
   }
 
-  blur(): void {
+  /** Give the keyboard up, for something over the workspace or another pane. */
+  release(): void {
     this.box?.blur();
+  }
+
+  /** The person goes to it. */
+  enter(): void {
+    this.box?.focus();
   }
 
   /** Which of the two has it now, by the focus event of each. */
   keyboardIsIn(where: "field" | "terminal"): void {
+    if (this.filling) return;
     this.keys = where === "field";
     if (this.keys) this.password = false;
     this.left = false;
@@ -261,7 +292,6 @@ export class CommandField {
   /** What is in the box now. */
   wrote(): void {
     if (!this.box) return;
-    this.caret = { start: this.box.selectionStart, end: this.box.selectionEnd };
     if (this.box.value !== this.view.text) this.show({ text: this.box.value, note: null });
   }
 
@@ -269,7 +299,9 @@ export class CommandField {
     this.show({ note: vars ? { key, vars } : { key } });
   }
 
+  /** Not while it is on its way: what is kept then is what may have run. */
   clear(): void {
+    if (this.view.busy) return;
     this.caret = { start: 0, end: 0 };
     if (this.box) this.box.value = "";
     this.show({ text: "", note: null });
@@ -277,7 +309,7 @@ export class CommandField {
 
   /** The line the caret is on, as far as the caret. */
   get line(): string {
-    const before = this.view.text.slice(0, this.caret.start);
+    const before = this.view.text.slice(0, this.box?.selectionStart ?? 0);
     return before.slice(before.lastIndexOf("\n") + 1);
   }
 
@@ -289,13 +321,14 @@ export class CommandField {
   /** Put `text` where the caret is, as typing would. False for one that holds a control character. */
   insert(text: string): boolean {
     const box = this.box;
-    if (!box) return false;
+    if (!box || this.view.busy) return false;
     const held = controlIn(text);
     if (held) {
       this.say("commandField.refused.held", { held });
       return false;
     }
     const before = document.activeElement;
+    this.filling = true;
     box.focus();
     // The one way that leaves ⌘Z what it is for typing. Deprecated, and WebKit has no other.
     if (!document.execCommand?.("insertText", false, text)) {
@@ -303,6 +336,7 @@ export class CommandField {
     }
     this.wrote();
     if (before !== box && before instanceof HTMLElement && before !== document.body) before.focus();
+    this.filling = false;
     return true;
   }
 
@@ -316,9 +350,11 @@ export class CommandField {
     if (!target) return this.go(false);
     const giveBack = this.pane.spend();
     this.mine = true;
+    this.giving = true;
     this.show({ busy: true, note: null });
     // An answer that did not come says no more than one the shell did not give.
     const answer = await api.commandLine(target, text).catch(() => ({ said: "unknown" }) as const);
+    this.giving = false;
     this.show({ busy: false });
     if (answer.said === "ran") this.clear();
     else if (answer.said === "never") this.say(NEVER[answer.why]);

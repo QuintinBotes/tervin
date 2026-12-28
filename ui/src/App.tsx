@@ -1329,9 +1329,9 @@ export default function App() {
         keybindings: s.keybindings,
         customKeybindings: s.customKeybindings,
         ghostty: s.ghostty,
-        appearance: { tmuxKeys: s.appearance.tmuxKeys },
+        appearance: { tmuxKeys: s.appearance.tmuxKeys, commandField: s.appearance.commandField },
       }),
-    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys],
+    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys, s.appearance.commandField],
   );
 
   // Set by a denial from the keyboard and cleared by the next fresh press: while Cmd+. is held,

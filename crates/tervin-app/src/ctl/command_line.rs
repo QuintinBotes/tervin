@@ -4,9 +4,11 @@
 //! a submit is. **No verb of the socket reaches it**, nothing of it is logged or audited, and no
 //! dispatch is filed: it is the person's own typing, and the ledger names them.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use serde::Serialize;
 use tauri::State;
 use terminal_core::job::line_editor;
@@ -29,7 +31,7 @@ pub enum Said {
     Never(Never),
     /// The shell accepted exactly that line.
     Ran,
-    /// Nothing ran.
+    /// The shell did not accept that line. Nothing ran, but for what [`Refused::Changed`] says.
     Refused(Refused),
     /// The shell has not said, so it may have run.
     Unknown,
@@ -61,6 +63,7 @@ pub enum Refused {
     /// The shell did not answer that its line is empty.
     NotEmptied,
     /// The shell's line was not this one, by a widget of theirs or because it did not arrive whole.
+    /// The widget is their code and had the line, so what it did with it is not known.
     Changed,
 }
 
@@ -113,8 +116,82 @@ pub fn could(state: &AppState, pane: &PaneId) -> Said {
     }
 }
 
-/// Have the shell in `pane` run exactly `text`, once, and answer what it said. Waits up to twice
-/// [`CLEARED_WITHIN`] for it.
+/// The panes whose shell is being given a line, and what else was written to each meanwhile.
+///
+/// From the first key that empties the line to the shell's answer nothing but that line reaches the
+/// pane: a byte between would be part of it, or be wiped with what stood there. What the window
+/// writes is kept and goes on after, because a program's question to the terminal is answered with
+/// one. What is sent only because of where the pane stands is refused, as in a move.
+#[derive(Default)]
+pub struct Giving(Mutex<HashMap<PaneId, Vec<Vec<u8>>>>);
+
+impl Giving {
+    pub(crate) fn holds(&self, pane: &PaneId) -> bool {
+        self.0.lock().contains_key(pane)
+    }
+
+    /// Keep `data` until the pane is let go. False where it is not held.
+    pub(crate) fn keep(&self, pane: &PaneId, data: &[u8]) -> bool {
+        let mut held = self.0.lock();
+        let kept = held.get_mut(pane);
+        kept.map(|kept| kept.push(data.to_vec())).is_some()
+    }
+}
+
+/// One pane held for one line. Let go when it is dropped, whatever came of the line.
+struct Held<'a> {
+    state: &'a AppState,
+    pane: &'a PaneId,
+}
+
+impl<'a> Held<'a> {
+    /// `None` where another line is on its way there.
+    fn new(state: &'a AppState, pane: &'a PaneId) -> Option<Self> {
+        // The order first, so a write that has looked already is over.
+        let _order = state.pane_order();
+        let mut held = state.giving.0.lock();
+        if held.contains_key(pane) {
+            return None;
+        }
+        held.insert(pane.clone(), Vec::new());
+        Some(Self { state, pane })
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let order = self.state.pane_order();
+        let kept = self.state.giving.0.lock().remove(self.pane);
+        for data in kept.into_iter().flatten() {
+            if let Err(e) = self.state.pane_write_in(&order, self.pane, &data) {
+                tracing::warn!("what was typed at a pane while its shell took a line is lost: {e}");
+            }
+        }
+    }
+}
+
+/// Whether zsh's key for a line is there now, asked with a frame it refuses: a length that is not
+/// the text's. The prompt's own report can be older than a `zle-line-init` of theirs, and without the
+/// key each line of a longer text would be a Return at the prompt. This has none in it.
+fn takes_now(deps: &CtlDeps, pane: &str, emptied: &super::Emptied) -> bool {
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let Some((before, after)) = emptied.clearing.takes else {
+        return false;
+    };
+    let ask = [before, format!("{token} 1 ").as_bytes(), after].concat();
+    if (deps.pane_write)(pane, &ask).is_err() {
+        return false;
+    }
+    if taken(deps, pane, Some(&token), CLEARED_WITHIN) == Taken::Refused {
+        return true;
+    }
+    // Unread, it stands on the line as text.
+    let _ = (deps.pane_write)(pane, emptied.clearing.keys);
+    false
+}
+
+/// Have the shell in `pane` run exactly `text`, once, and answer what it said. Waits up to three
+/// times [`CLEARED_WITHIN`] for it.
 pub fn give(state: &Arc<AppState>, pane: &PaneId, text: &str) -> Said {
     let refused = Said::Refused;
     if text
@@ -123,6 +200,9 @@ pub fn give(state: &Arc<AppState>, pane: &PaneId, text: &str) -> Said {
     {
         return refused(Refused::Control);
     }
+    let Some(_held) = Held::new(state, pane) else {
+        return refused(Refused::NotNow);
+    };
     let (key, child) = match at_prompt(state, pane) {
         Ok(at) => at,
         Err(Said::NotNow) => return refused(Refused::NotNow),
@@ -136,7 +216,12 @@ pub fn give(state: &Arc<AppState>, pane: &PaneId, text: &str) -> Said {
     if zsh && too_long_for_zsh(text) {
         return refused(Refused::TooLong);
     }
-    let deps = CtlDeps::for_state(state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+    let mut deps = CtlDeps::for_state(state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+    let door = Arc::clone(state);
+    deps.pane_write = Arc::new(move |pane, bytes| {
+        let pane = PaneId::from_external(pane);
+        door.pane_write_given(&door.pane_order(), &pane, bytes)
+    });
     let row = |deps: &CtlDeps| {
         let mut rows = (deps.panes)().into_iter();
         rows.find(|row| row.id == pane.as_str())
@@ -147,6 +232,9 @@ pub fn give(state: &Arc<AppState>, pane: &PaneId, text: &str) -> Said {
     let Ok(emptied) = clear_line(&deps, pane.as_str(), &at.cwd, &at.host, text) else {
         return refused(Refused::NotEmptied);
     };
+    if several && !takes_now(&deps, pane.as_str(), &emptied) {
+        return refused(Refused::NotEmptied);
+    }
     let token = {
         // Nothing else reaches the pane between this look and the write.
         let order = state.pane_order();
@@ -161,7 +249,7 @@ pub fn give(state: &Arc<AppState>, pane: &PaneId, text: &str) -> Said {
         // While zsh reads, its terminal gives a Return as a line break and a line break as a
         // Return, so this is what arrives as the text. The length stays the same.
         let (bytes, token) = emptied.running(&text.replace('\n', "\r"));
-        if state.pane_write_now(&order, pane, &bytes).is_err() {
+        if state.moves.is_held(pane) || state.pane_write_given(&order, pane, &bytes).is_err() {
             return refused(Refused::NotNow);
         }
         token

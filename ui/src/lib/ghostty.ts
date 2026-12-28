@@ -799,13 +799,17 @@ export function keymapInForce(s: {
   keybindings: BindingOverrides;
   customKeybindings: CustomBinding[];
   ghostty: GhosttyState;
-  appearance: Pick<Appearance, "tmuxKeys">;
+  appearance: Pick<Appearance, "tmuxKeys" | "commandField">;
 }): Keymap {
   const keys = s.ghostty.read?.keys ?? [];
+  // With no text field its key is nobody's, for a binding or a sequence of the person's own (#1032).
+  const keybindings: BindingOverrides = s.appearance.commandField
+    ? s.keybindings
+    : { ...s.keybindings, "terminal.commandField": null };
   const { overrides, custom } =
     keys.length === 0
-      ? { overrides: s.keybindings, custom: s.customKeybindings }
-      : ghosttyLayer(keys, s.keybindings, s.customKeybindings);
+      ? { overrides: keybindings, custom: s.customKeybindings }
+      : ghosttyLayer(keys, keybindings, s.customKeybindings);
   return keymapFor(overrides, s.appearance.tmuxKeys ? [...custom, ...TMUX_KEYS] : custom);
 }
 

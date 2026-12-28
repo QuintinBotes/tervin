@@ -40,6 +40,13 @@ The text is not logged, not audited and in no error message. It goes to the pane
 dispatch is filed, so the ledger names the person. `tervin ctl` has no verb for it and the window sends nothing
 about the field to the host.
 
+From the first of those keys to the shell's answer the pane is held for that line (`Giving`): what else the window
+writes, a program's terminal answers among it, is kept and written after; an agent's or a dispatch's write is refused.
+Several lines are sent only after zsh has answered a frame it must refuse, which shows that the key is bound at that
+moment. Without the key, each line break would be a Return at the prompt.
+
+`refused` with `changed` does not claim that nothing ran: a widget of the person's had the line and is their code.
+
 ## The window
 
 `terminal/commandfield.ts` decides, per pane, whether the field is there and whether it may take the keyboard.

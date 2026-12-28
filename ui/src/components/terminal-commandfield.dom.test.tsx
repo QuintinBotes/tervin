@@ -12,10 +12,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
+import { keymapInForce } from "../lib/ghostty";
 import { DEFAULT_APPEARANCE, keyContextFor, useWorkspace } from "../lib/store";
 import type { ShellEnvironment } from "../lib/api";
 import { runAction } from "../App";
-import { PAUSE_MS } from "../terminal/commandfield";
+import { CommandField, PAUSE_MS } from "../terminal/commandfield";
 import { TerminalPane, currentLine, paneObservability, pasteIntoPane, writeAtPrompt, writeToPane } from "./TerminalPane";
 import { fromItsShell } from "../signedmarks.harness";
 
@@ -93,8 +94,6 @@ const output = (text: string) => act(() => feed!(new TextEncoder().encode(text))
 const box = () => document.querySelector<HTMLTextAreaElement>("[data-command-field]");
 const grid = () => document.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")!;
 const note = () => document.querySelector('[data-testid="command-field-note"]')?.textContent ?? "";
-const pane = (change: object) =>
-  act(() => useWorkspace.setState((s) => ({ panes: { ...s.panes, [PANE]: { ...s.panes[PANE]!, ...change } } })));
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 const sent = () => vi.mocked(api.commandLine).mock.calls.filter(([, text]) => text !== null).map(([, text]) => text);
 /** What reached the PTY as bytes, which is what was typed in the terminal and what Tervin wrote. */
@@ -105,7 +104,6 @@ const write = (text: string, caret = text.length) => {
   const area = box()!;
   fireEvent.input(area, { target: { value: text } });
   area.setSelectionRange(caret, caret);
-  fireEvent.select(area);
 };
 const secure = (active: boolean) => act(() => listeners["pane://secure-input"]!({ paneId: BACKEND, active }));
 
@@ -264,6 +262,35 @@ describe("writing and sending", () => {
     expect(sent()).toEqual(["deploy"]);
   });
 
+  it("what_may_have_run_cannot_be_changed_or_lost_while_it_is_on_its_way", async () => {
+    let answer: (said: api.CommandLineAnswer) => void = () => {};
+    answers.send = () => new Promise((resolve) => (answer = resolve));
+    await atField();
+    write("deploy");
+    fireEvent.keyDown(box()!, { key: "Enter" });
+    fireEvent.keyDown(box()!, { key: "c", ctrlKey: true });
+    fireEvent.keyDown(box()!, { key: "Enter", shiftKey: true });
+    // The field can go while the shell still reads. The line is on its way all the same.
+    act(() => useWorkspace.setState({ appearance: DEFAULT_APPEARANCE }));
+    expect(box()).toBeNull();
+    act(() => grid().focus());
+    typeInGrid("Enter");
+    expect(typed()).toBe("");
+    await act(async () => answer({ said: "unknown" }));
+    act(() => useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, commandField: true } }));
+    await output(RUNS + ENDS + PROMPT);
+    await waitFor(() => expect(box()?.value).toBe("deploy"));
+    expect(note()).toContain("cannot tell whether this ran");
+  });
+
+  it("a_draft_goes_with_its_pane_to_another_window", () => {
+    const pane = { empty: () => null, hasKeyboard: () => false, focusTerminal: () => {}, spend: () => () => {} };
+    const [here, there] = [new CommandField(pane, () => {}), new CommandField(pane, () => {})];
+    here.unpack({ text: "one\ntwo", note: { key: "commandField.unknown" } });
+    there.unpack(JSON.parse(JSON.stringify(here.pack())));
+    expect(there.read()).toMatchObject({ text: "one\ntwo", note: { key: "commandField.unknown" }, there: false });
+  });
+
   it("a_refused_line_is_kept_with_the_reason_and_the_field_stays", async () => {
     answers.send = async () => ({ said: "refused", why: "lines" });
     await atField();
@@ -351,6 +378,87 @@ describe("the keyboard", () => {
     // The key for it does.
     act(() => void expect(runAction("terminal.commandField", PANE)).toBe(true));
     expect(document.activeElement).toBe(box());
+  });
+
+  it("a_pane_taken_back_is_treated_as_one_that_read_a_password", async () => {
+    act(() =>
+      useWorkspace.setState((s) => ({ panes: { [PANE]: { ...s.panes[PANE]!, attachId: "session_before" } } })),
+    );
+    vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, size, onOutput, onReplayed) => {
+      feed = fromItsShell(onOutput);
+      onReplayed({
+        kind: "replayed",
+        pane_id: paneId,
+        bytes: 0,
+        missing: null,
+        alternate_screen: false,
+        size: [size.cols, size.rows],
+      });
+      return { pane_id: BACKEND, alive: true, secure_input: true };
+    });
+    render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    await waitFor(() => expect(useWorkspace.getState().panes[PANE]!.secureInput).toBe(true));
+    await secure(false);
+    await output(ENDS + PROMPT);
+    await waitFor(() => expect(box()).not.toBeNull());
+    await wait(PAUSE_MS + 50);
+    expect(document.activeElement).not.toBe(box());
+  });
+
+  it("a_paste_asked_for_at_a_password_question_does_not_land_in_the_field", async () => {
+    let read: (text: string) => void = () => {};
+    vi.stubGlobal("navigator", {
+      ...window.navigator,
+      userAgent: "",
+      clipboard: { readText: () => new Promise((resolve) => (read = resolve)) },
+    });
+    act(() => useWorkspace.setState((s) => ({ appearance: { ...s.appearance, pasteOnClick: "middle" } })));
+    await openPane();
+    await output(PROMPT + RUNS);
+    await secure(true);
+    fireEvent.mouseDown(document.querySelector('[data-testid="pane-well"]')!, { button: 1 });
+    await secure(false);
+    await output(ENDS + PROMPT);
+    await waitFor(() => expect(box()).not.toBeNull());
+    await act(async () => read("hunter2"));
+    vi.unstubAllGlobals();
+    expect(box()!.value).toBe("");
+    expect(typed()).toBe("");
+    // And text a picker puts in is not the person going there.
+    act(() => void writeToPane(PANE, "ls"));
+    act(() => useWorkspace.setState({ commandHistoryOpen: true }));
+    act(() => useWorkspace.setState({ commandHistoryOpen: false }));
+    expect(document.activeElement).toBe(grid());
+  });
+
+  it("an_answer_about_an_earlier_prompt_does_not_shorten_the_pause", async () => {
+    let first: (said: api.CommandLineAnswer) => void = () => {};
+    answers.ask = () => new Promise((resolve) => (first = resolve));
+    await openPane();
+    await output(PROMPT);
+    await waitFor(() => expect(api.commandLine).toHaveBeenCalledTimes(1));
+    answers.ask = async () => ({ said: "ready" });
+    fireEvent.keyDown(grid(), { key: "c", keyCode: 67, ctrlKey: true });
+    await output(`^C\r\n${PROMPT}`);
+    await act(async () => first({ said: "ready" }));
+    await wait(50);
+    expect(box()).toBeNull();
+    await waitFor(() => expect(box()).not.toBeNull());
+  });
+
+  it("its_key_is_the_persons_own_while_the_setting_is_off", () => {
+    const own = [{ id: "own", keys: "mod+l b", when: "global" as const, action: "tab.new" }];
+    const keymap = (commandField: boolean) =>
+      keymapInForce({
+        keybindings: {},
+        customKeybindings: own,
+        ghostty: useWorkspace.getState().ghostty,
+        appearance: { tmuxKeys: false, commandField },
+      });
+    const press = new KeyboardEvent("keydown", { key: "l", code: "KeyL", ctrlKey: true });
+    expect(keymap(false).resolve(press, "terminal")).toBeNull();
+    expect(keymap(false).prefixFor(press, "terminal")).toBe("mod+l");
+    expect(keymap(true).resolve(press, "terminal")).toBe("terminal.commandField");
   });
 
   it("somebody_typing_to_a_program_as_it_ends_is_given_a_pause", async () => {
@@ -447,8 +555,14 @@ describe("the ways out of it", () => {
   it("tab_asks_for_what_completes_the_line_the_caret_is_on", async () => {
     await atField();
     write("cd /tmp\ngit che && ls", 15);
+    const answer = { candidates: [], support: { level: "supported" }, help_program: null, options: [] };
+    const asks = vi.spyOn(api, "shellComplete").mockResolvedValue(answer as api.ShellCompletions);
     fireEvent.keyDown(box()!, { key: "Tab" });
-    expect(useWorkspace.getState().completionMenu).toEqual({ paneId: PANE, line: "git che", cwd: "/fixture" });
+    // With no network and no `--help`, as every Tab asks.
+    expect(asks).toHaveBeenCalledWith("git che", "/fixture", true);
+    await waitFor(() =>
+      expect(useWorkspace.getState().completionMenu).toEqual({ paneId: PANE, line: "git che", cwd: "/fixture", answer }),
+    );
     act(() => useWorkspace.setState({ completionMenu: null }));
     act(() => void writeToPane(PANE, "ckout"));
     expect(box()!.value).toBe("cd /tmp\ngit checkout && ls");

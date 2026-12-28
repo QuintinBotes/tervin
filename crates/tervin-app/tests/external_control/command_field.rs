@@ -137,6 +137,55 @@ fn a_text_that_cannot_be_sent_exactly_is_refused_and_not_repaired() {
     wait_for_output(&output, "A-B\r\n");
 }
 
+/// The key can go after the prompt said it was there. Each line would then be a Return at the prompt.
+#[test]
+fn lines_are_not_sent_to_a_zsh_whose_key_went_after_its_prompt() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let rc = "zle-line-init() { bindkey '^[[7374~' beep }; zle -N zle-line-init";
+    let Some((pane, output)) = injected(&ws, "zsh", rc) else {
+        return;
+    };
+    at_its_prompt(&ws, &output, rc);
+    let said = give(&ws.state, &pane, "echo 'A'-1\necho 'A'-2\necho 'A'-3");
+    assert_eq!(said, Said::Refused(Refused::NotEmptied));
+    // And what was asked with is not left on the line for the person's own command to join.
+    ws.state.pane_write(&pane, b"echo 'MY'-OWN\r").unwrap();
+    wait_for_output(&output, "\r\nMY-OWN\r\n");
+    assert!(!snapshot(&output).contains("A-"), "{}", snapshot(&output));
+}
+
+/// FR-004. From the keys that empty the line to the shell's answer, nothing else arrives.
+#[test]
+fn nothing_else_reaches_the_pane_while_its_shell_takes_a_line() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    // Long enough to write in the middle of, and short enough to be answered for.
+    let rc = "zle-line-finish() { sleep 1 }; zle -N zle-line-finish";
+    let Some((pane, output)) = injected(&ws, "zsh", rc) else {
+        return;
+    };
+    at_its_prompt(&ws, &output, rc);
+    let (state, at) = (Arc::clone(&ws.state), pane.clone());
+    let giving = std::thread::spawn(move || give(&state, &at, "read x; echo \"got[$x]\""));
+    std::thread::sleep(Duration::from_millis(500));
+    // An agent's fill is refused, and says so.
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane.as_str(), "text": "echo later",
+    }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    // What the window writes, an answer to a program's question for one, goes on after it.
+    ws.state.pane_write(&pane, b"kept\r").unwrap();
+    assert_eq!(giving.join().unwrap(), Said::Ran);
+    wait_for_output(&output, "got[kept]");
+    assert!(
+        !snapshot(&output).contains("later"),
+        "{}",
+        snapshot(&output)
+    );
+}
+
 /// T003. Not said to have run, and not sent a second time by a second press while it is open.
 #[test]
 fn a_line_the_shell_did_not_answer_for_is_never_said_to_have_run() {
