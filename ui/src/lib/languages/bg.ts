@@ -8140,6 +8140,436 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.pushItUnderCommitAnd":
     "{view} Направете push от „Commit и push“, в копието на хранилището на този Task, или с git push -u origin {branch}.",
   "pullRequest.thePullRequestCouldNot": "Pull request не можа да бъде прочетен",
+  "pullRequest.theBranchIsOnOrigin":
+    "Клонът е в origin, а дали има отворен pull request, не можа да се прочете",
+  "pullRequest.theTasksBranchCouldNot": "Клонът на Task-а не можа да бъде прочетен",
+  "pullRequest.theBranchThePullRequest": "Клонът, в който се слива pull request, не можа да бъде прочетен",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} е отворен. „Одобряване“ записва присъдата за commit {short} и оставя клона непокътнат; „Сливане“ е по-долу, щом този commit бъде одобрен.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Промените без commit в worktree-я не са част от този commit. „Отхвърляне“ и „Връщане“ оставят pull request отворен в GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub сля pull request #{number}. „Одобряване“ отбелязва Task-а като „Готово“ и не слива нищо тук; worktree-ят и клонът се запазват.",
+  "pullRequest.theBranchHereIsAt":
+    "Клонът тук е на {localHead}, което не е {head} – commit-ът, който GitHub е слял.",
+  "pullRequest.refreshPullRequest": "Опресняване на pull request",
+  "pullRequest.readThroughGhAt": "Прочетено чрез gh в {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Когато отговори последно, pull request #{number} беше {state}: {url}",
+  "pullRequest.draft": ", чернова",
+  "pullRequest.intoAt": "{state}{draft}, към {base}, на {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub не съобщава проверки.",
+  "pullRequest.send": "Изпращане на {check}",
+  "pullRequest.readingTheLog2": "Чете се log.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Изпращат се името и връзката.",
+  "pullRequest.moreReviewThreadsWereNot": "Още {threadsUnread} нишки от прегледа не бяха прочетени.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub не съобщава нишки от прегледа.",
+  "pullRequest.noAuthor": "Без автор",
+  "pullRequest.on": "{said} по {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "Още {commentsUnread} коментара не бяха прочетени.",
+  "pullRequest.sendTheThreadOn": "Изпращане на нишката по {t}",
+  "pullRequest.sendTickedToTheAgent": "Изпращане на отметнатите до агента",
+  "pullRequest.composingTheDraft": "Черновата се съставя",
+  "pullRequest.runsThisWithTheTitle": "Изпълнява това, със заглавието и текста по-горе:",
+  "pullRequest.draftThePullRequestTo":
+    "Съставете чернова на pull request, за да я прочетете, преди да го създадете.",
+  "pullRequest.mergeIsNotOffered": "Сливане не се предлага. {reason}",
+  "reach.anUnnamedCommit": "неназован commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# зависим елемент не е нито променен, нито тестван} other {# зависими елемента не са нито променени, нито тествани}}, от {total}, които {m, plural, one {има # промененият символ} other {имат # променените символа}}, според Proofmesh при snapshot {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Пита се Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Проверка докъде стига тази промяна (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh не можа да отговори: {problem}",
+  "reach.commits": "Commits {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Работата без commit тук не се обхваща: Proofmesh чете commits, затова тя се проверява, щом агентът направи commit.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), което е променено; не е нито променено, нито тествано. Основание: {basis}.",
+  "reach.moreNotListed": "Още {n} не са изброени.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh не намери тест, който да достига тази промяна.",
+  "reach.testsThatReachThisChange": "Тестове, които достигат тази промяна, според Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Списъкът може да пропуска тестове: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Няма лист и нищо не беше изпратено: {reason}",
+  "reviewVoice.itDidNotRun": "Не се изпълни: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin няма отговор за този преглед, а той може да се е изпълнил: {reason}",
+  "reviewVoice.stopDidNotReachThe": "„Спиране“ не стигна до прегледа.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} В хранилището на review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice не даде отчет за изпълнение {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Четат се commits…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Преглед на commits с Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Преглед на {head} спрямо {base} с review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "с конфигурацията в {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Изпраща diff на commits от {mergeBase} до {head} ({length}) до Claude, чрез Claude Code в {claude}{sheet}. Таксува се на акаунта, в който той е вписан, което Tervin не е проверил.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Агентите му могат да четат всеки файл от този commit и всичко, което review-voice поставя в папката на прегледа: променените файлове, както са били преди него, последните десет commits по всеки, кой е написал commits, докладите му за промяната и конфигурацията му при базовия commit, включително имената на рецензентите и командите. Прочетеното от тях също отива до Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "С него могат да отидат откъси от минали прегледи от {store}: ваши и такива на други хора или в други хранилища, които review-voice е синхронизирал там. Прегледът се записва там, под {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Промените без commit не се преглеждат. Нищо не се публикува в GitHub и собствените команди на хранилището не се изпълняват. Агентите му работят под ограниченията на review-voice, а не под Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice пропусна документ с конвенции: {line}",
+  "reviewVoice.reviewingAgainst": "Прави се преглед на {head} спрямо {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} на {short} спрямо {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice не остави diff, който да се сравни с този в листа.",
+  "reviewVoice.theDiffReviewVoiceTook": "Diff, взет от review-voice, не е този, който листът показа.",
+  "reviewVoice.heldBack": "Задържано, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Изпълнение {runId} в хранилището на review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Няма доклад за изчертаване. {out}",
+  "reviewVoice.stoppedAfterSSoThese": "Спрян след {stoppedAfterSecs} s, затова това не е цял преглед.",
+  "reviewVoice.onASignal": "по сигнал",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice излезе с {exit}, затова това не е завършен преглед. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice не повдигна констатация",
+  "reviewVoice.raised": "повдигнати: {n}",
+  "reviewVoice.heldBack2": ", задържани: {n}",
+  "rewrite.yourProjectDirectory": "Директорията на проекта ви",
+  "rewrite.readingTheStashes": "Четат се stashes.",
+  "rewrite.thereIsNoStashIn": "В това хранилище няма stash.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stashes принадлежат на цялото хранилище, в който и checkout да са направени.",
+  "rewrite.apply": "Прилагане",
+  "rewrite.appliedToAndKept": "Приложен към {where} и запазен.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff": "Приложен към {where} и свален от списъка. git stash store {sha} го връща.",
+  "rewrite.drop": "Премахване",
+  "rewrite.thisTakesOffTheList": "Това сваля „{subject}“ от списъка, без да го прилага.",
+  "rewrite.droppedUntilGitCleansUp": "Премахнат. Докато git не почисти, git stash store {sha} го връща.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Изберете на кого копието на хранилището да се преподреди с rebase върху директорията на проекта ви.",
+  "rewrite.readingTheCommits": "Четат се commits.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commits}} от {branch}, най-старите първи, върху {target}, където е директорията на проекта ви.",
+  "rewrite.thisCopyOfTheRepo":
+    "Това копие на хранилището или директорията на проекта ви се е преместило, откакто тези commits бяха прочетени. Опреснете, за да ги прочетете отново.",
+  "rewrite.runTheRebase": "Изпълняване на rebase",
+  "rewrite.andLeavesOut": "и пропуска {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin първо запазва всяко ново съобщение в git; командата го назовава по неговия id.",
+  "rewrite.thisRewritesRunItWhen":
+    "Това пренаписва {branch}{dropped}. Изпълнете го, когато никой агент не работи в това копие на хранилището. git branch <name> {headSha} връща заменено от него.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle": "Rebase спря по средата. Уредете го под „Конфликти“. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase спря по средата.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Направен е rebase. git branch <name> {before} връща заменено от него.",
+  "rewrite.chooseWhoseCopyOfThe2": "Изберете checkpoints на чие копие на хранилището да видите.",
+  "rewrite.readingTheCheckpoints": "Четат се checkpoints.",
+  "rewrite.noCheckpointYetOneIs":
+    "Още няма checkpoint. Такъв се прави преди всеки prompt да отиде при агента и след всяка команда, приключила тук.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Правени преди всеки prompt да отиде при агента и след всяка команда, приключила тук, най-новите първи. Файловете, игнорирани от git, и хранилищата, клонирани вътре в това, не са в тях и възстановяването не ги пипа. Спрете агента, преди да възстановявате.",
+  "rewrite.restore": "Възстановяване",
+  "rewrite.thisPutsTheFilesIn":
+    "Това връща файловете в това копие на хранилището такива, каквито са били тук. Commits остават както са. Tervin първо прави checkpoint на файлове в сегашния им вид, затова нищо не се губи.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Възстановено. Checkpoint {before} съдържа файловете, каквито бяха, и възстановяването му ги връща.",
+  "verdict.currentRole": "{roleName} (сегашна Role)",
+  "verdict.noRole": "Без Role",
+  "verdict.runtimeNotRecorded": "runtime не е записан",
+  "verdict.runtimeLastRecorded": "{runtimeName} (последно записан runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", тестове, съобщени в изхода на {testsCommand}: {passed} успешни, {failed} неуспешни",
+  "verdict.noTestRunObserved": ", не е наблюдавано изпълнение на тестове",
+  "verdict.on": "{role} на {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Промяната му не можа да бъде прочетена",
+  "verdict.changedSinceTheBase": "{files} променени спрямо базата",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} извън директорията на този проект, които одобрението също слива",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} без commit, които одобрението не слива",
+  "verdict.testsReportedInTheOutput2":
+    "Тестове, съобщени в изхода на {testsCommand}: {passed} успешни, {failed} неуспешни",
+  "verdict.noTestRunObserved2": "Не е наблюдавано изпълнение на тестове",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Чакащите присъди не можаха да бъдат опреснени: {reason}",
+  "verdict.approve": "Одобряване",
+  "verdict.approveAndMerge": "Одобряване и сливане",
+  "verdict.pickedOnTheVerdictIs": "{title}, избрана за {key}. Присъдата е за нейната работа.",
+  "verdict.recordingTheVerdict": "Присъдата се записва",
+  "verdict.waitingForGithub": "Чака се GitHub",
+  "verdict.readingPendingVerdicts": "Четат се чакащите присъди",
+  "verdict.chooseTheTaskThisVerdict": "Изберете Task, за който е тази присъда",
+  "verdict.pickALaneFirst": "Първо изберете лента",
+  "verdict.thePickedLanesBranchCould": "Клонът на избраната лента не можа да бъде прочетен",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Уредете недовършеното стартиране преди „Одобряване и сливане“",
+  "verdict.writeANoteBeforeSend": "Напишете бележка преди „Връщане“ или „Отхвърляне“",
+  "verdict.writeTheReasonForApproving": "Напишете в бележката причината да одобрявате въпреки Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: Одобрено на {head}. Нищо не е слято.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Одобрено. GitHub вече го е слял; worktree-ят и клонът се запазват.",
+  "verdict.approvedAndSquashMergedThe": "Одобрено и слято със squash; worktree-ят и клонът бяха изтрити.",
+  "verdict.approvedNoWorktreeToDelete": "Одобрено. Няма worktree за изтриване и не беше направено сливане.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Отхвърлено и отменено; всеки worktree се пази, докато не бъде архивиран.",
+  "verdict.sentBackToInProgress": "Върнат във „В ход“ с бележката като следващ prompt.",
+  "verdict.sentBackToReadyFor":
+    "Върнат в „Готови за агент“ с приложената бележка. В този прозорец няма Thread, на който да се даде prompt.",
+  "verdict.itsCardSaysWhatBecame": "Картата му казва какво стана с другите ленти.",
+  "verdict.pickTheLaneThisVerdict":
+    "Изберете лентата, за която е тази присъда. Нейната работа става работата на Task-а и изборът се прави веднъж.",
+  "verdict.rejectNeedsNoPickIt":
+    "„Отхвърляне“ не изисква избор: спира всяка лента и пази worktrees им, докато Task-ът не бъде архивиран.",
+  "verdict.anyVerdictStopsTheOther":
+    "Всяка присъда спира другите ленти. „Одобряване“ след това премахва worktrees им, където няма нищо без commit, и запазва клоновете им. Файловете, игнорирани от git, си отиват с worktree-я.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Уредете недовършеното стартиране преди „Одобряване и сливане“; липсва записът за неговия клон или worktree.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. „Отхвърляне“ го пази до архивиране; „Одобряване и сливане“ изтрива него и клона му, след като сливането се осъществи.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Няма worktree за изтриване. „Одобряване“ записва присъдата, без да прави сливане.",
+  "verdict.or": "{approveLabel} или",
+  "verdict.aRunningThreadWasObserved":
+    "При последното опресняване в този прозорец беше наблюдаван работещ Thread. „Връщане“ проверява отново, преди да изпрати тази бележка; {github}„Отхвърляне“ го моли да спре.",
+  "verdict.noThreadToPromptWas":
+    "При последното опресняване в този прозорец не беше наблюдаван Thread, на който да се даде prompt. „Връщане“ проверява отново и прилага бележката към „Готови за агент“, ако никой не работи.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Наблюдението дали Thread е жив обхваща само този прозорец; Thread под демон, който този прозорец не е стартирал, не се наблюдава тук.",
+  "verdict.squashIntoAsReviewLast": "Squash в {landsOn}, както Review го прочете последно",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash в клона на проекта, който се назовава тук, щом промяната на Task-а бъде прочетена",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Настройките за squash, merge или rebase за всеки проект още не са изградени.",
+  "verdict.theCommitMessageUsesThe":
+    "Commit съобщението използва ключа, заглавието и наличното авторство на Task-а; редактирането му тук още не е изградено.",
+  "verdict.theLanesConvergedEveryOne":
+    "Лентите се сляха в едно: всяка изпълнена записа с commit едно и също съдържание",
+  "verdict.taskAwaitingVerdict": "Task, чакащ присъда",
+  "verdict.chooseATask": "Изберете Task",
+  "verdict.tasksInReview": "Tasks в преглед",
+  "verdict.noGateWasRecordedFor": "За този Task не е записан gate",
+  "verdict.sendBack": "Връщане",
+  "verdict.reject": "Отхвърляне",
+  "runs.theRunsCouldNotBe": "Runs не можаха да бъдат прочетени",
+  "runs.readRunsAgain": "Повторно прочитане на Runs",
+  "runs.noRunsMatchThisPage": "Никой Run не отговаря на тази страница",
+  "runs.showNewestRuns": "Показване на най-новите Runs",
+  "runs.newTabInTheCommand": "„Нов раздел“ в палитрата с команди",
+  "runs.opensAShellItsFinished": "отваря shell; приключилите му команди се появяват тук.",
+  "runs.theTraceCouldNotBe": "Следата не можа да бъде прочетена",
+  "runs.readTraceAgain": "Повторно прочитане на следата",
+  "runCheckpoints.passed": "{passed} успешни",
+  "runCheckpoints.failed": "{failed} неуспешни",
+  "runCheckpoints.theSameFilesAsThe": "Същите файлове като изтегления commit",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Без промяна спрямо предишния checkpoint",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} спрямо предишния checkpoint",
+  "runCheckpoints.checkpointsOnRun": "Checkpoints на run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Четат се checkpoints.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Още няма checkpoints. Такъв се прави след всяка команда, приключила в копието на хранилището на този Thread.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin не пази checkpoint на командите на този Thread. Такива се правят само за агент със собствено копие на хранилището и изчезват, когато копието бъде премахнато.",
+  "runs.you": "Вие",
+  "runs.sidecarTervinStarted": "{name} (sidecar, стартиран от Tervin)",
+  "runs.extensionsProgram": "{id} (програма на разширение)",
+  "runs.notKnown": "не е известно",
+  "runs.anActorThisBuildCannot": "действащ, който тази версия не може да прочете",
+  "runs.notObserved": "не е наблюдавано",
+  "runs.rowsCheckedEverySealAgreed": "Проверени са {checked} реда; всеки печат съвпадна.",
+  "runs.firstBrokenSealRowRun":
+    "Първи счупен печат: ред {atSeq}, Run {runId}; проверени са {checked} реда. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Не може да се прочете ред {atSeq}, Run {runId}; проверени са {checked} реда. {detail}",
+  "runs.theEndDoesNotMatch": "Краят не съвпада: {detail}; проверени са {checked} реда.",
+  "runs.sealCannotDecideAtRow":
+    "Печатът не може да реши при ред {atSeq}, Run {runId}; проверени са {checked} реда. {detail}",
+  "runs.theTraceCouldNotBe2": "Следата не можа да бъде копирана: {reason}",
+  "runs.theChainCouldNotBe": "Веригата не можа да бъде проверена: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Runs записват какво се е случило; събитията на Thread показват какво е било наблюдавано.",
+  "runs.thisPageReachedItsLimit": "; тази страница достигна границата си, затова може да остават още",
+  "runs.rowsReadNewestFirst": "Прочетени редове: {n}, най-новите първи{runs}.",
+  "runs.traceCopiedAsMarkdown": "Следата е копирана като Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Клипбордът отказа следата.",
+  "runs.copiedAsAnUnsignedIn":
+    "Копирано като неподписана in-toto декларация. Това не е подпис: всеки, който може да пренапише целия файл, може да пренапише и веригата с него.",
+  "runs.theClipboardRefusedTheStatement": "Клипбордът отказа декларацията.",
+  "settings.typeACommandLineTo": "Напишете команден ред, който първо да изпробвате.",
+  "about.theAgentNativeTerminalWorkspace": "Терминално работно пространство за агенти.",
+  "about.version": "Версия {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Базата данни на работното пространство, Blocks, събитията и дневникът за одит се пазят локално.",
+  "about.noTelemetryNoCloudSync": "Без телеметрия. Без синхронизация в облак. Без акаунт.",
+  "about.tervinItselfReachesTheNetwork":
+    "Самият Tervin достига мрежата само на местата, изброени в SECURITY.md, всяко с това, което носи. Агент, който пуснете, е отделна програма и се свързва със собствения си доставчик. За всеки HTTP MCP сървър, който включите, Tervin дава на съвместим ACP агент URL адреса и заглавките, включително евентуален bearer token. Агентът се свързва със сървъра.",
+  "agents.tervinDidNotFindThe":
+    "Tervin не намери {displayName}. Бележката по-долу казва как да го инсталирате.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin намери {displayName}, готов за стартиране. Откриването не изпълнява ход, затова това не е доказателство, че работи.",
+  "agents.tervinFoundAndItIs": "Tervin намери {displayName} и той не е готов. Бележката по-долу казва защо.",
+  "agents.duplicateId": "дублиран id: {shadowedProfileNote}",
+  "agents.sharedAccount": "споделен акаунт",
+  "agents.aVariableShownAs": "Променлива, показана като",
+  "agents.isReadFromTheEnvironment":
+    "се чете от средата, в която е стартиран Tervin; Tervin не запазва стойността ѝ. Ако не е зададена там, Thread не се стартира и казва коя липсва.",
+  "agents.profilesLiveIn": "Профилите са в",
+  "agents.theTervinConfigDirectory": "директорията с конфигурацията на Tervin",
+  "agents.andAnEditThatDoes":
+    ", а редакция, която не се разчита, се съобщава и заредените профили остават в употреба.",
+  "agents.mcpServersForAcpAgents": "MCP сървърите за ACP агенти са в",
+  "agents.readByEachSessionAs": ", прочетен от всяка сесия при стартирането ѝ.",
+  "agents.addProfile": "Добавяне на профил",
+  "agents.lookingForInstalledAgents": "Търсят се инсталирани агенти…",
+  "agents.tervinGates": "Tervin поставя gates",
+  "agents.observed2": "Наблюдавано",
+  "agents.theListsBelowAreThings":
+    "Списъците по-долу са неща, които са се случили, а runtime без нито едно от двете липсва, вместо да се показва като нула.",
+  "agents.supportedWhereARuntimeSupports":
+    "Поддържа се, където runtime го поддържа, и не се изисква никъде: собственият gate за разрешения, планът и събитията за инструменти на Tervin не минават през MCP.",
+  "agents.channelRelay": "Channel relay {level}: {channelRelay}",
+  "agents.servers": "{n} сървъра",
+  "agents.n1ToolInTheSession": "1 инструмент в сесията",
+  "agents.toolsInTheSession": "{tools} инструмента в сесията",
+  "agents.mcpServersForAcpAgents2": "MCP сървърите за ACP агенти се конфигурират в",
+  "agents.whichEachSessionReadsAs":
+    ", който всяка сесия прочита при стартирането си; сървър се появява по-горе, щом сесия го съобщи.",
+  "agents.notSupported": "не се поддържа",
+  "agents.askingTheHostWhetherThe": "Хостът се пита дали MCP сървърът е включен…",
+  "agents.add": "Добавете",
+  "agents.asAnMcpServerIn":
+    "като MCP сървър в конфигурацията на вашия агент. Нищо не слуша, докато агент не го стартира: няма socket и порт, само stdin и stdout на този процес.",
+  "agents.askingTheHostWhetherProject": "Хостът се пита дали бележките на проекта се предоставят…",
+  "agents.askingTheHostWhetherPassages": "Хостът се пита дали пасажи от файлове на проекта се предоставят…",
+  "agents.askingTheHostWhetherExternal": "Хостът се пита дали външното управление е включено…",
+  "agents.noSocketIsBoundSo":
+    "Няма свързан socket, затова tervin ctl няма към какво да се свърже. Двата AppleScript глагола все още отговарят на програмите, допуснати от избора по-долу. Изключете това, за да ги затворите, или изключете и включете отново, за да опита socket пак.",
+  "agents.messages": "{n} съобщения",
+  "agents.mostRecent": "Най-скорошно, {row}",
+  "agents.hideMessage": "Скриване на съобщението",
+  "agents.showMessage": "Показване на съобщението",
+  "agents.noMessageBodyWasKept": "Не е запазено тяло на съобщението",
+  "agents.partsOfThisMessageWere":
+    "Части от това съобщение бяха премахнати, преди да бъде съхранено. Следващото не е всичко, което runtime е изпратил.",
+  "agents.reading": "Чете се…",
+  "agents.nothingIsStoredUnderThis":
+    "Под указателя на това събитие не е съхранено нищо. Или адаптерът не е запазил тяло с него, или срокът на пазене вече го е премахнал.",
+  "agents.checking": "Проверява се…",
+  "agents.add2": "Добавяне",
+  "agents.theEndpointIsBeingChecked": "Крайната точка се проверява.",
+  "agents.aNameAndAnAddress": "Необходими са име и адрес.",
+  "agents.theNameAndAddressAre": "Името и адресът се записват в agents.toml, с",
+  "agents.addedIfYouLeaveIt":
+    "добавен, ако го пропуснете, за да се запази крайната точка след рестартиране. Третото поле е име на променлива на средата, а не ключ: стойността му се чете от средата, в която е стартиран Tervin, и никога не се записва на диска. Ако не е зададена, редът „Локален“ под „Доставчици на модели“ го казва и я назовава.",
+  "agents.added": "Добавен е {displayName}{discovery}.",
+  "agents.adding": "Добавя се…",
+  "agents.theAgentIsBeingAdded": "Агентът се добавя.",
+  "agents.aNameAndACommand": "Необходими са име и команда.",
+  "appearance.block": "Блок",
+  "appearance.underline": "Подчертаване",
+  "appearance.bar": "Черта",
+  "appearance.full16ColourTerminalPalettes":
+    "Доставят се {n} пълни 16-цветни палитри за терминала, плюс всяка, която напишете. Темата по-горе не ги променя.",
+  "appearance.weakest1": "най-слаб {ratio}:1",
+  "appearance.newPalette": "Нова палитра",
+  "appearance.edit": "Редактиране на {name}",
+  "appearance.toChangeAPaletteYou": "За да промените палитра, която сте написали, първо я приложете.",
+  "appearance.startsFromTheAppliedPalette":
+    "Започва от приложената палитра; внесете файл с палитра от самия редактор.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Ако четирите знака след стрелките се показват като квадратчета, избраният шрифт не е Nerd Font.",
+  "appearance.sizePx": "Размер · {fontSize}px",
+  "appearance.lineHeight": "Височина на реда · {lineHeight}",
+  "appearance.dimInactivePanes": "Затъмняване на неактивните панели · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Панелите без клавиатурата избледняват към фона на терминала, до {round}%, за да остане видим знакът на звънеца върху рамката.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} реда",
+  "appearance.rowsEachPaneKeepsIn":
+    "Редове, които всеки панел пази в паметта, докато съществува. „Намиране“ и „Търсене навсякъде“ четат всички.",
+  "appearance.measuredByGraphemeCluster": "Измерва се по графемни клъстери",
+  "appearance.measuredOneCharacterAtA": "Измерва се знак по знак",
+  "appearance.drawsAFlagASkin":
+    "Изчертава флаг, тон на кожата или ZWJ семейство като един знак с ширина две клетки.",
+  "appearance.commandColours": "Цветове на командите",
+  "appearance.colourTheCommandAsYou": "Оцветяване на командата, докато я пишете",
+  "appearance.inZshAndBashUnless":
+    "В zsh и bash, освен ако вашият shell вече не оцветява реда. В zsh несъществуваща програма получава пунктирано подчертаване; където Tervin не може да определи, не се изчертава нищо. Нищо не се изпраща към shell-а.",
+  "appearance.onForInterfaceText": "Включени за текста на интерфейса",
+  "appearance.off": "Изключени",
+  "appearance.onInTheTerminalGrid": "Включени в мрежата на терминала",
+  "appearance.offInTheTerminalGrid": "Изключени в мрежата на терминала",
+  "appearance.joinsAndTheLikeIn":
+    "Съединява => != и подобни в панелите, където шрифтът ги изчертава като един знак.",
+  "appearance.reopeningTheLastSession": "Отваря се отново последната сесия",
+  "appearance.startingWithOneEmptyPane": "Стартира с един празен панел",
+  "appearance.inMemoryOnlyNeverOn":
+    "Само в паметта, никога на диска, най-много {pASTEHISTORYCAP} записа и се изпразва в мига, в който изключите това. Не е историята на системния клипборд: Tervin не може да я чете.",
+  "appearance.keepingTheLast": "Пазят се последните {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Не се пази нищо",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Движението следва „Системни настройки“ → „Достъпност“ → „Дисплей“ → „Намаляване на движението“. Собствената анимация на програма в терминала не е засегната: Tervin не редактира изхода ѝ.",
+  "appearance.tabs": "Раздели",
+  "appearance.newTerminal": "Нов терминал",
+  "appearance.newTab": "Нов раздел",
+  "appearance.newPane": "Нов панел",
+  "appearance.newWindow": "Нов прозорец",
+  "appearance.fileExplorer": "Файлов изследовател",
+  "appearance.left": "вляво",
+  "appearance.right": "вдясно",
+  "appearance.clickingAFileOpensIt": "Щракването върху файл го отваря в панел.",
+  "appearance.copyPath": "Копиране на пътя",
+  "appearance.besideTheNameTypesThe":
+    "до името написва пътя, поставен в кавички за shell, в подканата на панела на фокус без Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Записът за резервния вариант е изчистен, но визуализаторът още е фиксиран на {renderer}. Изберете „Автоматично“ по-долу, за да позволите на Tervin да опита WebGL отново.",
+  "appearance.tryTheFastRendererAgain": "Нов опит с бързия визуализатор",
+  "appearance.use": "Използване на",
+  "appearance.untilTheyHaveBeenOut": "докато не са били извън екрана една минута",
+  "appearance.rendererPinnedToPanesOpened":
+    "Визуализаторът е фиксиран на {renderer}. Панелите, отворени от сега нататък, го използват; вече отворените запазват визуализатора, който са прикачили{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin не можа да прочете правилата на Board за този проект, затова не са изброени. {unread}",
+  "boardrules.noBoardRulesInThis": "В този проект няма правила на Board",
+  "boardrules.addRule": "Добавяне на правило",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Изберете двата статуса по-долу; „Добавяне на правило“ запазва тази двойка, включена.",
+  "boardrules.board": "board",
+  "boardrules.whenATaskMovesInto": "Когато Task премине в",
+  "boardrules.moveItTo": "преместете го в",
+  "boardrules.moveItTo2": "Преместване в",
+  "checks.checkName": "Проверка {n}, име",
+  "checks.checkCommand": "Проверка {n}, команда",
+  "checks.runCheckEarlier": "По-ранно изпълнение на проверка {n}",
+  "checks.runEarlier": "По-рано",
+  "checks.removeCheck": "Премахване на проверка {n}",
+  "checks.remove": "Премахване",
+  "checks.addCheck": "Добавяне на проверка",
+  "checks.saveChecks": "Запазване на проверките",
+  "fromotherterminals.on": "{name} на {keys}",
+  "hostdisconnect.wait": "Изчакване",
+  "hostdisconnect.pauseTheRun": "Пауза на изпълнението",
+  "hostdisconnect.whileNoOneIsAttached": "Докато никой не е закачен към изпълнение на {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Спира агента със SIGSTOP, когато последният клиент се откачи, и го продължава при закачане; вървяща заявка може да се изгуби. Затворен капак се брои едва когато хостът забележи: може би след часове.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin не задава нищо там: където CLI на агента пита, запитването му чака в панела, докато не се закачите отново. Собствените му настройки на хоста, които Tervin не чете, може да му позволят да действа, без да пита.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Постоянна политика само за забрана на хоста не е изградена: нужен е прегледан дизайн. Щеше да е втори оценител на правила на машина, която Tervin не контролира.",
+  "integrations.gaveNoAnswer": "не даде отговор",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Контейнер",
+  "isolation.savingTheImagesIdIs": "Запазва се: id на образа се чете от docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Проверява се: кратки контейнери се стартират и премахват в рамките на 75 секунди.",
+  "isolation.noTerminalPaneIsOpen":
+    "Няма отворен терминален панел, в който да се напише редът за компилиране.",
+  "isolation.theFocusedPaneIsOn": "Панелът на фокус е на друга машина, а файлът на този проект не е там.",
+  "isolation.thisProjectsPathHoldsA":
+    "Пътят на този проект съдържа кавичка или обратна наклонена черта, които shells поставят в кавички различно, затова не се написва ред.",
+  "isolation.theFocusedPaneHasNo": "Панелът на фокус няма shell, в който да се пише.",
+  "isolation.readingDockerNoContainerIs": "Чете се docker. Не се стартира контейнер.",
+  "isolation.defaultTier": "Ниво по подразбиране",
+  "isolation.containerImage": "Образ на контейнер",
+  "isolation.imageTag": "Етикет на образа",
+  "isolation.mounts": "Монтирания",
+  "isolation.dockerAndRunsc": "docker и runsc",
+  "isolation.save": "Запазване",
+  "isolation.savedForThisProjectIn": "Запазено за този проект в isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Отвореният проект още не е известен, затова няма къде да се запази.",
+  "isolation.checkTheImage": "Проверяване на образа",
+  "isolation.runsTheChosenProfilesAgent":
+    "Изпълнява агента на избрания профил с --version, после един контейнер за наблюдение, всеки с флаговете на стартиране. Нищо не се изтегля.",
 };
 
 export const READ: LanguageFile["READ"] = {};
