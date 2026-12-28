@@ -135,6 +135,15 @@ one and a black and white one. It changes the Dock icon while Tervin runs. Finde
 Tervin is closed, keep the standard one. In `settings.toml` it is `app_icon = "light"`, or `"grey"`,
 `"mono"` or `"standard"`.
 
+**Dictation.** Settings › Appearance › Dictation, off until you turn it on. Then ⇧⌘M, or Dictate in the composer, opens the
+microphone, and "Microphone on" stands at the top of the window. Press again and the words are put in the composer, or at the prompt of the pane you
+were in, and wait there: nothing is sent and no Return is typed. Escape throws them away, and two minutes is the longest.
+At a pane it works only at a shell prompt Tervin can see. For an agent or another program in a pane, dictate in the composer with Terminal chosen, read the words, and
+press Type. macOS asks twice the first time, for speech recognition and for the microphone, and may ask again after you build Tervin again.
+A language macOS cannot recognise on this Mac is refused; add it in System Settings › Keyboard › Dictation, or choose another. It needs the built app, not
+`pnpm app`. In `settings.toml` the language is `dictationLanguage = "nl-NL"` under `[appearance]`; the switch is not in the file, because a program can
+write it.
+
 **Finding things.** ⌘F in Settings searches every setting's name and explanation. In the command
 palette (⌘K), `branch:` or any other kind's name and a colon lists only that kind; the kinds are also
 buttons under the field.
@@ -174,6 +183,7 @@ one before it.
 - `tervin mcp`, and project files over MCP, each by a switch of its own (Settings › Bridge)
 - Touch ID in front of High and Critical approvals
 - Banners raised by a program in a pane (Settings › Notifications)
+- Dictation, which also lets programs in panes use the microphone once macOS lets Tervin (Settings › Appearance)
 - Saving files by themselves, and formatting on save (Settings › Appearance)
 - Token use, cost, machine load and tool versions (Settings › Readouts)
 - What each pane runs in, beside its folder and branch: Python environment, Node version and

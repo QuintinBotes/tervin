@@ -89,6 +89,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("commandColours", Kind::Bool),
     ("hideSecrets", Kind::Bool),
     ("hideSecretPatterns", Kind::Strs),
+    ("dictationLanguage", Kind::Str),
     ("shellSuggestions", Kind::Bool),
     ("completions", Kind::OneOf(&["key", "tab", "typing"])),
     (
@@ -171,6 +172,7 @@ const SECTIONS: &[Section] = &[
                 "restoreSession",
                 "it decides whether pane output is saved to disk, and switching it off deletes what was",
             ),
+            ("dictation", "it decides whether a press may open the microphone"),
         ],
     },
     Section {

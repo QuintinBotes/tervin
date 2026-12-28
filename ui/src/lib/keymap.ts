@@ -298,6 +298,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⇧⌘H is iTerm2's own chord for this list, which is where the feature comes from, and
   // it is unclaimed both here and by macOS — ⌘H hides the application and Hide Others is
   // ⌥⌘H, so the shifted pair belongs to whatever is in front.
+  // Beside the microphone's M, and no Command chord reaches a shell, vim or emacs (#1037).
+  { id: "dictation.toggle", label: "Dictate, or stop", keys: "mod+shift+m", when: "global" },
   { id: "paste.history", label: "Paste history", keys: "mod+shift+h", when: "global" },
   { id: "search.next", label: "Find next", keys: "mod+g", when: "global" },
   { id: "search.prev", label: "Find previous", keys: "mod+shift+g", when: "global" },
@@ -623,6 +625,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "commands.history": { where: "window" },
   "commands.describe": { where: "window" },
   "paste.history": { where: "window" },
+  "dictation.toggle": { where: "window" },
   // Both reasons dropped a trailing restatement of their own first sentence — "and this
   // chord does nothing whether that overlay is open or not" says again what "Nothing
   // dispatches it" already said, and the row is read in a list where every other entry

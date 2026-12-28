@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Dictation on this Mac
+
+- Turn it on in Settings, Appearance, Dictation. ⇧⌘M, or Dictate in the composer, opens the microphone; press again to stop.
+  The words wait in the composer or at the pane's prompt. Nothing is sent and no Return is typed. Escape throws them away.
+- "Microphone on" stands at the top of the window while it is. It closes by itself after two minutes, at a password question and when you go elsewhere.
+- macOS recognises the speech on this Mac. A language it can only do by sending the sound to Apple is refused.
+- Once macOS lets Tervin use the microphone, programs in its panes can use it too. It does not work under `pnpm app`.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac

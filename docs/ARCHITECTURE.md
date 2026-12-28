@@ -4764,6 +4764,16 @@ other is played after macOS took the notice, when its settings let Tervin make a
 silence it, and Settings says so. A file of the person's own is copied into the data directory. Where a sound cannot be
 played, the Mac's alert sound is, and the window says why.
 
+**`dictation.rs` holds the one microphone, and the window decides only where the words go** (#1037). A session
+is a press: a window, a name the window made, and the pane it is for. A thread looks at it ten times a second and ends it at two
+minutes, at a password question in that pane, or when the pane ends, and `left` ends it with its window or its page; at the last
+three the words stay in the host. The recogniser is a trait with one implementation, `dictation_mac.rs`, which declares the few classes of
+Speech and AVFAudio by hand and loads both frameworks at the first use. It refuses a process macOS would not ask about by Tervin's name,
+which is `pnpm app` and every test, and a language that `supportsOnDeviceRecognition` is false for. macOS's own Dictation was the
+smaller way and was not taken: an application cannot read whether its microphone is on, close it, or learn where the sound goes.
+In the window `lib/dictation.ts` puts the words down once, at the end: in the draft, or through `writeToPane` at a pane that
+`paneAtItsPrompt` says is at its prompt.
+
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest
 program notification in `AppState::program_notices`, cleaned by `program::clean`, before

@@ -96,6 +96,17 @@
 	<key>OSAScriptingDefinition</key>
 	<string>Tervin.sdef</string>
 
+	<!--
+	  Dictation (#1037). macOS shows each sentence once, in its own question, and ends a program that
+	  asks without one. `src/dictation_mac.rs` reads both before it asks. They also let a program in a
+	  pane have the question put in Tervin's name, as every terminal that has them does: SECURITY.md,
+	  "The microphone".
+	-->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Tervin listens when you press Dictate, and stops when you press again. Programs you run in a pane use this permission too.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Tervin turns what you dictate into text on this Mac. The sound is not sent to Apple.</string>
+
 	<key>NSServices</key>
 	<array>
 		<dict>

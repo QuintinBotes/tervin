@@ -50,6 +50,7 @@ import { NewTabRows, TabStripRows } from "./newtabs";
 import { TerminalImage } from "./terminalimage";
 import { TerminalLook, TerminalMouse } from "./terminallook";
 import { FromGhostty } from "./ghostty";
+import { Dictation } from "./dictation";
 import { HideSecrets } from "./hidesecrets";
 import {
   RENDERER_NAMES,
@@ -543,6 +544,7 @@ export function AppearanceSection() {
       </Group>
 
       <HideSecrets />
+      <Dictation />
 
       <Group
         label={t("settings.label.ligaturesInTheInterface")}

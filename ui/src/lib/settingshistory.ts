@@ -67,7 +67,7 @@ export const ONE_ADJUSTMENT_MS = 2_000;
  * explorer is opened and closed by a chord all day, and would push out every real change. The
  * patterns are a list, and a pattern can hold the value it is there to cover.
  */
-type NotKept = "clipboardWrites" | "pasteHistory" | "restoreSession" | "explorerVisible" | "hideSecretPatterns";
+type NotKept = "clipboardWrites" | "pasteHistory" | "restoreSession" | "dictation" | "explorerVisible" | "hideSecretPatterns";
 
 /** Every other field and its name. A field added to the record does not compile until it is placed. */
 export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "readouts">, StringKey> = {
@@ -94,6 +94,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   inlineSuggestions: "settings.changes.name.inlineSuggestions",
   commandColours: "settings.changes.name.commandColours",
   hideSecrets: "settings.changes.name.hideSecrets",
+  dictationLanguage: "dictation.settings.language",
   shellSuggestions: "settings.changes.name.shellSuggestions",
   completions: "settings.changes.name.completions",
   suggestionAcceptKey: "settings.changes.name.suggestionAcceptKey",

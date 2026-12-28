@@ -1799,6 +1799,25 @@ export const noticeSoundSave = (change: { name?: string; volume?: number }) =>
 /** The host opens the dialog and copies the file; no path crosses. */
 export const noticeSoundChoose = () => invoke<NoticeSound>("notice_sound_choose");
 export const noticeSoundPlay = () => invoke<void>("notice_sound_play");
+/** Dictation (#1037), `dictation.rs`. The window names the session, and `dictation://said` answers it. */
+export type DictationSaid = { session: string } & (
+  | { kind: "heard"; text: string }
+  | { kind: "closed" }
+  | { kind: "ended"; why: DictationWhy; text: string | null }
+);
+export type DictationWhy =
+  | { kind: "done" | "limit" | "password" | "paneGone" | "microphone" }
+  | { kind: "failed"; reason: string };
+export interface DictationLanguage {
+  tag: string;
+  onThisMac: boolean;
+}
+/** Opens the microphone, after macOS's own questions, and answers with the language it listens for. */
+export const dictationStart = (session: string, paneId: string | null, language: string) =>
+  invoke<string>("dictation_start", { session, paneId, language });
+export const dictationStop = (session: string, keep: boolean) => invoke<void>("dictation_stop", { session, keep });
+export const dictationLanguages = () => invoke<DictationLanguage[]>("dictation_languages");
+
 export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";
 
 /** The backend id of the pane this window's keyboard is in, or null for none (#1006). */

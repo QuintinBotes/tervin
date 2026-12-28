@@ -157,6 +157,7 @@ import { MutedMark } from "./surfaces/terminal/MutedMark";
 import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
 import { broadcastIn } from "./lib/broadcasttabs";
 import { rangeTo, toggled } from "./lib/taborder";
+import { dictationKey, dictationTarget, toggleDictation } from "./lib/dictation";
 import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
 import { sideTabRow, tabMatches, useSideTabFacts, useSideTabReads } from "./surfaces/terminal/sidetabs";
 import { SideTabFacts, SideTabSearch } from "./design/tervin/SideTabFacts";
@@ -1335,6 +1336,13 @@ export default function App() {
       // Deliberately no `preventDefault` here: this handler is declining the key, and
       // consuming it as well would stop the recorder from ever seeing it.
       if (store.recordingBinding !== null) return;
+
+      // Before everything Escape closes: what it means while the microphone is on is the microphone.
+      if (dictationKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
 
       // Tab stays inside the dialog that claims to be modal.
       //
@@ -4649,6 +4657,9 @@ export function dispatchAction(
     // nothing is being kept — is exactly the one where nothing appears.
     case "paste.history":
       s.setPasteHistory(true);
+      return "done";
+    case "dictation.toggle":
+      toggleDictation(dictationTarget(document.activeElement, pane));
       return "done";
     case "directory.jump":
       s.setDirectoryJump(true);

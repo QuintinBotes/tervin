@@ -42,6 +42,7 @@ pub mod containers;
 pub mod crash;
 pub mod ctl;
 pub mod deletions;
+pub mod dictation;
 pub mod disclosure;
 pub mod dock_icon;
 pub mod drive;
@@ -1267,6 +1268,7 @@ pub fn run() -> anyhow::Result<()> {
         // its own. Which chord is taken, and what pressing it does, is decided entirely
         // in `hotkey.rs` — none of this plugin's commands are granted to the webview.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .on_page_load(|webview, _| dictation::left(webview.label()))
         // The red button. Registered on the builder rather than on the window, because
         // this has to be in force before the first frame — a close request answered by
         // the default is the process ending, and there is no second chance to intercept
@@ -1275,6 +1277,12 @@ pub fn run() -> anyhow::Result<()> {
         .on_window_event(|window, event| {
             sleepy_mode::window_event(window, event);
             hand_over::window_event(window.label(), event);
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
+                dictation::left(window.label());
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 window
                     .state::<Arc<state::AppState>>()
@@ -1541,6 +1549,9 @@ pub fn run() -> anyhow::Result<()> {
             hand_over::dropped_image,
             hand_over::pane_image_offer,
             hand_over::pane_image_copy,
+            dictation::dictation_start,
+            dictation::dictation_stop,
+            dictation::dictation_languages,
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
