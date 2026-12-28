@@ -33,6 +33,7 @@ export const LANGUAGES = {
   fi: { name: "Suomi", load: () => import("./languages/fi") },
   fr: { name: "Français", load: () => import("./languages/fr") },
   hu: { name: "Magyar", load: () => import("./languages/hu") },
+  nb: { name: "Norsk bokmål", load: () => import("./languages/nb") },
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
   pl: { name: "Polski", load: () => import("./languages/pl") },
   pt: { name: "Português", load: () => import("./languages/pt") },
