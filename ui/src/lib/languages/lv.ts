@@ -1094,7 +1094,7 @@ export const LINES: LanguageFile["LINES"] = {
     "To apstrādā pats Thread ziņojuma lauks; pārsaistīšana šeit to nepārvieto. Gan ⌘I, gan ⌃I pārslēdz maršrutu, un ziņojuma lauka vadīkla Aģents | Terminālis ir tas pats slēdzis ar klikšķi.",
   "keymap.sendText.empty": "Nav ko sūtīt. Uzrakstiet tekstu, arī ar atsoļa sekvencēm.",
   "keymap.sendText.controlChar":
-    "Tekstā ir burtiska vadīklas rakstzīme, ko piesaistes iezīme nevar parādīt. Tās vietā rakstiet \\r, \n, \\t vai \\xHH.",
+    "Tekstā ir burtiska vadīklas rakstzīme, ko piesaistes iezīme nevar parādīt. Tās vietā rakstiet \\r, \\n, \\t vai \\xHH.",
   "keymap.tabGoto.hint": "Cilnes pozīcija joslā, skaitot no 1.",
   "keymap.tabGoto.refusal": "Arguments ir cilnes pozīcija: vesels skaitlis, skaitot no 1.",
   "keymap.hotkey.modifierOnly":
@@ -7066,12 +7066,12 @@ export const LINES: LanguageFile["LINES"] = {
     "\\u{hex} ir puse no surogātpāra, ko neviena UTF-8 baitu secība nevar nest viena. Rakstiet pašu rakstzīmi.",
   "keymap.theTextEndsInA": "Teksts beidzas ar vientuļu atpakaļsvītru. Burtiskai rakstiet \\\\.",
   "keymap.isNotAnEscapeThis":
-    "\\{next} nav atsoļa secība, ko šis lauks lasa. Viss saraksts: \\\\, \\r, \n, \\t, \\xHH un \\uXXXX.",
+    "\\{next} nav atsoļa secība, ko šis lauks lasa. Viss saraksts: \\\\, \\r, \\n, \\t, \\xHH un \\uXXXX.",
   "keymap.goToATabBy": "Pāriet uz cilni pēc tās pozīcijas",
   "keymap.goToTab": "Pāriet uz cilni {arg}",
   "keymap.sendTextToThePane": "Nosūtīt tekstu uz rūti",
   "keymap.theTextAsItWill":
-    "Teksts, kāds tas tiks nosūtīts, ar katru baitu redzamu: burtiskas rakstzīmes un \\\\, \\r, \n, \\t, \\xHH (00-7F) un \\uXXXX. Nekas netiek pievienots, tāpēc piesaiste, kas domāta Return nospiešanai, beidzas ar \\r.",
+    "Teksts, kāds tas tiks nosūtīts, ar katru baitu redzamu: burtiskas rakstzīmes un \\\\, \\r, \\n, \\t, \\xHH (00-7F) un \\uXXXX. Nekas netiek pievienots, tāpēc piesaiste, kas domāta Return nospiešanai, beidzas ar \\r.",
   "keymap.then": "tad {label}",
   "keymap.movesToTheStartOf": "pārvieto uz rindas sākumu",
   "keymap.interruptsTheRunningCommand": "pārtrauc darbojošos komandu",
