@@ -23,12 +23,15 @@
  * counts above go on asserting that this route still reaches all of them.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { storedPage } from "./storedpage.harness";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { useWorkspace } from "./lib/store";
+import { SETTINGS_SECTIONS, groupsOf } from "./surfaces/settings/useSettings";
 
 /** Every handler currently subscribed, by event name. */
 let listeners: Map<string, Set<(payload: unknown) => void>>;
@@ -234,6 +237,143 @@ describe("a tervin:// link that arrives while the window is open", () => {
     const opened = useWorkspace.getState().threads["thr_recorded"];
     expect(opened?.capabilities).toBeNull();
     expect(opened?.permissions).toBeNull();
+  });
+});
+
+describe("a tervin:// link to a tab, a layout or a page of Settings (#1003)", () => {
+  /** What the host holds for this window, taken one at a time. */
+  let held: api.LinkOpened[];
+  const LAYOUT = {
+    version: 1,
+    savedAt: "",
+    tabs: [{ title: "API", tree: JSON.stringify({ type: "leaf", paneId: "a" }), activePaneId: "a" }],
+    panes: [{ id: "a", title: "API", cwd: "/w/api", command: "make serve" }],
+    activeTabIndex: 0,
+  };
+  const waiting = (link: api.LinkOpened) => {
+    held.push(link);
+    return emit(api.LINK_WAITING_EVENT, null);
+  };
+  const store = () => useWorkspace.getState();
+
+  beforeEach(() => {
+    held = [];
+    vi.spyOn(api, "linkNext").mockImplementation(async () => held.shift() ?? null);
+    vi.spyOn(api, "workspaceList").mockResolvedValue([["layout:1", "Work day"]]);
+    vi.spyOn(api, "workspaceLoad").mockImplementation(async (id) => (id === "layout:1" ? JSON.stringify(LAYOUT) : null));
+    vi.spyOn(api, "templateFill").mockResolvedValue({ commands: ["make serve"], folder: null, worktree: null });
+    vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined as never);
+  });
+
+  it("a_tab_is_a_plain_shell_also_when_the_default_profile_starts_an_agent", async () => {
+    await mountApp();
+    act(() =>
+      useWorkspace.setState({
+        terminalProfiles: {
+          default_profile: "agent",
+          profiles: [{ id: "agent", name: "Agent", program: "claude", args: ["--go"], env: {}, cwd: null }],
+        } as never,
+      }),
+    );
+    await waiting({ kind: "tab", path: "/w/linked" });
+    const pane = Object.values(store().panes).find((p) => p.cwd === "/w/linked")!;
+    expect(pane).toBeDefined();
+    expect(pane.program ?? null).toBeNull();
+    expect(pane.args).toBeUndefined();
+  });
+
+  it("a_link_that_is_slow_to_show_is_not_overtaken_by_the_next", async () => {
+    await mountApp();
+    let answer: () => void = () => {};
+    vi.spyOn(store(), "openStoredThread").mockReturnValue(new Promise<void>((done) => (answer = done)));
+    await waiting({ kind: "thread", threadId: "thr_recorded" });
+    await waiting({ kind: "settings", page: "keys" });
+    expect(store().surface).not.toBe("settings");
+    await act(async () => answer());
+    await vi.waitFor(() => expect(store().surface).toBe("settings"));
+  });
+
+  it("a_dialog_a_surface_keeps_to_itself_holds_a_link_back_too", async () => {
+    await mountApp();
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    const tabs = store().tabs.length;
+    await waiting({ kind: "tab", path: "/w/linked" });
+    dialog.remove();
+    expect(store().tabs).toHaveLength(tabs);
+    expect(store().notices.join()).toContain("A link was not opened");
+  });
+
+  it("the_press_opens_the_layout_and_offers_its_command_without_running_it", async () => {
+    const view = await mountApp();
+    let fill: (answer: api.TemplateFilled) => void = () => {};
+    vi.mocked(api.templateFill).mockReturnValue(new Promise((done) => (fill = done)));
+    await waiting({ kind: "layout", layoutId: "layout:1" });
+    const sheet = await view.findByTestId("tab-template");
+    // While it is read there is no button for a held key to turn into Open.
+    expect(view.queryByTestId("template-go")).toBeNull();
+    await act(async () => fill({ commands: ["make serve"], folder: null, worktree: null }));
+    expect(sheet.textContent).toContain("Not run");
+    const go = view.getByTestId("template-go");
+    expect(go.textContent).toBe("Open");
+    await act(async () => go.click());
+    expect(Object.values(store().panes).find((p) => p.cwd === "/w/api")?.pendingCommand).toBe("make serve");
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
+  it("a_link_tervin_was_launched_with_is_shown_once_the_window_is_ready", async () => {
+    held.push({ kind: "tab", path: "/w/linked" });
+    await mountApp();
+    await vi.waitFor(() => expect(Object.values(store().panes).map((p) => p.cwd)).toContain("/w/linked"));
+    // Beside what the window opened with, and not in its place.
+    expect(store().tabs).toHaveLength(2);
+    expect(store().surface).toBe("terminal");
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
+  it("a_layout_with_no_question_is_still_shown_whole_and_opens_only_on_the_press", async () => {
+    const view = await mountApp();
+    const before = Object.keys(store().panes);
+    await waiting({ kind: "layout", layoutId: "layout:1" });
+    const sheet = await view.findByTestId("tab-template");
+    await vi.waitFor(() => expect(sheet.textContent).toContain("make serve"));
+    expect(sheet.textContent).toContain("/w/api");
+    expect(Object.keys(store().panes)).toEqual(before);
+    // A Return typed as the sheet appears must not be the press.
+    await vi.waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    await act(async () => (document.activeElement as HTMLElement).click());
+    expect(store().tabTemplate).toBeNull();
+    expect(Object.keys(store().panes)).toEqual(before);
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
+  it("a_link_never_changes_a_sheet_that_is_already_open", async () => {
+    await mountApp();
+    const open = { ...LAYOUT, id: "layout:2", name: "Being read" };
+    act(() => useWorkspace.setState({ tabTemplate: open }));
+    await waiting({ kind: "layout", layoutId: "layout:1" });
+    expect(store().tabTemplate).toBe(open);
+    expect(store().notices.join()).toContain("A link was not opened");
+  });
+
+  it("a_settings_link_shows_the_group_it_names_and_changes_nothing", async () => {
+    const write = vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+    const view = await mountApp();
+    write.mockClear();
+    await waiting({ kind: "settings", page: "keys" });
+    const row = await view.findByTestId("settings-nav-keys");
+    await vi.waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
+    expect(row.closest("details")?.open).toBe(true);
+    expect(store().settingsPage).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("the_host_accepts_exactly_the_pages_settings_has", () => {
+    const host = readFileSync(join(process.cwd(), "crates/tervin-app/src/commands.rs"), "utf8");
+    const list = host.match(/pub const SETTINGS_PAGES: &\[&str\] = &\[([\s\S]*?)\];/)![1]!;
+    const pages = SETTINGS_SECTIONS.flatMap(({ id }) => [id, ...groupsOf(id).map((group) => group.id)]);
+    expect([...list.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort()).toEqual([...pages].sort());
   });
 });
 

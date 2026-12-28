@@ -118,7 +118,15 @@ export const STRINGS = {
   "layout.closeIsGone":
     "That close cannot be undone. Its process has ended, and what a closed pane showed is kept for one minute, for the last one closed.",
   "tmux.arranges":
-    "tmux arranges this tab, and Tervin has no way to ask it for that. Split, swap, zoom, resize and close work here.",
+    "tmux arranges this tab, and Tervin has no way to ask it for that. Split, swap, zoom, resize, close and a move to another tab of the session work here.",
+  "tmux.held": "{size}, set by tmux",
+  "tmux.held.why":
+    "tmux keeps this window at {size}, because another client shows it or its window-size option says so. Tervin draws it at that size and makes it no smaller for anybody else. It fills the tab again once tmux lets it.",
+  "tmux.held.divider":
+    "Nothing was resized. tmux keeps this window at {size}, because another client shows it or its window-size option says so.",
+  "tmux.shared": "size shared",
+  "tmux.shared.why":
+    "Another client shows this window too, and tmux makes it no larger there than it is drawn here. Detach the session here to let go of it.",
   "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",
@@ -127,6 +135,12 @@ export const STRINGS = {
   "app.tabTitle.typed": "This name was typed, so no program in the tab may change it.",
   "app.tabPicked": "Selected",
   "app.tabPinned": "Pinned",
+  "app.tabMuted": "muted",
+  "app.tabMuted.some": "part muted",
+  "app.tabMuted.tab": "This tab is muted: no macOS banner, sound or bounce. What waits on you is still shown.",
+  "app.tabMuted.project":
+    "Its project is muted: no macOS banner, sound or bounce. What waits on you is still shown.",
+  "app.tabMuted.some.why": "A pane here is in a muted project: no macOS banner, sound or bounce from it.",
   "app.folderColour": "Folder colour: {colour} ({folder})",
   "app.notice.tabPulls": "The switch was not saved, so it stays as it was: {reason}",
   "app.notice.folderColour": "The folder's colour was not saved, so nothing changed: {reason}",
@@ -170,6 +184,10 @@ export const STRINGS = {
   "tabMenu.unpin": "Unpin tab",
   "tabMenu.pinSeveral": "Pin {n} tabs",
   "tabMenu.unpinSeveral": "Unpin {n} tabs",
+  "tabMenu.mute": "Mute tab",
+  "tabMenu.unmute": "Unmute tab",
+  "tabMenu.muteSeveral": "Mute {n} tabs",
+  "tabMenu.unmuteSeveral": "Unmute {n} tabs",
   "tabMenu.groupSeveral": "Group {n} tabs…",
   "tabMenu.closeSeveral": "Close {n} tabs",
   "tabMenu.closeOthers": "Close other tabs",
@@ -245,6 +263,8 @@ export const STRINGS = {
   "program.status.blocked": "blocked",
   "program.status.error": "error",
   "program.reportedBy": "reported by the program",
+  "pane.agentPaused": "[=] paused by Tervin",
+  "pane.agentPaused.title": "Nobody used this agent for a while, so Tervin paused it. It goes on when you click here or type.",
   "app.keyHints.hide": "Hide the keyboard hints. Settings, under Appearance, brings them back.",
   "board.view.tasks": "Tasks",
   "board.view.specs": "Specs",
@@ -656,7 +676,7 @@ export const STRINGS = {
   "menu.docs": "Documentation",
   "menu.releases": "Release notes",
   "menu.issues": "Report an issue",
-  "menu.external.title": "Opens {url} in your browser.",
+  "menu.external.title": "Opens {url} in your browser, or the app you chose for it.",
   "menu.external.none": "This build has no opener, so a link cannot be handed to your browser.",
 
   /* ------------------------------------------------------------------ the inspector */
@@ -2214,6 +2234,11 @@ export const STRINGS = {
   "palette.group.collapseOthers": "Collapse the other groups",
   "palette.tab.pin": "Pin this tab",
   "palette.tab.unpin": "Unpin this tab",
+  "palette.tab.mute": "Mute this tab's notices",
+  "palette.tab.unmute": "Unmute this tab's notices",
+  "palette.notices.past": "Past notices, in Settings",
+  "palette.notices.mute": "Mute notices from {project}",
+  "palette.notices.unmute": "Unmute notices from {project}",
   "palette.tab.closePicked": "Close the {n} selected tabs",
   "palette.tab.groupPicked": "Group the {n} selected tabs…",
   "palette.tab.closeOthers": "Close other tabs",
@@ -2634,7 +2659,7 @@ export const STRINGS = {
   "lsp.consent.yes": "Start it for this project",
   "lsp.consent.no": "Not now",
 
-  "viewer.link.external": "Opens {url} in your browser",
+  "viewer.link.external": "Opens {url} in your browser, or the app you chose for it",
   "viewer.link.here": "Opens {path} here",
   "viewer.link.anchor": "Moves to that place in this document",
   "viewer.link.noOpener": "{url} could not be opened: this build has no opener.",
@@ -2938,6 +2963,10 @@ export const STRINGS = {
   "settings.pasteOnClick.middle": "Middle-click pastes as Command-V does, unless the program in the pane uses the mouse.",
   "settings.pasteOnClick.right":
     "Right-click pastes as Command-V does, unless the program in the pane uses the mouse. Control-click opens the pane's menu.",
+  "settings.field.terminalPaddingX": "Space beside terminal text",
+  "settings.field.terminalPaddingY": "Space above and below terminal text",
+  "settings.terminalPadding.hint":
+    "From the pane's edge to the text, in every pane. The left has 3 px more, where a command's frame is drawn, and the bottom 2 px more. More space leaves fewer columns and rows.",
   "settings.label.fullScreenPadding": "Margin around full-screen programs",
   "settings.label.compactCommands": "Compact finished commands",
   "settings.fontWeight.hint":
@@ -2954,7 +2983,7 @@ export const STRINGS = {
     "Not drawn with {palette}: at any strength this picture makes one of its colours hard to read. Another palette or picture may have room.",
   "settings.terminalImage.failed": "Not drawn, so the terminal has its plain colour. {why}",
   "settings.fullScreenPadding.hint":
-    "Off gives a program such as vim or htop the whole pane. The pane is resized as the program opens and closes.",
+    "On, a program such as vim or htop keeps the space set above. Off gives it the whole pane, whatever is set. The pane is resized as the program opens and closes.",
   "settings.interfaceZoom.hint": "The whole window, the terminal included. Command-plus and Command-minus change the terminal font alone.",
   "settings.interfaceZoom.failed": "The interface size could not be changed: {reason}",
   "settings.field.keyVariable": "Key variable name (optional)",
@@ -3082,6 +3111,35 @@ export const STRINGS = {
   "notices.quiet.from": "Quiet hours start",
   "notices.quiet.until": "until",
   "notices.quiet.to": "Quiet hours end",
+  "notices.past": "Past notices",
+  "notices.past.line":
+    "The last twenty of each kind since Tervin opened. The list is in memory only, so it starts empty at each launch.",
+  "notices.past.none": "No notice since Tervin opened.",
+  "notices.past.muted": "muted",
+  "notices.past.gone": "What that notice was about is not open any more.",
+  "notices.past.nowhere": "That notice was not about a pane or a Thread.",
+  "notices.past.back": "Back to past notices",
+  "notices.kind.approval": "Approval",
+  "notices.kind.password": "Password",
+  "notices.kind.threadEnd": "Thread",
+  "notices.kind.longCommand": "Command",
+  "notices.kind.program": "Program",
+  "notices.which": "Notice sound",
+  "notices.which.line":
+    "For the kinds switched on above. Tervin plays any but the macOS default itself, and a Focus does not silence those. Quiet hours, a mute and the sound switch in System Settings silence all.",
+  "notices.which.default": "macOS default",
+  "notices.which.own": "Your own file",
+  "notices.which.choose": "Choose a file",
+  "notices.which.play": "Play",
+  "notices.volume": "Notice volume",
+  "notices.volume.line": "Of this Mac's own volume. macOS gives Tervin no volume for its default sound.",
+  "notices.mutes": "Muted projects",
+  "notices.mutes.line":
+    "No macOS banner, sound or bounce from a project's folder or its Git worktrees. What waits on you is still shown in Tervin, and Slack goes by its own switches. Kept on this Mac, never in the project.",
+  "notices.mutes.none": "No project is muted.",
+  "notices.mutes.add": "Mute {project}",
+  "notices.mutes.remove": "Unmute",
+  "notices.mutes.removeNamed": "Unmute {project}",
   "notifications.slack": "Slack",
   "notifications.approval": "Approval requested",
   "notifications.runFailed": "Run failed",
@@ -3107,7 +3165,7 @@ export const STRINGS = {
   "settings.ghostty": "Ghostty config",
   "settings.ghostty.switch": "Use my Ghostty config",
   "settings.ghostty.hint":
-    "Font, the theme's sixteen colours, cursor, scrollback in lines and keys, read from Ghostty's own files, which Tervin never writes. What you set in Tervin wins.",
+    "Font, the theme's sixteen colours, cursor, scrollback in lines, copying, dimming and keys, read from Ghostty's own files, which Tervin never writes. What you set in Tervin wins.",
   "settings.ghostty.none": "No Ghostty config was found.",
   "settings.ghostty.again": "Read it again",
   "settings.ghostty.values": "Settings in your Ghostty config",
@@ -3352,6 +3410,16 @@ export const STRINGS = {
   "settings.app.editor.command": "Your command",
   "settings.app.editor.command.line": "A program and its arguments, started directly and never through a shell. Write {file}, {line} and {column} where they go; without {file}, the file is the last argument.",
   "settings.app.editor.save": "Use this command",
+  "settings.app.web": "Open web addresses in",
+  "settings.app.web.line": "Choose an app for a site: github.com, *.example.com for every site under it, or github.com/acme for one part. The most exact rule wins. With no rule, your default browser opens it.",
+  "settings.app.web.site": "Site",
+  "settings.app.web.add": "Choose an app…",
+  "settings.app.web.opens": "Opens in {name}.",
+  "settings.app.web.gone": "{name} is not at {app} any more. A press on an address says so and offers your default browser.",
+  "settings.app.web.remove": "Remove",
+  "settings.app.web.removeWhat": "Remove the rule for {site}",
+  "link.layout.unreadable": "A link named a saved layout that could not be read. Nothing was opened.",
+  "link.busy": "A link was not opened, because something else was open. Close it and use the link again.",
   "settings.app.login": "Start at login",
   "settings.app.login.line": "macOS opens Tervin when you log in. Off until you turn it on.",
   "settings.app.dock.stored": "Hiding is stored, and the next start tries it again.",
@@ -3873,6 +3941,11 @@ export const STRINGS = {
     "Read from your shell so an alias is expanded before its risk is classified, and you see what will actually run.",
   "settings.supervisor.hint":
     "Which process owns your panes' pseudo-terminals: a process of its own in the background, called the daemon, or this window where that could not be used. The daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
+  "settings.pauseAgents": "Pause idle agents",
+  "settings.pauseAgents.hint":
+    "For an agent in a pane that says when its turn ends, as Claude Code does. Never while it works or waits for you. It and its MCP servers then do nothing until you go there or type.",
+  "settings.pauseAgents.never": "Never",
+  "settings.pauseAgents.after": "{n} min",
   "settings.keepTerminals": "Terminals that keep running",
   "settings.label.keepTerminals": "Keep terminals running when Tervin quits",
   "settings.keepTerminals.hint":
@@ -3912,7 +3985,7 @@ export const STRINGS = {
   "settings.accessibility.hint":
     "The workspace chrome carries roles and names, and the waiting count is a live region; the terminal grid is read a different way, which is the switch below.",
   "settings.graphemes.hint":
-    "Reaches output written after it is turned on. The shell measures emoji with its own tables, so a command line holding one can sit a cell off while you edit it.",
+    "Reaches panes opened after it is changed. zsh and bash measure a joined emoji one character at a time, so with this on the cursor can sit a cell or more off while you edit a command that holds one.",
   "settings.ligatures.toggle": "Renders => and != as single glyphs, where the font provides them.",
   "settings.ligatures.hint":
     "Tervin's own monospaced text, and the terminal grid on its own switch. The grid joins a fixed list of sequences (=> != === -> and the like), so a ligature your font has for anything else is not drawn.",
@@ -4267,7 +4340,7 @@ export const STRINGS = {
     "Keystrokes typed in a member pane go to every member. A pane left out when it was switched on, or opened since, is not one, and neither is a pane in another tab unless you added it.",
   "paneHead.keyPrefix": "{chord} pending",
   "paneHead.keyPrefix.why":
-    "{chord} starts a two-chord sequence. The next chord completes it; Escape cancels. Any other key goes to the pane.",
+    "{chord} starts a sequence of keys. Escape cancels it. A key that is not part of one goes to the pane, after the keys held here.",
   "paneHead.focused": "focused",
   // A zoom is never silent (spec 051, US4): what it hides, and what of that wants you.
   "paneHead.zoomed": "Zoomed · {n} hidden",
@@ -4387,6 +4460,32 @@ export const STRINGS = {
   "typedCompletions.keysMarked": "↵ types it with no Return, esc to close",
   "typedCompletions.count": "{count} in all",
   "typedCompletions.quoting": "{count} more need quoting",
+  "describe.noPrompt":
+    "Tervin sees no prompt in the focused pane: a program may be reading there, or its shell does not say where its prompt is. Tervin does not type the line there. Copy it instead.",
+  "describe.fullScreen":
+    "A full-screen program is using the focused pane and would read the line as its own keys, so Tervin does not type it there. Copy it instead.",
+  "describe.password":
+    "The focused pane is reading input it does not echo, such as a password, so Tervin does not type there. Copy the line instead.",
+  "describe.taken":
+    "The focused pane is not at a prompt any more, so nothing was typed.",
+  "describe.copy": "Copy",
+  "describe.copied": "Copied the line.",
+  "describe.notCopied": "The line could not be copied.",
+  "aliasOffer.row": "is an alias for {expansion}",
+  "aliasOffer.sentence": "{name} is an alias for",
+  "aliasOffer.type": "Put it in the line",
+  "aliasOffer.gone": "The line or the alias is not what was shown any more, so nothing was changed.",
+  "optionHelp.name": "Options on this line",
+  "optionHelp.source": "In the words of {program} --help",
+  "optionHelp.unsaid":
+    "This pane's shell does not say its functions and aliases, so one made here under that name is not seen.",
+  "optionHelp.none": "no help found",
+  "optionHelp.noneFor": "No help found for {options}.",
+  "optionHelp.off":
+    "Tervin reads a program's own help only with the --help switch on in Settings, Shell integration.",
+  "optionHelp.notRun":
+    "No program was run: Tervin runs --help only for a name on your PATH whose options your shell does not complete.",
+  "optionHelp.rest": "What is after a quote or an operator is not read.",
   "completionMenu.filter": "Filter completions",
   "completionMenu.noMatch": "None of the {count} completions match what you typed here.",
   "completionMenu.tab": "Tab again leaves it to your shell.",
@@ -5317,6 +5416,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
   "settings.secretAddress.hint",
+  "settings.pauseAgents.hint",
   "settings.keepTerminals.hint",
   "settings.keepTerminals.next",
   "settings.keepTerminals.needsRestore",

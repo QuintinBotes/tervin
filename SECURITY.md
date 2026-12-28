@@ -209,7 +209,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/scf_runner.rs` | The same SCF server, through `scf.rs`'s one-request function, and nothing until you press Register under Board, SCF, Run. A press each: `POST /runner/registrations`; the read of one run and its board task; `POST /runner/leases` for that run, which reads both again first; `POST /runner/runs/<id>/result`; and the read of the run that Ask SCF makes. While a lease is held, and without a press: `POST /runner/runs/<id>/renew` at a third of its life and `/events` as the leased Task's agent works, until the lease ends. Leasing runs your repository's own `git fetch --all` where the commit SCF names is not here. | Registering: the name "Tervin". Leasing: the runner's id and the run's. Events: the tool's name (one with anything but letters, digits and `_-.:` goes as "other") and kind, whether it failed and how long it took, each permission decision and who made it, commits and uncommitted files as counts, and tokens and cost as numbers (`an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wrote`). The result: the commits since SCF's, as a git bundle of that one branch, with their messages and authors, and the summary, model, tool names and isolation, all on the sheet first, each commit with its own change (`a_commit_that_takes_back_another_is_shown_and_a_merge_is_not_sent`, `only_the_work_that_was_shown_is_sent_and_only_once`). No prompt, message, command, output or uncommitted file. Registering, leasing and reading a run use the variable's token; renewing, events and the result use the lease's own, which SCF gives, is held in memory while the lease is, and is in no variable, child process, database, Ledger row, log or IPC answer (`the_lease_token_is_in_no_store_ledger_prompt_environment_or_answer`). |
 | `tervin-app/src/secret_address.rs` | The one site you named for a secret in Settings, Agents, over HTTPS on port 443, when an agent you started by hand asks its local address for something. `GET` and `HEAD` only. No redirect is followed, no proxy is used and nothing is sent twice. It is also a listening port, on `127.0.0.1` only, while such a Thread runs. See [A secret an agent can use and not see](#a-secret-an-agent-can-use-and-not-see) | The secret, in `Authorization`, and what the agent chose: the path, the query, and `Accept`, `Accept-Language`, `If-None-Match`, `If-Modified-Since` and `User-Agent` where it sent them. No other header and no body |
 | `tervin-app/src/confine.rs` | Nowhere off this machine. The check that an extension's program can be confined binds a free port on `127.0.0.1` and has a confined decoy try to connect to it, which must be refused. The port is closed when the check ends, and a check that has answered is not run again until Tervin is next opened. | Nothing. The listener never accepts, reads or writes. |
-| `tervin-app/src/extension_git.rs` | The public `https` address you typed under Settings, Extensions, on port 443, when you press Install from a Git address and, for one you installed from an address, when you press Check for an update on its row; a catalogue's address, when you press to read it, first or again; and the address an entry of a catalogue names, when you press Install on it. At no other time: installing what was read does not connect, and nothing looks for a newer commit or a newer list by itself. Your own `git` connects. Tervin looks the name up once and refuses it if any answer is this machine's or a private network's, by the rule the browser preview has, and holds `git` to the answers that passed. No redirect is followed, no proxy is used, and no submodule is fetched. For an address of the form `https://github.com/<owner>/<name>` a press that reads an extension then sends one `GET https://api.github.com/repos/<owner>/<name>`, for the number GitHub gives the repository: no proxy, no redirect, no retry, 10 seconds at most (`only_an_owner_and_a_name_at_github_are_asked_about`). See [Extensions](#extensions-which-a-person-installs-from-a-folder-or-a-git-address). | The path in the address, the branch, tag or commit, and Git's own headers, which name its version. No sign-in, cookie or token, and nothing of a project. To GitHub's API: the owner and the name out of that address, `Accept: */*` and `User-Agent: repository-check`, and of the answer only the number is kept (`a_changed_number_is_another_publisher_and_a_missing_one_is_not_known`). Your resolver hears each site's name. |
+| `tervin-app/src/extension_git.rs` | The public `https` address you typed under Settings, Extensions, on port 443, when you press Install from a Git address and, for one you installed from an address, when you press Check for an update on its row; a catalogue's address, when you press to read it, first or again; and the address an entry of a catalogue names, when you press Install on it. In a terminal, `tervin extension catalogue <folder>` does the last for each new entry in the folder you name. At no other time: installing what was read does not connect, and nothing looks for a newer commit or a newer list by itself. Your own `git` connects. Tervin looks the name up once and refuses it if any answer is this machine's or a private network's, by the rule the browser preview has, and holds `git` to the answers that passed. No redirect is followed, no proxy is used, and no submodule is fetched. For an address of the form `https://github.com/<owner>/<name>` a press that reads an extension then sends one `GET https://api.github.com/repos/<owner>/<name>`, for the number GitHub gives the repository: no proxy, no redirect, no retry, 10 seconds at most (`only_an_owner_and_a_name_at_github_are_asked_about`). See [Extensions](#extensions-which-a-person-installs-from-a-folder-or-a-git-address). | The path in the address, the branch, tag or commit, and Git's own headers, which name its version. No sign-in, cookie or token, and nothing of a project. To GitHub's API: the owner and the name out of that address, `Accept: */*` and `User-Agent: repository-check`, and of the answer only the number is kept; `tervin extension catalogue` also writes the number of the account into the list (`a_changed_number_is_another_publisher_and_a_missing_one_is_not_known`). Your resolver hears each site's name. |
 | `tervin-app/src/preview_guard.rs` | For a local preview, this machine only: the address you opened it on, and any you named with `--also`. For an internet window you opened from the palette, the public sites that page loads, over TLS only, each name looked up by your Mac's own resolver for each connection. It is the proxy that page is given, and it refuses every other address. | What the page sends to the dev server or the sites, with what you type there. Your resolver hears each site's name. Nothing of Tervin's. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board, or a routine you turned on does, and once for all the lanes when you launch an arena. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. `fetch_from_host` reaches the host behind one alias from your ssh config, as `ssh://<alias><worktree>`, when you press Fetch branch on a Task that ran there (spec 045), with `StrictHostKeyChecking=yes`, a 10 s connect limit and `--no-recurse-submodules`, so it reaches no submodule's remote. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
@@ -400,6 +400,12 @@ typed is sent. A process is signalled only where the lock and the socket name th
 (`a_supervisor_is_not_signalled_by_a_number_left_in_the_lock_file`). A daemon nothing has attached to for seven days exits
 and writes down what it ended; an idle one, no client and no live pane, exits after five minutes.
 
+**Pausing an idle agent stops and continues processes, and only a pane's own.** It is off by default. The pane's own process
+and the job in front of its terminal get `SIGSTOP`, and `SIGCONT` later; each is matched by its id and its start time first, and nothing else is signalled
+(`docs/ARCHITECTURE.md`). A program in the pane can say it is an idle agent when it is not; it is then paused itself, no more. While an
+agent is paused a `/bin/sh` waits for Tervin to go, and holds two process ids and nothing else. After a crash it sends `SIGCONT` by
+those ids alone and cannot check the start times.
+
 **A pane says its session is live only where a supervisor handed that pane back.** Restoring a workspace is not
 evidence that anything is running. The restore line is decided per pane on that pane's own
 evidence, so a mixed restore is never one claim about all of them, and a lost supervisor raises
@@ -569,12 +575,17 @@ divider and asserts where it lands, which passes locally and fails on the runner
 **`tervin://` links, which navigate and cannot run.** A built Tervin claims the `tervin` url
 scheme, so macOS hands it any link on that scheme with nothing behind it but a click on text that
 need not say where it goes. The rule is one sentence: **a link may say what to look at, and may
-not say what to do.** Two verbs exist, `project` and `thread`, both naming something already on
-the machine, and there is no verb that runs a command, opens a pane, writes to a pty, starts an
+not say what to do.** Five verbs exist, `project`, `thread`, `tab`, `layout` and `settings`, each naming
+something already on the machine, and there is no verb that runs a command, writes to a pty, starts an
 agent, answers a permission or changes a setting, absent from the type rather than refused by a
-check. Four bounds beyond that allowlist: a query string or fragment is refused *even on the two
+check. `tab` opens a plain login shell in a folder, never your default profile's program, and types nothing
+in it. `layout` names one layout you saved, never a file, and always shows its folders, programs and
+commands first; it opens on your press, and its commands are run only if it is a template that asks something, as for one
+you open yourself. `settings` shows a page, which reads what opening Settings always reads (#1003). None of these, nor a
+Thread, opens while a sheet or a dialog is open.
+Four bounds beyond that allowlist: a query string or fragment is refused *even on the
 accepted verbs*, since a parameter is the shape a link takes when it wants to carry an
-instruction; a project path is percent-decoded, refused for a `..` or a control character,
+instruction; the path of a project or a tab is percent-decoded, refused for a `..` or a control character,
 resolved through its symlinks and measured against the open project and your home directory, the
 same two roots `open_path` uses but with the opposite answer, because that command can ask you and
 here there is nobody to ask; a `thread` id must name a Thread the workspace already holds; and a
@@ -817,6 +828,13 @@ not what the line held. A key pressed between the answer and the command, millis
 mode that takes every key, such as a search; then the command is left as text in that search, and does not run. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
 gets the keys below.
 
+**A third key in zsh, `ESC[7375~`, puts an alias's text in the place of its name** (#1008), when you press the offer. The widget
+reads your shell's own alias, changes the line and never accepts it
+(`the_expand_key_replaces_the_word_keeps_the_rest_and_runs_nothing`). For the offer the hook writes your aliases, names and values, and the
+names of your functions into the pane's output as a signed mark when they change, as it does each command line. So a key in an alias passes through the
+pane's stream, unseen. A binding of yours on that key, in any keymap, is kept and turns the offer off; one that something makes
+after the prompt was drawn is not seen, and would get the key (the two older keys have the same limit). Tervin keeps the list in memory only, and covers a secret where it draws one with that setting on.
+
 **In zsh and bash the command is not typed either, so what runs is the decided line or nothing** (#942). A second key of Tervin's
 own (`ESC[7374~` in zsh; `^X^]` in bash) reads the command from the terminal itself, checks its length, puts it on the empty line and
 has the shell accept it. No key binding of yours reads it, Return is not used, and history expansion is off for that one line. The
@@ -1045,7 +1063,7 @@ question before it says that tmux ends it. Nothing else in Tervin ends a tmux pa
 connection leave the session as it is (`a_pane_let_go_without_an_act_runs_on_and_is_not_drawn_again`). A Task's
 run and a shell kept on a host are not ended by closing their tab either. A tmux set
 to `destroy-unattached` ends a session itself when its last client goes, Tervin's among them. The window names one of
-eight acts on a pane and window that connection already holds, and an id that is not `@` or `%` and digits is
+eleven acts on a pane and window that connection already holds, and an id that is not `@` or `%` and digits is
 not read from a listing, so no text from the window or a host is read by tmux as a command.
 
 **A shell kept on a host is drawn the same way, and is less yours than the pane looks** (spec 057). The
@@ -1337,6 +1355,15 @@ changes nothing: the list read before stays, and its row says when and why the r
 the same as one with no news: the row says when the list was read and its number. Tervin cannot know whose key a
 fingerprint is. Whoever has the key can list and revoke anything, and there is no way to say that a key was stolen but to remove the
 catalogue. Removing one also forgets its number, so an older list can be added after it.
+
+**Running a catalogue** (#961). `catalogue/` is the repository a maintainer starts from, with its rules and its check.
+`tervin extension catalogue` compares the entries there with the list that was signed, fetches each new one as an install does,
+starts nothing, and refuses to write over a list signed with another key. It never reads a private key: `ssh-keygen` signs, typed by the
+maintainer. The check on GitHub runs with no secret and is not what protects the list, because a pull request can change it;
+the same command on the maintainer's Mac, before signing, is. An id belongs to its first repository also after a removal, and a new
+version waits seven days, both by records inside the signed list. The seven days are counted from when the command wrote the list:
+it cannot know when that was signed or published. A signature made with a stolen key passes all of this.
+
 **An update** (#958) is a sheet the person takes or leaves, and nothing asks for one but the press of
 Check for an update, which reads the same address or folder again, once. The copy that is installed is
 not touched until the person takes it, and a program of it keeps running. The sheet says first what the
@@ -1500,10 +1527,10 @@ observed.
 program running as you, or a dotfiles repository you clone and link, can write it. So it reaches the
 store only through two lists in `crates/tervin-app/src/settings_file.rs`: the appearance record's
 fields, keybinding overrides, the disclosure level, where the quick terminal opens, and from the notices only how long a command runs
-before it is worth one, the sounds and the Dock bounce. Nothing that
+before it is worth one, which kinds make a sound, that sound by name with its volume, and the Dock bounce. Nothing that
 loosens a guard is on them: the rules and their switches, Touch ID, the Bridge, consent to a project,
 what may leave the machine, agents' permissions, the clipboard grants and whether a program may ask
-to write the clipboard, the paste history, whether pane output is saved to disk, quiet hours, and the switches
+to write the clipboard, the paste history, whether pane output is saved to disk, quiet hours, a muted project, and the switches
 that turn a notice on or off, among them the banner for an agent's waiting request. A font family that could close the
 stylesheet the DOM renderer writes it into is refused. Naming one of those, or anything else, is refused by name and line, and then nothing in the
 file is applied (`a_consent_or_grant_key_in_the_file_is_ignored_and_said_to_be`). A keybinding from
@@ -1547,6 +1574,15 @@ script or another wrapper of your own is trusted: what it does with the file's n
 `settings.toml` can choose a known editor and can neither name your own command nor choose it. A file
 outside the project and your home folder asks first, as it does for the default application.
 
+### The app a web address opens in
+
+A rule names an application you picked in the open dialog (#1003), and the address comes from anybody.
+`crates/tervin-app/src/web_links.rs` takes `http` and `https` only, matches the host its parser read, so
+`https://github.com@evil.example/` is not github.com, and hands that same parsed text to `/usr/bin/open` as one
+argument, never through a shell. `settings.toml` cannot hold a rule, because a program can write that file. What
+the app does with the address is the app's. The host opens the dialog, so the web view cannot name an app. If it is gone, a macOS alert says so and opens your default browser only
+if you say yes.
+
 ### The Ghostty config, which can name any file
 
 Tervin reads Ghostty's own config (#968) and never writes it. A dotfiles repository can write it too,
@@ -1556,9 +1592,12 @@ reads regular files only, 256 KB each, 32 of them and 2,000 settings in all, the
 line's name only when Ghostty documents that option, and a value only for the few options Tervin uses.
 Every other line is a line number
 (`nothing_of_a_file_that_is_not_a_config_reaches_the_window`). A key binding can move a built-in action
-to another chord and never one you set yourself. It cannot type text, send an escape sequence or run
-a command, and what it would have typed stays in the host. It cannot take the key that refuses an
-agent's request.
+to another chord and never one you set yourself, or run several such actions. It cannot type text, send an escape
+sequence or run a command, also not as one part of several, and what it would have typed stays in the host. It cannot
+take the key that refuses an agent's request. The config can switch on copying what you select, and pasting
+with a right-click, which asks as any paste does. It cannot change what a program may do with the clipboard, the question
+before a paste, or who has the mouse
+(`nothing_in_a_config_changes_what_a_program_may_do_with_the_clipboard_or_the_mouse`).
 
 ### Triggers, which act with nobody at the keyboard
 

@@ -212,16 +212,21 @@ pub const AGENT_FLAG: &str = "--agent";
 /// A category the rules' `categories` are matched against.
 pub const CATEGORY_FLAG: &str = "--category";
 
-/// The word that makes, checks and packs an extension's folder; `extension_cli.rs` dispatches
+/// The word that makes, checks and packs an extension's folder, and checks a catalogue's; `extension_cli.rs` dispatches
 /// on it (spec 058).
 pub const WORD_EXTENSION: &str = "extension";
 pub const VERB_EXTENSION_NEW: &str = "new";
 pub const VERB_EXTENSION_CHECK: &str = "check";
 pub const VERB_EXTENSION_PACK: &str = "pack";
+pub const VERB_EXTENSION_CATALOGUE: &str = "catalogue";
 /// The id `extension new` writes into the manifest.
 pub const ID_FLAG: &str = "--id";
 /// `extension new` with a program in it rather than data.
 pub const PROGRAM_FLAG: &str = "--program";
+/// `extension catalogue`: write the next list, over one signed with this key.
+pub const WRITE_FLAG: &str = "--write";
+/// `extension catalogue --write`: an id whose new version does not wait seven days.
+pub const AT_ONCE_FLAG: &str = "--at-once";
 
 pub const WORD_MAN: &str = "man";
 /// The word that prints or installs Tervin's terminfo entry, answered by [`run_subcommand`].
@@ -1135,8 +1140,8 @@ const FOLDER: &[OperandSpec] = &[OperandSpec {
 /// `tervin extension`, whose dispatch lives in `extension_cli.rs` (spec 058).
 pub static EXTENSION: WordSpec = WordSpec {
     word: WORD_EXTENSION,
-    sentence: "write an extension: make its folder, check it as Tervin would, pack it; nothing \
-               in the folder is run",
+    sentence: "write an extension: make its folder, check it as Tervin would, pack it, or check a \
+               catalogue of them; nothing in the folder is run",
     verbs: &[
         VerbSpec {
             verb: VERB_EXTENSION_NEW,
@@ -1177,6 +1182,30 @@ pub static EXTENSION: WordSpec = WordSpec {
             sentence: "check it, then write its files as one tar archive in this directory, the \
                        same bytes for the same files, and print the SHA-256 of the archive; \
                        Tervin does not install from an archive yet",
+        },
+        VerbSpec {
+            verb: VERB_EXTENSION_CATALOGUE,
+            flags: &[
+                FlagSpec {
+                    flag: WRITE_FLAG,
+                    value: "<fingerprint>",
+                    required: false,
+                    sentence: "also write the next index.json, to be signed with ssh-keygen; \
+                               refused unless the one there is signed with this key",
+                    grammar: "SHA256: and 43 characters, as ssh-keygen -l prints it",
+                },
+                FlagSpec {
+                    flag: AT_ONCE_FLAG,
+                    value: "<id>",
+                    required: false,
+                    sentence: "with --write, list the new version of this extension without the \
+                               wait of seven days; may be given more than once",
+                    grammar: "",
+                },
+            ],
+            operands: FOLDER,
+            sentence: "check the entries of a catalogue in the folder against its signed list, \
+                       fetching the files of each that is new from the address it names",
         },
     ],
 };

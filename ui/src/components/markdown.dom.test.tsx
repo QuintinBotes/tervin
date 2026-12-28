@@ -22,7 +22,7 @@ import { join } from "node:path";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { FileExplorer } from "./FileExplorer";
-import { MarkdownView, resolveAgainst } from "./MarkdownView";
+import { followTarget, MarkdownView, resolveAgainst } from "./MarkdownView";
 import { editorMounted, editorText, typeInEditor } from "./editor.testing";
 
 /**
@@ -272,6 +272,14 @@ describe("following a link", () => {
     fireEvent.click(links.find((el) => el.textContent === "project page")!);
 
     await waitFor(() => expect(openUrl).toHaveBeenCalledWith("https://tervin.dev/"));
+
+    // With a rule for the site, the app it names has it and the browser does not (#1003).
+    openUrl.mockClear();
+    const byRule = vi.spyOn(api, "webLinkOpen").mockResolvedValue(true);
+    await followTarget({ kind: "external", url: "https://tervin.dev/" }, "/a.md", { notice: vi.fn(), open: vi.fn(), scrollTo: vi.fn() });
+    expect(byRule).toHaveBeenCalledExactlyOnceWith("https://tervin.dev/");
+    expect(openUrl).not.toHaveBeenCalled();
+    byRule.mockRestore();
     expect(useWorkspace.getState().markdownFile).toBe("/repo/docs/index.md");
   });
 

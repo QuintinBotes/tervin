@@ -1315,6 +1315,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One chip and its profile menu. With no profile it says so on the chip, which is a label and not a list.",
   },
+  "surfaces/terminal/MutedMark.tsx": { sites: false, because: "One word on a tab, absent where nothing is muted." },
   "surfaces/terminal/Readouts.tsx": {
     sites: false, because: "A line of readouts and three controls, each absent when it has nothing to report.",
   },
@@ -1432,7 +1433,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/app.tsx": {
     sites: false,
-    because: "Three settings. The editors not found are named in a note, and one that could not be looked for in another.",
+    because: "Four settings. The editors not found are named in a note, one that could not be looked for in another, and with no rule for web addresses the row says where they open.",
   },
   "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
   "surfaces/settings/integrations.tsx": {
@@ -1443,6 +1444,16 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/newtabs.tsx": { sites: false, because: "Four selects whose fixed choices are always there; saved layouts only add to one." },
   "surfaces/settings/notices.tsx": { sites: false, because: "A fixed set of switches, a length and two times." },
+  "surfaces/settings/noticesound.tsx": {
+    sites: false,
+    because: "One choice, a file button and a volume. The choice always holds macOS's default.",
+  },
+  "surfaces/settings/pastnotices.tsx": {
+    sites: false,
+    because:
+      "Two short lists (#1011), each one plain line when it is empty: no notice has been given, which " +
+      "has no route because a notice follows an event, and no project is muted, with Mute under it.",
+  },
   "surfaces/settings/notifications.tsx": {
     sites: false,
     because:
@@ -1600,6 +1611,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/terminal/ThreadsColumn.tsx": { sites: true },
   "components/KeyReference.tsx": { sites: true },
   "components/Welcome.tsx": { sites: false, because: "One page of fixed text; it lists nothing." },
+  "components/LineHelp.tsx": {
+    sites: false,
+    because: "Two strips of the completion menu. With no alias or no option on the line they draw nothing, and an option with no help says so in its own row.",
+  },
   "components/Mark.tsx": { sites: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { sites: true },
   "components/Notebook.tsx": { sites: true },

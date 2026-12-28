@@ -102,6 +102,11 @@ describe("the strip hidden", () => {
 
     const rows = within(openMenu()).getAllByTestId("hidden-tab");
     expect(rows.map((row) => row.textContent)).toEqual(["api", "webwaiting on you", "logsa pane has exited"]);
+    // A mute is said on the strip's tab, so it is said here too (#1011).
+    act(() =>
+      useWorkspace.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.title === "web" ? { ...tab, muted: true } : tab)) })),
+    );
+    expect(rows[1]!.querySelector("[data-tab-muted]")?.textContent).toBe("muted");
     act(() => fireEvent.click(rows[2]!));
     expect(store().tabs.find((tab) => tab.id === store().activeTabId)!.title).toBe("logs");
   });

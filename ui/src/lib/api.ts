@@ -1612,6 +1612,8 @@ export interface SpawnRequest {
   thread_id?: string | null;
   /** The place `tervin ctl split-pane` holds for this pane; see {@link CtlWindowAct.split}. */
   split_token?: string | null;
+  /** Measure emoji and joined characters by grapheme cluster; see `lib/graphemes`. */
+  graphemes?: boolean;
 }
 
 export interface SpawnResponse {
@@ -1713,10 +1715,77 @@ export interface PanePlace {
   tab: number;
   pane: number;
   sshProfile?: string;
+  /** The person muted this pane's tab (#1011). */
+  muted?: boolean;
 }
 
 /** Every pane's place, replacing what the host last had. */
 export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
+
+/** One notice given since Tervin opened, in its own words. Mirrors `past_notices::Past`. */
+export interface PastNotice {
+  id: number;
+  kind: "approval" | "password" | "threadEnd" | "longCommand" | "program";
+  title: string;
+  body: string;
+  at: string;
+  /** Its tab or project was muted, so macOS was given nothing. */
+  muted: boolean;
+}
+
+/** Newest first. In the host's memory only, so it is empty at each launch. */
+export const noticesPast = () => invoke<PastNotice[]>("notices_past");
+
+/** Go to what a past notice was about. The host has moved to a pane; a Thread is this window's to open. */
+export const noticeOpen = (id: number) =>
+  invoke<{ to: "pane" | "gone" | "nowhere" } | { to: "thread"; id: string }>("notice_open", { id });
+
+/** The projects whose notices macOS is not given. Kept on this Mac, never in the project. */
+export interface NoticeMutes {
+  open: string;
+  openMuted: boolean;
+  muted: string[];
+}
+
+export const noticeMutes = () => invoke<NoticeMutes>("notice_mutes");
+/** Mutes the open project. Refused where `project`, the one that was drawn, is not the open one any more. */
+export const noticeProjectMute = (project: string) => invoke<NoticeMutes>("notice_project_mute", { project });
+export const noticeProjectUnmute = (project: string) =>
+  invoke<NoticeMutes>("notice_project_unmute", { project });
+/** The host's ids of the panes that are in a muted project. */
+export const noticeMutedPanes = () => invoke<string[]>("notice_muted_panes");
+export const NOTICE_MUTES_EVENT = "notice://mutes";
+export const NOTICE_LISTED_EVENT = "notice://listed";
+
+/** The sound a notice makes. Mirrors `notice_sound::SoundRow`. */
+export interface NoticeSound {
+  /** `default` is macOS's own notification sound, `own` the copy of the person's file. */
+  name: string;
+  /** 10 to 100. Not used for `default`, whose volume Tervin cannot set. */
+  volume: number;
+  system: string[];
+  own: boolean;
+  /** Why the chosen one cannot be played, and what is heard in its place. */
+  problem: string | null;
+}
+
+export const noticeSound = () => invoke<NoticeSound>("notice_sound");
+/** Changes only what is named. */
+export const noticeSoundSave = (change: { name?: string; volume?: number }) =>
+  invoke<NoticeSound>("notice_sound_save", change);
+/** The host opens the dialog and copies the file; no path crosses. */
+export const noticeSoundChoose = () => invoke<NoticeSound>("notice_sound_choose");
+export const noticeSoundPlay = () => invoke<void>("notice_sound_play");
+export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";
+
+/** The backend id of the pane this window's keyboard is in, or null for none (#1006). */
+export const paneLookedAt = (paneId: string | null) => invoke<void>("pane_looked_at", { paneId });
+
+/** `pane://agent-paused`: Tervin paused the idle agent in a pane, or let it go on. */
+export interface PaneAgentPausedEvent {
+  paneId: string;
+  paused: boolean;
+}
 
 /**
  * Where a reattached pane's replay stopped and its live stream started.
@@ -2151,7 +2220,7 @@ export interface NotificationPrefs {
   program: boolean;
   /** A command asking for a password in a pane you are away from. */
   password: boolean;
-  /** Which kinds make macOS's own notification sound. All off until switched on. */
+  /** Which kinds make a sound. All off until switched on. */
   sounds: Record<"approval" | "password" | "threadEnd" | "longCommand" | "program", boolean>;
   /** The Dock icon bounces once with a notice. */
   dockBounce: boolean;
@@ -5121,6 +5190,8 @@ export interface ShellCompletions {
    * program's account of itself as something the user's completion system knew.
    */
   help_program: string | null;
+  /** The options on the line, each with its line of that program's help, or null for none (#1008). */
+  options: { option: string; help: string | null }[];
 }
 
 /**
@@ -5760,9 +5831,16 @@ export const followProjectRoot = (cwd: string) =>
  */
 export type LinkOpened =
   | { kind: "project"; path: string }
-  | { kind: "thread"; threadId: string };
+  | { kind: "thread"; threadId: string }
+  | { kind: "tab"; path: string }
+  | { kind: "layout"; layoutId: string }
+  | { kind: "settings"; page: string };
 
 export const LINK_OPENED_EVENT = "link://opened";
+
+/** Every link but a project's is held in the host until this window asks for it (#1003). */
+export const LINK_WAITING_EVENT = "link://waiting";
+export const linkNext = () => invoke<LinkOpened | null>("link_next");
 
 // --------------------------------------------------- the project's .tervin/
 
@@ -6719,6 +6797,24 @@ export const editorChoose = (choice: string, command: string | null) =>
 export const openInEditor = (path: string, line: number | null, column: number | null, confirmed = false) =>
   invoke<OpenOutcome>("open_in_editor", { path, line, column, confirmed });
 
+/** One rule for web addresses: `site` opens in the application at `app`, if it is still `found`. */
+export interface WebLinkRule {
+  site: string;
+  name: string;
+  app: string;
+  found: boolean;
+}
+
+export const webLinkRules = () => invoke<WebLinkRule[]>("web_link_rules");
+/** The host asks for the application and stores it. Null: the person chose none. */
+export const webLinkRuleChoose = (site: string) => invoke<WebLinkRule[] | null>("web_link_rule_choose", { site });
+export const webLinkRuleRemove = (site: string) => invoke<WebLinkRule[]>("web_link_rule_remove", { site });
+/**
+ * Open an address by its rule. False is the default browser's. The host says itself what went wrong,
+ * so nothing but a page with no host behind it is caught here.
+ */
+export const webLinkOpen = (url: string) => invoke<boolean>("web_link_open", { url }).catch(() => false);
+
 /** macOS's answer about starting Tervin at login, changed first when `on` is given. */
 export interface LoginItem {
   on: boolean;
@@ -6974,6 +7070,10 @@ export interface TmuxCcWindow {
   active: boolean;
   /** How its panes stand, where the tab is kept in step with tmux (#967). */
   layout?: TmuxCcNode;
+  /** The size in cells tmux keeps the window at where that is not this window's to choose (#1005). */
+  held?: [cols: number, rows: number];
+  /** Another client shows it too, and tmux keeps it no larger than it is drawn here. */
+  shared?: boolean;
   /** The pane that fills the window, where tmux has it so. */
   zoomed?: string;
 }
@@ -7053,9 +7153,10 @@ export const tmuxCcAttach = (
 
 /** What a tab drawn from tmux can ask of it. The two that end something say so in their name. */
 export type TmuxCcAct =
-  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" }
-  | { do: "killWindow"; window: string }
-  | { do: "swap"; withPane: string };
+  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" | "breakPane" }
+  | { do: "killWindow"; window: string; panes: string[] }
+  | { do: "swap" | "movePane"; withPane: string }
+  | { do: "moveWindow"; window: string; beside: string; after: boolean };
 
 /** Run what was pressed in a tmux tab in tmux. Answers tmux's name for a pane it made. */
 export const tmuxCcRun = (paneId: string, act: TmuxCcAct) =>

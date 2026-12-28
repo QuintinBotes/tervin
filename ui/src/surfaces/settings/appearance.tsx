@@ -397,6 +397,7 @@ export function AppearanceSection() {
           aria-label={t("settings.field.dimInactivePanes")}
           onChange={(e) => s.setAppearance({ inactivePaneDim: Number(e.target.value) })}
         />
+        <FromGhostty field="inactivePaneDim" />
       </Group>
 
       {/* The other two thirds of 05.4, refused where the slider would be.
@@ -449,6 +450,7 @@ export function AppearanceSection() {
           onChange={(copyOnSelect) => s.setAppearance({ copyOnSelect })}
           label={t("settings.label.copyOnSelect")}
         />
+        <FromGhostty field="copyOnSelect" />
         <TerminalMouse />
         <SwitchRow
           on={a.scrollOnInput}
@@ -516,8 +518,8 @@ export function AppearanceSection() {
         <SwitchRow
           on={a.graphemes}
           onChange={(graphemes) => s.setAppearance({ graphemes })}
-          label={a.graphemes ? "Measured by grapheme cluster" : "Unicode 11 widths"}
-          hint="Draws a flag, a skin tone or a ZWJ family as one two-cell character. Experimental in xterm.js."
+          label={a.graphemes ? "Measured by grapheme cluster" : "Measured one character at a time"}
+          hint="Draws a flag, a skin tone or a ZWJ family as one two-cell character."
           testId="graphemes"
         />
       </Group>

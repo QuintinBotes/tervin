@@ -168,6 +168,7 @@ pub fn closed(app: &AppHandle, label: &str) {
     state.closed_windows.lock().insert(label.to_string());
     state.window_openings.lock().remove(label);
     crate::command_file::window_closed(app, label);
+    crate::opened_links::window_closed(app, label);
     let label = label.to_string();
     // Off the main thread: a daemon-held pane's close is a round trip to the daemon.
     tauri::async_runtime::spawn_blocking(move || {
@@ -197,6 +198,7 @@ pub fn waits_for_a_move(window: &tauri::Window) -> bool {
 
 fn forget_window(state: &crate::state::AppState, label: &str) {
     state.pane_places.lock().remove(label);
+    state.agent_pause.looked_at(label, None);
     state.retained_scrollback.lock().remove(label);
     // Held across the read and the delete below, so no save of this window lands between.
     let _closed = state.closed_windows.lock();

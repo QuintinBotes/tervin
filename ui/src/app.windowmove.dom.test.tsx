@@ -129,6 +129,7 @@ describe("moving a running tab to another window", () => {
     act(() => {
       store().renameTab(tab, "deploy");
       store().setTabsPinned([tab], true);
+      store().setTabsMuted([tab], true);
     });
     await feed("backend_2", "SAID-BEFORE");
     await act(() => sendToWindow([{ tabId: tab }], "main-2"));
@@ -145,7 +146,7 @@ describe("moving a running tab to another window", () => {
     // No shell of its own, and no session of its own: only what it was opened for.
     expect(api.ptySpawn).not.toHaveBeenCalled();
     expect(store().tabs).toHaveLength(1);
-    expect(store().tabs[0]).toMatchObject({ title: "deploy", pinned: true });
+    expect(store().tabs[0]).toMatchObject({ title: "deploy", pinned: true, muted: true });
     expect(store().activeTabId).toBe(store().tabs[0]!.id);
     expect(serialisePane("ui-second")).toContain("SAID-BEFORE");
 

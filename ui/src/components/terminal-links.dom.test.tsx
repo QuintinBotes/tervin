@@ -168,3 +168,24 @@ describe("an address on another machine (spec 057)", () => {
     vi.doUnmock("@tauri-apps/plugin-opener");
   });
 });
+
+describe("an address with a rule of its own (#1003)", () => {
+  it("is_opened_once_by_the_rule_and_by_the_default_browser_only_without_one", async () => {
+    const opener = vi.fn();
+    vi.doMock("@tauri-apps/plugin-opener", () => ({ openUrl: opener }));
+    const byRule = vi.spyOn(api, "webLinkOpen").mockResolvedValue(true);
+    const web = (over: object) => ({ ...widgetLink(), ...over });
+    await activateLink(web({ kind: "url", text: "https://github.com/acme" }), PANE);
+    await activateLink(web({ kind: "port", port: 5173 }), PANE);
+    expect(byRule.mock.calls).toEqual([["https://github.com/acme"], ["http://localhost:5173"]]);
+    expect(opener).not.toHaveBeenCalled();
+    byRule.mockResolvedValue(false);
+    await activateLink(web({ kind: "url", text: "https://example.com/" }), PANE);
+    expect(opener).toHaveBeenCalledExactlyOnceWith("https://example.com/");
+    // An address of a person is no web address, and no rule is asked about it.
+    byRule.mockClear();
+    await activateLink(web({ kind: "email", text: "a@example.com" }), PANE);
+    expect(byRule).not.toHaveBeenCalled();
+    vi.doUnmock("@tauri-apps/plugin-opener");
+  });
+});

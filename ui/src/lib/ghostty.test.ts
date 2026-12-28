@@ -60,6 +60,14 @@ describe("the values of a Ghostty config", () => {
       "scrollback-limit-lines = 50_000",
       "minimum-contrast = 1.1",
       "focus-follows-mouse = true",
+      "window-padding-x = 8",
+      "window-padding-y = 0",
+      "font-style = Extra Light",
+      "font-variation-bold = wght=650",
+      "copy-on-select = clipboard",
+      "right-click-action = context-menu",
+      "macos-option-as-alt = left",
+      "unfocused-split-opacity = 0.7",
     ]);
     expect(values).toEqual({
       fontFamily: `"Fira Code", "Symbols", ${DEFAULT_APPEARANCE.fontFamily}`,
@@ -69,8 +77,62 @@ describe("the values of a Ghostty config", () => {
       scrollback: 50_000,
       minimumContrast: 1.1,
       focusFollowsMouse: true,
+      terminalPaddingX: 8,
+      terminalPaddingY: 0,
+      fontWeight: 200,
+      fontWeightBold: 650,
+      copyOnSelect: true,
+      pasteOnClick: "off",
+      optionAsMeta: "left",
+      inactivePaneDim: 0.3,
     });
     expect(unused).toEqual([]);
+  });
+
+  it("a_choice_ghostty_has_and_tervin_does_not_is_said_and_is_not_the_nearest_one_in_silence", () => {
+    const one = (line: string) => {
+      const r = read([line]);
+      const field = Object.keys(r.sources)[0] as keyof typeof r.values | undefined;
+      return field ? [r.values[field], r.sources[field]![0]!.why] : r.unused[0]!.why;
+    };
+    // Ghostty's own second clipboard on macOS: the system's is left alone there, so here too.
+    for (const value of ["true", "primary"]) {
+      expect(one(`copy-on-select = ${value}`)).toEqual([false, expect.stringContaining("nothing is copied")]);
+    }
+    expect(one("copy-on-select = both")).toEqual([true, expect.stringContaining("no second one")]);
+    expect(one("right-click-action = paste")).toEqual(["right", expect.stringContaining("asks first")]);
+    expect(one("right-click-action = copy-or-paste")).toContain("opens the pane's menu");
+    expect(one("unfocused-split-opacity = 0.15")).toEqual([0.5, expect.stringContaining("the most")]);
+    expect(one("unfocused-split-opacity = 1")).toEqual([0, ""]);
+    expect(one("font-variation = slnt=-10")).toContain("no other");
+    expect(read(["font-family = A", "font-style = constructor", "cursor-style-blink = toString"]).values).toEqual({
+      fontFamily: expect.any(String),
+    });
+    // A valid value Tervin cannot do still ends the line before it.
+    const r = read(["right-click-action = paste", "right-click-action = ignore"]);
+    expect(r.values).toEqual({});
+    expect(Object.keys(reasons(r))).toEqual(["1", "2"]);
+  });
+
+  it("a_weight_by_axis_wins_over_one_by_name_which_needs_a_font", () => {
+    const both = read(["font-family = Inter", "font-variation = wght=350", "font-style = Bold"]);
+    expect(both.values.fontWeight).toBe(350);
+    expect(reasons(both)[3]).toContain("font-variation");
+    const none = read(["font-style = Bold"]);
+    expect(none.values).toEqual({});
+    expect(reasons(none)[1]).toContain("font-family");
+  });
+
+  it("nothing_in_a_config_changes_what_a_program_may_do_with_the_clipboard_or_the_mouse", () => {
+    const r = read([
+      "clipboard-write = allow",
+      "clipboard-read = allow",
+      "clipboard-paste-protection = false",
+      "clipboard-paste-bracketed-safe = true",
+      "mouse-reporting = false",
+    ]);
+    expect(r.values).toEqual({});
+    expect(Object.values(reasons(r)).filter((why) => !why.includes("no setting"))).toHaveLength(5);
   });
 
   it("the_last_line_stands_and_an_empty_value_clears_and_both_are_said", () => {
@@ -97,19 +159,30 @@ describe("the values of a Ghostty config", () => {
     expect(r.sources.scrollback![0]!.why).toContain("100");
   });
 
+  it("a_padding_of_two_numbers_gives_the_first_to_both_sides_and_says_so", () => {
+    const r = read(["window-padding-x = 6, 12", "window-padding-y = 90,4"]);
+    expect(r.values).toEqual({ terminalPaddingX: 6, terminalPaddingY: 40 });
+    expect(r.sources.terminalPaddingX![0]!.why).toBe("Used as 6 for both: Tervin has one number for the left and the right.");
+    expect(r.sources.terminalPaddingY![0]!.why).toContain("Used as 40 for both");
+    expect(read(["window-padding-x = 5,5"]).sources.terminalPaddingX![0]!.why).toBe("");
+    const bad = read(["window-padding-x = -4", "window-padding-y = 1,2,3"]);
+    expect(bad.values).toEqual({});
+    expect(bad.unused).toHaveLength(2);
+  });
+
   it("a_line_that_cannot_be_used_is_listed_with_why_and_changes_nothing", () => {
     const r = read([
       "font-size = big",
       "cursor-style = block_hollow",
       'font-family = x"; } body { color: red',
-      "window-padding-x = 8",
+      "window-padding-balance = true",
       "scrollback-limit = 1000",
       "maximize = true",
     ]);
     expect(r.values).toEqual({});
     const why = reasons(r);
     expect(Object.keys(why)).toHaveLength(6);
-    expect(why[4]).toContain("padding");
+    expect(why[4]).toContain("whole columns and rows");
     expect(why[5]).toContain("bytes");
   });
 
@@ -164,7 +237,10 @@ describe("the keys of a Ghostty config", () => {
     expect(key("global:cmd+u=new_tab")).toContain("system-wide");
     expect(key("unconsumed:cmd+u=new_tab")).toContain("pass it on");
     expect(key("performable:ctrl+h=goto_split:left")).toContain("back when nothing happens");
-    expect(key("a>b>c=new_tab")).toContain("two keys");
+    expect(key("a>b>c=new_tab")).toContain("no modifier");
+    expect(key("ctrl+a>escape=new_tab")).toContain("Escape lets go");
+    expect(key("ctrl+a=activate_key_table:vi")).toContain("no key tables");
+    expect(key("vi/n=new_tab")).toContain("no key tables");
     expect(key("cmd+catch_all=new_tab")).toContain("cannot name");
     expect(key("n=new_tab")).toContain("no modifier");
     expect(key("cmd+u=inspector:toggle")).toContain("no action");
@@ -188,14 +264,52 @@ describe("the keys of a Ghostty config", () => {
     const inForce = (...lines: string[]) => read(lines.map((l) => `keybind = ${l}`)).keys.map((k) => k.keys);
     expect(inForce("cmd+u=close_surface", "cmd+u>n=new_tab")).toEqual(["mod+u n"]);
     expect(inForce("cmd+u>n=new_tab", "cmd+u>m=new_tab", "cmd+u=close_surface")).toEqual(["mod+u"]);
+    expect(inForce("cmd+u=new_tab", "cmd+u>n=new_tab", "cmd+u>n>m=new_tab")).toEqual(["mod+u n m"]);
     // Also when the later line is one Tervin cannot take: the first is no longer what Ghostty does.
-    expect(inForce("cmd+u=new_tab", "cmd+u>n>m=new_tab")).toEqual([]);
     expect(inForce("cmd+u=new_tab", "cmd+u>catch_all=new_tab")).toEqual([]);
     expect(inForce("cmd+u=new_tab", "unconsumed:cmd+u=text:")).toEqual([]);
     expect(inForce("cmd+u=new_tab", "cmd+i=new_tab", "chain=text:")).toEqual(["mod+u"]);
     // Unbinding a sequence leaves the key, and an unbound key takes its sequences along.
     expect(inForce("cmd+u=new_tab", "cmd+u>n=unbind")).toEqual(["mod+u"]);
     expect(inForce("cmd+u>n=new_tab", "cmd+u=unbind")).toEqual([]);
+  });
+
+  it("a_chain_adds_actions_to_the_key_before_it_and_one_that_types_ends_the_whole_key", () => {
+    const binds = [
+      "ctrl+a>n>s=new_split:right",
+      "chain=goto_tab:2",
+      "chain=toggle_split_zoom",
+      "cmd+u=new_tab",
+      "chain=text:",
+      "chain=new_tab",
+      "cmd+i=new_window",
+      "chain=new_tab",
+      "performable:cmd+o=close_tab",
+      "chain=new_tab",
+    ];
+    const r = read(binds.map((bind) => `keybind = ${bind}`));
+    expect(r.keys).toHaveLength(1);
+    expect(r.keys[0]).toMatchObject({
+      keys: "ctrl+a n s",
+      action: "pane.split.right",
+      also: [{ action: "tab.goto", arg: "2" }, { action: "pane.zoom" }],
+    });
+    const why = reasons(r);
+    expect(Object.keys(why)).toEqual(["4", "5", "6", "7", "8", "9", "10"]);
+    expect(why[5]).toContain("send something to the terminal");
+    expect(why[6]).toContain("is not used");
+    expect(why[8]).toContain("just opened");
+    expect(ghosttyLayer(r.keys, {}, []).used[0]!.label).toBe("Split right, then Go to tab 2, then Zoom pane");
+    // Every line of a key that is stopped is listed, its chain lines too.
+    const stopped = ghosttyLayer(r.keys, { "palette.open": "ctrl+a" }, []);
+    expect(stopped.used).toEqual([]);
+    expect(stopped.unused).toHaveLength(3);
+  });
+
+  it("the_persons_own_longer_sequence_stops_the_one_that_starts_it", () => {
+    const { keys } = read(["keybind = ctrl+a>n=new_tab", "keybind = ctrl+a>m>n=new_tab"]);
+    const mine = [{ id: "c", action: "palette.open", keys: "ctrl+a n x", when: "global" as const }];
+    expect(ghosttyLayer(keys, {}, mine).used.map((u) => u.key.keys)).toEqual(["ctrl+a m n"]);
   });
 
   it("an_action_ghostty_refuses_is_no_key_and_replaces_none", () => {
@@ -210,7 +324,7 @@ describe("the keys of a Ghostty config", () => {
 
   it("a_key_that_does_not_do_quite_what_ghosttys_does_says_so", () => {
     const { keys } = read(["keybind = cmd+digit_9=goto_tab:9", "keybind = cmd+u=move_tab:1"]);
-    expect(keys.map((k) => k.note.why)).toEqual([
+    expect(keys.map((k) => k.notes[0]!.why)).toEqual([
       expect.stringContaining("goes to the last one"),
       expect.stringContaining("goes round to the first"),
     ]);
@@ -326,6 +440,21 @@ describe("the switch", () => {
     // Left in the record only what is set in Tervin, so from here a line in the file is a choice.
     expect(stored()).not.toHaveProperty("fontSize");
     expect(stored().cursorStyle).toBe("bar");
+  });
+
+  it("a_default_an_older_tervin_stored_for_a_newer_field_is_not_taken_for_a_choice", async () => {
+    rows.ghosttyUsed = "true";
+    rows.appearance = JSON.stringify({ ghosttyConfig: true, copyOnSelect: false, optionAsMeta: "right" });
+    answer = config(["copy-on-select = clipboard", "macos-option-as-alt = left"]);
+    await s().loadAppearance();
+    expect(s().appearance).toMatchObject({ copyOnSelect: true, optionAsMeta: "right" });
+    expect(stored()).toEqual({ ghosttyConfig: true, optionAsMeta: "right" });
+    // Off again in Tervin is a choice, also after a restart.
+    s().setAppearance({ copyOnSelect: false });
+    await vi.waitFor(() => expect(stored().copyOnSelect).toBe(false));
+    useWorkspace.setState({ appearance: DEFAULT_APPEARANCE, ghostty: GHOSTTY_OFF, settingsHistory: null });
+    await s().loadAppearance();
+    expect(s().appearance.copyOnSelect).toBe(false);
   });
 
   it("a_config_that_never_answers_does_not_hold_the_launch_back", async () => {

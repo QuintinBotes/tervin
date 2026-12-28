@@ -34,7 +34,7 @@ beforeEach(() => {
     lines: [
       line(1, "font-size", "18"),
       line(2, "keybind", "cmd+k", "new_tab"),
-      line(3, "window-padding-x", null),
+      line(3, "window-padding-color", null),
       line(4, "keybind", "cmd+u", "text"),
     ],
     themes: [],
@@ -60,7 +60,7 @@ it("the_switch_shows_where_each_value_and_key_came_from_and_every_line_not_used"
 
   const unused = view.getAllByTestId("ghostty-unused").map((row) => row.textContent);
   expect(unused).toHaveLength(2);
-  expect(unused[0]).toContain("Tervin has no setting for padding");
+  expect(unused[0]).toContain("the terminal's own background");
   expect(unused[1]).toContain("send something to the terminal");
 
   fireEvent.click(view.getByRole("switch", { name: "Use my Ghostty config" }));

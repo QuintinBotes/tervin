@@ -336,6 +336,7 @@ mod menu_bar_extra {
                 tab: 2,
                 pane: 1,
                 ssh_profile: None,
+                muted: false,
             }],
         );
         let mut read = terminal_core::ChunkAssembler::believing_every_mark();

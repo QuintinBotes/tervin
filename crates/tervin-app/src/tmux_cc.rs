@@ -153,6 +153,13 @@ pub struct CcWindow {
     /// The Tervin pane that fills the window, where tmux has it so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zoomed: Option<String>,
+    /// The size tmux keeps the window at where that is not this one's to choose, in cells. Each
+    /// pane is then drawn at the size tmux gives it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<(u16, u16)>,
+    /// Another client shows the window too, and tmux keeps it no larger than it is drawn here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
 }
 
 /// A pane as the attach reports it: Tervin's id for it, tmux's, and the geometry
@@ -330,6 +337,13 @@ impl TmuxCc {
                             window,
                         }),
                     },
+                    // Said of a window that is moved along the strip too, and of one whose last pane
+                    // went to another. What tmux lists next tells those from one that ended.
+                    Notification::WindowClose { .. } if follow.is_some() => {
+                        if let Some(follow) = &follow {
+                            follow.ask();
+                        }
+                    }
                     Notification::WindowClose { window } => {
                         // The window's panes are gone — tmux watched them end and said
                         // so — so their bindings and routes go too.
@@ -356,9 +370,6 @@ impl TmuxCc {
                             window,
                             pane_ids: removed,
                         });
-                        if let Some(follow) = &follow {
-                            follow.ask();
-                        }
                     }
                     Notification::WindowRenamed { window, name } => {
                         events(CcEvent::WindowRenamed {
@@ -394,6 +405,14 @@ impl TmuxCc {
                             follow.ask();
                         }
                     }
+                    Notification::Rearranged { line } => match &follow {
+                        Some(follow) => follow.ask(),
+                        None => tracing::debug!(
+                            connection = %connection_id,
+                            "tmux control line of a session that is not followed: {}",
+                            for_the_log(&line)
+                        ),
+                    },
                     // The name is tmux's own: it picks one for a session started without, and
                     // moves its clients to another where the person set it to.
                     Notification::SessionChanged { name, .. } => {
@@ -437,6 +456,10 @@ impl TmuxCc {
         };
 
         let control = ControlMode::attach(&spec, sink)?;
+        // Before a size is stated, so that it never shrinks a terminal that is attached already.
+        if let Some(follow) = &follow {
+            follow.meet(&control, (cols.max(1), rows.max(1)))?;
+        }
 
         // Without a stated client size a control client counts for nothing in tmux's
         // window sizing, and a session with no other client stays at 80×24 whatever
@@ -531,6 +554,8 @@ impl TmuxCc {
                     active: w.active,
                     layout: None,
                     zoomed: None,
+                    held: None,
+                    shared: false,
                 })
                 .collect(),
             panes: out_panes,

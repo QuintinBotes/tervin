@@ -22,6 +22,7 @@ import { listPanes } from "@/lib/panes";
 import { paneWantsYou, runningInPanes, tabDisplayTitle, useWorkspace, type Tab } from "@/lib/store";
 import { t } from "@/lib/strings";
 import { cn } from "@/lib/utils";
+import { MutedMark } from "@/surfaces/terminal/MutedMark";
 import { BackgroundTasks } from "@/surfaces/terminal/Readouts";
 
 export function HiddenTabs({ rail }: { rail: boolean }) {
@@ -103,6 +104,7 @@ export function HiddenTabs({ rail }: { rail: boolean }) {
               <span className="flex min-w-0 flex-col">
                 <span className="truncate">{masked(tabDisplayTitle(tab, s.panes))}</span>
                 {about && <span className="text-xs text-pretty text-muted-foreground">{masked(about)}</span>}
+                <MutedMark tab={tab} />
               </span>
             </DropdownMenuItem>
           );

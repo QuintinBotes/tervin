@@ -64,9 +64,10 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * the rendering it writes. #985's are `editor.rs`, `login_item.rs`, `dock_icon.rs` and `command_file.rs`, each
  * beside the one decision it takes. `hand_over.rs` holds #979's three, beside where a pane's picture goes,
  * and `tab_templates.rs` #982's three, beside what an answer may be. `pane_move.rs` holds #980's eight, beside
- * the one table that decides whose a moving pane is.
+ * the one table that decides whose a moving pane is. `web_links.rs` and `opened_links.rs` hold #1003's four,
+ * `past_notices.rs` #1011's six, beside the list and the mutes they read, and `notice_sound.rs` its four.
  */
-const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move|web_links|opened_links|past_notices|notice_sound)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

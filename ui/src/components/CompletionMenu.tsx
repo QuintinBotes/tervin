@@ -52,6 +52,7 @@ import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace, type CompletionSubject } from "../lib/store";
 import { t } from "../lib/strings";
 import { rank } from "./CommandPalette";
+import { AliasOffer, OptionLines } from "./LineHelp";
 import { giveTab, paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -112,6 +113,11 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   const [answer, setAnswer] = useState<Answer>(
     subject.answer ? { kind: "answered", result: subject.answer } : { kind: "asking" },
   );
+  // Another machine's programs are not this one's, so theirs are not explained by it (#1008).
+  const elsewhere = useWorkspace((s) => {
+    const pane = s.panes[subject.paneId];
+    return Boolean(pane?.remote || pane?.tmuxCc);
+  });
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -364,7 +370,17 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           />
         )}
 
+        {askable && line !== null && <AliasOffer paneId={subject.paneId} line={line} onDone={close} />}
         {askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
+        {/* Not with a Tab's menu, whose question runs no program whatever Settings says. */}
+        {askable && line !== null && !subject.answer && !elsewhere && (
+          <OptionLines
+            paneId={subject.paneId}
+            line={line}
+            cwd={subject.cwd}
+            answer={answer.kind === "answered" ? answer.result : null}
+          />
+        )}
 
         <div className="min-h-0 flex-1 overflow-auto p-1.5">
           {candidates.length > 0 ? (
