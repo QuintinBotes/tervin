@@ -7378,6 +7378,340 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.stoppedAt2": "{name} s-a oprit la {where}: {reason}{rest}",
   "steprunner.wasCancelledAtNothingAfter":
     "{name} a fost anulat la {where}. Nimic de după el nu a fost trimis; ce rula deja în panou rulează încă.{rest}",
+  "steprunner.exit": "{status} · cod de ieșire {exitCode}",
+  "steprunner.beingChecked": "se verifică",
+  "steprunner.waitingForPermission": "așteaptă permisiunea",
+  "steprunner.waitingItsTurn": "își așteaptă rândul",
+  "steprunner.notSubmitted": "netrimis",
+  "steprunner.theSequence": "secvența",
+  "steprunner.stepOf": "pasul {what} din {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "se așteaptă permisiunea pentru",
+  "steprunner.finishedAt": "terminat la",
+  "steprunner.itFailed": "a eșuat.",
+  "steprunner.itExited": "a ieșit cu {exitCode}.",
+  "steprunner.itWasInterrupted": "a fost întrerupt.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin nu a putut spune dacă a reușit, deci secvența s-a oprit acolo.",
+  "steprunner.thisPaneHasNoShell":
+    "Acest panou nu are un shell în rulare, deci nu există căruia să i se trimită o secvență.",
+  "steprunner.aSequenceStopsOnThe":
+    "O secvență se oprește la primul pas care nu reușește, iar acest panou nu poate raporta ce a făcut un pas. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} conține caracterul de control {control}, pe care un terminal îl tratează ca tastă în loc să îl tasteze ca text, deci nu ar ajunge ca singura comandă listată.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} conține {unseen}, care nu este desenat ca atare unde este listat pasul, deci ce ar rula nu ar fi linia arătată.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} are {n, plural, one {# linie de comandă} few {# linii de comandă} other {# de linii de comandă}}, iar Tervin trimite un pas ca o singură linie: fiecare rând nou ar fi un Return sau ar fi citit ca tastă de un editor pe care Tervin nu îl vede. Rulați-l manual sau împărțiți-l în pași.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} este goală, deci Return-ul ei ar rula orice este tastat la prompt.",
+  "steprunner.thisSequenceHasNoSteps": "Această secvență nu are pași.",
+  "steprunner.stepOf2": "Pasul {what} din {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin nu mai are cum să scrie în acest panou.",
+  "steprunner.theSequenceEndedBeforeThis":
+    "Secvența „{name}” s-a încheiat înainte să se răspundă la aceasta.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules nu a putut fi întrebat despre acest pas: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Cererea de permisiune a fost refuzată.",
+  "steprunner.thisStepWasEditedTimes":
+    "Acest pas a fost editat de {mAXEDITSPERSTEP} ori fără să fie aprobat.",
+  "steprunner.theEditedCommand": "Comanda editată",
+  "steprunner.thePermissionRequestCameBack":
+    "Cererea de permisiune s-a întors ca „{result}”, care nu este un răspuns pe care această versiune să poată acționa.",
+  "store.terminalFirst": "Mai întâi terminalul",
+  "store.terminalInspectorClosed": "Terminal, inspector închis",
+  "store.missionControl": "Centru de comandă",
+  "store.agentsNoInspectorBesideIt": "Agents, fără inspector alături",
+  "store.reviewDesk": "Biroul de review",
+  "store.reviewInspectorOpen": "Review, inspector deschis",
+  "store.debugBench": "Bancul de depanare",
+  "store.diagnosticsInspectorOpen": "Diagnosticare, inspector deschis",
+  "store.panesInTabs": "panouri în {tabs} file",
+  "store.broadcast": "Difuzare · {total} {panes}",
+  "store.oneShellHasExited": "un shell a ieșit",
+  "store.shellsHaveExited": "{exited} shell-uri au ieșit",
+  "store.oneHasNoSessionYet": "unul nu are încă sesiune",
+  "store.haveNoSessionYet": "{starting} nu au încă sesiune",
+  "store.oneHasLostItsSupervisor": "unul și-a pierdut supervizorul",
+  "store.haveLostTheirSupervisor": "{lost} și-au pierdut supervizorul",
+  "store.broadcastOf": "Difuzare · {reachable} din {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Difuzarea este activă: ce tastați într-un panou pe care îl acoperă merge deodată la fiecare panou acoperit. Nimic nu o filtrează, iar o lipire confirmată o dată este trimisă la toate. Panourile noi nu se alătură; dezactivați-o și activați-o din nou ca să le includeți.",
+  "store.broadcastIsHoldingAPane":
+    "Difuzarea așteaptă: un panou pe care îl acoperă citește input pe care nu îl afișează (o cerere de parolă), deci nimic din ce tastați nu ajunge la celelalte. Se reia după ce se răspunde la acea cerere.",
+  "store.aShell": "un shell",
+  "store.n1PaneRunningAnAgent": "1 panou care rulează un agent a fost lăsat în afară: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} panouri care rulează un agent au fost lăsate în afară: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 panou pe ecranul alternativ a fost lăsat în afară: {fullScreen}.",
+  "store.panesOnTheAlternateScreen":
+    "{n} panouri pe ecranul alternativ au fost lăsate în afară: {fullScreen}.",
+  "store.thisMachine": "această mașină",
+  "store.theWindowIsTooNarrow":
+    "Fereastra este prea îngustă ca să pună inspectorul lângă terminal fără să ducă terminalul sub 80 de coloane. Lărgiți fereastra și inspectorul revine dacă era deschis.",
+  "store.theAgentsSurfaceIsThe":
+    "Suprafața Agents este Thread-ul, deci inspectorul nu are ce adăuga lângă ea. Se deschide pe orice altă suprafață.",
+  "store.sWorktreeIsNotOn":
+    "Worktree-ul lui {title}, {worktree}, nu mai este pe disc, deci nu s-a deschis niciun terminal acolo. {reason}",
+  "store.nothingToDetachThisPane": "Nimic de detașat: acest panou este singurul din fila lui.",
+  "store.broadcastNeedsASecondPane":
+    "Difuzarea are nevoie de un al doilea panou în această filă: acoperă panourile deschise în momentul activării, iar panourile deschise după aceea nu se alătură.",
+  "store.broadcastWasNotSwitchedOn":
+    "Difuzarea nu a fost activată: are nevoie de cel puțin două panouri pe care nu le lasă în afară, iar această filă are {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Ce tastați în acest panou ajunge doar la el.",
+  "store.focusOneAndChooseIn": "Puneți focus pe unul și alegeți „{add}” în paletă ca să îl adăugați.",
+  "store.moreWereAlsoRefused": "Încă {n} au fost și ele refuzate.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# paletă personalizată încărcată} few {# palete personalizate încărcate} other {# de palete personalizate încărcate}}. Refuzate: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Încă {n} au fost și ele aduse în față.",
+  "store.theStoredWindowThemeIs":
+    "Tema de fereastră stocată {jSON} nu este una pe care o are această versiune, deci fereastra este întunecată. Alegeți o temă în Setări → Aspect.",
+  "store.theStoredTerminalPaletteIs":
+    "Paleta de terminal stocată {jSON} nu este instalată aici, deci panourile sunt desenate în {findPalette}. Alegeți una în Setări → Aspect ca să o înlocuiți.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin nu a putut citi ce muncă de fundal a făcut în această sesiune, deci Deck nu listează nimic din ea. {reason}",
+  "store.aProgramOnAskedTo":
+    "Un program pe {where} a cerut să scrie {bytes} octeți în clipboard. Scrierile în clipboard sunt setate pe „Refuzați”, deci nu s-a scris nimic.",
+  "store.aProgramOnWroteTo":
+    "Un program pe {where} a scris în clipboard. Permiteți mereu acest host; Setări → Tervin Rules anulează asta.",
+  "store.aProgramOnAskedTo2":
+    "Un program pe {where} a cerut să scrie {bytes} octeți în clipboard. Permiteți acest host, dar sistemul a refuzat scrierea, deci clipboardul este neschimbat. Fereastra trebuie să aibă focus ca o scriere să reușească.",
+  "store.theClipboardWriteFromWas":
+    "Scrierea în clipboard de la {host} a fost permisă, dar sistemul a refuzat-o, deci clipboardul este neschimbat. O vizualizare web nu poate scrie în el cât fereastra ei nu are focus.",
+  "store.thereIsNoTerminalProfile": "Nu există niciun profil de terminal numit {id}.",
+  "store.couldNotBeRead": "{name} nu a putut fi citit: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} este stocat ca configurație de lansare și nu mai este una. Uitați-o și salvați din nou aranjamentul.",
+  "store.aLaunchConfigurationNeedsA": "O configurație de lansare are nevoie de un nume.",
+  "store.thereIsNothingHereThat":
+    "Nu este nimic aici care să poată fi redeschis, deci nu este nimic de salvat. Un panou care rulează un agent nu poate fi repornit; Thread-ul lui este în Istoric.",
+  "store.describesNoPaneThatCan":
+    "„{name}” nu descrie niciun panou care să poată fi deschis, deci nu s-a deschis nimic.",
+  "store.tervinCouldNotReadIts":
+    "Tervin nu și-a putut citi cererile de permisiune în așteptare, deci una care așteaptă poate să nu fie pe ecran, iar una la care s-a răspuns în altă parte poate fi încă. {reason}",
+  "store.backTo": "Înapoi la {title}",
+  "store.thePane": "panou",
+  "store.backTo2": "Înapoi la {panes}",
+  "store.theSessionEndedBeforeA":
+    "Sesiunea s-a încheiat înainte să poată fi trimis un prompt reținut. Este păstrat deasupra casetei de mesaj: „{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Sesiunea s-a încheiat înainte să poată fi trimise {n} prompturi reținute. Sunt păstrate deasupra casetei de mesaj.",
+  "store.sendingAHeldPromptFailed": "Trimiterea unui prompt reținut a eșuat: {unsent} („{summarise}”)",
+  "store.hasNoWindowsToAttach": "„{session}” nu are ferestre de atașat, deci nu s-a deschis nimic.",
+  "store.aTmuxSession": "o sesiune tmux",
+  "store.tmuxAddedAWindowTo":
+    "tmux a adăugat o fereastră în {session}, care nu este arătată aici. Detașați și atașați din nou ca să o vedeți ca filă.",
+  "store.tmuxControlModeEnded": "modul de control tmux s-a încheiat",
+  "store.controlModeToEnded": "Modul de control către {session} s-a încheiat. {ended}",
+  "store.files": "{n, plural, one {# fișier} few {# fișiere} other {# de fișiere}}",
+  "store.commands": "{n, plural, one {# comandă} few {# comenzi} other {# de comenzi}}",
+  "store.openProjectDirectoryInThe":
+    "Deschideți „Directorul proiectului” în paleta de comenzi ca să îl citiți.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {# trigger al lui potrivește} few {# trigger-e ale lui potrivesc} other {# de trigger-e ale lui potrivesc}} deja output-ul acestui proiect, ceea ce nu rulează nimic; ce acoperă activarea acolo sunt comenzile pe care le rulează și Thread-urile pe care le pornesc.",
+  "store.itsPolicyYamlHas1":
+    "policy.yaml al lui are 1 regulă care refuză sau întreabă, care nu așteaptă ca acest director să fie activat. Setări, Aprobări spune dacă este în vigoare.",
+  "store.itsPolicyYamlHasRules":
+    "policy.yaml al lui are {restricting} reguli care refuză sau întreabă, care nu așteaptă ca acest director să fie activat. Setări, Aprobări spune care sunt în vigoare.",
+  "store.theRestOfTheDirectory": "{rules} Restul directorului nu este activat până nu este citit din nou.",
+  "store.nothingFromItIsEnabled": "Nimic din el nu este activat până nu este citit din nou.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} are un director .tervin/ adăugat în commit care s-a schimbat de când l-ați activat: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Restul directorului nu este activat și nimic nu a rulat.",
+  "store.nothingInItIsEnabled": "Nimic din el nu este activat și nimic nu a rulat.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} are un director .tervin/ adăugat în commit: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Rădăcina proiectului este acum {root}; {kept}, iar mutarea se aplică următorului Thread pornit.",
+  "store.aFew": "câteva",
+  "tasklist.inProgress": "în desfășurare",
+  "tasklist.toDo": "de făcut",
+  "tasklist.withNoStateGiven": "fără nicio stare dată",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` nu este nici `folder`, nici `worktree`",
+  "templates.questionsIsNotAList": "`questions` nu este o listă de cel mult {mAXQUESTIONS}",
+  "templates.question": "întrebarea {index} {why}",
+  "templates.isNotAQuestion": "nu este o întrebare",
+  "templates.hasNoUsableName": "nu are un `name` utilizabil",
+  "templates.hasTheNameOfAn": "are numele uneia anterioare",
+  "templates.hasAKindTervinDoes": "are un `kind` pe care Tervin nu îl cunoaște",
+  "templates.hasAChoicesCommandWhich":
+    "are un `choices_command`, pe care întrebarea unei dispuneri nu îl poate avea",
+  "templates.hasAThatIsNot": "are un `{key}` care nu este text simplu",
+  "templates.hasChoicesThatAreNot": "are `choices` care nu sunt o listă de text simplu",
+  "templates.didNotSayWhatIt": "{silent} nu a spus ce conține.",
+  "templates.aLayoutHoldsAtMost":
+    "O dispunere conține cel mult {mAXLAYOUTWINDOWS} ferestre, deci nu a fost salvată.",
+  "templates.thisLayoutsSoItWas": "Această dispunere are o problemă: {problem}, deci nu a fost salvată.",
+  "terminalimage.thePictureIsDamagedAnd": "Imaginea este deteriorată și nu poate fi desenată.",
+  "terminalimage.thisWindowCouldNotDraw": "Această fereastră nu a putut desena imaginea.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin poate vedea ce face acest Thread, dar nu îl poate opri, deci aceasta este o înregistrare, nu un gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Gate-urile SCF hotărăsc această rulare. Răspundeți la unul în SCF sau din Board, SCF, Aprobări; dirijați-o în SCF.",
+  "threadstate.structured": "Structurat",
+  "threadstate.enhancedCli": "CLI îmbunătățit",
+  "threadstate.genericTerminal": "Terminal generic",
+  "threadstate.answers": "Răspunde",
+  "threadstate.cannotAct": "nu poate acționa",
+  "toastverbs.view": "Vedeți",
+  "toastverbs.review": "Revizuiți",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Jurnal de audit",
+  "toastverbs.refusedRecordedInTheAudit": "Refuzat. Înregistrat în audit.",
+  "toastverbs.verdictRequestedOn": "S-a cerut un verdict pentru {title}",
+  "triggers.notEnabled": "neactivat",
+  "triggers.projectDirectoryShowsWhatIs":
+    "„Directorul proiectului” arată ce este acolo și ce acoperă activarea.",
+  "triggers.enabledForFilesThatHave": "activat pentru fișiere care s-au schimbat între timp",
+  "triggers.enabledButForOtherFiles":
+    "activat, dar pentru alte fișiere decât cele din care a fost citit acest trigger",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin le încarcă singur pe cele activate în câteva secunde.",
+  "triggers.runACommand2": "rulați o comandă",
+  "triggers.runCommands": "rulați {run} comenzi",
+  "triggers.startAThread": "porniți un Thread",
+  "triggers.startThreads": "porniți {startThread} Thread-uri",
+  "triggers.triggerMatchedAndItComes":
+    "Trigger-ul „{triggerName}” a potrivit și vine din directorul .tervin/ al acestui proiect, care este {because}. A cerut să {asked}. Tervin nu a făcut-o.",
+  "triggers.noOtherTriggerRunsA":
+    "Niciun alt trigger nu rulează o comandă în acel panou în locul lui până când comanda în care a potrivit nu se termină.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Trigger-ul „{triggerName}” a potrivit din nou cât încă aștepta să se termine comanda în care a potrivit, deci `{first}` nu a fost trimisă de două ori. Se rulează o singură comandă pentru comanda care a potrivit, nu câte una pentru fiecare linie din ea.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Trigger-ul „{triggerName}” a potrivit din nou cât comanda pe care a rulat-o data trecută încă rula, deci `{first}` nu a fost rulată a doua oară.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Trigger-ul „{triggerName}” a potrivit din nou în {round} secunde de la propria rulare, deci `{first}` nu a fost rulată din nou. Aceasta oprește un trigger să se declanșeze pe output-ul comenzii pe care a rulat-o.",
+  "triggers.triggerMatchedInAPane":
+    "Trigger-ul „{triggerName}” a potrivit într-un panou care nu mai este deschis, deci `{first}` nu a fost rulată.",
+  "triggers.triggerMatchedAndThatPane":
+    "Trigger-ul „{triggerName}” a potrivit, iar acel panou este rezervat unui trigger din .tervin/ al acestui proiect a cărui comandă a fost reținută, până când comanda în care a potrivit se termină, deci `{first}` nu a fost trimisă în locul lui.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Trigger-ul „{triggerName}” a potrivit, iar Tervin rulează deja ceva la promptul acelui panou, deci `{first}` nu a fost trimisă.",
+  "triggers.triggerMatchedAndThePane":
+    "Trigger-ul „{triggerName}” a potrivit, iar panoul în care a potrivit nu a raportat nicio limită de comandă: un panou în `ssh` sau unul al cărui shell nu are integrare Tervin. Tervin nu poate spune dacă acel panou este la un prompt, deci `{first}` nu a fost tastată în el.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Trigger-ul „{triggerName}” a așteptat {round} minute și nu a văzut comanda în care a potrivit ajungând la un prompt, deci `{first}` nu a fost trimisă. Tervin tastează comanda unui trigger la un prompt și nicăieri altundeva.",
+  "triggers.triggerCouldNotWatchFor":
+    "Trigger-ul „{triggerName}” nu a putut urmări terminarea comenzii în care a potrivit, deci `{first}` nu a fost trimisă: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Trigger-ul „{triggerName}” a potrivit într-un panou care a fost închis înainte să se termine comanda în care a potrivit, deci `{first}` nu a fost rulată.",
+  "triggers.triggerWaitedForTheCommand":
+    "Trigger-ul „{triggerName}” a așteptat să se termine comanda în care a potrivit, iar până atunci Tervin rula altceva la promptul acelui panou, deci `{first}` nu a fost trimisă.",
+  "triggers.triggerCouldNotBeRun":
+    "Trigger-ul „{triggerName}” nu a putut fi rulat: {reason} Nu se știe dacă `{first}` a ajuns la panou.",
+  "triggers.triggerAsksToStartA":
+    "Trigger-ul „{triggerName}” cere să pornească un Thread și nu cere să atașeze output-ul pe care l-a potrivit, deci nu s-a pornit nimic și nimic nu a părăsit această mașină. Acea acțiune atașează output-ul comenzii în care a potrivit și o face doar pentru un trigger care spune asta.",
+  "triggers.triggerAsksToStartA2":
+    "Trigger-ul „{triggerName}” cere să pornească un Thread cu output-ul comenzii potrivite atașat, iar panoul în care a potrivit nu a raportat nicio limită de comandă: un panou în `ssh` sau unul al cărui shell nu are integrare Tervin. Nu există output stocat de atașat, deci nu s-a pornit niciun Thread.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Trigger-ul „{triggerName}” a potrivit din nou cât aștepta deja să se termine comanda în care a potrivit. Se pornește un singur Thread pentru acea comandă, nu câte unul pentru fiecare linie care a potrivit.",
+  "triggers.triggerStartedAThreadLess":
+    "Trigger-ul „{triggerName}” a pornit un Thread acum mai puțin de {round} secunde, deci nu a pornit altul pentru această comandă. Aceasta oprește ca o buclă de comenzi eșuate să devină câte un agent pentru fiecare.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Trigger-ul „{triggerName}” a așteptat {round} minute și nu a văzut terminându-se comanda în care a potrivit, deci nu s-a pornit niciun Thread și nu s-a trimis nimic.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Trigger-ul „{triggerName}” nu a putut urmări terminarea comenzii în care a potrivit, deci nu s-a pornit niciun Thread: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Trigger-ul „{triggerName}” nu a putut citi output-ul comenzii `{command}`, deci nu s-a pornit niciun Thread: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Trigger-ul „{triggerName}” a pornit un Thread cu output-ul comenzii `{command}` atașat.",
+  "triggers.triggerCouldNotStartA":
+    "Trigger-ul „{triggerName}” nu a putut porni un Thread pentru `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Trigger-ul „{name}” a potrivit {n} linii. Cea mai recentă: {line}",
+  "triggers.markTheMatchedLine": "marcați linia potrivită",
+  "triggers.saySoInTheNotice2": "spuneți asta în bara de notificări",
+  "triggers.noteTheMatchOnThe2": "notați potrivirea pe Block",
+  "triggers.runACommand3": "rulați o comandă",
+  "triggers.startAThread2": "porniți un Thread",
+  "triggers.notPerformed": "{highlight} (neefectuat)",
+  "triggers.withTheOutputAttached": "{startThread} cu output-ul atașat",
+  "triggers.notStartedNoOutputAttached": "{startThread} (nepornit: niciun output atașat)",
+  "triggers.nothingThisTriggerMatchesIn": "nimic: acest trigger potrivește în tăcere",
+  "triggers.whenOutputMatches": "când output-ul se potrivește cu /{pattern}/ · {trigger}",
+  "triggers.waiting": "în așteptare",
+  "triggers.aCommandThisTriggerAsked":
+    "O comandă pe care acest trigger a cerut să o ruleze așteaptă o decizie. Nu se trimite nimic până nu se răspunde, iar răspunsul nu este ceva ce un trigger poate da singur.",
+  "triggers.off": "dezactivat",
+  "triggers.theCommittedFileSwitchedThis": "Fișierul din commit a dezactivat acest trigger.",
+  "triggers.notRunning": "nu rulează",
+  "triggers.inForce": "în vigoare",
+  "triggers.commandsItRuns":
+    "{n, plural, one {# comandă} few {# comenzi} other {# de comenzi}} pe care le rulează",
+  "triggers.threadsItStarts":
+    "{n, plural, one {# Thread} few {# Thread-uri} other {# de Thread-uri}} pe care le pornește",
+  "triggers.withheldThisProjectsTervinIs":
+    "Reținut: {held}. .tervin/ al acestui proiect este aprobat, iar acest trigger a fost citit din alte fișiere decât cele aprobate, pe care Tervin le încarcă singur în câteva secunde. Tiparul potrivește acum, ceea ce nu rulează nimic.",
+  "triggers.offUntilThisProjectsTervin":
+    "Dezactivat până când .tervin/ al acestui proiect este aprobat{again}: {held}. Tiparul potrivește acum, ceea ce nu rulează nimic.",
+  "viewport.linesBelow": "{n, plural, one {# linie} few {# linii} other {# de linii}} mai jos",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Notificări",
+  "toastHost.dismiss": "Închideți",
+  "agents.answerTo": "Răspuns la: {question}",
+  "agents.howThisWasSettled": "Cum s-a rezolvat asta",
+  "agents.resolve": "Rezolvați",
+  "agents.nothingIsWaitingOnYou": "Nimic nu vă așteaptă.",
+  "agents.readingTheThreadsThisProject": "Se citesc Thread-urile pe care le-a rulat acest proiect.",
+  "agents.theThreadsThisProjectHas":
+    "Thread-urile pe care le-a rulat acest proiect nu au putut fi citite, deci această listă goală nu este o numărătoare a lor.",
+  "agents.noAgentThreadsYet": "Niciun Thread de agent încă.",
+  "previews.previews": "Previzualizări",
+  "previews.isDrivingThisPage": "{name} conduce această pagină",
+  "previews.noAgentIsDrivingThis": "Niciun agent nu conduce această pagină",
+  "previews.lastAction": "Ultima acțiune: {last}",
+  "previews.stopDrivingAndCloseThis": "Opriți conducerea și închideți această previzualizare",
+  "previews.stop": "Opriți",
+  "previews.letAnAgentDrive": "Lăsați un agent să conducă",
+  "agents.you": "Dumneavoastră",
+  "agents.observed": "{label} · observat",
+  "agents.approved": "Aprobat.",
+  "agents.startAgentAbove": "„Porniți un agent” de mai sus",
+  "agents.startsOne": "pornește unul.",
+  "agents.historyUnderMoreInThe": "Istoric, sub „Mai mult” în bara laterală,",
+  "agents.holdsThemUnderDecisions": "le păstrează sub Decizii.",
+  "agents.agents": "Agents",
+  "phases.circuitBreaker": "{state}, întrerupător de circuit",
+  "phases.sinceCircuitBreaker": "{state} din {day}{at}, întrerupător de circuit",
+  "phases.circuitBreakerSessionOpenCb":
+    "sesiune de întrerupător de circuit deschisă; `cb` nu a putut fi întrebat",
+  "board.board": "Board",
+  "board.newTask": "Task nou",
+  "board.theBoardCouldNotBe": "Tabla nu a putut fi citită",
+  "board.readTheBoardAgain": "Citiți tabla din nou",
+  "board.nothingOnTheBoardYet": "Nimic pe tablă încă.",
+  "board.openSpecs": "Deschideți Specs",
+  "board.aTaskIsOnePiece":
+    "Un Task este o bucată de muncă delegată: un spec scris de cineva, un Role și un branch pe care rulează. Specs sunt fișierele din .tervin/specs/ ale acestui proiect și cele ale spec-kit din specs/. Aprobarea unui plan sau importul unui tasks.md sub Specs înregistrează aici Task-urile lui, iar „Task nou” de mai sus înregistrează unul.",
+  "board.deleteThisTask": "Ștergeți acest Task?",
+  "board.goesWithItsTransitionsIts":
+    "{key} dispare, cu tranzițiile, verdictele și orice cerere de gate care stă pe el. Rândurile lui din Ledger sunt sigilate și rămân. Nimic de aici nu se poate anula.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} dispare, cu {criteria} criterii de acceptare, tranzițiile, verdictele și orice cerere de gate care stă pe el. Rândurile lui din Ledger sunt sigilate și rămân. Nimic de aici nu se poate anula.",
+  "board.archiveKeepsTheCardAnd":
+    "Arhivarea păstrează cardul și tot ce a înregistrat și îl scoate de pe tablă.",
+  "board.keepIt": "Păstrați-l",
+  "board.delete": "Ștergeți",
+  "newTask.theOpenProjectHasNot":
+    "Proiectul deschis nu a fost citit încă, deci nu există o tablă pe care să se înregistreze.",
+  "newTask.filed": "{key} înregistrat.",
+  "newTask.newTask": "Task nou",
+  "newTask.anAgentLaunchedOnIt":
+    "Unui agent lansat pe el i se trimit titlul și criteriile. Sub un Spec pe care nimeni nu l-a aprobat, așteaptă în backlog până o face cineva.",
+  "newTask.title": "Titlu",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Niciun Spec",
+  "newTask.role": "Role",
+  "newTask.noRole": "Niciun Role",
+  "newTask.acceptanceCriteriaOneOnEach": "Criterii de acceptare, câte unul pe linie",
+  "newTask.notesFromTheBlock": "Note din Block",
+  "newTask.ranInKeptOnThe":
+    "A rulat în {cwd}. Păstrat pe Task. O lansare nu le trimite agentului ei; un Grill, o rulare Orbit și ciorna de pull request le includ.",
+  "newTask.cancel": "Anulați",
+  "newTask.filing": "Se înregistrează…",
+  "newTask.fileTask": "Înregistrați Task-ul",
+  "sendBack.sendBack": "Trimiteți {key} înapoi",
+  "sendBack.itsAgentIsSentThis":
+    "Agentului lui i se trimite această notă. Unde agentul a dispărut, Task-ul așteaptă altul, căruia i se trimite la lansare.",
+  "sendBack.note": "Notă",
+  "sendBack.cancel": "Anulați",
+  "sendBack.sendBack2": "Trimiteți înapoi",
 };
 
 export const READ: LanguageFile["READ"] = {};
