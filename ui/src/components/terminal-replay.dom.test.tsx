@@ -15,8 +15,8 @@
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render, waitFor } from "@testing-library/react";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal } from "@xterm/xterm";
+import { attachGraphemes } from "../lib/graphemes";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { TerminalPane } from "./TerminalPane";
@@ -25,6 +25,8 @@ import replays from "./__fixtures__/reattach-replays.json";
 interface Recorded {
   name: string;
   size: [number, number];
+  /** Whether the pane was opened with mode 2027 on. */
+  graphemes: boolean;
   /** Everything the pane had written at the attach. */
   before: string;
   /** What the daemon sends in its place. */
@@ -161,8 +163,7 @@ it.each(recorded)("holds_what_a_window_that_never_left_holds: $name", async (was
     scrollback: pane.options.scrollback,
     allowProposedApi: true,
   });
-  stayed.loadAddon(new Unicode11Addon());
-  stayed.unicode.activeVersion = "11";
+  attachGraphemes(stayed).begin(was.graphemes);
   stayed.write(was.before);
   await parsed(stayed);
   expect(held(pane)).toEqual(held(stayed));
@@ -173,4 +174,27 @@ it.each(recorded)("holds_what_a_window_that_never_left_holds: $name", async (was
   expect(held(pane)).toEqual(held(stayed));
   expect(writes).toEqual([]);
   stayed.dispose();
+});
+
+it("a_pane_is_opened_as_the_setting_says_and_keeps_its_widths_when_the_setting_changes", async () => {
+  const asked: api.SpawnRequest[] = [];
+  let send: (text: string) => void = () => {};
+  vi.spyOn(api, "ptySpawn").mockImplementation(async (request, onOutput) => {
+    asked.push(request);
+    send = (text) => onOutput(new TextEncoder().encode(text));
+    return { pane_id: "session", shell: null, integration_installed: false, integration_note: null };
+  });
+  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, graphemes: true }, notices: [], panes: {} });
+  render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+  await waitFor(() => expect(asked).toHaveLength(1));
+  expect(asked[0]!.graphemes).toBe(true);
+
+  // The host opens the session with the mode; until it does, nothing here has turned it on.
+  send("\x1b[?2027h\x1b[2J\x1b[H👩‍💻");
+  await parsed(pane);
+  expect(pane.buffer.active.cursorX).toBe(2);
+  useWorkspace.getState().setAppearance({ graphemes: false });
+  send("\r👩‍💻");
+  await parsed(pane);
+  expect(pane.buffer.active.cursorX).toBe(2);
 });

@@ -29,6 +29,14 @@ marked superseded. Each entry below says what a person who used one of them does
 - Mute a tab from its menu, or a project from Settings or the palette: no macOS banner, sound or bounce from it. The tab says
   that it is muted, and an agent that waits for you is shown and announced in the window as before.
 
+### Emoji and joined characters
+
+- A pane that comes back after Tervin restarts has every emoji and joined character as wide as it was, so the cursor and the
+  text after one are where they were. Emoji newer than 2018 now take two cells.
+- Settings, Appearance, Emoji widths draws a flag, a skin tone or a joined emoji as one character. It is still off, because zsh
+  and bash lose their place in a command that holds one; fish does better with it on. It now reaches the panes you open after
+  you change it, and an open pane keeps its widths. A program can also turn it on for itself (mode 2027).
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,

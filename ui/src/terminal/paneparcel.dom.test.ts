@@ -11,6 +11,7 @@ import { Terminal } from "@xterm/xterm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { installBrowserGaps } from "../app.harness";
 import type { BlockSummary } from "../lib/api";
+import { attachGraphemes, type GraphemeMode } from "../lib/graphemes";
 import { attachKittyKeyboard } from "../lib/kittykeyboard";
 import { command, numbered, OSC, prompt, session } from "./fixtures/osc133";
 import { attachHistory, historyCards, listenForMarks } from "./history";
@@ -28,13 +29,15 @@ function drawn(cols = 80, rows = 10, scrollback = 1000) {
   const serialize = new SerializeAddon();
   term.loadAddon(serialize);
   const kitty = attachKittyKeyboard(term).flags;
+  const graphemes = attachGraphemes(term);
   const history = attachHistory(id, term, () => term.clear());
   listenForMarks(term, history);
-  const pane: DrawnPane & { id: string; term: Terminal } = {
+  const pane: DrawnPane & { id: string; term: Terminal; graphemes: GraphemeMode } = {
     id,
     term,
     serialize,
     kitty,
+    graphemes,
     history,
     marks: [],
     prompt: null,
@@ -141,6 +144,32 @@ describe("a pane drawn again in another window", () => {
     // The scroll region is only visible in what scrolls: six lines inside rows 3 to 8.
     for (const pane of [one, two]) await write(pane.term, `\r\n${numbered(6).join("\r\n")}`);
     expectAlike(one.term, two.term);
+  });
+
+  it("a_pane_goes_on_measuring_as_it_did_and_a_reset_there_goes_where_it_would_have_here", async () => {
+    const line = "👩‍💻|2️⃣|🇳🇱|";
+    // How the session opened, then what a program asked for.
+    for (const before of ["", "\x1b[?2027h", "\x1b[?2027h\x1b[?2027l"]) {
+      const one = drawn();
+      one.graphemes.begin(before !== "");
+      await write(one.term, before + line);
+      const two = await moved(one);
+      expectAlike(one.term, two.term);
+      for (const after of [line, `\x1bc${line}`]) {
+        for (const pane of [one, two]) await write(pane.term, after);
+        expectAlike(one.term, two.term);
+      }
+    }
+  });
+
+  it("a_character_whose_second_half_comes_after_the_move_is_still_one", async () => {
+    for (const [half, rest] of [["👩\u200d", "💻|"], ["❤", "\ufe0f|"], ["e", "\u0301|"]] as const) {
+      const one = drawn();
+      await write(one.term, `\x1b[?2027h${half}`);
+      const two = await moved(one);
+      for (const pane of [one, two]) await write(pane.term, rest);
+      expectAlike(one.term, two.term);
+    }
   });
 
   it("a_line_filled_to_its_last_column_goes_on_below_and_loses_no_character", async () => {

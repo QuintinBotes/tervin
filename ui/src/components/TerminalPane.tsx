@@ -113,7 +113,6 @@ import { FitAddon } from "@xterm/addon-fit";
 // a value again would silently put both back into every pane's mount.
 import type { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
 
 import * as api from "../lib/api";
 import {
@@ -253,7 +252,7 @@ import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
 import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
 import { setGridLigatures } from "../lib/ligatures";
-import { setGraphemes } from "../lib/graphemes";
+import { attachGraphemes, type GraphemeMode } from "../lib/graphemes";
 import { attachKittyKeyboard, encodeKey } from "../lib/kittykeyboard";
 import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
@@ -524,6 +523,8 @@ interface Handles {
   serialize: SerializeAddon;
   /** The keyboard flags a program pushed, which the serialiser does not know of. */
   kitty: ReturnType<typeof attachKittyKeyboard>["flags"];
+  /** Whether it is measuring by grapheme cluster, which the serialiser does not know either. */
+  graphemes: GraphemeMode;
   /** Its screen is on the way from another window, laid out for the size it had there. */
   arriving: boolean;
   /** Until the host says it is this window's, taking it down here must not end it (#980). */
@@ -4454,9 +4455,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // measured rather than removed: docs/PERFORMANCE.md, the memory table.
       const serialize = new SerializeAddon();
       term.loadAddon(serialize);
-      // Unicode 11 widths: without it, CJK and emoji misalign the whole grid.
-      term.loadAddon(new Unicode11Addon());
-      term.unicode.activeVersion = "11";
+      // The widths the pane's holder measures with: without them, CJK and emoji misalign the grid.
+      const graphemes = attachGraphemes(term);
 
       // ⇧Enter starts a line instead of submitting one. See `newlineWithoutSubmitting`.
       //
@@ -4575,6 +4575,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         search: null,
         serialize,
         kitty,
+        graphemes,
         arriving: false,
         provisional: false,
         images,
@@ -5168,6 +5169,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           makeRoomForReplay(term.rows, covered ? lookingAgainBanner() : ""),
         );
       };
+      // Behind whatever the last session wrote that is not read yet.
+      handles.images.writeAfter("", () => handles.graphemes.begin(true));
       try {
         const response = await api.ptyAttach(
           sessionId,
@@ -5212,6 +5215,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
               if (handles.disposed) return;
               forgetBlockStarts();
               handles.history.resume("replay");
+              handles.graphemes.live();
               taking.parsed = true;
               taking.settle();
             });
@@ -5373,6 +5377,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           const now = s.panes[paneId];
           return now?.splitToken ? { panes: { ...s.panes, [paneId]: { ...now, splitToken: undefined } } } : {};
         });
+      const { graphemes } = useWorkspace.getState().appearance;
+      handles.images.writeAfter("", () => handles.graphemes.begin(graphemes));
       void api
       .ptySpawn(
         {
@@ -5386,6 +5392,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           env: startEnv,
           ...(pane?.variableSet ? { variable_set: pane.variableSet } : {}),
           thread_id: threadId,
+          ...(graphemes ? { graphemes } : {}),
           ...(pane?.splitToken ? { split_token: pane.splitToken } : {}),
         },
         (bytes, signedMarks) => {
@@ -9302,7 +9309,6 @@ function applyAppearance(
   // In the same turn: xterm has just given a screen reader the rows as they are.
   cover.coverReader();
   setGridLigatures(term, a.gridLigatures);
-  setGraphemes(term, a.graphemes);
 }
 
 export type { IViewportRange };

@@ -19,6 +19,7 @@
 import type { SerializeAddon } from "@xterm/addon-serialize";
 import type { IMarker, Terminal } from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
+import type { GraphemeMode, Widths } from "../lib/graphemes";
 import { cardsOn, closeCard, openCard, type BlockRole } from "./blockcards";
 import type { PackedHistory, PaneHistory } from "./history";
 
@@ -28,6 +29,7 @@ export interface DrawnPane {
   serialize: SerializeAddon;
   history: PaneHistory;
   kitty: { replay(screen: "normal" | "alternate"): string };
+  graphemes: Pick<GraphemeMode, "now" | "set">;
   marks: { marker: IMarker; command: string }[];
   prompt: { marker: IMarker; col: number; entered?: boolean; far?: boolean } | null;
   blockOpenedOnPrompt: { marker: IMarker; col: number } | null;
@@ -43,6 +45,8 @@ export interface DrawnPane {
 export interface PackedPane {
   cols: number;
   rows: number;
+  /** How it measures text, which its rows were laid out by and the program goes on writing for. */
+  widths: Widths;
   /** Lines of the normal buffer, scrollback and screen, which every line below counts from. */
   length: number;
   history: PackedHistory;
@@ -68,6 +72,8 @@ export interface PackedPane {
   /** The cursor stands after a full line, and the next character goes on the one below. */
   wraps: boolean;
   aliases?: [string, string][];
+  /** What the last character was, as `lib/graphemes` packs it: the next may join it. */
+  joining: number;
   noBlocks: string | null;
   unplacedBlocks: string | null;
 }
@@ -79,6 +85,7 @@ export interface PackedScreen {
 }
 
 interface Core {
+  _inputHandler: { _parser: { precedingJoinState: number } };
   coreMouseService: { activeEncoding: string };
   coreService: {
     isCursorHidden: boolean;
@@ -128,6 +135,7 @@ export function packPane(pane: DrawnPane): { state: PackedPane; screen: PackedSc
     state: {
       cols: term.cols,
       rows: term.rows,
+      widths: pane.graphemes.now(),
       length: term.buffer.normal.length,
       history: history.pack(),
       marks: pane.marks.filter((m) => live(m.marker)).map((m) => ({ line: m.marker.line, command: m.command })),
@@ -153,6 +161,7 @@ export function packPane(pane: DrawnPane): { state: PackedPane; screen: PackedSc
       open: pane.markedCommandOpen,
       wraps: term.buffer.active.cursorX === term.cols,
       aliases: [...(pane.aliases ?? [])],
+      joining: coreOf(term)._inputHandler._parser.precedingJoinState,
       noBlocks: pane.noBlocksReason,
       unplacedBlocks: pane.unplacedBlocksReason,
     },
@@ -165,6 +174,7 @@ export async function unpackPane(pane: DrawnPane, state: PackedPane, screen: Pac
   const write = (bytes: Uint8Array) => new Promise<void>((resolve) => term.write(bytes, resolve));
   // At the size it was read at: a line drawn at another width wraps on other rows.
   term.resize(state.cols, state.rows);
+  pane.graphemes.set(state.widths);
   await write(screen.normal);
 
   // Between the parts, because a marker goes on the buffer that is up.
@@ -215,4 +225,6 @@ export async function unpackPane(pane: DrawnPane, state: PackedPane, screen: Pac
   await write(screen.rest);
   // Past the last column, where the next character wraps: no sequence puts a cursor there.
   if (state.wraps) coreOf(term).buffer.x = term.cols;
+  // Every escape sequence above ended the character it stood after.
+  coreOf(term)._inputHandler._parser.precedingJoinState = state.joining;
 }

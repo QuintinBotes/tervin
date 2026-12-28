@@ -112,6 +112,26 @@ extern "C" {
     ) -> c_int;
     fn ghostty_snapshot_decoder_decode(decoder: Handle, out: *mut Handle) -> c_int;
     fn ghostty_snapshot_decoder_free(decoder: Handle);
+    #[cfg(test)]
+    fn ghostty_unicode_codepoint_width(cp: u32) -> u8;
+    #[cfg(test)]
+    fn ghostty_unicode_grapheme_width(cps: *const u32, len: usize, width: *mut u8) -> usize;
+}
+
+/// The cells the library gives one character on its own.
+#[cfg(test)]
+pub(super) fn width_of(cp: u32) -> u8 {
+    // SAFETY: a pure function, total over every `u32`.
+    unsafe { ghostty_unicode_codepoint_width(cp) }
+}
+
+/// How many of these characters the library joins into the first cluster, and its cells.
+#[cfg(test)]
+pub(super) fn cluster_of(cps: &[u32]) -> (usize, u8) {
+    let mut width = 0;
+    // SAFETY: the pointer and length are one live slice, and `width` is writable.
+    let taken = unsafe { ghostty_unicode_grapheme_width(cps.as_ptr(), cps.len(), &mut width) };
+    (taken, width)
 }
 
 // From terminal.h, formatter.h and types.h at vt-1.1.0.
@@ -122,6 +142,7 @@ const OPT_APC_MAX_BYTES: c_int = 20;
 const OPT_SCROLLBACK_MAX_BYTES: c_int = 28;
 const OPT_SCROLLBACK_MAX_LINES: c_int = 29;
 const OPT_CONTINUATION_MAX_BYTES: c_int = 32;
+const OPT_MODE_DEFAULT: c_int = 34;
 const OPT_MODE: c_int = 35;
 const DATA_COLS: c_int = 1;
 const DATA_ROWS: c_int = 2;
@@ -297,16 +318,21 @@ impl Terminal {
         // SAFETY: the pointer and length are one live slice, and `&mut self` keeps every
         // other call on this terminal out.
         unsafe { ghostty_terminal_vt_write(self.0, bytes.as_ptr(), bytes.len()) }
-        // The window's xterm has no such mode and gives each part of an emoji its own cells,
-        // so a program that turns it on without asking whether it took is measured there as
-        // if it had not. A failure leaves a width wrong and nothing else.
-        if self.mode(MODE_GRAPHEME_CLUSTER).unwrap_or(false) {
-            let off = ModeConfig {
-                mode: MODE_GRAPHEME_CLUSTER,
-                value: false,
-            };
-            let _ = self.set(OPT_MODE, &off);
-        }
+    }
+
+    /// Measure text by grapheme cluster (mode 2027), or not, from here and after a reset.
+    pub(super) fn set_graphemes(&self, on: bool) -> Result<(), VtError> {
+        let config = ModeConfig {
+            mode: MODE_GRAPHEME_CLUSTER,
+            value: on,
+        };
+        self.set(OPT_MODE_DEFAULT, &config)?;
+        self.set(OPT_MODE, &config)
+    }
+
+    /// Whether text is being measured by grapheme cluster now.
+    pub(super) fn graphemes(&self) -> Result<bool, VtError> {
+        self.mode(MODE_GRAPHEME_CLUSTER)
     }
 
     fn mode(&self, mode: u16) -> Result<bool, VtError> {
