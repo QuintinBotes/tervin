@@ -261,7 +261,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.view.tasks": "Task",
   "board.view.specs": "Spec",
   "board.view.label": "Τι δείχνει το Board",
-  "board.handoff.tests": "Έτοιμη παράδοση: προς {role}, επειδή τα τεστ πέρασαν στο Block {block} στις {time}",
+  "board.handoff.tests": "Έτοιμη παράδοση: προς {role}, επειδή τα test πέρασαν στο Block {block} στις {time}",
   "board.handoff.ended":
     "Έτοιμη παράδοση: προς {role}, επειδή ο τελευταίος γύρος του Thread του τελείωσε στις {time}",
   "board.handoff.launch": "Εκκίνηση παράδοσης",
@@ -334,11 +334,11 @@ export const LINES: LanguageFile["LINES"] = {
   "judge.unread":
     "Το branch της λωρίδας {letter} δεν ήταν δυνατό να διαβαστεί, οπότε δεν είναι γνωστό αν άλλαξε από τότε.",
   "criterion.passed":
-    "{text}: το τεστ {test} παρατηρήθηκε να περνά εδώ, στο {command} στις {time}. Μεταγενέστερες αλλαγές δεν ελέγχονται με αυτό.",
+    "{text}: το test {test} παρατηρήθηκε να περνά εδώ, στο {command} στις {time}. Μεταγενέστερες αλλαγές δεν ελέγχονται με αυτό.",
   "criterion.failed":
-    "{text}: το τεστ {test} παρατηρήθηκε να αποτυγχάνει εδώ, στο {command} στις {time}. Μεταγενέστερες αλλαγές δεν ελέγχονται με αυτό.",
-  "criterion.notSeen": "{text}: δεν παρατηρήθηκε αποτέλεσμα του τεστ {test} στην πιο πρόσφατη έξοδο τεστ εδώ",
-  "criterion.noTest": "{text}: δεν κατονομάζει τεστ, οπότε δεν αναζητήθηκε τίποτα",
+    "{text}: το test {test} παρατηρήθηκε να αποτυγχάνει εδώ, στο {command} στις {time}. Μεταγενέστερες αλλαγές δεν ελέγχονται με αυτό.",
+  "criterion.notSeen": "{text}: δεν παρατηρήθηκε αποτέλεσμα του test {test} στην πιο πρόσφατη έξοδο test εδώ",
+  "criterion.noTest": "{text}: δεν κατονομάζει test, οπότε δεν αναζητήθηκε τίποτα",
   "partner.review": "Αξιολόγηση συνεργάτη",
   "partner.hand": "Ανάθεση σε συνεργάτη",
   "partner.title.review": "Αξιολόγηση συνεργάτη, μέσω stack-partner",
@@ -543,7 +543,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.check.sheet":
     "Το Doctor εκτελεί τους provider που κατονομάζει αυτό το αρχείο. Εκτελείται μόνο με αυτό το πάτημα.",
   "orbit.config": ".orbit/config.yaml, όπως θα το διαβάσει το Orbit",
-  "orbit.tests": "τεστ:",
+  "orbit.tests": "test:",
   "orbit.checking": "Έλεγχος του Orbit…",
   "orbit.version": "Orbit {version}",
   "orbit.mode": "Λειτουργία",
@@ -623,7 +623,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ένα πλάνο είναι έτοιμο για την απόφασή σας. Εμφανίζεται στην κορυφή της πλαϊνής γραμμής και στα Spec στο Board.",
   "app.waiting.title": "Ανοίγει την επιφάνεια Agents.",
   "app.trigger.suppressed":
-    "Ένας trigger ταιριάζει με την έξοδο πιο γρήγορα από όσο αναφέρει το Tervin τις αντιστοιχίες. Ορισμένες αντιστοιχίες δεν εμφανίστηκαν.",
+    "Ένα trigger ταιριάζει με την έξοδο πιο γρήγορα από όσο αναφέρει το Tervin τις αντιστοιχίες. Ορισμένες αντιστοιχίες δεν εμφανίστηκαν.",
   "app.rail.agents":
     "Thread που εργάζονται, και Thread που σταμάτησαν και σας περιμένουν. Η επιφάνεια Agents τα εμφανίζει.",
   "app.rail.tasks": "Εργασίες παρασκηνίου που ξεκίνησε το Tervin, μαζί με όσες έχουν τελειώσει.",
@@ -1013,13 +1013,13 @@ export const LINES: LanguageFile["LINES"] = {
   "form.number": "Το {label} δέχεται αριθμό.",
   "workspace.entry.panes": " · {n, plural, one {# πλαίσιο} other {# πλαίσια}}",
   "workspace.tag.notRunning": "δεν εκτελείται",
-  "workspace.tag.notRunning.why": "Αυτός ο trigger δεν εκτελείται, οπότε δεν ταιριάζει με τίποτα.",
+  "workspace.tag.notRunning.why": "Αυτό το trigger δεν εκτελείται, οπότε δεν ταιριάζει με τίποτα.",
   "workspace.tag.offInFile": "ανενεργός στο αρχείο",
   "workspace.tag.offInFile.why":
-    "Το αρχείο στο repository απενεργοποίησε αυτόν τον trigger. Δεν ταιριάζει με τίποτα.",
+    "Το αρχείο στο repository απενεργοποίησε αυτό το trigger. Δεν ταιριάζει με τίποτα.",
   "workspace.tag.outputAttached": "με συνημμένη έξοδο",
   "workspace.tag.outputAttached.why":
-    "Αυτός ο trigger ζητά να σταλεί με εκείνο το prompt η έξοδος της εντολής στην οποία ταίριαξε.",
+    "Αυτό το trigger ζητά να σταλεί με εκείνο το prompt η έξοδος της εντολής στην οποία ταίριαξε.",
   "workspace.tag.noOutputAttached": "χωρίς συνημμένη έξοδο",
   "workspace.tag.noOutputAttached.why":
     "Δεν ζήτησε να επισυναφθεί η έξοδος της εντολής που ταίριαξε, και εκείνη η ενέργεια δεν κάνει τίποτα χωρίς αυτήν.",
@@ -1027,7 +1027,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.tag.enabled.why": "Καλύπτεται από την απάντηση που καταγράφεται πιο κάτω.",
   "workspace.tag.notEnabled": "μη ενεργοποιημένο",
   "workspace.tag.notEnabled.why":
-    "Το Tervin το βρήκε και δεν του έχει ειπωθεί ότι επιτρέπεται να χρησιμοποιηθεί. Ο trigger εξακολουθεί να ταιριάζει. Αυτή η ενέργεια δεν γίνεται.",
+    "Το Tervin το βρήκε και δεν του έχει ειπωθεί ότι επιτρέπεται να χρησιμοποιηθεί. Το trigger εξακολουθεί να ταιριάζει. Αυτή η ενέργεια δεν γίνεται.",
   "workspace.tag.found": "βρέθηκε · μη ενεργοποιημένο",
   "workspace.tag.found.why":
     "Το Tervin βρήκε αυτό το αρχείο και δεν του έχει ειπωθεί ότι επιτρέπεται να χρησιμοποιηθεί.",
@@ -1070,17 +1070,17 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.decision.rules":
     "{lines} και {n, plural, one {# κανόνα δρομολόγησης} other {# κανόνες δρομολόγησης}}",
   "workspace.reach.triggers":
-    "Αυτοί ταιριάζουν τώρα με την έξοδο αυτού του έργου. Η ενεργοποίηση καλύπτει μόνο τις δύο ενέργειες που βγαίνουν από το πλαίσιο: την εκτέλεση εντολής, και την εκκίνηση Thread με συνημμένη την έξοδο της εντολής που ταίριαξε. Μια εντολή που εκτελεί ένας trigger πηγαίνει και πάλι στο Tervin Rules, όπως μια που πληκτρολογήσατε.",
+    "Αυτά ταιριάζουν τώρα με την έξοδο αυτού του έργου. Η ενεργοποίηση καλύπτει μόνο τις δύο ενέργειες που βγαίνουν από το πλαίσιο: την εκτέλεση εντολής, και την εκκίνηση Thread με συνημμένη την έξοδο της εντολής που ταίριαξε. Μια εντολή που εκτελεί ένα trigger πηγαίνει και πάλι στο Tervin Rules, όπως μια που πληκτρολογήσατε.",
   "workspace.stale":
     "Αυτά τα αρχεία άλλαξαν αφού τα ενεργοποιήσατε στις {when}, οπότε εκείνη η απάντηση δεν καλύπτει πια όσα βρίσκονται πιο πάνω. Τίποτα από εδώ δεν εκτελείται ούτε ξεκινά μέχρι να διαβαστεί ξανά.",
   "workspace.stale.matching":
     " {n, plural, one {# trigger του ταιριάζει} other {# trigger του ταιριάζουν}} ακόμη με την έξοδο αυτού του έργου, κάτι που δεν εκτελεί τίποτα.",
   "workspace.unattended.lead": "Τι ξεκινά η ενεργοποίηση χωρίς εσάς: ",
-  "workspace.unattended.runs": "{n, plural, one {# εντολή} other {# εντολές}} που εκτελεί ένας trigger εδώ",
-  "workspace.unattended.threads": "{n, plural, one {# Thread} other {# Thread}} που ξεκινά ένας trigger εδώ",
+  "workspace.unattended.runs": "{n, plural, one {# εντολή} other {# εντολές}} που εκτελεί ένα trigger εδώ",
+  "workspace.unattended.threads": "{n, plural, one {# Thread} other {# Thread}} που ξεκινά ένα trigger εδώ",
   "workspace.unattended.and": ", και ",
   "workspace.unattended.rules":
-    ". Ένας trigger ενεργοποιείται όταν ένα μοτίβο ταιριάζει με την έξοδο αυτού του έργου, χωρίς να είναι κανείς παρών. Μια εντολή που εκτελεί τίθεται στο Tervin Rules όπως κάθε άλλη: σταματούν ό,τι κατονομάζει ένας κανόνας και ό,τι ο ταξινομητής θεωρεί επικίνδυνο, και επιτρέπουν τα υπόλοιπα χωρίς να ρωτήσουν.",
+    ". Ένα trigger ενεργοποιείται όταν ένα μοτίβο ταιριάζει με την έξοδο αυτού του έργου, χωρίς να είναι κανείς παρών. Μια εντολή που εκτελεί τίθεται στο Tervin Rules όπως κάθε άλλη: σταματούν ό,τι κατονομάζει ένας κανόνας και ό,τι ο ταξινομητής θεωρεί επικίνδυνο, και επιτρέπουν τα υπόλοιπα χωρίς να ρωτήσουν.",
   "workspace.unattended.output":
     " Ένα Thread που ζητά επίσης να επισυναφθεί η έξοδος της εντολής που ταίριαξε στέλνει εκείνη την έξοδο σε όποιον agent το εκτελεί. Αυτό είναι το μόνο πράγμα σε αυτόν τον φάκελο που φεύγει από αυτό το μηχάνημα.",
   "workspace.decision.lines": "αυτές {n, plural, one {# γραμμή εντολής} other {# γραμμές εντολών}}",
@@ -1147,7 +1147,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.reading": "Ανάγνωση του Ledger…",
   "ledger.actor.you": "Εσείς, σε προτροπή σε αυτό το μηχάνημα.",
   "ledger.actor.agent": "Γύρος agent. Το runtime αποκάλεσε τον εαυτό του {id}.",
-  "ledger.actor.trigger": "Ένας trigger που διαμορφώσατε, με όνομα {name}.",
+  "ledger.actor.trigger": "Ένα trigger που διαμορφώσατε, με όνομα {name}.",
   "ledger.actor.external":
     "Κάτι έξω από το Tervin που αποκάλεσε τον εαυτό του {tool}. Ένα socket δεν μπορεί να αποδείξει ποιος συνδέθηκε σε αυτό.",
   "ledger.actor.sidecar":
@@ -1272,7 +1272,7 @@ export const LINES: LanguageFile["LINES"] = {
   "history.search.label": "Αναζήτηση στο ιστορικό",
   "history.stat.blocks": "Block",
   "history.stat.failures": "Αποτυχίες",
-  "history.stat.withTests": "Με αποτελέσματα τεστ",
+  "history.stat.withTests": "Με αποτελέσματα test",
   "history.stat.outputStored": "Αποθηκευμένη έξοδος",
   "history.stat.truncated": "Περικομμένα",
   "history.stat.truncated.hint":
@@ -1774,9 +1774,9 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.briefing.summary":
     "{summary}, αντιγραμμένα από την καταγραφή εκείνου του Thread και όχι συνοψισμένα. Δεν έχει κοινοποιηθεί τίποτα ακόμη.",
   "thread.briefing.tests":
-    "Εκτελέσεις τεστ: {observed} παρατηρήθηκαν από το Tervin, {reported} όπως τις ανέφερε ο agent.",
+    "Εκτελέσεις test: {observed} παρατηρήθηκαν από το Tervin, {reported} όπως τις ανέφερε ο agent.",
   "thread.briefing.testsForeign":
-    "Εκτελέσεις τεστ: {observed} παρατηρήθηκαν από το Tervin, {reported} όπως τις ανέφερε ο agent, {foreign} εκτελέστηκαν από άλλο εργαλείο και μεταφέρονται στο πακέτο του.",
+    "Εκτελέσεις test: {observed} παρατηρήθηκαν από το Tervin, {reported} όπως τις ανέφερε ο agent, {foreign} εκτελέστηκαν από άλλο εργαλείο και μεταφέρονται στο πακέτο του.",
   "thread.briefing.refusals":
     "{n, plural, one {Μία ενέργεια σταμάτησε και πηγαίνει μαζί με την ενημέρωση:} other {# ενέργειες σταμάτησαν και πηγαίνουν μαζί με την ενημέρωση:}}",
   "thread.briefing.refusalsRefused":
@@ -1844,7 +1844,7 @@ export const LINES: LanguageFile["LINES"] = {
   "handoff.estimate": "περίπου {n} token από 2.000",
   "handoff.estimate.cut": "περίπου {n} token από 2.000. Περικόπηκαν: {cuts}",
   "handoff.over":
-    "πάνω από το όριο κατά περίπου {n} token. Οι αρνήσεις, τα τεστ, το ιστορικό που μεταφέρεται, όσα παραλείφθηκαν και το αίτημα προς τον επόμενο δεν περικόπτονται ποτέ",
+    "πάνω από το όριο κατά περίπου {n} token. Οι αρνήσεις, τα test, το ιστορικό που μεταφέρεται, όσα παραλείφθηκαν και το αίτημα προς τον επόμενο δεν περικόπτονται ποτέ",
   "handoff.newThread": "ένα νέο Thread",
   "handoff.thatThread": "εκείνο το Thread",
   "handoff.sent.unedited":
@@ -2697,10 +2697,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Το Tervin δεν μπορεί να κάνει stage ή να απορρίψει δυαδικό αρχείο. Χρησιμοποιήστε git σε ένα shell.",
   "review.cannot.unmerged": "Αυτό το αρχείο έχει σύγκρουση merge. Επιλύστε τη στις Συγκρούσεις, πιο πάνω.",
   "review.binary": "Το {path} είναι δυαδικό αρχείο. Το Tervin δείχνει ότι άλλαξε, όχι πώς.",
-  "review.tests": "Τεστ: {passed} πέρασαν, {failed} απέτυχαν",
+  "review.tests": "Test: {passed} πέρασαν, {failed} απέτυχαν",
   "review.tests.skipped": ", {n} παραλείφθηκαν",
   "review.tests.from": "τελευταία εκτέλεση που κατέγραψε αυτός ο agent: {command}",
-  "review.tests.show": "Εμφάνιση του αποτυχημένου τεστ",
+  "review.tests.show": "Εμφάνιση του αποτυχημένου test",
   "review.attribution.noMerge": "Το Tervin δεν κάνει merge αυτά.",
   "review.attribution.fileLevel":
     "Η απόδοση γίνεται σε επίπεδο αρχείου: τα συμβάντα κατονομάζουν το αρχείο που άλλαξε, όχι τις γραμμές.",
@@ -2793,7 +2793,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.consent.given": "Το .tervin/ αυτού του έργου είναι εγκεκριμένο.",
   "triggers.consent.none": "Το .tervin/ αυτού του έργου δεν έχει εγκριθεί.",
   "triggers.consent.otherFiles":
-    "Το .tervin/ αυτού του έργου είναι εγκεκριμένο, και αυτοί οι trigger διαβάστηκαν από άλλα αρχεία από τα εγκεκριμένα.",
+    "Το .tervin/ αυτού του έργου είναι εγκεκριμένο, και αυτά τα trigger διαβάστηκαν από άλλα αρχεία από τα εγκεκριμένα.",
   "triggers.consent.stale":
     "Το .tervin/ αυτού του έργου ήταν εγκεκριμένο και άλλαξε από τότε, οπότε η απάντηση δεν το καλύπτει πια.",
   "triggers.notOffered.highlight":
@@ -3293,7 +3293,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.off": "Ανενεργό",
   "settings.rules.title": "Οι κανόνες σας",
   "settings.rules.readOnly":
-    "Οι κανόνες που προσθέτετε εδώ απορρίπτουν μια εντολή όποτε τίθεται στο Tervin Rules: από agent που ελέγχει το Tervin, ένα βήμα workflow, έναν trigger ή το tervin ctl. Οι ενσωματωμένοι κανόνες έρχονται με το Tervin και δεν μπορούν να αφαιρεθούν. Όποιος ρωτά μπορεί να απενεργοποιηθεί.",
+    "Οι κανόνες που προσθέτετε εδώ απορρίπτουν μια εντολή όποτε τίθεται στο Tervin Rules: από agent που ελέγχει το Tervin, ένα βήμα workflow, ένα trigger ή το tervin ctl. Οι ενσωματωμένοι κανόνες έρχονται με το Tervin και δεν μπορούν να αφαιρεθούν. Όποιος ρωτά μπορεί να απενεργοποιηθεί.",
   "settings.rules.none": "Δεν έχουν διαμορφωθεί κανόνες.",
   "settings.rules.readAsGit": "και κάθε γραφή που το Tervin διαβάζει ως την ίδια εντολή git",
   "settings.rules.whose.builtIn": "Ενσωματωμένος",
@@ -3670,12 +3670,12 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.field.promptForTheThread": "Prompt για το Thread",
   "triggers.field.sampleOutput": "Δείγμα εξόδου",
   "triggers.field.triggerName": "Όνομα trigger",
-  "triggers.label.thisProjectSOwn": "Οι trigger του ίδιου του έργου",
-  "triggers.label.yourTriggers": "Οι trigger σας",
+  "triggers.label.thisProjectSOwn": "Τα trigger του ίδιου του έργου",
+  "triggers.label.yourTriggers": "Τα trigger σας",
   "triggers.placeholder.command": "cargo check --message-format short",
   "triggers.placeholder.prompt": "Αυτό το build απέτυχε. Βρείτε γιατί.",
   "triggers.placeholder.sample": "error[E0308]: mismatched types",
-  "triggers.title.offInFile": "Το αρχείο στο repository απενεργοποίησε αυτόν τον trigger.",
+  "triggers.title.offInFile": "Το αρχείο στο repository απενεργοποίησε αυτό το trigger.",
   "settings.section.appearance": "Πόσα εξηγεί το Tervin για τον εαυτό του, και πώς δείχνει όσο το κάνει.",
   "settings.section.keys":
     "Ο συνδυασμός που ισχύει για κάθε ενέργεια, και όσους κρατά το terminal για τον εαυτό του.",
@@ -3831,14 +3831,14 @@ export const LINES: LanguageFile["LINES"] = {
     "Πόσα εξηγεί το Tervin, εγγραφές στο πρόχειρο από προγράμματα, κανόνες πολιτικής και το αρχείο ελέγχου.",
   "settings.group.hideLabel": "Απόκρυψη",
   "settings.retention.hint":
-    "Καθαρίζει κατά την εκκίνηση τις απομαγνητοφωνήσεις των agent, την αποθηκευμένη έξοδο και το αρχείο ελέγχου. Το μηδέν το απενεργοποιεί. Το Ledger εξαιρείται: η βάση δεδομένων αρνείται να διαγράψει σφραγισμένο run.",
+    "Καθαρίζει κατά την εκκίνηση τις καταγραφές συνομιλίας των agent, την αποθηκευμένη έξοδο και το αρχείο ελέγχου. Το μηδέν το απενεργοποιεί. Το Ledger εξαιρείται: η βάση δεδομένων αρνείται να διαγράψει σφραγισμένο run.",
   "settings.retention.never": "Δεν καθαρίζει ποτέ",
   "settings.retention.days": "{n, plural, one {# ημέρα} other {# ημέρες}}",
   "settings.retention.unread":
     "Το Tervin δεν μπόρεσε να το διαβάσει. Από ένα χρονικό διάστημα που δεν μπορεί να διαβάσει δεν διαγράφεται τίποτα.",
   "settings.retention.open": "Άνοιγμα Ιστορικού",
   "settings.retention.route":
-    "Κλείνει τις Ρυθμίσεις και ανοίγει το Ιστορικό, όπου το χρονικό διάστημα ορίζεται δίπλα στις απομαγνητοφωνήσεις που καθαρίζει.",
+    "Κλείνει τις Ρυθμίσεις και ανοίγει το Ιστορικό, όπου το χρονικό διάστημα ορίζεται δίπλα στις καταγραφές συνομιλίας που καθαρίζει.",
   "settings.seal.hint":
     "Κατονομάζει την πρώτη γραμμή που δεν συμφωνεί με την προηγούμενη, ή μια τελευταία γραμμή που δεν είναι το καταγεγραμμένο τέλος. Η αλλοίωση φαίνεται, αλλά δεν υπογράφεται: ό,τι μπορεί να γράψει σε αυτήν τη βάση δεδομένων μπορεί και να ξανασφραγίσει κάθε γραμμή της.",
   "settings.seal.unread": "Η διάσχιση δεν ολοκληρώθηκε: {reason}. Δεν άλλαξε τίποτα στη σφραγίδα.",
@@ -4311,7 +4311,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Η ίδια διάταξη και τυπογραφία σε άλλο σύνολο token. Το βαθύ φόντο του terminal μένει σκούρο και στα δύο, οπότε τα χρώματα ενός προγράμματος δεν μετακινούνται.",
   "settings.chrome.systemDeciding": "επιλέγει το σύστημα",
   "triggers.project.hint":
-    "Βρίσκονται στο repository στο .tervin/triggers.toml και διαβάζονται από εκεί. Το Tervin δεν γράφει στο .tervin/, οπότε εμφανίζονται εδώ και αλλάζουν εκεί. Ταιριάζουν ήδη με την έξοδο αυτού του έργου, επειδή η αντιστοίχιση δεν εκτελεί τίποτα. Αυτό που περιμένει την απάντηση για εκείνον τον φάκελο είναι η εντολή που εκτελεί ένας trigger και το Thread που ξεκινά.",
+    "Βρίσκονται στο repository στο .tervin/triggers.toml και διαβάζονται από εκεί. Το Tervin δεν γράφει στο .tervin/, οπότε εμφανίζονται εδώ και αλλάζουν εκεί. Ταιριάζουν ήδη με την έξοδο αυτού του έργου, επειδή η αντιστοίχιση δεν εκτελεί τίποτα. Αυτό που περιμένει την απάντηση για εκείνον τον φάκελο είναι η εντολή που εκτελεί ένα trigger και το Thread που ξεκινά.",
   "triggers.editing.hint": "Τίποτα εδώ δεν ισχύει μέχρι να αποθηκευτεί το σύνολο.",
   "triggers.own.hint":
     "Μια κανονική έκφραση πάνω στην έξοδο κάθε ανοιχτού πλαισίου, με αντιστοίχιση μία γραμμή τη φορά. Η αντιστοίχιση από μόνη της δεν εκτελεί και δεν στέλνει τίποτα: τι κάνει μια αντιστοιχία το διαλέγετε ανά trigger παρακάτω.",
@@ -4438,7 +4438,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tasks.triggers.inForce": "{n} σε ισχύ",
   "tasks.trigger.fromProject": "από .tervin/",
   "tasks.trigger.fromProject.why":
-    "Βρίσκεται στο .tervin/triggers.toml του repository αυτού του έργου. Το Tervin διαβάζει εκείνον τον φάκελο και δεν γράφει ποτέ σε αυτόν, οπότε αυτός δεν επεξεργάζεται εδώ ούτε στις Ρυθμίσεις.",
+    "Βρίσκεται στο .tervin/triggers.toml του repository αυτού του έργου. Το Tervin διαβάζει εκείνον τον φάκελο και δεν γράφει ποτέ σε αυτόν, οπότε αυτό δεν επεξεργάζεται εδώ ούτε στις Ρυθμίσεις.",
   "tasks.trigger.neverMatched": "Δεν έχει ταιριάξει από το άνοιγμα αυτού του παραθύρου",
   "tasks.trigger.lastMatched": "Τελευταία αντιστοιχία {at}",
   "tasks.background.count": "{n} σε αυτήν τη συνεδρία",
@@ -4452,11 +4452,11 @@ export const LINES: LanguageFile["LINES"] = {
   "impact.dependents.inferred":
     "{n, plural, one {# σημείο} other {# σημεία}} μπορεί να εξαρτώνται από {what}, ορισμένα βρέθηκαν από ταύτιση ονόματος.",
   "impact.dependents.none": "Δεν βρήκε κάτι που να εξαρτάται από {what}.",
-  "impact.tests": "{n, plural, one {# τεστ το εκτελεί} other {# τεστ το εκτελούν}}.",
-  "impact.tests.atLeast": "Τουλάχιστον {n, plural, one {# τεστ το εκτελεί} other {# τεστ το εκτελούν}}.",
+  "impact.tests": "{n, plural, one {# test το εκτελεί} other {# test το εκτελούν}}.",
+  "impact.tests.atLeast": "Τουλάχιστον {n, plural, one {# test το εκτελεί} other {# test το εκτελούν}}.",
   "impact.tests.inferred":
-    "{n, plural, one {# τεστ} other {# τεστ}} μπορεί να το εκτελούν, ορισμένα βρέθηκαν από ταύτιση ονόματος.",
-  "impact.tests.none": "Δεν βρήκε τεστ που να το εκτελεί.",
+    "{n, plural, one {# test} other {# test}} μπορεί να το εκτελούν, ορισμένα βρέθηκαν από ταύτιση ονόματος.",
+  "impact.tests.none": "Δεν βρήκε test που να το εκτελεί.",
   "impact.what.file": "αυτό το αρχείο",
   "impact.what.one": "{name}",
   "impact.what.more": "{name} και {n} ακόμη",
@@ -4487,7 +4487,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Proofmesh, διαβάζοντας το commit {commit}: τίποτα από όσα μπορεί να δει δεν χρησιμοποιεί το {name}, που αυτό διαγράφει.",
   "review.deletion.unknown":
     "Το Proofmesh, διαβάζοντας το commit {commit}, δεν μπόρεσε να καταλάβει αν κάτι χρησιμοποιεί το {name}, που αυτό διαγράφει.",
-  "impact.list.tests": "Τεστ που το εκτελούν",
+  "impact.list.tests": "Test που το εκτελούν",
   "impact.list.more": "και {n} ακόμη",
   "impact.list.inferred": "(από ταύτιση ονόματος)",
   "impact.list.limits": "Τι λέει ότι δεν μπορεί να δει",
@@ -5124,7 +5124,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.handoffs": "Handoff",
   "graph.inspector.handoffs.none": "δεν καταγράφηκε κανένα",
   "graph.inspector.handoffs.packet": "ξεκίνησε από πακέτο που έχτισε το Tervin",
-  "graph.gate.refused": "αρνήθηκε",
+  "graph.gate.refused": "απορρίφθηκε",
   "graph.gate.allowed": "επιτράπηκε",
   "graph.gate.observed": "παρατηρήθηκε",
   "graph.gate.open": "ανοιχτή απόφαση",
@@ -5730,7 +5730,7 @@ export const LINES: LanguageFile["LINES"] = {
   "connectionsPanel.aMultiplexedConnectionToIs": "Μια πολυπλεγμένη σύνδεση στο {alias} είναι ήδη ανοιχτή",
   "connectionsPanel.connected": "συνδεδεμένο",
   "connectionsPanel.msToConnect": "{connectMs} ms για σύνδεση",
-  "connectionsPanel.refused": "αρνήθηκε",
+  "connectionsPanel.refused": "απορρίφθηκε",
   "connectionsPanel.noAnswer": "καμία απάντηση",
   "connectionsPanel.unknownName": "άγνωστο όνομα",
   "connectionsPanel.notCheckable": "δεν ελέγχεται",
@@ -6871,7 +6871,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.noStepSummaryBesideThis":
     "Δεν υπάρχει σύνοψη βημάτων δίπλα σε αυτό το Block: εκτελέστηκε πριν υπάρξει το run.json, ή ήταν --dry-run. Αναζητήθηκε το {lookedAt}.",
   "runs.perRunJsonWrittenBy": "ανά run.json, γραμμένο από το script",
-  "runs.refused": "αρνήθηκε",
+  "runs.refused": "απορρίφθηκε",
   "runs.ran": "εκτελέστηκε",
   "runs.exit": "έξοδος {exit}",
   "runs.byScriptsWardenMjs": "από το scripts/warden.mjs: {refusedBecause}",
@@ -9276,7 +9276,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.inTheComposerBeforeSending": "στο πεδίο μηνύματος πριν το στείλετε.",
   "specs.startsAThreadThatCan": "ξεκινά ένα Thread που μπορεί να προτείνει ένα απευθείας. Ορίστε",
   "specs.thisRuntimeDoesNotReport": "Αυτό το runtime δεν αναφέρει σχέδια",
-  "specs.refused": "αρνήθηκε",
+  "specs.refused": "απορρίφθηκε",
   "specs.aRefusalTravelsInThe":
     "Μια άρνηση ταξιδεύει στην ενημέρωση αν αυτή η δουλειά περάσει σε άλλο runtime.",
   "specs.theAgentWasToldAnd":

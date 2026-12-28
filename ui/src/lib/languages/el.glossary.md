@@ -13,7 +13,7 @@ Ledger, Board, Review, Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode.
 
 What Greek developers say in English, without a plural "s" (the article shows the number): agent (ο),
 branch, checkpoint, clone, commit, diff, endpoint, gate, hook, hunk, merge, notebook, prompt,
-pull request, push, rebase, remote, repository, runtime, scrollback, shell, stash, terminal, token,
+pull request, push, rebase, remote, repository, runtime, scrollback, shell, stash, terminal, test, token,
 trigger, upstream, workflow, worktree (all το), server (ο), host (ο). Verbs: "κάνω commit / push /
 merge / rebase / stage".
 

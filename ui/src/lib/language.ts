@@ -26,6 +26,7 @@ export interface LanguageFile {
 export const LANGUAGES = {
   af: { name: "Afrikaans", load: () => import("./languages/af") },
   de: { name: "Deutsch", load: () => import("./languages/de") },
+  el: { name: "Ελληνικά", load: () => import("./languages/el") },
   es: { name: "Español", load: () => import("./languages/es") },
   fr: { name: "Français", load: () => import("./languages/fr") },
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
