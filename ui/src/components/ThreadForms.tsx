@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { FormSheet } from "./FormSheet";
+import { OncePagesAway } from "./PagePane";
 
 export function ThreadForms() {
   const [queue, setQueue] = useState<api.ThreadFormRequest[]>([]);
@@ -26,14 +27,16 @@ export function ThreadForms() {
   const next = queue[0];
   if (!next) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim">
-      <FormSheet
-        key={next.form_id}
-        sidecar={next.server}
-        form={{ form_id: next.form_id, title: next.message, fields: next.fields }}
-        send={(reply) => api.threadFormAnswer(next.form_id, reply)}
-        onDone={() => setQueue((q) => q.filter((request) => request.form_id !== next.form_id))}
-      />
-    </div>
+    <OncePagesAway>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim">
+        <FormSheet
+          key={next.form_id}
+          sidecar={next.server}
+          form={{ form_id: next.form_id, title: next.message, fields: next.fields }}
+          send={(reply) => api.threadFormAnswer(next.form_id, reply)}
+          onDone={() => setQueue((q) => q.filter((request) => request.form_id !== next.form_id))}
+        />
+      </div>
+    </OncePagesAway>
   );
 }

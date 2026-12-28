@@ -509,11 +509,28 @@ button and the menu still close the window. The rule list is seen
 compiled and handed to the view, and is not read back from WebKit's own processes; the tests above
 are what show it working. And a hole in WebKit is a hole in the preview.
 
+**A page in a pane is a preview with another window round it, and may not cover a question** (#1029). It is the
+same process with the same walls, and has no more way into Tervin than before. Its window lies over Tervin's, so Tervin takes it away
+for whatever it draws there. Before a question the page has to answer that it has done all it was told, and Tervin then
+looks for its window in macOS's own list. A page that does not do both in a quarter of a second is ended
+(`no_page_is_on_the_screen_once_away_has_answered_however_busy_the_page_is`,
+`a_page_that_does_not_go_when_it_is_asked_is_ended_and_its_window_with_it`,
+`a_page_that_is_still_to_come_is_ended_before_a_question_is_asked`). Six questions are not drawn until that was seen
+(`draws_the_approval_sheet_only_once_the_host_has_seen_the_pages_go`,
+`asks_the_host_again_and_draws_no_sheet_until_the_page_was_seen_to_go`): the approval sheet, a server's form, closing something that runs,
+a paste that asks first, a file that asks before it opens, and copying a covered value. *What it does not stop.* Any other dialog, a
+menu or a notice is not waited for, and can lie under the page for a few frames before the page goes. A page in another Tervin
+window is asked to go as well, but a question in a window with no page of its own does not wait for it. A page can draw what
+looks like Tervin inside its own box; the bar above it says "Web page on this Mac" or "Internet page". A key goes to the page or to
+Tervin, whichever window macOS gives the keyboard, and neither passes one on; a person has not yet watched that. A page's process that
+has been stopped from outside outlives a Tervin that is killed.
+
 **An internet window is yours alone, and reaches public `https` sites and nothing on this machine or
 its network** (#940). You open one from the palette's Open internet page; it is a process of its own,
 apart from local previews, and never turns into one. No `ctl` verb, MCP tool, trigger, workflow or
-link opens one, it is in no list an agent or the Agents surface reads, and once it is up it has no
-channel to Tervin, so there is nothing to read it or act in it through
+link opens one, it is in no list an agent or the Agents surface reads, and once it is up a window has no
+channel to Tervin, so there is nothing to read it or act in it through. One in a pane keeps its channel, because
+Tervin has to move it: it answers the pane's own lines and refuses a read or an action
 (`no_agent_can_open_list_read_or_act_on_an_internet_window`,
 `only_the_windows_own_command_opens_an_internet_window`,
 `an_agent_that_asks_for_a_read_is_never_told_of_an_internet_window`).
@@ -533,7 +550,8 @@ below macOS 14.
 
 *What it keeps.* Nothing: cookies, storage and cache are in memory and end with the window
 (`an_internet_page_is_refused_the_camera_a_file_and_a_window_of_its_own_and_keeps_nothing`). Tervin
-writes down neither the address nor that you opened one, in the audit, the Ledger or a log.
+writes down neither the address nor that you opened one, in the audit, the Ledger or a log. Of one in a pane the saved
+session keeps that the pane shows an internet page, and `list-panes` says `internet`; neither says which.
 The file chooser, a dropped file, downloads, new windows, passkeys, sharing, the browser's own
 name-and-password box and handing a link to another app are refused. What you type or paste into the
 page reaches it, a password or a pasted file included.
@@ -548,7 +566,7 @@ a public authority signed names that authority's own address, and macOS may ask 
 round a proxy was watched on macOS 27 only, against servers on this Mac standing in for the internet.
 Not answering a certificate is not what WebKit's documentation asks for: it was watched to hold for
 150 seconds, and each one keeps a little memory until the window closes. A window stays open when
-Tervin quits, until you close it.
+Tervin quits, until you close it; a page in a pane ends with Tervin.
 
 **Driving a preview: a Thread you let drive one acts through the gate, one action at a time**
 (spec 044). You hand a preview to one running Thread from Agents; a new window opens on that page

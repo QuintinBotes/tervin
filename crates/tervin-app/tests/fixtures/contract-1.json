@@ -314,11 +314,13 @@
     "panes[].file": "absent|string",
     "panes[].id": "string",
     "panes[].kind": "string",
+    "panes[].page": "absent|string",
     "panes[].supervisor_lost": "absent|string",
     "panes[].thread": "absent|string",
     "panes[].title": "absent|string",
     "panes[].window": "string",
     "panes[]{alive,cwd,file,id,kind,window}": "variant",
+    "panes[]{alive,cwd,id,kind,page,window}": "variant",
     "panes[]{alive,cwd,id,kind,supervisor_lost,window}": "variant",
     "panes[]{alive,cwd,id,kind,thread,window}": "variant",
     "panes[]{alive,cwd,id,kind,title,window}": "variant"

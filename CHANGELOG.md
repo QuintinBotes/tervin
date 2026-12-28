@@ -92,6 +92,18 @@ marked superseded. Each entry below says what a person who used one of them does
 - Switching broadcast on leaves out panes you cannot see, and names them.
 - Closing a pane that has tabs beside it goes to the next of those.
 
+### A browser page beside a terminal
+
+- A preview can sit in a pane of its own: "Open preview in a split" and "Open internet page in a split" in the command palette, or
+  "Open in a split" on a preview listed on Agents. Above the page are back, forward, reload or stop, and its address.
+- The page is still a program of its own with no way into Tervin. Its window follows the pane, and goes away while anything is
+  drawn over it. A question from Tervin waits until macOS says the page is gone, and a page that does not go is ended.
+- A press in the page types into the page. ⌘L there goes back to Tervin, ⌘W closes the pane.
+- After a restart a local page opens again, without what followed a `?` or `#` in its address. An internet page asks for its address,
+  because Tervin does not write it down.
+- `tervin ctl list-panes` calls such a pane a `page`. A layout in `.tervin/` opens one as a terminal.
+- Not tried by a person yet: a press in the page, full screen, and a second display.
+
 ### An agent's conversation beside a terminal
 
 - A Thread can sit in a pane of its own: "Open in a split" in its menu, in the Threads column or on Agents, or in the command

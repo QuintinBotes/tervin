@@ -2386,7 +2386,8 @@ group still shows the tab on screen and any tab that wants you.
 Each row of `list-panes` has a `kind`. `terminal` is a shell or a program. `file` is a pane that shows
 a file (#1029), with its path in `file`. `thread` is a pane that shows an agent's conversation, with the
 Thread's id in `thread`, as `list-threads` prints it: the agent does not run in that pane, and closing it
-stops nothing. Neither takes text or has a screen, and every verb that needs a terminal is refused with
+stops nothing. `page` is a pane that shows a browser page: `page` holds the site of one on this machine, and only the
+word `internet` for any other. None of the three takes text or has a screen, and every verb that needs a terminal is refused with
 that reason.
 
 `list-windows` names each window that holds a pane, as `list-panes` does, and the ids of the panes in

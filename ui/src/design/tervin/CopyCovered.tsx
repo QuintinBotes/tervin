@@ -17,6 +17,7 @@ import {
 import { copyText } from "@/lib/cover";
 import { useWorkspace } from "@/lib/store";
 import { t } from "@/lib/strings";
+import { OncePagesAway } from "../../components/PagePane";
 
 /** A selection inside one shown value holds no element of it. */
 const within = (selection: Selection) => {
@@ -43,20 +44,22 @@ export function CopyCovered() {
   }, []);
   if (!answer) return null;
   return (
-    <Dialog open onOpenChange={(open) => !open && answer(false)}>
-      <DialogContent data-testid="copy-covered" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>{t("cover.copy.title")}</DialogTitle>
-          <DialogDescription>{t("cover.copy.body")}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          {/* First, so that Return on a dialog nobody read copies nothing. */}
-          <Button variant="outline" onClick={() => answer(false)}>
-            {t("cover.copy.no")}
-          </Button>
-          <Button onClick={() => answer(true)}>{t("cover.copy.yes")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <OncePagesAway>
+      <Dialog open onOpenChange={(open) => !open && answer(false)}>
+        <DialogContent data-testid="copy-covered" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>{t("cover.copy.title")}</DialogTitle>
+            <DialogDescription>{t("cover.copy.body")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            {/* First, so that Return on a dialog nobody read copies nothing. */}
+            <Button variant="outline" onClick={() => answer(false)}>
+              {t("cover.copy.no")}
+            </Button>
+            <Button onClick={() => answer(true)}>{t("cover.copy.yes")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </OncePagesAway>
   );
 }

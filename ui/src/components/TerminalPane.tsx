@@ -236,6 +236,7 @@ import { HistoryColumn, followBottom, selectedText } from "../terminal/HistoryCo
 import { keepMouse, mouseKept } from "../terminal/mousereport";
 import { cellWidth, rectangleFrom, rejoinSelection, startsRectangle } from "../terminal/selection";
 import { PaneHeader } from "../design/tervin/PaneHeader";
+import { OncePagesAway } from "./PagePane";
 import { PaneContributed } from "./Contributed";
 import { FarShellPanel } from "../terminal/FarShellPanel";
 import { PicturePanel, placePicture, type HeldPicture } from "../terminal/PicturePanel";
@@ -7758,27 +7759,31 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       )}
 
       {pasteConfirm && (
-        <PasteConfirmDialog
-          paste={pasteConfirm}
-          onCancel={() => setPasteConfirm(null)}
-          onConfirm={() => {
-            sendPaste(pasteConfirm.text);
-            setPasteConfirm(null);
-          }}
-        />
+        <OncePagesAway>
+          <PasteConfirmDialog
+            paste={pasteConfirm}
+            onCancel={() => setPasteConfirm(null)}
+            onConfirm={() => {
+              sendPaste(pasteConfirm.text);
+              setPasteConfirm(null);
+            }}
+          />
+        </OncePagesAway>
       )}
 
       {openConfirm && (
-        <OpenConfirmDialog
-          request={openConfirm}
-          onCancel={() => setOpenConfirm(null)}
-          onConfirm={() => {
-            // The resolved path, not the text that was clicked: it is what the dialog
-            // showed, and what the answer was about.
-            void openThroughHost(openConfirm.path, linkActions, true, openConfirm.at);
-            setOpenConfirm(null);
-          }}
-        />
+        <OncePagesAway>
+          <OpenConfirmDialog
+            request={openConfirm}
+            onCancel={() => setOpenConfirm(null)}
+            onConfirm={() => {
+              // The resolved path, not the text that was clicked: it is what the dialog
+              // showed, and what the answer was about.
+              void openThroughHost(openConfirm.path, linkActions, true, openConfirm.at);
+              setOpenConfirm(null);
+            }}
+          />
+        </OncePagesAway>
       )}
     </div>
   );

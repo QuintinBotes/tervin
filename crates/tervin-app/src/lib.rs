@@ -94,6 +94,7 @@ pub mod opened_links;
 pub mod orbit;
 pub mod origin;
 pub mod other_terminals;
+pub mod page_pane;
 pub mod pane_agents;
 pub mod pane_move;
 pub mod partner;
@@ -1291,6 +1292,7 @@ pub fn run() -> anyhow::Result<()> {
         .on_window_event(|window, event| {
             sleepy_mode::window_event(window, event);
             hand_over::window_event(window.label(), event);
+            page_pane::window_event(window, event);
             if matches!(
                 event,
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
@@ -1305,6 +1307,7 @@ pub fn run() -> anyhow::Result<()> {
                 let state = window.state::<Arc<state::AppState>>();
                 state.open_files.lock().remove(window.label());
                 state.window_files.window_closed(window.label());
+                state.pages.window_closed(window.label());
             }
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
@@ -1984,6 +1987,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::fs_watch_open,
             commands::fs_watch_close,
             window_files::window_files,
+            page_pane::page_open,
+            page_pane::page_place,
+            page_pane::page_act,
+            page_pane::pages_away,
             commands::fs_create,
             commands::fs_rename,
             commands::fs_trash,
@@ -2153,6 +2160,7 @@ pub fn run() -> anyhow::Result<()> {
             link_state.agent_pause.go_on_all();
             // After the hand-over above and with every window's session saved (#992).
             quit::end_terminals(&link_state);
+            link_state.pages.end_all();
             let ended = connection_profiles::forwards_stop_all();
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");

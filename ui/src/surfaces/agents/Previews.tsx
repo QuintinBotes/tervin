@@ -9,7 +9,9 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { GroupHeading } from "../../design/tervin/Agents";
 import { PreviewGrantSheet } from "../../design/tervin/PreviewGrantSheet";
+import { openPageInSplit } from "../../lib/filepane";
 import { useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { runtimeName } from "./useAgents";
 import { useDrive } from "./useDrive";
 
@@ -55,9 +57,14 @@ export function Previews() {
                 Stop
               </Button>
             ) : (
-              <Button variant="outline" size="sm" onClick={() => showSheet(id)}>
-                Let an agent drive
-              </Button>
+              <>
+                <Button variant="outline" size="sm" title={t("previews.split.why")} onClick={() => openPageInSplit(opened, false)}>
+                  {t("previews.split")}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => showSheet(id)}>
+                  Let an agent drive
+                </Button>
+              </>
             )}
           </div>
         ))}

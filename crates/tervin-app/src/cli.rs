@@ -212,6 +212,9 @@ pub const ALSO_FLAG: &str = "--also";
 /// app passes it, with a socket made for that one child, and a number typed at a prompt
 /// names no such socket.
 pub const CONTROL_FD_FLAG: &str = "--control-fd";
+/// The page is drawn in one of the app's panes and not in a window of its own (#1029). Not in
+/// the usage either, and refused without the app's channel.
+pub const IN_PANE_FLAG: &str = "--in-pane";
 
 /// The word that says which agent a task would go to, and starts it; `route_cli.rs`
 /// dispatches on it (spec 002).

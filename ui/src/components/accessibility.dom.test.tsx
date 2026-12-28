@@ -920,8 +920,9 @@ describe("what a screen reader can reach in an overlay", () => {
 
     // `&& <Foo` and `&& (<Foo`, which between them are every conditional render in these
     // two files: the palette is the one wrapped in parentheses, because it takes a prop.
+    // `OncePagesAway` draws nothing itself: it holds a dialog back until no page covers it.
     const rendered = [app!, well!].flatMap((text) =>
-      [...text.matchAll(/&&\s*\(?\s*<([A-Z]\w*)/g)].map((m) => m[1]!),
+      [...text.matchAll(/&&\s*\(?\s*(?:<OncePagesAway>\s*)?<([A-Z]\w*)/g)].map((m) => m[1]!),
     );
     expect(rendered.length).toBeGreaterThan(10);
 
