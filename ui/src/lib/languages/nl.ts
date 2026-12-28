@@ -2706,6 +2706,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.notice.pasteHistoryEmptied": "De plakgeschiedenis is geleegd. Er wordt niets meer bewaard.",
   "settings.notice.rendererAutomatic":
     "De keuze van de renderer staat weer op automatisch, en een eerder vastgelegde stap terug is gewist.",
+  "session.unread":
+    "Tervin kon je laatste sessie niet lezen. Ze blijft bewaard zoals ze is, en de tabs van dit venster worden er niet overheen bewaard. Wil je haar opgeven en weer bewaren, zet dan Laatste sessie heropenen uit in Instellingen, waarmee van elk venster de bewaarde sessie wordt verwijderd, en daarna weer aan.",
   "settings.notice.sessionDeleted": "De bewaarde indeling en terminaluitvoer zijn verwijderd.",
   "settings.notice.sessionNotDeleted":
     "De bewaarde indeling en terminaluitvoer zijn niet allemaal verwijderd, dus er kan nog iets op deze Mac staan. Tervin probeert het opnieuw telkens als het anders bewaard zou hebben. De reden: {reason}",
