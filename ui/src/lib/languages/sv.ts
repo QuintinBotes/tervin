@@ -6946,6 +6946,515 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.viModeScrollback": "Scrollback i vi-läge",
   "keymap.hintLinksPathsAndHashes": "Markera länkar, sökvägar och hashar",
   "keymap.takeSuggestedWord": "Ta det föreslagna ordet",
+  "keymap.ignoreThisSuggestion": "Ignorera det här förslaget",
+  "keymap.previousBlock": "Föregående Block",
+  "keymap.nextBlock": "Nästa Block",
+  "keymap.previousBookmark": "Föregående bokmärke",
+  "keymap.nextBookmark": "Nästa bokmärke",
+  "keymap.aSpaceAtEitherEnd":
+    "Ett mellanslag i någon av ändarna skulle vara osynligt i bindningens etikett. Skriv \\x20 där ett kantmellanslag avses, så visar raden vad den skickar.",
+  "keymap.xNeedsTwoHexDigits": "\\x behöver två hexsiffror, som i \\x1b.",
+  "keymap.xIsPastTheOne":
+    "\\x{hex} ligger utanför det enbytesintervall som den här escape-sekvensen täcker (00–7F). För en kodpunkt ovanför det skriver du \\uXXXX, eller själva tecknet.",
+  "keymap.uNeedsFourHexDigits": "\\u behöver fyra hexsiffror, som i \\u00e9.",
+  "keymap.uIsHalfOfA":
+    "\\u{hex} är halva ett surrogatpar, som ingen UTF-8-bytesekvens kan bära ensam. Skriv själva tecknet.",
+  "keymap.theTextEndsInA": "Texten slutar med ett ensamt omvänt snedstreck. Skriv \\\\ för ett bokstavligt.",
+  "keymap.isNotAnEscapeThis":
+    "\\{next} är ingen escape-sekvens som det här fältet läser. Hela listan: \\\\, \\r, \\n, \\t, \\xHH och \\uXXXX.",
+  "keymap.goToATabBy": "Gå till en flik efter dess plats",
+  "keymap.goToTab": "Gå till flik {arg}",
+  "keymap.sendTextToThePane": "Skicka text till panelen",
+  "keymap.theTextAsItWill":
+    "Texten som den kommer att skickas, med varje byte synlig: bokstavliga tecken plus \\\\, \\r, \\n, \\t, \\xHH (00-7F) och \\uXXXX. Ingenting läggs till, så en bindning som ska trycka Return slutar med \\r.",
+  "keymap.then": "sedan {label}",
+  "keymap.movesToTheStartOf": "går till radens början",
+  "keymap.interruptsTheRunningCommand": "avbryter det kommando som körs",
+  "keymap.signalsEndOfFile": "signalerar filslut",
+  "keymap.movesToTheEndOf": "går till radens slut",
+  "keymap.killsToTheEndOf": "raderar till radens slut",
+  "keymap.searchesHistoryBackwards": "söker bakåt i historiken",
+  "keymap.killsTheLine": "raderar raden",
+  "keymap.deletesTheWordBeforeThe": "tar bort ordet före markören",
+  "keymap.suspendsTheRunningCommand": "pausar det kommando som körs",
+  "keymap.anOverlayIsAField": "ett överlägg är ett fält med en lista under",
+  "keymap.theComposerIsABox": "skrivfältet är en ruta du skriver en prompt i",
+  "keymap.aChordWithNoModifier":
+    "Ett kortkommando utan modifieringstangent är vanlig skrivning, och {field}: tangenten skulle utlösa den här åtgärden i stället för att nå fältet. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} En bindning här skulle ta den från terminalen. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "Ett kortkommando utan modifieringstangent är vanlig skrivning, och terminalen skulle aldrig få tangenten. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Ctrl-{chord} {taken} vid en skalprompt. Att binda den här tar det från terminalen.",
+  "keymap.isNotAValidChord":
+    "”{keys}” är inte ett giltigt kortkommando eller en giltig sekvens av kortkommandon.",
+  "layouts.theTerminalProfileIsNo":
+    "Terminalprofilen {profileId} finns inte längre i terminals.toml, så {titles} i ”{name}” öppnas utan dess tema och typsnitt. Vad de kör påverkas inte: kommandot, katalogen och miljön sparades med konfigurationen.",
+  "layouts.and": "{quoted} och {quoted2}",
+  "layouts.aControlCharacterWhichA": "ett styrtecken, som en radredigerare läser som en tangent",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "ett dubbelriktat formateringstecken, som ändrar ordningen kommandot ritas i",
+  "layouts.aLineOrParagraphSeparator": "en rad- eller styckeavskiljare, som en vy kan rita som radslut",
+  "layouts.aLoneSurrogateHalfOf": "ett ensamt surrogat, halva ett tecken, som skulle skrivas som U+FFFD",
+  "layouts.notTypedItHoldsThe": "Inte skrivet: det innehåller {named}. Panelen öppnas utan att något skrivs.",
+  "layouts.tab": "Flik {index},",
+  "layouts.theRepositoryRoot": "repots rot",
+  "layouts.thisLayoutIsNotValid": "Den här layouten är inte giltig JSON, så ingenting i den öppnas.",
+  "layouts.thisLayoutDoesNotName":
+    "Den här layouten namnger ingen layoutversion som det här bygget läser, så ingenting i den öppnas.",
+  "layouts.thisLayoutsSoNothingIn": "Den här layoutens {problem}, så ingenting i den öppnas.",
+  "layouts.thisLayoutHasNoList": "Den här layouten har ingen lista över paneler, så ingenting i den öppnas.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Den här layouten definierar fler än {mAXCOMMITTEDPANES} paneler ({n}), så ingenting i den öppnas: granskningen listar varje panel, och en så lång lista läser ingen.",
+  "layouts.paneOfThisLayoutHas": "Panel {index} i den här layouten har inget id, så ingenting i den öppnas.",
+  "layouts.thisLayoutDefinesThePane": "Den här layouten definierar panelen",
+  "layouts.moreThanOnceSoNothing":
+    "mer än en gång, så ingenting i den öppnas: granskningen kunde inte säga vilken definition som skulle göra det.",
+  "layouts.thisLayoutHasNoList2": "Den här layouten har ingen lista över flikar, så ingenting i den öppnas.",
+  "layouts.tabOfThisLayoutHas":
+    "Flik {index} i den här layouten har inget träd som går att tolka, så ingenting i den öppnas.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Träden i den här layouten innehåller fler än {mAXCOMMITTEDNODES} noder, så ingenting i den öppnas.",
+  "layouts.tabSTreeIsNested":
+    "Trädet i flik {index} är nästlat mer än {mAXCOMMITTEDDEPTH} nivåer djupt, så ingenting i den här layouten öppnas.",
+  "layouts.thisTabHoldsNoOther": "Den här fliken har ingen annan panel, så den öppnas inte.",
+  "layouts.which": ", vilket",
+  "layouts.aPaneOpensInOne": ". En panel öppnas bara i en flik, så den öppnas där.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", som den här layouten inte definierar, så den delen av trädet utelämnas.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "har ingen panel, så den öppnas inte.",
+  "layouts.opensInAnotherWindowNumber": "öppnas i ett annat fönster, nummer {number} i den här layouten.",
+  "layouts.putsPanesBehindOneAnother":
+    "lägger paneler bakom varandra i en delning, så inte alla paneler som listas här syns när den öppnas.",
+  "layouts.hasASplitWhoseWritten":
+    "har en delning vars skrivna andelar inte är ett positivt tal för varje del den har, så den delningen läggs ut i lika stora andelar.",
+  "layouts.hasATitleHoldingA":
+    "har en titel med en kodpunkt som här ritas som en escape-sekvens, så den öppnas med titeln Shell.",
+  "layouts.thePane": "Panelen",
+  "layouts.isDefinedAndNoTab": "är definierad och ingen flik namnger den, så den öppnas inte.",
+  "layouts.andItsCommandIsTyped": ", och dess kommando skrivs där.",
+  "layouts.climbsOutOfTheRepository": "klättrar ut ur repot, så den här panelen öppnas i {place},",
+  "layouts.thisPaneOpensAt": "Den här panelen öppnas i {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Dess namn eller titel innehåller en kodpunkt som här ritas som en escape-sekvens, så den öppnas med namnet Shell, hellre än att föra det vidare till rubriken och flikraden.",
+  "layouts.noTabInThisLayout":
+    "Ingen flik i den här layouten har en panel som kan öppnas, så ingenting öppnas.",
+  "linediff.theseTwoDifferOverLines":
+    "De här två skiljer sig över {n} rader på den ena sidan och {n2} på den andra, vilket är mer än Tervin radar upp. Båda versionerna står nedan, utan uppradning. Ingenting har skrivits åt något håll.",
+  "links.open": "Öppna {what}",
+  "links.composeTo": "Skriv till {what}",
+  "links.openAtLine": "Öppna {what} på rad {what2}",
+  "links.openAt": "Öppna {what} på {what2}:{what3}",
+  "links.openAtLine2": "Öppna {path} på rad {what}",
+  "links.openHttpLocalhost": "Öppna http://localhost:{port}",
+  "links.searchFor": "Sök efter {what}",
+  "links.openIssue": "Öppna ärende {what}",
+  "links.showCommit": "Visa commit {text}",
+  "links.commitHash": "commit-hash",
+  "links.emailAddress": "e-postadress",
+  "links.issueReference": "ärendereferens",
+  "links.stackFrame": "stackram",
+  "links.thisPasteContainsLinesWithout":
+    "Den här inklistringen innehåller {lines} rader. Utan bracketed paste kör skalet var och en när den kommer.",
+  "links.thisPasteIsCharacters": "Den här inklistringen är {length} tecken.",
+  "markdown.thisLinkHasNoDestination": "Den här länken har inget mål.",
+  "markdown.thisLinksDestinationContainsControl": "Länkens mål innehåller styrtecken.",
+  "markdown.thisLinkStartsWithAnd": "Länken börjar med // och namnger en värd snarare än en sökväg.",
+  "markdown.isNotASchemeTervin": "{name}: är inget schema som Tervin öppnar.",
+  "overlap.youInYourProjectDirectory": "du, i din projektkatalog",
+  "overlap.anAgent": "en agent",
+  "overlap.on": "{by} på {taskKey}",
+  "overlap.yourProjectDirectory": "Din projektkatalog",
+  "overlap.anAgentsCopy": "En agents kopia",
+  "overlap.on2": "{who} på {runtimeName}",
+  "overlap.yourProjectDirectory2": "din projektkatalog",
+  "overlap.theCopyOfTheRepo": "den kopia av repot som {checkout} arbetar i",
+  "overlap.filesAlsoChangedBy": "{n, plural, one {# fil} other {# filer}} har också ändrats av {who}",
+  "panes.sideBySide": "bredvid varandra",
+  "panes.stacked": "staplade",
+  "panes.grid": "rutnät",
+  "panes.columnsThatScroll": "kolumner som rullar",
+  "panes.mainAndStack": "huvudpanel och stapel",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin startade den här Threaden i {path}, och runtimen rapporterar att den arbetar i {reportedCwd} i stället.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Det går inte ihop, så Tervin säger inte vilka filer dess redigeringar hamnar i.",
+  "placement.notWhereItStarted": "inte där den startades",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Redigerar projektkatalogen direkt. En annan Thread som redigerar samma filer kommer i konflikt.",
+  "placement.sharedTree": "delat träd",
+  "placement.tervinCutThisThreadA":
+    "Tervin skapade en worktree åt den här Threaden på {branch}, och runtimen rapporterar att den arbetar i {reportedCwd} i stället.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Det går inte ihop, så Tervin påstår inte att den här Threadens redigeringar är isolerade från ditt eget träd.",
+  "placement.notInItsWorktree": "inte i sin worktree",
+  "placement.workingInItsOwnWorktree":
+    "Arbetar i sin egen worktree på {branch}. Ocommittade ändringar sparas när den här Threaden stannar.",
+  "placement.itWasCheckedOutAt":
+    "Den checkades ut vid HEAD, så arbete du inte har committat finns inte i den.",
+  "renderer.rendererPinnedToInSettings": "Renderaren är låst till {forced} i inställningarna.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Förra körningen slutade svara när renderaren {attempted} användes, så Tervin har bytt till {next}. Inställningar → Utseende kan låsa en renderare.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice stoppades efter {stoppedAfterSecs} s; om det ändrade sitt lager är inte känt.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice avslutades av en signal.",
+  "reviewvoice.reviewVoiceExited": "review-voice avslutades med {exit}.",
+  "runrecord.neverRunFromTervin": "Aldrig körd från Tervin",
+  "runrecord.atStepOf": "vid steg {what} av {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Nekad innan något skickades",
+  "runrecord.failedExit": "Misslyckades{where}, avslutskod {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Slutade vänta{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Nekad{where}: flera kommandorader",
+  "runrecord.paneStoppedReporting": "Panelen slutade rapportera{where} · {took}",
+  "scrollback.scrollbackViMode": "Scrollback i vi-läge",
+  "scrollback.lineOf": "rad {line} av {total}",
+  "scrollback.selectingLines": "markerar rader",
+  "scrollback.pending": "{pending} väntar",
+  "session.tabsSplitsEachPanesDirectory":
+    "Flikar, delningar, varje panels katalog och dess senaste utdata kommer tillbaka vid start.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Senaste utdata sparas okrypterad, var 30:e sekund medan en panel skriver ut, i samma lokala databas som Block, och gallras efter samma lagringstid. Att slå av detta raderar den och säger om det lyckades.",
+  "session.aPaneWhoseSessionThe":
+    "En panel vars session daemonen fortfarande håller kommer tillbaka körande, under en rad som säger att sessionen ovanför är live; en panel den inte kan lämna tillbaka startar ett nytt skal under sin gamla utdata, under raden som säger att ingenting ovanför körs. Varje panel säger vilket av de två den är.",
+  "session.theProcessesDoNotThey":
+    "Processerna gör det inte; de avslutades med appen, så varje panel startar ett nytt skal under sin gamla utdata, och säger det.",
+  "severity.refused": "Nekad",
+  "severity.error": "Fel",
+  "severity.warning": "Varning",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin sade inte vilken katalog det här steget bedömdes för. Starta det igen.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Det # steget efter skickades} other {De # stegen efter skickades}} inte.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {# steg} other {# steg}} kördes, och vart och ett lyckades.",
+  "steprunner.wasNotStarted": "{name} startades inte. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} stannade före {where}: {reason} Ingenting skickades för det.{rest}",
+  "steprunner.stoppedAt": "{name} stannade vid {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} slutade vänta vid {where}: inget Block för det kom inom {n, plural, one {# minut} other {# minuter}}. Det kan fortfarande köra i panelen. Ingenting dödades, och ingenting mer skickades.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} stannade vid {where}: `{command}` blev klart i den här panelen och körningen hade inte skickat det, så det panelen gör är inte längre den här sekvensen.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} stannade före {where}: det är {n, plural, one {# kommandorad} other {# kommandorader}}, och programmet i den här panelen har inte slagit på bracketed paste, så de skulle komma fram som {n, plural, one {# separat kommando} other {# separata kommandon}} i stället för som ett steg. Ingenting skickades för det.{rest}",
+  "steprunner.stoppedAt2": "{name} stannade vid {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} avbröts vid {where}. Ingenting efter det skickades; det som redan kör i panelen kör fortfarande.{rest}",
+  "steprunner.exit": "{status} · avslutskod {exitCode}",
+  "steprunner.beingChecked": "kontrolleras",
+  "steprunner.waitingForPermission": "väntar på tillåtelse",
+  "steprunner.waitingItsTurn": "väntar på sin tur",
+  "steprunner.notSubmitted": "inte skickat",
+  "steprunner.theSequence": "sekvensen",
+  "steprunner.stepOf": "steg {what} av {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "väntar på tillåtelse för",
+  "steprunner.finishedAt": "blev klar vid",
+  "steprunner.itFailed": "det misslyckades.",
+  "steprunner.itExited": "det avslutades med {exitCode}.",
+  "steprunner.itWasInterrupted": "det avbröts.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin kunde inte avgöra om det lyckades, så sekvensen stannade där.",
+  "steprunner.thisPaneHasNoShell":
+    "Panelen har inget skal som körs, så det finns inget att skicka en sekvens till.",
+  "steprunner.aSequenceStopsOnThe":
+    "En sekvens stannar vid det första steg som inte lyckas, och den här panelen kan inte rapportera vad ett steg gjorde. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} innehåller styrtecknet {control}, som en terminal agerar på som en tangent i stället för att skriva det som text, så det skulle inte komma fram som det enda listade kommandot.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} innehåller {unseen}, som inte ritas som sig självt där steget listas, så det som kördes skulle inte vara raden som visas.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} är {n, plural, one {# kommandorad} other {# kommandorader}}, och Tervin skickar ett steg som en rad: radbrytningarna skulle var och en bli en Return, eller läsas som tangenter av en redigerare som Tervin inte kan se. Kör det för hand, eller dela upp det i steg.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} är tomt, så dess Return skulle köra det som står skrivet vid prompten.",
+  "steprunner.thisSequenceHasNoSteps": "Den här sekvensen har inga steg.",
+  "steprunner.stepOf2": "Steg {what} av {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin kan inte längre skriva till den här panelen.",
+  "steprunner.theSequenceEndedBeforeThis": "Sekvensen ”{name}” avslutades innan det här besvarades.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules gick inte att fråga om det här steget: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Begäran om tillåtelse nekades.",
+  "steprunner.thisStepWasEditedTimes":
+    "Det här steget redigerades {mAXEDITSPERSTEP} gånger utan att godkännas.",
+  "steprunner.theEditedCommand": "Det redigerade kommandot",
+  "steprunner.thePermissionRequestCameBack":
+    "Begäran om tillåtelse kom tillbaka som ”{result}”, vilket inte är ett svar det här bygget kan agera på.",
+  "store.terminalFirst": "Terminalen först",
+  "store.terminalInspectorClosed": "Terminal, inspektören stängd",
+  "store.missionControl": "Ledningscentralen",
+  "store.agentsNoInspectorBesideIt": "Agenter, ingen inspektör bredvid",
+  "store.reviewDesk": "Granskningsbordet",
+  "store.reviewInspectorOpen": "Review, inspektören öppen",
+  "store.debugBench": "Felsökningsbänken",
+  "store.diagnosticsInspectorOpen": "Diagnostik, inspektören öppen",
+  "store.panesInTabs": "paneler i {tabs} flikar",
+  "store.broadcast": "Sändning · {total} {panes}",
+  "store.oneShellHasExited": "ett skal har avslutats",
+  "store.shellsHaveExited": "{exited} skal har avslutats",
+  "store.oneHasNoSessionYet": "en har ingen session än",
+  "store.haveNoSessionYet": "{starting} har ingen session än",
+  "store.oneHasLostItsSupervisor": "en har tappat sin övervakare",
+  "store.haveLostTheirSupervisor": "{lost} har tappat sin övervakare",
+  "store.broadcastOf": "Sändning · {reachable} av {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Sändning är på: det du skriver i en panel den täcker går till alla paneler den täcker på en gång. Ingenting grindar det, och en inklistring du bekräftar en gång skickas till alla. Nya paneler går inte med; slå av och på igen för att ta med dem.",
+  "store.broadcastIsHoldingAPane":
+    "Sändningen håller inne: en panel den täcker läser inmatning som den inte ekar (en lösenordsprompt), så inget du skriver når de andra. Den fortsätter när den prompten är besvarad.",
+  "store.aShell": "ett skal",
+  "store.n1PaneRunningAnAgent": "1 panel som kör en agent utelämnades: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} paneler som kör en agent utelämnades: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 panel på den alternativa skärmen utelämnades: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "{n} paneler på den alternativa skärmen utelämnades: {fullScreen}.",
+  "store.thisMachine": "den här maskinen",
+  "store.theWindowIsTooNarrow":
+    "Fönstret är för smalt för att sätta inspektören bredvid terminalen utan att terminalen går under 80 kolumner. Gör fönstret bredare så kommer inspektören tillbaka om den var öppen.",
+  "store.theAgentsSurfaceIsThe":
+    "Agentytan är Threaden, så inspektören har inget att lägga till bredvid den. Den öppnas på alla andra ytor.",
+  "store.sWorktreeIsNotOn":
+    "Worktreen för {title}, {worktree}, finns inte längre på disk, så ingen terminal öppnades där. {reason}",
+  "store.nothingToDetachThisPane": "Inget att lossa: den här panelen är den enda i sin flik.",
+  "store.broadcastNeedsASecondPane":
+    "Sändning behöver en andra panel i den här fliken: den täcker panelerna som är öppna när du slår på den, och paneler som öppnas efteråt går inte med.",
+  "store.broadcastWasNotSwitchedOn":
+    "Sändning slogs inte på: den behöver minst två paneler som den inte utelämnar, och den här fliken har {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Det du skriver i den här panelen når bara den.",
+  "store.focusOneAndChooseIn": "Fokusera en och välj ”{add}” i paletten för att lägga till den.",
+  "store.moreWereAlsoRefused": "{n} till nekades också.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# egen palett} other {# egna paletter}} inläst. Nekade: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "{n} till togs också fram.",
+  "store.theStoredWindowThemeIs":
+    "Det sparade fönstertemat {jSON} finns inte i det här bygget, så fönstret är mörkt. Välj ett tema i Inställningar → Utseende.",
+  "store.theStoredTerminalPaletteIs":
+    "Den sparade terminalpaletten {jSON} är inte installerad här, så panelerna ritas i {findPalette}. Välj en i Inställningar → Utseende för att ersätta den.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin kunde inte läsa vilket bakgrundsarbete det har gjort i den här sessionen, så Deck listar inget av det. {reason}",
+  "store.aProgramOnAskedTo":
+    "Ett program på {where} bad att få skriva {bytes} byte till urklipp. Skrivningar till urklipp är satta till Neka, så ingenting skrevs.",
+  "store.aProgramOnWroteTo":
+    "Ett program på {where} skrev till urklipp. Du tillåter alltid den här värden; Inställningar → Tervin Rules ångrar det.",
+  "store.aProgramOnAskedTo2":
+    "Ett program på {where} bad att få skriva {bytes} byte till urklipp. Du tillåter den här värden, men systemet nekade skrivningen, så urklipp är oförändrat. Fönstret måste ha fokus för att en skrivning ska gå in.",
+  "store.theClipboardWriteFromWas":
+    "Skrivningen till urklipp från {host} tilläts, men systemet nekade den, så urklipp är oförändrat. En webbvy kan inte skriva till det medan dess fönster inte har fokus.",
+  "store.thereIsNoTerminalProfile": "Det finns ingen terminalprofil som heter {id}.",
+  "store.couldNotBeRead": "{name} gick inte att läsa: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} är sparad som en startkonfiguration och är inte längre en. Glöm den och spara uppställningen igen.",
+  "store.aLaunchConfigurationNeedsA": "En startkonfiguration behöver ett namn.",
+  "store.thereIsNothingHereThat":
+    "Det finns ingenting här som kan öppnas igen, så det finns inget att spara. En panel som kör en agent går inte att starta om; dess Thread finns i Historik.",
+  "store.describesNoPaneThatCan": "”{name}” beskriver ingen panel som kan öppnas, så ingenting öppnades.",
+  "store.tervinCouldNotReadIts":
+    "Tervin kunde inte läsa sina väntande begäranden om tillåtelse, så en som väntar kanske inte syns på skärmen, och en som besvarats någon annanstans kanske gör det. {reason}",
+  "store.backTo": "Tillbaka till {title}",
+  "store.thePane": "panelen",
+  "store.backTo2": "Tillbaka till {panes}",
+  "store.theSessionEndedBeforeA":
+    "Sessionen avslutades innan en hållen prompt kunde skickas. Den finns kvar ovanför meddelanderutan: ”{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Sessionen avslutades innan {n} hållna prompter kunde skickas. De finns kvar ovanför meddelanderutan.",
+  "store.sendingAHeldPromptFailed": "Det gick inte att skicka en hållen prompt: {unsent} (”{summarise}”)",
+  "store.hasNoWindowsToAttach": "”{session}” har inga fönster att ansluta till, så ingenting öppnades.",
+  "store.aTmuxSession": "en tmux-session",
+  "store.tmuxAddedAWindowTo":
+    "tmux lade till ett fönster i {session}, som inte visas här. Koppla loss och anslut igen för att se det som en flik.",
+  "store.tmuxControlModeEnded": "tmux kontrolläge avslutades",
+  "store.controlModeToEnded": "Kontrolläget till {session} avslutades. {ended}",
+  "store.files": "{n, plural, one {# fil} other {# filer}}",
+  "store.commands": "{n, plural, one {# kommando} other {# kommandon}}",
+  "store.openProjectDirectoryInThe": "Öppna ”Projektkatalogen” i kommandopaletten för att läsa den.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Dess # trigger matchar} other {Dess # triggers matchar}} redan det här projektets utdata, vilket inte kör något; det som aktivering täcker där är kommandona de kör och Threadarna de startar.",
+  "store.itsPolicyYamlHas1":
+    "Dess policy.yaml har 1 regel som nekar eller frågar, och den väntar inte på att den här katalogen aktiveras. Inställningar, Godkännanden säger om den gäller.",
+  "store.itsPolicyYamlHasRules":
+    "Dess policy.yaml har {restricting} regler som nekar eller frågar, och de väntar inte på att den här katalogen aktiveras. Inställningar, Godkännanden säger vilka som gäller.",
+  "store.theRestOfTheDirectory": "{rules} Resten av katalogen är inte aktiverad förrän den har lästs igen.",
+  "store.nothingFromItIsEnabled": "Ingenting ur den är aktiverat förrän den har lästs igen.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} har en committad katalog .tervin/ som har ändrats sedan du aktiverade den: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Resten av katalogen är inte aktiverad, och ingenting har körts.",
+  "store.nothingInItIsEnabled": "Ingenting i den är aktiverat, och ingenting har körts.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} har en committad katalog .tervin/: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Projektroten är nu {root}; {kept}, och flytten gäller nästa Thread som startas.",
+  "store.aFew": "några",
+  "tasklist.inProgress": "pågår",
+  "tasklist.toDo": "att göra",
+  "tasklist.withNoStateGiven": "utan angivet tillstånd",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` är varken `folder` eller `worktree`",
+  "templates.questionsIsNotAList": "`questions` är inte en lista med högst {mAXQUESTIONS}",
+  "templates.question": "fråga {index} {why}",
+  "templates.isNotAQuestion": "är ingen fråga",
+  "templates.hasNoUsableName": "har inget användbart `name`",
+  "templates.hasTheNameOfAn": "har samma namn som en tidigare",
+  "templates.hasAKindTervinDoes": "har en `kind` som Tervin inte känner till",
+  "templates.hasAChoicesCommandWhich": "har en `choices_command`, som en fråga i en layout inte kan ha",
+  "templates.hasAThatIsNot": "har en `{key}` som inte är vanlig text",
+  "templates.hasChoicesThatAreNot": "har `choices` som inte är en lista med vanlig text",
+  "templates.didNotSayWhatIt": "{silent} sade inte vad den innehåller.",
+  "templates.aLayoutHoldsAtMost": "En layout rymmer högst {mAXLAYOUTWINDOWS} fönster, så den sparades inte.",
+  "templates.thisLayoutsSoItWas": "Den här layoutens {problem}, så den sparades inte.",
+  "terminalimage.thePictureIsDamagedAnd": "Bilden är skadad och kan inte ritas.",
+  "terminalimage.thisWindowCouldNotDraw": "Det här fönstret kunde inte rita bilden.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin kan se vad den här Threaden gör men inte stoppa den, så det här är ett register snarare än en gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "SCF:s gates avgör den här körningen. Besvara en i SCF, eller från Board, SCF, Godkännanden; styr den i SCF.",
+  "threadstate.structured": "Strukturerad",
+  "threadstate.enhancedCli": "Utökad CLI",
+  "threadstate.genericTerminal": "Allmän terminal",
+  "threadstate.answers": "Svarar",
+  "threadstate.cannotAct": "kan inte agera",
+  "toastverbs.view": "Visa",
+  "toastverbs.review": "Granska",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Granskningslogg",
+  "toastverbs.refusedRecordedInTheAudit": "Nekad. Registrerad i granskningsloggen.",
+  "toastverbs.verdictRequestedOn": "Utslag begärt om {title}",
+  "triggers.notEnabled": "inte aktiverad",
+  "triggers.projectDirectoryShowsWhatIs":
+    "Projektkatalogen visar vad som finns där och vad aktivering täcker.",
+  "triggers.enabledForFilesThatHave": "aktiverad för filer som har ändrats sedan dess",
+  "triggers.enabledButForOtherFiles": "aktiverad, men för andra filer än de som den här triggern lästes från",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin läser själv in de aktiverade inom några sekunder.",
+  "triggers.runACommand2": "köra ett kommando",
+  "triggers.runCommands": "köra {run} kommandon",
+  "triggers.startAThread": "starta en Thread",
+  "triggers.startThreads": "starta {startThread} Threads",
+  "triggers.triggerMatchedAndItComes":
+    "Triggern ”{triggerName}” matchade, och den kommer från det här projektets katalog .tervin/, som är {because}. Den bad att få {asked}. Tervin gjorde det inte.",
+  "triggers.noOtherTriggerRunsA":
+    "Ingen annan trigger kör ett kommando i den panelen i dess ställe förrän kommandot den matchade i är klart.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Triggern ”{triggerName}” matchade igen medan den fortfarande väntade på att kommandot den matchade i skulle bli klart, så `{first}` skickades inte två gånger. Ett kommando körs för kommandot som matchade, inte ett för varje rad av det.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Triggern ”{triggerName}” matchade igen medan kommandot den körde förra gången fortfarande kördes, så `{first}` kördes inte en andra gång.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Triggern ”{triggerName}” matchade igen inom {round} sekunder efter sin egen körning, så `{first}` kördes inte igen. Det är detta som hindrar en trigger från att utlösas av utdatan från kommandot den körde.",
+  "triggers.triggerMatchedInAPane":
+    "Triggern ”{triggerName}” matchade i en panel som inte längre är öppen, så `{first}` kördes inte.",
+  "triggers.triggerMatchedAndThatPane":
+    "Triggern ”{triggerName}” matchade, och den panelen hålls för en trigger i projektets .tervin/ vars kommando hölls tillbaka, tills kommandot den matchade i är klart, så `{first}` skickades inte i dess ställe.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Triggern ”{triggerName}” matchade, och Tervin kör redan något vid den panelens prompt, så `{first}` skickades inte.",
+  "triggers.triggerMatchedAndThePane":
+    "Triggern ”{triggerName}” matchade, och panelen den matchade i rapporterade ingen kommandogräns: en panel inne i `ssh`, eller en vars skal saknar Tervins integration. Tervin kan inte avgöra om panelen står vid en prompt, så `{first}` skrevs inte i den.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Triggern ”{triggerName}” väntade {round} minuter och såg inte kommandot den matchade i nå en prompt, så `{first}` skickades inte. Tervin skriver en triggers kommando vid en prompt och ingen annanstans.",
+  "triggers.triggerCouldNotWatchFor":
+    "Triggern ”{triggerName}” kunde inte bevaka att kommandot den matchade i blev klart, så `{first}` skickades inte: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Triggern ”{triggerName}” matchade i en panel som stängdes innan kommandot den matchade i blev klart, så `{first}` kördes inte.",
+  "triggers.triggerWaitedForTheCommand":
+    "Triggern ”{triggerName}” väntade på att kommandot den matchade i skulle bli klart, och då körde Tervin något annat vid den panelens prompt, så `{first}` skickades inte.",
+  "triggers.triggerCouldNotBeRun":
+    "Triggern ”{triggerName}” kunde inte köras: {reason} Om `{first}` nådde panelen är inte känt.",
+  "triggers.triggerAsksToStartA":
+    "Triggern ”{triggerName}” ber att få starta en Thread och ber inte att få bifoga utdatan den matchade, så ingenting startades och ingenting lämnade den här maskinen. Den åtgärden bifogar utdatan från kommandot den matchade i, och det gör den bara för en trigger som säger det.",
+  "triggers.triggerAsksToStartA2":
+    "Triggern ”{triggerName}” ber att få starta en Thread med det matchade kommandots utdata bifogad, och panelen den matchade i rapporterade ingen kommandogräns: en panel inne i `ssh`, eller en vars skal saknar Tervins integration. Det finns ingen lagrad utdata att bifoga, så ingen Thread startades.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Triggern ”{triggerName}” matchade igen medan den redan väntade på att kommandot den matchade i skulle bli klart. En Thread startas för det kommandot, inte en för varje rad som matchade.",
+  "triggers.triggerStartedAThreadLess":
+    "Triggern ”{triggerName}” startade en Thread för mindre än {round} sekunder sedan, så den startade ingen ny för det här kommandot. Det är detta som hindrar en slinga av misslyckade kommandon från att bli en agent för varje.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Triggern ”{triggerName}” väntade {round} minuter och såg inte kommandot den matchade i bli klart, så ingen Thread startades och ingenting skickades.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Triggern ”{triggerName}” kunde inte bevaka att kommandot den matchade i blev klart, så ingen Thread startades: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Triggern ”{triggerName}” kunde inte läsa utdatan från `{command}`, så ingen Thread startades: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Triggern ”{triggerName}” startade en Thread med utdatan från `{command}` bifogad.",
+  "triggers.triggerCouldNotStartA":
+    "Triggern ”{triggerName}” kunde inte starta en Thread för `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Triggern ”{name}” har matchat {n} rader. Den senaste: {line}",
+  "triggers.markTheMatchedLine": "markera den matchade raden",
+  "triggers.saySoInTheNotice2": "säg det i notislisten",
+  "triggers.noteTheMatchOnThe2": "anteckna träffen på Blocket",
+  "triggers.runACommand3": "kör ett kommando",
+  "triggers.startAThread2": "starta en Thread",
+  "triggers.notPerformed": "{highlight} (utfördes inte)",
+  "triggers.withTheOutputAttached": "{startThread} med utdatan bifogad",
+  "triggers.notStartedNoOutputAttached": "{startThread} (startades inte: ingen utdata bifogad)",
+  "triggers.nothingThisTriggerMatchesIn": "ingenting: den här triggern matchar i tysthet",
+  "triggers.whenOutputMatches": "när utdata matchar /{pattern}/ · {trigger}",
+  "triggers.waiting": "väntar",
+  "triggers.aCommandThisTriggerAsked":
+    "Ett kommando som den här triggern bad att få köra väntar på ett beslut. Ingenting skickas förrän det är besvarat, och att besvara det kan en trigger inte göra själv.",
+  "triggers.off": "av",
+  "triggers.theCommittedFileSwitchedThis": "Den committade filen slog av den här triggern.",
+  "triggers.notRunning": "körs inte",
+  "triggers.inForce": "gäller",
+  "triggers.commandsItRuns": "{n, plural, one {# kommando} other {# kommandon}} den kör",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} den startar",
+  "triggers.withheldThisProjectsTervinIs":
+    "Tillbakahållen: {held}. Projektets .tervin/ är godkänd, och den här triggern lästes från andra filer än de godkända, som Tervin läser in själv inom några sekunder. Mönstret matchar nu, vilket inte kör något.",
+  "triggers.offUntilThisProjectsTervin":
+    "Av tills projektets .tervin/ är godkänd{again}: {held}. Mönstret matchar nu, vilket inte kör något.",
+  "viewport.linesBelow": "{n, plural, one {# rad} other {# rader}} nedanför",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Notiser",
+  "toastHost.dismiss": "Avfärda",
+  "agents.answerTo": "Svar på: {question}",
+  "agents.howThisWasSettled": "Hur det här avgjordes",
+  "agents.resolve": "Lös",
+  "agents.nothingIsWaitingOnYou": "Ingenting väntar på dig.",
+  "agents.readingTheThreadsThisProject": "Läser de Threads projektet har kört.",
+  "agents.theThreadsThisProjectHas":
+    "De Threads projektet har kört gick inte att läsa, så den här tomma listan är ingen räkning av dem.",
+  "agents.noAgentThreadsYet": "Inga agentThreads än.",
+  "previews.previews": "förhandsvisningar",
+  "previews.isDrivingThisPage": "{name} styr den här sidan",
+  "previews.noAgentIsDrivingThis": "Ingen agent styr den här sidan",
+  "previews.lastAction": "Senaste åtgärden: {last}",
+  "previews.stopDrivingAndCloseThis": "Sluta styra och stäng den här förhandsvisningen",
+  "previews.stop": "Stoppa",
+  "previews.letAnAgentDrive": "Låt en agent styra",
+  "agents.you": "Du",
+  "agents.observed": "{label} · observerad",
+  "agents.approved": "Godkänd.",
+  "agents.startAgentAbove": "Starta agent ovan",
+  "agents.startsOne": "startar en.",
+  "agents.historyUnderMoreInThe": "Historik, under Mer i sidofältet,",
+  "agents.holdsThemUnderDecisions": "har dem under Beslut.",
+  "agents.agents": "Agenter",
+  "phases.circuitBreaker": "{state}, circuit-breaker",
+  "phases.sinceCircuitBreaker": "{state} sedan {day}{at}, circuit-breaker",
+  "phases.circuitBreakerSessionOpenCb": "circuit-breaker-session öppen; `cb` gick inte att fråga",
+  "board.board": "Board",
+  "board.newTask": "Ny Task",
+  "board.theBoardCouldNotBe": "Board gick inte att läsa",
+  "board.readTheBoardAgain": "Läs Board igen",
+  "board.nothingOnTheBoardYet": "Ingenting på Board än.",
+  "board.openSpecs": "Öppna Specs",
+  "board.aTaskIsOnePiece":
+    "En Task är ett stycke delegerat arbete: en spec som någon har skrivit, en Role och en branch den körs på. Specs är filerna under .tervin/specs/ i det här projektet, och spec-kits under specs/. Att godkänna en plan eller importera en tasks.md under Specs lägger upp deras Tasks här, och Ny Task ovan lägger upp en.",
+  "board.deleteThisTask": "Ta bort den här Tasken?",
+  "board.goesWithItsTransitionsIts":
+    "{key} försvinner, med sina flyttar, sina utslag och eventuell gatebegäran som gäller den. Dess Ledger-rader är förseglade och blir kvar. Inget av detta kan ångras.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} försvinner, med sina {criteria} acceptanskriterier, sina flyttar, sina utslag och eventuell gatebegäran som gäller den. Dess Ledger-rader är förseglade och blir kvar. Inget av detta kan ångras.",
+  "board.archiveKeepsTheCardAnd":
+    "Arkivering behåller kortet och allt det har registrerat, och tar det av Board.",
+  "board.keepIt": "Behåll den",
+  "board.delete": "Ta bort",
+  "newTask.theOpenProjectHasNot":
+    "Det öppna projektet har inte lästs än, så det finns ingen Board att lägga upp detta på.",
+  "newTask.filed": "Lade upp {key}.",
+  "newTask.newTask": "Ny Task",
+  "newTask.anAgentLaunchedOnIt":
+    "En agent som startas på den får titeln och kriterierna. Under en Spec som ingen har godkänt väntar den i backloggen tills någon gör det.",
+  "newTask.title": "Titel",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Ingen Spec",
+  "newTask.role": "Role",
+  "newTask.noRole": "Ingen Role",
+  "newTask.acceptanceCriteriaOneOnEach": "Acceptanskriterier, ett per rad",
+  "newTask.notesFromTheBlock": "Anteckningar från Blocket",
+  "newTask.ranInKeptOnThe":
+    "Kördes i {cwd}. Sparas på Tasken. En start skickar dem inte till dess agent; en Grill, en Orbit-körning och utkastet till pull request tar med dem.",
 };
 
 export const READ: LanguageFile["READ"] = {};
