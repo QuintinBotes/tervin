@@ -6257,7 +6257,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Skanniti ainult selle näidise algust. Ülejäänu on pikem, kui Tervin ühe korraga testib, seega selle kohta ei väideta midagi.",
   "triggers.thisProjectHasNoCommitted": "Sellel projektil pole commit'itud triggereid. Need on",
   "triggers.inTheRepositoryWhichTervin": "repositooriumis, mida Tervin loeb ega kirjuta sinna kunagi.",
-  "triggers.openTheProjectDirectory": "Ava projekti kaust",
+  "triggers.openTheProjectDirectory": "Ava „Projekti kataloog“",
   "triggers.showsWhereItGoes": "näitab, kuhu see läheb.",
   "triggers.offInTheFile": "failis välja lülitatud",
   "triggers.runs": "Käivitab: {command}",
@@ -6363,7 +6363,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Selle projekti .tervin/ on pärast lubamist muutunud, seega midagi sealt ei saa käivitada enne, kui see on uuesti loetud.",
   "workflows.thisProjectsTervinIsNot":
     "Selle projekti .tervin/ pole lubatud, seega midagi sealt ei saa käivitada enne, kui käsuread on läbi loetud.",
-  "workflows.openProjectDirectory": "Ava projekti kaust",
+  "workflows.openProjectDirectory": "Ava „Projekti kataloog“",
   "workflows.discoveryStoppedAtItsCap": "Avastamine peatus oma piiril, seega see on ainult osa seal olevast.",
   "workflows.aWorkflowRunsInThe":
     "Töövoog töötab fookuses paanil, üks samm korraga. Iga samm läbib kõigepealt Tervini reeglid ja käivitus peatub esimesel, mis ei õnnestu. Eksport kirjutab faili sinna, kuhu te selle selles masinas suunate.",
@@ -7039,7 +7039,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.decreaseFontSize": "Vähenda fonti",
   "keymap.resetFontSize": "Lähtesta fondi suurus",
   "keymap.completeThisCommand": "Lõpeta see käsk",
-  "keymap.broadcastInputToThisTab": "Saada sisend sellel vahelehel kõigile",
+  "keymap.broadcastInputToThisTab": "Levisaade sellel vahelehel",
   "keymap.viModeScrollback": "Vi-režiimi scrollback",
   "keymap.hintLinksPathsAndHashes": "Vihjed linkidele, teedele ja räsidele",
   "keymap.takeSuggestedWord": "Võta soovitatud sõna",
@@ -7183,6 +7183,198 @@ export const LINES: LanguageFile["LINES"] = {
   "placement.editingTheProjectDirectoryDirectly":
     "Muudab otse projekti kausta. Teine Thread, mis muudab samu faile, tekitab konflikti.",
   "placement.sharedTree": "jagatud puu",
+  "placement.tervinCutThisThreadA":
+    "Tervin lõikas sellele Thread'ile worktree harul {branch}, kuid runtime teatab, et töötab hoopis asukohas {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Need ei kattu, seega Tervin ei väida, et selle Thread'i muudatused on teie enda puust eraldatud.",
+  "placement.notInItsWorktree": "mitte oma worktree's",
+  "placement.workingInItsOwnWorktree":
+    "Töötab oma worktree's harul {branch}. Commit'imata muudatused jäetakse alles, kui see Thread peatub.",
+  "placement.itWasCheckedOutAt":
+    "See võeti välja HEAD-ist, seega töö, mida te pole commit'inud, selles pole.",
+  "renderer.rendererPinnedToInSettings": "Renderdaja on seadetes kinnitatud väärtusele {forced}.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Eelmine käivitus lakkas renderdajaga {attempted} vastamast, seega lülitus Tervin renderdajale {next}. Seaded → „Välimus“ lubab renderdaja kinnitada.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice peatati pärast {stoppedAfterSecs} s; kas see oma hoidlat muutis, pole teada.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice'i lõpetas signaal.",
+  "reviewvoice.reviewVoiceExited": "review-voice väljus olekuga {exit}.",
+  "runrecord.neverRunFromTervin": "Tervinist pole kunagi käivitatud",
+  "runrecord.atStepOf": "sammul {what}/{steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Keelduti enne, kui midagi sisestati",
+  "runrecord.failedExit": "Ebaõnnestus{where}, väljumiskood {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Ootamine lõpetati{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Keelduti{where}: mitu käsurida",
+  "runrecord.paneStoppedReporting": "Paan lakkas teatamast{where} · {took}",
+  "scrollback.scrollbackViMode": "Scrollback'i vi-režiim",
+  "scrollback.lineOf": "rida {line}/{total}",
+  "scrollback.selectingLines": "ridade valimine",
+  "scrollback.pending": "{pending} ootel",
+  "session.tabsSplitsEachPanesDirectory":
+    "Vahelehed, poolitused, iga paani kaust ja hiljutine väljund tulevad käivitamisel tagasi.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Hiljutine väljund salvestatakse krüptimata, iga 30 sekundi järel, kuni paan midagi väljastab, samasse kohalikku andmebaasi nagu Block'id, ja aegub sama säilitusaja järgi. Selle väljalülitamine kustutab selle ja ütleb, kas see õnnestus.",
+  "session.aPaneWhoseSessionThe":
+    "Paan, mille seanssi deemon veel hoiab, tuleb tagasi töötavana, rea all, mis ütleb, et ülalolev seanss on elus; paan, mida ta tagasi anda ei saa, käivitab uue shelli vana väljundi all, rea all, mis ütleb, et ülal ei tööta midagi. Iga paan ütleb, kumb neist kahest ta on.",
+  "session.theProcessesDoNotThey":
+    "Protsessid ei tule; need väljusid koos rakendusega, seega käivitab iga paan uue shelli vana väljundi all ja ütleb seda.",
+  "severity.refused": "Keeldutud",
+  "severity.error": "Viga",
+  "severity.warning": "Hoiatus",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin ei öelnud, millise kausta jaoks see samm otsustati. Alustage seda uuesti.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Sellele järgnenud # sammu} other {Sellele järgnenud # sammu}} ei sisestatud.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: käivitus {n, plural, one {# samm} other {# sammu}} ja igaüks õnnestus.",
+  "steprunner.wasNotStarted": "{name} jäi alustamata. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} peatus enne kohta {where}: {reason} Selle jaoks ei sisestatud midagi.{rest}",
+  "steprunner.stoppedAt": "{name} peatus kohas {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} lõpetas ootamise kohas {where}: selle Block'i ei saabunud {n, plural, one {# minuti} other {# minuti}} jooksul. See võib paanil veel töötada. Midagi ei tapetud ega sisestatud juurde.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} peatus kohas {where}: `{command}` lõpetas sellel paanil ja käivitus seda ei sisestanud, seega paan ei tee enam seda järjestust.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} peatus enne kohta {where}: see on {n, plural, one {# käsurida} other {# käsurida}} ja selle paani programm pole bracketed paste'i sisse lülitanud, seega saabuksid need {n, plural, one {# eraldi käsuna} other {# eraldi käsuna}}, mitte ühe sammuna. Selle jaoks ei sisestatud midagi.{rest}",
+  "steprunner.stoppedAt2": "{name} peatus kohas {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} tühistati kohas {where}. Midagi pärast seda ei sisestatud; paanil juba töötav töötab edasi.{rest}",
+  "steprunner.exit": "{status} · väljumiskood {exitCode}",
+  "steprunner.beingChecked": "kontrollimisel",
+  "steprunner.waitingForPermission": "ootab luba",
+  "steprunner.waitingItsTurn": "ootab järge",
+  "steprunner.notSubmitted": "sisestamata",
+  "steprunner.theSequence": "järjestus",
+  "steprunner.stepOf": "samm {what}/{n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "luba oodatakse:",
+  "steprunner.finishedAt": "lõpetas kell",
+  "steprunner.itFailed": "see ebaõnnestus.",
+  "steprunner.itExited": "see väljus olekuga {exitCode}.",
+  "steprunner.itWasInterrupted": "see katkestati.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin ei saanud öelda, kas see õnnestus, seega järjestus peatus seal.",
+  "steprunner.thisPaneHasNoShell":
+    "Sellel paanil ei tööta shelli, seega pole millelegi järjestust sisestada.",
+  "steprunner.aSequenceStopsOnThe":
+    "Järjestus peatub esimesel sammul, mis ei õnnestu, ja see paan ei saa teatada, mida samm tegi. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} sisaldab juhtmärki {control}, mida terminal käsitleb klahvina, mitte ei tipi tekstina, seega ei saabuks see ühe loetletud käsuna.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} sisaldab märki {unseen}, mida sammude loendis ei joonistata iseendana, seega ei oleks käivitatu näidatud rida.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} on {n, plural, one {# käsurida} other {# käsurida}} ja Tervin sisestab sammu ühe reana: nende reavahetused oleksid igaüks Return või neid loeks klahvidena redaktor, mida Tervin ei näe. Käivitage see käsitsi või jagage sammudeks.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} on tühi, seega selle Return käivitaks selle, mis on viibale tipitud.",
+  "steprunner.thisSequenceHasNoSteps": "Sellel järjestusel pole samme.",
+  "steprunner.stepOf2": "Samm {what}/{n}",
+  "steprunner.tervinHasNoWayTo": "Tervin ei saa enam kuidagi sellele paanile kirjutada.",
+  "steprunner.theSequenceEndedBeforeThis": "Järjestus „{name}“ lõppes enne, kui sellele vastati.",
+  "steprunner.tervinRulesCouldNotBe": "Tervini reeglitelt ei õnnestunud selle sammu kohta küsida: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Loataotlus keelati.",
+  "steprunner.thisStepWasEditedTimes": "Seda sammu muudeti {mAXEDITSPERSTEP} korda ilma heakskiiduta.",
+  "steprunner.theEditedCommand": "Muudetud käsk",
+  "steprunner.thePermissionRequestCameBack":
+    "Loataotlus tuli tagasi kui „{result}“, mis pole vastus, mille järgi see järk tegutseda oskaks.",
+  "store.terminalFirst": "Terminal eeskätt",
+  "store.terminalInspectorClosed": "Terminal, inspektor suletud",
+  "store.missionControl": "Juhtimiskeskus",
+  "store.agentsNoInspectorBesideIt": "Agendid, ilma inspektorita kõrval",
+  "store.reviewDesk": "Ülevaatuslaud",
+  "store.reviewInspectorOpen": "Ülevaatus, inspektor avatud",
+  "store.debugBench": "Silumislaud",
+  "store.diagnosticsInspectorOpen": "Diagnostika, inspektor avatud",
+  "store.panesInTabs": "paanid {tabs} vahelehel",
+  "store.broadcast": "Levisaade · {total} {panes}",
+  "store.oneShellHasExited": "üks shell on väljunud",
+  "store.shellsHaveExited": "{exited} shelli on väljunud",
+  "store.oneHasNoSessionYet": "ühel pole veel seanssi",
+  "store.haveNoSessionYet": "{starting} paanil pole veel seanssi",
+  "store.oneHasLostItsSupervisor": "üks on järelevaataja kaotanud",
+  "store.haveLostTheirSupervisor": "{lost} on järelevaataja kaotanud",
+  "store.broadcastOf": "Levisaade · {reachable}/{total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Levisaade on sees: mida tipite selle haaratud paanil, läheb korraga kõigile selle haaratud paanidele. Miski seda ei kontrolli ja üks kord kinnitatud kleebis saadetakse neile kõigile. Uued paanid ei liitu; nende kaasamiseks lülitage see välja ja uuesti sisse.",
+  "store.broadcastIsHoldingAPane":
+    "Levisaade on ootel: selle haaratud paan loeb sisendit, mida ta ei näita (paroolipäring), seega miski teie tipitu ei jõua teisteni. See jätkub, kui päringule on vastatud.",
+  "store.aShell": "shell",
+  "store.n1PaneRunningAnAgent": "1 agenti käitav paan jäeti välja: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} agenti käitavat paani jäeti välja: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 alternatiivsel ekraanil olev paan jäeti välja: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "{n} alternatiivsel ekraanil olevat paani jäeti välja: {fullScreen}.",
+  "store.thisMachine": "see masin",
+  "store.theWindowIsTooNarrow":
+    "Aken on liiga kitsas, et panna inspektor terminali kõrvale, viimata terminali alla 80 veeru. Tehke aken laiemaks ja inspektor tuleb tagasi, kui see oli avatud.",
+  "store.theAgentsSurfaceIsThe":
+    "Vaade „Agendid“ ongi Thread, seega pole inspektoril selle kõrval midagi lisada. See avaneb igas teises vaates.",
+  "store.sWorktreeIsNotOn":
+    "„{title}“ worktree, {worktree}, pole enam kettal, seega sinna terminali ei avatud. {reason}",
+  "store.nothingToDetachThisPane": "Midagi pole eraldada: see paan on oma vahelehel ainus.",
+  "store.broadcastNeedsASecondPane":
+    "Levisaade vajab sellel vahelehel teist paani: see haarab paanid, mis on avatud sisselülitamise ajal, ja hiljem avatud paanid ei liitu.",
+  "store.broadcastWasNotSwitchedOn":
+    "Levisaadet ei lülitatud sisse: see vajab vähemalt kaht paani, mida ta välja ei jäta, ja sellel vahelehel on neid {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Sellel paanil tipitu jõuab ainult sellele.",
+  "store.focusOneAndChooseIn": "Fokuseerige üks ja valige selle lisamiseks paletis „{add}“.",
+  "store.moreWereAlsoRefused": "veel {n} keelduti samuti.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# kohandatud palett} other {# kohandatud paletti}} laaditud. Keelduti: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "veel {n} toodi samuti esile.",
+  "store.theStoredWindowThemeIs":
+    "Talletatud akna teemat {jSON} selles järgus pole, seega on aken tume. Valige teema seadetes: Seaded → „Välimus“.",
+  "store.theStoredTerminalPaletteIs":
+    "Talletatud terminali palett {jSON} pole siia installitud, seega joonistatakse paanid paletiga {findPalette}. Asendamiseks valige üks: Seaded → „Välimus“.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin ei saanud lugeda, millist taustatööd ta selles seansis teinud on, seega ei loetle Deck sellest midagi. {reason}",
+  "store.aProgramOnAskedTo":
+    "Programm asukohas {where} küsis luba kirjutada lõikelauale {bytes} baiti. Lõikelauale kirjutamine on seatud keelama, seega midagi ei kirjutatud.",
+  "store.aProgramOnWroteTo":
+    "Programm asukohas {where} kirjutas lõikelauale. Te lubate seda hosti alati; Seaded → „Tervini reeglid“ võtab selle tagasi.",
+  "store.aProgramOnAskedTo2":
+    "Programm asukohas {where} küsis luba kirjutada lõikelauale {bytes} baiti. Te lubate seda hosti, kuid süsteem keeldus kirjutamisest, seega lõikelaud on muutmata. Et kirjutamine õnnestuks, peab aken olema fookuses.",
+  "store.theClipboardWriteFromWas":
+    "Lõikelauale kirjutamine hostist {host} lubati, kuid süsteem keeldus sellest, seega lõikelaud on muutmata. Veebivaade ei saa sinna kirjutada, kui selle aken pole fookuses.",
+  "store.thereIsNoTerminalProfile": "Terminaliprofiili nimega {id} pole.",
+  "store.couldNotBeRead": "{name} ei õnnestunud lugeda: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} on talletatud käivituskonfiguratsioonina ega ole enam seda. Unustage see ja salvestage paigutus uuesti.",
+  "store.aLaunchConfigurationNeedsA": "Käivituskonfiguratsioon vajab nime.",
+  "store.thereIsNothingHereThat":
+    "Siin pole midagi, mida saaks uuesti avada, seega pole midagi salvestada. Agenti käitav paan pole taaskäivitatav; selle Thread on ajaloos.",
+  "store.describesNoPaneThatCan": "„{name}“ ei kirjelda ühtegi avatavat paani, seega midagi ei avatud.",
+  "store.tervinCouldNotReadIts":
+    "Tervin ei saanud lugeda oma ootel loataotlusi, seega võib mõni ootav puududa ekraanilt ja mujal vastatu võib veel näha olla. {reason}",
+  "store.backTo": "Tagasi: {title}",
+  "store.thePane": "paan",
+  "store.backTo2": "Tagasi: {panes}",
+  "store.theSessionEndedBeforeA":
+    "Seanss lõppes enne, kui kinnipeetud prompt'i sai saata. Seda hoitakse sõnumivälja kohal: „{summarise}“",
+  "store.theSessionEndedBeforeHeld":
+    "Seanss lõppes enne, kui {n} kinnipeetud prompt'i sai saata. Neid hoitakse sõnumivälja kohal.",
+  "store.sendingAHeldPromptFailed": "Kinnipeetud prompt'i saatmine ebaõnnestus: {unsent} („{summarise}“)",
+  "store.hasNoWindowsToAttach": "„{session}“-il pole ühtegi akent, mida ühendada, seega midagi ei avatud.",
+  "store.aTmuxSession": "tmux'i seanss",
+  "store.tmuxAddedAWindowTo":
+    "tmux lisas seansile {session} akna, mida siin ei näidata. Vahelehena nägemiseks lahutage ja ühendage uuesti.",
+  "store.tmuxControlModeEnded": "tmux'i juhtrežiim lõppes",
+  "store.controlModeToEnded": "Seansi {session} juhtrežiim lõppes. {ended}",
+  "store.files": "{n, plural, one {# fail} other {# faili}}",
+  "store.commands": "{n, plural, one {# käsk} other {# käsku}}",
+  "store.openProjectDirectoryInThe": "Selle lugemiseks avage käsupaletis „Projekti kataloog“.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Selle # trigger kontrollib} other {Selle # triggerit kontrollivad}} juba selle projekti väljundit, mis ei käivita midagi; lubamine hõlmab seal käske, mida need käivitavad, ja Thread'e, mida need alustavad.",
+  "store.itsPolicyYamlHas1":
+    "Selle policy.yaml-is on 1 reegel, mis keelab või küsib ega oota selle kausta lubamist. Seaded, „Heakskiidud“ ütleb, kas see kehtib.",
+  "store.itsPolicyYamlHasRules":
+    "Selle policy.yaml-is on {restricting} reeglit, mis keelavad või küsivad ega oota selle kausta lubamist. Seaded, „Heakskiidud“ ütleb, millised kehtivad.",
+  "store.theRestOfTheDirectory": "{rules} Ülejäänud kaust pole lubatud enne, kui see on uuesti loetud.",
+  "store.nothingFromItIsEnabled": "Miski sealt pole lubatud enne, kui see on uuesti loetud.",
+  "store.hasACommittedTervinDirectory":
+    "Kaustas {projectRoot} on commit'itud .tervin/, mis on pärast lubamist muutunud: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Ülejäänud kaust pole lubatud ja midagi pole käivitunud.",
+  "store.nothingInItIsEnabled": "Miski seal pole lubatud ja midagi pole käivitunud.",
+  "store.hasACommittedTervinDirectory2":
+    "Kaustas {projectRoot} on commit'itud .tervin/: {files}, {commands}. {off}{matching} {read}",
 };
 
 export const READ: LanguageFile["READ"] = {};
