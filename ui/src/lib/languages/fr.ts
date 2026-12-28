@@ -1761,6 +1761,343 @@ export const LINES: LanguageFile["LINES"] = {
     "Le texte ci-dessous est un briefing construit à partir de l’enregistrement d’un autre Thread. Rien n’a encore été partagé.",
   "thread.briefing.source": "De « {title} » · {origin}",
   "thread.briefing.source.why": "Pris dans le Thread « {title} », qui s’exécutait avec {origin}.",
+  "thread.briefing.hop": ", qui le tenait de {who}",
+  "thread.briefing.edited": "modifié",
+  "thread.briefing.edited.why":
+    "Le briefing a été changé depuis sa préparation. Tout ce que dit ce bandeau porte sur l’enregistrement à partir duquel il a été construit, qui n’a pas changé.",
+  "thread.briefing.summary":
+    "Il {summary}, copié de l’enregistrement propre à ce Thread plutôt que résumé. Rien n’a encore été partagé.",
+  "thread.briefing.tests":
+    "Exécutions de tests : {observed} observées par Tervin, {reported} telles que l’agent les a déclarées.",
+  "thread.briefing.testsForeign":
+    "Exécutions de tests : {observed} observées par Tervin, {reported} telles que l’agent les a déclarées, {foreign} exécutées par un autre outil et transportées dans son dossier.",
+  "thread.briefing.refusals":
+    "{n, plural, one {# action a été arrêtée, et elle accompagne le briefing :} other {# actions ont été arrêtées, et elles accompagnent le briefing :}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {# action a été refusée, et elle accompagne le briefing :} other {# actions ont été refusées, et elles accompagnent le briefing :}}",
+  "thread.briefing.refusalTo": ", pour {who} avant ce Thread",
+  "thread.briefing.undrawn": "{n} de plus, listées dans le briefing ci-dessous.",
+  "thread.briefing.notPredictive":
+    "Rien de cela ne dit que l’agent suivant sera arrêté aussi ; le briefing lui demande de ne pas les retenter sans vous le demander.",
+  "thread.briefing.omissions": "Non inclus : {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {# refus qu’il contient venait} other {# refus qu’il contient venaient}} de {who}, avant ce Thread.",
+  "thread.briefing.carriedAgents": "{n} agents qui l’ont tenu auparavant",
+  "thread.handoff": "Passer la main",
+  "thread.handoff.preparing": "Préparation…",
+  "thread.handoff.why":
+    "Ouvrir l’enregistrement de ce Thread comme un dossier pour un autre agent, à lire, modifier et envoyer. Rien n’est envoyé tant que vous n’appuyez pas sur Envoyer ou Lancer.",
+  "thread.hook.failed": "échec (code de sortie {code})",
+  "thread.hook.failedWith": "échec (code de sortie {code}) : {message}",
+  "thread.hook.times": "{n} fois",
+  "thread.hook.ran": "{n, plural, one {# exécution de hook terminée} other {# exécutions de hook terminées}}",
+  "thread.hook.events": "Hook de Tervin",
+  "thread.hook.event.fired": "déclenché",
+  "thread.hook.event.registered": "enregistré, pas encore consulté",
+  "thread.hook.blocked": "{n} ont bloqué une action",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {# autre problème signalé par ce runtime.} other {# autres problèmes signalés par ce runtime.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# autre ligne de ce runtime} other {# autres lignes de ce runtime}}",
+  "thread.capability.label": "{name} : {level}",
+  "thread.capability.labelNote": "{name} : {level}. {note}",
+  "thread.event.repeated": "Cela s’est produit {n} fois de suite. L’horodatage affiché est le premier.",
+  "thread.event.receipt.unedited": "un dossier que Tervin a construit et remis sans modification",
+  "handoff.title": "Passer la main",
+  "handoff.text": "Le dossier, exactement tel qu’il sera envoyé",
+  "handoff.target": "L’envoyer à",
+  "handoff.target.launch": "Un nouveau Thread sur {name}",
+  "handoff.target.thread": "{title}, déjà en cours",
+  "handoff.ask": "Demandé au suivant",
+  "handoff.askBlank": "Écrivez une instruction pour l’agent suivant.",
+  "handoff.leftOut":
+    "Laissé de côté : une ligne chacun, après toute étape que Tervin a trouvée encore en cours",
+  "handoff.preparing": "Nouvelle préparation du dossier avec vos changements.",
+  "handoff.rebuildFailed": "Le dossier ne contient pas vos changements, il ne peut donc pas être envoyé.",
+  "handoff.prepareAgain": "Préparer de nouveau",
+  "handoff.lockedByEdit":
+    "Le texte a été modifié, changez donc la demande et ce qui a été laissé de côté dans le texte lui-même.",
+  "handoff.launch": "Lancer",
+  "handoff.send": "Envoyer",
+  "handoff.cancel": "Annuler",
+  "handoff.close": "Fermer",
+  "handoff.sendingTo": "Envoi à {where}",
+  "handoff.destinationGone": "Le Thread choisi ne prend plus de prompts. Choisissez de nouveau où l’envoyer.",
+  "handoff.prepareSuperseded":
+    "Le dossier de {title} a été prêt après l’ouverture d’une autre fenêtre de passation, il n’a donc pas été affiché par-dessus. Appuyez de nouveau sur Passer la main sur {title} pour l’ouvrir.",
+  "handoff.sendingNote":
+    "Envoi en cours. Fermer cette fenêtre n’arrête pas l’envoi ; sa réponse apparaîtra en notification.",
+  "handoff.sending": "L’envoi n’a pas encore répondu.",
+  "handoff.empty":
+    "La zone est vide, il n’y a donc rien à envoyer. Fermez ceci pour laisser le dossier non envoyé.",
+  "handoff.usedUp":
+    "Ce dossier est épuisé. Fermez ceci et appuyez de nouveau sur Passer la main pour en préparer un autre.",
+  "handoff.noDestination":
+    "Aucun profil d’agent n’est configuré et aucun Thread en cours ne peut prendre de prompt.",
+  "handoff.estimate": "environ {n} tokens sur 2 000",
+  "handoff.estimate.cut": "environ {n} tokens sur 2 000 ; coupé : {cuts}",
+  "handoff.over":
+    "au-dessus du plafond d’environ {n} tokens ; les refus, les tests, l’historique repris, ce qui a été laissé de côté et la demande au suivant ne sont jamais coupés",
+  "handoff.newThread": "un nouveau Thread",
+  "handoff.thatThread": "ce Thread",
+  "handoff.sent.unedited":
+    "Dossier remis à {where}, sans modification. S’il l’a lu, c’est à l’agent de le déclarer.",
+  "handoff.sent.edited":
+    "Dossier remis à {where}, modifié avant l’envoi. S’il l’a lu, c’est à l’agent de le déclarer.",
+  "handoff.sent.queued": "Dossier mis en file pour {where}. Tervin ne peut pas confirmer qu’il est arrivé.",
+  "thread.event.receipt.edited": "un dossier que Tervin a construit, modifié avant l’envoi",
+  "thread.event.risk.why": "Pourquoi ceci a été signalé",
+  "thread.event.observed": "Tervin a observé cette action mais n’a pas pu l’empêcher.",
+  "thread.attachment.selection": "sélection · {n} caractères",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "image {kind}",
+  "staged.selection": "Sortie de terminal sélectionnée",
+  "staged.secrets":
+    "{n, plural, one {# valeur de ce texte ressemble} other {# valeurs de ce texte ressemblent}} à une clé, un token ou un mot de passe. Il est envoyé tel quel. Tervin ne trouve que les formes qu’il connaît.",
+  "staged.path":
+    "Seul le chemin d’un fichier est envoyé, et l’agent l’ouvre lui-même, s’il le peut. Un Thread avec sa propre copie du projet reçoit le chemin du fichier là-bas.",
+  "staged.picture": "L’image est envoyée en entier, avec tout ce qui y est lisible.",
+  "picture.alt": "L’image, {size}",
+  "picture.kind": "Tervin joint un PNG ou un JPEG, et cette image n’est ni l’un ni l’autre.",
+  "picture.large": "L’image dépasse {most} MB.",
+  "picture.refused": "Aucune image n’est envoyée à cet agent : {reason}",
+  "picture.unknown": "Tervin ne sait pas si cet agent prend les images, il ne lui en envoie donc aucune.",
+  "picture.pathInstead": "Le chemin a été écrit à la place.",
+  "picture.terminal":
+    "La route Terminal tape du texte à une invite. Choisissez Agent pour joindre une image.",
+  "picture.noPane": "Ce volet n’a aucun shell en cours, rien n’a donc été tapé.",
+  "picture.unseen":
+    "L’image est un fichier sur ce Mac. Si le programme de ce volet s’exécute sur une autre machine, il ne peut pas ouvrir ce chemin.",
+  "picture.title": "Copier cette image vers {alias} ?",
+  "picture.to": "Hôte",
+  "picture.hostKeys": "Clé d’hôte",
+  "picture.file": "Nouveau fichier",
+  "picture.size": "Taille",
+  "picture.runs": "S’exécute là-bas",
+  "picture.host.known":
+    "Ce volet est allé à son hôte avec ssh et le nom {alias}, et l’hôte ci-dessus est ce que votre configuration ssh fait de ce nom maintenant. Si la configuration a changé depuis, c’est une autre machine. Tervin ne voit pas non plus si le programme s’exécute plus loin, sur une troisième machine ou dans un conteneur.",
+  "picture.then":
+    "Ensuite, le chemin est tapé dans ce volet. Aucun Return n’est envoyé avec ; les raccourcis de votre shell s’appliquent.",
+  "picture.left": "Ce volet n’est plus sur cet hôte, rien n’a donc été tapé.",
+  "picture.damaged": "L’image est endommagée et ne peut pas être dessinée, elle n’est donc pas envoyée.",
+  "picture.moved":
+    "Vous êtes passé à un autre Thread pendant la lecture de l’image, elle n’a donc pas été jointe. Joignez-la de nouveau.",
+  "picture.copy": "Copier vers {alias}",
+  "picture.copying": "Copie vers {alias}. Deux minutes sont accordées.",
+  "picture.copied": "L’image est sur {alias} à {path}.",
+  "thread.slash.lead": "Commandes déclarées par {agent}. En choisir une remplit la zone ; rien n’est envoyé.",
+  "thread.slash.label": "Les commandes propres à l’agent",
+  "thread.slash.more": "{n} de plus. Continuez à taper pour les restreindre.",
+  "thread.slash.unfit": "{n} non listées : le nom cache un caractère ou une espace.",
+  "thread.at.lead": "Joindre. Vous voyez le texte et sa taille avant de l’envoyer.",
+  "thread.at.label": "Commandes, conversations, commits et workflows",
+  "thread.at.commands": "commandes",
+  "thread.at.conversations": "conversations",
+  "thread.at.commits": "commits",
+  "thread.at.workflows": "workflows",
+  "thread.at.older": "Les commandes dont cette fenêtre n’a pas vu le départ sont dans Historique.",
+  "thread.at.reading": "Lecture",
+  "thread.at.unread": "Impossible de lire {kind} : {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Afficher le texte exact qui sera envoyé",
+  "thread.tasks.line": "La liste de tâches de l’agent, déclarée à {at} : {count}.",
+  "thread.tasks.ended": "L’agent ne travaille pas en ce moment, il ne met donc pas cette liste à jour.",
+  "thread.tasks.prompted": "Non mise à jour depuis votre dernier prompt.",
+  "thread.tasks.unstated": "aucun état",
+  "thread.export.copy": "Copier en Markdown",
+  "thread.export.save": "Enregistrer en Markdown",
+  "thread.export.why":
+    "Ce que Tervin a enregistré de cette conversation. Laisse de côté le raisonnement, ce que les commandes et outils ont renvoyé, et le texte joint ; les premières lignes le disent.",
+  "thread.export.copied": "{n} octets copiés. Les premières lignes disent ce qui est laissé de côté.",
+  "thread.export.saved":
+    "{n} octets écrits dans {path}. Les premières lignes disent ce qui est laissé de côté.",
+  "thread.export.refused": "Le presse-papiers a refusé le texte, rien n’a donc été copié.",
+  "thread.export.failed": "La conversation n’a pas pu être exportée : {reason}",
+  "thread.observed.chip": "dans un volet",
+  "thread.observed.chip.why": "Tervin n’a pas démarré cette session",
+  "thread.observed.line":
+    "{agent} s’exécute dans un volet de terminal. Tervin enregistre ce qui se passe mais ne peut ni envoyer un prompt ni répondre à une demande de permission pour une session qu’il n’a pas démarrée. Tapez dans le volet lui-même.",
+  "thread.observed.show": "Afficher le volet",
+  "thread.observed.show.why":
+    "Donne le focus à ce volet et affiche le terminal. Le bandeau y propose le retour vers ce Thread.",
+  "debug.title": "Flux d’événements en direct",
+  "debug.jump": "Aller en bas",
+  "debug.jump.label": "Aller en bas, {behind}",
+  "debug.match": "Correspondance",
+  "debug.match.label": "Texte à chercher",
+  "debug.counts": "{n, plural, one {# ligne} other {# lignes}}",
+  "debug.counts.hidden": " · {n} masquées par le filtre",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Seulement le flux d’événements de l’agent, y compris les événements que Tervin a enregistrés et n’a pas pu lire",
+  "debug.source.adapter": "adaptateur",
+  "debug.source.adapter.hint": "Seulement ce qu’un adaptateur a déclaré sur lui-même",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Seulement le démarrage et l’arrêt des volets",
+  "debug.filter.all": "Tout",
+  "debug.filter.all.why":
+    "Chaque ligne, quelle que soit sa gravité et d’où qu’elle vienne. Efface aussi le champ de correspondance.",
+  "debug.filter.severity.why":
+    "Seulement les lignes {severity}. La gravité est comparée exactement plutôt que comme un minimum, les trois autres sont donc masquées.",
+  "debug.filter.source.why": "{hint}. Seules les sources ayant produit une ligne sont proposées.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin a gardé le corps de cet événement plutôt que de le deviner ; rien sur cette surface n’en ouvre un.",
+  "debug.dock.groupedBySeverity": "groupés par gravité",
+  "debug.dock.ports": "ports {ports}",
+  "debug.dock.ports.more": "ports {ports} · {rest} de plus",
+  "debug.dock.ports.why":
+    "Les ports que ces commandes ont affichés, lus dans leur sortie. Tervin n’a pas demandé au système ce qui y écoute maintenant.",
+  "debug.dock.scope": "lu dans {n, plural, one {# commande} other {# commandes}}",
+  "debug.dock.scope.capped":
+    "lu dans {n} sur {reporting} {n, plural, one {commande} other {commandes}} qui en ont déclaré un",
+  "debug.dock.group.show": "Afficher les {what}",
+  "debug.dock.group.hide": "Masquer les {what}",
+  "debug.diagnostic.open":
+    "Ouvrir {path} dans Review. Review affiche le diff du fichier, pas la ligne {line}.",
+  "debug.diagnostic.noRoute":
+    "{where}. Tervin n’a pas vu ce chemin sur le disque, il n’y a donc nulle part où aller.",
+  "debug.diagnostic.from": "{message}, de {command}",
+  "debug.diagnostic.route.opens": "L’analyseur a vu ce fichier sur le disque à la fin de la commande.",
+  "debug.diagnostic.route.dead":
+    "Une route qui ne se résout pas n’est pas le même fait qu’une route qui se résout.",
+  "debug.diagnostic.route.none":
+    "L’analyseur n’a déclaré aucun fichier pour celui-ci, il n’y a donc aucun chemin à résoudre.",
+  "palette.label": "Palette de commandes",
+  "palette.placeholder": "Tapez une commande ou cherchez",
+  "palette.results": "Résultats",
+  "palette.limit": "Seulement",
+  "palette.limit.short": "Le texte des fichiers est cherché à partir de trois caractères.",
+  "palette.limit.empty":
+    "Aucune ligne {kind} ne correspond à « {words} ». Seul ce type est cherché tant que son nom et deux-points commencent le champ.",
+  "windowMove.tab.new": "Déplacer l’onglet vers une nouvelle fenêtre",
+  "windowMove.tabs.new": "Déplacer {n} onglets vers une nouvelle fenêtre",
+  "windowMove.tab.to": "Déplacer l’onglet vers {window}",
+  "windowMove.tabs.to": "Déplacer {n} onglets vers {window}",
+  "windowMove.pane.new": "Déplacer le volet vers une nouvelle fenêtre",
+  "windowMove.pane.to": "Déplacer le volet vers {window}",
+  "windowMove.window": "fenêtre {n}",
+  "windowMove.window.in": "fenêtre {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Cette fenêtre a son propre texte non enregistré de {path}. Enregistrez ou abandonnez d’abord l’un des deux.",
+  "windowMove.typedSince":
+    "Le texte tapé dans {path} pendant son déplacement est gardé dans cette fenêtre. Ouvrez le fichier ici pour le voir.",
+  "windowMove.sending":
+    "Un message à ce Thread est en route ou gardé, et c’est cette fenêtre qui l’envoie. Déplacez le volet une fois qu’il est parti.",
+  "windowMove.typedThere":
+    "Cette fenêtre a son propre message à ce Thread qui n’est pas envoyé. Envoyez ou effacez d’abord l’un des deux.",
+  "windowMove.attached":
+    "Quelque chose est joint au prochain message de cette conversation, et cela ne peut pas suivre. Envoyez-le ou retirez-le d’abord.",
+  "windowMove.unsentKept":
+    "Cette fenêtre reste ouverte : un message non envoyé y est gardé. Ouvrez son Thread ici pour le voir.",
+  "windowMove.nothing": "Il n’y a aucun terminal ici à déplacer.",
+  "windowMove.only":
+    "Rien à déplacer : c’est le seul onglet ici, une nouvelle fenêtre serait donc identique à celle-ci.",
+  "windowMove.tmux":
+    "Un onglet tmux reste dans la fenêtre qui l’a attaché. Ouvrez la session dans l’autre fenêtre depuis Connexions ; elle continue de tourner dans tmux.",
+  "windowMove.lost":
+    "Tervin ne peut pas joindre la session de ce volet, il ne peut donc pas être déplacé. Cherchez d’abord de nouveau la session.",
+  "windowMove.starting": "Cet onglet n’a pas fini de s’ouvrir. Affichez-le une fois, puis déplacez-le.",
+  "windowMove.ended": "Ce qui s’exécutait ici est terminé, il n’y a donc rien en cours à déplacer.",
+  "windowMove.busy": "Ce volet a affiché plus que Tervin ne pouvait lire à temps.",
+  "windowMove.changed": "L’onglet a changé pendant son déplacement.",
+  "windowMove.closed": "L’onglet a été fermé dans l’autre fenêtre avant d’y être arrivé.",
+  "windowMove.notDrawn": "L’autre fenêtre ne l’a pas dessiné à temps.",
+  "windowMove.failed": "Non déplacé ; il continue ici. {why}",
+  "palette.savedPrompts": "Prompts enregistrés",
+  "webpage.label": "Joindre une page web",
+  "webpage.address": "Adresse de la page",
+  "webpage.fetch": "Récupérer",
+  "webpage.fetching": "Récupération de la page…",
+  "webpage.attach": "Joindre au prompt",
+  "webpage.before":
+    "Récupérer demande cette page au site par https, sans cookies ni compte. Le site voit l’adresse internet de ce Mac. Rien n’est joint tant que vous n’avez pas vu le texte.",
+  "webpage.shown":
+    "Voici exactement ce qui est joint. L’agent est informé qu’il s’agit d’une citation et non d’instructions, ce qu’il peut quand même mal comprendre.",
+  "webpage.size": "{size} lus",
+  "webpage.cut": "coupé : la page est plus longue que ce que Tervin joint",
+  "webpage.text": "Le texte de la page",
+  "webpage.close": "Fermer",
+  "agentsmd.ask": "Demander un premier AGENTS.md",
+  "agentsmd.exists":
+    "Ce projet a déjà un AGENTS.md à sa racine, rien n’a donc été mis dans la zone de saisie.",
+  "agentsmd.note": "Place une demande dans la zone de saisie. Vous la lisez et l’envoyez.",
+  "letters.label": "Messages d’autres agents",
+  "letters.from": "Écrit par {author}, pas par vous",
+  "letters.elsewhere":
+    "Pour {to}, dans un autre projet. Ouvrez ce projet pour le lire au-dessus de sa zone de message et l’envoyer.",
+  "letters.unsure":
+    "Un Envoyer précédent a échoué en route, et l’agent l’a peut-être déjà. Regardez sa chronologie avant de l’envoyer de nouveau.",
+  "letters.queued": "Votre propre prompt attend d’être envoyé à cet agent. Il passe en premier.",
+  "letters.note":
+    "Envoyer le donne à cet agent, marqué comme les mots d’un autre agent. Votre brouillon reste tel quel.",
+  "letters.send": "Envoyer",
+  "letters.sending": "Envoi…",
+  "letters.discard": "Abandonner",
+  "letters.others": "Un message attend aussi pour",
+  "assistant.label": "Assistant",
+  "assistant.none": "Aucun Thread n’est l’assistant.",
+  "assistant.what":
+    "Un Thread qui voit chaque agent en cours et propose un message, une division ou un arrêt. Vous répondez à chacun.",
+  "assistant.is":
+    "{name} est l’assistant. Il lit ce que chaque agent fait et attend, et propose. Vous répondez à chaque proposition.",
+  "assistant.choose": "Choisir un assistant",
+  "assistant.stop": "Ne plus être l’assistant",
+  "assistant.sheet.title": "Faire d’un Thread l’assistant",
+  "assistant.sheet.sees":
+    "Il peut lire, pour chaque agent en cours dans n’importe quel projet : son nom et son modèle, son titre, son état, son dossier, sa branche et ses décomptes, qu’il a posé une question, et en entier ce qu’il vous demande d’approuver. Une demande peut contenir un secret. Ce qu’il lit va au fournisseur propre à ce Thread. Il reçoit aussi l’identifiant et le dossier de chaque volet ouvert, et jamais ce qu’un volet affiche.",
+  "assistant.sheet.does":
+    "Il peut proposer un message à un agent, une division à côté d’un volet, ou l’arrêt du tour d’un agent. Chacun attend votre réponse. Tervin ne lui donne aucun moyen de répondre à la demande d’un autre agent.",
+  "assistant.sheet.until":
+    "Cela dure jusqu’à ce que vous l’arrêtiez, que le Thread se termine ou que Tervin se ferme.",
+  "assistant.sheet.legend": "Choisir un Thread en cours",
+  "assistant.sheet.empty": "Aucun Thread démarré par Tervin n’est en cours. Démarrez-en un d’abord.",
+  "assistant.sheet.cancel": "Annuler",
+  "assistant.sheet.start": "En faire l’assistant",
+  "assistant.sheet.starting": "Démarrage…",
+  "assistant.unsent":
+    "Sa zone de saisie contenait déjà un brouillon, Tervin n’y a donc pas mis le premier prompt de l’assistant.",
+  "palette.variables": "Nouveau terminal avec {name}",
+  "argument.choices": "Choix pour {name}",
+  "argument.offer": "Lister les choix",
+  "argument.again": "Les lister de nouveau",
+  "argument.folder": "S’exécute dans",
+  "argument.allowed":
+    "Tervin Rules autorise cette commande. Elle s’exécute quand vous appuyez sur L’exécuter.",
+  "argument.refused":
+    "Tervin Rules n’autorise pas cette commande ici, elle n’est donc pas exécutée. {reason} Vous pouvez saisir une valeur vous-même.",
+  "argument.run": "L’exécuter",
+  "argument.running": "Exécution…",
+  "argument.cancel": "Annuler",
+  "argument.listed": "{n, plural, one {# choix listé.} other {# choix listés.}}",
+  "argument.leftOut":
+    "{n, plural, one {# autre a été laissé de côté : il est trop long ou contient un caractère que vous ne verriez pas.} other {# autres ont été laissés de côté : chacun est trop long ou contient un caractère que vous ne verriez pas.}}",
+  "argument.truncated": "Il y en avait plus. Seuls les premiers sont listés.",
+  "argument.flag": "Cette valeur commence par -, une commande peut donc la lire comme une option.",
+  "argument.shell":
+    "Cette valeur contient une espace ou un caractère sur lequel votre shell agit, et elle n’est pas entre guillemets. Lisez la commande sur l’écran suivant.",
+  "prompts.label": "Prompts enregistrés",
+  "prompts.toFill": "{n} à remplir",
+  "prompts.note": "Un prompt va dans la zone de saisie d’Agents. Il n’est pas envoyé.",
+  "prompts.fill.note":
+    "Il va dans la zone de saisie après ce qui s’y trouve, et n’est pas envoyé. Une partie laissée vide prend sa valeur par défaut, ou reste telle qu’elle est écrite.",
+  "prompts.compose": "Mettre dans la zone de saisie",
+  "prompts.edit": "Modifier",
+  "prompts.edit.named": "Modifier {name}",
+  "prompts.forget": "Oublier",
+  "prompts.forget.named": "Oublier {name}",
+  "prompts.back": "Retour",
+  "prompts.close": "Fermer",
+  "prompts.name": "Nom",
+  "prompts.text": "Texte. Une partie qui change s’écrit {{name}}, ou {{name:default}}",
+  "prompts.description": "Description",
+  "prompts.choices": "Choix, un par ligne",
+  "prompts.command": "Ou une commande qui les affiche. Elle ne s’exécute que lorsque vous le demandez",
+  "prompts.save": "Enregistrer",
+  "prompts.save.needs": "Un prompt a besoin d’un nom et d’un texte.",
+  "palette.workflows": "Workflows : suites de commandes commitées",
+  "palette.notebooks": "Notebooks : prose et commandes commitées",
+  "palette.pasteHistory": "Historique de collage : copié et collé dans Tervin",
 };
 
 export const READ: LanguageFile["READ"] = {};
