@@ -301,6 +301,8 @@ struct Server {
     /// never reaches a group id the system gave to something else.
     group: Mutex<i32>,
     stop: AtomicBool,
+    /// What it started has been listed and it was sent SIGTERM, so its input may close.
+    asked: AtomicBool,
     /// Why it stopped. The first reason stays.
     why: Mutex<Option<String>>,
     /// It and what it started have been ended.
@@ -921,6 +923,7 @@ impl Servers {
             offer,
             group: Mutex::new(child.id() as i32),
             stop: AtomicBool::new(false),
+            asked: AtomicBool::new(false),
             why: Mutex::new(None),
             gone: AtomicBool::new(false),
             changed: AtomicBool::new(true),
@@ -953,7 +956,7 @@ impl Servers {
                 Arc::clone(&server),
                 Arc::clone(&server),
             );
-            begun.push(thread().spawn(move || a.write(Pipe::new(stdin, &a.stop), &queue)));
+            begun.push(thread().spawn(move || a.feed(stdin, &queue)));
             begun.push(thread().spawn(move || b.read(Pipe::new(stdout, &b.gone))));
             begun.push(thread().spawn(move || c.read_errors(Pipe::new(stderr, &c.gone))));
         }
@@ -1301,6 +1304,17 @@ impl Server {
 
     // -------------------------------------------------------------- its threads
 
+    /// [`Self::write`], and then its input held open until [`Self::watch`] has listed what it
+    /// started: a server that ends when its input closes would be gone before that look, and
+    /// what it started in the last second would be left running.
+    fn feed(&self, stdin: impl AsRawFd + Write, queue: &Receiver<Vec<u8>>) {
+        let mut pipe = Pipe::new(stdin, &self.stop);
+        self.write(&mut pipe, queue);
+        while !self.asked.load(Ordering::SeqCst) && !self.gone.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn write(&self, mut pipe: impl Write, queue: &Receiver<Vec<u8>>) {
         while !self.stop.load(Ordering::SeqCst) {
             // Woken now and then to see a stop.
@@ -1394,6 +1408,7 @@ impl Server {
                         // Whoever is waiting for an answer is told now.
                         self.inner.lock().waiting.clear();
                         self.signal(libc::SIGTERM);
+                        self.asked.store(true, Ordering::SeqCst);
                     }
                     Some(since) if since.elapsed() > GRACE => self.signal(libc::SIGKILL),
                     Some(_) => {}
@@ -1896,8 +1911,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn errors_are_not_asked_for_under_the_number_of_a_text_still_waiting_to_be_sent() {
+    fn unstarted(inner: Inner) -> (Server, Receiver<Vec<u8>>) {
         let (out, sent) = sync_channel(8);
         let server = Server {
             spec: &TABLE[0],
@@ -1911,20 +1925,49 @@ mod tests {
             },
             group: Mutex::new(0),
             stop: AtomicBool::new(false),
+            asked: AtomicBool::new(false),
             why: Mutex::new(None),
             gone: AtomicBool::new(false),
             changed: AtomicBool::new(false),
-            inner: Mutex::new(Inner {
-                ready: true,
-                pull: Some(None),
-                ..Inner::default()
-            }),
+            inner: Mutex::new(inner),
             out,
-            // More than a text joins behind.
-            queued: AtomicUsize::new(TEXT_WAITS_ABOVE + 1),
+            queued: AtomicUsize::new(0),
             writing: Mutex::new(None),
             errors: Mutex::new(VecDeque::new()),
         };
+        (server, sent)
+    }
+
+    #[test]
+    fn a_servers_input_stays_open_until_what_it_started_has_been_listed() {
+        use std::os::unix::net::UnixStream;
+        let (server, queue) = unstarted(Inner::default());
+        let (mut theirs, ours) = UnixStream::pair().unwrap();
+        theirs
+            .set_read_timeout(Some(Duration::from_millis(600)))
+            .unwrap();
+        server.stop.store(true, Ordering::SeqCst);
+        std::thread::scope(|scope| {
+            scope.spawn({
+                let server = &server;
+                move || server.feed(ours, &queue)
+            });
+            let early = theirs.read(&mut [0]);
+            server.asked.store(true, Ordering::SeqCst);
+            assert!(early.is_err(), "closed before the look: {early:?}");
+            assert_eq!(theirs.read(&mut [0]).unwrap(), 0, "and closed after it");
+        });
+    }
+
+    #[test]
+    fn errors_are_not_asked_for_under_the_number_of_a_text_still_waiting_to_be_sent() {
+        let (server, sent) = unstarted(Inner {
+            ready: true,
+            pull: Some(None),
+            ..Inner::default()
+        });
+        // More than a text joins behind.
+        server.queued.store(TEXT_WAITS_ABOVE + 1, Ordering::SeqCst);
         let open = |text: &str| {
             server
                 .open(
