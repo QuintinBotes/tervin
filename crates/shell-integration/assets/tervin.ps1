@@ -35,10 +35,12 @@ if ($env:TERVIN_MARK_KEY) {
 
 if ($env:TERM_PROGRAM -ne 'Tervin') { return }
 if ($env:TERVIN_SHELL_INTEGRATION -eq '0') { return }
-if ($global:__TervinLoaded) { return }
+# Asked for by name, because your strict mode makes reading one that is not set an error.
+if (Test-Path Variable:global:__TervinLoaded) { return }
 $global:__TervinLoaded = $true
 $global:__TervinLastHistoryId = -1
 [long]$global:__TervinCount = 0
+if (-not (Test-Path Variable:global:__TervinK0)) { $global:__TervinK0 = $null }
 
 function global:__Tervin-Osc([string]$Payload) {
     $esc = [char]27
@@ -101,6 +103,31 @@ function global:__Tervin-ReportCwd() {
     __Tervin-Mark "7;file://$h$p" 55
 }
 
+# Say what this shell's programs run in (#1010): the Python environment, the `node` a line would
+# start, and the files `kubectl` would read. Only names and paths, for a label: Tervin looks at the
+# files, off the prompt. It starts no process.
+function global:__Tervin-ReportEnv() {
+    # Whatever goes wrong here under your strict mode, the prompt is drawn.
+    try {
+        # Nothing behind a function or an alias of yours, which comes before any file. Asked for a
+        # program only, because a wider question loads modules to look for the name in.
+        $node = ''
+        if (-not (Test-Path Function:node) -and -not (Test-Path Alias:node)) {
+            $found = Get-Command node -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
+            if ($found) { $node = $found.Source }
+        }
+        $kube = if ($env:KUBECONFIG) { $env:KUBECONFIG } else { "$HOME/.kube/config" }
+        # `late`: this shell names a command only once it has ended.
+        $all = '7373;late=1'
+        foreach ($pair in @(@('venv', $env:VIRTUAL_ENV), @('conda', $env:CONDA_DEFAULT_ENV), @('node', $node), @('kube', $kube))) {
+            # Left out rather than cut: half a path is another path.
+            $value = if ("$($pair[1])".Length -le 1024) { __Tervin-UrlEncode "$($pair[1])" } else { '' }
+            $all += ";$($pair[0])=$value"
+        }
+        __Tervin-Mark $all 77
+    } catch {}
+}
+
 if (-not (Get-Command __Tervin-OriginalPrompt -ErrorAction SilentlyContinue)) {
     # Preserve whatever prompt the user already had.
     $existing = (Get-Command prompt -ErrorAction SilentlyContinue).ScriptBlock
@@ -111,7 +138,10 @@ if (-not (Get-Command __Tervin-OriginalPrompt -ErrorAction SilentlyContinue)) {
     }
 
     function global:prompt {
-        $exitCode = if ($global:LASTEXITCODE -ne $null) { $global:LASTEXITCODE } elseif ($?) { 0 } else { 1 }
+        # First, because asking for anything else sets it.
+        $ok = $?
+        # Not set until a program has run, and your strict mode makes reading it then an error.
+        $exitCode = if ((Test-Path Variable:global:LASTEXITCODE) -and $global:LASTEXITCODE -ne $null) { $global:LASTEXITCODE } elseif ($ok) { 0 } else { 1 }
 
         $last = Get-History -Count 1 -ErrorAction SilentlyContinue
         if ($last -and $last.Id -ne $global:__TervinLastHistoryId) {
@@ -125,6 +155,8 @@ if (-not (Get-Command __Tervin-OriginalPrompt -ErrorAction SilentlyContinue)) {
         __Tervin-ReportCwd
         __Tervin-Mark "133;A" 65
         $rendered = __Tervin-OriginalPrompt
+        # After yours, because direnv and others like it set the environment there.
+        __Tervin-ReportEnv
         __Tervin-Mark "133;B" 66
         return $rendered
     }

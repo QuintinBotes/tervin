@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use terminal_core::{
-    AgentActivity, CommandMeta, PendingMarker, PositionedSignal, PrivateMode, PtyChunk, ShellSignal,
+    AgentActivity, CommandMeta, PendingMarker, PositionedSignal, PrivateMode, PtyChunk, RunsIn,
+    ShellSignal,
 };
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId};
 
@@ -56,6 +57,10 @@ pub enum BlockEvent {
         pane_id: PaneId,
         cwd: String,
         host: Option<String>,
+    },
+    /// The answer of [`BlockBuilder::runs_in`] was given again, or came or went (#1010).
+    RunsIn {
+        pane_id: PaneId,
     },
     /// A program asked to write the system clipboard via OSC 52.
     ///
@@ -401,6 +406,12 @@ pub struct BlockBuilder {
     expand: Option<ExpandAliases>,
     /// Whether an unsigned prompt has started since this pane's shell last marked its own.
     unsigned_prompt: bool,
+    /// See [`BlockBuilder::runs_in`].
+    runs_in: Option<RunsIn>,
+    /// Whether that had an answer when it was last announced.
+    told_runs_in: bool,
+    /// Whether the running command may have put another shell at the prompt.
+    may_be_inside: bool,
     /// See [`BlockBuilder::line_clearing`].
     clear_key: Option<String>,
     /// See [`BlockBuilder::line_taken`].
@@ -520,6 +531,9 @@ impl BlockBuilder {
             withheld: false,
             expand: None,
             unsigned_prompt: false,
+            runs_in: None,
+            told_runs_in: false,
+            may_be_inside: false,
             clear_key: None,
             taken: None,
             cleared: 0,
@@ -763,6 +777,25 @@ impl BlockBuilder {
         self.shell.as_deref()
     }
 
+    /// What this pane's own shell said its programs run in, at its last prompt (#1010).
+    ///
+    /// `None` while another shell or another machine has the prompt, or may have: the answer is this
+    /// shell's and says nothing of that one, which reports none.
+    pub fn runs_in(&self) -> Option<&RunsIn> {
+        let its_own = matches!(
+            self.integration,
+            PaneIntegration::Reporting { .. } | PaneIntegration::Partial { .. }
+        );
+        // Named by the line, or seen by the prompt it draws where the line did not say.
+        let inside = self.current.is_some() && (self.may_be_inside || self.unsigned_prompt);
+        let unseen = self
+            .cycle
+            .is_some_and(|cycle| cycle.entered && !cycle.executed);
+        self.runs_in.as_ref().filter(|said| {
+            its_own && !inside && self.host() == LOCAL_HOST && !(said.late && unseen)
+        })
+    }
+
     /// Which key empties this shell's line, as its hook said at the last prompt, and how many
     /// times the shell has answered at this prompt that one did (#936).
     pub fn line_clearing(&self) -> (Option<&str>, u64) {
@@ -912,6 +945,18 @@ impl BlockBuilder {
                 })
                 .map(|change| change.enabled);
             far.printed(&chunk.bytes[far_from..], paste, chunk.alternate_screen);
+        }
+
+        // Every time it is said, though the words are the same: the file it names can have changed.
+        let said = chunk
+            .signals
+            .iter()
+            .any(|s| matches!(&s.signal, ShellSignal::Meta { meta } if meta.runs_in.is_some()));
+        let answers = self.runs_in().is_some();
+        if std::mem::replace(&mut self.told_runs_in, answers) != answers || said {
+            events.push(BlockEvent::RunsIn {
+                pane_id: self.pane_id.clone(),
+            });
         }
 
         events
@@ -1225,6 +1270,9 @@ impl BlockBuilder {
                     Some(key) => self.clear_key = Some(key.to_string()),
                     None => {}
                 }
+                if let Some(runs_in) = &meta.runs_in {
+                    self.runs_in = Some(runs_in.clone());
+                }
                 if let Some(shell) = &meta.shell {
                     self.shell = Some(shell.clone());
                 }
@@ -1398,6 +1446,11 @@ impl BlockBuilder {
             || match &self.expand {
                 Some(expand) => nested::may_reach_another_host(&expand(&command)),
                 None => nested::may_reach_another_host(&command),
+            };
+        self.may_be_inside = command.is_empty()
+            || match &self.expand {
+                Some(expand) => nested::may_start_a_shell(&expand(&command)),
+                None => nested::may_start_a_shell(&command),
             };
         let entered = nested::classify(&command).map(|env| {
             self.far = Some(Far::new(env.clone(), command.clone(), self.typed));
@@ -3012,6 +3065,70 @@ mod tests {
         ));
         assert!(events.iter().any(|e| matches!(e, BlockEvent::Finished(_))));
         assert_eq!(integration(&events), vec![PaneIntegration::SecretPrinted]);
+    }
+
+    #[test]
+    fn what_a_pane_runs_in_is_this_shells_and_goes_while_another_has_the_prompt() {
+        let told = |events: &[BlockEvent]| {
+            events
+                .iter()
+                .filter(|e| matches!(e, BlockEvent::RunsIn { .. }))
+                .count()
+        };
+        let venv = |b: &BlockBuilder| b.runs_in().map(|r| r.venv.clone());
+        let prompt =
+            b"\x1b]7373;venv=/w/.venv;conda=;node=;kube=\x07\x1b]133;A\x07$ \x1b]133;B\x07";
+        // A container and a second shell are on this machine and are still not this shell; the last
+        // is a line that only may go to another one.
+        for away in [
+            "ssh build-server",
+            "docker exec -it api sh",
+            "bash",
+            "cd /srv && ssh prod",
+        ] {
+            let (mut b, pane) = builder();
+            assert_eq!(b.runs_in(), None, "nothing was said yet");
+            assert_eq!(told(&b.consume(&chunk(&pane, prompt))), 1);
+            assert_eq!(venv(&b).as_deref(), Some("/w/.venv"));
+
+            // It stays for as long as an ordinary command runs.
+            b.consume(&chunk(&pane, submitted("make").as_bytes()));
+            assert!(venv(&b).is_some());
+            b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+            b.consume(&chunk(&pane, prompt));
+
+            let left = b.consume(&chunk(&pane, submitted(away).as_bytes()));
+            assert_eq!((venv(&b), told(&left)), (None, 1), "{away}");
+            b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+            b.consume(&chunk(&pane, prompt));
+            assert_eq!(venv(&b).as_deref(), Some("/w/.venv"), "{away}");
+        }
+
+        // One whose command line says nothing is seen when it draws a prompt of its own.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, prompt));
+        b.consume(&chunk(&pane, submitted("./enter").as_bytes()));
+        assert!(venv(&b).is_some());
+        let events = b.consume(&PtyChunk {
+            signals: vec![PositionedSignal {
+                start: Some(0),
+                end: 0,
+                signal: ShellSignal::UnsignedMark { prompt_start: true },
+            }],
+            ..chunk(&pane, b"")
+        });
+        assert_eq!((venv(&b), told(&events)), (None, 1));
+
+        // PowerShell names a command after it ended, so from a Return on nobody knows.
+        let (mut b, pane) = builder();
+        let late = b"\x1b]7373;venv=/w/.venv;late=1\x07\x1b]133;A\x07$ \x1b]133;B\x07";
+        b.consume(&chunk(&pane, late));
+        assert!(venv(&b).is_some());
+        b.return_written();
+        assert_eq!(told(&b.consume(&chunk(&pane, b"welcome to build\r\n"))), 1);
+        assert_eq!(venv(&b), None);
+        b.consume(&chunk(&pane, late));
+        assert!(venv(&b).is_some());
     }
 
     #[test]

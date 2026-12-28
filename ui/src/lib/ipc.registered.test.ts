@@ -68,8 +68,9 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * the one table that decides whose a moving pane is. `web_links.rs` and `opened_links.rs` hold #1003's four,
  * `past_notices.rs` #1011's six, beside the list and the mutes they read, and `notice_sound.rs` its four.
  * `web_page.rs` holds #1017's one, beside what it refuses to fetch.
+ * `runs_in.rs` holds #1010's one, beside what it reads and what it will not run.
  */
-const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request::branch|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move|web_links|opened_links|past_notices|notice_sound|web_page)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request::branch|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move|web_links|opened_links|past_notices|notice_sound|web_page|runs_in)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

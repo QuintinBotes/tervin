@@ -211,8 +211,10 @@ describe("a stored chrome, read by this build", () => {
   it("the_three_chrome_keys_are_read_once_and_never_written_back", async () => {
     const a = appearanceFromStored({ chromeId: "graphite", themeSync: false, quietChrome: false });
     expect(a.theme).toBe("dark");
-    // Quiet chrome off drew every readout, so all four start on.
-    expect(a.readouts).toEqual({ tokens: true, cost: true, load: true, versions: true });
+    // Quiet chrome off drew the four readouts there were, so those start on.
+    expect(a.readouts).toEqual({
+      tokens: true, cost: true, load: true, versions: true, python: false, node: false, kube: false,
+    });
     for (const key of ["chromeId", "themeSync", "quietChrome"]) {
       expect(Object.keys(a), key).not.toContain(key);
     }

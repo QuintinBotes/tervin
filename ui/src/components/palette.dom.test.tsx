@@ -15,7 +15,7 @@ import { act, cleanup, fireEvent, waitFor, within, type RenderResult } from "@te
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { leaf } from "../lib/panes";
-import { useWorkspace, type ThreadView } from "../lib/store";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { t } from "../lib/strings";
 import { paneObservability } from "./TerminalPane";
 
@@ -91,7 +91,7 @@ describe("the palette's four groups", () => {
 
   it("a_readout_called_from_the_palette_shows_once_without_changing_the_switch", async () => {
     const view = await mountApp();
-    const off = { tokens: false, cost: false, load: false, versions: false };
+    const off = DEFAULT_APPEARANCE.readouts;
     act(() =>
       useWorkspace.setState({
         appearance: { ...useWorkspace.getState().appearance, readouts: off },

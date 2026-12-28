@@ -110,6 +110,7 @@ pub mod review_voice_run;
 pub mod reviewers;
 pub mod route_cli;
 pub mod routines;
+pub mod runs_in;
 pub mod saved_prompts;
 pub mod scf;
 pub mod scf_runner;
@@ -1527,6 +1528,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write_not_run,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
+            runs_in::pane_runs_in,
             hand_over::dropped_image,
             hand_over::pane_image_offer,
             hand_over::pane_image_copy,

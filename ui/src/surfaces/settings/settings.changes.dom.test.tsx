@@ -78,7 +78,7 @@ describe("the settings history", () => {
     for (const name of ["Cost", "How much Tervin explains", "Shortcut:"]) {
       press(items().find((row) => row.textContent!.startsWith(name))!);
     }
-    expect(store().appearance.readouts).toEqual({ tokens: false, cost: false, load: true, versions: false });
+    expect(store().appearance.readouts).toEqual({ ...DEFAULT_APPEARANCE.readouts, load: true });
     expect(store().disclosure).toBe("standard");
     // Removed rather than written as today's default, as Reset does.
     expect("palette.open" in store().keybindings).toBe(false);

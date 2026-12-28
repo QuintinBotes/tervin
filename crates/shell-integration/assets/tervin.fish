@@ -105,6 +105,33 @@ function __tervin_report_git
     test -n "$branch"; and __tervin_mark "7373;branch="(__tervin_b64 "$branch") 77
 end
 
+# Say what this shell's programs run in (#1010): the Python environment, the `node` a line would
+# start, and the files `kubectl` would read. Only names and paths, for a label: Tervin looks at the
+# files, off the prompt. Builtins only, because it runs at every prompt.
+function __tervin_report_env
+    # Nothing behind a function or an alias of yours, which comes before any file. One that is still
+    # to be loaded is looked for by its file, because asking fish for it would run that file.
+    set -l node ''
+    set -l yours
+    for dir in $fish_function_path
+        test -e "$dir/node.fish"; and set yours 1
+    end
+    if test -z "$yours"
+        functions -q node; or set node (command -s node)
+    end
+    # Not one you set without exporting it, which `kubectl` is not given.
+    set -l kube "$HOME/.kube/config"
+    set -qx KUBECONFIG; and test -n "$KUBECONFIG"; and set kube "$KUBECONFIG"
+    set -l all 7373
+    for pair in "venv=$VIRTUAL_ENV" "conda=$CONDA_DEFAULT_ENV" "node=$node" "kube=$kube"
+        set -l kv (string split -m 1 = -- $pair)
+        # Left out rather than cut: half a path is another path.
+        test (string length -- $pair) -le 1024; or set kv[2] ''
+        set all "$all;$kv[1]="(string escape --style=url -- "$kv[2]")
+    end
+    __tervin_mark $all 77
+end
+
 function __tervin_preexec --on-event fish_preexec
     set -g __tervin_executing 1
     __tervin_mark "7373;cmd="(__tervin_b64 "$argv[1]")";shell=fish" 77
@@ -124,6 +151,7 @@ if not functions -q __tervin_original_fish_prompt
     function fish_prompt
         __tervin_report_cwd
         __tervin_report_git
+        __tervin_report_env
         __tervin_mark "133;A" 65
         __tervin_original_fish_prompt
         __tervin_mark "133;B" 66

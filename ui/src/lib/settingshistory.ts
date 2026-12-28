@@ -124,6 +124,9 @@ export const READOUT_NAMES: Record<keyof ReadoutSwitches, StringKey> = {
   cost: "settings.readout.cost",
   load: "settings.readout.load",
   versions: "settings.readout.versions",
+  python: "settings.readout.python",
+  node: "settings.readout.node",
+  kube: "settings.readout.kube",
 };
 
 /** The chords that answer an agent or change what it may do: `settings.toml` refuses them too. */

@@ -3309,6 +3309,14 @@ export const STRINGS = {
   "settings.readout.cost.line": "Show money reported by a runtime in the terminal readout. Usage also shows dated estimates for eligible token reports.",
   "settings.readout.load": "Machine load",
   "settings.readout.versions": "Tool versions",
+  "settings.readout.python": "Python environment",
+  "settings.readout.python.line": "Beside each pane's branch: the virtual environment or conda environment its shell has active.",
+  "settings.readout.node": "Node version",
+  "settings.readout.node.line":
+    "Beside each pane's branch: the version in the folder of the node its shell would start. Tervin runs no program for it, so a node whose folder names no version shows nothing.",
+  "settings.readout.kube": "Kubernetes context",
+  "settings.readout.kube.line":
+    "Beside each pane's branch: the current context in the file its shell gives kubectl. Tervin opens that file for this name only.",
   "settings.tools.unread": "Tervin could not check which agent tools are installed. {reason}",
   "settings.tools.checking": "Checking which agent tools are installed.",
   "settings.tools.none": "Tervin knows of no agent tools to look for.",
@@ -4386,6 +4394,17 @@ export const STRINGS = {
   "paneHead.zoomed.why":
     "This pane fills its tab. {n, plural, one {The other pane is} other {The other # panes are}} hidden and still running; Zoom pane again shows them.",
   "paneHead.rename": "Double-click to rename this pane.",
+  // What the pane's own shell said its programs run in (#1010).
+  "paneHead.runsIn.python": "py {name}",
+  "paneHead.runsIn.python.why": "The Python environment this pane's shell reported at its last prompt.",
+  "paneHead.runsIn.node": "node {name}",
+  "paneHead.runsIn.node.why":
+    "The version in the folder of the node this pane's shell would start. Tervin did not run it.",
+  "paneHead.runsIn.kube": "k8s {name}",
+  "paneHead.runsIn.kube.why":
+    "The current context in the file this pane's shell gives kubectl, read at the last prompt in any pane. A change made outside Tervin shows at the next one, and --context on a command overrides it.",
+  "paneHead.runsIn.none":
+    "The focused pane's shell has reported no Python environment, no Node version Tervin can read and no Kubernetes context.",
   "paneHead.branchOutside": "No branch is drawn: this directory is outside the open project, and Tervin reads git only inside it.",
 
   // The words `StateGlyph` pairs with its glyphs (spec 048). A state is never a colour

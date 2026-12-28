@@ -91,6 +91,7 @@ import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import { openWithVariables } from "../lib/variablesets";
 import { isFarBlock } from "../terminal/farshell";
+import { runsInNotice } from "../terminal/runsin";
 import {
   defaultPaneFields,
   describeError,
@@ -739,6 +740,21 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         void api.toolchain().then(
           (tools) => s.pushNotice(`${says("Node", tools.node)}. ${says("pnpm", tools.pnpm)}.`),
           (error: unknown) => s.pushNotice(`Tervin could not ask this machine which versions are installed: ${describeError(error)}`),
+        );
+      },
+    });
+
+    out.push({
+      id: "show.runsIn",
+      label: "What this pane runs in",
+      category: "Show",
+      run: () => {
+        const paneId = focusedPane();
+        const backendId = paneId ? s.panes[paneId]?.backendId : null;
+        void (backendId ? api.paneRunsIn(backendId, true) : Promise.resolve(null)).then(
+          // The notice names no pane, so it is dropped where the focus moved on meanwhile.
+          (seen) => focusedPane() === paneId && s.pushNotice(runsInNotice(seen)),
+          (error: unknown) => s.pushNotice(`Tervin could not ask what this pane runs in: ${describeError(error)}`),
         );
       },
     });

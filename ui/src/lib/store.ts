@@ -1500,11 +1500,11 @@ export interface Appearance {
    */
   terminalColours: "follow" | "dark";
   /**
-   * The four readouts the design hides until asked for, each with its own switch.
+   * The readouts the design hides until asked for, each with its own switch.
    *
    * They replace Quiet chrome, which hid all of them at once. Nothing that waits on the
    * person, no fault and no control is one of them: those are always drawn, which is why
-   * these four can be off by default.
+   * these can be off by default.
    */
   readouts: ReadoutSwitches;
 }
@@ -1512,21 +1512,36 @@ export interface Appearance {
 /** The three answers to Settings' Theme row. */
 export type Theme = "system" | "dark" | "light";
 
-/** Which readouts are drawn: token use, cost, machine load and tool versions. */
+/**
+ * Which readouts are drawn: token use, cost, machine load and tool versions in the focused pane,
+ * and what each pane runs in (#1010) beside that pane's own folder and branch.
+ */
 export interface ReadoutSwitches {
   tokens: boolean;
   cost: boolean;
   load: boolean;
   versions: boolean;
+  python: boolean;
+  node: boolean;
+  kube: boolean;
 }
 
-/** Whether any readout is switched on, so a pane header draws the row at all. */
+/** Whether any readout of the focused pane is switched on, so its header draws the row at all. */
 export function anyReadout(on: ReadoutSwitches): boolean {
   return on.tokens || on.cost || on.load || on.versions;
 }
 
-const READOUTS_OFF: ReadoutSwitches = { tokens: false, cost: false, load: false, versions: false };
-const READOUTS_ON: ReadoutSwitches = { tokens: true, cost: true, load: true, versions: true };
+const READOUTS_OFF: ReadoutSwitches = {
+  tokens: false,
+  cost: false,
+  load: false,
+  versions: false,
+  python: false,
+  node: false,
+  kube: false,
+};
+/** What Quiet chrome hid, which is not what a pane runs in: that came long after it. */
+const READOUTS_ON: ReadoutSwitches = { ...READOUTS_OFF, tokens: true, cost: true, load: true, versions: true };
 
 const THEMES: readonly Theme[] = ["system", "dark", "light"];
 
@@ -1559,7 +1574,7 @@ export function themeFromStored(stored: Record<string, unknown>): {
  * The readout switches a stored record asks for.
  *
  * Quiet chrome off meant every readout was drawn, so a person who had switched it off
- * starts with all four on; on, or never set, starts with all four off, which is the
+ * starts with those four on; on, or never set, starts with every one off, which is the
  * design's calm default.
  */
 function readoutsFromStored(stored: Record<string, unknown>): ReadoutSwitches {
@@ -1571,6 +1586,9 @@ function readoutsFromStored(stored: Record<string, unknown>): ReadoutSwitches {
       cost: o.cost === true,
       load: o.load === true,
       versions: o.versions === true,
+      python: o.python === true,
+      node: o.node === true,
+      kube: o.kube === true,
     };
   }
   return stored.quietChrome === false ? READOUTS_ON : READOUTS_OFF;

@@ -642,6 +642,11 @@ Tervin's hook there by hand, and a shell carrying another terminal's integration
 (`a_second_shell_was_given_no_secret_so_nothing_it_marks_counts`,
 `a_remote_shells_marks_cross_the_connection_and_open_no_block`).
 
+**A kubeconfig is opened for one name** (#1010). Settings, Readouts, Kubernetes context is off until you turn it on. While it
+is on, Tervin reads the file a pane's own shell gives `kubectl`, which can hold credentials, and takes the current context's name
+out of it (`the_context_follows_kubectls_rule_for_several_files`). The rest is not kept, logged or sent on, and nor is an error from reading it. The command palette's "What this pane runs in"
+reads it once when you choose it. No program is run for this, for the Python environment or for the Node version, and Tervin Rules are not given any of the three.
+
 **You can set up a shell inside a pane, and its cards are then that shell's word** (#994). For a bash 5.1 or later
 or a zsh inside `ssh`, a container or another shell, the pane's header offers one line that makes it mark its
 commands. You see the whole line and press once, every time; the host sends exactly that text and one Return

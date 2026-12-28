@@ -145,7 +145,9 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("terminalColours", Kind::OneOf(&["follow", "dark"])),
     (
         "readouts",
-        Kind::Switches(&["tokens", "cost", "load", "versions"]),
+        Kind::Switches(&[
+            "tokens", "cost", "load", "versions", "python", "node", "kube",
+        ]),
     ),
 ];
 

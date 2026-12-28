@@ -2659,6 +2659,15 @@ would be a capability claimed from configuration. The host a pane reports *for* 
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
 
+### What a pane runs in is said by its shell and read off the prompt
+
+Each hook says at every prompt which Python environment, `node` file and kubeconfig its shell has (#1010), as names and
+paths in one signed mark and with no process. `BlockBuilder::runs_in` gives that back only while this pane's own shell
+has the prompt, so a container, a nested shell or another host has none. `tervin-app/src/runs_in.rs` turns it into labels when the window
+asks, and runs nothing: a `node` found on PATH can be a cloned project's, so its version is taken from the folder it is
+in or not said. The kubeconfig is opened only for a pane that draws its context, for that one field. They are labels
+and Tervin Rules are not given them. `ui/src/terminal/runsin.ts` draws each under its own switch in Settings, Readouts.
+
 ### A shell inside the pane's own is set up for one press, and its cards are its own word
 
 A shell in `ssh`, a container or another shell can be made to mark its commands with one line (#994), which

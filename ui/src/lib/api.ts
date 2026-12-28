@@ -1558,6 +1558,23 @@ export interface PaneNestedEvent {
   canSetUp: boolean;
 }
 
+/** One label in a pane's header, and what it was taken from (#1010). */
+export interface Seen {
+  text: string;
+  from: string;
+}
+
+/** What a pane's own shell said its programs run in. Null is "nothing to say", never "there is none". */
+export interface PaneRunsIn {
+  python: Seen | null;
+  node: Seen | null;
+  kube: Seen | null;
+}
+
+/** Ask that of one pane. The host opens a kubeconfig only where `kube` is true. */
+export const paneRunsIn = (paneId: string, kube: boolean) =>
+  invoke<PaneRunsIn>("pane_runs_in", { paneId, kube });
+
 /** The line that sets up the shell inside a pane's own, whole, for the person to read (#994). */
 export interface FarShellOffer {
   line: string;

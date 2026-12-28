@@ -518,6 +518,9 @@ const READOUTS: Array<{ key: keyof ReadoutSwitches; label: StringKey; line?: Str
   { key: "cost", label: "settings.readout.cost", line: "settings.readout.cost.line" },
   { key: "load", label: "settings.readout.load" },
   { key: "versions", label: "settings.readout.versions" },
+  { key: "python", label: "settings.readout.python", line: "settings.readout.python.line" },
+  { key: "node", label: "settings.readout.node", line: "settings.readout.node.line" },
+  { key: "kube", label: "settings.readout.kube", line: "settings.readout.kube.line" },
 ];
 
 function ReadoutRows() {

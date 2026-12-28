@@ -20,6 +20,14 @@ marked superseded. Each entry below says what a person who used one of them does
 - Broadcast can reach panes in other tabs. Search the palette for "Broadcast also to": every pane is named in the row that
   adds it, and each tab it reaches says "broadcast".
 
+### What a pane runs in
+
+- Settings, Readouts: each pane can show its Python environment, its Node version and its Kubernetes context beside its folder and
+  branch. Each has its own switch, and all three are off until you turn them on.
+- Tervin runs no program for them. A Node version is shown where the folder names one, as with nvm, fnm, mise and
+  Homebrew, and not for a volta or asdf shim or the installer's `/usr/local/bin/node`.
+- "What this pane runs in" in the command palette says all three once.
+
 ### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
 
 - Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an

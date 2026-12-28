@@ -130,6 +130,45 @@ pub(crate) fn argv_may_reach_another_host(argv: &[String]) -> bool {
         .any(|word| reaches_another_host(word) || shell && may_reach_another_host(word))
 }
 
+/// Programs that can put a shell that is not this one, and is on this machine, at the prompt.
+const STARTS_A_SHELL: [&str; 24] = [
+    "docker",
+    "podman",
+    "nerdctl",
+    "container",
+    "orb",
+    "lima",
+    "limactl",
+    "colima",
+    "vagrant",
+    "multipass",
+    "kubectl",
+    "oc",
+    "toolbox",
+    "distrobox",
+    "nix",
+    "nix-shell",
+    "devbox",
+    "poetry",
+    "pipenv",
+    "tmux",
+    "screen",
+    "chroot",
+    "su",
+    "sudo",
+];
+
+/// Whether a line could put any shell but the pane's own at its prompt while it runs (#1010).
+///
+/// As wide as [`may_reach_another_host`] and for its reason: this takes a label away until the line
+/// ends, so `docker build` and `bash script.sh` are yes too.
+pub(crate) fn may_start_a_shell(line: &str) -> bool {
+    line.split(|c: char| c.is_whitespace() || ";&|(){}<>`'\"$=\\".contains(c))
+        .any(|word| {
+            reaches_another_host(word) || is_shell(word) || STARTS_A_SHELL.contains(&basename(word))
+        })
+}
+
 fn reaches_another_host(word: &str) -> bool {
     REACHES_ANOTHER_HOST.contains(&basename(word))
 }
