@@ -1012,6 +1012,16 @@ on are put back when it leaves, when the pane or the supervisor goes, on a panic
 a process to end; `SIGKILL` cannot be. It records no Block and refuses to run in a pane of Tervin's, and a pane Tervin shows at the same
 time takes the size of whichever asked last.
 
+**Without an id it draws tabs and splits** (#1031, macOS, `attach/tabs.rs`). `attach/arrange.rs` reads the arrangement from
+the window's saved session, read-only, and what was made from attach from `attach-tabs.json` in the data directory, which
+the window does not read; a kept pane in neither is a tab, and a line says so. Each pane's bytes go through a
+terminal of its own (`terminal-core/src/daemon/view.rs`, the supervisor's `Screen` again) and what is written out is that terminal's cells,
+filtered to printable text, `CSI m` and spaces, so no sequence of a pane reaches the outer terminal.
+`attach/keys.rs` holds the prefix and passes everything else on unchanged, a paste whole. A supervisor's `PaneStatus` says the
+pane's `size` and how many `watchers` it has, both optional, so an older one that sends neither still works: on leaving, a
+pane gets back the size it had unless somebody else has set another since, and a program's question is answered only
+with one watcher known.
+
 ### The registry did not move; it gained a second implementation
 
 `TerminalRegistry` still opens panes in-process. `AppState::terminals` is a `Terminals` enum over it

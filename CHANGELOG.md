@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### `tervin attach` shows tabs and splits
+
+- `tervin attach`, in Terminal.app or over `ssh`, now draws your kept terminals in the tabs and splits Tervin last saved. It used to
+  only list them; `tervin attach --list` does that now, and `tervin attach <id>` is as it was.
+- Switch, make and close tabs and splits, and leave, with a prefix key: `--prefix`, or Settings, Shell, or your `tmux.conf`'s, or Ctrl-B.
+- Tervin's window does not show a tab or split made there, and there is no scrollback or mouse. macOS only (#1031).
+
 ### Stage all stages only what is listed
 
 - A changed file called `*.txt` no longer brings every other `.txt` file with it, for Stage all and Unstage all. A deleted

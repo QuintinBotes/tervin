@@ -124,7 +124,7 @@ fn find(wanted: &str) -> Result<Kept, String> {
         )),
         (None, _) => Err(format!(
             "no terminal that keeps running has an id that starts with `{wanted}`; `tervin \
-             attach` lists them"
+             attach --list` lists them"
         )),
     }
 }

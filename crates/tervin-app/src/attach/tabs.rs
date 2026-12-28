@@ -901,6 +901,8 @@ impl Room {
                 line
             }
         };
+        // A reason or a key can quote a file, and this line is written as it is.
+        line.retain(|c| !c.is_control());
         let long = line.chars().count();
         if long > cols {
             line = line.chars().take(cols).collect();

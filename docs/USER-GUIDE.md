@@ -209,10 +209,18 @@ nothing connects to it for seven days it ends with the terminals in it. Agents T
 - **Settings, Shell** lists them, also after a relaunch, with a Stop on each. The switch "Keep terminals
   running when Tervin quits" is there too, and applies from the next launch:
   off, new terminals end with Tervin and ones already kept stay until you stop them.
-- **`tervin attach`** lists them in any other terminal, and `tervin attach <id>` shows one there; the
-  first letters of the id are enough. Press Ctrl-\ and then `d` to leave it running. It does not
-  run in one of Tervin's own terminals, because Tervin would record what the other one prints. Commands you
-  type there make cards only if Tervin shows the same terminal, and then both share one size.
+- **`tervin attach`** shows them in any other terminal, also over `ssh`, in the tabs and splits Tervin last
+  saved; ones it saved no place for are tabs, and a line says so. Press the prefix, Ctrl-B, and then: `c` for a
+  tab, `%` or `"` for a split, `n`, `p` or `1` to `9` for a tab, an arrow or `o` for a pane, `z` to
+  show one pane alone, `x` or `&` to end a pane or a tab (asked first), `d` to leave them running, `?` for this list. The prefix pressed
+  twice sends itself. It is `--prefix C-a` if you give that, else the one in Settings, Shell, else your `tmux.conf`'s.
+  - Tabs and splits you make there are remembered for the next `tervin attach`. Tervin's window does not show
+    them; Settings, Shell lists the terminals. What you rearrange in the window shows at the next `tervin attach`.
+  - There is no scrollback, mouse, picture or resizing of a split there. This view is on macOS only.
+- **`tervin attach <id>`** shows one alone; the first letters of the id are enough, and `tervin attach --list` lists them.
+  Press Ctrl-\ and then `d` to leave it running.
+- In one of Tervin's own terminals `tervin attach` only lists, because Tervin would record what the other one
+  prints. Commands you type in an attached terminal make cards only if Tervin shows the same terminal, and then both share one size.
 - **After an update** that cannot use the process an older Tervin started, Tervin names the terminals it
   holds and asks before it closes any. If you keep them, Settings can stop them but not show them.
 - If the process cannot be started, terminals open in the app as before and a line says so.

@@ -7,7 +7,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -199,17 +198,9 @@ pub fn saved(db: &Path, kept: &HashSet<String>) -> Result<Vec<Tab>, String> {
     if !db.is_file() {
         return Err("Tervin has saved no arrangement".to_string());
     }
-    // Read only, and not through `Store::open`, which would bring the database up to date under
-    // a window that has it open.
-    let rows = || -> rusqlite::Result<Vec<(String, String)>> {
-        let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        conn.busy_timeout(std::time::Duration::from_secs(2))?;
-        let mut read = conn.prepare("SELECT id, json FROM workspaces")?;
-        let rows = read.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect()
-    };
-    let mut sessions: Vec<(u32, String)> = rows()
-        .map_err(|e| format!("Tervin's saved arrangement could not be read: {e}"))?
+    let (rows, _) = block_engine::Store::peek(db, "appearance")
+        .map_err(|e| format!("Tervin's saved arrangement could not be read: {e}"))?;
+    let mut sessions: Vec<(u32, String)> = rows
         .into_iter()
         .filter_map(|(id, json)| match window::saved_window(&id) {
             Some(label) => Some((window::number(label), json)),
@@ -230,9 +221,7 @@ pub fn saved(db: &Path, kept: &HashSet<String>) -> Result<Vec<Tab>, String> {
 
 /// The prefix key set in Tervin, if one is.
 pub fn prefix_setting(db: &Path) -> Option<String> {
-    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    let read = "SELECT value FROM kv WHERE key = 'appearance'";
-    let json: String = conn.query_row(read, [], |row| row.get(0)).ok()?;
+    let json = block_engine::Store::peek(db, "appearance").ok()?.1?;
     let appearance: Value = serde_json::from_str(&json).ok()?;
     appearance["attachPrefix"].as_str().map(String::from)
 }

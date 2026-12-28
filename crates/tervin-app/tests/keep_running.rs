@@ -910,9 +910,15 @@ fn size_of(terminals: &Terminals, pane: &PaneId, said: &Said, ask: &str) -> Stri
     let from = format!("{ask}-");
     let text = said.wait_for(&from);
     until("the size is whole", || {
-        said.text().rsplit_once(&from).is_some_and(|(_, after)| after.contains('-'))
+        said.text()
+            .rsplit_once(&from)
+            .is_some_and(|(_, after)| after.contains('-'))
     });
-    let text = if text.len() < said.text().len() { said.text() } else { text };
+    let text = if text.len() < said.text().len() {
+        said.text()
+    } else {
+        text
+    };
     let (_, after) = text.rsplit_once(&from).unwrap();
     after.split('-').next().unwrap().to_string()
 }
@@ -939,7 +945,10 @@ fn attach_draws_the_saved_tabs_and_splits_and_gives_each_terminal_its_size_back(
         shows("left-mark")(screen) && shows("right-mark")(screen)
     });
     assert!(!shows("other-mark")(&screen), "{screen:#?}");
-    let line = screen.iter().find(|line| line.contains("right-mark")).unwrap();
+    let line = screen
+        .iter()
+        .find(|line| line.contains("right-mark"))
+        .unwrap();
     assert_eq!(line.chars().position(|c| c == '│'), Some(40), "{screen:#?}");
     assert!(line.find('│') < line.find("right-mark"), "{screen:#?}");
 
@@ -953,7 +962,10 @@ fn attach_draws_the_saved_tabs_and_splits_and_gives_each_terminal_its_size_back(
 
     attached.type_in(b"\x02n");
     let screen = attached.sees("the second tab", shows("other-mark"));
-    assert!(shows("[2 tab-1]")(&screen) && !shows("left-mark")(&screen), "{screen:#?}");
+    assert!(
+        shows("[2 tab-1]")(&screen) && !shows("left-mark")(&screen),
+        "{screen:#?}"
+    );
     attached.type_in(b"\x021");
     attached.sees("the first tab again", shows("left-mark"));
     attached.type_in(b"\x02z");
@@ -964,7 +976,10 @@ fn attach_draws_the_saved_tabs_and_splits_and_gives_each_terminal_its_size_back(
     let text = attached.ended(0);
     assert!(text.contains("left 3 terminals, which go on"), "{text}");
     for never in ["named", "]52", "\x1b[c", "\x1b[?1000h"] {
-        assert!(!text.contains(never), "{never:?} reached the terminal: {text:?}");
+        assert!(
+            !text.contains(never),
+            "{never:?} reached the terminal: {text:?}"
+        );
     }
     assert_eq!(size_of(&terminals, &left, &said_left, "after"), "24 80");
 }
@@ -980,13 +995,18 @@ fn attach_opens_and_ends_terminals_and_shows_a_split_made_there_the_next_time() 
     let attached = Attached::with(&sandbox, &["--prefix", "ctrl+a"]);
     attached.sees("no arrangement is said", shows("saved no arrangement"));
     attached.type_in(b"\x01\"");
-    until("a second terminal", || kept::list(&sandbox.socket).unwrap().len() == 2);
+    until("a second terminal", || {
+        kept::list(&sandbox.socket).unwrap().len() == 2
+    });
     attached.type_in(b"echo pane''-is-$TERVIN_PANE; pwd\r");
     let home = sandbox.home.path().canonicalize().unwrap();
     let screen = attached.sees("its own name", |screen| {
         shows("pane-is-pane_")(screen) && shows(home.file_name().unwrap().to_str().unwrap())(screen)
     });
-    assert!(screen.iter().any(|line| line.starts_with("───")), "{screen:#?}");
+    assert!(
+        screen.iter().any(|line| line.starts_with("───")),
+        "{screen:#?}"
+    );
     // It is one of Tervin's, so this does not run in it.
     attached.type_in(format!("clear; {} attach\r", tervin().display()).as_bytes());
     attached.sees("the list", shows("Show one with"));
@@ -998,8 +1018,11 @@ fn attach_opens_and_ends_terminals_and_shows_a_split_made_there_the_next_time() 
 
     save_tabs(&[&[&first]]);
     let attached = Attached::with(&sandbox, &[]);
-    let screen = attached.sees("the split again", shows("pane-is-pane_").to_owned());
-    assert!(screen.iter().any(|line| line.starts_with("───")), "{screen:#?}");
+    let screen = attached.sees("the split again", shows("Show one with"));
+    assert!(
+        screen.iter().any(|line| line.starts_with("───")),
+        "{screen:#?}"
+    );
     // Asked first, and any other key keeps it.
     attached.type_in(b"\x02x");
     attached.sees("the question", shows("What runs in it ends too"));
@@ -1007,11 +1030,16 @@ fn attach_opens_and_ends_terminals_and_shows_a_split_made_there_the_next_time() 
     attached.type_in(b"\x02&");
     attached.sees("the question", shows("End the 2 terminals of this tab?"));
     attached.type_in(b"y");
-    until("both ended", || kept::list(&sandbox.socket).unwrap().len() == 1);
+    until("both ended", || {
+        kept::list(&sandbox.socket).unwrap().len() == 1
+    });
     attached.sees("the tab that is left", shows("ended"));
     attached.type_in(b"exit 3\r");
     let text = attached.ended(0);
-    assert!(text.contains("ended with status 3. No terminal is left"), "{text}");
+    assert!(
+        text.contains("ended with status 3. No terminal is left"),
+        "{text}"
+    );
 }
 
 #[cfg(target_os = "macos")]
@@ -1038,7 +1066,9 @@ fn attach_with_tabs_gives_the_size_back_when_its_terminal_goes_and_keeps_one_the
     save_tabs(&[&[&left, &right]]);
     let attached = Attached::with(&sandbox, &[]);
     attached.sees("both", |screen| {
-        screen.iter().any(|line| line.matches("ready> ").count() == 2)
+        screen
+            .iter()
+            .any(|line| line.matches("ready> ").count() == 2)
     });
     // The window asked last, so its size stands, here and afterwards.
     terminals.resize(&right, 100, 30).unwrap();
@@ -1086,7 +1116,9 @@ fn attach_with_tabs_runs_vim_and_less_and_follows_a_resize() {
         attached.type_in(b"\x1b");
         std::thread::sleep(Duration::from_millis(300));
         attached.type_in(b":q!\r");
-        attached.sees_at((60, 12), "the shell again", |screen| !shows("line-10.")(screen));
+        attached.sees_at((60, 12), "the shell again", |screen| {
+            !shows("line-10.")(screen)
+        });
     }
     attached.type_in(b"\x02d");
     attached.ended(0);
@@ -1110,7 +1142,9 @@ fn attach_with_tabs_answers_a_programs_question_only_when_nobody_else_is_there_t
     std::thread::sleep(Duration::from_millis(1500));
     attached.type_in(b"clear\r");
     attached.type_in(ask);
-    attached.sees("one answer", |screen| shows("got-6-")(screen) || shows("got-7-")(screen));
+    attached.sees("one answer", |screen| {
+        shows("got-6-")(screen) || shows("got-7-")(screen)
+    });
     attached.type_in(b"\x02d");
     attached.ended(0);
 }

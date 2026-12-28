@@ -3798,6 +3798,23 @@ impl Store {
         Ok(())
     }
 
+    /// Every saved workspace's id and JSON, and the value of one `kv` key, for a process that is
+    /// not the window. Read only: [`Store::open`] would bring the file up to date under a window
+    /// that has it open.
+    pub fn peek(path: &Path, key: &str) -> Result<(Vec<(String, String)>, Option<String>)> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(2))?;
+        let mut stmt = conn.prepare("SELECT id, json FROM workspaces")?;
+        let saved = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let read = "SELECT value FROM kv WHERE key = ?1";
+        let value = conn
+            .query_row(read, params![key], |r| r.get(0))
+            .optional()?;
+        Ok((saved, value))
+    }
+
     pub fn list_workspaces(&self) -> Result<Vec<(String, String)>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare("SELECT id, name FROM workspaces ORDER BY updated_at DESC")?;
