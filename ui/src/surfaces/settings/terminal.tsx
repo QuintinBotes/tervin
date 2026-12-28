@@ -360,7 +360,8 @@ export function ShellSection() {
           When it is on: only the first word of the line, only with --help and no other
           argument, only when your shell had nothing to offer, never for a path like
           ./configure. It gets one second and 128 KB each from stdout and stderr, then
-          stops. An answer from a program says so, and names it.
+          stops. An answer from a program says so, and names it. ⌘E&rsquo;s menu reads the same
+          answer for what each option on the line does.
         </div>
       </Group>
     </div>
