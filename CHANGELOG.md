@@ -34,6 +34,17 @@ marked superseded. Each entry below says what a person who used one of them does
 - In Agents you can make one running Thread the assistant. It sees which agents run and what each waits on, and can propose a
   message, a split or a stop. You answer every proposal. There is no assistant until you choose one.
 
+### Moments that could lose work
+
+- Stop, on a Codex agent that went on while Tervin was closed and that Tervin could not take back, now puts what the agent
+  printed meanwhile on its timeline. Where this Tervin cannot read that, the question says so before you press (#1049).
+- A terminal you open while Tervin still starts stays open, in front of the tabs that come back, and no longer keeps them
+  from coming back (#1050).
+- A last session that Tervin cannot read at the start is kept. It used to be written over by the new window. Tervin tries again
+  first, then opens a new terminal and says so (#1050).
+- A window opened for a tab that could not be moved there no longer closes over a file, a conversation or a page you opened in
+  it, or over unsaved text (#1050).
+
 ### A held prompt that was not sent is kept
 
 - A prompt held for a busy agent used to be lost when sending it failed or the session ended first. It now stays above the message

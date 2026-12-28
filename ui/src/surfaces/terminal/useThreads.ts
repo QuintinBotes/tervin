@@ -688,7 +688,8 @@ export function useThreads() {
         killing:
           killing === thread.id
             ? {
-                ask: t("thread.end.confirm"),
+                // What a Stop of a kept agent would lose is in the host's own words.
+                ask: [kept?.said, t("thread.end.confirm")].filter(Boolean).join(" "),
                 confirm: t("thread.end"),
                 cancel: t("thread.end.cancel"),
               }
@@ -700,6 +701,8 @@ export function useThreads() {
             .then((outcome) => {
               s.noteStopOutcome(thread.id, outcome);
               s.pushNotice(describeOutcome(outcome));
+              // It was read as it ended, and what it did before the quit is only on disk (#1049).
+              if (kept) void s.loadThreadEvents(thread.id).catch(() => {});
             })
             .catch((e) => s.pushNotice(describeError(e)))
             // Read on failure too: a stop can remove the session and then fail in its

@@ -680,6 +680,20 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
   };
 }
 
+/**
+ * Whether a saved session is none: no row, a deleted one, or a window left with no tab. Apart from
+ * what {@link parseSnapshot} answers null for, because one it cannot read is not to be written over.
+ */
+export function holdsNoTab(json: string | null | undefined): boolean {
+  if (!json) return true;
+  try {
+    const { version, tabs } = JSON.parse(json) as Record<string, unknown>;
+    return version === SESSION_VERSION && Array.isArray(tabs) && tabs.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** `agentSession` as read from disk: kept whole or not at all. */
 function agentSessionFrom(raw: unknown): { agentSession?: AgentSession } {
   if (!raw || typeof raw !== "object") return {};

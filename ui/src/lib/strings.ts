@@ -3061,6 +3061,8 @@ export const STRINGS = {
     "Paste history has been emptied. Nothing further will be kept.",
   "settings.notice.rendererAutomatic":
     "Renderer choice returned to automatic, and any record of an earlier step down has been cleared.",
+  "session.unread":
+    "Tervin could not read your last session. It is kept as it is, and this window's tabs are not saved over it. To give it up and save again, switch Reopen last session off in Settings, which deletes every window's saved session, and then on.",
   "settings.notice.sessionDeleted":
     "Saved layout and terminal output have been deleted.",
   "settings.notice.sessionNotDeleted":
@@ -10505,6 +10507,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // nothing, and the two discovery answers that are easiest to overstate — a runtime found
   // but not ready, which is not proof it works, and one Tervin could not check, which is
   // not an absence it established.
+  "session.unread",
   "settings.notice.sessionDeleted",
   "settings.notice.sessionNotDeleted",
   "settings.notice.reopenNotStored",

@@ -116,6 +116,11 @@ impl AllFiles {
         paths
     }
 
+    /// Whether closing `window` would end a pane that is no terminal, or lose unsaved text.
+    pub fn holds_any(&self, window: &str) -> bool {
+        (self.0.lock().get(window)).is_some_and(|f| !f.panes.is_empty() || !f.unsaved.is_empty())
+    }
+
     /// Each of these panes as `list-panes` prints it. `alive` is null, as wherever no
     /// process was observed, so a reader from before there were kinds finds every field it reads.
     pub fn rows(&self) -> Vec<Value> {
