@@ -38,7 +38,9 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | composer | bosca teachtaireachta | |
 | clone | clón, clónáil | |
 | delete, remove | scrios, bain | |
+| Advanced (Settings) | Casta | |
 | deny, refuse | diúltaigh | never "theip" |
+| extension | breiseán | |
 | fail | teip | |
 | evidence, finding, verdict | fianaise, toradh, breithiúnas | |
 | gate | geata | |
