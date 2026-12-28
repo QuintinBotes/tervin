@@ -3261,6 +3261,25 @@ write untouched.** That is "do not drop what you cannot classify" applied to sto
 kept, and `SavedConnections::unreadable` carries one sentence per row that did not parse, rendered
 verbatim.
 
+### Copying files is a line the person runs
+
+`session-manager/src/copy.rs` composes one `scp` command (#1012) and `tervin-app/src/hosts.rs` hands it to the window.
+Neither runs it: the press opens a new pane with the line waiting, offered as a saved layout's command is, and the Return
+is the person's, so `scp`'s questions and progress are where they are and a restart never copies again. It asks for the
+SFTP protocol by name, because under the old one a remote path is a line for the host's shell. A path it fetches is still
+a pattern to `scp`, so `a[1].txt` is escaped. `scp` cannot refuse a name
+that is taken, so a file from a host goes into a folder the same line makes first, and `mkdir` can. There is no `-r` on that
+way: names that differ only in capitals would become one file here.
+
+`session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press. A
+name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
+not offered. Signed out, stopped and not installed are each a sentence and never an empty list.
+
+`mosh` is another road to the same machine, so `tervin-core/src/mosh.rs` reads its command line once for the two crates
+that ask: `block-engine`, which machine the pane is on, and `rules-engine`, what runs there. An option it does not know
+leaves a machine without a name and a line Tervin says it did not read. No set-up line is offered over `mosh`: it draws a
+screen of its own and passes no mark on, so no answer could arrive.
+
 ## The project's `.tervin/` is somebody else's text
 
 The three files above are ones the user wrote on their own machine. `.tervin/` is committed to the

@@ -27,6 +27,7 @@ pub mod binaries;
 pub mod capability;
 pub mod events;
 pub mod ids;
+pub mod mosh;
 pub mod paths;
 pub mod platform;
 pub mod requests;

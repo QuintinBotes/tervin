@@ -286,8 +286,9 @@ fn host_from_keywords(alias: &str, keywords: &[(String, String)]) -> SshHost {
         user: get("user"),
         port: get("port").and_then(|p| p.parse().ok()),
         identity_file: get("identityfile"),
-        proxy_jump: get("proxyjump"),
-        proxy_command: get("proxycommand"),
+        // `none` is how a config says there is no proxy, against a later block that names one.
+        proxy_jump: get("proxyjump").filter(|v| !v.eq_ignore_ascii_case("none")),
+        proxy_command: get("proxycommand").filter(|v| !v.eq_ignore_ascii_case("none")),
         forward_agent: get("forwardagent")
             .map(|v| matches!(v.to_ascii_lowercase().as_str(), "yes" | "true" | "on")),
         request_tty: get("requesttty"),
@@ -619,6 +620,15 @@ mod tests {
             "Host web\n  User first\n\nHost web\n  User second\n\nHost *\n  User fallback\n",
         );
         assert_eq!(config.get("web").unwrap().user.as_deref(), Some("first"));
+    }
+
+    #[test]
+    fn a_proxy_of_none_is_a_host_reached_directly() {
+        let config = SshConfig::parse_str(
+            "Host near\n  ProxyJump none\n  ProxyCommand None\n\nHost *\n  ProxyJump bastion\n",
+        );
+        let host = config.get("near").unwrap();
+        assert_eq!((&host.proxy_jump, &host.proxy_command), (&None, &None));
     }
 
     #[test]

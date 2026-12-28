@@ -63,6 +63,7 @@ pub mod hand_over;
 pub mod handoff_snapshots;
 pub mod holds;
 pub mod host_plugins;
+pub mod hosts;
 pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
@@ -2050,6 +2051,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::terminal_profiles_save,
             commands::terminal_profile_launch_spec,
             commands::ssh_probe,
+            hosts::host_copy_plan,
+            hosts::tailscale_machines,
             commands::ssh_key_status,
             commands::ssh_forward_start,
             commands::ssh_forward_stop,

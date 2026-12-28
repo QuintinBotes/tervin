@@ -1474,7 +1474,7 @@ export interface ClipboardReadRefusal {
 }
 
 /** The kind of environment a command line handed a pane to — `NestedKind` in Rust. */
-export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevated";
+export type NestedKind = "ssh" | "mosh" | "container" | "cluster" | "subshell" | "elevated";
 
 /**
  * `pane://integration` — what a pane can currently see of the shell at its prompt.
@@ -7275,6 +7275,31 @@ export const sshKeyStatus = () => invoke<[string, KeyStatus][]>("ssh_key_status"
 /** Probe one host, on demand. Never called for a whole config at once. */
 export const sshProbe = (alias: string) => invoke<Reachability>("ssh_probe", { alias });
 
+/** One copy between this Mac and a host. `name` is what it is called here, on the way from one. */
+export interface CopyRequest {
+  alias: string;
+  way: "to_host" | "from_host";
+  local: string;
+  remote: string;
+  name: string;
+}
+
+/** The `scp` command that makes a copy, as words, and the folder to make first. Runs nothing and reaches no host. */
+export const hostCopyPlan = (request: CopyRequest) =>
+  invoke<{ make: string | null; argv: string[]; notes: string[] }>("host_copy_plan", { request });
+
+/** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
+export interface TailscaleMachine {
+  address: string;
+  /** Its address, where `address` is a name that needs Tailscale's DNS. */
+  ip: string | null;
+  online: boolean | null;
+}
+
+/** Runs `tailscale status --json` once. Refused with the reason where there is no list. */
+export const tailscaleMachines = () =>
+  invoke<{ machines: TailscaleMachine[]; unreadable: number }>("tailscale_machines");
+
 export interface Connections {
   shells: ShellProfile[];
   ssh_hosts: SshHostInfo[];
@@ -7287,12 +7312,15 @@ export interface Connections {
    * button it gates — never summarised into a promise.
    */
   tmux_control_mode: CapabilityLevel;
+  /** Whether a host can be opened with `mosh`, and what was not seen of it. */
+  mosh?: CapabilityLevel;
 }
 
 /** What a pane can be attached to. Mirrors `session_manager::SessionKind`. */
 export type SessionKind =
   | { kind: "shell"; profile_id: string }
   | { kind: "ssh"; alias: string }
+  | { kind: "mosh"; alias: string }
   | { kind: "multiplexer"; program: "tmux"; session: string }
   | { kind: "wsl"; distribution: string }
   | { kind: "command"; program: string; args: string[] };

@@ -1376,6 +1376,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One line above a surface that shows this Mac, and nothing where the focused pane is this Mac's.",
   },
+  "components/HostCopy.tsx": {
+    sites: false,
+    because: "a form for one copy to or from one host, and it lists nothing",
+  },
   "components/KeptShells.tsx": {
     sites: false,
     because: "The sheet for one host, and the shells kept on hosts: absent with none, because each host's own row above offers to open one.",

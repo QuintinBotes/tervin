@@ -126,6 +126,10 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          process opens the socket.",
     ),
     (
+        "spawn_name(\"mosh\")",
+        "the same, for a pane resolved to run mosh",
+    ),
+    (
         "locate(\"ssh\")",
         "resolving ssh in order to spawn it directly — the forward manager's child is \
          `Command::new` on this answer, so the resolution is the scannable shape the \
@@ -140,6 +144,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
         "locate(\"proofmesh\")",
         "resolving proofmesh in order to spawn it as a local child. Not a network client, \
          and scanned for so that a second place that starts it has to say what for.",
+    ),
+    (
+        "locate(\"tailscale\")",
+        "resolving tailscale in order to ask it, which is asking a program that can reach a \
+         network. The spawn itself is `Command::new` on this answer.",
     ),
     (
         "locate(\"gh\")",
@@ -456,13 +465,23 @@ const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/session-manager/src/lib.rs",
         logs: Logs::Under(Feature::SshPane),
-        constructs: &["program: \"ssh\""],
+        constructs: &["program: \"ssh\"", "spawn_name(\"mosh\")"],
         reaches: "the host behind a saved connection, when the user opens it. This is a \
-                  pane running `ssh`, so the bytes on it are the user's own session.",
-        carries: "one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
+                  pane running `ssh`, or `mosh` where the user pressed that, so the bytes on it are the user's own session.",
+        carries: "with `mosh`, `LANG=en_US.UTF-8` where this app has no locale, which mosh hands its server. With `ssh`, one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
                   is the whole of the exception to the promise, it is a constant rather \
                   than anything read from this machine, and `SECURITY.md` states it where \
                   the promise about environment variables is made.",
+    },
+    Site {
+        path: "crates/session-manager/src/tailscale.rs",
+        logs: Logs::Nothing("it asks a service on this machine, and Tervin sends nothing"),
+        constructs: &["locate(\"tailscale\")"],
+        reaches: "nowhere. The person's own `tailscale status --json`, once per press of List \
+                  machines in Connections, which asks the Tailscale service on this machine. \
+                  Never at startup and never on a timer, and no other of its commands is run.",
+        carries: "nothing. The names and addresses in the answer are drawn in the window and \
+                  kept nowhere. Opening one is the pane `lib.rs` describes.",
     },
     Site {
         path: "crates/session-manager/src/tmux_control.rs",
@@ -1266,7 +1285,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 38] = [
+    const NUMERAL: [&str; 39] = [
         "Zero",
         "One",
         "Two",
@@ -1305,6 +1324,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty-five",
         "Thirty-six",
         "Thirty-seven",
+        "Thirty-eight",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

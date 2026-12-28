@@ -259,7 +259,7 @@ import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
 import { setGridLigatures } from "../lib/ligatures";
 import { attachGraphemes, type GraphemeMode } from "../lib/graphemes";
 import { attachKittyKeyboard, encodeKey } from "../lib/kittykeyboard";
-import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
+import { heldCommandLine, reachesHost, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -2201,7 +2201,7 @@ export function copyJoined(paneId: string | null): void {
 /**
  * The command that reaches a remote pane's host again, or null where this window has none.
  *
- * A command counts only when it is `ssh`, the one program a remote pane is opened with: the
+ * A command counts only when it is `ssh` or `mosh`, the two a remote pane is opened with: the
  * snapshot it came from is a file, and anything else in it would run on this machine (#485).
  */
 function hostCommand(pane: {
@@ -2212,7 +2212,7 @@ function hostCommand(pane: {
   const command = pane.program
     ? { program: pane.program, args: pane.args ?? [] }
     : pane.heldCommand;
-  return command && runsSsh(command.program) ? command : null;
+  return command && reachesHost(command.program) ? command : null;
 }
 
 /**
@@ -2887,7 +2887,7 @@ function takeSignedMark(handles: Handles, mark: string): boolean {
  */
 function noBlocksSentence(event: api.PaneNestedEvent): string {
   const resolved =
-    event.kind === "ssh" && event.target && event.configuredTarget
+    event.target && event.configuredTarget
       ? ` \`~/.ssh/config\` resolves ${event.target} to ${event.configuredTarget}.`
       : "";
   return `Blocks are not forming in this pane: \`${event.command}\` is running and no prompt marks have arrived from inside it.${resolved}`;
@@ -7837,7 +7837,7 @@ function PaneHead({
     const pane = s.panes[paneId];
     if (!pane) return "local pty";
     if (pane.tmuxCc) return pane.remote ? "tmux -CC over ssh" : "tmux -CC";
-    if (pane.program?.split("/").pop() === "ssh") return "ssh";
+    if (pane.program && reachesHost(pane.program)) return pane.program.split("/").pop()!;
     if (pane.remote) return "remote";
     return "local pty";
   });

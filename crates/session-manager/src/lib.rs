@@ -36,12 +36,14 @@
 )]
 
 pub mod agent;
+pub mod copy;
 pub mod probe;
 pub mod ssh;
 // Test furniture, not product: a real throwaway sshd, feature-gated so that a
 // normal build carries none of it. See the module for why it lives in `src`.
 #[cfg(feature = "sshd-fixture")]
 pub mod sshd_fixture;
+pub mod tailscale;
 pub mod terminal_profile;
 pub mod tmux_control;
 pub mod tmux_layout;
@@ -64,6 +66,8 @@ pub enum SessionKind {
     Shell { profile_id: String },
     /// A remote host from the user's SSH config.
     Ssh { alias: String },
+    /// The same host, reached with the person's own `mosh`.
+    Mosh { alias: String },
     /// An existing tmux session.
     Multiplexer {
         program: MultiplexerKind,
@@ -80,7 +84,7 @@ impl SessionKind {
     pub fn label(&self) -> String {
         match self {
             Self::Shell { profile_id } => profile_id.clone(),
-            Self::Ssh { alias } => alias.clone(),
+            Self::Ssh { alias } | Self::Mosh { alias } => alias.clone(),
             Self::Multiplexer { program, session } => {
                 format!("{} · {session}", program.binary())
             }
@@ -96,7 +100,7 @@ impl SessionKind {
     /// The status rail and the rules engine both need this: a destructive command
     /// on a remote host is not the same action as the same command locally.
     pub fn is_remote(&self) -> bool {
-        matches!(self, Self::Ssh { .. })
+        matches!(self, Self::Ssh { .. } | Self::Mosh { .. })
     }
 
     /// Whether a directory handed to [`resolve`] reaches the program.
@@ -535,21 +539,29 @@ pub fn list_wsl_distributions() -> Vec<WslDistribution> {
         .collect()
 }
 
-/// A pane was opened to run `program`. Listed where that is `ssh`, with the host only where the
-/// words are the ones [`resolve`] writes: the last word of any other could be a command. An `ssh`
-/// typed at a prompt is the shell's, and is not listed.
+/// A pane was opened to run `program`. Listed where that is `ssh` or `mosh`, with the host only
+/// where the words are the ones [`resolve`] writes: the last word of any other could be a command.
+/// One typed at a prompt is the shell's, and is not listed.
 pub fn list_pane(program: &str, args: &[String]) {
     // A terminal profile may write the whole path.
-    if std::path::Path::new(program).file_name() != Some("ssh".as_ref()) {
+    let name = std::path::Path::new(program).file_name();
+    let Some(name) = ["ssh", "mosh"]
+        .into_iter()
+        .find(|known| name == Some(known.as_ref()))
+    else {
         return;
-    }
+    };
     let alias = args.last().filter(|alias| {
         let alias = alias.to_string();
-        resolve(&SessionKind::Ssh { alias }, &[], None).args == args
+        let kind = match name {
+            "mosh" => SessionKind::Mosh { alias },
+            _ => SessionKind::Ssh { alias },
+        };
+        resolve(&kind, &[], None).args == args
     });
     asked(
         Feature::SshPane,
-        "ssh",
+        name,
         alias.map_or(To::Unknown, |alias| To::Alias(alias)),
     );
 }
@@ -616,6 +628,15 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
             description: format!("SSH to {alias}"),
         },
 
+        // No `SendEnv`: mosh passes no mark on, so a hook there would have nothing to say.
+        SessionKind::Mosh { alias } => LaunchSpec {
+            program: tervin_core::binaries::spawn_name("mosh"),
+            args: vec![alias.clone()],
+            cwd: None,
+            env: mosh_env(),
+            description: format!("mosh to {alias}"),
+        },
+
         SessionKind::Multiplexer { program, session } => MultiplexerSession {
             program: *program,
             name: session.clone(),
@@ -640,6 +661,21 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
             description: format!("{program} {}", args.join(" ")),
         },
     }
+}
+
+/// What `mosh` needs and an app opened from Finder does not have.
+fn mosh_env() -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    // `mosh` is a script that looks for `mosh-client` itself, beside it and off launchd's PATH.
+    if let Ok(path) = std::env::join_paths(tervin_core::binaries::search_dirs()) {
+        env.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
+    }
+    // It refuses to start without a UTF-8 locale, and macOS gives an app none.
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    if !["LC_ALL", "LC_CTYPE", "LANG"].into_iter().any(set) {
+        env.push(("LANG".to_string(), "en_US.UTF-8".to_string()));
+    }
+    env
 }
 
 /// A connection the user has given a name to.
@@ -733,6 +769,25 @@ pub struct Connections {
     /// and the UI shows it verbatim rather than summarising it into a promise.
     #[serde(default = "capability_unknown")]
     pub tmux_control_mode: CapabilityLevel,
+    /// Whether a host can be opened with `mosh` (#1012), and what was not seen of it.
+    #[serde(default = "capability_unknown")]
+    pub mosh: CapabilityLevel,
+}
+
+/// Whether there is a `mosh` to run. Never more than partial: nothing here has seen one connect.
+fn mosh_capability(found: &tervin_core::binaries::Located) -> CapabilityLevel {
+    match found.path() {
+        Some(_) => CapabilityLevel::partial(
+            "Open with mosh runs your own mosh. Tervin has only been tried with a stand-in for it. \
+             The host needs mosh-server, and UDP to it has to be open, so a host behind a jump \
+             host or a proxy command is not offered it. No Blocks form over mosh.",
+        ),
+        None => CapabilityLevel::unsupported(
+            found
+                .note("mosh")
+                .unwrap_or_else(|| "`mosh` was not found.".to_string()),
+        ),
+    }
 }
 
 /// The deserialisation default for a capability field: nothing was probed.
@@ -752,6 +807,7 @@ impl Default for Connections {
             // has probed, and claiming either arm from here would be the
             // upgrade-by-assumption the honesty rule forbids.
             tmux_control_mode: CapabilityLevel::Unknown,
+            mosh: CapabilityLevel::Unknown,
         }
     }
 }
@@ -767,6 +823,7 @@ impl Connections {
             multiplexers: list_multiplexer_sessions(),
             wsl: list_wsl_distributions(),
             tmux_control_mode: tmux_control::capability(),
+            mosh: mosh_capability(&tervin_core::binaries::locate("mosh")),
         }
     }
 }
@@ -816,10 +873,11 @@ mod tests {
         let typed = ["listed-box", "cat", "/a/secret"].map(String::from);
         list_pane("/usr/bin/ssh", &typed);
         list_pane("zsh", &ssh("not-ssh"));
+        list_pane("/opt/homebrew/bin/mosh", &["roaming-box".to_string()]);
         let rows = tervin_core::requests::read().requests;
         let mine = rows.iter().filter(|row| row.feature == Feature::SshPane);
         let to: Vec<_> = mine.map(|row| row.to.as_deref()).collect();
-        assert_eq!(to, [None, Some("listed-box")]);
+        assert_eq!(to, [Some("roaming-box"), None, Some("listed-box")]);
     }
 
     #[test]
@@ -1130,6 +1188,34 @@ mod tests {
             profile_id: "zsh".into()
         }
         .is_remote());
+    }
+
+    #[test]
+    fn a_mosh_pane_is_its_host_and_is_offered_only_where_there_is_a_mosh() {
+        use tervin_core::binaries::Located;
+        let kind = SessionKind::Mosh {
+            alias: "prod".into(),
+        };
+        assert!(kind.is_remote() && !kind.honours_cwd());
+        let spec = resolve(&kind, &[], Some("/tmp".to_string()));
+        assert!(spec.program.ends_with("mosh"), "{}", spec.program);
+        assert_eq!(spec.args, ["prod"]);
+        // Where its own `mosh-client` is found, off the PATH an app from Finder has.
+        let (_, path) = spec.env.iter().find(|(name, _)| name == "PATH").unwrap();
+        let dirs: Vec<_> = std::env::split_paths(path).collect();
+        assert_eq!(dirs, tervin_core::binaries::search_dirs());
+        assert_eq!(spec.cwd, None);
+
+        let found = mosh_capability(&Located::OnPath("/opt/homebrew/bin/mosh".into()));
+        assert!(
+            matches!(found, CapabilityLevel::Partial { .. }),
+            "{found:?}"
+        );
+        let absent = mosh_capability(&Located::NotInstalled);
+        assert!(
+            matches!(absent, CapabilityLevel::Unsupported { .. }),
+            "{absent:?}"
+        );
     }
 
     #[test]

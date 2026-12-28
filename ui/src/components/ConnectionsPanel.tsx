@@ -50,6 +50,7 @@ import { asksFirst, byWindow, finished, otherWindows, questionsOf, type Template
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { TemplateEditor } from "./TabTemplates";
+import { HostCopySheet } from "./HostCopy";
 import { KeptShells, KeptShellSheet } from "./KeptShells";
 import { HostTmuxAttached, HostTmuxSessions, NewTmuxSession } from "./TmuxSessions";
 import { paneGrid } from "./TerminalPane";
@@ -124,6 +125,10 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
   const [keeping, setKeeping] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [tried, setTried] = useState(0);
+  // Null until a press, and the reason where there is no list.
+  const [tailnet, setTailnet] = useState<Awaited<ReturnType<typeof api.tailscaleMachines>> | string | null>(null);
+  const [askingTailnet, setAskingTailnet] = useState(false);
+  const [copying, setCopying] = useState<string | null>(null);
 
   async function refreshForwards() {
     try {
@@ -197,6 +202,12 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
     } finally {
       setChecking(null);
     }
+  }
+
+  async function askTailscale() {
+    setAskingTailnet(true);
+    setTailnet(await api.tailscaleMachines().catch(describeError));
+    setAskingTailnet(false);
   }
 
   useEffect(() => {
@@ -529,6 +540,9 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             {warning}
           </div>
         ))}
+        {(c.mosh?.level === "partial" || c.mosh?.level === "unsupported") && c.ssh_hosts.length > 0 && (
+          <div className={NOTE}>{c.mosh.level === "partial" ? c.mosh.note : c.mosh.reason}</div>
+        )}
         {c.ssh_hosts.map((host) => {
           const forwards = declaredForwards(host);
           const recordedName = recordedHostFor(host, blockHosts);
@@ -561,6 +575,23 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                         history
                       </Button>
                     )}
+                    {c.mosh?.level === "partial" && !host.proxy_jump && !host.proxy_command && (
+                      <Button
+                        size="xs" variant="ghost"
+                        title={`Runs: mosh ${host.alias}`}
+                        disabled={busy}
+                        onClick={() => void open({ kind: "mosh", alias: host.alias }, host.alias)}
+                      >
+                        {t("connections.mosh")}
+                      </Button>
+                    )}
+                    <Button
+                      size="xs" variant="ghost"
+                      title={t("hostCopy.open.why")}
+                      onClick={() => setCopying(copying === host.alias ? null : host.alias)}
+                    >
+                      {t("hostCopy.open")}
+                    </Button>
                     <Button
                       size="xs" variant="ghost"
                       title={t("keptShell.open.why")}
@@ -597,6 +628,16 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                 onName={() => void startNaming({ kind: "ssh", alias: host.alias }, host.alias)}
                 disabled={busy}
               />
+              {copying === host.alias && (
+                <HostCopySheet
+                  alias={host.alias}
+                  onClose={() => setCopying(null)}
+                  onOpened={() => {
+                    setCopying(null);
+                    if (editing) s.setSurface("terminal");
+                  }}
+                />
+              )}
               {keeping === host.alias && (
                 <KeptShellSheet
                   alias={host.alias}
@@ -644,6 +685,49 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             writes it, so add one there and <strong>Rescan</strong> below.
           </div>
         )}
+      </Group>
+
+      <Group label={t("tailscale.label")} hint={t("tailscale.hint")}>
+        {typeof tailnet === "string" && (
+          <div role="alert" className={WARN}>
+            {tailnet}
+          </div>
+        )}
+        {tailnet && typeof tailnet !== "string" && (
+          <>
+            {tailnet.machines.map(({ address, ip, online }) => (
+              <Row
+                key={address}
+                title={address}
+                detail={t(online === null ? "tailscale.unsaid" : online ? "tailscale.online" : "tailscale.offline")}
+                trailing={
+                  ip && (
+                    <Button
+                      size="xs" variant="ghost"
+                      title={t("tailscale.byAddress.why", { ip })}
+                      disabled={busy}
+                      onClick={() => void open({ kind: "ssh", alias: ip }, address)}
+                    >
+                      {t("tailscale.byAddress")}
+                    </Button>
+                  )
+                }
+                onOpen={() => void open({ kind: "ssh", alias: address }, address)}
+                onName={() => void startNaming({ kind: "ssh", alias: address }, address)}
+                disabled={busy}
+              />
+            ))}
+            {tailnet.machines.length + tailnet.unreadable === 0 && <div className={NOTE}>{t("tailscale.none")}</div>}
+            {tailnet.unreadable > 0 && (
+              <div className={WARN}>{t("tailscale.unreadable", { n: tailnet.unreadable })}</div>
+            )}
+          </>
+        )}
+        <div className="px-4 py-2">
+          <Button variant="outline" disabled={askingTailnet} onClick={() => void askTailscale()}>
+            {t(askingTailnet ? "tailscale.asking" : "tailscale.ask")}
+          </Button>
+        </div>
       </Group>
 
       <KeptShells

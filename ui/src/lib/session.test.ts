@@ -308,7 +308,7 @@ describe("parseSnapshot", () => {
 
   it("reads a pane saved with ssh as remote, and no other program", () => {
     // #486: a pane from a terminal profile that runs ssh was saved with no mark.
-    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["sshd", undefined], [7, undefined]]) {
+    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["mosh", true], ["sshd", undefined], [7, undefined]]) {
       const read = parseSnapshot(
         JSON.stringify({ version: SESSION_VERSION, tabs: [{ tree: "{}" }], panes: [{ id: "p", program }] }),
       )!;

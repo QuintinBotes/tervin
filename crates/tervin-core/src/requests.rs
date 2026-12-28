@@ -58,7 +58,7 @@ features! {
     GitPush "Git push",
     GitHub "GitHub, through gh",
     HostProbe "Host checks",
-    SshPane "SSH panes",
+    SshPane "SSH and mosh panes",
     SshForward "SSH forwards",
     HostTmux "tmux on a host",
     HostWork "Tasks and shells on a host",

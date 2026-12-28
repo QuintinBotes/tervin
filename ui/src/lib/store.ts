@@ -82,7 +82,7 @@ import {
   planRestore,
   isWindowSessionId,
   sessionIdFor,
-  runsSsh,
+  reachesHost,
   startsAgent,
   type AgentSession,
   type HeldCommand,
@@ -5392,7 +5392,7 @@ export function defaultPaneFields(
     ...(launch.cwd ? { cwd: launch.cwd } : {}),
     ...(launch.program ? { program: launch.program, args: launch.args } : {}),
     ...(launch.env.length > 0 ? { env: launch.env } : {}),
-    ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
+    ...(reachesHost(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
     profileId: profile.id,
     ...paneOverrides(profile),
   };
@@ -9005,7 +9005,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // session is built from.
       ...(launch.program ? { program: launch.program, args: launch.args } : {}),
       ...(launch.env.length > 0 ? { env: launch.env } : {}),
-      ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
+      ...(reachesHost(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
       profileId: profile.id,
       ...paneOverrides(profile),
     });
@@ -10091,7 +10091,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       connectionPane(
         spec,
         title,
-        kind.kind === "ssh",
+        kind.kind === "ssh" || kind.kind === "mosh",
         get().environment?.project_root ?? ".",
       ),
     );
