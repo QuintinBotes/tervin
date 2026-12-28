@@ -5009,6 +5009,377 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.column.cost": "Cena",
   "usage.cell.noTokens": "žádné tokeny nehlášeny",
   "usage.cell.noCost": "žádná cena nehlášena",
+  "usage.cell.estimated": "odhad {usd} podle cen k {date}",
+  "usage.reports": "{n, plural, one {# hlášení} few {# hlášení} other {# hlášení}}",
+  "usage.reports.newest": "nejnovější {at}",
+  "usage.at": "v {time}",
+  "usage.at.untimed": "v čase, který se nepodařilo zpracovat",
+  "usage.cost.none": "Žádný agent v tomto okně nehlásil cenu.",
+  "usage.cost.some":
+    "{usd}, hlášeno: {priced} z {agents, plural, one {# agenta} few {# agentů} other {# agentů}} v tomto okně.",
+  "usage.cost.all":
+    "{usd}, hlásí {agents, plural, one {jediný agent} few {všichni # agenti} other {všech # agentů}} v tomto okně.",
+  "usage.work": "Podle Tasku, větve a pull requestu",
+  "usage.work.about":
+    "Co agenti v tomto projektu hlásili, z historie agentů uložené na tomto Macu. Konverzace se počítá jednou bez ohledu na to, kolikrát byla obnovena: průběžný součet svým největším hlášením a sčítají se jen hlášení jednotlivého kola. Pull request je ten, který GitHub naposledy hlásil pro větev Tasku, a vynechává se, když Task běžel na více větvích.",
+  "usage.work.reading": "Čte se, co agenti hlásili…",
+  "usage.work.unread": "Nepodařilo se přečíst, co agenti hlásili: {problem}",
+  "usage.work.none":
+    "Pro tento projekt nebylo možné započítat žádnou konverzaci v historii uložené na tomto Macu.",
+  "usage.work.tasks": "Task",
+  "usage.work.branches": "Větev",
+  "usage.work.pullRequests": "Pull request",
+  "usage.work.conversations": "Konverzace",
+  "usage.work.notLinked": "Nepropojeno",
+  "usage.work.more": "{titles} a ještě {n}",
+  "usage.work.all":
+    "hlásí {n, plural, one {jediný agent} few {všechny # konverzace} other {všech # konverzací}}",
+  "usage.work.some": "neúplné: hlásilo {reported} z {n} konverzací",
+  "usage.work.partial":
+    "neúplné: {partial, plural, one {# konverzace mohla} few {# konverzace mohly} other {# konverzací mohlo}} spotřebovat víc, než bylo hlášeno",
+  "usage.work.somePartial":
+    "neúplné: hlásilo {reported} z {n} konverzací a {partial} z nich mohlo spotřebovat víc",
+  "usage.work.unplaced":
+    "{n, plural, one {# Thread se tu nepočítá, protože jeho projekt nebyl zaznamenán.} few {# Thready se tu nepočítají, protože jejich projekt nebyl zaznamenán.} other {# Threadů se tu nepočítá, protože jejich projekt nebyl zaznamenán.}}",
+  "usage.work.shared":
+    "{n, plural, one {# konverzace běžela i mimo tento projekt nebo tam, kde projekt nebyl zaznamenán, a tady se nepočítá} few {# konverzace běžely i mimo tento projekt nebo tam, kde projekt nebyl zaznamenán, a tady se nepočítají} other {# konverzací běželo i mimo tento projekt nebo tam, kde projekt nebyl zaznamenán, a tady se nepočítá}}: co bylo hlášeno, nelze rozdělit.",
+  "usage.work.forked":
+    "{n, plural, one {# zde počítaná konverzace byla rozvětvena, přesunuta do nové relace nebo pokračovala z Threadu, který už v historii není} few {# zde počítané konverzace byly rozvětveny, přesunuty do nové relace nebo pokračovaly z Threadu, který už v historii není} other {# zde počítaných konverzací bylo rozvětveno, přesunuto do nové relace nebo pokračovalo z Threadu, který už v historii není}}. Není známo, zda pozdější průběžný součet zahrnuje ten dřívější, takže se nesčítají: počítá se jen největší a údaj je označen jako neúplný.",
+  "usage.work.unreadable":
+    "{n, plural, one {# uložený Thread se nepodařilo přečíst} few {# uložené Thready se nepodařilo přečíst} other {# uložených Threadů se nepodařilo přečíst}}.",
+  "usage.work.unreadableLinks":
+    "{n, plural, one {# záznam Tasku nebo pull requestu se nepodařilo přečíst, takže k němu tady nic není propojeno} few {# záznamy Tasků nebo pull requestů se nepodařilo přečíst, takže k nim tady nic není propojeno} other {# záznamů Tasků nebo pull requestů se nepodařilo přečíst, takže k nim tady nic není propojeno}}.",
+  "usage.gates": "Výsledky bran",
+  "usage.gates.all":
+    "{n, plural, one {Jediný běh} few {Všechny # běhy} other {Všech # běhů}} v Ledgeru tohoto stroje podle toho, co stálo mezi každým a jeho spuštěním.",
+  "usage.gates.newest":
+    "Nejnovějších běhů v Ledgeru tohoto stroje: {n}, podle toho, co stálo mezi každým a jeho spuštěním. Starší běhy, pokud nějaké jsou, najdete v Historii.",
+  "usage.gates.count": "{count} z {n}",
+  "usage.gates.unknown":
+    "Slovo brány, které toto sestavení nezná, se počítá jako nečitelné, nikdy jako některá z bran výše.",
+  "usage.gates.reading": "Čte se Ledger…",
+  "usage.board": "Na boardu tohoto projektu",
+  "usage.board.about":
+    "Posledních 30 místních dnů, dnešek zatím včetně. Řádek, který nezaznamenává projekt, se počítá zvlášť, ať byl zapsán kdykoli, protože ho nelze do žádného zařadit.",
+  "usage.board.reading": "Čte se Board…",
+  "usage.board.unread": "Board se nepodařilo přečíst: {problem}",
+  "usage.verdicts": "Výsledky verdiktů",
+  "usage.verdicts.total":
+    "V období {n, plural, one {zaznamenán # verdikt} few {zaznamenány # verdikty} other {zaznamenáno # verdiktů}}. Jsou to rozhodnutí, která jsou stále uložena: Task vrácený a potom schválený se počítá jednou v každém a verdikty smazaného Tasku mizí s ním.",
+  "usage.verdicts.none": "V období nebyl zaznamenán žádný verdikt.",
+  "usage.verdicts.approve": "Schválit",
+  "usage.verdicts.sendBack": "Vrátit",
+  "usage.verdicts.reject": "Zamítnout",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# verdikt na tomto boardu se nepodařilo přečíst a není} few {# verdikty na tomto boardu se nepodařilo přečíst a nejsou} other {# verdiktů na tomto boardu se nepodařilo přečíst a nejsou}} v žádném výsledku.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# verdikt u Tasku, který nezaznamenává projekt, se nepočítá, ať byl vydán kdykoli: nelze ho zařadit} few {# verdikty u Tasků, které nezaznamenávají projekt, se nepočítají, ať byly vydány kdykoli: nelze je zařadit} other {# verdiktů u Tasků, které nezaznamenávají projekt, se nepočítá, ať byly vydány kdykoli: nelze je zařadit}} do projektu.",
+  "usage.waits": "Jak dlouho čekaly brány",
+  "usage.waits.about":
+    "Brány review na boardu, každá v období podle toho, kdy byla vyžádána. Žádost agenta o oprávnění mezi ně nepatří.",
+  "usage.waits.median":
+    "Medián čekání {wait}, zodpovězeno {answered} z {requests, plural, one {# žádosti brány} few {# žádostí bran} other {# žádostí bran}} vytvořených v období.",
+  "usage.waits.noMedian":
+    "{requests, plural, one {# žádost brány vytvořená} few {# žádosti bran vytvořené} other {# žádostí bran vytvořených}} v období, žádná se zodpovězeným čekáním, takže medián není.",
+  "usage.waits.none": "V období nebyla vyžádána žádná brána.",
+  "usage.waits.open":
+    "{n, plural, one {# je stále otevřená} few {# jsou stále otevřené} other {# je stále otevřených}}.",
+  "usage.waits.negative":
+    "{n, plural, one {# byla zodpovězena dříve, než byla vyžádána, a není} few {# byly zodpovězeny dříve, než byly vyžádány, a nejsou} other {# bylo zodpovězeno dříve, než bylo vyžádáno, a nejsou}} v žádném mediánu.",
+  "usage.waits.unreadable":
+    "{n, plural, one {# bránu na tomto boardu se nepodařilo přečíst} few {# brány na tomto boardu se nepodařilo přečíst} other {# bran na tomto boardu se nepodařilo přečíst}}.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# brána nezaznamenává projekt a nepočítá se, ať byla vyžádána kdykoli: nelze ji zařadit} few {# brány nezaznamenávají projekt a nepočítají se, ať byly vyžádány kdykoli: nelze je zařadit} other {# bran nezaznamenává projekt a nepočítá se, ať byly vyžádány kdykoli: nelze je zařadit}} do projektu.",
+  "verdicts.title": "Verdikty",
+  "verdicts.reading": "Čtou se verdikty boardu…",
+  "verdicts.none":
+    "Pro board tohoto projektu není uložen žádný verdikt. Verdikt se vydává v Review u Tasku, který tam čeká.",
+  "verdicts.noneListed": "Na boardu tohoto projektu nebylo možné vypsat žádný verdikt.",
+  "verdicts.total":
+    "{n, plural, one {# verdikt} few {# verdikty} other {# verdiktů}} na boardu tohoto projektu, od nejnovějších.",
+  "verdicts.capped": "Nejnovějších {shown} z {n} verdiktů na boardu tohoto projektu.",
+  "verdicts.unreadable":
+    "{n, plural, one {# verdikt se nepodařilo přečíst a není} few {# verdikty se nepodařilo přečíst a nejsou} other {# verdiktů se nepodařilo přečíst a nejsou}} uvedeny.",
+  "verdicts.unscoped":
+    "{n, plural, one {# verdikt je u Tasku, který nezaznamenává projekt, a není uveden} few {# verdikty jsou u Tasků, které nezaznamenávají projekt, a nejsou uvedeny} other {# verdiktů je u Tasků, které nezaznamenávají projekt, a nejsou uvedeny}}.",
+  "verdicts.search": "Hledat ve verdiktech",
+  "verdicts.search.placeholder": "Hledat podle Tasku, výsledku, poznámky nebo toho, kdo rozhodl",
+  "verdicts.matching": "Odpovídá: {k} z {n}",
+  "verdicts.noMatch": "Tomuto hledání neodpovídá žádný verdikt.",
+  "verdicts.noMatch.capped": "Žádný z nejnovějších {shown} verdiktů tomuto hledání neodpovídá.",
+  "verdicts.outcome.approve": "Schváleno",
+  "verdicts.outcome.sendBack": "Vráceno",
+  "verdicts.outcome.reject": "Zamítnuto",
+  "verdicts.who.person": "Vy",
+  "verdicts.note.none": "bez poznámky",
+  "verdicts.column.task": "Task",
+  "verdicts.column.outcome": "Verdikt",
+  "verdicts.column.note": "Poznámka",
+  "verdicts.column.who": "Kdo",
+  "verdicts.column.when": "Kdy",
+  "usage.cycles": "Jak dlouho trvaly Tasky",
+  "usage.cycles.about":
+    "Každý Task od prvního přesunu do In progress po první přesun do Done, v období podle toho, kdy byl poprvé hotov.",
+  "usage.cycles.median":
+    "Medián {time} od prvního zahájení po první dokončení, přes {n, plural, one {# Task} few {# Tasky} other {# Tasků}} poprvé dokončených v období. Vrácení hodiny nevynuluje.",
+  "usage.cycles.none": "V období nebyl poprvé dokončen žádný Task.",
+  "usage.cycles.noMedian":
+    "{n, plural, one {# Task byl v období poprvé dokončen} few {# Tasky byly v období poprvé dokončeny} other {# Tasků bylo v období poprvé dokončeno}}, žádný po zahájení, takže medián není.",
+  "usage.cycles.unstarted":
+    "{n, plural, one {# byl dokončen, aniž by byl nejdřív zahájen, a nemá} few {# byly dokončeny, aniž by byly nejdřív zahájeny, a nemají} other {# bylo dokončeno, aniž by byly nejdřív zahájeny, a nemají}} žádný čas.",
+  "usage.cycles.unreadable":
+    "{n, plural, one {# Task na tomto boardu má} few {# Tasky na tomto boardu mají} other {# Tasků na tomto boardu má}} přesun, který se nepodařilo přečíst.",
+  "usage.cycles.unscoped":
+    "{n, plural, one {# Task nezaznamenává projekt a nepočítá se: nelze ho zařadit} few {# Tasky nezaznamenávají projekt a nepočítají se: nelze je zařadit} other {# Tasků nezaznamenává projekt a nepočítá se: nelze je zařadit}} do projektu.",
+  "usage.routines": "Co dělaly rutiny",
+  "usage.routines.about":
+    "Podle data, kdy se rutina spustila nebo vynechala. Z toho, co spustila, se teď čte, kolik z toho je zadrženo pro vás nebo selhalo, a žádost se přes restart neuchovává.",
+  "usage.routines.none": "V tomto období se nespustila žádná rutina.",
+  "usage.routines.some":
+    "{n, plural, one {# rutina se v tomto období spustila nebo vynechala termín} few {# rutiny se v tomto období spustily nebo vynechaly termín} other {# rutin se v tomto období spustilo nebo vynechalo termín}}.",
+  "usage.routines.count":
+    "spuštěno rutinou: {fired}, vynecháno {missed}; spuštěno {launched}, z toho zadrženo pro vás {held} a selhalo {failed}; odmítnuto {refused}, nezačalo {notStarted}",
+  "usage.routines.unfinished":
+    "{n, plural, one {# spuštění nemá zaznamenaný konec a nepočítá se} few {# spuštění nemají zaznamenaný konec a nepočítají se} other {# spuštění nemá zaznamenaný konec a nepočítá se}} jako spuštěné.",
+  "usage.routines.unread":
+    "{n, plural, one {# spuštěný Thread se nepodařilo přečíst, takže není známo, zda je zadržen nebo selhal} few {# spuštěné Thready se nepodařilo přečíst, takže není známo, zda jsou zadrženy nebo selhaly} other {# spuštěných Threadů se nepodařilo přečíst, takže není známo, zda jsou zadrženy nebo selhaly}}.",
+  "usage.notDrawn": "Zatím se nevykresluje",
+  "usage.notDrawn.days": "Cena a tokeny za den",
+  "usage.notDrawn.days.why":
+    "Ne každé uložené hlášení o využití říká, zda jsou jeho počty průběžný součet, nebo za jedno kolo, a průběžný součet neříká, na čem stál na začátku dne, takže tato hlášení nelze spolehlivě sčítat po dnech.",
+  "usage.notDrawn.waits": "Jak dlouho čekaly žádosti agentů o oprávnění",
+  "usage.notDrawn.waits.why":
+    "Čekání na schválení se nezaznamenává: žádná odpověď není vázána na okamžik, kdy byla její žádost podána.",
+  "usage.notDrawn.where":
+    "Proč se každá z položek nepočítá a co by to změnilo, je v specs/011-overview-insights/review-gate.md.",
+  "app.terminal": "Terminál",
+  "app.board": "Board",
+  "app.agents": "Agenti",
+  "app.review": "Review",
+  "app.history": "Historie",
+  "app.graph": "Graph",
+  "app.usage": "Využití",
+  "app.diagnostics": "Diagnostika",
+  "app.settings": "Nastavení",
+  "app.thisShellEnds": "Tento shell skončí:",
+  "app.theseShellsEnd": "Tyto shelly skončí:",
+  "app.cancel": "Zrušit",
+  "app.closePane": "Zavřít panel",
+  "app.replaceTab": "Nahradit kartu",
+  "app.repository": "Repozitář",
+  "app.connections": "Připojení",
+  "app.close": "Zavřít",
+  "app.finishedInAPaneYou": "{command}: dokončeno ({status}) v panelu, na který se nedíváte",
+  "app.andMore": ", a dalších: {others}",
+  "app.changeSetsToReview": "{n, plural, one {# sada změn} few {# sady změn} other {# sad změn}} k Review",
+  "app.commandsStillRunningOldest": "běžících příkazů: {n}, nejstarší: {masked}",
+  "app.stillRunning": "Stále běží: {masked}",
+  "app.aPaneInThisTab": "Panel v této kartě skončil",
+  "app.expandGroup": "Rozbalit skupinu",
+  "app.collapseGroup": "Sbalit skupinu",
+  "app.tabs": "· karet: {members}",
+  "app.groupName": "Název skupiny",
+  "app.tabName": "Název karty",
+  "app.colour": "Barva: {colour}",
+  "app.renamed": "{shown} · přejmenováno",
+  "app.named": "pojmenováno",
+  "app.close2": "Zavřít: {shown}",
+  "app.closeTab": "Zavřít kartu",
+  "app.ownsTheGridNotRecording": "vlastní mřížku: nezaznamenává se",
+  "app.notFormingRuns": "netvoří běhy",
+  "app.recordingRunsNotDrawingThem": "běhy se zaznamenávají, nevykreslují",
+  "app.recordingEveryLine": "zaznamenává se každý řádek",
+  "app.moreForAllOfThem": "ještě {dropped} · {referenceChord} zobrazí všechny",
+  "app.moreInSettingsUnderKeyboard": "ještě {dropped} v Nastavení v části Klávesnice",
+  "app.hide": "Skrýt",
+  "app.cacheRead": "čtení z cache",
+  "app.cacheWrite": "zápis do cache",
+  "app.theProgramNamedSelectionNot":
+    "Program jmenoval výběr „{selection}“, ne schránku; macOS má jen jednu schránku, takže povolením se zapíše do ní.",
+  "app.aProgramOnAskedTo": "Program na {where} požádal o zápis do schránky (bajty: {bytes}).",
+  "app.alwaysAllowFrom": "Vždy povolit od: {where}",
+  "app.deny": "Zamítnout",
+  "app.allow": "Povolit",
+  "app.aShell": "shell",
+  "app.thisPane": "tento panel",
+  "app.newTab": "Nová karta",
+  "app.newPane": "Nový panel",
+  "app.newWindow": "Nové okno",
+  "app.noTabToGoTo": "Není karta {arg}, na kterou přejít; lišta jich má {n}.",
+  "app.theTurnWasNotInterrupted": "Kolo nebylo přerušeno, takže stále běží: {reason}",
+  "app.openAProject": "Otevřít projekt",
+  "app.noProject": "žádný projekt",
+  "approvalSheet.thisLineHoldsCharactersThat":
+    "Tento řádek obsahuje znaky, které nic nekreslí, takže není přesně tím, čím vypadá: {unseenIn}.",
+  "approvalSheet.whoAsked": "Kdo žádal",
+  "approvalSheet.itReaches": "Kam dosáhne",
+  "approvalSheet.stoppable": "Lze zastavit",
+  "approvalSheet.afterwards": "Potom",
+  "approvalSheet.tervinCannotUndoItYour":
+    "Tervin to nemůže vrátit zpět. Vaše odpověď se zapíše do auditního protokolu, v Nastavení v části Pravidla.",
+  "approvalSheet.workingDirectory": "Pracovní adresář",
+  "approvalSheet.host": "Hostitel",
+  "approvalSheet.whateverYouChooseGoesTo":
+    "Ať zvolíte cokoli, zapíše se to do auditního protokolu jako vaše rozhodnutí a Nastavení vypíše vše, co se zapsat nepodařilo. Povolením se povolí právě tato akce a žádná jiná: ano na",
+  "approvalSheet.isNeverAYesTo": "nikdy není ano na",
+  "approvalSheet.tervinDidNotWorkThis": "Tervin to nevyhodnotil: tato žádost není příkazový řádek.",
+  "approvalSheet.tervinCouldNotTellThe":
+    "Tervin to nedokázal zjistit. Řádek se skládá ze substitucí, takže kam míří, se rozhodne až při spuštění.",
+  "approvalSheet.nothingThisBuildCouldName": "Nic, co by toto sestavení v řádku dokázalo pojmenovat.",
+  "approvalSheet.pathsOutsideTheCopyOf": "Cesty mimo kopii repozitáře, kterou tento Thread dostal.",
+  "approvalSheet.pathsInsideTheCopyOf": "Cesty uvnitř kopie repozitáře, kterou tento Thread dostal.",
+  "blocksPanel.running": "Běží",
+  "blocksPanel.commands": "Příkazy: {n}",
+  "blocksPanel.noBlocksMatchThisFilter":
+    "Tomuto filtru neodpovídají žádné Blocks. Vymažte vyhledávací pole výše nebo vypněte čipy vedle něj; kterýkoli z nich může držet tento seznam prázdný.",
+  "blocksPanel.noBlocksYet": "Zatím žádné Blocks.",
+  "blocksPanel.newTabInTheCommand": "Nová karta v paletě příkazů",
+  "blocksPanel.opensAShellAndEach":
+    "otevře shell a každý příkaz, který v něm spustíte, se stane Blockem. K tomu je potřeba integrace se shellem: Nastavení → Integrace se shellem ukazuje jeden řádek, který přidá.",
+  "blocksPanel.failing": "selhává: {failed}",
+  "blocksPanel.passed": "prošlo: {passed}",
+  "blocksPanel.runByAnAgentNot": "Spustil agent, nenapsáno v panelu",
+  "blocksPanel.agent": "agent",
+  "blocksPanel.portsMentionedInOutput": "Porty zmíněné ve výstupu",
+  "blocksPanel.exit": "návratový kód {exitCode}",
+  "blocksPanel.removeBookmark": "Odebrat záložku",
+  "blocksPanel.bookmark": "Záložka",
+  "blocksPanel.bookmarked": "V záložkách",
+  "blocksPanel.copyCommand": "Kopírovat příkaz",
+  "blocksPanel.copyOutput": "Kopírovat výstup",
+  "blocksPanel.typeThisCommandAtThe": "Napsat tento příkaz do výzvy panelu s fokusem, bez Return",
+  "blocksPanel.noPaneIsFocusedSo": "Žádný panel nemá fokus, takže příkaz není kam vložit.",
+  "blocksPanel.theFocusedPaneHasNo":
+    "Panel s fokusem nemá shell, na který by toto okno dosáhlo, takže se nic nenapsalo.",
+  "blocksPanel.reRun": "Spustit znovu",
+  "blocksPanel.note": "Poznámka",
+  "blocksPanel.addANoteSearchableIn": "Přidejte poznámku. Lze ji hledat v Historii.",
+  "blocksPanel.line": "řádek {first}",
+  "blocksPanel.linesTo": "řádky {first} až {last}",
+  "blocksPanel.line2": "Řádek {n}",
+  "blocksPanel.clickALineNumberTo":
+    "Kliknutím na číslo řádku ho anotujete. Shift-kliknutím na druhé pokryjete rozsah.",
+  "blocksPanel.annotate": "Anotovat: {describeRange}",
+  "blocksPanel.annotation": "Anotace",
+  "blocksPanel.whatThisShows": "Co to ukazuje",
+  "blocksPanel.save": "Uložit",
+  "blocksPanel.cancel": "Zrušit",
+  "blocksPanel.keptAgainstTheseLinesOf":
+    "Uchovává se u těchto řádků uloženého výstupu tohoto Blocku, takže tu bude i po novém spuštění a v Historii ji najdete podle toho, co říká.",
+  "blocksPanel.theFullOutputCouldNot":
+    "Celý výstup se nepodařilo přečíst: {unreadable}. Čísla řádků se počítají přes něj, takže to výše je uložený náhled a není tu co anotovat.",
+  "blocksPanel.thisOutputIsLinesThe":
+    "Tento výstup má řádků: {n}. Okraj s čísly řádků se kreslí do {aNNOTATABLELINES}, takže anotování jeho části se tu nenabízí.",
+  "blocksPanel.annotationsPointingPastTheEnd": "Anotace ukazující za konec tohoto výstupu",
+  "blocksPanel.annotationsOnThisBlock": "Anotace na tomto Blocku",
+  "blocksPanel.trigger": "Spouštěč",
+  "blocksPanel.removeTheAnnotationOn": "Odebrat anotaci na {where}",
+  "blocksPanel.remove": "Odebrat",
+  "blocksPanel.theProgramReportsDoneBy": "Program hlásí {percent} % hotovo podle svého vlastního počtu",
+  "blocksPanel.theProgramReportsItsOperation": "Program hlásí, že jeho operace selhala",
+  "blocksPanel.theProgramReportsItsOperation2": "Program hlásí, že jeho operace selhala na {percent} %",
+  "blocksPanel.theProgramReportsItIs": "Program hlásí, že je pozastaven",
+  "blocksPanel.theProgramReportsItIs2": "Program hlásí, že je pozastaven na {percent} %",
+  "blocksPanel.theProgramReportsActivityAnd":
+    "Program hlásí činnost a neuvedl žádné množství, takže nelze zobrazit žádná procenta",
+  "codeBlock.thisFenceIsNotClosed":
+    "Tento blok kódu není v souboru uzavřen, takže vše za ním se zobrazuje jako kód.",
+  "commandHistory.moreLines":
+    "{n, plural, one {ještě # řádek} few {… ještě # řádky} other {… ještě # řádků}}",
+  "commandHistory.thereIsNoPaneTo": "Není panel, do kterého by šel příkaz poslat.",
+  "commandHistory.theFocusedPaneHasNo":
+    "Panel s fokusem nemá shell, na který by toto okno dosáhlo, takže se nic nenapsalo.",
+  "commandHistory.commandHistory": "Historie příkazů",
+  "commandHistory.searchEveryCommandYouHave": "Hledat ve všech spuštěných příkazech",
+  "commandHistory.searchCommandHistory": "Hledat v historii příkazů",
+  "commandHistory.noCommandYouRanIn":
+    "Žádný příkaz, který jste spustili v projektu {project}, neodpovídá „{query}“. Vypněte níže „Jen {project2}“ a hledejte ve všech projektech.",
+  "commandHistory.noCommandYouHaveRun": "Žádný příkaz, který jste spustili, neodpovídá „{query}“.",
+  "commandHistory.commandsAppearHereAsYou":
+    "Příkazy se tu objevují, jak je spouštíte, ve všech panelech a projektech.",
+  "commandHistory.closeBelow": "Zavření níže",
+  "commandHistory.returnsToThePane": "vrátí do panelu.",
+  "commandHistory.commandHistoryResults": "Výsledky historie příkazů",
+  "commandHistory.thisFailedTheLastTime": "Naposledy, když jste to spustili, to selhalo",
+  "commandHistory.failedLastTime": "naposledy selhalo",
+  "commandHistory.runs": "spuštění: {uses}",
+  "commandHistory.enterFillsThePromptWith":
+    "Enter vloží příkaz do výzvy jako napsaný text. Return se s ním neposílá; platí klávesové zkratky vašeho shellu.",
+  "commandHistory.onlyCommandsRunIn": "Jen příkazy spuštěné v {project}",
+  "commandHistory.only": "Jen {project}",
+  "commandHistory.close": "Zavřít",
+  "commandPalette.waitingOnYou": "Čeká na vás",
+  "commandPalette.goTo": "Přejít",
+  "commandPalette.terminal": "Terminál",
+  "commandPalette.show": "Zobrazit",
+  "commandPalette.approve": "schválit {needs}",
+  "commandPalette.answer": "Odpovědět: {needs}",
+  "commandPalette.answer2": "Odpovědět – {agent}: {needs}",
+  "commandPalette.sleepyMode": "Sleepy Mode",
+  "commandPalette.couldNotStartSleepyMode": "Sleepy Mode se nepodařilo spustit.",
+  "commandPalette.openPreview": "Otevřít náhled",
+  "commandPalette.enterAPortAHost":
+    "Zadejte port, hostitele a port nebo celou adresu localhost. Return otevře stránku na tomto stroji ve vlastním okně, které po zavření nic neuchová.",
+  "commandPalette.openInternetPage": "Otevřít internetovou stránku",
+  "commandPalette.enterASitesHttpsAddress":
+    "Zadejte https adresu webu. Return ji otevře ve vašem vlastním okně: Tervin nedovolí žádnému agentovi ji otevřít, číst ani ovládat. Po zavření nic neuchová.",
+  "commandPalette.openPreviewInASplit": "Otevřít náhled ve vedlejším panelu",
+  "commandPalette.enterAPortAHost2":
+    "Zadejte port, hostitele a port nebo celou adresu localhost. Return otevře stránku na tomto stroji v panelu vedle toho s fokusem. Žádné cookies neuchovává.",
+  "commandPalette.openInternetPageInA": "Otevřít internetovou stránku ve vedlejším panelu",
+  "commandPalette.enterASitesHttpsAddress2":
+    "Zadejte https adresu webu. Return ji otevře v panelu vedle toho s fokusem: Tervin nedovolí žádnému agentovi ji otevřít, číst ani ovládat. Neuchovávají se ani cookies, ani adresa.",
+  "commandPalette.tokenUseForThisPane": "Spotřeba tokenů v tomto panelu",
+  "commandPalette.hasReportedTokens": "{title}: hlášené tokeny: {tokens}.",
+  "commandPalette.noAgentInTheFocused": "Žádný agent v panelu s fokusem nehlásil spotřebu tokenů.",
+  "commandPalette.costReportedInThisWindow": "Cena hlášená v tomto okně",
+  "commandPalette.noAgentInThisWindow":
+    "Žádný agent v tomto okně nehlásil cenu. Většina runtimů hlásí tokeny a žádnou cenu.",
+  "commandPalette.reportedByAgentsInThis":
+    "{cost}, hlásí {n, plural, one {# agent} few {# agenti} other {# agentů}} v tomto okně.",
+  "commandPalette.machineLoad": "Zatížení stroje",
+  "commandPalette.memory": "Paměť",
+  "commandPalette.tervinCouldNotAskThis":
+    "Tervin se tohoto stroje nedokázal zeptat na jeho zatížení: {reason}",
+  "commandPalette.toolVersions": "Verze nástrojů",
+  "commandPalette.tervinCouldNotAskThis2":
+    "Tervin se tohoto stroje nedokázal zeptat, které verze jsou nainstalované: {reason}",
+  "commandPalette.whatThisPaneRunsIn": "V čem tento panel běží",
+  "commandPalette.tervinCouldNotAskWhat": "Tervin se nedokázal zeptat, v čem tento panel běží: {reason}",
+  "commandPalette.newTab": "Nová karta",
+  "commandPalette.newPane": "Nový panel",
+  "commandPalette.newThread": "Nový Thread",
+  "commandPalette.openThread": "Otevřít Thread: {title}",
+  "commandPalette.newPane2": "Nový panel · {name}",
+  "commandPalette.defaultForNewPanes": "výchozí pro nové panely",
+  "commandPalette.commandHistory": "Historie příkazů",
+  "commandPalette.savedCommands": "Uložené příkazy",
+  "commandPalette.projectDirectoryTervin": "Adresář projektu: .tervin/",
+  "commandPalette.thisProjectHasNone": "tento projekt žádný nemá",
+  "commandPalette.enabled": "zapnuto",
+  "commandPalette.foundNotEnabled": "nalezeno · nezapnuto",
+  "commandPalette.inTervin": "{workspaceDir} v .tervin/",
+  "commandPalette.notEnabled": "· nezapnuto",
+  "commandPalette.readingOnly": "· jen čtení",
+  "commandPalette.jumpToADirectory": "Přejít do adresáře",
+  "commandPalette.openADifferentProject": "Otevřít jiný projekt",
+  "commandPalette.untilTheFocusedPaneMoves": "dokud ho panel s fokusem nezmění",
+  "commandPalette.findInTerminal": "Najít v terminálu",
+  "commandPalette.splitRight": "Rozdělit vpravo",
+  "commandPalette.splitDown": "Rozdělit dolů",
+  "commandPalette.undoLayoutChange": "Vrátit změnu rozložení",
+  "commandPalette.redoLayoutChange": "Opakovat změnu rozložení",
+  "commandPalette.zoomPane": "Zvětšit panel",
+  "commandPalette.hideTheContextInspector": "Skrýt inspektor kontextu",
+  "commandPalette.showTheContextInspector": "Zobrazit inspektor kontextu",
+  "commandPalette.arrangePanes": "Uspořádat panely: {label}",
+  "commandPalette.movePaneToTab": "Přesunout panel do karty: {tabDisplayTitle}",
+  "commandPalette.swapPaneWithNext": "Prohodit panel s dalším",
+  "commandPalette.detachPaneToNewTab": "Odpojit panel do nové karty",
+  "commandPalette.goTo2": "Přejít: {label}",
+  "commandPalette.historyCommandsRunsAndDecisions": "Historie: příkazy, běhy a rozhodnutí",
+  "commandPalette.requestsTervinMade": "Požadavky odeslané Tervinem",
+  "commandPalette.inDiagnostics": "v Diagnostice",
 };
 
 export const READ: LanguageFile["READ"] = {};
