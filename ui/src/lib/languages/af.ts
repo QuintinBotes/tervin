@@ -7996,6 +7996,243 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.readItsOwnDiffSo":
     "{reviewer} het sy eie diff gelees, dus word dit nie op die een wat hier geteken is, geplaas nie.",
   "findings.orItsHunkIsOver": ", of sy hunk is groter as 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Onder sy lêer gelys: daardie reël is nie in die diff wat dit gereview het nie{held}.",
+  "findings.theHunkItIsOn": "Die hunk waarop dit is, het sedert die review verander.",
+  "findings.candidateTheReviewersClaimNot": "Kandidaat: die reviewer se bewering, nie geverifieer nie",
+  "findings.verifiedObservedInBlock": "Geverifieer: waargeneem in Block {judgedBy},",
+  "findings.anUnrecordedTime": "'n nie-aangetekende tyd",
+  "findings.at": "{judgedBy} om {judgedAt}",
+  "findings.perItRead": "Volgens {reviewer} het dit {head} gelees.",
+  "findings.moreFindingsWereNotDrawn": "{n} meer bevindinge is nie geteken nie.",
+  "findings.reviewWith": "Review met {name}",
+  "findings.wasNotRead": "{file} is nie gelees nie: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Stuur hierdie diff ({n, plural, one {# lêer} other {# lêers}}) na {program}. Daardie program stuur dit dalk elders heen.",
+  "findings.theProjectDirectory": "die projekgids",
+  "findings.theChangeAgainstHeadStaged":
+    "Die verandering teenoor HEAD, gestage en ongestage saam, presies soos dit gestuur sal word:",
+  "findings.itIsHandedTheseArguments":
+    "Dit kry hierdie argumente, hierdie diff op sy standaardinvoer, die gids hierbo, jou HOME en PATH=/usr/bin:/bin:/usr/sbin:/sbin. Dit loop as jy, kan jou lêers lees en self die netwerk bereik, en het geen tydlimiet nie. Stop beëindig die proses wat Tervin begin het, nie een wat dit in die agtergrond begin nie.",
+  "findings.perRun": "volgens {name}, run {id}",
+  "findings.stopping": "Stop tans",
+  "findings.runningFor": "Loop al {elapsed}",
+  "findings.perRun2": "volgens {reviewer}, run {id}",
+  "gitHistory.noTervinRecordForThis": "geen Tervin-rekord vir hierdie commit nie",
+  "gitHistory.whoseRoleIsNow": ", wie se Role nou {roleName} is",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, deur {runtimeId}, volgens die commit-boodskap",
+  "gitHistory.latestRunOf": "Nuutste Run van {taskKey}",
+  "gitHistory.theHistoryCouldNotBe": "Die geskiedenis kon nie gelees word nie: {problem}",
+  "gitHistory.readingTheHistory": "Lees tans die geskiedenis.",
+  "gitHistory.thereIsNoCommitHere": "Daar is nog geen commit hier nie.",
+  "gitHistory.theNewestCommitsGitLog": "Die nuutste {n} commits. git log het die res.",
+  "gitHistory.isAtOlderThanThese": "{checkout} is by {sha}, ouer as hierdie.",
+  "gitHistory.nameAFileByIts": "Noem 'n lêer volgens sy pad in die repository.",
+  "gitHistory.reading": "Lees tans {path}.",
+  "gitHistory.isNotText": "{path} is nie teks nie.",
+  "gitHistory.isEmpty": "{path} is leeg.",
+  "gitHistory.onlyItsFirst5000": "Slegs sy eerste 5 000 reëls word gelees.",
+  "gitHistory.asLastCommittedHereA":
+    "{path} soos laas hier gecommit; 'n reël wat sedertdien verander is, is nie gemerk nie.{found}",
+  "overlap.whoseSessionCanContinue": "wie se sessie kan voortgaan",
+  "overlap.notObservedRunningInThis": "nie waargeneem dat dit in hierdie venster loop nie",
+  "overlap.overlapCouldNotBeRead": "Oorvleueling kon nie gelees word nie: {problem}",
+  "overlap.readingWhichFilesChanged": "Lees tans watter lêers verander het.",
+  "overlap.noFileIsChangedIn": "Geen lêer is in meer as een lewendige checkout verander nie.",
+  "overlap.noFileIsChangedIn2":
+    "Geen lêer is in meer as een van die checkouts wat git om {at} kon lees, verander nie.",
+  "overlap.changedInMoreThanOne":
+    "In meer as een lewendige checkout verander, volgens git om {at}. Watter een ook al tweede gemerge word, moet die eerste inneem.",
+  "overlap.notRead": "Nie gelees nie: {checkout}. {why}",
+  "overlap.andBy": "; en deur",
+  "overlap.changedBy": "Deur {changedIn} verander.",
+  "overlap.open": "Maak {taskKey} oop",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub het pull request #{number} gemerge. Die worktree en branch word gehou.",
+  "pullRequest.sendsToGithubCom": "Stuur na github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin is 'n pad op hierdie masjien, {path}, nie 'n host nie.",
+  "pullRequest.originIsWhichIsNot": "origin is {url}, wat nie github.com is nie.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Hierdie repository het geen origin-remote nie.",
+  "pullRequest.took": ", het {ms} geneem",
+  "pullRequest.startedBeforeThisRead": ", {ms} voor hierdie lesing begin",
+  "pullRequest.aDeletedAccount": "'n geskrapte rekening",
+  "pullRequest.opened": "{url} oopgemaak.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub het die merge aanvaar en rapporteer dit nog nie as gemerge nie. Verfris lees dit weer.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Geen Thread is vir hierdie Task aangeteken nie, dus is daar niks om na te stuur nie.",
+  "pullRequest.thisTasksThreadIsNot": "Hierdie Task se Thread loop nie in hierdie venster nie.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Tervin neem hierdie Thread in 'n paneel waar en kan nie daarheen stuur nie.",
+  "pullRequest.sending": "Stuur tans",
+  "pullRequest.anotherActionIsRunning": "'n Ander aksie loop",
+  "pullRequest.tickAFailedCheckOr": "Merk 'n mislukte kontrole of 'n review-thread om dit te stuur",
+  "pullRequest.readingTheLog": "Lees tans die log",
+  "pullRequest.sentItemsToTheAgent":
+    "{n, plural, one {# item} other {# items}} om {at} na die agent gestuur.",
+  "pullRequest.openingThePullRequest": "Maak tans die pull request oop",
+  "pullRequest.merging": "Merge tans",
+  "pullRequest.recordingTheVerdict": "Teken tans die uitspraak aan",
+  "pullRequest.readingThePullRequest": "Lees tans die pull request",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} was by {pushedHead} toe hierdie kloon dit laas gesien het, en die branch hier is by {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Hierdie kloon het {branch} nie op origin gesien nie.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Push dit onder Commit en push, in hierdie Task se kopie van die repo, of met git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Die pull request kon nie gelees word nie",
+  "pullRequest.theBranchIsOnOrigin":
+    "Die branch is op origin, en of dit 'n oop pull request het, kon nie gelees word nie",
+  "pullRequest.theTasksBranchCouldNot": "Die Task se branch kon nie gelees word nie",
+  "pullRequest.theBranchThePullRequest": "Die branch waarin die pull request merge, kon nie gelees word nie",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} is oop. Keur goed teken die uitspraak op commit {short} aan en laat die branch uit; Merge is hieronder, sodra daardie commit goedgekeur is.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Nie-gecommitte veranderings in die worktree is nie deel van daardie commit nie. Verwerp en Stuur terug laat die pull request op GitHub oop.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub het pull request #{number} gemerge. Keur goed merk die Task as Klaar en merge niks hier nie; die worktree en branch word gehou.",
+  "pullRequest.theBranchHereIsAt":
+    "Die branch hier is by {localHead}, wat nie {head} is nie, die commit wat GitHub gemerge het.",
+  "pullRequest.refreshPullRequest": "Verfris pull request",
+  "pullRequest.readThroughGhAt": "Deur gh om {at} gelees.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Toe dit laas geantwoord het, was pull request #{number} {state}: {url}",
+  "pullRequest.draft": ", konsep",
+  "pullRequest.intoAt": "{state}{draft}, in {base}, by {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub rapporteer geen kontroles nie.",
+  "pullRequest.send": "Stuur {check}",
+  "pullRequest.readingTheLog2": "Lees tans die log.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Sy naam en skakel word gestuur.",
+  "pullRequest.moreReviewThreadsWereNot": "{threadsUnread} meer review-threads is nie gelees nie.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub rapporteer geen review-threads nie.",
+  "pullRequest.noAuthor": "Geen outeur nie",
+  "pullRequest.on": "{said} op {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "{commentsUnread} meer kommentare is nie gelees nie.",
+  "pullRequest.sendTheThreadOn": "Stuur die thread oor {t}",
+  "pullRequest.sendTickedToTheAgent": "Stuur gemerktes na die agent",
+  "pullRequest.composingTheDraft": "Stel tans die konsep op",
+  "pullRequest.runsThisWithTheTitle": "Laat dit loop, met die titel en teks hierbo:",
+  "pullRequest.draftThePullRequestTo": "Stel die pull request op om dit te lees voordat jy dit skep.",
+  "pullRequest.mergeIsNotOffered": "Merge word nie aangebied nie. {reason}",
+  "reach.anUnnamedCommit": "'n naamlose commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# afhanklike is} other {# afhanklikes is}} nóg verander nóg getoets, van {total} wat {m, plural, one {die # veranderde simbool het} other {die # veranderde simbole het}}, volgens Proofmesh by momentopname {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Vra tans Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Gaan na wat hierdie verandering bereik (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh kon nie antwoord nie: {problem}",
+  "reach.commits": "Commits {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Nie-gecommitte werk hier is nie gedek nie: Proofmesh lees commits, dus word dit nagegaan sodra die agent commit.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), wat verander het; nóg verander nóg getoets. Basis: {basis}.",
+  "reach.moreNotListed": "{n} meer nie gelys nie.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh het geen toets gevind wat hierdie verandering bereik nie.",
+  "reach.testsThatReachThisChange": "Toetse wat hierdie verandering bereik, volgens Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Die lys mis dalk toetse: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Geen blad nie, en niks is gestuur nie: {reason}",
+  "reviewVoice.itDidNotRun": "Dit het nie geloop nie: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin het geen antwoord oor hierdie review nie, en dit het dalk geloop: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Stop het nie die review bereik nie.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} In review-voice se stoor.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice het geen verslag van run {runId} gegee nie. {out}",
+  "reviewVoice.readingTheCommits": "Lees tans die commits…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Review commits met Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Review {head} teen {base} met review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "met die konfigurasie in {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Stuur die diff van die commits van {mergeBase} tot {head} ({length}) na Claude, deur Claude Code by {claude}{sheet}. Dit word gefaktureer aan watter rekening ook al daarby aangemeld is, wat Tervin nie nagegaan het nie.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Sy agente mag enige lêer van daardie commit lees en alles wat review-voice in die review se gids sit: die veranderde lêers soos hulle voor dit was, die laaste tien commits op elkeen, wie die commits geskryf het, sy verslae oor die verandering, en sy konfigurasie by die basiscommit, reviewer-name en opdragte ingesluit. Wat hulle lees, gaan ook na Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Uittreksels van vorige reviews uit {store} gaan dalk saam: joune, en enige deur ander mense of in ander repositories wat review-voice daarheen gesinchroniseer het. Die review word daar aangeteken, onder {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Nie-gecommitte veranderings word nie gereview nie. Niks word na GitHub gepos nie, en die repository se eie opdragte word nie laat loop nie. Sy agente loop onder review-voice se limiete, nie Tervin Rules nie.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice het 'n konvensiedokument weggelaat: {line}",
+  "reviewVoice.reviewingAgainst": "Review tans {head} teen {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} op {short} teen {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff":
+    "review-voice het geen diff gelaat om met die blad s'n te vergelyk nie.",
+  "reviewVoice.theDiffReviewVoiceTook":
+    "Die diff wat review-voice geneem het, is nie die een wat die blad gewys het nie.",
+  "reviewVoice.heldBack": "Teruggehou, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Run {runId} in review-voice se stoor.",
+  "reviewVoice.thereIsNoReportTo": "Daar is geen verslag om te teken nie. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Ná {stoppedAfterSecs} s gestop, dus is hierdie nie 'n hele review nie.",
+  "reviewVoice.onASignal": "op 'n sein",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice het {exit} afgesluit, dus is hierdie nie 'n voltooide review nie. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice het geen bevinding geopper nie",
+  "reviewVoice.raised": "{n} geopper",
+  "reviewVoice.heldBack2": ", {n} teruggehou",
+  "rewrite.yourProjectDirectory": "Jou projekgids",
+  "rewrite.readingTheStashes": "Lees tans die stashes.",
+  "rewrite.thereIsNoStashIn": "Daar is geen stash in hierdie repository nie.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stashes behoort aan die hele repository, in watter checkout hulle ook al gemaak is.",
+  "rewrite.apply": "Pas toe",
+  "rewrite.appliedToAndKept": "Op {where} toegepas, en gehou.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Op {where} toegepas, en van die lys afgehaal. git stash store {sha} sit dit terug.",
+  "rewrite.drop": "Laat val",
+  "rewrite.thisTakesOffTheList": "Dit neem “{subject}” van die lys af sonder om dit toe te pas.",
+  "rewrite.droppedUntilGitCleansUp": "Laat val. Totdat git opruim, sit git stash store {sha} dit terug.",
+  "rewrite.pick": "Neem",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Herbewoord",
+  "rewrite.drop2": "Laat val",
+  "rewrite.chooseWhoseCopyOfThe": "Kies wie se kopie van die repo om op jou projekgids te rebase.",
+  "rewrite.readingTheCommits": "Lees tans die commits.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commits}} van {branch}, oudste eerste, op {target}, waar jou projekgids is.",
+  "rewrite.thisCopyOfTheRepo":
+    "Hierdie kopie van die repo, of jou projekgids, het geskuif sedert hierdie commits gelees is. Verfris om hulle weer te lees.",
+  "rewrite.runTheRebase": "Laat die rebase loop",
+  "rewrite.andLeavesOut": "en laat {dropped} uit",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin stoor eers elke nuwe boodskap in git; die opdrag noem dit volgens sy id.",
+  "rewrite.thisRewritesRunItWhen":
+    "Dit herskryf {branch}{dropped}. Laat dit loop wanneer geen agent in hierdie kopie van die repo werk nie. git branch <name> {headSha} bring terug wat dit vervang het.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Die rebase het halfpad gestop. Besleg dit onder Konflikte. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Die rebase het halfpad gestop.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Gerebase. git branch <name> {before} bring terug wat dit vervang het.",
+  "rewrite.chooseWhoseCopyOfThe2": "Kies wie se kopie van die repo se checkpoints jy wil sien.",
+  "rewrite.readingTheCheckpoints": "Lees tans die checkpoints.",
+  "rewrite.noCheckpointYetOneIs":
+    "Nog geen checkpoint nie. Een word geneem voor elke prompt na die agent gaan, en ná elke opdrag wat hier klaarmaak.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Geneem voordat elke prompt na die agent gegaan het en ná elke opdrag wat hier klaargemaak het, nuutste eerste. Lêers wat git ignoreer, en repositories wat binne hierdie een gekloon is, is nie daarin nie, en 'n herstel laat hulle uit. Stop die agent voordat jy herstel.",
+  "rewrite.restore": "Herstel",
+  "rewrite.thisPutsTheFilesIn":
+    "Dit sit die lêers in hierdie kopie van die repo terug soos hulle hier was. Commits bly soos hulle is. Tervin neem eers 'n checkpoint van die lêers soos hulle nou is, dus gaan niks verlore nie.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Herstel. Checkpoint {before} bevat die lêers soos hulle was, en om dit te herstel, sit hulle terug.",
+  "verdict.currentRole": "{roleName} (huidige Role)",
+  "verdict.noRole": "Geen Role nie",
+  "verdict.runtimeNotRecorded": "runtime nie aangeteken nie",
+  "verdict.runtimeLastRecorded": "{runtimeName} (runtime laas aangeteken)",
+  "verdict.testsReportedInTheOutput":
+    ", toetse in die uitvoer van {testsCommand} gerapporteer: {passed} geslaag, {failed} misluk",
+  "verdict.noTestRunObserved": ", geen toetslopie waargeneem nie",
+  "verdict.on": "{role} op {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Sy verandering kon nie gelees word nie",
+  "verdict.changedSinceTheBase": "{files} sedert die basis verander",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} buite hierdie projek se gids, wat 'n goedkeuring ook merge",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} nie gecommit nie, wat 'n goedkeuring nie merge nie",
+  "verdict.testsReportedInTheOutput2":
+    "Toetse in die uitvoer van {testsCommand} gerapporteer: {passed} geslaag, {failed} misluk",
+  "verdict.noTestRunObserved2": "Geen toetslopie waargeneem nie",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Hangende uitsprake kon nie verfris word nie: {reason}",
+  "verdict.approve": "Keur goed",
+  "verdict.approveAndMerge": "Keur goed en merge",
+  "verdict.pickedOnTheVerdictIs": "{title} op {key} gekies. Die uitspraak is oor sy werk.",
+  "verdict.recordingTheVerdict": "Teken tans die uitspraak aan",
+  "verdict.waitingForGithub": "Wag tans vir GitHub",
+  "verdict.readingPendingVerdicts": "Lees tans hangende uitsprake",
 };
 
 export const READ: LanguageFile["READ"] = {};
