@@ -1587,6 +1587,431 @@ export const LINES: LanguageFile["LINES"] = {
     "Det här fönstret hör inte uppdateringar om Threads, så det som visas kan vara inaktuellt.",
   "threads.feedLost.reload": "Läs in igen",
   "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Mätt mellan de två senaste förbrukningsbilder som den här runtimen skickade. Inte ett medelvärde för körningen.",
+  "threads.deadline.open": "väntar på ditt svar",
+  "threads.deadline.open.why": "Agenten väntar så länge du behöver.",
+  "threads.deadline.hook": "hålls ungefär {n} sekunder",
+  "threads.deadline.hook.why":
+    "En Claude Code-hook: hålls ungefär {n} sekunder, sedan nekas verktygsanropet. Begäran ligger kvar här och ditt svar registreras ändå.",
+  "threads.deadline.passed": "inte besvarad i tid",
+  "threads.kebab.pause": "Pausa",
+  "threads.kebab.kill": "Döda",
+  "threads.kebab.cleanup": "Städa worktree",
+  "threads.kebab.bundle": "Kopiera kontextpaketet",
+  "threads.kebab.window": "Öppna i nytt fönster",
+  "threads.kebab.split": "Öppna i en delning",
+  "threads.kebab.resume": "Återuppta",
+  "threads.kept.back":
+    "{n, plural, one {# agent} other {# agenter}} fortsatte medan Tervin var stängt. Det {n, plural, one {den} other {de}} frågade under tiden besvarades inte, och frågas nu.",
+  "threads.kept.unread":
+    "Tervin kunde inte leta efter agenter som hållits igång medan det var stängt, så en kan fortfarande köra: {reason}",
+  "threads.resume.offer":
+    "Återuppta, i dess meny, startar den igen med runtimens egen återupptagning, där den kördes, under profil, läge, Role och tokengräns enligt dess uppgifter. Tervin skickar ingen prompt, och turen den var i fortsätts inte av Tervin.",
+  "threads.resume.unrecorded":
+    "Tervin har ingen uppgift om hur den här Threaden startades, så det kan inte återuppta den: den startades innan Tervin sparade någon, sågs i en panel, kördes i en container eller stoppades.",
+  "threads.resume.noSession":
+    "{runtime} rapporterade inget sessions-id för den här Threaden, så det finns inget att återuppta.",
+  "threads.resume.done":
+    "Tervin startade ”{title}” igen med dess sparade sessions-id och skickade ingen prompt. Om runtimen tog tillbaka sessionen syns när den svarar.",
+  "threads.kebab.fork": "Förgrena till en ny worktree",
+  "threads.fork.ask":
+    "Förgrena den? En ny Thread får en kopia av konversationen och en egen worktree, skuren vid den senaste committen här. Ocommittade ändringar följer inte med. Ingen prompt skickas, och Tervin ändrar ingenting i den här Threaden.",
+  "threads.fork.confirm": "Förgrena",
+  "threads.fork.done":
+    "Startade en förgrening av ”{title}” i en egen worktree. Ocommittade ändringar följde inte med, och ingen prompt skickades.",
+  "threads.fork.from": "Förgrenad från ”{title}”",
+  "threads.fork.fromForgotten": "Förgrenad från en Thread som det här fönstret inte listar",
+  "threads.fork.off": "Förgrening är av: {why}",
+  "threads.fork.busy": "en tur pågår. Förgrena den här Threaden när den är slut.",
+  "threads.fork.task":
+    "den här Threaden arbetar på en Task, och en agent håller en Task åt gången. Kopiera kontextpaketet och klistra sedan in det i en ny Thread.",
+  "threads.fork.unrecorded":
+    "Tervin har ingen registrerad konversation som det kan kopiera för den här Threaden. Kopiera kontextpaketet och klistra sedan in det i en ny Thread.",
+  "threads.fork.unseen":
+    "Tervin har inte sett den här runtimen kopiera en konversation. Kopiera kontextpaketet och klistra sedan in det i en ny Thread.",
+  "threads.kebab.compact": "Förkorta konversationen",
+  "threads.compact.ask":
+    "Be agenten förkorta den? Den ersätter den tidigare delen av det den minns med en sammanfattning som den skriver. Detaljer kan gå förlorade, det går inte att ångra här, och det använder tokens. Den här tidslinjen förblir hel.",
+  "threads.compact.confirm": "Förkorta",
+  "threads.compact.off": "Förkortning är av: {why}",
+  "threads.compact.busy": "en tur pågår. Förkorta konversationen när den är slut.",
+  "threads.compact.none": "Tervin har ingen session för den här Threaden att fråga.",
+  "threads.compact.unseen": "Tervin känner inte till något sätt för den här runtimen att göra det.",
+  "threads.kebab.reason.record":
+    "Tervin har ingen session för den här Threaden, så det finns inget att pausa eller avsluta. Tervin har inte heller något kommando som öppnar ett andra fönster för en Thread.",
+  "threads.kebab.reason.window":
+    "Tervin har inget kommando som öppnar ett andra fönster för en Thread, så Öppna i nytt fönster gör ingenting än.",
+  "threads.pause.none": "Ingen tur pågick när Pausa trycktes, så ingenting pausades.",
+  "threads.kebab.reason.idle":
+    "Ingen tur pågår, så det finns inget att pausa. Tervin har inte heller något kommando som öppnar ett andra fönster för en Thread.",
+  "threads.kebab.reason.both":
+    "Den här runtimen har inte rapporterat att en tur kan avbrytas, och Tervin har inget kommando som öppnar ett andra fönster för en Thread.",
+  "threads.bundle.copied":
+    "Briefingen finns i urklipp. Ingenting skickades: klistra in den där du vill att den ska läsas.",
+  "threads.bundle.refused": "Briefingen byggdes men urklipp nekade den, så ingenting kopierades.",
+  "thread.model.label": "Modell",
+  "thread.model.why": "Vilken modell en Thread startar med.{scope}",
+  "thread.effort.label": "Ansträngning",
+  "thread.effort.why": "Hur mycket resonemang som ska användas.{scope}",
+  "thread.effort.perModel":
+    "Den här runtimen publicerar resonemangsnivåer per modell. Välj en modell för att se vilka den tar emot.",
+  "thread.startMode.label": "Startläge",
+  "thread.startMode.why": "Vilket läge en Thread startar i.{scope}",
+  "thread.startMode.default": "Startläge: standard",
+  "thread.nextThread": "nästa Thread",
+  "thread.nextThread.why": "De här gäller när nästa Thread startar",
+  "thread.cwd.pinned.why": "Fäst. Nästa Thread startar här.",
+  "thread.cwd.following.why": "Följer panelen i fokus. Klicka för att skriva en annan katalog.",
+  "thread.cwd.pinnedPrefix": "fäst · ",
+  "thread.cwd.unpin": "lossa",
+  "thread.cwd.unpin.why": "Gå tillbaka till att följa panelen i fokus",
+  "thread.cwd.label": "Katalog för nästa Thread",
+  "thread.destination.running": "Den här prompten går till Threaden som arbetar i {cwd}.",
+  "thread.destination.runningUnknown":
+    "Den här prompten går till den pågående Threaden, som inte har rapporterat vilken katalog den arbetar i.",
+  "thread.destination.projectRoot":
+    "Nästa Thread pekas mot projektroten. Tervin har inte läst vilken katalog det är än.",
+  "thread.destination.shared": "Nästa Thread pekas mot {cwd} och redigerar själva den katalogen.",
+  "thread.destination.own":
+    "Nästa Thread pekas mot {cwd}. Om den redigerar den katalogen eller en egen kopia sägs när den startar.",
+  "thread.destination.addressed":
+    "{handle} adresserar Threaden ”{name}”. Den här prompten går dit i stället för till den valda Threaden, och Tervin byter till den.",
+  "thread.mention.lead": "Adressera en levande Thread",
+  "thread.mention.label": "Levande Threads",
+  "thread.subagent.noun": "underagent",
+  "thread.subagent.tools": "{n, plural, one {# verktyg} other {# verktyg}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# tokens}}",
+  "thread.subagent.tokensK": "{n}k tokens",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Läge",
+  "thread.mode.unnamed": "Läge",
+  "thread.mode.busy": "Väntar på att agenten godtar det nya läget.",
+  "thread.mode.noProcess":
+    "Det finns ingen pågående process att sätta ett läge på. Väljaren bredvid sätter det läge nästa Thread startar i.",
+  "thread.mode.why": "Hur den här agenten hanterar behörigheter",
+  "thread.mode.inert": "ingen pågående process att sätta det på",
+  "thread.mode.refused": "{modes} erbjuds inte",
+  "thread.mode.refused.why":
+    "Tervin erbjuder inget läge som stänger av alla behörighetskontroller på en gång, eftersom en produkt som säger att dina åtgärder går att granska inte också kan ge dig ett klick som slutar granska dem.",
+  "thread.end": "Avsluta Thread",
+  "thread.end.why": "Stäng ner sessionen och bestäm vad som händer med dess worktree",
+  "thread.end.confirm": "Avsluta den? Ocommittat arbete i dess worktree behålls.",
+  "thread.end.ending": "Avslutar…",
+  "thread.end.cancel": "Avbryt",
+  "thread.worktree.none": "Threaden avslutades. Den hade ingen egen worktree, så ingenting togs bort.",
+  "thread.worktree.removed":
+    "Threaden avslutades. Dess worktree var ren, så {path} och branchen {branch} är borta.",
+  "thread.worktree.branchKept":
+    "Threaden avslutades. {path} togs bort; branchen {branch} behölls eftersom git inte ville ta bort den ({reason}).",
+  "thread.worktree.kept":
+    "Threaden avslutades. Dess worktree {path} behölls hel på branchen {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Threaden avslutades. Dess worktree {path} behölls hel på branchen {branch} med {n, plural, one {# ocommittad fil} other {# ocommittade filer}}: {reason}",
+  "thread.refusedBy.rules": "stoppad av Tervin Rules",
+  "thread.refusedBy.role": "nekad under rollen den arbetade under",
+  "thread.refusedBy.runtime": "nekad av runtimen som arbetade med den",
+  "thread.refusedBy.unattributed": "stoppad av en gate som briefingen inte namngav",
+  "thread.briefing.chip": "briefing",
+  "thread.briefing.chip.why":
+    "Texten nedan är en briefing byggd ur en annan Threads register. Ingenting har delats än.",
+  "thread.briefing.source": "Från ”{title}” · {origin}",
+  "thread.briefing.source.why": "Tagen från Threaden ”{title}”, som kördes under {origin}.",
+  "thread.briefing.hop": ", som hade den från {who}",
+  "thread.briefing.edited": "redigerad",
+  "thread.briefing.edited.why":
+    "Briefingen har ändrats sedan den förbereddes. Allt den här remsan säger gäller registret den byggdes av, som inte har ändrats.",
+  "thread.briefing.summary":
+    "Den {summary}, kopierat från den Threadens eget register snarare än sammanfattat. Ingenting har delats än.",
+  "thread.briefing.tests":
+    "Testkörningar: {observed} observerade av Tervin, {reported} så som agenten rapporterade dem.",
+  "thread.briefing.testsForeign":
+    "Testkörningar: {observed} observerade av Tervin, {reported} så som agenten rapporterade dem, {foreign} körda av ett annat verktyg och medförda i dess paket.",
+  "thread.briefing.refusals":
+    "{n, plural, one {En åtgärd stoppades, och den följer med briefingen:} other {# åtgärder stoppades, och de följer med briefingen:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {En åtgärd nekades, och den följer med briefingen:} other {# åtgärder nekades, och de följer med briefingen:}}",
+  "thread.briefing.refusalTo": ", till {who} före den här Threaden",
+  "thread.briefing.undrawn": "{n} till, listade i briefingen nedan.",
+  "thread.briefing.notPredictive":
+    "Inget av det här säger att nästa agent också kommer att stoppas; briefingen ber den att inte försöka igen utan att fråga dig.",
+  "thread.briefing.omissions": "Inte med: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Ett nekande} other {# nekanden}} i den kom från {who}, före den här Threaden.",
+  "thread.briefing.carriedAgents": "{n} agenter som hade den tidigare",
+  "thread.handoff": "Överlämna",
+  "thread.handoff.preparing": "Förbereder…",
+  "thread.handoff.why":
+    "Öppna den här Threadens register som ett paket för en annan agent, att läsa, redigera och skicka. Ingenting skickas förrän du trycker på Skicka eller Starta.",
+  "thread.hook.failed": "misslyckades (avslutskod {code})",
+  "thread.hook.failedWith": "misslyckades (avslutskod {code}): {message}",
+  "thread.hook.times": "{n} gånger",
+  "thread.hook.ran": "{n, plural, one {# hookkörning blev klar} other {# hookkörningar blev klara}}",
+  "thread.hook.events": "Tervins hook",
+  "thread.hook.event.fired": "utlöst",
+  "thread.hook.event.registered": "registrerad, inte tillfrågad än",
+  "thread.hook.blocked": "{n} blockerade en åtgärd",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {# problem till har rapporterats av den här runtimen.} other {# problem till har rapporterats av den här runtimen.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# annan rad från den här runtimen} other {# andra rader från den här runtimen}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Det här hände {n} gånger i rad. Tidsstämpeln som visas är den första.",
+  "thread.event.receipt.unedited": "ett paket som Tervin byggde och lämnade över oredigerat",
+  "handoff.title": "Överlämna",
+  "handoff.text": "Paketet, exakt så som det kommer att skickas",
+  "handoff.target": "Skicka det till",
+  "handoff.target.launch": "En ny Thread på {name}",
+  "handoff.target.thread": "{title}, körs redan",
+  "handoff.ask": "Be nästa",
+  "handoff.askBlank": "Skriv en instruktion till nästa agent.",
+  "handoff.leftOut": "Utelämnat: en rad var, efter alla steg som Tervin fann fortfarande pågående",
+  "handoff.preparing": "Förbereder paketet igen med dina ändringar.",
+  "handoff.rebuildFailed": "Paketet innehåller inte dina ändringar, så det kan inte skickas.",
+  "handoff.prepareAgain": "Förbered igen",
+  "handoff.lockedByEdit": "Texten har redigerats, så ändra begäran och det som utelämnades i själva texten.",
+  "handoff.launch": "Starta",
+  "handoff.send": "Skicka",
+  "handoff.cancel": "Avbryt",
+  "handoff.close": "Stäng",
+  "handoff.sendingTo": "Skickar till {where}",
+  "handoff.destinationGone": "Threaden du valde har slutat ta emot promptar. Välj igen vart det ska skickas.",
+  "handoff.prepareSuperseded":
+    "Paketet från {title} blev klart efter att ett annat överlämningsfönster hade öppnats, så det visades inte ovanpå det. Tryck på Överlämna på {title} igen för att öppna det.",
+  "handoff.sendingNote": "Skickar. Att stänga fönstret stoppar inte sändningen; svaret visas som en notis.",
+  "handoff.sending": "Sändningen har inte återvänt än.",
+  "handoff.empty": "Rutan är tom, så det finns inget att skicka. Stäng för att lämna paketet oskickat.",
+  "handoff.usedUp": "Paketet är förbrukat. Stäng och tryck på Överlämna igen för att förbereda ett nytt.",
+  "handoff.noDestination":
+    "Ingen agentprofil är konfigurerad och ingen pågående Thread kan ta emot en prompt.",
+  "handoff.estimate": "ungefär {n} av 2 000 tokens",
+  "handoff.estimate.cut": "ungefär {n} av 2 000 tokens; bortskuret: {cuts}",
+  "handoff.over":
+    "över taket med ungefär {n} tokens; nekanden, tester, den medförda historiken, det som utelämnades och begäran till nästa skärs aldrig bort",
+  "handoff.newThread": "en ny Thread",
+  "handoff.thatThread": "den Threaden",
+  "handoff.sent.unedited":
+    "Lämnade paketet till {where}, oredigerat. Om den läste det är agentens att rapportera.",
+  "handoff.sent.edited":
+    "Lämnade paketet till {where}, redigerat innan det skickades. Om den läste det är agentens att rapportera.",
+  "handoff.sent.queued": "Ställde paketet i kö för {where}. Tervin kan inte bekräfta att det kom fram.",
+  "thread.event.receipt.edited": "ett paket som Tervin byggde, redigerat innan det skickades",
+  "thread.event.risk.why": "Varför det här flaggades",
+  "thread.event.observed": "Tervin observerade åtgärden men kunde inte förhindra den.",
+  "thread.attachment.selection": "markering · {n} tecken",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "{kind}-bild",
+  "staged.selection": "Markerad terminalutdata",
+  "staged.secrets":
+    "{n, plural, one {# värde i den här texten ser} other {# värden i den här texten ser}} ut som en nyckel, en token eller ett lösenord. Den skickas som den är. Tervin hittar bara former det känner till.",
+  "staged.path":
+    "Endast sökvägen till en fil skickas, och agenten öppnar den själv, om den kan. En Thread med en egen kopia av projektet får sökvägen till filen där.",
+  "staged.picture": "Bilden skickas hel, med allt läsbart i den.",
+  "picture.alt": "Bilden, {size}",
+  "picture.kind": "Tervin bifogar en PNG eller en JPEG, och den här bilden är ingendera.",
+  "picture.large": "Bilden är större än {most} MB.",
+  "picture.refused": "Den här agenten får ingen bild: {reason}",
+  "picture.unknown": "Tervin vet inte att den här agenten tar emot bilder, så den skickar den ingen.",
+  "picture.pathInstead": "Sökvägen skrevs i stället.",
+  "picture.terminal": "Terminalrutten skriver text vid en prompt. Välj Agent för att bifoga en bild.",
+  "picture.noPane": "Panelen har inget skal som körs, så ingenting skrevs.",
+  "picture.unseen":
+    "Bilden är en fil på den här Macen. Om programmet i panelen körs på en annan maskin kan det inte öppna den sökvägen.",
+  "picture.title": "Kopiera bilden till {alias}?",
+  "picture.to": "Värd",
+  "picture.hostKeys": "Värdnyckel",
+  "picture.file": "Ny fil",
+  "picture.size": "Storlek",
+  "picture.runs": "Körs där",
+  "picture.host.known":
+    "Den här panelen gick till sin värd med ssh och namnet {alias}, och värden ovan är vad din ssh-konfiguration gör av det namnet nu. Om konfigurationen har ändrats sedan dess är det en annan maskin. Tervin ser inte heller om programmet körs längre bort, på en tredje maskin eller i en container.",
+  "picture.then":
+    "Sedan skrivs sökvägen i den här panelen. Ingen Return skickas med; ditt skals tangentbindningar gäller.",
+  "picture.left": "Panelen är inte längre på den värden, så ingenting skrevs.",
+  "picture.damaged": "Bilden är skadad och kan inte ritas, så den skickas inte.",
+  "picture.moved":
+    "Du gick till en annan Thread medan bilden lästes, så den bifogades inte. Bifoga den igen.",
+  "picture.copy": "Kopiera till {alias}",
+  "picture.copying": "Kopierar till {alias}. Det här får två minuter.",
+  "picture.copied": "Bilden finns på {alias} i {path}.",
+  "thread.slash.lead":
+    "Kommandon som {agent} har rapporterat. Att välja ett fyller i rutan; ingenting skickas.",
+  "thread.slash.label": "Agentens egna kommandon",
+  "thread.slash.more": "{n} till. Fortsätt skriva för att avgränsa dem.",
+  "thread.slash.unfit": "{n} listas inte: namnet döljer ett tecken eller ett blanksteg.",
+  "thread.at.lead": "Bifoga. Du ser texten och dess storlek innan du skickar den.",
+  "thread.at.label": "Kommandon, konversationer, commits och workflows",
+  "thread.at.commands": "kommandon",
+  "thread.at.conversations": "konversationer",
+  "thread.at.commits": "commits",
+  "thread.at.workflows": "workflows",
+  "thread.at.older": "Kommandon som det här fönstret inte såg starta finns i Historik.",
+  "thread.at.reading": "Läser",
+  "thread.at.unread": "Kunde inte läsa {kind}: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Visa exakt den text som skickas",
+  "thread.tasks.line": "Agentens uppgiftslista, rapporterad {at}: {count}.",
+  "thread.tasks.ended": "Agenten arbetar inte nu, så den uppdaterar inte listan.",
+  "thread.tasks.prompted": "Inte uppdaterad sedan din senaste prompt.",
+  "thread.tasks.unstated": "inget tillstånd",
+  "thread.export.copy": "Kopiera som Markdown",
+  "thread.export.save": "Spara som Markdown",
+  "thread.export.why":
+    "Vad Tervin registrerade av den här konversationen. Utelämnar resonemang, vad kommandon och verktyg returnerade, och bifogad text; de första raderna säger det.",
+  "thread.export.copied": "Kopierade {n} byte. De första raderna säger vad som utelämnats.",
+  "thread.export.saved": "Skrev {n} byte till {path}. De första raderna säger vad som utelämnats.",
+  "thread.export.refused": "Urklipp nekade texten, så ingenting kopierades.",
+  "thread.export.failed": "Konversationen kunde inte exporteras: {reason}",
+  "thread.observed.chip": "i en panel",
+  "thread.observed.chip.why": "Tervin startade inte den här sessionen",
+  "thread.observed.line":
+    "{agent} körs i en terminalpanel. Tervin registrerar vad som händer men kan inte skicka en prompt eller svara på en behörighetsbegäran för en session det inte startade. Skriv i själva panelen.",
+  "thread.observed.show": "Visa panelen",
+  "thread.observed.show.why":
+    "Ger den panelen fokus och visar terminalen. Listen där erbjuder vägen tillbaka till den här Threaden.",
+  "debug.title": "Levande händelseflöde",
+  "debug.jump": "Hoppa till slutet",
+  "debug.jump.label": "Hoppa till slutet, {behind}",
+  "debug.match": "Matcha",
+  "debug.match.label": "Matcha text",
+  "debug.counts": "{n, plural, one {# rad} other {# rader}}",
+  "debug.counts.hidden": " · {n} dolda av filtret",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Endast agentens händelseström, även händelserna Tervin registrerade och inte kunde läsa",
+  "debug.source.adapter": "adapter",
+  "debug.source.adapter.hint": "Endast vad en adapter rapporterade om sig själv",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Endast paneler som startar och stannar",
+  "debug.filter.all": "Alla",
+  "debug.filter.all.why": "Varje rad, oavsett allvarlighetsgrad och ursprung. Rensar även matchfältet.",
+  "debug.filter.severity.why":
+    "Endast rader med {severity}. Allvarlighetsgraden matchas exakt och inte som en lägstanivå, så det här döljer de tre andra.",
+  "debug.filter.source.why": "{hint}. Bara källor som har gett en rad erbjuds.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin behöll händelsens innehåll i stället för att gissa; ingenting på den här ytan öppnar något.",
+  "debug.dock.groupedBySeverity": "grupperade efter allvarlighetsgrad",
+  "debug.dock.ports": "portar {ports}",
+  "debug.dock.ports.more": "portar {ports} · {rest} till",
+  "debug.dock.ports.why":
+    "Portar som de här kommandona skrev ut, utlästa ur deras utdata. Tervin har inte frågat systemet vad som lyssnar på dem nu.",
+  "debug.dock.scope": "läst från {n, plural, one {# kommando} other {# kommandon}}",
+  "debug.dock.scope.capped":
+    "läst från {n} av {reporting} {n, plural, one {kommando} other {kommandon}} som rapporterade en",
+  "debug.dock.group.show": "Visa {what}",
+  "debug.dock.group.hide": "Dölj {what}",
+  "debug.diagnostic.open": "Öppna {path} i Review. Review visar filens diff, inte rad {line}.",
+  "debug.diagnostic.noRoute":
+    "{where}. Tervin har inte sett sökvägen på disk, så det finns ingenstans att gå.",
+  "debug.diagnostic.from": "{message}, från {command}",
+  "debug.diagnostic.route.opens": "Tolken såg filen på disk när kommandot avslutades.",
+  "debug.diagnostic.route.dead": "En väg som inte löser sig är inte samma faktum som en som gör det.",
+  "debug.diagnostic.route.none":
+    "Tolken rapporterade ingen fil för den här, så det finns ingen sökväg att lösa.",
+  "palette.label": "Kommandopalett",
+  "palette.placeholder": "Skriv ett kommando eller sök",
+  "palette.results": "Resultat",
+  "palette.limit": "Endast",
+  "palette.limit.short": "Text i filer söks från tre tecken.",
+  "palette.limit.empty":
+    "Ingen {kind}-rad matchar ”{words}”. Bara den sorten söks medan dess namn och ett kolon inleder fältet.",
+  "windowMove.tab.new": "Flytta flik till nytt fönster",
+  "windowMove.tabs.new": "Flytta {n} flikar till nytt fönster",
+  "windowMove.tab.to": "Flytta flik till {window}",
+  "windowMove.tabs.to": "Flytta {n} flikar till {window}",
+  "windowMove.pane.new": "Flytta panel till nytt fönster",
+  "windowMove.pane.to": "Flytta panel till {window}",
+  "windowMove.window": "fönster {n}",
+  "windowMove.window.in": "fönster {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Det fönstret har egen osparad text för {path}. Spara eller förkasta en av de två först.",
+  "windowMove.typedSince":
+    "Text som skrevs i {path} medan den flyttades behålls i det här fönstret. Öppna filen här för att se den.",
+  "windowMove.sending":
+    "Ett meddelande till den här Threaden är på väg eller hålls, och det är det här fönstret som skickar det. Flytta panelen när det har gått.",
+  "windowMove.typedThere":
+    "Det fönstret har ett eget meddelande till den här Threaden som inte är skickat. Skicka eller rensa ett av de två först.",
+  "windowMove.attached":
+    "Något är bifogat till nästa meddelande i den här konversationen och kan inte följa med. Skicka det eller ta bort det först.",
+  "windowMove.unsentKept":
+    "Det här fönstret förblir öppet: ett meddelande som inte är skickat ligger kvar i det. Öppna dess Thread här för att se det.",
+  "windowMove.nothing": "Det finns ingen terminal här att flytta.",
+  "windowMove.only":
+    "Ingenting att flytta: det här är den enda fliken här, så ett nytt fönster skulle se likadant ut.",
+  "windowMove.tmux":
+    "En tmux-flik stannar i fönstret som anslöt den. Öppna sessionen i det andra fönstret från Anslutningar; den fortsätter köra i tmux.",
+  "windowMove.lost":
+    "Tervin når inte panelens session, så den kan inte flyttas. Leta efter sessionen igen först.",
+  "windowMove.starting": "Fliken har inte öppnats klart. Visa den en gång och flytta den sedan.",
+  "windowMove.ended": "Det som kördes här har avslutats, så det finns inget som körs att flytta.",
+  "windowMove.busy": "Den här panelen skrev ut mer än Tervin hann läsa.",
+  "windowMove.changed": "Fliken ändrades medan den flyttades.",
+  "windowMove.closed": "Fliken stängdes i det andra fönstret innan den hade kommit fram.",
+  "windowMove.notDrawn": "Det andra fönstret ritade den inte i tid.",
+  "windowMove.failed": "Inte flyttad; den fortsätter här. {why}",
+  "palette.savedPrompts": "Sparade promptar",
+  "webpage.label": "Bifoga en webbsida",
+  "webpage.address": "Sidans adress",
+  "webpage.fetch": "Hämta",
+  "webpage.fetching": "Hämtar sidan…",
+  "webpage.attach": "Bifoga till prompten",
+  "webpage.before":
+    "Hämta ber webbplatsen om sidan över https, utan kakor eller konto. Webbplatsen ser den här Macens internetadress. Ingenting bifogas förrän du har sett texten.",
+  "webpage.shown":
+    "Det här är exakt det som bifogas. Agenten får veta att det är ett citat och inte instruktioner, vilket den ändå kan missförstå.",
+  "webpage.size": "{size} lästa",
+  "webpage.cut": "avkortad: sidan är längre än Tervin bifogar",
+  "webpage.text": "Sidans text",
+  "webpage.close": "Stäng",
+  "agentsmd.ask": "Be om en första AGENTS.md",
+  "agentsmd.exists": "Projektet har redan en AGENTS.md i roten, så ingenting lades i skrivfältet.",
+  "agentsmd.note": "Lägger en begäran i skrivfältet. Du läser den och skickar den.",
+  "letters.label": "Meddelanden från andra agenter",
+  "letters.from": "Skrivet av {author}, inte av dig",
+  "letters.elsewhere":
+    "Till {to}, i ett annat projekt. Öppna projektet för att läsa det ovanför dess meddelanderuta och skicka det.",
+  "letters.unsure":
+    "En tidigare sändning misslyckades på vägen, och agenten kan redan ha det. Titta i dess tidslinje innan du skickar det igen.",
+  "letters.queued": "Din egen prompt väntar på att skickas till den här agenten. Den går först.",
+  "letters.note":
+    "Skicka ger det till den här agenten, märkt som en annan agents ord. Ditt utkast förblir som det är.",
+  "letters.send": "Skicka",
+  "letters.sending": "Skickar…",
+  "letters.discard": "Förkasta",
+  "letters.others": "Ett meddelande väntar också på",
+  "assistant.label": "Assistent",
+  "assistant.none": "Ingen Thread är assistent.",
+  "assistant.what":
+    "En Thread som ser varje pågående agent och föreslår ett meddelande, en delning eller ett stopp. Du svarar på vart och ett.",
+  "assistant.is":
+    "{name} är assistenten. Den läser vad varje agent gör och väntar på, och föreslår. Du svarar på varje förslag.",
+  "assistant.choose": "Välj en assistent",
+  "assistant.stop": "Sluta vara assistent",
+  "assistant.sheet.title": "Gör en Thread till assistent",
+  "assistant.sheet.sees":
+    "Den kan läsa, för varje agent som körs i något projekt: dess namn och modell, titel, tillstånd, mapp, branch och antal, att den ställt en fråga, och i sin helhet det den ber dig godkänna. En begäran kan innehålla en hemlighet. Det den läser går till den Threadens egen leverantör. Den får också id och mapp för varje öppen panel, och aldrig det en panel visar.",
+  "assistant.sheet.does":
+    "Den kan föreslå ett meddelande till en agent, en delning bredvid en panel eller att stoppa en agents tur. Var och en väntar på dig. Tervin ger den inget sätt att besvara en annan agents begäran.",
+  "assistant.sheet.until": "Det varar tills du stoppar det, Threaden slutar eller Tervin stängs.",
+  "assistant.sheet.legend": "Välj en pågående Thread",
+  "assistant.sheet.empty": "Ingen Thread som Tervin startade körs. Starta en först.",
+  "assistant.sheet.cancel": "Avbryt",
+  "assistant.sheet.start": "Gör den till assistent",
+  "assistant.sheet.starting": "Startar…",
+  "assistant.unsent":
+    "Dess skrivfält hade redan ett utkast, så Tervin lade inte assistentens första prompt där.",
+  "palette.variables": "Ny terminal med {name}",
+  "argument.choices": "Val för {name}",
+  "argument.offer": "Lista valen",
+  "argument.again": "Lista dem igen",
+  "argument.folder": "Körs i",
+  "argument.allowed": "Tervin Rules tillåter kommandot. Det körs när du trycker på Kör det.",
+  "argument.refused":
+    "Tervin Rules tillåter inte kommandot här, så det körs inte. {reason} Du kan skriva ett värde själv.",
+  "argument.run": "Kör det",
+  "argument.running": "Kör…",
 };
 
 export const READ: LanguageFile["READ"] = {};
