@@ -3327,7 +3327,7 @@ programs off, hence `--submodule=short`. A path from there is relative to that f
 board, and the column that names a project holds `host:` and a SHA-256 of the alias and the folder. That is not a path, so every
 command that compares it with the open project refuses such a Task as it stood. The seven commands here take a kept shell's
 session and look the alias and folder up; none takes either from the window. The commit a run starts from is `read.rs`'s
-status answer, asked on the press of Launch and held in this process, and the launch itself is `remote.rs`'s, over the shell's kind of
+status answer, asked on the press of Launch and held in this process under a ticket for that press, so another window's press moves nothing, and the launch itself is `remote.rs`'s, over the shell's kind of
 connection. The Run stores `HEAD` and the commit, because the branch's name is text read there.
 
 A session attached from Connections is followed (`Attach::follow`, #967): this Mac's, one started here with

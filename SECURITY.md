@@ -1307,8 +1307,9 @@ criteria and the instruction are stored here, and the instruction goes to that h
 kept under a hash of the alias and folder, never under a path
 (`a_task_of_a_folder_there_is_on_that_board_and_no_other_and_names_no_path`), so nothing here opens that folder
 by mistake. The hash is not a secret: the alias and folder stand beside it, in the shell's own row and in the
-run's. Launch refuses where the alias no longer leads to a host key the shell was opened on
-(`a_launch_is_refused_where_the_alias_is_no_longer_the_machine_the_shell_was_opened_on`). Marking such a Task
+run's. Launch refuses where the alias no longer leads to the machine and account you agreed to when Tervin asked for the commit
+(`a_launch_is_refused_where_the_alias_is_no_longer_the_machine_the_shell_was_opened_on`). What the host says when it refuses a launch is shown and not stored
+(`what_the_host_says_of_a_launch_it_refused_is_shown_and_not_stored`). Marking such a Task
 done merges nothing and checks nothing, and its row in the history says so.
 
 **A control line Tervin cannot classify is kept, and kept bounded.** `session-manager` hands an

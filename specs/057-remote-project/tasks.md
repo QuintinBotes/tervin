@@ -44,7 +44,7 @@ Left out of slice 2, or not tried:
 - [x] T025 Seven IPC commands and their callers, and `tests/support/host_board.rs` over the loopback `sshd`.
 - [x] T026 The Board says which machine and folder it is about, and shows that folder's after a press.
 - [x] T027 SECURITY.md, ARCHITECTURE.md, CHANGELOG, `nothing_leaves_this_machine.rs`.
-- [ ] T028 One review of the built diff, and what it found in this change settled.
+- [x] T028 One review of the built diff, and what it found in this change settled ([record](../remote-board-931/review-round1.md)).
 
 Left out of slice 3, or not tried:
 

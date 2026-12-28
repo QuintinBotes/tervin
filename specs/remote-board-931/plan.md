@@ -30,15 +30,17 @@ launch, reconnects to its run, and ends it: to Review, sent back, rejected, done
 | 1 | A folder there is one id, `host:` and a SHA-256 of the alias and the folder, in the column that holds a project. No schema step | FR-001: the path is not in it. Every existing Task command compares that column with the open project, so each refuses such a Task without a change |
 | 2 | The Board is reached only through a kept shell's row, by its session. The host looks the alias and folder up; the window never sends them | A window cannot name a machine or a path. Forgotten shell: the Tasks stay stored and are drawn again when a shell is opened in the same folder of the same alias |
 | 3 | Seven commands of its own in `remote/board.rs`. The commands of this Mac's Board are not given a second meaning | A command with no remote form refuses, as it did |
-| 4 | The commit is what slice 2's status read reports, asked for on the press of Launch, under slice 2's yes. It is held in this process; the window never sends one | No new script. A preview then redraws without a connection |
+| 4 | The commit is what slice 2's status read reports, asked for on the press of Launch, under slice 2's yes. It is held in this process under a ticket for that press, with the yes it was asked under; the window sends the ticket and never a commit | No new script. A preview then redraws without a connection |
 | 5 | The folder must be the top of its repository, on some commit. Otherwise a sentence, and nothing is sent | 045 makes its worktree in `<folder>/.git` |
 | 6 | The branch's name there is shown and not stored: the Run says `HEAD` and the commit | Q7. The commit itself is what the launch sends, and 045 records it |
-| 7 | The launch goes over a kept shell's connection: its own, forwarding nothing. Its host key must be one recorded when that shell was opened | Stricter than 045's |
+| 7 | The launch goes over a kept shell's connection: its own, forwarding nothing. It is refused unless what the alias resolves to, the account and the host keys are still what slice 2's sheet showed | Stricter than 045's |
 | 8 | Not offered there: Specs, Roles, token limits, isolation, arenas, handoffs, Grill, checks, Proofmesh, SCF, Orbit, routing files | Each reads a folder on this Mac or holds an agent Tervin does not gate there |
 | 9 | Fetch and Resume are not offered | Fetch needs a repository here. A run that ended is sent back and launched again |
 | 10 | "Mark done" says that nothing was merged. It is an approval in the board's history, as every way to Done is | There is no checkout here to merge into |
 | 11 | A Task of a project on this Mac that was launched in that folder stays on its own project's Board | It belongs to that project |
 | 12 | Showing the Board, filing, and every step but Launch and Reconnect contact no host | FR-005 |
+| 13 | An answer about a run (Review, send back, reject, done, delete) names the run its card showed, and is refused once the Task was launched again | Two windows can show one Task |
+| 14 | What the host says when a launch fails is shown and not stored: the ledger and the board get Tervin's own words | Q7. 045 stores it for a Task of a project here, and still does |
 
 Out of scope and unchanged: Rules, any line typed in a remote shell (FR-010, slice 4), and `.tervin/` there.
 

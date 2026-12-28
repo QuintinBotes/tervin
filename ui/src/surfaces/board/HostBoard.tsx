@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LaunchModal } from "../../components/LaunchModal";
+import { HostPlace } from "../../components/HostNote";
 import { ReadSheet } from "../../components/HostProject";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
@@ -34,6 +35,7 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
   /** The Task a press is still being answered for, and whether that press asked the host. */
   const [busy, setBusy] = useState<{ id: string; reaching: boolean } | null>(null);
   const reads = useRef(0);
+  const gone = useRef(false);
 
   const read = useCallback(async () => {
     const mine = ++reads.current;
@@ -47,8 +49,10 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
     }
   }, [session]);
   useEffect(() => {
+    gone.current = false;
     void read();
     return () => {
+      gone.current = true;
       reads.current += 1;
     };
   }, [read]);
@@ -65,20 +69,27 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
       done = false;
       useWorkspace.getState().pushNotice(describeError(e));
     }
+    if (gone.current) return done;
     setBusy(null);
     await read();
     return done;
   }
 
   const step = (card: api.TaskCard, what: api.HostStep, note?: string) =>
-    act(card, () => api.remoteBoardStep(session, card.task.id, what, note));
+    act(card, () => api.remoteBoardStep(session, card.task.id, what, card.task.thread_id, note));
 
   const reconnect = (card: api.TaskCard) =>
     act(card, async () => {
       // tmux's own size when no client states one; the panes resize once drawn.
       const back = await api.remoteBoardReconnect(session, card.task.id, 80, 24);
       if (!back.attached) return back.report;
-      useWorkspace.getState().attachTmuxAsTabs(back.attached, host);
+      const { activeTabId, attachTmuxAsTabs } = useWorkspace.getState();
+      attachTmuxAsTabs(back.attached, host);
+      if (gone.current) {
+        // The person went elsewhere while the host was asked, and stays there. The tabs are open.
+        useWorkspace.setState({ activeTabId });
+        return t("hostBoard.reconnected", { host });
+      }
       // The run's tab has the focus now, and it is not the kept shell this Board is drawn for.
       useWorkspace.getState().setSurface("terminal");
     }, true);
@@ -89,7 +100,8 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
       header={
         <PageHeader title={t("hostBoard.title", { host })} headingRef={heading} headingTestId="board-heading">
           <Button size="sm" variant="outline" onClick={onMac}>{t("hostBoard.mac")}</Button>
-          <Button size="sm" onClick={() => setFiling(true)}>{t("board.newTask")}</Button>
+          {/* Not before the folder is on screen: a Task is filed for that one. */}
+          {board && <Button size="sm" onClick={() => setFiling(true)}>{t("board.newTask")}</Button>}
         </PageHeader>
       }
     >
@@ -143,9 +155,9 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
           })}
         </div>
       )}
-      {filing && <NewTask from={null} there={{ session, host }} onClose={() => setFiling(false)} onFiled={() => void read()} />}
-      {launching && (
-        <Launch key={launching.task.id} card={launching} session={session} host={host}
+      {filing && board && <NewTask from={null} there={{ session, host, folder: board.folder }} onClose={() => setFiling(false)} onFiled={() => void read()} />}
+      {launching && board && (
+        <Launch key={launching.task.id} card={launching} session={session} host={host} folder={board.folder}
           onClose={() => { setLaunching(null); void read(); }} />
       )}
       {asked && (
@@ -268,9 +280,11 @@ function Ask({ asked, host, onAnswer, onClose }: {
  * The yes to the reads where it was not given, then the read, then 045's own preview of every byte.
  * `asking` holds the yes while the host is asked which commit the folder is on.
  */
-function Launch({ card, session, host, onClose }: { card: api.TaskCard; session: string; host: string; onClose: () => void }) {
+function Launch({ card, session, host, folder, onClose }: {
+  card: api.TaskCard; session: string; host: string; folder: string; onClose: () => void;
+}) {
   const [asking, setAsking] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const [ticket, setTicket] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const gone = useRef(false);
   useEffect(() => {
@@ -284,8 +298,8 @@ function Launch({ card, session, host, onClose }: { card: api.TaskCard; session:
     setAsking(agreement);
     setProblem(null);
     try {
-      await api.remoteBoardLook(session, agreement);
-      if (!gone.current) setReady(true);
+      const answer = await api.remoteBoardLook(session, agreement);
+      if (!gone.current) setTicket(answer);
     } catch (e) {
       if (gone.current) return;
       setProblem(describeError(e));
@@ -294,9 +308,9 @@ function Launch({ card, session, host, onClose }: { card: api.TaskCard; session:
     }
   };
 
-  if (ready) {
+  if (ticket !== null) {
     return (
-      <LaunchModal taskId={card.task.id} there={session} returnFocusTo={null} onClose={onClose}
+      <LaunchModal taskId={card.task.id} there={{ session, ticket, host, folder }} returnFocusTo={null} onClose={onClose}
         onLaunched={() => useWorkspace.getState().pushNotice(t("board.agentLaunchedOn2", { title: card.task.title }))} />
     );
   }
@@ -306,6 +320,7 @@ function Launch({ card, session, host, onClose }: { card: api.TaskCard; session:
         <DialogHeader>
           <DialogTitle>{t("hostBoard.launch", { host })}</DialogTitle>
           <DialogDescription>{`${card.task.key} · ${card.task.title}`}</DialogDescription>
+          <HostPlace host={host} folder={folder} />
         </DialogHeader>
         {asking === null ? (
           <ReadSheet session={session} host={host} why={problem} back={t("hostBoard.close")} onBack={onClose} onYes={(agreement) => void look(agreement)} />

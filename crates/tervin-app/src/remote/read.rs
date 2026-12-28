@@ -587,25 +587,33 @@ fn between<'a>(
     }
 }
 
-/// Read `ask` from the host `session` is kept on. Refused unless [`sheet`] is still what was
-/// agreed to, and that yes is the one the window names. Blocking.
+/// The sheet as it is now. Refused unless it is still what was agreed to, and that yes is the one
+/// named.
+pub(super) fn still_agreed(
+    store: &Store,
+    session: &str,
+    agreement: &str,
+    ssh: &Ssh,
+) -> Result<ReadSheet> {
+    let now = sheet(store, session, ssh)?;
+    match AGREED.lock().get(session) {
+        None => Err(CommandError::new(
+            "read_not_agreed",
+            format!("Read what Tervin would send {} first.", now.alias),
+        )),
+        Some((name, before)) if name != agreement || !same(before, &now) => {
+            Err(changed(&now.alias))
+        }
+        Some(_) => Ok(now),
+    }
+}
+
+/// Read `ask` from the host `session` is kept on, under the yes the window names. Blocking.
 pub fn read(store: &Store, session: &str, agreement: &str, ask: &Ask, ssh: &Ssh) -> Result<Answer> {
     let limit = ssh.wait.unwrap_or(LIMIT);
     let deadline = Instant::now() + limit;
-    let now = sheet(store, session, ssh)?;
+    let now = still_agreed(store, session, agreement, ssh)?;
     let (alias, folder) = (&now.alias, &now.folder);
-    match AGREED.lock().get(session) {
-        None => {
-            return Err(CommandError::new(
-                "read_not_agreed",
-                format!("Read what Tervin would send {alias} first."),
-            ))
-        }
-        Some((name, before)) if name != agreement || !same(before, &now) => {
-            return Err(changed(alias))
-        }
-        Some(_) => {}
-    }
     let mark = format!("tervin-{}", uuid::Uuid::new_v4().simple());
     let script = script(folder, &mark, ask)?;
     let _busy = Busy::with(&format!("read {session}")).map_err(|_| {

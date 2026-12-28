@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useId, useState, type FormEvent } from "react";
+import { HostPlace } from "@/components/HostNote";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -47,7 +48,7 @@ export function NewTask({
 }: {
   from: NewTaskFrom | null;
   /** The kept shell whose folder it is filed for, on another machine: no Spec and no Role is there. */
-  there?: { session: string; host: string };
+  there?: { session: string; host: string; folder: string };
   onClose: () => void;
   onFiled: () => void;
 }) {
@@ -174,6 +175,7 @@ export function NewTask({
             <DialogDescription>
               {there ? t("newTask.there", { host: there.host }) : t("newTask.anAgentLaunchedOnIt")}
             </DialogDescription>
+            {there && <HostPlace host={there.host} folder={there.folder} />}
           </DialogHeader>
           {/* What is drawn is what is being filed. */}
           <fieldset disabled={filing} className="contents">

@@ -7768,17 +7768,17 @@ export type HostStep = "review" | "send_back" | "reject" | "done" | "delete";
 export const remoteBoard = (session: string) => invoke<HostBoard>("remote_board", { session });
 export const remoteBoardFile = (session: string, title: string, criteria: string[]) =>
   invoke<TaskCard>("remote_board_file", { session, title, criteria });
-/** Its answer is that a run was not stopped, or null. Reaches no host. */
-export const remoteBoardStep = (session: string, taskId: string, step: HostStep, note?: string) =>
-  invoke<string | null>("remote_board_step", { session, taskId, step, note });
-/** Asks the host which commit the folder is on: one press, one connection. */
+/** `run` is the card's `thread_id`: refused where the Task was launched again since. Its answer is that a run was not stopped, or null. Reaches no host. */
+export const remoteBoardStep = (session: string, taskId: string, step: HostStep, run: string | null, note?: string) =>
+  invoke<string | null>("remote_board_step", { session, taskId, step, run, note });
+/** Asks the host which commit the folder is on: one press, one connection. Its answer is the ticket of that press. */
 export const remoteBoardLook = (session: string, agreement: string) =>
-  invoke<void>("remote_board_look", { session, agreement });
+  invoke<string>("remote_board_look", { session, agreement });
 /** Reaches no host: it is composed from what the look was told. */
-export const remoteBoardPreview = (session: string, draft: LaunchDraft) =>
-  invoke<LaunchPreview>("remote_board_preview", { session, draft });
-export const remoteBoardLaunch = (session: string, draft: LaunchDraft) =>
-  invoke<Task>("remote_board_launch", { session, draft });
+export const remoteBoardPreview = (session: string, ticket: string, draft: LaunchDraft) =>
+  invoke<LaunchPreview>("remote_board_preview", { session, ticket, draft });
+export const remoteBoardLaunch = (session: string, ticket: string, draft: LaunchDraft) =>
+  invoke<Task>("remote_board_launch", { session, ticket, draft });
 export const remoteBoardReconnect = (session: string, taskId: string, cols: number, rows: number) =>
   invoke<RemoteReconnected>("remote_board_reconnect", { session, taskId, cols, rows });
 

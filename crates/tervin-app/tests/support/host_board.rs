@@ -91,13 +91,13 @@ impl There {
     }
 
     /// The press of Launch: the yes, then the read.
-    fn look(&self, session: &str) -> Result<(), String> {
+    fn look(&self, session: &str) -> Result<String, String> {
         let sheet = read::sheet(&self.store, session, &self.ssh()).unwrap();
         let yes = read::agree(&self.store, sheet, &self.ssh()).unwrap();
         board::look(&self.store, session, &yes, &self.ssh()).map_err(|e| e.message)
     }
 
-    fn preview(&self, session: &str, draft: &LaunchDraft) -> Result<PreparedLaunch, String> {
+    fn preview(&self, ticket: &str, draft: &LaunchDraft) -> Result<PreparedLaunch, String> {
         let profile: AgentProfile = serde_json::from_value(serde_json::json!({
             "id": "fixture", "name": "Fixture", "runtime_id": "fixture",
             "binary": "fake-agent", "model": "fixture-model",
@@ -114,7 +114,8 @@ impl There {
         board::preview(
             &self.board,
             &self.store,
-            session,
+            &self.session,
+            ticket,
             draft,
             &[profile],
             &options,
@@ -123,14 +124,25 @@ impl There {
         .map_err(|e| e.message)
     }
 
-    fn launch(&self, prepared: &PreparedLaunch) -> Result<tervin_work::Task, String> {
-        board::still_there(&self.store, &self.session, &self.ssh())
+    fn launch(&self, ticket: &str, prepared: &PreparedLaunch) -> Result<tervin_work::Task, String> {
+        board::still_there(&self.store, &self.session, ticket, &self.ssh())
             .and_then(|()| remote::launch(&self.board, &self.store, prepared, &self.ssh(), || ()))
             .map_err(|e| e.message)
     }
 
     fn step(
         &self,
+        task: &TaskId,
+        step: Step,
+        note: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        let run = self.board.task(task).unwrap().unwrap().thread_id;
+        self.step_about(run.as_ref().map(|run| run.as_str()), task, step, note)
+    }
+
+    fn step_about(
+        &self,
+        run: Option<&str>,
         task: &TaskId,
         step: Step,
         note: Option<&str>,
@@ -142,6 +154,7 @@ impl There {
             &self.session,
             task,
             step,
+            run,
             note,
             records.path(),
         )
@@ -201,6 +214,7 @@ fn a_task_of_a_folder_there_is_on_that_board_and_no_other_and_names_no_path() {
         &task,
         Step::Delete,
         None,
+        None,
         Path::new("/nonexistent"),
     );
     assert_eq!(refused.unwrap_err().code, "no_such_task");
@@ -211,10 +225,10 @@ fn a_task_of_a_folder_there_is_on_that_board_and_no_other_and_names_no_path() {
 fn a_task_there_is_launched_in_that_folder_at_the_commit_the_host_reported() {
     let Some(there) = There::start() else { return };
     let task = there.file();
-    let early = there.preview(&there.session, &draft(&task)).err().unwrap();
+    let early = there.preview("none", &draft(&task)).err().unwrap();
     assert!(early.contains("Press Launch again"), "{early}");
 
-    there.look(&there.session).unwrap();
+    let ticket = there.look(&there.session).unwrap();
     assert_eq!(there.reached(), 1);
     // What the window says about where it runs is not taken.
     let mut asked = draft(&task);
@@ -224,7 +238,7 @@ fn a_task_there_is_launched_in_that_folder_at_the_commit_the_host_reported() {
         repo: "/etc".into(),
         ..Default::default()
     });
-    let prepared = there.preview(&there.session, &asked).unwrap();
+    let prepared = there.preview(&ticket, &asked).unwrap();
     let view = &prepared.view;
     assert_eq!(view.launch_unmet, None);
     assert_eq!(view.base_sha, there.host.head);
@@ -238,7 +252,7 @@ fn a_task_there_is_launched_in_that_folder_at_the_commit_the_host_reported() {
     assert_eq!(shown.alias, ALIAS);
     assert_eq!(shown.repo, there.host.repo.display().to_string());
 
-    let launched = there.launch(&prepared).unwrap();
+    let launched = there.launch(&ticket, &prepared).unwrap();
     assert_eq!(launched.status, TaskStatus::InProgress);
     let sent = there.host.recorded();
     assert_eq!(sent.len(), 2);
@@ -277,21 +291,109 @@ fn a_folder_that_cannot_hold_a_launch_is_refused_and_nothing_is_made_there() {
     assert!(!inside.join(".git").exists());
     assert!(!empty.join(".git/tervin-worktrees").exists());
 
-    // A read that fails takes the earlier commit with it.
-    there.look(&there.session).unwrap();
+    // Named with a space at its end, where 045 would take the folder without it.
+    let spaced = there.host.repo.parent().unwrap().join("host-repo ");
+    let session = there.keep(&spaced, None);
+    let reached = there.reached();
+    let why = there.look(&session).unwrap_err();
+    assert!(why.contains("ends in a space"), "{why}");
+    assert_eq!(there.reached(), reached);
+}
+
+#[test]
+fn a_launch_keeps_the_commit_of_its_own_press_whatever_another_press_was_told() {
+    let Some(there) = There::start() else { return };
+    let task = there.file();
+    let first = there.look(&there.session).unwrap();
+    let repo = &there.host.repo;
+    there
+        .host
+        .git_in(repo, &["commit", "-q", "--allow-empty", "-m", "later"]);
+    let later = there.host.git_in(repo, &["rev-parse", "HEAD"]);
+    assert_ne!(later, there.host.head);
+    let second = there.look(&there.session).unwrap();
+    // A press that fails takes nothing from the others.
     let ssh = there.ssh();
     assert!(board::look(&there.store, &there.session, "another yes", &ssh).is_err());
+    let at = |ticket: &str| {
+        there
+            .preview(ticket, &draft(&task))
+            .unwrap()
+            .view
+            .base_sha
+            .clone()
+    };
+    assert_eq!(at(&first), there.host.head);
+    assert_eq!(at(&second), later);
+    // And it is that shell's press only.
+    let other = there.keep(&there.host.origin, None);
+    let refused = board::still_there(&there.store, &other, &first, &ssh).unwrap_err();
+    assert_eq!(refused.code, "host_commit");
+}
+
+#[test]
+fn what_the_host_says_of_a_launch_it_refused_is_shown_and_not_stored() {
+    let Some(there) = There::start() else { return };
     let task = there.file();
-    assert!(there.preview(&there.session, &draft(&task)).is_err());
+    let ticket = there.look(&there.session).unwrap();
+    let prepared = there.preview(&ticket, &draft(&task)).unwrap();
+    // The branch is there already by the time of the press, so git there refuses the worktree.
+    there
+        .host
+        .git_in(&there.host.repo, &["branch", &prepared.view.branch]);
+    let why = there.launch(&ticket, &prepared).unwrap_err();
+    assert!(why.contains("already exists"), "{why}");
+    assert_eq!(there.status(&task), TaskStatus::ReadyForAgent);
+    let runs = there.store.all_runs().unwrap();
+    let intent = &runs.first().unwrap().run.intent;
+    assert!(intent.contains("host_worktree"), "{intent}");
+    assert!(!intent.contains("already exists"), "{intent}");
+
+    // Nor what it says where nobody heard whether the agent started, which the board records too.
+    let other = there.file();
+    let ticket = there.look(&there.session).unwrap();
+    let prepared = there.preview(&ticket, &draft(&other)).unwrap();
+    let tmux = there.host.tmux.display();
+    super::stand_in(
+        &there.host,
+        "tmux",
+        &format!(
+            "#!/bin/sh\ncase $1 in new-session) '{tmux}' \"$@\"; echo 'words of the host' >&2; \
+             kill -9 $PPID; exit 1;; esac\nexec '{tmux}' \"$@\"\n"
+        ),
+    );
+    let why = there.launch(&ticket, &prepared).unwrap_err();
+    assert!(why.contains("words of the host"), "{why}");
+    let runs = there.store.all_runs().unwrap();
+    let kept: Vec<_> = runs.iter().map(|row| row.run.intent.as_str()).collect();
+    let notes = there.board.transitions(&other).unwrap();
+    let notes: Vec<_> = notes.into_iter().filter_map(|t| t.note).collect();
+    let all = format!("{kept:?}{notes:?}");
+    assert!(all.contains("did not hear whether"), "{all}");
+    assert!(!all.contains("words of the host"), "{all}");
 }
 
 #[test]
 fn a_launch_is_refused_where_the_alias_is_no_longer_the_machine_the_shell_was_opened_on() {
     let Some(there) = There::start() else { return };
-    let session = there.keep(&there.host.repo, Some("SHA256:another"));
-    let refused = board::still_there(&there.store, &session, &there.ssh()).unwrap_err();
-    assert_eq!(refused.code, "host_key_changed");
-    assert_eq!(there.reached(), 0);
+    let ticket = there.look(&there.session).unwrap();
+    let ssh = there.ssh();
+    let still = || board::still_there(&there.store, &there.session, &ticket, &ssh);
+    still().unwrap();
+    let key = format!("{KEPT_KEY}{}", there.session);
+    let row = there.store.kv_get(&key).unwrap().unwrap();
+    let held = remote::host_key(ALIAS, &ssh).unwrap();
+    let moved = row.replace(&held, "SHA256:another");
+    assert_ne!(row, moved);
+    there.store.kv_set(&key, &moved).unwrap();
+    assert_eq!(still().unwrap_err().code, "host_key_changed");
+    there.store.kv_set(&key, &row).unwrap();
+    // The same machine under another name for the account is not what the sheet said either.
+    let config = ssh.config.as_ref().unwrap();
+    let before = std::fs::read_to_string(config).unwrap();
+    std::fs::write(config, format!("User somebody-else\n{before}")).unwrap();
+    assert_eq!(still().unwrap_err().code, "sheet_changed");
+    assert_eq!(there.reached(), 1, "only the look may reach the host");
 }
 
 #[test]
@@ -299,15 +401,15 @@ fn a_run_there_that_ended_is_sent_back_launched_again_and_marked_done() {
     let Some(there) = There::start() else { return };
     let task = there.file();
     let run = || {
-        there.look(&there.session).unwrap();
-        let prepared = there.preview(&there.session, &draft(&task)).unwrap();
+        let ticket = there.look(&there.session).unwrap();
+        let prepared = there.preview(&ticket, &draft(&task)).unwrap();
         assert_eq!(prepared.view.launch_unmet, None);
-        let launched = there.launch(&prepared).unwrap();
+        let launched = there.launch(&ticket, &prepared).unwrap();
         let host = prepared.view.host.clone().unwrap();
         there.host.pane_shows(&host.session, "allow this command?");
         (launched, host.session, prepared.view.prompt.clone())
     };
-    let (_, session, _) = run();
+    let (first, session, _) = run();
     // Not over, so it is said that nobody stopped it.
     let said = there.step(&task, Step::Review, None).unwrap().unwrap();
     assert!(said.contains("was not stopped"), "{said}");
@@ -324,6 +426,11 @@ fn a_run_there_that_ended_is_sent_back_launched_again_and_marked_done() {
     let (_, second, prompt) = run();
     assert_ne!(session, second);
     assert!(prompt.contains("Try the other way"), "{prompt}");
+    // A dialog another window opened about the first run answers nothing about the second.
+    let old = first.thread_id.as_ref().map(|run| run.as_str());
+    let late = there.step_about(old, &task, Step::Delete, None);
+    assert!(late.unwrap_err().contains("launched again"));
+    assert_eq!(there.status(&task), TaskStatus::InProgress);
     there
         .host
         .tmux(&["send-keys", "-t", &format!("={second}:"), "quit", "Enter"]);

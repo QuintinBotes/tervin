@@ -2035,12 +2035,18 @@ pub fn launch(
         send(alias, shown, ssh)
     })();
     run.ended_at = tervin_core::now();
+    // What the host said is shown and not stored for a folder that has no project here (057, Q7).
+    let not_kept = self::board::is_id(&prepared.task.project_root);
     let unsure = match sent {
         Ok(()) => None,
         Err(Unsent::Unsure(why)) => Some(why),
         Err(Unsent::Refused(error)) => {
             let mut message = error.message;
-            run.intent = intent(Some(&message));
+            let code = &error.code;
+            run.intent = match not_kept {
+                true => intent(Some(&format!("The launch was refused: {code}."))),
+                false => intent(Some(&message)),
+            };
             if let Err(e) = ledger.append_run(&run) {
                 message.push_str(&format!(" Launch ledger row could not be written: {e}"));
             }
@@ -2068,7 +2074,10 @@ pub fn launch(
             recorded.last_seen_at = Some(run.ended_at);
         }
         Some(why) => {
-            run.intent = intent(Some(why));
+            run.intent = intent(Some(match not_kept {
+                true => UNSURE_THERE,
+                false => why,
+            }));
             run.outcome = Outcome::Unobserved;
         }
     }
@@ -2089,9 +2098,11 @@ pub fn launch(
         view.role_id.as_ref(),
         &sending.mover,
         &recorded,
-        unsure
-            .as_deref()
-            .unwrap_or("Agent launch returned successfully."),
+        match &unsure {
+            None => "Agent launch returned successfully.",
+            Some(_) if not_kept => UNSURE_THERE,
+            Some(why) => why,
+        },
     );
     if finished.is_ok() {
         forget_sending(ledger, &sending_key);
@@ -2146,6 +2157,9 @@ struct Sending {
 }
 
 const SENDING_KEY: &str = "remote.sending:";
+
+/// What is stored of a launch nobody heard the end of, where the host's own words are not.
+const UNSURE_THERE: &str = "Tervin did not hear whether the agent started there.";
 
 /// A row that stays is read again, and changes nothing once the Task has moved on.
 fn forget_sending(ledger: &block_engine::Store, key: &str) {

@@ -9,7 +9,7 @@
 //! press ([`look`]), because there is no repository here to name one. And nothing of a project on
 //! this Mac is read for it: no Spec, Role, notes file or routing file.
 
-use std::collections::BTreeMap;
+use std::collections::VecDeque;
 
 use block_engine::Store;
 use tauri::State;
@@ -57,21 +57,40 @@ pub enum Step {
     Delete,
 }
 
-/// The commit a host last reported for a shell's folder. In memory only, as every read there is.
+/// What a host reported for one press of Launch, and the yes it was asked under. In memory only, as
+/// every read there is.
 #[derive(Debug, Clone)]
-struct Commit {
+struct Looked {
+    ticket: String,
+    session: String,
+    agreement: String,
     sha: String,
     branch: Option<String>,
 }
 
-static COMMITS: parking_lot::Mutex<BTreeMap<String, Commit>> =
-    parking_lot::Mutex::new(BTreeMap::new());
+/// By press and not by shell: another window's press does not move the commit of this one's.
+static LOOKED: parking_lot::Mutex<VecDeque<Looked>> = parking_lot::Mutex::new(VecDeque::new());
+/// More launches than anyone holds open at once. The oldest goes, and its window says to press again.
+const MOST_LOOKED: usize = 32;
+
+fn looked(session: &str, ticket: &str) -> Option<Looked> {
+    let all = LOOKED.lock();
+    let found = all
+        .iter()
+        .find(|one| one.ticket == ticket && one.session == session);
+    found.cloned()
+}
 
 /// How the board holds `folder` on `alias`: the same for the same two, and no path. A NUL is in
 /// neither, so no two places share an id.
 pub fn id_of(alias: &str, folder: &str) -> String {
     let place = format!("{alias}\0{folder}");
     format!("host:{}", crate::handoff_snapshots::sha256_hex(&place))
+}
+
+/// Whether a Task's project is such a folder and not a path on this Mac.
+pub fn is_id(project: &str) -> bool {
+    project.starts_with("host:")
 }
 
 fn place(store: &Store, session: &str) -> Result<(Kept, String)> {
@@ -126,7 +145,8 @@ pub fn file(
     )
 }
 
-/// Take a Task there on, or away. What is said back is that its run was not stopped, where that is
+/// Take a Task there on, or away. `run` is the Thread its card named when the person answered: an
+/// answer about one run is not given to the next, which another window may have launched since. What is said back is that its run was not stopped, where that is
 /// not known to be over.
 pub fn step(
     board: &Board,
@@ -134,10 +154,19 @@ pub fn step(
     session: &str,
     task: &TaskId,
     step: Step,
+    run: Option<&str>,
     note: Option<&str>,
     records: &Path,
 ) -> Result<Option<String>> {
     let (_, project) = place(store, session)?;
+    let was = task_row(board, &project, task)?;
+    if was.thread_id.as_ref().map(ThreadId::as_str) != run {
+        return Err(CommandError::new(
+            "another_run",
+            "This Task was launched again since its card was drawn, so your answer was not taken. \
+             Read the card as it is now.",
+        ));
+    }
     let verdict = match step {
         Step::Review => {
             move_task(board, &project, task, TaskStatus::InReview, None)?;
@@ -151,7 +180,6 @@ pub fn step(
         Step::Reject => Verdict::Reject,
         Step::Done => Verdict::Approve,
     };
-    let was = task_row(board, &project, task)?;
     // An approval of a Task here merges. This one cannot, and its row says so.
     let note = match step {
         Step::Done => Some("Marked done. Tervin merged nothing: the work is on its branch there."),
@@ -164,13 +192,19 @@ pub fn step(
 }
 
 /// Ask the host which commit the folder of a kept shell is on, for the launch the person pressed.
-/// One read, under the yes slice 2's reads are given.
-pub fn look(store: &Store, session: &str, agreement: &str, ssh: &Ssh) -> Result<()> {
-    // One that fails leaves no older answer for a launch to start from.
-    COMMITS.lock().remove(session);
-    let alias = place(store, session)?.0.alias;
-    let answer = read::read(store, session, agreement, &Ask::Status, ssh)?;
+/// One read, under the yes slice 2's reads are given. The answer is a ticket for this press.
+pub fn look(store: &Store, session: &str, agreement: &str, ssh: &Ssh) -> Result<String> {
+    let Kept { alias, folder, .. } = place(store, session)?.0;
     let refused = |why: String| Err(CommandError::new("host_commit", why));
+    // 045 trims the path it is typed, and a folder with the shorter name can be there as well.
+    if folder.trim() != folder {
+        return refused(
+            "This folder's name ends in a space, and Tervin does not launch an agent in such a \
+             folder."
+                .into(),
+        );
+    }
+    let answer = read::read(store, session, agreement, &Ask::Status, ssh)?;
     let Found::Status { status, prefix } = answer.found else {
         return refused(format!("{alias} did not answer about Git."));
     };
@@ -187,17 +221,22 @@ pub fn look(store: &Store, session: &str, agreement: &str, ssh: &Ssh) -> Result<
             "The repository on {alias} has no commit yet, so there is nothing to start from."
         ));
     };
-    COMMITS.lock().insert(
-        session.to_string(),
-        Commit {
-            sha,
-            // Drawn beside Tervin's own words, so a name that could rearrange them is left out.
-            branch: status
-                .branch
-                .filter(|name| !status.detached && name.chars().all(|c| c.is_ascii_graphic())),
-        },
-    );
-    Ok(())
+    let ticket = uuid::Uuid::new_v4().simple().to_string();
+    let mut all = LOOKED.lock();
+    if all.len() == MOST_LOOKED {
+        all.pop_front();
+    }
+    all.push_back(Looked {
+        ticket: ticket.clone(),
+        session: session.to_string(),
+        agreement: agreement.to_string(),
+        sha,
+        // Drawn beside Tervin's own words, so a name that could rearrange them is left out.
+        branch: status
+            .branch
+            .filter(|name| !status.detached && name.chars().all(|c| c.is_ascii_graphic())),
+    });
+    Ok(ticket)
 }
 
 /// The launch of a Task there as the window may ask for it: who runs it and on what branch. Where
@@ -223,11 +262,23 @@ fn asked(store: &Store, kept: &Kept, draft: &LaunchDraft) -> LaunchDraft {
     }
 }
 
+fn press_again(alias: &str) -> CommandError {
+    CommandError::new(
+        "host_commit",
+        format!("{alias} has not said which commit this folder is on. Press Launch again."),
+    )
+}
+
 /// What a launch of a Task there would send, from the commit [`look`] was told. Contacts no host.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Each is one thing the preview is composed from, and the last three are the profiles file's."
+)]
 pub fn preview(
     board: &Board,
     store: &Store,
     session: &str,
+    ticket: &str,
     draft: &LaunchDraft,
     profiles: &[agent_runtime::profile::AgentProfile],
     options: &std::collections::HashMap<String, agent_runtime::runtime::LaunchOptions>,
@@ -235,11 +286,8 @@ pub fn preview(
 ) -> Result<PreparedLaunch> {
     let (kept, project) = place(store, session)?;
     let alias = &kept.alias;
-    let Some(Commit { sha, branch }) = COMMITS.lock().get(session).cloned() else {
-        return Err(CommandError::new(
-            "host_commit",
-            format!("{alias} has not said which commit this folder is on. Press Launch again."),
-        ));
+    let Some(Looked { sha, branch, .. }) = looked(session, ticket) else {
+        return Err(press_again(alias));
     };
     let on = branch.map_or_else(|| "that folder".into(), |name| format!("branch {name}"));
     let words = format!(
@@ -272,15 +320,12 @@ pub fn preview(
     Ok(prepared)
 }
 
-/// Refuse a launch where the alias no longer leads to the machine the shell was opened on.
-pub fn still_there(store: &Store, session: &str, ssh: &Ssh) -> Result<()> {
+/// Refuse a launch where the alias no longer leads to the machine and account the person agreed to
+/// when the commit was asked for.
+pub fn still_there(store: &Store, session: &str, ticket: &str, ssh: &Ssh) -> Result<()> {
     let (kept, _) = place(store, session)?;
-    still_that_host(
-        &kept.alias,
-        Some(&kept.host_key),
-        "this shell was opened",
-        ssh,
-    )
+    let looked = looked(session, ticket).ok_or_else(|| press_again(&kept.alias))?;
+    read::still_agreed(store, session, &looked.agreement, ssh).map(|_| ())
 }
 
 // ---------------------------------------------------------------- commands
@@ -311,6 +356,7 @@ pub async fn remote_board_step(
     session: String,
     task_id: String,
     step: Step,
+    run: Option<String>,
     note: Option<String>,
 ) -> Result<Option<String>> {
     let state = state.inner().clone();
@@ -322,6 +368,7 @@ pub async fn remote_board_step(
             &session,
             &id,
             step,
+            run.as_deref(),
             note.as_deref(),
             &state.containers.dir,
         )
@@ -335,7 +382,7 @@ pub async fn remote_board_look(
     state: State<'_, Arc<AppState>>,
     session: String,
     agreement: String,
-) -> Result<()> {
+) -> Result<String> {
     let state = state.inner().clone();
     blocking(move || look(&state.store, &session, &agreement, &shell::ssh())).await
 }
@@ -345,6 +392,7 @@ pub async fn remote_board_look(
 pub async fn remote_board_preview(
     state: State<'_, Arc<AppState>>,
     session: String,
+    ticket: String,
     draft: LaunchDraft,
 ) -> Result<LaunchPreview> {
     let state = state.inner().clone();
@@ -369,6 +417,7 @@ pub async fn remote_board_preview(
             &state.work,
             &state.store,
             &session,
+            &ticket,
             &draft,
             &config.profiles,
             &options,
@@ -386,6 +435,7 @@ pub async fn remote_board_preview(
 pub async fn remote_board_launch(
     state: State<'_, Arc<AppState>>,
     session: String,
+    ticket: String,
     draft: LaunchDraft,
 ) -> Result<Task> {
     let state = state.inner().clone();
@@ -397,7 +447,7 @@ pub async fn remote_board_launch(
             .take_of(&asked(&of.store, &kept, &draft), &project)?;
         moving::refuse_unsettled(&prepared.task.id)?;
         moving::refuse_profile(&prepared.profile.args, Path::new(""))?;
-        still_there(&of.store, &session, &shell::ssh())?;
+        still_there(&of.store, &session, &ticket, &shell::ssh())?;
         Ok(prepared)
     })
     .await?;

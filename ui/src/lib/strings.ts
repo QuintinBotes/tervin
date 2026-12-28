@@ -8328,6 +8328,8 @@ export const STRINGS = {
   "hostBoard.title": "Board of a folder on {host}",
   "hostBoard.mac": "Show this Mac's Board",
   "hostBoard.about": "These Tasks belong to this folder on {host}. The list is kept on this Mac, and showing it asks {host} nothing.",
+  "hostBoard.reconnected": "Reconnected to {host}. Its tab is open in Terminal.",
+  "hostBoard.place": "Folder on {host}:",
   "hostBoard.reading": "Reading the Tasks…",
   "hostBoard.none": "No Task for this folder yet.",
   "hostBoard.launch": "Launch on {host}",

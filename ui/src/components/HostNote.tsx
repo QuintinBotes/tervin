@@ -1,8 +1,18 @@
 import { Button } from "@/components/ui/button";
+import { Literal } from "@/design/tervin/Literal";
 import { focusedHost, focusedKept } from "../lib/hostpane";
 import { holdHost } from "../lib/hostread";
 import { useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+
+/** The machine and folder a window is about, on it for as long as it is open. */
+export function HostPlace({ host, folder }: { host: string; folder: string }) {
+  return (
+    <p data-testid="host-place" className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+      {t("hostBoard.place", { host })} <Literal text={folder} />
+    </p>
+  );
+}
 
 /**
  * Above what shows this Mac while the focused pane is on another machine (spec 057, US3): the
