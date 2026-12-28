@@ -10980,6 +10980,18 @@ pub async fn thread_send(
 /// The code of a send that failed with nothing saying that the prompt did not arrive.
 pub(crate) const POSSIBLY_SENT: &str = "possibly_sent";
 
+/// `"send"` only where the runtime says that nothing was sent.
+fn send_code(e: &agent_runtime::RuntimeError) -> &'static str {
+    use agent_runtime::runtime::{Reached, RuntimeError};
+    match e {
+        RuntimeError::Dispatch {
+            reached: Reached::NotSent,
+            ..
+        } => "send",
+        _ => POSSIBLY_SENT,
+    }
+}
+
 /// [`thread_send`]'s body, which the person's Send on another agent's message runs too (#1034).
 pub(crate) async fn send_prompt(
     state: &Arc<AppState>,
@@ -11004,17 +11016,7 @@ pub(crate) async fn send_prompt(
     notices.extend(said);
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
-        .map_err(|e| {
-            use agent_runtime::runtime::{Reached, RuntimeError};
-            let not_sent = matches!(
-                e,
-                RuntimeError::Dispatch {
-                    reached: Reached::NotSent,
-                    ..
-                }
-            );
-            CommandError::new(if not_sent { "send" } else { POSSIBLY_SENT }, e)
-        })?;
+        .map_err(|e| CommandError::new(send_code(&e), e))?;
     crate::gates::thread_sent(state, &id);
     Ok(notices)
 }
@@ -20659,6 +20661,16 @@ mod tests {
         assert_eq!(wire[8..16], 7u64.to_le_bytes());
         assert_eq!(wire[16..24], 0u64.to_le_bytes());
         assert_eq!(&wire[24..], b"\x1b[0;31ma\xff\n");
+    }
+
+    #[test]
+    fn a_failed_send_is_called_unsent_only_where_the_runtime_said_so() {
+        use agent_runtime::RuntimeError;
+        let not_sent = RuntimeError::not_sent(RuntimeError::SessionEnded);
+        assert_eq!(send_code(&not_sent), "send");
+        let maybe = RuntimeError::possibly_sent(RuntimeError::SessionEnded);
+        assert_eq!(send_code(&maybe), POSSIBLY_SENT);
+        assert_eq!(send_code(&RuntimeError::SessionEnded), POSSIBLY_SENT);
     }
 
     #[test]

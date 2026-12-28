@@ -14,6 +14,7 @@ vi.mock(import("../../lib/api"), async (original) => ({
   assistantStart: vi.fn(),
   assistantStop: vi.fn(),
   threadSend: vi.fn(),
+  on: vi.fn(async () => () => {}),
 }));
 
 const view = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({
@@ -76,6 +77,14 @@ it("a_thread_is_the_assistant_only_after_the_press_and_its_first_prompt_is_not_s
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop being the assistant" })));
   expect(api.assistantStop).toHaveBeenCalledExactlyOnceWith("aaaa1111-x");
   expect(screen.getByText("No Thread is the assistant.")).toBeTruthy();
+});
+
+it("a_choice_made_in_another_window_is_drawn_here", async () => {
+  render(<Assistant />);
+  expect(await screen.findByText("No Thread is the assistant.")).toBeTruthy();
+  const heard = vi.mocked(api.on).mock.calls.find(([event]) => event === api.ASSISTANT_EVENT)![1];
+  await act(async () => heard(null));
+  expect(screen.getByText(new RegExp(`${NAME} is the assistant`))).toBeTruthy();
 });
 
 it("the_first_prompt_never_takes_the_place_of_a_draft", async () => {

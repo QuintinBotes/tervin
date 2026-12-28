@@ -519,6 +519,125 @@ fn a_stop_reaches_only_the_turn_it_was_proposed_for() {
 }
 
 #[test]
+fn a_stop_is_judged_again_after_its_record_and_a_late_one_is_not_called_undone() {
+    use std::sync::atomic::AtomicUsize;
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let agents = runtime();
+    let (Some(me), Some(other)) = (scribe(&ws, &agents, "A"), scribe(&ws, &agents, "B")) else {
+        return;
+    };
+    // The turn is asked for when it is proposed, before the record and after it: from the
+    // `changes`th question on, another turn runs. The agent never says that it stopped.
+    let (asked, changes) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(3)));
+    let stops = Arc::new(AtomicUsize::new(0));
+    let mut deps = ws.deps();
+    let (n, from) = (Arc::clone(&asked), Arc::clone(&changes));
+    deps.agents.turn = Arc::new(move |_| {
+        let before = n.fetch_add(1, Ordering::SeqCst) + 1 < from.load(Ordering::SeqCst);
+        Ok(if before { "one" } else { "two" }.to_string())
+    });
+    let seen = Arc::clone(&stops);
+    deps.agents.interrupt = Arc::new(move |_, _| {
+        seen.fetch_add(1, Ordering::SeqCst);
+        Ok(false)
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let mut client = Client::connect();
+    let held = token(&me);
+    assistant::start(&ws.state, &me.id).unwrap();
+    let mut approved = || {
+        let put = client.call(json!({
+            "verb": "propose-stop", "thread_id": other.id.as_str(), "drive_token": held,
+        }));
+        let id = put["request_id"].as_str().expect("not held").to_string();
+        approve(&ws, &id);
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let said = client.call(json!({
+                "verb": "request-status", "request_id": id, "drive_token": held,
+            }));
+            if !said["sent"].is_null() {
+                return said;
+            }
+            assert!(Instant::now() < deadline, "{said}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let over = approved();
+    assert_eq!(over["sent"], json!(false), "{over}");
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+    assert_eq!(stops.load(Ordering::SeqCst), 0, "it stopped another turn");
+
+    changes.store(usize::MAX, Ordering::SeqCst);
+    let late = approved();
+    assert_eq!(stops.load(Ordering::SeqCst), 1);
+    assert_eq!(late["sent"], json!(true), "{late}");
+    assert!(late.to_string().contains("still may"), "{late}");
+}
+
+#[test]
+fn two_windows_make_one_assistant_and_never_of_an_agent_not_known_to_run_commands() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let agents = runtime();
+    let (Some(a), Some(b)) = (scribe(&ws, &agents, "A"), scribe(&ws, &agents, "B")) else {
+        return;
+    };
+    let _client = ws.serve();
+    token(&a);
+    token(&b);
+    let silent = ThreadId::from_external("thr_no_shell");
+    tervin_app::drive::token_for(silent.as_str()).unwrap();
+    ws.state.threads.write().insert(
+        silent.clone(),
+        tervin_app::state::ThreadRuntime {
+            session: Arc::new(RunningAgent),
+            profile_id: "p".into(),
+            runtime_id: "fixture".into(),
+            identity: tervin_core::AgentIdentity::tervin(),
+            placement: tervin_app::commands::ThreadPlacement::Shared {
+                path: std::env::temp_dir(),
+                reason: "a test".into(),
+            },
+            task_hold: None,
+        },
+    );
+    assert!(assistant::start(&ws.state, &silent).is_err());
+    assert!(assistant::now(&ws.state).is_none());
+
+    let made = std::thread::scope(|scope| {
+        let starts = [&a, &b].map(|s| scope.spawn(|| assistant::start(&ws.state, &s.id).is_ok()));
+        starts.map(|start| start.join().unwrap())
+    });
+    assert_eq!(made.iter().filter(|ok| **ok).count(), 1, "{made:?}");
+}
+
+#[test]
+fn a_message_past_the_limit_is_recorded_as_refused_and_never_as_allowed() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let agents = runtime();
+    let (Some(from), Some(to)) = (scribe(&ws, &agents, "A"), scribe(&ws, &agents, "B")) else {
+        return;
+    };
+    let mut client = ws.serve();
+    let held = token(&from);
+    for _ in 0..letters::MOST_FROM_ONE {
+        let answer = message(&mut client, &held, to.id.as_str(), "hi");
+        assert_eq!(answer["ok"], json!(true), "{answer}");
+    }
+    error_of(&message(&mut client, &held, to.id.as_str(), "hi"));
+    let rows = rows_for(&ws, &format!("message-agent {}", to.id));
+    let said = |word: &str| rows.iter().filter(|r| r.2.as_deref() == Some(word)).count();
+    assert_eq!(rows.len(), 2 * (letters::MOST_FROM_ONE + 1), "{rows:?}");
+    assert_eq!(
+        (said("allowed"), said("denied")),
+        (letters::MOST_FROM_ONE, 1)
+    );
+}
+
+#[test]
 fn a_grant_that_no_longer_stands_ends_and_does_not_come_back_with_the_access_mode() {
     let _lock = one_at_a_time();
     let ws = Workspace::open().narrow();

@@ -120,7 +120,7 @@ pub fn start(state: &Arc<AppState>, thread: &ThreadId) -> Result<()> {
         .is_some_and(|t| t.session.capabilities().tool_events.is_usable());
     if !acts {
         return Err(refused(
-            "That Thread's agent runs no commands, so it could not ask Tervin anything.",
+            "Tervin does not know that Thread's agent to run commands, and an assistant asks with one.",
         ));
     }
     match now(state) {
