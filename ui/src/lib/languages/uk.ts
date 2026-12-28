@@ -6081,6 +6081,436 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.sessionEnded": "сеанс завершився",
   "terminalPane.theProcessExitedNothingIs":
     "Процес завершився; нічого не записується, доки не почнеться новий сеанс.",
+  "terminalPane.noSessionYet": "ще немає сеансу",
+  "terminalPane.tervinAskedForASession": "Tervin попросив тут сеанс і ще не отримав відповіді.",
+  "terminalPane.notRecordingCommands": "команди не записуються",
+  "terminalPane.somePromptMarks": "деякі позначки запрошення",
+  "terminalPane.shellIntegrationOn": "інтеграцію з оболонкою увімкнено",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Тут завантажено хук Tervin, тож кожна команда, про яку він повідомляє, стає запуском.",
+  "terminalPane.running": "виконується: {running}",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Ця панель сягає за межі цієї машини. Tervin не запускав транспорт, тож не може його назвати.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} виконується в цій панелі. Це відкриває запис Tervin про нього, “{title}”.",
+  "terminalPane.noBranch": "немає гілки",
+  "terminalPane.readingInputItDoesNot":
+    "Читає введення без відлуння: екран не збережено, трансляцію затримано, вставку не збережено",
+  "terminalPane.searchScrollback": "Пошук у буфері прокручування",
+  "terminalPane.noMatchFor": "Немає збігу для “{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl — рух · w b — слова · gg G — кінці · / — пошук · n — далі · v V — виділення · y — копіювати · Esc — вийти",
+  "terminalPane.finishedCommands": "· завершених команд: {finished}",
+  "terminalPane.recordingIsPausedThisProgram": "Запис призупинено: ця програма володіє сіткою",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Поки це відображено, нічого не перехоплюється, а список запусків повернеться, коли воно зникне.",
+  "terminalPane.jumpToBottom": "Перейти донизу, {distance}",
+  "terminalPane.jumpToBottom2": "Перейти донизу",
+  "terminalPane.connecting": "Під'єднуємося",
+  "terminalPane.disconnected": "Від'єднано",
+  "terminalPane.reconnect": "Під'єднати знову",
+  "terminalPane.controlModeEnded": "Режим керування завершився",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Ніщо вгорі не оновлюється. {ended}",
+  "terminalPane.connections": "Підключення",
+  "terminalPane.startingANewSession": "Починаємо новий сеанс",
+  "terminalPane.supervisorUnreachable": "Супервізор недоступний",
+  "terminalPane.whateverWasRunningHereIs":
+    "Те, що тут виконувалося, не відновлюється і, можливо, досі виконується там, де це вікно його не бачить.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Ніщо вгорі не оновлюється. Сеанс, можливо, досі виконується там, де це вікно його не бачить, тож про завершення нічого не повідомляється. «Під'єднати знову» просить супервізор про нього",
+  "terminalPane.startsAFreshShell": "запускає нову оболонку",
+  "terminalPane.runs": "виконує {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; «Новий сеанс» {hostCommand}, залишаючи там, де є, те, що виконувалося.",
+  "terminalPane.reattach": "Під'єднати знову",
+  "terminalPane.newSession": "Новий сеанс",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin більше не має команди, яка дісталася хоста, тож не може підключитися знову. Відкрийте хост ще раз із «Підключень».",
+  "terminalPane.ended": "{command} завершилася.",
+  "terminalPane.exitedWithStatus": "{command} завершилася зі статусом {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} «Підключити знову» виконує її ще раз: {nEWSESSION}",
+  "terminalPane.runningAgain": "Виконуємо {command} знову: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "нова оболонка на хості, під виводом вище. Підключення до попередньої завершилося, і нічого вгорі не відновлено.",
+  "terminalPane.copy": "Копіювати",
+  "terminalPane.nothingSelected": "нічого не виділено",
+  "terminalPane.paste": "Вставити",
+  "terminalPane.selectAll": "Виділити все",
+  "terminalPane.select": "Виділити {kind}",
+  "terminalPane.openWithDefaultApplication": "Відкрити типовою програмою",
+  "terminalPane.sendSelectionToAgent": "Надіслати виділене агенту",
+  "terminalPane.searchInThisPane": "Шукати в цій панелі",
+  "terminalPane.renamePane": "Перейменувати панель",
+  "terminalPane.clearTerminal": "Очистити термінал",
+  "terminalPane.movePaneToTab": "Перемістити панель у вкладку: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Підтвердьте вставлення",
+  "terminalPane.pasteLines": "Вставити рядки: {lines}?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Увімкнення bracketed paste у вашій оболонці прибирає це запитання.",
+  "terminalPane.cancel": "Скасувати",
+  "terminalPane.confirmOpeningAPathOutside": "Підтвердьте відкриття шляху поза проєктом",
+  "terminalPane.openAPathOutsideThe": "Відкрити шлях поза проєктом?",
+  "terminalPane.opensInTheEditorYou": "Відкривається в редакторі, який ви вибрали в Налаштуваннях.",
+  "terminalPane.opensWithYourDefaultApplication": "Відкривається вашою типовою програмою для цього файлу.",
+  "terminalPane.open": "Відкрити",
+  "themeEditor.defaultTextInTheWell": "Типовий текст у терміналі",
+  "themeEditor.cursor": "Курсор",
+  "themeEditor.copy": "{name}, копія",
+  "themeEditor.thisIsNotAPalette": "Це ще не палітра.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Збережена палітра вже має ідентифікатор {id}, і збереження цієї замінило б її. Дайте цій власний ідентифікатор або відкрийте ту палітру й відредагуйте її.",
+  "themeEditor.writtenTo": "Записано в {path}",
+  "themeEditor.theColoursOf": "кольори з {name}",
+  "themeEditor.into": "у {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Завантажено {editing} з {picked}{editing2}. Нічого не збережено, доки ви не збережете.",
+  "themeEditor.editing": "Редагування {name}",
+  "themeEditor.newPaletteFrom": "Нова палітра з {name}",
+  "themeEditor.cancel": "Скасувати",
+  "themeEditor.saveChanges": "Зберегти зміни",
+  "themeEditor.saveAndApply": "Зберегти й застосувати",
+  "themeEditor.name": "Назва",
+  "themeEditor.id": "Ідентифікатор",
+  "themeEditor.drawnFor": "Намальовано для",
+  "themeEditor.aDarkBackground": "Темне тло",
+  "themeEditor.aLightBackground": "Світле тло",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Каже, під яке тло вибрано ці відтінки. Палітра, намальована для світлої сторінки, погано читається на темному терміналі.",
+  "themeEditor.note": "Примітка",
+  "themeEditor.oneLineOnWhatThis": "Один рядок про те, для чого ця палітра. Показується у виборі.",
+  "themeEditor.exportToAFile": "Експортувати у файл",
+  "themeEditor.importFromAFile": "Імпортувати з файлу…",
+  "themeEditor.deleteConfirm": "Видалити {name} · підтвердити",
+  "themeEditor.keepIt": "Залишити",
+  "themeEditor.deletePalette": "Видалити палітру",
+  "themeEditor.previewTerminal": "Перегляд · термінал {name}",
+  "themeEditor.oneColourIsNotA":
+    "Один колір ще не є шістнадцятковим значенням, тож це остання цілісна палітра.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Контраст не можна виміряти, доки кожен колір не буде шістнадцятковим значенням.",
+  "themeEditor.whatTheWellIsRead": "те, крізь що читається тло термінала, де WCAG AA дорівнює {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "власний вивід програми, нечитабельний нижче {aaLarge}:1",
+  "themeEditor.contrast": "Контраст",
+  "themeEditor.aWarningNotABlock": "Попередження, не блокування: палітра зберігається в будь-якому разі.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "чорний ansi точно збігається з тлом термінала, тож програма, заповнюючи ним блок, нічого не малює",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · виміряно на терміналі {name2}, чинному",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "слотів палітри на терміналі {name}: {n} · найслабший {name2}: {ratio} · нижче WCAG AA: {n2}, що звично для яскравих і тьмяних слотів",
+  "themeEditor.ansiBlackAFillRather":
+    "чорний ansi · {ratio} · це заливка, а не колір тексту, тож його виміряно й не враховано вгорі",
+  "themeEditor.swatch": "зразок {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Немає відкритого Thread. Опишіть завдання в полі повідомлення нижче й надішліть його за допомогою",
+  "threadPanel.theSendButton": "кнопки «Надіслати»",
+  "threadPanel.nothingHasHappenedOnThis": "У цьому Thread ще нічого не сталося.",
+  "threadPanel.typesThisAtTheFocused":
+    "Набирає це в запрошенні панелі у фокусі. Return разом із цим не надсилається; діють прив'язки клавіш вашої оболонки.",
+  "threadPanel.plan": "План",
+  "threadPanel.resume": "Відновити",
+  "threadPanel.tools": "Інструменти",
+  "threadPanel.edits": "Редагування",
+  "threadPanel.gate": "Гейт",
+  "threadPanel.cost": "Вартість",
+  "threadRecord.inProgress": "виконується",
+  "threadRecord.toDo": "зробити",
+  "tmuxSessions.detach": "Від'єднати",
+  "tmuxSessions.cancel": "Скасувати",
+  "tmuxSessions.attachAsTabs": "Під'єднати як вкладки",
+  "triggers.newTrigger": "Новий тригер",
+  "triggers.yourTriggersCouldNotBe": "Не вдалося прочитати ваші тригери: {unavailable}",
+  "triggers.readingYourTriggers": "Читаємо ваші тригери…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin зберігає щонайбільше тригерів: {maxStored}, а в цьому списку вже {n}. Нічого не додано.",
+  "triggers.theLastSaveIsStill":
+    "Останнє збереження ще записується. Натисніть «Зберегти» ще раз, коли воно закінчиться.",
+  "triggers.nothingWasSaved": "Нічого не збережено. {blank}",
+  "triggers.nothingWasSaved2": "Нічого не збережено. {reason}",
+  "triggers.nothingWasSaved3": "Нічого не збережено. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Збережено. {n, plural, one {# тригер зараз порівнює} few {# тригери зараз порівнюють} many {# тригерів зараз порівнюють} other {# тригера зараз порівнює}} вивід.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Список тепер показує їхні тригери з вашими змінами поверх; перевірте його, потім натисніть «Зберегти».",
+  "triggers.matchingOutputNowOfStored":
+    "Зараз порівнюють вивід: {inForce}, із {n} збережених тут і {n2} у цьому проєкті. Одночасно компілюється щонайбільше увімкнених тригерів: {maxEnabled}; зберігається щонайбільше {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Увімкнено з них: {enabled}, а одночасно компілюються {maxEnabled}. Збереження цього списку залишає решту названими, але такими, що нічого не зіставляють.",
+  "triggers.youHaveNoTriggers": "У вас немає тригерів.",
+  "triggers.addATrigger": "Додати тригер",
+  "triggers.belowWritesAPatternAnd":
+    "нижче записує шаблон і нічого іншого: нічого не виконується й нічого не надсилається, доки якась дія цього не попросить.",
+  "triggers.save": "Зберегти",
+  "triggers.changesHereAreNotSaved":
+    "Зміни тут не збережено, і вони нічого не зіставляють, доки їх не збережено.",
+  "triggers.isSwitchedOn": "{name} увімкнено",
+  "triggers.close": "Закрити",
+  "triggers.edit": "Редагувати",
+  "triggers.remove": "Вилучити",
+  "triggers.tervinCouldNotPutThis": "Tervin не зміг передати цей шаблон рушію: {reason}",
+  "triggers.editing": "Редагування “{name}”",
+  "triggers.name": "Назва",
+  "triggers.patternMatchedOneLineAt":
+    "Шаблон. Зіставляється по одному рядку, escape-послідовності вже прибрано, тож",
+  "triggers.and": "і",
+  "triggers.areTheEndsOfThe": "— кінці рядка.",
+  "triggers.sampleOutputPasteWhatA":
+    "Зразок виводу. Вставте те, що вивела панель: цей текст сканує той самий рушій, який працює в панелі, без панелі, файлу чи процесу за ним.",
+  "triggers.whatAMatchDoesChosen":
+    "Що робить збіг, вибирається тут. Тригер, який нічого з цього не просить, збігається мовчки.",
+  "triggers.saySoInTheNotice": "Сказати в стрічці сповіщень",
+  "triggers.oneLineNamingThisTrigger":
+    "Один рядок з назвою цього тригера й рядком, який він зіставив, з лічильником замість повторів, поки він і далі збігається.",
+  "triggers.noteTheMatchOnThe": "Позначити збіг на Block",
+  "triggers.writesTheMatchedLineOnto":
+    "Записує зіставлений рядок на Block, у якому виконувалася команда. Для цього потрібен Block: панель без інтеграції з оболонкою або відкрита прямо на іншій машині зіставляється, але записати примітку нікуди.",
+  "triggers.noOpenPaneIsForming": "Жодна відкрита панель зараз не формує Block, тож примітці нікуди лягти.",
+  "triggers.runACommand": "Виконати команду",
+  "triggers.waitsForTheMatchedCommand":
+    "Чекає, доки зіставлена команда завершиться, потім подає її до Tervin Rules як учасника без нагляду: вона набирається в запрошенні, лише якщо дозволить правило або людина. Тригер, який уже щось виконує, не запускає це знову, а збіг у панелі без меж команд відхиляється з назвою.",
+  "triggers.startAThreadAboutThe": "Почати Thread про збіг",
+  "triggers.waitsForTheMatchedCommand2":
+    "Чекає, доки зіставлена команда завершиться, потім починає один Thread з вашим промптом і прикріпленим виводом цієї команди.",
+  "triggers.attachTheOutputOfThe": "Прикріпити вивід команди, яка збіглася",
+  "triggers.theOnlyThingOnThis":
+    "Єдине на цій сторінці, що надсилає щось із цієї машини, і єдина згода на це. Без неї жоден Thread не починається зовсім.",
+  "triggers.thisTriggerAlsoAsksTo": "Цей тригер також просить: {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Вставте вивід вгорі, щоб побачити, які його рядки збігаються з цим шаблоном.",
+  "triggers.thePatternCompiledAndMatched":
+    "Шаблон скомпілювався і не збігся з жодним рядком цього зразка, а це інша відповідь, ніж шаблон, який не вдалося скомпілювати.",
+  "triggers.matchingLines":
+    "{n, plural, one {# рядок збігається} few {# рядки збігаються} many {# рядків збігаються} other {# рядка збігається}}",
+  "triggers.theNumbersAreTheOnes": ". Номери — ті, якими нумерує Block, від першого рядка виводу.",
+  "triggers.lineCutToWhatThe": "рядок обрізано до того, що читає сканер",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Знайдено ще збігів, які не перелічено: {suppressed}. Шаблон, що сягає такого у вставленому зразку, сягне й у справжньому виводі.",
+  "triggers.onlyTheHeadOfThis":
+    "Просканували лише початок цього зразка. Решта довша, ніж Tervin перевіряє за раз, тож про неї нічого не стверджується.",
+  "triggers.thisProjectHasNoCommitted": "У цьому проєкті немає закомічених тригерів. Це",
+  "triggers.inTheRepositoryWhichTervin": "у репозиторії, які Tervin читає й ніколи не пише.",
+  "triggers.openTheProjectDirectory": "Відкрити теку проєкту",
+  "triggers.showsWhereItGoes": "показує, куди це йде.",
+  "triggers.offInTheFile": "вимкнено у файлі",
+  "triggers.runs": "Виконує: {command}",
+  "triggers.startsAThread": "Починає Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(прикріплено вивід зіставленої команди)",
+  "triggers.noOutputAttachedSoNothing": "(вивід не прикріплено, тож нічого не починається)",
+  "triggers.asksToRunACommand":
+    "“{name}” просить виконати команду, а її командний рядок порожній. Порожній командний рядок натискає Return у запрошенні тієї панелі, що збіглася.",
+  "triggers.asksToStartAThread":
+    "“{name}” просить почати Thread, а його промпт порожній. Промпт — це все, що було б надіслано.",
+  "triggers.theNoteOnTheBlock": "примітка на Block",
+  "triggers.theOutputItAttachesTo": "вивід, який він прикріплює до Thread",
+  "triggers.thePromptItWouldType": "запрошення, в якому він набрав би свою команду",
+  "triggers.noOpenPaneIsForming2":
+    "Жодна відкрита панель не формує Block, тож {what}: {n, plural, one {цьому} few {цим} many {цим} other {цим}} нема до чого прив'язатися. Про збіг все одно повідомляється.",
+  "universalSearch.anyTime": "За весь час",
+  "universalSearch.pastDay": "За добу",
+  "universalSearch.pastWeek": "За тиждень",
+  "universalSearch.pastMonth": "За місяць",
+  "universalSearch.and": "{controls} і {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "Не вдалося побудувати {n, plural, one {фільтр} few {фільтри} many {фільтри} other {фільтри}} {named}: {reasons} {n, plural, one {Його} few {Їх} many {Їх} other {Їх}} тут немає через невдале читання, а не тому, що вибирати нема з чого.",
+  "universalSearch.blocks": "Block",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Жоден Block не відповідає “{query}”. Block потребують інтеграції з оболонкою: виконайте команду в терміналі, і її текст, вивід і код виходу можна буде шукати тут.",
+  "universalSearch.prompts": "Промпти",
+  "universalSearch.noPromptOrReplyMatches":
+    "Жоден промпт чи відповідь не відповідає “{query}”. Міркування агента свідомо не входять в індекс, тож фразу, що з'являлася лише там, не знайти.",
+  "universalSearch.files": "Файли",
+  "universalSearch.noFileMatchesTheIndex":
+    "Жоден файл не відповідає “{query}”. Індекс обходить відкритий проєкт і поважає .gitignore, тож файл поза коренем проєкту або той, який git ігнорує, не шукають.",
+  "universalSearch.commits": "Коміти",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Жоден коміт не відповідає “{query}”. Шукають за темами, іменами авторів і початком sha, по недавній історії цього репозиторію.",
+  "universalSearch.sessions": "Сеанси",
+  "universalSearch.noSessionMatches": "Жоден сеанс не відповідає “{query}”.",
+  "universalSearch.branch": "Гілка",
+  "universalSearch.agent": "Агент",
+  "universalSearch.host": "Хост",
+  "universalSearch.tag": "Тег",
+  "universalSearch.thereIsNoFocusedPane": "Немає панелі у фокусі, куди помістити “{command}”.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Ця збірка не знає, що шукає джерело “{source}”, тож не може сказати, що тут збігалося б. Хост новіший за цей інтерфейс.",
+  "universalSearch.typeToSearchWhatThe":
+    "Почніть набирати, щоб шукати те, що тримають відкриті панелі, виконані вами команди, промпти й відповіді кожного Thread, назви й текст файлів цього проєкту та коміти цього репозиторію.",
+  "universalSearch.blocksPromptsFileNamesAnd": "{failure} Block, промпти, назви файлів і коміти не шукали.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter набирає команду в запрошенні панелі у фокусі. Return разом із нею не надсилається; діють прив'язки клавіш вашої оболонки. Промпт відкриває свій Thread; рядок буфера прокручування відкриває панель, у якій він є, а рядок файлу відкриває там файл.",
+  "universalSearch.searching": "Шукаємо…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Лише те, що виконали Thread агента {agent}. Команда, набрана вами у звичайній панелі, не має Thread, тож її тут немає, навіть якщо вона збігається.",
+  "universalSearch.thereIsNoTableBehind":
+    "За цими немає таблиці, тож це не те саме, що «нічого не збіглося».",
+  "universalSearch.undrawn":
+    "Це джерело повідомило про {n, plural, one {# збіг} few {# збіги} many {# збігів} other {# збігу}}, і ця збірка не змогла {n, plural, one {його} few {їх} many {їх} other {їх}} намалювати.",
+  "universalSearch.notSearched": "не шукали",
+  "universalSearch.matches": "{n, plural, one {# збіг} few {# збіги} many {# збігів} other {# збігу}}",
+  "universalSearch.soFar": "поки що {counted}",
+  "universalSearch.theMostAskedFor": "{counted} · найзапитуваніші",
+  "universalSearch.aPaneThatHasClosed": "панель, яку закрили",
+  "universalSearch.and2": "{set} і {last}",
+  "universalSearch.open": "відкрита",
+  "webPage.webPage": "вебсторінка: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Спершу термінал. Агенти виконуються поруч із вашою оболонкою, а Tervin веде запис того, що кожен із них зробив.",
+  "welcome.whereAgentsAreStarted": "Де запускають агентів",
+  "welcome.from": "З поверхні",
+  "welcome.agents": "«Агенти»",
+  "welcome.n3OrACardOn": "(⌘3) або з картки на",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Агент, запущений там, виконується під Tervin Rules, у власному git worktree, якщо ви не виберете теку проєкту.",
+  "welcome.anAgentYouTypeInto": "Агент, якого ви самі набираєте в панелі, як-от",
+  "welcome.isRecordedAsAThread":
+    ", записується як Thread, але не проходить гейт: Tervin бачить, що він робить, і не може його зупинити.",
+  "welcome.whatObservedMeans": "Що означає «спостережено»",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin бачив дію і не міг її зупинити. Де runtime чекає на відповідь Tervin, інтерфейс каже «схвалено» або «відхилено»; де не чекає, він каже «спостережено», ніколи «схвалено».",
+  "welcome.offUntilYouTurnThem": "Вимкнено, доки ви не увімкнете",
+  "welcome.externalControl": "Зовнішнє керування:",
+  "welcome.andApplescriptSettingsBridge": "і AppleScript (Налаштування › Bridge)",
+  "welcome.andProjectFilesOverMcp":
+    ", і файли проєкту через MCP, кожне власним перемикачем (Налаштування › Bridge)",
+  "welcome.touchIdInFrontOf": "Touch ID перед схваленнями рівнів High і Critical",
+  "welcome.bannersRaisedByAProgram": "Банери, які викликає програма в панелі (Налаштування › Сповіщення)",
+  "welcome.tokenUseCostMachineLoad":
+    "Використання токенів, вартість, завантаження машини, версії інструментів і середовище Python, версія Node та контекст Kubernetes кожної панелі (Налаштування › Показники)",
+  "welcome.nothingLeavesThisMachineThat": "Нічого з того, чого ви не прикріпили, не залишає цю машину.",
+  "workflows.isNotInAnExtension":
+    "{path} більше немає в жодному розширенні, яке використовується. Цей список щойно прочитано.",
+  "workflows.isNotInThisProjects":
+    "{path} більше немає у .tervin/ цього проєкту. Цей список щойно прочитано.",
+  "workflows.wroteBytesTo": "Записано байтів у {path}: {bytes}.",
+  "workflows.thereIsNoPaneTo": "Немає панелі, в якій виконати workflow.",
+  "workflows.workflows": "Workflow",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ у {projectRoot}",
+  "workflows.close": "Закрити",
+  "workflows.readingThisProjectsWorkflows": "Читаємо workflow цього проєкту…",
+  "workflows.thisProjectHasNoWorkflows": "У цьому проєкті немає workflow. Це файл YAML, який ви комітите в",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin читає цю теку й ніколи в неї не пише.",
+  "workflows.thisProjectsTervinHasChanged":
+    ".tervin/ цього проєкту змінився, відколи його увімкнули, тож нічого з нього не можна запустити, доки його не прочитано знову.",
+  "workflows.thisProjectsTervinIsNot":
+    ".tervin/ цього проєкту не увімкнено, тож нічого з нього не можна запустити, доки не прочитано командні рядки.",
+  "workflows.openProjectDirectory": "Відкрити «Теку проєкту»",
+  "workflows.discoveryStoppedAtItsCap":
+    "Пошук зупинився на межі, тож це лише частина того, що там є, а не все.",
+  "workflows.aWorkflowRunsInThe":
+    "Workflow виконується в панелі у фокусі, по одному кроку. Кожен крок спершу проходить Tervin Rules, а запуск зупиняється на першому, що не вдався. Експорт записує файл туди, куди ви вкажете на цій машині.",
+  "workflows.warpFormatOneCommand": "Формат Warp · одна команда",
+  "workflows.steps": "{n, plural, one {# крок} few {# кроки} many {# кроків} other {# кроку}}",
+  "workflows.toFill": "заповнити: {n}",
+  "workflows.exportToAFile": "Експортувати у файл",
+  "workflows.foundNotEnabledItsCommand":
+    "Знайдено · не увімкнено. Його командні рядки не можна підготувати, доки не увімкнено .tervin/ цього проєкту.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments}: оголошено під arguments: і не використано жодною командою.",
+  "workflows.keysThisBuildDoesNot": "Ключі, які ця збірка не виконує: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Значення підставляються як написано й не беруться в лапки для оболонки. На наступному екрані — самі команди, перш ніж будь-яку з них надіслано.",
+  "workflows.back": "Назад",
+  "workflows.showTheCommands": "Показати команди",
+  "workflows.warpFormatOneCommandWhich": "Формат Warp: одна команда, яка або вдається, або ні.",
+  "workflows.stepsInThisOrderThe":
+    "Кроки в такому порядку: {n}. Запуск зупиняється на першому, що не вдався.",
+  "workflows.notFilledInTheyStay":
+    "Не заповнено: {unfilled}. Вони залишаються в командах, тож крок зазнає невдачі в запрошенні замість виконуватися без аргументу.",
+  "workflows.hasNotFinishedTervinFollows":
+    "«{name}» ще не закінчилася. Tervin веде одну послідовність за раз, тож цю не можна почати, доки та не завершиться.",
+  "workflows.theFocusedPaneHasNo":
+    "У панелі у фокусі не запущено оболонку, тож послідовність надсилати нікуди.",
+  "workflows.eachStepIsPutTo":
+    "Кожен крок подають до Tervin Rules, набирають у запрошенні панелі у фокусі й надсилають. Запуск зупиняється на першому кроці, що не вдався.",
+  "workflows.nothingWillBeSubmittedWhile": "Нічого не буде надіслано, поки триває інша послідовність.",
+  "workflows.thisPaneCannotReportWhat":
+    "Ця панель не може повідомити, що зробив крок, тож нічого в неї не надішлють.",
+  "workflows.hasNotFinished": "«{name}» ще не закінчилася.",
+  "workflows.thisPaneCannotReportWhat2": "Ця панель не може повідомити, що зробив крок.",
+  "workflows.run": "Виконати",
+  "workflows.exit": "{status} · код {exitCode}",
+  "workflows.inFlight": "виконується",
+  "workflows.notSubmitted": "не надіслано",
+  "workflows.waitingItsTurn": "чекає своєї черги",
+  "workflows.everyStepThatRanLeft":
+    "Кожен виконаний крок залишив у цій панелі Block з виводом і кодом виходу.",
+  "workflows.cancellingStopsTheNextStep":
+    "Скасування зупиняє надсилання наступного кроку. Крок, що вже виконується в панелі, не завершують.",
+  "workflows.backToWorkflows": "Назад до workflow",
+  "workflows.cancel": "Скасувати",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Читаємо теку .tervin/ цього проєкту…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "У цьому проєкті немає теки .tervin/. Це звичайна тека, закомічена в репозиторій, з workflow, блокнотами, збереженими командами й конфігураціями запуску, які отримують усі, хто працює над репозиторієм.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "У цьому проєкті є тека .tervin/, і в ній ще нічого немає. Workflow і тригери — це файли, які ви в неї комітите; блокноти записує",
+  "workspaceDirectory.newNotebook": "Новий блокнот",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "на панелі «Блокноти». Tervin читає цю теку й ніколи в неї не пише.",
+  "workspaceDirectory.noProject": "немає проєкту",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Містить символи поза друкованим ASCII; намальований порядок може відрізнятися від набраного.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Містить символи поза друкованим ASCII; намальований порядок може відрізнятися від порядку, в якому шлях використовується.",
+  "workspaceDirectory.itsCodePointsInOrder": "Його кодові точки по порядку",
+  "workspaceDirectory.pane": "панель",
+  "workspaceDirectory.writtenAs": "Записано як",
+  "workspaceDirectory.opensIn": "Відкривається в",
+  "workspaceDirectory.waitingForTheHostTo": "Чекаємо, доки хост скаже, куди веде ця тека.",
+  "workspaceDirectory.theRepository": "репозиторій",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Розв'язано всередині {root} під час останньої перевірки перед запуском оболонки, тобто це вікно знову питає хост, коли натиснуто «Відкрити». Теку, переміщену, замінену чи вилучену після цієї перевірки, вдруге не перевіряють.",
+  "workspaceDirectory.theRootOf": "корінь {root}",
+  "workspaceDirectory.theRepositoryRoot": "корінь репозиторію",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Під час тієї перевірки не розв'язано, тож цю панель запускають у {root}, шлях, який теж не перевіряють після перевірки під час «Відкрити».",
+  "workspaceDirectory.notTyped": "Не набрано",
+  "workspaceDirectory.runs": "Виконує",
+  "workspaceDirectory.typedNotRun": "Набрано, не виконано",
+  "workspaceDirectory.aCommandWithACode":
+    "Команда з кодовою точкою, намальованою як U+XXXX, не виконується. Її пропонують у її терміналі, з самим символом.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Кожну кодову точку, намальовану тут як U+XXXX, набирають як сам символ.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Вилучено з файлу: {dropped}. Закомічене компонування не може вибирати, що виконується чи з чим виконується, тож ця панель відкривається як login-оболонка.",
+  "workspaceDirectory.theNewWorktree": "новий worktree",
+  "workspaceDirectory.theFolderYouChose": "вибрана вами тека",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Читання компонування відхилено:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead": "Запит про те, куди ведуть його теки, відхилено:",
+  "workspaceDirectory.nothingWasOpened": "Нічого не відкрито.",
+  "workspaceDirectory.theLayoutFileChanged": "файл компонування змінився",
+  "workspaceDirectory.theRepositoryRootChanged": "корінь репозиторію змінився",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "те, куди веде тека, змінилося",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Нічого не відкрито: відколи намалювали цей огляд, змінився проєкт або те, куди ведуть відповіді. Запитуємо знову нижче.",
+  "workspaceDirectory.nothingWasOpened2": "Нічого не відкрито:",
+  "workspaceDirectory.theProjectChangedFrom": "Проєкт змінився з",
+  "workspaceDirectory.changedTo": "на",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "відколи намалювали цей огляд, тож нічого не відкрито. Огляд нижче читається знову для проєкту, в якому зараз вікно.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "поки «Відкрити» перевіряло, тож нічого не відкрито. Огляд нижче читається знову для проєкту, в якому зараз вікно.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Нічого не відкрито: відколи намалювали цей огляд, {changed}. Огляд нижче читається знову з того, що там зараз.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Огляд закоміченого компонування",
+  "workspaceDirectory.layout": "Компонування",
+  "workspaceDirectory.repositoryRoot": "Корінь репозиторію",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Читаємо компонування й питаємо хост, куди ведуть його теки…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "«Відкрити» питає хост знову й відкриває це, лише якщо ніщо вгорі не змінилося. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "«Відкрити» питає хост знову й відкриває ці панелі, лише якщо ніщо вгорі не змінилося. Команди набирають, і вони чекають на Return.",
+  "workspaceDirectory.askingTheHostAgain": "Питаємо хост знову…",
+  "workspaceDirectory.theHostDidNotSay":
+    "Хост не сказав, куди веде кожна тека, тож нічого не можна відкрити.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Дві відповіді назвали різні корені репозиторію, тож нічого не можна відкрити.",
+  "workspaceDirectory.nothingInThisLayoutCan": "Нічого з цього компонування не можна відкрити.",
+  "workspaceDirectory.back": "Назад",
+  "workspaceDirectory.open": "Відкрити",
+  "panehead.pane": "панель {ordinal}",
+  "panehead.paneName": "Назва панелі",
 };
 
 export const READ: LanguageFile["READ"] = {};
