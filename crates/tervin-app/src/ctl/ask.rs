@@ -72,7 +72,8 @@ pub type Withdraw = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 /// What the window is told.
 pub enum News<'a> {
     /// A request from outside is waiting on the person.
-    Asked(&'a ApprovalRequest),
+    /// With the pane it would act on, by the host's id.
+    Asked(&'a ApprovalRequest, &'a str),
     /// One or more ended with nobody's answer, in this sentence.
     Ended(&'a str),
     /// A `wait-text` began or ended on a pane, whose screens the window sends between the two.
@@ -542,7 +543,7 @@ pub(super) fn put_to_person(
     {
         return refuse(why);
     }
-    (deps.notify)(News::Asked(request));
+    (deps.notify)(News::Asked(request, &delivery.pane_id));
     let expires_at = held.expires_at;
     runtime.spawn(wait(deps.clone(), id.clone(), held, delivery));
     json!({

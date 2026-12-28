@@ -245,6 +245,14 @@ pub fn toggle(app: &AppHandle) {
     }
 }
 
+/// Show it, for a press that asks for what is in it. Never puts it away.
+pub fn show(app: &AppHandle) {
+    let window = app.get_webview_window(QUICK_WINDOW);
+    if !window.is_some_and(|window| window.is_focused().unwrap_or(false)) {
+        toggle(app);
+    }
+}
+
 /// Hide it, and hand the keyboard back when nothing else of Tervin's is on screen.
 ///
 /// Hiding the window alone would leave Tervin the active application with no window to

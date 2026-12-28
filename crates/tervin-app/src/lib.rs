@@ -75,6 +75,7 @@ pub mod login_item;
 pub mod macos;
 pub mod mcp_server;
 pub mod newer_version;
+pub mod notice_sound;
 pub mod notices;
 pub mod open_files;
 pub mod opened_links;
@@ -83,6 +84,7 @@ pub mod origin;
 pub mod pane_agents;
 pub mod pane_move;
 pub mod partner;
+pub mod past_notices;
 pub mod peer;
 pub mod ports;
 pub mod preview;
@@ -1516,6 +1518,16 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
+            past_notices::notices_past,
+            past_notices::notice_open,
+            past_notices::notice_mutes,
+            past_notices::notice_project_mute,
+            past_notices::notice_project_unmute,
+            past_notices::notice_muted_panes,
+            notice_sound::notice_sound,
+            notice_sound::notice_sound_save,
+            notice_sound::notice_sound_choose,
+            notice_sound::notice_sound_play,
             commands::window_new,
             commands::window_opening_take,
             commands::workspace_windows,

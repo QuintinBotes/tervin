@@ -1514,10 +1514,10 @@ observed.
 program running as you, or a dotfiles repository you clone and link, can write it. So it reaches the
 store only through two lists in `crates/tervin-app/src/settings_file.rs`: the appearance record's
 fields, keybinding overrides, the disclosure level, where the quick terminal opens, and from the notices only how long a command runs
-before it is worth one, the sounds and the Dock bounce. Nothing that
+before it is worth one, which kinds make a sound, that sound by name with its volume, and the Dock bounce. Nothing that
 loosens a guard is on them: the rules and their switches, Touch ID, the Bridge, consent to a project,
 what may leave the machine, agents' permissions, the clipboard grants and whether a program may ask
-to write the clipboard, the paste history, whether pane output is saved to disk, quiet hours, and the switches
+to write the clipboard, the paste history, whether pane output is saved to disk, quiet hours, a muted project, and the switches
 that turn a notice on or off, among them the banner for an agent's waiting request. A font family that could close the
 stylesheet the DOM renderer writes it into is refused. Naming one of those, or anything else, is refused by name and line, and then nothing in the
 file is applied (`a_consent_or_grant_key_in_the_file_is_ignored_and_said_to_be`). A keybinding from

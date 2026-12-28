@@ -137,6 +137,8 @@ import {
 } from "./lib/triggers";
 // `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
 // the window is: the sidebar, the surface area beside it and the toast host.
+import { useNoticeMuteReads } from "./lib/noticemutes";
+import { MutedMark } from "./surfaces/terminal/MutedMark";
 import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
 import { rangeTo, toggled } from "./lib/taborder";
 import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
@@ -1074,6 +1076,7 @@ export default function App() {
       api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
       // #976: its pane is in another window, which marks its own tab.
       api.on<string>("pane://password-elsewhere", (said) => store().pushNotice(said)),
+      api.on<string>(api.NOTICE_SOUND_FALLBACK_EVENT, (said) => store().pushNotice(said)),
       api.on<string>("checkpoint://forgotten", (threadId) => store().dropCheckpoints(threadId)),
       api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
@@ -1164,6 +1167,7 @@ export default function App() {
         t.group,
         t.groupCollapsed,
         t.pinned,
+        t.muted,
       ]),
       Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
     ]),
@@ -1477,6 +1481,7 @@ export default function App() {
   useEffect(() => {
     void api.panePlacesSet(JSON.parse(places) as api.PanePlace[]).catch(() => {});
   }, [places]);
+  useNoticeMuteReads();
 
   return (
     <>
@@ -2966,6 +2971,7 @@ export function TabStrip({
                 named
               </span>
             )}
+            <MutedMark tab={tab} />
             {/* Only when split, and marked as a count: a bare number after the title
                 reads as part of the name, which made a new pane look like a rename. */}
             {/* The program's own progress, via OSC 9;4, worded by the same function
@@ -3073,6 +3079,11 @@ export function TabStrip({
           y={menu.y}
           count={acting.length}
           pinned={acting.every((id) => s.tabs.find((t) => t.id === id)?.pinned)}
+          muted={acting.every((id) => s.tabs.find((t) => t.id === id)?.muted)}
+          onMute={() => {
+            s.setTabsMuted(acting, !acting.every((id) => s.tabs.find((t) => t.id === id)?.muted));
+            setMenu(null);
+          }}
           windows={windows}
           onWindow={(to) => {
             void sendToWindow(acting.map((tabId) => ({ tabId })), to);

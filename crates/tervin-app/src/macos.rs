@@ -2277,6 +2277,9 @@ pub mod notify {
             /// The profile Tervin launched the pane's `ssh` from, and only that: absent says
             /// nothing about where the pane's program runs.
             pub ssh_profile: Option<String>,
+            /// The person muted this tab: no banner, sound or bounce from it (#1011).
+            #[serde(default)]
+            pub muted: bool,
         }
 
         /// Take back what is still held about a pane that is gone.
@@ -2437,10 +2440,11 @@ pub mod notify {
         use objc2::{define_class, msg_send, AnyThread, DefinedClass};
         use objc2_foundation::{NSArray, NSBundle, NSDateComponents, NSError, NSSet, NSString};
         use objc2_user_notifications::{
-            UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent,
-            UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
-            UNNotificationCategoryOptions, UNNotificationContent, UNNotificationRequest,
-            UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
+            UNAuthorizationOptions, UNAuthorizationStatus, UNCalendarNotificationTrigger,
+            UNMutableNotificationContent, UNNotificationAction, UNNotificationActionOptions,
+            UNNotificationCategory, UNNotificationCategoryOptions, UNNotificationContent,
+            UNNotificationRequest, UNNotificationResponse, UNNotificationSetting,
+            UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter,
             UNUserNotificationCenterDelegate,
         };
 
@@ -2558,7 +2562,8 @@ pub mod notify {
             }
 
             if how.sound {
-                // macOS's own, so its volume, Focus and per-app switch all still decide.
+                // macOS's own, so its volume, Focus and per-app switch all still decide. One the
+                // person chose is played by `notice_sound`.
                 content.setSound(Some(&UNNotificationSound::defaultSound()));
             }
 
@@ -2584,6 +2589,23 @@ pub mod notify {
             center.addNotificationRequest_withCompletionHandler(&request, None);
 
             Delivery::Handed
+        }
+
+        /// Run `then`, on a thread of macOS's, where the person lets Tervin post with a sound.
+        pub fn if_sound_allowed(then: impl Fn() + Send + Sync + 'static) {
+            if !is_bundled() {
+                return;
+            }
+            let asked = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
+                let settings = unsafe { settings.as_ref() };
+                if settings.authorizationStatus() == UNAuthorizationStatus::Authorized
+                    && settings.soundSetting() == UNNotificationSetting::Enabled
+                {
+                    then();
+                }
+            });
+            UNUserNotificationCenter::currentNotificationCenter()
+                .getNotificationSettingsWithCompletionHandler(&asked);
         }
 
         /// Set as Tervin quits. The recorder still works through its queue then, and a banner
@@ -2790,6 +2812,8 @@ pub mod notify {
             Delivery::NotAttempted("Notification Center is macOS only; this build posts nothing.")
         }
 
+        pub fn if_sound_allowed(_then: impl Fn() + 'static) {}
+
         pub fn withdraw(_identifier: &str) {}
 
         pub fn drop_waiting() {}
@@ -2825,6 +2849,12 @@ pub mod notify {
     /// [`crate::notices::deliver`] is the one caller outside a test: it decides `how`.
     pub fn post(notification: &Notification, how: crate::notices::How) -> Delivery {
         platform::post(notification, how)
+    }
+
+    /// Run `then` where macOS would play a sound of Tervin's: it is allowed to post, and its sound
+    /// switch in System Settings is on. A Focus is not in that answer, and macOS tells nobody.
+    pub fn if_sound_allowed(then: impl Fn() + Send + Sync + 'static) {
+        platform::if_sound_allowed(then)
     }
 
     /// Give everything still held a new time, or show it now.

@@ -202,6 +202,18 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        table: "notice_sound",
+        key: crate::notice_sound::KEY,
+        fields: &[
+            ("name", Kind::Str),
+            (
+                "volume",
+                Kind::Int(crate::notice_sound::QUIETEST as i64, 100),
+            ),
+        ],
+        kept_out: &[],
+    },
+    Section {
         table: "quick_terminal",
         key: crate::quick::SETTING,
         fields: &[
@@ -901,6 +913,23 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             text.replace("90", "300")
         );
+    }
+
+    #[test]
+    fn the_notice_sound_is_read_and_no_mute_or_silence_is() {
+        let store = store();
+        let text = "[notice_sound]\nname = 'Ping'\nvolume = 40\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        let sound = crate::notice_sound::chosen(&store);
+        assert_eq!((sound.name.as_str(), sound.volume), ("Ping", 40));
+        for refused in [
+            "[notice_sound]\nvolume = 0\n",
+            "[notice_sound]\nfile = '/tmp/x'\n",
+            "[notifications]\nmutedProjects = ['/']\n",
+            "muted_projects = ['/']\n",
+        ] {
+            assert!(read(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]
