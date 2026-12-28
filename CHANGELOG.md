@@ -27,7 +27,7 @@ marked superseded. Each entry below says what a person who used one of them does
   beside the pane you started `claude` in. It is off until you turn it on, and needs external control on.
 - You approve each member's start once. At most four panes, and your keyboard stays where it is. Your own `tmux` works as before.
 - It was tested with a program that makes the calls Claude Code is known to make. No real team has been seen opening here yet.
-- Fixed with it: `split-pane` no longer starts an agent your default terminal profile runs, which waits for your press as at launch,
+- Fixed with it: `split-pane` and `open-tab` no longer start an agent your default terminal profile runs, which waits for your press as at launch,
   and `close-pane` no longer moves your keyboard into the pane that is left.
 
 ### Model endpoints

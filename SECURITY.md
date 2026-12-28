@@ -1030,6 +1030,8 @@ every external verb leaves whether it was allowed or refused
 (`open_tab_outside_the_project_and_home_is_refused_and_never_reaches_the_window`). There is no
 rules evaluation, because the classifier reads command lines and this one has a directory. That is
 a weaker claim than a submitted command earns, and it is written down rather than smoothed over.
+A default terminal profile that starts an agent is not started by it: its command waits in the new tab
+for your press (`a_tab_a_tool_opens_holds_a_default_profile_that_starts_an_agent`).
 
 **`split-pane` opens a pane beside its caller's own, never one it names** (#924, the owner's answer of
 2026-12-27). The pane is the one the caller's process descends from, read on that request; a caller
