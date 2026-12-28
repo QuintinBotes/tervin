@@ -8233,6 +8233,249 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.recordingTheVerdict": "Teken tans die uitspraak aan",
   "verdict.waitingForGithub": "Wag tans vir GitHub",
   "verdict.readingPendingVerdicts": "Lees tans hangende uitsprake",
+  "verdict.chooseTheTaskThisVerdict": "Kies die Task waaroor hierdie uitspraak gaan",
+  "verdict.pickALaneFirst": "Kies eers 'n baan",
+  "verdict.thePickedLanesBranchCould": "Die gekose baan se branch kon nie gelees word nie",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Versoen die onvolledige begin voor Keur goed en merge",
+  "verdict.writeANoteBeforeSend": "Skryf 'n nota voor Stuur terug of Verwerp",
+  "verdict.writeTheReasonForApproving": "Skryf die rede vir goedkeuring oor Unknot heen in die nota",
+  "verdict.approvedAtNothingIsMerged": "{key}: By {head} goedgekeur. Niks is gemerge nie.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Goedgekeur. GitHub het dit reeds gemerge; die worktree en branch word gehou.",
+  "verdict.approvedAndSquashMergedThe":
+    "Goedgekeur en met squash gemerge; die worktree en branch is geskrap.",
+  "verdict.approvedNoWorktreeToDelete":
+    "Goedgekeur. Geen worktree om te skrap nie en geen merge is uitgevoer nie.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Verwerp en gekanselleer; enige worktree word gehou totdat dit geargiveer is.",
+  "verdict.sentBackToInProgress": "Teruggestuur na Aan die gang met die nota as die volgende prompt.",
+  "verdict.sentBackToReadyFor":
+    "Teruggestuur na Gereed vir agent met die nota aangeheg. Geen Thread om in hierdie venster te vra nie.",
+  "verdict.itsCardSaysWhatBecame": "Sy kaart sê wat van die ander bane geword het.",
+  "verdict.pickTheLaneThisVerdict":
+    "Kies die baan waaroor hierdie uitspraak gaan. Sy werk word die Task s'n en die keuse word een keer gemaak.",
+  "verdict.rejectNeedsNoPickIt":
+    "Verwerp benodig geen keuse nie: dit stop elke baan en hou hulle worktrees totdat die Task geargiveer is.",
+  "verdict.anyVerdictStopsTheOther":
+    "Enige uitspraak stop die ander bane. Keur goed verwyder dan hulle worktrees waar niks nie-gecommit is nie, en hou hulle branches. Lêers wat git ignoreer, gaan saam met 'n worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Versoen die onvolledige begin voor Keur goed en merge; sy branch- of worktree-rekord ontbreek.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Verwerp hou dit totdat dit geargiveer is; Keur goed en merge skrap dit en sy branch nadat die merge geland het.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Geen worktree om te skrap nie. Keur goed teken die uitspraak aan sonder om 'n merge uit te voer.",
+  "verdict.or": "{approveLabel} of",
+  "verdict.aRunningThreadWasObserved":
+    "'n Lopende Thread is by die laaste verfrissing in hierdie venster waargeneem. Stuur terug kyk weer voordat hierdie nota gestuur word; {github}Verwerp vra dit om te stop.",
+  "verdict.noThreadToPromptWas":
+    "Geen Thread om te vra is by die laaste verfrissing in hierdie venster waargeneem nie. Stuur terug kyk weer en heg die nota aan Gereed vir agent as geen een loop nie.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Thread-lewendigheid dek slegs hierdie venster; 'n Thread onder 'n daemon wat hierdie venster nooit begin het nie, word nie hier waargeneem nie.",
+  "verdict.squashIntoAsReviewLast": "Squash in {landsOn}, soos Review dit laas gelees het",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash in die projek se branch, wat hier genoem word sodra die Task se verandering gelees is",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Instellings per projek vir squash, merge of rebase is nog nie gebou nie.",
+  "verdict.theCommitMessageUsesThe":
+    "Die commit-boodskap gebruik die Task-sleutel, titel en beskikbare erkenning; om dit hier te redigeer, is nog nie gebou nie.",
+  "verdict.theLanesConvergedEveryOne":
+    "Die bane het saamgeval: elkeen wat geloop het, het dieselfde inhoud gecommit",
+  "verdict.taskAwaitingVerdict": "Task wag vir uitspraak",
+  "verdict.chooseATask": "Kies 'n Task",
+  "verdict.tasksInReview": "Tasks in Review",
+  "verdict.noGateWasRecordedFor": "Geen gate is vir hierdie Task aangeteken nie",
+  "verdict.sendBack": "Stuur terug",
+  "verdict.reject": "Verwerp",
+  "runs.theRunsCouldNotBe": "Die runs kon nie gelees word nie",
+  "runs.readRunsAgain": "Lees runs weer",
+  "runs.noRunsMatchThisPage": "Geen runs pas by hierdie bladsy nie",
+  "runs.showNewestRuns": "Wys nuutste runs",
+  "runs.newTabInTheCommand": "Nuwe tab in die opdragpalet",
+  "runs.opensAShellItsFinished": "maak 'n shell oop; sy voltooide opdragte verskyn hier.",
+  "runs.theTraceCouldNotBe": "Die spoor kon nie gelees word nie",
+  "runs.readTraceAgain": "Lees spoor weer",
+  "runCheckpoints.passed": "{passed} geslaag",
+  "runCheckpoints.failed": "{failed} misluk",
+  "runCheckpoints.theSameFilesAsThe": "Dieselfde lêers as die uitgecheckte commit",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Onveranderd sedert die vorige checkpoint",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} sedert die vorige checkpoint",
+  "runCheckpoints.checkpointsOnRun": "Checkpoints op run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Lees tans die checkpoints.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Nog geen checkpoints nie. Een word geneem ná elke opdrag wat in hierdie Thread se kopie van die repo klaarmaak.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin hou geen checkpoint van hierdie Thread se opdragte nie. Hulle word slegs geneem vir 'n agent met 'n kopie van die repo van sy eie, en gaan wanneer daardie kopie verwyder word.",
+  "runs.you": "Jy",
+  "runs.sidecarTervinStarted": "{name} (sywa wat Tervin begin het)",
+  "runs.extensionsProgram": "{id} (uitbreiding se program)",
+  "runs.notKnown": "nie bekend nie",
+  "runs.anActorThisBuildCannot": "'n akteur wat hierdie bou nie kan lees nie",
+  "runs.notObserved": "nie waargeneem nie",
+  "runs.rowsCheckedEverySealAgreed": "{checked} rye nagegaan; elke seël het ooreengestem.",
+  "runs.firstBrokenSealRowRun":
+    "Eerste gebreekte seël: ry {atSeq}, Run {runId}; {checked} rye nagegaan. {detail}",
+  "runs.cannotReadRowRunRows": "Kan nie ry {atSeq}, Run {runId} lees nie; {checked} rye nagegaan. {detail}",
+  "runs.theEndDoesNotMatch": "Die einde pas nie: {detail}; {checked} rye nagegaan.",
+  "runs.sealCannotDecideAtRow":
+    "Seël kan nie by ry {atSeq}, Run {runId} besluit nie; {checked} rye nagegaan. {detail}",
+  "runs.theTraceCouldNotBe2": "Die spoor kon nie gekopieer word nie: {reason}",
+  "runs.theChainCouldNotBe": "Die ketting kon nie nagegaan word nie: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Runs teken aan wat gebeur het; Thread-gebeurtenisse wys wat waargeneem is.",
+  "runs.thisPageReachedItsLimit": "; hierdie bladsy het sy limiet bereik, dus is daar dalk meer",
+  "runs.rowsReadNewestFirst": "{n} rye gelees, nuutste eerste{runs}.",
+  "runs.traceCopiedAsMarkdown": "Spoor as Markdown gekopieer.",
+  "runs.theClipboardRefusedTheTrace": "Die knipbord het die spoor geweier.",
+  "runs.copiedAsAnUnsignedIn":
+    "As 'n ongetekende in-toto-verklaring gekopieer. Dit is nie 'n handtekening nie: enigiemand wat die hele lêer kan herskryf, kan die ketting saam daarmee herskryf.",
+  "runs.theClipboardRefusedTheStatement": "Die knipbord het die verklaring geweier.",
+  "settings.typeACommandLineTo": "Tik eers 'n opdragreël om te probeer.",
+  "about.theAgentNativeTerminalWorkspace": "Die agent-eerste terminaal-werkruimte.",
+  "about.version": "Weergawe {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Werkruimte-databasis, Blocks, gebeurtenisse en ouditlog word plaaslik gestoor.",
+  "about.noTelemetryNoCloudSync": "Geen telemetrie nie. Geen wolksinkronisasie nie. Geen rekening nie.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin self bereik die netwerk slegs op die plekke wat SECURITY.md lys, elk met wat dit dra. 'n Agent wat jy laat loop, is 'n afsonderlike program en verbind met sy eie verskaffer. Vir elke HTTP MCP-bediener wat jy aktiveer, gee Tervin 'n versoenbare ACP-agent die URL en opskrifte, insluitend enige bearer-token. Die agent verbind met die bediener.",
+  "agents.tervinDidNotFindThe":
+    "Tervin het {displayName} nie gevind nie. Die nota hieronder sê hoe om dit te installeer.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin het {displayName} gereed gevind om te begin. Opsporing laat geen beurt loop nie, dus is dit nie bewys dat dit werk nie.",
+  "agents.tervinFoundAndItIs":
+    "Tervin het {displayName} gevind, en dit is nie gereed nie. Die nota hieronder sê hoekom.",
+  "agents.duplicateId": "duplikaat-id: {shadowedProfileNote}",
+  "agents.sharedAccount": "gedeelde rekening",
+  "agents.aVariableShownAs": "'n Veranderlike wat gewys word as",
+  "agents.isReadFromTheEnvironment":
+    "word gelees uit die omgewing waarin Tervin begin is; Tervin stoor nie sy waarde nie. As dit nie daar gestel is nie, begin die Thread nie en sê watter een ontbreek.",
+  "agents.profilesLiveIn": "Profiele woon in",
+  "agents.theTervinConfigDirectory": "die Tervin-konfigurasiegids",
+  "agents.andAnEditThatDoes":
+    ", en 'n wysiging wat nie ontleed kan word nie, word gerapporteer terwyl die gelaaide profiele in gebruik bly.",
+  "agents.mcpServersForAcpAgents": "MCP-bedieners vir ACP-agente woon in",
+  "agents.readByEachSessionAs": ", deur elke sessie gelees soos dit begin.",
+  "agents.addProfile": "Voeg profiel by",
+  "agents.lookingForInstalledAgents": "Soek tans geïnstalleerde agente…",
+  "agents.tervinGates": "Tervin-gates",
+  "agents.observed2": "Waargeneem",
+  "agents.theListsBelowAreThings":
+    "Die lyste hieronder is dinge wat gebeur het, en 'n runtime met geeneen van albei is afwesig eerder as as nul gewys.",
+  "agents.supportedWhereARuntimeSupports":
+    "Ondersteun waar 'n runtime dit ondersteun, en nêrens vereis nie: Tervin se eie toestemmingsgate, plan- en nutsdinggebeurtenisse reis nie oor MCP nie.",
+  "agents.channelRelay": "Kanaal-relê {level}: {channelRelay}",
+  "agents.servers": "{n} bedieners",
+  "agents.n1ToolInTheSession": "1 nutsding in die sessie",
+  "agents.toolsInTheSession": "{tools} nutsdinge in die sessie",
+  "agents.mcpServersForAcpAgents2": "MCP-bedieners vir ACP-agente word gekonfigureer in",
+  "agents.whichEachSessionReadsAs":
+    ", wat elke sessie lees soos dit begin; 'n bediener verskyn hierbo sodra 'n sessie dit gerapporteer het.",
+  "agents.notSupported": "nie ondersteun nie",
+  "agents.askingTheHostWhetherThe": "Vra tans die host of die MCP-bediener aan is…",
+  "agents.add": "Voeg by",
+  "agents.asAnMcpServerIn":
+    "as 'n MCP-bediener in jou agent se konfigurasie. Niks luister totdat 'n agent dit begin nie: geen sok en geen poort nie, net daardie proses se stdin en stdout.",
+  "agents.askingTheHostWhetherProject": "Vra tans die host of projeknotas bedien word…",
+  "agents.askingTheHostWhetherPassages": "Vra tans die host of gedeeltes van projeklêers bedien word…",
+  "agents.askingTheHostWhetherExternal": "Vra tans die host of eksterne beheer aan is…",
+  "agents.noSocketIsBoundSo":
+    "Geen sok is gebind nie, dus het tervin ctl niks om mee te verbind nie. Die twee AppleScript-werkwoorde antwoord steeds die programme wat die keuse hieronder toelaat. Skakel dit af om hulle te sluit, of af en weer aan om die sok weer te probeer.",
+  "agents.messages": "{n} boodskappe",
+  "agents.mostRecent": "Mees onlangse, {row}",
+  "agents.hideMessage": "Versteek boodskap",
+  "agents.showMessage": "Wys boodskap",
+  "agents.noMessageBodyWasKept": "Geen boodskapliggaam is gehou nie",
+  "agents.partsOfThisMessageWere":
+    "Dele van hierdie boodskap is verwyder voordat dit gestoor is. Wat volg, is nie ten volle wat die runtime gestuur het nie.",
+  "agents.reading": "Lees tans…",
+  "agents.nothingIsStoredUnderThis":
+    "Niks is onder hierdie gebeurtenis se wyser gestoor nie. Óf die adapter het geen liggaam daarmee gehou nie, óf behoud het dit reeds verwyder.",
+  "agents.checking": "Gaan tans na…",
+  "agents.add2": "Voeg by",
+  "agents.theEndpointIsBeingChecked": "Die endpoint word nagegaan.",
+  "agents.aNameAndAnAddress": "'n Naam en 'n adres is nodig.",
+  "agents.theNameAndAddressAre": "Die naam en adres word na agents.toml geskryf, met",
+  "agents.addedIfYouLeaveIt":
+    "bygevoeg as jy dit weglaat, sodat die endpoint 'n herbegin oorleef. Die derde veld is die naam van 'n omgewingsveranderlike, nie 'n sleutel nie: sy waarde word gelees uit die omgewing waarin Tervin begin is en word nooit na skyf geskryf nie. As dit nie gestel is nie, sê die Plaaslik-ry onder Modelverskaffers so en noem dit.",
+  "agents.added": "{displayName}{discovery} bygevoeg.",
+  "agents.adding": "Voeg tans by…",
+  "agents.theAgentIsBeingAdded": "Die agent word bygevoeg.",
+  "agents.aNameAndACommand": "'n Naam en 'n opdrag is nodig.",
+  "appearance.block": "Blok",
+  "appearance.underline": "Onderstreep",
+  "appearance.bar": "Balk",
+  "appearance.full16ColourTerminalPalettes":
+    "{n} volle 16-kleur-terminaalpalette word saamgestuur, plus enige wat jy skryf. Die tema hierbo verander hulle nie.",
+  "appearance.weakest1": "swakste {ratio}:1",
+  "appearance.newPalette": "Nuwe palet",
+  "appearance.edit": "Redigeer {name}",
+  "appearance.toChangeAPaletteYou": "Om 'n palet wat jy geskryf het te verander, pas dit eers toe.",
+  "appearance.startsFromTheAppliedPalette":
+    "Begin van die toegepaste palet af; voer 'n paletlêer van binne die redigeerder in.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "As die vier glyfe ná die pyle as blokkies wys, is die gekose lettertipe nie 'n Nerd Font nie.",
+  "appearance.sizePx": "Grootte · {fontSize}px",
+  "appearance.lineHeight": "Reëlhoogte · {lineHeight}",
+  "appearance.dimInactivePanes": "Demp onaktiewe panele · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Panele sonder die sleutelbord vervaag na die terminaalagtergrond, en stop by {round}% sodat 'n klokkie se merk op die rand sigbaar bly.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} reëls",
+  "appearance.rowsEachPaneKeepsIn":
+    "Rye wat elke paneel vir sy leeftyd in geheue hou. Soek en Soek oral lees almal.",
+  "appearance.measuredByGraphemeCluster": "Gemeet volgens grafeemtros",
+  "appearance.measuredOneCharacterAtA": "Een karakter op 'n slag gemeet",
+  "appearance.drawsAFlagASkin": "Teken 'n vlag, 'n velkleur of 'n ZWJ-gesin as een karakter van twee selle.",
+  "appearance.commandColours": "Opdragkleure",
+  "appearance.colourTheCommandAsYou": "Kleur die opdrag soos jy dit tik",
+  "appearance.inZshAndBashUnless":
+    "In zsh en bash, tensy jou shell reeds die reël kleur. In zsh kry 'n program wat nie bestaan nie, 'n stippelonderstreep; waar Tervin nie kan sê nie, word niks geteken nie. Niks word na die shell gestuur nie.",
+  "appearance.onForInterfaceText": "Aan vir koppelvlakteks",
+  "appearance.off": "Af",
+  "appearance.onInTheTerminalGrid": "Aan in die terminaalrooster",
+  "appearance.offInTheTerminalGrid": "Af in die terminaalrooster",
+  "appearance.joinsAndTheLikeIn":
+    "Voeg => != en dergelike in panele saam, waar die lettertipe hulle as een glyf teken.",
+  "appearance.reopeningTheLastSession": "Maak die laaste sessie weer oop",
+  "appearance.startingWithOneEmptyPane": "Begin met een leë paneel",
+  "appearance.inMemoryOnlyNeverOn":
+    "Slegs in geheue, nooit op skyf nie, beperk tot {pASTEHISTORYCAP} inskrywings en leeggemaak die oomblik dat jy dit afskakel. Nie die stelsel se knipbordgeskiedenis nie: Tervin kan dit nie lees nie.",
+  "appearance.keepingTheLast": "Hou die laaste {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Hou niks",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Beweging volg Stelselinstellings → Toeganklikheid → Skerm → Verminder beweging. 'n Program se eie animasie in die terminaal word nie geraak nie: Tervin redigeer nie sy uitvoer nie.",
+  "appearance.tabs": "Tabs",
+  "appearance.newTerminal": "Nuwe terminaal",
+  "appearance.newTab": "Nuwe tab",
+  "appearance.newPane": "Nuwe paneel",
+  "appearance.newWindow": "Nuwe venster",
+  "appearance.fileExplorer": "Lêerverkenner",
+  "appearance.left": "links",
+  "appearance.right": "regs",
+  "appearance.clickingAFileOpensIt": "'n Klik op 'n lêer maak dit in 'n paneel oop.",
+  "appearance.copyPath": "Kopieer pad",
+  "appearance.besideTheNameTypesThe":
+    "langs die naam tik die shell-aangehaalde pad by die gefokusde paneel se prompt met geen Return nie.",
+  "appearance.theFallbackRecordHasBeen":
+    "Die terugvalrekord is skoongemaak, maar die weergaweprogram is steeds op {renderer} vasgespeld. Kies Outomaties hieronder om Tervin weer WebGL te laat probeer.",
+  "appearance.tryTheFastRendererAgain": "Probeer die vinnige weergaweprogram weer",
+  "appearance.use": "Gebruik",
+  "appearance.untilTheyHaveBeenOut": "totdat hulle 'n minuut uit sig was",
+  "appearance.rendererPinnedToPanesOpened":
+    "Weergaweprogram vasgespeld op {renderer}. Panele wat van nou af oopgemaak word, gebruik dit; die wat reeds oop is, hou die weergaweprogram wat hulle aangeheg het{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin kon nie hierdie projek se bordreëls lees nie, dus word geeneen gelys nie. {unread}",
+  "boardrules.noBoardRulesInThis": "Geen bordreëls in hierdie projek nie",
+  "boardrules.addRule": "Voeg reël by",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Kies die twee statusse hieronder; Voeg reël by stoor daardie paar, aangeskakel.",
+  "boardrules.board": "bord",
+  "boardrules.whenATaskMovesInto": "Wanneer 'n Task in",
+  "boardrules.moveItTo": "skuif dit na",
+  "boardrules.moveItTo2": "Skuif dit na",
+  "checks.checkName": "Kontrole {n}, naam",
+  "checks.checkCommand": "Kontrole {n}, opdrag",
+  "checks.runCheckEarlier": "Laat kontrole {n} vroeër loop",
+  "checks.runEarlier": "Laat vroeër loop",
+  "checks.removeCheck": "Verwyder kontrole {n}",
 };
 
 export const READ: LanguageFile["READ"] = {};
