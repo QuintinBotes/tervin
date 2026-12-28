@@ -118,6 +118,7 @@ import * as api from "../lib/api";
 import {
   BROADCAST_SECURE_INPUT_NOTICE,
   anyReadout,
+  broadcastTabOf,
   describeBroadcast,
   describeError,
   errorCode,
@@ -1925,8 +1926,8 @@ export const stepPaneAccess: PaneAccess = {
  * and beside `writeToPane` because it is the same act — bytes to a PTY — done to several
  * panes at once. It writes to shells the user is not looking at, and **nothing gates it**:
  * Tervin Rules classify a command a shell reports, and a keystroke is not a command yet.
- * The mark each member pane draws is the whole of the safety, which is why membership is
- * a tab (`Broadcast` in the store says why) — every member is on screen, wearing one.
+ * The mark each member pane draws is the whole of the safety, and `Broadcast` in the store says
+ * what stands in for it where a member is in a tab out of sight.
  *
  * Which panes those are, and which are skipped, is {@link broadcastTargets}.
  *
@@ -1962,7 +1963,7 @@ function broadcastWrite(fromPaneId: string, bytes: Uint8Array): void {
  * Skipping only the secure panes would deliver the password to exactly the panes that
  * capture it, which is the whole failure; skipping only when the *source* holds one
  * would still type an ordinary command into a password prompt somewhere else in the
- * tab. So the set is answered as a set: nothing goes anywhere while any pane in it is
+ * set. So the set is answered as a set: nothing goes anywhere while any pane in it is
  * reading a line it does not echo.
  *
  * The rail says so — the store's `BROADCAST_SECURE_INPUT_NOTICE` — because keystrokes
@@ -1988,7 +1989,7 @@ function broadcastHeldBySecureInput(fromPaneId: string): boolean {
 /**
  * The panes a broadcast from `fromPaneId` reaches, itself excluded.
  *
- * Empty unless the source is a member: typing in another tab writes only where it was
+ * Empty unless the source is a member: typing in any other pane writes only where it was
  * typed, and a pane that has left the set stops fanning out at the same instant it stops
  * being marked.
  *
@@ -4218,7 +4219,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       else if (s.panes[id]?.supervisorLost) lost++;
       else if (!handlesByPane.get(id)?.backendPaneId) starting++;
     }
-    return describeBroadcast(broadcast.paneIds.length, exited, starting, lost);
+    const tabs = new Set(broadcast.paneIds.map((id) => broadcastTabOf(broadcast, id))).size;
+    return describeBroadcast(broadcast.paneIds.length, exited, starting, lost, tabs);
   });
   /**
    * Whether this pane is reading input it does not echo.

@@ -81,6 +81,7 @@ const PANE_CHROME: PaneChrome = {
 export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurfaceProps) {
   const front = isInFront(props);
   const tabBarPosition = useWorkspace((s) => s.appearance.tabBarPosition);
+  const stripHidden = useWorkspace((s) => s.appearance.tabStripHidden);
   const explorerVisible = useWorkspace((s) => s.appearance.explorerVisible);
   const explorerSide = useWorkspace((s) => s.appearance.explorerSide);
   const tabs = useWorkspace((s) => s.tabs);
@@ -198,15 +199,20 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
       // Height, ground and rule are `design/tervin/terminal.css`'s; the row itself is here.
       className={`tv flex min-w-0 flex-none items-center ${
         tabBarPosition === "bottom" ? "terminal-band terminal-band-below" : "terminal-band"
-      }`}
+      } ${stripHidden ? "terminal-band-bare justify-end" : ""}`}
+      data-tauri-drag-region={stripHidden || undefined}
     >
       {layout.threadsOpen && columnClose("threads")}
       {/* A drag handle for the window where the strip is empty: the sidebar's head is the
           other one. */}
-      <div className="terminal-band-strip flex min-w-0 flex-[1_1_0] *:w-full *:min-w-0" data-tauri-drag-region>
-        {tabsVertical ? null : <TabStrip />}
-      </div>
-      <BackgroundTasks />
+      {!stripHidden && (
+        <div className="terminal-band-strip flex min-w-0 flex-[1_1_0] *:w-full *:min-w-0" data-tauri-drag-region>
+          {tabsVertical ? null : <TabStrip />}
+        </div>
+      )}
+      {/* In the sidebar's menu while the strip is hidden: a band that came and went with an
+          index walk would resize every shell. */}
+      {!stripHidden && <BackgroundTasks />}
       <ReturnLink />
       <InspectorToggle keymap={keymap} />
       {layout.dockOpen && columnClose("dock")}
@@ -221,9 +227,9 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
   // its shell.
   const withTabs = (
     <div className="tv flex min-h-0 min-w-0 flex-1 items-stretch">
-      {tabBarPosition === "left" && <TabStrip />}
+      {tabBarPosition === "left" && !stripHidden && <TabStrip />}
       {well}
-      {tabBarPosition === "right" && <TabStrip />}
+      {tabBarPosition === "right" && !stripHidden && <TabStrip />}
     </div>
   );
 

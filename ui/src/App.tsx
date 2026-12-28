@@ -17,7 +17,7 @@
  * terminal and a terminal-shaped widget.
  */
 
-import { Check, ChevronDown, ChevronRight, Pause, Pin, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Pause, Pin, Plus, Radio } from "lucide-react";
 import {
   Fragment,
   Suspense,
@@ -141,6 +141,7 @@ import {
 import { useNoticeMuteReads } from "./lib/noticemutes";
 import { MutedMark } from "./surfaces/terminal/MutedMark";
 import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
+import { broadcastIn } from "./lib/broadcasttabs";
 import { rangeTo, toggled } from "./lib/taborder";
 import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
 import { sideTabRow, tabMatches, useSideTabFacts, useSideTabReads } from "./surfaces/terminal/sidetabs";
@@ -537,7 +538,7 @@ function inspectorMinWidth(
     WELL_MIN_COLUMNS *
     (appearance.fontSize * CELL_W_PER_FONT_PX + appearance.letterSpacing / (window.devicePixelRatio || 1));
   const tabs =
-    appearance.tabBarPosition === "left" || appearance.tabBarPosition === "right"
+    !appearance.tabStripHidden && (appearance.tabBarPosition === "left" || appearance.tabBarPosition === "right")
       ? TAB_STRIP_W
       : 0;
   // The same clamp `ExplorerColumn` applies to the stored width, plus the 1px rule it
@@ -2607,6 +2608,8 @@ export function TabStrip({
         const progress = panes.map((id) => s.panes[id]?.progress).find(Boolean);
         // And for a program's own status report, OSC 7501.
         const programStatus = panes.map((id) => s.panes[id]?.programStatus).find(Boolean);
+        // Never folded away with its group: what is typed elsewhere is going to it (#1007).
+        const typedInto = broadcastIn(s, tab);
         const shown = masked(tabDisplayTitle(tab, s.panes));
         // What the program actually wrote, before the path was cut to its last segment.
         // The strip shows the segment because sixty characters of `user@host:~/…` is the
@@ -2651,7 +2654,7 @@ export function TabStrip({
         const withChip = (node: React.ReactNode) => (
           <Fragment key={tab.id}>
             {chip}
-            {!hidden && node}
+            {(!hidden || (typedInto && !query)) && node}
           </Fragment>
         );
 
@@ -2988,6 +2991,17 @@ export function TabStrip({
                 named
               </span>
             )}
+            {typedInto && (
+              <span
+                data-tab-broadcast
+                className="inline-flex flex-none items-center gap-1 text-foreground"
+                title={t("app.tabBroadcast.why", { panes: masked(typedInto) })}
+                style={{ fontSize: "12px" }}
+              >
+                <Radio aria-hidden size={12} />
+                {t("app.tabBroadcast")}
+              </span>
+            )}
             <MutedMark tab={tab} />
             {/* Only when split, and marked as a count: a bare number after the title
                 reads as part of the name, which made a new pane look like a rename. */}
@@ -3038,7 +3052,7 @@ export function TabStrip({
                 // tab is as wide as its name (`design/screens/Main.html`) and still does not
                 // change width on hover and shuffle every tab after it sideways.
                 position: "absolute",
-                right: 2,
+                [s.appearance.tabCloseSide]: 2,
                 ...(vertical ? { top: 5 } : {}),
                 width: 16,
                 textAlign: "center",
@@ -3240,7 +3254,7 @@ export function TabStrip({
  * sentences are words, and a reader who cannot tell the treatments apart reads exactly
  * the same three claims. What the case adds is which one to look at first.
  */
-function RecordingNote() {
+export function RecordingNote() {
   const s = useWorkspace();
   const paneId = s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
   const altScreen = useAltScreen(paneId);
@@ -4587,6 +4601,10 @@ export function dispatchAction(
       s.setAppearance({ explorerVisible: !visible });
       return "done";
     }
+    case "tabstrip.toggle":
+      s.setSurface("terminal");
+      s.setAppearance({ tabStripHidden: !s.appearance.tabStripHidden });
+      return "done";
     // Handled whatever the store decides, including the refusal. The chord's whole job
     // while the mode is on is to switch it off, and one that sometimes fell through to
     // the shell instead would send ⌥⌘B into whatever is running there — in every pane at

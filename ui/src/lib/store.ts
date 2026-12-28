@@ -113,6 +113,7 @@ import { asksFirst, byWindow, pinned, unsavable, withExtras, type LayoutExtras, 
 // Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
 // `TerminalPane`; the set lives in a library module so the store imports no component.
 import { isOnAltScreen } from "./altscreen";
+import { joinBroadcast } from "./broadcasttabs";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup, threadStatus } from "./threadstate";
@@ -767,22 +768,20 @@ function tabPaneTitles(
  * pane that closes leaves the set; a pane opened afterwards does **not** join it, because a
  * pane joining a broadcast nobody re-confirmed is exactly the surprise this mode has to
  * avoid — you split a shell to watch a log and it starts receiving what you type at a
- * production prompt. It grows only by `addToBroadcast`, the palette's "Add this pane to the
- * broadcast" row, one pane of this tab at a time (spec 051, US9).
+ * production prompt. It grows only by a palette row that names what it adds: the pane in focus
+ * (spec 051, US9), or a pane or a tab's panes elsewhere (#1007, `lib/broadcasttabs.ts`).
  *
  * Switching it on leaves out a pane bound to a Thread and a pane on the alternate screen:
  * a broadcast `y` and Return answers an agent's own prompt in every member showing one,
  * and a full-screen program reads keys as commands. A member that starts an agent
  * afterwards stays a member (Q5's default).
  *
- * Scoped to one tab, which is also what makes the indicator possible: the members are on
- * screen together, so each of them can carry its own mark. A set spanning tabs would be
- * writing into shells with nothing on screen to say so, and there is no gate underneath
- * this to catch that — Tervin Rules classify commands a *shell* reports, not keystrokes.
- *
- * The one case where they are not all visible is a zoomed pane, which hides its siblings
- * without stopping them, and it is why each mark carries the *count* rather than being an
- * on/off dot: the one pane you can see says how many shells are receiving what you type.
+ * Switching it on takes one tab's panes, which are on screen together, so each of them can
+ * carry its own mark. There is no gate underneath this: Tervin Rules classify commands a
+ * *shell* reports, not keystrokes. So a member that is out of sight has to be said by what is
+ * in sight, and two things say it. Each mark carries the *count*, of panes and of tabs, rather
+ * than being an on/off dot, which also covers a zoomed pane's hidden siblings. And each tab
+ * that holds a member says so in the strip, or in the sidebar while the strip is hidden.
  *
  * Not persisted, and not in `SavedPane`'s neighbourhood for the reason `bell` is not: it
  * describes shells that will not exist after a restart, and a mode that writes to several
@@ -792,6 +791,8 @@ export interface Broadcast {
   tabId: string;
   /** Every member, including the pane focus happens to be in. */
   paneIds: string[];
+  /** The tab a member was added in, by pane id; `tabId` for one that is not here (#1007). */
+  others?: Record<string, string>;
   /**
    * The second sentence switching it on said, about the panes it left out or the one a
    * row added since, kept so it is taken back with {@link BROADCAST_NOTICE} by text.
@@ -822,9 +823,11 @@ export function describeBroadcast(
   exited: number,
   starting: number,
   lost = 0,
+  tabs = 1,
 ): string {
   const reachable = total - exited - starting - lost;
-  if (reachable === total) return `Broadcast · ${total} panes`;
+  const panes = tabs > 1 ? `panes in ${tabs} tabs` : "panes";
+  if (reachable === total) return `Broadcast · ${total} ${panes}`;
 
   const why: string[] = [];
   if (exited > 0) {
@@ -836,7 +839,7 @@ export function describeBroadcast(
   if (lost > 0) {
     why.push(lost === 1 ? "one has lost its supervisor" : `${lost} have lost their supervisor`);
   }
-  return `Broadcast · ${reachable} of ${total} panes; ${why.join(", ")}`;
+  return `Broadcast · ${reachable} of ${total} ${panes}; ${why.join(", ")}`;
 }
 
 /** The writes of the settings history, in the order the changes were made. */
@@ -916,8 +919,8 @@ async function deleteSavedSession(): Promise<void> {
  * shell reports, and a keystroke is not a command yet — and that a paste answered once by
  * the focused pane's own confirmation is then sent to every member.
  */
-const BROADCAST_NOTICE =
-  "Broadcast is on: what you type in this tab goes to every pane it covers at once. " +
+export const BROADCAST_NOTICE =
+  "Broadcast is on: what you type in a pane it covers goes to every pane it covers at once. " +
   "Nothing gates it, and a paste you confirm once is sent to all of them. New panes do " +
   "not join; switch it off and on again to include them.";
 
@@ -935,7 +938,7 @@ const BROADCAST_NOTICE =
  * mark, where it stays true as panes come and go.
  */
 export const BROADCAST_SECURE_INPUT_NOTICE =
-  "Broadcast is holding: a pane in this tab is reading input it does not echo (a " +
+  "Broadcast is holding: a pane it covers is reading input it does not echo (a " +
   "password prompt), so nothing you type reaches the others. It resumes when that " +
   "prompt is answered.";
 
@@ -984,6 +987,10 @@ export function withdrawBroadcastNotices(
   if (before?.leftOut) state.clearNotice(before.leftOut);
 }
 
+/** The tab a member has to be in to stay one. */
+export const broadcastTabOf = (broadcast: Broadcast, paneId: string): string =>
+  broadcast.others?.[paneId] ?? broadcast.tabId;
+
 /**
  * The broadcast that survives a change to the pane tree.
  *
@@ -997,10 +1004,8 @@ export function withdrawBroadcastNotices(
  */
 export function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
   if (!broadcast) return null;
-  const tab = tabs.find((t) => t.id === broadcast.tabId);
-  if (!tab?.root) return null;
-  const live = new Set(listPanes(tab.root));
-  const paneIds = broadcast.paneIds.filter((id) => live.has(id));
+  const live = new Map(tabs.map((tab) => [tab.id, tab.root ? listPanes(tab.root) : []]));
+  const paneIds = broadcast.paneIds.filter((id) => live.get(broadcastTabOf(broadcast, id))?.includes(id));
   if (paneIds.length === broadcast.paneIds.length) return broadcast;
   return paneIds.length > 1 ? { ...broadcast, paneIds } : null;
 }
@@ -1400,6 +1405,10 @@ export interface Appearance {
    * tabs open.
    */
   tabBarPosition: "top" | "bottom" | "left" | "right";
+  /** Do not draw the strip (#1007). `shell/HiddenTabs.tsx` says what it said. */
+  tabStripHidden: boolean;
+  /** Which end of a tab its close button is at (#1007). */
+  tabCloseSide: "left" | "right";
   /** What ⌃Tab goes through: the tabs in the order they were last used, or as they stand (#975). */
   tabCycle: "recent" | "position";
   /** What a tab in a strip at the side says under its name, each on its own switch (#974). */
@@ -1736,6 +1745,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   composerMode: "native",
   editorVim: false,
   tabBarPosition: "top",
+  tabStripHidden: false,
+  tabCloseSide: "right",
   tabCycle: "recent",
   sideTabFolder: true,
   sideTabBranch: true,
@@ -3994,9 +4005,9 @@ interface WorkspaceActions {
    */
   toggleBroadcast: () => void;
   /**
-   * Add one pane to the broadcast in force: only while one is on, only a pane in the
-   * broadcast's own tab as it is now, and nothing for a pane already a member. The
-   * palette's "Add this pane to the broadcast" row is its one caller.
+   * Add one pane to the broadcast in force, an agent's or a full-screen program's included:
+   * only while one is on, and nothing for a pane already a member. The palette's "Add this
+   * pane to the broadcast" row is its one caller, and passes the pane in focus.
    */
   addToBroadcast: (paneId: string) => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
@@ -7518,7 +7529,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (!tab || inTab.length < 2) {
       s.pushNotice(
         "Broadcast needs a second pane in this tab: it covers the panes that are open " +
-          "when you switch it on, and panes opened afterwards do not join.",
+          "when you switch it on, and panes opened afterwards do not join. " +
+          t("broadcast.otherTabs"),
       );
       return;
     }
@@ -7556,19 +7568,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   addToBroadcast: (paneId) => {
-    const s = get();
-    const before = s.broadcast;
-    // Only while one is on, only a pane of its own tab as that tab is now, and only once.
-    if (!before || before.paneIds.includes(paneId)) return;
-    const tab = s.tabs.find((t) => t.id === before.tabId);
-    if (!tab?.root || !listPanes(tab.root).includes(paneId)) return;
-    const pane = s.panes[paneId];
-    const name = pane?.name ?? pane?.oscTitle ?? pane?.title ?? "This pane";
-    // Replaces the left-out sentence rather than sitting beside it: that sentence named
-    // this pane as out, and a rail saying both would be saying something no longer true.
-    const sentence = `“${name}” was added to the broadcast: what you type in any member reaches it too.`;
-    set({ broadcast: { ...before, paneIds: [...before.paneIds, paneId], leftOut: sentence } });
-    s.replaceNotice(before.leftOut ?? null, sentence);
+    if (get().broadcast) joinBroadcast(useWorkspace, [paneId]);
   },
 
   toggleZoom: () =>

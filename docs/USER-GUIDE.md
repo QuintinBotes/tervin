@@ -63,6 +63,15 @@ worktree or one of your saved layouts; ⌘N and the + button stay a terminal. Th
 pane start. In `settings.toml` these are `newTabOpens` (`"terminal"`, `"worktree"` or a layout's id), `newWindowFolder`,
 `newTabFolder` and `newPaneFolder` (`"default"`, `"focused"`, `"project"`, `"home"` or a whole path) under `[appearance]`.
 
+**The tab strip.** Settings › Appearance › Hide the tab strip, or "Hide or show tab strip" in the palette, gives its place to
+your terminals. The sidebar then says how many tabs there are and which want you, and its menu lists them and brings the
+strip back. Close button puts a tab's ✕ on the left. In `settings.toml` these are `tabStripHidden` and `tabCloseSide`
+(`"left"` or `"right"`) under `[appearance]`.
+
+**Typing in several panes.** ⌥⌘B sends what you type to every pane of the tab. For panes in other tabs, search the palette for
+"Broadcast also to": each row names the panes it adds. While it is on, every pane it reaches says so, and so does its tab.
+A pane that runs an agent or a full-screen program joins only if you go to it and choose "Add this pane to the broadcast".
+
 **Layouts and tab templates.** Connections › Save this arrangement keeps your tabs and panes, of this window or of every one,
 and a command for each pane. Write `{{name}}` in a command and the layout asks for it each time. It then shows every
 command with your answers in it, and runs them when you press Open. Without a question the commands are only typed.

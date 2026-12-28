@@ -321,6 +321,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // nothing from it. The column predates this row — it was reachable only through
   // Settings → Appearance, a mouse route to chrome in a keyboard-first product.
   { id: "explorer.toggle", label: "Toggle file explorer", keys: "mod+shift+e", when: "global" },
+  // No default chord: hiding the strip is done once, and the sidebar has the way back (#1007).
+  { id: "tabstrip.toggle", label: "Hide or show tab strip", keys: "", when: "global" },
   // ⌘, is the platform's own chord for a preferences window and it is the one default
   // chord Settings has. `surface.settings` below is the same destination under the id
   // every surface has, with no default chord, so a rebind of either moves one row.
@@ -613,6 +615,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "overlay.close": { where: "window" },
   "inspector.toggle": { where: "window" },
   "explorer.toggle": { where: "window" },
+  "tabstrip.toggle": { where: "window" },
   "input.broadcast": { where: "window" },
   "scrollback.vi": { where: "window" },
   "settings.open": { where: "window" },

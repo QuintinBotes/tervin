@@ -322,6 +322,7 @@ const NO_DEFAULT_CHORD = [
   "surface.usage",
   "tab.window",
   "tab.worktree",
+  "tabstrip.toggle",
   "terminal.copyJoined",
   "terminal.mouse",
   "terminal.showCovered",
@@ -426,7 +427,9 @@ describe("which bindings actually do something", () => {
     ];
     // Asks for a branch and opens nothing yet: what it opens is `templates.dom.test.tsx`'s.
     const asks: [string, string][] = [["tab.worktree", "j"]];
-    const all = [...given, ...panes, ...inTerminal, ...asks];
+    // Hides and shows the strip: `app.hiddentabs.dom.test.tsx` holds what is drawn.
+    const strip: [string, string][] = [["tabstrip.toggle", "z"]];
+    const all = [...given, ...panes, ...inTerminal, ...asks, ...strip];
     expect(all.map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);
     for (const [id] of all) expect(ACTION_STATUS[id]?.where, id).toBe("window");
 
@@ -443,6 +446,11 @@ describe("which bindings actually do something", () => {
         surface,
         reachedTarget: false,
       });
+    }
+
+    for (const hidden of [true, false]) {
+      expect(pressKey(document.body, "z", { meta: true }).reachedTarget).toBe(false);
+      expect(useWorkspace.getState().appearance.tabStripHidden).toBe(hidden);
     }
 
     const tab = () => useWorkspace.getState().tabs[0]!;

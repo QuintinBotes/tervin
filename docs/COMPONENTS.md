@@ -219,6 +219,8 @@ decorations. `app.css` is the page's element rules.
   keyboard reference, three links that leave the window, the version, and who git would commit as.
   The current place is marked once: by the row while More is open, by More itself while it is
   closed.
+- **`HiddenTabs.tsx`** is drawn only while the tab strip is hidden: how many tabs there are, how many want you or have ended,
+  and whether broadcast is on, with a menu of the tabs and the way back to the strip.
 - **`ProblemRow.tsx`** is absent with nothing wrong. With a problem it says how many and the first
   one in words beside a triangle. What counts is `problems` in `lib/store.ts`: a daemon Tervin can
   no longer reach, errors logged since Diagnostics was last opened, a remote session that ended.

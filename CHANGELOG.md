@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Hide the tab strip, and type in several tabs at once
+
+- Settings, Appearance, or "Hide or show tab strip" in the command palette, hides the strip. The sidebar then says how many tabs
+  there are, which want you and which ended, and its menu goes to one or brings the strip back.
+- A tab's close button can be on the left.
+- Broadcast can reach panes in other tabs. Search the palette for "Broadcast also to": every pane is named in the row that
+  adds it, and each tab it reaches says "broadcast".
+
 ### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
 
 - Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an
