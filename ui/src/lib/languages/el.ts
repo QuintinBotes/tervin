@@ -8116,6 +8116,281 @@ export const LINES: LanguageFile["LINES"] = {
   "commit.thisAddsToLastSeen": "Αυτό προσθέτει στο {to}, που είδαμε τελευταία στο {known}. {count}",
   "commit.remote": "Remote",
   "commit.branch": "Branch",
+  "commit.at": "{branch} στο {head}",
+  "commit.upstream": "Upstream",
+  "commit.noneYetThePushSets": "κανένα ακόμη. Το push το ορίζει σε {to}",
+  "commit.whichThisDoesNotPush": "{upstream}, όπου αυτό δεν κάνει push",
+  "commit.olderOnesGoToo": "{n} παλιότερα πηγαίνουν επίσης.",
+  "commit.pushing": "Γίνεται push",
+  "commit.pushTo": "Push στο {to}",
+  "commit.gitIsRunningWithYour2":
+    "Το git εκτελείται, με τα δικά σας hook. Το Tervin το διακόπτει μετά από 10 λεπτά.",
+  "commit.pushedAtTo": "Έγινε push του {branch} στο {head} προς {to}.{pushed}",
+  "commit.chooseABranchOrType": "Επιλέξτε ένα branch, ή πληκτρολογήστε ένα branch, μια ετικέτα ή ένα commit.",
+  "commit.readingWhatChangedSince": "Ανάγνωση όσων άλλαξαν από το {against}.",
+  "commit.noFileCommittedHereDiffers":
+    "Κανένα αρχείο με commit εδώ δεν διαφέρει από το σημείο όπου έφυγε από το {against}.",
+  "commit.whatWasCommittedHereSince":
+    "Όσα έγιναν commit εδώ από τότε που έφυγε από το {against}, στο {base}. Η δουλειά χωρίς commit δεν είναι μέσα.",
+  "conflicts.andMore": "{list} και {n} ακόμη",
+  "conflicts.isMarkedResolved": "Το {path} σημειώθηκε ως επιλυμένο.",
+  "conflicts.writtenStillHasSomethingTo": "Γράφτηκε. Το {path} έχει ακόμη κάτι να διευθετηθεί.",
+  "conflicts.takeAllOf": "Λήψη όλων από {kind}",
+  "conflicts.deleteItAsDid": "Διαγραφή, όπως έκανε {kind}",
+  "conflicts.takesAllOfFrom": "παίρνει όλο το {path} από {kind}",
+  "conflicts.deletes": "διαγράφει το {path}",
+  "conflicts.thisTheOtherSidesChanges":
+    "Αυτό το {exists}. Οι αλλαγές της άλλης πλευράς σε αυτό, και ό,τι επιλύθηκε σε αυτό ως τώρα, χάνονται.",
+  "conflicts.markResolvedAsItIs": "Σήμανση ως επιλυμένου όπως είναι",
+  "conflicts.thisTakesAsItIs": "Αυτό παίρνει το {path} όπως είναι τώρα στον δίσκο.",
+  "conflicts.thisFileIsNotText": "Αυτό το αρχείο δεν είναι κείμενο, οπότε διευθετείται ολόκληρο.",
+  "conflicts.blockOf": "Μπλοκ {block} από {n}",
+  "conflicts.ours": "Δική μας",
+  "conflicts.bothStartedFrom": "Και οι δύο ξεκίνησαν από",
+  "conflicts.theirs": "Δική τους",
+  "conflicts.takeOurs": "Λήψη της δικής μας",
+  "conflicts.takeTheirs": "Λήψη της δικής τους",
+  "conflicts.takeBoth": "Λήψη και των δύο",
+  "conflicts.edit": "Επεξεργασία",
+  "conflicts.whatHoldsInPlaceOf": "Τι περιέχει το {path} στη θέση του μπλοκ {block}",
+  "conflicts.conflict": "Σύγκρουση",
+  "conflicts.in": "{label} στο {checkout}",
+  "conflicts.noMergeOrRebaseIs":
+    "Δεν υπάρχει merge ή rebase σε εξέλιξη εδώ, οπότε δεν υπάρχει τίποτα να συνεχιστεί: μόλις επιλυθεί κάθε αρχείο, κάντε commit ως συνήθως.",
+  "conflicts.tervinDoesNotFinishThis":
+    "Το Tervin δεν το ολοκληρώνει αυτό: συνεχίστε ή ακυρώστε το με git σε πλαίσιο.",
+  "conflicts.nothingIsLeftToResolve": "Δεν μένει τίποτα προς επίλυση.",
+  "conflicts.inARebaseOursIs":
+    "Σε ένα rebase, η δική μας είναι εκείνη πάνω στην οποία ξαναπαίζονται τα commit και η δική τους είναι το commit που ξαναπαίζεται.",
+  "conflicts.oursIsWhatWasHere": "Η δική μας είναι ό,τι υπήρχε εδώ, και η δική τους ό,τι ήρθε.",
+  "conflicts.continueThe": "Συνέχιση: {word}",
+  "conflicts.gitGoesOnWithThe":
+    "Το git συνεχίζει το {word} και κάνει commit όσα επιλύθηκαν εδώ, με το μήνυμα που ετοίμασε.",
+  "conflicts.itThenRuns": "Μετά εκτελεί: {runs}",
+  "conflicts.theWentOn": "Το {word} συνεχίστηκε.",
+  "conflicts.abortThe": "Ακύρωση: {word}",
+  "conflicts.thisPutsBackToBefore":
+    "Αυτό επαναφέρει το {checkout} όπως ήταν πριν από το {word}. Κάθε επίλυση χάνεται",
+  "conflicts.andSoIsAnythingUncommitted": ", όπως και ό,τι δεν έχει commit στο {lost}.",
+  "conflicts.theWasAborted": "Το {word} ακυρώθηκε.",
+  "conflicts.whatYouTypedForWhich":
+    "Όσα πληκτρολογήσατε για το {path}, το οποίο άλλαξε από τότε. Αντιγράψτε τα για να τα χρησιμοποιήσετε.",
+  "conflicts.conflictsCouldNotBeRead": "Οι συγκρούσεις δεν ήταν δυνατό να διαβαστούν: {problem}",
+  "conflicts.readingConflicts": "Ανάγνωση συγκρούσεων.",
+  "conflicts.noConflictInAnyCheckout": "Καμία σύγκρουση σε checkout που μπόρεσε να διαβάσει το git.",
+  "conflicts.noConflictInAnyCheckout2":
+    "Καμία σύγκρουση σε κανένα checkout, και κανένα merge ή rebase σε εξέλιξη.",
+  "conflicts.notRead": "Δεν διαβάστηκε: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "Το diff άλλαξε από αυτήν την αξιολόγηση.",
+  "findings.on": "{at} στις {date}",
+  "findings.theReviewersCouldNotBe": "Οι αξιολογητές δεν ήταν δυνατό να διαβαστούν: {reason}",
+  "findings.theFindingsKeptOnThis":
+    "Τα ευρήματα που κρατούνται σε αυτό το Task δεν ήταν δυνατό να διαβαστούν: {reason}",
+  "findings.itDidNotRun": "Δεν εκτελέστηκε: {reason}",
+  "findings.theProcessEndedOnSignal": "Η διεργασία τελείωσε με σήμα {signal}.",
+  "findings.theProcessHadAlreadyExited":
+    "Η διεργασία είχε ήδη βγει με {code}. Κάτι που ξεκίνησε ίσως εκτελείται ακόμη.",
+  "findings.theProcessWasNotSeen": "Δεν παρατηρήθηκε να τελειώνει η διεργασία. Ίσως εκτελείται ακόμη.",
+  "findings.stoppedNothingItPrintedWas": "Διακόπηκε. Δεν διαβάστηκε τίποτα από όσα τύπωσε. {a}",
+  "findings.itsOutputPassed1Mib":
+    "Η έξοδός του ξεπέρασε το 1 MiB, οπότε το Tervin το διέκοψε και δεν διάβασε τίποτα. {a}",
+  "findings.itsOutputCouldNotBe":
+    "Η έξοδός του δεν ήταν δυνατό να διαβαστεί, οπότε το Tervin το διέκοψε και δεν διάβασε τίποτα. {a}",
+  "findings.endedBySignalNoFinding": "Τερματίστηκε από σήμα {signal}. Δεν προκύπτει εύρημα από αυτό.",
+  "findings.exitNoFindingIsDrawn": "exit {code}. Δεν προκύπτει εύρημα από μερική έξοδο.",
+  "findings.itClosedItsInputAfter":
+    "Έκλεισε την είσοδό του αφού είχαν γραφτεί σε αυτήν {bytes} από {textEncoder} byte, οπότε δεν προκύπτει εύρημα από αυτό.",
+  "findings.itsLastErrorOutput": "Η τελευταία έξοδος σφάλματός του: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Τα ευρήματά του κρατούνται στο Task που είχε αυτό το σύνολο αλλαγών όταν εκτελέστηκε, και που δεν το έχει πια.",
+  "findings.notTheFindingsShape": "Δεν έχει τη μορφή ευρημάτων: {reason}",
+  "findings.thatWasNotRecorded": "Αυτό δεν καταγράφηκε: {reason}",
+  "findings.shortenedByTervin": "Συντομεύτηκε από το Tervin: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Καταγράφεται κάτω από το αρχείο του: το Tervin δεν μπόρεσε να το τοποθετήσει στις αλλαγές αυτού του Task όταν το κατονόμασε το sidecar.",
+  "findings.readItsOwnDiffSo":
+    "Ο {reviewer} διάβασε το δικό του diff, οπότε αυτό δεν τοποθετείται σε αυτό που σχεδιάζεται εδώ.",
+  "findings.orItsHunkIsOver": ", ή το hunk του ξεπερνά τα 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Καταγράφεται κάτω από το αρχείο του: εκείνη η γραμμή δεν είναι στο diff που αξιολόγησε{held}.",
+  "findings.theHunkItIsOn": "Το hunk στο οποίο βρίσκεται άλλαξε από την αξιολόγηση.",
+  "findings.candidateTheReviewersClaimNot": "Υποψήφιο: ο ισχυρισμός του αξιολογητή, μη επαληθευμένος",
+  "findings.verifiedObservedInBlock": "Επαληθευμένο: παρατηρήθηκε στο Block {judgedBy},",
+  "findings.anUnrecordedTime": "μη καταγεγραμμένη ώρα",
+  "findings.at": "{judgedBy} στις {judgedAt}",
+  "findings.perItRead": "Κατά τον {reviewer}, διάβασε το {head}.",
+  "findings.moreFindingsWereNotDrawn": "{n} ακόμη ευρήματα δεν σχεδιάστηκαν.",
+  "findings.reviewWith": "Αξιολόγηση με {name}",
+  "findings.wasNotRead": "Το {file} δεν διαβάστηκε: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Στέλνει αυτό το diff ({n, plural, one {# αρχείο} other {# αρχεία}}) στο {program}. Εκείνο το πρόγραμμα ίσως το στείλει αλλού.",
+  "findings.theProjectDirectory": "ο κατάλογος του έργου",
+  "findings.theChangeAgainstHeadStaged":
+    "Η αλλαγή έναντι του HEAD, σε stage και εκτός μαζί, ακριβώς όπως θα σταλεί:",
+  "findings.itIsHandedTheseArguments":
+    "Λαμβάνει αυτά τα ορίσματα, αυτό το diff στην τυπική είσοδό του, τον κατάλογο πιο πάνω, το HOME σας και PATH=/usr/bin:/bin:/usr/sbin:/sbin. Εκτελείται ως εσείς, μπορεί να διαβάσει τα αρχεία σας και να φτάσει στο δίκτυο από μόνο του, και δεν έχει όριο χρόνου. Η Διακοπή τερματίζει τη διεργασία που ξεκίνησε το Tervin, όχι μια που αυτή ξεκινά στο παρασκήνιο.",
+  "findings.perRun": "ανά {name}, run {id}",
+  "findings.stopping": "Διακοπή",
+  "findings.runningFor": "Εκτελείται εδώ και {elapsed}",
+  "findings.perRun2": "ανά {reviewer}, run {id}",
+  "gitHistory.noTervinRecordForThis": "καμία εγγραφή του Tervin για αυτό το commit",
+  "gitHistory.whoseRoleIsNow": ", του οποίου ο ρόλος είναι τώρα {roleName}",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, από {runtimeId}, κατά το μήνυμα commit",
+  "gitHistory.latestRunOf": "Τελευταίο Run του {taskKey}",
+  "gitHistory.theHistoryCouldNotBe": "Το ιστορικό δεν ήταν δυνατό να διαβαστεί: {problem}",
+  "gitHistory.readingTheHistory": "Ανάγνωση του ιστορικού.",
+  "gitHistory.thereIsNoCommitHere": "Δεν υπάρχει ακόμη commit εδώ.",
+  "gitHistory.theNewestCommitsGitLog": "Τα νεότερα {n} commit. Το git log έχει τα υπόλοιπα.",
+  "gitHistory.isAtOlderThanThese": "Το {checkout} είναι στο {sha}, παλιότερο από αυτά.",
+  "gitHistory.nameAFileByIts": "Κατονομάστε ένα αρχείο με τη διαδρομή του στο repository.",
+  "gitHistory.reading": "Ανάγνωση του {path}.",
+  "gitHistory.isNotText": "Το {path} δεν είναι κείμενο.",
+  "gitHistory.isEmpty": "Το {path} είναι κενό.",
+  "gitHistory.onlyItsFirst5000": "Διαβάζονται μόνο οι πρώτες 5,000 γραμμές του.",
+  "gitHistory.asLastCommittedHereA":
+    "Το {path} όπως έγινε τελευταία commit εδώ. Μια γραμμή που άλλαξε από τότε δεν σημειώνεται.{found}",
+  "overlap.whoseSessionCanContinue": "του οποίου η συνεδρία μπορεί να συνεχιστεί",
+  "overlap.notObservedRunningInThis": "δεν παρατηρήθηκε να εκτελείται σε αυτό το παράθυρο",
+  "overlap.overlapCouldNotBeRead": "Η επικάλυψη δεν ήταν δυνατό να διαβαστεί: {problem}",
+  "overlap.readingWhichFilesChanged": "Ανάγνωση των αρχείων που άλλαξαν.",
+  "overlap.noFileIsChangedIn": "Κανένα αρχείο δεν αλλάζει σε περισσότερα από ένα ζωντανά checkout.",
+  "overlap.noFileIsChangedIn2":
+    "Κανένα αρχείο δεν αλλάζει σε περισσότερα από ένα από τα checkout που μπόρεσε να διαβάσει το git στις {at}.",
+  "overlap.changedInMoreThanOne":
+    "Άλλαξαν σε περισσότερα από ένα ζωντανά checkout, κατά το git στις {at}. Όποιο γίνει merge δεύτερο πρέπει να ενσωματώσει το πρώτο.",
+  "overlap.notRead": "Δεν διαβάστηκε: {checkout}. {why}",
+  "overlap.andBy": ", και από",
+  "overlap.changedBy": "Άλλαξε από {changedIn}.",
+  "overlap.open": "Άνοιγμα του {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: το GitHub έκανε merge το pull request #{number}. Το worktree και το branch κρατούνται.",
+  "pullRequest.sendsToGithubCom": "Στέλνει στο github.com {repo}.",
+  "pullRequest.originIsAPathOn": "Το origin είναι διαδρομή σε αυτόν τον υπολογιστή, {path}, όχι host.",
+  "pullRequest.originIsWhichIsNot": "Το origin είναι {url}, που δεν είναι github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Αυτό το repository δεν έχει remote origin.",
+  "pullRequest.took": ", πήρε {ms}",
+  "pullRequest.startedBeforeThisRead": ", ξεκίνησε {ms} πριν από αυτήν την ανάγνωση",
+  "pullRequest.aDeletedAccount": "ένας διαγραμμένος λογαριασμός",
+  "pullRequest.opened": "Άνοιξε το {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "Το GitHub δέχτηκε το merge και δεν το αναφέρει ακόμη ως ολοκληρωμένο. Η Ανανέωση το διαβάζει ξανά.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Δεν έχει καταγραφεί Thread για αυτό το Task, οπότε δεν υπάρχει πού να σταλεί.",
+  "pullRequest.thisTasksThreadIsNot": "Το Thread αυτού του Task δεν εκτελείται σε αυτό το παράθυρο.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Το Tervin παρατηρεί αυτό το Thread σε πλαίσιο και δεν μπορεί να του στείλει.",
+  "pullRequest.sending": "Αποστολή",
+  "pullRequest.anotherActionIsRunning": "Εκτελείται άλλη ενέργεια",
+  "pullRequest.tickAFailedCheckOr":
+    "Σημειώστε έναν αποτυχημένο έλεγχο ή ένα νήμα αξιολόγησης για να το στείλετε",
+  "pullRequest.readingTheLog": "Ανάγνωση του αρχείου καταγραφής",
+  "pullRequest.sentItemsToTheAgent":
+    "Στάλθηκαν {n, plural, one {# στοιχείο} other {# στοιχεία}} στον agent στις {at}.",
+  "pullRequest.openingThePullRequest": "Άνοιγμα του pull request",
+  "pullRequest.merging": "Γίνεται merge",
+  "pullRequest.recordingTheVerdict": "Καταγραφή της ετυμηγορίας",
+  "pullRequest.readingThePullRequest": "Ανάγνωση του pull request",
+  "pullRequest.originWasAtWhenThis":
+    "Το origin/{branch} ήταν στο {pushedHead} όταν το είδε τελευταία αυτό το clone, και το branch εδώ είναι στο {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Αυτό το clone δεν έχει δει το {branch} στο origin.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Κάντε το push στο Commit και push, στο αντίγραφο του repo αυτού του Task, ή με git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Το pull request δεν ήταν δυνατό να διαβαστεί",
+  "pullRequest.theBranchIsOnOrigin":
+    "Το branch είναι στο origin, και αν έχει ανοιχτό pull request δεν ήταν δυνατό να διαβαστεί",
+  "pullRequest.theTasksBranchCouldNot": "Το branch του Task δεν ήταν δυνατό να διαβαστεί",
+  "pullRequest.theBranchThePullRequest":
+    "Το branch στο οποίο κάνει merge το pull request δεν ήταν δυνατό να διαβαστεί",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Το pull request #{number} είναι ανοιχτό. Η Έγκριση καταγράφει την ετυμηγορία στο commit {short} και αφήνει το branch ως έχει. Το Merge είναι πιο κάτω, μόλις εγκριθεί εκείνο το commit.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Οι αλλαγές χωρίς commit στο worktree δεν είναι μέρος εκείνου του commit. Η Απόρριψη και η Επιστροφή αφήνουν το pull request ανοιχτό στο GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "Το GitHub έκανε merge το pull request #{number}. Η Έγκριση σημειώνει το Task ως Έγιναν και δεν κάνει merge τίποτα εδώ. Το worktree και το branch κρατούνται.",
+  "pullRequest.theBranchHereIsAt":
+    "Το branch εδώ είναι στο {localHead}, που δεν είναι το {head}, το commit που έκανε merge το GitHub.",
+  "pullRequest.refreshPullRequest": "Ανανέωση pull request",
+  "pullRequest.readThroughGhAt": "Διαβάστηκε μέσω gh στις {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Όταν απάντησε τελευταία, το pull request #{number} ήταν {state}: {url}",
+  "pullRequest.draft": ", πρόχειρο",
+  "pullRequest.intoAt": "{state}{draft}, προς {base}, στο {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "Το GitHub δεν αναφέρει ελέγχους.",
+  "pullRequest.send": "Αποστολή {check}",
+  "pullRequest.readingTheLog2": "Ανάγνωση του αρχείου καταγραφής.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Στέλνονται το όνομα και ο σύνδεσμός του.",
+  "pullRequest.moreReviewThreadsWereNot": "{threadsUnread} ακόμη νήματα αξιολόγησης δεν διαβάστηκαν.",
+  "pullRequest.githubReportsNoReviewThreads": "Το GitHub δεν αναφέρει νήματα αξιολόγησης.",
+  "pullRequest.noAuthor": "Χωρίς συντάκτη",
+  "pullRequest.on": "{said} στο {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "{commentsUnread} ακόμη σχόλια δεν διαβάστηκαν.",
+  "pullRequest.sendTheThreadOn": "Αποστολή του νήματος στο {t}",
+  "pullRequest.sendTickedToTheAgent": "Αποστολή των σημειωμένων στον agent",
+  "pullRequest.composingTheDraft": "Σύνταξη του πρόχειρου",
+  "pullRequest.runsThisWithTheTitle": "Εκτελεί αυτό, με τον τίτλο και το κείμενο πιο πάνω:",
+  "pullRequest.draftThePullRequestTo":
+    "Ετοιμάστε πρόχειρο του pull request για να το διαβάσετε πριν το δημιουργήσετε.",
+  "pullRequest.mergeIsNotOffered": "Το Merge δεν προσφέρεται. {reason}",
+  "reach.anUnnamedCommit": "ένα ανώνυμο commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# εξαρτώμενο δεν έχει ούτε αλλάξει ούτε δοκιμαστεί} other {# εξαρτώμενα δεν έχουν ούτε αλλάξει ούτε δοκιμαστεί}}, από {total} που {m, plural, one {έχει το # αλλαγμένο σύμβολο} other {έχουν τα # αλλαγμένα σύμβολα}}, κατά το Proofmesh στο στιγμιότυπο {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Ερώτηση στο Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Έλεγχος σε τι φτάνει αυτή η αλλαγή (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Το Proofmesh δεν μπόρεσε να απαντήσει: {problem}",
+  "reach.commits": "Commit {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Η δουλειά χωρίς commit εδώ δεν καλύπτεται: το Proofmesh διαβάζει commit, οπότε ελέγχεται μόλις κάνει commit ο agent.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), που άλλαξε. Δεν έχει ούτε αλλάξει ούτε δοκιμαστεί. Βάση: {basis}.",
+  "reach.moreNotListed": "{n} ακόμη δεν εμφανίζονται.",
+  "reach.proofmeshFoundNoTestThat": "Το Proofmesh δεν βρήκε test που να φτάνει σε αυτήν την αλλαγή.",
+  "reach.testsThatReachThisChange": "Test που φτάνουν σε αυτήν την αλλαγή, κατά το Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Η λίστα ίσως χάνει test: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Δεν υπάρχει φύλλο, και δεν στάλθηκε τίποτα: {reason}",
+  "reviewVoice.itDidNotRun": "Δεν εκτελέστηκε: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Το Tervin δεν έχει απάντηση για αυτήν την αξιολόγηση, και ίσως εκτελέστηκε: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Η Διακοπή δεν έφτασε στην αξιολόγηση.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} Στο αποθετήριο του review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "Το review-voice δεν έδωσε αναφορά για το run {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Ανάγνωση των commit…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Αξιολόγηση commit με το Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice":
+    "Αξιολόγηση του {head} έναντι του {base} με το review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "με τη διαμόρφωση στο {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Στέλνει το diff των commit από το {mergeBase} έως το {head} ({length}) στο Claude, μέσω του Claude Code στο {claude}{sheet}. Χρεώνεται σε όποιον λογαριασμό είναι συνδεδεμένος εκείνο, κάτι που το Tervin δεν έχει ελέγξει.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Οι agent του μπορούν να διαβάσουν οποιοδήποτε αρχείο εκείνου του commit και όλα όσα βάζει το review-voice στον φάκελο της αξιολόγησης: τα αλλαγμένα αρχεία όπως ήταν πριν από αυτό, τα τελευταία δέκα commit στο καθένα, ποιος έγραψε τα commit, τις αναφορές του για την αλλαγή, και τη διαμόρφωσή του στο βασικό commit, με ονόματα αξιολογητών και εντολές. Όσα διαβάζουν πηγαίνουν και στο Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Ίσως πάνε μαζί αποσπάσματα προηγούμενων αξιολογήσεων από το {store}: δικές σας, και τυχόν άλλων ανθρώπων ή σε άλλα repository που το review-voice έχει συγχρονίσει εκεί. Η αξιολόγηση καταγράφεται εκεί, κάτω από το {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Οι αλλαγές χωρίς commit δεν αξιολογούνται. Δεν αναρτάται τίποτα στο GitHub, και οι εντολές του ίδιου του repository δεν εκτελούνται. Οι agent του εκτελούνται με τα όρια του review-voice, όχι με το Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "Το review-voice άφησε έξω ένα έγγραφο συμβάσεων: {line}",
+  "reviewVoice.reviewingAgainst": "Αξιολόγηση του {head} έναντι του {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} στο {short} έναντι του {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "Το review-voice δεν άφησε diff για σύγκριση με εκείνο του φύλλου.",
+  "reviewVoice.theDiffReviewVoiceTook":
+    "Το diff που πήρε το review-voice δεν είναι εκείνο που έδειξε το φύλλο.",
+  "reviewVoice.heldBack": "Παρακρατήθηκε, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Run {runId} στο αποθετήριο του review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Δεν υπάρχει αναφορά προς εμφάνιση. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Διακόπηκε μετά από {stoppedAfterSecs} s, οπότε αυτά δεν είναι ολόκληρη αξιολόγηση.",
+  "reviewVoice.onASignal": "με σήμα",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "Το review-voice βγήκε με {exit}, οπότε αυτή δεν είναι ολοκληρωμένη αξιολόγηση. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "Το review-voice δεν έθεσε κανένα εύρημα",
+  "reviewVoice.raised": "{n} τέθηκαν",
+  "reviewVoice.heldBack2": ", {n} παρακρατήθηκαν",
+  "rewrite.yourProjectDirectory": "Ο κατάλογος του έργου σας",
+  "rewrite.readingTheStashes": "Ανάγνωση των stash.",
+  "rewrite.thereIsNoStashIn": "Δεν υπάρχει stash σε αυτό το repository.",
+  "rewrite.stashesBelongToTheWhole":
+    "Τα stash ανήκουν σε όλο το repository, όποιο checkout κι αν τα έφτιαξε.",
+  "rewrite.apply": "Εφαρμογή",
+  "rewrite.appliedToAndKept": "Εφαρμόστηκε στο {where}, και κρατήθηκε.",
+  "rewrite.pop": "Pop",
 };
 
 export const READ: LanguageFile["READ"] = {};
