@@ -463,6 +463,61 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "ID task SCF",
   "scf.start.press": "Trimiteți și porniți în SCF",
   "scf.start.close": "Închideți",
+  "move.row": "Mutați pe alt calculator…",
+  "move.off.agent":
+    "Doar un agent Claude Code poate fi mutat, pentru că Tervin nu cunoaște conversația niciunui alt agent",
+  "move.off.working": "Agentul său lucrează. Mutați-l după ce este în repaus",
+  "move.off.waiting": "Agentul său așteaptă răspunsul dumneavoastră. Răspundeți-i înainte de a-l muta",
+  "move.title": "Mutați agentul din {key} pe alt calculator",
+  "move.what":
+    "Este oprit aici și continuă acolo, cu conversația și cu lucrul fără commit. Pleacă totul sau nimic.",
+  "move.noHosts": "Setările ssh nu numesc niciun calculator.",
+  "move.machine": "Calculator",
+  "move.machine.pick": "Alegeți un calculator",
+  "move.machines": "Hosturi din ssh config",
+  "move.repo": "Folderul proiectului pe {host}",
+  "move.asks": "Verificați întreabă {host} ce are. I se spune acest folder și nimic altceva.",
+  "move.asking": "Se întreabă {host} ce are…",
+  "move.check": "Verificați",
+  "move.notStopped":
+    "Acolo, Tervin nu poate opri comenzile sale și nici nu vă poate întreba despre ele. Întrebările proprii ale agentului vor aștepta în panoul său.",
+  "move.host": "Calculatorul și cheia sa",
+  "move.goes": "Ce pleacă și unde",
+  "move.goes.commits":
+    "{host} nu are {n, plural, one {# commit} few {# commit-uri} other {# de commit-uri}}.",
+  "move.changed":
+    "{n, plural, one {Un fișier modificat, trimis} few {# fișiere modificate, trimise} other {# de fișiere modificate, trimise}}",
+  "move.new":
+    "{n, plural, one {Un fișier nou, trimis} few {# fișiere noi, trimise} other {# de fișiere noi, trimise}}",
+  "move.removed":
+    "{n, plural, one {Un fișier eliminat, eliminat și acolo} few {# fișiere eliminate, eliminate și acolo} other {# de fișiere eliminate, eliminate și acolo}}",
+  "move.talk": "Conversația",
+  "move.talk.size":
+    "{size} în total, cu {n, plural, one {# fișier} few {# fișiere} other {# de fișiere}} alături.",
+  "move.talk.secret": "Conține tot ce a citit sau a afișat agentul aici, inclusiv orice secret.",
+  "move.ignored":
+    "{n, plural, one {Un fișier ignorat, netrimis} few {# fișiere ignorate, netrimise} other {# de fișiere ignorate, netrimise}}",
+  "move.stays": "Ce altceva rămâne aici",
+  "move.checks": "Găsit pe {host}",
+  "move.misses": "Ce nu va avea acolo",
+  "move.command": "Comanda de acolo",
+  "move.message": "Primul mesaj pe care îl primește acolo",
+  "move.left":
+    "Rămas pe {host} de la o mutare care nu s-a terminat. Mutarea îl șterge mai întâi, unde nimic din el nu a fost modificat de atunci",
+  "move.byHand":
+    "Copia de aici rămâne, este marcată Moved, iar Tervin nu o mai pornește. Rularea manuală a claude --resume nu este împiedicată: atunci ar rula în ambele locuri.",
+  "move.press": "Mutați pe {host}",
+  "move.cancel": "Anulați",
+  "move.close": "Închideți",
+  "move.step.looking": "Se mai verifică o dată ambele părți…",
+  "move.step.stopping": "Se oprește aici…",
+  "move.step.packing": "Se împachetează…",
+  "move.step.sending": "Se trimite…",
+  "move.step.checking": "Se verifică acolo…",
+  "move.step.starting": "Se pornește acolo…",
+  "move.giveUp": "Continuați totuși aici",
+  "move.giveUp.why":
+    "„Reconectare” întreabă calculatorul și lămurește situația. Continuarea aici nu întreabă pe nimeni. Dacă rulează acolo, atunci va rula de două ori.",
   "scf.card": "Rularea SCF {id} pe {server}, cerută la {at}. Este a SCF, nu starea acestui Task.",
   "scf.card.unseen": "SCF a primit o pornire la {at}, iar răspunsul nu a fost văzut.",
   "scf.steer": "Această rulare este a SCF. Ghidați-o în SCF.",
@@ -712,6 +767,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Am înțeles",
   "menu.keyboard.title": "Deschide referința de tastatură: fiecare legătură, așa cum este legată acum.",
   "menu.log": "Jurnal de depanare",
+  "menu.log.title":
+    "Deschide Diagnosticare: liniile pe care această fereastră le-a păstrat în memorie. Evenimentele în sine sunt pe disc.",
   "menu.docs": "Documentație",
   "menu.releases": "Note de versiune",
   "menu.issues": "Raportați o problemă",
@@ -2006,6 +2063,45 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "tăiat: pagina este mai lungă decât atașează Tervin",
   "webpage.text": "Textul paginii",
   "webpage.close": "Închideți",
+  "keptSignIns.palette": "Deschideți o pagină web și rămâneți autentificat",
+  "keptSignIns.palette.ask":
+    "Introduceți adresa https a unui site. Return o deschide în fereastra care vă păstrează autentificările: Tervin nu lasă niciun agent să o deschidă, să o citească sau să o controleze.",
+  "keptSignIns.label": "Păstrați autentificările?",
+  "keptSignIns.problem": "Fereastra care păstrează autentificările nu s-a deschis",
+  "keptSignIns.what":
+    "Ce se păstrează: cookie-urile care au o dată de expirare și ce stochează site-urile în pagină. Un site care își păstrează autentificarea în alt fel vă întreabă din nou de fiecare dată.",
+  "keptSignIns.where":
+    "Unde: un singur fișier criptat pe acest Mac, a cărui cheie este în Keychain. Nimic nu este preluat din Safari sau din alt browser.",
+  "keptSignIns.agents": "Agenții nu pot folosi această fereastră, iar Tervin nu le spune că există.",
+  "keptSignIns.programs":
+    "Un agent este și el un program care rulează în numele dumneavoastră. Ce ține un astfel de program departe de cheie este întrebarea proprie a macOS, care nu este un zid: dacă un program cere „Tervin browser profile” și nu tocmai ați deschis această fereastră, răspundeți Deny.",
+  "keptSignIns.not":
+    "Autentificarea cu Google nu funcționează aici, nici passkey-urile, ferestrele pop-up și descărcările. După 30 de zile fără utilizare, Tervin șterge ce este păstrat.",
+  "keptSignIns.make": "Creați profilul",
+  "keptSignIns.cancel": "Anulați",
+  "keptSignIns.close": "Închideți",
+  "keptSignIns.forget": "Uitați tot",
+  "keptSignIns.forget.sure": "Da, uitați tot",
+  "keptSignIns.settings": "Fereastra care păstrează autentificările",
+  "keptSignIns.settings.hint":
+    "O deschide „Deschideți o pagină web și rămâneți autentificat” din paleta de comenzi. Cookie-urile și ce stochează site-urile sunt într-un singur fișier criptat, a cărui cheie este în Keychain. Agenții nu pot folosi fereastra.",
+  "keptSignIns.settings.kept": "Păstrat pe acest Mac",
+  "keptSignIns.settings.none": "Nu se păstrează nimic.",
+  "keptSignIns.settings.broken":
+    "Cheia este în Keychain, iar fișierul ei a dispărut, așa că nu se poate deschide nimic.",
+  "keptSignIns.settings.last": "Folosit ultima dată {when}. Se șterge după 30 de zile fără utilizare.",
+  "keptSignIns.settings.sites": "Site-uri cu ceva păstrat: {sites}",
+  "keptSignIns.settings.notYet":
+    "Fereastra este deschisă. Site-urile ei apar în listă după ce s-a încărcat o pagină în ea.",
+  "keptSignIns.settings.noSites": "Fereastra este deschisă. Niciun site nu are încă nimic păstrat.",
+  "keptSignIns.settings.closed":
+    "Ce site-uri sunt în ea se află în fișierul criptat, așa că sunt listate numai cât timp fereastra este deschisă.",
+  "keptSignIns.settings.sure":
+    "Aceasta închide fereastra și vă deconectează de la fiecare site din ea. Nu se poate anula.",
+  "keptSignIns.settings.yes": "Uitați",
+  "keptSignIns.settings.keep": "Păstrați",
+  "settings.nav.browser": "Browser",
+  "settings.section.browser": "Dacă o fereastră de internet vă păstrează autentificările și uitarea lor.",
   "agentsmd.ask": "Cereți un prim AGENTS.md",
   "agentsmd.exists":
     "Acest proiect are deja un AGENTS.md la rădăcină, deci nu s-a pus nimic în caseta de mesaj.",

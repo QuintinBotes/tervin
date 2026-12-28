@@ -461,6 +461,61 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "SCF užduoties id",
   "scf.start.press": "Siųsti ir pradėti SCF",
   "scf.start.close": "Uždaryti",
+  "move.row": "Perkelti į kitą kompiuterį…",
+  "move.off.agent": "Perkelti galima tik Claude Code agentą, nes Tervin nežino jokio kito agento pokalbio",
+  "move.off.working": "Jos agentas dirba. Perkelkite, kai jis bus ramybėje",
+  "move.off.waiting": "Jos agentas laukia jūsų atsakymo. Atsakykite prieš perkeldami",
+  "move.title": "Perkelti {key} agentą į kitą kompiuterį",
+  "move.what":
+    "Jis sustabdomas čia ir tęsia darbą ten, su savo pokalbiu ir necommitintu darbu. Persikelia viskas arba niekas.",
+  "move.noHosts": "Jūsų ssh nustatymuose nenurodytas joks kompiuteris.",
+  "move.machine": "Kompiuteris",
+  "move.machine.pick": "Pasirinkite kompiuterį",
+  "move.machines": "Serveriai jūsų ssh config faile",
+  "move.repo": "Projekto aplankas serveryje {host}",
+  "move.asks":
+    "Patikrinti paklausia serverio {host}, ką jis turi. Jam pasakomas šis aplankas ir nieko daugiau.",
+  "move.asking": "Klausiama serverio {host}, ką jis turi…",
+  "move.check": "Patikrinti",
+  "move.notStopped":
+    "Ten Tervin negali sustabdyti jo komandų ar jūsų apie jas paklausti. Paties agento klausimai lauks jo skydelyje.",
+  "move.host": "Kompiuteris ir jo raktas",
+  "move.goes": "Kas persikelia ir kur",
+  "move.goes.commits":
+    "{host} neturi {n, plural, one {# commit įrašo} few {# commit įrašų} many {# commit įrašo} other {# commit įrašų}}.",
+  "move.changed":
+    "{n, plural, one {# pakeistas failas, siunčiamas} few {# pakeisti failai, siunčiami} many {# pakeisto failo, siunčiama} other {# pakeistų failų, siunčiama}}",
+  "move.new":
+    "{n, plural, one {# naujas failas, siunčiamas} few {# nauji failai, siunčiami} many {# naujo failo, siunčiama} other {# naujų failų, siunčiama}}",
+  "move.removed":
+    "{n, plural, one {# pašalintas failas, pašalinamas ir ten} few {# pašalinti failai, pašalinami ir ten} many {# pašalinto failo, pašalinama ir ten} other {# pašalintų failų, pašalinama ir ten}}",
+  "move.talk": "Pokalbis",
+  "move.talk.size":
+    "Iš viso {size}, o šalia jo – {n, plural, one {# failas} few {# failai} many {# failo} other {# failų}}.",
+  "move.talk.secret": "Jame yra viskas, ką agentas čia perskaitė ar išvedė, taip pat bet kokia paslaptis.",
+  "move.ignored":
+    "{n, plural, one {# ignoruojamas failas, nesiunčiamas} few {# ignoruojami failai, nesiunčiami} many {# ignoruojamo failo, nesiunčiama} other {# ignoruojamų failų, nesiunčiama}}",
+  "move.stays": "Kas dar lieka čia",
+  "move.checks": "Rasta serveryje {host}",
+  "move.misses": "Ko ten jis neturės",
+  "move.command": "Komanda ten",
+  "move.message": "Pirmoji žinutė, kurią jis ten gauna",
+  "move.left":
+    "Liko serveryje {host} po nebaigto perkėlimo. Perkeliant tai pirmiausia ištrinama, jei nuo to laiko ten niekas nepakeista",
+  "move.byHand":
+    "Čia esanti kopija lieka, pažymima Moved, ir Tervin jos iš naujo nepaleidžia. Paleisti claude --resume ranka netrukdoma: tada jis veiktų abiejose vietose.",
+  "move.press": "Perkelti į {host}",
+  "move.cancel": "Atšaukti",
+  "move.close": "Uždaryti",
+  "move.step.looking": "Dar kartą žiūrima į abi puses…",
+  "move.step.stopping": "Stabdoma čia…",
+  "move.step.packing": "Pakuojama…",
+  "move.step.sending": "Siunčiama…",
+  "move.step.checking": "Tikrinama ten…",
+  "move.step.starting": "Paleidžiama ten…",
+  "move.giveUp": "Vis tiek tęsti čia",
+  "move.giveUp.why":
+    "„Prisijungti iš naujo“ paklausia kompiuterio ir viską išsprendžia. Tęsiant čia nieko neklausiama. Jei jis veikia ten, tada veiks du kartus.",
   "scf.card":
     "SCF paleidimas {id} serveryje {server}, paprašytas {at}. Tai SCF, o ne šios Task užduoties būsena.",
   "scf.card.unseen": "SCF nusiųstas paleidimas {at}, ir jo atsakymas nepastebėtas.",
@@ -713,6 +768,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Supratau",
   "menu.keyboard.title": "Atveria klaviatūros žinyną: visi priskyrimai tokie, kokie yra dabar.",
   "menu.log": "Derinimo žurnalas",
+  "menu.log.title":
+    "Atveria Diagnostiką: eilutes, kurias šis langas laikė atmintyje. Patys įvykiai yra diske.",
   "menu.docs": "Dokumentacija",
   "menu.releases": "Leidimo pastabos",
   "menu.issues": "Pranešti apie problemą",
