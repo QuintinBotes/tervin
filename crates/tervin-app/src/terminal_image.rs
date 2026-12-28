@@ -108,6 +108,11 @@ pub(crate) fn drawable(bytes: &[u8]) -> Result<(), String> {
     let Some((width, height)) = size_in_pixels(bytes) else {
         return Err("is not a PNG or JPEG picture.".into());
     };
+    in_bounds(width, height)
+}
+
+/// Whether a window can decode a picture of this size.
+pub(crate) fn in_bounds(width: u32, height: u32) -> Result<(), String> {
     if width == 0 || height == 0 {
         return Err("has no pixels.".into());
     }
@@ -121,7 +126,7 @@ pub(crate) fn drawable(bytes: &[u8]) -> Result<(), String> {
 
 /// Width and height from the header of a PNG or a JPEG, and `None` for anything else. What the
 /// bytes are decides it, and never the file's name.
-fn size_in_pixels(bytes: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn size_in_pixels(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         // IHDR is always first: its length and name, then the two sizes.
         if bytes.get(12..16)? != b"IHDR" {

@@ -28,6 +28,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use tervin_core::binaries::Located;
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::CapabilityLevel;
 
 use crate::tmux_layout::Layout;
@@ -702,6 +703,9 @@ impl ControlMode {
         let mut child = command
             .spawn()
             .map_err(|e| ControlError::Spawn(format!("{}: {e}", binary.display())))?;
+        if let Some(alias) = &spec.via {
+            asked(Feature::HostTmux, "ssh", To::Alias(alias));
+        }
 
         let stdin = child
             .stdin

@@ -69,6 +69,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tervin_core::requests::{self, By, Ended, Feature, Request};
 
 /// Every construct that is a way off this machine, and why each one counts.
 ///
@@ -125,6 +126,10 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          process opens the socket.",
     ),
     (
+        "spawn_name(\"mosh\")",
+        "the same, for a pane resolved to run mosh",
+    ),
+    (
         "locate(\"ssh\")",
         "resolving ssh in order to spawn it directly — the forward manager's child is \
          `Command::new` on this answer, so the resolution is the scannable shape the \
@@ -139,6 +144,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
         "locate(\"proofmesh\")",
         "resolving proofmesh in order to spawn it as a local child. Not a network client, \
          and scanned for so that a second place that starts it has to say what for.",
+    ),
+    (
+        "locate(\"tailscale\")",
+        "resolving tailscale in order to ask it, which is asking a program that can reach a \
+         network. The spawn itself is `Command::new` on this answer.",
     ),
     (
         "locate(\"gh\")",
@@ -204,6 +214,15 @@ struct Site {
     reaches: &'static str,
     /// The payload. This is the column the product claim is actually about.
     carries: &'static str,
+    /// What its requests are under in the list a person can read (#1019).
+    logs: Logs,
+}
+
+#[derive(Clone, Copy)]
+enum Logs {
+    Under(Feature),
+    /// Why there is nothing to list.
+    Nothing(&'static str),
 }
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
@@ -280,7 +299,18 @@ struct Site {
 /// github.com repository, on the same press.
 const OUTBOUND: &[Site] = &[
     Site {
+        path: "crates/agent-runtime/src/listed.rs",
+        logs: Logs::Nothing("each caller names its own feature, and this puts it in the list"),
+        constructs: &["reqwest"],
+        reaches: "wherever its caller's row says. It is the one function that sends an HTTP \
+                  request for the rows below, `tervin-connect`'s aside, and it chooses no \
+                  address: it takes the scheme, host and port off the request for the list of \
+                  requests in Diagnostics (#1019).",
+        carries: "the request exactly as its caller built it.",
+    },
+    Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
+        logs: Logs::Under(Feature::ProjectSearch),
         constructs: &["reqwest"],
         reaches: "the embedder the person chose for one project in Diagnostics, Project \
                   search, on `POST /v1/embeddings`: a model on this machine (a loopback \
@@ -295,6 +325,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-connect/src/http.rs",
+        logs: Logs::Under(Feature::Connectors),
         constructs: &["reqwest"],
         reaches: "api.github.com, with `GET /repos/{owner}/{repo}` for the open project's \
                   github.com `origin`, when the person presses Test connection on the GitHub \
@@ -321,6 +352,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
+        logs: Logs::Under(Feature::ModelEndpoint),
         constructs: &["reqwest"],
         reaches: "the base URL of an OpenAI-compatible endpoint the user configured — \
                   `http://127.0.0.1:1234/v1` and its neighbours by default, or any \
@@ -336,6 +368,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/agent-runtime/src/models.rs",
+        logs: Logs::Under(Feature::ModelTest),
         constructs: &["reqwest"],
         reaches: "one of three hosts Tervin names in its provider table, `api.anthropic.com`, \
                   `api.openai.com` and `generativelanguage.googleapis.com`, on the route \
@@ -351,6 +384,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/agent-runtime/src/acp/registry.rs",
+        logs: Logs::Under(Feature::AgentRegistry),
         constructs: &["reqwest"],
         reaches: "the ACP project's registry index, `GET \
                   https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`, \
@@ -369,6 +403,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/newer_version.rs",
+        logs: Logs::Under(Feature::NewerVersion),
         constructs: &["reqwest"],
         reaches: "Tervin's own latest published release, `GET \
                   https://api.github.com/repos/QuintinBotes/tervin/releases/latest`, directly: \
@@ -383,6 +418,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/agent-runtime/src/local/identify.rs",
+        logs: Logs::Under(Feature::ModelIdentify),
         constructs: &["reqwest"],
         reaches: "the configured model endpoint's host and port, on a product's own route \
                   (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than \
@@ -396,6 +432,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/agent-runtime/src/mcp.rs",
+        logs: Logs::Under(Feature::McpAgent),
         constructs: &["reqwest"],
         reaches: "the MCP server URL the person configured in `mcp.json` (HTTPS, or HTTP \
                   on loopback only). Tervin uses `reqwest::Url` to check the address. The \
@@ -407,6 +444,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/session-manager/src/probe.rs",
+        logs: Logs::Under(Feature::HostProbe),
         constructs: &[
             "TcpStream",
             "connect_timeout",
@@ -426,16 +464,28 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/session-manager/src/lib.rs",
-        constructs: &["program: \"ssh\""],
+        logs: Logs::Under(Feature::SshPane),
+        constructs: &["program: \"ssh\"", "spawn_name(\"mosh\")"],
         reaches: "the host behind a saved connection, when the user opens it. This is a \
-                  pane running `ssh`, so the bytes on it are the user's own session.",
-        carries: "one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
+                  pane running `ssh`, or `mosh` where the user pressed that, so the bytes on it are the user's own session.",
+        carries: "with `mosh`, `LANG=en_US.UTF-8` where this app has no locale, which mosh hands its server. With `ssh`, one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
                   is the whole of the exception to the promise, it is a constant rather \
                   than anything read from this machine, and `SECURITY.md` states it where \
                   the promise about environment variables is made.",
     },
     Site {
+        path: "crates/session-manager/src/tailscale.rs",
+        logs: Logs::Nothing("it asks a service on this machine, and Tervin sends nothing"),
+        constructs: &["locate(\"tailscale\")"],
+        reaches: "nowhere. The person's own `tailscale status --json`, once per press of List \
+                  machines in Connections, which asks the Tailscale service on this machine. \
+                  Never at startup and never on a timer, and no other of its commands is run.",
+        carries: "nothing. The names and addresses in the answer are drawn in the window and \
+                  kept nowhere. Opening one is the pane `lib.rs` describes.",
+    },
+    Site {
         path: "crates/session-manager/src/tmux_control.rs",
+        logs: Logs::Under(Feature::HostTmux),
         constructs: &["locate(\"ssh\")", "host_command("],
         reaches: "the host named by an alias in `Attach.via`, to run that host's own `tmux -C \
                   attach-session` (spec 045). Only a plain alias (letters, digits, `.`, `_`, \
@@ -454,6 +504,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/remote.rs",
+        logs: Logs::Under(Feature::HostWork),
         constructs: &["locate(\"ssh\")", "host_command("],
         reaches: "the host named by the alias the person picked in the launch modal, from \
                   their own `~/.ssh/config`, once per press of Launch, Reconnect, Resume, \
@@ -488,6 +539,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
+        logs: Logs::Under(Feature::SshForward),
         constructs: &["locate(\"ssh\")"],
         reaches: "the host behind one of the user's own `~/.ssh/config` stanzas, on an \
                   explicit per-host click on that stanza's declared forwards. The child \
@@ -501,6 +553,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/proofmesh.rs",
+        logs: Logs::Nothing("a local program that opens no connection, by its documentation"),
         constructs: &["locate(\"proofmesh\")"],
         reaches: "nowhere: local stdio child; opens no connection; reads the code graph \
                   Proofmesh built. It is the person's own `proofmesh`, started as `mcp` \
@@ -517,6 +570,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/pull_request.rs",
+        logs: Logs::Under(Feature::GitHub),
         constructs: &["locate(\"gh\")"],
         reaches: "github.com, through the person's own `gh` and the sign-in it already has, \
                   about the one repository `origin` names. Reads run when a person chooses \
@@ -549,6 +603,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/orbit.rs",
+        logs: Logs::Under(Feature::Orbit),
         constructs: &["locate(\"orbit\")"],
         reaches: "Claude through Orbit's workers, and Codex only when .orbit/config.yaml \
                   sets providers.codex.data_policy_eligible to true. At startup only \
@@ -559,6 +614,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/partner.rs",
+        logs: Logs::Under(Feature::Partner),
         constructs: &["bin/stack-partner"],
         reaches: "OpenAI through `codex` or Meta through `muse`, by the stack's \
                   `stack-partner`, started only from the partner sheet after the person's \
@@ -571,6 +627,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/review_voice.rs",
+        logs: Logs::Under(Feature::ReviewQueue),
         constructs: &["[\"queue\", \"--json\"]"],
         reaches: "api.github.com, by the review-voice plugin's `queue`, started only by Ask \
                   Review Voice in the Launchpad. It reads and never starts a review. The \
@@ -582,6 +639,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/review_voice_run.rs",
+        logs: Logs::Under(Feature::ReviewVoice),
         constructs: &["REVIEW_VOICE_CLAUDE_BIN"],
         reaches: "Claude, through the person's own Claude Code, by the review-voice plugin's \
                   `review`, started only by Run on a sheet built first from local commits.",
@@ -595,6 +653,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/scf.rs",
+        logs: Logs::Under(Feature::Scf),
         constructs: &[
             "reqwest",
             "connect_timeout",
@@ -625,6 +684,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/scf_runner.rs",
+        logs: Logs::Under(Feature::ScfRunner),
         constructs: &["reqwest"],
         reaches: "the same SCF server, through `scf.rs`'s one-request function, and nothing \
                   before a person presses Register: a press each registers, reads one run, \
@@ -640,6 +700,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/secret_address.rs",
+        logs: Logs::Under(Feature::SecretAddress),
         constructs: &["reqwest", "TcpListener", "TcpStream", "connect_timeout"],
         reaches: "the one site the person named for a secret in Settings, Agents, over HTTPS on \
                   port 443, when an agent they started by hand asks its local address for \
@@ -651,6 +712,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/mcp_reach.rs",
+        logs: Logs::Under(Feature::McpReach),
         constructs: &["reqwest", "connect_timeout"],
         reaches: "the addresses an MCP server names for its sign-in, on a press in Settings, \
                   Agents or when a token has run out: public https only, each name looked up \
@@ -663,6 +725,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/mcp_sign_in.rs",
+        logs: Logs::Under(Feature::McpSignIn),
         constructs: &["reqwest", "TcpListener", "TcpStream"],
         reaches: "the MCP server the person presses Check on, and through `mcp_reach.rs` the \
                   sign-in service it names. The listener is on `127.0.0.1` for one sign-in and \
@@ -673,6 +736,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/mcp_door.rs",
+        logs: Logs::Under(Feature::McpDoor),
         constructs: &["reqwest", "TcpListener", "TcpStream"],
         reaches: "the one MCP server an ACP agent was given a local address for, as the agent \
                   asks. No redirect followed, no proxy used. The listener is on `127.0.0.1` \
@@ -682,6 +746,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/confine.rs",
+        logs: Logs::Nothing("loopback only"),
         constructs: &["TcpListener"],
         reaches: "nothing off this machine. The confinement self-check binds a free port on \
                   `127.0.0.1` and has a confined decoy try to connect to it, which must be \
@@ -691,6 +756,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/extension_git.rs",
+        logs: Logs::Under(Feature::Extensions),
         constructs: &["\"fetch\"", "\"ls-remote\""],
         reaches: "the public https address the person typed under Settings, Extensions, on port \
                   443, on the press of Install from a Git address; a catalogue's address, on the \
@@ -710,6 +776,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/web_page.rs",
+        logs: Logs::Under(Feature::WebPage),
         constructs: &["reqwest"],
         reaches: "the public https page whose address the person typed under Attach a web page, on \
                   port 443, on the press of Fetch, and the public https addresses it redirects to, \
@@ -721,6 +788,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
+        logs: Logs::Under(Feature::Preview),
         constructs: &[
             "TcpListener",
             "TcpStream",
@@ -743,6 +811,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/session-manager/src/sshd_fixture.rs",
+        logs: Logs::Nothing("test only, and loopback only"),
         constructs: &["TcpListener", "TcpStream"],
         reaches: "nowhere off this machine, and nothing in a shipped build: this is the \
                   throwaway sshd the test suite stands up, compiled only behind the \
@@ -756,6 +825,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/git-service/src/lib.rs",
+        logs: Logs::Under(Feature::GitFetch),
         constructs: &["\"fetch\""],
         reaches: "every remote the repository's own git configuration names, with `git \
                   fetch --all`, when the user launches a Task. `fetch_if_remote` has one \
@@ -775,6 +845,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/git-service/src/publish.rs",
+        logs: Logs::Under(Feature::GitPush),
         constructs: &["\"push\""],
         reaches: "the one remote Review showed, at the addresses it showed, with one `git push` \
                   when a person presses Push in Review (#988). Tervin Rules reads the command \
@@ -788,6 +859,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/rules-engine/src/classify.rs",
+        logs: Logs::Nothing("recognises a verb and sends nothing"),
         constructs: &["\"clone\"", "\"fetch\"", "\"push\""],
         reaches: "nowhere. The classifier reads a command somebody else is about to run \
                   and matches these words in it (`gem push`, `docker push`, the `fetch` \
@@ -797,6 +869,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/rules-engine/src/git.rs",
+        logs: Logs::Nothing("recognises a verb and sends nothing"),
         constructs: &[
             "\"clone\"",
             "\"fetch\"",
@@ -811,12 +884,14 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/agent-runtime/src/acp/normalize.rs",
+        logs: Logs::Nothing("recognises a verb and sends nothing"),
         constructs: &["\"fetch\""],
         reaches: "nowhere. `fetch` here is an ACP tool kind an agent reported, matched to \
                   decide which state the Thread is drawn in.",
         carries: "nothing.",
     },    Site {
         path: "crates/agent-runtime/src/acp/mod.rs",
+        logs: Logs::Nothing("recognises a verb and sends nothing"),
         constructs: &["\"fetch\""],
         reaches: "nowhere. `fetch` here is an ACP tool kind an agent named in a permission \
                   request, matched to the Role's Web kind to decide whether the Role allows it.",
@@ -1210,7 +1285,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 37] = [
+    const NUMERAL: [&str; 39] = [
         "Zero",
         "One",
         "Two",
@@ -1248,6 +1323,8 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty-four",
         "Thirty-five",
         "Thirty-six",
+        "Thirty-seven",
+        "Thirty-eight",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(
@@ -1286,6 +1363,86 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         rows.len(),
         OUTBOUND.len()
     );
+}
+
+/// Issue #1019: every request is in the list a person reads, held by the list above. A place that
+/// sends says which feature its rows are under and lists them there, or says why it lists nothing.
+#[test]
+fn every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing() {
+    let read = |path: &str| {
+        let text = fs::read_to_string(workspace_root().join(path)).expect(path);
+        // Without its comments, where a call says nothing, and its spaces, so that where a line
+        // breaks says nothing either.
+        production_only(&text)
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .flat_map(str::split_whitespace)
+            .collect::<String>()
+    };
+    let lists = |text: &str, feature: Feature| {
+        text.match_indices(&format!("(Feature::{feature:?},"))
+            .any(|(at, _)| text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    assert!(
+        !lists("let_=(Feature::GitHub,1)", Feature::GitHub),
+        "no call"
+    );
+    let mut under = BTreeSet::new();
+    for site in OUTBOUND {
+        match site.logs {
+            Logs::Under(feature) => {
+                assert!(under.insert(feature), "two places list under {feature:?}");
+                // The first argument of a call, so that naming it somewhere is not enough.
+                assert!(
+                    lists(&read(site.path), feature),
+                    "{} says its requests are listed under {feature:?}, and nothing in it lists \
+                     one: send with `agent_runtime::listed::send`, or say what was asked with \
+                     `tervin_core::requests::asked`",
+                    site.path
+                );
+            }
+            Logs::Nothing(why) => assert!(!why.trim().is_empty(), "{}", site.path),
+        }
+    }
+    let all: BTreeSet<Feature> = Feature::ALL.iter().copied().collect();
+    assert_eq!(under, all, "a feature nobody lists under");
+
+    // An HTTP request that goes round the list, or an answer whose size it would not know.
+    let allowed = [
+        "crates/agent-runtime/src/listed.rs",
+        "crates/tervin-connect/src/http.rs",
+    ];
+    for path in production_sources() {
+        let path = path.to_string_lossy();
+        if allowed.contains(&&*path) {
+            continue;
+        }
+        let text = read(&path);
+        // `.send()` with nothing in it is reqwest's alone: a channel's takes what it sends.
+        let mut round = vec![".send()", "reqwest::get(", "reqwest::blocking"];
+        if path != "crates/tervin-core/src/requests.rs" {
+            // What a test turns on to have its own servers listed.
+            round.push("list_loopback_too");
+        }
+        if text.contains("reqwest") || text.contains("listed::") {
+            round.extend([
+                ".execute(",
+                ".chunk()",
+                ".bytes_stream()",
+                ".bytes().await",
+                ".text().await",
+                ".json().await",
+                ".json::<",
+            ]);
+        }
+        for shape in round {
+            assert!(
+                !text.contains(shape),
+                "{path} has `{shape}`, so a request or its answer is not in the list a person \
+                 reads in Diagnostics. Use `agent_runtime::listed`."
+            );
+        }
+    }
 }
 
 /// A connector's host is a row's word for where a press goes, so each one is in both lists.
@@ -1683,6 +1840,8 @@ async fn no_outbound_call_carries_scrollback_files_or_environment() {
     let selection = "SELECTED-TERMINAL-OUTPUT-abc123";
     let prompt = "what does this do?";
 
+    // Everything here is on this Mac, which the list of requests leaves out.
+    requests::list_loopback_too();
     let endpoint = recorder("test-model").await;
     // A key, because SECURITY.md now claims identification withholds one and a runtime
     // configured without a key could not tell a deliberate omission from having nothing
@@ -1827,6 +1986,44 @@ async fn no_outbound_call_carries_scrollback_files_or_environment() {
         );
     }
 
+    // --- and the list a person can read holds each of them once, with nothing of what they said.
+    // The server has the turn a moment before its client has the answer.
+    let mut listed = listed_at(endpoint.base_url.trim_end_matches("/v1"));
+    for _ in 0..500 {
+        if listed.iter().all(|r| r.received > Some(0)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        listed = listed_at(endpoint.base_url.trim_end_matches("/v1"));
+    }
+    let count = |feature| listed.iter().filter(|r| r.feature == feature).count();
+    assert_eq!(count(Feature::ModelIdentify), discovery_calls.len() - 1);
+    assert_eq!(
+        count(Feature::ModelEndpoint),
+        2,
+        "the model list and the turn"
+    );
+    assert!(listed
+        .iter()
+        .all(|r| r.by == By::Tervin && r.ended == Ended::Answered));
+    assert_eq!(listed[0].sent, Some(body.len() as u64), "newest first");
+    assert!(listed[0].received > Some(0), "{:?}", listed[0]);
+    let list = serde_json::to_string(&requests::read()).expect("the list");
+    for never in [
+        key,
+        prompt,
+        selection,
+        "test-model",
+        "/v1",
+        "/api/",
+        "Bearer",
+    ] {
+        assert!(
+            !list.contains(never),
+            "{never} is in the list of requests: {list}"
+        );
+    }
+
     // --- the SSH probe: a connection, and not one byte on it.
     let received = tokio::task::spawn_blocking(probe_bytes_received)
         .await
@@ -1863,6 +2060,13 @@ async fn no_outbound_call_carries_scrollback_files_or_environment() {
         vec![&format!("SendEnv={marker}")],
         "a host is being told more than that this pane is Tervin"
     );
+}
+
+/// The rows for one address, newest first.
+fn listed_at(to: &str) -> Vec<Request> {
+    let mut rows = requests::read().requests;
+    rows.retain(|row| row.to.as_deref() == Some(to));
+    rows
 }
 
 /// Stand up a real listener, probe it, and report every byte the probe sent.
@@ -1902,6 +2106,12 @@ fn probe_bytes_received() -> Vec<u8> {
         matches!(outcome, session_manager::Reachability::Open { .. }),
         "the probe did not reach its own listener: {outcome:?}. Everything below would \
          then be asserting that a connection which never happened sent nothing."
+    );
+    let listed = listed_at(&format!("tcp://127.0.0.1:{port}"));
+    assert_eq!(listed.len(), 1, "one probe is one row");
+    assert_eq!(
+        (listed[0].feature, listed[0].ended, listed[0].sent),
+        (Feature::HostProbe, Ended::Answered, Some(0))
     );
 
     accepted.join().expect("the listener thread panicked")

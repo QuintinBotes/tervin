@@ -116,6 +116,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("screenReaderMode", Kind::Bool),
     ("composerMode", Kind::OneOf(&["native", "emacs", "vim"])),
     ("editorVim", Kind::Bool),
+    ("fileAutosave", Kind::Bool),
+    ("formatOnSave", Kind::Bool),
     (
         "tabBarPosition",
         Kind::OneOf(&["top", "bottom", "left", "right"]),
@@ -491,12 +493,9 @@ fn switches(names: &[&str], table: &dyn toml_edit::TableLike) -> Option<Json> {
 }
 
 /// Apply the file's text to the store. `Ok(true)` when a row changed; `Err` names every
-/// line that stopped it, and then nothing was written.
+/// line that stopped it, and then nothing was written. The caller holds [`lock`].
 pub fn apply(store: &Store, text: &str) -> Result<bool, Vec<String>> {
     let rows = read(text)?;
-    // Held across each row's read and write, so a save from the window in between is not
-    // overwritten with the row as it was before it.
-    let _guard = lock();
     let mut changed = false;
     for (key, patch) in rows {
         let stored = store.kv_get(key).map_err(|e| vec![e.to_string()])?;
@@ -524,6 +523,14 @@ pub fn apply(store: &Store, text: &str) -> Result<bool, Vec<String>> {
     Ok(changed)
 }
 
+/// Apply the file as it is now. Read under the lock, so that a key a window has just reset in the
+/// row and in the file does not come back from a text read before that (#1024).
+pub fn reload(store: &Store, path: &Path) -> Result<bool, Vec<String>> {
+    let _guard = lock();
+    let text = std::fs::read_to_string(path).map_err(|e| vec![e.to_string()])?;
+    apply(store, &text)
+}
+
 fn merge(into: &mut Json, from: Json) {
     match (into, from) {
         (Json::Object(into), Json::Object(from)) => {
@@ -533,6 +540,140 @@ fn merge(into: &mut Json, from: Json) {
         }
         (into, from) => *into = from,
     }
+}
+
+/// What one window changed of a row that several windows keep a copy of (#1022). A window sends
+/// this and never the row, so what another one changed since stays as it is.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowChange {
+    Fields {
+        /// Put into the row, field by field, inner objects too.
+        #[serde(default)]
+        set: Map<String, Json>,
+        #[serde(default)]
+        drop: Vec<String>,
+        /// Taken out only while the row still holds this value, so that what a window took for a
+        /// default is kept when another one has set it since.
+        #[serde(default)]
+        drop_if: Map<String, Json>,
+        /// Written only where the row has no such field.
+        #[serde(default)]
+        absent: Map<String, Json>,
+    },
+    List {
+        /// The field that says two entries are the same one; none means the whole entry does.
+        by: Option<String>,
+        /// In place of the same entry. A new one goes where the first dropped one was, or last.
+        #[serde(default)]
+        put: Vec<Json>,
+        #[serde(default)]
+        drop: Vec<Json>,
+        /// New entries go first instead.
+        #[serde(default)]
+        front: bool,
+    },
+}
+
+impl RowChange {
+    /// The row with only what [`Self::Fields`] adds where there is nothing, which nobody chose.
+    pub fn filled(&self, stored: Option<&str>) -> Option<String> {
+        match self {
+            Self::Fields { absent, .. } if !absent.is_empty() => {
+                let fill = Self::Fields {
+                    set: Map::new(),
+                    drop: Vec::new(),
+                    drop_if: Map::new(),
+                    absent: absent.clone(),
+                };
+                Some(fill.onto(stored))
+            }
+            _ => stored.map(str::to_string),
+        }
+    }
+
+    /// Whether this switches paste history off, which empties every window's list. Said as an act
+    /// of its own: a window that only read the row again would miss one that was undone at once.
+    pub fn empties_paste_history(&self, key: &str) -> bool {
+        matches!(self, Self::Fields { set, .. }
+            if key == "appearance" && set.get("pasteHistory") == Some(&Json::Bool(false)))
+    }
+
+    /// The row with the change in it. One that is not what the change is for holds nothing to
+    /// keep, as every reader has it.
+    pub fn onto(self, stored: Option<&str>) -> String {
+        let stored: Option<Json> = stored.and_then(|s| serde_json::from_str(s).ok());
+        match self {
+            Self::Fields {
+                set,
+                drop,
+                drop_if,
+                absent,
+            } => {
+                let mut row = stored
+                    .filter(Json::is_object)
+                    .unwrap_or_else(|| Json::Object(Map::new()));
+                if let Json::Object(fields) = &mut row {
+                    for (field, value) in absent {
+                        fields.entry(field).or_insert(value);
+                    }
+                    for field in &drop {
+                        fields.remove(field);
+                    }
+                    fields.retain(|field, value| {
+                        // A number read from `settings.toml` is 13.0 where a window says 13.
+                        !drop_if.get(field).is_some_and(|was| {
+                            was == value || (was.is_number() && was.as_f64() == value.as_f64())
+                        })
+                    });
+                }
+                merge(&mut row, Json::Object(set));
+                row.to_string()
+            }
+            Self::List {
+                by,
+                put,
+                drop,
+                front,
+            } => {
+                let same = |a: &Json, b: &Json| match &by {
+                    Some(field) => a.get(field) == b.get(field),
+                    None => a == b,
+                };
+                let mut rows = match stored {
+                    Some(Json::Array(rows)) => rows,
+                    _ => Vec::new(),
+                };
+                let mut new = Vec::new();
+                for entry in put {
+                    match rows.iter_mut().find(|row| same(row, &entry)) {
+                        Some(row) => *row = entry,
+                        None => new.push(entry),
+                    }
+                }
+                let dropped = |row: &Json| drop.iter().any(|gone| same(row, gone));
+                let at = if front {
+                    0
+                } else {
+                    rows.iter().position(dropped).unwrap_or(rows.len())
+                };
+                rows.splice(at..at, new);
+                rows.retain(|row| !dropped(row));
+                Json::Array(rows).to_string()
+            }
+        }
+    }
+}
+
+/// Said to every window but the one that changed a row.
+pub const CHANGED_EVENT: &str = "settings://changed";
+
+/// What [`CHANGED_EVENT`] carries: the row to read again, and never its value.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Changed {
+    pub key: String,
+    pub empties_paste_history: bool,
 }
 
 /// Serialises every read-modify-write of the rows this file mirrors and of the file itself.
@@ -570,6 +711,28 @@ const HEADER: &str = "\
 # may leave the machine, agents' permissions, clipboard grants, quiet hours, which
 # notices are posted, starting at login and an editor command of your own. Set those in Settings.
 ";
+
+/// Change a row and, where this file mirrors it, the file, under the lock: true when the row moved.
+///
+/// `to` gives, for the stored row, the one before the change and the one after it. Only what differs
+/// between those two goes into the file, so that a default the host filled in does not replace what
+/// somebody has just saved there.
+pub fn change_row<E: From<block_engine::StoreError>>(
+    store: &Store,
+    path: &Path,
+    key: &str,
+    to: impl FnOnce(Option<&str>) -> Result<(Option<String>, String), E>,
+) -> Result<bool, E> {
+    let _guard = lock();
+    let stored = store.kv_get(key)?;
+    let (before, after) = to(stored.as_deref())?;
+    if stored.as_deref() == Some(after.as_str()) {
+        return Ok(false);
+    }
+    store.kv_set(key, &after)?;
+    write_back(store, path, key, before.as_deref(), &after);
+    Ok(true)
+}
 
 /// After the window stored `after` under `key`, put the change into the file: only the
 /// fields that moved, each in place. A file that does not exist is written whole from the
@@ -634,9 +797,20 @@ fn write_back_once(
             .as_table_like_mut()
             .ok_or_else(|| anyhow::anyhow!("`{}` is not a table", section.table))?;
         for (field, value) in &after {
-            if before.get(field) == Some(value) {
+            let was = before.get(field);
+            if was == Some(value) {
                 continue;
             }
+            // Of a table only the switches that moved: another may have been changed in the file
+            // since, and not be applied yet.
+            let value = &match (was, value) {
+                (Some(Json::Object(was)), Json::Object(now)) => now
+                    .iter()
+                    .filter(|(name, on)| was.get(*name) != Some(*on))
+                    .map(|(name, on)| (name.clone(), on.clone()))
+                    .collect(),
+                _ => value.clone(),
+            };
             // A field the file may not hold, or a value it would refuse, stays out of it.
             let Some(kind) = kind_of(section, field) else {
                 continue;
@@ -767,10 +941,10 @@ fn write_whole(store: &Store, path: &Path) -> anyhow::Result<()> {
 /// At launch: apply the file, or write one from the store when there is none, so there is
 /// something to edit. What went wrong is a sentence for the notice rail.
 pub fn load(store: &Store, path: &Path) -> Option<String> {
+    let _guard = lock();
     match std::fs::read_to_string(path) {
         Ok(text) => apply(store, &text).err().map(|p| refused(path, &p)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let _guard = lock();
             write_whole(store, path).err().map(|e| {
                 format!(
                     "Could not write {}: {e}",
@@ -924,6 +1098,30 @@ mod tests {
             serde_json::json!({"fontSize":16,"clipboardWrites":"deny"})
         );
         assert_eq!(apply(&store, "[appearance]\nfontSize = 16\n"), Ok(false));
+    }
+
+    #[test]
+    fn only_switching_paste_history_off_empties_the_lists() {
+        let change = |json| serde_json::from_value::<RowChange>(json).unwrap();
+        let off = change(serde_json::json!({"fields": {"set": {"pasteHistory": false}}}));
+        assert!(off.empties_paste_history("appearance"));
+        assert!(!off.empties_paste_history("keybindings"));
+        let on = change(serde_json::json!({"fields": {"set": {"pasteHistory": true}}}));
+        assert!(!on.empties_paste_history("appearance"));
+    }
+
+    #[test]
+    fn a_change_from_a_window_gives_what_the_window_tests_stand_in_host_gives() {
+        // `ui/src/lib/settingsrows.test.ts` reads the same cases, so its stand-in is this.
+        let cases: Vec<Json> =
+            serde_json::from_str(include_str!("../../../ui/src/lib/settingsrows.cases.json"))
+                .unwrap();
+        assert!(cases.len() > 5);
+        for case in cases {
+            let change: RowChange = serde_json::from_value(case["change"].clone()).unwrap();
+            let after: Json = serde_json::from_str(&change.onto(case["row"].as_str())).unwrap();
+            assert_eq!(after, case["after"], "{}", case["says"]);
+        }
     }
 
     #[test]
@@ -1266,6 +1464,28 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "[appearance]\nfontSize = 25\nreadouts = { versions = true, tokens = true }\n"
         );
+    }
+
+    #[test]
+    fn a_key_reset_in_a_window_does_not_come_back_from_a_reload_that_waited_for_it() {
+        let store = store();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, "[keybindings]\n\"tab.new\" = \"mod+9\"\n").unwrap();
+        assert_eq!(reload(&store, &path), Ok(true));
+        std::thread::scope(|threads| {
+            let guard = lock();
+            let watcher = threads.spawn(|| reload(&store, &path));
+            // Long enough for the watcher to have read the file, were it not to wait.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let before = store.kv_get("keybindings").unwrap();
+            store.kv_set("keybindings", "{}").unwrap();
+            write_back(&store, &path, "keybindings", before.as_deref(), "{}");
+            drop(guard);
+            assert_eq!(watcher.join().unwrap(), Ok(false));
+        });
+        assert_eq!(store.kv_get("keybindings").unwrap().as_deref(), Some("{}"));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("tab.new"));
     }
 
     #[cfg(unix)]

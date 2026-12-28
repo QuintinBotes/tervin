@@ -24,6 +24,13 @@
  */
 export const DRAFTS = new Map<string, string>();
 
+/**
+ * What the file held when each edit began, or when Tervin last wrote it. An edit whose base is not what
+ * the file holds now is never saved by itself: the disk has something the person has not decided about.
+ * An entry with no edit in {@link DRAFTS} means nothing, and the next edit writes over it.
+ */
+export const BASES = new Map<string, string>();
+
 /** Whether `path` is `at`, or is inside it. */
 export function isUnder(path: string, at: string): boolean {
   return path === at || path.startsWith(`${at}/`);
@@ -62,6 +69,9 @@ export function moveDrafts(from: string, to: string): string[] {
     const there = to + spelledUnder(path, from)!.slice(from.length);
     if (DRAFTS.has(there)) return true;
     DRAFTS.set(there, DRAFTS.get(path)!);
+    const base = BASES.get(path);
+    if (base === undefined) BASES.delete(there);
+    else BASES.set(there, base);
     DRAFTS.delete(path);
     return false;
   });

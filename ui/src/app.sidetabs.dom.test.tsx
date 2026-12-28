@@ -15,6 +15,7 @@ import { useWorkspace, type Pane, type ThreadView } from "./lib/store";
 import { useSideTabFacts } from "./surfaces/terminal/sidetabs";
 import { setTabPulls, useTabPulls } from "./surfaces/terminal/tabpulls";
 import { actingOn, pickTabs } from "./surfaces/terminal/pickedtabs";
+import { mergeLikeTheHost } from "./settingsrows.harness";
 
 const repo = (root: string, branch: string, files = 1): api.RepoStatus => ({
   root,
@@ -54,6 +55,7 @@ beforeEach(() => {
   useTabPulls.setState({ on: false });
   pickTabs([]);
   rows = {};
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => void (rows[key] = value));
   vi.spyOn(api, "settingsGet").mockImplementation(async (key) => rows[key] ?? null);
   vi.spyOn(api, "gitStatus").mockImplementation(async (path) => {

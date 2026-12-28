@@ -2047,7 +2047,10 @@ impl AppState {
         let mut kept = crate::kept::list(&socket)?;
         for terminal in &mut kept {
             let id = PaneId::from_external(terminal.pane_id.clone());
-            terminal.tab = self.pane_place(&id).map(|place| place.tab);
+            if let Some(place) = self.pane_place(&id) {
+                terminal.tab = Some(place.tab);
+                terminal.at = place.at.is_some().then(|| place.words());
+            }
         }
         kept.sort_by_key(|terminal| terminal.tab.unwrap_or(u32::MAX));
         Ok(kept)
@@ -2749,18 +2752,6 @@ impl AppState {
     /// A corrupt row must not be able to silence the one notification that is a question.
     pub fn notification_prefs(&self) -> crate::macos::notify::NotificationPrefs {
         notification_prefs_in(&self.store)
-    }
-
-    /// Record which notifications the user wants, replacing whatever was there.
-    pub fn set_notification_prefs(
-        &self,
-        prefs: crate::macos::notify::NotificationPrefs,
-    ) -> Result<(), String> {
-        let json = serde_json::to_string(&prefs)
-            .map_err(|e| format!("the notification settings could not be written: {e}"))?;
-        self.store
-            .kv_set(NOTIFICATIONS_KEY, &json)
-            .map_err(|e| format!("the notification settings could not be saved: {e}"))
     }
 
     /// What the user's own shell offers for `line`, with the degradation said once.

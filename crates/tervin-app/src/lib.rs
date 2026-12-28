@@ -55,6 +55,7 @@ pub mod extension_update;
 pub mod extensions;
 pub mod far_shell;
 pub mod file_ops;
+pub mod file_picture;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
@@ -62,6 +63,7 @@ pub mod hand_over;
 pub mod handoff_snapshots;
 pub mod holds;
 pub mod host_plugins;
+pub mod hosts;
 pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
@@ -1520,7 +1522,9 @@ pub fn run() -> anyhow::Result<()> {
                     }
                     // Dropped rather than logged when the window is gone: the only
                     // failure this can have is that there is nothing left to tell.
-                    let _ = handle.emit(config_watch::RELOADED_EVENT, event);
+                    let recorder = config_watch::recorder(handle.webview_windows().into_keys());
+                    let heard = config_watch::Heard { event, recorder };
+                    let _ = handle.emit(config_watch::RELOADED_EVENT, heard);
                 },
             );
             Ok(())
@@ -1928,6 +1932,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::shell_complete,
             commands::fs_list_dir,
             commands::fs_read_text,
+            commands::fs_read_picture,
+            commands::fs_pdf_page,
             commands::fs_write_text,
             commands::fs_watch_open,
             commands::fs_watch_close,
@@ -1938,6 +1944,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::lsp_switch,
             commands::lsp_sync,
             commands::lsp_ask,
+            commands::lsp_format,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,
@@ -1952,6 +1959,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::program_missing,
             commands::settings_get,
             commands::settings_set,
+            commands::settings_merge,
             commands::ctl_status,
             commands::ctl_set,
             commands::ctl_attach_screen,
@@ -2034,6 +2042,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::forget_directory,
             // connections
             commands::connections,
+            commands::requests_read,
             commands::connection_launch_spec,
             commands::connection_profiles,
             commands::connection_profile_save,
@@ -2042,6 +2051,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::terminal_profiles_save,
             commands::terminal_profile_launch_spec,
             commands::ssh_probe,
+            hosts::host_copy_plan,
+            hosts::tailscale_machines,
             commands::ssh_key_status,
             commands::ssh_forward_start,
             commands::ssh_forward_stop,

@@ -24,13 +24,14 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, appearanceFromStored, useWorkspace } from "../../lib/store";
 import { SettingsSurface } from "./SettingsSurface";
 import { SCROLLBACK_MAX, SCROLLBACK_MIN } from "./appearance";
 import { TerminalPane, paneObservability } from "../../components/TerminalPane";
 import { searchTerminals } from "../../components/terminalsearch";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 /** The lines the search across panes finds, which reads the whole buffer. */
 const find = async (query: string) =>
@@ -86,6 +87,7 @@ beforeEach(() => {
   // No GPU and no 2D canvas here. Pinning the renderer keeps this about the buffer.
   window.localStorage.setItem("tervin.renderer.force", "dom");
 
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
   });
@@ -131,7 +133,7 @@ function output(text: string) {
 }
 
 describe("the scrollback control", () => {
-  it("shows_the_stored_value_and_a_change_round_trips_through_the_record", () => {
+  it("shows_the_stored_value_and_a_change_round_trips_through_the_record", async () => {
     const view = render(<SettingsSurface />);
     const slider = view.getByTestId("scrollback-lines") as HTMLInputElement;
 
@@ -154,6 +156,7 @@ describe("the scrollback control", () => {
 
     // And the next launch would read the same number back. "appearance" is the store's
     // own key for the record, private to it; mirrored here rather than imported.
+    await act(async () => {});
     const stored = saved.filter(([key]) => key === "appearance").at(-1)?.[1];
     expect(stored).toBeTruthy();
     expect(appearanceFromStored(JSON.parse(stored!)).scrollback).toBe(50_000);

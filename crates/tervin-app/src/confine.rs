@@ -94,6 +94,18 @@ pub(crate) fn command(open: &Open, program: &Path) -> Result<Command, String> {
     Ok(wrapped(PROFILE, open, program))
 }
 
+/// `program` with no network and no file it can write, for one of Tervin's own that reads a
+/// stranger's file (#1014). Not checked first as [`command`] is: it holds a mistake in a parser, and
+/// nobody is told that it does.
+pub(crate) fn reads_only(program: &Path) -> Command {
+    let mut command = Command::new(SANDBOX_EXEC);
+    command
+        .arg("-p")
+        .arg("(version 1)(allow default)(deny network*)(deny file-write*)")
+        .arg(program);
+    command
+}
+
 fn wrapped(profile: &str, open: &Open, program: &Path) -> Command {
     let mut command = Command::new(SANDBOX_EXEC);
     command.arg("-p").arg(profile);

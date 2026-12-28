@@ -73,7 +73,7 @@ export function NoticeOptions() {
   if (!notifications) return null;
   const { longCommandSecs, sounds, dockBounce, quietHours } = notifications.prefs;
   const setQuiet = (change: Partial<api.QuietHours>) =>
-    void save((prefs) => ({ ...prefs, quietHours: { ...prefs.quietHours, ...change } }));
+    void save({ quietHours: change });
   // One from settings.toml may be any number.
   const lengths = [...new Set([...LENGTHS, longCommandSecs])].sort((a, b) => a - b);
   const names = Object.fromEntries(lengths.map((n) => [String(n), lengthName(n)]));
@@ -86,7 +86,7 @@ export function NoticeOptions() {
             value={String(longCommandSecs)}
             items={names}
             onValueChange={(next) => {
-              if (next) void save((prefs) => ({ ...prefs, longCommandSecs: Number(next) }));
+              if (next) void save({ longCommandSecs: Number(next) });
             }}
           >
             <SelectTrigger aria-label={t("notices.length")} className="w-36">
@@ -107,7 +107,7 @@ export function NoticeOptions() {
               label={label}
               checked={sounds[id]}
               onChange={(on) =>
-                void save((prefs) => ({ ...prefs, sounds: { ...prefs.sounds, [id]: on } }))
+                void save({ sounds: { [id]: on } })
               }
             />
           </SettingRow>
@@ -116,7 +116,7 @@ export function NoticeOptions() {
           <OnOff
             label={t("notices.dock")}
             checked={dockBounce}
-            onChange={(on) => void save((prefs) => ({ ...prefs, dockBounce: on }))}
+            onChange={(on) => void save({ dockBounce: on })}
           />
         </SettingRow>
         <SettingRow testId="notice-quiet" label={t("notices.quiet")} why={t("notices.quiet.line")}>

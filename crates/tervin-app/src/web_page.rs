@@ -10,6 +10,7 @@
 use crate::commands::{CommandError, Result};
 use crate::preview::{internet_address, on_the_internet, Site};
 use crate::preview_guard::{public_addresses, Internet};
+use agent_runtime::listed;
 use html5ever::tokenizer::states::RawKind;
 use html5ever::tokenizer::{
     BufferQueue, CharacterTokens, StartTag, Tag, TagToken, Token, TokenSink, TokenSinkResult,
@@ -25,6 +26,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::Url;
+use tervin_core::requests::Feature;
 
 /// For the whole of it, redirects and the reading of the page included: a person is waiting.
 const LIMIT: Duration = Duration::from_secs(15);
@@ -153,8 +155,7 @@ async fn get(typed: &str, way: &Way) -> Result<Got> {
         }
         let (kind, latin) = kind_of(response.headers())?;
         let (mut body, mut more) = (Vec::new(), false);
-        while let Some(chunk) = response
-            .chunk()
+        while let Some(chunk) = listed::chunk(&mut response)
             .await
             .map_err(|_| refused("The page stopped before it was whole."))?
         {
@@ -219,7 +220,7 @@ async fn ask(url: &Url, way: &Way) -> Result<reqwest::Response> {
         Some(stand_in) => client.add_root_certificate(stand_in.root.clone()),
         None => client,
     };
-    client
+    let request = client
         .build()
         .map_err(|_| refused("Tervin could not start an HTTP client."))?
         .get(url.clone())
@@ -227,16 +228,14 @@ async fn ask(url: &Url, way: &Way) -> Result<reqwest::Response> {
             ACCEPT,
             "text/html, application/xhtml+xml, text/markdown, text/plain;q=0.9",
         )
-        .header(ACCEPT_ENCODING, "identity")
-        .send()
-        .await
-        .map_err(|e| {
-            refused(if e.is_connect() {
-                format!("Tervin could not connect to {host}. It asks directly, without a proxy.")
-            } else {
-                format!("{host} closed the connection without an answer.")
-            })
+        .header(ACCEPT_ENCODING, "identity");
+    listed::send(Feature::WebPage, request).await.map_err(|e| {
+        refused(if e.is_connect() {
+            format!("Tervin could not connect to {host}. It asks directly, without a proxy.")
+        } else {
+            format!("{host} closed the connection without an answer.")
         })
+    })
 }
 
 /// What the page is and whether it is in Latin-1, from what the site says of it; refused where

@@ -1315,6 +1315,9 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One chip and its profile menu. With no profile it says so on the chip, which is a label and not a list.",
   },
+  "surfaces/terminal/SpaceNames.tsx": {
+    sites: false, because: "The names of the spaces, and nothing at all while there are fewer than two.",
+  },
   "surfaces/terminal/MutedMark.tsx": { sites: false, because: "One word on a tab, absent where nothing is muted." },
   "surfaces/terminal/Readouts.tsx": {
     sites: false, because: "A line of readouts and three controls, each absent when it has nothing to report.",
@@ -1328,6 +1331,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "draws no list of its own — an empty file is an empty buffer with a cursor in it, " +
       "which is legible, and the two nothings that need a sentence are `MarkdownView`'s: " +
       "a file it refused to read, and a file with no characters that cannot be written.",
+  },
+  "components/CodeBlock.tsx": {
+    sites: false,
+    because: "One block of a document. An empty one is the file's own, and a diagram that is not drawn is its text.",
+  },
+  "components/PictureFile.tsx": {
+    sites: false,
+    because: "One picture or one page. A file with nothing to draw is the host's refusal, which `MarkdownView` draws.",
   },
   "components/FileCompare.tsx": { sites: true },
   "components/ConnectionsPanel.tsx": { sites: true },
@@ -1364,6 +1375,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/HostNote.tsx": {
     sites: false,
     because: "One line above a surface that shows this Mac, and nothing where the focused pane is this Mac's.",
+  },
+  "components/HostCopy.tsx": {
+    sites: false,
+    because: "a form for one copy to or from one host, and it lists nothing",
   },
   "components/KeptShells.tsx": {
     sites: false,

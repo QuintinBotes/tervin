@@ -56,6 +56,7 @@ fn a_mute_holds_back_its_own_tab_or_project_and_a_press_leads_only_to_what_is_th
             pane_id: pane.to_string(),
             tab,
             pane: 1,
+            at: None,
             ssh_profile: None,
             muted,
         };

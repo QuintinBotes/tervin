@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { broadcastIn } from "@/lib/broadcasttabs";
 import { useMasked } from "@/lib/cover";
-import { listPanes } from "@/lib/panes";
+import { frontTab, panesWith, stripTabs } from "@/lib/spaces";
 import { paneWantsYou, runningInPanes, tabDisplayTitle, useWorkspace, type Tab } from "@/lib/store";
 import { t } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -31,7 +31,7 @@ export function HiddenTabs({ rail }: { rail: boolean }) {
   if (!s.appearance.tabStripHidden) return null;
 
   const read = (tab: Tab) => {
-    const panes = tab.root ? listPanes(tab.root) : [];
+    const panes = panesWith(s, tab);
     const finished = panes.map((id) => s.finishedBlocks[id]).find(Boolean);
     return {
       tab,
@@ -42,9 +42,13 @@ export function HiddenTabs({ rail }: { rail: boolean }) {
       finished: finished?.status,
     };
   };
-  const rows = s.tabs.map(read);
-  const waiting = rows.filter((row) => row.waiting).length;
-  const ended = rows.filter((row) => row.ended || row.finished).length;
+  // The menu is the strip on screen's. The totals are of every space, and of what is docked, since
+  // nothing else in the window says them while the strip is hidden and another surface is up.
+  const rows = stripTabs(s).map(read);
+  const all = s.tabs.filter((tab) => tab.aside?.kind !== "float").map(read);
+  const waiting = all.filter((row) => row.waiting).length;
+  const ended = all.filter((row) => row.ended || row.finished).length;
+  const front = frontTab(s)?.id;
   const says = [
     ...(waiting > 0 ? [t("hiddenTabs.waiting", { n: waiting })] : []),
     ...(ended > 0 ? [t("hiddenTabs.ended", { n: ended })] : []),
@@ -95,7 +99,7 @@ export function HiddenTabs({ rail }: { rail: boolean }) {
               key={tab.id}
               data-testid="hidden-tab"
               className="aria-[current=true]:font-medium"
-              aria-current={tab.id === s.activeTabId ? "true" : undefined}
+              aria-current={tab.id === front ? "true" : undefined}
               onClick={() => {
                 s.setSurface("terminal");
                 s.setActiveTab(tab.id);

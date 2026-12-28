@@ -61,13 +61,14 @@ import {
   keymapInForce,
   loadGhostty,
   ownAppearance,
+  pick,
   refreshGhostty,
   storeUsed,
-  storedRecord,
   type GhosttyField,
   type GhosttyHost,
   type GhosttyState,
 } from "./ghostty";
+import { changeRow, listChange, readRow, rowMoved, writeRow } from "./settingsrows";
 import {
   KEY_CONTEXTS,
   type BindingOverrides,
@@ -81,7 +82,7 @@ import {
   planRestore,
   isWindowSessionId,
   sessionIdFor,
-  runsSsh,
+  reachesHost,
   startsAgent,
   type AgentSession,
   type HeldCommand,
@@ -125,6 +126,16 @@ import { hostLost } from "./hostpane";
 import { t } from "./strings";
 import { routeToTmux, tmuxPane } from "./tmuxtabs";
 import { recordLayout } from "./layoutundo";
+import {
+  placedAgain,
+  placeWords,
+  settled,
+  shownTabs,
+  spaceHere,
+  stacked,
+  type Aside,
+  type Space,
+} from "./spaces";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
@@ -645,6 +656,10 @@ export interface Tab {
   groupCollapsed?: boolean;
   /** Kept at the front of the strip, and left by Close others (#975). Saved with the session. */
   pinned?: boolean;
+  /** The space it is in (#930): absent until somebody makes one. */
+  space?: string;
+  /** Set on a floating or docked pane's tab, which the strip does not draw (#930; `spaces.ts`). */
+  aside?: Aside;
   /** No macOS banner, sound or bounce from this tab (#1011). Saved with the session. */
   muted?: boolean;
   /**
@@ -842,11 +857,17 @@ export function describeBroadcast(
   return `Broadcast · ${reachable} of ${total} ${panes}; ${why.join(", ")}`;
 }
 
-/** The writes of the settings history, in the order the changes were made. */
-let historyWrite: Promise<void> = Promise.resolve();
+/** False while a change made in another window is taken over, which that window has recorded. */
+let recording = true;
 
-/** The last write of the appearance that was asked for, until it has answered. */
-let appearanceWrite: Promise<void> | null = null;
+function takeOver(records: boolean, work: () => void): void {
+  recording = records;
+  try {
+    work();
+  } finally {
+    recording = true;
+  }
+}
 
 /** Saves of the session on their way, and the last delete of it. See {@link deleteSession}. */
 const sessionSaves = new Set<Promise<unknown>>();
@@ -1396,6 +1417,10 @@ export interface Appearance {
   composerMode: "native" | "emacs" | "vim";
   /** Vim keys in the file panel's editor. Off, so that a box of text types. */
   editorVim: boolean;
+  /** Save the file panel's edit after a pause. Off: a save is a press. */
+  fileAutosave: boolean;
+  /** Have a running language server format the file panel's text before a save. */
+  formatOnSave: boolean;
   /**
    * Where the tab strip lives.
    *
@@ -1762,6 +1787,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   optionAsMeta: "both",
   composerMode: "native",
   editorVim: false,
+  fileAutosave: false,
+  formatOnSave: false,
   tabBarPosition: "top",
   tabStripHidden: false,
   tabCloseSide: "right",
@@ -1915,13 +1942,16 @@ function markReshape(root: PaneNode | null | undefined): void {
  */
 function visiblePanes(state: WorkspaceState): string[] {
   if (state.surface !== "terminal") return [];
-  const tab = state.tabs.find((t) => t.id === state.activeTabId);
   // A zoom hides this tab's other panes and is not subtracted here, so a marker for one
   // of them can be answered by a tab the user cannot actually see the pane in. Left that
   // way on purpose: `setActiveTab` clears a whole tab's markers for the same reason, and
   // splitting the two rules apart would mean a sibling's dot staying lit on the tab in
   // front of the user with no way to reach it except unzooming.
-  return tab?.root ? listPanes(tab.root) : [];
+  // One that a floating pane covers has not been looked at.
+  const { under } = stacked(state);
+  return shownTabs(state)
+    .flatMap((tab) => (tab.root ? listPanes(tab.root) : []))
+    .filter((id) => !under.has(id));
 }
 
 /**
@@ -2459,6 +2489,8 @@ interface WorkspaceState {
    * the Specs view, which then reads this once its list has answered and clears it.
    */
   wantedSpec: string | null;
+  /** The palette asked for the Requests group, which clears this once it is in view. */
+  wantedRequests: boolean;
   /** What New task opens filled with, or null: a Block's (spec 012 US5). Taken once it opens. */
   newTaskFrom: NewTaskFrom | null;
   /** The Block each trigger's notice is about, by the notice's sentence. */
@@ -2749,6 +2781,10 @@ interface WorkspaceState {
   tabs: Tab[];
   panes: Record<string, Pane>;
   activeTabId: string | null;
+  /** The spaces in order, one with no tab left included, so undoing that brings its name back (#930). */
+  spaces: Space[];
+  /** The tab last in front in each space; `spaces.ts` keeps it. */
+  fronts: Record<string, string>;
   /**
    * A tab whose close is waiting on an answer, or null.
    *
@@ -2777,7 +2813,7 @@ interface WorkspaceState {
    * How much Tervin explains, as spec 19.4 defines it.
    *
    * Held beside `appearance` rather than inside it, and stored under its own settings
-   * row for the same reason `customPalettes` is: the appearance record is rewritten whole
+   * row for the same reason `customPalettes` is: the appearance record is stored again
    * on every font-size nudge, and this one is set once in Settings and then rarely.
    * {@link DEFAULT_DISCLOSURE} until `loadAppearance` has read the row, so a component
    * mounted before startup finishes draws the default rather than nothing.
@@ -3687,6 +3723,9 @@ interface WorkspaceActions {
   showSpec: (specId: string) => void;
   /** Said by the Specs view once it has selected the Spec a card asked for. */
   specShown: () => void;
+  /** Show Diagnostics at its Requests group. */
+  showRequests: () => void;
+  requestsShown: () => void;
   /** Show the Board with New task open and filled in. Files nothing. */
   showNewTask: (from: NewTaskFrom) => void;
   newTaskShown: () => void;
@@ -4166,7 +4205,7 @@ interface WorkspaceActions {
    */
   setTabGroup: (tabId: string, group: string) => void;
   /** Collapse or expand every tab of one group (#572). */
-  setGroupCollapsed: (group: string, collapsed: boolean) => void;
+  setGroupCollapsed: (group: string, collapsed: boolean, space?: string) => void;
   /**
    * Name a pane, or give it back its ordinal.
    *
@@ -4241,13 +4280,8 @@ interface WorkspaceActions {
    * Apply several binding changes as one.
    *
    * Resolving a conflict is two changes that are one decision — the chord moves to the
-   * action that just took it, and the action that had it is unbound — and issuing them
-   * as two `setKeybinding` calls stored them as a race. Each call serialises the whole
-   * map and hands it to `settings_set`, which runs its body on a blocking task; two
-   * tasks submitted in the same tick reach `kv_set`'s mutex in whichever order the pool
-   * gives them. The first-issued map still has the loser bound, so landing last stores
-   * both actions on one chord — the state the dialog says is not stored until you
-   * answer, restored by the write that was meant to prevent it.
+   * action that just took it, and the action that had it is unbound — so they are one
+   * write, and one row with both actions on one chord is never stored between the two.
    *
    * A patch rather than a whole map, so a caller cannot silently drop a row it did not
    * know about. `null` unbinds, exactly as in `setKeybinding`, and `undefined` drops the
@@ -4291,11 +4325,15 @@ interface WorkspaceActions {
    * audit all happen where there is a screen to refuse on. Storage is this one's.
    */
   addCustomKeybinding: (binding: CustomBinding) => void;
-  /** Remove a user-authored binding. An unknown id writes the same list back. */
+  /** Remove a user-authored binding. An unknown id changes nothing. */
   removeCustomKeybinding: (id: string) => void;
   /** Hold or release a sequence's first chord. Transient; nothing is written. */
   setPendingKeyPrefix: (keys: string | null) => void;
-  loadAppearance: () => Promise<void>;
+  /**
+   * Read what is stored: at launch, after a saved `settings.toml`, and `only` one row after another
+   * window changed it. `records` is false where another window adds the change to the history.
+   */
+  loadAppearance: (how?: { records?: boolean; only?: string }) => Promise<void>;
 
   refreshEnvironment: () => Promise<void>;
   /**
@@ -5354,7 +5392,7 @@ export function defaultPaneFields(
     ...(launch.cwd ? { cwd: launch.cwd } : {}),
     ...(launch.program ? { program: launch.program, args: launch.args } : {}),
     ...(launch.env.length > 0 ? { env: launch.env } : {}),
-    ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
+    ...(reachesHost(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
     profileId: profile.id,
     ...paneOverrides(profile),
   };
@@ -5366,16 +5404,21 @@ export function defaultPaneFields(
  * Numbered as the window numbers them: a tab's place in the strip, which is what "Go to tab
  * 2" counts, and a pane's place in its tab, which is its header's "pane 1".
  */
-export function panePlaces(s: Pick<WorkspaceState, "tabs" | "panes">): api.PanePlace[] {
+export function panePlaces(
+  s: Pick<WorkspaceState, "tabs" | "panes" | "spaces">,
+): api.PanePlace[] {
   return s.tabs.flatMap((tab, t) =>
     (tab.root ? listPanes(tab.root) : []).flatMap((id, p) => {
       const pane = s.panes[id];
+      // Only where the two numbers do not say it: they count every tab of the window (#930).
+      const at = tab.aside || tab.space ? placeWords(s, tab, p + 1) : null;
       return pane?.backendId
         ? [
             {
               paneId: pane.backendId,
               tab: t + 1,
               pane: p + 1,
+              ...(at ? { at } : {}),
               ...(pane.sshProfile ? { sshProfile: pane.sshProfile } : {}),
               ...(tab.muted ? { muted: true } : {}),
             },
@@ -5989,7 +6032,7 @@ export function planReadyNotice(): string {
 /** Connections that ended before this window held them, by id: see `handleTmuxCcEvent`. */
 export const endedUnheld = new Map<string, Extract<api.TmuxCcEvent, { kind: "ended" }>>();
 
-export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
+export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>(settled((set, get) => ({
   // The toast list, its clock and the two pointer controls, spread in rather than written
   // out. `lib/toasts.ts` owns them, and it is deliberately not the same list as `notices`
   // below: a notice is a *condition* and de-duplicates on its text, a toast is an *event*
@@ -6028,6 +6071,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   agentsPanelForceClosed: false,
   boardView: "tasks",
   wantedSpec: null,
+  wantedRequests: false,
   newTaskFrom: null,
   noticeBlocks: {},
   historyView: "commands",
@@ -6084,6 +6128,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   tabs: [],
   panes: {},
   activeTabId: null,
+  spaces: [],
+  fronts: {},
   pendingClose: null,
   pendingCopy: null,
   recentlyClosed: [],
@@ -6243,6 +6289,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   specShown: () => set({ wantedSpec: null }),
+
+  showRequests: () => {
+    get().setSurface("diagnostics");
+    set({ wantedRequests: true });
+  },
+  requestsShown: () => set({ wantedRequests: false }),
 
   showNewTask: (newTaskFrom) => {
     get().showBoard("tasks");
@@ -6835,6 +6887,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
     if (!active) return false;
+    const placed = placedAgain(plan.tabs, tabs, snapshot.spaces);
     // Every pane here is new, so any broadcast in force names panes that no longer exist.
     // It is null at launch, which is when this runs; cleared rather than assumed, because
     // a set that survived a restore would be a mode nobody switched on.
@@ -6842,7 +6895,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // the database — the only place a Thread survives a window, and one that knows about
     // the Threads this project ran before this session as well as the ones it cut off.
     // Two writers of `threads` at launch would race; one that knows less would lose.
-    set({ tabs, panes, activeTabId: active.id, broadcast: null });
+    set({ ...placed, panes, activeTabId: active.id, broadcast: null });
     return true;
   },
 
@@ -7162,7 +7215,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     })),
 
   setTabsMuted: (tabIds, muted) =>
-    set((s) => ({ tabs: s.tabs.map((tab) => (tabIds.includes(tab.id) ? { ...tab, muted } : tab)) })),
+    set((s) => ({
+      tabs: s.tabs.map((tab) => {
+        // What floats over a tab is part of it.
+        const on = tab.aside?.kind === "float" ? tab.aside.over : tab.id;
+        return tabIds.includes(tab.id) || tabIds.includes(on) ? { ...tab, muted } : tab;
+      }),
+    })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
   setPendingCopy: (pendingCopy) => set({ pendingCopy }),
@@ -7177,7 +7236,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // And only when selecting it puts those panes on screen. Clicking a tab while
       // History is up does not show its terminal, so answering the marker there would
       // throw away the one thing saying a program rang or a command ended.
-      const shown = s.surface === "terminal" && tab?.root ? listPanes(tab.root) : [];
+      // What floats over it and is docked beside it comes on screen with it.
+      const shown = tab ? visiblePanes({ ...s, activeTabId }) : [];
       return {
         activeTabId,
         panes: withoutBell(s.panes, shown),
@@ -7458,6 +7518,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const s = get();
     const from = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
     if (!from?.root) return false;
+    if (from.aside && listPanes(from.root).length < 2) {
+      // Floating or docked, it has a strip to go to, and nothing of it is drawn anew.
+      const { aside: _place, ...tab } = from;
+      set({ tabs: s.tabs.map((one) => (one.id === from.id ? tab : one)), activeTabId: from.id });
+      get().setSurface("terminal");
+      return true;
+    }
     if (listPanes(from.root).length < 2) {
       // Moving the only pane in a tab produces the same tab under a different id, having
       // thrown away its name and its position in the strip. Said rather than ignored: a
@@ -7881,21 +7948,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Joining a group lets a pin go, for the reason `setTabsPinned` gives.
       const { group: left, groupCollapsed: _old, pinned: _pin, ...rest } = tab;
       const others = s.tabs.filter((t) => t.id !== tabId);
-      const collapsed = others.some((t) => t.group === name && t.groupCollapsed);
+      const collapsed = others.some((t) => t.group === name && t.space === tab.space && t.groupCollapsed);
       const moved = name ? { ...rest, group: name, ...(collapsed ? { groupCollapsed: true } : {}) } : rest;
       // After the last tab of the group it joins, or of the one it left, so a group stays one
       // run in the strip; where there is none it stays where it was.
-      const groups = others.map((t) => t.group);
+      const groups = others.map((t) => (t.space === tab.space ? t.group : undefined));
       const joined = name ? groups.lastIndexOf(name) : -1;
       const after = joined === -1 && left ? groups.lastIndexOf(left) : joined;
       const at = after === -1 ? s.tabs.indexOf(tab) : after + 1;
       return { tabs: pinnedFirst([...others.slice(0, at), moved, ...others.slice(at)]) };
     }),
 
-  setGroupCollapsed: (group, collapsed) =>
+  // A group is one space's (#930): the one named, else the one on screen.
+  setGroupCollapsed: (group, collapsed, space = spaceHere(get())) =>
     set((s) => ({
       tabs: s.tabs.map((tab) => {
-        if (tab.group !== group) return tab;
+        if (tab.group !== group || tab.space !== space) return tab;
         const { groupCollapsed: _old, ...rest } = tab;
         return collapsed ? { ...rest, groupCollapsed: true } : rest;
       }),
@@ -7950,19 +8018,27 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // failure to save a font size is not worth an error dialog. Reopen last session is:
     // the next launch deletes saved output on the strength of it (#483).
     // In the order chosen: two answers to one switch, saved the other way round, are the
-    // wrong one at the next launch (#437).
-    const json = JSON.stringify(storedRecord(appearance, get().ghostty));
-    const save = () =>
-      api.settingsSet(APPEARANCE_KEY, json).catch((e) => {
+    // wrong one at the next launch (#437). And only what was asked for, because this record can
+    // be older than one another window has changed (#1022).
+    const { kept } = get().ghostty;
+    const moved = pick(appearance, Object.keys(patch).filter((field) => patch[field as keyof Appearance] !== undefined));
+    if (patch.readouts) {
+      const was: Record<string, boolean> = { ...before.readouts };
+      moved.readouts = Object.fromEntries(Object.entries(appearance.readouts).filter(([key, on]) => was[key] !== on));
+    }
+    const drop = GHOSTTY_FIELDS.filter((field) => field in patch && patch[field] === undefined);
+    // The switch going on for the first time: a default nobody chose makes room for Ghostty's.
+    const drop_if = unused && kept ? pick(before, GHOSTTY_FIELDS.filter((field) => !kept.includes(field))) : {};
+    // Without these two a record is read as an old build's, which had the theme in its palette.
+    const absent = { theme: before.theme, readouts: before.readouts };
+    void changeRow(APPEARANCE_KEY, { fields: { set: moved, drop, drop_if, absent } })
+      .catch((e) => {
         if (appearance.restoreSession === before.restoreSession) return;
         get().pushNotice(t("settings.notice.reopenNotStored", { reason: describeError(e) }));
+      })
+      .then(() => {
+        if (unused && kept !== null) void storeUsed();
       });
-    const write = appearanceWrite ? appearanceWrite.then(save) : save();
-    appearanceWrite = write;
-    void write.then(() => {
-      if (appearanceWrite === write) appearanceWrite = null;
-      if (unused && get().ghostty.kept !== null) void storeUsed();
-    });
     // The theme in force, which under "system" is the observed one rather than a stored
     // choice: a program's DEC 2031 query is answered with what the person can see.
     reportColorScheme(appearance, get().systemAppearance);
@@ -8010,7 +8086,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   saveCustomPalette: (palette) => {
     // Appended after the others with any earlier version of itself removed, so editing a
     // palette keeps its place in the picker rather than moving it to the end.
-    const next = get().customPalettes.map((p) => (p.id === palette.id ? palette : p));
+    const before = get().customPalettes;
+    const next = before.map((p) => (p.id === palette.id ? palette : p));
     if (!next.some((p) => p.id === palette.id)) next.push(palette);
 
     const { registered, rejected } = registerCustomPalettes(next);
@@ -8022,7 +8099,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
     // Best-effort for the same reason as appearance: a settings write must not block the
     // UI, and the palette is already in force in the registry either way.
-    void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+    void changeRow(CUSTOM_THEMES_KEY, listChange("id", before, registered)).catch(() => {});
 
     // Nothing is reported to a program here, and the absence is the split's doing. A
     // saved edit used to be able to flip the light/dark answer a DEC 2031 subscriber had
@@ -8033,11 +8110,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   deleteCustomPalette: (id) => {
-    const { registered } = registerCustomPalettes(
-      get().customPalettes.filter((p) => p.id !== id),
-    );
+    const before = get().customPalettes;
+    const { registered } = registerCustomPalettes(before.filter((p) => p.id !== id));
     set({ customPalettes: registered });
-    void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+    void changeRow(CUSTOM_THEMES_KEY, listChange("id", before, registered)).catch(() => {});
 
     // One field can name a palette now rather than three. The light/dark pair is gone —
     // sync moves the chrome, and there are only ever two of those — so a deleted palette
@@ -8052,15 +8128,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // would make a row someone opens in `sqlite3` harder to read for no gain.
     // Best-effort for the same reason as appearance: a settings write must not block
     // the UI, and the level is already in force in the store either way.
-    void api.settingsSet(DISCLOSURE_KEY, disclosure).catch(() => {});
+    void writeRow(DISCLOSURE_KEY, () => api.settingsSet(DISCLOSURE_KEY, disclosure)).catch(() => {});
   },
 
   setKeybinding: (id, keys) => {
-    const keybindings = { ...get().keybindings, [id]: keys };
-    set({ keybindings });
-    // Best-effort for the same reason as appearance above: a settings write must not
-    // block the UI, and the chord is already in force in the store either way.
-    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+    get().setKeybindings({ [id]: keys });
   },
 
   setKeybindings: (patch) => {
@@ -8070,30 +8142,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ),
     );
     set({ keybindings });
-    // One write for the whole decision, which is what keeps the order of two changes
-    // from being decided by a thread pool. Best-effort like the rest.
-    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+    // One write for the whole decision, and of these keys only: another window may have changed
+    // others. Best-effort for the same reason as appearance above: a settings write must not
+    // block the UI, and the chord is already in force in the store either way.
+    const drop = Object.keys(patch).filter((id) => patch[id] === undefined);
+    void changeRow(KEYBINDINGS_KEY, { fields: { set: patch, drop } }).catch(() => {});
   },
 
   resetKeybinding: (id) => {
-    const keybindings = { ...get().keybindings };
-    // `delete` rather than assigning the default chord. The whole set is rewritten
-    // below either way, and `JSON.stringify` drops an `undefined` value on its own —
-    // but the store would keep the key, and `id in keybindings` is what tells the
+    // Taken out rather than given the default chord: `id in keybindings` is what tells the
     // editor whether a row has anything to reset.
-    delete keybindings[id];
-    set({ keybindings });
-    // Best-effort for the same reason as the two above: a settings write must not
-    // block the UI, and the default is already back in force in the store.
-    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+    get().setKeybindings({ [id]: undefined });
   },
 
   resetAllKeybindings: () => {
-    set({ keybindings: {} });
-    // An empty object written rather than the row removed: `settings_set` is the only
-    // write the backend offers, and there is no delete. A stored `{}` and an absent
-    // key load identically, so the two states are the same state.
-    void api.settingsSet(KEYBINDINGS_KEY, "{}").catch(() => {});
+    get().setKeybindings(Object.fromEntries(Object.keys(get().keybindings).map((id) => [id, undefined])));
   },
 
   setRecordingBinding: (recordingBinding) => set({ recordingBinding }),
@@ -8103,51 +8166,52 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ customKeybindings });
     // Best-effort like `setKeybinding`: a settings write must not block a control, and
     // a failed one costs the binding after a restart rather than the binding now.
-    void api
-      .settingsSet(CUSTOM_KEYBINDINGS_KEY, JSON.stringify(customKeybindings))
-      .catch(() => {});
+    void changeRow(CUSTOM_KEYBINDINGS_KEY, { list: { by: "id", put: [binding] } }).catch(() => {});
   },
 
   removeCustomKeybinding: (id) => {
-    const customKeybindings = get().customKeybindings.filter((b) => b.id !== id);
-    set({ customKeybindings });
-    void api
-      .settingsSet(CUSTOM_KEYBINDINGS_KEY, JSON.stringify(customKeybindings))
-      .catch(() => {});
+    set({ customKeybindings: get().customKeybindings.filter((b) => b.id !== id) });
+    void changeRow(CUSTOM_KEYBINDINGS_KEY, { list: { by: "id", drop: [{ id }] } }).catch(() => {});
   },
 
   setPendingKeyPrefix: (pendingKeyPrefix) => set({ pendingKeyPrefix }),
 
-  loadAppearance: async () => {
-    // Before the appearance record for the same reason the theme registry below is:
-    // `reportColorScheme` runs the moment the record lands, and with the system still
-    // unobserved a workspace on sync would resolve to the manual theme and answer a
-    // program's DEC 2031 query with it — the wrong half of the pair, for one startup.
-    //
-    // Its own `try`, outside the one below, because a host that cannot answer this must
-    // not cost the user their font size. `null` is not assumed to mean dark: it is
-    // recorded as unreadable, and Settings says so rather than offering a switch that
-    // would never move.
-    try {
-      set({ systemAppearance: await api.systemAppearance() });
-    } catch {
-      set({ systemAppearance: "unreadable" });
-    }
-
-    // Before the appearance record for the custom palettes' reason below, and in a `try` of its
-    // own: a listing that failed must not cost the rest. Settings reads it again and says why.
-    try {
-      const known = get().extensions;
-      const rows = await api.extensionList();
-      get().setExtensions(rows);
-      for (const { id, problem, off } of rows) {
-        // Once, not again each time `settings.toml` is reloaded, and not of one the person switched off.
-        if (problem !== null && !off && !known.some((k) => k.id === id && k.problem !== null)) {
-          get().pushNotice(t("extensions.notice", { id, why: problem }));
-        }
+  loadAppearance: async ({ records = true, only } = {}) => {
+    // A row left out reads as one that is not there, which every reader below passes over.
+    const rowOf = async (key: string) => (only === undefined || only === key ? readRow(key) : null);
+    if (only === undefined) {
+      // Everything may have been written, so an older read still on its way does not land after.
+      rowMoved();
+      // Before the appearance record for the same reason the theme registry below is:
+      // `reportColorScheme` runs the moment the record lands, and with the system still
+      // unobserved a workspace on sync would resolve to the manual theme and answer a
+      // program's DEC 2031 query with it — the wrong half of the pair, for one startup.
+      //
+      // Its own `try`, outside the one below, because a host that cannot answer this must
+      // not cost the user their font size. `null` is not assumed to mean dark: it is
+      // recorded as unreadable, and Settings says so rather than offering a switch that
+      // would never move.
+      try {
+        set({ systemAppearance: await api.systemAppearance() });
+      } catch {
+        set({ systemAppearance: "unreadable" });
       }
-    } catch {
-      // Nothing is registered, and a stored palette that resolves to nothing is said below.
+
+      // Before the appearance record for the custom palettes' reason below, and in a `try` of its
+      // own: a listing that failed must not cost the rest. Settings reads it again and says why.
+      try {
+        const known = get().extensions;
+        const rows = await api.extensionList();
+        get().setExtensions(rows);
+        for (const { id, problem, off } of rows) {
+          // Once, not again each time `settings.toml` is reloaded, and not of one the person switched off.
+          if (problem !== null && !off && !known.some((k) => k.id === id && k.problem !== null)) {
+            get().pushNotice(t("extensions.notice", { id, why: problem }));
+          }
+        }
+      } catch {
+        // Nothing is registered, and a stored palette that resolves to nothing is said below.
+      }
     }
 
     try {
@@ -8155,7 +8219,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // stored `themeId` can name a custom palette, and the picker resolves it the
       // moment the record lands — with the registry still empty a workspace would show
       // the default palette's name against the user's own id for one paint.
-      const themes = await api.settingsGet(CUSTOM_THEMES_KEY);
+      const themes = await rowOf(CUSTOM_THEMES_KEY);
       if (themes) {
         const parsedThemes: unknown = JSON.parse(themes);
         // Checked entry by entry inside `registerCustomPalettes`, for the reason the
@@ -8168,7 +8232,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // what was stored: a palette that was refused must not appear in a list whose
           // whole purpose is to show what can be applied.
           set({ customPalettes: registered });
-          if (rejected.length > 0) {
+          if (rejected.length > 0 && !only) {
             // Said out loud rather than counted silently. A palette that vanishes from
             // the picker after an import, with nothing anywhere saying why, is the
             // failure the registration result exists to prevent. One sentence rather
@@ -8207,7 +8271,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               // Best-effort and unawaited, as everywhere else this list is written: the
               // registry is already correct in memory, and a slow settings write must
               // not hold up the first paint.
-              void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+              // Only those brought forward: another window may have changed one of the others.
+              void changeRow(CUSTOM_THEMES_KEY, listChange("id", parsedThemes, registered)).catch(() => {});
             }
           }
         }
@@ -8218,16 +8283,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // size meant a workspace on default appearance never got its column width or its
       // clipboard answers back — a remembered permission that quietly forgets itself on
       // some profiles and not others is worse than one that was never offered.
-      const raw = await api.settingsGet(APPEARANCE_KEY);
+      const raw = await rowOf(APPEARANCE_KEY);
+      const { ghosttyConfig } = ownAppearance(get());
       if (raw) {
         const appearance = appearanceFromStored(JSON.parse(raw));
-        set(withGhostty(appearance, ghosttyFromStored(get().ghostty, JSON.parse(raw) as Record<string, unknown>)));
+        takeOver(records, () =>
+          set(withGhostty(appearance, ghosttyFromStored(get().ghostty, JSON.parse(raw) as Record<string, unknown>))),
+        );
+        // Switched off in another window, which emptied only its own list.
+        if (!appearance.pasteHistory) clearPasteHistory();
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
-        reportColorScheme(appearance, get().systemAppearance);
+        if (!only) reportColorScheme(appearance, get().systemAppearance);
         const { unknownChrome } = themeFromStored(JSON.parse(raw) as Record<string, unknown>);
-        if (unknownChrome !== null) {
+        if (unknownChrome !== null && !only) {
           get().pushNotice(
             `The stored window theme ${JSON.stringify(unknownChrome)} is not one this build ` +
               `has, so the window is dark. Choose a theme in Settings → Appearance.`,
@@ -8244,7 +8314,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           (x) => x.problem !== null && appearance.themeId.startsWith(`${EXTENSION_HANDLE}${x.id}/`),
         );
         // An extension's that is installed and not in use has had its own notice above.
-        if (!unused && !resolvePalette(appearance.themeId).matched) {
+        // Nor after another window chose it: the palette can be on its way here as well.
+        if (!only && !unused && !resolvePalette(appearance.themeId).matched) {
           get().pushNotice(
             `The stored terminal palette ${JSON.stringify(appearance.themeId)} is not ` +
               `installed here, so panes are drawn in ${findPalette(DEFAULT_PALETTE_ID).name}. ` +
@@ -8255,19 +8326,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
       // Not waited for past this: a config on a disk that does not answer would hold the first pane
       // back. Local files take milliseconds, and what arrives late is still used.
-      await Promise.race([loadGhostty(ghosttyHost), new Promise((late) => setTimeout(late, 1_000))]);
+      // After another window's change only where that moved the switch.
+      if (!only || (raw && ownAppearance(get()).ghosttyConfig !== ghosttyConfig)) {
+        await Promise.race([loadGhostty(ghosttyHost), new Promise((late) => setTimeout(late, 1_000))]);
+      }
 
       // Refused rather than coerced, and said out loud when it is: a row holding
       // anything but the three levels is a level the user asked for and is not getting,
       // and the value most likely to be in there by hand is one asking for a mode this
       // product does not have. `parseDisclosure` writes the sentence; the rail carries
       // it, because Settings is where it is fixed and nobody is there at startup.
-      const stored = await api.settingsGet(DISCLOSURE_KEY);
-      const { level, refused } = parseDisclosure(stored);
-      set({ disclosure: level });
-      if (refused) get().pushNotice(refused);
+      const stored = await rowOf(DISCLOSURE_KEY);
+      if (!only || stored !== null) {
+        const { level, refused } = parseDisclosure(stored);
+        takeOver(records, () => set({ disclosure: level }));
+        if (refused) get().pushNotice(refused);
+      }
 
-      const width = await api.settingsGet("listColumnWidth");
+      const width = await rowOf("listColumnWidth");
       const parsedWidth = width ? Number(width) : NaN;
       if (Number.isFinite(parsedWidth)) {
         set({ listColumnWidth: Math.max(220, Math.min(parsedWidth, 640)) });
@@ -8278,24 +8354,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // turn into a preference nobody expressed. The pin is
       // not read back: it names a Thread from a previous run, and restoring a frozen
       // subject that no longer exists would open the inspector onto nothing.
-      const inspector = await api.settingsGet(INSPECTOR_OPEN_KEY);
+      const inspector = await rowOf(INSPECTOR_OPEN_KEY);
       if (inspector === "true" || inspector === "false") {
         set({ inspectorOpen: inspector === "true" });
       }
 
       // Matched against the two values it writes, for the reason above it.
-      const pinned = await api.settingsGet(AGENTS_PANEL_PINNED_KEY);
+      const pinned = await rowOf(AGENTS_PANEL_PINNED_KEY);
       if (pinned === "true" || pinned === "false") {
         set({ agentsPanelPinned: pinned === "true" });
       }
 
       // Matched against the two values it writes, for the reason above it.
-      const rail = await api.settingsGet(RAIL_EXPANDED_KEY);
+      const rail = await rowOf(RAIL_EXPANDED_KEY);
       if (rail === "true" || rail === "false") {
         set({ railExpanded: rail === "true" });
       }
 
-      const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
+      const hosts = await rowOf(CLIPBOARD_HOSTS_KEY);
       if (hosts) {
         const parsedHosts: unknown = JSON.parse(hosts);
         // Checked element by element rather than cast. This list decides whether a
@@ -8311,10 +8387,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // checked that way. A record that cannot be read is dropped rather than repaired,
       // which puts its workflow back to saying it has never been run from Tervin — the
       // one thing that is still true when the record is unreadable.
-      const runs = await api.settingsGet(WORKFLOW_RUNS_KEY);
+      const runs = await rowOf(WORKFLOW_RUNS_KEY);
       if (runs) set({ workflowRuns: runRecordsFromStored(JSON.parse(runs)) });
 
-      const bindings = await api.settingsGet(KEYBINDINGS_KEY);
+      const bindings = await rowOf(KEYBINDINGS_KEY);
       if (bindings) {
         const parsedBindings: unknown = JSON.parse(bindings);
         // Entry by entry rather than cast, for the same reason as the host list above.
@@ -8332,11 +8408,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           for (const [id, keys] of Object.entries(parsedBindings)) {
             if (typeof keys === "string" || keys === null) keybindings[id] = keys;
           }
-          set({ keybindings });
+          takeOver(records, () => set({ keybindings }));
         }
       }
 
-      const custom = await api.settingsGet(CUSTOM_KEYBINDINGS_KEY);
+      const custom = await rowOf(CUSTOM_KEYBINDINGS_KEY);
       if (custom) {
         const parsedCustom: unknown = JSON.parse(custom);
         // Anything that is not a list is a write this build does not read — the
@@ -8350,11 +8426,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Corrupt settings fall back to defaults rather than failing startup.
     }
 
-    // Last, so what was just read above is not recorded as a change, and once: after a
-    // `settings.toml` reload this window's list is newer than a row it may still be writing.
-    if (get().settingsHistory === null) {
+    // Last, so what was just read above is not recorded as a change, and once, until another
+    // window adds to it.
+    if (only ? only === SETTINGS_HISTORY_KEY && get().settingsHistory !== null : get().settingsHistory === null) {
       try {
-        const history = await api.settingsGet(SETTINGS_HISTORY_KEY);
+        const history = await readRow(SETTINGS_HISTORY_KEY);
         let stored: unknown = [];
         try {
           stored = history ? JSON.parse(history) : [];
@@ -8776,8 +8852,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (state.clipboardAllowedHosts.includes(request.host)) {
       // Read again first: another window may have revoked this host since this one read the
       // list (#330). Not allowed any more, or unreadable, is asked about.
-      void api
-        .settingsGet(CLIPBOARD_HOSTS_KEY)
+      void readRow(CLIPBOARD_HOSTS_KEY)
         .then((json) => {
           const hosts: unknown = json ? JSON.parse(json) : [];
           return Array.isArray(hosts) && hosts.includes(request.host);
@@ -8849,9 +8924,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       if (s.clipboardAllowedHosts.includes(request.host)) return {};
       const clipboardAllowedHosts = [...s.clipboardAllowedHosts, request.host];
-      void api
-        .settingsSet(CLIPBOARD_HOSTS_KEY, JSON.stringify(clipboardAllowedHosts))
-        .catch(() => {});
+      // This one only: the rest of an old list would allow again a host another window took out.
+      void changeRow(CLIPBOARD_HOSTS_KEY, { list: { by: null, put: [request.host] } }).catch(() => {});
       return { clipboardAllowedHosts };
     });
   },
@@ -8860,9 +8934,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       if (!s.clipboardAllowedHosts.includes(host)) return {};
       const clipboardAllowedHosts = s.clipboardAllowedHosts.filter((h) => h !== host);
-      void api
-        .settingsSet(CLIPBOARD_HOSTS_KEY, JSON.stringify(clipboardAllowedHosts))
-        .catch(() => {});
+      void changeRow(CLIPBOARD_HOSTS_KEY, { list: { by: null, drop: [host] } }).catch(() => {});
       return { clipboardAllowedHosts };
     }),
 
@@ -8933,7 +9005,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // session is built from.
       ...(launch.program ? { program: launch.program, args: launch.args } : {}),
       ...(launch.env.length > 0 ? { env: launch.env } : {}),
-      ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
+      ...(reachesHost(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
       profileId: profile.id,
       ...paneOverrides(profile),
     });
@@ -9091,8 +9163,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       zoomedPaneId: null,
     }));
 
+    const placed = placedAgain(plan.tabs, opened).tabs;
     set((s) => ({
-      tabs: [...s.tabs, ...opened],
+      tabs: [...s.tabs, ...placed],
       panes: { ...s.panes, ...panes },
       // The tab the configuration was saved looking at, so opening one lands where it
       // was left rather than on whichever tab happens to be last.
@@ -10018,7 +10091,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       connectionPane(
         spec,
         title,
-        kind.kind === "ssh",
+        kind.kind === "ssh" || kind.kind === "mosh",
         get().environment?.project_root ?? ".",
       ),
     );
@@ -10258,7 +10331,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             : [...s.dismissedNotices, dismissed],
       };
     }),
-}));
+})));
 
 routeToTmux(useWorkspace);
 recordLayout(useWorkspace);
@@ -10332,17 +10405,38 @@ const ghosttyHost: GhosttyHost = {
   set: (own, ghostty) => useWorkspace.setState(withGhostty(own, ghostty)),
   defaults: DEFAULT_APPEARANCE,
   stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,
-  store: (record) => api.settingsSet(APPEARANCE_KEY, JSON.stringify(record)),
+  change: (set, drop_if) => changeRow(APPEARANCE_KEY, { fields: { set, drop_if } }),
 };
+
+/** The rows a window reads again after another one changed them. What is open or how wide is its own. */
+const FOLLOWED = [
+  APPEARANCE_KEY,
+  DISCLOSURE_KEY,
+  KEYBINDINGS_KEY,
+  CUSTOM_KEYBINDINGS_KEY,
+  CUSTOM_THEMES_KEY,
+  CLIPBOARD_HOSTS_KEY,
+  SETTINGS_HISTORY_KEY,
+];
+
+/** Another window changed this row, and recorded that it did (#1022). */
+export async function rereadSetting(key: string, emptiesPasteHistory = false): Promise<void> {
+  if (emptiesPasteHistory) clearPasteHistory();
+  if (!FOLLOWED.includes(key)) return;
+  rowMoved(key);
+  await useWorkspace.getState().loadAppearance({ only: key, records: false });
+}
 
 /**
  * Add what a change moved to the settings history (#926).
  *
  * On the store rather than in each setter, so a control, a chord, the palette and a saved
- * `settings.toml` are all recorded by the one path, and a setter added later cannot forget.
+ * `settings.toml` are all recorded by the one path, and a setter added later cannot forget. What
+ * another window changed is not: that one records it.
  */
 function recordSettingChanges(s: WorkspaceState, previous: WorkspaceState): void {
   if (
+    !recording ||
     s.settingsHistory === null ||
     previous.settingsHistory === null ||
     (s.appearance === previous.appearance &&
@@ -10353,11 +10447,9 @@ function recordSettingChanges(s: WorkspaceState, previous: WorkspaceState): void
   const settingsHistory = withChanges(s.settingsHistory, previous, s, Date.now(), pressUnderWay());
   if (settingsHistory === s.settingsHistory) return;
   useWorkspace.setState({ settingsHistory });
-  const json = JSON.stringify(settingsHistory);
   // Best-effort like the settings themselves: the change is in force either way.
-  historyWrite = historyWrite
-    .then(() => api.settingsSet(SETTINGS_HISTORY_KEY, json))
-    .catch(() => {});
+  const change = listChange(null, s.settingsHistory, settingsHistory, true);
+  void changeRow(SETTINGS_HISTORY_KEY, change).catch(() => {});
 }
 
 useWorkspace.subscribe(recordSettingChanges);

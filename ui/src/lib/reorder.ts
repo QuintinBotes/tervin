@@ -119,6 +119,8 @@ export interface ReorderDragOptions {
   onDrop: (point: ReorderPoint) => void;
   /** Called for every other ending: a click, Escape, a release over nothing. */
   onCancel: () => void;
+  /** Items outside the container that take one too: a space's name takes a tab (#930). */
+  outside?: { attribute: string; onOver: (id: string | null) => void; onDrop: (id: string) => void };
   /** Called after `onCancel` where a drag was let go outside the window (#980). */
   onOutside?: () => void;
 }
@@ -132,11 +134,30 @@ export interface ReorderDragOptions {
  * touching.
  */
 export function beginReorderDrag(options: ReorderDragOptions): () => void {
-  const { container, attribute, vertical, ...gesture } = options;
-  return beginPointerDrag<ReorderPoint>({
+  const { container, attribute, vertical, outside, onOver, onDrop, onCancel, ...gesture } = options;
+  return beginPointerDrag<ReorderPoint & { outside?: true }>({
     ...gesture,
-    locate: (x, y) => itemUnderPointer(container, attribute, x, y, vertical),
+    locate: (x, y) => {
+      const point = itemUnderPointer(container, attribute, x, y, vertical);
+      const other =
+        point || !outside ? null : itemUnderPointer(document.body, outside.attribute, x, y, false);
+      return other ? { id: other.id, before: false, outside: true } : point;
+    },
     same: (a, b) => a.id === b.id && a.before === b.before,
+    onOver: (point) => {
+      outside?.onOver(point?.outside ? point.id : null);
+      onOver(point?.outside ? null : point);
+    },
+    onDrop: (point) => {
+      outside?.onOver(null);
+      if (!point.outside) return onDrop(point);
+      onCancel();
+      outside?.onDrop(point.id);
+    },
+    onCancel: () => {
+      outside?.onOver(null);
+      onCancel();
+    },
   });
 }
 
@@ -146,7 +167,7 @@ export interface PointerDragOptions<T> {
   /** The element pressed. Pointer capture is taken on this. */
   handle: Element;
   /** What a drop at this point would land on, or null for nowhere. */
-  locate: (clientX: number, clientY: number) => T | null;
+  locate: (clientX: number, clientY: number, event: PointerEvent) => T | null;
   /** Whether two answers are one place, so a pointer sitting still is not reported again. */
   same: (a: T, b: T) => boolean;
   onStart?: () => void;
@@ -195,7 +216,7 @@ export function beginPointerDrag<T>(options: PointerDragOptions<T>): () => void 
       capturePointer(handle, origin.pointerId);
       options.onStart?.();
     }
-    const next = locate(event.clientX, event.clientY);
+    const next = locate(event.clientX, event.clientY, event);
     // Guarded because `pointermove` fires while the pointer is still, and an
     // unconditional report would re-render the whole strip per event.
     if (next === over || (next !== null && over !== null && same(next, over))) return;

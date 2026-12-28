@@ -12,6 +12,20 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A list of what Tervin sent
+
+- Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac
+  since it was opened: when, for what, to which host, how it ended, and how many bytes where Tervin counted them. Filter by
+  kind, and copy what is shown.
+- It never holds a path, a header, a token or any contents. It is kept in memory only, the newest 200 of each kind.
+- Where Tervin asked `git`, `ssh`, `gh` or another program, the row says so. What those programs, agents and shells
+  send by themselves is not in it, and the group says that too.
+
+### Model endpoints
+
+- A failed turn no longer shows a key that is part of the endpoint's address. It names the host and port only.
+- A letter that arrived in two halves is no longer garbled, and an answer ends when the server says so, not when it hangs up.
+
 ### Hide the tab strip, and type in several tabs at once
 
 - Settings, Appearance, or "Hide or show tab strip" in the command palette, hides the strip. The sidebar then says how many tabs
@@ -28,6 +42,16 @@ marked superseded. Each entry below says what a person who used one of them does
   Homebrew, and not for a volta or asdf shim or the installer's `/usr/local/bin/node`.
 - "What this pane runs in" in the command palette says all three once.
 
+### A setting changed in one window holds in all of them
+
+- A setting, a key or a palette you change in one window is in force in the others straight away, the quick terminal included.
+  Before, an older window could turn a setting back on that you had switched off, paste history and covered secrets among them.
+- The same holds for notifications: an old window no longer switches command text for Slack back on.
+- Switching paste history off empties the list in every window.
+- A readout or a sound you saved in `settings.toml` is kept when you change another one in Settings before the file is applied.
+- A window with an old list no longer allows clipboard writes again from a host you had taken out in another one.
+- Change history has one row for one change, however many windows are open.
+
 ### Settings from another terminal, and sets of settings
 
 - Settings, Appearance, Settings from another terminal reads the font, colours, cursor, keys and profiles of iTerm2, Terminal
@@ -37,6 +61,45 @@ marked superseded. Each entry below says what a person who used one of them does
   would type something, and a setting that lets a program do more, are not taken.
 - Settings, Appearance, Sets of settings keeps named copies of your appearance, terminal settings and keys. Switch between them
   there or from the command palette. Change history puts back what a switch changed.
+
+### Spaces, and docked and floating panes
+
+- A space is a whole strip of tabs with a name. ⌃⌘N makes one with a new terminal in it, and ⌃⌘] and ⌃⌘[ go to the
+  next and the one before. Their names stand before the tabs once there are two; until then nothing is drawn, and a
+  new tab is always a new terminal in the space you are in. Drop a tab or a pane on a name to move it there, or
+  use the command palette. A space ends with its last tab.
+- A name says how many panes in that space wait on you, and ⌥⌘U goes to the next one wherever it is.
+- ⌥⇧⌘F floats a pane over its tab, and puts it back. Drag its bar to move it and its corner to resize it.
+- Dock pane at the left, right or bottom keeps one beside every tab of its space. Drag a pane's header to the outer
+  edge of the terminal, or use the command palette. ⌥⌘O goes between the tab and what floats or is docked.
+- None of it restarts a shell. ⌘Z undoes a float, a dock and a move, and a restart brings the arrangement back.
+- A floating pane that covers the pane you type in steps out of sight until you go back to it with ⌥⌘O.
+- Closing a tab leaves its floating pane open, as a tab. tmux's own panes cannot float or dock.
+- Moved to another window, a floating or docked pane arrives as a tab, and any tab in the space on screen there. A
+  saved layout opens in the space you are in, with its panes floating and docked as they were.
+- Tools using `tervin ctl` cannot make a space, move a pane to one or change the one you are looking at.
+
+### Pictures, PDFs and diagrams in the file panel, code to the prompt, and saving by itself
+
+- The file panel shows a PNG, JPEG, GIF, WebP or SVG as a picture, and a PDF one page at a time. A PDF page is a picture
+  too: its text cannot be selected or searched, and its links and form fields are not there.
+- A Mermaid block in a Markdown file is drawn as a diagram. One that cannot be read shows its text and what is wrong.
+- Put at the prompt, under a code block, types it at the focused pane's prompt with no Return. A block of more than one line
+  is refused, because a shell would run every line of it but the last.
+- Settings, Appearance, Save files by themselves: a second after you stop typing. Not where the file changed on disk.
+- Settings, Appearance, Format on save: by the language server you turned on for the project. A file it could not format is
+  saved as it is, and the panel says so. Both are off until you turn them on.
+
+### Copy files to and from a host, Tailscale machines, and mosh
+
+- Connections, Copy files, beside a host: say what to copy and where, and Tervin shows the whole `scp` command. A press opens a
+  pane with it waiting; you press Return, answer what `scp` asks and see its progress there. A file
+  from a host goes into a new folder, so nothing on your Mac is replaced; if the folder's name is taken, nothing is copied. Files
+  come back one at a time, not whole folders. On the way there, Tervin says that it has not looked on the host.
+- Connections, Tailscale: List machines asks your own `tailscale` and shows each machine and whether Tailscale says it is online.
+  A press opens one over `ssh`. If Tailscale is not installed, stopped or signed out, it says which.
+- `mosh` counts as the machine it goes to, as `ssh` does: in Tervin Rules, in a pane's own mark and in Blocks. With `mosh` installed,
+  Connections has Open with mosh beside a host reached directly. No Blocks form over it, and Tervin says so.
 
 ### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
 

@@ -10,6 +10,7 @@
  */
 
 import { useWorkspace } from "../../lib/store";
+import { frontTab, stripTabs } from "../../lib/spaces";
 import { byLastUsed } from "../../lib/taborder";
 
 let recent: string[] = [];
@@ -49,14 +50,16 @@ if (typeof window !== "undefined") {
 /** Bring the next tab forward, or the one before; false where there is no tab at all. */
 export function cycleTab(step: 1 | -1): boolean {
   const s = useWorkspace.getState();
-  const strip = s.tabs.map((t) => t.id);
+  const strip = stripTabs(s).map((t) => t.id);
+  // The keyboard can be in what floats over the tab in front, which is still the tab in front.
+  const front = frontTab(s)?.id;
   if (strip.length === 0) return false;
   const order =
     s.appearance.tabCycle === "position"
       ? strip
       : (walk?.order.filter((id) => strip.includes(id)) ??
-        byLastUsed(s.activeTabId ? [s.activeTabId, ...recent.filter((r) => r !== s.activeTabId)] : recent, strip));
-  const from = Math.max(0, order.indexOf(s.activeTabId ?? ""));
+        byLastUsed(front ? [front, ...recent.filter((r) => r !== front)] : recent, strip));
+  const from = Math.max(0, order.indexOf(front ?? ""));
   const at = order[(from + step + order.length) % order.length]!;
   walk = { order, at };
   s.setSurface("terminal");

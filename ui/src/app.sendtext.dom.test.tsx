@@ -30,6 +30,7 @@ import * as api from "./lib/api";
 import { useWorkspace } from "./lib/store";
 import { paneObservability } from "./components/TerminalPane";
 import { PARAMETERIZED_ACTIONS, formatChord, type CustomBinding } from "./lib/keymap";
+import { mergeLikeTheHost } from "./settingsrows.harness";
 
 /** The id the stubbed `ptySpawn` hands back, which is what `ptyWrite` must name. */
 const BACKEND_PANE = "backend-pane-1";
@@ -61,6 +62,7 @@ beforeEach(() => {
   vi.spyOn(api, "ptyResize").mockResolvedValue(undefined);
   vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
   vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
   });
@@ -222,6 +224,7 @@ describe("a chord bound to bytes", () => {
 
     // Stored as typed: the escapes stay visible in the row, and the reading into
     // bytes happens at dispatch, never at rest.
+    await act(async () => {});
     const stored = saved.filter(([key]) => key === "keybindings.custom").at(-1)?.[1];
     const rows = JSON.parse(stored ?? "[]") as { action: string; arg: string }[];
     expect(rows).toEqual([

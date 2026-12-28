@@ -36,6 +36,7 @@ import {
 import { weakestPair } from "../../design/contrast";
 import { draftFrom, paletteFileText, paletteFromDraft } from "../../design/theme-file";
 import type { TerminalPalette } from "../../design/themes";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 const chooseFile = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: chooseFile }));
@@ -45,6 +46,7 @@ beforeEach(() => {
   // is module state and would otherwise carry the previous test's palette into this one.
   registerCustomPalettes([]);
   useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE }, customPalettes: [] });
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   chooseFile.mockReset();
 });

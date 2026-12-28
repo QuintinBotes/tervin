@@ -196,6 +196,24 @@ describe("the order of the tabs is tmux's", () => {
     await vi.waitFor(() => expect(shown()).toEqual(["@0", "local", "@1", "@2"]));
   });
 
+  it("a_drag_among_a_sessions_tabs_in_one_space_is_asked_against_those_and_not_the_ones_in_another", () => {
+    // tmux has @1 before @0; @0 stands in the first space, and @1 and @2 in the second (#930).
+    get().attachTmuxAsTabs(session(strip(1, 0, 2)));
+    const [one, two] = [{ id: "s1", name: "One" }, { id: "s2", name: "Two" }];
+    useWorkspace.setState((s) => ({
+      spaces: [one, two],
+      tabs: s.tabs.map((it) => ({ ...it, space: it.tmuxCc?.window === "@0" ? "s1" : "s2" })),
+    }));
+    expect(shown()).toEqual(["@0", "@1", "@2"]);
+    get().moveTab(tab("@2").id, 1);
+    expect(run.mock.calls).toEqual([
+      ["pane_2", { do: "moveWindow", window: "@2", beside: "@1", after: false }],
+    ]);
+    // And tmux's word on the order takes no tab out of its space.
+    tell(strip(2, 1, 0));
+    expect(get().tabs.map((it) => [it.tmuxCc!.window, it.space])).toEqual([["@0", "s1"], ["@2", "s2"], ["@1", "s2"]]);
+  });
+
   it("a_drag_tmux_refuses_leaves_the_tab_where_it_was_and_says_why", async () => {
     mixed();
     run.mockRejectedValueOnce({ code: "tmux_cc_run", message: "tmux refused: can't find window: @2" });

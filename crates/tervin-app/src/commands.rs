@@ -36,6 +36,8 @@
 //!   two containments for one tree would be two answers to the same question. A
 //!   symlink resolving outside the project is refused with the destination named,
 //!   which is the case worth stating — `docs/notes.md` can point anywhere.
+//! - [`fs_read_picture`] and [`fs_pdf_page`] — the same panel, for a file that is not text. The same
+//!   helper, and what goes back is a picture (`crate::file_picture`).
 //! - [`fs_write_text`] — the same panel, saving. The same helper again and for a
 //!   sharper version of the same reason: the explorer, the viewer and the writer
 //!   answering to three boundaries would mean a file could be listed, read, and then
@@ -54,7 +56,7 @@
 //!   plain name and never followed (`crate::file_ops`).
 //! - `crate::hand_over::dropped_image` reads a picture, and only of a path the system said was
 //!   dropped on that window.
-//! - [`lsp_state`], [`lsp_switch`], [`lsp_sync`] and [`lsp_ask`] — the file panel's language server.
+//! - [`lsp_state`], [`lsp_switch`], [`lsp_sync`], [`lsp_ask`] and [`lsp_format`] — the file panel's language server.
 //!   The same helper, and then under the project's own folder, so a Thread's checkout is refused.
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
@@ -580,6 +582,7 @@ pub async fn pty_spawn(
         state.forget_pane(&pane_id);
         CommandError::new("pty_spawn", e)
     })?;
+    session_manager::list_pane(&launch_argv[0], &launch_argv[1..]);
     if let Some(why) = not_kept {
         state.notice(why.clone());
         let _ = app.emit(
@@ -2232,7 +2235,8 @@ fn integration_payload_with(
     // per chunk, which is why it can sit on the pump thread the ordering above
     // depends on.
     let configured = match env.kind {
-        NestedKind::Ssh => env.target.as_deref().and_then(configured_target),
+        // mosh finds its host through the same `ssh` config.
+        NestedKind::Ssh | NestedKind::Mosh => env.target.as_deref().and_then(configured_target),
         _ => None,
     };
 
@@ -12301,37 +12305,63 @@ pub async fn notification_settings(
     })
 }
 
-/// Record which notifications the user wants.
+/// Record what the person changed about notifications, and tell the other windows.
 ///
-/// Takes all of them together rather than one switch at a time, because they are stored as
-/// one row: a per-switch command would read, modify and write, and two of them racing
-/// would lose one of the answers.
+/// A change and never the whole record (#1024): a window with an old copy would switch back on
+/// what another one had switched off, the command text sent to Slack among it.
 #[tauri::command]
 pub async fn notification_settings_save(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
-    prefs: crate::macos::notify::NotificationPrefs,
-) -> Result<NotificationSettings> {
-    let held = Arc::clone(&state);
-    // Into `settings.toml` as well, as `settings_set` does and under the same lock: the file
-    // is applied at every launch, and would put back a length changed only here.
+    change: crate::settings_file::RowChange,
+) -> Result<()> {
+    let store = state.store.clone();
     blocking(move || {
-        let _guard = crate::settings_file::lock();
-        let key = crate::state::NOTIFICATIONS_KEY;
-        let before = held.store.kv_get(key).ok().flatten();
-        let hours = held.notification_prefs().quiet_hours;
-        held.set_notification_prefs(prefs)
-            .map_err(CommandError::from)?;
-        if hours != prefs.quiet_hours {
-            crate::notices::quiet_hours_changed(&prefs.quiet_hours);
-        }
-        if let Some(after) = held.store.kv_get(key).map_err(CommandError::from)? {
-            let path = crate::settings_file::path();
-            crate::settings_file::write_back(&held.store, &path, key, before.as_deref(), &after);
+        // Only then: giving held notices their end again could bring back one just withdrawn.
+        let hours = matches!(&change, crate::settings_file::RowChange::Fields { set, .. }
+            if set.contains_key("quietHours"));
+        if merge_notifications(&store, &crate::settings_file::path(), change)? {
+            if hours {
+                // As stored now and under the lock, so of two windows' hours the last ones hold.
+                let _guard = crate::settings_file::lock();
+                let now = crate::state::notification_prefs_in(&store);
+                crate::notices::quiet_hours_changed(&now.quiet_hours);
+            }
+            setting_changed(&window, crate::state::NOTIFICATIONS_KEY, false);
         }
         Ok(())
     })
-    .await?;
-    notification_settings(state).await
+    .await
+}
+
+/// What [`notification_settings_save`] does with the row and with `settings.toml`: true when the
+/// row moved. A change that does not leave a record of these settings stores nothing.
+pub fn merge_notifications(
+    store: &block_engine::Store,
+    path: &Path,
+    change: crate::settings_file::RowChange,
+) -> Result<bool> {
+    use crate::macos::notify::NotificationPrefs;
+    let refused = |why: String| {
+        CommandError::new(
+            "bad_notification_settings",
+            format!("the notification settings could not be saved: {why}"),
+        )
+    };
+    // An empty list would be read as every setting at its default.
+    if matches!(change, crate::settings_file::RowChange::List { .. }) {
+        return Err(refused("they are not a list".into()));
+    }
+    let bad = |e: serde_json::Error| refused(e.to_string());
+    crate::settings_file::change_row(store, path, crate::state::NOTIFICATIONS_KEY, |stored| {
+        let held: NotificationPrefs = stored
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_default();
+        let before = serde_json::to_string(&held).map_err(bad)?;
+        let after: NotificationPrefs =
+            serde_json::from_str(&change.onto(Some(&before))).map_err(bad)?;
+        Ok((Some(before), serde_json::to_string(&after).map_err(bad)?))
+    })
 }
 
 #[tauri::command]
@@ -12595,6 +12625,12 @@ pub async fn ssh_key_status() -> Result<Vec<(String, session_manager::KeyStatus)
             .collect())
     })
     .await
+}
+
+/// The requests Tervin made since it was opened (#1019), as `tervin_core::requests` keeps them.
+#[tauri::command]
+pub fn requests_read() -> tervin_core::requests::Requests {
+    tervin_core::requests::read()
 }
 
 /// Everything Tervin can attach a pane to.
@@ -13543,6 +13579,54 @@ pub fn read_project_text(
     })
 }
 
+/// A picture in the project, or one page of a PDF there, as a picture. `own` is this program, which
+/// draws the page.
+pub fn project_picture(
+    path: String,
+    page: Option<u32>,
+    root: &std::path::Path,
+    worktrees: &[std::path::PathBuf],
+    own: &std::path::Path,
+) -> Result<Vec<u8>> {
+    let target = confined_to_project(Some(path), root, worktrees)?;
+    match page {
+        Some(page) => crate::file_picture::pdf_page(own, &target, page),
+        None => crate::file_picture::picture(&target),
+    }
+    .map_err(|why| CommandError::new("not_shown", format!("{} {why}", target.display())))
+}
+
+async fn show_picture(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    page: Option<u32>,
+) -> Result<tauri::ipc::Response> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || project_picture(path, page, &root, &worktrees, &std::env::current_exe()?))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
+/// The bytes of one picture in the project, for the file panel to draw (#1014).
+#[tauri::command]
+pub async fn fs_read_picture(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<tauri::ipc::Response> {
+    show_picture(state, path, None).await
+}
+
+/// One page of a PDF in the project, counted from one, drawn as a picture (#1014).
+#[tauri::command]
+pub async fn fs_pdf_page(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    page: u32,
+) -> Result<tauri::ipc::Response> {
+    show_picture(state, path, Some(page)).await
+}
+
 /// Whether this process can write to a file, found out by trying it.
 ///
 /// `None` is "a write handle opened", which is an observation. `Some` is the operating
@@ -13745,6 +13829,25 @@ pub async fn lsp_ask(
     .await
 }
 
+/// What a running language server would change to format the text numbered `version` (#1014).
+#[tauri::command]
+pub async fn lsp_format(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    version: i64,
+    tab_size: u32,
+    insert_spaces: bool,
+) -> Result<Vec<crate::language_server::Edit>> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::format(&app, &owner, &path, version, tab_size, insert_spaces)
+            .map_err(lsp_refused)
+    })
+    .await
+}
+
 fn lsp_refused(why: String) -> CommandError {
     CommandError::new("language_server", why)
 }
@@ -13886,6 +13989,15 @@ pub fn write_project_text(
                 target.display(),
                 how
             ),
+        ));
+    }
+
+    // Asked again here, because the rename below needs only the directory: a file made read-only
+    // after the panel opened it would be replaced.
+    if let Some(why) = observe_writability(&target) {
+        return Err(CommandError::new(
+            "not_writable",
+            format!("{why}. Nothing was written."),
         ));
     }
 
@@ -14570,6 +14682,7 @@ pub async fn settings_get(state: State<'_, Arc<AppState>>, key: String) -> Resul
 
 #[tauri::command]
 pub async fn settings_set(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     key: String,
     value: String,
@@ -14577,7 +14690,9 @@ pub async fn settings_set(
     let store = state.store.clone();
     blocking(move || {
         if !crate::settings_file::mirrors(&key) {
-            return write_setting(&store, &key, &value);
+            write_setting(&store, &key, &value)?;
+            setting_changed(&window, &key, false);
+            return Ok(());
         }
         // Into `settings.toml` as well (#333), under the lock its reload takes, so the row
         // and the file change in one order. An unreadable old row only means every field
@@ -14587,9 +14702,59 @@ pub async fn settings_set(
         write_setting(&store, &key, &value)?;
         let path = crate::settings_file::path();
         crate::settings_file::write_back(&store, &path, &key, before.as_deref(), &value);
+        setting_changed(&window, &key, false);
         Ok(())
     })
     .await
+}
+
+/// Change part of a row that every window keeps a copy of (#1022), and tell the other windows.
+#[tauri::command]
+pub async fn settings_merge(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    key: String,
+    change: crate::settings_file::RowChange,
+) -> Result<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        let empties = change.empties_paste_history(&key);
+        if merge_setting(&store, &crate::settings_file::path(), &key, change)? {
+            setting_changed(&window, &key, empties);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// What [`settings_merge`] does with the row and with `settings.toml`: true when the row moved.
+///
+/// Read, changed and stored under one lock, so a window with an old copy, or two windows at the
+/// same moment, put back nothing that the other changed.
+pub fn merge_setting(
+    store: &block_engine::Store,
+    path: &Path,
+    key: &str,
+    change: crate::settings_file::RowChange,
+) -> Result<bool> {
+    refuse_owned(key)?;
+    crate::settings_file::change_row(store, path, key, |stored| {
+        let before = change.filled(stored);
+        Ok((before, change.onto(stored)))
+    })
+}
+
+/// Every window but the one that did it, which knows, reads the row again.
+fn setting_changed(window: &tauri::WebviewWindow, key: &str, empties_paste_history: bool) {
+    let changed = crate::settings_file::Changed {
+        key: key.to_string(),
+        empties_paste_history,
+    };
+    for (label, other) in window.app_handle().webview_windows() {
+        if label != window.label() {
+            let _ = other.emit_to(&label, crate::settings_file::CHANGED_EVENT, &changed);
+        }
+    }
 }
 
 /// Keys [`settings_set`] refuses, each with the writer that owns it (#261).
@@ -14677,6 +14842,12 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
 /// before anything is written, and stores any other.
 pub fn write_setting(store: &block_engine::Store, key: &str, value: &str) -> Result<()> {
+    refuse_owned(key)?;
+    store.kv_set(key, value).map_err(CommandError::from)
+}
+
+/// Refuse a key another command writes.
+fn refuse_owned(key: &str) -> Result<()> {
     let owner = OWNED_KEYS
         .iter()
         .find(|(owned, _)| *owned == key)
@@ -14691,7 +14862,7 @@ pub fn write_setting(store: &block_engine::Store, key: &str, value: &str) -> Res
             format!("{key} is written by {owner}, not by settings_set. Nothing was changed."),
         ));
     }
-    store.kv_set(key, value).map_err(CommandError::from)
+    Ok(())
 }
 
 /// External control as it stands: whether the switch is on, and whether a socket is
@@ -22772,8 +22943,181 @@ mod tests {
                 "{key}: {}",
                 refused.message
             );
+            let part = change(serde_json::json!({"fields": {"set": {"on": true}}}));
+            let refused = merge_setting(&store, Path::new("/dev/null"), &key, part)
+                .expect_err(&format!("settings_merge wrote {key}"));
+            assert_eq!(refused.code, "reserved_setting", "{key}");
             assert_eq!(store.kv_get(&key).expect("reading it back"), None, "{key}");
         }
+    }
+
+    fn change(json: serde_json::Value) -> crate::settings_file::RowChange {
+        serde_json::from_value(json).expect("a change as a window sends it")
+    }
+
+    #[test]
+    fn a_window_with_an_old_copy_never_turns_back_on_what_another_window_switched_off() {
+        // #1022's own report. Both windows read the row while paste history was on.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        let row = r#"{"pasteHistory":true,"hideSecrets":false,"fontSize":13,"theme":"dark"}"#;
+        store.kv_set("appearance", row).unwrap();
+        let set = |fields| {
+            merge_setting(
+                &store,
+                &file,
+                "appearance",
+                change(serde_json::json!({"fields": {"set": fields}})),
+            )
+            .expect("storing it")
+        };
+        assert!(set(
+            serde_json::json!({"pasteHistory": false, "hideSecrets": true})
+        ));
+        assert!(set(serde_json::json!({"fontSize": 16})));
+        assert!(
+            !set(serde_json::json!({"fontSize": 16})),
+            "nothing moved, so nobody is told"
+        );
+        let stored: serde_json::Value =
+            serde_json::from_str(&store.kv_get("appearance").unwrap().unwrap()).unwrap();
+        assert_eq!(
+            stored,
+            serde_json::json!({"pasteHistory": false, "hideSecrets": true, "fontSize": 16, "theme": "dark"})
+        );
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("hideSecrets = true") && text.contains("fontSize = 16"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("pasteHistory"),
+            "the file never holds it: {text}"
+        );
+    }
+
+    /// A store, and the `settings.toml` beside it.
+    fn a_store_and_a_file(text: &str) -> (block_engine::Store, tempfile::TempDir, PathBuf) {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        std::fs::write(&file, text).unwrap();
+        (store, dir, file)
+    }
+
+    #[test]
+    fn command_text_for_slack_switched_off_never_comes_back_through_another_windows_notice() {
+        // #1024. Both windows read the settings while command text was on.
+        let (store, _dir, file) = a_store_and_a_file("");
+        let save = |set: serde_json::Value| {
+            let part = change(serde_json::json!({"fields": {"set": set}}));
+            merge_notifications(&store, &file, part)
+        };
+        save(serde_json::json!({"slack": {"approval": true, "includeCommand": true}})).unwrap();
+        assert!(
+            crate::state::notification_prefs_in(&store)
+                .slack
+                .include_command
+        );
+
+        assert!(save(serde_json::json!({"slack": {"includeCommand": false}})).unwrap());
+        assert!(save(serde_json::json!({"slack": {"runFailed": true}})).unwrap());
+        assert!(
+            save(serde_json::json!({"dockBounce": true, "sounds": {"approval": true}})).unwrap()
+        );
+        let now = crate::state::notification_prefs_in(&store);
+        assert!(!now.slack.include_command, "{now:?}");
+        assert!(now.slack.approval && now.slack.run_failed, "{now:?}");
+        assert!(now.dock_bounce && now.sounds.approval, "{now:?}");
+        assert!(
+            !save(serde_json::json!({"dockBounce": true})).unwrap(),
+            "nothing moved"
+        );
+
+        // And what is no record of these settings changes nothing.
+        let row = store.kv_get(crate::state::NOTIFICATIONS_KEY).unwrap();
+        for bad in [
+            serde_json::json!({"fields": {"set": {"slack": {"includeCommand": "yes"}}}}),
+            serde_json::json!({"list": {"by": null, "put": []}}),
+        ] {
+            merge_notifications(&store, &file, change(bad)).expect_err("a bad change was stored");
+        }
+        assert_eq!(store.kv_get(crate::state::NOTIFICATIONS_KEY).unwrap(), row);
+    }
+
+    #[test]
+    fn what_was_saved_in_settings_toml_is_not_undone_by_a_window_before_it_is_applied() {
+        // On a new profile too, whose rows have none of these yet.
+        for row in [
+            None,
+            Some(r#"{"theme":"dark","readouts":{"cost":false,"load":false}}"#),
+        ] {
+            let (store, _dir, file) = a_store_and_a_file(
+                "[appearance]\ntheme = \"light\"\nreadouts = { cost = true }\n\
+                 [notifications]\nlongCommandSecs = 45\nsounds = { password = true }\n",
+            );
+            if let Some(row) = row {
+                store.kv_set("appearance", row).unwrap();
+            }
+            let part = change(serde_json::json!({"fields": {
+                "set": {"readouts": {"load": true}},
+                "absent": {"theme": "dark", "readouts": {"cost": false, "load": false}}
+            }}));
+            merge_setting(&store, &file, "appearance", part).unwrap();
+            let part =
+                change(serde_json::json!({"fields": {"set": {"sounds": {"program": true}}}}));
+            merge_notifications(&store, &file, part).unwrap();
+
+            assert_eq!(crate::settings_file::reload(&store, &file), Ok(true));
+            let look: serde_json::Value =
+                serde_json::from_str(&store.kv_get("appearance").unwrap().unwrap()).unwrap();
+            assert_eq!(look["theme"], "light");
+            assert_eq!(
+                look["readouts"],
+                serde_json::json!({"cost": true, "load": true})
+            );
+            let notices = crate::state::notification_prefs_in(&store);
+            assert_eq!(notices.long_command_secs, 45);
+            assert!(notices.sounds.password && notices.sounds.program);
+        }
+    }
+
+    #[test]
+    fn changes_from_two_windows_at_the_same_moment_are_all_kept() {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        std::thread::scope(|windows| {
+            for window in 0..2 {
+                let (store, file) = (&store, &file);
+                windows.spawn(move || {
+                    for n in 0..20 {
+                        let id = format!("{window}.{n}");
+                        for (key, part) in [
+                            (
+                                "keybindings",
+                                serde_json::json!({"fields": {"set": {&id: "mod+k"}}}),
+                            ),
+                            (
+                                "settingsHistory",
+                                serde_json::json!({"list": {"by": null, "front": true,
+                                    "put": [{"at": n, "setting": format!("s{window}")}]}}),
+                            ),
+                        ] {
+                            merge_setting(store, file, key, change(part)).expect("storing it");
+                        }
+                    }
+                });
+            }
+        });
+        let read = |key: &str| -> serde_json::Value {
+            serde_json::from_str(&store.kv_get(key).unwrap().unwrap()).unwrap()
+        };
+        assert_eq!(read("keybindings").as_object().unwrap().len(), 40);
+        assert_eq!(read("settingsHistory").as_array().unwrap().len(), 40);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text.matches("mod+k").count(), 40, "{text}");
     }
 
     #[test]
@@ -23473,6 +23817,26 @@ mod tests {
         assert_eq!(written.bytes, edited.len() as u64);
         assert_eq!(written.bytes, 38);
         assert_eq!(edited.chars().count(), 36);
+    }
+
+    #[test]
+    fn a_file_made_read_only_after_it_was_opened_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("main.rs");
+        std::fs::write(&file, "one\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let error = write_project_text(
+            file.display().to_string(),
+            "one\n",
+            "two\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a read-only file was replaced through its directory");
+        assert_eq!(error.code, "not_writable");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n");
     }
 
     #[test]

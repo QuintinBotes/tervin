@@ -12,6 +12,7 @@ import * as api from "./api";
 import { GHOSTTY_OFF, ghosttyLayer, keymapInForce, ownAppearance, readGhosttyConfig } from "./ghostty";
 import { historyFromStored, ordinarySettings } from "./settingshistory";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./store";
+import { mergeLikeTheHost } from "../settingsrows.harness";
 
 type Theme = api.GhosttyConfig["themes"][number];
 
@@ -392,6 +393,7 @@ describe("the switch", () => {
       notices: [],
     });
     vi.spyOn(api, "settingsGet").mockImplementation(async (key) => rows[key] ?? null);
+    mergeLikeTheHost();
     vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => void (rows[key] = value));
     vi.spyOn(api, "extensionList").mockResolvedValue([]);
     vi.spyOn(api, "systemAppearance").mockResolvedValue("dark");

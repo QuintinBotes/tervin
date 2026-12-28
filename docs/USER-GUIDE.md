@@ -96,6 +96,12 @@ Advanced › Open files in picks an editor found on this Mac, or a command of yo
 `code --goto {file}:{line}:{column}`, and the press opens it at that line. In `settings.toml` this is
 `editor`, for the known ones only: `editor = "zed"`.
 
+**The file panel** edits text, and shows a Markdown document, a picture, or a PDF a page at a time. In a Markdown file a
+Mermaid block is drawn, and Put at the prompt under a code block types its one line at the focused pane's prompt with no
+Return. Settings › Appearance has two switches for it, both off: Save files by themselves, a second after you stop typing,
+and Format on save, by the language server you turned on for the project. In `settings.toml` they are `fileAutosave` and
+`formatOnSave` under `[appearance]`.
+
 **Web addresses open where you choose.** Settings › Advanced › Open web addresses in takes a site and an app:
 `github.com`, `*.example.com` for every site under it, or `github.com/acme` for one part of it. The most exact rule is used,
 and an address with no rule opens in your default browser. The rules are not in `settings.toml`, because a program can write that file.
@@ -168,6 +174,7 @@ one before it.
 - `tervin mcp`, and project files over MCP, each by a switch of its own (Settings › Bridge)
 - Touch ID in front of High and Critical approvals
 - Banners raised by a program in a pane (Settings › Notifications)
+- Saving files by themselves, and formatting on save (Settings › Appearance)
 - Token use, cost, machine load and tool versions (Settings › Readouts)
 - What each pane runs in, beside its folder and branch: Python environment, Node version and
   Kubernetes context, each by a switch of its own (Settings › Readouts)

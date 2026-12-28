@@ -95,7 +95,7 @@ export function MacosSection({
    * and guessing a notification switch off would draw three controls in the position
    * that means "you turned these off" when nobody has.
    */
-  // Shared with the Slack column, because both save the one stored row whole.
+  // Shared with the Slack column, because both are one stored row.
   const { notifications, save } = useNotificationSettings(only === "notifications");
 
   useEffect(() => {
@@ -115,7 +115,7 @@ export function MacosSection({
     // sent: `save` does both. The two differ if a write half-succeeds, and the switch has
     // to show the state that will actually be consulted the next time something wants to
     // interrupt.
-    await save((prefs) => ({ ...prefs, [key]: on }));
+    await save({ [key]: on });
   }
 
   async function setTouchIdTo(on: boolean) {

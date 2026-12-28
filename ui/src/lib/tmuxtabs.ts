@@ -178,11 +178,11 @@ function goToWanted(
 const orders = new Map<string, string[]>();
 
 /**
- * A run of tabs that tmux orders. tmux knows no pins and no groups, so each keeps its place in the
+ * A run of tabs that tmux orders. tmux knows no pins, groups or spaces, so each keeps its place in the
  * strip and tmux's order is that of the tabs within it.
  */
 const runOf = (tab: Tab) =>
-  `${tab.tmuxCc?.connectionId} ${tab.pinned ? "pinned" : `in ${tab.group ?? ""}`}`;
+  `${tab.tmuxCc?.connectionId} ${tab.space ?? ""} ${tab.pinned ? "pinned" : `in ${tab.group ?? ""}`}`;
 
 /** `tabs` with one session's in tmux's order, in the places they hold among the others. */
 function inTmuxOrder(tabs: Tab[], connectionId: string): Tab[] {

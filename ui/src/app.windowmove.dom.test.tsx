@@ -15,6 +15,7 @@ import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./
 import App, { runAction } from "./App";
 import { sendToWindow, serialisePane } from "./components/TerminalPane";
 import * as api from "./lib/api";
+import { newSpace, standAt } from "./lib/asides";
 import { listPanes, type PaneNode } from "./lib/panes";
 import { useWorkspace } from "./lib/store";
 
@@ -359,6 +360,103 @@ describe("moving one pane of several", () => {
     // The split that made it is a change to panes that are not here any more, and no process ended.
     await act(async () => void runAction("pane.undo", null));
     expect(notices()).toContain("The panes have changed since");
+  });
+});
+
+describe("with spaces, and docked and floating panes (#930)", () => {
+  const shell = (id: string) => ({ id, title: "Shell", cwd: "/proj/x", threadId: null, exited: false, exitCode: null, bell: false });
+  const float = (over: string) => ({ kind: "float" as const, over, box: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 } });
+
+  /** One tab with a pane floating over it, which has the keyboard. */
+  async function floating() {
+    const view = await open();
+    await act(async () => store().splitFocusedPane("row", shell("ui-second")));
+    await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_2"));
+    const under = store().tabs[0]!.id;
+    await act(async () => void standAt(useWorkspace, "ui-second", float(under)));
+    return { view, under };
+  }
+
+  /** The other window with a tab of its own that has the id `named`, as each window counts its own. */
+  async function otherWith(named: string) {
+    await otherWindow();
+    await act(async () => {
+      store().addTab();
+      store().addPane({ ...shell("ui-there"), backendId: "backend_9", exited: true });
+      useWorkspace.setState((s) => ({ tabs: s.tabs.map((tab) => ({ ...tab, id: named })), activeTabId: named }));
+    });
+    emit("pane-move://arriving", 7);
+    await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_2"));
+    return store().tabs.find((tab) => tab.root && listPanes(tab.root).includes("ui-second"))!;
+  }
+
+  it("a_floating_pane_arrives_as_a_tab_and_over_no_tab_that_has_the_same_id_there", async () => {
+    const { under } = await floating();
+    await feed("backend_2", "SAID-FLOATING");
+    await act(async () => void runAction("pane.window", "ui-second"));
+    await waitFor(() => expect(store().panes["ui-second"]).toBeUndefined());
+    expect(store().tabs.map((tab) => tab.id)).toEqual([under]);
+    expect(store().activeTabId).toBe(under);
+    expect(api.ptyClose).not.toHaveBeenCalled();
+
+    const arrived = await otherWith(under);
+    expect(arrived.aside).toBeUndefined();
+    expect(store().activeTabId).toBe(arrived.id);
+    expect(serialisePane("ui-second")).toContain("SAID-FLOATING");
+  });
+
+  it("move_tab_takes_the_tab_under_a_floating_pane_which_stays_and_runs_on_as_a_tab", async () => {
+    const { under } = await floating();
+    expect(store().activeTabId).not.toBe(under);
+    await act(async () => void runAction("tab.window", null));
+    await waitFor(() => expect(store().tabs.map((tab) => tab.id)).not.toContain(under));
+    expect(api.paneMoveBegin).toHaveBeenCalledWith(["backend_1"], null);
+    expect(store().tabs).toHaveLength(1);
+    expect(store().tabs[0]!.aside).toBeUndefined();
+    expect(store().tabs[0]!.activePaneId).toBe("ui-second");
+    expect(api.ptyClose).not.toHaveBeenCalled();
+    // A pane that was moved keeps its terminal until it is closed, and the next test uses its name.
+    act(() => store().closeTab(store().tabs[0]!.id));
+  });
+
+  it("a_tab_in_a_space_arrives_in_the_space_on_screen_there_and_you_stay_in_yours", async () => {
+    await open();
+    await act(async () => newSpace(useWorkspace, shell("ui-other")));
+    await waitFor(() => expect(store().panes["ui-other"]?.backendId).toBe("backend_2"));
+    await act(async () => store().addTab());
+    await act(async () => store().addPane(shell("ui-second")));
+    await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_3"));
+    const space = store().tabs.find((tab) => tab.id === store().activeTabId)!.space;
+    await act(() => sendToWindow([{ tabId: store().activeTabId! }], "main-2"));
+    expect(store().tabs.find((tab) => tab.id === store().activeTabId)).toMatchObject({ space, activePaneId: "ui-other" });
+
+    await otherWindow();
+    await act(async () => {
+      store().addTab();
+      store().addPane({ ...shell("ui-there"), exited: true });
+      newSpace(useWorkspace, { ...shell("ui-there-too"), exited: true });
+    });
+    const here = store().tabs.find((tab) => tab.id === store().activeTabId)!.space;
+    emit("pane-move://arriving", 7);
+    await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_3"));
+    const arrived = store().tabs.find((tab) => tab.root && listPanes(tab.root).includes("ui-second"))!;
+    expect(arrived.space).toBe(here);
+    expect(here).not.toBe(space);
+    expect(store().activeTabId).toBe(arrived.id);
+  });
+
+  it("the_bar_let_go_outside_the_window_takes_every_pane_that_floats_there", async () => {
+    const { view } = await floating();
+    await act(async () => {
+      store().setActivePane("ui-second");
+      store().splitFocusedPane("row", shell("ui-beside"));
+    });
+    await waitFor(() => expect(store().panes["ui-beside"]?.backendId).toBe("backend_3"));
+    const bar = view.container.querySelector('[data-testid="aside-bar"]')!;
+    fireEvent.pointerDown(bar, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 60 });
+    await act(async () => void fireEvent.pointerUp(window, { pointerId: 1, clientX: -200, clientY: 40 }));
+    await waitFor(() => expect(api.paneMoveBegin).toHaveBeenCalledWith(["backend_2", "backend_3"], null));
   });
 });
 

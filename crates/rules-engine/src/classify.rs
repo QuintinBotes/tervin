@@ -947,7 +947,10 @@ const RUN_AS_COMMANDS: [&str; 8] = [
 
 /// The wrappers first read through for #166. A line holding one is read without them too, and
 /// nothing that reading found unread is lost: neither its rating nor an allow rule's coverage.
-const READ_THROUGH_SINCE_166: [&str; 6] = ["busybox", "toybox", "setsid", "flock", "watch", "ssh"];
+/// `mosh` joined them for #1012.
+const READ_THROUGH_SINCE_166: [&str; 7] = [
+    "busybox", "toybox", "setsid", "flock", "watch", "ssh", "mosh",
+];
 
 /// An earlier reading needs its own expansion budget and pipeline joins.
 fn expand_except(
@@ -2675,6 +2678,22 @@ fn expand_one(
             let words = ssh_command(&args, out);
             if !words.is_empty() {
                 expand_text(&words.join(" "), depth + 1, budget, out, verdict);
+            }
+        }
+        // The same machine by another road, so what runs there is read as it is after `ssh` (#1012).
+        "mosh" => {
+            let line = tervin_core::mosh::read(&args);
+            if line.names_a_program || !line.read {
+                unread(
+                    out,
+                    "Gives `mosh` options that may run a program Tervin does not read.".to_string(),
+                );
+            }
+            // It keeps the words apart where `ssh` joins them for a shell to split again.
+            match line.command {
+                [] => {}
+                [one] => expand_text(one, depth + 1, budget, out, verdict),
+                words => follow(Some(words.to_vec()), out, budget),
             }
         }
         // It runs its arguments, or its input's lines, as commands through a shell (#166).
@@ -10189,6 +10208,9 @@ mod tests {
             ("watch -n 5 'rm -rf x'", "rm -rf x"),
             ("ssh host rm -rf x", "rm -rf x"),
             ("ssh -p 22 host 'rm -rf x'", "rm -rf x"),
+            ("mosh host rm -rf x", "rm -rf x"),
+            ("mosh -p 60001 host -- rm -rf x", "rm -rf x"),
+            ("mosh -- you@host sh -c 'rm -rf x'", "rm -rf x"),
             // Review round 1: options after the destination, and watch's argv.
             (
                 "ssh host -p 2222 git -C . push --force origin main",
@@ -10204,6 +10226,9 @@ mod tests {
             "tar --checkpoint-action=exec=sh -cf a.tar x",
             "tar --to-command='sh -c x' -xf a.tar",
             "ssh host -o ProxyCommand=helper",
+            "mosh --ssh='sh -c x' host",
+            "mosh host --client=x",
+            "mosh --not-an-option host",
             "tar -cI gzip -f a.tar.gz src",
         ] {
             assert_eq!(assess(line).level, RiskLevel::High, "{line}");
@@ -10224,6 +10249,8 @@ mod tests {
             "watch -n 1 date",
             "ssh host",
             "ssh host uptime",
+            "mosh host",
+            "mosh host -- uptime",
             "tar -cf a.tar x",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");

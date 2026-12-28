@@ -145,6 +145,7 @@ pub fn running(state: &AppState) -> Running {
             line(command.as_deref().unwrap_or("a command"))
         });
         let placed = |name: String| match state.pane_place(&id) {
+            Some(place) if place.at.is_some() => format!("{name} ({})", place.words()),
             Some(place) => format!("{name} (tab {})", place.tab),
             None => name,
         };

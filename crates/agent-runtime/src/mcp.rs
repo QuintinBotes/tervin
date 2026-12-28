@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use tervin_core::requests::{asked, Feature, To};
 
 /// One stdio MCP server a person chose to give one launch (#339). Passed on the command line or
 /// in the ACP session, and never written to the agent's own configuration.
@@ -266,18 +267,7 @@ pub fn is_variable_name(name: &str) -> bool {
 }
 
 /// `localhost` or a loopback address, by the whole name a parsed URL reports.
-pub fn is_loopback(host: &str) -> bool {
-    use std::net::IpAddr;
-    let name = host.strip_suffix('.').unwrap_or(host);
-    name.eq_ignore_ascii_case("localhost")
-        || match host.trim_start_matches('[').trim_end_matches(']').parse() {
-            Ok(IpAddr::V4(ip)) => ip.is_loopback(),
-            Ok(IpAddr::V6(ip)) => {
-                ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
-            }
-            Err(_) => false,
-        }
-}
+pub use tervin_core::requests::is_loopback;
 
 /// What an agent can be handed, from its own `initialize` answer and where it runs.
 #[derive(Debug, Clone, Copy, Default)]
@@ -513,6 +503,7 @@ impl McpConfig {
                 }
             }
             if direct {
+                asked(Feature::McpAgent, "the agent", To::Url(&url));
                 servers.push(json!({
                     "type": if server.is_older() { "sse" } else { "http" },
                     "name": name,

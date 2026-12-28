@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tervin_core::binaries::LoginVar;
 use tervin_core::events::{DecisionAuthority, EventPayload};
+use tervin_core::requests::Feature;
 use tervin_core::work::Isolation;
 use tervin_core::{EventId, RunId, TaskId, TervinEvent, ThreadId, Timestamp};
 use tokio::sync::Notify;
@@ -650,7 +651,16 @@ impl Runner {
             }
             let post = reqwest::Method::POST;
             let path = held.path("renew");
-            let answer = request(post, &held.server, &path, &token, None, &[&token]).await;
+            let answer = request(
+                Feature::ScfRunner,
+                post,
+                &held.server,
+                &path,
+                &token,
+                None,
+                &[&token],
+            )
+            .await;
             let until = |body: &Value| Timestamp::parse_rfc3339(body["expires_at"].as_str()?).ok();
             let silent = match answer {
                 Answer::Said { status, body } if (200..300).contains(&status) => {
@@ -864,7 +874,16 @@ async fn flush(window: &Kept, held: &Held) -> bool {
         let post = reqwest::Method::POST;
         let body = json!({ "events": batch });
         let path = held.path("events");
-        let answer = request(post, &held.server, &path, &token, Some(&body), &[&token]).await;
+        let answer = request(
+            Feature::ScfRunner,
+            post,
+            &held.server,
+            &path,
+            &token,
+            Some(&body),
+            &[&token],
+        )
+        .await;
         let Answer::Said { status, .. } = answer else {
             return false;
         };
@@ -1064,6 +1083,7 @@ impl Host<'_> {
         let answer = act(
             self.store,
             Act {
+                feature: Feature::ScfRunner,
                 intent: format!("register Tervin as a runner at {}", host_of(&url)),
                 base: &url,
                 path: "/runner/registrations".into(),
@@ -1108,7 +1128,14 @@ impl Host<'_> {
                 .as_str()
                 .is_some_and(|said| said.eq_ignore_ascii_case(id))
         };
-        let run = get(url, &format!("/agent/runs/{run_id}"), secret, &[secret]).await?;
+        let run = get(
+            Feature::ScfRunner,
+            url,
+            &format!("/agent/runs/{run_id}"),
+            secret,
+            &[secret],
+        )
+        .await?;
         if !named(&run, "run_id", run_id) {
             return Err(not_it("SCF did not answer with this run."));
         }
@@ -1121,7 +1148,14 @@ impl Host<'_> {
         let Some(task) = run["task_id"].as_str().and_then(|id| checked_id(id).ok()) else {
             return Err(not_it(NO_REPOSITORY));
         };
-        let about = get(url, &format!("/board/tasks/{task}"), secret, &[secret]).await?;
+        let about = get(
+            Feature::ScfRunner,
+            url,
+            &format!("/board/tasks/{task}"),
+            secret,
+            &[secret],
+        )
+        .await?;
         let targets = about["repo_targets"].as_array().map_or(&[][..], |t| t);
         let (true, [one]) = (named(&about, "id", task), targets) else {
             return Err(not_it(NO_REPOSITORY));
@@ -1211,6 +1245,7 @@ impl Host<'_> {
         let answer = act(
             self.store,
             Act {
+                feature: Feature::ScfRunner,
                 intent: format!("lease SCF run {run_id} at {}", host_of(&url)),
                 base: &url,
                 path: "/runner/leases".into(),
@@ -1675,6 +1710,7 @@ impl Host<'_> {
         let answer = act(
             self.store,
             Act {
+                feature: Feature::ScfRunner,
                 intent: format!(
                     "{what} SCF run {} at {}",
                     held.run_id,
@@ -1749,7 +1785,7 @@ impl Host<'_> {
         let held = self.runner.holding(task).ok().and_then(|held| held.token());
         let secrets = [Some(secret.as_str()), held.as_deref()];
         let secrets: Vec<&str> = secrets.into_iter().flatten().collect();
-        let read = get(&url, &path, &secret, &secrets).await;
+        let read = get(Feature::ScfRunner, &url, &path, &secret, &secrets).await;
         let read = read.and_then(|said| {
             let ours = said["run_id"].as_str();
             if ours.is_some_and(|id| id.eq_ignore_ascii_case(&lease.run_id)) {

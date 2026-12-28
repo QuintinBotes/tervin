@@ -974,6 +974,8 @@ export interface ConfigReloaded {
   applied: boolean;
   /** A sentence for the notice rail, when there is something a person needs to know. */
   notice: string | null;
+  /** The one window that records in the settings history what a saved `settings.toml` changed. */
+  recorder: string | null;
 }
 
 /** What Tervin found installed. Arrives later than {@link AgentsOverview}, or not at all. */
@@ -1472,7 +1474,7 @@ export interface ClipboardReadRefusal {
 }
 
 /** The kind of environment a command line handed a pane to — `NestedKind` in Rust. */
-export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevated";
+export type NestedKind = "ssh" | "mosh" | "container" | "cluster" | "subshell" | "elevated";
 
 /**
  * `pane://integration` — what a pane can currently see of the shell at its prompt.
@@ -1733,6 +1735,8 @@ export interface PanePlace {
   paneId: string;
   tab: number;
   pane: number;
+  /** Where it is in words, for a pane `tab` and `pane` do not place: floating, docked, in a space. */
+  at?: string;
   sshProfile?: string;
   /** The person muted this pane's tab (#1011). */
   muted?: boolean;
@@ -2539,16 +2543,12 @@ export function outcomeLabel(run: Pick<SealedRun, "outcome" | "exit_code">): str
 
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
 
-/**
- * Record every switch together, desktop and Slack.
- *
- * All of them rather than one at a time, because the host stores them as one row: a
- * per-switch call would read, modify and write, and two of them racing would drop one of
- * the answers. Returns the settings as they now stand, so the caller renders what was
- * stored rather than what it sent.
- */
-export const notificationSettingsSave = (prefs: NotificationPrefs) =>
-  invoke<NotificationSettings>("notification_settings_save", { prefs });
+/** `state::NOTIFICATIONS_KEY`: the row {@link SETTING_CHANGED_EVENT} names. */
+export const NOTIFICATIONS_KEY = "notifications.enabled";
+
+/** Store what changed, desktop and Slack: the host merges it into the settings as they are now. */
+export const notificationSettingsSave = (change: RowChange) =>
+  invoke<void>("notification_settings_save", { change });
 
 /** Opening Settings must be able to show the last answer without sending a request. */
 export const integrationList = (kind: string | null = null) =>
@@ -2956,6 +2956,12 @@ export interface TextFile {
  * to swallow it into an empty panel. `MarkdownView` draws them verbatim.
  */
 export const fsReadText = (path: string) => invoke<TextFile>("fs_read_text", { path });
+
+/** The bytes of a PNG, JPEG, GIF or WebP in the project, or the host's sentence for why not (#1014). */
+export const fsReadPicture = (path: string) => invoke<ArrayBuffer>("fs_read_picture", { path });
+
+/** Page `page` of a PDF, counted from one: the number of pages in four bytes, and then a PNG. */
+export const fsPdfPage = (path: string, page: number) => invoke<ArrayBuffer>("fs_pdf_page", { path, page });
 
 /** What a save did: the file the bytes went into, and how many of them. */
 export interface WrittenFile {
@@ -3572,6 +3578,13 @@ export interface LanguageRow {
   refused: string | null;
   hover: boolean;
   definition: boolean;
+  formatting: boolean;
+}
+/** Mirrors `language_server::Edit`: one replacement in the text that was asked about. */
+export interface LanguageEdit {
+  from: LanguagePosition;
+  to: LanguagePosition;
+  text: string;
 }
 export interface LanguagePart {
   markdown: boolean;
@@ -3593,6 +3606,9 @@ export const lspSync = (path: string, text: string | null, saved: boolean) =>
   invoke<LanguageRow>("lsp_sync", { path, text, saved });
 export const lspAsk = (path: string, version: number, what: "hover" | "definition", at: LanguagePosition) =>
   invoke<{ parts: LanguagePart[]; places: LanguagePlace[] }>("lsp_ask", { path, version, what, at });
+/** What a running server would change to format the numbered text. It changes nothing itself. */
+export const lspFormat = (path: string, version: number, tabSize: number, insertSpaces: boolean) =>
+  invoke<LanguageEdit[]>("lsp_format", { path, version, tabSize, insertSpaces });
 export const onLanguageServerChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("lsp://changed", () => handler());
 
@@ -5305,6 +5321,8 @@ export interface KeptTerminal {
   cwd: string | null;
   /** The tab this window shows it in, counted from 1. */
   tab: number | null;
+  /** Where it is in words, for a pane the number does not place: floating, docked, in a space. */
+  at?: string | null;
   /** False where the process that holds it speaks another version. */
   showable: boolean;
 }
@@ -5412,6 +5430,25 @@ export const settingsGet = (key: string) =>
 
 export const settingsSet = (key: string, value: string) =>
   invoke<void>("settings_set", { key, value });
+
+type Fields = Record<string, unknown>;
+
+/** `settings_file::RowChange`: what one window changed of a row that every window has a copy of. */
+export type RowChange =
+  | { fields: { set?: Fields; drop?: string[]; drop_if?: Fields; absent?: Fields } }
+  | { list: { by: string | null; put?: unknown[]; drop?: unknown[]; front?: boolean } };
+
+/** Change part of a row; the host merges it into what is stored. See `settingsrows.ts`. */
+export const settingsMerge = (key: string, change: RowChange) =>
+  invoke<void>("settings_merge", { key, change });
+
+/** Said to every window but the one that wrote the row. */
+export const SETTING_CHANGED_EVENT = "settings://changed";
+/** `settings_file::Changed`. */
+export interface SettingChanged {
+  key: string;
+  emptiesPasteHistory: boolean;
+}
 
 /** One hole in a saved command. */
 export interface SavedParameter {
@@ -7238,6 +7275,31 @@ export const sshKeyStatus = () => invoke<[string, KeyStatus][]>("ssh_key_status"
 /** Probe one host, on demand. Never called for a whole config at once. */
 export const sshProbe = (alias: string) => invoke<Reachability>("ssh_probe", { alias });
 
+/** One copy between this Mac and a host. `name` is what it is called here, on the way from one. */
+export interface CopyRequest {
+  alias: string;
+  way: "to_host" | "from_host";
+  local: string;
+  remote: string;
+  name: string;
+}
+
+/** The `scp` command that makes a copy, as words, and the folder to make first. Runs nothing and reaches no host. */
+export const hostCopyPlan = (request: CopyRequest) =>
+  invoke<{ make: string | null; argv: string[]; notes: string[] }>("host_copy_plan", { request });
+
+/** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
+export interface TailscaleMachine {
+  address: string;
+  /** Its address, where `address` is a name that needs Tailscale's DNS. */
+  ip: string | null;
+  online: boolean | null;
+}
+
+/** Runs `tailscale status --json` once. Refused with the reason where there is no list. */
+export const tailscaleMachines = () =>
+  invoke<{ machines: TailscaleMachine[]; unreadable: number }>("tailscale_machines");
+
 export interface Connections {
   shells: ShellProfile[];
   ssh_hosts: SshHostInfo[];
@@ -7250,12 +7312,15 @@ export interface Connections {
    * button it gates — never summarised into a promise.
    */
   tmux_control_mode: CapabilityLevel;
+  /** Whether a host can be opened with `mosh`, and what was not seen of it. */
+  mosh?: CapabilityLevel;
 }
 
 /** What a pane can be attached to. Mirrors `session_manager::SessionKind`. */
 export type SessionKind =
   | { kind: "shell"; profile_id: string }
   | { kind: "ssh"; alias: string }
+  | { kind: "mosh"; alias: string }
   | { kind: "multiplexer"; program: "tmux"; session: string }
   | { kind: "wsl"; distribution: string }
   | { kind: "command"; program: string; args: string[] };
@@ -9454,6 +9519,33 @@ export interface KnowledgeSettings {
   transcripts?: boolean;
   embedder?: KnowledgeEmbedder | null;
 }
+
+/** One request Tervin made (#1019). Never a path, a query, a header, a body or an error's words. */
+export interface RequestRow {
+  id: number;
+  /** RFC 3339. */
+  at: string;
+  feature: string;
+  /** Scheme, host and port, or a name from the ssh config; null where Tervin does not know. */
+  to: string | null;
+  by: { kind: "tervin" | "tervin_maybe_proxied" | "page" } | { kind: "program"; name: string };
+  ended: "open" | "answered" | "no_connection" | "timed_out" | "failed" | "cut_off" | "stopped" | "asked";
+  /** Body bytes; null is not counted. */
+  sent: number | null;
+  received: number | null;
+}
+
+export interface Requests {
+  /** Newest first. */
+  requests: RequestRow[];
+  /** Those that listed anything, with how many of their older rows are gone. */
+  features: { feature: string; label: string; gone: number }[];
+  /** How many of each feature are kept. */
+  kept: number;
+}
+
+/** What Tervin sent since it was opened. Sends nothing. */
+export const requestsRead = () => invoke<Requests>("requests_read");
 
 export const knowledgeStatus = () => invoke<KnowledgeStatus>("knowledge_status");
 /** Starts a run as a `knowledge_index` task; refused for a project not switched on. */

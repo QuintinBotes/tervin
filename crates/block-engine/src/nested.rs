@@ -44,6 +44,8 @@ use serde::{Deserialize, Serialize};
 pub enum NestedKind {
     /// Another host, reached over SSH.
     Ssh,
+    /// Another host, reached with mosh: it draws a screen of its own and passes no mark on.
+    Mosh,
     /// A container on this machine: `docker`, `podman`, toolbox, distrobox.
     Container,
     /// A pod in a Kubernetes cluster.
@@ -109,7 +111,15 @@ pub fn classify_argv(argv: &[String]) -> Option<NestedEnvironment> {
 }
 
 /// Programs that take a pane to another machine, and `fg`, which may bring one back.
-const REACHES_ANOTHER_HOST: [&str; 6] = ["ssh", "slogin", "autossh", "mosh", "telnet", "fg"];
+const REACHES_ANOTHER_HOST: [&str; 7] = [
+    "ssh",
+    "slogin",
+    "autossh",
+    "mosh",
+    "mosh-client",
+    "telnet",
+    "fg",
+];
 
 /// Whether a line could put another machine at the pane's prompt while it runs (#932).
 ///
@@ -179,6 +189,7 @@ fn classify_tokens(tokens: &[String]) -> Option<NestedEnvironment> {
 
     match basename(program) {
         "ssh" => classify_ssh(args),
+        "mosh" => classify_mosh(args),
         "docker" | "podman" => classify_container_cli(args),
         "kubectl" => classify_kubectl(args),
         "toolbox" | "distrobox" => classify_toolbox(args),
@@ -251,6 +262,31 @@ fn classify_ssh(args: &[String]) -> Option<NestedEnvironment> {
         // forms correctly around it.
         Some(_) => None,
     }
+}
+
+/// A line whose options were not read is a machine without a name rather than no machine: taken for
+/// this one, what is typed there would be judged as typed here.
+fn classify_mosh(args: &[String]) -> Option<NestedEnvironment> {
+    let line = tervin_core::mosh::read(args);
+    if line.only_prints || (line.read && line.host.is_none()) {
+        return None;
+    }
+    let shell = match line.command.split_first() {
+        None => None,
+        Some((run, rest)) if ends_at_a_prompt(run, rest) => Some(basename(run).to_string()),
+        // One command there, then the local prompt returns, as after `ssh`.
+        Some(_) if line.read => return None,
+        Some(_) => None,
+    };
+    let host = line.host.filter(|_| line.read);
+    Some(NestedEnvironment {
+        kind: NestedKind::Mosh,
+        target: host
+            .and_then(|host| host.rsplit('@').next())
+            .filter(|host| !host.is_empty())
+            .map(str::to_string),
+        shell,
+    })
 }
 
 fn classify_container_cli(args: &[String]) -> Option<NestedEnvironment> {
@@ -722,6 +758,41 @@ mod tests {
             Some("bash")
         );
         assert_eq!(shell("kubectl exec -it pod-1 -- sh").as_deref(), Some("sh"));
+    }
+
+    #[test]
+    fn mosh_is_the_machine_it_names_and_never_this_one() {
+        for line in [
+            "mosh prod",
+            "mosh you@prod",
+            "mosh -p 60001 --ssh='ssh -p 2222' you@prod",
+            "/opt/homebrew/bin/mosh --predict=never prod",
+            "exec mosh prod",
+        ] {
+            assert_eq!(kind(line), Some(NestedKind::Mosh), "{line}");
+            assert_eq!(target(line).as_deref(), Some("prod"), "{line}");
+        }
+        assert_eq!(shell("mosh prod -- zsh").as_deref(), Some("zsh"));
+        // Somewhere else, and Tervin does not say where.
+        for line in [
+            "mosh --new prod",
+            "mosh --local prod",
+            "mosh --new x prod ls",
+        ] {
+            assert_eq!(kind(line), Some(NestedKind::Mosh), "{line}");
+            assert_eq!(target(line), None, "{line}");
+        }
+        for line in ["mosh --version", "mosh", "mosh prod -- uptime"] {
+            assert_eq!(kind(line), None, "{line}");
+        }
+        // Even then no answer about this machine stands until the line ends.
+        for line in [
+            "mosh prod -- uptime",
+            "cd /srv && mosh prod",
+            "mosh-client 10.0.0.4 60001",
+        ] {
+            assert!(may_reach_another_host(line), "{line}");
+        }
     }
 
     #[test]

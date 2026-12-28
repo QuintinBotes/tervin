@@ -163,6 +163,7 @@ import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "
 // The same walk the keyboard uses to step between panes, so the number the well's
 // header draws is the position ⌘] counts to rather than a second ordering of its own.
 import { listPanes, paneNameId } from "../lib/panes";
+import { shownTabs, stripTabs } from "../lib/spaces";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
 // there — this is the shape the two agree on, and the three functions below fill it.
@@ -240,7 +241,7 @@ import { PicturePanel, placePicture, type HeldPicture } from "../terminal/Pictur
 import { handOver } from "../lib/attach";
 import { clipboardImage } from "../lib/images";
 import { useRunsIn } from "../terminal/runsin";
-import { farShellReason, isFarBlock, reachesHost, useFarShell } from "../terminal/farshell";
+import { farShellReason, isFarBlock, shellIsOnHost, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -258,7 +259,7 @@ import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
 import { setGridLigatures } from "../lib/ligatures";
 import { attachGraphemes, type GraphemeMode } from "../lib/graphemes";
 import { attachKittyKeyboard, encodeKey } from "../lib/kittykeyboard";
-import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
+import { heldCommandLine, reachesHost, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -2200,7 +2201,7 @@ export function copyJoined(paneId: string | null): void {
 /**
  * The command that reaches a remote pane's host again, or null where this window has none.
  *
- * A command counts only when it is `ssh`, the one program a remote pane is opened with: the
+ * A command counts only when it is `ssh` or `mosh`, the two a remote pane is opened with: the
  * snapshot it came from is a file, and anything else in it would run on this machine (#485).
  */
 function hostCommand(pane: {
@@ -2211,7 +2212,7 @@ function hostCommand(pane: {
   const command = pane.program
     ? { program: pane.program, args: pane.args ?? [] }
     : pane.heldCommand;
-  return command && runsSsh(command.program) ? command : null;
+  return command && reachesHost(command.program) ? command : null;
 }
 
 /**
@@ -2886,7 +2887,7 @@ function takeSignedMark(handles: Handles, mark: string): boolean {
  */
 function noBlocksSentence(event: api.PaneNestedEvent): string {
   const resolved =
-    event.kind === "ssh" && event.target && event.configuredTarget
+    event.target && event.configuredTarget
       ? ` \`~/.ssh/config\` resolves ${event.target} to ${event.configuredTarget}.`
       : "";
   return `Blocks are not forming in this pane: \`${event.command}\` is running and no prompt marks have arrived from inside it.${resolved}`;
@@ -3855,7 +3856,7 @@ function guessesWanted(paneId: string): boolean {
   const pane = panes[paneId];
   const handles = handlesByPane.get(paneId);
   if (!appearance.guessTyping || !pane || pane.secureInput || !handles || handles.takingBack) return false;
-  return !!pane.remote || reachesHost(handles.backendPaneId);
+  return !!pane.remote || shellIsOnHost(handles.backendPaneId);
 }
 
 /** The suggestion to draw after the cursor, and the line it was made for, or null. */
@@ -7803,7 +7804,10 @@ function PaneHead({
   // The tab's tree rather than what is on screen: a zoom hides the siblings and leaves them.
   const split = useWorkspace((s) => {
     const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
-    return tab?.root ? listPanes(tab.root).length > 1 : false;
+    if (!tab?.root) return false;
+    // One with another floating over it or docked beside it is one of several as well (#930).
+    const shown = shownTabs(s);
+    return listPanes(tab.root).length > 1 || (shown.length > 1 && shown.includes(tab));
   });
   const name = useWorkspace((s) => s.panes[paneId]?.name ?? null);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd ?? "");
@@ -7833,7 +7837,7 @@ function PaneHead({
     const pane = s.panes[paneId];
     if (!pane) return "local pty";
     if (pane.tmuxCc) return pane.remote ? "tmux -CC over ssh" : "tmux -CC";
-    if (pane.program?.split("/").pop() === "ssh") return "ssh";
+    if (pane.program && reachesHost(pane.program)) return pane.program.split("/").pop()!;
     if (pane.remote) return "remote";
     return "local pty";
   });
@@ -8799,6 +8803,8 @@ const PANE_MENU_ACTIONS = [
   "pane.split.down",
   "pane.zoom",
   "pane.detach",
+  "pane.float",
+  "pane.dock.right",
   "pane.window",
   "pane.close",
 ];
@@ -8968,7 +8974,7 @@ function ContextMenu({
     // The keyboard and pointer twin of dropping this pane on a tab in the strip (spec 051,
     // US5 AS4 and US6): one row per other tab, under the name the strip shows it by.
     const home = s.tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId));
-    for (const tab of s.tabs) {
+    for (const tab of stripTabs(s)) {
       if (tab.id === home?.id || !tab.root) continue;
       items.push({
         label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,

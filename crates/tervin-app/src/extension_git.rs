@@ -29,6 +29,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use tauri::Url;
 use tervin_core::binaries::{self, RunFailure};
+use tervin_core::requests::{asked, Feature, To};
 
 /// How long all of one press may take. A pack at [`MAX_FETCHED`] needs a second or two on an
 /// ordinary line, and past a minute nobody is still looking at the button.
@@ -331,7 +332,11 @@ fn numbers_of(
     let (owner, name) = at_github(url, host)?;
     let ask = format!("{api}/repos/{owner}/{name}");
     let body = tauri::async_runtime::block_on(async {
-        tokio::time::timeout(limit, crate::newer_version::body_of(&ask, CLIENT_NAME)).await
+        tokio::time::timeout(
+            limit,
+            crate::newer_version::body_of(Feature::Extensions, &ask, CLIENT_NAME),
+        )
+        .await
     });
     let body = match body {
         Ok(Ok(body)) => body,
@@ -628,6 +633,7 @@ impl Git {
 
     /// Fetch `commit` alone, and see that it is one.
     fn take(&self, commit: &str) -> Result<()> {
+        asked(Feature::Extensions, "git", To::Url(&self.url));
         self.run(
             &[
                 "fetch",
@@ -651,6 +657,7 @@ impl Git {
 
     /// The commit the default branch is at now.
     fn head(&self) -> Result<String> {
+        asked(Feature::Extensions, "git", To::Url(&self.url));
         let printed = self.run(&["ls-remote", "--", &self.url, "HEAD"], MAX_LISTING)?;
         String::from_utf8_lossy(&printed)
             .lines()
@@ -691,6 +698,7 @@ impl Git {
         let tag = format!("refs/tags/{name}");
         let peeled = format!("{tag}^{{}}");
         let args = ["ls-remote", "--", &self.url, &branch, &tag, &peeled];
+        asked(Feature::Extensions, "git", To::Url(&self.url));
         let printed = self.run(&args, MAX_LISTING)?;
         let printed = String::from_utf8_lossy(&printed);
         // Matched whole: `git` takes each as the end of a longer name too.

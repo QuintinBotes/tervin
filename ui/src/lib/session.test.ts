@@ -96,6 +96,14 @@ describe("buildSnapshot", () => {
     expect(listPanes(JSON.parse(work.tree))).toEqual(["p1"]);
   });
 
+  it("the_tab_in_front_is_counted_without_a_tab_that_is_left_out", () => {
+    const state = twoTabs();
+    state.tabs.unshift({ id: "t0", title: "tmux", titlePinned: false, root: leaf("p0"), activePaneId: "p0" });
+    state.panes.p0 = pane("p0", { tmuxCc: { connectionId: "c1" } });
+    state.activeTabId = "t1";
+    expect(buildSnapshot(state, WHEN).activeTabIndex).toBe(0);
+  });
+
   it("keeps a pane an agent was seen in, and names the session it saw", () => {
     // Spec 055, G2. `threadId` is written only by `observeThread`, for a pane somebody
     // typed `claude` into themselves, and nothing clears it when the agent exits. Leaving
@@ -300,7 +308,7 @@ describe("parseSnapshot", () => {
 
   it("reads a pane saved with ssh as remote, and no other program", () => {
     // #486: a pane from a terminal profile that runs ssh was saved with no mark.
-    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["sshd", undefined], [7, undefined]]) {
+    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["mosh", true], ["sshd", undefined], [7, undefined]]) {
       const read = parseSnapshot(
         JSON.stringify({ version: SESSION_VERSION, tabs: [{ tree: "{}" }], panes: [{ id: "p", program }] }),
       )!;

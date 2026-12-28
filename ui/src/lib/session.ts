@@ -33,6 +33,8 @@
 
 import { shellQuote } from "./filedrop";
 import { deserialise, listPanes, serialise, type PaneNode } from "./panes";
+import { placeFrom, savedPlaces, savedSpaces, spacesFrom, type Aside, type Space } from "./spaces";
+import type { Tab } from "./store";
 
 /** The current snapshot format. Bumped when a change would misread an old file. */
 export const SESSION_VERSION = 1;
@@ -225,9 +227,9 @@ export interface HeldCommand {
   unasked?: true;
 }
 
-/** Whether a program is `ssh`, the one Tervin opens another machine with. */
-export function runsSsh(program: unknown): boolean {
-  return typeof program === "string" && /(^|\/)ssh$/.test(program);
+/** Whether a program is `ssh` or `mosh`, the two Tervin opens another machine with. */
+export function reachesHost(program: unknown): boolean {
+  return typeof program === "string" && /(^|\/)(ssh|mosh)$/.test(program);
 }
 
 /** An agent session seen in a pane: which agent, and the id its own resume command takes. */
@@ -251,6 +253,10 @@ function agentToken(value: unknown): value is string {
 function agentSessionOf(runtimeId: unknown, sessionId: unknown): AgentSession | null {
   return agentToken(runtimeId) && agentToken(sessionId) ? { runtimeId, sessionId } : null;
 }
+
+/** A docked or floating tab's place as saved: `over` names the `id` of another saved tab (#930). */
+export type SavedAside = Aside;
+export type SavedSpace = Space;
 
 export interface SavedTab {
   title: string;
@@ -280,6 +286,13 @@ export interface SavedTab {
   groupCollapsed?: true;
   /** The tab was pinned to the front of the strip (#975). Written only when set. */
   pinned?: true;
+  /** The space it is in, and where it stands outside the strip (#930). Written only when set. */
+  space?: string;
+  aside?: SavedAside;
+  /** Its own id, written only where something floats over it. */
+  id?: string;
+  /** The tab last in front in its space. Not `front`, which is a layout's and about a window. */
+  spaceFront?: true;
   /** macOS gets no notice from the tab (#1011). Written only when set. */
   muted?: true;
   /**
@@ -307,6 +320,8 @@ export interface SessionSnapshot {
   tabs: SavedTab[];
   panes: SavedPane[];
   activeTabIndex: number;
+  /** The spaces its tabs are in, in order (#930). Absent where there are none. */
+  spaces?: SavedSpace[];
 }
 
 /** The subset of workspace state a snapshot is built from. */
@@ -325,7 +340,11 @@ export interface SnapshotSource {
     muted?: boolean;
     /** Present on a tab drawn from a tmux window, whose name it has unless one was typed. */
     tmuxCc?: { connectionId: string; window: string };
+    space?: string;
+    aside?: Aside;
   }>;
+  spaces?: Space[];
+  fronts?: Record<string, string>;
   activeTabId: string | null;
   panes: Record<
     string,
@@ -362,6 +381,7 @@ export interface SnapshotSource {
 export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSnapshot {
   const tabs: SavedTab[] = [];
   const kept = new Set<string>();
+  const keptTabs: Tab[] = [];
   let activeTabIndex = 0;
 
   for (const tab of state.tabs) {
@@ -389,6 +409,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     if (!pruned) continue;
 
     ids.forEach((id) => kept.add(id));
+    keptTabs.push(tab as Tab);
     tabs.push({
       // A tmux window's name is another machine's text, or another program's, and is not kept.
       title: tab.tmuxCc && !tab.titlePinned ? state.panes[ids[0]!]!.title : tab.title,
@@ -410,9 +431,12 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     });
   }
 
+  savedPlaces(state, keptTabs).forEach((place, at) => Object.assign(tabs[at]!, place));
+
   return {
     version: SESSION_VERSION,
     savedAt,
+    ...savedSpaces(state, keptTabs),
     tabs,
     panes: [...kept].flatMap((id) => {
       const pane = state.panes[id];
@@ -516,7 +540,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // press Return on, so anything that is not text has no meaning here.
         ...(typeof p.command === "string" && p.command ? { command: p.command } : {}),
         // A pane saved before a profile's `ssh` was marked says so by its program (#486).
-        ...(p.remote === true || runsSsh(p.program) ? { remote: true } : {}),
+        ...(p.remote === true || reachesHost(p.program) ? { remote: true } : {}),
         // A string and nothing else. It is handed straight back to `pty_attach`,
         // which asks a supervisor about it — so a value that is not text has no
         // meaning here and dropping it costs a replay rather than a session.
@@ -554,6 +578,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
           ? { zoomedPaneId: t.zoomedPaneId }
           : {}),
+        ...placeFrom(t),
       });
     }
   }
@@ -563,6 +588,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
   return {
     version: obj.version,
     savedAt: typeof obj.savedAt === "string" ? obj.savedAt : "",
+    ...spacesFrom(obj.spaces),
     tabs,
     panes,
     activeTabIndex:
@@ -600,7 +626,7 @@ export interface RestoredPane extends SavedPane {
   offerHeld?: boolean;
 }
 
-export interface RestoredTab {
+export interface RestoredTab extends Pick<SavedTab, "space" | "aside" | "id" | "spaceFront"> {
   title: string;
   titlePinned: boolean;
   root: PaneNode;
@@ -753,7 +779,7 @@ export function planRestore(
               ...rest,
               program: was.program,
               args: was.args,
-              ...(runsSsh(was.program) ? { remote: true } : {}),
+              ...(reachesHost(was.program) ? { remote: true } : {}),
               ...(saved.backendId ? { heldCommand: was } : {}),
             }
           : saved;
@@ -793,6 +819,10 @@ export function planRestore(
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true as const } : {}),
       ...(tab.pinned ? { pinned: true as const } : {}),
+      ...(tab.space ? { space: tab.space } : {}),
+      ...(tab.aside ? { aside: tab.aside } : {}),
+      ...(tab.id ? { id: tab.id } : {}),
+      ...(tab.spaceFront ? { spaceFront: true as const } : {}),
       ...(tab.muted ? { muted: true as const } : {}),
       paneIds: idsInTab,
     });

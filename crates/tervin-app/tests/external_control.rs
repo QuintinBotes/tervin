@@ -5089,6 +5089,7 @@ impl Workspace {
                 pane_id: id.as_str().to_string(),
                 tab: 1,
                 pane: n as u32 + 1,
+                at: None,
                 ssh_profile: None,
                 muted: false,
             })
@@ -9446,6 +9447,31 @@ fn a_projects_allow_does_not_speak_in_a_pane_on_a_silent_ssh_host() {
     assert_eq!(answers("make build"), None, "sshd said: {}", sshd.log());
     assert_eq!(answers("make dist").as_deref(), Some("Keep dist"));
 
+    ws.state.pane_write(&pane, b"exit\r").unwrap();
+    at_its_own_prompt();
+    assert_eq!(answers("make build").as_deref(), Some("Clean builds"));
+
+    // `mosh` as well (#1012), by a stand-in: a program of that name that leaves a shell at the
+    // prompt, which is all Tervin sees of the real one too.
+    let bin = tempfile::tempdir().unwrap();
+    let mosh = bin.path().join("mosh");
+    std::fs::write(&mosh, "#!/bin/sh\nexec /bin/sh\n").unwrap();
+    std::fs::set_permissions(&mosh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let line = format!("{} --not-known you@{ALIAS}\r", mosh.display());
+    ws.state.pane_write(&pane, line.as_bytes()).unwrap();
+    ws.state
+        .pane_write(&pane, b"echo moshed-$((40+3))\r")
+        .unwrap();
+    wait_for_output(&output, "moshed-43");
+    assert_eq!(answers("make build"), None);
+    assert_eq!(answers("make dist").as_deref(), Some("Keep dist"));
+    {
+        let panes = ws.state.panes.read();
+        let builder = &panes.get(&pane).unwrap().builder;
+        assert_eq!(builder.host(), "", "never this Mac");
+        assert_eq!(builder.far_kind(), Some(block_engine::NestedKind::Mosh));
+        assert!(builder.may_set_up().is_err());
+    }
     ws.state.pane_write(&pane, b"exit\r").unwrap();
     at_its_own_prompt();
     assert_eq!(answers("make build").as_deref(), Some("Clean builds"));

@@ -335,6 +335,7 @@ mod menu_bar_extra {
                 pane_id: busy.as_str().to_string(),
                 tab: 2,
                 pane: 1,
+                at: None,
                 ssh_profile: None,
                 muted: false,
             }],

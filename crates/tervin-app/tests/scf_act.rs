@@ -16,12 +16,23 @@ use serde_json::{json, Value};
 use tervin_app::scf::{self, Answer, Desk, Sent, SentState};
 use tervin_app::work;
 use tervin_core::binaries::LoginVar;
+use tervin_core::requests::{self, By, Ended, Feature};
 
 const START: &str = "scfpat_start_fixture_value";
 
 async fn post(server: &Server, body: &Value) -> Answer {
     let method = reqwest::Method::POST;
-    scf::request(method, &server.base, "/x", START, Some(body), &[START]).await
+    let feature = Feature::Scf;
+    scf::request(
+        feature,
+        method,
+        &server.base,
+        "/x",
+        START,
+        Some(body),
+        &[START],
+    )
+    .await
 }
 
 #[tokio::test]
@@ -49,6 +60,26 @@ async fn a_request_carries_its_body_and_the_bearer_and_the_answer_is_read_withou
 }
 
 #[tokio::test]
+async fn a_request_is_listed_once_with_its_size_and_neither_its_path_nor_the_token() {
+    requests::list_loopback_too();
+    let server = serve(|_, _| Act::Json(200, json!({"ok": true})));
+    post(&server, &json!({"note": "words of a person"})).await;
+    let rows: Vec<_> = requests::read()
+        .requests
+        .into_iter()
+        .filter(|row| row.to.as_deref() == Some(server.base.as_str()))
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        (rows[0].feature, rows[0].ended),
+        (Feature::Scf, Ended::Answered)
+    );
+    assert_eq!(rows[0].by, By::Tervin);
+    assert_eq!(rows[0].sent, Some(server.seen()[0].body.len() as u64));
+    assert_eq!(rows[0].received, Some(r#"{"ok":true}"#.len() as u64));
+}
+
+#[tokio::test]
 async fn a_connection_cut_before_or_inside_a_success_is_unseen_and_sent_once() {
     for cut in ["", "HTTP/1.1 200 OK\r\ncontent-length: 90\r\n\r\n{\"sta"] {
         let server = serve(move |_, _| Act::Raw(cut.into()));
@@ -72,6 +103,7 @@ async fn a_server_that_is_not_there_was_sent_nothing() {
     assert!(matches!(answer, Answer::NotSent(_)), "{answer:?}");
     // Checked again here, whatever the caller read the address from.
     let far = scf::request(
+        Feature::Scf,
         reqwest::Method::GET,
         "http://scf.test",
         "/x",
@@ -972,4 +1004,18 @@ async fn a_marker_left_beside_its_own_row_adds_no_second_row() {
     scf::reconcile(&w.store);
     assert_eq!(w.store.all_runs().unwrap().len(), 2);
     assert_eq!(w.store.kv_get(&key).unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_cut_answer_is_not_listed_as_answered() {
+    requests::list_loopback_too();
+    let half = "HTTP/1.1 200 OK\r\ncontent-length: 90\r\n\r\n{\"st";
+    let server = serve(move |_, _| Act::Raw(half.into()));
+    post(&server, &json!({})).await;
+    let rows = requests::read().requests;
+    let row = rows
+        .iter()
+        .find(|row| row.to.as_deref() == Some(server.base.as_str()))
+        .expect("no row");
+    assert_eq!((row.ended, row.received), (Ended::CutOff, Some(4)));
 }

@@ -9,6 +9,7 @@
 
 import { isOnAltScreen } from "./altscreen";
 import { listPanes } from "./panes";
+import { panesWith, tabWords } from "./spaces";
 import { BROADCAST_NOTICE, tabDisplayTitle, type Broadcast, type Tab, type useWorkspace } from "./store";
 import { t } from "./strings";
 
@@ -33,11 +34,10 @@ function paneName(s: State, tab: Tab, paneId: string): string {
   return ids.length > 1 ? `${name} (pane ${ids.indexOf(paneId) + 1})` : name;
 }
 
-/** The members in one tab, by name, or null where the broadcast covers none of it. */
+/** The members in one tab or floating over it, by name, or null where the broadcast covers none. */
 export function broadcastIn(s: State, tab: Tab): string | null {
-  const ids = tab.root ? listPanes(tab.root) : [];
-  const members = ids.filter((id) => s.broadcast?.paneIds.includes(id));
-  return members.length > 0 ? members.map((id) => paneName(s, tab, id)).join(", ") : null;
+  const members = panesWith(s, tab).filter((id) => s.broadcast?.paneIds.includes(id));
+  return members.length > 0 ? members.map((id) => paneName(s, tabHolding(s, id)!, id)).join(", ") : null;
 }
 
 export interface BroadcastChoice {
@@ -54,13 +54,13 @@ export interface BroadcastChoice {
 export function broadcastChoices(s: State): BroadcastChoice[] {
   const focused = focusedPane(s);
   if (!s.broadcast && (focused === null || leftOut(s, focused))) return [];
-  return s.tabs.flatMap((tab, i) => {
+  return s.tabs.flatMap((tab) => {
     // `input.broadcast` is what covers the tab in front.
     if (!tab.root || (!s.broadcast && tab.id === s.activeTabId)) return [];
     const open = listPanes(tab.root).filter(
       (id) => id !== focused && !s.broadcast?.paneIds.includes(id) && !leftOut(s, id),
     );
-    const at = { n: i + 1, tab: tabDisplayTitle(tab, s.panes) };
+    const at = { at: tabWords(s, tab), tab: tabDisplayTitle(tab, s.panes) };
     const rows = open.map((id) => ({
       id: `pane.${id}`,
       label: t("broadcast.addPane", { ...at, pane: paneName(s, tab, id) }),

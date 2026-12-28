@@ -21,6 +21,7 @@ import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { HostDisconnectSection } from "./hostdisconnect";
 import { SettingsSurface } from "./SettingsSurface";
 import { SETTINGS_SECTIONS } from "./useSettings";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 function discovery(rows: Array<Partial<api.Discovery>>): api.AgentsDiscovery {
   return {
@@ -72,6 +73,7 @@ const RULES: api.PolicyRule[] = [
 
 beforeEach(() => {
   useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE } });
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   vi.spyOn(api, "rulesList").mockResolvedValue(RULES);
   vi.spyOn(api, "auditRecent").mockResolvedValue([]);

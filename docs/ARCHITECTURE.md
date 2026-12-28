@@ -1974,6 +1974,14 @@ arrives after the switch went off is dropped. What is stored is the release's nu
 comparison, so a build updated since is not told to update to itself. A redirect, a tag that is not
 `v` and three numbers and a check that never finished are each "could not check", with the reason.
 
+### Every request Tervin sends is in a list, and the list is held by the test that finds the code
+
+`tervin-core/src/requests.rs` (#1019) keeps, in memory, one row for each request that leaves this Mac: a fixed feature word, the
+scheme, host and port, how it ended and body bytes where they were counted. `agent-runtime/src/listed.rs` is the one function
+that sends HTTP, so the address comes off the request that goes out and not off what a caller says of it. A program Tervin
+asked is a row that says it was asked. `every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing` fails when a new
+outbound file has neither a feature nor a reason, and when an HTTP request goes round `listed`.
+
 ### The typed command is coloured by the window, and "does not exist" has to be proven
 
 `ui/src/terminal/promptcolours.ts` (#971) reads the typed line off the screen and draws xterm
@@ -2841,13 +2849,25 @@ window already reads, at launch before the window does and on every save after, 
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
 survive. The row and the file are changed under one lock the reload also takes, so neither
-overwrites the other; a missing file is written whole from the store, and one that does not parse is left alone.
+overwrites the other, and the file is read under it too, so a key just reset does not come back; a missing file is written whole from the store, and one that does not parse is left alone.
 The file reaches the store only through the two lists in that module, so the rules and their switches,
 Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
 writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
 or change what an agent may do, quiet hours, a mute and the switches that turn a notice on or off cannot be set from it: a program or a cloned
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
+
+**A window sends the part of a row it changed, and the host merges it** (#1022). Every window has its own copy of
+the appearance record, the keys, the palettes, the settings history and the hosts a clipboard write is allowed
+from, and a copy can be old. So `settings_merge` takes a `settings_file::RowChange`, fields to set and drop or
+list entries to put and drop, and changes the stored row under the lock above; nothing sends one of these rows
+whole. A named set, and where the quick terminal opens, go the same way. So do the notification settings
+(#1024), through `notification_settings_save`, which owns that row and stores only a record of them. Into the file go
+the fields that moved, of a table only its switches that moved, and never a default the host filled in, because a
+line saved there can wait a second to be applied. The host then says the row's key to every other window on `settings://changed`, and
+`ui/src/lib/settingsrows.ts` reads it again once no write of its own is under way. That reread does what the
+control does beside the setting. That paste history went off is said in the event itself, because a reread
+after it went on again would not empty that window's list.
 
 **The app around the terminal** (#985) is five modules, each holding one decision and its commands.
 
@@ -2884,7 +2904,8 @@ reads the elements the shared row pieces mark, so a new row is found by being dr
 the quick terminal, the editor, the Dock icon or its picture** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
-written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
+written by `settings_merge` like the rest. Only the window that made a change records it. A saved
+`settings.toml` is no window's change, so `config://reloaded` names one `recorder`. What the file refuses because it loosens a guard is not
 recorded either, which `keeps_what_it_refuses_out_of_the_settings_history` holds against the Rust
 list; a rule, a grant or a token is written by a command of its own and never passes there. Putting a
 change back calls the setter its control calls, and only while the setting still holds what the row
@@ -2912,7 +2933,7 @@ finds the files Ghostty reads, follows `config-file` and `theme`, and answers on
 name any file. `ui/src/lib/ghostty.ts` decides what a line means. Its values are drawn over the
 appearance record and never stored in it: `store.ts` holds the drawn record in `appearance` and what
 is beneath it in `ghostty`, and `ownAppearance` is what is written, so anything that stores or
-compares settings reads that. Once the switch has been on, `storedRecord` leaves out every such field
+compares settings reads that. Once the switch has been on, the record holds no such field
 nobody set in Tervin, so one that is in the record or in `settings.toml` is the person's, also at the
 default. Its keys are laid under the person's own by `keymapInForce`, which is
 what every caller resolves against. A sequence can be of any length: `App` holds its keys while a longer
@@ -2959,7 +2980,7 @@ Nothing here is recursive or walks a directory, and the only thing it can make m
 line about the file you already have open.
 
 The gap it closes is real. `fs_write_text` compares the whole file against the bytes the panel read
-and refuses a write over somebody else's edit, but that check runs only when Save is pressed, so ten
+and refuses a write over somebody else's edit, but that check runs only at a save, so ten
 minutes of typing against a file an agent rewrote in the first thirty seconds ended in a refusal
 with all of that work behind it. Registration is explicit at both ends, `fs_watch_open` and
 `fs_watch_close`, so the watch set is exactly what is on screen, and a caller that stops closing
@@ -3022,6 +3043,25 @@ One thread reads, one writes and one waits for the end. A text waits outside the
 behind, and only the newest is kept, so a server that stops reading costs one text and never a blocked
 command. cargo runs in a group of its own under `rust-analyzer`, so the processes under a server are
 remembered by id and start time while it lives and are ended with it.
+
+A format (#1014) is one more question about a numbered text. The host hands back the server's edits, all of
+them in order or none, and changes nothing: the window puts them in the editor, so the cursor moves with
+them and one undo takes them back, and only where the text is still the one that was asked about. The save
+that asked waits six seconds at most and goes on without it.
+
+### A picture is an `<img>` and a PDF is a picture of a page
+
+`tervin-app/src/file_picture.rs` (#1014) hands the window a picture's bytes, after reading its kind and its
+size from its header, and the window gives them to an `<img>` as a `blob:` address. The same `<img>` is the
+whole of what an SVG or a Mermaid diagram is given: there no script runs, no link works and nothing is
+fetched, whatever the file says. The library that draws a diagram needs no page, so nothing a file wrote is
+ever an element of this window.
+
+A PDF would need `object-src` or `frame-src` opened, or a PDF reader in the window's own JavaScript. Neither
+happens. The host draws one page with AppKit and sends a PNG. A PDF parser reads bytes from anybody, so it
+runs in a process of its own: this binary again, started with `--pdf-page`, under a sandbox profile with no
+network and no file writes, given the open file as its input, and ended after fifteen seconds. What that
+costs is a page whose text cannot be selected.
 
 ### The text cap is an editor's number now
 
@@ -3220,6 +3260,25 @@ launch spec is resolved on read, so the row previews the command the current con
 write untouched.** That is "do not drop what you cannot classify" applied to storage: the row is
 kept, and `SavedConnections::unreadable` carries one sentence per row that did not parse, rendered
 verbatim.
+
+### Copying files is a line the person runs
+
+`session-manager/src/copy.rs` composes one `scp` command (#1012) and `tervin-app/src/hosts.rs` hands it to the window.
+Neither runs it: the press opens a new pane with the line waiting, offered as a saved layout's command is, and the Return
+is the person's, so `scp`'s questions and progress are where they are and a restart never copies again. It asks for the
+SFTP protocol by name, because under the old one a remote path is a line for the host's shell. A path it fetches is still
+a pattern to `scp`, so `a[1].txt` is escaped. `scp` cannot refuse a name
+that is taken, so a file from a host goes into a folder the same line makes first, and `mkdir` can. There is no `-r` on that
+way: names that differ only in capitals would become one file here.
+
+`session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press. A
+name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
+not offered. Signed out, stopped and not installed are each a sentence and never an empty list.
+
+`mosh` is another road to the same machine, so `tervin-core/src/mosh.rs` reads its command line once for the two crates
+that ask: `block-engine`, which machine the pane is on, and `rules-engine`, what runs there. An option it does not know
+leaves a machine without a name and a line Tervin says it did not read. No set-up line is offered over `mosh`: it draws a
+screen of its own and passes no mark on, so no answer could arrive.
 
 ## The project's `.tervin/` is somebody else's text
 
@@ -5233,6 +5292,18 @@ open.
 
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
+
+**A docked or floating pane is a tab record with a place of its own** (#930). `ui/src/lib/spaces.ts` keeps it in
+`tabs` with an `aside`, after the strip's tabs, and the strip does not draw it. So it holds a tree, and every rule
+that finds a pane by walking `tabs` finds it: closing, saving, the bell, undo, `ctl`. The other place it could
+have stood, a list beside the trees, would have had to be told to each of them. A space is an id on the tab, and
+which space is on screen is read from the active tab and stored nowhere, so whatever brings a pane forward brings
+its space with it. `settle` runs inside every write to the store and keeps what the two need true: a floating
+pane goes where its tab goes, and becomes a tab, with its shell, when that tab closes. With no space made and
+nothing docked or floating it gives back the state it was given. `TerminalSurface` draws its boxes in the order
+they were first shown and never in the order of `tabs`, because an element moved in the document loses its focus
+and its scroll. No verb of `tervin ctl` makes a space, moves a pane to one, floats or docks one, or changes the
+space on screen (`nothing_outside_changes_the_space_on_screen`).
 
 **There are nine surfaces and exactly one list of them.** Terminal, Board, Agents, Review,
 History, Graph, Usage, Diagnostics and Settings; `SURFACES` in `App.tsx` is

@@ -5,11 +5,13 @@
 
 use crate::commands::{blocking, Result};
 use crate::state::AppState;
+use agent_runtime::listed;
 use block_engine::Store;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
+use tervin_core::requests::Feature;
 
 /// The `kv` row, which `settings_set` refuses: the switch is what lets a request leave.
 pub const KEY: &str = "newer_version";
@@ -245,7 +247,7 @@ async fn ask(
 
 /// The last published release's number, or why there is none to give.
 async fn latest(url: &str, deadline: Duration) -> std::result::Result<Version, String> {
-    let body = tokio::time::timeout(deadline, body_of(url, CLIENT_NAME))
+    let body = tokio::time::timeout(deadline, body_of(Feature::NewerVersion, url, CLIENT_NAME))
         .await
         .map_err(|_| {
             format!(
@@ -270,7 +272,11 @@ async fn latest(url: &str, deadline: Duration) -> std::result::Result<Version, S
 
 /// GitHub's reply to one `GET`, for exactly a `200` within the cap. `client` is the whole of what the
 /// request calls itself. `extension_git.rs` asks for a repository's number with it, on a press.
-pub(crate) async fn body_of(url: &str, client: &str) -> std::result::Result<Vec<u8>, String> {
+pub(crate) async fn body_of(
+    feature: Feature,
+    url: &str,
+    client: &str,
+) -> std::result::Result<Vec<u8>, String> {
     // No redirect: it would name an address the switch did not. No retry: one check is one request.
     let http = reqwest::Client::builder()
         .no_proxy()
@@ -279,7 +285,7 @@ pub(crate) async fn body_of(url: &str, client: &str) -> std::result::Result<Vec<
         .user_agent(client)
         .build()
         .map_err(|_| "Tervin could not start an HTTP client.")?;
-    let mut response = http.get(url).send().await.map_err(|e| {
+    let mut response = listed::send(feature, http.get(url)).await.map_err(|e| {
         if e.is_connect() {
             "Tervin could not connect to api.github.com. It asks directly, without a proxy."
         } else {
@@ -297,8 +303,7 @@ pub(crate) async fn body_of(url: &str, client: &str) -> std::result::Result<Vec<
         return Err(format!("GitHub answered {}.", status.as_u16()));
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
+    while let Some(chunk) = listed::chunk(&mut response)
         .await
         .map_err(|_| "GitHub's reply stopped before it was whole.")?
     {

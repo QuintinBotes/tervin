@@ -51,7 +51,7 @@ export const pressUnderWay = (): number | undefined => press;
 
 /**
  * Fifty, because a setting is changed a few at a time, so fifty reaches back weeks, and
- * because the whole list is one row written again on every change: about 5 KB at fifty.
+ * because the whole list is one row, stored again on every change: about 5 KB at fifty.
  */
 export const SETTINGS_HISTORY_CAP = 50;
 
@@ -115,6 +115,8 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   optionAsMeta: "settings.changes.name.optionAsMeta",
   composerMode: "settings.label.promptEditing",
   editorVim: "settings.label.editorVim",
+  fileAutosave: "settings.label.fileAutosave",
+  formatOnSave: "settings.label.formatOnSave",
   tabBarPosition: "settings.changes.name.tabBarPosition",
   tabStripHidden: "settings.label.tabStripHidden",
   tabCloseSide: "settings.label.tabCloseSide",

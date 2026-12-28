@@ -49,6 +49,12 @@ fn main() {
         std::process::exit(code);
     }
 
+    // The process that draws one page of a PDF for the file panel (#1014), kept from the app because
+    // what it reads is a stranger's file.
+    if let Some(code) = tervin_app::file_picture::serve_from_args(&args) {
+        std::process::exit(code);
+    }
+
     // Daemon mode, for the same reasons and in the same place. This process owns the
     // pseudo-terminals and outlives the app, so it must reach `serve` without opening a
     // window, a database or a Tauri context — each of which would be a second copy of

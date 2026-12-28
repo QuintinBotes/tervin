@@ -46,18 +46,18 @@ export function QuickTerminalLook() {
   const reread = useCallback(() => stored().then(setLook, said), []);
   useEffect(() => {
     void reread();
-    // A saved `settings.toml` moves the row under this page.
-    const heard = api.on("config://reloaded", () => void reread());
-    return () => void heard.then((stop) => stop(), () => {});
+    // A saved `settings.toml` moves the row under this page, and so does another window.
+    const heard = ["config://reloaded", api.SETTING_CHANGED_EVENT].map((event) => api.on(event, () => void saving.current.then(reread)));
+    return () => heard.forEach((listening) => void listening.then((stop) => stop(), () => {}));
   }, [reread]);
   if (!look) return null;
 
   const change = (patch: Partial<QuickLook>) => {
     setLook({ ...look, ...patch });
-    // Onto the row as it is now, which `settings.toml` or another window may have moved, and
-    // one at a time, so a slider's steps are stored in the order they were made.
+    // Only this field, because `settings.toml` or another window may have moved another, and one
+    // at a time, so a slider's steps are stored in the order they were made.
     saving.current = saving.current
-      .then(async () => api.settingsSet(KEY, JSON.stringify({ ...(await stored()), ...patch })))
+      .then(() => api.settingsMerge(KEY, { fields: { set: patch } }))
       .catch((e) => {
         said(e);
         // What was not stored is not in force.

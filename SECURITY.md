@@ -179,13 +179,14 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Thirty-six, as of this writing, and the test above fails when a thirty-seventh appears. Thirty reach
-something, three of them only ever on this machine. One passes a checked URL to an agent and
-one starts a local program that opens no connection. The last four rows hold git network
+Thirty-eight, as of this writing, and the test above fails when a thirty-ninth appears. Thirty reach
+something, three of them only ever on this machine. One is the function the others send through. One passes
+a checked URL to an agent and two start a local program that opens no connection for it. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
+| `agent-runtime/src/listed.rs` | Wherever its caller's row below says. It is the one function that sends an HTTP request for those rows, `tervin-connect`'s aside, and it chooses no address. | The request exactly as its caller built it. For the list of requests below it takes the scheme, host, port and body sizes off it. |
 | `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint. Every built-in address in `known_local_endpoints` is on `127.0.0.1`. You can add a remote address. The client follows a redirect only within the address you configured, and refuses one to another host (#611). | On `POST /v1/chat/completions`, your prompt and the text of your attachments. From Describe a command (⇧⌘L), the words you typed in that box and a fixed instruction asking for one line, to the endpoint you chose there, and nothing about the machine. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. Both requests carry the endpoint's bearer token if you configured one. |
 | `agent-runtime/src/local/embeddings.rs` | The embedder you chose for one project in Diagnostics, Project search, on `POST /v1/embeddings`. A model on this machine (a loopback address) is asked once you choose it. A remote one is sent nothing until you have seen the project's folders listed and said yes, and nothing again once a folder you did not see appears, until you say yes to it. It is asked on a reindex (the one the startup walk begins for a project whose search is on among them) and on a search from the window, never on a timer, and a request that fails is not retried. Same client as `local/mod.rs`. | The model id and the text of that project's passages that have no vector yet, never a Thread's transcript; or the words of one search. The key from the variable you named, where you named one. No path, no project name and no environment. |
 | `agent-runtime/src/models.rs` | One of three hosts named in the provider table, `api.anthropic.com`, `api.openai.com` and `generativelanguage.googleapis.com`, on its model-list route, when you press Test on that provider's row under Settings, Model providers. The button names the host and the variable before anything is sent; nothing is sent at startup, at discovery or when the panel opens. The client follows no redirect and uses no proxy, so the connection goes to the host the button named. | One header holding the value of the variable the button named (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), read from Tervin's environment or, where that lacks it, your login shell, for that one request. No body and no query. The value is not written to a file, logged, sent to the window or kept between presses. |
@@ -195,7 +196,8 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `agent-runtime/src/local/identify.rs` | The configured model endpoint's host and port, using the same client as `local/mod.rs`, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
 | `agent-runtime/src/mcp.rs` | The MCP server URL you configured in `mcp.json` (HTTPS, or HTTP on loopback only). Tervin checks the URL with `reqwest::Url`. The ACP agent connects to the server, except to one you signed in to or one of the older kind it does not speak: it is given an address on this Mac for those (`mcp_door.rs`, below). | When a session starts or resumes, Tervin passes each enabled HTTP server's name, checked URL and headers over stdio to an ACP agent that declares HTTP MCP support. If you set `bearerTokenEnv`, Tervin adds the token from that variable as a bearer header and omits the server if the token is missing or unusable. The agent decides which MCP requests to send. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
-| `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
+| `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, or `mosh` where you pressed that, so the bytes on it are your own session. | With `ssh`, `LC_TERVIN=1`, and nothing else; with `mosh`, `LANG=en_US.UTF-8` where Tervin was started without a locale, which mosh tells its server. It is the exception documented in full below. |
+| `session-manager/src/tailscale.rs` | Nowhere. Your own `tailscale status --json`, once per press of List machines in Connections, asks the Tailscale service on this Mac. Never at startup or on a timer, and Tervin runs no other `tailscale` command. | Nothing. The names and addresses it answers with are drawn in the window. They are kept nowhere, unless you name one as a connection or open it, which is `ssh` as the row above says. |
 | `session-manager/src/tmux_control.rs` | The host behind an alias from your own `~/.ssh/config`, to speak to that host's own `tmux` in control mode (spec 045). Only a plain alias is accepted (letters, digits, `.`, `_` and `-`), so `user@host` or an `ssh://` address is refused and your config decides the host, user, port and keys. Tervin adds `-T`, `-o ConnectTimeout=10`, `-o StrictHostKeyChecking=yes`, so a server whose key this machine does not know is not connected to whatever your config says, and a keepalive that ends a connection silent for a minute, and never `-A` (where your config shares one connection between commands, one already open keeps the options it was opened with); a `ForwardAgent` in your config is yours. Without an alias this is a local `tmux` and reaches nothing. | The remote command line, `tmux -C attach-session -t =<session>` with the socket and config the caller named (and `-u`, for a session you attach from Connections), each word single-quoted, and refused before anything is sent if a word holds a quote, backslash, `!` or control character, which a non-POSIX login shell such as fish could read as a second command. The `ssh` child's environment is cleared to `HOME`, `LOGNAME`, `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in your config has nothing of Tervin's to send. Then the control-mode commands Tervin sends and the bytes you type into that session's panes. `host_command` is the same spawn, under the same rules, for the words a caller gives it; `remote.rs` is its one caller. |
 | `tervin-app/src/remote.rs` | The host behind the alias you pick in the launch modal for a Task on a host, from your own `~/.ssh/config`, once per press of Launch, of Reconnect or Resume on its card, of an approval of that Task, or of Merge next where the merge queue lands it (spec 045), through `tmux_control`'s `host_command` and so under its rules. Never at startup, on a preview, when a card is drawn or on a timer. `remote/shell.rs` (spec 057) sends through this file: from a host's row in Connections, once per press of Open, Reconnect or End on a shell kept there, on a connection of its own, never one shared with your other `ssh` commands, with agent, X11 and port forwarding off whatever your config says; a jump host on the way follows your config, and the sheet says so. `remote/sessions.rs` (#967) sends through it too, on the same kind of connection: once per press of Ask on a host's row in Connections. `remote/picture.rs` (#979) does as well: once per press of Copy on the sheet for a picture you pasted into a pane, to the name that pane's own `ssh` was given, as your ssh config resolves it at that moment and as the sheet shows it, and to no other. It also runs `ssh -G <alias>`, at a preview too, which reads your config and opens no connection of its own, though a `Match exec` there runs its command as at every `ssh`, so `ssh-keygen -F` can read that host's key from this machine's known-hosts files. | At Launch, the command line `'sh' '-s'` and, on standard input, the script the preview showed you byte for byte: the repository path, commit, branch, worktree path and tmux session name on the host, the agent's command line, and the Task's prompt. At Reconnect, `test -d <worktree>`, then the control-mode attach `tmux_control.rs` describes. At Resume, a script naming the worktree, the session and the CLI's own resume words (`--continue`, `resume --last`). After Fetch branch, `git status --porcelain` on that worktree, whose file names come back to this machine and are shown to you. After an approval, `tmux list-panes`, `git rev-parse --verify HEAD`, `git status --porcelain --ignored` and `git worktree remove`, never `--force`, on that worktree; a pane still running, a commit the merge does not hold, uncommitted work and ignored files there are named and left. For a kept shell: at Open, `'sh' '-s'` and the script its sheet showed byte for byte, which holds the folder and the session name; then, and at Reconnect, the control-mode attach; at End, `tmux kill-session` on that one name. At Ask, `tmux list-sessions`, and then the control-mode attach for the session you pick, whose host key is only the one `ssh` checks. Before every connection after a launch or an Open, the host keys this machine holds for the alias are compared with those recorded then, a local read, and one of them has to be there still, so another key you have since accepted for that host is accepted here too. For a pasted picture: a script the sheet showed, and on standard input the bytes of that one PNG or JPEG, of at most 20 MB, for a new file under `/tmp` there that only your account can read; a file that is there is never written over (`a_picture_reaches_the_pane_s_host_after_one_press_and_as_it_was_shown`). No key, no other file from this machine, and no environment variable that your ssh config does not name. The agent there is not gated by Tervin: the only gate is its CLI's own permission prompt, which waits in its pane. A profile argument that turns that prompt off, or can (`--settings`, `--allowedTools`), is refused. Tervin does not read or check the CLI's own settings on the host, and one there can let the agent act without asking. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
@@ -222,6 +224,16 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
 | `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
 | `agent-runtime/src/acp/mod.rs` | Nowhere. `fetch` here is a tool kind an ACP agent named in a permission request, matched to a Role's Web kind to decide whether the Role allows it. | Nothing. |
+
+**You can read what was sent.** Diagnostics, Requests lists each request the rows above made since Tervin was opened
+(#1019): when, for what, the scheme, host and port, how it ended, and body bytes each way where Tervin counted them. It never holds a path, a
+query, a user name, a header, a token, a body or an error's words. Where another program was asked (`git`, `ssh`, `mosh`, `gh`, an
+agent handed an MCP server, your browser) the row says so and names the host where Tervin knows it, which for `ssh` is the
+name in your config: Tervin did not see that request. An internet window's page is one row for each connection. Loopback is
+left out, unless a proxy is set in Tervin's environment and the request is one that would use it. It is kept in memory, 200 rows for each
+feature, and is gone when Tervin quits; no agent, `tervin ctl` verb or MCP tool reads it. It does not list name lookups, what
+agents, shells and those programs send by themselves, a link you open in your browser, or a `tervin` command you type in a terminal.
+`every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing` holds it to the table.
 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
 Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
@@ -258,6 +270,12 @@ pane say why. A host that does not accept `LC_*` learns nothing and loads nothin
 which hosts have one and a hook you put there by hand would otherwise sit loaded and inert. Nothing
 else in a pane's environment is ever forwarded, and `docker exec`, `kubectl exec` and a hand-typed
 `ssh` are given nothing at all.
+
+**A file is copied to or from a host by a command you run** (#1012). Connections shows the whole `scp` line and leaves it
+waiting in a new pane; Tervin starts no copy and presses no Return. `scp` never asks before it
+replaces a file, so on the way here the line first makes a folder with `/bin/mkdir`, which refuses a name that is taken, and
+`scp` starts only if that worked. Only files are fetched: two names in a folder that differ only in capitals would become one
+file on most Macs' disks. On the way there a file with that name on the host is replaced, and Tervin does not look.
 
 **Everything persists locally.** Blocks, events and raw runtime payloads live in SQLite under
 your data directory. Agent events, their payloads and the audit log are deleted once they are older
@@ -725,6 +743,27 @@ host to act, and a destination outside `http`, `https` and `mailto` is refused *
 reason shown. Images are named and never fetched, so a tracking pixel in a README cannot report
 that somebody opened it. `ui/src/lib/markdown.test.ts` carries the hostile document, including a
 `javascript:` URL with a literal NUL in it.
+
+**A picture, a PDF and a diagram from a clone are shown, and none of them is given this window** (#1014).
+Each is drawn in an `<img>` from the window's own memory, where a script does not run, a link does nothing and nothing is
+fetched. The content policy is what it was. `fs_read_picture` and `fs_pdf_page` hold a path to the project as the text
+read does, a link that leaves it included. A picture over 20 MB, or that says it is larger than Tervin draws, is refused
+from its header.
+
+- **An SVG** is text, and its text goes to the `<img>`. A very large or repeating one can still make the panel slow.
+- **A PDF** is never given to the window. A separate process draws one page to a picture, with macOS's own reader. It
+  runs under `sandbox-exec` with no network and no file writes, and is ended after fifteen seconds. It can still
+  read files as you can, so a fault in macOS's reader could put what it read in the picture, on this machine.
+  `the_program_that_draws_a_page_can_write_no_file_and_reach_no_network` holds the profile. Where
+  `sandbox-exec` is missing nothing is drawn.
+- **A Mermaid diagram** is drawn by the `mermaid` package at its strictest level, which a line in the file cannot
+  lower: links to other sites and remote pictures are taken out, and a label is text. A relative link stays in the picture,
+  where it does nothing. The package runs in the window, so a fault in it
+  that ran script would be a fault in Tervin's window; the content policy is the limit behind it.
+
+**A code block goes to a prompt by a press alone**, through the route every picker uses: one line, no Return, no control
+character, and not while Tervin sees the pane read a line it does not echo, or sees no prompt there. Both are what Tervin
+can see: a program that draws its own mask, and one that took the prompt with no word from the shell, are not (above).
 
 ### Driving Tervin from outside it
 
@@ -1271,8 +1310,10 @@ is for a path: a program replaced at the same path is started without a new ques
 
 **What it says is data.** Messages over 8 MiB, or that are not the protocol, stop it. Control and direction characters are taken
 out, and hover text goes through the panel's own renderer: no HTML, no image is fetched, and a link does nothing until
-it is pressed. It cannot change a file or open anything through Tervin: `workspace/applyEdit` and `window/showDocument` are
-answered no and the bar says so, and Tervin never sends `workspace/executeCommand`. A definition outside the project is
+it is pressed. It cannot change a file or open anything by asking Tervin: `workspace/applyEdit` and `window/showDocument` are
+answered no and the bar says so, and Tervin never sends `workspace/executeCommand`. With Format on save on, which is off
+until you turn it on, a save asks the server you turned on for changes to that one file. They go into the editor, where
+an undo takes them back, and are then saved. A server may run a program for that, as rust-analyzer runs rustfmt. A definition outside the project is
 named and not opened. Turning it off, opening another project and quitting end its process group and the processes seen
 under it. One that detached itself from its parent before Tervin looked, which it does once a second, is not found. macOS signals a
 process by its id alone: Tervin checks the start time right before, and the moment between the two is not closed.

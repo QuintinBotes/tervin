@@ -16,6 +16,7 @@ import { CUSTOM_THEMES_KEY, DEFAULT_APPEARANCE, useWorkspace } from "../../lib/s
 import { DEFAULT_PALETTE_ID, findPalette, registerCustomPalettes, resolvePalette } from "../../design/themes";
 import { ChangesSection } from "./changes";
 import { OtherTerminalsSection } from "./otherterminals";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 const colours = (red: string): api.OtherTerminalColours => ({
   ansi: [null, red, ...Array<null>(14).fill(null)],
@@ -72,6 +73,7 @@ beforeEach(() => {
     terminalProfiles: onDisk,
     settingsHistory: [],
   });
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   vi.spyOn(api, "colorSchemeSet").mockResolvedValue(0);
   vi.spyOn(api, "otherTerminalSettings").mockResolvedValue(FOUND);
