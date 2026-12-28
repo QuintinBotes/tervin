@@ -8955,6 +8955,242 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.youAreAskedEachTime":
     "On vous demande à chaque fois pour tout ce qui n’est pas une lecture. Ce que vos règles refusent reste refusé.",
   "settings.planOnly": "Plan seulement",
+  "settings.everyChangeIsDeniedSo":
+    "Toute modification est refusée, l’agent peut donc lire et proposer. On vous demande avant qu’il récupère quoi que ce soit.",
+  "settings.checkedWhereTheAgentAsks":
+    "Vérifié là où l’agent demande à Tervin avant d’agir : un appel hors de ceux-ci est refusé avant que Tervin Rules soient lues. Ce qu’un agent fait sans demander n’est pas vérifié, et cela diffère selon l’agent : l’aperçu de lancement dit comment son agent les tient. Avec une catégorie désactivée, un appel que Tervin ne peut pas classer dans l’une d’elles est aussi refusé, dont TodoWrite et ExitPlanMode de Claude Code.",
+  "settings.backlog": "Backlog",
+  "settings.ready": "Prête",
+  "settings.readyForAgent": "Prête pour un agent",
+  "settings.inProgress": "En cours",
+  "settings.inReview": "En relecture",
+  "settings.blocked": "Bloquée",
+  "settings.done": "Terminée",
+  "settings.cancelled": "Annulée",
+  "settings.whenATaskMovesInto": "Quand une Task passe à {rule}, la déplacer vers {rule2}.",
+  "settings.mon": "lun.",
+  "settings.tue": "mar.",
+  "settings.wed": "mer.",
+  "settings.thu": "jeu.",
+  "settings.fri": "ven.",
+  "settings.sat": "sam.",
+  "settings.sun": "dim.",
+  "settings.alwaysOnAcpAgentsAnd":
+    "Toujours activé. Les agents ACP et Codex lisent les fichiers sans demander à Tervin, désactiver la lecture ne pourrait donc pas être tenu.",
+  "settings.keptAsYouWroteIt":
+    "Gardé tel que vous l’avez écrit et lu par rien. L’interrupteur des sous-agents sous Outils est ce qui décide si le Thread de ce Role peut en démarrer un, là où l’agent demande d’abord à Tervin.",
+  "settings.aRoleNeedsAName": "Un Role a besoin d’un nom. C’est ce que propose un sélecteur de lancement.",
+  "settings.pickATileARole":
+    "Choisissez une tuile. Un Role sans tuile est la façon dont cette version en enregistre un écrit avant de garder une forme, et Personnalisé est le choix pour un Role que les quatre autres ne décrivent pas.",
+  "settings.isNotAnEnvironmentVariable":
+    "`{text}` n’est pas une variable d’environnement. Chaque ligne est NOM=valeur.",
+  "settings.in": "dans {cwd}",
+  "settings.worktree": "Worktree",
+  "settings.container": "Conteneur",
+  "settings.through": ", via {socket}",
+  "settings.dockerFound": "docker trouvé : {value}{probe}.",
+  "settings.nothingSavedForThisProject":
+    "Rien d’enregistré pour ce projet : un lancement prend le niveau propre à sa Task.",
+  "settings.couldNotBeReadUntil":
+    "{path} n’a pas pu être lu : {reason}. Tant qu’il n’est pas corrigé ou retiré, un lancement demande un niveau choisi dans sa fenêtre modale.",
+  "settings.noId": "aucun identifiant",
+  "settings.image": ", image {image} ({imageId})",
+  "settings.worktreeTheOnlyTierA":
+    "Worktree, le seul niveau qu’un lancement puisse utiliser tant que docker ne répond pas. {saved}",
+  "settings.noImageSetTervinShips": "Aucune image définie. Tervin n’en livre aucune.",
+  "settings.pinnedToWhenItWas":
+    "{image}, épinglée à {imageId} quand elle a été choisie. Tervin ne télécharge jamais d’image.",
+  "settings.couldNotReadWhetherIt": "Impossible de lire si elle est étiquetée",
+  "settings.labelled": "Étiquetée",
+  "settings.notLabelled": "Non étiquetée",
+  "settings.withTheDigestOfThe":
+    "{pinned} {word} avec l’empreinte du .tervin/Dockerfile auquel vous avez consenti.",
+  "settings.willMountTheWorktreeRead":
+    "Sera monté : le worktree, en lecture-écriture. Les montages enregistrés n’ont pas pu être lus.",
+  "settings.theWorktreeReadWrite": "le worktree, en lecture-écriture",
+  "settings.willMount": "Sera monté : {worktree}.",
+  "settings.nothingElseIsMountedThe": "Rien d’autre n’est monté, le répertoire git du dépôt compris.",
+  "settings.nothingElseIsMounted": "Rien d’autre n’est monté.",
+  "settings.networkBridgeEgressOpen": "Réseau : bridge, sortie ouverte.",
+  "settings.at": "{host} à {guest}",
+  "settings.theContainerLaunchAtMounted": "Le lancement en conteneur à {at} a monté : {mounts}.",
+  "settings.everyCheckHeldAWrite":
+    "chaque contrôle a tenu (une écriture dans le montage, aucune en dehors, aucune capacité)",
+  "settings.inObservedAt": "{tier}, {agent} dans {imageId}, observé à {at} : {saw}",
+  "issuesSheet.filedIssues": "{n} tickets créés",
+  "issuesSheet.on": "{filed} sur {repo}.",
+  "issuesSheet.fileAsGithubIssues": "Créer comme tickets GitHub",
+  "issuesSheet.readingGithubThroughGh": "Lecture de GitHub via gh.",
+  "issuesSheet.nothingHereCanBeSent": "Rien ici ne peut être envoyé.",
+  "issuesSheet.eachIssueBelowIsSent":
+    "Chaque ticket ci-dessous est envoyé à github.com/{repo} via votre gh, tel qu’écrit ici.",
+  "issuesSheet.alreadyFiledOfIssuesRead": "{n} déjà créés, sur {issuesRead} tickets lus sur GitHub.",
+  "issuesSheet.notLabelsOnSoLeft":
+    "Ne sont pas des étiquettes sur {repo}, elles sont donc omises : {labelsLeftOff}.",
+  "issuesSheet.cancel": "Annuler",
+  "issuesSheet.sending": "Envoi…",
+  "issuesSheet.issues": "{n} tickets",
+  "issuesSheet.createOn": "Créer {drafts} sur {repo}",
+  "specFiles.specFiles": "fichiers de spec",
+  "specFiles.files": "{n} fichiers",
+  "specFiles.theSpecFilesCouldNot": "Les fichiers de spec n’ont pas pu être lus : {problem}",
+  "specFiles.thisDirectoryHoldsMoreSpec":
+    "Ce répertoire contient plus de fichiers de spec que Tervin n’en liste, ce qui est ci-dessus n’en est donc qu’une partie.",
+  "specFiles.noSpecsInThisProject": "Aucune Spec dans ce projet pour l’instant.",
+  "specFiles.aSpecIsACommitted":
+    "une Spec est un fichier commité, elle s’écrit donc là où s’écrit le reste du dépôt et arrive ici à la lecture suivante",
+  "specFiles.aSpecIsAMarkdown":
+    "Une Spec est un fichier markdown avec un frontmatter sur cinq sections : Requirements, Acceptance criteria, Open questions, Constraints et Decisions.",
+  "specFiles.specsInThisProject": "Specs de ce projet",
+  "specFiles.ofCriteriaMet": "{criteriaMet} critères sur {criteriaTotal} satisfaits",
+  "specFiles.n1OpenQuestion": "1 question ouverte",
+  "specFiles.openQuestions": "{openQuestions} questions ouvertes",
+  "specFiles.noPlanYet": "aucun plan pour l’instant",
+  "specFiles.noTasksYet": "aucune tâche pour l’instant",
+  "specFiles.n1LineShownRaw": "1 ligne montrée brute",
+  "specFiles.linesShownRaw": "{unparsedLines} lignes montrées brutes",
+  "specFiles.traceability": "Traçabilité",
+  "specFiles.questions": "questions",
+  "specFiles.addsEachAnswerUnderClarifications":
+    "Ajoute chaque réponse sous Clarifications dans spec.md, et n’y change rien d’autre.",
+  "specFiles.save1AnswerToSpec": "Enregistrer 1 réponse dans spec.md",
+  "specFiles.saveAnswersToSpecMd": "Enregistrer {unsaved} réponses dans spec.md",
+  "specFiles.theFileAsItIs": "le fichier tel qu’il est sur le disque",
+  "specFiles.checkTheFileAgain": "Revérifier le fichier",
+  "specFiles.tasks": "{lines} tâches",
+  "specFiles.onTheBoard": "{file}, {imported} sur le Board.",
+  "specFiles.lines": "{unreadable} lignes",
+  "specFiles.notImportedItStartsLike":
+    "{file} non importé : il commence comme une tâche et n’a pas pu être lu.",
+  "specFiles.filesATaskForEach":
+    "Dépose une Task pour chaque ligne pour laquelle le Board n’en a aucune. Une ligne cochée ne dépose rien, et rien n’est démarré.",
+  "specFiles.importTasksMd": "Importer tasks.md",
+  "specFiles.writesXOnTheLines":
+    "Écrit [x] sur les lignes de tasks.md dont les Tasks sont terminées sur le Board, et n’y change rien d’autre.",
+  "specFiles.tickWhatIsDoneIn": "Cocher ce qui est fait dans tasks.md",
+  "specFiles.readsGithubThroughYourGh":
+    "Lit GitHub via votre gh et montre chaque ticket qu’il créerait avant que quoi que ce soit soit envoyé.",
+  "specFiles.fileAsGithubIssues": "Créer comme tickets GitHub…",
+  "specFiles.validation": "validation",
+  "specFiles.stopsApproval": "bloque l’approbation",
+  "specFiles.worthKnowing": "bon à savoir",
+  "specFiles.openQuestions2": "questions ouvertes",
+  "specFiles.shownRaw": "montrées brutes",
+  "specFiles.tervinCouldNotSayWhich":
+    "Tervin n’a pas pu dire à quelle partie de la Spec appartiennent ces lignes, il les montre donc telles qu’écrites au lieu de les omettre.",
+  "specFiles.theFileAsItStands": "le fichier tel qu’il est ici",
+  "specFiles.nothingHasBeenChangedSo":
+    "Rien n’a été changé, le fichier contient donc déjà ce qui est ci-dessus.",
+  "specFiles.writes": "Écrit {path}",
+  "specFiles.saveToTheFile": "Enregistrer dans le fichier",
+  "specFiles.saving": "Enregistrement",
+  "specFiles.approvesTheTextAboveBy":
+    "Approuve le texte ci-dessus, par son empreinte, et promeut toutes les Tasks déjà déposées sous lui",
+  "specFiles.approving": "Approbation",
+  "specFiles.approveThisSpec": "Approuver cette Spec",
+  "specFiles.readsTheFileAgainAnd":
+    "Relit le fichier et rapporte ce que la validation trouve maintenant. Tervin ne le surveille pas, une modification faite hors de cette fenêtre n’est donc pas remarquée tant que vous n’appuyez pas ici.",
+  "specFiles.tasks2": "tâches {n}",
+  "specFiles.thisSpecWasApprovedAnd":
+    "Cette Spec a été approuvée, et le fichier a changé depuis. Ce qui est ci-dessus n’est pas le texte que quiconque a approuvé.",
+  "specFiles.proposedTasks": "tâches proposées",
+  "specFiles.noCriteriaYet": "{name} · aucun critère pour l’instant",
+  "specFiles.roleIsSetOnThe": "le role est défini sur la carte · aucun critère pour l’instant",
+  "specFiles.roleFor": "Role pour « {title} »",
+  "specFiles.noRole": "Aucun Role",
+  "specFiles.roles": "Roles",
+  "specFiles.thisPlanHasAlreadyBeen":
+    "Ce plan a déjà été déposé. Ses Tasks sont sur le Board, et l’approuver de nouveau ne déposerait rien.",
+  "specFiles.filesEveryStepOfThe": "Dépose chaque étape du plan ci-dessous comme Task sous cette Spec",
+  "specFiles.planFiled": "Plan déposé",
+  "specFiles.filing": "Dépôt en cours",
+  "specFiles.approveTaskList": "Approuver la liste des tâches",
+  "specFiles.theCardsThemselvesAreOn": "Les cartes elles-mêmes sont sur le Board.",
+  "specFiles.noTasksAreFiledUnder":
+    "Aucune Task n’est déposée sous cette Spec. Approuver le plan ci-dessous les dépose : prêtes pour un agent sous une Spec approuvée, dans le Backlog sous une Spec que personne n’a approuvée.",
+  "specFiles.noTasksAreFiledUnder2":
+    "Aucune Task n’est déposée sous cette Spec. C’est l’approbation d’un plan proposé qui les dépose, et aucun Thread à l’écran n’en a proposé.",
+  "specFiles.decidedOn": "décidé sur {slug}",
+  "specFiles.answeredHereAtStillOpen":
+    "Répondu ici à {at} : {answer}. Toujours ouverte ; Enregistrer l’écrit dans Clarifications de spec.md.",
+  "specFiles.resolved": "Résolue : {resolution}",
+  "specFiles.thisQuestionIsInThe":
+    "Cette question figure plus d’une fois dans le fichier. Reformulez-en une dans le fichier, puis répondez-y.",
+  "specFiles.resolutionFor": "Résolution de : {text}",
+  "specFiles.howThisWasSettled": "Comment cela a été réglé",
+  "specFiles.aResolutionCannotBeBlank":
+    "Une résolution ne peut pas être vide. Laissez la question ouverte plutôt que d’y répondre par rien.",
+  "specFiles.somethingElseOnThisSpec": "Autre chose sur cette Spec est encore en cours.",
+  "specFiles.recordsTheAnswerInThe":
+    "Enregistre la réponse dans le board. Le fichier n’est écrit que par Enregistrer.",
+  "specFiles.resolve": "Résoudre",
+  "specs.theRolesToolsRefusedIt": "les outils du Role {role} l’ont refusée",
+  "specs.tervinRulesStoppedIt": "Tervin Rules l’a arrêtée",
+  "specs.aStandingTervinRuleStopped":
+    "une règle Tervin permanente l’a arrêtée, sans que personne soit interrogé",
+  "specs.theRuntimeStoppedItTervin": "le runtime l’a arrêtée ; Tervin n’a fait qu’observer",
+  "specs.whoStoppedItWasNot": "qui l’a arrêtée n’a pas été enregistré",
+  "specs.planFile": "Fichier du plan : {path}",
+  "specs.specs": "specs",
+  "specs.noThreadSelected": "Aucun Thread sélectionné.",
+  "specs.theSurfaceSwitcherAbove": "Le sélecteur de surface ci-dessus",
+  "specs.opensAgentsWhereAThread": "ouvre Agents, où démarre un Thread et où son plan apparaît ici.",
+  "specs.thisThreadHasNotProposed": "Ce Thread n’a proposé aucun plan.",
+  "specs.thisRuntimeSupportsPlanMode": "Ce runtime prend en charge le mode plan, mais seulement un Thread",
+  "specs.started": "démarré",
+  "specs.inItProposesAPlan": "dans ce mode propose un plan.",
+  "specs.newThreadOnTheAgents": "Nouveau Thread sur la surface Agents",
+  "specs.startsOneSet": "en démarre un ; définissez",
+  "specs.startMode": "Mode de démarrage : {label}",
+  "specs.inTheComposerBeforeSending": "dans la zone de saisie avant de l’envoyer.",
+  "specs.startsAThreadThatCan": "démarre un Thread qui peut en proposer un directement ; définissez",
+  "specs.thisRuntimeDoesNotReport": "Ce runtime ne rapporte pas de plans",
+  "specs.refused": "refusé",
+  "specs.aRefusalTravelsInThe": "Un refus voyage dans le briefing si ce travail passe à un autre runtime.",
+  "specs.theAgentWasToldAnd":
+    "L’agent a été prévenu, et un refus voyage dans le briefing si ce travail passe à un autre runtime.",
+  "specs.specsAreTheFilesUnder":
+    "Les Specs sont les fichiers sous .tervin/specs dans ce projet, et ceux de spec-kit sous specs",
+  "specs.tervinReadsThemAndWrites":
+    "Tervin les lit et n’en écrit un que lorsque vous appuyez sur Enregistrer",
+  "specs.itsOwnCopyOfThe": "{branch} · sa propre copie du dépôt ; votre travail non commité n’y est pas",
+  "specs.itEditsTheFilesThere": "{path} ; il modifie les fichiers directement là",
+  "specs.whereItsEditsLandWas":
+    "l’endroit où arrivent ses modifications n’a pas été enregistré pour ce Thread",
+  "specs.specs2": "Specs",
+  "specs.noRequirementInThisFile":
+    "Aucune exigence de ce fichier ne porte d’identifiant. Écrivez `R1:` avant une exigence et `(for: R1)` sur le critère qui la prouve.",
+  "specs.noCriterion": "aucun critère",
+  "specs.task": "Task {taskKeys}",
+  "specs.noTask": "aucune Task",
+  "specs.notWritten": "non écrit",
+  "specs.open": "Ouvrir",
+  "specs.saved": "{path} enregistré",
+  "specs.noSpecIsSelected": "Aucune Spec n’est sélectionnée.",
+  "specs.theBoxHoldsAnEdit":
+    "La zone contient une modification que personne n’a enregistrée. Approuver nomme le texte sur le disque, enregistrez-le donc d’abord ou remettez la zone comme avant.",
+  "specs.thisSpecsFileCouldNot":
+    "Le fichier de cette Spec n’a pas pu être lu, il n’y a donc aucun texte à approuver.",
+  "specs.approvedOneTaskUnderThis": "Approuvée. Une Task sous cette Spec est maintenant prête pour un agent.",
+  "specs.approvedTasksUnderThisSpec":
+    "Approuvée. {promoted} Tasks sous cette Spec sont maintenant prêtes pour un agent.",
+  "specs.readyForAnAgent": "prête pour un agent",
+  "specs.inBacklogUntilThisSpec": "dans le Backlog jusqu’à l’approbation de cette Spec",
+  "specs.thisPlanWasAlreadyFiled":
+    "Ce plan avait déjà été déposé. Ses Tasks sont sur le Board. Les Roles choisis sur ces lignes n’ont pas été appliqués ; changez les Roles sur le Board.",
+  "specs.thisPlanWasAlreadyFiled2": "Ce plan avait déjà été déposé. Ses Tasks sont sur le Board.",
+  "specs.oneTaskFiledUnderThis": "Une Task déposée sous cette Spec, {where}.",
+  "specs.tasksFiledUnderThisSpec": "{n} Tasks déposées sous cette Spec, {where}.",
+  "specs.filedTasks": "{created} Tasks déposées.",
+  "specs.alreadyOnTheBoard": "{already} déjà sur le Board.",
+  "specs.ofThemChangedInThe":
+    "{changed} d’entre elles ont changé dans le fichier depuis, et sont laissées telles qu’importées.",
+  "specs.alreadyTickedInTheFile": "{doneInFile} déjà cochées dans le fichier.",
+  "specs.lines": "{notImported} lignes",
+  "specs.notImported": "{did} non importées.",
+  "specs.lines2": "{ticked} lignes",
+  "specs.tickedInTasksMd": "{ticked} cochées dans tasks.md.",
+  "specs.answers": "{saved} réponses",
 };
 
 export const READ: LanguageFile["READ"] = {};
