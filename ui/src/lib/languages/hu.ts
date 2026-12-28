@@ -1106,6 +1106,355 @@ export const LINES: LanguageFile["LINES"] = {
     "A Tervin ezt a billentyűt nem tudja megnevezni az operációs rendszernek. Használj betűt, számjegyet, funkcióbillentyűt, nyílbillentyűt vagy írásjelet.",
   "keymap.advice.apple": "Adj hozzá Commandot, Controlt vagy Optiont.",
   "keymap.advice.other": "Adj hozzá Controlt vagy Altot.",
+  "keymap.terminal.tab": "A Tab szót egészít ki zsh-ban és fishben.",
+  "keymap.terminal.escape": "Az Escape olyan billentyű, amelyre a vim és a readline épít.",
+  "keymap.terminal.enter": "Az Enter futtatja a parancsot.",
+  "keymap.terminal.backspace": "A Backspace a parancssort szerkeszti.",
+  "disclosure.note.guided": "Egy közérthető mondat a parancs alatt, második nincs.",
+  "disclosure.note.standard": "Az alapértelmezés. Magyarázatok ott, ahol egy felület tud adni.",
+  "disclosure.note.expert":
+    "Nincs magyarázó szöveg, és nincs olyan megerősítés, amely nem biztonsági. A biztonsági megerősítések megmaradnak: a Tervinben egyik szint sem vesz el ilyet.",
+  "disclosure.readsToday":
+    "Egy felület olvassa a szintet: Guided módban egy Block egy mondatot visz a parancs alatt, ahol a Tervin osztályozójának van ilyen, és semmit, ahol nincs. Más még nem változik. Az Expert nem vesz el szöveget, és egyik szint sem vesz el biztonsági megerősítést.",
+  "ledger.unread":
+    "A Ledgert nem lehetett beolvasni: ez az ablak nem tudott kérdezni, ami semmit nem mond arról, mi futott. {detail}",
+  "ledger.reading": "A Ledger beolvasása…",
+  "ledger.actor.you": "Te, egy promptnál ezen a gépen.",
+  "ledger.actor.agent": "Egy agentkör. A runtime így nevezte magát: {id}.",
+  "ledger.actor.trigger": "Egy általad beállított trigger, neve: {name}.",
+  "ledger.actor.external":
+    "Valami a Tervinen kívülről, amely így nevezte magát: {tool}. Egy socket nem tudja bizonyítani, ki csatlakozott hozzá.",
+  "ledger.actor.sidecar":
+    "A projekt .tervin/ könyvtárából való {name} sidecar, amelyet a Tervin indított: a kérés hordozta a Tervintől kapott nonce-ot. Egy nevedben futó folyamat, amely kiolvasta a sidecar környezetét, ugyanazt a nonce-ot birtokolná.",
+  "ledger.actor.extension":
+    "A(z) {id} bővítmény programja, amelynek az indítását te kérted. Erről a Tervin Rules döntött, és a Tervin nem akadályozza meg, amit a program magától tesz.",
+  "ledger.actor.unresolved":
+    "A Tervin nem tudta megállapítani, ki futtatta ezt. Egy Threadnek nyitott panelen futott, és egyetlen, a Tervin által látott kiadást sem lehetett hozzá kötni.",
+  "ledger.actor.unreadable": "Ez a build nem tudja olvasni ezt a szereplőt. Itt nem ismert, ki futtatta.",
+  "ledger.gate.unreadable":
+    "Ez a build nem tudja olvasni ezt a kaput. Itt semmi nem mondja meg, hogy megállíthatta volna-e.",
+  "ledger.gate.held": "A Tervin visszatartotta, mielőtt lefutott, és válaszra várt.",
+  "ledger.gate.observed": "A Tervin látta, és nem tudta megállítani. Rögzítve van, nincs jóváhagyva.",
+  "ledger.gate.ungated":
+    "Erről egy szabály sem kérdezett, ezért semmi nem tartotta vissza. Ez nem ugyanaz, mint engedélyezni.",
+  "ledger.column.stoppable": "Hogy a Tervin visszatartotta-e, mielőtt lefutott, vagy csak látta elhaladni.",
+  "ledger.when.unrecorded": "A Tervin nem rögzítette, mikor kezdődött.",
+  "ledger.filter.notYou": "Agentek, triggerek és bármi a Tervinen kívülről.",
+  "ledger.filter.couldntStop": "A Tervin látta ezeket elhaladni, és nem akadályozhatta volna meg őket.",
+  "ledger.filter.stopped": "Megtagadva futás előtt, vagy menet közben leállítva.",
+  "ledger.controls.label": "A Ledger szűkítése",
+  "ledger.search.label": "A Ledger szűkítése szöveggel",
+  "ledger.search.placeholder": "szűkítés parancs, futtató vagy könyvtár szerint",
+  "ledger.count": "{shown} / {loaded} látszik · legújabb elöl",
+  "ledger.count.paged":
+    "{shown} / {loaded} látszik · legújabb elöl · a legújabb {limit}, ameddig ez a lista ér",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "A Tervin feljegyzésének megnyitása arról az agentmunkamenetről, amelyhez ez a futás tartozik: a promptjai, amit módosított, és amit megtagadtak.",
+  "ledger.thread.gone":
+    "Ez a Thread már nincs ebben a munkaterületben. A megőrzési szabály törli az agentelőzményeket, és egy Ledger-sor túléli, amit megnevez.",
+  "ledger.back": "Vissza a Ledgerhez",
+  "ledger.seal.check": "Pecsét ellenőrzése",
+  "ledger.seal.checking": "Ellenőrzés…",
+  "ledger.seal.checkRunning": "a bejárás fut",
+  "ledger.seal.export": "A Ledger exportálása",
+  "ledger.seal.exportRefused":
+    "Nincs mód a Ledger egészének exportálására; egy nyomvonal a Runokban másolható Markdownként vagy aláíratlan in-toto állításként.",
+  "ledger.seal.state.checking": "pecsét ellenőrzése folyik",
+  "ledger.seal.detail.checking": "minden sor bejárása",
+  "ledger.seal.why.checking": "Semmi nincs igazolva, amíg a bejárás véget nem ér.",
+  "ledger.seal.state.unchecked": "pecsét nincs ellenőrizve",
+  "ledger.seal.detail.unchecked": "még semmi nem járta be",
+  "ledger.seal.why.unchecked":
+    "Ezt a fájlt ebben az ablakban semmi nem igazolta. Az ellenőrizetlen pecsét nem ép pecsét.",
+  "ledger.seal.state.intact": "pecsét ellenőrizve",
+  "ledger.seal.detail.empty": "a Ledger üres",
+  "ledger.seal.detail.walked": "{n, plural, one {# sor bejárva} other {# sor bejárva}}",
+  "ledger.seal.why.intact": "Minden sor pecsétje egyezik az előtte lévő sorral.",
+  "ledger.seal.state.broken": "pecsét sérült",
+  "ledger.seal.detail.broken": "a(z) {seq}. sor nem egyezik",
+  "ledger.seal.why.broken": "Egy sor nem egyezik a saját pecsétjével.",
+  "ledger.seal.state.unsealable": "pecsét eldönthetetlen",
+  "ledger.seal.detail.unsealable": "a(z) {seq}. sor nem pecsételhető",
+  "ledger.seal.why.unsealable":
+    "Egy sorban szerepel az a bájt, amellyel a pecsét a mezőket elválasztja, ezért semmi nem tudja megmondani, módosították-e.",
+  "ledger.seal.state.unreadable": "pecsét nem olvasható",
+  "ledger.seal.detail.unreadable": "a(z) {seq}. sor nem olvasható",
+  "ledger.seal.why.unreadable":
+    "Egy sorban olyan kapu, kimenetel vagy szereplő van, amelyet ez a build nem tud olvasni, ezért a pecsétje itt nem ellenőrizhető.",
+  "ledger.unreadable": "nem olvasható",
+  "ledger.seal.state.endMismatch": "a vég nem egyezik",
+  "ledger.seal.detail.endMismatch": "az utolsó sor nem a rögzített vég",
+  "ledger.seal.why.endMismatch":
+    "Minden meglévő sor egyezik az előtte lévővel, és a Ledger feljegyzése az utolsó soráról hiányzik, vagy más véget nevez meg.",
+  "ledger.endMismatch.empty": "A vég nem egyezik: {detail}.",
+  "ledger.endMismatch":
+    "A vég nem egyezik: {detail}. {n, plural, one {A meglévő # sor igazolódik.} other {A meglévő # sor igazolódik.}}",
+  "ledger.intact.empty": "Nincsenek sorok. Az üres Ledger ép.",
+  "ledger.intact.walked":
+    "{n, plural, one {# futás bejárva. A pecsétje egyezik.} other {Mind a # futás bejárva. Minden pecsét egyezik az előtte lévő sorral.}}",
+  "ledger.row.seal": "{seq}. sor, pecsét {hash}",
+  "ledger.intact.head":
+    "Az utolsó bejárt sor: {seq}. sor, pecsét {hash}. Ha a sorokat a végéről a Ledger végfeljegyzésével együtt vágták le, azt innen nem lehet megkülönböztetni.",
+  "ledger.broken":
+    "A(z) {seq}. sor nem egyezik: {detail} {n, plural, one {Az előtte lévő # sor igazolódik.} other {Az előtte lévő # sor igazolódik.}}",
+  "ledger.unsealable":
+    "A(z) {seq}. sor nem pecsételhető: {detail} {n, plural, one {Az előtte lévő # sor igazolódik.} other {Az előtte lévő # sor igazolódik.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Amit az auditnapló erről a megtagadásról mond. A pecsét nem terjed ki rá.",
+  "ledger.row.does":
+    "Beírja a fókuszban lévő panel promptjához. Returnt nem küld vele; a shelled billentyűkiosztása érvényes.",
+  "ledger.fill.noPane": "Nincs fókuszban panel, így nincs hová tenni a parancsot.",
+  "ledger.fill.noShell":
+    "A fókuszban lévő panelnek nincs ebből az ablakból elérhető shellje, így semmi nem lett beírva.",
+  "ledger.nomatch.lead": "Egy futás sem egyezik.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Az ablak által betöltött egyetlen sor nem az.} other {Az ablak által betöltött # sor egyike sem az.}}",
+  "ledger.nomatch.clear": "Keresés és szűrők törlése",
+  "history.list.commands": "Előzmények",
+  "history.list.prompts": "Promptok",
+  "history.controls.label": "Előzmények keresése és szűkítése",
+  "history.count.noMatches": "Nincs találat",
+  "history.count.nothingCaptured": "Még semmi nem rögzült",
+  "history.count.blocks": "{n, plural, one {# Block} other {# Block}}",
+  "history.count.shownOf": "{shown} / {matched} Block",
+  "history.count.running": "{n} fut",
+  "history.count.searches": "a parancsszövegben, a kimenetben és a megjegyzésekben keres",
+  "history.count.capped":
+    "a legújabb {n} találat; a lekérdezés itt megáll, ezért lehetnek rajta túl régebbiek",
+  "history.filter.all": "Mind",
+  "history.filter.all.hint": "Minden parancs, amelyet ez a lekérdezés visszaadott, szűkítő címke nélkül",
+  "history.filter.failed": "Sikertelen",
+  "history.filter.failed.hint": "Csak a nem nullás kóddal kilépett vagy hibát adott parancsok",
+  "history.filter.slow": "Lassú",
+  "history.filter.slow.hint":
+    "Csak a legalább egy másodpercig tartó parancsok, ahol a sorban lévő időtartam már nem ezredmásodperc",
+  "history.filter.noted": "Megjegyzéses",
+  "history.filter.noted.hint": "Csak a megjegyzéssel ellátott parancsaid",
+  "history.filter.bookmarked": "Könyvjelzős",
+  "history.filter.bookmarked.hint": "A szándékosan megtartott parancsok",
+  "history.filter.thisProject": "Ez a projekt",
+  "history.filter.thisProject.hint": "Csak a most nyitott projektben futtatott parancsok",
+  "history.filter.tag": "Csak a(z) {name} címkéjű Blockok mutatása",
+  "history.filter.host": "Gazdagép",
+  "history.filter.host.hint":
+    "Csak egy gépen rögzített parancsok. Az a Block, amelynek gazdagépét soha nem jelentették, ismeretlenként szerepel, és itt nem választható.",
+  "history.filter.host.all": "Minden gazdagép",
+  "history.search.placeholder": "Keresés parancsokban, kimenetben és megjegyzésekben",
+  "history.search.label": "Keresés az előzményekben",
+  "history.stat.blocks": "Blockok",
+  "history.stat.failures": "Hibák",
+  "history.stat.withTests": "Teszteredménnyel",
+  "history.stat.outputStored": "Tárolt kimenet",
+  "history.stat.truncated": "Csonkolt",
+  "history.stat.truncated.hint":
+    "A kimenet túllépte a soron belüli korlátot, és lemezre került. Egy sor kibontása az egészet lekéri.",
+  "history.notes":
+    "A megjegyzésekben is keres. Nyiss meg egy Blockot, és írj egyet; a választott szavaid később akkor is megtalálják, ha a kimenetben semmi nem tartalmazza őket.",
+  "history.about.show": "Mutasd, mit tesznek ki ezek a találatok",
+  "history.about.hide": "Rejtsd el, mit tesznek ki ezek a találatok",
+  "history.group.today": "Ma",
+  "history.group.yesterday": "Tegnap",
+  "history.group.noProject": "nincs rögzített projekt",
+  "history.group.why":
+    "Egy panel, egy branch, egy nap. A máshol vagy éjfél után futtatott parancs új csoportot kezd.",
+  "history.view.commands": "Parancsok",
+  "history.view.commands.hint": "Minden futtatott parancsod, a kimenete alapján kereshetően",
+  "history.view.prompts": "Promptok",
+  "history.view.prompts.hint": "Minden, amit egy agenttől kértél, és amit válaszolt",
+  "history.detail.narrow": "Az ablak túl keskeny a vizsgálóhoz, ezért a sor a listában nyílik ki.",
+  "history.detail.closed": "A vizsgáló be van zárva, ezért a sor a listában nyílik ki.",
+  "history.detail.request": "A vizsgálóban egy engedélykérés van, ezért a sor a listában nyílik ki.",
+  "block.noCommand": "(nincs rögzített parancs)",
+  "block.noExitStatus": "nem jelentett kilépési állapotot",
+  "block.noExitStatus.why": "A runtime a kimenetelt jelentette, kilépési állapotot nem",
+  "block.truncated.shell": "a kimenet a rögzítési korlátnál csonkolva",
+  "block.truncated.agent": "csak részlet: korlátozott minta a runtime-tól, nem a teljes napló",
+  "host.unknown": "olyan gép, amelyet a Tervin nem tud megnevezni",
+  "block.host.recorded": "Rögzítve itt: {host}",
+  "block.host.unknown":
+    "Ehhez a Blockhoz nem rögzült gazdagép. A Tervin nem tudja, melyik gépen futott, és nem feltételezi, hogy ezen.",
+  "gate.stoppable": "megállítható",
+  "gate.unstoppable": "nem állítható meg",
+  "inbox.label": "Rád váró döntések",
+  "inbox.count": "{n, plural, one {# döntés vár rád} other {# döntés vár rád}}",
+  "inbox.order": "aszerint rendezve, hogy mit érintenek",
+  "inbox.held": "vár: {age}",
+  "inbox.gate.stoppable.why": "A Tervin visszatartja ezt a műveletet, és nem futtatja, amíg nem válaszolsz.",
+  "inbox.gate.unstoppable.why":
+    "A Tervin látta ezt a műveletet, és nem tudja visszatartani. A válaszod mellé rögzül.",
+  "inbox.reach.named":
+    "{n, plural, one {# megnevezett útvonal, a legtágabb} other {# megnevezett útvonal, a legtágabb}}",
+  "inbox.reach.none": "A Tervin itt nem talált útvonalat, ezért nem ismert, meddig ér.",
+  "inbox.reach.none.why":
+    "A blast_radius a parancssorból olvassa ki a megnevezett útvonalakat. Ebben a kérésben nincs olyan, amelyet el tudott volna olvasni.",
+  "inbox.observed": "Ezt a Tervin nem tudta volna megállítani; a válasz azt rögzíti, hogyan döntöttél.",
+  "inbox.tooLate":
+    "Az agent erre már nem vár. A válaszod így is rögzül, és így is létrehozza a választott engedélyt.",
+  "inbox.detail": "Részletek",
+  "inbox.detail.why": "Kockázati kategóriák, mellékhatások, minden megnevezett útvonal, és ami következik.",
+  "inbox.detail.elsewhere":
+    "A lap az elsőként feltett kérést válaszolja meg, nem ezt. Erre inkább itt válaszolj.",
+  "approval.notConfirmed.reEvaluate":
+    "Az eredeti kérés el lett utasítva. A szerkesztett sort csak egy futó workflow, notebook vagy trigger futtathatja, és előbb át kell mennie a Tervin Rules ellenőrzésén.",
+  "approval.notConfirmed.unknown": "Már nem függőben lévő: valami más megválaszolta. Itt semmi nem dőlt el.",
+  "approval.notConfirmed.unconfirmed":
+    "A Touch ID ezt nem erősítette meg, ezért semmi nem dőlt el. A művelet nem futott le, a kérés még vár. Az újrapróbáláshoz nyomd meg újra ugyanazt a választ.",
+  "approval.notConfirmed.notNow":
+    "Erre most nem lehetett válaszolni, ezért semmi nem dőlt el. A művelet nem futott le, az agent még vár. Az okot az értesítés írja.",
+  "approval.notConfirmed.unavailable":
+    "A Tervin nem tudott ujjlenyomatot kérni, ezért semmi nem dőlt el. A művelet nem futott le, a kérés még vár. A Beállítások → macOS → Biztonság és rendszer mutatja, mit jelentett ez a Mac, és ha ott kikapcsolod az „Ujjlenyomat kérése” lehetőséget, ezekre megint a lapon válaszolhatsz.",
+  "approval.notConfirmed.undelivered":
+    "Az agent erre a válaszra már nem várt, ezért nem hallotta meg, és semmi nem futott le miatta.",
+  "approval.notConfirmed.onceOnly":
+    "A Tervin nem fogadta el ezt a választ, ezért semmi nem dőlt el, és a kérés még vár.",
+  "approval.onceOnly":
+    "Ez az agent közvetlenül a Tervin válasza szerint jár el, ezért ezt az egy kérést egyszer lehet engedélyezni vagy elutasítani, és tartós szabály nem lesz belőle.",
+  "approval.where.inspector": "a vizsgáló",
+  "approval.where.queue": "a sor",
+  "approval.risk": "{level} kockázat",
+  "approval.position": "1 / {n}",
+  "approval.heading.required": "Jóváhagyás szükséges",
+  "approval.heading.observed": "Megfigyelt művelet",
+  "approval.held": "A válaszodig vissza van tartva. A megtagadás valóban megtagadja.",
+  "approval.heldPast": "A válaszodig vissza volt tartva, és a határideje lejárt.",
+  "approval.observed": "Ezt a Tervin nem tudta volna megállítani, és a válasz nem vonja vissza.",
+  "approval.action.label": "a sor, amely futni fog",
+  "approval.action.claim": "ahogy futni fog: a változó magaként látszik, soha nem az értéke",
+  "approval.action.writtenOut": "Kiírva, minden láthatatlan karakter megnevezve:",
+  "approval.external.who": "külső eszköz",
+  "inbox.attach.sheetOnly":
+    "Előnézet beolvasása csak a jóváhagyási lapon csatolható, amely mutatja a címet, ahonnan vették.",
+  "inbox.external.sheetOnly":
+    "Kívülről érkező parancs csak a jóváhagyási lapon engedélyezhető, ahol minden karaktere ki van írva.",
+  "approval.external.claim":
+    "A név az, ahogyan az eszköz a vezérlő socketen nevezi magát; a Tervin nem tudja ellenőrizni.",
+  "approval.external.onceOnly":
+    "Kívülről érkező parancs csak az itteni válaszodra fut: egyszer, pontosan úgy, ahogy látszik, vagy egyáltalán nem. Tartós szabály nem lesz belőle.",
+  "approval.section.why": "Miért kérdez",
+  "approval.section.affects": "Mit érint",
+  "approval.section.sideEffects": "Várható mellékhatások",
+  "approval.section.pointed": "Hová irányul",
+  "approval.leavesWorktree": "Ez túlnyúl a repo azon másolatán, amelyet ez a Thread kapott.",
+  "approval.tooLate.lead": "Az agent erre már nem vár.",
+  "approval.tooLate.rest":
+    "A válasz így is rögzíti a döntésedet, és létrehozza a választott engedélyt, de a már elengedett műveletet nem tudja megállítani.",
+  "approval.cannotStop.lead": "A Tervin ezt a műveletet nem tudja megállítani.",
+  "approval.cannotStop.rest":
+    "Az agent saját runtime-ja futtatja, és a saját engedélyeiről ő dönt. A Tervin osztályozta és rögzítette, és az egész Threadet le tudja állítani, de az itteni megtagadás ezt az egyet nem állítja meg. Ez nem sandbox.",
+  "approval.matchedRule": "Illeszkedő szabály: {rule}",
+  "approval.deciding": "A döntésed rögzítése…",
+  "approval.answerable.label": "Innen válaszolható",
+  "approval.answerable.window": "ez az ablak",
+  "approval.answerable.socket":
+    "ez az ablak, valamint a tervin ctl answer, amely csak megtagadni tudja (a külső vezérlés be van kapcsolva)",
+  "approval.refusedVia": "Megtagadva ezen keresztül: {tool}.",
+  "approval.refusedVia.audit": "Audit",
+  "approval.defer.held":
+    "Semmi nem dőlt el. A kérés függőben marad, a művelet pedig blokkolva; itt válaszolsz rá: {where}.",
+  "approval.defer.observed":
+    "Semmi nem dőlt el. A kérés függőben marad, és átkerül ide: {where}. A Tervin ezt a műveletet egyik esetben sem tudta volna megállítani.",
+  "approval.defer.label": "Válasz itt: {where}",
+  "approval.edit.why":
+    "Elutasítja az eredeti sort. A szerkesztett sort csak egy futó workflow, notebook vagy trigger futtathatja, és előbb át kell mennie a Tervin Rules ellenőrzésén. Agent kérése nem szerkeszthető: a runtime-jának nem lehet más parancsot átadni.",
+  "approval.edit.label": "A szerkesztett sor futtatása, ha a Tervin Rules engedi",
+  "approval.allowOnce": "Engedélyezés egyszer",
+  "approval.attachOnce": "Csatolás egyszer",
+  "approval.refuseAttach": "Megtagadás",
+  "approval.acknowledge": "Tudomásul vettem",
+  "approval.allowTask": "Engedélyezés ehhez a Taskhoz",
+  "approval.acknowledgeTask": "Tudomásul véve ehhez a Taskhoz",
+  "approval.allowWorkspace": "Engedélyezés ehhez a munkaterülethez",
+  "approval.acknowledgeWorkspace": "Tudomásul véve ehhez a munkaterülethez",
+  "approval.workspace.why": "Csak pontosan erre a műveletre érvényes, hasonlókra nem",
+  "approval.dontRun": "Ne fusson",
+  "approval.recordRefusal": "Megtagadás rögzítése",
+  "approval.alwaysDeny": "Mindig utasítsd el",
+  "approval.alwaysDeny.why":
+    "Elutasítja ezt, és felvesz egy szabályt, amely mostantól elutasítja ezt a sort, akárhogy tagolják, és bárki kéri. A Beállításokban eltávolíthatod.",
+  "approval.alwaysDeny.name": "Mindig elutasítva egy jóváhagyásból",
+  "approval.alwaysDeny.reason": "A felhasználó ezt mindig elutasítja.",
+  "deck.group.waiting": "Rád vár",
+  "deck.group.working": "Dolgozik",
+  "deck.group.failed": "Sikertelen",
+  "deck.group.done": "Kész",
+  "deck.group.idle": "Tétlen vagy ismeretlen",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "Amit maga a Tervin végez",
+  "deck.background.heading": "Háttér · {n}",
+  "deck.background.line": "Egyik sem agent, és egyik sem vár rád.",
+  "deck.heading.reading": "Annak beolvasása, amit ez a projekt futtatott",
+  "deck.heading.unread": "Nem lehetett beolvasni, mit futtatott ez a projekt",
+  "deck.heading.none": "Még nincs agent",
+  "deck.heading.waiting":
+    "{total, plural, one {# agent} other {# agent}} közül {waiting} {waiting, plural, one {vár} other {vár}} rád",
+  "deck.heading.calm": "{n, plural, one {# agent, egyik sem vár rád} other {# agent, egyik sem vár rád}}",
+  "deck.newThread.why": "Thread indítása úgy, hogy a futó tovább fut",
+  "deck.newThread.whyChord": "Thread indítása úgy, hogy a futó tovább fut ({chord})",
+  "deck.forgetAll": "Előzmények törlése",
+  "deck.forgetAll.why": "Minden rögzített Thread elfelejtése. A Blockokat nem érinti.",
+  "deck.forgetAll.confirm":
+    "{n, plural, one {Elfelejted a(z) # rögzített Threadet? Az idővonala törlődik; a létrehozott Blockok megmaradnak.} other {Elfelejted a(z) # rögzített Threadet? Az idővonalaik törlődnek; a létrehozott Blockok megmaradnak.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Elfelejted mind a rögzített Threadet, {n} vagy több darabot? Az idővonalaik törlődnek; a létrehozott Blockok megmaradnak.",
+  "deck.forgetAll.do": "Elfelejtés",
+  "deck.forgetAll.cancel": "Mégse",
+  "deck.filter.placeholder": "Szűrés cím, runtime vagy könyvtár szerint",
+  "deck.filter.label": "Threadek szűrése",
+  "deck.filter.count": "{shown} / {total}",
+  "deck.filter.clear": "Törlés",
+  "deck.filter.clear.why": "Minden Thread újbóli mutatása",
+  "deck.decisions": "{n, plural, one {# döntés} other {# döntés}}",
+  "deck.decisions.why":
+    "{decisions, plural, one {# döntés} other {# döntés}} {threads, plural, one {# várakozó Threadben} other {# várakozó Threadben}}, a Threadhez nem tartozókkal együtt",
+  "deck.rename": "Átnevezés",
+  "deck.rename.label": "{title} átnevezése",
+  "deck.rename.why": "Adj saját nevet ennek: „{title}”",
+  "deck.title.why": "{title}\nKattints duplán az átnevezéshez",
+  "deck.age.why": "A Thread utolsó eseménye óta",
+  "deck.interrupted": "nem élte túl az újraindítást · előtte: {doing}",
+  "deck.interrupted.why":
+    "Ez a Thread nem élte túl az újraindítást. Az agent a bezárt ablak gyermekfolyamataként futott, így nem maradt mihez visszacsatlakozni. Előtte: {doing}{where}.",
+  "deck.interrupted.in": " itt: {cwd}",
+  "deck.providerGated": "szolgáltató kapuzza",
+  "deck.gate.why":
+    "A Tervin visszatartja ennek a Threadnek a műveleteit, és válaszra vár, mielőtt lefutnának.",
+  "deck.cost.why": "Amit ez a runtime eddigi költésként jelentett.",
+  "deck.cost.none": "nem jelentett",
+  "deck.cost.none.why":
+    "Nem érkezett költségadat. Az a runtime, amely nem árazza a köreit, nem küld ilyet, és egy tárolt Threadnek nincsenek eseményei, amíg meg nem nyitják.",
+  "deck.plan": "Terv",
+  "deck.plan.why": "A Thread tervének megnyitása",
+  "deck.forget": "Elfelejtés",
+  "deck.forget.why": "„{title}” elfelejtése: az idővonal törlődik, a Blockjai megmaradnak",
+  "agents.role.none": "nincs Role",
+  "agents.role.why": "A Role, amelyet a Threadet indító Task kapott, az indításkori állapotában.",
+  "agents.role.level.why":
+    "A Role, amely alatt ez a Thread indult, és az engedélyszintje, amely indításkor rögzült. A szint szigorúbb a szabályaidnál, soha nem lazább, és azokra a műveletekre vonatkozik, amelyekről ez az agent a Tervint kérdezi.",
+  "agents.role.none.why":
+    "Ez a Thread nem Role-lal rendelkező Taskból indult, ezért nincs megnevezve egy sem. A profil egy konfigurációt nevez meg, a runtime-azonosító egy programot, és egyik sem Role.",
+  "agents.spec.none": "nincs Spec",
+  "agents.spec.none.why":
+    "Ebben a buildben semmi nem ír Specet, ezért egy Threadnek sincs, amire hivatkozzon. A Specek felület a 3. fázisban tölti ki.",
+  "agents.duration.why":
+    "A Threadnél először és utoljára látott dolog között. A futó Thread utolsó dolga nem ért véget, ezért felfelé számol.",
+  "agents.duration.none.why":
+    "Ennél a Threadnél semmit nem figyeltek meg, ezért nincs két végpont, amelyek között mérni lehetne. Az adatbázisból visszaolvasott Threadnek nincsenek eseményei, amíg meg nem nyitják.",
+  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.container": "Konténer",
+  "agents.isolation.gvisor": "gVisor",
+  "agents.isolation.shared": "Megosztott",
+  "agents.absent": "nincs rögzítve",
+  "agents.isolation.none.why":
+    "Ezt a Threadet nem a Tervin helyezte el, ezért hogy a módosításai hová kerülnek, annak az eldöntését a Tervin nem figyelte.",
+  "agents.kebab.terminal": "Megnyitás a Terminálban",
+  "agents.timeline.close": "Minden agent",
+  "agents.timeline.close.why":
+    "Újra minden agent látszik. „{title}” tovább fut, kijelölve marad, és az alábbi üzenetmező továbbra is neki küld.",
+  "agents.inbox.way": "A válaszaid az Előzményekben rögzülnek.",
+  "agents.start": "Agent indítása",
+  "agents.group.waiting": "Rád vár",
+  "agents.group.running": "Fut",
 };
 
 export const READ: LanguageFile["READ"] = {};
