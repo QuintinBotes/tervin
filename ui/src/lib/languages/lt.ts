@@ -8322,6 +8322,401 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.runtimeLastRecorded": "{runtimeName} (paskutinis įrašytas runtime)",
   "verdict.testsReportedInTheOutput":
     ", testų rezultatai iš {testsCommand} išvesties: sėkmingų {passed}, nepavykusių {failed}",
+  "verdict.noTestRunObserved": ", testų vykdymo nepastebėta",
+  "verdict.on": "{role}, {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Jos pakeitimo nepavyko perskaityti",
+  "verdict.changedSinceTheBase": "{files} pakeista nuo bazės",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} už šio projekto katalogo ribų, kuriuos patvirtinimas taip pat sujungia",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} neįtraukta į commit, kurių patvirtinimas nesujungia",
+  "verdict.testsReportedInTheOutput2":
+    "Testų rezultatai iš {testsCommand} išvesties: sėkmingų {passed}, nepavykusių {failed}",
+  "verdict.noTestRunObserved2": "Testų vykdymo nepastebėta",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Nepavyko atnaujinti laukiančių sprendimų: {reason}",
+  "verdict.approve": "Patvirtinti",
+  "verdict.approveAndMerge": "Patvirtinti ir sulieti",
+  "verdict.pickedOnTheVerdictIs": "{title} pasirinktas užduočiai {key}. Sprendimas yra apie jo darbą.",
+  "verdict.recordingTheVerdict": "Įrašomas sprendimas",
+  "verdict.waitingForGithub": "Laukiama GitHub",
+  "verdict.readingPendingVerdicts": "Skaitomi laukiantys sprendimai",
+  "verdict.chooseTheTaskThisVerdict": "Pasirinkite Task, apie kurią šis sprendimas",
+  "verdict.pickALaneFirst": "Pirmiausia pasirinkite takelį",
+  "verdict.thePickedLanesBranchCould": "Nepavyko perskaityti pasirinkto takelio šakos",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Prieš „Patvirtinti ir sulieti“ sutaikykite nebaigtą paleidimą",
+  "verdict.writeANoteBeforeSend": "Prieš „Grąžinti“ ar „Atmesti“ parašykite pastabą",
+  "verdict.writeTheReasonForApproving": "Pastaboje įrašykite, kodėl patvirtinate nepaisydami Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: patvirtinta ties {head}. Niekas nesujungta.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Patvirtinta. GitHub jau buvo sujungęs; worktree ir šaka paliekami.",
+  "verdict.approvedAndSquashMergedThe": "Patvirtinta ir sujungta su squash; worktree ir šaka ištrinti.",
+  "verdict.approvedNoWorktreeToDelete":
+    "Patvirtinta. Nėra worktree, kurį būtų galima ištrinti, ir merge neatliktas.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Atmesta ir atšaukta; worktree, jei yra, paliekamas, kol bus suarchyvuota.",
+  "verdict.sentBackToInProgress": "Grąžinta į „Vykdoma“ su pastaba kaip kita užklausa.",
+  "verdict.sentBackToReadyFor":
+    "Grąžinta į „Ready for agent“ su pridėta pastaba. Šiame lange nėra Thread gijos, kuriai būtų galima pateikti užklausą.",
+  "verdict.itsCardSaysWhatBecame": "Jos kortelė nurodo, kas nutiko kitiems takeliams.",
+  "verdict.pickTheLaneThisVerdict":
+    "Pasirinkite takelį, apie kurį šis sprendimas. Jo darbas tampa Task užduoties darbu, o pasirenkama vieną kartą.",
+  "verdict.rejectNeedsNoPickIt":
+    "„Atmesti“ pasirinkimo nereikalauja: sustabdo visus takelius ir palieka jų worktree, kol Task bus suarchyvuota.",
+  "verdict.anyVerdictStopsTheOther":
+    "Bet koks sprendimas sustabdo kitus takelius. Tada „Patvirtinti“ pašalina jų worktree, kur nėra nieko neįtraukto į commit, ir palieka jų šakas. git ignoruojami failai dingsta kartu su worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Prieš „Patvirtinti ir sulieti“ sutaikykite nebaigtą paleidimą; trūksta jo šakos ar worktree įrašo.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. „Atmesti“ jį palieka, kol bus suarchyvuota; „Patvirtinti ir sulieti“ po merge ištrina jį ir jo šaką.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Nėra worktree, kurį būtų galima ištrinti. „Patvirtinti“ įrašo sprendimą neatlikdamas merge.",
+  "verdict.or": "{approveLabel} arba",
+  "verdict.aRunningThreadWasObserved":
+    "Paskutinio atnaujinimo metu šiame lange pastebėta veikianti Thread gija. „Grąžinti“ prieš siųsdamas šią pastabą patikrina dar kartą; {github}„Atmesti“ paprašo ją sustoti.",
+  "verdict.noThreadToPromptWas":
+    "Paskutinio atnaujinimo metu šiame lange nepastebėta Thread gijos, kuriai būtų galima pateikti užklausą. „Grąžinti“ patikrina dar kartą ir, jei jokia neveikia, prideda pastabą prie „Ready for agent“.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Thread gijų veikimas stebimas tik šiame lange; daemon laikoma Thread gija, kurios šis langas niekada nepradėjo, čia nepastebima.",
+  "verdict.squashIntoAsReviewLast": "Sujungti su squash į {landsOn}, kaip „Review“ paskutinį kartą ją skaitė",
+  "verdict.squashIntoTheProjectsBranch":
+    "Sujungti su squash į projekto šaką, kuri įvardijama čia, kai perskaitomas Task pakeitimas",
+  "verdict.perProjectSquashMergeOr": "{landsOn}. Projekto lygmens squash, merge ar rebase nuostatų dar nėra.",
+  "verdict.theCommitMessageUsesThe":
+    "Commit pranešime naudojamas Task raktas, antraštė ir turimas autorystės priskyrimas; redaguoti jo čia dar negalima.",
+  "verdict.theLanesConvergedEveryOne": "Takeliai sutapo: kiekvienas vykdytas įtraukė į commit tą patį turinį",
+  "verdict.taskAwaitingVerdict": "Sprendimo laukianti užduotis",
+  "verdict.chooseATask": "Pasirinkite Task",
+  "verdict.tasksInReview": "Peržiūrimos Task užduotys",
+  "verdict.noGateWasRecordedFor": "Šiai Task užduočiai joks gate neįrašytas",
+  "verdict.sendBack": "Grąžinti",
+  "verdict.reject": "Atmesti",
+  "runs.theRunsCouldNotBe": "Nepavyko perskaityti paleidimų",
+  "runs.readRunsAgain": "Skaityti paleidimus dar kartą",
+  "runs.noRunsMatchThisPage": "Nė vienas paleidimas neatitinka šio puslapio",
+  "runs.showNewestRuns": "Rodyti naujausius paleidimus",
+  "runs.newTabInTheCommand": "„Nauja kortelė“ komandų paletėje",
+  "runs.opensAShellItsFinished": "atveria shell; čia atsiranda jo baigtos komandos.",
+  "runs.theTraceCouldNotBe": "Nepavyko perskaityti sekos",
+  "runs.readTraceAgain": "Skaityti seką dar kartą",
+  "runCheckpoints.passed": "sėkmingų: {passed}",
+  "runCheckpoints.failed": "nepavyko: {failed}",
+  "runCheckpoints.theSameFilesAsThe": "Tie patys failai kaip išgautame commit",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Nepasikeitė nuo ankstesnio checkpoint",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} nuo ankstesnio checkpoint",
+  "runCheckpoints.checkpointsOnRun": "run_{thread} checkpoint taškai",
+  "runCheckpoints.readingTheCheckpoints": "Skaitomi checkpoint taškai.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Checkpoint dar nėra. Jis padaromas po kiekvienos komandos, baigtos šios Thread gijos repozitorijos kopijoje.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin neturi šios Thread gijos komandų checkpoint. Jie daromi tik agentui, turinčiam savo repozitorijos kopiją, ir dingsta ją pašalinus.",
+  "runs.you": "Jūs",
+  "runs.sidecarTervinStarted": "{name} (Tervin paleista šalutinė programa)",
+  "runs.extensionsProgram": "{id} (plėtinio programa)",
+  "runs.notKnown": "nežinoma",
+  "runs.anActorThisBuildCannot": "vykdytojas, kurio ši versija negali perskaityti",
+  "runs.notObserved": "nepastebėta",
+  "runs.rowsCheckedEverySealAgreed": "Patikrinta eilučių: {checked}; visi antspaudai sutapo.",
+  "runs.firstBrokenSealRowRun":
+    "Pirmas sugadintas antspaudas: {atSeq} eilutė, paleidimas {runId}; patikrinta eilučių: {checked}. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Nepavyko perskaityti {atSeq} eilutės, paleidimas {runId}; patikrinta eilučių: {checked}. {detail}",
+  "runs.theEndDoesNotMatch": "Pabaiga nesutampa: {detail}; patikrinta eilučių: {checked}.",
+  "runs.sealCannotDecideAtRow":
+    "Antspaudas negali nuspręsti ties {atSeq} eilute, paleidimas {runId}; patikrinta eilučių: {checked}. {detail}",
+  "runs.theTraceCouldNotBe2": "Nepavyko nukopijuoti sekos: {reason}",
+  "runs.theChainCouldNotBe": "Nepavyko patikrinti grandinės: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Paleidimai įrašo, kas nutiko; Thread įvykiai rodo, kas buvo pastebėta.",
+  "runs.thisPageReachedItsLimit": "; šis puslapis pasiekė ribą, todėl gali būti daugiau",
+  "runs.rowsReadNewestFirst": "perskaityta eilučių: {n}, naujausios pirma{runs}.",
+  "runs.traceCopiedAsMarkdown": "Seka nukopijuota kaip Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Iškarpinė atsisakė sekos.",
+  "runs.copiedAsAnUnsignedIn":
+    "Nukopijuota kaip nepasirašytas in-toto teiginys. Tai ne parašas: kas gali perrašyti visą failą, gali su juo perrašyti ir grandinę.",
+  "runs.theClipboardRefusedTheStatement": "Iškarpinė atsisakė teiginio.",
+  "settings.typeACommandLineTo": "Pirmiausia įrašykite komandos eilutę, kurią norite išbandyti.",
+  "about.theAgentNativeTerminalWorkspace": "Agentams pritaikyta terminalo darbo sritis.",
+  "about.version": "Versija {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Darbo srities duomenų bazė, Block blokai, įvykiai ir audito žurnalas laikomi vietoje.",
+  "about.noTelemetryNoCloudSync": "Jokios telemetrijos. Jokio sinchronizavimo debesyje. Jokios paskyros.",
+  "about.tervinItselfReachesTheNetwork":
+    "Pats Tervin tinklą pasiekia tik SECURITY.md išvardytose vietose, kiekvienoje nurodyta, ką jis neša. Jūsų paleistas agentas yra atskira programa ir jungiasi prie savo teikėjo. Kiekvienam įjungtam HTTP MCP serveriui Tervin suderinamam ACP agentui perduoda URL ir antraštes, įskaitant bet kokį bearer token. Agentas jungiasi prie serverio.",
+  "agents.tervinDidNotFindThe":
+    "Tervin nerado {displayName}. Žemiau esančioje pastaboje nurodyta, kaip jį įdiegti.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin rado {displayName}, parengtą paleisti. Aptikimas neįvykdo jokio ėjimo, todėl tai neįrodo, kad jis veikia.",
+  "agents.tervinFoundAndItIs":
+    "Tervin rado {displayName}, ir jis neparengtas. Žemiau esančioje pastaboje nurodyta, kodėl.",
+  "agents.duplicateId": "pasikartojantis id: {shadowedProfileNote}",
+  "agents.sharedAccount": "bendra paskyra",
+  "agents.aVariableShownAs": "Kintamasis, rodomas kaip",
+  "agents.isReadFromTheEnvironment":
+    "skaitomas iš aplinkos, kurioje paleistas Tervin; Tervin jo reikšmės nesaugo. Jei ten ji nenustatyta, Thread gija nepradedama ir pasako, ko trūksta.",
+  "agents.profilesLiveIn": "Profiliai yra",
+  "agents.theTervinConfigDirectory": "Tervin konfigūracijos kataloge",
+  "agents.andAnEditThatDoes":
+    ", o neišanalizuojamas pakeitimas praneštas, paliekant naudoti įkeltus profilius.",
+  "agents.mcpServersForAcpAgents": "ACP agentų MCP serveriai yra",
+  "agents.readByEachSessionAs": ", ir kiekvienas seansas juos perskaito prasidėdamas.",
+  "agents.addProfile": "Pridėti profilį",
+  "agents.lookingForInstalledAgents": "Ieškoma įdiegtų agentų…",
+  "agents.tervinGates": "Tervin gate tikrina",
+  "agents.observed2": "Pastebėta",
+  "agents.theListsBelowAreThings":
+    "Žemiau esančiuose sąrašuose yra tai, kas nutiko, o runtime, neturintis nei vieno, nei kito, nerodomas, o ne rodomas kaip nulis.",
+  "agents.supportedWhereARuntimeSupports":
+    "Palaikoma ten, kur runtime tai palaiko, ir niekur nereikalaujama: Tervin leidimų gate, plano ir įrankių įvykiai per MCP nekeliauja.",
+  "agents.channelRelay": "Kanalo perdavimas {level}: {channelRelay}",
+  "agents.servers": "serverių: {n}",
+  "agents.n1ToolInTheSession": "seanse 1 įrankis",
+  "agents.toolsInTheSession": "seanse įrankių: {tools}",
+  "agents.mcpServersForAcpAgents2": "ACP agentų MCP serveriai konfigūruojami faile",
+  "agents.whichEachSessionReadsAs":
+    ", kurį kiekvienas seansas perskaito prasidėdamas; serveris atsiranda viršuje, kai seansas apie jį praneša.",
+  "agents.notSupported": "nepalaikoma",
+  "agents.askingTheHostWhetherThe": "Klausiama pagrindinės programos, ar MCP serveris įjungtas…",
+  "agents.add": "Pridėti",
+  "agents.asAnMcpServerIn":
+    "kaip MCP serverį jūsų agento konfigūracijoje. Niekas neklauso, kol agentas jo nepaleidžia: nėra nei socket, nei prievado, tik to proceso stdin ir stdout.",
+  "agents.askingTheHostWhetherProject": "Klausiama pagrindinės programos, ar teikiamos projekto pastabos…",
+  "agents.askingTheHostWhetherPassages":
+    "Klausiama pagrindinės programos, ar teikiamos projekto failų ištraukos…",
+  "agents.askingTheHostWhetherExternal": "Klausiama pagrindinės programos, ar įjungtas išorinis valdymas…",
+  "agents.noSocketIsBoundSo":
+    "Joks socket nesusietas, todėl tervin ctl neturi prie ko jungtis. Du AppleScript veiksmažodžiai vis dar atsako programoms, kurias įleidžia žemiau esantis pasirinkimas. Išjunkite, kad juos užvertumėte, arba išjunkite ir vėl įjunkite, kad dar kartą bandytumėte socket.",
+  "agents.messages": "pranešimų: {n}",
+  "agents.mostRecent": "Naujausias, {row}",
+  "agents.hideMessage": "Slėpti pranešimą",
+  "agents.showMessage": "Rodyti pranešimą",
+  "agents.noMessageBodyWasKept": "Pranešimo turinys neišsaugotas",
+  "agents.partsOfThisMessageWere":
+    "Šio pranešimo dalys pašalintos prieš įrašant. Toliau yra ne viskas, ką runtime nusiuntė.",
+  "agents.reading": "Skaitoma…",
+  "agents.nothingIsStoredUnderThis":
+    "Po šio įvykio rodykle nieko neįrašyta. Arba adapteris su juo neišsaugojo turinio, arba saugojimo terminas jį jau pašalino.",
+  "agents.checking": "Tikrinama…",
+  "agents.add2": "Pridėti",
+  "agents.theEndpointIsBeingChecked": "Endpoint tikrinamas.",
+  "agents.aNameAndAnAddress": "Reikia vardo ir adreso.",
+  "agents.theNameAndAddressAre": "Vardas ir adresas įrašomi į agents.toml, su",
+  "agents.addedIfYouLeaveIt":
+    "pridėtu, jei jo neįrašysite, kad endpoint išliktų po paleidimo iš naujo. Trečias laukas yra aplinkos kintamojo vardas, o ne raktas: jo reikšmė skaitoma iš aplinkos, kurioje paleistas Tervin, ir niekada neįrašoma į diską. Jei ji nenustatyta, tai pasako ir ją įvardija „Vietinių“ eilutė skiltyje „Modelių teikėjai“.",
+  "agents.added": "Pridėta {displayName}{discovery}.",
+  "agents.adding": "Pridedama…",
+  "agents.theAgentIsBeingAdded": "Agentas pridedamas.",
+  "agents.aNameAndACommand": "Reikia vardo ir komandos.",
+  "appearance.block": "Blokas",
+  "appearance.underline": "Pabraukimas",
+  "appearance.bar": "Brūkšnys",
+  "appearance.full16ColourTerminalPalettes":
+    "Pridedama pilnų 16 spalvų terminalo palečių: {n}, ir tos, kurias parašote. Viršuje esanti tema jų nekeičia.",
+  "appearance.weakest1": "silpniausia {ratio}:1",
+  "appearance.newPalette": "Nauja paletė",
+  "appearance.edit": "Redaguoti {name}",
+  "appearance.toChangeAPaletteYou": "Norėdami keisti savo parašytą paletę, pirmiausia ją pritaikykite.",
+  "appearance.startsFromTheAppliedPalette":
+    "Pradedama nuo pritaikytos paletės; paletės failą importuokite rengyklėje.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Jei keturi ženklai po rodyklių rodomi kaip kvadratėliai, pasirinktas šriftas nėra Nerd Font.",
+  "appearance.sizePx": "Dydis · {fontSize}px",
+  "appearance.lineHeight": "Eilutės aukštis · {lineHeight}",
+  "appearance.dimInactivePanes": "Pritemdyti neaktyvius skydelius · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Klaviatūros neturintys skydeliai blunka į terminalo foną ir sustoja ties {round}%, kad varpelio žymė rėmelyje liktų matoma.",
+  "appearance.scrollbackLines": "Slinkties istorija · eilučių: {scrollback}",
+  "appearance.rowsEachPaneKeepsIn":
+    "Eilutės, kurias kiekvienas skydelis laiko atmintyje visą savo gyvavimo laiką. „Rasti“ ir „Ieškoti visur“ skaito jas visas.",
+  "appearance.measuredByGraphemeCluster": "Matuojama pagal grafemų grupes",
+  "appearance.measuredOneCharacterAtA": "Matuojama po vieną simbolį",
+  "appearance.drawsAFlagASkin":
+    "Vėliavą, odos atspalvį ar ZWJ šeimą nupiešia kaip vieną dviejų langelių simbolį.",
+  "appearance.commandColours": "Komandų spalvos",
+  "appearance.colourTheCommandAsYou": "Spalvinti komandą rašant",
+  "appearance.inZshAndBashUnless":
+    "Zsh ir bash, nebent jūsų shell jau spalvina eilutę. Zsh neegzistuojanti programa pabraukiama punktyru; ko Tervin negali nustatyti, to nepiešia. Niekas į shell nesiunčiama.",
+  "appearance.onForInterfaceText": "Įjungta sąsajos tekstui",
+  "appearance.off": "Išjungta",
+  "appearance.onInTheTerminalGrid": "Įjungta terminalo tinklelyje",
+  "appearance.offInTheTerminalGrid": "Išjungta terminalo tinklelyje",
+  "appearance.joinsAndTheLikeIn":
+    "Skydeliuose sujungia => != ir panašius, kur šriftas juos piešia kaip vieną ženklą.",
+  "appearance.reopeningTheLastSession": "Atveriamas paskutinis seansas",
+  "appearance.startingWithOneEmptyPane": "Pradedama nuo vieno tuščio skydelio",
+  "appearance.inMemoryOnlyNeverOn":
+    "Tik atmintyje, niekada diske, ne daugiau kaip {pASTEHISTORYCAP} įrašų, ir ištuštinama vos išjungus. Tai ne sistemos iškarpinės istorija: jos Tervin skaityti negali.",
+  "appearance.keepingTheLast": "Saugomi paskutiniai {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Niekas nesaugoma",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Judesys atitinka „System Settings → Accessibility → Display → Reduce motion“. Pačios programos animacija terminale nekeičiama: Tervin neredaguoja jos išvesties.",
+  "appearance.tabs": "Kortelės",
+  "appearance.newTerminal": "Naujas terminalas",
+  "appearance.newTab": "Nauja kortelė",
+  "appearance.newPane": "Naujas skydelis",
+  "appearance.newWindow": "Naujas langas",
+  "appearance.fileExplorer": "Failų naršyklė",
+  "appearance.left": "kairėje",
+  "appearance.right": "dešinėje",
+  "appearance.clickingAFileOpensIt": "Spustelėjus failą, jis atsiveria polangyje.",
+  "appearance.copyPath": "Kopijuoti kelią",
+  "appearance.besideTheNameTypesThe":
+    "greta vardo įrašo shell kabutėmis apgaubtą kelią į skydelio, į kurį sutelktas dėmesys, raginimą be Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Atsarginio varianto įrašas išvalytas, bet atvaizdavimo variklis vis dar prisegtas: {renderer}. Žemiau pasirinkite „Automatiškai“, kad Tervin vėl išbandytų WebGL.",
+  "appearance.tryTheFastRendererAgain": "Dar kartą išbandyti greitąjį atvaizdavimo variklį",
+  "appearance.use": "Naudoti",
+  "appearance.untilTheyHaveBeenOut": "kol jie nebuvo matomi minutę",
+  "appearance.rendererPinnedToPanesOpened":
+    "Atvaizdavimo variklis prisegtas: {renderer}. Nuo šiol atveriami skydeliai naudoja jį; jau atverti lieka prie variklio, kurį prisijungė{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin nepavyko perskaityti šio projekto Board taisyklių, todėl nė viena neišvardyta. {unread}",
+  "boardrules.noBoardRulesInThis": "Šiame projekte Board taisyklių nėra",
+  "boardrules.addRule": "Pridėti taisyklę",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Žemiau pasirinkite dvi būsenas; „Pridėti taisyklę“ įrašo tą porą įjungtą.",
+  "boardrules.board": "Board",
+  "boardrules.whenATaskMovesInto": "Kai Task pereina į",
+  "boardrules.moveItTo": "perkelti ją į",
+  "boardrules.moveItTo2": "Perkelti ją į",
+  "checks.checkName": "{n} patikrinimas, vardas",
+  "checks.checkCommand": "{n} patikrinimas, komanda",
+  "checks.runCheckEarlier": "Vykdyti {n} patikrinimą anksčiau",
+  "checks.runEarlier": "Vykdyti anksčiau",
+  "checks.removeCheck": "Pašalinti {n} patikrinimą",
+  "checks.remove": "Pašalinti",
+  "checks.addCheck": "Pridėti patikrinimą",
+  "checks.saveChecks": "Įrašyti patikrinimus",
+  "fromotherterminals.on": "{name}, klavišai {keys}",
+  "hostdisconnect.wait": "Laukti",
+  "hostdisconnect.pauseTheRun": "Pristabdyti paleidimą",
+  "hostdisconnect.whileNoOneIsAttached": "Kol prie {alias} paleidimo niekas neprisijungęs",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Sustabdo agentą su SIGSTOP, kai atsijungia paskutinis klientas, ir tęsia prisijungus; vykdoma užklausa gali būti prarasta. Užvertas dangtis skaičiuojamas tik tada, kai serveris tai pastebi: galbūt po valandų.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin ten nieko nenustato: kai agento CLI klausia, jo užklausa laukia skydelyje, kol vėl prisijungsite. Paties CLI nustatymai serveryje, kurių Tervin neskaito, gali leisti jam veikti neklausiant.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Nuolatinė tik draudžianti politika serveryje nesukurta: reikia peržiūrėto projekto. Tai būtų antras taisyklių vertintojas kompiuteryje, kurio Tervin nevaldo.",
+  "integrations.gaveNoAnswer": "neatsakė",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Konteineris",
+  "isolation.savingTheImagesIdIs": "Įrašoma: atvaizdo id skaitomas iš docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Tikrinama: trumpalaikiai konteineriai paleidžiami ir pašalinami per 75 sekundes.",
+  "isolation.noTerminalPaneIsOpen":
+    "Nėra atverto terminalo skydelio, į kurį būtų galima įvesti surinkimo eilutę.",
+  "isolation.theFocusedPaneIsOn":
+    "Skydelis, į kurį sutelktas dėmesys, yra kitame kompiuteryje, ir šio projekto failo ten nėra.",
+  "isolation.thisProjectsPathHoldsA":
+    "Šio projekto kelyje yra kabutė arba pasvirasis brūkšnys atgal, kuriuos shell cituoja skirtingai, todėl jokia eilutė neįvedama.",
+  "isolation.theFocusedPaneHasNo":
+    "Skydelyje, į kurį sutelktas dėmesys, nėra shell, į kurį būtų galima įvesti.",
+  "isolation.readingDockerNoContainerIs": "Skaitomas docker. Joks konteineris nepaleidžiamas.",
+  "isolation.defaultTier": "Numatytasis lygis",
+  "isolation.containerImage": "Konteinerio atvaizdas",
+  "isolation.imageTag": "Atvaizdo žyma",
+  "isolation.mounts": "Prijungimai",
+  "isolation.dockerAndRunsc": "docker ir runsc",
+  "isolation.save": "Įrašyti",
+  "isolation.savedForThisProjectIn": "Įrašyta šiam projektui faile isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Atvertas projektas dar nežinomas, todėl nėra kur įrašyti.",
+  "isolation.checkTheImage": "Patikrinti atvaizdą",
+  "isolation.runsTheChosenProfilesAgent":
+    "Paleidžia pasirinkto profilio agentą su --version, tada vieną stebėjimo konteinerį, kiekvieną su paleidimo vėliavėlėmis. Niekas neatsisiunčiama.",
+  "isolation.profileToCheck": "Profilis tikrinimui",
+  "isolation.selectAProfile": "Pasirinkite profilį",
+  "isolation.profiles": "Profiliai",
+  "isolation.selectAProfileToCheck": "Pasirinkite profilį, kad patikrintumėte jo agentą atvaizde.",
+  "isolation.check": "Patikrinti",
+  "isolation.saveRecordsYourConsentTo":
+    "Įrašymas įrašo jūsų sutikimą su tiksliai žemiau esančiu tekstu, SHA-256 {digest}, ir prisega atvaizdą {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Šio projekto paties failas, SHA-256 {digest}. Perskaitykite, surinkite ir naudokite. „Surinkti atvaizdą“ įveda docker eilutę į jūsų terminalą ir nespaudžia Return.",
+  "isolation.buildImage": "Surinkti atvaizdą",
+  "isolation.useThisFile": "Naudoti šį failą",
+  "isolation.theTextOfTervinDockerfile": ".tervin/Dockerfile tekstas",
+  "keyboard.commandsYouStoppedTervinSuggesting":
+    "Komandos, kurių siūlyti Tervin nustojo jūsų prašymu, visuose projektuose.",
+  "keyboard.commandsNotSuggested": "Nesiūlomos komandos",
+  "keyboard.suggestAgain": "Vėl siūlyti {command}",
+  "keyboard.suggestAgain2": "Vėl siūlyti",
+  "keyboard.eitherOptionKeySendsMeta":
+    "Bet kuris Option klavišas siunčia Meta, todėl ⌥B shell grąžina per vieną žodį atgal.",
+  "keyboard.leftOptionSendsMetaRight":
+    "Kairysis Option siunčia Meta; dešinysis įveda simbolį, kurį ten deda jūsų išdėstymas.",
+  "keyboard.rightOptionSendsMetaLeft":
+    "Dešinysis Option siunčia Meta; kairysis įveda simbolį, kurį ten deda jūsų išdėstymas.",
+  "keyboard.optionTypesTheCharacterYour":
+    "Option įveda simbolį, kurį ten deda jūsų išdėstymas; joks klavišas nesiunčia Meta.",
+  "keyboard.pressTheChordForThe": "Paspauskite visuotinio sparčiojo klavišo derinį. Escape atšaukia.",
+  "keyboard.pressTheChordForThe2": "Paspauskite greitojo terminalo derinį. Escape atšaukia.",
+  "keyboard.isAlsoHereAChord":
+    "{chord} čia taip pat yra {shadowed}. Operacinės sistemos laikomas derinys, kad ir kur paspaustas, pristatomas Tervin kaip spartusis klavišas, todėl tas susiejimas į jį nebeatsako.",
+  "keyboard.theHostCouldNotBe": "Nepavyko paklausti pagrindinės programos: {unreadable}",
+  "keyboard.readingTheSetting": "Skaitomas nustatymas…",
+  "keyboard.notSet": "Nenustatyta",
+  "keyboard.isStoredAndThisBuild":
+    "{accelerator} įrašytas, ir ši versija jo negali perskaityti. Išvalykite arba įrašykite kitą derinį.",
+  "keyboard.registeredWithTheSystem": "užregistruota sistemoje",
+  "keyboard.notRegistered": "neužregistruota",
+  "keyboard.cancel": "Atšaukti",
+  "keyboard.record": "Įrašyti",
+  "keyboard.clear": "Išvalyti",
+  "keyboard.registeredMeansTheSystemTook":
+    "„Užregistruota“ reiškia, kad sistema priėmė registraciją; tai neįrodo, kad derinys ateina. Vieną kartą paspauskite jį kitoje programoje, kad sužinotumėte.",
+  "keyboard.collidesWithALoneChord":
+    "{keys} susikerta su {rivals}: vienas derinys atsako prieš seka, prasidedanti juo, gali prasidėti, todėl vienas iš dviejų niekada nesuveiktų. Niekas neįrašyta. Įrašykite kitus klavišus arba pirmiausia perpriskirkite kitą veiksmą.",
+  "keyboard.isAlreadyTwoBindingsOn":
+    "{keys} jau yra {rivals}. Du susiejimai su tais pačiais klavišais vienoje srityje išsprendžiami pagal sąrašo tvarką, o jos nematyti, todėl niekas neįrašyta. Įrašykite kitus klavišus arba pirmiausia perpriskirkite tą veiksmą.",
+  "keyboard.fallsThroughToTheProgram": "Perduodama programai, kai nėra ką daryti.",
+  "keyboard.isNotAnActionThis":
+    "{action} nėra veiksmas, kurį ši versija vykdo, todėl šie klavišai nieko nedaro. Pašalinus eilutę pasikeičia tik tai, kas įrašyta.",
+  "keyboard.remove": "Pašalinti",
+  "keyboard.takesAnArgument": "Priima argumentą",
+  "keyboard.stockActions": "Standartiniai veiksmai",
+  "keyboard.scope": "Aprėptis",
+  "keyboard.twoChordSequence": "Dviejų derinių seka",
+  "keyboard.fallThroughWhenThereIs": "Perduoti toliau, kai nėra ką daryti",
+  "keyboard.recordSequence": "Įrašyti seką",
+  "keyboard.recordChord": "Įrašyti derinį",
+  "keyboard.addBinding": "Pridėti susiejimą",
+  "keyboard.pendingPressTheSecondChord":
+    "{firstChord} laukia. Paspauskite antrą derinį: tai gali būti vienas klavišas, skaitomas tik laikant pirmąjį. Escape atšaukia.",
+  "keyboard.optionAsMeta": "Option kaip Meta",
+  "keyboard.both": "Abu",
+  "keyboard.left": "Kairysis",
+  "keyboard.right": "Dešinysis",
+  "keyboard.neither": "Nei vienas",
+  "keyboard.completions": "Užbaigimai",
+  "keyboard.showCompletions": "Rodyti užbaigimus",
+  "keyboard.eOnly": "Tik ⌘E",
+  "keyboard.onTab": "Paspaudus Tab",
+  "keyboard.whileTyping": "Rašant",
+  "keyboard.inlineSuggestions": "Siūlymai eilutėje",
+  "keyboard.suggestFromThisProjectsHistory": "Siūlyti iš šio projekto istorijos",
+  "keyboard.drawsTheRestOfA":
+    "Nupiešia likusią šiame projekte vykdytos komandos dalį, blankiai po žymeklio prie shell pažymėto raginimo. Niekas neįvedama, kol nepaspaudžiate priėmimo klavišo, ir nieko iš kito projekto nesiūloma.",
+  "keyboard.acceptASuggestionWith": "Siūlymą priimti klavišu",
+  "keyboard.end": "End",
+  "keyboard.theKeyTypesTheSuggestion":
+    "Klavišas įveda siūlymą tik tol, kol jis nupieštas; kitaip kaip visada pasiekia shell. Deriniai, priimantys vieną žodį ir sustabdantys siūlymą, yra skiltyje „Terminalo skydelyje“ žemiau.",
+  "keyboard.askYourShellWhenHistory": "Klausti shell, kai istorija nieko neturi",
+  "keyboard.atAPauseTervinAsks":
+    "Per pauzę Tervin klausia šiame aplanke paleisto shell, kas užbaigia žodį, be tinklo. Jūsų užbaigimo skriptai vykdomi nepaspaudus klavišo ir gali ten paleisti programas. Niekada kitam kompiuteriui.",
+  "keyboard.needsTheSuggestionsAboveTo": "Reikia, kad viršuje esantys siūlymai būtų įjungti.",
+  "keyboard.notBound": "Nepriskirta",
+  "keyboard.noDefault": "Numatytojo nėra",
+  "keyboard.default": "Numatyta {keys}",
+  "keyboard.pressTheChordForEscape": "Paspauskite veiksmo „{label}“ derinį. Escape atšaukia.",
+  "keyboard.isTwoActionsOnOne":
+    "{keys} yra {rivals}. Du veiksmai su vienu deriniu toje pačioje srityje išsprendžiami pagal sąrašo tvarką, o jos nematyti, todėl tai neįrašoma, kol neatsakote.",
+  "keyboard.recordADifferentChord": "Įrašyti kitą derinį",
+  "keyboard.areNowUnbound":
+    "{names} {n, plural, one {dabar neturi klavišų} few {dabar neturi klavišų} many {dabar neturi klavišų} other {dabar neturi klavišų}}.",
+  "keyboard.takeIt": "Paimti",
+  "keyboard.reset": "Atstatyti",
+  "keyboard.onlyTheRowsYouChange":
+    "Įrašomos tik jūsų pakeistos eilutės; kitos atitinka Tervin numatytąsias. Derinys, į kurį Tervin neatsako, nepakeistas pasiekia skydelyje veikiančią programą.",
+  "keyboard.resetEverything": "Viską atstatyti",
 };
 
 export const READ: LanguageFile["READ"] = {};
