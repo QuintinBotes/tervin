@@ -21,11 +21,12 @@ import { pasteIntoPane, sendToWindow, serialisePane, submitToPane, writeToPane }
 import * as api from "./lib/api";
 import { joinBroadcast } from "./lib/broadcasttabs";
 import { openFileInSplit } from "./lib/filepane";
-import { parseLayout } from "./lib/layouts";
+import { fromWorkspace, parseLayout } from "./lib/layouts";
 import { listPanes } from "./lib/panes";
 import { buildSnapshot, parseSnapshot, SESSION_VERSION } from "./lib/session";
 import { useWorkspace } from "./lib/store";
 import { t } from "./lib/strings";
+import { pinned } from "./lib/templates";
 
 let dir: string;
 let parcel: ArrayBuffer | null;
@@ -210,6 +211,14 @@ describe("opening one", () => {
     expect(paneBox(front().activePaneId!).contains(document.activeElement)).toBe(true);
   });
 
+  it("a_file_outside_the_project_opens_no_other_project_to_be_read", async () => {
+    await open();
+    const follow = vi.spyOn(api, "followProjectRoot").mockResolvedValue(null);
+    act(() => openFileInSplit("/another/project/README.md"));
+    expect(filePanes()[0]!.cwd).toBe(dir);
+    expect(follow).not.toHaveBeenCalledWith("/another/project");
+  });
+
   it("opens_in_a_tab_of_its_own_where_tmux_arranges_the_one_in_front", async () => {
     const { path } = await open();
     act(() => useWorkspace.setState((s) => ({ tabs: s.tabs.map((tab) => ({ ...tab, tmuxCc: { connectionId: "c", window: "@1" } })) })));
@@ -248,6 +257,28 @@ describe("a pane without a shell", () => {
       joinBroadcast(useWorkspace, [id]);
     });
     expect(store().broadcast?.paneIds).not.toContain(id);
+  });
+
+  it("a_broadcast_does_not_send_the_person_to_a_row_the_palette_has_not_got", async () => {
+    const { path } = await open();
+    act(() =>
+      store().addPane({ id: "second", title: "Shell", cwd: dir, threadId: null, exited: false, exitCode: null, bell: false }),
+    );
+    await split(path);
+    act(() => store().toggleBroadcast());
+    expect(store().broadcast?.leftOut).toBe(
+      `What you type in this pane reaches only it. ${t("broadcast.leftOut.files", { n: 1, names: "“a.rs”" })}`,
+    );
+  });
+
+  it("is_what_a_chord_acts_on_once_the_keyboard_came_without_a_press", async () => {
+    const { path, terminal } = await open();
+    const { id, editor } = await split(path);
+    act(() => store().setActivePane(terminal));
+    act(() => editor.contentDOM.focus());
+    expect(front().activePaneId).toBe(id);
+    chord("w");
+    expect(Object.keys(store().panes)).toEqual([terminal]);
   });
 
   it("a_broadcast_is_not_started_from_it_either", async () => {
@@ -322,6 +353,54 @@ describe("text that is not saved", () => {
     fireEvent.click(screen.getByTestId("file-save"));
     await waitFor(() => expect(readFileSync(path, "utf8")).toBe("mine\n"));
     await waitFor(() => expect(api.windowFiles).toHaveBeenLastCalledWith([pane], []));
+  });
+
+  it("is_told_to_the_host_in_the_turn_it_is_typed_and_again_after_a_failure", async () => {
+    const { path } = await open();
+    const { editor } = await split(path);
+    vi.mocked(api.windowFiles).mockClear().mockRejectedValueOnce(new Error("not now"));
+    act(() => {
+      editor.dispatch({ changes: { from: 0, insert: "x" } });
+      // Before anything is drawn again.
+      expect(vi.mocked(api.windowFiles).mock.lastCall?.[1]).toEqual([path]);
+    });
+    await waitFor(() => expect(api.windowFiles).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(vi.mocked(api.windowFiles).mock.lastCall?.[1]).toEqual([path]);
+  });
+
+  it("a_refused_save_does_not_forget_what_the_edit_began_on", async () => {
+    const { path } = await open();
+    const { editor } = await split(path);
+    type(editor, "mine\n");
+    vi.mocked(api.fsWriteText).mockRejectedValueOnce(refusal("too_large", "It is too large."));
+    fireEvent.click(screen.getByTestId("file-save"));
+    await waitFor(() => expect(notices()).toContain("It is too large."));
+    chord("w");
+    writeFileSync(path, "theirs\n");
+    await split(path);
+    expect(await screen.findByTestId("file-keep-mine")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("file-save"));
+    await waitFor(() => expect(api.fsWriteText).toHaveBeenCalledTimes(2));
+    expect(readFileSync(path, "utf8")).toBe("theirs\n");
+  });
+
+  it("open_under_two_names_is_still_watched_when_one_of_them_closes", async () => {
+    const { path } = await open();
+    const link = join(dir, "link.rs");
+    writeFileSync(link, "one\n");
+    vi.mocked(api.fsWatchOpen).mockImplementation(async () => ({
+      path,
+      watching: true,
+      not_watching: null,
+      state: "as_opened",
+    }));
+    const one = await split(path);
+    const two = await split(link);
+    await waitFor(() => expect(api.fsWatchOpen).toHaveBeenCalledTimes(2));
+    act(() => store().removePane(two.id));
+    expect(api.fsWatchClose).not.toHaveBeenCalled();
+    act(() => store().removePane(one.id));
+    expect(api.fsWatchClose).toHaveBeenCalledOnce();
   });
 
   it("is_one_text_in_two_panes_and_saving_either_overwrites_nothing", async () => {
@@ -437,6 +516,23 @@ describe("moving it", () => {
     expect(filePanes()).toEqual([]);
   });
 
+  it("what_was_typed_where_it_arrived_is_kept_when_the_move_fails", async () => {
+    move();
+    const { path } = await open();
+    const { id, editor } = await split(path);
+    type(editor, "mine\n");
+    await act(() => sendToWindow([{ paneId: id }], "main-2"));
+    await otherWindow();
+    let fail!: (why: Error) => void;
+    vi.mocked(api.paneMoveTake).mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    arrive();
+    type(await editorIn(id), "mine and more\n");
+    await act(async () => fail(new Error("The move is over.")));
+    await waitFor(() => expect(filePanes()).toEqual([]));
+    expect(DRAFTS.get(path)).toBe("mine and more\n");
+    expect(notices()).toContain(t("windowMove.typedSince", { path }));
+  });
+
   it("a_window_that_still_holds_unsaved_text_is_not_closed_behind_its_last_tab", async () => {
     move();
     const { path, terminal } = await open();
@@ -502,5 +598,14 @@ describe("over a restart", () => {
     )!;
     act(() => store().openLayout(layout));
     expect(filePanes()[0]).toMatchObject({ cwd: dir, content: { kind: "file", path } });
+    // A template and a layout's later windows are given their folders in full instead.
+    expect(pinned(layout, dir).panes[0]).toMatchObject({ cwd: dir, content: { kind: "file", path } });
+  });
+
+  it("a_layout_gives_no_command_to_a_pane_without_a_prompt", async () => {
+    const { path, terminal } = await open();
+    const { id } = await split(path);
+    const layout = fromWorkspace(store(), { id: "l", name: "n", savedAt: "", commands: { [id]: "make", [terminal]: "ls" } });
+    expect(layout.panes.map((pane) => pane.command)).toEqual(["ls", undefined]);
   });
 });

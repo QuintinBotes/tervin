@@ -7657,11 +7657,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // `broadcastTargets` fans out only from a member, so a focused pane left out is the
     // one place typing does not go where the marks suggest.
     const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
+    // Files last and apart: the palette has no way to add one.
+    const canJoin = leftOutSentence(named, agents, fullScreen, []);
     const second =
-      leftOut === null
-        ? undefined
-        : `${leftOut}${focusedOut ? " What you type in this pane reaches only it." : ""} ` +
-          `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`;
+      [
+        canJoin,
+        focusedOut && "What you type in this pane reaches only it.",
+        canJoin && `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`,
+        leftOutSentence(named, [], [], files),
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined;
     set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
     s.pushNotice(BROADCAST_NOTICE);
     if (second) s.pushNotice(second);

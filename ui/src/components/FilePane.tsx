@@ -67,6 +67,11 @@ export function FilePane({
       data-testid="file-pane"
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-sm text-foreground outline-none"
       onMouseDown={onFocus}
+      // Tab, a script or an assistive technology brings the keyboard here with no press, and a chord
+      // must not then act on the terminal it left (#188).
+      onFocus={() => {
+        if (!active) onFocus();
+      }}
     >
       <PaneHeader
         {...head}

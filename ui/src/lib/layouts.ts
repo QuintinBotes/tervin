@@ -159,7 +159,8 @@ export function fromWorkspace(
     ...(meta.projectRoot ? { projectRoot: meta.projectRoot } : {}),
     panes: snapshot.panes.map((pane) => {
       const command = meta.commands?.[pane.id]?.trim();
-      return command ? { ...pane, command } : pane;
+      // A file has no prompt for it, and a template would wait for one for good.
+      return command && !pane.content ? { ...pane, command } : pane;
     }),
   };
 }
@@ -206,6 +207,16 @@ export function rebase(cwd: string, from: string | undefined, to: string | null 
   if (!from || !to || from === to) return cwd;
   if (cwd === from) return to;
   return cwd.startsWith(`${from}/`) ? `${to}${cwd.slice(from.length)}` : cwd;
+}
+
+/** A pane with its folder, and the file it shows, at the same place under another root. */
+export function rebasePane(pane: SavedPane, from: string | undefined, to: string | null | undefined): SavedPane {
+  const { content } = pane;
+  return {
+    ...pane,
+    cwd: rebase(pane.cwd, from, to),
+    ...(content ? { content: { ...content, path: rebase(content.path, from, to) } } : {}),
+  };
 }
 
 /**
@@ -280,13 +291,7 @@ export function toTabs(
   /** The window's project root now: a pane under the saved root opens under this one. */
   projectRoot: string | null = null,
 ): LaunchPlan {
-  const panes = config.panes.map((pane) => ({
-    ...pane,
-    cwd: rebase(pane.cwd, config.projectRoot, projectRoot),
-    ...(pane.content
-      ? { content: { ...pane.content, path: rebase(pane.content.path, config.projectRoot, projectRoot) } }
-      : {}),
-  }));
+  const panes = config.panes.map((pane) => rebasePane(pane, config.projectRoot, projectRoot));
   return {
     ...planRestore({ ...config, panes }, freshId),
     missingProfiles: unavailableProfiles(config, knownProfileIds),

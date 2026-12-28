@@ -201,6 +201,34 @@ fn a_file_closed_or_saved_in_one_window_is_still_watched_in_the_other() {
 }
 
 #[test]
+fn of_two_windows_saving_over_the_same_version_at_once_one_is_refused() {
+    let project = Project::new();
+    let root = project.root();
+    let path = project.write("src/lib.rs", "0\n");
+    let name = path.display().to_string();
+    // Many rounds, because without the lock most of them happen to come out right.
+    for round in 0..50 {
+        let was = std::fs::read_to_string(&path).expect("could not read");
+        let start = std::sync::Barrier::new(2);
+        let saved = std::thread::scope(|scope| {
+            let save = |text: String| {
+                let (name, was, root, start) = (name.clone(), &was, &root, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    save_project_text(&OpenFiles::new(), name, was, &text, root, &[]).is_ok()
+                })
+            };
+            let both = [
+                save(format!("first {round}\n")),
+                save(format!("second {round}\n")),
+            ];
+            both.map(|one| one.join().expect("a save"))
+        });
+        assert_eq!(saved.iter().filter(|ok| **ok).count(), 1, "round {round}");
+    }
+}
+
+#[test]
 fn tervins_own_save_is_not_reported_as_somebody_elses_change() {
     // A warning that fires on your own save is a warning people learn to ignore, which
     // costs the ones that matter.

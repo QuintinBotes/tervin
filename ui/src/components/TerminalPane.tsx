@@ -8836,10 +8836,13 @@ function ContextMenu({
         label: t("pane.link.openInEditor"),
         run: () => void openThroughHost(absolute, actions, false, linkPosition(link)),
       });
-      items.splice(1, 0, {
-        label: t("viewer.split"),
-        run: () => openFileInSplit(absolute, linkPosition(link).line ?? undefined),
-      });
+      // The quick terminal's window has no tabs, and nowhere to draw one.
+      if (s.tabs.length > 0) {
+        items.splice(1, 0, {
+          label: t("viewer.split"),
+          run: () => openFileInSplit(absolute, linkPosition(link).line ?? undefined),
+        });
+      }
     }
   }
 

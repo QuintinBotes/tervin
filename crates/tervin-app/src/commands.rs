@@ -13718,7 +13718,13 @@ pub fn save_project_text(
     project_root: &Path,
     thread_worktrees: &[PathBuf],
 ) -> Result<WrittenFile> {
+    // Two windows can have one file open. Without this both could compare with the same version
+    // before either wrote, and the second would replace the first unseen.
+    // shortcut: one lock for every file, until saves are frequent enough to wait for each other.
+    static SAVING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let saving = SAVING.lock();
     let written = write_project_text(requested, expected, text, project_root, thread_worktrees)?;
+    drop(saving);
     files.note_written(Path::new(&written.path), text);
     Ok(written)
 }

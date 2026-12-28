@@ -122,6 +122,7 @@ import {
   hearChanges,
   landed,
   READS,
+  REFUSED,
   SAVES,
   saveFoundAnother,
   UNWATCHED,
@@ -516,7 +517,10 @@ export function FileViewer({ path, openFiles, line, onOpen, panel }: FileViewerP
       DRAFTS.delete(path);
       return;
     }
-    if (!DRAFTS.has(path)) BASES.set(path, file.text);
+    if (!DRAFTS.has(path)) {
+      BASES.set(path, file.text);
+      REFUSED.delete(path);
+    }
     DRAFTS.set(path, next);
   }
 
@@ -604,6 +608,7 @@ export function FileViewer({ path, openFiles, line, onOpen, panel }: FileViewerP
         if (READS.has(path)) READS.set(path, { ...file, path: written.path, bytes: written.bytes, text });
         if (DRAFTS.has(path)) BASES.set(path, text);
         else BASES.delete(path);
+        REFUSED.delete(path);
         setReloaded(null);
         setAutosaved(pressed ? null : { path, unformatted });
         if (shown()) language.saved(text);
@@ -615,7 +620,7 @@ export function FileViewer({ path, openFiles, line, onOpen, panel }: FileViewerP
         s.pushNotice(describeError(e));
         // Not tried again by itself: whatever refused it is the person's to read first.
         if (errorCode(e) === "changed_on_disk") return saveFoundAnother(path);
-        BASES.delete(path);
+        REFUSED.add(path);
         // Where the file did not change, a buffer that came back to it is no edit after all.
         if (DRAFTS.get(path) === file.text) DRAFTS.delete(path);
       })
@@ -642,7 +647,7 @@ export function FileViewer({ path, openFiles, line, onOpen, panel }: FileViewerP
   });
 
   /** An edit that began on another version of the file than the disk holds, or whose save was refused. */
-  const held = edited && file !== null && BASES.get(path) !== file.text;
+  const held = edited && file !== null && (REFUSED.has(path) || BASES.get(path) !== file.text);
   const saveNow = useRef(save);
   saveNow.current = save;
   // Counted again from every keystroke. Never over a question: a file that changed on disk, or a

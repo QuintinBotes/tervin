@@ -2105,7 +2105,7 @@ fn a_pane_that_shows_a_file_is_listed_and_takes_no_text_and_has_no_screen() {
     );
     let mut client = ws.serve();
 
-    let listed = client.request(json!({ "verb": "list-panes" }));
+    let listed = client.call(json!({ "verb": "list-panes" }));
     let rows = listed["panes"].as_array().expect("rows");
     let row = |id: &str| rows.iter().find(|r| r["id"] == id).expect("a row").clone();
     assert_eq!(row(&shell.to_string())["kind"], "terminal");
@@ -2121,7 +2121,7 @@ fn a_pane_that_shows_a_file_is_listed_and_takes_no_text_and_has_no_screen() {
         json!({ "verb": "list-blocks", "pane_id": file }),
         json!({ "verb": "close-pane", "pane_id": file }),
     ] {
-        let answer = client.request(request.clone());
+        let answer = client.call(request.clone());
         assert_eq!(answer["ok"], false, "{request}: {answer}");
         assert!(
             answer["error"]

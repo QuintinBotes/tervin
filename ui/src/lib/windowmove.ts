@@ -321,7 +321,7 @@ async function arrive(move: number): Promise<void> {
   let tabId: string | null = null;
   let ids: string[] = [];
   /** Unsaved text this window has only from the move, and gives up with it. */
-  const drafts: string[] = [];
+  const drafts: [path: string, text: string][] = [];
   try {
     const { tab, panes, screens } = unpack(await api.paneMoveParcel(move));
     ids = panes.map(({ pane }) => pane.id);
@@ -332,7 +332,7 @@ async function arrive(move: number): Promise<void> {
       if (DRAFTS.has(path)) throw new Error(t("windowMove.fileEditedThere", { path }));
       if (unsaved.base !== undefined) BASES.set(path, unsaved.base);
       DRAFTS.set(path, unsaved.text);
-      drafts.push(path);
+      drafts.push([path, unsaved.text]);
     }
     const channels: [string, api.OutputChannel][] = [];
     let left = panes.filter(({ pane }) => !pane.content).length;
@@ -393,7 +393,11 @@ async function arrive(move: number): Promise<void> {
     // After the panes have heard, so none of them still holds a session that is not its own.
     await new Promise((resolve) => setTimeout(resolve));
     if (tabId) takeDown(ids);
-    for (const path of drafts) DRAFTS.delete(path);
+    for (const [path, text] of drafts) {
+      // Typed in since: the other window has only what it sent.
+      if (DRAFTS.get(path) === text) DRAFTS.delete(path);
+      else if (DRAFTS.has(path)) useWorkspace.getState().pushNotice(t("windowMove.typedSince", { path }));
+    }
   } finally {
     for (const id of ids) arrivals.delete(id);
   }

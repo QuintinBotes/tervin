@@ -1155,23 +1155,26 @@ function ArrangementEditor({
       </div>
 
       {panes.map((pane) => (
+        // A file is listed and takes no command.
         <div key={pane.id} className="flex min-w-0 flex-col gap-0.5">
           <span className={cn(CLIP, "text-xs text-muted-foreground")}>
             {pane.title}
             {pane.cwd && ` · ${pane.cwd}`}
           </span>
-          <Input
-            aria-label={`Command for ${pane.title}`}
-            placeholder={t("connections.placeholder.commandToTypeHere")}
-            value={naming.commands[pane.id] ?? ""}
-            onChange={(e) =>
-              onChange({ ...naming, commands: { ...naming.commands, [pane.id]: e.target.value } })
-            }
-            onKeyDown={(e) => {
-              if (e.key === "Enter") onSave();
-              if (e.key === "Escape") onCancel();
-            }}
-          />
+          {!pane.content && (
+            <Input
+              aria-label={`Command for ${pane.title}`}
+              placeholder={t("connections.placeholder.commandToTypeHere")}
+              value={naming.commands[pane.id] ?? ""}
+              onChange={(e) =>
+                onChange({ ...naming, commands: { ...naming.commands, [pane.id]: e.target.value } })
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter") onSave();
+                if (e.key === "Escape") onCancel();
+              }}
+            />
+          )}
         </div>
       ))}
 

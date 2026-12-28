@@ -355,11 +355,10 @@ pub mod platform {
         _cmd: Sel,
         _sender: *mut AnyObject,
     ) -> usize {
-        // Before the question already open: a shutdown is not held up by it.
-        // The first one is held up where text would be lost, as any app that edits a file holds it.
+        // Before the question already open: a shutdown is not held up by it. Only by text that would
+        // be lost, as any app that edits a file holds it.
         if CONFIRMED.load(Ordering::Acquire)
-            || (system_is_ending()
-                && (ASKING.load(Ordering::Acquire) || !crate::window_files::any_unsaved()))
+            || (system_is_ending() && !crate::window_files::any_unsaved())
         {
             return NOW;
         }

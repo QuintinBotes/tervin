@@ -49,7 +49,12 @@ fn main() {
         run("shutdown with unsaved text"),
         ["asked", "still running"]
     );
-    println!("quit_question: 7 passed");
+    // and_so_it_does_while_the_question_about_that_text_is_open
+    assert_eq!(
+        run("unsaved text, then shutdown"),
+        ["asked", "still running"]
+    );
+    println!("quit_question: 8 passed");
 }
 
 #[cfg(target_os = "macos")]
@@ -109,7 +114,7 @@ mod child {
         platform::install(Box::new(asks), answer).expect("the question is installed");
 
         let mode = std::env::var("TERVIN_QUIT_CHILD").unwrap();
-        if mode == "shutdown with unsaved text" {
+        if mode.contains("unsaved text") {
             AllFiles::default().told(
                 "main",
                 WindowFiles {
@@ -137,7 +142,7 @@ mod child {
         println!("asked");
         let nth = ASKED.fetch_add(1, Ordering::SeqCst);
         match question.title.as_str() {
-            "shutdown" => shut_down(),
+            "shutdown" | "unsaved text, then shutdown" => shut_down(),
             "twice" => {
                 NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).terminate(None);
                 turn();

@@ -19,15 +19,14 @@ export const showsFile = (panes: Record<string, Pane>, paneId: string | null | u
   (paneId ? panes[paneId]?.content?.path : undefined) ?? null;
 
 /**
- * A pane on `path`. Its folder is the open project where the file is in it, because the project
- * follows the pane in focus and the host reads and writes inside that project alone.
+ * A pane on `path`. Its folder is the open project and never the file's own: the project follows
+ * the pane in focus, and a link to a file of another one must not open that project to be read.
  */
 export function filePane(path: string, line?: number): Pane {
-  const root = useWorkspace.getState().environment?.project_root;
   return {
     id: crypto.randomUUID(),
     title: nameOf(path),
-    cwd: root && path.startsWith(`${root}/`) ? root : path.slice(0, path.lastIndexOf("/")) || "/",
+    cwd: useWorkspace.getState().environment?.project_root ?? "/",
     content: { kind: "file", path },
     ...(line === undefined ? {} : { fileLine: { path, line } }),
     threadId: null,

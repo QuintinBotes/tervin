@@ -28,6 +28,12 @@ export const UNWATCHED = new Map<string, string>();
 export const SAVES = new Map<string, Promise<void>>();
 
 /**
+ * Files whose last save was refused for another reason than a change on disk. Not saved by itself
+ * again. Apart from `BASES`, which still has to say what the edit began on.
+ */
+export const REFUSED = new Set<string>();
+
+/**
  * What the host is watching: the path asked for, and the path it resolved to, which is what its events
  * name. A map read the other way would never match for a file reached through a link.
  */
@@ -103,6 +109,7 @@ export function adopted(path: string, file: api.TextFile): void {
   READS.set(path, file);
   if (DRAFTS.has(path)) BASES.set(path, file.text);
   CHANGES.delete(path);
+  REFUSED.delete(path);
   filesChanged();
   if (!WATCHED.has(path)) return;
   // Replaces the entry rather than closing it first, which would leave a moment unwatched. A failure
@@ -120,6 +127,11 @@ export function viewing(view: object, paths: string[] | null): void {
   watchWhatIsOpen();
 }
 
+/** End the host's watch, unless the same file is open under another name: it keeps one for both. */
+function letGo(path: string, resolved: string): void {
+  if (![...WATCHED.values()].includes(resolved)) void api.fsWatchClose(path).catch(() => {});
+}
+
 /**
  * Watch exactly the files that are open. A file joins once it was read: the host is given that text as
  * the baseline, because one it read itself could already hold somebody's change.
@@ -135,7 +147,7 @@ export function watchWhatIsOpen(): void {
       .fsWatchOpen(path, text)
       .then((watched) => {
         // Closed while this was on its way.
-        if (!WATCHED.has(path)) return void api.fsWatchClose(path).catch(() => {});
+        if (!WATCHED.has(path)) return letGo(path, watched.path);
         WATCHED.set(path, watched.path);
         if (watched.watching) UNWATCHED.delete(path);
         else if (watched.not_watching !== null) UNWATCHED.set(path, watched.not_watching);
@@ -151,18 +163,29 @@ export function watchWhatIsOpen(): void {
         filesChanged();
       });
   }
-  for (const path of [...WATCHED.keys()]) {
+  for (const [path, resolved] of [...WATCHED]) {
     if (open.has(path)) continue;
     WATCHED.delete(path);
-    void api.fsWatchClose(path).catch(() => {});
+    letGo(path, resolved);
   }
   for (const kept of [READS, CHANGES, UNWATCHED]) {
     for (const path of [...kept.keys()]) if (!open.has(path)) kept.delete(path);
   }
 }
 
-/** Hear what moves on disk. An event about a path nobody has open can only be late, and is dropped. */
+let hearers = 0;
+let deaf = () => {};
+
+/** Hear what moves on disk while any view is there: one listener, however many panes show a file. */
 export function hearChanges(): () => void {
+  if (hearers++ === 0) deaf = listen();
+  return () => {
+    if (--hearers === 0) deaf();
+  };
+}
+
+/** An event about a path nobody has open can only be late, and is dropped. */
+function listen(): () => void {
   let live = true;
   let release: (() => void) | null = null;
   void api
