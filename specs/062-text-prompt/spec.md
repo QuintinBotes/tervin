@@ -2,7 +2,7 @@
 
 **Feature Branch**: `designs-1228` (cut from `origin/v3-p4-models` at `d7773235`)
 **Created**: 2026-12-28
-**Status**: Draft for the owner. Nothing is built.
+**Status**: Built. The owner accepted every recommended answer on 2026-12-28.
 **Input**: issue #1032. `docs/UNIVERSAL-INPUT.md` says why Tervin keeps the shell's own line. This changes that for
 this one setting only, and the document gains a section when it is built.
 
@@ -130,9 +130,21 @@ One line and several lines, Return, Edit in the shell; zsh, then bash. History n
 | Q4 | Throw away unsent text when Tervin closes, so nothing you typed is stored? | Yes |
 | Q5 | After a password question, wait for you to click or press a key before the field takes the keyboard? | Yes |
 
+## What T001 found
+
+On macOS's zsh 5.9 and bash 3.2.57, on a real terminal. `plan.md` has the table.
+
+- zsh takes several lines as one text, with aliases expanded and one history entry, if each line break is written as a
+  Return, because its terminal swaps the two while it reads. Where a person's setup undoes that swap, it is refused.
+- bash reads several lines as separate commands, so it is refused there and only one line goes.
+
+## Not built
+
+- The setting does not notice that somebody uses vi keys, because the shell does not report it. Its text names vi mode.
+- A pane whose shell never marks a prompt gets no field and no line saying why.
+
 ## Not verified
 
-- Nothing was run. That several lines go through Tervin's key as one text, that aliases expand, and that history gets
-  the line are read from the hooks' code or assumed, not seen. T001 comes first for that reason.
+- Newer bash than 3.2.57 was not tried.
 - How the field feels with a prompt that draws on two lines or on the right was not tried.
 - Half a second in FR-008 is a guess to be measured.

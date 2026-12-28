@@ -130,6 +130,7 @@ import {
   ignoreSuggested,
   lineToComplete,
   takeSuggestedWord,
+  toggleCommandField,
   toggleHints,
   togglePaneMouse,
   selectAllInPane,
@@ -1331,9 +1332,9 @@ export default function App() {
         keybindings: s.keybindings,
         customKeybindings: s.customKeybindings,
         ghostty: s.ghostty,
-        appearance: { tmuxKeys: s.appearance.tmuxKeys },
+        appearance: { tmuxKeys: s.appearance.tmuxKeys, commandField: s.appearance.commandField },
       }),
-    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys],
+    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys, s.appearance.commandField],
   );
 
   // Set by a denial from the keyboard and cleared by the next fresh press: while Cmd+. is held,
@@ -4866,6 +4867,9 @@ export function dispatchAction(
       if (outcome.kind === "refused") s.pushNotice(outcome.reason);
       return "done";
     }
+    // The program's while no field is drawn, which is always with the setting off.
+    case "terminal.commandField":
+      return pane && toggleCommandField(pane) ? "done" : "unhandled";
     case "suggestion.word":
       return pane && takeSuggestedWord(pane) ? "done" : "unhandled";
     case "suggestion.ignore":

@@ -376,7 +376,8 @@ describe("which bindings actually do something", () => {
       const reached = await pressWhereItApplies(binding);
       // Answered only while an inline suggestion is drawn, and none is here: these two have to
       // reach the program. `terminal-suggest.dom.test.tsx` runs them with one drawn (#972).
-      if (binding.id.startsWith("suggestion.")) {
+      // The text field's is the same, with no field here: `terminal-commandfield.dom.test.tsx` (#1032).
+      if (binding.id.startsWith("suggestion.") || binding.id === "terminal.commandField") {
         expect(reached, binding.id).toBe(true);
         continue;
       }

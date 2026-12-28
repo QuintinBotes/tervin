@@ -78,7 +78,7 @@ import { copyText, holdsCopy, useMasked } from "../lib/cover";
 import { paneIsMuted } from "../lib/noticemutes";
 import { registerFileDropTarget, shellLineForPaths, shellQuote } from "../lib/filedrop";
 import { roleLabel } from "../lib/rolelevel";
-import { programStatusLabel, t } from "../lib/strings";
+import { programStatusLabel, t, type StringKey } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { ignoredSuggestions, loadIgnoredSuggestions, setSuggestionIgnored } from "../lib/ignoredsuggestions";
@@ -162,7 +162,7 @@ import { hostLost, ownMachineUrl } from "../lib/hostpane";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
 // header draws is the position ⌘] counts to rather than a second ordering of its own.
-import { listPanes } from "../lib/panes";
+import { listPanes, paneNameId } from "../lib/panes";
 import { stripTabs } from "../lib/spaces";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
@@ -226,6 +226,8 @@ import { runningAgentCommands } from "../terminal/nesting";
 import { attachScreen, screenIsShared, takeScreenBack } from "../terminal/sharedscreen";
 import { PaneDrawing } from "../terminal/drawing";
 import { HeldTab } from "../terminal/heldtab";
+import { CommandField as FieldKeeper } from "../terminal/commandfield";
+import { CommandField } from "../design/tervin/CommandField";
 import { PromptColours, type PromptContext } from "../terminal/promptcolours";
 import { aliasOffer, aliasesIn, EXPAND_KEY, NO_ALIASES, type Aliases } from "../terminal/aliasoffer";
 import { TypedMenu, type PromptLine } from "../terminal/typedmenu";
@@ -525,6 +527,10 @@ interface Handles {
    * (spec 049). Fed from the OSC 133 handler and the pairing below; `HistoryColumn` draws it.
    */
   history: PaneHistory;
+  /** When a command can be written in a box at the pane's foot, and how much of the foot it covers (#1032). */
+  field: FieldKeeper;
+  foot: number;
+  footTimer?: ReturnType<typeof setTimeout>;
   /**
    * Null until the first search touches this pane. The addon is attached by
    * `searchAddonFor`, from a module that is only fetched once a search opens —
@@ -898,6 +904,12 @@ const columnsByPane = new Map<string, HTMLDivElement>();
  * animation outlasting the attribute would snap the border back mid-fade.
  */
 const BELL_PULSE_MS = 180;
+
+/**
+ * How long the rows stay up after the text field has gone. A short command takes the field away and
+ * brings it back, and its output is not to jump twice; longer than this would be a gap to look at.
+ */
+const FOOT_KEPT_MS = 150;
 
 /**
  * How long the audible bell sounds, in seconds.
@@ -1706,6 +1718,8 @@ const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
  * {@link paneWriteRefusal} is the sentence for each.
  */
 export function writeToPane(paneId: string, text: string): PaneWrite {
+  const field = handlesByPane.get(paneId)?.field;
+  if (field?.takes) return field.insert(text) ? "written" : "controlCharacter";
   const refused = paneTextRefusal(text);
   if (refused !== null) return refused;
   return submitToPane(paneId, text) ? "written" : "noShell";
@@ -1716,6 +1730,14 @@ export function writeToPane(paneId: string, text: string): PaneWrite {
  * at the pane once more and refuses where its shell is not reading a line. Settles with its answer.
  */
 export function writeAtPrompt(paneId: string, text: string): Exclude<PaneWrite, "written"> | Promise<void> {
+  const field = handlesByPane.get(paneId)?.field;
+  if (field?.takes) return field.insert(text) ? Promise.resolve() : "controlCharacter";
+  // Not while a line of the field's own is on its way there.
+  return field?.sending ? "noShell" : onTheShellsLine(paneId, text);
+}
+
+/** {@link writeAtPrompt}, past a text field that is drawn. */
+function onTheShellsLine(paneId: string, text: string): Exclude<PaneWrite, "written"> | Promise<void> {
   const refused = paneTextRefusal(text);
   if (refused !== null) return refused;
   const handles = handlesByPane.get(paneId);
@@ -1723,6 +1745,58 @@ export function writeAtPrompt(paneId: string, text: string): Exclude<PaneWrite, 
   if (!target) return "noShell";
   handles.tab.release();
   return api.dictationType(target, text);
+}
+
+/** Move what is in the field to the shell's own line, with no Return. Answers why it was not. */
+async function fieldToShell(paneId: string, text: string): Promise<StringKey | null> {
+  const wrote = onTheShellsLine(paneId, text);
+  if (wrote === "notOneLine") return "commandField.refused.shellLines";
+  if (wrote === "controlCharacter") return "commandField.refused.control";
+  if (wrote === "noShell") return "commandField.refused.shell";
+  return wrote.then(
+    () => null,
+    () => "commandField.refused.shell" as const,
+  );
+}
+
+/** Go to the pane's text field, or from it to the shell's own line. False where there is no field. */
+export const toggleCommandField = (paneId: string): boolean =>
+  handlesByPane.get(paneId)?.field.toggle((text) => fieldToShell(paneId, text)) ?? false;
+
+/** The text field covers `px` of the pane's foot. {@link FOOT_KEPT_MS} says when that ends. */
+function setFoot(paneId: string, px: number): void {
+  const handles = handlesByPane.get(paneId);
+  if (!handles) return;
+  clearTimeout(handles.footTimer);
+  const write = () => {
+    if (handles.disposed || handles.foot === px) return;
+    handles.foot = px;
+    handles.term.refresh(0, 0);
+  };
+  if (px === 0) handles.footTimer = setTimeout(write, FOOT_KEPT_MS);
+  else write();
+}
+
+/**
+ * What completes `line`, for a Tab in the text field. Asked as {@link askForTab} asks: with no
+ * network and no `--help`, which only the key that asks for them brings.
+ */
+function completeInField(paneId: string, line: string): void {
+  const field = handlesByPane.get(paneId)?.field;
+  const cwd = useWorkspace.getState().panes[paneId]?.cwd ?? null;
+  api.shellComplete(line, cwd, true).then(
+    (answer) => {
+      if (!field?.takes || field.line !== line) return;
+      useWorkspace.getState().setCompletionMenu({ paneId, line, cwd, answer });
+    },
+    (e) => useWorkspace.getState().pushNotice(describeError(e)),
+  );
+}
+
+/** Give a pane the keyboard: its text field, where that is there and has it, and its terminal otherwise. */
+function focusPane(paneId: string): void {
+  const handles = handlesByPane.get(paneId);
+  if (handles && !handles.field.focus()) handles.term.focus();
 }
 
 /**
@@ -1794,7 +1868,8 @@ function submitStep(
 ): Promise<void> | undefined {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
-  if (!target) return undefined;
+  // Not while a line from the text field is on its way there, which this would join (#1032).
+  if (!target || handles.field.sending) return undefined;
   handles.tab.release();
   return api.ptyWrite(target, new TextEncoder().encode(text), origin, triggerMatch);
 }
@@ -2130,7 +2205,9 @@ export function pasteIntoPane(
 ): "sent" | "asked" | "no-pane" | "noShell" {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return "no-pane";
-  if (!writableBackendId(handles)) return "noShell";
+  if (!writableBackendId(handles) || handles.field.sending) return "noShell";
+  // Text in a field is not run by its line breaks, so there is nothing to ask about.
+  if (handles.field.takes) return handles.field.insert(text) ? "sent" : "asked";
   const verdict = pasteNeedsConfirmation(
     text,
     bracketedPasteEverywhere(paneId, handles.term.modes.bracketedPasteMode),
@@ -2154,11 +2231,16 @@ export function pasteIntoPane(
  * same framing and the same question.
  */
 function pasteClipboard(paneId: string): void {
+  // Asked for at a password question, it is not to land in a text field that came meanwhile, and
+  // asked for in the field it is not a program's (#1032).
+  const inField = () => handlesByPane.get(paneId)?.field.takes ?? false;
+  const meant = inField();
   void navigator.clipboard.readText().then(
     (text) => {
       if (!text) return;
       noteClipboardText(text, paneId);
-      pasteIntoPane(paneId, text);
+      if (inField() === meant) pasteIntoPane(paneId, text);
+      else useWorkspace.getState().pushNotice(t("pane.paste.elsewhere"));
     },
     () => useWorkspace.getState().pushNotice(t("pane.paste.refused")),
   );
@@ -3844,8 +3926,9 @@ function askForTab(paneId: string): Promise<() => boolean> | null {
  */
 export function lineToComplete(paneId: string): string | null {
   if (useWorkspace.getState().panes[paneId]?.tmuxCc) return null;
-  handlesByPane.get(paneId)?.tab.drop();
-  return currentLine(paneId);
+  const handles = handlesByPane.get(paneId);
+  handles?.tab.drop();
+  return handles?.field.takes ? handles.field.line : currentLine(paneId);
 }
 
 /** Give the pane's shell a Tab, for the second press with Tab's menu open. */
@@ -3936,12 +4019,15 @@ function atEmptyPrompt(paneId: string): boolean {
  * a running program it would be that program's input.
  */
 function fillEmptyPrompt(paneId: string, line: string): void {
-  if (!atEmptyPrompt(paneId)) {
+  const field = handlesByPane.get(paneId)?.field;
+  const writing = field?.takes && field.read().text !== "";
+  if (!atEmptyPrompt(paneId) || writing) {
     useWorkspace.getState().pushNotice(t("card.correction.busy"));
     return;
   }
   typeAtPrompt(paneId, line);
-  handlesByPane.get(paneId)?.term.focus();
+  if (field?.takes) field.enter();
+  else handlesByPane.get(paneId)?.term.focus();
 }
 
 /** Type `text` with no Return, and say so where it could not be. */
@@ -4637,6 +4723,22 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           clearGrid(term);
         }),
         // Attached by the first search to touch this pane; see the lazy-addons section.
+        field: new FieldKeeper(
+          {
+            empty: () => (paneAtPrompt(paneId) ? writableBackendId(handles) : null),
+            hasKeyboard: () => document.activeElement === term.textarea,
+            focusTerminal: () => term.focus(),
+            spend: () => {
+              const at = handles.prompt;
+              if (at) at.entered = true;
+              return () => {
+                if (at) at.entered = false;
+              };
+            },
+          },
+          (why) => useWorkspace.getState().pushNotice(t(why)),
+        ),
+        foot: 0,
         search: null,
         serialize,
         kitty,
@@ -4923,6 +5025,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     // The text area's own event: xterm's public API has no focus event.
     const keyboard = term.textarea;
     const onKeyboardFocus = () => {
+      if (!handles.disposed) handles.field.keyboardIsIn("terminal");
       if (!handles.disposed && !activeRef.current) onFocusRef.current();
     };
     keyboard?.addEventListener("focus", onKeyboardFocus);
@@ -5121,6 +5224,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         // An exit that was held is heard by now, and its session is not one to take back.
         if (!useWorkspace.getState().panes[paneId]?.exited) setPaneBackend(paneId, backendId);
         markPaneSecureInput(paneId, heardSecure ?? secure);
+        handles.field.passwordRead();
         readMissedFinishes();
       }
       noteOutput();
@@ -5305,6 +5409,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         // Before anything can be written to the pane or fanned out from it: both turn on
         // whether it is reading a password.
         markPaneSecureInput(paneId, taking.secureInput ?? response.secure_input);
+        // Whether one was read before this window had the pane is not known.
+        handles.field.passwordRead();
         taking.answered = true;
         handles.backendPaneId = response.pane_id;
         // The gate on this pane's write paths comes off here and nowhere else: a pane
@@ -5798,6 +5904,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     // filled. Written only when the count moves, so a render that changed nothing costs a
     // comparison; the scan runs only while the buffer has not filled, over one screen.
     let anchoredBelow = -1;
+    let anchoredTop = 0;
     const anchorToBottom = () => {
       const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
       if (!screen) return;
@@ -5817,19 +5924,25 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // against `.xterm`, whose height is its content's. Compared as pixels and not as rows:
       // on a resize the row count moves before the screen's height does, and a comparison
       // of rows alone kept the stale height until the next change of count.
-      const px = (below * screen.clientHeight) / term.rows;
+      // The text field lies over the pane's foot, so the rows go up by it and the shell is told no
+      // other size. Not while somebody reads further up, where the rows can be scrolled to.
+      // shortcut: a full screen that never scrolled keeps its first rows out of sight meanwhile.
+      const foot = buf.type === "normal" && buf.viewportY === buf.baseY ? handles.foot : 0;
+      const top = (below * screen.clientHeight) / term.rows - foot;
+      const px = Math.max(0, top);
       const column = columnsByPane.get(paneId);
-      if (below === anchoredBelow && (!column || column.dataset.px === String(px))) return;
+      if (below === anchoredBelow && top === anchoredTop && (!column || column.dataset.px === String(px))) return;
       anchoredBelow = below;
+      anchoredTop = top;
       screen.style.position = "relative";
-      screen.style.top = below === 0 ? "" : `${px}px`;
+      screen.style.top = below === 0 && foot === 0 ? "" : `${top}px`;
       // The finished commands take the rows the grid is not using (spec 049,
       // `HistoryColumn.tsx`). Written here and never through React: this runs per render.
       if (column) {
         column.dataset.rows = String(below);
         column.dataset.px = String(px);
         column.style.height = `${px}px`;
-        column.hidden = below === 0;
+        column.hidden = below === 0 || (foot > 0 && px === 0);
         followBottom(column);
       }
     };
@@ -6193,6 +6306,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
 
     const pathSub = term.onRender(() => {
       if (handles.disposed) return;
+      handles.field.drawn();
       refreshPaths(term);
       refreshSuggestion();
       handles.typedMenu.refresh();
@@ -6230,6 +6344,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // would answer the agent's own prompt or run a line in the shell. Typing is refused
       // until the request is answered, and the card says so.
       if (typed && paneHoldsApproval(useWorkspace.getState(), paneId)) return;
+      // A line from the text field is on its way to this shell, and a key now would join it (#1032).
+      if (byUser && handles.field.sending) return;
+      if (typed) handles.field.key();
       // The line at this prompt has been handed over; what the row holds now may be a program's.
       if (handles.prompt && /[\r\n]/.test(data)) handles.prompt.entered = true;
       if (handles.prompt && typed) handles.prompt.typed = true;
@@ -6715,6 +6832,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         // The ordinal the start channel is about to give this command, which is what the
         // card is matched to its record by when `block://started` pairs.
         handles.colours.ran();
+        handles.field.started();
         handles.history.commandStart(handles.startPairing.marked);
         recordBlockStartRow();
         handles.markedCommandOpen = true;
@@ -6771,6 +6889,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         if (handles.prompt === at) handles.prompt = null;
       });
       if (far) return false;
+      handles.field.prompt();
       offerStoredCommand();
       // The command that just ran is history now, so the next suggestion can offer it.
       loadSuggestionHistory(true);
@@ -6897,6 +7016,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         if (taking?.sessionId === payload.paneId) taking.secureInput = payload.active;
         if (handles.disposed || payload.paneId !== handles.backendPaneId) return;
         heardSecure = payload.active;
+        if (payload.active) handles.field.passwordRead();
         markPaneSecureInput(paneId, payload.active);
       },
     );
@@ -7126,6 +7246,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       }
 
       handles.disposed = true;
+      handles.field.dispose();
       handles.colours.dispose();
       handles.cover.dispose();
       handles.guesses.dispose();
@@ -7197,24 +7318,50 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     safeFit(handles, host);
   }, [paneId, held, fontSize]);
 
+  // The text field (#1032), only where nothing the window knows of stands against it. The host is
+  // asked for the rest, at each prompt.
+  const commandField = appearance.commandField;
+  const fieldAllowed = useWorkspace((s) => {
+    const pane = s.panes[paneId];
+    return (
+      s.appearance.commandField &&
+      !!pane &&
+      !(pane.remote || pane.tmuxCc || pane.exited || pane.connecting || pane.supervisorLost || pane.secureInput) &&
+      !s.broadcast?.paneIds.includes(paneId) &&
+      !paneHoldsApproval(s, paneId)
+    );
+  });
+  useEffect(() => {
+    handlesByPane.get(paneId)?.field.allow(fieldAllowed);
+  }, [fieldAllowed, paneId]);
+  useEffect(() => {
+    if (commandField && active && (remote || isTmuxCc)) {
+      handlesByPane.get(paneId)?.field.isNever(isTmuxCc ? "commandField.never.tmux" : "commandField.never.elsewhere");
+    }
+  }, [commandField, active, remote, isTmuxCc, paneId]);
+  const [keeper, setKeeper] = useState<FieldKeeper | null>(null);
+  useEffect(() => setKeeper(commandField ? (handlesByPane.get(paneId)?.field ?? null) : null), [commandField, paneId]);
+  const keymap = useKeymap();
+
   // Focus follows the active pane — but never while something is layered over the
   // workspace. A pane holding focus under a dialog sends the dialog's keystrokes to
   // the shell instead, and `Return` in an approval sheet would run a command. The
   // overlays focus their own controls; this is the guard that makes a future one
   // safe by default.
   useEffect(() => {
-    const term = handlesByPane.get(paneId)?.term;
-    if (!term) return;
+    const handles = handlesByPane.get(paneId);
+    if (!handles) return;
     if (active && !blocked) {
-      if (!keyboardIsHeld()) term.focus();
+      if (!keyboardIsHeld()) focusPane(paneId);
     } else {
+      handles.field.release();
       // Explicitly given up rather than left to the browser. A pane now stays mounted
       // when its tab is hidden and when another surface is up, and `active` going false
       // is the only signal that arrives in every one of those cases. Relying on
       // `display: none` to drop focus would make typing in the History search box a
       // question about which engine is underneath. Blurring something that does not
       // hold focus is a no-op, so this costs nothing in the ordinary pane switch.
-      term.blur();
+      handles.term.blur();
     }
   }, [active, blocked, paneId]);
 
@@ -7426,7 +7573,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           insert={(path) => putPath(paneId, path)}
           onClose={() => {
             setHeldPicture(null);
-            handlesByPane.get(paneId)?.term.focus();
+            focusPane(paneId);
           }}
         />
       )}
@@ -7459,6 +7606,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           minHeight: 0,
           minWidth: 0,
           position: "relative",
+          // The rows a text field pushes out at the top are not drawn over the pane's header.
+          overflow: commandField ? "clip" : undefined,
           // The person's own (#991), and the four sides above until they change it. The grid is
           // measured again by the observer on its host, so the program is told.
           ...terminalSpace(appearance, altScreen && !appearance.fullScreenPadding),
@@ -7572,7 +7721,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           <HistoryColumn
             paneId={paneId}
             ground={ground}
-            onEscape={() => handlesByPane.get(paneId)?.term.focus()}
+            onEscape={() => focusPane(paneId)}
             onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
             onLink={(match) => void activateLink(match, paneId, linkActions)}
             onFill={(line) => fillEmptyPrompt(paneId, line)}
@@ -7623,6 +7772,24 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           ),
         )}
 
+        {commandField && keeper && (
+          <div style={{ fontSize, fontFamily: "var(--font-mono)" }}>
+            <CommandField
+              field={keeper}
+              nameId={paneNameId(paneId)}
+              active={active}
+              hidden={altScreen}
+              shellKey={keymap.keysFor("terminal.commandField")}
+              onFocus={onFocus}
+              onHeight={(px) => setFoot(paneId, px)}
+              toShell={() => keeper.editInShell((text) => fieldToShell(paneId, text))}
+              control={(key) => submitToPane(paneId, key === "c" ? "\x03" : "\x04")}
+              history={() => useWorkspace.getState().setCommandHistory(true)}
+              complete={(line) => completeInField(paneId, line)}
+            />
+          </div>
+        )}
+
         {/*
           The mark for vi-mode scrollback, on the bottom edge where a modal editor puts its
           own status and command line — which is also where `/` belongs.
@@ -7644,12 +7811,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
               // Back to the terminal whenever the field has closed itself, so the motions
               // are answerable again; on a miss the field is still open and keeps focus.
               if (!handlesByPane.get(paneId)?.scrollback?.searching) {
-                handlesByPane.get(paneId)?.term.focus();
+                focusPane(paneId);
               }
             }}
             onCancel={() => {
               closeScrollbackPattern(paneId);
-              handlesByPane.get(paneId)?.term.focus();
+              focusPane(paneId);
             }}
           />
         )}
@@ -7671,7 +7838,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
               // The keyboard goes back where it was. A button inside the terminal surface
               // keeps focus after a click, so without this the keystroke that follows
               // "jump to the bottom" would go to the button rather than to the shell.
-              handles.term.focus();
+              focusPane(paneId);
             }}
           />
         )}
@@ -7884,7 +8051,7 @@ function PaneHead({
   const repo = usePaneRepo(cwd, remote);
   const chrome = useContext(PaneChromeContext);
 
-  const head = usePaneHead(paneId, active, () => handlesByPane.get(paneId)?.term.focus());
+  const head = usePaneHead(paneId, active, () => focusPane(paneId));
 
   const local = !remote && home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
   const where = host ? t("terminalPane.on", { host, cwd }) : local;
@@ -8049,7 +8216,7 @@ function PaneHead({
         backendId={backendId}
         onClose={() => {
           setSettingUp(false);
-          handlesByPane.get(paneId)?.term.focus();
+          focusPane(paneId);
         }}
       />
     )}
