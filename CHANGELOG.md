@@ -16,6 +16,7 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - Settings › Appearance › Language: the language of this Mac, English or Dutch. It changes at once, and your terminals and what you
   were typing stay. A Mac set to Dutch gets Dutch from the first launch (#1039).
+- Polish too, as Polski in the same menu, translated the same way.
 - A machine translated it. Where a sheet has a sentence about approvals, rules, secrets or what leaves this Mac that no Dutch
   speaker has read yet, it says so and can show the English.
 - Errors and notices from Tervin's own engine, the reasons Tervin Rules gives, macOS notifications and the menu bar are still English.

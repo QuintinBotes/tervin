@@ -50,11 +50,11 @@ Every command you run becomes a **Block**: its output, exit code, duration and a
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration
 Tervin injects into zsh, bash and fish; a pane where it could not be injected says so.
 
-**Language.** Settings › Appearance › Language puts the interface in Dutch or English, or in the language of this Mac where Tervin
-has it. It changes at once and closes nothing. What programs and agents say, what you send them, the terminal, `tervin`'s
-command line, the menu bar, macOS notifications and most errors stay as they are; the last three are English. The Dutch was translated by a machine: a sheet with
+**Language.** Settings › Appearance › Language puts the interface in English or a language Tervin has a translation for, or in the language
+of this Mac where Tervin has it. It changes at once and closes nothing. What programs and agents say, what you send them, the terminal, `tervin`'s
+command line, the menu bar, macOS notifications and most errors stay as they are; the last three are English. The translations were made by a machine: a sheet with
 such a sentence about approvals, rules, secrets or what leaves your Mac says so and can show the English. In
-`settings.toml` it is `language` under `[appearance]`: `"system"`, `"en"` or `"nl"`.
+`settings.toml` it is `language` under `[appearance]`: `"system"`, `"en"`, or a language's tag such as `"nl"` or `"pl"`.
 
 **Space around the text.** Settings › Appearance sets the space between a pane's edge and its text, at the sides and
 above and below. In `settings.toml` these are `terminalPaddingX` and `terminalPaddingY` under `[appearance]`, 0 to 40.
