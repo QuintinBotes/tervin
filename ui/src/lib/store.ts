@@ -602,6 +602,10 @@ export interface Pane {
     kept?: string;
     /** tmux's own name for it, set where its tab is kept in step with tmux (`tmuxtabs.ts`). */
     tmuxId?: string;
+    /** The pane's size in tmux, and its window's, where that is not this window's to choose. */
+    held?: { cols: number; rows: number; window: string };
+    /** Another client shows it too, and is held to the size drawn here. */
+    shared?: boolean;
   };
 }
 

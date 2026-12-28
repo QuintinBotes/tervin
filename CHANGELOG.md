@@ -372,6 +372,13 @@ marked superseded. Each entry below says what a person who used one of them does
   or closed here, and a split made, resized, zoomed or closed there changes the tab the same way.
 - In such a tab, New tab, split, zoom, swap, resize and close run in tmux. Closing one now ends what runs in it, and the
   question says so. Before, it only stopped showing it. Detach in Connections, and closing Tervin, leave everything running.
+- Drag such a tab along the strip and tmux moves its window; move a window in tmux and its tab moves. A pinned tab and a tab
+  group keep their places, which tmux does not have.
+- Move a pane to another tab of the session, or to a tab of its own, and what runs in it keeps running. What tmux
+  refuses stays where it was, and Tervin says why.
+- A terminal attached to the same session keeps its size: Tervin no longer shrinks it, except for a moment when it joins while
+  another tmux client is attached to another session. While it is attached the panes here have its size, in
+  smaller text where that is larger, and each pane's header says so. That needs tmux 3.2 or later.
 - Each pane opens with the last 9,900 lines above its screen, its cursor in place, and `vim` or `htop` still
   taking the mouse.
 - Connections, tmux: New session starts one on this Mac, in the folder of the pane in use.

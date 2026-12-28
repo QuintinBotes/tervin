@@ -44,14 +44,14 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The same for a followed session, whose attach asks five questions. It says a window was added
+/// The same for a followed session, whose attach asks seven questions. It says a window was added
 /// once `say` is there, and reads again, into `read`, once `go` is.
 const STUCK_FOR_A_WHILE: &str = r#"#!/bin/sh
 cd "$(dirname "$0")"
 echo $$ > pid
 printf '%%begin 0 0 1\n%%end 0 0 1\n'
 n=0
-while [ "$n" -lt 5 ]; do
+while [ "$n" -lt 7 ]; do
   IFS= read -r line || exit 0
   n=$((n + 1))
   printf '%%begin 0 %s 1\n' "$n"

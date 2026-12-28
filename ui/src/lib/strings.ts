@@ -118,7 +118,15 @@ export const STRINGS = {
   "layout.closeIsGone":
     "That close cannot be undone. Its process has ended, and what a closed pane showed is kept for one minute, for the last one closed.",
   "tmux.arranges":
-    "tmux arranges this tab, and Tervin has no way to ask it for that. Split, swap, zoom, resize and close work here.",
+    "tmux arranges this tab, and Tervin has no way to ask it for that. Split, swap, zoom, resize, close and a move to another tab of the session work here.",
+  "tmux.held": "{size}, set by tmux",
+  "tmux.held.why":
+    "tmux keeps this window at {size}, because another client shows it or its window-size option says so. Tervin draws it at that size and makes it no smaller for anybody else. It fills the tab again once tmux lets it.",
+  "tmux.held.divider":
+    "Nothing was resized. tmux keeps this window at {size}, because another client shows it or its window-size option says so.",
+  "tmux.shared": "size shared",
+  "tmux.shared.why":
+    "Another client shows this window too, and tmux makes it no larger there than it is drawn here. Detach the session here to let go of it.",
   "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",

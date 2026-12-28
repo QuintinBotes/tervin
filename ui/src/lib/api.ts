@@ -7070,6 +7070,10 @@ export interface TmuxCcWindow {
   active: boolean;
   /** How its panes stand, where the tab is kept in step with tmux (#967). */
   layout?: TmuxCcNode;
+  /** The size in cells tmux keeps the window at where that is not this window's to choose (#1005). */
+  held?: [cols: number, rows: number];
+  /** Another client shows it too, and tmux keeps it no larger than it is drawn here. */
+  shared?: boolean;
   /** The pane that fills the window, where tmux has it so. */
   zoomed?: string;
 }
@@ -7149,9 +7153,10 @@ export const tmuxCcAttach = (
 
 /** What a tab drawn from tmux can ask of it. The two that end something say so in their name. */
 export type TmuxCcAct =
-  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" }
-  | { do: "killWindow"; window: string }
-  | { do: "swap"; withPane: string };
+  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" | "breakPane" }
+  | { do: "killWindow"; window: string; panes: string[] }
+  | { do: "swap" | "movePane"; withPane: string }
+  | { do: "moveWindow"; window: string; beside: string; after: boolean };
 
 /** Run what was pressed in a tmux tab in tmux. Answers tmux's name for a pane it made. */
 export const tmuxCcRun = (paneId: string, act: TmuxCcAct) =>
