@@ -313,7 +313,7 @@ export const LINES: LanguageFile["LINES"] = {
   "judge.lane.out": "Traka {letter}: nije poslana, jer {why}",
   "judge.lane.uncommitted":
     "{n, plural, one {# datoteka koja ondje nije commitana ne šalje se} few {# datoteke koje ondje nisu commitane ne šalju se} other {# datoteka koje ondje nisu commitane ne šalje se}}",
-  "judge.lane.unread": "nije se moglo pročitati je li ondje nešto nezapisano u commit",
+  "judge.lane.unread": "nije se moglo pročitati je li ondje nešto necommitano",
   "judge.sent": "Poruka poslana sucu",
   "judge.send": "Pošalji i pokreni suca",
   "judge.cancel": "Odustani",
@@ -566,7 +566,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Orbit je dodao {n, plural, one {# vlastiti kriterij} few {# vlastita kriterija} other {# vlastitih kriterija}}",
   "orbit.range": "Izmjene po rasponu {range}",
   "orbit.cut":
-    "Odobri i spoji reže granu {branch} na Orbitovu kandidatu {candidate}, sažima je u {target} i briše tu granu. Gdje drugo odobrenje čeka ili se {target} pomaknuo, čeka u redu za spajanje u vlastitom checkoutu.",
+    "Odobri i mergeaj reže granu {branch} na Orbitovu kandidatu {candidate}, sažima je u {target} i briše tu granu. Gdje drugo odobrenje čeka ili se {target} pomaknuo, čeka u redu za spajanje u vlastitom checkoutu.",
   "orbit.cut.delivered":
     "Orbit je ostavio iste datoteke na grani {branch}. Ta je grana Orbitova i zadržava se.",
   "orbit.cut.kept": "Raniji worktree {path} ovog Taska nije ono što se spaja i zadržava se.",
@@ -578,7 +578,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.diff.failed": "Diff Orbitova kandidata nije se mogao pročitati: {why}",
   "orbit.diff.again": "Ponovno pročitaj diff kandidata",
   "orbit.diff.below":
-    "Diff u nastavku jest Orbitov kandidat prema commitu s kojega je njegov run krenuo: ono što Odobri i spoji sažima. Nezapisan rad u ovom checkoutu nije u njemu.",
+    "Diff u nastavku jest Orbitov kandidat prema commitu s kojega je njegov run krenuo: ono što Odobri i mergeaj sažima. Necommitani rad u ovom checkoutu nije u njemu.",
   "orbit.diff.not":
     "Diff u nastavku jesu izmjene radnog stabla i indeksa ovog checkouta, a ne Orbitov kandidat.",
   "orbit.verify": "Provjeri s Orbitom",
@@ -623,7 +623,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.rail.mode": "Način u kojem ova sesija prijavljuje da jest. Za njega nije navela opis.",
   "app.rail.back": "Vraća na površinu, Thread i okno s kojih ste došli.",
   "app.rail.decisions": "{n, plural, one {# odluka} few {# odluke} other {# odluka}}",
-  "app.remote.ended": "Sesija na ovom hostu je završila. Ponovno povezivanje u oknu pokreće novu.",
+  "app.remote.ended": "Sesija na ovom hostu je završila. Ponovno spoji u oknu pokreće novu.",
   "app.remote.pending": "Tervin je zatražio sesiju na ovom hostu i nije dobio odgovor.",
   "app.remote.other": "Ovo se okno izvršava na drugom računalu.",
   "app.remote.noHost":
@@ -732,7 +732,7 @@ export const LINES: LanguageFile["LINES"] = {
   "inspector.activity": "Aktivnost",
   "inspector.changedFiles": "Izmijenjene datoteke",
   "inspector.noGitStatus": "Nema git statusa.",
-  "inspector.noChanges": "Nema nezapisanih izmjena.",
+  "inspector.noChanges": "Nema necommitanih izmjena.",
   "inspector.openFile": "Otvori {path} u Reviewu",
   "inspector.openDirectory": "Sve neprćeno pod {path}, u Reviewu",
   "inspector.moreFiles": "Još {n} u Reviewu",
@@ -1125,7 +1125,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.actor.agent": "Krug agenta. Runtime se nazvao {id}.",
   "ledger.actor.trigger": "Okidač koji ste konfigurirali, imena {name}.",
   "ledger.actor.external":
-    "Nešto izvan Tervina što se nazvalo {tool}. Utičnica ne može dokazati tko se na nju spojio.",
+    "Nešto izvan Tervina što se nazvalo {tool}. Socket ne može dokazati tko se na njega spojio.",
   "ledger.actor.sidecar":
     "Popratni program {name} iz .tervin/ ovog projekta, koji je Tervin pokrenuo: zahtjev je nosio nonce koji mu je Tervin dao. Proces koji se izvršava kao vi i pročitao bi okruženje popratnog programa imao bi isti nonce.",
   "ledger.actor.extension":
@@ -1332,7 +1332,7 @@ export const LINES: LanguageFile["LINES"] = {
   "inbox.external.sheetOnly":
     "Naredba izvana dopušta se samo na listu za odobrenje, gdje je ispisan svaki znak.",
   "approval.external.claim":
-    "Naziv je onaj kojim se alat sam naziva preko kontrolne utičnice; Tervin ga ne može provjeriti.",
+    "Naziv je onaj kojim se alat sam naziva preko kontrolnog socketa; Tervin ga ne može provjeriti.",
   "approval.external.onceOnly":
     "Naredba izvana izvršava se samo na vaš odgovor ovdje: jednom, točno kako je prikazana, ili nikako. Iz nje se ne stvara ništa trajno.",
   "approval.section.why": "Zašto vas se pita",
@@ -1548,7 +1548,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.profile.none": "Nije konfiguriran nijedan profil agenta",
   "thread.share": "Dijeli mapu projekta",
   "thread.share.why":
-    "Thread po zadanom dobiva vlastiti git worktree, što agente drži dalje od tuđih datoteka. Dijeljenje ga usmjerava na mapu u kojoj radite, gdje je nezapisani rad.",
+    "Thread po zadanom dobiva vlastiti git worktree, što agente drži dalje od tuđih datoteka. Dijeljenje ga usmjerava na mapu u kojoj radite, gdje je necommitani rad.",
   "thread.appliesToNext": " Vrijedi za sljedeći Thread, a ne za onaj koji radi.",
   "thread.vim.why": "Escape za normalni način, i za umetanje",
   "thread.vim.normal": "NORMAL",
@@ -1626,10 +1626,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin je ponovno pokrenuo „{title}“ sa spremljenim id-om sesije i nije mu poslao prompt. Je li ga njegov runtime prihvatio, pokazat će se kad odgovori.",
   "threads.kebab.fork": "Račvaj u novi worktree",
   "threads.fork.ask":
-    "Račvati? Novi Thread dobiva kopiju razgovora i vlastiti worktree, odrezan na posljednjem commitu ovdje. Nezapisane izmjene ne prenose se. Prompt se ne šalje, a Tervin u ovom Threadu ništa ne mijenja.",
+    "Račvati? Novi Thread dobiva kopiju razgovora i vlastiti worktree, odrezan na posljednjem commitu ovdje. Necommitane izmjene ne prenose se. Prompt se ne šalje, a Tervin u ovom Threadu ništa ne mijenja.",
   "threads.fork.confirm": "Račvaj",
   "threads.fork.done":
-    "Pokrenuto je račvanje „{title}“ u vlastitom worktreeu. Nezapisane izmjene nisu prenesene, a prompt nije poslan.",
+    "Pokrenuto je račvanje „{title}“ u vlastitom worktreeu. Necommitane izmjene nisu prenesene, a prompt nije poslan.",
   "threads.fork.from": "Račvano iz „{title}“",
   "threads.fork.fromForgotten": "Račvano iz Threada koji ovaj prozor ne navodi",
   "threads.fork.off": "Račvanje je isključeno: {why}",
@@ -1707,7 +1707,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin ne nudi način koji isključuje sve provjere dopuštenja odjednom, jer proizvod koji vam kaže da su vaše radnje pregledive ne može vam ujedno ponuditi jedan klik koji ih prestaje pregledavati.",
   "thread.end": "Završi Thread",
   "thread.end.why": "Ugasite ovu sesiju i odlučite što će biti s njezinim worktreeom",
-  "thread.end.confirm": "Završiti je? Nezapisani rad u njezinu worktreeu zadržava se.",
+  "thread.end.confirm": "Završiti je? Necommitani rad u njezinu worktreeu zadržava se.",
   "thread.end.ending": "Završavam…",
   "thread.end.cancel": "Odustani",
   "thread.worktree.none": "Thread je završen. Nije imao vlastiti worktree, pa ništa nije uklonjeno.",
@@ -1718,7 +1718,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.worktree.kept":
     "Thread je završen. Njegov worktree {path} zadržan je cijeli na grani {branch}: {reason}",
   "thread.worktree.keptDirty":
-    "Thread je završen. Njegov worktree {path} zadržan je cijeli na grani {branch} s {n, plural, one {# nezapisanom datotekom} few {# nezapisane datoteke} other {# nezapisanih datoteka}}: {reason}",
+    "Thread je završen. Njegov worktree {path} zadržan je cijeli na grani {branch} s {n, plural, one {# necommitanom datotekom} few {# necommitane datoteke} other {# necommitanih datoteka}}: {reason}",
   "thread.refusedBy.rules": "zaustavili Tervin Rules",
   "thread.refusedBy.role": "odbijeno prema Roleu pod kojim je radio",
   "thread.refusedBy.runtime": "odbio runtime koji je na tome radio",
@@ -2625,19 +2625,19 @@ export const LINES: LanguageFile["LINES"] = {
   "review.position": "Datoteka {i} od {n}",
   "review.more":
     "{n, plural, one {Prikaži još # datoteku} few {Prikaži još # datoteke} other {Prikaži još # datoteka}}",
-  "review.scopeWord.uncommitted": "Nezapisano",
+  "review.scopeWord.uncommitted": "Necommitano",
   "review.refresh": "Osvježi",
   "review.refresh.busy": "Osvježavam",
   "review.checkout.project": "Vaša mapa projekta",
-  "review.notice.noChangeInScope": "{path} nema nezapisanih izmjena. Review prikazuje ono što ih ima.",
+  "review.notice.noChangeInScope": "{path} nema necommitanih izmjena. Review prikazuje ono što ih ima.",
   "review.notice.worktreeGone":
     "Kopija repozitorija tog agenta više nije otvorena. Review prikazuje mapu projekta.",
   "review.changedBy": "izmijenio {who}",
   "review.changedBy.none": "nijedan agent nije prijavio da ju je izmijenio",
   "review.empty.worktree":
-    "Nema nezapisanih izmjena u {branch}. Rad koji je taj agent commitao na granu ovdje se ne prikazuje.",
+    "Nema necommitanih izmjena u {branch}. Rad koji je taj agent commitao na granu ovdje se ne prikazuje.",
   "review.empty.committed":
-    "Nema nezapisanih izmjena u {branch}. Ono što je njegova grana commitala nalazi se gore.",
+    "Nema necommitanih izmjena u {branch}. Ono što je njegova grana commitala nalazi se gore.",
   "review.empty.project":
     "Ni jedna ovdje navedena kopija repozitorija nema ih. Kopija Taska nije na ovom popisu: prikazuje se kad je Task u pregledu i odabran gore. Tervin nikad ne commita u vaše ime.",
   "review.acceptFile": "Prihvati datoteku",
@@ -2798,7 +2798,7 @@ export const LINES: LanguageFile["LINES"] = {
   "connections.title.unresolved": "Naziv hosta nije se razriješio",
   "host.lost": "Nema veze s {host}. Tervin sada ne vidi taj shell.",
   "host.lost.heard": "Nema veze s {host}. Zadnje javljanje {at}. Tervin sada ne vidi taj shell.",
-  "host.lost.task": "Ponovno povezivanje nalazi se na kartici Taska, na Boardu.",
+  "host.lost.task": "Ponovno spoji nalazi se na kartici Taska, na Boardu.",
   "host.here.files": "Ovo su datoteke na ovom Macu. Ovo je okno na {host}.",
   "host.here.git": "Ovo je Git na ovom Macu. Okno u fokusu je na {host}.",
   "host.here.review":
@@ -2841,11 +2841,11 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.unmerged": "{path} je u konfliktu spajanja. Riješite ga u shellu ondje.",
   "host.link.localhost":
     "U ovom oknu localhost je {host}, a ne ovaj Mac, pa ništa nije otvoreno. Proslijedite port u Vezama.",
-  "host.reconnect": "Ponovno se poveži",
+  "host.reconnect": "Ponovno spoji",
   "host.reconnecting": "Povezujem…",
   "keptShell.label": "Shellovi koji ostaju na hostu",
   "keptShell.hint":
-    "Čuva ih vlastiti tmux hosta, pa nadživljuju vezu i Tervin. Ništa se ne doseže dok ne pritisnete Ponovno se poveži ili Završi. Taj tmux neko vrijeme čuva ono što upišete u svom zapisniku poruka, i lozinku.",
+    "Čuva ih vlastiti tmux hosta, pa nadživljuju vezu i Tervin. Ništa se ne doseže dok ne pritisnete Ponovno spoji ili Završi. Taj tmux neko vrijeme čuva ono što upišete u svom zapisniku poruka, i lozinku.",
   "connections.mosh": "Otvori s mosh",
   "tailscale.label": "Tailscale",
   "tailscale.hint":
@@ -2898,7 +2898,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.options": "ssh opcije",
   "keptShell.runs": "Ondje se izvršava",
   "keptShell.script": "Koja glasi",
-  "keptShell.attach": "Zatim, i pri svakom Ponovno se poveži",
+  "keptShell.attach": "Zatim, i pri svakom Ponovno spoji",
   "keptShell.agree": "Pritiskom na Otvori pristajete da se ovo stavi na {host}.",
   "keptShell.press": "Otvori na {host}",
   "keptShell.opening": "Otvaram…",
@@ -3921,7 +3921,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.unclassified.hint":
     "Sve što je runtime poslao, a nijedan adapter nije mogao modelirati, zadržava se i broji ovdje, a ne odbacuje. Spremljena poruka je ono što je Tervin vidio, a ne ono što je od nje napravio.",
   "settings.externalControl.hint":
-    "Zadano isključeno. Kad je uključeno, Tervin poslužuje lokalnu utičnicu za tervin ctl (ispis okana, čitanje Blocka, stavljanje teksta u prompt, traženje kartice, ispis zadržanih zahtjeva za dopuštenje i odbijanje nekoga) i odgovara na dva AppleScript glagola, new tab i run workflow; kad je isključeno, nema utičnice i oba glagola odbijaju riječima koje imenuju ovaj prekidač. Tekst stavljen u prompt upisuje se bez Returna i bez upravljačkog znaka. Naredba poslana s --submit prolazi Tervin Rules kao vanjski akter, stavlja se pred vas ovdje ako treba odobrenje i u svakom slučaju završava u zapisniku revizije. Tri svojstva rječnika samo za čitanje (broj okana, korijen projekta, verzija) odgovaraju u oba slučaja i ne mogu djelovati. Sve što se izvršava kao vaš korisnik može doći do utičnice dok je uključena; izbor u nastavku odlučuje kojim od tih programa odgovara.",
+    "Zadano isključeno. Kad je uključeno, Tervin poslužuje lokalni socket za tervin ctl (ispis okana, čitanje Blocka, stavljanje teksta u prompt, traženje kartice, ispis zadržanih zahtjeva za dopuštenje i odbijanje nekoga) i odgovara na dva AppleScript glagola, new tab i run workflow; kad je isključeno, nema socketa i oba glagola odbijaju riječima koje imenuju ovaj prekidač. Tekst stavljen u prompt upisuje se bez Returna i bez upravljačkog znaka. Naredba poslana s --submit prolazi Tervin Rules kao vanjski akter, stavlja se pred vas ovdje ako treba odobrenje i u svakom slučaju završava u zapisniku revizije. Tri svojstva rječnika samo za čitanje (broj okana, korijen projekta, verzija) odgovaraju u oba slučaja i ne mogu djelovati. Sve što se izvršava kao vaš korisnik može doći do socketa dok je uključen; izbor u nastavku odlučuje kojim od tih programa odgovara.",
   "settings.ctlMode.spawned.why":
     "Samo programu pokrenutom u Tervinovu oknu, provjereno pri svakom zahtjevu, uključujući new tab i run workflow. Ovo je sužavanje, a ne granica: program koji se izvršava kao vi i dalje može tipkati u okno.",
   "settings.ctlMode.sameUser.why":
@@ -4709,7 +4709,7 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.reading": "Čitam red za spajanje.",
   "mergeQueue.unread": "Red za spajanje nije se mogao pročitati: {why}",
   "mergeQueue.empty":
-    "Ništa nije u redu. Odobri i spoji spaja Task odmah gdje ništa nije ispred njega, nije u skupu i njegova grana ima najnoviji commit cilja. Svaki drugi čeka ovdje.",
+    "Ništa nije u redu. Odobri i mergeaj spaja Task odmah gdje ništa nije ispred njega, nije u skupu i njegova grana ima najnoviji commit cilja. Svaki drugi čeka ovdje.",
   "mergeQueue.how":
     "Grane se spajaju jedna po jedna, a skup u jednom potezu. Izvan skupa svaka se rebazira na prethodnu, sažima u jedan commit i {checks}, a zatim se taj commit spaja. Vrati ili Odbaci uklanja Task.",
   "mergeQueue.checks.none": "ne provjerava se jer ovaj projekt nema provjere",
@@ -4722,9 +4722,9 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.behind.paths": "U redu iza {key}. Oba diraju {path}.",
   "mergeQueue.behind.more": "U redu iza {key}. Oba diraju {path} i još {n}.",
   "mergeQueue.stopped.override":
-    "Spoji sljedeći pokušava ga ponovno. Odobri i spoji u ocjeni spaja ga kakav jest, bez ovih provjera, ondje gdje njegova grana ima najnoviji commit cilja.",
+    "Spoji sljedeći pokušava ga ponovno. Odobri i mergeaj u ocjeni spaja ga kakav jest, bez ovih provjera, ondje gdje njegova grana ima najnoviji commit cilja.",
   "mergeQueue.stopped.candidate":
-    "Spoji sljedeći pokušava ga ponovno. Odobri i spoji u ocjeni počinje ponovno od Orbitova kandidata i ove se provjere izvršavaju opet.",
+    "Spoji sljedeći pokušava ga ponovno. Odobri i mergeaj u ocjeni počinje ponovno od Orbitova kandidata i ove se provjere izvršavaju opet.",
   "mergeQueue.breaker": "circuit-breaker, pitan prije spajanja: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Traka arene {lane}, odabrali ste je. {then}",
@@ -4764,7 +4764,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.approve.elsewhere": "Checkout ovog Taska promijenio se dok ga je Review čitao. Osvježite Review.",
   "verdict.change.title": "Commitano na grani ovog Taska",
   "verdict.change.below":
-    "U nastavku najprije ono što je grana Taska commitala otkad je napustila cilj spajanja, a to je ono što Odobri odobrava, a zatim nezapisane izmjene u njegovu checkoutu, koje nijedno spajanje ne preuzima.",
+    "U nastavku najprije ono što je grana Taska commitala otkad je napustila cilj spajanja, a to je ono što Odobri odobrava, a zatim necommitane izmjene u njegovu checkoutu, koje nijedno spajanje ne preuzima.",
   "verdict.change.none":
     "Ovaj Task nema checkout, pa nema vlastitu izmjenu za prikazati. Diff u nastavku pripada drugom skupu izmjena.",
   "verdict.on_host":
@@ -5382,7 +5382,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandHistory.failedLastTime": "zadnji put nije uspjela",
   "commandHistory.runs": "izvršavanja: {uses}",
   "commandHistory.enterFillsThePromptWith":
-    "Enter upisuje naredbu u prompt kao utipkani tekst. Uz nju se ne šalje Return; vrijede prečaci vašeg shella.",
+    "Enter upisuje naredbu u prompt kao utipkani tekst. Uz nju se ne šalje Return; vrijede vezanja tipki vašeg shella.",
   "commandHistory.onlyCommandsRunIn": "Samo naredbe izvršene u {project}",
   "commandHistory.only": "samo {project}",
   "commandHistory.close": "Zatvori",
@@ -5518,7 +5518,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.nothingMatchesAndThereIs":
     "Ništa ne odgovara „{query}“, a nema okna u fokusu u koje bi se upisalo.",
   "commandPalette.nothingMatchesReturnTypesIt":
-    "Ništa ne odgovara „{query}“. Return to upisuje u prompt okna u fokusu. Uz to se ne šalje Return; vrijede prečaci vašeg shella.",
+    "Ništa ne odgovara „{query}“. Return to upisuje u prompt okna u fokusu. Uz to se ne šalje Return; vrijede vezanja tipki vašeg shella.",
   "commandPalette.thePaletteCoversWhatIs":
     "Paleta obuhvaća ono što vas čeka, radnje i kombinacije tipki na koje su vezane, površine, rasporede, aranžmane, kartice, pozadinske zadatke, profile agenata, workflowe i notebookove ovog projekta i svaku datoteku, povijest naredbi, aliase, grane, posljednjih {rECENTCOMMITS} commitova, SSH hostove i spremljene veze. Nema članaka pomoći: pregled tipkovnice jedini je dokument koji Tervin isporučuje.",
   "commandPalette.namesTervinInItsMessage": "{shortSha} · spominje Tervin u svojoj poruci",
@@ -5532,7 +5532,7 @@ export const LINES: LanguageFile["LINES"] = {
   "completionMenu.yourOwnShellsCompletionAnswered":
     "Odgovorilo je dovršavanje vašeg vlastitog shella, u direktoriju ovog okna; pitanje nije ništa poslalo u prompt. Tervin ne isporučuje specifikacije dovršavanja.",
   "completionMenu.toMoveToInsertAccepting":
-    "↑↓ za kretanje, ↵ za umetanje. Prihvaćanje upisuje znakove koji nedostaju u prompt. Uz njih se ne šalje Return; vrijede prečaci vašeg shella.",
+    "↑↓ za kretanje, ↵ za umetanje. Prihvaćanje upisuje znakove koji nedostaju u prompt. Uz njih se ne šalje Return; vrijede vezanja tipki vašeg shella.",
   "completionMenu.close": "Zatvori",
   "completionMenu.tervinRules": "Tervin Rules",
   "completionMenu.commands": "naredbi: {n}",
@@ -5658,7 +5658,7 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.asking": "Pitam {displayName}.",
   "describeCommand.didNotGiveALine": "{displayName} nije dao redak: {reason}",
   "describeCommand.enterAsksEnterFillsThe":
-    "Enter pita; ⌘Enter upisuje redak u prompt kao utipkani tekst. Uz njega se ne šalje Return; vrijede prečaci vašeg shella.",
+    "Enter pita; ⌘Enter upisuje redak u prompt kao utipkani tekst. Uz njega se ne šalje Return; vrijede vezanja tipki vašeg shella.",
   "describeCommand.noModelEndpointAnsweredSo": "Nijedan endpoint modela nije odgovorio, pa nema koga pitati.",
   "describeCommand.typeWhatTheCommandShould": "Najprije upišite što naredba treba raditi.",
   "describeCommand.alreadyAsking": "Već pitam {displayName}.",
@@ -5681,7 +5681,7 @@ export const LINES: LanguageFile["LINES"] = {
   "directoryJump.rankedByHowOftenYou":
     "Poredano po tome koliko često i koliko nedavno ondje idete, zatim po onome što ste upisali. Upisuje",
   "directoryJump.andLeavesTheReturnTo":
-    "i ostavlja Return vama. Uz to se ne šalje Return; vrijede prečaci vašeg shella.",
+    "i ostavlja Return vama. Uz to se ne šalje Return; vrijede vezanja tipki vašeg shella.",
   "directoryJump.close": "Zatvori",
   "fileExplorer.nothingHere": "Ovdje nema ničega.",
   "fileExplorer.dotfilesAreHidden": "Datoteke s točkom su skrivene.",
@@ -5707,7 +5707,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostCopy.cancel": "Odustani",
   "keptShells.cancel": "Odustani",
   "keyReference.noActionAndNoChord":
-    "Nijedna radnja i nijedna kombinacija tipki ne odgovara „{query}“. Ovo navodi Tervinove prečace; tipka na koju odgovara shell nije među njima.",
+    "Nijedna radnja i nijedna kombinacija tipki ne odgovara „{query}“. Ovo navodi Tervinova vezanja tipki; tipka na koju odgovara shell nije među njima.",
   "launchModal.agentProfile": "Profil agenta",
   "launchModal.agentProfile2": "Profil agenta{lane}",
   "launchModal.selectAnAgentProfile": "Odaberite profil agenta",
@@ -5933,7 +5933,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ugniježđena pretraga bila je ograničena, pa ih možda ima više od ovoga.",
   "projectInstructions.mcpServers": "MCP poslužitelji",
   "projectInstructions.configuredInOtherToolsFiles":
-    "Konfigurirano u datotekama drugih alata. Samo nazivi: Tervin ovdje ne čita naredbu ni okolinu poslužitelja.",
+    "Konfigurirano u datotekama drugih alata. Samo nazivi: Tervin ovdje ne čita naredbu ni okruženje poslužitelja.",
   "projectInstructions.couldNotBeParsed": "nije se moglo parsirati: {error}",
   "projectInstructions.noServersConfigured": "nema konfiguriranih poslužitelja",
   "projectInstructions.couldBeAdopted": "Moglo bi se preuzeti",
@@ -6016,12 +6016,12 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.forgetThisCommand": "Zaboravi ovu naredbu",
   "savedCommands.forget": "Zaboravi",
   "savedCommands.enterFillsThePromptWith":
-    "Enter upisuje naredbu u prompt kao utipkani tekst. Uz nju se ne šalje Return; vrijede prečaci vašeg shella.",
+    "Enter upisuje naredbu u prompt kao utipkani tekst. Uz nju se ne šalje Return; vrijede vezanja tipki vašeg shella.",
   "savedCommands.close": "Zatvori",
   "savedCommands.thisIsWhatWillBe": "Ovo će biti upisano",
   "savedCommands.notFilledInOneWith":
     "Nije ispunjeno: {unfilled}. Onaj sa zadanom vrijednošću šalje se kao ta vrijednost; onaj bez nje šalje se kao svoje rezervirano mjesto, kako je napisano.",
-  "savedCommands.itIsTypedIntoThe": "Upisuje se u okno bez Returna; vrijede prečaci vašeg shella.",
+  "savedCommands.itIsTypedIntoThe": "Upisuje se u okno bez Returna; vrijede vezanja tipki vašeg shella.",
   "savedCommands.back": "Natrag",
   "savedCommands.typeIntoThePane": "Upiši u okno",
   "savedCommands.name": "Naziv",
@@ -6214,7 +6214,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threadPanel.theSendButton": "gumba Pošalji",
   "threadPanel.nothingHasHappenedOnThis": "Na ovom Threadu još se ništa nije dogodilo.",
   "threadPanel.typesThisAtTheFocused":
-    "Upisuje ovo u prompt okna u fokusu. Uz to se ne šalje Return; vrijede prečaci vašeg shella.",
+    "Upisuje ovo u prompt okna u fokusu. Uz to se ne šalje Return; vrijede vezanja tipki vašeg shella.",
   "threadPanel.plan": "Plan",
   "threadPanel.resume": "Nastavi",
   "threadPanel.tools": "Alati",
@@ -6346,7 +6346,7 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.blocksPromptsFileNamesAnd":
     "{failure} Blockovi, promptovi, nazivi datoteka i commitovi nisu pretraženi.",
   "universalSearch.enterTypesACommandAt":
-    "Enter upisuje naredbu u prompt okna u fokusu. Uz nju se ne šalje Return; vrijede prečaci vašeg shella. Prompt otvara svoj Thread; redak scrollbacka otvara okno u kojem jest, a redak datoteke ondje otvara datoteku.",
+    "Enter upisuje naredbu u prompt okna u fokusu. Uz nju se ne šalje Return; vrijede vezanja tipki vašeg shella. Prompt otvara svoj Thread; redak scrollbacka otvara okno u kojem jest, a redak datoteke ondje otvara datoteku.",
   "universalSearch.searching": "Pretražujem…",
   "universalSearch.onlyWhatSThreadsRan":
     "Samo ono što su izvršili Threadovi agenta {agent}. Naredba koju ste upisali u običnom oknu nema Thread, pa nije ovdje ni kad se podudara.",
@@ -6385,10 +6385,10 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.touchIdInFrontOf": "Touch ID ispred odobrenja razine High i Critical",
   "welcome.bannersRaisedByAProgram": "Banneri koje podigne program u oknu (Postavke › Obavijesti)",
   "welcome.tokenUseCostMachineLoad":
-    "Potrošnja tokena, trošak, opterećenje računala, verzije alata te Python okolina, verzija Nodea i Kubernetes kontekst svakog okna (Postavke › Očitanja)",
+    "Potrošnja tokena, trošak, opterećenje računala, verzije alata te Python okruženje, verzija Nodea i Kubernetes kontekst svakog okna (Postavke › Očitanja)",
   "welcome.nothingLeavesThisMachineThat": "S ovog računala ne odlazi ništa što niste priložili.",
   "workflows.isNotInAnExtension":
-    "{path} više nije u ekstenziji koja se koristi. Ovaj je popis upravo pročitan.",
+    "{path} više nije u proširenju koje se koristi. Ovaj je popis upravo pročitan.",
   "workflows.isNotInThisProjects":
     "{path} više nije u .tervin/ ovog projekta. Ovaj je popis upravo pročitan.",
   "workflows.wroteBytesTo": "Zapisano bajtova: {bytes}, u {path}.",
@@ -6759,7 +6759,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.recordedRunRowAndSeal": "Zabilježeni redak Runa i pečat",
   "runs.findingsItLeftOnA": "Nalazi koje je ostavio na Tasku",
   "runs.theSidecarsClaimsKeptOn":
-    "Tvrdnje sidecara, sačuvane na Tasku pod Od recenzenata u Reviewu. Pečat ih ne obuhvaća.",
+    "Tvrdnje popratnog programa, sačuvane na Tasku pod Od recenzenata u Reviewu. Pečat ih ne obuhvaća.",
   "runs.onlyTheFirst200Are": "Čita se samo prvih 200.",
   "runs.onTask": "{path}:{line} ({side}){kept}: {text} {state}, na Tasku {taskId}.",
   "runs.namedBlock": "Imenovani Block",
@@ -6840,7 +6840,7 @@ export const LINES: LanguageFile["LINES"] = {
   "themes.paletteAnsiIsNotA": "paleta {id}: ansi.{key} nije heksadecimalna boja",
   "themes.moreThanCustomPalettesThe": "više od {mAXCUSTOMPALETTES} prilagođenih paleta; ostale nisu učitane",
   "themes.paletteUsesTheIdOf": "paleta {jSON} koristi id ugrađene palete",
-  "themes.paletteUsesAnIdKept": "paleta {jSON} koristi id rezerviran za ekstenzije",
+  "themes.paletteUsesAnIdKept": "paleta {jSON} koristi id rezerviran za proširenja",
   "themes.paletteUsesAnIdKept2": "paleta {jSON} koristi id rezerviran za vašu Ghostty konfiguraciju",
   "themes.paletteIsListedTwice": "paleta {jSON} navedena je dvaput",
   "api.inThisWorktree": "u ovom worktreeu",
@@ -7091,7 +7091,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.previousBookmark": "Prethodna knjižna oznaka",
   "keymap.nextBookmark": "Sljedeća knjižna oznaka",
   "keymap.aSpaceAtEitherEnd":
-    "Razmak na bilo kojem kraju ne bi se vidio u oznaci vezivanja. Napišite \\x20 ondje gdje mislite na rubni razmak, da redak pokaže što šalje.",
+    "Razmak na bilo kojem kraju ne bi se vidio u oznaci vezanja. Napišite \\x20 ondje gdje mislite na rubni razmak, da redak pokaže što šalje.",
   "keymap.xNeedsTwoHexDigits": "\\x treba dvije heksadecimalne znamenke, kao u \\x1b.",
   "keymap.xIsPastTheOne":
     "\\x{hex} je izvan jednobajtnog raspona koji ovaj escape pokriva (00–7F). Za kodnu točku iznad toga napišite \\uXXXX ili sam znak.",
@@ -7105,7 +7105,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.goToTab": "Idi na karticu {arg}",
   "keymap.sendTextToThePane": "Pošalji tekst oknu",
   "keymap.theTextAsItWill":
-    "Tekst kakav će biti poslan, sa svakim vidljivim bajtom: doslovni znakovi te \\\\, \\r, \\n, \\t, \\xHH (00-7F) i \\uXXXX. Ništa se ne dodaje, pa vezivanje koje treba pritisnuti Return završava s \\r.",
+    "Tekst kakav će biti poslan, sa svakim vidljivim bajtom: doslovni znakovi te \\\\, \\r, \\n, \\t, \\xHH (00-7F) i \\uXXXX. Ništa se ne dodaje, pa vezanje koje treba pritisnuti Return završava s \\r.",
   "keymap.then": "zatim {label}",
   "keymap.movesToTheStartOf": "pomiče na početak retka",
   "keymap.interruptsTheRunningCommand": "prekida naredbu koja se izvršava",
@@ -7120,14 +7120,14 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.theComposerIsABox": "polje za poruku je okvir u koji upisujete prompt",
   "keymap.aChordWithNoModifier":
     "Kombinacija tipki bez modifikatora obično je tipkanje, a {field}: tipka bi odgovorila na ovu radnju umjesto da stigne do polja. {advice}",
-  "keymap.aBindingHereWouldTake": "{named} Vezivanje ovdje uzelo bi je terminalu. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} Vezanje ovdje uzelo bi je terminalu. {advice}",
   "keymap.aChordWithNoModifier2":
     "Kombinacija tipki bez modifikatora obično je tipkanje i terminal nikad ne bi primio tipku. {advice}",
   "keymap.ctrlAtAShellPrompt":
-    "Ctrl-{chord} {taken} na promptu shella. Vezivanjem ovdje to se uzima terminalu.",
+    "Ctrl-{chord} {taken} na promptu shella. Vezanjem ovdje to se uzima terminalu.",
   "keymap.isNotAValidChord": "„{keys}“ nije valjana kombinacija ni niz kombinacija tipki.",
   "layouts.theTerminalProfileIsNo":
-    "Profil terminala {profileId} više nije u terminals.toml, pa se {titles} u „{name}“ otvaraju bez njegove teme i fonta. Ono što izvršavaju nije pogođeno: naredba, direktorij i okolina spremljeni su s konfiguracijom.",
+    "Profil terminala {profileId} više nije u terminals.toml, pa se {titles} u „{name}“ otvaraju bez njegove teme i fonta. Ono što izvršavaju nije pogođeno: naredba, direktorij i okruženje spremljeni su s konfiguracijom.",
   "layouts.and": "{quoted} i {quoted2}",
   "layouts.aControlCharacterWhichA": "kontrolni znak, koji uređivač retka čita kao tipku",
   "layouts.aBidirectionalFormattingCharacterWhich":
@@ -8022,7 +8022,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.thatWasNotRecorded": "To nije zabilježeno: {reason}",
   "findings.shortenedByTervin": "Tervin skratio: {cut}.",
   "findings.listedUnderItsFileTervin":
-    "Navedeno pod svojom datotekom: Tervin ga nije mogao smjestiti na izmjene ovog Taska kad ga je sidecar imenovao.",
+    "Navedeno pod svojom datotekom: Tervin ga nije mogao smjestiti na izmjene ovog Taska kad ga je popratni program imenovao.",
   "findings.readItsOwnDiffSo": "{reviewer} čitao je vlastiti diff, pa ovo nije smješteno na ovdje nacrtani.",
   "findings.orItsHunkIsOver": ", ili je njegov hunk veći od 64 KiB",
   "findings.listedUnderItsFileThat":
@@ -8325,8 +8325,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runCheckpoints.tervinHoldsNoCheckpointOf":
     "Tervin ne drži nijedan checkpoint naredbi ovog Threada. Uzimaju se samo za agenta s vlastitom kopijom repozitorija i nestaju kad se ta kopija ukloni.",
   "runs.you": "Vi",
-  "runs.sidecarTervinStarted": "{name} (sidecar koji je Tervin pokrenuo)",
-  "runs.extensionsProgram": "{id} (program ekstenzije)",
+  "runs.sidecarTervinStarted": "{name} (popratni program koji je Tervin pokrenuo)",
+  "runs.extensionsProgram": "{id} (program proširenja)",
   "runs.notKnown": "nije poznato",
   "runs.anActorThisBuildCannot": "akter kojega ova verzija ne može pročitati",
   "runs.notObserved": "nije opaženo",
@@ -8366,7 +8366,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.sharedAccount": "zajednički račun",
   "agents.aVariableShownAs": "Varijabla prikazana kao",
   "agents.isReadFromTheEnvironment":
-    "čita se iz okoline u kojoj je Tervin pokrenut; Tervin ne sprema njezinu vrijednost. Ako ondje nije postavljena, Thread se ne pokreće i kaže koja nedostaje.",
+    "čita se iz okruženja u kojoj je Tervin pokrenut; Tervin ne sprema njezinu vrijednost. Ako ondje nije postavljena, Thread se ne pokreće i kaže koja nedostaje.",
   "agents.profilesLiveIn": "Profili se nalaze u",
   "agents.theTervinConfigDirectory": "Tervinovom konfiguracijskom direktoriju",
   "agents.andAnEditThatDoes":
@@ -8414,7 +8414,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.aNameAndAnAddress": "Potrebni su naziv i adresa.",
   "agents.theNameAndAddressAre": "Naziv i adresa zapisuju se u agents.toml, s",
   "agents.addedIfYouLeaveIt":
-    "dodanim ako ga izostavite, pa endpoint preživi ponovno pokretanje. Treće polje je naziv varijable okoline, a ne ključ: njezina se vrijednost čita iz okoline u kojoj je Tervin pokrenut i nikad se ne zapisuje na disk. Ako nije postavljena, redak Lokalno pod Pružatelji modela to kaže i imenuje je.",
+    "dodanim ako ga izostavite, pa endpoint preživi ponovno pokretanje. Treće polje je naziv varijable okruženja, a ne ključ: njezina se vrijednost čita iz okruženja u kojoj je Tervin pokrenut i nikad se ne zapisuje na disk. Ako nije postavljena, redak Lokalno pod Pružatelji modela to kaže i imenuje je.",
   "agents.added": "Dodan {displayName}{discovery}.",
   "agents.adding": "Dodavanje…",
   "agents.theAgentIsBeingAdded": "Agent se dodaje.",
@@ -8627,7 +8627,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Spremaju se samo retci koje promijenite; ostali slijede Tervinove zadane vrijednosti. Kombinacija tipki na koju Tervin ne odgovara stiže netaknuta do programa u oknu.",
   "keyboard.resetEverything": "Vrati sve na zadano",
   "keyboard.keepThem": "Zadrži ih",
-  "keyboard.resetAllKeybindings": "Vrati sve prečace na zadano",
+  "keyboard.resetAllKeybindings": "Vrati sva vezanja tipki na zadano",
   "macos.built": "Izgrađeno",
   "macos.partly": "Djelomično",
   "macos.absent": "Ne postoji",
@@ -8818,7 +8818,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminal.argumentsOnePerLineSo": "Argumenti · po jedan u retku, pa citiranje nikad ne ulazi u to",
   "terminal.directoryWhereThePaneStarts": "Direktorij · gdje okno počinje, osim ako je otvoreno odnekud",
   "terminal.environmentNameValuePerLine":
-    "Okolina · NAME=value po retku, dodaje se onome što je Tervin naslijedio. Ništa ovdje ne uklanja varijablu, a prazna vrijednost postavlja praznu.",
+    "Okruženje · NAME=value po retku, dodaje se onome što je Tervin naslijedio. Ništa ovdje ne uklanja varijablu, a prazna vrijednost postavlja praznu.",
   "terminal.terminalPalette": "Paleta terminala",
   "terminal.palette2": "Paleta",
   "terminal.drawnFor": "nacrtana za {drawnFor}",
@@ -8853,8 +8853,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keyboard": "Tipkovnica",
   "settings.shellIntegration": "Integracija sa shellom",
   "settings.hosts": "Hostovi",
-  "settings.sidecars": "Sidecari",
-  "settings.extensions": "Ekstenzije",
+  "settings.sidecars": "Popratni programi",
+  "settings.extensions": "Proširenja",
   "settings.ledger": "Ledger",
   "settings.about": "O programu",
   "settings.anyUse": "{text} (bilo kakva upotreba)",
@@ -8901,7 +8901,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.aRoleNeedsAName": "Role treba naziv. To je ono što birač pri pokretanju nudi.",
   "settings.pickATileARole":
     "Odaberite pločicu. Role bez nje je način na koji ova verzija bilježi Role napisan prije nego što je bilježila oblik, a Prilagođeno je izbor za Role koji ostala četiri ne opisuju.",
-  "settings.isNotAnEnvironmentVariable": "`{text}` nije varijabla okoline. Svaki redak je NAME=value.",
+  "settings.isNotAnEnvironmentVariable": "`{text}` nije varijabla okruženja. Svaki redak je NAME=value.",
   "settings.in": "u {cwd}",
   "settings.worktree": "Worktree",
   "settings.container": "Kontejner",
@@ -9173,7 +9173,7 @@ export const LINES: LanguageFile["LINES"] = {
   "panefacts.outsideTheProjectRoot": "{where}\nIzvan korijena projekta {root}.",
   "panefacts.insideTheProjectRoot": "{where}\nUnutar korijena projekta {root}.",
   "composer.typesThisAtTheFocused":
-    "Upisuje ovo u prompt okna u fokusu. Uz to se ne šalje Return; vrijede prečaci vašeg shella.",
+    "Upisuje ovo u prompt okna u fokusu. Uz to se ne šalje Return; vrijede vezanja tipki vašeg shella.",
   "terminal.hideThreads": "Sakrij Threadove",
   "terminal.showThreads": "Prikaži Threadove",
   "terminal.hideTheDock": "Sakrij dock",
@@ -9289,7 +9289,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commit.goes": "{n, plural, one {# commit ide} few {# commita idu} other {# commitova ide}}.",
   "findings.verifiedByYou": "Provjerili ste vi",
   "findings.verifiedBy": "Provjerio {name}",
-  "agents.fromEnvironment": "iz okoline",
+  "agents.fromEnvironment": "iz okruženja",
   "agents.addedNote": "Dodano. {note}",
   "keyboard.removeAllStored":
     "Ukloniti sve spremljene izmjene ({n}) i vratiti se na Tervinove zadane vrijednosti? Ništa ih ne vraća sve odjednom; Povijest izmjena, pod Napredno, vraća jednu po jednu.",
