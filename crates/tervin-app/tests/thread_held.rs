@@ -397,6 +397,7 @@ impl Drop for World {
                         build: r.build,
                         socket: r.socket,
                         unattended: hold::UNATTENDED,
+                        reads: None,
                     })
                     .await;
                 }
@@ -917,22 +918,306 @@ async fn a_process_that_could_not_be_checked_is_not_called_gone() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_holder_of_another_build_is_left_running_and_can_be_stopped() {
+async fn a_newer_build_takes_an_agent_back_with_its_turn_running_and_its_question_waiting() {
     let mut world = world!();
-    world.state.held.as_build("an older build");
+    let id = world.launched().await;
+    let running = command("item/started", "inProgress", None);
+    world
+        .say(&[running, asks(600, LINE), message("before")])
+        .await;
+    world.stored(&id, "before").await;
+    world.asked().await;
+    assert_eq!(world.quit().await, 1);
+    let held = record(&id);
+    world.say(&[message("while away")]).await;
+    // Another build each time it opens, over the holder the first one started.
+    for build in ["a newer build", "one after that"] {
+        world.state = World::tervin();
+        world.state.held.as_build(build);
+        let told = world.take_back().await;
+        assert_eq!(told[0].standing, Standing::Back, "{told:?}");
+        assert!(!told[0].others, "{told:?}");
+        world.stored(&id, "while away").await;
+        assert!(!world.ran(), "it ran with nobody asked");
+        let request = world.asked().await;
+        assert_eq!(request.thread_id.as_ref(), Some(&id));
+        let session = world.state.threads.read()[&id].session.clone();
+        assert!(session.turn_active());
+        assert_eq!(session.held(), Some(held.agent.clone()));
+        if build == "a newer build" {
+            drop(session);
+            assert_eq!(world.quit().await, 1);
+        }
+    }
+    let request = world.asked().await;
+    assert_eq!(world.answer(&request, once())["result"], "approved");
+    until("the command", || world.ran()).await;
+    let ended = command("item/completed", "completed", Some(0));
+    world.say(&[ended, message("after")]).await;
+    world.stored(&id, "after").await;
+    let count = |text: &str| {
+        let said = world.summaries(&id);
+        said.iter().filter(|s| s.contains(text)).count()
+    };
+    for text in ["before", "while away", "after"] {
+        assert_eq!(count(text), 1, "{text}: {:?}", world.summaries(&id));
+    }
+    let events = world.state.store.thread_events(&id, 1000).unwrap();
+    let asked = |e: &&tervin_core::TervinEvent| {
+        matches!(e.payload, EventPayload::PermissionRequested { .. })
+    };
+    assert_eq!(events.iter().filter(asked).count(), 1);
+    let runs = || world.state.store.list_runs(None, None, 50, None).unwrap();
+    until("its Run", || !runs().is_empty()).await;
+    assert_eq!(runs().len(), 1);
+    assert_eq!(held.agent.now(), Now::Running);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_whose_holder_was_killed_before_a_newer_build_opened_is_lost() {
+    let mut world = world!();
     let id = world.launched().await;
     assert_eq!(world.quit().await, 1);
-    let agent = record(&id).agent;
+    let held = record(&id);
+    kill(&held.holder);
+    gone(&held.agent).await;
+    world.state = World::tervin();
+    world.state.held.as_build("a newer build");
+    let told = world.take_back().await;
+    assert_eq!(told[0].standing, Standing::Lost, "{told:?}");
+    assert!(told[0].can_resume, "{told:?}");
+}
+
+/// Take what the last Tervin left with the agent of `held`, and leave `with` of it instead.
+async fn left_by_another(held: &Record, with: impl FnOnce(Value) -> Value) {
+    let taken = hold::take(&Hold {
+        recorded: Some((held.holder.clone(), held.agent.clone())),
+        tervin: held.tervin.clone(),
+        client: held.client.clone(),
+        build: held.build.clone(),
+        socket: held.socket.clone(),
+        unattended: hold::UNATTENDED,
+        reads: None,
+    })
+    .await
+    .unwrap();
+    let state = with(taken.state.clone());
+    assert!(taken.link.detach(taken.through, state).await.unwrap());
+    let counted = Record {
+        owners: held.owners + 1,
+        ..held.clone()
+    };
+    counted.write().unwrap();
+}
+
+/// A whole state as the first build that could hand one to another left it, with a request open,
+/// one its item was announced for, and a command running. What a later build cannot read of it is
+/// an agent an update strands: see `hold::STATE` before changing the file or making another.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_an_older_build_left_with_an_agent_is_read_whole() {
+    let mut world = world!();
+    let id = world.launched().await;
+    assert_eq!(world.quit().await, 1);
+    let left = include_str!("fixtures/held_state_1.json").replace("THREAD", id.as_str());
+    left_by_another(&record(&id), |_| serde_json::from_str(&left).unwrap()).await;
     let told = world.reopen().await;
-    assert_eq!(told[0].standing, Standing::OtherBuild, "{told:?}");
-    assert!(told[0].said.starts_with("Held by another build of Tervin"));
-    assert!(told[0].can_stop);
+    assert_eq!(told[0].standing, Standing::Back, "{told:?}");
+    assert!(!told[0].others, "{told:?}");
+    let request = world.asked().await;
+    assert_eq!(world.answer(&request, once())["result"], "approved");
+    until("the command", || world.ran()).await;
+    world
+        .say(&[command("item/completed", "completed", Some(0))])
+        .await;
+    // It was shortening the conversation, and a prompt would go into that.
+    let session = world.state.threads.read()[&id].session.clone();
+    let refused = session.send_input("more".into(), vec![]).await.unwrap_err();
+    assert!(refused.to_string().contains("shortening"), "{refused}");
+    drop(session);
+    // The Block that was running is the one that ends.
+    let block = tervin_core::BlockId::from_external("BLOCK-OF-HELD-STATE-1");
+    let store = &world.state.store;
+    until("its Block", || store.get_block(&block).unwrap().is_some()).await;
+    let block = store.get_block(&block).unwrap().unwrap();
+    assert_eq!(block.exit_code, Some(0), "{block:?}");
+    assert_eq!(block.thread_id, Some(id.clone()));
+    assert_eq!(world.quit().await, 1);
+    left_by_another(&record(&id), |state| {
+        assert_eq!(state[0]["compacting"], true);
+        state
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_whose_holder_goes_quiet_while_it_is_taken_is_not_said_to_be_as_it_was() {
+    let mut world = world!();
+    let id = world.launched().await;
+    assert_eq!(world.quit().await, 1);
+    let was = record(&id);
+    // This test is the holder on record: it says who it is, once, and hangs up on the rest.
+    let me = hold::Process::read(std::process::id()).unwrap();
+    let quiet = Record {
+        holder: me,
+        socket: world.home.path().join("quiet.sock"),
+        ..was.clone()
+    };
+    quiet.write().unwrap();
+    let listener = tokio::net::UnixListener::bind(&quiet.socket).unwrap();
+    let welcome = json!({ "welcome": { "protocol": hold::PROTOCOL, "build": "x", "agent": was.agent,
+        "owners": was.owners, "owned_by": null, "ended": null, "format": hold::STATE } });
+    let answered = tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut hello = [0; 12];
+            stream.read_exact(&mut hello).await.unwrap();
+            let text = welcome.to_string();
+            let len = (text.len() as u32 + 1).to_be_bytes();
+            let frame = [&len[..], &[0], text.as_bytes()].concat();
+            stream.write_all(&frame).await.unwrap();
+        }
+    });
+    let told = world.reopen().await;
+    assert_eq!(told[0].standing, Standing::Kept, "{told:?}");
+    assert!(told[0].said.contains("could not tell"), "{told:?}");
+    assert!(!told[0].said.contains("as it was"), "{told:?}");
+    answered.await.unwrap();
+    was.write().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_this_build_does_not_know_of_an_agent_leaves_it_held_and_whole() {
+    let mut world = world!();
+    let id = world.launched().await;
+    world
+        .say(&[command("item/started", "inProgress", None)])
+        .await;
+    let running = || world.state.agent_blocks.in_flight() == 1;
+    until("the command", running).await;
+    assert_eq!(world.quit().await, 1);
+    world.say(&[asks(600, LINE)]).await;
+    let new = |state: &mut Value, (at, says): (&str, &Value)| {
+        let part = state.pointer_mut(at).and_then(Value::as_object_mut);
+        part.unwrap()
+            .insert("of_a_newer_build".into(), says.clone());
+    };
+    // The adapter's part, and the host's, however deep, and one that says it has nothing.
+    for (at, says) in [
+        ("/0", json!(1)),
+        ("/0/normalizer", Value::Null),
+        ("/1/calls/0/1/block", json!(1)),
+    ] {
+        let mut was = Value::Null;
+        left_by_another(&record(&id), |mut state| {
+            was = state.clone();
+            new(&mut state, (at, &says));
+            state
+        })
+        .await;
+        let told = world.reopen().await;
+        assert_eq!(told[0].standing, Standing::Kept, "{at}: {told:?}");
+        assert!(told[0].said.contains("of_a_newer_build"), "{told:?}");
+        assert!(told[0].can_stop);
+        assert!(world.state.rules.pending_requests().is_empty());
+        assert_eq!(record(&id).agent.now(), Now::Running);
+        // Given back as it was found, and with the one that can read it nothing is missing.
+        left_by_another(&record(&id), |mut state| {
+            new(&mut was, (at, &says));
+            assert_eq!(state, was);
+            let part = state.pointer_mut(at).and_then(Value::as_object_mut);
+            part.unwrap().remove("of_a_newer_build");
+            state
+        })
+        .await;
+    }
+    assert!(!world.ran());
+    let told = world.reopen().await;
+    assert_eq!(told[0].standing, Standing::Back, "{told:?}");
+    assert!(
+        !told[0].others,
+        "its own takes were called another's: {told:?}"
+    );
+    world.asked().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_record_another_build_wrote_keeps_what_this_one_does_not_know_and_can_be_stopped() {
+    let mut world = world!();
+    let id = world.launched().await;
+    assert_eq!(world.quit().await, 1);
+    let rewrite = |change: &dyn Fn(&mut Value)| {
+        let mut text: Value =
+            serde_json::from_slice(&std::fs::read(record_path(&id)).unwrap()).unwrap();
+        change(&mut text);
+        std::fs::write(record_path(&id), text.to_string()).unwrap();
+    };
+    rewrite(&|text| text["of_a_newer_build"] = json!({ "a": 1 }));
+    let told = world.reopen().await;
+    assert_eq!(told[0].standing, Standing::Back, "{told:?}");
+    let kept = || record(&id).more.get("of_a_newer_build").cloned();
+    assert_eq!(kept(), Some(json!({ "a": 1 })));
+    assert_eq!(world.quit().await, 1);
+    assert_eq!(kept(), Some(json!({ "a": 1 })));
+    // How it was launched is what a Resume goes by, so nothing of it is dropped.
+    rewrite(&|text| text["launch"]["of_a_newer_build"] = json!("tighter"));
+    let told = world.reopen().await;
+    assert_eq!(told[0].standing, Standing::Kept, "{told:?}");
+    assert!(told[0].said.contains("of_a_newer_build"), "{told:?}");
+    let agent = record(&id).agent;
     assert_eq!(agent.now(), Now::Running);
-    let refusal = resume_thread_agent(&world.state, &id).await.err().unwrap();
-    assert_eq!(refusal.code, "thread_held", "{}", refusal.message);
     holds::stop(&world.state, &id).await.unwrap();
     assert_eq!(agent.now(), Now::Gone);
     assert!(!record_path(&id).exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_kept_for_a_tervin_elsewhere_is_left_alone_and_says_where() {
+    let mut world = world!();
+    let id = world.launched().await;
+    assert_eq!(world.quit().await, 1);
+    let was = record(&id);
+    let there = Record {
+        client: "/Applications/Tervin.app/Contents/MacOS/tervin".into(),
+        ..was.clone()
+    };
+    there.write().unwrap();
+    let told = world.reopen().await;
+    assert_eq!(told[0].standing, Standing::Kept, "{told:?}");
+    assert!(
+        told[0].said.contains("/Applications/Tervin.app"),
+        "{told:?}"
+    );
+    assert!(!told[0].can_stop);
+    let refusal = holds::stop(&world.state, &id).await.unwrap_err();
+    assert!(refusal.message.contains("/Applications/Tervin.app"));
+    assert_eq!(was.agent.now(), Now::Running);
+    was.write().unwrap();
+}
+
+/// Two builds that are really two: this one, and the holder of the one `TERVIN_HELD_BY` names, a
+/// `tervin` built from another commit. Skipped without it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_held_by_the_build_named_is_taken_back() {
+    let Some(other) = std::env::var_os("TERVIN_HELD_BY") else {
+        eprintln!("skipped: TERVIN_HELD_BY names no other build");
+        return;
+    };
+    let mut world = world!();
+    world
+        .state
+        .held
+        .through(PathBuf::from(other).canonicalize().unwrap());
+    world.state.held.as_build("the build that started it");
+    world.launched().await;
+    assert_eq!(world.quit().await, 1);
+    world.say(&[asks(600, LINE)]).await;
+    let told = world.reopen().await;
+    assert_eq!(told[0].standing, Standing::Back, "{told:?}");
+    let request = world.asked().await;
+    assert!(!world.ran());
+    assert_eq!(world.answer(&request, once())["result"], "approved");
+    until("the command", || world.ran()).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1306,4 +1591,105 @@ async fn reading_the_rules_again_takes_no_deny_out_that_another_tervin_removed()
     let answer = world.answer(&request, once());
     assert_ne!(answer["result"], "approved", "{answer}");
     assert!(world.state.rules.rules().contains(&rule));
+}
+
+// ------------------------------------------------------------------ T015: what a holder costs
+
+/// Physical footprint in bytes, which is what Activity Monitor calls Memory, and resident size.
+fn memory(pid: u32) -> (u64, u64) {
+    let mut usage: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    // SAFETY: `usage` is the structure this flavour fills.
+    let got = unsafe {
+        libc::proc_pid_rusage(
+            pid as i32,
+            libc::RUSAGE_INFO_V2,
+            (&mut usage as *mut libc::rusage_info_v2).cast(),
+        )
+    };
+    assert_eq!(got, 0, "{}", std::io::Error::last_os_error());
+    (usage.ri_phys_footprint, usage.ri_resident_size)
+}
+
+/// Prints what `docs/PERFORMANCE.md` records, and claims nothing. Run in release, as that says.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_holder_costs_in_memory_and_at_a_launch() {
+    if std::env::var_os("TERVIN_MEASURE_HOLD").is_none() {
+        eprintln!("skipped: TERVIN_MEASURE_HOLD is not set");
+        return;
+    }
+    let world = world!();
+    let mut took = [Vec::new(), Vec::new()];
+    let mut idle = Vec::new();
+    // Turn about, so that a machine that gets busy is busy for both. The first of each is warming up.
+    for n in 0..62 {
+        let held = n % 2 == 1;
+        let mut request = world.request(&world.project);
+        request.by_hand = held;
+        let at = Instant::now();
+        let started = world.starts(&world.state, request).await.unwrap();
+        let spent = at.elapsed().as_secs_f64() * 1000.0;
+        let session = started.launched.session;
+        assert_eq!(session.held().is_some(), held);
+        if n > 1 {
+            took[usize::from(held)].push(spent);
+        }
+        if held && n > 1 {
+            sleep(Duration::from_millis(300)).await;
+            idle.push(memory(record(&started.thread_id).holder.pid));
+        }
+        session.shutdown_and_wait().await.unwrap();
+        holds::abandon(&world.state, &started.thread_id);
+    }
+    let said = |name: &str, mut all: Vec<f64>| {
+        all.sort_by(f64::total_cmp);
+        let of = |part: usize| all[(all.len() - 1) * part / 4];
+        eprintln!(
+            "{name}: median {:.1}, middle half {:.1} to {:.1}, all {:.1} to {:.1} (n={})",
+            of(2),
+            of(1),
+            of(3),
+            of(0),
+            of(4),
+            all.len()
+        );
+    };
+    let [without, with] = took;
+    said("launch without a holder, ms", without);
+    said("launch with a holder, ms", with);
+    let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
+    said(
+        "holder's footprint, MiB",
+        idle.iter().map(|m| mib(m.0)).collect(),
+    );
+    said(
+        "holder's resident size, MiB",
+        idle.iter().map(|m| mib(m.1)).collect(),
+    );
+
+    // At its bound: an agent that printed more than is kept, with nobody there.
+    let dir = tempfile::tempdir().unwrap();
+    let hold = Hold {
+        tervin: env!("CARGO_BIN_EXE_tervin").into(),
+        client: std::env::current_exe().unwrap(),
+        build: "x".into(),
+        socket: dir.path().join("a.sock"),
+        unattended: hold::UNATTENDED,
+        recorded: None,
+        reads: None,
+    };
+    let script = "yes 0123456789abcde | head -c 80000000; read end";
+    let args = ["-c", script].map(String::from);
+    let at = dir.path().to_str().unwrap();
+    hold::start(&hold, &[], at, "/bin/sh", &args).await.unwrap();
+    let taken = hold::take(&hold).await.unwrap();
+    taken.link.detach(0, Value::Null).await.unwrap();
+    sleep(Duration::from_secs(3)).await;
+    let (holder, _) = hold::look(&hold).await.unwrap();
+    let (footprint, resident) = memory(holder);
+    eprintln!(
+        "holder at its bound, MiB: footprint {:.1}, resident {:.1}",
+        mib(footprint),
+        mib(resident)
+    );
+    hold::stop_unowned(&hold).await.unwrap();
 }

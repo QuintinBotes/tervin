@@ -1920,6 +1920,11 @@ process of Tervin's own then holds the agent's pipes while no window is open.
   attach, and approve what the agent asks. Today, without this, only the open window holds that pipe. The
   next window says so where it sees that something else took the agent, but cannot undo what was approved. This is why
   the switch is off.
+- **An update is let in by its place.** The process accepts whatever program is at the path Tervin ran from, so a newer
+  build put there goes on with the agent, and so could anything else that can write there. A Tervin at another path is
+  refused. The window knows the process by the id and start time in the record, because an update takes its file away:
+  a program that can write your data folder could name a process of its own there and show you an agent that is not
+  yours. It could write the history itself, too.
 - **On disk** are a socket, an empty lock file and a record, readable by you alone. The record has process
   ids with start times, paths, the Thread's and Codex's ids and how it was launched, and no prompt,
   output, environment or secret. What the agent printed meanwhile is in the process's memory, and can

@@ -55,7 +55,8 @@ it("the_switch_is_off_and_the_risk_is_said_beside_it", () => {
   expect(text).toContain("While Tervin is closed it answers nothing");
   // What nobody gates is said before it is turned on (spec 056 D2).
   expect(text).toContain("commands its sandbox allows, and tools from your own MCP servers");
-  expect(text).toContain("Do not update Tervin");
+  expect(text).toContain("A newer Tervin put where this one is goes on with the agent.");
+  expect(text).toContain("Do not open an older one while an agent is kept");
 });
 
 it("turning_it_on_saves_that_profile_and_leaves_the_others_as_they_were", async () => {

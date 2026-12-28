@@ -1882,7 +1882,16 @@ own, under a profile whose `keep_on_quit` is on. It is off by default, and the c
   answered is recorded as `left_waiting`, which is no refusal. The launch record then leaves the Thread's
   row, so a Tervin that knows nothing of this cannot resume it. If any step fails the agent is ended, as
   every agent was before, and the next window says why.
-- **It is taken back by the same build, once** (`threads_take_back`). The worktree is checked as a Resume
+- **A newer build goes on with an older one's agent.** The holder is as old as the Tervin that started it. `Hello`,
+  `Stop` and what they answer are frozen, so every build can look at an agent and stop it. The rest is spoken in the
+  holder's own `hold::PROTOCOL`, and what was left with the agent is in the form `hold::STATE` numbers. `Welcome`
+  says both and `Left` says the state, so a build that cannot read it refuses before it takes anything. `hold::read_whole`
+  writes what it read out again and refuses a state with anything missing:
+  `Block`, `TervinEvent` and the adapter's state are in it, and `tests/fixtures/held_state_1.json` has to stay readable.
+- **Which process holds an agent is told by its id and start time once that is in the record**, not by its program's path: an
+  update moves or deletes the file a running holder came from, and macOS then names another path for it, or
+  none. The process, its socket and its agent go on. The holder's own check of who attaches is still the path.
+- **It is taken back once** (`threads_take_back`). The worktree is checked as a Resume
   checks it, and the rules are read again strictly, from the store and from each project's file. One that
   cannot be read leaves the agent where it is, unanswered. What was asked is then asked again under those
   rules; no approval or grant from before the quit is carried. An approval of a held Thread's request

@@ -254,8 +254,8 @@ struct Inner {
     input: Option<mpsc::Sender<(u64, u64, String)>>,
     /// Lines taken from an owner and not yet in the agent's pipe, or refused by it.
     writing: usize,
-    /// A hand-over that waits for those: the connection, `through` and the state.
-    detaching: Option<(u64, u64, Value)>,
+    /// A hand-over that waits for those: the connection, `through`, the state and its form.
+    detaching: Option<(u64, u64, Value, u32)>,
     conns: HashMap<u64, Conn>,
     owner: Option<u64>,
     owners: u32,
@@ -263,6 +263,8 @@ struct Inner {
     alone: Instant,
     through: u64,
     state: Value,
+    /// Which form `state` is in, which is for whoever takes the agent to read.
+    format: Option<u32>,
     /// The agent is to be ended.
     stop: bool,
     /// The agent has exited and is not reaped yet.
@@ -307,6 +309,7 @@ impl Inner {
             alone: Instant::now(),
             through: 0,
             state: Value::Null,
+            format: None,
             stop: false,
             exited: false,
             ended: None,
@@ -736,27 +739,38 @@ impl Core {
                     owners: inner.owners,
                     owned_by,
                     ended: inner.ended.clone(),
+                    format: inner.format,
                 });
                 inner.reply(id, &welcome);
             }
-            Some(ToHolder::Take { build }) if build != self.build => {
+            Some(ToHolder::Left | ToHolder::Take { .. }) if inner.owner.is_some() => {
+                let pid =
+                    (inner.owner.and_then(|owner| inner.conns.get(&owner))).map_or(0, |c| c.pid);
+                refuse(inner, format!("held by another Tervin (process {pid})"));
+            }
+            Some(ToHolder::Left) => {
+                let state = inner.state.clone();
+                inner.reply(id, &FromHolder::Left { state });
+            }
+            // Any build that speaks as this one does: whether it can read what was left with the
+            // agent is its own to say, before it asks.
+            Some(ToHolder::Take { protocol, .. }) if protocol != PROTOCOL => {
                 refuse(inner, "held by another build of Tervin".into());
             }
             // One ended at the cap has an ending to take; one still being ended has nothing yet.
             Some(ToHolder::Take { .. }) if inner.leave || (inner.stop && inner.ended.is_none()) => {
                 refuse(inner, "the agent is being ended".into());
             }
+            Some(ToHolder::Take { owners, .. }) if owners != inner.owners => {
+                refuse(inner, "another Tervin had it meanwhile".into());
+            }
             Some(ToHolder::Take { .. }) => {
-                if let Some(owner) = inner.owner {
-                    let pid = inner.conns.get(&owner).map_or(0, |c| c.pid);
-                    return refuse(inner, format!("held by another Tervin (process {pid})"));
-                }
                 inner.owner = Some(id);
                 inner.owners += 1;
                 let taken = FromHolder::Taken {
                     through: inner.through,
-                    state: std::mem::take(&mut inner.state),
                 };
+                inner.state = Value::Null;
                 let (through, end) = (inner.through, inner.end);
                 if let Some(conn) = inner.conns.get_mut(&id) {
                     conn.pid = pid;
@@ -786,8 +800,12 @@ impl Core {
                 inner.through = through;
                 inner.free(through);
             }
-            Some(ToHolder::Detach { through, state }) if owns => {
-                inner.detaching = Some((id, through, state));
+            Some(ToHolder::Detach {
+                through,
+                format,
+                state,
+            }) if owns => {
+                inner.detaching = Some((id, through, state, format));
                 inner.hand_over();
             }
             Some(ToHolder::Stop) if owns || inner.owner.is_none() => {
@@ -813,11 +831,11 @@ impl Inner {
         if self.writing > 0 {
             return;
         }
-        let Some((id, through, state)) = self.detaching.take() else {
+        let Some((id, through, state, format)) = self.detaching.take() else {
             return;
         };
         self.free(through);
-        (self.through, self.state) = (through, state);
+        (self.through, self.state, self.format) = (through, state, Some(format));
         (self.owner, self.alone) = (None, Instant::now());
         self.reply(id, &FromHolder::Detached);
         self.close(id);

@@ -1286,11 +1286,13 @@ pub enum ClientState {
 /// The longest executable path a record keeps: `PATH_MAX` on macOS.
 const PATH_MAX: usize = 1024;
 
-/// Read `pid` from the kernel: its start time, its state and its executable.
+/// When the process `pid` started, in seconds and microseconds, or why that is not known: it is not
+/// running, or the kernel would not say. Its program is not asked for, because a process whose
+/// file was deleted, as an update does, has none and runs on.
 #[cfg(target_os = "macos")]
-pub fn read_process(pid: u32) -> KernelRead {
+pub(crate) fn read_start(pid: u32) -> Result<(u64, u64), KernelRead> {
     let Ok(id) = i32::try_from(pid) else {
-        return KernelRead::Refused(format!("{pid} is not a process id"));
+        return Err(KernelRead::Refused(format!("{pid} is not a process id")));
     };
     // SAFETY: `info` is plain data sized for the call, and the kernel writes at most
     // `size` bytes into it.
@@ -1307,17 +1309,30 @@ pub fn read_process(pid: u32) -> KernelRead {
     };
     if got <= 0 {
         let error = std::io::Error::last_os_error();
-        return match error.raw_os_error() {
+        return Err(match error.raw_os_error() {
             Some(libc::ESRCH) => KernelRead::NoSuchProcess,
             _ => KernelRead::Refused(format!("proc_pidinfo({pid}) failed: {error}")),
-        };
+        });
     }
     if got < size {
-        return KernelRead::Refused(format!("proc_pidinfo({pid}) answered short"));
+        return Err(KernelRead::Refused(format!(
+            "proc_pidinfo({pid}) answered short"
+        )));
     }
     if info.pbi_status == libc::SZOMB {
-        return KernelRead::Zombie;
+        return Err(KernelRead::Zombie);
     }
+    Ok((info.pbi_start_tvsec, info.pbi_start_tvusec))
+}
+
+/// Read `pid` from the kernel: its start time, its state and its executable.
+#[cfg(target_os = "macos")]
+pub fn read_process(pid: u32) -> KernelRead {
+    let (start_sec, start_usec) = match read_start(pid) {
+        Ok(start) => start,
+        Err(why) => return why,
+    };
+    let id = pid as i32;
     let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: the buffer is as long as the length passed.
     let len = unsafe { libc::proc_pidpath(id, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
@@ -1332,8 +1347,8 @@ pub fn read_process(pid: u32) -> KernelRead {
     match String::from_utf8(buffer) {
         Ok(path) => KernelRead::Running(ClientIdentity {
             pid,
-            start_sec: info.pbi_start_tvsec,
-            start_usec: info.pbi_start_tvusec,
+            start_sec,
+            start_usec,
             path,
         }),
         Err(_) => KernelRead::Refused(format!("process {pid}'s executable path is not UTF-8")),
@@ -1341,6 +1356,11 @@ pub fn read_process(pid: u32) -> KernelRead {
 }
 
 /// Only macOS's calls are read, and macOS is the only platform claimed.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn read_start(pid: u32) -> Result<(u64, u64), KernelRead> {
+    Err(read_process(pid))
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn read_process(_pid: u32) -> KernelRead {
     KernelRead::Refused("a process's identity cannot be read on this platform".into())

@@ -1168,7 +1168,7 @@ pub trait AgentRuntime: Send + Sync {
 }
 
 /// A held agent's hand-over: how much of its output was handled, and the adapter's own state,
-/// which only the same build reads.
+/// in the form [`crate::hold::STATE`] numbers.
 #[derive(Debug)]
 pub struct HeldState {
     pub through: u64,

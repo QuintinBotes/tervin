@@ -239,8 +239,11 @@ Tervin. No real Codex turn has been seen to go on this way, so the capability is
 - **Lost** means the process that held the agent is gone and nobody saw the agent end. If the agent still
   runs, Tervin names its process and does not end it; Resume and removing its worktree are refused until
   it is gone.
-- **Another build of Tervin** leaves the agent alone and can only stop it, so do not update Tervin while
-  one is kept. A second Tervin beside the one that has it can do nothing to it, Stop included.
+- **An updated Tervin goes on with the agent**, where it is put at the place of the one before. This was tested with
+  two builds and a stand-in for Codex, not with an installed app that was updated. An older build that does not
+  know the form the agent was left in leaves it alone and can only stop it, and so does any build with an agent
+  kept by one from before 28 December 2026. A Tervin in another folder can do neither, and says which one can.
+  A second Tervin beside the one that has it can do nothing to it, Stop included.
 - A preview the agent was given is refused after Tervin is opened again: its token was the old
   window's.
 

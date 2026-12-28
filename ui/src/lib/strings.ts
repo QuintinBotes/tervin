@@ -4185,7 +4185,7 @@ export const STRINGS = {
   "settings.keepRunning.risk":
     "The risk: any program that runs as you may be able to reach the agent while Tervin is closed, and approve what it asks. Tervin's checks make that harder and do not prevent it.",
   "settings.keepRunning.limits":
-    "Tervin has not been seen to do this with a real Codex turn. Do not update Tervin, or open an older one, while an agent is kept: another build can stop it and cannot go on with it.",
+    "Tervin has not been seen to do this with a real Codex turn, or across an update of an installed app. A newer Tervin put where this one is goes on with the agent. One in another folder can neither go on with it nor stop it. Do not open an older one while an agent is kept: it may only be able to stop it, or not know that it is there.",
   "settings.keepRunning.switch": "Keep {name} running when Tervin closes",
   "settings.keepRunning.secret":
     "This profile uses a secret by a local address, and that address closes with Tervin.",
