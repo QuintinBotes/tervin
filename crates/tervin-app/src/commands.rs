@@ -2628,12 +2628,7 @@ pub async fn tmux_cc_open_pane(
         };
         let known =
             cards::open(&state, &id, out).map_err(|e| CommandError::new("tmux_cc_open_pane", e))?;
-        Ok(known.map(|known| {
-            // Said as an event too, for the part of the window that hears of every pane.
-            let payload = integration_payload(&id, &known);
-            let _ = app.emit("pane://integration", &payload);
-            payload
-        }))
+        Ok(known.map(|known| integration_payload(&id, &known)))
     })
     .await
 }

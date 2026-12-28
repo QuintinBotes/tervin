@@ -51,7 +51,7 @@ impl Server {
         let home = throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         std::env::remove_var("ZDOTDIR");
-        std::fs::write(home.path().join(".zshrc"), "PS1='zsh% '\n").unwrap();
+        std::fs::write(home.path().join(".zshrc"), "PS1='zsh%% '\n").unwrap();
         std::fs::write(home.path().join(".bash_profile"), "PS1='bash$ '\n").unwrap();
         // Short, because a socket's path has a limit.
         let dir = tempfile::Builder::new()
@@ -315,7 +315,7 @@ fn a_window_opened_here_records_what_an_ordinary_pane_does_and_tmux_keeps_no_sec
         assert!(block.duration_ms.is_some());
         let home = server.home.path().canonicalize().unwrap();
         assert_eq!(PathBuf::from(&block.cwd).canonicalize().unwrap(), home);
-        let failed = pane.runs("(exit 3)");
+        let failed = pane.runs("sh -c 'exit 3'");
         assert_eq!(failed.exit_code, Some(3));
         assert_eq!(failed.status, BlockStatus::Failed);
         std::fs::create_dir(home.join("in here")).unwrap();
@@ -481,6 +481,7 @@ fn a_session_attached_again_goes_on_and_records_nothing_twice_and_says_what_it_m
         assert_eq!(pane.runs("echo more").note, None);
 
         // Nothing went by this time, so nothing is said to have.
+        pane.at_prompt();
         again.detach();
         let third = Window::attach(&state, server.spec(), None);
         let pane = third.open(&made);
