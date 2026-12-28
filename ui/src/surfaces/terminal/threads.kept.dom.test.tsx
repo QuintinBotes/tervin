@@ -93,7 +93,9 @@ it("a_lost_agent_is_drawn_in_the_hosts_words_and_nothing_beside_them_says_it_end
 });
 
 it("one_another_build_holds_can_be_stopped_and_not_resumed", async () => {
-  const said = "Held by another build of Tervin. That build can go on with it; this one can only stop it.";
+  const said =
+    "Held by another build of Tervin. That build can go on with it; this one can only stop it. Stopping it from here loses what it printed since Tervin closed.";
+  const read = vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([event("before", "2026-12-26T10:00:00Z")]));
   vi.spyOn(api, "threadsTakeBack").mockResolvedValue([told({ standing: "other_build", said, can_stop: true })]);
   const stop = vi.spyOn(api, "threadStop").mockResolvedValue({ kind: "none" } as api.WorktreeOutcome);
   vi.spyOn(api, "threadInfo").mockResolvedValue(null);
@@ -102,6 +104,8 @@ it("one_another_build_holds_can_be_stopped_and_not_resumed", async () => {
   expect(off(await menuItem("Resume"))).toBe(true);
   fireEvent.click(await menuItem("Kill"));
   expect(stop).not.toHaveBeenCalled();
+  // What the press loses, in the question itself.
+  await waitFor(() => expect(document.querySelector('[data-testid="threads-kill-confirm"]')?.parentElement?.textContent).toContain(said));
   fireEvent.click(await waitFor(() => {
     const found = [...document.querySelectorAll("button")].find((b) => b.textContent === t("thread.end"));
     if (!found) throw new Error("not asked");
@@ -109,6 +113,7 @@ it("one_another_build_holds_can_be_stopped_and_not_resumed", async () => {
   }));
   await waitFor(() => expect(stop).toHaveBeenCalledWith(ID));
   await waitFor(() => expect(useWorkspace.getState().threads[ID]!.kept).toBeUndefined());
+  await waitFor(() => expect(read).toHaveBeenCalled());
 });
 
 it("one_that_is_gone_is_offered_a_resume_once_the_host_put_its_record_back", async () => {

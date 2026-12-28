@@ -28,6 +28,8 @@ marked superseded. Each entry below says what a person who used one of them does
 
 ### Three moments that could lose work
 
+- Stop, on a Codex agent that went on while Tervin was closed and that Tervin could not take back, now puts what the agent
+  printed meanwhile on its timeline. Where this Tervin cannot read that, the question says so before you press (#1049).
 - A terminal you open while Tervin still reads your last session stays open, in front of the tabs that come back (#1050).
 - A window opened for a tab that could not be moved there no longer closes over a file, a conversation or a page you opened in
   it, or over unsaved text (#1050).

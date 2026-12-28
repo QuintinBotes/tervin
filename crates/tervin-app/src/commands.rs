@@ -10483,22 +10483,30 @@ pub async fn threads_take_back(
         async move {
             // As a resume is ordered against a forget and a quit, and no longer than that.
             let _verdict = state.verdicts.lock().await;
-            register_launched_thread(
-                &state,
-                &app,
-                back.profile,
-                back.thread,
-                back.placement,
-                back.launched,
-                None,
-                true,
-                Start::TakenBack,
-            )
-            .await
-            .map(drop)
+            register_taken_back(&state, &app, back).await
         }
     };
     crate::holds::take_back(&state, register).await
+}
+
+async fn register_taken_back(
+    state: &Arc<AppState>,
+    app: &AppHandle,
+    back: crate::holds::Back,
+) -> Result<()> {
+    register_launched_thread(
+        state,
+        app,
+        back.profile,
+        back.thread,
+        back.placement,
+        back.launched,
+        None,
+        true,
+        Start::TakenBack,
+    )
+    .await
+    .map(drop)
 }
 
 /// Copy a Thread's conversation into a new Thread with a worktree of its own (#915), on the
@@ -12665,6 +12673,7 @@ pub async fn threads_list(
 #[tauri::command]
 pub async fn thread_stop(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
     thread_id: String,
 ) -> Result<WorktreeOutcome> {
     let id = ThreadId::from_external(thread_id);
@@ -12672,7 +12681,12 @@ pub async fn thread_stop(
     state.secret_address.end(&id);
     let _verdict = state.verdicts.lock().await;
     // Before the record is touched: one another Tervin has open is not this one's to stop (#911).
-    crate::holds::stop(&state, &id).await?;
+    // The verdict is already this call's, so an agent it reads on the way is registered as it is.
+    let register = |back: crate::holds::Back| {
+        let (state, app) = (state.inner().clone(), app.clone());
+        async move { register_taken_back(&state, &app, back).await }
+    };
+    crate::holds::stop(state.inner(), &id, register).await?;
     // A Thread the person stopped is not offered back after a restart. Cleared first, and a
     // failure only logged, so a busy database never leaves a Stop half done.
     {

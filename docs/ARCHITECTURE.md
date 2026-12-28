@@ -1936,7 +1936,9 @@ because nothing else can be held. `specs/cold-start-1034/plan.md` has the reason
 - `Held::only_kept` refuses a launch whose agent would end with the command, or whose worktree was cut from another
   repository than the rules were asked about, before the agent is sent anything.
 - **`tervin agent stop` leaves the holder and the record**, by the holder's `End` message, because what the agent did is
-  nowhere else until Tervin reads it. The window's Stop ends both.
+  nowhere else until Tervin reads it. The window's Stop of an agent it has not taken back sends the same `End`, takes the
+  agent back to read what it printed, and then stops it as any Thread. Where this build cannot read that, it ends both, and
+  what is lost was said on the card and in the question before the press (#1049).
 
 ### Muse Code has a runtime, and nothing registers it
 
