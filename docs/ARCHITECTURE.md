@@ -5098,7 +5098,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|list-threads|wait-thread|read-thread|
+start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|agent-team|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -5167,6 +5167,19 @@ back in `SpawnRequest::split_token` once the shell has started; a pane it made c
 that asked first, or four could each make four. The place is taken when the act is carried out, so a
 request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is not
 `splitFocusedPane`, which splits the pane you are in and takes the keyboard.
+
+`tervin-app/src/ctl/stand_in.rs` is the `tmux` Claude Code finds when it opens an agent team from a pane
+(#1027), and `tervin-app/src/ctl/teams.rs` is what the host does for it. `TMUX` changes what editors,
+prompts and tmux do, so no shell is given it: with the setting on, the hook puts one folder in front of
+PATH holding one program, `claude`, which runs the person's own with `TMUX` set. Only a shell with the
+hook is handed that folder, in a variable the hook unsets, so ssh and a container get none. The panes
+are numbered from 9,100,000, which no real server reaches: a call that names one and is not understood
+is refused, as is a pane word naming none, which a real server would take for the pane last used,
+and every other call becomes the real `tmux` by `exec`, so its streams and status are its
+own. The host half has no power of its own. It runs `split-pane`, `close-pane` and `rename-pane`'s
+functions, and starts a member through `send-text --submit`'s, evaluated `HumanOnce`: a deny rule still
+denies, and nothing but the person approves. Which calls a team makes, and how that is known, is in
+`specs/agent-teams-1027/plan.md`.
 
 `tervin-app/src/ctl/windows.rs` is `list-windows`, `focus-window`, `list-settings` and `get-setting` (#1020).
 The first is made from `list-panes`' own rows. `focus-window` names a pane, as the tab verbs do, and

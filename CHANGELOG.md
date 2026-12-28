@@ -21,6 +21,13 @@ marked superseded. Each entry below says what a person who used one of them does
 - Where Tervin asked `git`, `ssh`, `gh` or another program, the row says so. What those programs, agents and shells
   send by themselves is not in it, and the group says that too.
 
+### Claude's agent teams as splits
+
+- Settings, Bridge, "Open Claude's agent teams as splits" lets the members of a Claude Code agent team open as Tervin's own splits,
+  beside the pane you started `claude` in. It is off until you turn it on, and needs external control on.
+- You approve each member's start once. At most four panes, and your keyboard stays where it is. Your own `tmux` works as before.
+- It was tested with a program that makes the calls Claude Code is known to make. No real team has been seen opening here yet.
+
 ### Model endpoints
 
 - A failed turn no longer shows a key that is part of the endpoint's address. It names the host and port only.

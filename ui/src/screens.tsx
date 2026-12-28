@@ -450,7 +450,13 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   }),
   hotkey_status: () => ({ accelerator: null, registered: false, problem: null }),
   quick_terminal_status: () => null,
-  ctl_status: () => ({ enabled: false, listening: false, socket: null }),
+  ctl_status: () => ({
+    enabled: false,
+    listening: false,
+    socket: null,
+    mode: "spawned",
+    agent_teams: { enabled: false, level: { level: "partial", note: "Not seen with a real team." } },
+  }),
   // The design's three tools: two found, one not.
   agents_discovery: () => ({
     discovered: [

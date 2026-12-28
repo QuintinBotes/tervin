@@ -42,6 +42,13 @@ fn main() {
         std::process::exit(agent_runtime::claude::hooks::run_hook_client(&socket));
     }
 
+    // `tervin ctl`, Tervin's stand-in for tmux among it, reads the `TMUX` it was given. Anything
+    // that opens panes must not hand one on (#1027).
+    #[cfg(unix)]
+    if args.first().map(String::as_str) != Some(tervin_app::cli::WORD_CTL) {
+        tervin_app::ctl::stand_in::not_inherited();
+    }
+
     // The process that holds one agent's pipes while no window is open (#911). Here for the
     // reason the daemon below is: it must never reach a window or a database.
     #[cfg(unix)]

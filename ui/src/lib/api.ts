@@ -10132,6 +10132,8 @@ export interface CtlStatus {
    * only programs started in a Tervin pane, or any program running as you.
    */
   mode: CtlMode;
+  /** Whether Claude Code may open its agent teams' members as splits (#1027), and how sure that is. */
+  agent_teams: { enabled: boolean; level: CapabilityLevel };
 }
 
 /** The two access modes; anything the host cannot read is `spawned`, the narrow one. */
@@ -10151,6 +10153,10 @@ export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
  * an error with the setting still off.
  */
 export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
+
+/** Let Claude Code open its agent teams' members as splits, or stop. Read by panes opened after. */
+export const agentTeamsSet = (enabled: boolean) =>
+  invoke<CtlStatus>("agent_teams_set", { enabled });
 
 /**
  * The person's permission covers one `tervin ctl read-screen` of this pane, of the screen they

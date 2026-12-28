@@ -505,6 +505,13 @@ pub async fn pty_spawn(
         integration_note = Some(managed_command_note(program));
     }
 
+    // Only for a shell whose hook puts it in front of PATH and takes the variable away (#1027).
+    if integration_active {
+        config
+            .env
+            .extend(crate::ctl::stand_in::for_a_pane(&state.store));
+    }
+
     // Only for a shell that loads the hook, which is what takes the secret away again.
     config.mark_key_dir = integration_active.then(tervin_core::paths::runtime_dir);
 
@@ -14769,6 +14776,7 @@ fn setting_changed(window: &tauri::WebviewWindow, key: &str, empties_paste_histo
 /// is not here: anything that can call this is the window already.
 const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::state::CTL_KEY, "ctl_set"),
+    (crate::ctl::teams::KEY, "agent_teams_set"),
     (crate::state::TRIGGERS_KEY, "triggers_save"),
     (crate::state::RETENTION_KEY, "history_set_retention"),
     (crate::hotkey::HOTKEY_KEY, "hotkey_set"),
@@ -14905,6 +14913,32 @@ pub async fn ctl_set(
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await
+}
+
+/// Let Claude Code open its agent teams' members as splits, or stop (#1027).
+///
+/// On writes the two programs before the row says so, and off takes the stand-in away first: a
+/// pane opened meanwhile runs `claude` as if the setting were off.
+#[tauri::command]
+pub async fn agent_teams_set(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<crate::ctl::CtlStatus> {
+    let state = Arc::clone(&state);
+    blocking(move || set_agent_teams(&state, enabled)).await
+}
+
+/// [`agent_teams_set`] without a window, for the tests.
+pub fn set_agent_teams(state: &Arc<AppState>, enabled: bool) -> Result<crate::ctl::CtlStatus> {
+    let written = if enabled {
+        crate::ctl::stand_in::write()
+    } else {
+        crate::ctl::stand_in::take_away()
+    };
+    written.map_err(|e| CommandError::new("agent_teams", e))?;
+    let word = if enabled { "on" } else { "off" };
+    state.store.kv_set(crate::ctl::teams::KEY, word)?;
+    Ok(crate::ctl::status(state))
 }
 
 /// The person attaching a pane's screen from its menu, for one `tervin ctl read-screen`

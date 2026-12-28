@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -36,6 +37,10 @@ struct Split {
     /// The pane the window opened for it, once its shell has started.
     pane: Option<String>,
     at: Instant,
+    /// The number an agent team knows it by, when it was opened for one (#1027).
+    member: Option<u32>,
+    /// Whether that team's command was sent to it: a pane is started once.
+    started: bool,
 }
 
 /// The panes made over the socket, by the token the window was handed for each.
@@ -45,6 +50,8 @@ struct Split {
 #[derive(Default)]
 pub struct Splits {
     made: Mutex<HashMap<String, Split>>,
+    /// How many panes were opened for teams, for the next one's number.
+    members: AtomicU32,
 }
 
 fn root_of(made: &HashMap<String, Split>, pane: &str) -> String {
@@ -82,20 +89,29 @@ impl Splits {
     }
 
     /// Hold a place for a pane beside `caller`, and the token the window hands back with it.
+    /// A `token` given is an agent team's, whose pane also gets a number.
     pub(super) fn reserve(
         &self,
         caller: &str,
+        token: &str,
         open: impl Fn() -> Vec<String>,
     ) -> Result<String, String> {
         let mut made = self.made.lock();
         if let Some(why) = full(&mut made, caller, open) {
             return Err(why);
         }
-        let token = tervin_core::PaneId::new().to_string();
+        let (token, member) = if token.is_empty() {
+            (tervin_core::PaneId::new().to_string(), None)
+        } else {
+            let nth = self.members.fetch_add(1, Ordering::Relaxed) + 1;
+            (token.to_string(), Some(super::stand_in::LEAD + nth))
+        };
         let split = Split {
             root: root_of(&made, caller),
             pane: None,
             at: Instant::now(),
+            member,
+            started: false,
         };
         made.insert(token.clone(), split);
         Ok(token)
@@ -119,6 +135,51 @@ impl Splits {
         };
         split.pane = Some(pane.to_string());
         Ok(())
+    }
+
+    /// The pane numbered `number`, if `lead` had it opened for its team.
+    pub(super) fn member(&self, lead: &str, number: u32) -> Option<String> {
+        let made = self.made.lock();
+        let split = made.values().find(|s| s.member == Some(number))?;
+        split.pane.clone().filter(|_| split.root == lead)
+    }
+
+    /// The number of the pane `token` was handed for, once the window has opened it.
+    pub(super) fn member_opened(&self, lead: &str, token: &str) -> Option<u32> {
+        let made = self.made.lock();
+        let split = made.get(token)?;
+        split
+            .member
+            .filter(|_| split.root == lead && split.pane.is_some())
+    }
+
+    /// The numbers of `lead`'s team's panes that are open, oldest first.
+    pub(super) fn members(&self, lead: &str, open: &[String]) -> Vec<u32> {
+        let made = self.made.lock();
+        let mut numbers: Vec<u32> = made
+            .values()
+            .filter(|s| s.root == lead && s.pane.as_ref().is_some_and(|p| open.contains(p)))
+            .filter_map(|s| s.member)
+            .collect();
+        numbers.sort_unstable();
+        numbers
+    }
+
+    /// Whether `number` may be sent its command now; it then may not again.
+    pub(super) fn claim_start(&self, lead: &str, number: u32) -> bool {
+        self.set_started(lead, number, true)
+    }
+
+    /// Its command did not get as far as the pane or the person, so it may be sent one again.
+    pub(super) fn release_start(&self, lead: &str, number: u32) {
+        self.set_started(lead, number, false);
+    }
+
+    fn set_started(&self, lead: &str, number: u32, to: bool) -> bool {
+        let mut made = self.made.lock();
+        made.values_mut()
+            .find(|s| s.member == Some(number) && s.root == lead)
+            .is_some_and(|s| std::mem::replace(&mut s.started, to) != to)
     }
 }
 
@@ -215,35 +276,39 @@ mod tests {
     #[test]
     fn a_pane_a_caller_made_counts_for_that_caller_and_a_closed_one_gives_its_place_back() {
         let splits = Splits::default();
-        let first = splits.reserve("me", ids(&["me"])).unwrap();
+        let first = splits.reserve("me", "", ids(&["me"])).unwrap();
         splits.opened(&first, "a", "/").unwrap();
         // From the pane it made, and still counted for the first.
         for n in ["b", "c", "d"] {
-            let token = splits.reserve("a", ids(&["me", "a", "b", "c"])).unwrap();
+            let token = splits
+                .reserve("a", "", ids(&["me", "a", "b", "c"]))
+                .unwrap();
             splits.opened(&token, n, "/").unwrap();
         }
         let all = || ids(&["me", "a", "b", "c", "d"]);
-        assert!(splits.reserve("a", all()).is_err());
-        assert!(splits.reserve("me", all()).is_err());
-        assert!(splits.reserve("c", all()).is_err());
+        assert!(splits.reserve("a", "", all()).is_err());
+        assert!(splits.reserve("me", "", all()).is_err());
+        assert!(splits.reserve("c", "", all()).is_err());
         assert!(
-            splits.reserve("another", all()).is_ok(),
+            splits.reserve("another", "", all()).is_ok(),
             "one caller's cap is not another's"
         );
-        assert!(splits.reserve("me", ids(&["me", "a", "b", "c"])).is_ok());
+        assert!(splits
+            .reserve("me", "", ids(&["me", "a", "b", "c"]))
+            .is_ok());
     }
 
     #[test]
     fn a_place_whose_pane_never_opened_is_counted_and_then_given_back() {
         let splits = Splits::default();
         let late: Vec<_> = (0..MOST_SPLITS)
-            .map(|_| splits.reserve("me", ids(&["me"])).unwrap())
+            .map(|_| splits.reserve("me", "", ids(&["me"])).unwrap())
             .collect();
-        assert!(splits.reserve("me", ids(&["me"])).is_err());
+        assert!(splits.reserve("me", "", ids(&["me"])).is_err());
         for split in splits.made.lock().values_mut() {
             split.at = Instant::now().checked_sub(OPENS_WITHIN).unwrap();
         }
-        assert!(splits.reserve("me", ids(&["me"])).is_ok());
+        assert!(splits.reserve("me", "", ids(&["me"])).is_ok());
         // A pane that starts after its place was given away would be a fifth, so it does not.
         assert!(splits.opened(&late[0], "a", "/").is_err());
     }
@@ -252,15 +317,19 @@ mod tests {
     fn a_pane_that_starts_while_another_is_asked_for_keeps_its_place() {
         let splits = Splits::default();
         for pane in ["a", "b", "c"] {
-            let token = splits.reserve("me", ids(&["me", "a", "b", "c"])).unwrap();
+            let token = splits
+                .reserve("me", "", ids(&["me", "a", "b", "c"]))
+                .unwrap();
             splits.opened(&token, pane, "/").unwrap();
         }
-        let fourth = splits.reserve("me", ids(&["me", "a", "b", "c"])).unwrap();
+        let fourth = splits
+            .reserve("me", "", ids(&["me", "a", "b", "c"]))
+            .unwrap();
         // Its shell starts once the next one is being counted, at the latest moment it can.
         let open = Mutex::new(vec!["me", "a", "b", "c"]);
         std::thread::scope(|scope| {
             let asked = scope.spawn(|| {
-                splits.reserve("me", || {
+                splits.reserve("me", "", || {
                     assert!(splits.made.try_lock().is_none(), "counted from an old list");
                     open.lock().iter().map(|id| id.to_string()).collect()
                 })
@@ -276,8 +345,36 @@ mod tests {
         let splits = Splits::default();
         let folder = tempfile::tempdir().unwrap();
         let cwd = folder.path().display().to_string();
-        let token = splits.reserve("me", ids(&["me"])).unwrap();
+        let token = splits.reserve("me", "", ids(&["me"])).unwrap();
         folder.close().unwrap();
         assert!(splits.opened(&token, "a", &cwd).is_err());
+    }
+
+    /// A member's own pane counts for its lead, and reaches none of its siblings.
+    #[test]
+    fn a_numbered_pane_is_reached_by_the_lead_alone_and_started_once() {
+        let splits = Splits::default();
+        let first = splits.reserve("me", "t1", ids(&["me"])).unwrap();
+        assert_eq!(splits.member_opened("me", &first), None, "not open yet");
+        splits.opened(&first, "a", "/").unwrap();
+        let number = splits.member_opened("me", &first).unwrap();
+        assert_eq!(splits.member("me", number).as_deref(), Some("a"));
+        for other in ["a", "another"] {
+            assert_eq!(splits.member(other, number), None);
+            assert_eq!(splits.member_opened(other, &first), None);
+            assert!(!splits.claim_start(other, number));
+        }
+        assert!(splits.claim_start("me", number));
+        assert!(!splits.claim_start("me", number));
+        splits.release_start("me", number);
+        assert!(splits.claim_start("me", number));
+
+        // A pane of `split-pane`'s has no number, and a closed one is not listed.
+        let plain = splits.reserve("me", "", ids(&["me", "a"])).unwrap();
+        splits.opened(&plain, "b", "/").unwrap();
+        assert_eq!(splits.member_opened("me", &plain), None);
+        let open = ids(&["me", "a", "b"])();
+        assert_eq!(splits.members("me", &open), [number]);
+        assert!(splits.members("me", &ids(&["me", "b"])()).is_empty());
     }
 }

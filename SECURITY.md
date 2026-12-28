@@ -1043,6 +1043,19 @@ so a restart of Tervin starts it again
 (`a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it`). A program running as you
 can still open shells without asking Tervin at all: the cap bounds a script in a loop, not an attacker.
 
+**Claude's agent teams open as splits only with a switch of their own, off by default** (#1027, the
+owner's answer of 2026-12-28), and add no reach. Tervin writes two small programs in its own folder: a
+`claude` in front of a pane's PATH, which runs yours, and a `tmux` only that `claude` is given. The
+verb it sends, `agent-team`, splits, closes and names through `split-pane`, `close-pane` and
+`rename-pane`, under the same rules and the same four panes, and a caller reaches only panes it opened.
+A member's command is submitted as `send-text --submit` submits one, and more strictly: a rule can
+refuse it, and no allow rule and no earlier grant can approve it, so you approve each start in the
+window, once per pane (`a_team_opens_its_member_in_a_split_and_starts_it_only_once_the_person_approves`,
+`a_lead_reaches_only_the_panes_its_team_opened_and_no_more_than_the_cap`). A member then takes its
+lead's permission mode, which is Claude Code's doing. Every other `tmux` call is your own `tmux`'s and
+is neither read nor stopped by Tervin, as when Claude runs `tmux` today
+(`any_other_call_is_the_persons_own_tmux_with_its_streams_and_its_status`).
+
 **`list-approvals` and `answer` put a held request where a bridge can read it, and take back a
 refusal and nothing else** (spec 030). `list-approvals` is read like the other read verbs, ungated
 and without an audit row, and serves each request Tervin is holding projected onto ten fields by

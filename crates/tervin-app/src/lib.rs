@@ -1962,6 +1962,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::settings_merge,
             commands::ctl_status,
             commands::ctl_set,
+            commands::agent_teams_set,
             commands::ctl_attach_screen,
             commands::ctl_take_screen_back,
             commands::ctl_watched_screen,

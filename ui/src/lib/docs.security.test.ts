@@ -659,7 +659,8 @@ describe("SECURITY.md against the code it describes", () => {
     const readBlock = rustFn(CTL, "read_block") + rustFn(CTL, "known_block");
     // `open_folder` is the containment `open_tab` shares with `split-pane` (#924).
     const openTab = rustFn(CTL, "open_tab") + rustFn(CTL, "open_folder");
-    const sendText = rustFn(CTL, "send_text");
+    // `typed` is the body `send_text` shares with an agent team's start (#1027).
+    const sendText = rustFn(CTL, "send_text") + rustFn(CTL, "typed");
 
     expect(readBlock).toContain("deps.store.get_block(");
     expect(readBlock).not.toContain(".evaluate(");
@@ -672,8 +673,8 @@ describe("SECURITY.md against the code it describes", () => {
         `now understating what the verb does, which is the good direction to move in ` +
         `and the wrong document to leave behind.`,
     ).not.toContain(".evaluate(");
-    // Through `ask::evaluate`, which holds a command that needs approval for the person (#555).
-    expect(sendText).toContain("ask::evaluate(");
+    // Through `ask::evaluate_as`, which holds a command that needs approval for the person (#555).
+    expect(sendText).toContain("ask::evaluate_as(");
 
     const ungated = passage(
       LOCAL_SURFACE,
@@ -694,11 +695,11 @@ describe("SECURITY.md against the code it describes", () => {
   });
 
   it("the_refusal_at_an_unechoed_prompt_is_stated_for_both_forms_and_asked_first", () => {
-    const sendText = rustFn(CTL, "send_text");
+    const sendText = rustFn(CTL, "typed");
     // The refusals `send-text` and `try-command` share live in `ctl::refusal` (#101).
     expect(rustFn(CTL, "refusal")).toContain("(deps.secure_input)(");
     const asked = sendText.indexOf("refusal(deps, Some(pane_id)");
-    const gated = sendText.indexOf("ask::evaluate(");
+    const gated = sendText.indexOf("ask::evaluate_as(");
     expect(asked, "ctl::send_text no longer asks whether the pane is echoing").toBeGreaterThan(-1);
     expect(
       asked,

@@ -230,12 +230,12 @@ pub(super) fn carry_out(
         Act::Keys { bytes, .. } => (deps.pane_write)(pane_id, bytes),
         // The place is taken here, where it is done, so one held for the person holds none.
         Act::Window {
-            act: WindowAct::SplitPane { down, cwd, .. },
+            act: WindowAct::SplitPane { down, cwd, token },
             ..
         } => {
             let token = deps
                 .splits
-                .reserve(pane_id, || super::splits::open_panes(deps))
+                .reserve(pane_id, token, || super::splits::open_panes(deps))
                 .map_err(anyhow::Error::msg)?;
             let act = WindowAct::SplitPane {
                 down: *down,
