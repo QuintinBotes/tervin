@@ -40,6 +40,7 @@ export const LANGUAGES = {
   pt: { name: "Português", load: () => import("./languages/pt") },
   ro: { name: "Română", load: () => import("./languages/ro") },
   sk: { name: "Slovenčina", load: () => import("./languages/sk") },
+  sl: { name: "Slovenščina", load: () => import("./languages/sl") },
   sv: { name: "Svenska", load: () => import("./languages/sv") },
   uk: { name: "Українська", load: () => import("./languages/uk") },
   "zh-Hans": { name: "简体中文", load: () => import("./languages/zh-Hans") },
