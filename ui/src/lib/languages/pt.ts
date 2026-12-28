@@ -499,7 +499,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.left":
     "Deixado em {host} por uma mudança que não terminou. Mover elimina-o primeiro, onde nada tenha sido alterado desde então",
   "move.byHand":
-    "A cópia daqui fica, é marcada como Movida e o Tervin não a volta a iniciar. Executar claude --resume à mão não é impedido: nesse caso correria nos dois sítios.",
+    "A cópia daqui fica, é marcada como “Moved” e o Tervin não a volta a iniciar. Executar claude --resume à mão não é impedido: nesse caso correria nos dois sítios.",
   "move.press": "Mover para {host}",
   "move.cancel": "Cancelar",
   "move.close": "Fechar",

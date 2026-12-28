@@ -427,7 +427,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.command": "在那边运行的命令",
   "move.message": "它在那边收到的第一条消息",
   "move.left": "一次未完成的移动在 {host} 上留下的内容。移动时会先删除它，但仅限其中此后没有任何改动的情况",
-  "move.byHand": "这里的副本会保留并标记为“已移走”，Tervin 不会再启动它。手动运行 claude --resume 则无法阻止：那样它会在两处同时运行。",
+  "move.byHand": "这里的副本会保留并标记为“Moved”，Tervin 不会再启动它。手动运行 claude --resume 并不会被阻止：那样它会在两处同时运行。",
   "move.press": "移到 {host}",
   "move.cancel": "取消",
   "move.close": "关闭",

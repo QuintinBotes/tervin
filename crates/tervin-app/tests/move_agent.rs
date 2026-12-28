@@ -555,7 +555,8 @@ fn an_agent_that_is_leaving_or_moved_is_never_started_here() {
         None,
     );
     unknown(world.rt.block_on(verdict).unwrap_err().code);
-    let stop = tervin_app::holds::stop(&world.state, &world.thread);
+    let never = |_| async { unreachable!("a moved agent is not taken back by a Stop") };
+    let stop = tervin_app::holds::stop(&world.state, &world.thread, never);
     assert_eq!(world.rt.block_on(stop).unwrap_err().code, "agent_moved");
 
     // Tervin ended while it stopped the agent, and that process still runs: it is found again.

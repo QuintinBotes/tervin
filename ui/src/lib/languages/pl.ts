@@ -501,7 +501,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.left":
     "Pozostałość na {host} po przeniesieniu, które się nie dokończyło. Przeniesienie najpierw ją usuwa, o ile nic w niej od tamtej pory nie zmieniono",
   "move.byHand":
-    "Tutejsza kopia zostaje, jest oznaczona jako przeniesiona i Tervin nie uruchomi jej ponownie. Ręcznemu uruchomieniu claude --resume nic nie zapobiega: wtedy działałby w obu miejscach.",
+    "Tutejsza kopia zostaje, jest oznaczona jako „Moved” i Tervin nie uruchomi jej ponownie. Ręcznemu uruchomieniu claude --resume nic nie zapobiega: wtedy działałby w obu miejscach.",
   "move.press": "Przenieś na {host}",
   "move.cancel": "Anuluj",
   "move.close": "Zamknij",

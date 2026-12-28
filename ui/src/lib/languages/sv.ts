@@ -487,7 +487,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.left":
     "Lämnat på {host} av en flytt som inte blev klar. Flytten tar bort det först, där ingenting i det har ändrats sedan dess",
   "move.byHand":
-    "Kopian här blir kvar, markeras som Flyttad och Tervin startar den inte igen. Att köra claude --resume för hand förhindras inte: då skulle den köras på båda ställena.",
+    "Kopian här blir kvar, markeras som ”Moved” och Tervin startar den inte igen. Att köra claude --resume för hand förhindras inte: då skulle den köras på båda ställena.",
   "move.press": "Flytta till {host}",
   "move.cancel": "Avbryt",
   "move.close": "Stäng",
