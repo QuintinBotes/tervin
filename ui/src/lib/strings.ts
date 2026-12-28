@@ -3850,6 +3850,8 @@ export const STRINGS = {
   "settings.mcp.olderSet": "{name} is written down as SSE.",
   "settings.mcp.signedInAt": "Signed in with {issuer}, {time}.",
   "settings.mcp.again": "The sign-in was refused. Press Check to sign in again.",
+  "settings.mcp.unsaved":
+    "Your Keychain did not take the renewed token. It works until Tervin closes, and then you sign in again.",
   "settings.mcp.signOut": "Sign out",
   "settings.mcp.signOutOf": "Sign out of {name}",
   "settings.mcp.signingOut": "Signing out…",
@@ -3896,17 +3898,17 @@ export const STRINGS = {
   "settings.mcp.url": "Address",
   "settings.mcp.tokenEnv": "Variable that holds its token, if it needs one",
   "settings.mcp.willRun":
-    "Every agent that speaks ACP starts this program with your access, from its next session.",
+    "An agent that speaks ACP starts this program with your access, from its next session.",
   "settings.mcp.willReach":
-    "Every agent that speaks ACP can use this server, from its next session.",
+    "An agent that speaks ACP can use this server from its next session, if it takes servers over HTTP. One that cannot is told it was left out.",
   "settings.mcp.hidden":
-    "That entry holds characters a field would not show, so it was not filled in.",
+    "That entry holds something these fields cannot show, such as a hidden character or an empty argument, so it was not filled in.",
   "settings.mcp.choose": "Choose from a list…",
   "settings.mcp.unreviewed":
     "Nobody at Tervin has reviewed any of these servers. Use fills the form in, and nothing is added until you press Add there.",
   "settings.mcp.from.app": "Written into Tervin, each from its publisher's own page:",
   "settings.mcp.from.files":
-    "Named in your other tools' files. Use reads that one entry, without the values of its variables and headers:",
+    "Named in your other tools' files. Use shows that one entry, without the values of its variables and headers:",
   "settings.mcp.from.noFiles": "Your other tools' files name no servers.",
   "settings.mcp.from.registry":
     "From a registry whose address you type. Tervin suggests none. Reading sends the request and the words you search for, and nothing else.",

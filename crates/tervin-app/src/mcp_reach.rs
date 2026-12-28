@@ -21,7 +21,7 @@ use crate::preview::Site;
 use crate::preview_guard::{public_addresses, Internet};
 
 /// For one whole question that is not an MCP request. Each answer is a small JSON document, and a
-/// person is waiting for it.
+/// person is waiting for it. Looking the name up has as long again, before it.
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
 
 const CONNECT_WAIT: Duration = Duration::from_secs(10);
@@ -114,10 +114,8 @@ impl Reach {
             },
         );
         // Off the async worker: the system's resolver blocks.
-        let found = blocking(move || Ok(public_addresses(&site, &internet)))
-            .await
-            .map_err(|e| e.message)?;
-        let Some(found) = found else {
+        let look_up = blocking(move || Ok(public_addresses(&site, &internet)));
+        let Ok(Ok(Some(found))) = tokio::time::timeout(ANSWER_WAIT, look_up).await else {
             return refused("which is not a public address, or could not be looked up");
         };
         let at: Vec<_> = found.into_iter().map(|ip| (ip, port).into()).collect();

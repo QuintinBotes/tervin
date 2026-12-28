@@ -47,3 +47,30 @@
 
 A look: ten minutes or the next one. A sign-in's listener: one answer with the right `state`, Cancel, or five minutes. A
 door: until its agent's process ends. A sign-out reaches open doors at their next request.
+
+## The review (`review-round1.md`), and what became of each finding
+
+One read-only review of the built diff, answered in the commit after it. "Fixed" has a test unless it says otherwise.
+
+| # | Finding | What was done |
+| --- | --- | --- |
+| 1 (P1) | Remove could delete another server under the same name | Fixed: each row has a revision, compared under the lock that writes |
+| 2 (P1) | An answer over the reader's limit left the agent waiting | Fixed: the session ends and the agent's stream is cut off. No limit on how long a tool may run was added: the agent has its own, and a caller that goes ends the request |
+| 3 (P2) | A server handed over directly is not translated when it turns out to be older | **Narrowed.** Tervin is not between an agent and a server without a sign-in. Check finds it and offers to write `sse`; the documents say so |
+| 4 (P2) | A full queue could drop the answer | Fixed: the last place is the answer's |
+| 5 (P2) | A failed `initialize` kept its session | Fixed |
+| 6 (P2) | A slow sign-in could undo a later sign-out | Fixed: it is not kept, and what it was given is ended |
+| 7 (P2) | A one-minute token without a renewal was thrown away | Fixed |
+| 8 (P2) | Any 4xx at a renewal ended the sign-in | Fixed: only OAuth's words about the grant or the client do |
+| 9 (P2) | A renewal the Keychain refused was lost without a word | Fixed: tried again at each request, and the row says it |
+| 10 (P2) | The default way of naming a client was not the standard's | Fixed |
+| 11 (P2) | A call that needs more scopes had no way to get them | Fixed: the next Check asks for them beside what is held |
+| 12 (P2) | The look-up of a name had no limit | Fixed: 15 seconds of its own, no test; the documents say what each limit covers |
+| 13 (P2) | A long number elsewhere in `mcp.json` changed | Fixed: what is not changed goes back as it was written |
+| 14 (P2) | An empty argument was lost in the form | Fixed: such an entry is not filled in, and says why |
+| 15 (P2) | Two projects' servers of one name were one choice | Fixed: each names its project |
+| 16 (P3) | Any JSON answer counted as an MCP server | Fixed: it has to be a JSON-RPC message. No test of the refusal |
+| 17 (P3) | Settings could draw an ended sign-in | Fixed: drawn again when a Thread starts, ends or changes state, no test |
+| 18 (P3) | The form promised every agent the server | Fixed, words |
+| 19 (P3) | The renewal test did not show persistence | Fixed |
+| 20 (P3) | The cancel test ended in a sign-in | Fixed |

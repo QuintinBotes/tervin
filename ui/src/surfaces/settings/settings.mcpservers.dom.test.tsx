@@ -22,6 +22,7 @@ const FORM: api.McpForm = {
 };
 const ROW: api.McpServerRow = {
   name: "far",
+  rev: "r1",
   transport: "http",
   at: "https://mcp.example.com/mcp",
   disabled: false,
@@ -77,7 +78,6 @@ it("the_sheet_names_who_signs_you_in_and_what_is_asked_before_the_browser_opens"
   vi.spyOn(api, "mcpLook").mockResolvedValue({ kind: "sign_in", ...SHEET });
   let back: (view: api.McpServersView) => void = () => {};
   const signIn = vi.spyOn(api, "mcpSignIn").mockReturnValue(new Promise((done) => { back = done; }));
-  const cancel = vi.spyOn(api, "mcpSignInCancel").mockResolvedValue(undefined);
   const page = await drawn();
   fireEvent.click(page.getByLabelText("Check far"));
   const sheet = await page.findByTestId("mcp-sign-in-sheet");
@@ -88,12 +88,34 @@ it("the_sheet_names_who_signs_you_in_and_what_is_asked_before_the_browser_opens"
   await act(async () => {});
   fireEvent.click(page.getByText("Open the browser and sign in"));
   await waitFor(() => expect(signIn).toHaveBeenCalledExactlyOnceWith("t1", null));
-  fireEvent.click(page.getByText("Cancel the sign-in"));
-  expect(cancel).toHaveBeenCalledOnce();
-  const signed = { id: "x", server: ROW.at, issuer: SHEET.issuer, scopes: [], at: "2026-12-28T10:00:00Z", again: false };
+  const signed = { id: "x", server: ROW.at, issuer: SHEET.issuer, scopes: [], at: "2026-12-28T10:00:00Z", again: false, unsaved: false };
   await act(async () => back(view({ servers: [{ ...ROW, sign_in: signed }] })));
   expect(page.getByTestId("mcp-signed-in").textContent).toContain(SHEET.issuer);
   expect(page.queryByText("Cancel the sign-in")).toBeNull();
+});
+
+it("a_cancelled_sign_in_says_so_and_leaves_the_row_signed_out", async () => {
+  vi.spyOn(api, "mcpLook").mockResolvedValue({ kind: "sign_in", ...SHEET });
+  let refuse: (why: Error) => void = () => {};
+  vi.spyOn(api, "mcpSignIn").mockReturnValue(new Promise((_, no) => { refuse = no; }));
+  const cancel = vi.spyOn(api, "mcpSignInCancel").mockImplementation(async () => refuse(new Error("The sign-in was cancelled.")));
+  const page = await drawn();
+  fireEvent.click(page.getByLabelText("Check far"));
+  await page.findByTestId("mcp-sign-in-sheet");
+  await act(async () => {});
+  fireEvent.click(page.getByText("Open the browser and sign in"));
+  await act(async () => fireEvent.click(page.getByText("Cancel the sign-in")));
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(page.getByRole("alert").textContent).toContain("cancelled");
+  expect(page.queryByText("Cancel the sign-in")).toBeNull();
+  expect(page.queryByTestId("mcp-signed-in")).toBeNull();
+});
+
+it("remove_names_the_entry_that_was_drawn", async () => {
+  const remove = vi.spyOn(api, "mcpServerRemove").mockResolvedValue(null);
+  const page = await drawn();
+  fireEvent.click(page.getByLabelText("Remove far"));
+  await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith("far", "r1"));
 });
 
 it("a_service_that_registers_nobody_asks_for_a_client_id_first", async () => {
@@ -137,7 +159,11 @@ it("another_tools_entry_is_read_on_the_press_and_one_with_hidden_characters_is_n
   await page.findByLabelText("Use gh");
   expect(found).not.toHaveBeenCalled();
   fireEvent.click(page.getByLabelText("Use gh"));
-  await page.findByText(/characters a field would not show/);
+  await page.findByText(/something these fields cannot show/);
+  expect(page.queryByLabelText("Program")).toBeNull();
+  // An empty argument is one line of nothing, which would come back as no argument at all.
+  found.mockResolvedValue({ form: { ...FORM, name: "gh", command: "x", args: ["--prefix", "", "serve"] }, notes: [] });
+  await act(async () => fireEvent.click(page.getByLabelText("Use gh")));
   expect(page.queryByLabelText("Program")).toBeNull();
 });
 

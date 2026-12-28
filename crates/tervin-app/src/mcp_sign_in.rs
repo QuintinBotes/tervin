@@ -10,9 +10,10 @@
 //! never asked where a token goes. No type here that holds a token can be printed, and no answer,
 //! error, audit row or trace line is made from one.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,7 @@ use tokio::sync::Notify;
 use crate::commands::{blocking, CommandError};
 use crate::mcp_door::{open_older, Refusal};
 use crate::mcp_reach::{address, answered, json, no_answer, shown, to_the_server, Reach, SMALL};
+use crate::scf::SseReader;
 use crate::variable_sets::Secrets;
 
 type Said<T> = Result<T, String>;
@@ -101,8 +103,8 @@ struct Kept {
     resource: String,
     access: String,
     refresh: Option<String>,
-    /// Unix seconds, where the service said.
-    expires_at: Option<i64>,
+    /// When to renew it, in Unix seconds, where the service said how long it lasts.
+    renew_at: Option<i64>,
 }
 
 /// One sign-in, as Settings draws it and the file has it.
@@ -125,8 +127,14 @@ enum Holding {
     Gone,
 }
 
-/// Locked for the whole of a refresh, a sign-out and a sign-in, so one cannot undo another.
-type Entry = tokio::sync::Mutex<Holding>;
+/// One server's sign-in.
+struct Entry {
+    /// Locked for the whole of a refresh, a sign-out and the keeping of a sign-in.
+    holding: tokio::sync::Mutex<Holding>,
+    /// Goes up with each sign-in begun and each sign-out, so that one begun earlier and answered
+    /// later does not undo what the person did since.
+    turn: AtomicU64,
+}
 
 /// Why there is no token to send.
 pub enum NoToken {
@@ -184,7 +192,8 @@ struct Service {
     token: Url,
     register: Option<Url>,
     revoke: Option<Url>,
-    methods: Vec<String>,
+    /// `None` where it does not say, which means one thing (RFC 8414).
+    methods: Option<Vec<String>>,
     /// It says it names itself in its answer, so an answer that does not is another's.
     names_itself: bool,
 }
@@ -205,6 +214,10 @@ pub struct SignIns {
     store: Arc<block_engine::Store>,
     entries: Mutex<HashMap<String, Arc<Entry>>>,
     looked: Mutex<Option<Looked>>,
+    /// What a server asked for beyond the sign-in it has, by its address, until the next one.
+    more: Mutex<HashMap<String, BTreeMap<String, String>>>,
+    /// Renewed, and the Keychain did not take it: gone when Tervin closes, unless it does later.
+    unsaved: Mutex<HashSet<String>>,
     /// The sign-in waiting on the browser, if one is.
     waiting: Mutex<Option<Arc<Notify>>>,
     /// A read, a change and a write of the file are one act.
@@ -377,6 +390,8 @@ impl SignIns {
             store,
             entries: Mutex::default(),
             looked: Mutex::default(),
+            more: Mutex::default(),
+            unsaved: Mutex::default(),
             waiting: Mutex::default(),
             writing: Mutex::default(),
         }
@@ -431,11 +446,30 @@ impl SignIns {
 
     fn entry(&self, url: &str) -> Arc<Entry> {
         let mut entries = self.entries.lock();
-        Arc::clone(
-            entries
-                .entry(url.to_string())
-                .or_insert_with(|| Arc::new(Entry::new(Holding::Unread))),
-        )
+        Arc::clone(entries.entry(url.to_string()).or_insert_with(|| {
+            Arc::new(Entry {
+                holding: tokio::sync::Mutex::new(Holding::Unread),
+                turn: AtomicU64::new(0),
+            })
+        }))
+    }
+
+    /// Whether what is held for `url` is only in memory.
+    pub fn unsaved(&self, url: &str) -> bool {
+        self.unsaved.lock().contains(url)
+    }
+
+    /// Whether `answer` asks for more than the sign-in to `url` allows, which the next
+    /// [`Self::look`] then draws a sheet for.
+    pub fn wants_more(&self, url: &str, answer: &Response) -> bool {
+        let asked = challenge(answer.headers());
+        let more = asked
+            .get("error")
+            .is_some_and(|e| e == "insufficient_scope");
+        if more {
+            self.more.lock().insert(url.to_string(), asked);
+        }
+        more
     }
 
     /// macOS may ask the person first, so not on a thread anything else waits for.
@@ -479,13 +513,16 @@ impl SignIns {
         refused: Option<&HeaderValue>,
     ) -> Result<HeaderValue, NoToken> {
         let entry = self.entry(url);
-        let mut holding = entry.lock().await;
+        let mut holding = entry.holding.lock().await;
         let kept = match self.read(url, &mut holding).await.map_err(NoToken::Said)? {
             Holding::Held(kept) => Kept::clone(kept),
             _ => return Err(NoToken::Again),
         };
         let current = bearer(&kept.access).map_err(NoToken::Said)?;
-        let ended = kept.expires_at.is_some_and(|at| at - EARLY <= now());
+        if self.unsaved(url) && self.put(&kept).await.is_ok() {
+            self.unsaved.lock().remove(url);
+        }
+        let ended = kept.renew_at.is_some_and(|at| at <= now());
         if !ended && refused != Some(&current) {
             return Ok(current);
         }
@@ -503,6 +540,9 @@ impl SignIns {
                 // In memory it stands whatever the Keychain says: the old one is spent.
                 if let Err(why) = self.put(&kept).await {
                     tracing::warn!("a renewed MCP sign-in is not in the Keychain: {why}");
+                    self.unsaved.lock().insert(url.to_string());
+                } else {
+                    self.unsaved.lock().remove(url);
                 }
                 *holding = Holding::Held(Box::new(kept));
                 Ok(header)
@@ -515,6 +555,7 @@ impl SignIns {
     /// Nothing held for `url` works any more: delete it and say so in Settings.
     async fn ended(&self, url: &str, holding: &mut Holding) -> NoToken {
         *holding = Holding::Gone;
+        self.unsaved.lock().remove(url);
         let account = url.to_string();
         if let Err(why) = self.keychain(move |k| k.forget(&account)).await {
             tracing::warn!("a refused MCP sign-in is still in the Keychain: {why}");
@@ -552,9 +593,18 @@ impl SignIns {
         );
         if status.is_client_error() && !passes {
             let body = json(answer, SMALL, &url).await.unwrap_or_default();
-            return Err(Exchange::Refused(known_error(
-                body["error"].as_str().unwrap_or_default(),
-            )));
+            // Only these are about what is held. Any other, a page that is not there for a minute
+            // among them, leaves the sign-in as it was.
+            return Err(match body["error"].as_str() {
+                Some(word @ ("invalid_grant" | "invalid_client" | "unauthorized_client")) => {
+                    Exchange::Refused(known_error(word))
+                }
+                Some(word) => said(format!(
+                    "The sign-in service refused: {}.",
+                    known_error(word)
+                )),
+                None => said(answered(status, &url)),
+            });
         }
         if status != StatusCode::OK {
             return Err(said(answered(status, &url)));
@@ -577,10 +627,12 @@ impl SignIns {
         if let Some(refresh) = text(&body, "refresh_token").filter(usable) {
             kept.refresh = Some(refresh);
         }
-        kept.expires_at = body["expires_in"]
+        // Early only where it can be renewed, and never so early that each request would.
+        let early = kept.refresh.as_ref().map_or(0, |_| EARLY);
+        kept.renew_at = body["expires_in"]
             .as_i64()
             .filter(|s| *s > 0)
-            .map(|s| now().saturating_add(s));
+            .map(|s| now().saturating_add(s - early.min(s / 2)));
         let scopes = text(&body, "scope")
             .map(|s| s.split_whitespace().map(str::to_string).collect::<Vec<_>>())
             .and_then(|s| readable(s).ok());
@@ -659,10 +711,14 @@ impl SignIns {
             }
             match probe(&client, &at, server.is_older(), headers).await? {
                 Probe::Answers { older } => {
+                    let more = self.more.lock().get(&url).cloned();
+                    if let Some(more) = more.filter(|_| token.is_some()) {
+                        break self.beside(&url, more)?;
+                    }
                     return Ok(Found::Answers {
                         older,
                         signed_in: token.is_some(),
-                    })
+                    });
                 }
                 Probe::Refused(status, headers) => {
                     if status == StatusCode::UNAUTHORIZED && token.is_some() && !renewed {
@@ -670,7 +726,7 @@ impl SignIns {
                         token = self.token(&url, token.as_ref()).await.ok();
                         continue;
                     }
-                    break challenge(&headers);
+                    break self.beside(&url, challenge(&headers))?;
                 }
             }
         };
@@ -687,6 +743,29 @@ impl SignIns {
         };
         *self.looked.lock() = Some(looked);
         Ok(Found::SignIn(sheet))
+    }
+
+    /// Where the server asks for more than the sign-in to `url` has, that beside what it has:
+    /// allowing one thing would otherwise take another back.
+    fn beside(
+        &self,
+        url: &str,
+        mut asked: BTreeMap<String, String>,
+    ) -> Said<BTreeMap<String, String>> {
+        if asked
+            .get("error")
+            .is_some_and(|e| e == "insufficient_scope")
+        {
+            let mut all = self.drawn()?.remove(url).map_or(vec![], |d| d.scopes);
+            let new = asked.get("scope").cloned().unwrap_or_default();
+            for scope in new.split_whitespace() {
+                if !all.iter().any(|had| had == scope) {
+                    all.push(scope.to_string());
+                }
+            }
+            asked.insert("scope".into(), all.join(" "));
+        }
+        Ok(asked)
     }
 
     async fn discover(&self, server: Url, asked: &BTreeMap<String, String>) -> Said<Looked> {
@@ -806,7 +885,9 @@ impl SignIns {
             token: place("token_endpoint")?.ok_or_else(|| missing("token_endpoint"))?,
             register: place("registration_endpoint")?,
             revoke: place("revocation_endpoint")?,
-            methods: words(&about, "token_endpoint_auth_methods_supported"),
+            methods: about
+                .get("token_endpoint_auth_methods_supported")
+                .map(|_| words(&about, "token_endpoint_auth_methods_supported")),
             names_itself: about["authorization_response_iss_parameter_supported"] == true,
         };
         // Ours are added to it, and a second one of either would leave which is meant to chance.
@@ -846,12 +927,13 @@ impl SignIns {
                 }
             }
         };
+        let turn = self.next_turn(looked.server.as_str());
         let stop = Arc::new(Notify::new());
         if let Some(earlier) = self.waiting.lock().replace(Arc::clone(&stop)) {
             earlier.notify_one();
         }
         let done = tokio::select! {
-            done = self.through_the_browser(&looked, client_id, open, &stop) => done,
+            done = self.through_the_browser(&looked, client_id, open, &stop, turn) => done,
             () = stop.notified() => Err("The sign-in was cancelled.".into()),
         };
         self.past_waiting(&stop);
@@ -866,6 +948,10 @@ impl SignIns {
             outcome,
         );
         done
+    }
+
+    fn next_turn(&self, url: &str) -> u64 {
+        self.entry(url).turn.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     /// From here a Cancel is too late for this one.
@@ -889,6 +975,7 @@ impl SignIns {
         client_id: Option<String>,
         open: impl FnOnce(&Url) -> Said<()>,
         stop: &Arc<Notify>,
+        turn: u64,
     ) -> Said<()> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
@@ -962,7 +1049,7 @@ impl SignIns {
             resource: looked.resource.clone(),
             access: String::new(),
             refresh: None,
-            expires_at: None,
+            renew_at: None,
         };
         let form = [
             ("grant_type", "authorization_code".to_string()),
@@ -972,14 +1059,27 @@ impl SignIns {
             ("resource", looked.resource.clone()),
         ];
         let (kept, given) = self.exchange(fresh, &form).await.map_err(Exchange::said)?;
-        self.keep(kept, looked, given).await
+        self.keep(kept, looked, given, turn).await
     }
 
     /// From here nothing waits on the outside, so a sign-in is whole or is not there.
-    async fn keep(&self, kept: Kept, looked: &Looked, given: Option<Vec<String>>) -> Said<()> {
+    async fn keep(
+        &self,
+        kept: Kept,
+        looked: &Looked,
+        given: Option<Vec<String>>,
+        turn: u64,
+    ) -> Said<()> {
         let url = kept.url.clone();
         let entry = self.entry(&url);
-        let mut holding = entry.lock().await;
+        let mut holding = entry.holding.lock().await;
+        if entry.turn.load(Ordering::SeqCst) != turn {
+            drop(holding);
+            self.revoke(&kept).await;
+            return Err(
+                "You signed out or began again meanwhile, so this one was not kept.".into(),
+            );
+        }
         self.put(&kept).await.map_err(|why| {
             format!("You are signed in there, and Tervin could not keep it. {why}")
         })?;
@@ -998,23 +1098,25 @@ impl SignIns {
             return Err(why);
         }
         *holding = Holding::Held(Box::new(kept));
+        self.more.lock().remove(&url);
+        self.unsaved.lock().remove(&url);
         Ok(())
     }
 
     /// Make Tervin known to the service for this one sign-in: the address it comes back to has a
     /// port of its own each time.
     async fn register(&self, at: &Url, looked: &Looked, back: &str) -> Said<Known> {
-        let offered = &looked.service.methods;
-        let takes = |m: &Method| offered.iter().any(|o| o == m.name());
-        // Not said means `client_secret_basic` (RFC 8414), and public clients are what this is for.
-        let method = [
-            Method::None,
-            Method::ClientSecretPost,
-            Method::ClientSecretBasic,
-        ]
-        .into_iter()
-        .find(takes)
-        .unwrap_or(Method::None);
+        let method = match &looked.service.methods {
+            None => Method::ClientSecretBasic,
+            Some(offered) => [
+                Method::None,
+                Method::ClientSecretPost,
+                Method::ClientSecretBasic,
+            ]
+            .into_iter()
+            .find(|m| offered.iter().any(|o| o == m.name()))
+            .ok_or("The service takes no way of naming a client that Tervin has.")?,
+        };
         let mut asked = json!({
             "client_name": "Tervin",
             "redirect_uris": [back],
@@ -1067,14 +1169,18 @@ impl SignIns {
     /// Ask the service to end the tokens where it offers that, and delete them here whatever it
     /// answers. An open door has none at its next request.
     pub async fn sign_out(&self, url: &str) -> Said<Revoked> {
+        // Before the lock: one that is being answered now is then not kept.
+        self.next_turn(url);
         let entry = self.entry(url);
-        let mut holding = entry.lock().await;
+        let mut holding = entry.holding.lock().await;
         let kept = match self.read(url, &mut holding).await {
             Ok(Holding::Held(kept)) => Some(Kept::clone(kept)),
             _ => None,
         };
         // Before the service is asked, which can take its whole time: nothing uses it from here.
         *holding = Holding::Gone;
+        self.unsaved.lock().remove(url);
+        self.more.lock().remove(url);
         let account = url.to_string();
         let forgotten = self.keychain(move |k| k.forget(&account)).await;
         let written = match &forgotten {
@@ -1181,14 +1287,14 @@ async fn probe(client: &Client, url: &Url, older: bool, headers: HeaderMap) -> S
             return Ok(Probe::Refused(answer.status(), answer.headers().clone()));
         }
         match answer.status() {
-            StatusCode::OK if speaks_mcp(answer.headers()) => {
-                return Ok(Probe::Answers { older: false })
-            }
             StatusCode::OK => {
+                if speaks_mcp(answer, url).await? {
+                    return Ok(Probe::Answers { older: false });
+                }
                 return Err(format!(
                     "{} answers, and not as an MCP server does.",
                     shown(url)
-                ))
+                ));
             }
             StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => {}
             status => return Err(answered(status, url)),
@@ -1207,13 +1313,34 @@ async fn probe(client: &Client, url: &Url, older: bool, headers: HeaderMap) -> S
     }
 }
 
-/// JSON or an event stream, which are the two an MCP server may answer with.
-pub fn speaks_mcp(headers: &HeaderMap) -> bool {
-    let kind = headers.get(header::CONTENT_TYPE).map(HeaderValue::as_bytes);
-    kind.is_some_and(|k| {
-        let k = k.to_ascii_lowercase();
-        k.starts_with(b"application/json") || k.starts_with(b"text/event-stream")
-    })
+/// Whether the answer to `initialize` is one: a JSON-RPC message, as JSON or in an event stream.
+async fn speaks_mcp(mut answer: Response, url: &Url) -> Said<bool> {
+    let kind = answer.headers().get(header::CONTENT_TYPE);
+    let kind = kind.map(|k| k.as_bytes().to_ascii_lowercase());
+    let is = |start: &[u8]| kind.as_ref().is_some_and(|k| k.starts_with(start));
+    if is(b"application/json") {
+        let said = json(answer, SMALL, url).await?;
+        return Ok(said["jsonrpc"] == "2.0");
+    }
+    if !is(b"text/event-stream") {
+        return Ok(false);
+    }
+    let mut reader = SseReader::default();
+    let mut read = 0;
+    while let Some(chunk) = answer.chunk().await.map_err(|e| no_answer(&e, url))? {
+        read += chunk.len();
+        let messages = reader.feed(&chunk).unwrap_or_default();
+        let one = |data: &str| {
+            serde_json::from_str::<Value>(data).is_ok_and(|said| said["jsonrpc"] == "2.0")
+        };
+        if messages.iter().any(|m| one(&m.data)) {
+            return Ok(true);
+        }
+        if read > SMALL {
+            break;
+        }
+    }
+    Ok(false)
 }
 
 // ------------------------------------------------------------------ the browser's answer

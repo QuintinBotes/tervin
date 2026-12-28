@@ -2597,10 +2597,14 @@ export interface McpSignedIn {
   at: string;
   /** It was refused since, and only the person can renew it. */
   again: boolean;
+  /** Renewed, and the Keychain did not take it: gone when Tervin closes. */
+  unsaved: boolean;
 }
 
 export interface McpServerRow {
   name: string;
+  /** Handed back with a press on the row, so that it is about what was drawn. */
+  rev: string;
   transport: McpForm["transport"];
   at: string;
   disabled: boolean;
@@ -2655,10 +2659,12 @@ export interface McpRegistryPage {
 
 export const mcpServers = () => invoke<McpServersView>("mcp_servers");
 export const mcpServerAdd = (form: McpForm) => invoke<McpServersView>("mcp_server_add", { form });
-export const mcpServerRemove = (name: string) => invoke<McpRevoked | null>("mcp_server_remove", { name });
-export const mcpServerOlder = (name: string) => invoke<McpServersView>("mcp_server_older", { name });
+export const mcpServerRemove = (name: string, rev: string) =>
+  invoke<McpRevoked | null>("mcp_server_remove", { name, rev });
+export const mcpServerOlder = (name: string, rev: string) =>
+  invoke<McpServersView>("mcp_server_older", { name, rev });
 /** Asks the server, and reads its sign-in where it wants one. Opens nothing. */
-export const mcpLook = (name: string) => invoke<McpFound>("mcp_look", { name });
+export const mcpLook = (name: string, rev: string) => invoke<McpFound>("mcp_look", { name, rev });
 /** Opens the browser, and answers when the person is back, cancelled or took too long. */
 export const mcpSignIn = (ticket: string, clientId: string | null) =>
   invoke<McpServersView>("mcp_sign_in", { ticket, clientId });

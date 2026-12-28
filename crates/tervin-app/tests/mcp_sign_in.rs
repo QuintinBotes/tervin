@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -156,6 +157,15 @@ fn one(mut stream: TcpStream, answer: impl Fn(&Seen) -> Reply) -> std::io::Resul
 struct Issued {
     n: u32,
     refuse_refresh: bool,
+    /// Its token address is not there for now.
+    away: bool,
+    /// How long before the token address answers.
+    slow: Duration,
+    /// What `expires_in` says, where it is not an hour.
+    lasts: Option<u32>,
+    no_refresh: bool,
+    /// It gives a client a secret, and wants it as RFC 8414 has it by default.
+    basic: bool,
     challenge: String,
     back: String,
 }
@@ -185,8 +195,9 @@ fn metadata(me: &str) -> Value {
 }
 
 fn oauth(issued: Shared, change: impl Fn(&mut Value) + Send + Sync + 'static) -> Web {
+    let shared = issued;
     Web::serve(move |me, seen| {
-        let mut issued = issued.lock().unwrap();
+        let mut issued = shared.lock().unwrap();
         match seen.path.as_str() {
             "/.well-known/oauth-authorization-server" => {
                 let mut about = metadata(me);
@@ -195,13 +206,27 @@ fn oauth(issued: Shared, change: impl Fn(&mut Value) + Send + Sync + 'static) ->
             }
             "/register" => {
                 issued.back = seen.json()["redirect_uris"][0].as_str().unwrap().into();
+                let mut client = json!({ "client_id": "client-1" });
+                if issued.basic {
+                    if seen.json()["token_endpoint_auth_method"] != "client_secret_basic" {
+                        return status(400);
+                    }
+                    client["client_secret"] = "made-up-client-secret".into();
+                }
                 Reply::Whole(
                     201,
                     vec![("Content-Type", "application/json".into())],
-                    json!({ "client_id": "client-1" }).to_string(),
+                    client.to_string(),
                 )
             }
             "/token" => {
+                if issued.away {
+                    return Reply::Whole(404, vec![], "<html>deploying</html>".into());
+                }
+                let wait = issued.slow;
+                drop(issued);
+                std::thread::sleep(wait);
+                let mut issued = shared.lock().unwrap();
                 let good = match seen.form("grant_type").as_deref() {
                     Some("authorization_code") => {
                         let verifier = seen.form("code_verifier").unwrap();
@@ -217,15 +242,26 @@ fn oauth(issued: Shared, change: impl Fn(&mut Value) + Send + Sync + 'static) ->
                     }
                     _ => false,
                 };
-                if !good || seen.form("client_id").as_deref() != Some("client-1") {
+                let known = if issued.basic {
+                    let pair = "client-1:made-up-client-secret";
+                    let pair = base64::engine::general_purpose::STANDARD.encode(pair);
+                    seen.auth() == format!("Basic {pair}")
+                } else {
+                    seen.form("client_id").as_deref() == Some("client-1")
+                };
+                if !good || !known {
                     let why = json!({ "error": "invalid_grant", "error_description": seen.body });
                     return Reply::Whole(400, vec![], why.to_string());
                 }
                 issued.n += 1;
-                ok(json!({
-                    "access_token": issued.access(), "refresh_token": issued.refresh(),
-                    "token_type": "Bearer", "expires_in": 3600, "scope": "read write",
-                }))
+                let mut given = json!({
+                    "access_token": issued.access(), "token_type": "Bearer",
+                    "expires_in": issued.lasts.unwrap_or(3600), "scope": "read write",
+                });
+                if !issued.no_refresh {
+                    given["refresh_token"] = issued.refresh().into();
+                }
+                ok(given)
             }
             "/revoke" => status(200),
             _ => status(404),
@@ -272,10 +308,13 @@ fn tools(seen: &Seen) -> Reply {
 // ------------------------------------------------------------------ Tervin's side
 
 #[derive(Default)]
-struct Keys(Mutex<HashMap<String, String>>);
+struct Keys(Mutex<HashMap<String, String>>, AtomicBool);
 
 impl Secrets for Keys {
     fn put(&self, account: &str, value: &str) -> Result<(), String> {
+        if self.1.load(Ordering::SeqCst) {
+            return Err("The Keychain is locked.".into());
+        }
         self.0.lock().unwrap().insert(account.into(), value.into());
         Ok(())
     }
@@ -315,6 +354,15 @@ impl Mine {
 
     fn file(&self) -> PathBuf {
         self.dir.path().join("mcp-sign-ins.json")
+    }
+
+    /// Tervin closed and opened again.
+    fn restarted(self) -> Self {
+        let sign_ins = SignIns::new(self.file(), self.keys.clone(), self.store.clone());
+        Self {
+            sign_ins: Arc::new(sign_ins),
+            ..self
+        }
     }
 
     async fn sheet(&self, server: &McpServer) -> Result<Sheet, String> {
@@ -459,31 +507,28 @@ async fn a_sign_in_is_asked_for_kept_renewed_and_ended_and_its_token_is_drawn_no
     assert_eq!(answer.headers()["mcp-session-id"], "stub-1");
     assert!(answer.text().await.unwrap().contains("echo"));
 
-    // The server stops taking it: renewed, and the request answered.
+    // It runs out at the server: renewed, and the request answered. Twice, with Tervin closed in
+    // between, so that the second needs what the first one was given and kept.
     let first = issued.lock().unwrap().access();
-    issued.lock().unwrap().n = 7;
-    // What Tervin holds is from before, so the service has to know it.
-    mine.keys.0.lock().unwrap().iter_mut().for_each(|(_, v)| {
-        *v = v.replace("made-up-refresh-1", "made-up-refresh-7");
-    });
-    let fresh = SignIns::new(mine.file(), mine.keys.clone(), mine.store.clone());
-    let mine = Mine {
-        sign_ins: Arc::new(fresh),
-        ..mine
-    };
-    let (door, stand_in, _open) = mine.door(&far);
     drop(open);
-    let answer = ask(&door, &stand_in, None, list.clone()).await;
-    assert!(answer.status().is_success(), "{answer:?}");
+    let mut mine = mine;
+    for n in [2, 3] {
+        mine.keys.0.lock().unwrap().iter_mut().for_each(|(_, v)| {
+            *v = v.replace(&format!("made-up-access-{}", n - 1), "made-up-access-old");
+        });
+        mine = mine.restarted();
+        let (door, stand_in, _open) = mine.door(&far);
+        let answer = ask(&door, &stand_in, None, list.clone()).await;
+        assert!(answer.status().is_success(), "{answer:?}");
+        assert_eq!(issued.lock().unwrap().n, n);
+        let held = mine.keys.0.lock().unwrap().clone();
+        assert_eq!(held.len(), 1);
+        assert!(held
+            .values()
+            .all(|v| v.contains(&format!("made-up-refresh-{n}"))));
+    }
     let second = issued.lock().unwrap().access();
-    assert_eq!(second, "made-up-access-8");
-    assert!(mine
-        .keys
-        .0
-        .lock()
-        .unwrap()
-        .values()
-        .all(|v| v.contains(&second)));
+    let (door, stand_in, _open) = mine.door(&far);
 
     // In the Keychain and at the two services, and nowhere Tervin writes or answers.
     let mut drawn = std::fs::read_to_string(mine.file()).unwrap();
@@ -508,7 +553,7 @@ async fn a_sign_in_is_asked_for_kept_renewed_and_ended_and_its_token_is_drawn_no
         .iter()
         .filter_map(|s| s.form("token"))
         .collect();
-    assert_eq!(ended, ["made-up-refresh-8", "made-up-access-8"]);
+    assert_eq!(ended, ["made-up-refresh-3", "made-up-access-3"]);
     assert!(mine.keys.0.lock().unwrap().is_empty());
     assert!(mine.sign_ins.drawn().unwrap().is_empty());
     // The open door has nothing to send, and says what to do.
@@ -703,6 +748,170 @@ async fn what_a_server_says_about_itself_is_not_followed_anywhere() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_can_still_work_is_not_thrown_away() {
+    let list = call(1, "tools/list", json!({}));
+    let issued = Shared::default();
+    let service = oauth(issued.clone(), |_| {});
+    let mcp = guarded(issued.clone(), service.origin.clone());
+    let far = server("http", &format!("{}/mcp", mcp.origin));
+
+    // A minute, and no way to renew it: it is used for that minute.
+    let mine = Mine::new();
+    {
+        let mut issued = issued.lock().unwrap();
+        (issued.lasts, issued.no_refresh) = (Some(60), true);
+    }
+    mine.signed_in(&far, &issued).await;
+    let (door, stand_in, _open) = mine.door(&far);
+    let answer = ask(&door, &stand_in, None, list.clone()).await;
+    assert!(answer.status().is_success(), "{answer:?}");
+
+    // The service is not there for a moment, which says nothing about the grant.
+    *issued.lock().unwrap() = Issued::default();
+    let mine = Mine::new();
+    mine.signed_in(&far, &issued).await;
+    let (door, stand_in, _open) = mine.door(&far);
+    mine.keys.0.lock().unwrap().iter_mut().for_each(|(_, v)| {
+        *v = v.replace("made-up-access-1", "made-up-access-old");
+    });
+    let mine = mine.restarted();
+    drop((door, stand_in, _open));
+    let (door, stand_in, _open) = mine.door(&far);
+    issued.lock().unwrap().away = true;
+    let answer = ask(&door, &stand_in, None, list.clone()).await;
+    assert_eq!(answer.status(), 502);
+    assert!(answer.text().await.unwrap().contains("404"));
+    issued.lock().unwrap().away = false;
+    // The Keychain does not take the renewed one: it works, and the row says it is not kept.
+    mine.keys.1.store(true, Ordering::SeqCst);
+    assert!(ask(&door, &stand_in, None, list.clone())
+        .await
+        .status()
+        .is_success());
+    let url = far.checked_url().unwrap();
+    assert!(mine.sign_ins.unsaved(&url));
+    // It does later, without another exchange, and then a restart finds it.
+    mine.keys.1.store(false, Ordering::SeqCst);
+    assert!(ask(&door, &stand_in, None, list)
+        .await
+        .status()
+        .is_success());
+    assert!(!mine.sign_ins.unsaved(&url));
+    assert_eq!(issued.lock().unwrap().n, 2);
+    let held = mine
+        .keys
+        .0
+        .lock()
+        .unwrap()
+        .values()
+        .next()
+        .cloned()
+        .unwrap();
+    assert!(held.contains("made-up-refresh-2"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_answered_after_a_sign_out_is_not_kept() {
+    let issued = Shared::default();
+    let service = oauth(issued.clone(), |_| {});
+    let mcp = guarded(issued.clone(), service.origin.clone());
+    let mine = Mine::new();
+    let far = server("http", &format!("{}/mcp", mcp.origin));
+    mine.signed_in(&far, &issued).await;
+    let url = far.checked_url().unwrap();
+    // Asked for again, which the server's refusal of the old one brings about.
+    issued.lock().unwrap().n = 5;
+    issued.lock().unwrap().refuse_refresh = true;
+    let sheet = mine.sheet(&far).await.unwrap();
+    issued.lock().unwrap().slow = Duration::from_millis(700);
+    let begun = {
+        let (sign_ins, issued) = (mine.sign_ins.clone(), issued.clone());
+        tokio::spawn(async move {
+            let open = agrees(issued, sheet.issuer);
+            sign_ins.sign_in(&sheet.ticket, None, open).await
+        })
+    };
+    let exchanges = || {
+        service
+            .seen()
+            .iter()
+            .filter(|s| s.form("code").is_some())
+            .count()
+    };
+    while exchanges() == 1 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    mine.sign_ins.sign_out(&url).await.unwrap();
+    let why = begun.await.unwrap().unwrap_err();
+    assert!(why.contains("not kept"), "{why}");
+    assert!(mine.keys.0.lock().unwrap().is_empty());
+    assert!(mine.sign_ins.drawn().unwrap().is_empty());
+    // What it was given is ended too, since nothing here holds it.
+    assert!(service
+        .seen()
+        .iter()
+        .any(|s| s.form("token").as_deref() == Some("made-up-access-6")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_that_does_not_say_how_a_client_shows_itself_is_shown_the_default() {
+    let issued = Shared::default();
+    issued.lock().unwrap().basic = true;
+    let service = oauth(issued.clone(), |a| {
+        a.as_object_mut()
+            .unwrap()
+            .remove("token_endpoint_auth_methods_supported");
+    });
+    let mcp = guarded(issued.clone(), service.origin.clone());
+    let mine = Mine::new();
+    let far = server("http", &format!("{}/mcp", mcp.origin));
+    mine.signed_in(&far, &issued).await;
+    assert_eq!(mine.keys.0.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_needs_more_than_was_allowed_is_asked_for_by_name_at_the_next_check() {
+    let issued = Shared::default();
+    let service = oauth(issued.clone(), |_| {});
+    let (shared, at) = (issued.clone(), service.origin.clone());
+    let mcp = Web::serve(move |me, seen| {
+        let about = format!("resource_metadata=\"{me}/about\"");
+        if seen.path == "/about" {
+            return ok(json!({ "resource": me, "authorization_servers": [at],
+                              "scopes_supported": ["read"] }));
+        }
+        if seen.auth() != format!("Bearer {}", shared.lock().unwrap().access()) {
+            let asks = format!("Bearer {about}");
+            return Reply::Whole(401, vec![("WWW-Authenticate", asks)], String::new());
+        }
+        if seen.json()["method"] == "tools/call" {
+            let asks = format!("Bearer error=\"insufficient_scope\", scope=\"admin\", {about}");
+            return Reply::Whole(403, vec![("WWW-Authenticate", asks)], String::new());
+        }
+        tools(seen)
+    });
+    let mine = Mine::new();
+    let far = server("http", &format!("{}/mcp", mcp.origin));
+    mine.signed_in(&far, &issued).await;
+    assert!(matches!(
+        mine.sign_ins.look(&far).await.unwrap(),
+        Found::Answers {
+            signed_in: true,
+            ..
+        }
+    ));
+    let (door, stand_in, _open) = mine.door(&far);
+    let answer = ask(&door, &stand_in, None, call(1, "tools/call", json!({}))).await;
+    assert_eq!(answer.status(), 403);
+    assert!(answer.text().await.unwrap().contains("asks for more"));
+    // Beside what it has, or the next sign-in would take that back.
+    assert_eq!(
+        mine.sheet(&far).await.unwrap().scopes,
+        ["read", "write", "admin"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_redirect_takes_the_token_nowhere() {
     let issued = Shared::default();
     let service = oauth(issued.clone(), |_| {});
@@ -845,6 +1054,17 @@ fn older(endpoint: impl Fn(&str) -> String + Send + Sync + 'static) -> Web {
             let mut held = held.lock().unwrap();
             match ask["params"]["name"].as_str() {
                 Some("slow") => held.push(answer),
+                Some("huge") => send(&json!({ "jsonrpc": "2.0", "id": ask["id"],
+                    "result": "x".repeat(5 << 20) })),
+                Some("noisy") => {
+                    for n in 0..600 {
+                        send(
+                            &json!({ "jsonrpc": "2.0", "method": "notifications/progress",
+                                      "params": { "progress": n } }),
+                        );
+                    }
+                    send(&answer);
+                }
                 Some("tell") => {
                     send(&json!({ "jsonrpc": "2.0", "method": "notifications/message" }));
                     send(&answer);
@@ -922,6 +1142,65 @@ async fn a_server_of_the_older_kind_is_spoken_to_through_the_door() {
 
         let none = ask(&door, &stand_in, Some("another"), named(4, "x")).await;
         assert_eq!(none.status(), 404);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_servers_answer_comes_or_its_absence_does() {
+    let web = older(|_| "/messages?s=1".into());
+    let mine = Mine::new();
+    let far = server("sse", &format!("{}/sse", web.origin));
+    let (door, stand_in, _open) = mine.door(&far);
+    let begin = || async {
+        let begun = ask(&door, &stand_in, None, call(0, "initialize", json!({}))).await;
+        let id = begun.headers()["mcp-session-id"]
+            .to_str()
+            .unwrap()
+            .to_string();
+        begun.text().await.unwrap();
+        id
+    };
+    let session = begin().await;
+    // More is told than waits for a caller that does not read: the answer still has its place.
+    let noisy = call(1, "tools/call", json!({ "name": "noisy" }));
+    let answer = ask(&door, &stand_in, Some(&session), noisy).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let told = events(&answer.text().await.unwrap());
+    assert_eq!(told.last().unwrap()["id"], 1);
+    // One longer than Tervin reads is lost, and the agent is not left waiting or told it is whole.
+    let huge = call(2, "tools/call", json!({ "name": "huge" }));
+    let answer = ask(&door, &stand_in, Some(&session), huge).await;
+    let read = tokio::time::timeout(Duration::from_secs(8), answer.text()).await;
+    assert!(read.expect("the agent was left waiting").is_err());
+    let after = ask(
+        &door,
+        &stand_in,
+        Some(&session),
+        call(3, "tools/list", json!({})),
+    )
+    .await;
+    assert_eq!(after.status(), 404);
+    begin().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_whose_first_question_failed_takes_no_place() {
+    let kept: Arc<Mutex<Vec<Sender<String>>>> = Arc::default();
+    let web = Web::serve(move |_, seen| {
+        if seen.method != "GET" {
+            return status(503);
+        }
+        let (tx, rx) = channel();
+        tx.send("event: endpoint\ndata: /messages\n\n".into())
+            .unwrap();
+        kept.lock().unwrap().push(tx);
+        Reply::Stream(rx)
+    });
+    let mine = Mine::new();
+    let (door, stand_in, _open) = mine.door(&server("sse", &format!("{}/sse", web.origin)));
+    for n in 0..12 {
+        let answer = ask(&door, &stand_in, None, call(n, "initialize", json!({}))).await;
+        assert_eq!(answer.status(), 502, "the session limit was reached at {n}");
     }
 }
 
@@ -1094,10 +1373,12 @@ async fn removing_a_server_ends_its_sign_in_unless_another_entry_shares_it() {
         };
         mcp_servers::add(&path, &form).unwrap();
     }
-    let first = mcp_servers::take_out(&path, &mine.sign_ins, "one").await;
+    let rows = mcp_servers::view(&path, &mine.sign_ins).servers;
+    let (one, two) = (&rows[0].rev, &rows[1].rev);
+    let first = mcp_servers::take_out(&path, &mine.sign_ins, "one", one).await;
     assert_eq!(first.unwrap(), None);
     assert_eq!(mine.keys.0.lock().unwrap().len(), 1);
-    let last = mcp_servers::take_out(&path, &mine.sign_ins, "two").await;
+    let last = mcp_servers::take_out(&path, &mine.sign_ins, "two", two).await;
     assert_eq!(last.unwrap(), Some(Revoked::Yes));
     assert!(mine.keys.0.lock().unwrap().is_empty());
 }

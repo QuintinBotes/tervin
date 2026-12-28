@@ -343,16 +343,16 @@ async fn pass(room: &Arc<Room>, ask: Ask, caller: &mut TcpStream) -> Result<(), 
         );
         // As the specification has a client find the older kind, and only for a first message.
         if begins && refused {
-            if let Ok((id, session)) = begin(room, &ask.headers).await {
+            if let Ok(begun) = begin(room, &ask.headers).await {
                 room.older.store(true, Ordering::SeqCst);
-                return hand_on(room, session, Some(id), ask, message, caller).await;
+                return first(room, begun, ask, message, caller).await;
             }
         }
         return stream(caller, answer, &room.url).await;
     }
     if begins {
-        let (id, session) = until_gone(caller, begin(room, &ask.headers)).await??;
-        return hand_on(room, session, Some(id), ask, message, caller).await;
+        let begun = until_gone(caller, begin(room, &ask.headers)).await??;
+        return first(room, begun, ask, message, caller).await;
     }
     let session = match ask.session() {
         None => {
@@ -377,9 +377,12 @@ async fn pass(room: &Arc<Room>, ask: Ask, caller: &mut TcpStream) -> Result<(), 
         Method::GET => {
             let (tx, rx) = mpsc::channel(MOST_WAITING);
             session.listen(tx);
-            events(caller, None, rx).await
+            events(caller, None, rx).await;
+            Ok(())
         }
-        _ => hand_on(room, session, None, ask, message, caller).await,
+        _ => hand_on(room, &session, None, ask, message, caller)
+            .await
+            .map(drop),
     }
 }
 
@@ -452,6 +455,15 @@ impl Room {
                 again = true;
                 token = self.token(token.as_ref()).await?;
                 continue;
+            }
+            if let Some(sign_ins) = &self.sign_ins {
+                if status == StatusCode::FORBIDDEN && sign_ins.wants_more(&self.text, &answer) {
+                    return no(
+                        StatusCode::FORBIDDEN,
+                        "the server asks for more than the person signed in for. They can allow it \
+                         with Check in Tervin: Settings, Agents, MCP servers for ACP agents.",
+                    );
+                }
             }
             return Ok(answer);
         }
@@ -557,12 +569,17 @@ async fn stream(caller: &mut TcpStream, mut answer: Response, url: &Url) -> Resu
     Ok(())
 }
 
-/// Messages as an event stream, until no more can come or the agent goes.
+/// A message, and whether it is the answer the request waits for.
+type Told = (String, bool);
+
+/// Messages as an event stream, until no more can come or the agent goes. Whether the answer was
+/// among them: where one was waited for and did not come, the stream is cut off and not ended, so
+/// that the agent does not take it for a whole one.
 async fn events(
     caller: &mut TcpStream,
     session: Option<&str>,
-    mut messages: mpsc::Receiver<String>,
-) -> Result<(), No> {
+    mut messages: mpsc::Receiver<Told>,
+) -> bool {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
@@ -574,26 +591,29 @@ async fn events(
     let mut out = started(StatusCode::OK, &headers);
     out.extend_from_slice(b"transfer-encoding: chunked\r\n\r\n");
     if caller.write_all(&out).await.is_err() {
-        return Ok(());
+        return false;
     }
     let mut rest = [0u8; 1];
     loop {
         tokio::select! {
             message = messages.recv() => match message {
-                Some(message) => {
+                Some((message, answer)) => {
                     let event = format!("event: message\ndata: {message}\n\n");
                     if !piece(caller, event.as_bytes()).await {
-                        return Ok(());
+                        return false;
+                    }
+                    if answer {
+                        break;
                     }
                 }
-                None => break,
+                None => return false,
             },
-            _ = caller.read(&mut rest) => return Ok(()),
+            _ = caller.read(&mut rest) => return false,
         }
     }
     let _ = caller.write_all(b"0\r\n\r\n").await;
     let _ = caller.shutdown().await;
-    Ok(())
+    true
 }
 
 // ------------------------------------------------------------------ the older transport
@@ -689,8 +709,8 @@ struct Older {
 #[derive(Default)]
 struct Held {
     /// Who waits for which answer, by the question's id as JSON.
-    waiting: HashMap<String, mpsc::Sender<String>>,
-    listener: Option<mpsc::Sender<String>>,
+    waiting: HashMap<String, mpsc::Sender<Told>>,
+    listener: Option<mpsc::Sender<Told>>,
     /// What came of the server's own accord while nobody listened.
     unheard: VecDeque<String>,
     over: bool,
@@ -710,13 +730,13 @@ impl Older {
     }
 
     /// The agent's own listening stream, which takes what waited. A second one takes over.
-    fn listen(&self, to: mpsc::Sender<String>) {
+    fn listen(&self, to: mpsc::Sender<Told>) {
         let mut held = self.held.lock();
         if held.over {
             return;
         }
         while let Some(message) = held.unheard.pop_front() {
-            if to.try_send(message).is_err() {
+            if to.try_send((message, false)).is_err() {
                 break;
             }
         }
@@ -735,7 +755,8 @@ impl Older {
         let id = &message["id"];
         if message.get("method").is_none() && !id.is_null() {
             if let Some(to) = held.waiting.remove(&id.to_string()) {
-                let _ = to.try_send(line);
+                // Never full: see below. A caller that went is told nothing.
+                let _ = to.try_send((line, true));
             }
             return;
         }
@@ -746,9 +767,13 @@ impl Older {
         // protocol allows and which is where a client that opens no stream looks.
         let mut line = line;
         for to in listener.iter().chain(waiting.values()) {
-            match to.try_send(line) {
+            // The last place is the answer's, whatever is told before it.
+            if to.capacity() <= 1 {
+                continue;
+            }
+            match to.try_send((line, false)) {
                 Ok(()) => return,
-                Err(e) => line = e.into_inner(),
+                Err(e) => line = e.into_inner().0,
             }
         }
         if held.unheard.len() == MOST_WAITING {
@@ -766,7 +791,36 @@ impl Older {
     }
 }
 
-async fn begin(room: &Arc<Room>, passed: &HeaderMap) -> Result<(String, Arc<Older>), No> {
+/// A session that ends with this unless its first question was answered: an agent whose
+/// `initialize` failed has no id to end it by.
+struct Begun {
+    room: Arc<Room>,
+    id: String,
+    session: Arc<Older>,
+    stands: bool,
+}
+
+impl Drop for Begun {
+    fn drop(&mut self) {
+        if !self.stands {
+            self.room.sessions.lock().remove(&self.id);
+        }
+    }
+}
+
+async fn first(
+    room: &Room,
+    mut begun: Begun,
+    ask: Ask,
+    message: Option<Value>,
+    caller: &mut TcpStream,
+) -> Result<(), No> {
+    let answered = hand_on(room, &begun.session, Some(&begun.id), ask, message, caller).await?;
+    begun.stands = answered;
+    Ok(())
+}
+
+async fn begin(room: &Arc<Room>, passed: &HeaderMap) -> Result<Begun, No> {
     let mut headers = passed.clone();
     headers.remove(header::CONTENT_TYPE);
     headers.insert(
@@ -803,24 +857,28 @@ async fn begin(room: &Arc<Room>, passed: &HeaderMap) -> Result<(String, Arc<Olde
     });
     let giving = Arc::downgrade(&session);
     let reading = tokio::spawn(async move {
-        let mut next = Ok(rest);
+        let (mut next, mut over) = (rest, false);
         loop {
             let Some(session) = giving.upgrade() else {
                 return;
             };
-            // One that was too long is dropped by the reader, which goes on with the next.
-            for message in next.unwrap_or_default() {
+            for message in next {
                 if message.event == "message" {
                     session.give(&message.data);
                 }
             }
+            if over {
+                break;
+            }
             let chunk = answer.chunk();
             // Not held across the wait, or an idle session would never be let go.
             drop(session);
-            match chunk.await {
-                Ok(Some(chunk)) => next = reader.feed(&chunk),
-                _ => break,
-            }
+            let Ok(Some(chunk)) = chunk.await else { break };
+            // One that was too long is dropped by the reader and may be an answer somebody waits
+            // for, so the session ends there. It says so only where it has no message to hand over.
+            let fed = reader.feed(&chunk);
+            over = fed.is_err() || reader.feed(b"").is_err();
+            next = fed.unwrap_or_default();
         }
         if let Some(session) = giving.upgrade() {
             session.end();
@@ -834,19 +892,25 @@ async fn begin(room: &Arc<Room>, passed: &HeaderMap) -> Result<(String, Arc<Olde
         return no(StatusCode::TOO_MANY_REQUESTS, "too many sessions at once.");
     }
     sessions.insert(id.clone(), Arc::clone(&session));
-    Ok((id, session))
+    drop(sessions);
+    Ok(Begun {
+        room: Arc::clone(room),
+        id,
+        session,
+        stands: false,
+    })
 }
 
 /// Give one message of the agent's to the server, and where it is a question stream what comes
-/// back for it. `new` is the id of a session that begins with it.
+/// back for it. `new` is the id of a session that begins with it. Whether a question was answered.
 async fn hand_on(
     room: &Room,
-    session: Arc<Older>,
-    new: Option<String>,
+    session: &Older,
+    new: Option<&str>,
     ask: Ask,
     message: Option<Value>,
     caller: &mut TcpStream,
-) -> Result<(), No> {
+) -> Result<bool, No> {
     let message = message.unwrap_or_default();
     if !message.is_object() {
         return no(StatusCode::BAD_REQUEST, "one message at a time.");
@@ -864,7 +928,7 @@ async fn hand_on(
         }
         held.waiting.insert(id.clone(), tx);
     }
-    let _done = question.as_ref().map(|id| Done(&session, id.clone()));
+    let _done = question.as_ref().map(|id| Done(session, id.clone()));
     let mut headers = ask.headers;
     // Tervin's own, which the server never gave.
     headers.remove(SESSION);
@@ -886,8 +950,11 @@ async fn hand_on(
     }
     drop(answer);
     match question {
-        Some(_) => events(caller, new.as_deref(), rx).await,
-        None => whole(caller, StatusCode::ACCEPTED, &HeaderMap::new(), b"").await,
+        Some(_) => Ok(events(caller, new, rx).await),
+        None => {
+            whole(caller, StatusCode::ACCEPTED, &HeaderMap::new(), b"").await?;
+            Ok(false)
+        }
     }
 }
 

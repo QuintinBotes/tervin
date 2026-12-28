@@ -9,13 +9,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use agent_runtime::instructions::{McpConfigFile, McpConfigKind};
+use agent_runtime::instructions::McpConfigKind;
 use agent_runtime::mcp::is_variable_name;
 use agent_runtime::{McpConfig, McpServer};
 use parking_lot::Mutex;
-use serde::de::{MapAccess, SeqAccess, Visitor};
-use serde::ser::{SerializeMap, SerializeSeq};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::value::RawValue;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tauri::State;
@@ -89,86 +89,65 @@ impl Form {
 
 // ------------------------------------------------------------------ mcp.json, changed
 
-/// JSON that keeps the order it was written in. `serde_json`'s own map sorts, and its switch for
-/// this is one for the whole program, the ledger's sealed rows among it.
-#[derive(Clone)]
-enum Node {
-    Map(Vec<(String, Node)>),
-    List(Vec<Node>),
-    Leaf(Value),
-}
+/// An object's own text, key by key: what is not changed goes back byte for byte, in its order and
+/// with its numbers as they were written. `serde_json`'s map sorts, and reads a long number as a float.
+struct Verbatim(Vec<(String, Box<RawValue>)>);
 
-impl<'de> Deserialize<'de> for Node {
+impl<'de> Deserialize<'de> for Verbatim {
     fn deserialize<D: Deserializer<'de>>(from: D) -> std::result::Result<Self, D::Error> {
-        struct Any;
-        macro_rules! leaf {
-            ($($visit:ident $of:ty),*) => {$(
-                fn $visit<E>(self, v: $of) -> std::result::Result<Node, E> {
-                    Ok(Node::Leaf(v.into()))
-                }
-            )*};
-        }
-        impl<'de> Visitor<'de> for Any {
-            type Value = Node;
+        struct Object;
+        impl<'de> Visitor<'de> for Object {
+            type Value = Verbatim;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("JSON")
-            }
-            leaf!(visit_bool bool, visit_i64 i64, visit_u64 u64, visit_f64 f64, visit_str &str);
-            fn visit_unit<E>(self) -> std::result::Result<Node, E> {
-                Ok(Node::Leaf(Value::Null))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(
-                self,
-                mut from: A,
-            ) -> std::result::Result<Node, A::Error> {
-                let mut all = Vec::new();
-                while let Some(one) = from.next_element()? {
-                    all.push(one);
-                }
-                Ok(Node::List(all))
+                f.write_str("an object")
             }
             fn visit_map<A: MapAccess<'de>>(
                 self,
                 mut from: A,
-            ) -> std::result::Result<Node, A::Error> {
+            ) -> std::result::Result<Verbatim, A::Error> {
                 let mut all = Vec::new();
                 while let Some(one) = from.next_entry()? {
                     all.push(one);
                 }
-                Ok(Node::Map(all))
+                Ok(Verbatim(all))
             }
         }
-        from.deserialize_any(Any)
+        from.deserialize_map(Object)
     }
 }
 
-impl Serialize for Node {
-    fn serialize<S: Serializer>(&self, to: S) -> std::result::Result<S::Ok, S::Error> {
-        match self {
-            Self::Map(all) => {
-                let mut map = to.serialize_map(Some(all.len()))?;
-                for (key, value) in all {
-                    map.serialize_entry(key, value)?;
-                }
-                map.end()
-            }
-            Self::List(all) => {
-                let mut list = to.serialize_seq(Some(all.len()))?;
-                for one in all {
-                    list.serialize_element(one)?;
-                }
-                list.end()
-            }
-            Self::Leaf(value) => value.serialize(to),
+impl Verbatim {
+    /// Each key on a line of its own, `in_` spaces in.
+    fn text(&self, in_: usize) -> Result<Box<RawValue>> {
+        let (inner, outer) = (" ".repeat(in_), " ".repeat(in_ - 2));
+        let mut lines = Vec::new();
+        for (key, value) in &self.0 {
+            lines.push(format!(
+                "{inner}{}: {}",
+                serde_json::to_string(key)?,
+                value.get()
+            ));
         }
+        let text = match lines.is_empty() {
+            true => "{}".to_string(),
+            false => format!("{{\n{}\n{outer}}}", lines.join(",\n")),
+        };
+        Ok(RawValue::from_string(text)?)
     }
 }
 
-/// Change the entries of the file at `path`, and leave everything else in it as it was. A file
-/// that cannot be used as it stands is refused and not repaired.
+/// A new value for one server, laid out as deep as it stands.
+fn laid_out(value: &impl Serialize) -> Result<Box<RawValue>> {
+    let text = serde_json::to_string_pretty(value)?.replace('\n', "\n    ");
+    Ok(RawValue::from_string(text)?)
+}
+
+/// Change the entries of the file at `path`, and leave everything else in it as it was. `act` is
+/// also given what the file says now. One that cannot be used as it stands is refused and not
+/// repaired.
 fn change(
     path: &Path,
-    act: impl FnOnce(&mut Vec<(String, Node)>) -> Result<()>,
+    act: impl FnOnce(&mut Vec<(String, Box<RawValue>)>, &McpConfig) -> Result<()>,
 ) -> Result<McpConfig> {
     let _changing = CHANGING.lock();
     if path.symlink_metadata().is_err() {
@@ -177,23 +156,20 @@ fn change(
         }
         McpConfig::write_example(path)?;
     }
-    McpConfig::read(path).map_err(refused)?;
-    let mut file: Node = serde_json::from_str(&std::fs::read_to_string(path)?)?;
-    let Node::Map(top) = &mut file else {
-        return Err(refused("mcp.json is not an object."));
-    };
+    let now = McpConfig::read(path).map_err(refused)?;
+    let mut file: Verbatim = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    let top = &mut file.0;
     let at = match top.iter().position(|(key, _)| key == "mcpServers") {
         Some(at) => at,
         None => {
-            top.push(("mcpServers".into(), Node::Map(vec![])));
+            top.push(("mcpServers".into(), RawValue::from_string("{}".into())?));
             top.len() - 1
         }
     };
-    let Node::Map(servers) = &mut top[at].1 else {
-        return Err(refused("`mcpServers` in mcp.json is not an object."));
-    };
-    act(servers)?;
-    let text = serde_json::to_string_pretty(&file)? + "\n";
+    let mut servers: Verbatim = serde_json::from_str(top[at].1.get())?;
+    act(&mut servers.0, &now)?;
+    top[at].1 = servers.text(4)?;
+    let text = file.text(2)?.get().to_string() + "\n";
     let config: McpConfig = serde_json::from_str(&text)?;
     config.check().map_err(refused)?;
     tervin_core::paths::write_private(path, text)?;
@@ -208,9 +184,8 @@ pub fn add(path: &Path, form: &Form) -> Result<()> {
         return Err(refused("Give the server a name of at most 64 characters."));
     }
     let server = form.server().map_err(refused)?;
-    let entry = serde_json::to_string(&server)?;
-    let entry: Node = serde_json::from_str(&entry)?;
-    change(path, |servers| {
+    let entry = laid_out(&server)?;
+    change(path, |servers, _| {
         if servers.iter().any(|(key, _)| key == name) {
             return Err(refused(format!(
                 "mcp.json has a server called `{name}` already. Remove it first, or give this one \
@@ -223,35 +198,56 @@ pub fn add(path: &Path, form: &Form) -> Result<()> {
     .map(drop)
 }
 
+/// Names what an entry says, so that a press is about what was drawn: the file may have been
+/// edited since, and its name given to another server.
+fn revision(server: &McpServer) -> String {
+    id_of(&serde_json::to_string(server).unwrap_or_default())
+}
+
+fn as_drawn(config: &McpConfig, name: &str, rev: &str) -> Result<McpServer> {
+    config
+        .servers
+        .get(name)
+        .filter(|server| revision(server) == rev)
+        .cloned()
+        .ok_or_else(|| {
+            refused(format!(
+                "mcp.json says something else about `{name}` now, so nothing was done. Look at it \
+                 again."
+            ))
+        })
+}
+
 /// Take one out. The answer is what the file held of it and what is left.
-fn remove(path: &Path, name: &str) -> Result<(McpServer, McpConfig)> {
-    let was = named(path, name)?;
-    let left = change(path, |servers| {
+fn remove(path: &Path, name: &str, rev: &str) -> Result<(McpServer, McpConfig)> {
+    let mut was = None;
+    let left = change(path, |servers, now| {
+        was = Some(as_drawn(now, name, rev)?);
         servers.retain(|(key, _)| key != name);
         Ok(())
     })?;
+    let was = was.ok_or_else(|| refused("Nothing was removed."))?;
     Ok((was, left))
 }
 
 /// Write down that a server speaks the older transport.
-pub fn set_older(path: &Path, name: &str) -> Result<()> {
-    change(path, |servers| {
+pub fn set_older(path: &Path, name: &str, rev: &str) -> Result<()> {
+    change(path, |servers, now| {
+        as_drawn(now, name, rev)?;
         for (_, entry) in servers.iter_mut().filter(|(key, _)| key == name) {
-            let Node::Map(entry) = entry else { continue };
-            entry.retain(|(key, _)| key != "type");
-            entry.insert(0, ("type".into(), Node::Leaf("sse".into())));
+            let mut said: Verbatim = serde_json::from_str(entry.get())?;
+            said.0.retain(|(key, _)| key != "type");
+            said.0
+                .insert(0, ("type".into(), RawValue::from_string("\"sse\"".into())?));
+            *entry = said.text(6)?;
         }
         Ok(())
     })
     .map(drop)
 }
 
-fn named(path: &Path, name: &str) -> Result<McpServer> {
-    McpConfig::read(path)
-        .map_err(refused)?
-        .servers
-        .remove(name)
-        .ok_or_else(|| refused(format!("mcp.json has no server called `{name}` any more.")))
+fn named(path: &Path, name: &str, rev: &str) -> Result<McpServer> {
+    as_drawn(&McpConfig::read(path).map_err(refused)?, name, rev)
 }
 
 // ------------------------------------------------------------------ what Settings draws
@@ -263,11 +259,15 @@ pub struct SignedIn {
     pub server: String,
     #[serde(flatten)]
     pub drawn: Drawn,
+    /// Renewed, and the Keychain did not take it.
+    pub unsaved: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Row {
     pub name: String,
+    /// Handed back with a press on this row.
+    pub rev: String,
     pub transport: &'static str,
     /// The address without its query, or the program without its arguments: both may hold a key.
     pub at: String,
@@ -285,7 +285,7 @@ pub struct View {
     pub problem: Option<String>,
 }
 
-/// Names a sign-in for the window, which then holds no address a query may be in.
+/// Names something for the window, which then holds no address a query may be in.
 fn id_of(url: &str) -> String {
     let digest = Sha256::digest(url);
     digest[..8].iter().map(|b| format!("{b:02x}")).collect()
@@ -312,6 +312,7 @@ pub fn view(path: &Path, sign_ins: &SignIns) -> View {
     let signed = |url: &str, drawn: Drawn| SignedIn {
         id: id_of(url),
         server: without_query(url),
+        unsaved: sign_ins.unsaved(url),
         drawn,
     };
     let mut servers = Vec::new();
@@ -320,6 +321,7 @@ pub fn view(path: &Path, sign_ins: &SignIns) -> View {
         let url = server.checked_url().filter(|_| server.is_remote());
         servers.push(Row {
             name: name.clone(),
+            rev: revision(server),
             transport: match () {
                 () if server.is_older() => "sse",
                 () if server.is_http() => "http",
@@ -427,7 +429,7 @@ pub fn published() -> Vec<Published> {
     ]
 }
 
-/// A name in another tool's file. Nothing else of the entry has been read.
+/// A name in another tool's file. Nothing else of the entry is drawn until it is chosen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Elsewhere {
     pub name: String,
@@ -447,49 +449,62 @@ pub struct Filled {
     pub notes: Vec<String>,
 }
 
-fn found_in(root: &Path, home: &Path) -> Vec<(Elsewhere, McpConfigFile)> {
-    let files = agent_runtime::instructions::discover_mcp(root, home);
+struct Entry {
+    shown: Elsewhere,
+    kind: McpConfigKind,
+    says: Value,
+}
+
+fn entries(root: &Path, home: &Path) -> Vec<Entry> {
     let mut all = Vec::new();
-    for file in files {
-        for name in &file.servers {
-            let one = Elsewhere {
-                name: name.clone(),
-                source: format!(
-                    "{} ({})",
-                    tervin_core::paths::abbreviate(&file.path),
-                    file.kind.owner()
-                ),
-            };
-            all.push((one, file.clone()));
+    for file in agent_runtime::instructions::discover_mcp(root, home) {
+        // One that cannot be read says so under Project instructions, which reads the same files.
+        let Ok(text) = std::fs::read_to_string(&file.path) else {
+            continue;
+        };
+        let at = tervin_core::paths::abbreviate(&file.path);
+        let owner = file.kind.owner();
+        let mut take = |servers: &Value, source: String| {
+            for (name, says) in servers.as_object().into_iter().flatten() {
+                all.push(Entry {
+                    shown: Elsewhere {
+                        name: name.clone(),
+                        source: source.clone(),
+                    },
+                    kind: file.kind,
+                    says: says.clone(),
+                });
+            }
+        };
+        if file.kind == McpConfigKind::CodexToml {
+            let table = toml::from_str::<toml::Table>(&text).unwrap_or_default();
+            let servers = table.get("mcp_servers");
+            let servers = servers.and_then(|s| serde_json::to_value(s).ok());
+            take(&servers.unwrap_or_default(), format!("{at} ({owner})"));
+            continue;
+        }
+        let file = serde_json::from_str::<Value>(&text).unwrap_or_default();
+        take(&file["mcpServers"], format!("{at} ({owner})"));
+        // Claude Code keeps a project's own under its folder, and two may share a name.
+        for (folder, project) in file["projects"].as_object().into_iter().flatten() {
+            let folder = tervin_core::paths::abbreviate(Path::new(folder));
+            take(
+                &project["mcpServers"],
+                format!("{at}, for {folder} ({owner})"),
+            );
         }
     }
     all
 }
 
-/// Read the one entry the person pressed Use on. The values in its `env` and `headers` are not
+/// The one entry the person pressed Use on. The values in its `env` and `headers` are not
 /// copied and not repeated: they are where the other tools keep their keys.
 pub fn found(root: &Path, home: &Path, name: &str, source: &str) -> Result<Filled> {
-    let file = found_in(root, home)
+    let entry = entries(root, home)
         .into_iter()
-        .find(|(one, _)| one.name == name && one.source == source)
-        .map(|(_, file)| file)
+        .find(|e| e.shown.name == name && e.shown.source == source)
         .ok_or_else(|| refused(format!("`{name}` is not in {source} any more.")))?;
-    let text = std::fs::read_to_string(&file.path)?;
-    let entry: Option<Value> = if file.kind == McpConfigKind::CodexToml {
-        let table: toml::Table =
-            toml::from_str(&text).map_err(|_| refused(format!("{source} is not valid TOML.")))?;
-        let entry = table.get("mcp_servers").and_then(|all| all.get(name));
-        entry.and_then(|e| serde_json::to_value(e).ok())
-    } else {
-        let all: Value = serde_json::from_str(&text)
-            .map_err(|_| refused(format!("{source} is not valid JSON.")))?;
-        let projects = all["projects"].as_object().into_iter().flatten();
-        std::iter::once(&all)
-            .chain(projects.map(|(_, project)| project))
-            .find_map(|v| v["mcpServers"].get(name).cloned())
-    };
-    let entry = entry.ok_or_else(|| refused(format!("`{name}` is not in {source} any more.")))?;
-    translate(name, &entry, file.kind).map_err(refused)
+    translate(name, &entry.says, entry.kind).map_err(refused)
 }
 
 fn strings(list: &Value) -> Vec<String> {
@@ -846,14 +861,20 @@ pub async fn mcp_server_add(state: State<'_, Arc<AppState>>, form: Form) -> Resu
 pub async fn mcp_server_remove(
     state: State<'_, Arc<AppState>>,
     name: String,
+    rev: String,
 ) -> Result<Option<Revoked>> {
-    take_out(&file(), &state.mcp_sign_ins, &name).await
+    take_out(&file(), &state.mcp_sign_ins, &name, &rev).await
 }
 
-pub async fn take_out(path: &Path, sign_ins: &SignIns, name: &str) -> Result<Option<Revoked>> {
+pub async fn take_out(
+    path: &Path,
+    sign_ins: &SignIns,
+    name: &str,
+    rev: &str,
+) -> Result<Option<Revoked>> {
     let (was, left) = {
-        let (path, name) = (path.to_path_buf(), name.to_string());
-        blocking(move || remove(&path, &name)).await?
+        let (path, name, rev) = (path.to_path_buf(), name.to_string(), rev.to_string());
+        blocking(move || remove(&path, &name, &rev)).await?
     };
     sign_ins.audit("user", format!("MCP server: {name}"), "removed");
     let Some(url) = was.checked_url().filter(|_| was.is_remote()) else {
@@ -870,15 +891,19 @@ pub async fn take_out(path: &Path, sign_ins: &SignIns, name: &str) -> Result<Opt
 }
 
 #[tauri::command]
-pub async fn mcp_server_older(state: State<'_, Arc<AppState>>, name: String) -> Result<View> {
-    blocking(move || set_older(&file(), &name)).await?;
+pub async fn mcp_server_older(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+    rev: String,
+) -> Result<View> {
+    blocking(move || set_older(&file(), &name, &rev)).await?;
     viewed(state.inner()).await
 }
 
 /// Ask one server, and read its sign-in where it wants one. Opens nothing.
 #[tauri::command]
-pub async fn mcp_look(state: State<'_, Arc<AppState>>, name: String) -> Result<Found> {
-    let server = blocking(move || named(&file(), &name)).await?;
+pub async fn mcp_look(state: State<'_, Arc<AppState>>, name: String, rev: String) -> Result<Found> {
+    let server = blocking(move || named(&file(), &name, &rev)).await?;
     state.mcp_sign_ins.look(&server).await.map_err(said)
 }
 
@@ -925,7 +950,7 @@ pub async fn mcp_choices(state: State<'_, Arc<AppState>>) -> Result<Choices> {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         Ok(Choices {
             published: published(),
-            elsewhere: found_in(&root, &home).into_iter().map(|(e, _)| e).collect(),
+            elsewhere: entries(&root, &home).into_iter().map(|e| e.shown).collect(),
         })
     })
     .await
@@ -968,7 +993,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mcp.json");
         let before = r#"{
-  "zeta": 1.5,
+  "zeta": 18446744073709551617,
   "//": "mine",
   "mcpServers": {
     "b": {
@@ -998,9 +1023,14 @@ mod tests {
         assert!(add(&path, &Form::program("a", "other", &[])).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
 
-        set_older(&path, "far").unwrap();
-        assert!(named(&path, "far").unwrap().is_older());
-        remove(&path, "far").unwrap();
+        let rev = |name: &str| revision(&McpConfig::read(&path).unwrap().servers[name]);
+        let drawn = rev("far");
+        set_older(&path, "far", &drawn).unwrap();
+        // Drawn before that change, a press does nothing now: the name could be another server's.
+        assert!(remove(&path, "far", &drawn).is_err());
+        assert!(set_older(&path, "far", &drawn).is_err());
+        assert!(named(&path, "far", &rev("far")).unwrap().is_older());
+        remove(&path, "far", &rev("far")).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
     }
 
@@ -1051,9 +1081,23 @@ mod tests {
         )
         .unwrap();
 
-        let all = found_in(root.path(), home.path());
+        std::fs::write(
+            home.path().join(".claude.json"),
+            r#"{"projects": {"/p/alpha": {"mcpServers": {"docs": {"command": "a"}}},
+                             "/p/beta": {"mcpServers": {"docs": {"command": "b"}}}}}"#,
+        )
+        .unwrap();
+
+        let all = entries(root.path(), home.path());
+        // Two projects' servers of one name are two choices, and each gives its own.
+        for (folder, command) in [("/p/alpha", "a"), ("/p/beta", "b")] {
+            let mut docs = all.iter().filter(|e| e.shown.name == "docs");
+            let one = docs.find(|e| e.shown.source.contains(folder)).unwrap();
+            let got = found(root.path(), home.path(), "docs", &one.shown.source).unwrap();
+            assert_eq!(got.form.command, command);
+        }
         let get = |name: &str| {
-            let one = &all.iter().find(|(e, _)| e.name == name).unwrap().0;
+            let one = &all.iter().find(|e| e.shown.name == name).unwrap().shown;
             found(root.path(), home.path(), name, &one.source).unwrap()
         };
         let prog = get("prog");

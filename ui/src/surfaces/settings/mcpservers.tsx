@@ -14,7 +14,7 @@ import { Literal } from "@/design/tervin/Literal";
 import * as api from "../../lib/api";
 import { useMasked } from "../../lib/cover";
 import { visibleRuns } from "../../lib/layouts";
-import { describeError } from "../../lib/store";
+import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { ITEM, LIST, LabelledInput, NOTE, TEXTAREA } from "./bodyparts";
 import { Group } from "./controls";
@@ -47,8 +47,10 @@ const typed = (draft: Draft): api.McpForm => ({
   env_from: draft.env_from.split(/[\s,]+/).filter(Boolean),
 });
 
-/** Whether every field would show what it holds: a hidden character would be added unread. */
+/** Whether every field would show what it holds and give it back: a hidden character would be added
+ *  unread, and an empty argument or one of two lines would come back as another list. */
 const shows = (form: api.McpForm) =>
+  form.args.every((arg) => arg !== "" && !arg.includes("\n")) &&
   [form.name, form.command, form.url, form.token_env, ...form.args, ...form.env_from]
     .flatMap((text) => visibleRuns(text))
     .every((run) => typeof run === "string");
@@ -65,7 +67,7 @@ export function McpServersGroup() {
   const [status, setStatus] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [sheet, setSheet] = useState<{ name: string; sheet: api.McpSheet } | null>(null);
-  const [older, setOlder] = useState<string | null>(null);
+  const [older, setOlder] = useState<api.McpServerRow | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -80,7 +82,9 @@ export function McpServersGroup() {
       setProblem(describeError(e));
     }
   }, []);
-  useEffect(() => void load(), [load]);
+  // Again when a Thread starts or ends: an agent's request is where a sign-in is found to have ended.
+  const threads = useWorkspace((s) => Object.values(s.threads).map((th) => `${th.id} ${th.state}`).join());
+  useEffect(() => void load(), [load, threads]);
 
   /** One thing at a time: a second press while one is on its way does nothing. */
   async function press(doing: string, act: () => Promise<string | null>) {
@@ -104,13 +108,13 @@ export function McpServersGroup() {
     press(t("settings.mcp.checking", { name: row.name }), async () => {
       setSheet(null);
       setOlder(null);
-      const found = await api.mcpLook(row.name);
+      const found = await api.mcpLook(row.name, row.rev);
       await load();
       if (found.kind === "sign_in") {
         setSheet({ name: row.name, sheet: found });
         return null;
       }
-      if (found.older && row.transport !== "sse") setOlder(row.name);
+      if (found.older && row.transport !== "sse") setOlder(row);
       const words = found.signed_in ? "settings.mcp.answersSignedIn" : "settings.mcp.answers";
       return t(words, { name: row.name });
     });
@@ -135,17 +139,17 @@ export function McpServersGroup() {
       return t(REVOKED[revoked]);
     });
 
-  const remove = (name: string) =>
+  const remove = ({ name, rev }: api.McpServerRow) =>
     press(t("settings.mcp.removing", { name }), async () => {
-      const revoked = await api.mcpServerRemove(name);
+      const revoked = await api.mcpServerRemove(name, rev);
       setSheet(null);
       await load();
       return [t("settings.mcp.removed", { name }), revoked && t(REVOKED[revoked])].filter(Boolean).join(" ");
     });
 
-  const setToOlder = (name: string) =>
+  const setToOlder = ({ name, rev }: api.McpServerRow) =>
     press(t("settings.mcp.saving"), async () => {
-      setView(await api.mcpServerOlder(name));
+      setView(await api.mcpServerOlder(name, rev));
       setOlder(null);
       return t("settings.mcp.olderSet", { name });
     });
@@ -193,7 +197,7 @@ export function McpServersGroup() {
                     {t("settings.mcp.signOut")}
                   </Press>
                 )}
-                <Press label={t("settings.mcp.removeNamed", { name: row.name })} onClick={() => void remove(row.name)}>
+                <Press label={t("settings.mcp.removeNamed", { name: row.name })} onClick={() => void remove(row)}>
                   {t("settings.mcp.remove")}
                 </Press>
               </Row>
@@ -224,7 +228,7 @@ export function McpServersGroup() {
         )}
         {older !== null && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className={NOTE}>{t("settings.mcp.isOlder", { name: older })}</span>
+            <span className={NOTE}>{t("settings.mcp.isOlder", { name: older.name })}</span>
             <Button size="sm" variant="outline" onClick={() => void setToOlder(older)}>
               {t("settings.mcp.setOlder")}
             </Button>
@@ -305,6 +309,7 @@ function Row({ row, children }: { row: api.McpServerRow; children: ReactNode }) 
               : t("settings.mcp.signedInAt", { issuer: signed.issuer, time: new Date(signed.at).toLocaleString() })}
           </div>
         )}
+        {signed?.unsaved && <div className="text-xs">{t("settings.mcp.unsaved")}</div>}
       </div>
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>
