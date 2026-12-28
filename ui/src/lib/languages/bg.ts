@@ -177,22 +177,22 @@ export const LINES: LanguageFile["LINES"] = {
   "hiddenTabs.count": "{n, plural, one {# раздел} other {# раздела}}",
   "hiddenTabs.waiting": "{n} чакат вас",
   "hiddenTabs.ended": "{n} приключили или прекратени",
-  "hiddenTabs.broadcast": "Разпръскването е включено",
+  "hiddenTabs.broadcast": "Излъчването е включено",
   "hiddenTabs.tab.waiting": "чака вас",
   "hiddenTabs.tab.running": "изпълнява се команда",
   "hiddenTabs.tab.finished": "команда приключи ({status})",
   "hiddenTabs.tab.ended": "панел е приключил",
-  "hiddenTabs.tab.broadcast": "разпръскването достига {panes}",
+  "hiddenTabs.tab.broadcast": "излъчването достига {panes}",
   "hiddenTabs.new": "Нов терминал",
   "hiddenTabs.show": "Показване на лентата с раздели",
-  "app.tabBroadcast": "разпръскване",
-  "app.tabBroadcast.why": "Написаното в който и да е панел от разпръскването отива и към {panes}",
-  "broadcast.addPane": "Разпръскване и към {pane} в {at}, „{tab}“",
-  "broadcast.addTab": "Разпръскване и към {at}, „{tab}“: {panes}",
+  "app.tabBroadcast": "излъчване",
+  "app.tabBroadcast.why": "Написаното в който и да е панел от излъчването отива и към {panes}",
+  "broadcast.addPane": "Излъчване и към {pane} в {at}, „{tab}“",
+  "broadcast.addTab": "Излъчване и към {at}, „{tab}“: {panes}",
   "broadcast.added.one":
-    "{names} беше добавен към разпръскването: написаното в който и да е участник достига и до него.",
+    "{names} беше добавен към излъчването: написаното в който и да е участник достига и до него.",
   "broadcast.added.many":
-    "{names} бяха добавени към разпръскването: написаното в който и да е участник достига и до тях.",
+    "{names} бяха добавени към излъчването: написаното в който и да е участник достига и до тях.",
   "broadcast.leftOut.files":
     "{n, plural, one {1 панел, показващ файл, беше пропуснат} other {# панела, показващи файл, бяха пропуснати}}: {names}.",
   "broadcast.leftOut.talks":
@@ -201,7 +201,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {1 панел, показващ уеб страница, беше пропуснат} other {# панела, показващи уеб страница, бяха пропуснати}}: {names}.",
   "broadcast.leftOut.unseen":
     "{n, plural, one {1 панел извън полезрението беше пропуснат} other {# панела извън полезрението бяха пропуснати}}: {names}.",
-  "broadcast.otherTabs": "За панел в друг раздел потърсете в палитрата „Разпръскване и към“.",
+  "broadcast.otherTabs": "За панел в друг раздел потърсете в палитрата „Излъчване и към“.",
   "settings.label.tabCycle": "Ctrl+Tab",
   "settings.tabCycle.recent": "Последно използван",
   "settings.tabCycle.position": "Позиция",
@@ -570,7 +570,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.own": "Orbit добави {n, plural, one {# свой критерий} other {# свои критерия}}",
   "orbit.range": "Промени по диапазон {range}",
   "orbit.cut":
-    "„Одобряване и сливане“ отрязва клон {branch} при кандидата на Orbit {candidate}, слива го в един commit в {target} и изтрива този клон. Когато чака друго одобрение или {target} е продължил напред, той чака в опашката за сливане в собствен checkout.",
+    "„Одобряване и сливане“ създава клон {branch} при кандидата на Orbit {candidate}, слива го в един commit в {target} и изтрива този клон. Когато чака друго одобрение или {target} е продължил напред, той чака в опашката за сливане в собствен checkout.",
   "orbit.cut.delivered": "Orbit остави същите файлове в клон {branch}. Този клон е на Orbit и се запазва.",
   "orbit.cut.kept": "По-ранният worktree на Task-а {path} не е това, което се слива, и се запазва.",
   "orbit.cut.done":
@@ -625,7 +625,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.rail.mode": "Режимът, в който тази сесия съобщава, че е. Тя не посочи описание за него.",
   "app.rail.back": "Връща към повърхността, Thread-а и панела, от които сте дошли.",
   "app.rail.decisions": "{n, plural, one {# решение} other {# решения}}",
-  "app.remote.ended": "Сесията на този хост приключи. „Повторно свързване“ в панела стартира нова.",
+  "app.remote.ended": "Сесията на този хост приключи. „Свързване отново“ в панела стартира нова.",
   "app.remote.pending": "Tervin поиска сесия на този хост и не получи отговор.",
   "app.remote.other": "Този панел работи на друга машина.",
   "app.remote.noHost":
@@ -671,9 +671,9 @@ export const LINES: LanguageFile["LINES"] = {
     "„{title}“ има чакаща команда. „Написване“ я поставя в подканата на панела. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Командата: {command}",
   "app.toast.storedCommand.type": "Написване",
   "app.toast.resumeAgent":
-    "В „{title}“ беше видяна сесия на Claude Code, преди Tervin да се рестартира. „Написване“ поставя в подканата на панела командата, която я продължава. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Изпълнението ѝ може да изразходва токени. Командата: {command}",
+    "В „{title}“ беше видяна сесия на Claude Code, преди Tervin да се рестартира. „Написване“ поставя в подканата на панела командата, която я продължава. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Изпълнението ѝ може да изразходва tokens. Командата: {command}",
   "app.toast.heldCommand":
-    "„{title}“ беше отворен с команда, която може да стартира агент, затова Tervin не я стартира сам. „Написване“ я поставя в подканата на панела. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Изпълнението ѝ може да изразходва токени. Командата: {command}",
+    "„{title}“ беше отворен с команда, която може да стартира агент, затова Tervin не я стартира сам. „Написване“ я поставя в подканата на панела. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Изпълнението ѝ може да изразходва tokens. Командата: {command}",
   "app.notice.noThreadToInterrupt": "Не е избран Thread, затова няма ход за прекъсване.",
   "app.notice.noPaneToClear": "Никой панел не е на фокус, затова няма терминал за изчистване.",
   "app.notice.directoryGone": "{gone} не е там, затова този shell стартира в {root}.",
@@ -1096,7 +1096,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.component.composerSend":
     "Обработва се от самото поле за съобщения на Thread; преобвързването тук не го мести. ⌘⏎ и ⌃⏎ изпращат и двете.",
   "keymap.component.agentInterrupt":
-    "Обработва се от самото поле за съобщения на Thread; преобвързването тук не го мести. Escape прекъсва хода само в родния режим за редактиране на prompt и само когато runtime казва, че ход може да бъде прекъснат; в режимите vim и emacs това прави ⌘.",
+    "Обработва се от самото поле за съобщения на Thread; преобвързването тук не го мести. Escape прекъсва хода само в родния режим за редактиране на prompt и само когато runtime казва, че ход може да бъде прекъснат; в режимите vim и emacs ⌘. прави това.",
   "keymap.component.composerRoute":
     "Обработва се от самото поле за съобщения на Thread; преобвързването тук не го мести. ⌘I и ⌃I и двете обръщат маршрута, а контролата Agent | Terminal на полето е същият превключвател с щракване.",
   "keymap.sendText.empty":
@@ -1565,7 +1565,7 @@ export const LINES: LanguageFile["LINES"] = {
     "В този Thread още няма текст на разсъжденията. Пристигнала е бройка за тях и се показва над полето за съобщения, докато тече ход.",
   "thread.reasoning.absent": "Няма разсъждения в този Thread: не са пристигнали нито текст, нито бройка.",
   "thread.reasoning.meter": "Разсъждения · ",
-  "thread.reasoning.tokens": "~{n} токена",
+  "thread.reasoning.tokens": "~{n} tokens",
   "thread.composer.terminal":
     "Напишете един ред. ⌘⏎ го написва в подканата на панела без Return; важат клавишните обвързвания на вашия shell.",
   "thread.composer.reply": "Отговорете на агента… @ прикачва файл или се обръща към жив Thread",
@@ -1624,7 +1624,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.kept.unread":
     "Tervin не можа да потърси агенти, оставени да работят, докато беше затворен, затова някой може все още да работи: {reason}",
   "threads.resume.offer":
-    "„Продължаване“ в менюто му го стартира отново със собственото продължаване на неговия runtime, там, където е работил, под профила, режима, Role и лимита на токени от записа му. Tervin не му изпраща prompt и ходът, в който е бил, не се продължава от Tervin.",
+    "„Продължаване“ в менюто му го стартира отново със собственото продължаване на неговия runtime, там, където е работил, под профила, режима, Role и лимита на tokens от записа му. Tervin не му изпраща prompt и ходът, в който е бил, не се продължава от Tervin.",
   "threads.resume.unrecorded":
     "Tervin няма запис как е бил стартиран този Thread, затова не може да го продължи: стартиран е, преди Tervin да пази такъв, видян в панел, изпълняван в контейнер или спрян.",
   "threads.resume.noSession":
@@ -1649,7 +1649,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin не е видял този runtime да копира разговор. Копирайте пакета с контекст и го поставете в нов Thread.",
   "threads.kebab.compact": "Съкращаване на разговора",
   "threads.compact.ask":
-    "Да се поиска ли от агента да го съкрати? Той заменя по-ранната част от това, което помни, с обобщение, което пише. Може да се изгубят подробности, не може да се отмени тук и използва токени. Тази хронология остава цяла.",
+    "Да се поиска ли от агента да го съкрати? Той заменя по-ранната част от това, което помни, с обобщение, което пише. Може да се изгубят подробности, не може да се отмени тук и използва tokens. Тази хронология остава цяла.",
   "threads.compact.confirm": "Съкращаване",
   "threads.compact.off": "Съкращаването е изключено: {why}",
   "threads.compact.busy": "тече ход. Съкратете разговора, когато приключи.",
@@ -1699,8 +1699,8 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.mention.label": "Живи Threads",
   "thread.subagent.noun": "подагент",
   "thread.subagent.tools": "{n, plural, one {# инструмент} other {# инструмента}}",
-  "thread.subagent.tokens": "{n, plural, one {# токен} other {# токена}}",
-  "thread.subagent.tokensK": "{n}k токена",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# tokens}}",
+  "thread.subagent.tokensK": "{n}k tokens",
   "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
   "thread.mode.label": "Режим",
   "thread.mode.unnamed": "Режим",
@@ -1807,10 +1807,10 @@ export const LINES: LanguageFile["LINES"] = {
   "handoff.usedUp": "Този пакет е изчерпан. Затворете и натиснете „Предаване“ отново, за да подготвите нов.",
   "handoff.noDestination":
     "Няма конфигуриран профил на агент и никой работещ Thread не може да приеме prompt.",
-  "handoff.estimate": "около {n} токена от 2000",
-  "handoff.estimate.cut": "около {n} токена от 2000; отрязано: {cuts}",
+  "handoff.estimate": "около {n} tokens от 2000",
+  "handoff.estimate.cut": "около {n} tokens от 2000; отрязано: {cuts}",
   "handoff.over":
-    "над тавана с около {n} токена; отказите, тестовете, пренесената история, пропуснатото и задачата за следващия никога не се отрязват",
+    "над тавана с около {n} tokens; отказите, тестовете, пренесената история, пропуснатото и задачата за следващия никога не се отрязват",
   "handoff.newThread": "нов Thread",
   "handoff.thatThread": "този Thread",
   "handoff.sent.unedited":
@@ -2106,11 +2106,11 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.workflows": "Workflows: последователности от команди в commit",
   "palette.notebooks": "Notebooks: текст и команди в commit",
   "palette.pasteHistory": "История на поставянето: копирано и поставено в Tervin",
-  "palette.broadcast.start": "Разпръскване на въвеждането към панелите на този раздел",
-  "palette.broadcast.stop": "Спиране на разпръскването на въвеждането",
+  "palette.broadcast.start": "Излъчване на въвеждането към панелите на този раздел",
+  "palette.broadcast.stop": "Спиране на излъчването на въвеждането",
   "palette.threadInSplit": "Отваряне в разделяне, {title}",
   "palette.openInSplit": "Отваряне в разделяне: {path}",
-  "palette.broadcast.add": "Добавяне на този панел към разпръскването",
+  "palette.broadcast.add": "Добавяне на този панел към излъчването",
   "palette.group.new": "Групиране на този раздел…",
   "palette.group.join": "Преместване на раздела в група: {group}",
   "palette.group.leave": "Напускане на групата",
@@ -2318,7 +2318,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Шаблонът {pattern} отне повече от 2 секунди и беше спрян. С него нищо не се скрива, докато не го промените или не рестартирате Tervin.",
   "cover.pattern.unavailable":
     "Шаблонът {pattern} не можа да бъде изпълнен, затова с него нищо не се скрива, докато не го промените или не рестартирате Tervin.",
-  "cover.settings.switch": "Скриване на ключове, токени и пароли",
+  "cover.settings.switch": "Скриване на ключове, tokens и пароли",
   "cover.settings.switch.hint":
     "В терминала, програмите на цял екран, картите на команди, „История“, търсенето и копирания текст. Натискане показва една за 10 секунди, а копирането на такава първо пита.",
   "cover.settings.hint":
@@ -2737,11 +2737,11 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.announcing": "Обявяване на изхода от терминала",
   "settings.label.notAnnouncing": "Изходът от терминала не се обявява",
   "settings.notice.fallbackCleared":
-    "Записът за резервния вариант е изчистен. Панелите, отворени отсега нататък, опитват WebGL отново; вече отворените запазват изобразителя, който са прикачили.",
+    "Записът за резервния вариант е изчистен. Панелите, отворени отсега нататък, опитват WebGL отново; вече отворените запазват визуализаторя, който са прикачили.",
   "settings.notice.pasteHistoryEmptied":
     "Историята на поставянето е изпразнена. Нищо повече няма да се пази.",
   "settings.notice.rendererAutomatic":
-    "Изборът на изобразител е върнат на автоматичен и всеки запис за по-ранно слизане надолу е изчистен.",
+    "Изборът на визуализатор е върнат на автоматичен и всеки запис за по-ранно слизане надолу е изчистен.",
   "session.unread":
     "Tervin не можа да прочете последната ви сесия. Тя се пази както е и разделите на този прозорец не се записват върху нея. За да се откажете от нея и да записвате отново, изключете „Повторно отваряне на последната сесия“ в „Настройки“, което изтрива запазената сесия на всеки прозорец, и после я включете.",
   "settings.notice.sessionDeleted": "Запазеното оформление и изходът от терминала са изтрити.",
@@ -2755,8 +2755,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin не можа да прочете профилите ви за терминал. Причината е в лентата с известия; тук нищо не е променено.",
   "settings.renderer.auto": "Автоматично",
   "settings.renderer.auto.why": "WebGL, като слиза надолу сам, ако изпълнение не го преживее.",
-  "settings.renderer.dom.why": "Вграденият изобразител на xterm. По-бавният от двата и този без GPU по пътя.",
-  "settings.renderer.none": "Още никой панел не е прикачил изобразител, затова няма какво да се съобщи.",
+  "settings.renderer.dom.why":
+    "Вграденият визуализатор на xterm. По-бавният от двата и този без GPU по пътя.",
+  "settings.renderer.none": "Още никой панел не е прикачил визуализатор, затова няма какво да се съобщи.",
   "settings.renderer.webgl.why": "Най-бързият и този, който може да събори прозореца със себе си.",
   "settings.newTab.terminal": "Терминал",
   "settings.newTab.worktree": "Git worktree",
@@ -2815,7 +2816,7 @@ export const LINES: LanguageFile["LINES"] = {
   "connections.title.unresolved": "Името на хоста не се разреши",
   "host.lost": "Няма връзка с {host}. Tervin сега не вижда този shell.",
   "host.lost.heard": "Няма връзка с {host}. Последно чут в {at}. Tervin сега не вижда този shell.",
-  "host.lost.task": "„Повторно свързване“ е на картата на Task-а в Board.",
+  "host.lost.task": "„Свързване отново“ е на картата на Task-а в Board.",
   "host.here.files": "Това са файлове на този Mac. Този панел е на {host}.",
   "host.here.git": "Това е Git на този Mac. Панелът на фокус е на {host}.",
   "host.here.review":
@@ -2858,11 +2859,11 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.unmerged": "{path} е в конфликт при сливане. Решете го в shell-а там.",
   "host.link.localhost":
     "В този панел localhost е {host}, а не този Mac, затова нищо не беше отворено. Пренасочете порта от „Връзки“.",
-  "host.reconnect": "Повторно свързване",
+  "host.reconnect": "Свързване отново",
   "host.reconnecting": "Свързва се…",
   "keptShell.label": "Shell-ове, които остават на хост",
   "keptShell.hint":
-    "Пазят се от собствения tmux на хоста, затова надживяват връзката и Tervin. До нищо не се стига, докато не натиснете „Повторно свързване“ или „Приключване“. Този tmux пази известно време написаното от вас в дневника си със съобщения, включително паролите.",
+    "Пазят се от собствения tmux на хоста, затова надживяват връзката и Tervin. До нищо не се стига, докато не натиснете „Свързване отново“ или „Приключване“. Този tmux пази известно време написаното от вас в дневника си със съобщения, включително паролите.",
   "connections.mosh": "Отваряне с mosh",
   "tailscale.label": "Tailscale",
   "tailscale.hint":
@@ -2913,7 +2914,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.options": "ssh опции",
   "keptShell.runs": "Изпълнява там",
   "keptShell.script": "Който чете",
-  "keptShell.attach": "После и при всяко „Повторно свързване“",
+  "keptShell.attach": "После и при всяко „Свързване отново“",
   "keptShell.agree": "С натискане на „Отваряне“ се съгласявате това да бъде поставено на {host}.",
   "keptShell.press": "Отваряне на {host}",
   "keptShell.opening": "Отваря се…",
@@ -3337,7 +3338,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.off.keep": "Да продължи да пита",
   "settings.rules.off.confirm": "Спиране на питането",
   "settings.rules.unread":
-    "Tervin не можа да прочете правилата си, затова не са изброени никакви. Машината все още прилага собственото си копие. {reason}",
+    "Tervin не можа да прочете правилата си, затова не са изброени никакви. Механизмът все още прилага собственото си копие. {reason}",
   "settings.rules.effect.allow": "Разрешаване",
   "settings.rules.effect.ask": "Питане всеки път",
   "settings.rules.effect.classified": "Питане, освен ако сте одобрили",
@@ -3346,11 +3347,11 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.observed.title": "Агенти, стартирани извън Tervin",
   "settings.observed.line":
     "Само наблюдавани. Tervin записва командите им, но не може да ги постави на пауза или да ги спре, затова тези правила не важат.",
-  "settings.readout.tokens": "Употреба на токени",
+  "settings.readout.tokens": "Употреба на tokens",
   "settings.readout.tokens.line": "Показва се в заглавието на панела на агента, на когото принадлежи.",
   "settings.readout.cost": "Разход",
   "settings.readout.cost.line":
-    "Показване на пари, съобщени от runtime, в показателите на терминала. „Употреба“ показва и датирани оценки за подходящите отчети за токени.",
+    "Показване на пари, съобщени от runtime, в показателите на терминала. „Употреба“ показва и датирани оценки за подходящите отчети за tokens.",
   "settings.readout.load": "Натоварване на машината",
   "settings.readout.versions": "Версии на инструменти",
   "settings.readout.python": "Python среда",
@@ -3613,7 +3614,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.terminalFont": "Шрифт на терминала",
   "settings.label.terminalPalette": "Палитра на терминала",
   "settings.label.terminalProfiles": "Профили на терминала",
-  "settings.label.terminalRenderer": "Изобразител на терминала",
+  "settings.label.terminalRenderer": "Визуализатор на терминала",
   "settings.label.translucency": "Непрозрачност на прозореца и замъгляване на фона · не се предлага",
   "settings.label.unclassified": "Съобщения, които Tervin не можа да класифицира",
   "settings.label.visualBell": "Визуален сигнал",
@@ -3735,7 +3736,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.changes.covers":
     "Последните {n} промени в изгледа, оформлението, показателите, колко обяснява Tervin и клавиатурните комбинации, пазени на тази машина.",
   "settings.changes.leftOut":
-    "Не се записват и не се връщат оттук: правила и одобрения, записвания в клипборда, история на поставянето, повторно отваряне на последната сесия, triggers, известия, агенти и техните разрешения, външно управление, конектори, токени, профили на терминала, вашите собствени обвързвания и палитри, двете комбинации, които одобряват заявка или сменят режима на агент, и дали файловият изследовател е отворен. Променяйте ги там, където се задават.",
+    "Не се записват и не се връщат оттук: правила и одобрения, записвания в клипборда, история на поставянето, повторно отваряне на последната сесия, triggers, известия, агенти и техните разрешения, външно управление, конектори, tokens, профили на терминала, вашите собствени обвързвания и палитри, двете комбинации, които одобряват заявка или сменят режима на агент, и дали файловият изследовател е отворен. Променяйте ги там, където се задават.",
   "settings.changes.none": "Все още няма записани промени.",
   "settings.changes.unread":
     "Историята на промените не можа да бъде прочетена, затова в този прозорец промените не се записват.",
@@ -3778,7 +3779,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.advanced.more": "Още разширени настройки",
   "settings.fold.terminal": "Шрифт на терминала и още",
   "settings.fold.terminal.line":
-    "Палитра, шрифт и размер, курсор, scrollback, лигатури, изобразител, сесия, история на поставянето, достъпност, оформление и редактиране на prompt.",
+    "Палитра, шрифт и размер, курсор, scrollback, лигатури, визуализатор, сесия, история на поставянето, достъпност, оформление и редактиране на prompt.",
   "settings.fold.approvals": "Още настройки за одобрения",
   "settings.fold.approvals.line":
     "Колко обяснява Tervin, записвания в клипборда от програми, правила на политиката и дневникът за одит.",
@@ -3863,7 +3864,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Най-много 10 премествания на правило след една промяна. Правило, което достигне тази граница, се изключва само и го казва тук.",
   "settings.label.routines": "Рутини",
   "settings.routines.hint":
-    "Докато Tervin е отворен, включена рутина стартира Tasks на този проект, които са готови за агент, най-много 10 на задействане, без никой да натиска. Всеки може да използва платени токени. Това, което изисква вашето одобрение, чака вас.",
+    "Докато Tervin е отворен, включена рутина стартира Tasks на този проект, които са готови за агент, най-много 10 на задействане, без никой да натиска. Всеки може да използва платени tokens. Това, което изисква вашето одобрение, чака вас.",
   "routines.unread": "Tervin не можа да прочете рутините на този проект, затова не са изброени. {problem}",
   "routines.unreadable": "{name} никога не се задейства: графикът ѝ не можа да бъде прочетен. {why}",
   "routines.line": "{name}: в {at} в {days} стартиране на Tasks, готови за агент, с {agent}.",
@@ -4172,7 +4173,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.quickHotkey.hint":
     "Втора комбинация, която отваря един shell в ръба на екрана, над всяко приложение, и го прибира отново. Прозорецът на работното пространство не се пипа.",
   "settings.renderer.hint":
-    "WebGL е това, което поддържа поточен дневник на компилация с кадровата честота; DOM изобразителят е по-бавен и също толкова правилен.",
+    "WebGL е това, което поддържа поточен дневник на компилация с кадровата честота; DOM визуализаторят е по-бавен и също толкова правилен.",
   "settings.promptEditing.hint":
     "Само полето за съобщения; терминален панел винаги получава всяко натискане непроменено. ⌘⏎ изпраща във всеки режим, обикновено ⏎ е нов ред.",
   "settings.layout.hint": "Къде стоят лентата с раздели и файловият изследовател.",
@@ -4499,22 +4500,22 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalCard.position": "Заявка {n} от {total} в този панел",
   "approvalCard.recorded": "Отговорът ви се записва в „История“.",
   "approvalCard.paused": "{agent} е на пауза, докато не отговорите.",
-  "tokenLimit.title": "Лимит на токените",
-  "tokenLimit.field": "Токени",
+  "tokenLimit.title": "Лимит на tokens",
+  "tokenLimit.field": "Tokens",
   "tokenLimit.hint":
-    "При толкова токени агентът на Task-а спира на пауза и ви пита. Брои се всеки токен, който неговият runtime съобщава, включително кешираните, а агент, който не съобщава никакви, никога не се спира. Оставете празно за без лимит.",
+    "При толкова tokens агентът на Task-а спира на пауза и ви пита. Брои се всеки token, който неговият runtime съобщава, включително кешираните, а агент, който не съобщава никакви, никога не се спира. Оставете празно за без лимит.",
   "tokenLimit.notANumber": "Цяло число над нула, например 50 000.",
   "tokenLimit.save": "Запазване",
   "tokenLimit.raise": "Повишаване на лимита",
   "tokenLimit.raise.above": "Задайте го над вече използваните {used}.",
   "tokenLimit.stop": "Спиране на агента",
-  "tokenLimit.stop.reason": "Спрян при лимита на токени на своя Task.",
-  "tokenLimit.card": "използвани {used} от {limit} токена",
-  "tokenLimit.card.none": "Лимит {limit} токена, няма съобщени",
+  "tokenLimit.stop.reason": "Спрян при лимита на tokens на своя Task.",
+  "tokenLimit.card": "използвани {used} от {limit} tokens",
+  "tokenLimit.card.none": "Лимит {limit} tokens, няма съобщени",
   "approvalCard.keysHeld": "Писането в този панел е задържано, докато не отговорите.",
   "paneHead.split": "Разделяне на панела",
   "paneHead.close": "Затваряне на панела",
-  "paneHead.broadcast": "Разпръскване",
+  "paneHead.broadcast": "Излъчване",
   "paneHead.broadcast.why":
     "Натисканията, написани в участващ панел, отиват към всеки участник. Панел, пропуснат при включването или отворен оттогава, не е участник, нито панел в друг раздел, освен ако не сте го добавили.",
   "paneHead.keyPrefix": "{chord} чака",
@@ -4800,7 +4801,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.daemon.unreachable": "Демонът на {socket} не отговори на този прозорец: {reason}",
   "diagnostics.daemon.notAttached":
     "{n, plural, one {# панел е жив} other {# панела са живи}} в демона и не са прикачени от този прозорец.",
-  "diagnostics.renderer": "Изобразител",
+  "diagnostics.renderer": "Визуализатор",
   "diagnostics.renderer.none": "Още никой панел не изчертава.",
   "diagnostics.renderer.fellBack": "Превключен на {to}, след като изпълнение спря да отговаря.",
   "diagnostics.renderer.idle": "Неактивен, няма какво да се измери.",
@@ -5033,7 +5034,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.result": "Резултат",
   "graph.inspector.exit": "Изходен код",
   "graph.inspector.subagent": "Подагент",
-  "graph.inspector.tokens": "Токени",
+  "graph.inspector.tokens": "Tokens",
   "graph.inspector.tokens.in": "{n} входни",
   "graph.inspector.tokens.out": "{n} изходни",
   "graph.inspector.tokens.totals": "{totals}, последният ход преди {ago}",
@@ -5045,7 +5046,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{title}: заредени са само най-новите извиквания на инструменти; най-старите не са на този граф",
   "graph.meter": "{tokens} tok в последния ход, преди {ago}",
   "graph.meter.undated": "{tokens} tok в последния ход",
-  "graph.meter.none": "няма съобщени токени",
+  "graph.meter.none": "няма съобщени tokens",
   "graph.inspector.handoffs": "Предавания",
   "graph.inspector.handoffs.none": "няма записани",
   "graph.inspector.handoffs.packet": "започнал от пакет, съставен от Tervin",
@@ -5100,12 +5101,12 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.note": "Оценките използват цените за кратък контекст. По-дългите заявки може да струват повече.",
   "usage.agents": "Агенти в този прозорец",
   "usage.agents.about":
-    "Всеки Thread показва последните стойности за токени и разход, които държи, с часа на всеки отчет. Пълен натрупан сбор за един изброен модел може да се оцени, когато runtime не съобщава пари. Thread от по-ранно стартиране се брои, щом хронологията му бъде отворена.",
+    "Всеки Thread показва последните стойности за tokens и разход, които държи, с часа на всеки отчет. Пълен натрупан сбор за един изброен модел може да се оцени, когато runtime не съобщава пари. Thread от по-ранно стартиране се брои, щом хронологията му бъде отворена.",
   "usage.column.agent": "Агент",
   "usage.column.reports": "Отчети",
-  "usage.column.tokens": "Токени",
+  "usage.column.tokens": "Tokens",
   "usage.column.cost": "Разход",
-  "usage.cell.noTokens": "няма съобщени токени",
+  "usage.cell.noTokens": "няма съобщени tokens",
   "usage.cell.noCost": "няма съобщен разход",
   "usage.cell.estimated": "{usd}, оценка по цени към {date}",
   "usage.reports": "{n, plural, one {# отчет} other {# отчета}}",
@@ -5239,7 +5240,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.routines.unread":
     "{n, plural, one {# стартиран Thread не можа да бъде прочетен, затова не се знае дали е задържан или неуспешен} other {# стартирани Threads не можаха да бъдат прочетени, затова не се знае дали са задържани или неуспешни}}.",
   "usage.notDrawn": "Още не се изчертава",
-  "usage.notDrawn.days": "Разход и токени на ден",
+  "usage.notDrawn.days": "Разход и tokens на ден",
   "usage.notDrawn.days.why":
     "Не всеки запазен отчет за употреба казва дали броят му е натрупан сбор или за един ход, а натрупаният сбор не казва какъв е бил в началото на деня, затова тези отчети не могат да се сумират надеждно по дни.",
   "usage.notDrawn.waits": "Колко чакаха заявките на агентите за разрешение",
@@ -5424,12 +5425,12 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.openInternetPageInA": "Отваряне на интернет страница в разделяне",
   "commandPalette.enterASitesHttpsAddress2":
     "Въведете https адреса на сайт. Return го отваря в панел до този на фокус: Tervin не позволява на никой агент да го отваря, чете или управлява. Не се пазят нито бисквитки, нито адресът.",
-  "commandPalette.tokenUseForThisPane": "Употреба на токени за този панел",
-  "commandPalette.hasReportedTokens": "{title} е съобщил {tokens} токена.",
-  "commandPalette.noAgentInTheFocused": "Никой агент в панела на фокус не е съобщил употреба на токени.",
+  "commandPalette.tokenUseForThisPane": "Употреба на tokens за този панел",
+  "commandPalette.hasReportedTokens": "{title} е съобщил {tokens} tokens.",
+  "commandPalette.noAgentInTheFocused": "Никой агент в панела на фокус не е съобщил употреба на tokens.",
   "commandPalette.costReportedInThisWindow": "Разход, съобщен в този прозорец",
   "commandPalette.noAgentInThisWindow":
-    "Никой агент в този прозорец не е съобщил разход. Повечето runtimes съобщават токени и никаква цена.",
+    "Никой агент в този прозорец не е съобщил разход. Повечето runtimes съобщават tokens и никаква цена.",
   "commandPalette.reportedByAgentsInThis":
     "{cost}, съобщени от {n, plural, one {# агент} other {# агента}} в този прозорец.",
   "commandPalette.machineLoad": "Натоварване на машината",
@@ -6406,7 +6407,7 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.touchIdInFrontOf": "Touch ID пред одобренията с ниво High и Critical",
   "welcome.bannersRaisedByAProgram": "Банери, повдигнати от програма в панел („Настройки“ › „Известия“)",
   "welcome.tokenUseCostMachineLoad":
-    "Употреба на tokens, разход, натоварване на машината, версии на инструменти и Python средата, версията на Node и Kubernetes контекста на всеки панел („Настройки“ › „Показания“)",
+    "Употреба на tokens, разход, натоварване на машината, версии на инструменти и Python средата, версията на Node и Kubernetes контекста на всеки панел („Настройки“ › „Показатели“)",
   "welcome.nothingLeavesThisMachineThat": "Нищо, което не сте приложили, не напуска тази машина.",
   "workflows.isNotInAnExtension":
     "{path} вече не е в разширение, което се използва. Този списък беше прочетен току-що.",
@@ -6923,7 +6924,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.programsInAPaneCan":
     "Програмите в панел могат да използват мишката в Tervin, а „Превключване на докладването на мишката“ я отнема от един панел в даден момент.",
   "ghostty.settingsAppearancePasteWithA":
-    "„Настройки“, „Външен вид“, „Поставяне с щракване“ включва средния бутон. Tervin поставя с един бутон.",
+    "„Настройки“, „Изглед“, „Поставяне с щракване“ включва средния бутон. Tervin поставя с един бутон.",
   "ghostty.aDimmedPaneFadesToward": "Затъмнен панел избледнява към собствения фон на терминала.",
   "ghostty.tervinAsksYouEachTime":
     "Tervin ви пита всеки път, когато програма иска да прочете клипборда, и никой файл не променя това.",
@@ -7004,9 +7005,9 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.youGaveToInTervin": "Вие дадохте {keys} на {label} в Tervin.",
   "ghostty.yourGhosttyConfigCouldNot": "Конфигурацията ви за Ghostty не можа да бъде прочетена: {e}",
   "ghostty.tervinIsUsingYourGhostty":
-    "Tervin използва конфигурацията ви за Ghostty. „Настройки“, „Външен вид“ казва какво е взел от нея и я изключва.",
+    "Tervin използва конфигурацията ви за Ghostty. „Настройки“, „Изглед“ казва какво е взел от нея и я изключва.",
   "ghostty.tervinCanUseYourGhostty":
-    "Tervin може да използва конфигурацията ви за Ghostty: нейните шрифт, тема, курсор, scrollback и клавиши. Включете я в „Настройки“, „Външен вид“.",
+    "Tervin може да използва конфигурацията ви за Ghostty: нейните шрифт, тема, курсор, scrollback и клавиши. Включете я в „Настройки“, „Изглед“.",
   "hostinstall.installOnMuse": "Инсталиране на {plugin} в Muse",
   "hostinstall.installOn": "Инсталиране на {plugin} на {host}",
   "hostinstall.activateOnMuse": "Активиране на {plugin} в Muse",
@@ -7259,7 +7260,7 @@ export const LINES: LanguageFile["LINES"] = {
   "placement.itWasCheckedOutAt": "Изтеглен е на HEAD, затова работата ви без commit не е в него.",
   "renderer.rendererPinnedToInSettings": "Визуализаторът е фиксиран на {forced} в настройките.",
   "renderer.thePreviousRunStoppedResponding":
-    "Предишното изпълнение спря да отговаря, докато използваше визуализатора {attempted}, затова Tervin премина на {next}. „Настройки“ → „Външен вид“ може да фиксира визуализатор.",
+    "Предишното изпълнение спря да отговаря, докато използваше визуализатора {attempted}, затова Tervin премина на {next}. „Настройки“ → „Изглед“ може да фиксира визуализатор.",
   "reviewvoice.reviewVoiceWasStoppedAfter":
     "review-voice беше спрян след {stoppedAfterSecs} s; не е известно дали е променил хранилището си.",
   "reviewvoice.reviewVoiceWasEndedBy": "review-voice беше прекратен от сигнал.",
@@ -7388,9 +7389,9 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Заредена е # собствена палитра} other {Заредени са # собствени палитри}}. Отказани: {first}.{more}",
   "store.moreWereAlsoBroughtForward": "Изведени напред бяха още {n}.",
   "store.theStoredWindowThemeIs":
-    "Запазената тема на прозореца {jSON} не е сред тези на тази версия, затова прозорецът е тъмен. Изберете тема в „Настройки“ → „Външен вид“.",
+    "Запазената тема на прозореца {jSON} не е сред тези на тази версия, затова прозорецът е тъмен. Изберете тема в „Настройки“ → „Изглед“.",
   "store.theStoredTerminalPaletteIs":
-    "Запазената палитра на терминала {jSON} не е инсталирана тук, затова панелите се изчертават в {findPalette}. Изберете друга в „Настройки“ → „Външен вид“, за да я замените.",
+    "Запазената палитра на терминала {jSON} не е инсталирана тук, затова панелите се изчертават в {findPalette}. Изберете друга в „Настройки“ → „Изглед“, за да я замените.",
   "store.tervinCouldNotReadWhat":
     "Tervin не можа да прочете каква фонова работа е свършил в тази сесия, затова Deck не изброява нищо от нея. {reason}",
   "store.aProgramOnAskedTo":
@@ -8672,7 +8673,7 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.tervinCouldNotReadWhat":
     "Tervin не можа да прочете каква е неговата интеграция с macOS, затова тук не е изброено нищо. Това не казва нищо за това кои части работят. {unread}",
   "macos.readingWhatThisBuildDoes": "Чете се какво прави тази версия на macOS…",
-  "macos.openAppearance": "Отваряне на „Външен вид“",
+  "macos.openAppearance": "Отваряне на „Изглед“",
   "macos.requireAFingerprint": "Изискване на пръстов отпечатък",
   "macos.thisMacReportsItCannot": "този Mac съобщава, че не може да поиска пръстов отпечатък",
   "macos.notifyMe": "Уведомяване",

@@ -66,3 +66,7 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | присъда | |
 | waiting on you | чака вас | |
 | window | прозорец | |
+| broadcast | излъчване | |
+| renderer | визуализатор | |
+| Appearance (settings) | „Изглед“ | |
+| Reconnect | „Свързване отново“ | |
