@@ -1,0 +1,273 @@
+// Written by scripts/languages.mjs. The words may be edited by hand; ui/src/lib/languages/README.md says how.
+import type { LanguageFile } from "../language";
+
+export const LINES: LanguageFile["LINES"] = {
+  "app.rail.label": "Status for arbejdsområdet",
+  "app.resize.label": "Tilpas kolonnebredden",
+  "app.profile.label": "Agentprofil",
+  "app.profile.default": "Nye Threads bruger denne profil",
+  "app.tabClose.label": "Bekræft lukning af en fane",
+  "app.tabClose.running":
+    "{n, plural, one {Én kommando er startet i denne fane og er ikke færdig:} other {# kommandoer er startet i denne fane og er ikke færdige:}}",
+  "app.tabClose.conversation":
+    "{n, plural, one {En rude her viser en samtale.} other {# ruder her viser en samtale.}} At lukke en stopper ikke en agent og fjerner ingen Thread.",
+  "app.tabClose.endsInTmux":
+    "tmux afslutter det, der kører i den. Vil du lade det køre videre, så frakobl i stedet sessionen under Forbindelser.",
+  "tmux.new": "Ny session",
+  "tmux.new.name": "Navn på en ny tmux-session",
+  "tmux.new.placeholder": "Navn, eller lad feltet stå tomt",
+  "tmux.new.why":
+    "Start en tmux-session på denne Mac, i mappen for den rude, der er i brug, og åbn den som faner. Den kører videre, når Tervin lukker.",
+  "tmux.host": "tmux-sessioner på {host}",
+  "tmux.host.button": "tmux",
+  "tmux.host.button.why": "Vis tmux-sessionerne på denne vært, så en kan åbnes som faner.",
+  "tmux.host.why":
+    "Kører tmux list-sessions på {host} gennem ssh, én gang for hvert tryk. Intet startes dér. I en session, du åbner, gemmer den tmux et stykke tid det, du skriver, i sin meddelelseslog, også en adgangskode.",
+  "tmux.host.ask": "Spørg {host}",
+  "tmux.host.asking": "Spørger…",
+  "tmux.host.none": "tmux på {host} har ingen sessioner.",
+  "tmux.host.windows": "vinduer: {n}",
+  "tmux.host.attached": "tilkoblet",
+  "tmux.host.ours": "Holdes af Tervin: åbn den fra Taskens kort eller shellens række",
+  "tmux.host.live": "{session} på {host}, åben som faner",
+  "tmux.host.lost": "Koble til igen under Forbindelser, med tmux-knappen ved siden af værten.",
+  "tmux.notTyped":
+    "Tervin kan ikke bekræfte, at det, du skrev ved en skjult prompt i {session}, nåede frem: {reason}. Det blev ikke sendt igen, og det, du skrev lige efter, blev ikke sendt. Tryk på Control-U for at rydde linjen, og skriv det så igen.",
+  "tmux.ended":
+    "Tervin har ikke afsluttet noget i sessionen. Hvis tmux stadig kører den, så koble til igen under Forbindelser.",
+  "place.tab": "fane {tab}, rude {pane}",
+  "place.tabAlone": "fane {tab}",
+  "place.float": "flydende rude {pane} over fane {tab}",
+  "place.dock.left": "rude {pane} docket til venstre",
+  "place.dock.right": "rude {pane} docket til højre",
+  "place.dock.bottom": "rude {pane} docket nederst",
+  "place.inSpace": "{place}, i området “{space}”",
+  "space.strip": "Områder",
+  "space.named": "Område {n}",
+  "space.rename": "Navn på dette område",
+  "space.waiting": "{n} venter",
+  "space.help": "Dobbeltklik for at omdøbe. Slip en fane her for at flytte den til dette område.",
+  "innerTabs.label": "Faner i denne opdeling",
+  "innerTabs.columns": "Kolonner",
+  "innerTabs.new": "Ny fane i denne opdeling",
+  "innerTabs.toWaiting": "Gå til en rude her, der venter på dig",
+  "innerTabs.none": "Denne rude har ingen faner ved siden af sig i sin opdeling.",
+  "innerTabs.noNeighbour": "Der er ingen anden opdeling i denne fane at slutte sig til.",
+  "space.none": "Der er kun ét område. Nyt område opretter et til.",
+  "space.taken": "Der er allerede et område med navnet “{name}”.",
+  "space.tmux": "tmux arrangerer denne fane, så en rude kan ikke forlade den. Flyt hele fanen til området.",
+  "aside.float": "Flydende",
+  "aside.dock": "Docket",
+  "aside.bar":
+    "Træk for at flytte den. Ved venstre, højre eller nederste kant dockes den; over en fanes navn føjes den til fanen.",
+  "aside.toFloat": "Gør flydende",
+  "aside.toDock": "Dock til højre",
+  "aside.back": "Sæt tilbage i fanen",
+  "aside.resize": "Tilpas størrelsen på denne rude",
+  "aside.onlyPane":
+    "Dette er fanens eneste rude, så der ville ikke være noget tilbage under den. Opdel fanen først, eller dock ruden.",
+  "aside.onlyTab":
+    "Dette er den eneste fane her, så der ville ikke være noget tilbage ved siden af den dockede rude. Åbn en anden fane, eller opdel denne først.",
+  "aside.noOther": "Ingen rude er flydende eller docket her.",
+  "app.notice.ctlSpaceRefused":
+    "{actor} bad om {verb}, som ville have ændret det område, du ser på. Intet blev ændret.",
+  "palette.space.go": "Gå til område: {name}",
+  "palette.space.move": "Flyt fane til område: {name}",
+  "palette.space.moveNew": "Flyt fane til et nyt område",
+  "palette.space.rename": "Omdøb dette område",
+  "palette.space.prompt": "Området får dette navn. Return omdøber; Escape lukker uden at omdøbe.",
+  "palette.space.placeholder": "Nyt navn til dette område",
+  "layout.nothingToUndo":
+    "Der er ingen opdeling, flytning, størrelsesændring eller lukning tilbage at fortryde.",
+  "layout.nothingToRedo": "Der er ingen layoutændring at gentage.",
+  "layout.changedSince":
+    "Ruderne har ændret sig siden, så den layoutændring kan ikke trædes til og blev kasseret.",
+  "layout.closeIsGone":
+    "Den lukning kan ikke fortrydes. Processen er afsluttet, og det, en lukket rude viste, gemmes i ét minut, for den sidst lukkede.",
+  "tmux.arranges":
+    "tmux arrangerer denne fane, og Tervin kan ikke bede tmux om det. Opdeling, ombytning, zoom, størrelsesændring, lukning og flytning til en anden fane i sessionen virker her.",
+  "tmux.held": "{size}, sat af tmux",
+  "tmux.held.why":
+    "tmux holder dette vindue på {size}, fordi en anden klient viser det, eller dets indstilling window-size kræver det. Tervin tegner det i den størrelse og gør det ikke mindre for nogen andre. Det fylder fanen igen, når tmux tillader det.",
+  "tmux.held.divider":
+    "Intet fik ny størrelse. tmux holder dette vindue på {size}, fordi en anden klient viser det, eller dets indstilling window-size kræver det.",
+  "tmux.shared": "delt størrelse",
+  "tmux.shared.why":
+    "En anden klient viser også dette vindue, og tmux gør det ikke større dér, end det er tegnet her. Frakobl sessionen her for at slippe det.",
+  "tmux.unobserved":
+    "tmux kører denne rude, og alt andet, der er koblet til den, kan starte en kommando dér.",
+  "app.tabClose.ends": "At lukke fanen afslutter dens shells. En, som tmux holder, afsluttes ikke af det.",
+  "app.tabRename.help":
+    "Return for at omdøbe, Escape for at annullere. Et tomt navn går tilbage til at følge rudens egen titel.",
+  "app.tabGroup.help":
+    "Return for at lægge fanen i denne gruppe, Escape for at annullere. Et tomt navn tager den ud af gruppen.",
+  "app.tabTitle.typed": "Navnet er skrevet ind, så intet program i fanen må ændre det.",
+  "app.tabPicked": "Markeret",
+  "app.tabPinned": "Fastgjort",
+  "app.tabMuted": "dæmpet",
+  "app.tabMuted.some": "delvist dæmpet",
+  "app.tabMuted.tab":
+    "Denne fane er dæmpet: intet macOS-banner, ingen lyd og intet hop. Det, der venter på dig, vises stadig.",
+  "app.tabMuted.project":
+    "Projektet er dæmpet: intet macOS-banner, ingen lyd og intet hop. Det, der venter på dig, vises stadig.",
+  "app.tabMuted.some.why":
+    "En rude her er i et dæmpet projekt: intet macOS-banner, ingen lyd og intet hop fra den.",
+  "app.folderColour": "Mappefarve: {colour} ({folder})",
+  "app.notice.tabPulls": "Kontakten blev ikke gemt, så den står, som den stod: {reason}",
+  "app.notice.folderColour": "Mappens farve blev ikke gemt, så intet blev ændret: {reason}",
+  "app.tabClose.confirm": "{n, plural, one {Luk fane} other {Luk # faner}}",
+  "app.tabClose.unobserved":
+    "Om noget stadig kører i {n, plural, one {denne fane} other {disse faner}}, blev ikke observeret.",
+  "sideTab.search": "Søg i faner",
+  "sideTab.shown": "{shown} af {n} faner",
+  "sideTab.hiddenWaiting":
+    "{n, plural, one {# fane, der ikke vises, vil have fat i dig} other {# faner, der ikke vises, vil have fat i dig}}",
+  "sideTab.old": "gammel",
+  "sideTab.old.why": "Læst {time} og ikke siden: {reason}",
+  "sideTab.readAt": "Læst {time}.",
+  "sideTab.unread": "git ikke læst",
+  "sideTab.detached": "frakoblet HEAD",
+  "sideTab.noBranch": "ingen branch",
+  "sideTab.clean": "ingen ændringer",
+  "sideTab.files": "{n, plural, one {# fil ændret} other {# filer ændret}}",
+  "sideTab.lines": "{added} linjer tilføjet, {removed} fjernet",
+  "sideTab.linesNotCounted": "Linjerne blev ikke talt.",
+  "sideTab.moreAgents": "+{n} flere",
+  "sideTab.pull.open": "åben",
+  "sideTab.pull.draft": "kladde",
+  "sideTab.pull.closed": "lukket",
+  "sideTab.pull.merged": "merget",
+  "sideTab.pull.unread": "pull request ikke læst",
+  "sideTab.pull.old": "Ikke læst igen: {reason}",
+  "settings.label.sideTabs": "Sidefaner",
+  "settings.sideTab.folder": "Mappe",
+  "settings.sideTab.branch": "Branch",
+  "settings.sideTab.changes": "Ændrede linjer",
+  "settings.sideTab.agent": "Agent",
+  "settings.sideTab.pull": "Pull request",
+  "settings.sideTab.pull.hint":
+    "Disse vises, når Faner står til venstre eller højre. Pull request spørger github.com gennem din egen gh med repositoryets og branchens navn. Det er slået fra, indtil du slår det til.",
+  "settings.changes.name.sideTabFolder": "Mappe i sidefaner",
+  "settings.changes.name.sideTabBranch": "Branch i sidefaner",
+  "settings.changes.name.sideTabChanges": "Ændrede linjer i sidefaner",
+  "settings.changes.name.sideTabAgent": "Agent i sidefaner",
+  "tabMenu.pin": "Fastgør fane",
+  "tabMenu.unpin": "Frigør fane",
+  "tabMenu.pinSeveral": "Fastgør {n} faner",
+  "tabMenu.unpinSeveral": "Frigør {n} faner",
+  "tabMenu.mute": "Dæmp fane",
+  "tabMenu.unmute": "Ophæv dæmpning af fane",
+  "tabMenu.muteSeveral": "Dæmp {n} faner",
+  "tabMenu.unmuteSeveral": "Ophæv dæmpning af {n} faner",
+  "tabMenu.groupSeveral": "Gruppér {n} faner…",
+  "tabMenu.closeSeveral": "Luk {n} faner",
+  "tabMenu.closeOthers": "Luk de andre faner",
+  "tabMenu.folder": "Farve til {folder}…",
+  "tabMenu.folderColour": "{folder}: {colour}",
+  "tabMenu.folderNone": "{folder}: ingen farve",
+  "settings.label.tabStripHidden": "Skjul fanelinjen",
+  "settings.tabStripHidden.hint":
+    "Sidepanelet siger så, hvor mange faner der er, og hvilke der vil have fat i dig, og dets menu viser dem og henter linjen tilbage.",
+  "settings.label.tabCloseSide": "Lukkeknap",
+  "settings.tabCloseSide.left": "Til venstre for navnet",
+  "settings.tabCloseSide.right": "Til højre for navnet",
+  "hiddenTabs.count": "{n, plural, one {# fane} other {# faner}}",
+  "hiddenTabs.waiting": "{n} venter på dig",
+  "hiddenTabs.ended": "{n} færdige eller afsluttede",
+  "hiddenTabs.broadcast": "Broadcast er slået til",
+  "hiddenTabs.tab.waiting": "venter på dig",
+  "hiddenTabs.tab.running": "en kommando kører",
+  "hiddenTabs.tab.finished": "en kommando blev færdig ({status})",
+  "hiddenTabs.tab.ended": "en rude er afsluttet",
+  "hiddenTabs.tab.broadcast": "broadcast når {panes}",
+  "hiddenTabs.new": "Ny terminal",
+  "hiddenTabs.show": "Vis fanelinjen",
+  "app.tabBroadcast": "broadcast",
+  "app.tabBroadcast.why": "Det, du skriver i en hvilken som helst rude i broadcasten, går også til {panes}",
+  "broadcast.addPane": "Broadcast også til {pane} i {at}, “{tab}”",
+  "broadcast.addTab": "Broadcast også til {at}, “{tab}”: {panes}",
+  "broadcast.added.one":
+    "{names} blev føjet til broadcasten: det, du skriver i et af medlemmerne, når også den.",
+  "broadcast.added.many":
+    "{names} blev føjet til broadcasten: det, du skriver i et af medlemmerne, når også dem.",
+  "broadcast.leftOut.files":
+    "{n, plural, one {1 rude, der viser en fil, blev udeladt} other {# ruder, der viser filer, blev udeladt}}: {names}.",
+  "broadcast.leftOut.talks":
+    "{n, plural, one {1 rude, der viser en samtale, blev udeladt} other {# ruder, der viser samtaler, blev udeladt}}: {names}.",
+  "broadcast.leftOut.pages":
+    "{n, plural, one {1 rude, der viser en webside, blev udeladt} other {# ruder, der viser websider, blev udeladt}}: {names}.",
+  "broadcast.leftOut.unseen":
+    "{n, plural, one {1 rude uden for synsfeltet blev udeladt} other {# ruder uden for synsfeltet blev udeladt}}: {names}.",
+  "broadcast.otherTabs": "For en rude i en anden fane: søg efter “Broadcast også til” i paletten.",
+  "settings.label.tabCycle": "Ctrl+Tab",
+  "settings.tabCycle.recent": "Sidst brugte",
+  "settings.tabCycle.position": "Placering",
+  "settings.tabCycle.recent.why":
+    "Går til den fane, du var i før denne. Hold Ctrl nede for at gå længere tilbage; Shift vender rundt.",
+  "settings.tabCycle.position.why": "Går til den næste fane på linjen. Shift vender rundt.",
+  "app.tabBell": "En rude i denne fane ringede med klokken eller sendte en notifikation",
+  "app.tabThreadWaiting": "En Thread i denne fane venter på dig",
+  "app.tabBellAndThread":
+    "En rude i denne fane ringede med klokken eller sendte en notifikation, og en Thread i den venter på dig",
+  "pane.waiting": "venter på dig",
+  "app.tabProgramBlocked": "Et program i denne fane siger, at det venter på input",
+  "app.tabPassword": "En kommando i denne fane beder om en adgangskode",
+  "app.notice.passwordAsked": "En kommando i {at} beder om en adgangskode.",
+  "pane.programWaiting": "et program her siger, at det venter på input",
+  "pane.head.externalStatus": "rapporteret af {actor}: {text}",
+  "farshell.offer": "Vis dens kommandoer som kort",
+  "farshell.title": "Vis det, shellen herinde kører, som kort",
+  "farshell.sends":
+    "Tervin skriver denne linje, hele linjen, som du ser den, og ét Return ind i shellen derinde",
+  "farshell.changes":
+    "Den ændrer den shell, indtil shellen slutter, og opretter ingen fil dér. Den virker i bash 5.1 eller nyere og i zsh. Den anden halvdel binder en tast dér, som Tervin kun trykker på, når du åbner fuldførelser.",
+  "farshell.history.bash": "bash får besked på at fjerne linjen fra sin historik.",
+  "farshell.history.zsh":
+    "zsh beholder linjen i sin historik, som den kan gemme i sin historikfil dér, medmindre HIST_IGNORE_SPACE er sat.",
+  "farshell.history.unknown":
+    "bash får besked på at fjerne linjen fra sin historik. zsh beholder den og kan gemme den i sin historikfil dér, medmindre HIST_IGNORE_SPACE er sat.",
+  "farshell.word":
+    "Kortene viser så det, den shell rapporterer. Tervin kan ikke kontrollere det og kører ingen trin dér.",
+  "farshell.send": "Send denne linje",
+  "farshell.again": "Prøv igen",
+  "farshell.close": "Luk",
+  "farshell.waiting": "Sendt. Venter op til {n} sekunder på svar fra shellen.",
+  "farshell.seeing": "kort fra shellen herinde",
+  "farshell.asking": "Spørger shellen inde i `{command}`…",
+  "farshell.completes":
+    "Shellen inde i `{command}` tilbød disse, på sin maskine. Tervin kan ikke kontrollere dem. Forespørgslen sendte den én tast og skrev intet.",
+  "farshell.none": "Shellen inde i `{command}` tilbød intet til denne linje.",
+  "farshell.cut": "Der er flere, end Tervin læser, så nogle mangler.",
+  "farshell.left":
+    "{n, plural, one {# navn kræver anførselstegn og er} other {# navne kræver anførselstegn og er}} ikke vist. Den shells egen Tab kan skrive det.",
+  "farshell.reports":
+    "Kortene i denne rude er det, shellen inde i `{command}` rapporterer. Tervin kan ikke kontrollere det.",
+  "pane.zoomed": "zoomet, {n, plural, one {# anden rude} other {# andre ruder}} skjult",
+  "program.status.idle": "ledig",
+  "program.status.working": "arbejder",
+  "program.status.done": "færdig",
+  "program.status.blocked": "blokeret",
+  "program.status.error": "fejl",
+  "program.reportedBy": "rapporteret af programmet",
+  "pane.agentPaused": "[=] sat på pause af Tervin",
+  "pane.agentPaused.title":
+    "Ingen har brugt denne agent et stykke tid, så Tervin satte den på pause. Den fortsætter, når du klikker her eller skriver.",
+  "app.keyHints.hide": "Skjul tastaturtippene. Indstillinger, under Udseende, henter dem tilbage.",
+  "board.view.tasks": "Tasks",
+  "board.view.specs": "Specs",
+  "board.view.label": "Hvad Board viser",
+  "board.handoff.tests": "Overdragelse klar: til {role}, fordi testene bestod i Block {block} {time}",
+  "board.handoff.ended": "Overdragelse klar: til {role}, fordi dens Threads sidste tur sluttede {time}",
+  "board.handoff.launch": "Start overdragelse",
+  "launch.runsOn": "Kører på {runtime} {version} på {path}",
+  "launch.handoff.title": "Overdrag denne Task",
+  "launch.handoff.lanes":
+    "Én agent overtager Tasken. Med to eller flere arbejder hver i sin egen checkout ud fra den samme pakke, og du vælger en i Review.",
+  "checks.title": "Checks, efter stakken",
+  "checks.run": "Kør Ponytail",
+  "checks.asking": "Spørger Claude om dens plugins",
+  "checks.with": "Kør {name}",
+  "checks.running": "{name} kører som en Thread i denne checkout. Dens fund kommer hertil, når den slutter.",
+};
+
+export const READ: LanguageFile["READ"] = {};
