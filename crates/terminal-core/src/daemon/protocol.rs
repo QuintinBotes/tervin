@@ -383,6 +383,15 @@ pub struct PaneStatus {
     /// Whether the pane is reading input it does not echo. Everything said about it
     /// later, in [`ControlMessage::SecureInput`], follows this answer.
     pub secure_input: bool,
+    /// The columns and rows the pane has, which are the ones whoever asked last gave it (#1031).
+    /// `None` for a finished pane, and from a daemon that does not say. An older client ignores
+    /// this and the next, and an absent one is read as "not known", so the protocol needs no step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u16, u16)>,
+    /// How many connections are being sent this pane's output, the one this answers included if
+    /// it is one of them. `None` as for `size`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watchers: Option<u32>,
 }
 
 /// The name of a control message, for a refusal or an error that has to say which

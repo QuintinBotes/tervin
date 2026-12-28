@@ -9398,6 +9398,7 @@ mod tests {
             "tervin ctl open-tab /tmp",
             "tervin ctl frobnicate",
             "tervin attach",
+            "tervin attach --prefix C-a",
             "tervin attach 019a2b",
             "/Applications/Tervin.app/Contents/MacOS/tervin attach 019a2b",
             "script -q /dev/null 'tervin attach 019a2b'",

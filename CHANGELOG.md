@@ -27,6 +27,13 @@ marked superseded. Each entry below says what a person who used one of them does
 - If your config asks for a shorter history in Tervin alone, take that out: it would now shorten the one file.
 - Where your `.zshenv` or `.zprofile` sets `ZDOTDIR`, your `.zshrc` there was not read in a pane. It is now.
 
+### `tervin attach` shows tabs and splits
+
+- `tervin attach`, in Terminal.app or over `ssh`, now draws your kept terminals in the tabs and splits Tervin last saved. It used to
+  only list them; `tervin attach --list` does that now, and `tervin attach <id>` is as it was.
+- Switch, make and close tabs and splits, and leave, with a prefix key: `--prefix`, or Settings, Shell, or your `tmux.conf`'s, or Ctrl-B.
+- Tervin's window does not show a tab or split made there, and there is no scrollback or mouse. macOS only (#1031).
+
 ### Stage all stages only what is listed
 
 - A changed file called `*.txt` no longer brings every other `.txt` file with it, for Stage all and Unstage all. A deleted

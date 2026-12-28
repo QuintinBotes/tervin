@@ -10,10 +10,11 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { ITEM, LIST, NOTE } from "./bodyparts";
-import { Group, SwitchRow } from "./controls";
+import { Group, SwitchRow, TextField } from "./controls";
 
 export function KeptTerminals() {
   const keep = useWorkspace((s) => s.appearance.keepTerminals);
+  const prefix = useWorkspace((s) => s.appearance.attachPrefix);
   const restores = useWorkspace((s) => s.appearance.restoreSession);
   const setAppearance = useWorkspace((s) => s.setAppearance);
   const pushNotice = useWorkspace((s) => s.pushNotice);
@@ -119,6 +120,14 @@ export function KeptTerminals() {
           })}
         </div>
       )}
+      <TextField
+        label={t("settings.label.attachPrefix")}
+        value={prefix}
+        onChange={(attachPrefix) => setAppearance({ attachPrefix })}
+        placeholder="ctrl+b"
+        spellCheck={false}
+        note={t("settings.attachPrefix.hint")}
+      />
     </Group>
   );
 }

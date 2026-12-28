@@ -862,7 +862,7 @@ const NOT_INHERITED_PREFIXES: [&str; 2] = ["npm_", "PNPM_"];
 /// is the set of variables the child would have inherited had the PTY been opened in
 /// this process, travelling over a socket in Tervin's own `0700` directory to reach the
 /// process that now opens it instead.
-fn app_environment() -> Vec<(String, String)> {
+pub(crate) fn app_environment() -> Vec<(String, String)> {
     std::env::vars_os()
         // A name or value that is not UTF-8 is left out rather than mangled. It crosses
         // as JSON, and a lossy conversion would hand the child a value this process does
