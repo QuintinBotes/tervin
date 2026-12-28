@@ -4787,8 +4787,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.search.embedder.answered": "{model} bei {host}, geantwortet {when}",
   "diagnostics.search.embedder.chosen": "{model} bei {host}",
   "diagnostics.search.embedder.local": "Auf diesem Rechner: Der Text des Projekts bleibt auf diesem Rechner.",
-  "diagnostics.search.embedder.remote":
-    "Remote: Er erhielt den Text von {folders}, wozu du Ja gesagt hast.",
+  "diagnostics.search.embedder.remote": "Remote: Er erhielt den Text von {folders}, wozu du Ja gesagt hast.",
   "diagnostics.search.embedder.address": "Adresse des Embedders",
   "diagnostics.search.embedder.model": "Embedding-Modell",
   "diagnostics.search.embedder.key": "Schlüsselvariable (optional)",
@@ -6324,9 +6323,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Nur was die Threads von {agent} ausgeführt haben. Ein in einem normalen Pane getippter Befehl hat keinen Thread und fehlt hier, auch wenn er passt.",
   "universalSearch.thereIsNoTableBehind":
     "Dahinter steht keine Tabelle, das ist also nicht dieselbe Antwort wie „nichts gefunden“.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {Diese Quelle meldete # Treffer} other {Diese Quelle meldete # Treffer}}",
-  "universalSearch.andThisBuildCouldNot": "und dieser Build konnte nicht zeichnen",
+  "universalSearch.undrawn":
+    "Diese Quelle meldete {n, plural, one {# Treffer} other {# Treffer}}, und dieser Build konnte {n, plural, one {ihn} other {sie}} nicht zeichnen.",
   "universalSearch.notSearched": "nicht durchsucht",
   "universalSearch.matches": "{n, plural, one {# Treffer} other {# Treffer}}",
   "universalSearch.soFar": "bisher {counted}",
@@ -6469,6 +6467,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nichts wurde geöffnet: Seit diese Prüfansicht gezeichnet wurde, hat sich das Projekt oder das Ziel der Antworten geändert. Unten wird erneut gefragt.",
   "workspaceDirectory.nothingWasOpened2": "Nichts wurde geöffnet:",
   "workspaceDirectory.theProjectChangedFrom": "Das Projekt wechselte von",
+  "workspaceDirectory.changedTo": "zu",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "seit diese Prüfansicht gezeichnet wurde, deshalb wurde nichts geöffnet. Die Prüfansicht unten wird für das Projekt des Fensters neu gelesen.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7147,7 +7146,10 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.tabSTreeIsNested":
     "Der Baum von Tab {index} ist mehr als {mAXCOMMITTEDDEPTH} Ebenen tief verschachtelt, deshalb öffnet nichts in diesem Layout.",
   "layouts.thisTabHoldsNoOther": "Dieser Tab enthält kein weiteres Pane und wird deshalb nicht geöffnet.",
+  "layouts.names": "nennt",
+  "layouts.andAnother": "; und",
   "layouts.which": ", das",
+  "layouts.holds": "enthält",
   "layouts.aPaneOpensInOne": ". Ein Pane öffnet nur in einem Tab, es öffnet also dort.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", das dieses Layout nicht definiert, deshalb wird dieser Teil des Baums ausgelassen.{notOpened}",
@@ -8642,8 +8644,8 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Benachrichtigen",
   "macos.thisIsOnAndThis":
     "Das ist an, und dieser Mac kann nicht fragen, deshalb wird jede Genehmigung der Stufen High und Critical abgelehnt, nicht bestätigt. Nichts lief, und keine Anfrage ging verloren. Schalte das aus, um sie wieder im Genehmigungsblatt zu beantworten.",
-  "quickterminal.quickTerminalWindowOfThe":
-    "Fenster des Schnellterminals · {round}% der {across} des Bildschirms",
+  "quickterminal.windowOfTheWidth": "Fenster des Schnellterminals · {round}% der Breite des Bildschirms",
+  "quickterminal.windowOfTheHeight": "Fenster des Schnellterminals · {round}% der Höhe des Bildschirms",
   "quickterminal.inForceAtTheNext":
     "Gilt beim nächsten Druck seiner Taste. Es verdeckt weder Menüleiste noch Dock.",
   "quickterminal.edgeOfTheScreenThe": "Bildschirmrand, an dem das Schnellterminal öffnet",
@@ -9284,7 +9286,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.undecided": "Unentschieden{where} · {took}",
   "layouts.isAbsolute": "ist absolut, deshalb öffnet dieses Pane unter {place},",
   "store.keptIn":
-    "{n, plural, one {ein in {where} laufender Thread behält} other {in {where} laufende Threads behalten}} dieses Verzeichnis",
+    "{n, plural, one {ein laufender Thread} other {laufende Threads}} in {where} {n, plural, one {behält} other {behalten}} dieses Verzeichnis",
   "store.keptStartedIn":
     "{n, plural, one {ein laufender Thread behält sein Startverzeichnis} other {laufende Threads behalten ihre Startverzeichnisse}}",
   "tmuxtabs.notReportedYet":

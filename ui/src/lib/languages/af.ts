@@ -6307,9 +6307,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Slegs wat {agent} se Threads laat loop het. 'n Opdrag wat jy in 'n gewone paneel getik het, het geen Thread nie, dus is dit nie hier nie, al pas dit.",
   "universalSearch.thereIsNoTableBehind":
     "Daar is geen tabel hieragter nie, dus is dit nie dieselfde antwoord as “niks het gepas nie”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {Hierdie bron het # passing gerapporteer} other {Hierdie bron het # passings gerapporteer}}",
-  "universalSearch.andThisBuildCouldNot": "en hierdie bou kon nie teken nie",
+  "universalSearch.undrawn":
+    "Hierdie bron het {n, plural, one {# passing} other {# passings}} gerapporteer, en hierdie bou kon {n, plural, one {dit} other {hulle}} nie teken nie.",
   "universalSearch.notSearched": "nie deursoek nie",
   "universalSearch.matches": "{n, plural, one {# passing} other {# passings}}",
   "universalSearch.soFar": "{counted} tot dusver",
@@ -6453,6 +6452,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Niks is oopgemaak nie: sedert hierdie oorsig geteken is, het die projek of waarheen die antwoorde lei, verander. Dit word hieronder weer gevra.",
   "workspaceDirectory.nothingWasOpened2": "Niks is oopgemaak nie:",
   "workspaceDirectory.theProjectChangedFrom": "Die projek het verander van",
+  "workspaceDirectory.changedTo": "na",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "sedert hierdie oorsig geteken is, dus is niks oopgemaak nie. Die oorsig hieronder word weer gelees vir die projek waarin die venster is.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7126,7 +7126,10 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.tabSTreeIsNested":
     "Tab {index} se boom is meer as {mAXCOMMITTEDDEPTH} vlakke diep genes, dus maak niks in hierdie uitleg oop nie.",
   "layouts.thisTabHoldsNoOther": "Hierdie tab bevat geen ander paneel nie, dus word dit nie oopgemaak nie.",
+  "layouts.names": "noem",
+  "layouts.andAnother": "; en",
   "layouts.which": ", wat",
+  "layouts.holds": "bevat",
   "layouts.aPaneOpensInOne": ". 'n Paneel maak slegs in een tab oop, dus maak dit daar oop.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", wat hierdie uitleg nie definieer nie, dus word daardie deel van sy boom weggelaat.{notOpened}",
@@ -8622,8 +8625,8 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Stel my in kennis",
   "macos.thisIsOnAndThis":
     "Dit is aan en hierdie Mac kan nie vra nie, dus word elke High- en Critical-goedkeuring geweier, nie bevestig nie. Niks het geloop nie en geen versoek is verlore nie. Skakel dit af om hulle weer in die goedkeuringsblad te beantwoord.",
-  "quickterminal.quickTerminalWindowOfThe":
-    "Venster van die vinnige terminaal · {round}% van die skerm se {across}",
+  "quickterminal.windowOfTheWidth": "Venster van die vinnige terminaal · {round}% van die skerm se breedte",
+  "quickterminal.windowOfTheHeight": "Venster van die vinnige terminaal · {round}% van die skerm se hoogte",
   "quickterminal.inForceAtTheNext":
     "Geld by die volgende druk van sy toets. Dit bedek nóg die kieslysbalk nóg die Dock.",
   "quickterminal.edgeOfTheScreenThe": "Rand van die skerm waaraan die vinnige terminaal oopmaak",
@@ -9265,7 +9268,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.undecided": "Onbeslis{where} · {took}",
   "layouts.isAbsolute": "is absoluut, dus maak hierdie paneel oop by {place},",
   "store.keptIn":
-    "{n, plural, one {'n Thread wat reeds in {where} loop, hou} other {Threads wat reeds in {where} loop, hou}} daardie gids",
+    "{n, plural, one {'n Thread wat reeds loop} other {Threads wat reeds loop}} in {where}, hou daardie gids",
   "store.keptStartedIn":
     "{n, plural, one {'n Thread wat reeds loop, hou die gids waarin dit} other {Threads wat reeds loop, hou die gidse waarin hulle}} begin het",
   "tmuxtabs.notReportedYet":

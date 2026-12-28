@@ -126,7 +126,10 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("tabStripHidden", Kind::Bool),
     ("tabCloseSide", Kind::OneOf(&["left", "right"])),
     // `ui/src/lib/language.ts` has a file for each past the first two.
-    ("language", Kind::OneOf(&["system", "en", "nl", "zh-Hans"])),
+    (
+        "language",
+        Kind::OneOf(&["system", "en", "af", "de", "es", "fr", "nl", "zh-Hans"]),
+    ),
     ("tabCycle", Kind::OneOf(&["recent", "position"])),
     ("sideTabFolder", Kind::Bool),
     ("sideTabBranch", Kind::Bool),

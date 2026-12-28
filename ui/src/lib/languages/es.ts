@@ -6320,9 +6320,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Solo lo que ejecutaron los Threads de {agent}. Un comando que escribiste en un panel normal no tiene Thread, así que no está aquí aunque coincida.",
   "universalSearch.thereIsNoTableBehind":
     "No hay ninguna tabla detrás de estos, así que esta no es la misma respuesta que “no coincidió nada”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {Esta fuente informó # coincidencia} other {Esta fuente informó # coincidencias}}",
-  "universalSearch.andThisBuildCouldNot": "y esta compilación no pudo dibujar",
+  "universalSearch.undrawn":
+    "Esta fuente informó {n, plural, one {# coincidencia} other {# coincidencias}} y esta compilación no pudo {n, plural, one {dibujarla} other {dibujarlas}}.",
   "universalSearch.notSearched": "sin buscar",
   "universalSearch.matches": "{n, plural, one {# coincidencia} other {# coincidencias}}",
   "universalSearch.soFar": "{counted} hasta ahora",
@@ -6464,6 +6463,7 @@ export const LINES: LanguageFile["LINES"] = {
     "No se abrió nada: desde que se dibujó esta revisión, cambió el proyecto o adónde llevan las respuestas. Se vuelve a preguntar abajo.",
   "workspaceDirectory.nothingWasOpened2": "No se abrió nada:",
   "workspaceDirectory.theProjectChangedFrom": "El proyecto cambió de",
+  "workspaceDirectory.changedTo": "a",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "desde que se dibujó esta revisión, así que no se abrió nada. La revisión de abajo se lee de nuevo para el proyecto en el que está la ventana.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7143,7 +7143,10 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.tabSTreeIsNested":
     "El árbol de la pestaña {index} tiene más de {mAXCOMMITTEDDEPTH} niveles de profundidad, así que no se abre nada de esta distribución.",
   "layouts.thisTabHoldsNoOther": "Esta pestaña no contiene ningún otro panel, así que no se abre.",
+  "layouts.names": "nombra",
+  "layouts.andAnother": "; y",
   "layouts.which": ", que",
+  "layouts.holds": "contiene",
   "layouts.aPaneOpensInOne": ". Un panel se abre en una sola pestaña, así que se abre ahí.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", que esta distribución no define, así que esa parte de su árbol se omite.{notOpened}",
@@ -8648,8 +8651,8 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Avisarme",
   "macos.thisIsOnAndThis":
     "Esto está activado y este Mac no puede pedirla, así que toda aprobación High y Critical se rechaza, no se confirma. No se ejecutó nada y no se perdió ninguna solicitud. Desactívalo para volver a responderlas en la hoja de aprobación.",
-  "quickterminal.quickTerminalWindowOfThe":
-    "Ventana de la terminal rápida · {round}% del {across} de la pantalla",
+  "quickterminal.windowOfTheWidth": "Ventana de la terminal rápida · {round}% del ancho de la pantalla",
+  "quickterminal.windowOfTheHeight": "Ventana de la terminal rápida · {round}% del alto de la pantalla",
   "quickterminal.inForceAtTheNext":
     "Se aplica la próxima vez que pulses su tecla. No cubre ni la barra de menús ni el Dock.",
   "quickterminal.edgeOfTheScreenThe": "Borde de la pantalla en el que se abre la terminal rápida",
@@ -9289,7 +9292,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.undecided": "Sin decidir{where} · {took}",
   "layouts.isAbsolute": "es absoluto, así que este panel se abre en {place},",
   "store.keptIn":
-    "{n, plural, one {un Thread que ya se ejecuta en {where} conserva} other {los Threads que ya se ejecutan en {where} conservan}} ese directorio",
+    "{n, plural, one {un Thread que ya se ejecuta} other {los Threads que ya se ejecutan}} en {where} {n, plural, one {conserva} other {conservan}} ese directorio",
   "store.keptStartedIn":
     "{n, plural, one {un Thread que ya se está ejecutando conserva el directorio en el que} other {los Threads que ya se están ejecutando conservan los directorios en los que}} se inició",
   "tmuxtabs.notReportedYet":

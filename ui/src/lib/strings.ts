@@ -6802,9 +6802,8 @@ export const STRINGS = {
     "Only what {agent}'s Threads ran. A command you typed in a plain pane has no Thread, so it is not here even if it matches.",
   "universalSearch.thereIsNoTableBehind":
     "There is no table behind these, so this is not the same answer as “nothing matched”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {This source reported # match} other {This source reported # matches}}",
-  "universalSearch.andThisBuildCouldNot": "and this build could not draw",
+  "universalSearch.undrawn":
+    "This source reported {n, plural, one {# match} other {# matches}} and this build could not draw {n, plural, one {it} other {them}}.",
   "universalSearch.notSearched": "not searched",
   "universalSearch.matches": "{n, plural, one {# match} other {# matches}}",
   "universalSearch.soFar": "{counted} so far",
@@ -6953,6 +6952,7 @@ export const STRINGS = {
     "Nothing was opened: since this review was drawn, the project or what the answers lead to changed. It is asked again below.",
   "workspaceDirectory.nothingWasOpened2": "Nothing was opened:",
   "workspaceDirectory.theProjectChangedFrom": "The project changed from",
+  "workspaceDirectory.changedTo": "to",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "since this review was drawn, so nothing was opened. The review below is read again for the project the window is in.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7696,7 +7696,10 @@ export const STRINGS = {
   "layouts.tabSTreeIsNested":
     "Tab {index}'s tree is nested more than {mAXCOMMITTEDDEPTH} levels deep, so nothing in this layout opens.",
   "layouts.thisTabHoldsNoOther": "This tab holds no other pane, so it is not opened.",
+  "layouts.names": "names",
+  "layouts.andAnother": "; and",
   "layouts.which": ", which",
+  "layouts.holds": "holds",
   "layouts.aPaneOpensInOne": ". A pane opens in one tab only, so it opens there.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", which this layout does not define, so that part of its tree is left out.{notOpened}",
@@ -9307,7 +9310,8 @@ export const STRINGS = {
     "This is on and this Mac cannot ask, so every High and Critical approval is refused, not confirmed. Nothing ran and no request was lost. Turn this off to answer them in the approval sheet again.",
 
   // surfaces/settings/quickterminal.tsx
-  "quickterminal.quickTerminalWindowOfThe": "Quick terminal window · {round}% of the screen's {across}",
+  "quickterminal.windowOfTheWidth": "Quick terminal window · {round}% of the screen's width",
+  "quickterminal.windowOfTheHeight": "Quick terminal window · {round}% of the screen's height",
   "quickterminal.inForceAtTheNext":
     "In force at the next press of its key. It covers neither the menu bar nor the Dock.",
   "quickterminal.edgeOfTheScreenThe": "Edge of the screen the quick terminal opens at",

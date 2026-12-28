@@ -650,13 +650,13 @@ export function fromCommitted(
     if (lost.length > 0) {
       notes.push([
         ...tabAt(index, title),
-        " names ",
+        ` ${t("layouts.names")} `,
         ...lost.flatMap((id, i) => [
-          ...(i > 0 ? ["; and "] : []),
+          ...(i > 0 ? [`${t("layouts.andAnother")} `] : []),
           ...label(id),
           `${t("layouts.which")} `,
           ...tabAt(owner.get(id)!, titleOf(tabs[owner.get(id)!]!.raw)).slice(0, -1),
-          " holds",
+          ` ${t("layouts.holds")}`,
         ]),
         t("layouts.aPaneOpensInOne", { notOpened: notOpened() }),
       ]);

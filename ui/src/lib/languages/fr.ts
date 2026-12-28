@@ -6373,9 +6373,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Seulement ce qu’ont exécuté les Threads de {agent}. Une commande que vous avez tapée dans un volet ordinaire n’a pas de Thread, elle n’est donc pas ici même si elle correspond.",
   "universalSearch.thereIsNoTableBehind":
     "Il n’y a aucune table derrière ceux-ci, ce n’est donc pas la même réponse que « rien n’a correspondu ».",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {Cette source a signalé # correspondance} other {Cette source a signalé # correspondances}}",
-  "universalSearch.andThisBuildCouldNot": "et cette version n’a pas pu dessiner",
+  "universalSearch.undrawn":
+    "Cette source a signalé {n, plural, one {# correspondance} other {# correspondances}}, et cette version n’a pas pu {n, plural, one {la} other {les}} dessiner.",
   "universalSearch.notSearched": "non cherché",
   "universalSearch.matches": "{n, plural, one {# correspondance} other {# correspondances}}",
   "universalSearch.soFar": "{counted} jusqu’ici",
@@ -6520,6 +6519,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Rien n’a été ouvert : depuis que cette relecture a été dessinée, le projet ou ce à quoi mènent les réponses a changé. La question est reposée ci-dessous.",
   "workspaceDirectory.nothingWasOpened2": "Rien n’a été ouvert :",
   "workspaceDirectory.theProjectChangedFrom": "Le projet est passé de",
+  "workspaceDirectory.changedTo": "à",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "depuis que cette relecture a été dessinée, rien n’a donc été ouvert. La relecture ci-dessous est relue pour le projet dans lequel se trouve la fenêtre.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7207,7 +7207,10 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.tabSTreeIsNested":
     "L’arbre de l’onglet {index} est imbriqué à plus de {mAXCOMMITTEDDEPTH} niveaux de profondeur, rien dans cette disposition ne s’ouvre donc.",
   "layouts.thisTabHoldsNoOther": "Cet onglet ne contient aucun autre volet, il n’est donc pas ouvert.",
+  "layouts.names": "nomme",
+  "layouts.andAnother": "; et",
   "layouts.which": ", que",
+  "layouts.holds": "contient",
   "layouts.aPaneOpensInOne": ". Un volet ne s’ouvre que dans un onglet, il s’ouvre donc là.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", que cette disposition ne définit pas, cette partie de son arbre est donc omise.{notOpened}",
@@ -8717,7 +8720,8 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Me notifier",
   "macos.thisIsOnAndThis":
     "Ceci est activé et ce Mac ne peut pas demander, chaque approbation High et Critical est donc refusée, pas confirmée. Rien n’a été exécuté et aucune demande n’a été perdue. Désactivez ceci pour y répondre de nouveau dans la feuille d’approbation.",
-  "quickterminal.quickTerminalWindowOfThe": "Fenêtre du terminal rapide · {round}% de l’écran ({across})",
+  "quickterminal.windowOfTheWidth": "Fenêtre du terminal rapide · {round}% de la largeur de l’écran",
+  "quickterminal.windowOfTheHeight": "Fenêtre du terminal rapide · {round}% de la hauteur de l’écran",
   "quickterminal.inForceAtTheNext":
     "En vigueur à la prochaine pression de sa touche. Elle ne couvre ni la barre de menus ni le Dock.",
   "quickterminal.edgeOfTheScreenThe": "Bord de l’écran où s’ouvre le terminal rapide",
@@ -9367,7 +9371,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.undecided": "Indécis{where} · {took}",
   "layouts.isAbsolute": "est absolu, ce volet s’ouvre donc à {place},",
   "store.keptIn":
-    "{n, plural, one {un Thread déjà en cours dans {where} garde} other {des Threads déjà en cours dans {where} gardent}} ce répertoire",
+    "{n, plural, one {un Thread déjà en cours} other {des Threads déjà en cours}} dans {where} {n, plural, one {garde} other {gardent}} ce répertoire",
   "store.keptStartedIn":
     "{n, plural, one {un Thread déjà en cours garde le répertoire dans lequel il} other {des Threads déjà en cours gardent les répertoires dans lesquels ils}} ont démarré",
   "tmuxtabs.notReportedYet":
