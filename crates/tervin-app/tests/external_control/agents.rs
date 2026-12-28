@@ -116,12 +116,45 @@ fn scribe(ws: &Workspace, agents: &tokio::runtime::Runtime, title: &str) -> Opti
             task_hold: None,
         },
     );
-    agents.spawn(async move { while launched.events.recv().await.is_some() {} });
+    let store = Arc::clone(&ws.state.store);
+    agents.spawn(async move {
+        while let Some(event) = launched.events.recv().await {
+            store.append_event(&event, None).expect("not stored");
+        }
+    });
     Some(Scribe {
         id: row.id,
         log,
         _dir: dir,
     })
+}
+
+/// Put `of` in a turn that lasts, as its `nth`, and wait until Tervin has stored the prompt.
+fn busy(ws: &Workspace, agents: &tokio::runtime::Runtime, of: &Scribe, nth: usize) {
+    let session = Arc::clone(&ws.state.threads.read()[&of.id].session);
+    let text = format!("stay busy {nth}");
+    agents
+        .block_on(session.send_input(text.clone(), Vec::new()))
+        .unwrap();
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let stored = ws
+            .state
+            .store
+            .thread_events_from_newest(&of.id, "user.prompted", 1);
+        if format!("{:?}", stored.unwrap()).contains(&text) && session.mid_turn() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the turn never began");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn cancels(of: &Scribe) -> usize {
+    of.told()
+        .iter()
+        .filter(|(kind, _)| kind == "cancel")
+        .count()
 }
 
 fn runtime() -> tokio::runtime::Runtime {
@@ -315,7 +348,7 @@ fn only_the_thread_the_person_named_sees_the_others_and_its_token_answers_nobody
 
     // What an assistant may never do, by the token it has.
     for request in [
-        json!({ "verb": "answer", "request_id": request.id.as_str(), "decision": "deny" }),
+        json!({ "verb": "answer", "request_id": request.id.as_str(), "outcome": "deny" }),
         json!({ "verb": "read-screen", "pane_id": pane.as_str() }),
         json!({ "verb": "send-text", "pane_id": pane.as_str(), "text": "echo no" }),
         json!({ "verb": "split-pane", "pane_id": pane.as_str(), "direction": "down" }),
@@ -375,11 +408,12 @@ fn a_proposal_is_put_to_the_person_whatever_a_rule_allows_and_is_done_once_they_
     let (pane, _) = ws.open_shell();
     let held = token(&me);
     assistant::start(&ws.state, &me.id).unwrap();
-    let session = Arc::clone(&ws.state.threads.read()[&other.id].session);
-    agents
-        .block_on(session.send_input("stay busy".into(), Vec::new()))
-        .unwrap();
-    other.wait_until_told(1);
+    // Nothing runs in it yet, so there is nothing to stop.
+    let idle = client.call(json!({
+        "verb": "propose-stop", "thread_id": other.id.as_str(), "drive_token": held,
+    }));
+    assert!(error_of(&idle).contains("no turn"), "{idle}");
+    busy(&ws, &agents, &other, 1);
 
     let stop = format!("propose-stop {}", other.id);
     ws.rule(
@@ -421,18 +455,99 @@ fn a_proposal_is_put_to_the_person_whatever_a_rule_allows_and_is_done_once_they_
     assert_eq!(splits(&handed_on)[0].0, pane.as_str());
 
     // One nobody answered goes with the grant, and approving it afterwards does nothing.
-    let late = client.call(ask_split);
+    let late = client.call(ask_split.clone());
     let id = late["request_id"].as_str().unwrap().to_string();
-    assistant::stop(&ws.state, "The person ended it.");
+    // Another window that shows another assistant ends nothing.
+    assistant::stop(&ws.state, Some(&other.id), "The person ended it.");
+    assert!(pending(&ws, &id).is_some());
+    assistant::stop(&ws.state, Some(&me.id), "The person ended it.");
     assert!(pending(&ws, &id).is_none(), "it still waits");
     approve(&ws, &id);
     std::thread::sleep(GRACE);
     assert_eq!(splits(&handed_on).len(), 1);
     error_of(&client.call(ask_stop));
+
+    // The pane moved between the question and the answer.
+    assistant::start(&ws.state, &me.id).unwrap();
+    let moved = client.call(ask_split);
+    let id = moved["request_id"].as_str().unwrap().to_string();
+    let elsewhere = ws.home().display().to_string();
+    (ws.state.panes.write().get_mut(&pane).unwrap())
+        .builder
+        .consume(&marks::prompt_in(&pane, &elsewhere));
+    approve(&ws, &id);
+    std::thread::sleep(GRACE);
+    let said = client.call(json!({
+        "verb": "request-status", "request_id": id, "drive_token": held,
+    }));
+    assert!(said.to_string().contains("moved"), "{said}");
+    assert_eq!(splits(&handed_on).len(), 1, "{said}");
 }
 
-/// By reading the source: what stands between an agent and a Send is that no code but the window's
-/// command calls it.
+#[test]
+fn a_stop_reaches_only_the_turn_it_was_proposed_for() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let agents = runtime();
+    let (Some(me), Some(other)) = (scribe(&ws, &agents, "A"), scribe(&ws, &agents, "B")) else {
+        return;
+    };
+    let mut client = ws.serve();
+    let held = token(&me);
+    assistant::start(&ws.state, &me.id).unwrap();
+    busy(&ws, &agents, &other, 1);
+    let asked = client.call(json!({
+        "verb": "propose-stop", "thread_id": other.id.as_str(), "drive_token": held,
+    }));
+    let id = asked["request_id"].as_str().expect("not held").to_string();
+    // The person stops that turn and starts another before they answer.
+    let session = Arc::clone(&ws.state.threads.read()[&other.id].session);
+    agents.block_on(session.interrupt()).unwrap();
+    let deadline = Instant::now() + TIMEOUT;
+    while session.mid_turn() {
+        assert!(Instant::now() < deadline, "the turn never ended");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    busy(&ws, &agents, &other, 2);
+    assert_eq!(cancels(&other), 1);
+    approve(&ws, &id);
+    std::thread::sleep(GRACE);
+    assert_eq!(cancels(&other), 1, "it stopped the next turn");
+    assert!(session.mid_turn());
+    let rows = rows_for(&ws, &format!("propose-stop {}", other.id));
+    assert_eq!(rows.last().unwrap().2.as_deref(), Some("denied"));
+}
+
+#[test]
+fn a_grant_that_no_longer_stands_ends_and_does_not_come_back_with_the_access_mode() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let agents = runtime();
+    let Some(me) = scribe(&ws, &agents, "Assist") else {
+        return;
+    };
+    let (mut client, _) = ws.serve_windowed();
+    let (pane, _) = ws.open_shell();
+    let held = token(&me);
+    assistant::start(&ws.state, &me.id).unwrap();
+    assistant::sweep(&ws.state);
+    assert_eq!(assistant::now(&ws.state).as_ref(), Some(&me.id));
+    let asked = client.call(json!({
+        "verb": "propose-split", "pane_id": pane.as_str(), "direction": "down",
+        "cwd": ws.home().display().to_string(), "drive_token": held,
+    }));
+    (ws.state.store)
+        .kv_set(ACCESS_MODE_KEY, "same-user")
+        .unwrap();
+    assistant::sweep(&ws.state);
+    assert!(pending(&ws, asked["request_id"].as_str().unwrap()).is_none());
+    ws.state.store.kv_delete(ACCESS_MODE_KEY).unwrap();
+    assert!(assistant::now(&ws.state).is_none());
+    error_of(&client.call(json!({ "verb": "list-agents", "drive_token": held })));
+}
+
+/// By reading the source: no code but the window's own command sends one or makes one. That a person
+/// pressed what calls the command is the window's tests' to say.
 #[test]
 fn only_a_press_in_the_window_sends_a_message_or_makes_an_assistant() {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -466,7 +581,7 @@ fn only_a_press_in_the_window_sends_a_message_or_makes_an_assistant() {
             }
         }
         if name != "letters.rs" && name != "assistant.rs" {
-            for word in ["letters::send", "assistant::start", ".take(letter"] {
+            for word in ["letters::send", "assistant::start"] {
                 assert!(!code.contains(word), "{name} names {word}");
             }
         }
@@ -483,14 +598,16 @@ fn asks(ws: &Workspace, of: &Scribe) {
     row.worktree = Some("/proj/tree".into());
     row.agent.model = Some("m".into());
     ws.state.store.upsert_thread(&row).unwrap();
-    let payload = tervin_core::EventPayload::QuestionAsked {
-        question_id: "q1".into(),
-        header: "Branch".into(),
-        question: "Which branch?".into(),
-        options: vec!["main".into()],
-        selection: "one".into(),
-    };
-    record_event(ws, &of.id, "test-acp", "asked", payload);
+    for id in ["q1", "q2"] {
+        let payload = tervin_core::EventPayload::QuestionAsked {
+            question_id: id.into(),
+            header: "Branch".into(),
+            question: "Which branch?".into(),
+            options: vec!["main".into()],
+            selection: "one".into(),
+        };
+        record_event(ws, &of.id, "test-acp", "asked", payload);
+    }
 }
 
 #[test]
@@ -510,10 +627,12 @@ fn a_question_is_listed_until_it_is_over_and_its_words_stay_under_the_persons_se
         let rows = seen["agents"].as_array().expect("no agents").clone();
         (rows.into_iter())
             .find(|row| row["id"] == json!(other.id.as_str()))
-            .unwrap()["question"]
+            .unwrap()["questions"]
             .clone()
     };
-    let asked = question();
+    let both = question();
+    assert_eq!(both.as_array().unwrap().len(), 2, "{both}");
+    let asked = both[0].clone();
     assert_eq!(asked["kind"], json!("question.asked"), "{asked}");
     assert!(!asked.to_string().contains("Which branch?"), "{asked}");
     let closed = tervin_core::EventPayload::QuestionClosed {
@@ -521,7 +640,10 @@ fn a_question_is_listed_until_it_is_over_and_its_words_stay_under_the_persons_se
         outcome: "timed out".into(),
     };
     record_event(&ws, &other.id, "test-acp", "closed", closed);
-    assert_eq!(question(), Value::Null);
+    // The end of one says nothing of the other.
+    let left = question();
+    assert_eq!(left.as_array().unwrap().len(), 1, "{left}");
+    assert_eq!(left[0]["detail"]["question_id"], json!("q2"), "{left}");
 }
 
 /// The answers the contract holds.
@@ -547,6 +669,7 @@ pub(super) fn answers(answers: &mut contract::Answers) {
         "cwd": ws.home().display().to_string(), "drive_token": held,
     }));
     answers.add("ctl propose-split, held", split);
+    busy(&ws, &agents, &other, 1);
     let stop = client.call(json!({
         "verb": "propose-stop", "thread_id": other.id.as_str(), "drive_token": held,
     }));

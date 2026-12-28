@@ -74,7 +74,7 @@ it("a_thread_is_the_assistant_only_after_the_press_and_its_first_prompt_is_not_s
   expect(screen.getByText(new RegExp(`${NAME} is the assistant`))).toBeTruthy();
   vi.mocked(api.assistantStatus).mockResolvedValue(null);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop being the assistant" })));
-  expect(api.assistantStop).toHaveBeenCalledOnce();
+  expect(api.assistantStop).toHaveBeenCalledExactlyOnceWith("aaaa1111-x");
   expect(screen.getByText("No Thread is the assistant.")).toBeTruthy();
 });
 

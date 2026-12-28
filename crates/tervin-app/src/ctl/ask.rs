@@ -501,6 +501,7 @@ pub(super) enum What {
     /// What the person's assistant proposed (#1034), done only while it is still that.
     Proposed {
         assistant: tervin_core::ThreadId,
+        grant: u64,
         proposal: super::agents::Proposal,
     },
 }
@@ -538,7 +539,7 @@ pub(super) fn put_to_person(
     };
     let session = match &delivery.what {
         What::Browse { session, .. } => Some(*session),
-        What::Proposed { .. } => Some(super::agents::SESSION),
+        What::Proposed { grant, .. } => Some(super::agents::session(*grant)),
         _ => None,
     };
     let attach = match &delivery.what {
@@ -720,9 +721,10 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         }
         What::Proposed {
             assistant,
+            grant,
             proposal,
         } => {
-            match super::agents::deliver(deps, d, assistant, proposal) {
+            match super::agents::deliver(deps, d, (assistant, *grant), proposal) {
                 Ok(said) => {
                     deps.asks
                         .settle(id, State::Sending, State::Sent, Some(said));

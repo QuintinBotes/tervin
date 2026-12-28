@@ -2102,6 +2102,26 @@ impl Store {
         Ok(out)
     }
 
+    /// What a Thread was asked, answered and closed since the last prompt sent to it, in insertion
+    /// order: a question of an earlier turn went with that turn.
+    pub fn question_events(&self, thread_id: &ThreadId) -> Result<Vec<tervin_core::TervinEvent>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+               FROM events WHERE thread_id = ?1
+                 AND kind IN ('question.asked', 'question.answered', 'question.closed')
+                 AND rowid > COALESCE((SELECT MAX(rowid) FROM events
+                                       WHERE thread_id = ?1 AND kind = 'user.prompted'), 0)
+               ORDER BY rowid ASC"#,
+        )?;
+        let rows = stmt.query_map(params![thread_id.as_str()], |row| Ok(row_to_event(row)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.extend(row?);
+        }
+        Ok(out)
+    }
+
     /// What a Thread's agent said last: not its reasoning, and not a subagent's words.
     pub fn newest_report(&self, thread: &ThreadId) -> Result<Option<String>> {
         let conn = self.conn.lock();

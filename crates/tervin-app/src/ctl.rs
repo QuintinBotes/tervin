@@ -1463,10 +1463,10 @@ impl CtlServer {
         }));
         // So does what the assistant proposed, when the person ends it (#1034).
         let (asks, told) = (Arc::downgrade(&deps.asks), Arc::clone(&deps.notify));
-        deps.agents.assistant.watch(Arc::new(move || {
+        deps.agents.assistant.watch(Arc::new(move |grant| {
             if let Some(sentence) = asks
                 .upgrade()
-                .and_then(|asks| asks.end_session(agents::SESSION, "the person"))
+                .and_then(|asks| asks.end_session(agents::session(grant), "Tervin or the person"))
             {
                 told(News::Ended(&sentence));
             }
@@ -1837,7 +1837,7 @@ pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Res
             server.stop();
         }
         state.screens.take_all_back();
-        crate::assistant::stop(state, "External control was switched off.");
+        crate::assistant::stop(state, None, "External control was switched off.");
         let written = state.store.kv_set(CTL_KEY, "off");
         // Here and not at a program's next check, which could find the switch on again.
         state.programs.end_all(&format!(

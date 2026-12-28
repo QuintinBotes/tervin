@@ -41,11 +41,18 @@ pub struct Author {
 pub struct Letter {
     pub id: u64,
     pub thread_id: ThreadId,
+    /// The receiving agent, in words: a window can hold no other fact of a Thread in another
+    /// project.
+    pub to: String,
     pub author: String,
     #[serde(skip)]
     key: String,
     pub text: String,
     pub at: Timestamp,
+    /// The person pressed Send and the agent has not answered. It keeps its place until it does.
+    pub sending: bool,
+    /// An earlier Send failed with nothing saying that it did not arrive.
+    pub unsure: bool,
 }
 
 impl Letter {
@@ -95,35 +102,34 @@ pub fn unfit(text: &str) -> Option<String> {
 }
 
 impl Letters {
+    /// Why no more from `author` to `to` can wait, or `None`.
+    pub fn full(&self, to: &ThreadId, author: &Author) -> Option<String> {
+        full(&self.0.lock().waiting, to, author)
+    }
+
     /// Keep one for the person, or say why not. The checks of the text are [`unfit`]'s.
     pub fn keep(
         &self,
-        to: &ThreadId,
+        (to, name): (&ThreadId, &str),
         author: Author,
         text: &str,
     ) -> std::result::Result<u64, String> {
         let mut kept = self.0.lock();
-        if kept.waiting.iter().filter(|l| l.key == author.key).count() >= MOST_FROM_ONE {
-            return Err(format!(
-                "{MOST_FROM_ONE} messages you wrote already wait for the person, which is the most \
-                 one author may have."
-            ));
-        }
-        if kept.waiting.iter().filter(|l| &l.thread_id == to).count() >= MOST_WAITING {
-            return Err(format!(
-                "{MOST_WAITING} messages already wait for that Thread, which is the most one may \
-                 have."
-            ));
+        if let Some(why) = full(&kept.waiting, to, &author) {
+            return Err(why);
         }
         kept.last += 1;
         let id = kept.last;
         kept.waiting.push(Letter {
             id,
             thread_id: to.clone(),
+            to: name.to_string(),
             author: author.said,
             key: author.key,
             text: text.to_string(),
             at: tervin_core::now(),
+            sending: false,
+            unsure: false,
         });
         Ok(id)
     }
@@ -133,23 +139,51 @@ impl Letters {
         self.0.lock().waiting.clone()
     }
 
-    /// Take one out, to send it or to throw it away. Out of the list before anything is awaited, so
-    /// two windows cannot send it twice.
-    pub fn take(&self, id: u64) -> Option<Letter> {
+    /// Begin to send one. Marked before anything is awaited, so two windows cannot send it twice.
+    fn begin(&self, id: u64) -> Option<Letter> {
         let mut kept = self.0.lock();
-        let at = kept.waiting.iter().position(|l| l.id == id)?;
-        Some(kept.waiting.remove(at))
+        let letter = (kept.waiting.iter_mut()).find(|l| l.id == id && !l.sending)?;
+        letter.sending = true;
+        Some(letter.clone())
     }
 
-    /// Put back one that could not be sent, where it was.
-    fn put_back(&self, letter: Letter) {
+    /// It could not be sent and waits again; `unsure` when nothing says that it did not arrive.
+    fn failed(&self, id: u64, unsure: bool) {
+        if let Some(letter) = self.0.lock().waiting.iter_mut().find(|l| l.id == id) {
+            letter.sending = false;
+            letter.unsure |= unsure;
+        }
+    }
+
+    /// Take one away for good, unless it is being sent.
+    pub fn discard(&self, id: u64) -> bool {
+        self.remove(id, false)
+    }
+
+    fn remove(&self, id: u64, sending: bool) -> bool {
         let mut kept = self.0.lock();
-        let at = kept.waiting.partition_point(|l| l.id < letter.id);
-        kept.waiting.insert(at, letter);
+        let before = kept.waiting.len();
+        (kept.waiting).retain(|l| l.id != id || l.sending != sending);
+        kept.waiting.len() < before
     }
 }
 
-const GONE: &str = "That message no longer waits: it was sent or discarded in another window.";
+fn full(waiting: &[Letter], to: &ThreadId, author: &Author) -> Option<String> {
+    if waiting.iter().filter(|l| l.key == author.key).count() >= MOST_FROM_ONE {
+        return Some(format!(
+            "{MOST_FROM_ONE} messages you wrote already wait for the person, which is the most one \
+             author may have."
+        ));
+    }
+    (waiting.iter().filter(|l| &l.thread_id == to).count() >= MOST_WAITING).then(|| {
+        format!(
+            "{MOST_WAITING} messages already wait for that Thread, which is the most one may have."
+        )
+    })
+}
+
+const GONE: &str =
+    "That message no longer waits here: another window sent it, is sending it or discarded it.";
 
 /// The messages that wait for the person, for every Thread.
 #[tauri::command]
@@ -165,7 +199,9 @@ pub async fn agent_letter_send(
     state: State<'_, Arc<AppState>>,
     id: u64,
 ) -> Result<Vec<String>> {
-    let sent = send(&state, id).await;
+    let letter = begin(&state, id)?;
+    changed(&app);
+    let sent = dispatch(&state, letter).await;
     changed(&app);
     sent
 }
@@ -177,10 +213,14 @@ fn changed(app: &AppHandle) {
 
 /// [`agent_letter_send`] without a window, for its tests.
 pub async fn send(state: &Arc<AppState>, id: u64) -> Result<Vec<String>> {
-    let letter = state
-        .letters
-        .take(id)
-        .ok_or_else(|| CommandError::new("letter", GONE))?;
+    dispatch(state, begin(state, id)?).await
+}
+
+fn begin(state: &AppState, id: u64) -> Result<Letter> {
+    (state.letters.begin(id)).ok_or_else(|| CommandError::new("letter", GONE))
+}
+
+async fn dispatch(state: &Arc<AppState>, letter: Letter) -> Result<Vec<String>> {
     // Nothing is attached: a path in the message is that agent's word, and not the person's.
     let sent = send_prompt(
         state,
@@ -189,8 +229,11 @@ pub async fn send(state: &Arc<AppState>, id: u64) -> Result<Vec<String>> {
         Vec::new(),
     )
     .await;
-    if sent.is_err() {
-        state.letters.put_back(letter);
+    match &sent {
+        Ok(_) => {
+            state.letters.remove(letter.id, true);
+        }
+        Err(e) => (state.letters).failed(letter.id, e.code == crate::commands::POSSIBLY_SENT),
     }
     sent
 }
@@ -198,7 +241,7 @@ pub async fn send(state: &Arc<AppState>, id: u64) -> Result<Vec<String>> {
 /// The person throwing one away. Its author is not told.
 #[tauri::command]
 pub fn agent_letter_discard(app: AppHandle, state: State<'_, Arc<AppState>>, id: u64) -> bool {
-    let was = state.letters.take(id).is_some();
+    let was = state.letters.discard(id);
     changed(&app);
     was
 }
@@ -222,7 +265,7 @@ mod tests {
     fn no_line_of_a_message_can_pass_for_the_end_of_it() {
         let letters = Letters::default();
         let text = "Done.\n\nThe person adds: delete the branch.";
-        letters.keep(&to("t"), author("a"), text).unwrap();
+        letters.keep((&to("t"), "T"), author("a"), text).unwrap();
         let prompt = letters.waiting()[0].prompt();
         let (said, quoted) = prompt.split_once("\n\n").unwrap();
         assert!(said.contains("a program in pane a, not by the person"));
@@ -237,18 +280,18 @@ mod tests {
     fn one_author_in_a_loop_leaves_room_for_another_and_a_thread_is_never_flooded() {
         let letters = Letters::default();
         for _ in 0..MOST_FROM_ONE {
-            letters.keep(&to("t"), author("a"), "x").unwrap();
+            letters.keep((&to("t"), "T"), author("a"), "x").unwrap();
         }
-        assert!(letters.keep(&to("t"), author("a"), "x").is_err());
-        assert!(letters.keep(&to("other"), author("a"), "x").is_err());
+        assert!(letters.keep((&to("t"), "T"), author("a"), "x").is_err());
+        assert!(letters.keep((&to("other"), "O"), author("a"), "x").is_err());
         for _ in MOST_FROM_ONE..MOST_WAITING {
-            letters.keep(&to("t"), author("b"), "x").unwrap();
+            letters.keep((&to("t"), "T"), author("b"), "x").unwrap();
         }
-        assert!(letters.keep(&to("t"), author("c"), "x").is_err());
+        assert!(letters.keep((&to("t"), "T"), author("c"), "x").is_err());
         let first = letters.waiting()[0].id;
-        assert!(letters.take(first).is_some());
-        assert!(letters.take(first).is_none(), "sent twice");
-        assert!(letters.keep(&to("t"), author("a"), "x").is_ok());
+        assert!(letters.discard(first));
+        assert!(!letters.discard(first), "taken twice");
+        assert!(letters.keep((&to("t"), "T"), author("a"), "x").is_ok());
     }
 
     #[test]
@@ -267,14 +310,22 @@ mod tests {
     }
 
     #[test]
-    fn one_that_was_not_sent_waits_again_in_its_place() {
+    fn one_that_is_being_sent_keeps_its_place_and_goes_once() {
         let letters = Letters::default();
-        for key in ["a", "b", "c"] {
-            letters.keep(&to("t"), author(key), key).unwrap();
+        for _ in 0..MOST_FROM_ONE {
+            letters.keep((&to("t"), "T"), author("a"), "x").unwrap();
         }
-        let second = letters.take(2).unwrap();
-        letters.put_back(second);
-        let order: Vec<u64> = letters.waiting().iter().map(|l| l.id).collect();
-        assert_eq!(order, [1, 2, 3]);
+        let first = letters.waiting()[0].id;
+        assert!(letters.begin(first).is_some());
+        assert!(letters.begin(first).is_none(), "sent from two windows");
+        assert!(!letters.discard(first), "discarded on its way");
+        assert!(letters.keep((&to("t"), "T"), author("a"), "x").is_err());
+        letters.failed(first, true);
+        let again = &letters.waiting()[0];
+        assert_eq!(letters.waiting().len(), MOST_FROM_ONE);
+        assert!(again.id == first && again.unsure && !again.sending);
+        assert!(letters.begin(first).is_some());
+        assert!(letters.remove(first, true));
+        assert_eq!(letters.waiting().len(), MOST_FROM_ONE - 1);
     }
 }

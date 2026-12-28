@@ -5298,10 +5298,15 @@ export const driveStop = (previewId: number) =>
 export interface AgentLetter {
   id: number;
   thread_id: string;
+  /** The receiving agent in words, for a Thread this window does not list. */
+  to: string;
   /** Who Tervin found wrote it, never what the caller called itself. */
   author: string;
   text: string;
   at: string;
+  sending: boolean;
+  /** An earlier Send failed with nothing saying that it did not arrive. */
+  unsure: boolean;
 }
 
 /** The waiting messages changed. It carries nothing: read them again. */
@@ -5319,7 +5324,11 @@ export const assistantStatus = () => invoke<string | null>("assistant_status");
 
 export const assistantStart = (threadId: string) => invoke<void>("assistant_start", { threadId });
 
-export const assistantStop = () => invoke<void>("assistant_stop");
+/** Ends `threadId` and no other: another window can have chosen another since. */
+export const assistantStop = (threadId: string) => invoke<void>("assistant_stop", { threadId });
+
+/** Another Thread is the assistant, or none. It carries nothing: ask again. */
+export const ASSISTANT_EVENT = "agent://assistant";
 
 // ------------------------------------------------------ environment & settings
 

@@ -217,7 +217,7 @@ Where the person made your Thread **the assistant** (Agents, Choose an assistant
 you, by the token in your environment. `list-agents` gives every running agent, its state, its open
 requests and the open panes. `propose-split --pane <id> <right|down> [<directory>]` and `propose-stop
 <thread-id>` each put a request to the person, every time, and answer with an id for `request-status`.
-Stop interrupts a turn; the Thread stays. You cannot answer what another agent asks, and Tervin gives you
+Stop interrupts the turn the agent is in when you ask, and no later one; the Thread stays. You cannot answer what another agent asks, and Tervin gives you
 no pane's output.
 
 `browser-act` acts in the one preview the person let your Thread use, and only from a Thread

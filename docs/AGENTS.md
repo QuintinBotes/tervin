@@ -2496,9 +2496,10 @@ message for yours.
 
 **The assistant** is one Thread you let see the others. Start a Thread as any other, then in Agents press
 **Choose an assistant**. Until you do there is none. It can then use `list-agents`, which gives every
-running agent in any project with its name, title, state, folder and branch and the text of what it asks
-you, and `propose-split` and `propose-stop`, each of which you approve or deny every time, whatever your
-rules allow. Its first prompt is put in its message box for you to read and send. What it reads goes to
+running agent in any project with its name, model, title, state, folder, branch and counts and the text of
+what it asks you to approve, and each open pane's id and folder, and `propose-split` and `propose-stop`, each of which you approve or deny every time, whatever your
+rules allow. Its first prompt is put in its message box for you to read and send, unless you
+had begun one there. What it reads goes to
 that agent's own provider. It ends when you stop it, when its Thread ends or when Tervin closes. It needs
 external control on, and is refused while *Any program running as you* is chosen, because an assistant
 could then use the socket as any program does.

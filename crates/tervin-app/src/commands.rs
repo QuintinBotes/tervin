@@ -10977,6 +10977,9 @@ pub async fn thread_send(
     send_prompt(state.inner(), thread_id, content, attachments).await
 }
 
+/// The code of a send that failed with nothing saying that the prompt did not arrive.
+pub(crate) const POSSIBLY_SENT: &str = "possibly_sent";
+
 /// [`thread_send`]'s body, which the person's Send on another agent's message runs too (#1034).
 pub(crate) async fn send_prompt(
     state: &Arc<AppState>,
@@ -11001,7 +11004,17 @@ pub(crate) async fn send_prompt(
     notices.extend(said);
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
-        .map_err(|e| CommandError::new("send", e))?;
+        .map_err(|e| {
+            use agent_runtime::runtime::{Reached, RuntimeError};
+            let not_sent = matches!(
+                e,
+                RuntimeError::Dispatch {
+                    reached: Reached::NotSent,
+                    ..
+                }
+            );
+            CommandError::new(if not_sent { "send" } else { POSSIBLY_SENT }, e)
+        })?;
     crate::gates::thread_sent(state, &id);
     Ok(notices)
 }
@@ -11209,24 +11222,42 @@ pub fn drive_sweep(state: &AppState) {
     );
 }
 
+/// The Threads observed in a pane that Tervin still hears from: a pane whose supervisor was lost
+/// tells nothing more, so nobody can say its agent runs.
+pub(crate) fn heard_in_panes(state: &AppState) -> Vec<ThreadId> {
+    let mut ids = state.pane_agents.threads();
+    ids.retain(|id| {
+        state.pane_agents.pane_for(id).is_some_and(|pane| {
+            (state.panes.read().get(&pane))
+                .is_some_and(|p| p.supervisor_lost.is_none() && !p.exited)
+        })
+    });
+    ids
+}
+
 /// The person lets one running Thread drive a new window on a preview's address (044 FR-003,
 /// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
 /// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
 /// records it before it takes effect, and refuses it if it cannot (D10).
 /// Why an approved preview action was not done: its approval could not be written down.
-/// Whether an approval is of a held `browser-act`, or a `browser-read` the person attaches, which
-/// is not done unrecorded (044 D10, 034 FR-008). The socket puts each as a tool call; a shell line
+/// Whether an approval is of a held `browser-act`, a `browser-read` the person attaches or what
+/// their assistant proposed (#1034), which is not done unrecorded (044 D10, 034 FR-008). The socket puts each as a tool call; a shell line
 /// that starts with the same word is a shell line, whose approval stands unrecorded as any
 /// other's (#587).
 fn browse_approval(action: &str, kind: rules_engine::ActionKind) -> bool {
     kind == rules_engine::ActionKind::ToolCall
-        && [crate::cli::VERB_BROWSER_ACT, crate::cli::VERB_BROWSER_READ]
-            .iter()
-            .any(|verb| action.starts_with(&format!("{verb} ")))
+        && [
+            crate::cli::VERB_BROWSER_ACT,
+            crate::cli::VERB_BROWSER_READ,
+            crate::cli::VERB_PROPOSE_SPLIT,
+            crate::cli::VERB_PROPOSE_STOP,
+        ]
+        .iter()
+        .any(|verb| action.starts_with(&format!("{verb} ")))
 }
 
 pub const BROWSE_NOT_RECORDED: &str =
-    "Tervin could not write your approval to the audit log, so the preview was not told.";
+    "Tervin could not write your approval to the audit log, so nothing was done.";
 
 #[tauri::command]
 pub async fn drive_grant(
@@ -20640,6 +20671,11 @@ mod tests {
         // An attach is not handed over on an approval the audit does not hold (034 FR-008).
         assert!(browse_approval(
             "browser-read screenshot at http://localhost:5173",
+            ActionKind::ToolCall
+        ));
+        assert!(browse_approval("propose-stop thr_1", ActionKind::ToolCall));
+        assert!(browse_approval(
+            "propose-split down --pane p /proj",
             ActionKind::ToolCall
         ));
         assert!(!browse_approval("browser-read --help", ActionKind::Command));

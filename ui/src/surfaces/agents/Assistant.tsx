@@ -27,6 +27,10 @@ export function Assistant() {
     }
   }, []);
   useEffect(() => void refresh(), [refresh, live]);
+  useEffect(() => {
+    const listening = api.on(api.ASSISTANT_EVENT, () => void refresh());
+    return () => void listening.then((unlisten) => unlisten());
+  }, [refresh]);
 
   async function start(threadId: string) {
     setError(null);
@@ -45,10 +49,10 @@ export function Assistant() {
     return true;
   }
 
-  async function stop() {
+  async function stop(threadId: string) {
     setError(null);
     try {
-      await api.assistantStop();
+      await api.assistantStop(threadId);
     } catch (reason) {
       setError(describeError(reason));
     }
@@ -74,7 +78,7 @@ export function Assistant() {
             )}
           </div>
           {current ? (
-            <Button variant="outline" size="sm" onClick={() => void stop()}>{t("assistant.stop")}</Button>
+            <Button variant="outline" size="sm" onClick={() => void stop(current)}>{t("assistant.stop")}</Button>
           ) : (
             <Button
               variant="outline"

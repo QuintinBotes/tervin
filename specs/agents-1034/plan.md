@@ -31,7 +31,8 @@ A Thread the person started, and then pressed "Make this the assistant" on, in A
   program prints it. A question's words stay under the disclosure setting for agent messages.
 - **It proposes** with `message-agent` (part 1), `propose-split` and `propose-stop`. The last two use the
   held request of `send-text --submit`, answered as only a person can (`Answering::HumanOnce`), so no rule and
-  no earlier grant says yes. Stop is the composer's Stop: it interrupts the turn and keeps the Thread.
+  no earlier grant says yes. Stop is the composer's Stop: it interrupts the turn the agent
+  was in when it was proposed, no later one, and keeps the Thread.
 - **It answers nobody's approval.** Its token reaches the verbs above and `request-status`. Every other verb
   asks for a caller in a pane, which it is not. The wide access mode would answer it as any program, so the
   grant is refused, and does nothing, while that mode is on.

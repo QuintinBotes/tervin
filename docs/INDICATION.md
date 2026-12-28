@@ -440,7 +440,7 @@ settles it, and nobody has done that hover.
 | `VerdictBar` · Read Unknot's proof bundle | the read is in flight | the button says “Reading Unknot's proof bundle…” | spec 021, one expression |
 | `VerdictBar` · Approve over Unknot | anything Approve is dim on, or the note holding the reason is empty | the `Action` row's adjacent sentence names which | spec 021, one expression |
 | `SpecFiles` · Write the Spec file and file proposed Tasks | a Specs operation is in flight, or the file list is still loading for Write | the adjacent sentence names the wait and each affected button points to it with `aria-describedby` | spec 021, two expressions |
-| `AgentLetters` · Send and Discard on another agent's message | one of these messages is being sent or discarded | the pressed one's Send reads "Sending…", and the message goes or a refusal is drawn under it | #1034, two expressions |
+| `AgentLetters` · Send and Discard on another agent's message | one of these messages is being sent or discarded, in any window; Send too while a prompt of the person's waits for that agent | a Send on its way reads "Sending…"; a waiting prompt is named beside the button | #1034, two expressions |
 
 ## 6. Fields that cross the boundary and nothing reads
 

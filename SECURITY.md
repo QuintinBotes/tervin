@@ -846,10 +846,13 @@ hold no text, and Tervin attaches no file it names; whether an agent then reads 
 
 **The assistant** is a running Thread you name in Agents, and none exists until you do. Its launch token
 then also reaches `list-agents`, `propose-split` and `propose-stop`. `list-agents` hands it the title, state,
-folder and branch of every running agent in every project and the text of each request that waits for you.
+folder, branch, model, permission mode and counts of every running agent in every project, which is what `list-threads`
+serves of one, and the text of each request that waits for you, which is what `list-approvals` serves. A question an agent
+asked you is listed too, its words only where you widened agent replies.
 **A request can hold a secret, and what the assistant reads goes to its own provider.** A pane is its id and
 folder: no title, no output. Each proposal is put to you every time; no rule and no earlier approval answers
-it, and nothing is done if the grant ended first. In the default access mode its token reaches no `answer`,
+it, none is done unrecorded, and nothing is done if the grant ended first, the pane moved, or the turn it would stop is
+over. In the default access mode its token reaches no `answer`,
 `send-text` or `read-screen`. Under *Any program running as you* it would be any program and could refuse
 another agent's request, so no assistant stands in that mode. An assistant is an agent with a shell of its
 own, bounded by its own runtime's permissions and not by this list.

@@ -1222,6 +1222,7 @@ pub fn run() -> anyhow::Result<()> {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             commands::drive_sweep(&state);
+            assistant::sweep(&state);
         });
     }
 
