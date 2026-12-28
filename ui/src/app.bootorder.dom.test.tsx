@@ -29,9 +29,10 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
-import { installBrowserGaps, mountApp, resetWorkspace } from "./app.harness";
+import { installBrowserGaps, mountApp, pressKey, resetWorkspace } from "./app.harness";
+import { leaf, serialise } from "./lib/panes";
 import { useWorkspace } from "./lib/store";
 
 /** Whether the window asked for the project's Git status at all. */
@@ -95,5 +96,45 @@ describe("what startup waits for", () => {
     // call entirely would pass it, and the window would have quietly lost the branch
     // name, the ahead/behind counts and the changed-file list.
     expect(gitAsked).toBeGreaterThan(0);
+  });
+});
+
+describe("a terminal opened while the last session is read", () => {
+  it("a_terminal_opened_while_the_session_is_read_stays_in_front_beside_what_came_back", async () => {
+    const saved = {
+      version: 1,
+      savedAt: "2026-12-28T00:00:00Z",
+      projectRoot: "/repo",
+      activeTabIndex: 0,
+      panes: [{ id: "old", title: "Shell", cwd: "/yesterday" }],
+      tabs: [{ title: "yesterday", titlePinned: true, tree: serialise(leaf("old")), activePaneId: "old" }],
+    };
+    let answer!: (json: string) => void;
+    const load = vi
+      .spyOn(api, "workspaceLoad")
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    // Returns with no tab, which is a window still starting.
+    await mountApp();
+    const s = () => useWorkspace.getState();
+    expect(load).toHaveBeenCalled();
+    expect(s().tabs).toHaveLength(0);
+
+    await act(async () => {
+      pressKey(document.body, "t", { meta: true });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const [opened] = s().tabs;
+    const paneId = opened!.activePaneId!;
+    expect(s().panes[paneId]).toBeDefined();
+
+    await act(async () => {
+      answer(JSON.stringify(saved));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(s().bootstrapped).toBe(true);
+    expect(s().tabs.map((tab) => tab.title)).toEqual(["yesterday", opened!.title]);
+    expect(s().activeTabId).toBe(opened!.id);
+    expect(s().panes[paneId]).toBeDefined();
+    expect(api.ptyClose).not.toHaveBeenCalled();
   });
 });

@@ -26,6 +26,10 @@ marked superseded. Each entry below says what a person who used one of them does
 - In Agents you can make one running Thread the assistant. It sees which agents run and what each waits on, and can propose a
   message, a split or a stop. You answer every proposal. There is no assistant until you choose one.
 
+### Three moments that could lose work
+
+- A terminal you open while Tervin still reads your last session stays open, in front of the tabs that come back (#1050).
+
 ### A held prompt that was not sent is kept
 
 - A prompt held for a busy agent used to be lost when sending it failed or the session ended first. It now stays above the message

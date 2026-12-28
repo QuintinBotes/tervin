@@ -7011,14 +7011,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
     if (!active) return false;
     const placed = placedAgain(plan.tabs, tabs, snapshot.spaces);
-    // Every pane here is new, so any broadcast in force names panes that no longer exist.
+    // Every pane brought back is new, so no broadcast in force was meant to reach one.
     // It is null at launch, which is when this runs; cleared rather than assumed, because
     // a set that survived a restore would be a mode nobody switched on.
     // Threads are not restored here. They come from `loadRecentThreads`, which reads
     // the database — the only place a Thread survives a window, and one that knows about
     // the Threads this project ran before this session as well as the ones it cut off.
     // Two writers of `threads` at launch would race; one that knows less would lose.
-    set({ ...placed, panes, activeTabId: active.id, broadcast: null });
+    // The reads above take time, and a terminal opened meanwhile is running: it stays, in front
+    // of the person who opened it, after what came back (#1050).
+    set((s) => ({
+      ...placed,
+      tabs: [...placed.tabs, ...s.tabs],
+      panes: { ...panes, ...s.panes },
+      activeTabId: s.activeTabId ?? active.id,
+      broadcast: null,
+    }));
     return true;
   },
 
