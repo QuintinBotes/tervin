@@ -221,6 +221,8 @@ import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+import { HostProject } from "./components/HostProject";
+import { HostText } from "./components/HostText";
 import { vimTakesEscape } from "./components/vimkeys";
 
 /**
@@ -1628,6 +1630,7 @@ export default function App() {
       {s.savedCommandsOpen && <SavedCommands />}
       {s.savedPromptsOpen && <SavedPrompts />}
       {s.webPageOpen && <WebPage />}
+      {s.hostText && <HostText shown={s.hostText} />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
@@ -1882,7 +1885,9 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
           borderLeft: onLeft ? undefined : "1px solid var(--border)",
         }}
       >
-        <FileExplorer where={where} />
+        <HostProject view="files">
+          <FileExplorer where={where} />
+        </HostProject>
       </div>
       {onLeft && handle}
     </>
@@ -1918,7 +1923,9 @@ function ReviewWithRepository() {
             <span className="text-xs font-medium text-muted-foreground">Repository</span>
           </div>
           <div className="min-h-0 min-w-0 flex-1" style={{ overflow: "auto", minHeight: 0 }}>
-            <GitPanel />
+            <HostProject view="changes">
+              <GitPanel />
+            </HostProject>
           </div>
         </div>
       }
@@ -4616,6 +4623,7 @@ export function dispatchAction(
       s.setSavedCommands(false);
       s.setSavedPrompts(false);
       s.setWebPage(false);
+      useWorkspace.setState({ hostText: null });
       s.setConnections(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably

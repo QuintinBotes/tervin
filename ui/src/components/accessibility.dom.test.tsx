@@ -759,6 +759,18 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
   ["SavedPrompts", "saved prompts", () => useWorkspace.setState({ savedPromptsOpen: true })],
   ["WebPage", "a web page", () => useWorkspace.setState({ webPageOpen: true })],
+  [
+    "HostText",
+    "a file on a host",
+    () =>
+      useWorkspace.setState({
+        hostText: {
+          session: "tervin-0123456789ab",
+          host: "build-1", title: "a.txt", line: null,
+          answer: { found: { kind: "file", text: "a\n" }, notes: [], at: "2026-12-28T10:00:00Z" },
+        },
+      }),
+  ],
   ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
   ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
   ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],

@@ -91,7 +91,9 @@
 //!   checkouts too, or absent for the project, which must still be the `project` the window drew.
 //!
 //! [`remote_shell_preview`] and [`remote_shell_open`] take a `folder` that is the host's: it is
-//! written into the script the person reads and never opened here.
+//! written into the script the person reads and never opened here. The path in a [`remote_read`]'s
+//! `ask` is the host's too: one quoted word in a script `crate::remote::read` holds, relative to that
+//! shell's folder, with no `..`.
 //!
 //! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
 //! directory, and an id that is not plain letters, digits, `-` and `_` names none.
@@ -119,8 +121,9 @@
 //! duplication that later reads as the only protection:
 //!
 //! - [`git_stage`], [`git_unstage`] — every `path`
-//!   is a git pathspec run with the repository root as the working directory, and
-//!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike.
+//!   is one file's name to git, run with the repository root as the working directory, and
+//!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike. `drawn`
+//!   opens nothing: it is compared with the open project's repository.
 //! - [`path_complete`] — `relative_to` is a string prefix filter over an in-memory
 //!   snapshot whose entries are paths *relative to* the project root, produced by the
 //!   index walk. The command touches the filesystem not at all, so the index root is
@@ -2633,6 +2636,7 @@ pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: Stri
 
 // ============================================================ a shell kept on a host
 
+use crate::remote::read;
 use crate::remote::shell::{self, Kept, Sheet};
 
 /// Where a control-mode connection says what it did: a window renamed, a split made, the stream
@@ -2719,6 +2723,44 @@ pub async fn remote_shell_end(state: State<'_, Arc<AppState>>, session: String) 
 pub async fn remote_shell_forget(state: State<'_, Arc<AppState>>, session: String) -> Result<()> {
     let state = state.inner().clone();
     blocking(move || shell::forget(&state.store, &session)).await
+}
+
+/// Everything a read of a kept shell's folder can send its host (spec 057, `remote/read.rs`), and
+/// the name of the yes it was given, where it was. Connects to nothing.
+#[tauri::command]
+pub async fn remote_read_sheet(
+    state: State<'_, Arc<AppState>>,
+    session: String,
+) -> Result<(read::ReadSheet, Option<String>)> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let sheet = read::sheet(&state.store, &session, &shell::ssh())?;
+        let agreed = read::agreed(&sheet);
+        Ok((sheet, agreed))
+    })
+    .await
+}
+
+/// The person agreed to the reads a sheet showed. Connects to nothing.
+#[tauri::command]
+pub async fn remote_read_agree(
+    state: State<'_, Arc<AppState>>,
+    shown: read::ReadSheet,
+) -> Result<String> {
+    let state = state.inner().clone();
+    blocking(move || read::agree(&state.store, shown, &shell::ssh())).await
+}
+
+/// One read from a kept shell's host: one press, one connection.
+#[tauri::command]
+pub async fn remote_read(
+    state: State<'_, Arc<AppState>>,
+    session: String,
+    agreement: String,
+    ask: read::Ask,
+) -> Result<read::Answer> {
+    let state = state.inner().clone();
+    blocking(move || read::read(&state.store, &session, &agreement, &ask, &shell::ssh())).await
 }
 
 // ============================================================ blocks
@@ -3345,24 +3387,42 @@ pub async fn git_log(
     .await
 }
 
+/// The open project's repository, where it is still the one whose status was drawn. The open project
+/// is the process's, and another window can have moved it to one with a file of the same name.
+fn drawn_repo(git: &git_service::GitService, project: &Path, drawn: &Path) -> Result<PathBuf> {
+    match git.repo_root(project) {
+        Some(repo) if repo == drawn => Ok(repo),
+        Some(_) => Err(crate::review_commit::another_project()),
+        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    }
+}
+
 #[tauri::command]
-pub async fn git_stage(state: State<'_, Arc<AppState>>, paths: Vec<String>) -> Result<()> {
+pub async fn git_stage(
+    state: State<'_, Arc<AppState>>,
+    drawn: PathBuf,
+    paths: Vec<String>,
+) -> Result<()> {
     let git = state.git.clone();
     let root = state.project_root();
-    blocking(move || match git.repo_root(&root) {
-        Some(repo) => git.stage(&repo, &paths).map_err(CommandError::from),
-        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    blocking(move || {
+        let repo = drawn_repo(&git, &root, &drawn)?;
+        git.stage(&repo, &paths).map_err(CommandError::from)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn git_unstage(state: State<'_, Arc<AppState>>, paths: Vec<String>) -> Result<()> {
+pub async fn git_unstage(
+    state: State<'_, Arc<AppState>>,
+    drawn: PathBuf,
+    paths: Vec<String>,
+) -> Result<()> {
     let git = state.git.clone();
     let root = state.project_root();
-    blocking(move || match git.repo_root(&root) {
-        Some(repo) => git.unstage(&repo, &paths).map_err(CommandError::from),
-        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    blocking(move || {
+        let repo = drawn_repo(&git, &root, &drawn)?;
+        git.unstage(&repo, &paths).map_err(CommandError::from)
     })
     .await
 }
@@ -20581,6 +20641,30 @@ mod tests {
     /// The window types both events as a `BlockSummary` and nothing compares the two. A whole
     /// `Block` has its size at `output.total_bytes`, so every listener that read `output_total`
     /// got nothing, and no finished card was ever drawn from the store.
+    #[test]
+    fn a_stage_drawn_from_one_project_is_refused_once_another_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = git_service::GitService::new();
+        let [here, there] = ["here", "there"].map(|name| {
+            let at = dir.path().join(name);
+            std::fs::create_dir_all(at.join("sub")).unwrap();
+            let made = std::process::Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(&at)
+                .status();
+            made.is_ok_and(|made| made.success()).then_some(at)
+        });
+        // No Git on this machine.
+        let (Some(here), Some(there)) = (here, there) else {
+            return;
+        };
+        let drawn = PathBuf::from(git.status(&git.repo_root(&here).unwrap()).unwrap().root);
+
+        assert_eq!(drawn_repo(&git, &here.join("sub"), &drawn).unwrap(), drawn);
+        let refused = drawn_repo(&git, &there, &drawn).unwrap_err();
+        assert_eq!(refused.code, "another_project");
+    }
+
     #[test]
     fn a_block_event_carries_the_summary_the_window_reads() {
         let mut emits = 0;

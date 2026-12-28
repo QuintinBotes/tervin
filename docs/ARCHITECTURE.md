@@ -3210,6 +3210,17 @@ resized one row short and back on its first resize, because a program draws agai
 changes and the prompt would otherwise stay above the replay's marker. A typed `exit` looks like a lost
 connection until Reconnect asks, because tmux ends the stream without saying why.
 
+`tervin-app/src/remote/read.rs` reads that shell's folder on its host (spec 057, slice 2): a folder, a file, Git
+status, one file's diff, text, file names. Six scripts in that one file are all there is. What is not constant is an
+assignment above the script of one quoted word, so a name with a quote or a line break in it is only ever a name.
+The window names a session and never a host, and `read` refuses unless the sheet composed now is the one agreed to
+since Tervin started, by the name of that yes, which each read sends: another window that agrees to another machine
+does not move the rows this one shows. The answer lies between two lines with a random mark made for that read: without the second,
+and short of the limit, the connection was lost and none of it is shown. The limits are Tervin's, because a host may
+say anything for ever. `git diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, hence
+`diff.autoRefreshIndex=false`, and a longer `diff.submodule` starts a second `git diff` without the options that keep
+programs off, hence `--submodule=short`. A path from there is relative to that folder and is never joined to `project_root`.
+
 A session attached from Connections is followed (`Attach::follow`, #967): this Mac's, one started here with
 `Attach::create_in`, or one `tervin-app/src/remote/sessions.rs` listed on a host. tmux is the authority on how it
 stands. Each line that may have changed it makes `tmux_cc/follow.rs` ask again, one question at a time, and what
