@@ -4266,6 +4266,287 @@ export const LINES: LanguageFile["LINES"] = {
   "commandField.history": "Στάλθηκε όπως γράφτηκε: το {what} δεν επαναλαμβάνει προηγούμενη εντολή εδώ.",
   "commandField.unknown":
     "Το Tervin δεν μπορεί να καταλάβει αν αυτό εκτελέστηκε. Κοιτάξτε πιο πάνω πριν το στείλετε ξανά.",
+  "commandField.refused.held":
+    "Εκείνο το κείμενο περιέχει χαρακτήρα ελέγχου ({held}), που ένα shell διαβάζει ως πλήκτρο. Δεν μπήκε τίποτα.",
+  "commandField.refused.control":
+    "Αυτό περιέχει χαρακτήρα ελέγχου, που ένα shell διαβάζει ως πλήκτρο. Δεν εκτελέστηκε τίποτα.",
+  "commandField.refused.lines":
+    "Το bash εκτελεί κάθε γραμμή ως δική της εντολή, οπότε εκεί δεν στέλνεται περισσότερη από μία γραμμή. Δεν εκτελέστηκε τίποτα.",
+  "commandField.refused.lineBreaks":
+    "Αυτό το terminal δεν θα περνούσε τις αλλαγές γραμμής όπως τις γράψατε. Δεν εκτελέστηκε τίποτα.",
+  "commandField.refused.tooLong":
+    "Το zsh μπορεί να καταρρεύσει με τόσο μεγάλη εντολή. Συντομεύστε τη ή βάλτε τη σε script. Δεν εκτελέστηκε τίποτα.",
+  "commandField.refused.notNow": "Το shell σας δεν βρίσκεται πια σε άδεια προτροπή. Δεν εκτελέστηκε τίποτα.",
+  "commandField.refused.notEmptied":
+    "Το shell σας δεν απάντησε ότι η γραμμή του είναι άδεια. Ίσως είναι ανοιχτή μια αναζήτηση ή άλλη λειτουργία της γραμμής του. Δεν εκτελέστηκε τίποτα.",
+  "commandField.refused.changed":
+    "Το shell σας δεν πήρε ακριβώς αυτήν τη γραμμή: κάτι δικό σας την άλλαξε, ή δεν έφτασε ολόκληρη. Κοιτάξτε πιο πάνω πριν τη στείλετε ξανά.",
+  "commandField.refused.shellLines":
+    "Η γραμμή του shell σας δέχεται μία γραμμή χωρίς tab, επειδή μια αλλαγή γραμμής εκεί είναι Return. Δεν μετακινήθηκε τίποτα.",
+  "commandField.refused.shell":
+    "Το shell σας δεν βρίσκεται σε προτροπή που να μπορεί να το δεχτεί. Δεν μετακινήθηκε τίποτα.",
+  "commandField.never.tmux":
+    "Δεν υπάρχει πεδίο κειμένου σε αυτό το πλαίσιο: το Tervin δεν μπορεί να καταλάβει σε ποιο μηχάνημα βρίσκεται ένα πλαίσιο tmux.",
+  "commandField.never.elsewhere":
+    "Δεν υπάρχει πεδίο κειμένου σε αυτό το πλαίσιο: είναι για shell σε αυτόν τον Mac.",
+  "commandField.never.otherShell":
+    "Δεν υπάρχει πεδίο κειμένου σε αυτό το πλαίσιο: χρειάζεται zsh ή bash σε αυτόν τον Mac, με την ενσωμάτωση shell του Tervin.",
+  "commandField.never.keyTaken":
+    "Δεν υπάρχει πεδίο κειμένου σε αυτό το πλαίσιο: άλλη συντόμευση βρίσκεται στη θέση αυτής με την οποία το Tervin παραδίδει μια γραμμή, ή η επεξεργασία γραμμής είναι ανενεργή.",
+  "settings.fileAutosave.hint":
+    "Στον πίνακα αρχείων, ένα δευτερόλεπτο αφότου σταματήσετε να πληκτρολογείτε και μόνο όσο το αρχείο είναι στην οθόνη. Ένα αρχείο που άλλαξε στον δίσκο, ή που δεν μπορεί να γραφτεί, δεν αποθηκεύεται ποτέ από μόνο του.",
+  "settings.formatOnSave.hint":
+    "Στον πίνακα αρχείων, από τον language server που ενεργοποιήσατε για το έργο, πριν από κάθε αποθήκευση. Έχει έξι δευτερόλεπτα. Χωρίς απάντηση το αρχείο αποθηκεύεται όπως είναι, και ο πίνακας το λέει.",
+  "settings.scrollOnInput.hint":
+    "Ένα πάτημα πλήκτρου επιστρέφει την προβολή στο ζωντανό τέλος. Η έξοδος δεν παρασύρει ποτέ την προβολή.",
+  "settings.translucency.refused":
+    "Απορρίπτεται, δεν λείπει: χρειάζεται διακόπτη μεταγλώττισης που αυτή η έκδοση δεν έχει.",
+  "settings.translucency.why":
+    "Και τα δύο χρειάζονται διαφανές παράθυρο, που στο macOS είναι ιδιωτικό API που το Tauri μεταγλωττίζει σε όλο το build με το macOSPrivateApi. Το υποκατάστατο, το ξεθώριασμα του terminal μέσα σε αδιαφανές παράθυρο, θα έδειχνε το φόντο του Tervin, όχι την επιφάνεια εργασίας.",
+  "settings.terminalFont.hint":
+    "Τα γραφήματα των powerlevel10k και starship χρειάζονται Nerd Font. Χωρίς αυτήν, οι προτροπές δείχνουν τετράγωνα.",
+  "settings.disclosure.hint":
+    "Κανένα επίπεδο δεν αφαιρεί επιβεβαίωση ασφαλείας ούτε αλλάζει τι επιτρέπεται να κάνει ένας agent.",
+  "settings.chrome.hint":
+    "Η ίδια διάταξη και τυπογραφία σε άλλο σύνολο token. Το βαθύ φόντο του terminal μένει σκούρο και στα δύο, οπότε τα χρώματα ενός προγράμματος δεν μετακινούνται.",
+  "settings.chrome.systemDeciding": "επιλέγει το σύστημα",
+  "triggers.project.hint":
+    "Βρίσκονται στο repository στο .tervin/triggers.toml και διαβάζονται από εκεί. Το Tervin δεν γράφει στο .tervin/, οπότε εμφανίζονται εδώ και αλλάζουν εκεί. Ταιριάζουν ήδη με την έξοδο αυτού του έργου, επειδή η αντιστοίχιση δεν εκτελεί τίποτα. Αυτό που περιμένει την απάντηση για εκείνον τον φάκελο είναι η εντολή που εκτελεί ένας trigger και το Thread που ξεκινά.",
+  "triggers.editing.hint": "Τίποτα εδώ δεν ισχύει μέχρι να αποθηκευτεί το σύνολο.",
+  "triggers.own.hint":
+    "Μια κανονική έκφραση πάνω στην έξοδο κάθε ανοιχτού πλαισίου, με αντιστοίχιση μία γραμμή τη φορά. Η αντιστοίχιση από μόνη της δεν εκτελεί και δεν στέλνει τίποτα: τι κάνει μια αντιστοιχία το διαλέγετε ανά trigger παρακάτω.",
+  "connections.layouts.hint":
+    "Ονομασμένες συνθέσεις πλαισίων που μπορείτε να ανοίξετε ξανά. Μια αποθηκευμένη εντολή προσφέρεται και το Return είναι δικό σας, εκτός αν η σύνθεση σας ρωτά κάτι: τότε βλέπετε κάθε εντολή, και το Άνοιγμα τις εκτελεί.",
+  "connections.wsl.hint": "Διανομές του Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Υπάρχουσες συνεδρίες. Η προσάρτηση ξαναχρησιμοποιεί τη συνεδρία αντί να ξεκινήσει νέα.",
+  "connections.shells.hint":
+    "Τα εγκατεστημένα shell σας. Το Tervin τα εκτελεί ως login shell, οπότε η προτροπή, τα alias και τα plugin σας μένουν ανέγγιχτα.",
+  "connections.saved.hint":
+    "Δικά σας ονόματα για τις συνδέσεις που χρησιμοποιείτε. Το όνομα ανήκει στο Tervin: δεν αλλάζει το ~/.ssh/config, και δεν αποθηκεύεται τίποτα μυστικό.",
+  "palette.text.hint":
+    "Με αυτό διαβάζεται το βαθύ φόντο του terminal όταν ένα πρόγραμμα δεν κατονομάζει κανένα χρώμα.",
+  "palette.ansi.hint":
+    "Τα προγράμματα διαλέγουν μια θέση, όχι ένα χρώμα, οπότε αυτά τα δεκαέξι αποφασίζουν πώς δείχνουν το ls, το git και ένα framework προτροπής.",
+  "plan.revision": "προτάθηκε {at}",
+  "plan.proposedBy.fallback": "Ο agent",
+  "plan.save": "Αποθήκευση στο αρχείο",
+  "plan.save.busy": "Αποθήκευση…",
+  "plan.save.why": "Εγγραφή αυτού στο {path}, αντικαθιστώντας ό,τι έγραψε ο agent",
+  "plan.save.unchanged": "Δεν άλλαξε τίποτα ακόμη",
+  "plan.save.done": "Το πλάνο αποθηκεύτηκε στο {path}.",
+  "plan.save.matches": "Το αρχείο ταιριάζει με αυτό το πλάνο.",
+  "plan.save.notYet": "Αυτό το πλάνο δεν βρίσκεται ακόμη στο αρχείο.",
+  "plan.rendered": "Ανάγνωση αποδοσμένου",
+  "plan.rendered.why": "Διαβάστε το διαμορφωμένο, στην προβολή markdown του Tervin",
+  "plan.pane": "Το πλαίσιο όπου εκτελείται",
+  "plan.pane.why":
+    "Εμφάνιση του πλαισίου όπου εργάζεται αυτό το Thread, με δρόμο επιστροφής εδώ. Το Tervin καταγράφει το πλαίσιο ανά Thread και όχι ανά βήμα, οπότε είναι το πλαίσιο όλου του πλάνου και όχι ενός βήματος.",
+  "plan.takeSteps": "{n, plural, one {Εξαγωγή του # βήματος} other {Εξαγωγή των # βημάτων}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Μετατροπή του # αριθμημένου στοιχείου σε βήμα} other {Μετατροπή των # αριθμημένων στοιχείων σε βήματα}} που μπορείτε να αναδιατάξετε και να παραλείψετε. Γίνονται δική σας αναθεώρηση, όχι το πλάνο του agent.",
+  "plan.backToDocument": "Επεξεργασία του εγγράφου",
+  "plan.backToDocument.why": "Επιστροφή στο πλάνο ως έγγραφο, με κάθε αναδιάταξη ήδη μέσα",
+  "plan.onDisk": "Στον δίσκο στο",
+  "plan.document.note":
+    "Έγγραφο και όχι λίστα βημάτων: δεν υπάρχει εδώ κάτι για αναδιάταξη ή παράλειψη, και το markdown παρακάτω είναι όπως το έγραψε ο agent.",
+  "plan.document.asWritten": "Όπως το έγραψε ο agent",
+  "plan.document.asStands": "Το πλάνο όπως έχει",
+  "plan.steps.label": "Βήματα",
+  "plan.state.observedSuffix": " · παρατηρήθηκε",
+  "plan.step.skipped": "παραλείπεται",
+  "plan.step.included": "περιλαμβάνεται",
+  "plan.step.skip": "Παράλειψη",
+  "plan.step.include": "Συμπερίληψη",
+  "plan.dragHint": "Σύρετε ένα βήμα για αναδιάταξη.",
+  "plan.refused.staysOnRecord": "και παραμένει στην καταγραφή",
+  "plan.guidance.ended":
+    "Αυτό το Thread τερματίστηκε, οπότε δεν μπορεί να σταλεί τίποτα πίσω σε αυτό. Το πλάνο μπορεί και πάλι να εκτελεστεί: επεξεργαστείτε το εδώ και ξεκινήστε νέο Thread.",
+  "plan.guidance.waiting.document":
+    "Ο agent περιμένει. Εγκρίνετέ το, ή επεξεργαστείτε το πλάνο πιο πάνω και στείλτε πίσω την αναθεώρηση.",
+  "plan.guidance.waiting.steps":
+    "Ο agent περιμένει. Εγκρίνετε, αναθεωρήστε τα βήματα ή κάντε παράδοση από την κεφαλίδα του Thread.",
+  "plan.guidance.working":
+    "Ο agent έχει προχωρήσει από αυτό το πλάνο και εργάζεται. Δεν υπάρχει κάτι προς έγκριση.",
+  "plan.guidance.idle.document":
+    "Ο agent σταμάτησε και τίποτα εδώ δεν περνά από gate. Επεξεργαστείτε το πλάνο πιο πάνω και στείλτε πίσω την αναθεώρηση ως prompt.",
+  "plan.guidance.idle.steps":
+    "Ο agent σταμάτησε και τίποτα εδώ δεν περνά από gate. Η αναθεώρηση των βημάτων τα στέλνει πίσω ως prompt.",
+  "plan.sending": "Αποστολή…",
+  "plan.approve": "Έγκριση και συνέχεια",
+  "plan.approve.why": "Πείτε στον agent να προχωρήσει με αυτό το πλάνο",
+  "plan.approve.notWaiting": "Ο agent δεν περιμένει απόφαση αυτήν τη στιγμή",
+  "plan.sendRevision": "Αποστολή αναθεωρημένου πλάνου",
+  "plan.sendRevision.why": "Αποστολή του αναδιαταγμένου πλάνου πίσω στον agent",
+  "plan.sendRevision.nothingEdited": "Αναδιατάξτε, επεξεργαστείτε ή παραλείψτε πρώτα ένα βήμα",
+  "plan.newThread": "Εκτέλεση σε νέο Thread",
+  "plan.newThread.why":
+    "Βάζει αυτό το πλάνο στο πεδίο μηνύματος ως prompt νέου Thread. Δεν στέλνεται τίποτα μέχρι να πατήσετε Αποστολή.",
+  "plan.newThread.done":
+    "Το πλάνο είναι στο πεδίο μηνύματος, που τώρα ξεκινά νέο Thread. Δεν στάλθηκε τίποτα ακόμη.",
+  "tasks.title": "Στο repository αυτού του έργου",
+  "tasks.couldNotRead": "Δεν ήταν δυνατό να διαβαστούν",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Ανάγνωση του .tervin/…",
+  "tasks.notice.noPane": "Δεν υπάρχει πλαίσιο όπου να εκτελεστεί μια ακολουθία.",
+  "tasks.state.runsNothing": "εμφανίζεται, δεν εκτελεί τίποτα",
+  "tasks.state.consented": "με συγκατάθεση",
+  "tasks.state.stale": "παλιό, τα byte άλλαξαν",
+  "tasks.state.notEnabled": "εμφανίζεται, μη ενεργοποιημένο",
+  "tasks.notEnabled.stale":
+    "Το .tervin/ αυτού του έργου άλλαξε αφότου ενεργοποιήθηκε, οπότε τίποτα σε αυτό δεν μπορεί να ξεκινήσει μέχρι να διαβαστεί ξανά.",
+  "tasks.notEnabled.unasked":
+    "Το .tervin/ αυτού του έργου δεν είναι ενεργοποιημένο, οπότε τίποτα σε αυτό δεν μπορεί να ξεκινήσει μέχρι να διαβαστούν οι γραμμές εντολών.",
+  "tasks.openDirectory": "Άνοιγμα του φακέλου έργου",
+  "tasks.openInWorkflows": "Άνοιγμα στα Workflow",
+  "tasks.fillInWorkflows": "Συμπλήρωσή τους στα Workflow",
+  "tasks.run": "Εκτέλεση",
+  "tasks.cancel": "Ακύρωση",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {είναι κλειδί} other {είναι κλειδιά}} πάνω στα οποία αυτή η έκδοση δεν ενεργεί",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {δηλώνεται} other {δηλώνονται}} και δεν χρησιμοποιείται από καμία εντολή",
+  "tasks.unused.adoptedByNothing": ". Διαβάζεται και εμφανίζεται, και δεν υιοθετείται από τίποτα.",
+  "tasks.detail.reading": "Ανάγνωση των εντολών που θα υπέβαλλε αυτή η ακολουθία…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {δεν έχει} other {δεν έχουν}} τιμή ούτε δηλωμένη προεπιλογή, οπότε αυτή η ακολουθία δεν μπορεί να ξεκινήσει από εδώ.",
+  "tasks.step.notClassified": "χωρίς ταξινόμηση",
+  "tasks.run.inFlight": "Η «{name}» δεν έχει τελειώσει.",
+  "tasks.run.unfilled": "Αυτή η ακολουθία έχει τιμές χωρίς προεπιλογή.",
+  "tasks.run.unread": "Οι εντολές που θα υπέβαλλε αυτή η ακολουθία δεν έχουν διαβαστεί.",
+  "tasks.run.unobserved": "Αυτό το πλαίσιο δεν μπορεί να αναφέρει τι έκανε ένα βήμα.",
+  "tasks.consent.noCommandLine":
+    "Αυτό το αρχείο δεν περιέχει γραμμή εντολής: δεν υπάρχει κάτι να εκτελεστεί, ούτε κάτι στο οποίο να συναινέσετε.",
+  "tasks.consent.stale":
+    "Το .tervin/ αυτού του έργου άλλαξε αφού συναινέσατε. Διαβάστε τις νέες γραμμές και συναινέστε ξανά: Άνοιγμα του φακέλου έργου, πιο πάνω.",
+  "tasks.consent.unasked":
+    "Το .tervin/ αυτού του έργου δεν έχει ενεργοποιηθεί, οπότε τίποτα εδώ δεν μπορεί να ξεκινήσει. Άνοιγμα του φακέλου έργου, πιο πάνω.",
+  "tasks.consent.notRead":
+    "Οι παραπάνω γραμμές είναι του ίδιου του αρχείου. Τι θα υπέβαλλε αυτή η ακολουθία δεν έχει διαβαστεί, οπότε η Εκτέλεση δεν προσφέρεται.",
+  "tasks.consent.inFlight": "Δεν θα υποβληθεί τίποτα όσο η «{name}» είναι ακόμη σε εξέλιξη.",
+  "tasks.consent.hole":
+    "Μια τιμή χωρίς προεπιλογή μένει στην εντολή ως κενή θέση, οπότε αυτή η ακολουθία δεν μπορεί να ξεκινήσει από εδώ.",
+  "tasks.consent.unreadable":
+    "Οι γραμμές που θα υπέβαλλε αυτή η ακολουθία δεν ήταν δυνατό να διαβαστούν, οπότε τίποτα δεν μπορεί να ξεκινήσει από αυτήν. Οι παραπάνω γραμμές είναι του ίδιου του αρχείου.",
+  "tasks.consent.reading":
+    "Οι εντολές διαβάζονται. Τίποτα δεν μπορεί να ξεκινήσει πριν εμφανιστούν στην οθόνη.",
+  "tasks.consent.unobserved":
+    "Μια ακολουθία σταματά στο πρώτο βήμα που δεν πετυχαίνει, και το εστιασμένο πλαίσιο δεν μπορεί να αναφέρει τι έκανε ένα βήμα, οπότε δεν υποβάλλεται τίποτα σε αυτό.",
+  "tasks.consent.ready":
+    "Αυτές είναι οι γραμμές του ίδιου του αρχείου, με τις κενές θέσεις και όλα. Καθεμία τίθεται στο Tervin Rules, πληκτρολογείται στην προτροπή του εστιασμένου πλαισίου και στέλνεται, και η εκτέλεση σταματά στο πρώτο βήμα που δεν πετυχαίνει.",
+  "tasks.triggers.reading": "Ανάγνωση των trigger σας…",
+  "tasks.triggers.inForce": "{n} σε ισχύ",
+  "tasks.trigger.fromProject": "από .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Βρίσκεται στο .tervin/triggers.toml του repository αυτού του έργου. Το Tervin διαβάζει εκείνον τον φάκελο και δεν γράφει ποτέ σε αυτόν, οπότε αυτός δεν επεξεργάζεται εδώ ούτε στις Ρυθμίσεις.",
+  "tasks.trigger.neverMatched": "Δεν έχει ταιριάξει από το άνοιγμα αυτού του παραθύρου",
+  "tasks.trigger.lastMatched": "Τελευταία αντιστοιχία {at}",
+  "tasks.background.count": "{n} σε αυτήν τη συνεδρία",
+  "tasks.background.running": "{n} εκτελούνται",
+  "tasks.reindex.why": "Αντικαθιστά το ευρετήριο που διαβάζουν η συμπλήρωση @path και η αναζήτηση αρχείων.",
+  "tasks.reindex.failed": "Το ευρετήριο αρχείων δεν ήταν δυνατό να αναδομηθεί: {error}",
+  "impact.dependents":
+    "{n, plural, one {# σημείο εξαρτάται} other {# σημεία εξαρτώνται}} από {what}, σε απόσταση τριών βημάτων.",
+  "impact.dependents.atLeast":
+    "Τουλάχιστον {n, plural, one {# σημείο εξαρτάται} other {# σημεία εξαρτώνται}} από {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# σημείο} other {# σημεία}} μπορεί να εξαρτώνται από {what}, ορισμένα βρέθηκαν από ταύτιση ονόματος.",
+  "impact.dependents.none": "Δεν βρήκε κάτι που να εξαρτάται από {what}.",
+  "impact.tests": "{n, plural, one {# τεστ το εκτελεί} other {# τεστ το εκτελούν}}.",
+  "impact.tests.atLeast": "Τουλάχιστον {n, plural, one {# τεστ το εκτελεί} other {# τεστ το εκτελούν}}.",
+  "impact.tests.inferred":
+    "{n, plural, one {# τεστ} other {# τεστ}} μπορεί να το εκτελούν, ορισμένα βρέθηκαν από ταύτιση ονόματος.",
+  "impact.tests.none": "Δεν βρήκε τεστ που να το εκτελεί.",
+  "impact.what.file": "αυτό το αρχείο",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} και {n} ακόμη",
+  "impact.read.none_seen": "Proofmesh, διαβάζοντας το commit {commit}:",
+  "impact.read.other_file":
+    "Το Proofmesh, διαβάζοντας το commit {commit}, διάβασε άλλη έκδοση αυτού του αρχείου από αυτήν που επεξεργάζεται:",
+  "impact.read.not_compared":
+    "Proofmesh, διαβάζοντας το commit {commit}. Το Tervin δεν μπόρεσε να καταλάβει αν διάβασε αυτό το αρχείο όπως επεξεργάζεται:",
+  "impact.list.dependents": "Εξαρτώνται από αυτό",
+  "thread.event.claim": "Έλεγχος Proofmesh του agent: {verdict}",
+  "recipe.read": "Ανάγνωση της συνταγής",
+  "recipe.reading": "Ανάγνωση της συνταγής από το Proofmesh σας…",
+  "recipe.lead":
+    "Ο agent την ετοίμασε για να την εκτελέσει το Proofmesh μία φορά, σε αντίγραφο των αρχείων του snapshot. Η έγκριση τη δεσμεύει ολόκληρη:",
+  "recipe.expires": "Το Proofmesh την κρατά έως {at}.",
+  "recipe.state": "Το Proofmesh λέει ότι αυτή η συνταγή είναι {state}, οπότε δεν μπορεί να εγκριθεί εδώ.",
+  "recipe.run": "Έγκριση και εκτέλεση",
+  "recipe.running": "Έγκριση και εκτέλεση…",
+  "recipe.asYou":
+    "Και οι δύο εντολές είναι δικές σας: το Tervin Rules ερωτάται για καθεμία, και καθεμία είναι δική σας γραμμή στο Ledger.",
+  "recipe.unsandboxed":
+    "Το Tervin την εκτελεί χωρίς container: το Proofmesh τότε περιορίζει μόνο τον χρόνο και την έξοδό της. Η εντολή εκτελείται ως απλή διεργασία σε αυτόν τον Mac, με τα αρχεία και το δίκτυό σας, ό,τι κι αν λέει η δέσμευση.",
+  "review.deletion.used":
+    "Proofmesh, διαβάζοντας το commit {commit}: {n, plural, one {# σημείο χρησιμοποιεί} other {# σημεία χρησιμοποιούν}} το {name}, που αυτό διαγράφει:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, διαβάζοντας το commit {commit}: κάτι χρησιμοποιεί το {name}, που αυτό διαγράφει, αν και δεν κατονομάζει σημείο: {why}",
+  "review.deletion.unused":
+    "Proofmesh, διαβάζοντας το commit {commit}: τίποτα από όσα μπορεί να δει δεν χρησιμοποιεί το {name}, που αυτό διαγράφει.",
+  "review.deletion.unknown":
+    "Το Proofmesh, διαβάζοντας το commit {commit}, δεν μπόρεσε να καταλάβει αν κάτι χρησιμοποιεί το {name}, που αυτό διαγράφει.",
+  "impact.list.tests": "Τεστ που το εκτελούν",
+  "impact.list.more": "και {n} ακόμη",
+  "impact.list.inferred": "(από ταύτιση ονόματος)",
+  "impact.list.limits": "Τι λέει ότι δεν μπορεί να δει",
+  "impact.mainCheckout":
+    "Το Proofmesh διαβάζει το κύριο checkout του έργου, ποτέ το δικό του worktree ενός agent, και μπορεί να έχει διαβάσει αλλαγές χωρίς commit. Συγκρίθηκε μόνο αυτό το αρχείο. Δεν αλλάζει τίποτα από όσα αποφασίζει το Tervin Rules.",
+  "unknot.map": "κατά το unknot {version} στο {commit}",
+  "unknot.noCommit": "άγνωστο commit",
+  "unknot.stale": "παλιό: χάρτης στο {mapped}, HEAD στο {head}. Το `unknot map` τον ανανεώνει",
+  "unknot.reaches": "Φτάνει σε, κατά τον χάρτη του Unknot",
+  "unknot.reading": "ανάγνωση του χάρτη του Unknot",
+  "unknot.outside": "Ο χάρτης του Unknot δεν έχει κόμβο σε αυτήν τη διαδρομή.",
+  "unknot.importer": "εισάγεται από {id}",
+  "unknot.importers": "εισάγεται από {n} module",
+  "unknot.hub": "θέση hub {rank} από τις κορυφαίες {listed} κατά fan-in {edge_type}",
+  "unknot.cut": "εμφανίζονται {n}, περικοπή από το όριο του Unknot",
+  "unknot.confidence": "βεβαιότητα {value}",
+  "unknot.mcp":
+    "μέσα σε ένα run του Unknot, οι MCP server εκτός του mcp.allowed_servers του Unknot απορρίπτονται από τα hook του Unknot",
+  "unknot.verdict":
+    "Η έγκριση αλλαγής του Unknot είναι ξεχωριστή: `unknot approve {slice} --role <role> --as <you>` σε πλαίσιο όπου πληκτρολογείτε. Αυτό το slice είναι {state} κατά το unknot",
+  "unknot.override": "Έγκριση παρά το Unknot",
+  "unknot.bundle.ledger": "Η πρώτη ανάγνωση καταγράφει την αναφορά του Unknot στο Ledger.",
+  "unknot.bundle.read": "Ανάγνωση του πακέτου αποδείξεων του Unknot",
+  "unknot.bundle.title": "Πακέτο αποδείξεων του Unknot",
+  "unknot.bundle.broker": "επαληθεύτηκε από τον broker του Unknot",
+  "unknot.bundle.human": "άνθρωπος",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Αρχιτεκτονική, κατά το Unknot",
+  "unknot.hubs": "Hub κατά fan-in {type}",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Κύκλοι",
+  "unknot.cycleCut": "Το Unknot περιέκοψε αυτήν τη λίστα κύκλων.",
+  "unknot.none": "Δεν αναφέρθηκε κανένας",
+  "unknot.diagnose": "Εκτέλεση του unknot diagnose (καταγράφει ένα run στο .unknot/)",
+  "unknot.ran": "Τελευταία διάγνωση στις {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · προτεραιότητα {priority}, {source}",
+  "unknot.unknown": "άγνωστο",
+  "unknot.explain": "Εξήγηση",
+  "unknot.noAnswer": "δεν μπορεί να απαντήσει",
+  "unknot.alternatives": "Εναλλακτικές",
+  "unknot.accept": "unknot accept {id} --rationale \"\"",
+  "unknot.fill": "Συμπλήρωση πλαισίου με {command}",
+  "unknot.slice": "{state} κατά το unknot",
+  "unknot.campaign": "Πλάνο από καμπάνια του Unknot",
+  "unknot.campaigns": "Καμπάνιες",
+  "unknot.write": "Εγγραφή του αρχείου Spec",
+  "unknot.file": "Καταχώριση {n, plural, one {του # προτεινόμενου Task} other {των # προτεινόμενων Task}}",
+  "unknot.filed": "Το πλάνο καταχωρίστηκε",
+  "unknot.replayed": "Αυτό το πλάνο είχε ήδη καταχωριστεί. Τα Task του είναι στο Board.",
+  "unknot.created": "{n, plural, one {Καταχωρίστηκε # Task} other {Καταχωρίστηκαν # Task}} στο Board.",
+  "unknot.diagnosing": "Εκτέλεση του unknot diagnose και καταγραφή run στο .unknot/…",
+  "unknot.bundle.reading": "Ανάγνωση του πακέτου αποδείξεων του Unknot…",
+  "unknot.specs.loading": "Ανάγνωση των αρχείων Spec του έργου…",
+  "unknot.specs.busy": "Αναμονή να ολοκληρωθεί η τρέχουσα λειτουργία στα Spec.",
+  "approvalCard.heading": "Ο agent περιμένει έγκριση",
+  "approvalCard.headingObserved": "Παρατηρήθηκε ενέργεια agent",
+  "approvalCard.stages": "Πώς χώρισε {agent} την εντολή",
 };
 
 export const READ: LanguageFile["READ"] = {};
