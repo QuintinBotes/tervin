@@ -5806,6 +5806,256 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.runsRecorded": "· {n, plural, one {# kjøring} other {# kjøringer}} registrert",
   "notebook.remove": "Fjern",
   "notebook.addProse": "Legg til prosa",
+  "notebook.addCommandCell": "Legg til kommandocelle",
+  "notebook.theFileIsMarkdownProse":
+    "Filen er markdown: prosa skrives som markdown, og hver kommandocelle er en avgrenset blokk Tervin merker som kjørbar. Den forblir lesbar i enhver redigering og i en pull request.",
+  "paneTree.remote": "ekstern",
+  "paneTree.processExitedClosesThisPane": "Prosessen er avsluttet. {closeChord} lukker dette panelet.",
+  "paneTree.processExited": "Prosessen er avsluttet.",
+  "paneTree.resizePanes": "Endre størrelsen på panelene",
+  "partnerSheet.reported": "{command}: rapportert {passed}",
+  "pasteHistory.thereIsNoPaneTo": "Det er ikke noe panel å lime inn i.",
+  "pasteHistory.pasteHistory": "Innlimingshistorikk",
+  "pasteHistory.searchWhatYouCopiedOr": "Søk i det du har kopiert eller limt inn her",
+  "pasteHistory.searchPasteHistory": "Søk i innlimingshistorikken",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "Innlimingshistorikken er slått av i Innstillinger, så ingenting beholdes.",
+  "pasteHistory.settingsUnderMoreInThe": "Innstillinger, under Mer i sidestolpen,",
+  "pasteHistory.opensTheSettingThatSwitches": "åpner innstillingen som slår den på igjen.",
+  "pasteHistory.nothingYouCopiedOrPasted": "Ingenting du har kopiert eller limt inn her, treffer «{query}».",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Det du kopierer eller limer inn inne i Tervin, vises her. Det som kopieres i et annet program, gjør ikke det: Tervin kan ikke lese systemets utklippstavle, og overvåker den ikke.",
+  "pasteHistory.closeBelow": "Lukk nedenfor",
+  "pasteHistory.returnsToThePane": "går tilbake til panelet.",
+  "pasteHistory.pasteHistoryEntries": "Oppføringer i innlimingshistorikken",
+  "pasteHistory.enterPastesItAtThe":
+    "Enter limer den inn ved panelets prompt slik ⌘V ville gjort. Ingen Return sendes med. Holdes bare i minnet, høyst {pASTEHISTORYCAP} oppføringer, og er borte når Tervin avsluttes.",
+  "pasteHistory.forgetEveryEntryNowRather": "Glem hver oppføring, nå og ikke ved avslutning",
+  "pasteHistory.clear": "Tøm",
+  "pasteHistory.close": "Lukk",
+  "pathComplete.couldNotCompletePaths": "Kunne ikke fullføre stier: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Ingen fil treffer «{query}». Indeksen går gjennom det åpne prosjektet og respekterer .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Skriv for å søke i filene i prosjektet. Indeksen går gjennom det åpne prosjektet og respekterer .gitignore.",
+  "pathComplete.fileCompletions": "Filfullføringer",
+  "projectInstructions.cursorRules": "Cursor-regler",
+  "projectInstructions.copilotInstructions": "Copilot-instruksjoner",
+  "projectInstructions.windsurfRules": "Windsurf-regler",
+  "projectInstructions.clineRules": "Cline-regler",
+  "projectInstructions.aLocalModel": "En lokal modell",
+  "projectInstructions.couldNotReadTheProject": "Kunne ikke lese prosjektet: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Ser etter instruksjonsfiler…",
+  "projectInstructions.instructionsInForce": "Instruksjoner som gjelder",
+  "projectInstructions.readingAs": "Leser som",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime å rapportere lesertall for",
+  "projectInstructions.noInstructionFilesHere": "Ingen instruksjonsfiler her.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Søket i undermapper ble begrenset; det kan være andre dypere i treet. De fleste agenter leser en AGENTS.md i roten av prosjektet.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "En AGENTS.md du committer i roten av prosjektet, leses av de fleste agenter, også Claude Code og Codex; Tervin lister det som er der og skriver ingenting av det.",
+  "projectInstructions.personalNotCommitted": "· personlig, ikke committet",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Søket i undermapper ble begrenset, så det kan være mer enn dette.",
+  "projectInstructions.mcpServers": "MCP-servere",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Konfigurert i filene til andre verktøy. Bare navn: Tervin leser ikke kommandoen eller miljøet til en tjener her.",
+  "projectInstructions.couldNotBeParsed": "kunne ikke tolkes: {error}",
+  "projectInstructions.noServersConfigured": "ingen tjenere konfigurert",
+  "projectInstructions.couldBeAdopted": "Kunne tas i bruk",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin gir MCP-servere til ACP-agenter, som ikke har egen konfigurasjon. Å kopiere en legger verktøy til en agent, så ingenting tas i bruk automatisk: velg den under Innstillinger, Agenter, MCP-servere for ACP-agenter.",
+  "projectInstructions.from": "fra {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin har allerede dette navnet",
+  "projectInstructions.ignoredIsPresent": "ignorert, {beside} finnes",
+  "projectInstructions.readAfterWorkspaceTrust": "lest etter at arbeidsområdet er klarert",
+  "projectInstructions.inForce": "gjelder",
+  "projectInstructions.afterTrust": "etter klarering",
+  "projectInstructions.thisRuntimeDoesNotRead": "Denne runtimen leser ikke denne filen.",
+  "projectInstructions.notRead": "ikke lest",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Denne runtimen leser ingen instruksjonsfiler, så Tervin kan sende inn teksten. Ikke automatisk: det endrer hva agenten ble fortalt.",
+  "projectInstructions.tervinCanPassIn": "Tervin kan sende inn",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin har ingen verifisert oppføring for denne runtimen. Den kan lese denne filen eller ignorere den, og å gjette ville vært verre enn å si det.",
+  "projectInstructions.unknown": "ukjent",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code har fast innebygd oppdagelse av CLAUDE.md / AGENTS.md (verifisert i 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex leser AGENTS.md som instruksjonsfilen sin",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse leser AGENTS.md, eller CLAUDE.md der det ikke ligger noen AGENTS.md ved siden av, og bare etter at du har klarert arbeidsområdet i Muse (observert i 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI leser GEMINI.md som kontekstfilen sin",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor leser .cursorrules og .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "Copilot leser .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code laster AGENTS.md av seg selv bare der prosjektet ikke har CLAUDE.md eller CLAUDE.local.md (siden 2.1.277; verifisert i 2.1.352). En CLAUDE.md som importerer @AGENTS.md, eller Claudes innstilling instructionFiles, laster den fortsatt, og Tervin leser ingen av delene",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse leser én fil per mappe, og AGENTS.md kommer før CLAUDE.md (observert i 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "hjemmemappen din, så hvert prosjekt",
+  "projectInstructions.projectRoot": "prosjektrot",
+  "promptHistory.keptTheLastDaysOf":
+    "Beholdt de siste {days} dagene med agenthistorikk og fjernet {n} eldre hendelse(r). Revisjonsoppføringer eldre enn det slettes i bakgrunnen. Blocks ble ikke rørt.",
+  "promptHistory.agentHistoryAndTheAudit": "Agenthistorikken og revisjonsloggen beholdes på ubestemt tid.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Agenthistorikken beholdes i {days} dager, og ingenting var gammelt nok til å fjernes. Revisjonsoppføringer eldre enn det slettes i bakgrunnen.",
+  "promptHistory.prompts": "Prompter",
+  "promptHistory.searching": "Søker…",
+  "promptHistory.noMatches": "Ingen treff",
+  "promptHistory.nothingRecordedYet": "Ingenting registrert ennå",
+  "promptHistory.results": "{n, plural, one {# resultat} other {# resultater}}",
+  "promptHistory.searchWhatYouAskedAnd": "Søk i det du spurte om, og det agentene svarte",
+  "promptHistory.searchPrompts": "Søk i prompter",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Ingenting treffer «{query}». Søket dekker promptene dine og det agentene svarte.",
+  "promptHistory.noAgentPromptsRecordedYet": "Ingen agentprompter registrert ennå.",
+  "promptHistory.newThreadOnTheAgents": "Ny Thread på flaten Agenter",
+  "promptHistory.startsAThreadItsPrompts":
+    "starter en Thread; promptene og svarene beholdes her og er søkbare.",
+  "promptHistory.projectThisWasAskedIn": "Prosjektet det ble spurt i",
+  "promptHistory.copy": "Kopier",
+  "promptHistory.loadThisPromptIntoThe":
+    "Last denne prompten inn i meldingsfeltet i Agenter. Den sendes ikke.",
+  "promptHistory.reuse": "Bruk igjen",
+  "promptHistory.openThread": "Åpne Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin kunne ikke lese hvor lenge agenthistorikken beholdes, så ingen periode er markert nedenfor. Ingenting slettes av en innstilling det ikke kan lese. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Behold agenthistorikken i",
+  "promptHistory.neverDeleteAgentHistoryOr": "Slett aldri agenthistorikk eller revisjonsoppføringer",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Slett agenthendelser og revisjonsoppføringer eldre enn {days} dager",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Dette dekker agenthistorikk, lagrede panelutdata og revisjonsloggen. Kommandoer, og utdataene registrert i Blocks, beholdes.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: leser hvor oppdatert snapshotet er.",
+  "proofmeshFresh.stopKeepingItFresh": "Slutt å holde det oppdatert",
+  "proofmeshFresh.keepItFresh": "Hold det oppdatert",
+  "proofmeshFresh.runs": "Kjører: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh sa: {last}",
+  "savedCommands.thereIsNoPaneTo": "Det er ikke noe panel å sende en kommando til.",
+  "savedCommands.fillIn": "Fyll ut {name}",
+  "savedCommands.saveACommand": "Lagre en kommando",
+  "savedCommands.savedCommands": "Lagrede kommandoer",
+  "savedCommands.searchSavedCommands": "Søk i lagrede kommandoer",
+  "savedCommands.searchSavedCommands2": "Søk i lagrede kommandoer",
+  "savedCommands.nothingSavedMatches": "Ingenting lagret treffer «{query}».",
+  "savedCommands.nothingSavedYet": "Ingenting lagret ennå.",
+  "savedCommands.belowWritesOneWithThe": "nedenfor skriver en, med delene som endrer seg navngitt:",
+  "savedCommands.toFill": "{n} å fylle ut",
+  "savedCommands.forgetThisCommand": "Glem denne kommandoen",
+  "savedCommands.forget": "Glem",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter fyller prompten med kommandoen som skrevet tekst. Ingen Return sendes med; tastebindingene i shellet ditt gjelder.",
+  "savedCommands.close": "Lukk",
+  "savedCommands.thisIsWhatWillBe": "Dette blir skrevet",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} er ikke fylt ut. En med standardverdi sendes som den; en uten sendes som plassholderen sin, slik den er skrevet.",
+  "savedCommands.itIsTypedIntoThe":
+    "Den skrives i panelet uten Return; tastebindingene i shellet ditt gjelder.",
+  "savedCommands.back": "Tilbake",
+  "savedCommands.typeIntoThePane": "Skriv inn i panelet",
+  "savedCommands.name": "Navn",
+  "savedCommands.commandNameThePartsThat": "Kommando. Navngi delene som endrer seg:",
+  "savedCommands.or": "eller",
+  "savedCommands.whatItDoesOptional": "Hva den gjør (valgfritt)",
+  "savedCommands.noPartsToFillIn": "Ingen deler å fylle ut; den går rett inn i panelet.",
+  "savedCommands.youWillBeAskedFor": "Du blir spurt om: {unique}",
+  "savedCommands.save": "Lagre",
+  "savedPrompts.noPromptIsKeptYet": "Ingen prompt er beholdt ennå.",
+  "savedPrompts.keepAPrompt": "Behold en prompt",
+  "savedPrompts.belowWritesOneWithThe": "nedenfor skriver en, med delene som endrer seg navngitt:",
+  "searchOverlay.n1LongCommand": "1 lang kommando",
+  "searchOverlay.longCommands": "{inPart} lange kommandoer",
+  "searchOverlay.searchedInPart": ", {result} søkt delvis",
+  "searchOverlay.noMatch": "ingen treff{inPart}",
+  "searchOverlay.inCommands": "i {commands} kommandoer",
+  "searchOverlay.andOnScreen": "{commands} og på skjermen",
+  "searchOverlay.regularExpression": "Regulært uttrykk",
+  "searchOverlay.findInScrollback": "Finn i scrollback",
+  "searchOverlay.findInTerminal": "Finn i terminalen",
+  "searchOverlay.noPane": "ikke noe panel",
+  "searchOverlay.matchCase": "Skill store og små bokstaver",
+  "searchOverlay.wholeWord": "Hele ord",
+  "searchOverlay.previousMatch": "Forrige treff",
+  "searchOverlay.previous": "Forrige (⇧⏎)",
+  "searchOverlay.nextMatch": "Neste treff",
+  "searchOverlay.next": "Neste (⏎)",
+  "searchOverlay.closeFindInTerminal": "Lukk søket i terminalen",
+  "searchOverlay.closeEsc": "Lukk (Esc)",
+  "terminalPane.onTheAlternateScreen": "på den alternative skjermen",
+  "terminalPane.aPaneWasReattachedIts": "Et panel ble koblet til på nytt{boundary}; økten kjører fortsatt.",
+  "terminalPane.notEverythingCameBack": "Ikke alt kom tilbake: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blocks fortsetter ved neste prompt i shellet; en kommando som allerede er i gang, registreres ikke.",
+  "terminalPane.aCommandStartedInThis":
+    "En kommando startet i dette panelet uten noe merke for promptslutt foran seg. Blocks registreres fortsatt; brønnen kan ikke tegne dem, og linjen du skriver, kan ikke leses.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Et prompt ble tegnet her og utdata fulgte uten verken merke for promptslutt eller kommando imellom. Ingenting i dette panelet registreres som en Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Shellet ved dette prompten merker kommandoene sine, men merkene bærer ikke signaturen til panelet, så Tervin registrerer dem ikke. Åpne et nytt panel på denne maskinen for Blocks.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Dette shellet skrev ut hemmeligheten som signerer merkene, så Tervin registrerer ingenting mer her. Åpne et nytt panel for Blocks.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` slår opp {target} til {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Blocks dannes ikke i dette panelet: `{command}` kjører, og ingen promptmerker har kommet innenfra.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal":
+    "Dette panelet har ingen terminal ennå, så det er ingenting å gi hint om.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Hintmodus er ikke tilgjengelig mens et fullskjermprogram kjører: etikettene kan ikke tegnes der.",
+  "terminalPane.noLinkPathOrHash": "Ingen lenke, sti eller hash er på skjermen i dette panelet.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Dette panelet har ingen terminal ennå, så det er ingen scrollback å bevege seg gjennom.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Vi-modus for scrollback er ikke tilgjengelig mens et fullskjermprogram kjører: den alternative skjermen beholder ingen scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "disse radene ble ikke fanget",
+  "terminalPane.thisShell": "dette shellet",
+  "terminalPane.commandsInThisPaneWill":
+    "Kommandoer i dette panelet fanges ikke opp som Blocks: Tervin har ingen shell-hook for {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Mistet forbindelsen til paneltilsynet: {reason} Hvert panel det holdt, sier det og tilbyr å se etter økten på nytt; ingenting ble rapportert som avsluttet, fordi ingenting ble observert avslutte.",
+  "terminalPane.interactiveSession": "interaktiv økt",
+  "terminalPane.localPty": "lokal pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC over ssh",
+  "terminalPane.on": "på {host}: {cwd}",
+  "terminalPane.alternateScreen": "alternativ skjerm",
+  "terminalPane.aProgramIsPaintingThe":
+    "Et program maler hele rutenettet; ingenting registreres mens det holder det.",
+  "terminalPane.sessionEnded": "økten avsluttet",
+  "terminalPane.theProcessExitedNothingIs":
+    "Prosessen avsluttet; ingenting registreres før en ny økt starter.",
+  "terminalPane.noSessionYet": "ingen økt ennå",
+  "terminalPane.tervinAskedForASession": "Tervin ba om en økt her og har ikke fått svar.",
+  "terminalPane.notRecordingCommands": "registrerer ikke kommandoer",
+  "terminalPane.somePromptMarks": "noen promptmerker",
+  "terminalPane.shellIntegrationOn": "shell-integrasjon på",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Tervins hook er lastet her, så hver kommando den rapporterer, blir en kjøring.",
+  "terminalPane.running": "{running} kjører",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Dette panelet når utenfor denne maskinen. Tervin startet ikke transporten, så det kan ikke navngi den.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} kjører i dette panelet. Dette åpner Tervins registrering av den, «{title}».",
+  "terminalPane.noBranch": "ingen branch",
+  "terminalPane.readingInputItDoesNot":
+    "Leser inndata det ikke viser: skjermen lagres ikke, kringkasting holdes tilbake, innliming beholdes ikke",
+  "terminalPane.searchScrollback": "Søk i scrollback",
+  "terminalPane.noMatchFor": "Ingen treff for «{missed}»",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl flytt · w b ord · gg G ender · / søk · n neste · v V marker · y kopier · Esc ut",
+  "terminalPane.finishedCommands": "· {finished} ferdige kommandoer",
+  "terminalPane.recordingIsPausedThisProgram":
+    "Registreringen er satt på pause: dette programmet eier rutenettet",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Ingenting avskjæres mens dette er oppe, og kjørelisten kommer tilbake når det går.",
+  "terminalPane.jumpToBottom": "Hopp til bunnen, {distance}",
+  "terminalPane.jumpToBottom2": "Hopp til bunnen",
+  "terminalPane.connecting": "Kobler til",
+  "terminalPane.disconnected": "Frakoblet",
+  "terminalPane.reconnect": "Koble til på nytt",
+  "terminalPane.controlModeEnded": "Kontrollmodus er avsluttet",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Ingenting ovenfor oppdateres. {ended}",
+  "terminalPane.connections": "Tilkoblinger",
+  "terminalPane.startingANewSession": "Starter en ny økt",
+  "terminalPane.supervisorUnreachable": "Paneltilsynet kan ikke nås",
 };
 
 export const READ: LanguageFile["READ"] = {};
