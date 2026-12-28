@@ -2,7 +2,7 @@
 
 "Ви" in lower case. Short, calm, technical sentences, in real Ukrainian: no Russian borrowing where a
 Ukrainian word is in use. No exclamation marks, no advertising. A sentence that says what Tervin does not
-know keeps saying it. Buttons take the infinitive (Закрити, Зберегти). A `{name}` cannot be inflected, so
+know keeps saying it. No em or en dash: a comma, a colon or a verb (є, означає) instead. Buttons take the infinitive (Закрити, Зберегти). A `{name}` cannot be inflected, so
 it stands in the nominative, after a word that carries the case (гілка {name}) or after a colon.
 
 ## Stays as it is
