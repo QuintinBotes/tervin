@@ -5086,6 +5086,380 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cell.estimated": "{usd} estimés aux prix du {date}",
   "usage.reports": "{n, plural, one {# relevé} other {# relevés}}",
   "usage.reports.newest": "le plus récent {at}",
+  "usage.at": "à {time}",
+  "usage.at.untimed": "à une heure qui n’a pas pu être analysée",
+  "usage.cost.none": "Aucun agent de cette fenêtre n’a déclaré de coût.",
+  "usage.cost.some":
+    "{usd} déclarés par {priced} sur {agents, plural, one {# agent} other {# agents}} dans cette fenêtre.",
+  "usage.cost.all":
+    "{usd} déclarés par {agents, plural, one {l’unique agent} other {les # agents}} dans cette fenêtre.",
+  "usage.work": "Par Task, branche et pull request",
+  "usage.work.about":
+    "Ce que les agents ont déclaré dans ce projet, d’après l’historique des agents gardé sur ce Mac. Une conversation est comptée une fois quel que soit le nombre de reprises : un total courant par son plus grand relevé, et seuls les relevés d’un seul tour sont additionnés. Une pull request est celle que GitHub a signalée en dernier pour la branche d’une Task, et elle est laissée de côté là où la Task en a utilisé plus d’une.",
+  "usage.work.reading": "Lecture de ce que les agents ont déclaré…",
+  "usage.work.unread": "Ce que les agents ont déclaré n’a pas pu être lu : {problem}",
+  "usage.work.none":
+    "Aucune conversation de l’historique gardé sur ce Mac n’a pu être comptée pour ce projet.",
+  "usage.work.tasks": "Task",
+  "usage.work.branches": "Branche",
+  "usage.work.pullRequests": "Pull request",
+  "usage.work.conversations": "Conversations",
+  "usage.work.notLinked": "Non liée",
+  "usage.work.more": "{titles} et {n} de plus",
+  "usage.work.all": "déclaré par {n, plural, one {l’agent} other {les # conversations}}",
+  "usage.work.some": "incomplet : {reported} conversations sur {n} ont déclaré",
+  "usage.work.partial":
+    "incomplet : {partial, plural, one {# conversation} other {# conversations}} peuvent avoir consommé plus que déclaré",
+  "usage.work.somePartial":
+    "incomplet : {reported} conversations sur {n} ont déclaré, et {partial} d’entre elles peuvent avoir consommé plus",
+  "usage.work.unplaced":
+    "{n, plural, one {# Thread n’est pas compté ici, parce que son projet n’a pas été enregistré.} other {# Threads ne sont pas comptés ici, parce que leur projet n’a pas été enregistré.}}",
+  "usage.work.shared":
+    "{n, plural, one {# conversation a aussi tourné hors de ce projet, ou là où le projet n’a pas été enregistré, et n’est pas comptée} other {# conversations ont aussi tourné hors de ce projet, ou là où le projet n’a pas été enregistré, et ne sont pas comptées}} ici : ce qui a été déclaré ne peut pas être divisé.",
+  "usage.work.forked":
+    "{n, plural, one {# conversation comptée ici a été forkée, déplacée dans une nouvelle session, ou poursuivie} other {# conversations comptées ici ont été forkées, déplacées dans une nouvelle session, ou poursuivies}} depuis un Thread qui n’est plus dans l’historique. On ne sait pas si le total courant ultérieur inclut le précédent, les deux ne sont donc pas additionnés : seul le plus grand est compté, et le chiffre est marqué incomplet.",
+  "usage.work.unreadable":
+    "{n, plural, one {# Thread enregistré n’a pas pu être lu.} other {# Threads enregistrés n’ont pas pu être lus.}}",
+  "usage.work.unreadableLinks":
+    "{n, plural, one {# fiche de Task ou de pull request n’a pas pu être lue, rien n’y est donc lié} other {# fiches de Task ou de pull request n’ont pas pu être lues, rien n’y est donc lié}} ici.",
+  "usage.gates": "Résultats des gates",
+  "usage.gates.all":
+    "{n, plural, one {L’unique run} other {Les # runs}} du Ledger de cette machine, selon ce qui se trouvait entre chacun et son exécution.",
+  "usage.gates.newest":
+    "Les {n} runs les plus récents du Ledger de cette machine, selon ce qui se trouvait entre chacun et son exécution. Les runs plus anciens sont dans Historique.",
+  "usage.gates.count": "{count} sur {n}",
+  "usage.gates.unknown":
+    "Un mot de gate que cette version ne connaît pas est compté comme illisible, jamais comme l’un des gates ci-dessus.",
+  "usage.gates.reading": "Lecture du Ledger…",
+  "usage.board": "Sur le board de ce projet",
+  "usage.board.about":
+    "Les 30 derniers jours locaux, aujourd’hui compris jusqu’ici. Une ligne qui n’enregistre aucun projet est comptée à part, quelle que soit la date de son écriture, parce qu’on ne peut la placer dans aucun.",
+  "usage.board.reading": "Lecture du board…",
+  "usage.board.unread": "Le board n’a pas pu être lu : {problem}",
+  "usage.verdicts": "Issues des verdicts",
+  "usage.verdicts.total":
+    "{n, plural, one {# verdict enregistré} other {# verdicts enregistrés}} dans la fenêtre. Ce sont les décisions encore stockées : une Task renvoyée puis approuvée en compte une de chaque, et les verdicts d’une Task supprimée partent avec elle.",
+  "usage.verdicts.none": "Aucun verdict enregistré dans la fenêtre.",
+  "usage.verdicts.approve": "Approuver",
+  "usage.verdicts.sendBack": "Renvoyer",
+  "usage.verdicts.reject": "Rejeter",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# verdict de ce board n’a pas pu être lu et n’est} other {# verdicts de ce board n’ont pas pu être lus et ne sont}} dans aucune issue.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# verdict sur une Task sans projet enregistré n’est pas compté, quelle que soit sa date : il ne peut} other {# verdicts sur des Tasks sans projet enregistré ne sont pas comptés, quelle que soit leur date : ils ne peuvent}} pas être placé dans un projet.",
+  "usage.waits": "Combien de temps les gates ont attendu",
+  "usage.waits.about":
+    "Les gates de revue du board, chacun dans la fenêtre selon le moment de sa demande. La demande de permission d’un agent n’en fait pas partie.",
+  "usage.waits.median":
+    "Attente médiane {wait}, sur {answered} avec réponse parmi {requests, plural, one {# demande de gate} other {# demandes de gate}} faites dans la fenêtre.",
+  "usage.waits.noMedian":
+    "{requests, plural, one {# demande de gate faite} other {# demandes de gate faites}} dans la fenêtre, aucune avec une attente répondue, il n’y a donc pas de médiane.",
+  "usage.waits.none": "Aucun gate n’a été demandé dans la fenêtre.",
+  "usage.waits.open": "{n, plural, one {# est encore ouvert} other {# sont encore ouverts}}.",
+  "usage.waits.negative":
+    "{n, plural, one {# a reçu une réponse avant d’avoir été demandé et n’est} other {# ont reçu une réponse avant d’avoir été demandés et ne sont}} dans aucune médiane.",
+  "usage.waits.unreadable":
+    "{n, plural, one {# gate de ce board n’a pas pu être lu} other {# gates de ce board n’ont pas pu être lus}}.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# gate sans projet enregistré n’est pas compté, quelle que soit la date de sa demande : il ne peut} other {# gates sans projet enregistré ne sont pas comptés, quelle que soit la date de leur demande : ils ne peuvent}} pas être placé dans un projet.",
+  "verdicts.title": "Verdicts",
+  "verdicts.reading": "Lecture des verdicts du board…",
+  "verdicts.none":
+    "Aucun verdict n’est enregistré pour le board de ce projet. Un verdict se donne dans Review, sur une Task qui y attend.",
+  "verdicts.noneListed": "Aucun verdict du board de ce projet n’a pu être listé.",
+  "verdicts.total":
+    "{n, plural, one {# verdict} other {# verdicts}} sur le board de ce projet, les plus récents d’abord.",
+  "verdicts.capped": "Les {shown} verdicts les plus récents sur {n} du board de ce projet.",
+  "verdicts.unreadable":
+    "{n, plural, one {# verdict n’a pas pu être lu et n’est} other {# verdicts n’ont pas pu être lus et ne sont}} pas listé.",
+  "verdicts.unscoped":
+    "{n, plural, one {# verdict porte sur une Task sans projet enregistré et n’est} other {# verdicts portent sur des Tasks sans projet enregistré et ne sont}} pas listé.",
+  "verdicts.search": "Rechercher dans les verdicts",
+  "verdicts.search.placeholder": "Chercher par Task, issue, note ou auteur",
+  "verdicts.matching": "{k} sur {n} correspondent",
+  "verdicts.noMatch": "Aucun verdict ne correspond à cette recherche.",
+  "verdicts.noMatch.capped": "Aucun des {shown} verdicts les plus récents ne correspond à cette recherche.",
+  "verdicts.outcome.approve": "Approuvé",
+  "verdicts.outcome.sendBack": "Renvoyé",
+  "verdicts.outcome.reject": "Rejeté",
+  "verdicts.who.person": "Vous",
+  "verdicts.note.none": "aucune note",
+  "verdicts.column.task": "Task",
+  "verdicts.column.outcome": "Verdict",
+  "verdicts.column.note": "Note",
+  "verdicts.column.who": "Par",
+  "verdicts.column.when": "Quand",
+  "usage.cycles": "Combien de temps les Tasks ont pris",
+  "usage.cycles.about":
+    "Chaque Task, de son premier passage en In progress à son premier passage en Done, dans la fenêtre selon la date où elle a été faite la première fois.",
+  "usage.cycles.median":
+    "Médiane de {time} du premier départ à la première fin, sur {n, plural, one {# Task} other {# Tasks}} faites pour la première fois dans la fenêtre. Un Renvoyer ne redémarre pas le chronomètre.",
+  "usage.cycles.none": "Aucune Task n’a été faite pour la première fois dans la fenêtre.",
+  "usage.cycles.noMedian":
+    "{n, plural, one {# Task a été faite} other {# Tasks ont été faites}} pour la première fois dans la fenêtre, aucune après avoir été démarrée, il n’y a donc pas de médiane.",
+  "usage.cycles.unstarted":
+    "{n, plural, one {# a été faite sans avoir été démarrée et n’a} other {# ont été faites sans avoir été démarrées et n’ont}} aucune durée.",
+  "usage.cycles.unreadable":
+    "{n, plural, one {# Task de ce board a} other {# Tasks de ce board ont}} un passage qui n’a pas pu être lu.",
+  "usage.cycles.unscoped":
+    "{n, plural, one {# Task sans projet enregistré n’est pas comptée : elle ne peut} other {# Tasks sans projet enregistré ne sont pas comptées : elles ne peuvent}} pas être placée dans un projet.",
+  "usage.routines": "Ce que les routines ont fait",
+  "usage.routines.about":
+    "Selon la date à laquelle une routine s’est déclenchée ou a manqué. Parmi ce qu’elle a lancé, le nombre retenu pour vous ou en échec est lu maintenant, et une demande n’est pas conservée après un redémarrage.",
+  "usage.routines.none": "Aucune routine ne s’est déclenchée dans cette fenêtre.",
+  "usage.routines.some":
+    "{n, plural, one {# routine s’est déclenchée ou a manqué} other {# routines se sont déclenchées ou ont manqué}} une date dans cette fenêtre.",
+  "usage.routines.count":
+    "{fired} déclenchements, {missed} manqués ; {launched} lancées, dont {held} retenues pour vous et {failed} en échec ; {refused} refusées, {notStarted} non démarrées",
+  "usage.routines.unfinished":
+    "{n, plural, one {# déclenchement n’a aucune fin enregistrée et n’est} other {# déclenchements n’ont aucune fin enregistrée et ne sont}} pas comptés comme effectués.",
+  "usage.routines.unread":
+    "{n, plural, one {# Thread lancé n’a pas pu être lu, on ne sait donc pas s’il est retenu ou en échec.} other {# Threads lancés n’ont pas pu être lus, on ne sait donc pas s’ils sont retenus ou en échec.}}",
+  "usage.notDrawn": "Pas encore dessiné",
+  "usage.notDrawn.days": "Coût et tokens par jour",
+  "usage.notDrawn.days.why":
+    "Tous les relevés d’utilisation enregistrés ne disent pas si leurs comptes sont un total courant ou celui d’un tour, et un total courant ne dit pas où il en était au début d’un jour, ces relevés ne peuvent donc pas être totalisés par jour de façon fiable.",
+  "usage.notDrawn.waits": "Combien de temps les demandes de permission des agents ont attendu",
+  "usage.notDrawn.waits.why":
+    "L’attente d’approbation n’est pas enregistrée : aucune réponse n’est liée au moment où sa demande a été posée.",
+  "usage.notDrawn.where":
+    "Pourquoi chacun n’est pas calculé, et ce qui changerait cela, est dans specs/011-overview-insights/review-gate.md.",
+  "app.terminal": "Terminal",
+  "app.board": "Board",
+  "app.agents": "Agents",
+  "app.review": "Review",
+  "app.history": "Historique",
+  "app.graph": "Graph",
+  "app.usage": "Utilisation",
+  "app.diagnostics": "Diagnostic",
+  "app.settings": "Réglages",
+  "app.thisShellEnds": "Ce shell se termine :",
+  "app.theseShellsEnd": "Ces shells se terminent :",
+  "app.cancel": "Annuler",
+  "app.closePane": "Fermer le volet",
+  "app.replaceTab": "Remplacer l’onglet",
+  "app.repository": "Dépôt",
+  "app.connections": "Connexions",
+  "app.close": "Fermer",
+  "app.finishedInAPaneYou": "{command} s’est terminée ({status}) dans un volet que vous ne regardez pas",
+  "app.andMore": ", et {others} de plus",
+  "app.changeSetsToReview":
+    "{n, plural, one {# ensemble de modifications} other {# ensembles de modifications}} à examiner",
+  "app.commandsStillRunningOldest": "{n} commandes toujours en cours, la plus ancienne : {masked}",
+  "app.stillRunning": "Toujours en cours : {masked}",
+  "app.aPaneInThisTab": "Un volet de cet onglet s’est arrêté",
+  "app.expandGroup": "Déplier le groupe",
+  "app.collapseGroup": "Replier le groupe",
+  "app.tabs": "· {members} onglets",
+  "app.groupName": "Nom du groupe",
+  "app.tabName": "Nom de l’onglet",
+  "app.colour": "Couleur : {colour}",
+  "app.renamed": "{shown} · renommé",
+  "app.named": "nommé",
+  "app.close2": "Fermer {shown}",
+  "app.closeTab": "Fermer l’onglet",
+  "app.ownsTheGridNotRecording": "possède la grille : pas d’enregistrement",
+  "app.notFormingRuns": "aucun run formé",
+  "app.recordingRunsNotDrawingThem": "runs enregistrés, non dessinés",
+  "app.recordingEveryLine": "enregistrement de chaque ligne",
+  "app.moreForAllOfThem": "{dropped} de plus · {referenceChord} pour tous",
+  "app.moreInSettingsUnderKeyboard": "{dropped} de plus dans les Réglages, sous Clavier",
+  "app.hide": "Masquer",
+  "app.cacheRead": "lecture du cache",
+  "app.cacheWrite": "écriture du cache",
+  "app.theProgramNamedSelectionNot":
+    "Le programme a nommé la sélection « {selection} », pas le presse-papiers ; macOS n’a qu’un presse-papiers, autoriser ceci écrit donc là.",
+  "app.aProgramOnAskedTo":
+    "Un programme sur {where} a demandé à écrire {bytes} octets dans le presse-papiers.",
+  "app.alwaysAllowFrom": "Toujours autoriser depuis {where}",
+  "app.deny": "Refuser",
+  "app.allow": "Autoriser",
+  "app.aShell": "un shell",
+  "app.thisPane": "ce volet",
+  "app.newTab": "Nouvel onglet",
+  "app.newPane": "Nouveau volet",
+  "app.newWindow": "Nouvelle fenêtre",
+  "app.noTabToGoTo": "Aucun onglet {arg} où aller ; la barre en a {n}.",
+  "app.theTurnWasNotInterrupted": "Le tour n’a pas été interrompu, il est donc toujours en cours : {reason}",
+  "app.openAProject": "Ouvrir un projet",
+  "app.noProject": "aucun projet",
+  "approvalSheet.thisLineHoldsCharactersThat":
+    "Cette ligne contient des caractères qui ne dessinent rien, elle n’est donc pas exactement ce dont elle a l’air : {unseenIn}.",
+  "approvalSheet.whoAsked": "Qui a demandé",
+  "approvalSheet.itReaches": "Ce qu’elle atteint",
+  "approvalSheet.stoppable": "Peut être arrêtée",
+  "approvalSheet.afterwards": "Ensuite",
+  "approvalSheet.tervinCannotUndoItYour":
+    "Tervin ne peut pas l’annuler. Votre réponse va dans le journal d’audit, dans les Réglages sous Règles.",
+  "approvalSheet.workingDirectory": "Répertoire de travail",
+  "approvalSheet.host": "Hôte",
+  "approvalSheet.whateverYouChooseGoesTo":
+    "Quoi que vous choisissiez va dans le journal d’audit comme votre décision, et les Réglages listent ce qu’il n’a pas pu écrire. Autoriser ceci autorise cette action exacte et aucune autre : un oui à",
+  "approvalSheet.isNeverAYesTo": "n’est jamais un oui à",
+  "approvalSheet.tervinDidNotWorkThis":
+    "Tervin n’a pas établi cela : cette demande n’est pas une ligne de commande.",
+  "approvalSheet.tervinCouldNotTellThe":
+    "Tervin n’a pas pu le dire. La ligne est faite de substitutions, l’endroit qu’elle vise est donc décidé à son exécution.",
+  "approvalSheet.nothingThisBuildCouldName": "Rien que cette version ait pu nommer dans la ligne.",
+  "approvalSheet.pathsOutsideTheCopyOf": "Des chemins hors de la copie du dépôt donnée à ce Thread.",
+  "approvalSheet.pathsInsideTheCopyOf": "Des chemins dans la copie du dépôt donnée à ce Thread.",
+  "blocksPanel.running": "En cours",
+  "blocksPanel.commands": "{n} commandes",
+  "blocksPanel.noBlocksMatchThisFilter":
+    "Aucun Block ne correspond à ce filtre. Effacez le champ de recherche ci-dessus, ou désactivez les pastilles à côté ; l’une d’elles peut garder cette liste vide.",
+  "blocksPanel.noBlocksYet": "Aucun Block pour l’instant.",
+  "blocksPanel.newTabInTheCommand": "Nouvel onglet dans la palette de commandes",
+  "blocksPanel.opensAShellAndEach":
+    "ouvre un shell, et chaque commande que vous y exécutez devient un Block. Cela exige l’intégration au shell : Réglages → Intégration au shell montre la ligne qu’elle ajoute.",
+  "blocksPanel.failing": "{failed} en échec",
+  "blocksPanel.passed": "{passed} réussis",
+  "blocksPanel.runByAnAgentNot": "Exécutée par un agent, pas tapée dans un volet",
+  "blocksPanel.agent": "agent",
+  "blocksPanel.portsMentionedInOutput": "Ports mentionnés dans la sortie",
+  "blocksPanel.exit": "code {exitCode}",
+  "blocksPanel.removeBookmark": "Retirer des favoris",
+  "blocksPanel.bookmark": "Mettre en favori",
+  "blocksPanel.bookmarked": "En favori",
+  "blocksPanel.copyCommand": "Copier la commande",
+  "blocksPanel.copyOutput": "Copier la sortie",
+  "blocksPanel.typeThisCommandAtThe": "Taper cette commande à l’invite du volet qui a le focus, sans Return",
+  "blocksPanel.noPaneIsFocusedSo":
+    "Aucun volet n’a le focus, il n’y a donc nulle part où mettre la commande.",
+  "blocksPanel.theFocusedPaneHasNo":
+    "Le volet qui a le focus n’a aucun shell que cette fenêtre puisse atteindre, rien n’a donc été tapé.",
+  "blocksPanel.reRun": "Relancer",
+  "blocksPanel.note": "Note",
+  "blocksPanel.addANoteSearchableIn": "Ajouter une note. Consultable dans Historique.",
+  "blocksPanel.line": "ligne {first}",
+  "blocksPanel.linesTo": "lignes {first} à {last}",
+  "blocksPanel.line2": "Ligne {n}",
+  "blocksPanel.clickALineNumberTo":
+    "Cliquez sur un numéro de ligne pour l’annoter. Maj-clic sur un second pour couvrir une plage.",
+  "blocksPanel.annotate": "Annoter {describeRange}",
+  "blocksPanel.annotation": "Annotation",
+  "blocksPanel.whatThisShows": "Ce que ceci montre",
+  "blocksPanel.save": "Enregistrer",
+  "blocksPanel.cancel": "Annuler",
+  "blocksPanel.keptAgainstTheseLinesOf":
+    "Gardée contre ces lignes de la sortie enregistrée de ce Block, elle est donc toujours là après un relancement, et consultable dans Historique par ce qu’elle dit.",
+  "blocksPanel.theFullOutputCouldNot":
+    "La sortie complète n’a pas pu être lue : {unreadable}. Les numéros de ligne sont comptés sur elle, ce qui est ci-dessus est donc l’aperçu enregistré et il n’y a rien ici à annoter.",
+  "blocksPanel.thisOutputIsLinesThe":
+    "Cette sortie fait {n} lignes. La marge de lignes est dessinée jusqu’à {aNNOTATABLELINES}, annoter une zone n’est donc pas proposé ici.",
+  "blocksPanel.annotationsPointingPastTheEnd": "Annotations pointant au-delà de la fin de cette sortie",
+  "blocksPanel.annotationsOnThisBlock": "Annotations sur ce Block",
+  "blocksPanel.trigger": "Déclencheur",
+  "blocksPanel.removeTheAnnotationOn": "Retirer l’annotation sur {where}",
+  "blocksPanel.remove": "Retirer",
+  "blocksPanel.theProgramReportsDoneBy": "Le programme déclare {percent}% faits, selon son propre compte",
+  "blocksPanel.theProgramReportsItsOperation": "Le programme déclare que son opération a échoué",
+  "blocksPanel.theProgramReportsItsOperation2":
+    "Le programme déclare que son opération a échoué à {percent}%",
+  "blocksPanel.theProgramReportsItIs": "Le programme déclare qu’il est en pause",
+  "blocksPanel.theProgramReportsItIs2": "Le programme déclare qu’il est en pause à {percent}%",
+  "blocksPanel.theProgramReportsActivityAnd":
+    "Le programme signale une activité et n’a donné aucune quantité, aucun pourcentage ne peut donc être affiché",
+  "codeBlock.thisFenceIsNotClosed":
+    "Ce bloc n’est pas fermé dans le fichier, tout ce qui suit est donc affiché comme du code.",
+  "commandHistory.moreLines": "{n, plural, one {… # ligne de plus} other {… # lignes de plus}}",
+  "commandHistory.thereIsNoPaneTo": "Il n’y a aucun volet où envoyer une commande.",
+  "commandHistory.theFocusedPaneHasNo":
+    "Le volet qui a le focus n’a aucun shell que cette fenêtre puisse atteindre, rien n’a donc été tapé.",
+  "commandHistory.commandHistory": "Historique des commandes",
+  "commandHistory.searchEveryCommandYouHave": "Chercher dans toutes les commandes que vous avez exécutées",
+  "commandHistory.searchCommandHistory": "Rechercher dans l’historique des commandes",
+  "commandHistory.noCommandYouRanIn":
+    "Aucune commande exécutée dans {project} ne correspond à « {query} ». Désactivez « {project2} seulement » ci-dessous pour chercher dans tous les projets.",
+  "commandHistory.noCommandYouHaveRun": "Aucune commande que vous avez exécutée ne correspond à « {query} ».",
+  "commandHistory.commandsAppearHereAsYou":
+    "Les commandes apparaissent ici à mesure que vous les exécutez, dans tous les volets et projets.",
+  "commandHistory.closeBelow": "Fermer ci-dessous",
+  "commandHistory.returnsToThePane": "revient au volet.",
+  "commandHistory.commandHistoryResults": "Résultats de l’historique des commandes",
+  "commandHistory.thisFailedTheLastTime": "Elle a échoué la dernière fois que vous l’avez exécutée",
+  "commandHistory.failedLastTime": "échec la dernière fois",
+  "commandHistory.runs": "{uses} exécutions",
+  "commandHistory.enterFillsThePromptWith":
+    "Enter remplit l’invite avec la commande comme texte tapé. Aucun Return n’est envoyé avec ; les raccourcis de votre shell s’appliquent.",
+  "commandHistory.onlyCommandsRunIn": "Seulement les commandes exécutées dans {project}",
+  "commandHistory.only": "{project} seulement",
+  "commandHistory.close": "Fermer",
+  "commandPalette.waitingOnYou": "Vous attend",
+  "commandPalette.goTo": "Aller à",
+  "commandPalette.terminal": "Terminal",
+  "commandPalette.show": "Afficher",
+  "commandPalette.approve": "approuver {needs}",
+  "commandPalette.answer": "Répondre : {needs}",
+  "commandPalette.answer2": "Répondre à {agent} : {needs}",
+  "commandPalette.sleepyMode": "Sleepy Mode",
+  "commandPalette.couldNotStartSleepyMode": "Impossible de démarrer Sleepy Mode.",
+  "commandPalette.openPreview": "Ouvrir un aperçu",
+  "commandPalette.enterAPortAHost":
+    "Saisissez un port, un hôte et un port, ou une adresse localhost complète. Return ouvre la page de cette machine dans sa propre fenêtre, qui ne garde rien à sa fermeture.",
+  "commandPalette.openInternetPage": "Ouvrir une page internet",
+  "commandPalette.enterASitesHttpsAddress":
+    "Saisissez l’adresse https d’un site. Return l’ouvre dans une fenêtre à vous : Tervin ne laisse aucun agent l’ouvrir, la lire ou la piloter. Elle ne garde rien à sa fermeture.",
+  "commandPalette.openPreviewInASplit": "Ouvrir un aperçu dans une division",
+  "commandPalette.enterAPortAHost2":
+    "Saisissez un port, un hôte et un port, ou une adresse localhost complète. Return ouvre la page de cette machine dans un volet à côté de celui qui a le focus. Il ne garde aucun cookie.",
+  "commandPalette.openInternetPageInA": "Ouvrir une page internet dans une division",
+  "commandPalette.enterASitesHttpsAddress2":
+    "Saisissez l’adresse https d’un site. Return l’ouvre dans un volet à côté de celui qui a le focus : Tervin ne laisse aucun agent l’ouvrir, la lire ou la piloter. Ni les cookies ni l’adresse ne sont gardés.",
+  "commandPalette.tokenUseForThisPane": "Consommation de tokens de ce volet",
+  "commandPalette.hasReportedTokens": "{title} a déclaré {tokens} tokens.",
+  "commandPalette.noAgentInTheFocused":
+    "Aucun agent du volet qui a le focus n’a déclaré de consommation de tokens.",
+  "commandPalette.costReportedInThisWindow": "Coût déclaré dans cette fenêtre",
+  "commandPalette.noAgentInThisWindow":
+    "Aucun agent de cette fenêtre n’a déclaré de coût. La plupart des runtimes déclarent des tokens et aucun prix.",
+  "commandPalette.reportedByAgentsInThis":
+    "{cost} déclarés par {n, plural, one {# agent} other {# agents}} dans cette fenêtre.",
+  "commandPalette.machineLoad": "Charge de la machine",
+  "commandPalette.memory": "Mémoire",
+  "commandPalette.tervinCouldNotAskThis": "Tervin n’a pas pu demander sa charge à cette machine : {reason}",
+  "commandPalette.toolVersions": "Versions des outils",
+  "commandPalette.tervinCouldNotAskThis2":
+    "Tervin n’a pas pu demander à cette machine quelles versions sont installées : {reason}",
+  "commandPalette.whatThisPaneRunsIn": "Ce dans quoi ce volet s’exécute",
+  "commandPalette.tervinCouldNotAskWhat":
+    "Tervin n’a pas pu demander ce dans quoi ce volet s’exécute : {reason}",
+  "commandPalette.newTab": "Nouvel onglet",
+  "commandPalette.newPane": "Nouveau volet",
+  "commandPalette.newThread": "Nouveau Thread",
+  "commandPalette.openThread": "Ouvrir le Thread, {title}",
+  "commandPalette.newPane2": "Nouveau volet · {name}",
+  "commandPalette.defaultForNewPanes": "par défaut pour les nouveaux volets",
+  "commandPalette.commandHistory": "Historique des commandes",
+  "commandPalette.savedCommands": "Commandes enregistrées",
+  "commandPalette.projectDirectoryTervin": "Répertoire du projet : .tervin/",
+  "commandPalette.thisProjectHasNone": "ce projet n’en a pas",
+  "commandPalette.enabled": "activé",
+  "commandPalette.foundNotEnabled": "trouvé · non activé",
+  "commandPalette.inTervin": "{workspaceDir} dans .tervin/",
+  "commandPalette.notEnabled": "· non activé",
+  "commandPalette.readingOnly": "· lecture seule",
+  "commandPalette.jumpToADirectory": "Aller à un répertoire",
+  "commandPalette.openADifferentProject": "Ouvrir un autre projet",
+  "commandPalette.untilTheFocusedPaneMoves": "jusqu’à ce que le volet qui a le focus le déplace",
+  "commandPalette.findInTerminal": "Rechercher dans le terminal",
+  "commandPalette.splitRight": "Diviser à droite",
+  "commandPalette.splitDown": "Diviser en bas",
+  "commandPalette.undoLayoutChange": "Annuler le changement de disposition",
+  "commandPalette.redoLayoutChange": "Rétablir le changement de disposition",
+  "commandPalette.zoomPane": "Zoomer le volet",
+  "commandPalette.hideTheContextInspector": "Masquer l’inspecteur de contexte",
+  "commandPalette.showTheContextInspector": "Afficher l’inspecteur de contexte",
+  "commandPalette.arrangePanes": "Agencer les volets : {label}",
+  "commandPalette.movePaneToTab": "Déplacer le volet vers l’onglet : {tabDisplayTitle}",
+  "commandPalette.swapPaneWithNext": "Échanger le volet avec le suivant",
+  "commandPalette.detachPaneToNewTab": "Détacher le volet dans un nouvel onglet",
+  "commandPalette.goTo2": "Aller à {label}",
+  "commandPalette.historyCommandsRunsAndDecisions": "Historique : commandes, runs et décisions",
+  "commandPalette.requestsTervinMade": "Requêtes faites par Tervin",
+  "commandPalette.inDiagnostics": "dans Diagnostic",
+  "commandPalette.specs": "Specs",
+  "commandPalette.onTheBoard": "sur le Board",
+  "commandPalette.runs": "Runs",
 };
 
 export const READ: LanguageFile["READ"] = {};
