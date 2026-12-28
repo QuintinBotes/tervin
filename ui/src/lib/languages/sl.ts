@@ -5973,6 +5973,207 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.museReadsAgentsMdOr":
     "Muse bere AGENTS.md ali CLAUDE.md, kjer ob njem ni AGENTS.md, in le potem, ko v Muse zaupate delovnemu prostoru (opaženo v 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI bere GEMINI.md kot datoteko s kontekstom",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor bere .cursorrules in .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot bere .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code sam naloži AGENTS.md le tam, kjer projekt nima CLAUDE.md ali CLAUDE.local.md (od 2.1.277; preverjeno v 2.1.352). CLAUDE.md, ki uvozi @AGENTS.md, ali Claudova nastavitev instructionFiles ga še vedno naložita, Tervin pa ne bere nobenega od njiju",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse bere eno datoteko na mapo, AGENTS.md pa ima prednost pred CLAUDE.md (opaženo v 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "vaša domača mapa, torej vsak projekt",
+  "projectInstructions.projectRoot": "koren projekta",
+  "promptHistory.keptTheLastDaysOf":
+    "Obdržanih zadnjih {days} dni zgodovine agentov in odstranjenih {n} starejših dogodkov. Starejši revizijski vnosi se brišejo v ozadju. Blocki niso bili spremenjeni.",
+  "promptHistory.agentHistoryAndTheAudit":
+    "Zgodovina agentov in revizijski dnevnik se bosta hranila neomejeno.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Zgodovina agentov se hrani {days} dni in nič ni bilo dovolj staro, da bi se odstranilo. Starejši revizijski vnosi se brišejo v ozadju.",
+  "promptHistory.prompts": "Pozivi",
+  "promptHistory.searching": "Iščem…",
+  "promptHistory.noMatches": "Ni zadetkov",
+  "promptHistory.nothingRecordedYet": "Še ni nič zabeleženo",
+  "promptHistory.results": "{n, plural, one {# zadetek} two {# zadetka} few {# zadetki} other {# zadetkov}}",
+  "promptHistory.searchWhatYouAskedAnd":
+    "Iščite po tem, kar ste vprašali, in po tem, kar so agenti odgovorili",
+  "promptHistory.searchPrompts": "Išči po pozivih",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Nič se ne ujema z »{query}«. Iskanje obsega vaše pozive in odgovore agentov.",
+  "promptHistory.noAgentPromptsRecordedYet": "Še ni zabeleženih pozivov agentom.",
+  "promptHistory.newThreadOnTheAgents": "Nov Thread na površini Agenti",
+  "promptHistory.startsAThreadItsPrompts":
+    "začne Thread; njegovi pozivi in odgovori se tu hranijo in jih je mogoče iskati.",
+  "promptHistory.projectThisWasAskedIn": "Projekt, v katerem je bilo to vprašano",
+  "promptHistory.copy": "Kopiraj",
+  "promptHistory.loadThisPromptIntoThe": "Naloži ta poziv v polje za sporočilo v Agentih. Ne pošlje se.",
+  "promptHistory.reuse": "Znova uporabi",
+  "promptHistory.openThread": "Odpri Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin ni mogel prebrati, kako dolgo se hrani zgodovina agentov, zato spodaj ni označeno nobeno obdobje. Nastavitev, ki je ne more prebrati, ne izbriše ničesar. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Hrani zgodovino agentov",
+  "promptHistory.neverDeleteAgentHistoryOr": "Zgodovine agentov in revizijskih vnosov nikoli ne briši",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Izbriši dogodke agentov in revizijske vnose, starejše od {days} dni",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "To velja za zgodovino agentov, shranjen izpis podoken in revizijski dnevnik. Ukazi in izpis, zabeležen v njihovih blokih, se obdržijo.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: berem, kako svež je njegov posnetek.",
+  "proofmeshFresh.stopKeepingItFresh": "Nehaj ga osveževati",
+  "proofmeshFresh.keepItFresh": "Ohranjaj ga svežega",
+  "proofmeshFresh.runs": "Zažene: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh je sporočil: {last}",
+  "savedCommands.thereIsNoPaneTo": "Ni podokna, v katero bi poslali ukaz.",
+  "savedCommands.fillIn": "Izpolnite {name}",
+  "savedCommands.saveACommand": "Shrani ukaz",
+  "savedCommands.savedCommands": "Shranjeni ukazi",
+  "savedCommands.searchSavedCommands": "Išči po shranjenih ukazih",
+  "savedCommands.searchSavedCommands2": "Išči po shranjenih ukazih",
+  "savedCommands.nothingSavedMatches": "Nič shranjenega se ne ujema z »{query}«.",
+  "savedCommands.nothingSavedYet": "Še ni nič shranjeno.",
+  "savedCommands.belowWritesOneWithThe": "spodaj zapiše enega, z imenovanimi deli, ki se spreminjajo:",
+  "savedCommands.toFill": "za izpolniti: {n}",
+  "savedCommands.forgetThisCommand": "Pozabi ta ukaz",
+  "savedCommands.forget": "Pozabi",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter izpolni poziv z ukazom kot vtipkano besedilo. Return se z njim ne pošlje; veljajo bližnjice vaše lupine.",
+  "savedCommands.close": "Zapri",
+  "savedCommands.thisIsWhatWillBe": "To bo vtipkano",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} ni izpolnjeno. Del s privzeto vrednostjo se pošlje kot ta vrednost; del brez nje se pošlje kot njegov nadomestek, kot je zapisan.",
+  "savedCommands.itIsTypedIntoThe": "Vtipka se v podokno brez Return; veljajo bližnjice vaše lupine.",
+  "savedCommands.back": "Nazaj",
+  "savedCommands.typeIntoThePane": "Vtipkaj v podokno",
+  "savedCommands.name": "Ime",
+  "savedCommands.commandNameThePartsThat": "Ukaz. Poimenujte dele, ki se spreminjajo:",
+  "savedCommands.or": "ali",
+  "savedCommands.whatItDoesOptional": "Kaj naredi (neobvezno)",
+  "savedCommands.noPartsToFillIn": "Ni delov za izpolnitev; gre naravnost v podokno.",
+  "savedCommands.youWillBeAskedFor": "Vprašani boste za: {unique}",
+  "savedCommands.save": "Shrani",
+  "savedPrompts.noPromptIsKeptYet": "Še ni shranjen noben poziv.",
+  "savedPrompts.keepAPrompt": "Shrani poziv",
+  "savedPrompts.belowWritesOneWithThe": "spodaj zapiše enega, z imenovanimi deli, ki se spreminjajo:",
+  "searchOverlay.n1LongCommand": "1 dolg ukaz",
+  "searchOverlay.longCommands": "dolgih ukazov: {inPart}",
+  "searchOverlay.searchedInPart": ", {result} preiskanih le delno",
+  "searchOverlay.noMatch": "ni zadetka{inPart}",
+  "searchOverlay.inCommands": "v {commands} ukazih",
+  "searchOverlay.andOnScreen": "{commands} in na zaslonu",
+  "searchOverlay.regularExpression": "Regularni izraz",
+  "searchOverlay.findInScrollback": "Najdi v zgodovini izpisa",
+  "searchOverlay.findInTerminal": "Najdi v terminalu",
+  "searchOverlay.noPane": "ni podokna",
+  "searchOverlay.matchCase": "Razlikuj velike in male črke",
+  "searchOverlay.wholeWord": "Cele besede",
+  "searchOverlay.previousMatch": "Prejšnji zadetek",
+  "searchOverlay.previous": "Prejšnji (⇧⏎)",
+  "searchOverlay.nextMatch": "Naslednji zadetek",
+  "searchOverlay.next": "Naslednji (⏎)",
+  "searchOverlay.closeFindInTerminal": "Zapri iskanje v terminalu",
+  "searchOverlay.closeEsc": "Zapri (Esc)",
+  "terminalPane.onTheAlternateScreen": "na nadomestnem zaslonu",
+  "terminalPane.aPaneWasReattachedIts": "Podokno je bilo znova pripeto{boundary}; njegova seja še teče.",
+  "terminalPane.notEverythingCameBack": "Ni se vrnilo vse: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blocki se nadaljujejo pri naslednjem pozivu njegove lupine; ukaz, ki že teče, se ne zabeleži.",
+  "terminalPane.aCommandStartedInThis":
+    "V tem podoknu se je začel ukaz brez oznake konca poziva pred njim. Blocki se še beležijo; vdolbina jih ne more narisati in vrstice, ki jo tipkate, ni mogoče prebrati.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Tu je bil narisan poziv in sledil je izpis brez oznake konca poziva ali ukaza vmes. Nič v tem podoknu se ne beleži kot Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Lupina na tem pozivu označuje svoje ukaze, vendar oznake nimajo podpisa tega podokna, zato jih Tervin ne beleži. Za Blocke odprite novo podokno na tem računalniku.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Ta lupina je izpisala skrivnost, ki podpisuje njene oznake, zato Tervin tu ne beleži ničesar več. Za Blocke odprite novo podokno.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` razreši {target} v {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Blocki v tem podoknu ne nastajajo: teče `{command}` in iz njega ni prišla nobena oznaka poziva.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal": "To podokno še nima terminala, zato ni česa namigniti.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Način namigov ni na voljo, dokler teče celozaslonski program: oznak tam ni mogoče narisati.",
+  "terminalPane.noLinkPathOrHash": "Na zaslonu v tem podoknu ni povezave, poti ali hasha.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "To podokno še nima terminala, zato ni zgodovine izpisa za premikanje.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Pregledovanje zgodovine izpisa v načinu vi ni na voljo, dokler teče celozaslonski program: nadomestni zaslon zgodovine ne hrani.",
+  "terminalPane.theseRowsWereNotCaptured": "te vrstice niso bile zajete",
+  "terminalPane.thisShell": "ta lupina",
+  "terminalPane.commandsInThisPaneWill":
+    "Ukazi v tem podoknu se ne bodo zajeli kot Blocki: Tervin nima kljuke za lupino {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Povezava z nadzornikom podoken je izgubljena: {reason} Vsako podokno, ki ga je držal, to pove in ponudi, da znova poišče svojo sejo; nič ni bilo sporočeno kot končano, ker ni bilo opaženo, da bi se kaj končalo.",
+  "terminalPane.interactiveSession": "interaktivna seja",
+  "terminalPane.localPty": "lokalni pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC prek ssh",
+  "terminalPane.on": "na {host}: {cwd}",
+  "terminalPane.alternateScreen": "nadomestni zaslon",
+  "terminalPane.aProgramIsPaintingThe": "Program riše po celotni mreži; dokler jo drži, se nič ne beleži.",
+  "terminalPane.sessionEnded": "seja končana",
+  "terminalPane.theProcessExitedNothingIs":
+    "Proces se je končal; nič se ne beleži, dokler se ne začne nova seja.",
+  "terminalPane.noSessionYet": "še ni seje",
+  "terminalPane.tervinAskedForASession": "Tervin je tu prosil za sejo in še ni dobil odgovora.",
+  "terminalPane.notRecordingCommands": "ukazi se ne beležijo",
+  "terminalPane.somePromptMarks": "nekaj oznak poziva",
+  "terminalPane.shellIntegrationOn": "integracija z lupino vklopljena",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Tervinova kljuka je tu naložena, zato vsak ukaz, ki ga sporoči, postane zagon.",
+  "terminalPane.running": "v teku: {running}",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "To podokno sega onkraj tega računalnika. Tervin ni zagnal prenosa, zato ga ne more poimenovati.",
+  "terminalPane.isRunningInThisPane":
+    "V tem podoknu teče {runtimeId}. To odpre Tervinov zapis o njem, »{title}«.",
+  "terminalPane.noBranch": "brez veje",
+  "terminalPane.readingInputItDoesNot":
+    "Bere vnos, ki ga ne izpisuje: zaslon ni shranjen, oddajanje zadržano, lepljenje ni obdržano",
+  "terminalPane.searchScrollback": "Išči po zgodovini izpisa",
+  "terminalPane.noMatchFor": "Ni zadetka za »{missed}«",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl premik · w b besede · gg G konca · / iskanje · n naslednji · v V izbira · y kopiranje · Esc izhod",
+  "terminalPane.finishedCommands": "· končanih ukazov: {finished}",
+  "terminalPane.recordingIsPausedThisProgram": "Beleženje je začasno ustavljeno: ta program drži mrežo",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Dokler je to odprto, se nič ne prestreže, seznam zagonov pa se vrne, ko izgine.",
+  "terminalPane.jumpToBottom": "Skoči na dno, {distance}",
+  "terminalPane.jumpToBottom2": "Skoči na dno",
+  "terminalPane.connecting": "Povezujem",
+  "terminalPane.disconnected": "Povezava prekinjena",
+  "terminalPane.reconnect": "Poveži znova",
+  "terminalPane.controlModeEnded": "Nadzorni način se je končal",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Nič zgoraj se ne posodablja. {ended}",
+  "terminalPane.connections": "Povezave",
+  "terminalPane.startingANewSession": "Začenjam novo sejo",
+  "terminalPane.supervisorUnreachable": "Nadzornik ni dosegljiv",
+  "terminalPane.whateverWasRunningHereIs":
+    "Kar je tu teklo, se ne nadaljuje in morda še teče tam, kjer ga to okno ne vidi.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Nič zgoraj se ne posodablja. Seja morda še teče tam, kjer je to okno ne vidi, zato nič ni sporočeno kot končano. Pripni znova zanjo vpraša nadzornika",
+  "terminalPane.startsAFreshShell": "zažene svežo lupino",
+  "terminalPane.runs": "zažene {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas": "; Nova seja {hostCommand}, kar je teklo, pa pusti, kjer je.",
+  "terminalPane.reattach": "Pripni znova",
+  "terminalPane.newSession": "Nova seja",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin nima več ukaza, ki je dosegel gostitelja, zato se ne more znova povezati. Znova odprite gostitelja iz Povezav.",
+  "terminalPane.ended": "{command} se je končal.",
+  "terminalPane.exitedWithStatus": "{command} se je končal s statusom {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Poveži znova ga požene znova: {nEWSESSION}",
+  "terminalPane.runningAgain": "Znova poganjam {command}: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "nova lupina na gostitelju, pod zgornjim izpisom. Povezava s prejšnjo se je končala in nič zgoraj ni obnovljeno.",
+  "terminalPane.copy": "Kopiraj",
+  "terminalPane.nothingSelected": "nič ni izbrano",
+  "terminalPane.paste": "Prilepi",
+  "terminalPane.selectAll": "Izberi vse",
+  "terminalPane.select": "Izberi {kind}",
+  "terminalPane.openWithDefaultApplication": "Odpri s privzetim programom",
+  "terminalPane.sendSelectionToAgent": "Pošlji izbor agentu",
+  "terminalPane.searchInThisPane": "Išči v tem podoknu",
+  "terminalPane.renamePane": "Preimenuj podokno",
+  "terminalPane.clearTerminal": "Počisti terminal",
+  "terminalPane.movePaneToTab": "Premakni podokno v zavihek: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Potrdite lepljenje",
+  "terminalPane.pasteLines": "Prilepim vrstic: {lines}?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Če v lupini vklopite oklepajsko lepljenje, tega vprašanja ne bo več.",
+  "terminalPane.cancel": "Prekliči",
+  "terminalPane.confirmOpeningAPathOutside": "Potrdite odpiranje poti zunaj projekta",
 };
 
 export const READ: LanguageFile["READ"] = {};
