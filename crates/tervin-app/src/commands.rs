@@ -15883,6 +15883,7 @@ pub const SETTINGS_PAGES: &[&str] = &[
     "otherTerminals",
     "settingsSets",
     "triggers",
+    "phone",
     "agents",
     "agentSkills",
     "providers",
