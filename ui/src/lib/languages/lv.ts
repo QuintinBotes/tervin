@@ -3655,6 +3655,351 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.agentSkills.reading": "Nolasa prasmju direktorijas…",
   "settings.agentSkills.asWritten": "Tās mape un frontmatter, kā uzrakstīts",
   "settings.agentSkills.unread": "Prasmju direktorijas nevarēja nolasīt: {reason}",
+  "settings.agentSkills.user": "Jūsējās, mapē ~/{dir}",
+  "settings.agentSkills.project": "Šī projekta, mapē {dir}",
+  "settings.agentSkills.readBy": "pēc dokumentācijas tās lasa {hosts}",
+  "settings.agentSkills.readByNone": "neviens resursdators, ko Tervin apstiprinājis, šo direktoriju nelasa",
+  "settings.agentSkills.projectNotOffered":
+    "Netiek piedāvāts Role: piekrišana projekta prasmēm nav izveidota. Resursdators to var ielādēt no projekta, lai kas šeit tiktu izlemts.",
+  "settings.agentSkills.scripts":
+    "{n, plural, zero {# skriptu. Tervin tos neizpilda.} one {# skripts. Tervin to neizpilda.} other {# skripti. Tervin neizpilda nevienu no tiem.}}",
+  "settings.agentSkills.other": "Cita prasme ar nosaukumu {name} ir mapē {folder}.",
+  "settings.agentSkills.problems": "Nav uzskaitītas kā prasmes",
+  "settings.agentSkills.partial":
+    "Šis saraksts ir nepilnīgs: kāda zemāk esoša direktorija satur vairāk, nekā Tervin nolasa, vai to nevarēja nolasīt.",
+  "settings.agentSkills.searched": "Meklēts",
+  "settings.agentSkills.state.absent": "tur nav",
+  "settings.agentSkills.state.read": "nolasīts",
+  "settings.agentSkills.state.partial": "nolasīts daļēji, pāri Tervin ierobežojumam",
+  "settings.agentSkills.state.unreadable": "nevarēja nolasīt: {detail}",
+  "settings.agentSkills.state.inside_project": "šajā projektā, tāpēc nolasīts vienreiz, kā projekta",
+  "settings.section.bridge":
+    "Kas šķērso robežu starp Tervin un izpildlaiku, un ko katrs adapteris saka, ka nevar nest.",
+  "settings.section.hosts": "SSH savienojumi, par kuriem Tervin pateikts, rediģēti šeit un pārslēgti no ⌘K.",
+  "settings.section.triggers": "Kas sākas, neierakstīts; katrs joprojām iet caur Tervin Rules.",
+  "settings.section.rules": "Kā klasificē risku, ko atbild politika un abu pieraksts.",
+  "settings.section.macos": "Ko Tervin šajā datorā dara natīvi un ko nedara.",
+  "settings.section.roles":
+    "Ar ko var palaist Task, definēts katram projektam, un ko izmaksātu tāda dzēšana.",
+  "settings.section.boardRules":
+    "Kad Task pāriet vienā statusā, pārvietot to uz citu; noteikums nekad nepalaiž un nebeidz Task.",
+  "settings.section.routines": "Noteiktā laikā izvēlētajās dienās palaist Task, kas gatavi aģentam.",
+  "settings.section.checks": "Komandas, ko šis projekts izpilda Task zarā, kad tā aģents pabeidz.",
+  "settings.section.reviewers":
+    "Programmas, kam Review var nodot izmaiņu kopu, kā tās nosauc jūsu recenzentu fails, ko Tervin tikai lasa.",
+  "settings.section.reviewVoice":
+    "Jūsu koda recenzenta paša krātuve: ko tā pierakstījusi un noteikumi, ko tā iesaka pēc jūsu atsauksmēm.",
+  "settings.changes": "Izmaiņu vēsture",
+  "settings.changes.line": "Pēdējās izmaiņas parastajos iestatījumos un veids, kā kādu atlikt atpakaļ.",
+  "settings.changes.covers":
+    "Pēdējās {n} izskata, izkārtojuma, rādījumu, Tervin paskaidrojumu daudzuma un īsinājumtaustiņu izmaiņas, glabātas šajā datorā.",
+  "settings.changes.leftOut":
+    "Netiek pierakstīts un no šejienes netiek atlikts atpakaļ: noteikumi un apstiprinājumi, ierakstīšana starpliktuvē, ielīmēšanas vēsture, pēdējās sesijas atvēršana, trigeri, paziņojumi, aģenti un to atļaujas, ārējā vadība, savienotāji, tokeni, termināļa profili, jūsu pašu piesaistes un paletes, abi īsinājumi, kas apstiprina pieprasījumu vai maina aģenta režīmu, un tas, vai failu pārlūks ir atvērts. Mainiet tos tur, kur tos iestata.",
+  "settings.changes.none": "Izmaiņas vēl nav pierakstītas.",
+  "settings.changes.unread":
+    "Izmaiņu vēsturi nevarēja nolasīt, tāpēc šajā logā izmaiņas netiek pierakstītas.",
+  "settings.changes.list": "Nesenās izmaiņas",
+  "settings.changes.fromTo": "{before} uz {after}",
+  "settings.changes.putBack": "Atlikt atpakaļ",
+  "settings.changes.putBackNamed": "Atlikt atpakaļ {name} uz {value}",
+  "settings.changes.movedOn": "Kopš tā laika mainīts vēlreiz. Tagad tas ir {value}.",
+  "settings.changes.done": "{name} atkal ir {value}.",
+  "settings.changes.refused.movedOn":
+    "{name} kopš tā laika mainījies vēlreiz, uz {value}. Nekas netika mainīts.",
+  "settings.changes.refused.palette": "Palete {value} vairs nav instalēta. Nekas netika mainīts.",
+  "settings.changes.refused.chord":
+    "{value} tagad izpilda {rivals}. Vispirms nomainiet šo īsinājumu sadaļā Tastatūra. Nekas netika mainīts.",
+  "settings.changes.chord": "Īsinājums: {name}",
+  "settings.changes.chord.none": "nav īsinājuma",
+  "settings.changes.chord.default": "noklusējums ({value})",
+  "settings.changes.empty": "tukšs",
+  "settings.changes.unset": "nav iestatīts Tervin",
+  "settings.changes.name.gridLigatures": "Ligatūras termināļa režģī",
+  "settings.changes.name.inlineSuggestions": "Iekļautie ieteikumi",
+  "settings.changes.name.commandColours": "Komandu krāsas",
+  "settings.changes.name.hideSecrets": "Atslēgas un paroles ekrānā",
+  "settings.changes.name.shellSuggestions": "Ieteikumi no čaulas pabeigšanas",
+  "settings.changes.name.completions": "Kad rāda pabeigšanas",
+  "settings.changes.name.suggestionAcceptKey": "Taustiņš, kas pieņem ieteikumu",
+  "settings.changes.name.graphemes": "Emocijzīmes mēra pēc grafēmu kopām",
+  "settings.changes.name.blocksEnabled": "Block",
+  "settings.changes.name.wordSeparators": "Rakstzīmes, kas beidz vārdu",
+  "settings.changes.name.optionAsMeta": "Option kā Meta",
+  "settings.changes.name.tabBarPosition": "Ciļņu pozīcija",
+  "settings.changes.name.explorerSide": "Failu pārlūka puse",
+  "settings.changes.name.explorerShowHidden": "Slēptie faili pārlūkā",
+  "settings.changes.name.explorerShowIgnored": "Ignorētie faili pārlūkā",
+  "settings.changes.name.newButtonAction": "Ko atver „Jauns terminālis” un poga +",
+  "settings.section.about": "Kas ir šis būvējums, kur tas glabā jūsu datus un kur tas sasniedz tīklu.",
+  "settings.group.show": "Rādīt {name}",
+  "settings.group.hide": "Paslēpt {name}",
+  "settings.group.showLabel": "Rādīt",
+  "settings.advanced.more": "Vairāk papildu iestatījumu",
+  "settings.fold.terminal": "Termināļa fonts un vēl",
+  "settings.fold.terminal.line":
+    "Palete, fonts un lielums, kursors, ritināšanas vēsture, ligatūras, zīmētājs, sesija, ielīmēšanas vēsture, pieejamība, izkārtojums un uzvednes rediģēšana.",
+  "settings.fold.approvals": "Vairāk apstiprinājumu iestatījumu",
+  "settings.fold.approvals.line":
+    "Cik daudz Tervin paskaidro, programmu ierakstīšana starpliktuvē, politikas noteikumi un audita žurnāls.",
+  "settings.group.hideLabel": "Paslēpt",
+  "settings.retention.hint":
+    "Palaišanas brīdī apcērp aģentu transkriptus, saglabāto izvadi un audita žurnālu; nulle to izslēdz. Ledger ir izņēmums: datubāze atsakās dzēst aizzīmogotu run.",
+  "settings.retention.never": "Nekad neapcērp",
+  "settings.retention.days": "{n, plural, zero {# dienu} one {# diena} other {# dienas}}",
+  "settings.retention.unread": "Tervin to nevarēja nolasīt. Logs, ko tas nevar nolasīt, neko nedzēš.",
+  "settings.retention.open": "Atvērt Vēsturi",
+  "settings.retention.route":
+    "Aizver Iestatījumus un atver Vēsturi, kur periods ir iestatīts blakus transkriptiem, ko tas apcērp.",
+  "settings.seal.hint":
+    "Nosauc pirmo rindu, kas nesaskan ar iepriekšējo, vai pēdējo rindu, kas nav pierakstītās beigas. Manipulācijas pamanāmas, bet nav parakstīts: kas var rakstīt šajā datubāzē, var arī aizzīmogot no jauna katru tās rindu.",
+  "settings.seal.unread": "Pārstaigāšana netika pabeigta: {reason}. Zīmogā nekas nemainījās.",
+  "settings.export.hint":
+    "Nav ceļa, kas eksportētu visu Ledger; vienu trasi var nokopēt sadaļā Run kā Markdown vai neparakstītu in-toto paziņojumu. Zīmogs ļauj pamanīt manipulācijas, un „pierādījums” ir vienīgais vārds, ar ko to nedrīkst aprakstīt.",
+  "settings.export.control": "Eksportēt",
+  "settings.aboutKeyboard.hint":
+    "Spēkā esošās kombinācijas; sadaļā Tastatūra ir katra darbība, un tur tās maina.",
+  "settings.signature.refused": "Neparakstīts pēc lēmuma. Kontrolsumma dara to, ko darītu paraksts.",
+  "settings.signature.why":
+    "Developer ID maksā $99 gadā, tāpēc katrs laidiens publicē kontrolsummu, un instalēšanas ceļi atsaka lejupielādi, kas neatbilst. SECURITY.md pasaka, ko tas aizsargā un ko ne.",
+  "settings.phone": "Tālrunis",
+  "settings.phone.line": "Atteikt gaidošam aģentam no sava tālruņa, kas nekad nevar atļaut.",
+  "settings.phone.switch": "Ļaut manam tālrunim atteikt pieprasījumus",
+  "settings.phone.hint":
+    "Lapa jūsu tālrunī uzskaita gaidošos aģentus un var tiem atteikt. Tā pasaka, kāda veida darbība un cik riskanta, un nekad komandu, virsrakstu vai projektu. Atļaušana paliek šajā Mac.",
+  "settings.phone.needs":
+    "Tas darbojas, kamēr Tervin ir atvērts un šis Mac ir nomodā, caur jūsu pašu Tailscale. Ar ieslēgtu Tailscale https šī Mac nosaukums ir publisks sertifikātu žurnālos.",
+  "settings.phone.open": "Atvērts tikai šajā Mac, portā {port}.",
+  "settings.phone.run":
+    "Izpildiet to pats, vienreiz. Tervin to neizpilda. Tas aizstāj visu, ko Tailscale tagad sniedz šajā adresē:",
+  "settings.phone.end": "Lai to beigtu, izpildiet {line}. Šī slēdža izslēgšana to nedara.",
+  "settings.phone.address": "Tad atveriet šo tālrunī:",
+  "settings.phone.never":
+    "Neviens tālrunis vēl nav pierakstījies, tāpēc Tervin nevar pateikt, vai jūsējais var sasniegt šo Mac.",
+  "settings.phone.seen": "Tas pēdējoreiz pierakstījās {time}, tātad tad varēja sasniegt šo Mac.",
+  "settings.phone.pair": "Savienot tālruni pārī",
+  "settings.phone.code": "Divu minūšu laikā ierakstiet šo kodu tālrunī. Tas derīgs vienreiz.",
+  "settings.phone.yours": "Vai tas ir jūsējais?",
+  "settings.phone.asking": "Tālrunis, kas sevi sauc par {name}, zināja kodu un izveidoja piekļuves atslēgu.",
+  "settings.phone.login":
+    "Tailscale galvene saka {login}. To var ierakstīt arī cita programma šajā Mac, tāpēc tas nav pierādījums.",
+  "settings.phone.yes": "Jā, savienot pārī",
+  "settings.phone.no": "Nē",
+  "settings.phone.paired": "{name}, savienots pārī {time}. Pēc 30 dienām tas jāsavieno pārī vēlreiz.",
+  "settings.phone.forget": "Aizmirst šo tālruni",
+  "settings.phone.lost":
+    "Ja to pazaudējāt, noņemiet to arī no sava Tailscale konta. Tervin to nevar izdarīt. Līdz nospiežat „Aizmirst”, tā piekļuves atslēga darbojas arī citās jūsu ierīcēs, kas to kopīgo.",
+  "settings.newer": "Pārbaudīt, vai ir jaunāka versija",
+  "settings.newer.hint":
+    "Prasa api.github.com Tervin jaunāko laidienu reizi dienā, kamēr Tervin ir atvērts, un, nospiežot „Pārbaudīt tagad”. Nekas par jums, šo Mac vai šo versiju netiek nosūtīts; GitHub redz jūsu tīkla adresi.",
+  "settings.newer.check": "Pārbaudīt tagad",
+  "settings.newer.checking": "Pārbauda…",
+  "settings.newer.notChecked": "Vēl nav pārbaudīts.",
+  "settings.newer.newer": "Publicēts Tervin {latest}. Šis būvējums saka {build}.",
+  "settings.newer.same":
+    "Jaunāka laidiena nav. Jaunākais ir {latest}, un tas ir tas, par ko sevi sauc šis būvējums.",
+  "settings.newer.ahead":
+    "Jaunāka laidiena nav. Šis būvējums saka {build}, kas ir priekšā jaunākajam laidienam {latest}.",
+  "settings.newer.failed": "Nevarēja pārbaudīt. {reason}",
+  "settings.newer.asked": "Jautāts {time}.",
+  "settings.newer.numbers":
+    "Tiek salīdzināti tikai versiju numuri. Būvējumā no pirmkoda var būt cits kods, nekā saka tā numurs.",
+  "settings.newer.steps": "Tervin to neinstalē. Lai to būvētu, savā Tervin checkout:",
+  "settings.newer.releases":
+    "Tad aizveriet Tervin un atveriet jauno būvējumu. Laidieni ir vietā https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Thread neturpinās, kad Tervin tiek aizvērts: aģenti, ko tas palaida šajā Mac, zaudē savienojumu ar to, un tāds, kas to ignorē, var turpināt darboties. Tā palaistās portu pārsūtīšanas, vārti, sidecar programmas, recenzijas un partneru run tiek apturēti, un čaulas tā rūtīs turpinās, ja vien „Turpināt termināļus” nav izslēgts. Jauns būvējums var nespēt izmantot procesu, kas tās tur. Tad tas tās nosauc un jautā, pirms kādu beidz.",
+  "settings.localFirst.hint":
+    "Tervin nosūta tikai jūsu uzvedni un jūsu izvēlētos pielikumus kā gājiena saturu.",
+  "settings.auditLog.hint":
+    "Pieraksta, kas prasīts, kas izlemts, kas to izlēma un kas tika izpildīts. Ierakstus, kas vecāki par vēstures iestatījumu, dzēš.",
+  "settings.policyRules.hint":
+    "Apstiprinājumi pieder Tervin, lai kurš aģents rīkotos. Apstiprinājums ir piesaistīts tieši darbībai: `rm -rf build` apstiprināšana nekad neapstiprina `rm -rf /`.",
+  "settings.label.boardRules": "Dēļa noteikumi",
+  "settings.boardRules.hint":
+    "Ne vairāk kā 10 pārvietojumi katram noteikumam pēc vienas izmaiņas. Noteikums, kas to pārsniedz, pats izslēdzas un to pasaka šeit.",
+  "settings.label.routines": "Rutīnas",
+  "settings.routines.hint":
+    "Kamēr Tervin ir atvērts, ieslēgta rutīna palaiž šī projekta Task, kas gatavi aģentam, ne vairāk kā 10 vienā reizē, nevienam nenospiežot. Katra var tērēt maksas tokenus. Tas, kam vajag jūsu apstiprinājumu, gaida jūs.",
+  "routines.unread": "Tervin nevarēja nolasīt šī projekta rutīnas, tāpēc neviena nav uzskaitīta. {problem}",
+  "routines.unreadable": "{name} nekad nenostrādā: tās grafiku nevarēja nolasīt. {why}",
+  "routines.line": "{name}: {at} dienās {days} palaist Task, kas gatavi aģentam, ar {agent}.",
+  "routines.name": "Nosaukums",
+  "routines.at": "Laiks, 24 stundās",
+  "routines.days": "Dienas",
+  "routines.agent": "Aģents",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Mainīt",
+  "routines.change.off": "Izmaiņa tiek saglabāta izslēgta. Ieslēdziet to atkal tās rindā.",
+  "routines.change.named": "Mainīt {name}",
+  "roles.level.ask": "jautā pirms izmaiņām",
+  "roles.level.plan": "tikai plāns",
+  "settings.label.checks": "Pārbaudes",
+  "settings.checks.hint":
+    "Izpildās šajā secībā Task worktree katru reizi, kad tā aģents pabeidz, līdz pirmajai, kas neiziet. Rules vispirms nolasa katru komandu, un tāda, kurai vajag apstiprinājumu, gaida jūs.",
+  "settings.checks.noproject": "Atvērtais projekts vēl nav nolasīts, tāpēc tā pārbaudes nevar nolasīt.",
+  "settings.roleForm.instructions":
+    "Iekļauts palaišanas uzvednē, kurai piekrītat; Ledger aizzīmogotā uzvedne ir pieraksts par to, kas tika izpildīts.",
+  "settings.roleForm.skillsNoneLeft": "Nav atrasta neviena cita jūsu prasme, ko pievienot.",
+  "settings.roleForm.skillsProject":
+    "Projekta prasmes netiek piedāvātas: piekrišana to baitiem nav izveidota.",
+  "settings.roleForm.skillsLaunch":
+    "Palaišana katru nosauc uzvednē, ja resursdatoram pēc dokumentācijas to jālasa, un pasaka, kāpēc nē, ja ne.",
+  "settings.roles.hint":
+    "Ar ko palaiž Task: nosaukums, flīze, akcents un tā teksts. Definēts katram projektam, un palaišana pieraksta izvēlēto.",
+  "settings.roleForm.hint":
+    "Flīzes forma ir viena no dizaina piecām, un tās krāsa ir Role akcents. Tā tiek zīmēta blakus nosaukumam, tāpēc nekad nav vienīgais, kas pasaka, kura Role šī ir.",
+  "settings.roles.held":
+    "To tur {live, plural, zero {# Task dēlī} one {# Task dēlī} other {# Task dēlī}} un {archived, plural, zero {# arhivētu Task} one {# arhivēts Task} other {# arhivēti Task}}, saskaitīts, kad šis saraksts tika nolasīts.",
+  "settings.roles.unassign":
+    "Dzēšot to atsaista no {live, plural, zero {# Task dēlī} one {# Task dēlī} other {# Task dēlī}} un {archived, plural, zero {# arhivētiem Task} one {# arhivēta Task} other {# arhivētiem Task}}. Katrs patur savu zaru, statusu un vēsturi.",
+  "settings.roles.unassigned":
+    "{name} vairs nav. Tas tika atsaistīts no {live, plural, zero {# Task dēlī} one {# Task dēlī} other {# Task dēlī}} un {archived, plural, zero {# arhivētiem Task} one {# arhivēta Task} other {# arhivētiem Task}}.",
+  "settings.roles.recount":
+    "Sarakstā bija teikts: {live} dēlī un {archived} arhivēti; šie ir tie, ko saskaitīja dzēšana.",
+  "settings.roles.unbound":
+    "Definēta, pirms Role bija katram projektam, tāpēc tiek piedāvāta visos projektos, un Task jebkurā no tiem var to turēt. Saglabājot šeit, to piesaista šim.",
+  "settings.clipboard.hint":
+    "Programma rūtī var prasīt starpliktuvi ar OSC 52, un caur SSH šī programma ir citā datorā. „Jautāt” nosauc resursdatoru un pirmo rindu paziņojumu joslā. „Atļaut” šeit apzināti nav: tas aptvertu visas rūtis un resursdatorus uzreiz. Par „vienmēr atļaut” atbild zemāk, par vienu nosauktu datoru. Resursdators ir tas, ko čaula ziņoja ar OSC 7, tāpēc ssh sesija bez čaulas integrācijas tiek atcerēta kā šis dators, nevis kā pati.",
+  "settings.label.clipboardReadsFromPrograms": "Programmu lasīšana no starpliktuves",
+  "settings.clipboardReads.hint":
+    "Tervin jautā katru reizi, norādot lielumu, nevis tekstu. Pēc „nē” rūts minūti nevar jautāt. Resursdators var jautāt, kad tam ļaujat; tā nosaukums ir tālās čaulas paša, un skripta palaists ssh tiek palaists garām.",
+  "settings.clipboardReads.asks": "drīkst jautāt",
+  "settings.acpAgent.hint":
+    "Jebkurš aģents, kas runā Agent Client Protocol, šeit iegūst īstus atļauju vārtus, jo tas jautā Tervin, pirms rīkojas. Dodiet komandu, kas to palaiž ACP režīmā.",
+  "settings.registry.read": "Nolasīt ACP reģistru no cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Nolasa ACP reģistru…",
+  "settings.registry.head":
+    "Nolasīts {time} no {url}. Publicē ACP projekts. Šī saraksta nolasīšana nepalaiž un neverificē tā ierakstus.",
+  "settings.registry.empty": "Reģistrs neuzskaita nevienu aģentu.",
+  "settings.registry.unreadable":
+    "{n, plural, zero {# ierakstu nevarēja nolasīt vai tie bija pārāk lieli, un tie nav uzskaitīti.} one {# ierakstu nevarēja nolasīt vai tas bija pārāk liels, un tas nav uzskaitīts.} other {# ierakstus nevarēja nolasīt vai tie bija pārāk lieli, un tie nav uzskaitīti.}}",
+  "settings.registry.version": "Publicētā versija",
+  "settings.registry.choose": "Izvēlēties {kind}",
+  "settings.registry.chooseFor": "Izvēlēties {kind} priekš {name}",
+  "settings.registry.noDistribution": "Reģistrs nenosauc veidu, kā to palaist.",
+  "settings.registry.unknownKind": "Tervin šo izplatījumu nevar nolasīt:",
+  "settings.registry.command": "Publicētā komanda:",
+  "settings.registry.npx":
+    "Palaižot šī komanda liek npm ielādēt {package} un palaist to ar jūsu tiesībām. `-y` izlaiž npm paša apstiprinājumu, jo aģenta ievade ir protokols. npm var palaist šajā datorā jau esošu kopiju, nevis ielādēt.",
+  "settings.registry.uvx":
+    "Palaižot šī komanda liek uv ielādēt {package} un palaist to ar jūsu tiesībām. uv var palaist šajā datorā jau esošu kopiju, nevis ielādēt.",
+  "settings.registry.needsEnv":
+    "Šim ierakstam vajag vides mainīgos, ko „Pievienot” veidlapa nevar nest; iestatiet to failā agents.toml.",
+  "settings.registry.notTypable":
+    "Šī ieraksta komandu nevar ierakstīt komandrindas laukā, to nemainot; iestatiet to failā agents.toml.",
+  "settings.registry.notPinned":
+    "Šis ieraksts nenosauc vienu vienas pakotnes versiju, tāpēc Tervin nevar pateikt, ko tā komanda palaistu; iestatiet to failā agents.toml.",
+  "settings.registry.archive": "Publicētais arhīvs:",
+  "settings.registry.noArchive": "Reģistrs nepublicē arhīvu šai platformai, {platform}.",
+  "settings.registry.digest": "Reģistra publicētais SHA-256:",
+  "settings.registry.noDigest": "Reģistrs tam SHA-256 nepublicēja.",
+  "settings.registry.install": "Instalējiet to un tad ierakstiet šeit tā ceļu. Tervin neko nelejupielādē.",
+  "settings.modelEndpoint.hint":
+    "Jebkas, kas runā OpenAI dialektā adresē, ko Tervin jau nepārbauda. Modelis atbild uz jautājumiem un nes kontekstu starp aģentiem; tas nevar izpildīt komandas vai rediģēt failus.",
+  "settings.unclassified.hint":
+    "Viss, ko izpildlaiks nosūtīja un neviens adapteris nevarēja modelēt, tiek paturēts un saskaitīts šeit, nevis atmests. Saglabātais ziņojums ir tas, ko Tervin redzēja, nevis tas, ko no tā saprata.",
+  "settings.externalControl.hint":
+    "Pēc noklusējuma izslēgts. Ieslēgts: Tervin apkalpo lokālu ligzdu tervin ctl (uzskaitīt rūtis, nolasīt Block, ielikt tekstu uzvednē, prasīt cilni, uzskaitīt aizturētos atļauju pieprasījumus un kādu atteikt) un atbild uz diviem AppleScript darbības vārdiem, new tab un run workflow; izslēgts: ligzdas nav, un abi darbības vārdi atsaka ar vārdiem, kas nosauc šo slēdzi. Uzvednē ielikto tekstu ieraksta bez Return un bez vadīklas rakstzīmēm. Komanda, kas nosūtīta ar --submit, iet caur Tervin Rules kā ārējs izpildītājs, tiek nodota jums šeit, ja tai vajag apstiprinājumu, un jebkurā gadījumā nonāk audita žurnālā. Vārdnīcas trīs tikai lasāmās īpašības (rūšu skaits, projekta sakne, versija) atbild abos gadījumos un nevar rīkoties. Jebkas, kas darbojas kā jūsu lietotājs, var sasniegt ligzdu, kamēr tā ir ieslēgta; zemāk esošā izvēle nosaka, kurām no šīm programmām tā atbild.",
+  "settings.ctlMode.spawned.why":
+    "Tikai programmai, kas palaista Tervin rūtī, pārbaudot katrā pieprasījumā, arī new tab un run workflow. Tas ir sašaurinājums, nevis robeža: programma, kas darbojas ar jūsu tiesībām, joprojām var rakstīt rūtī.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin atbild katrai jūsu palaistai programmai, jebkur šajā Mac, kā pirms šīs izvēles pastāvēšanas, arī new tab un run workflow. Tikai sidecar un tā palaistās programmas var rīkoties ar tā nosaukumu.",
+  "settings.agentTeams.why":
+    "Pēc noklusējuma izslēgts. Ieslēgts: claude, kas palaists uzvednē jaunā rūtī, tiek pateikts, ka tas darbojas tmux, un iedots Tervin aizstājējs tam, tāpēc katrs aģentu komandas dalībnieks atveras kā sadalījums, ne vairāk kā četri. Katru dalībnieku jūs apstiprināt, pirms tas sākas, vienreiz katru, lai ko atļautu jūsu noteikumi. Jebkurš cits tmux izsaukums palaiž jūsu pašu tmux. Claude Code atver rūtis tikai ar ieslēgtām aģentu komandām un teammateMode, kas tā iestatījumos ir auto. Kamēr tas ieslēgts, tā attēli, paziņojumi un kopijas ir ietīti priekš tmux un var nesasniegt Tervin. Čaula citā datorā vai konteinerā neko no tā nesaņem.",
+  "settings.agentTeams.needs":
+    "Ārējā vadība ir izslēgta, tāpēc claude patur savu komandu savā logā, līdz to ieslēdzat.",
+  "settings.mcpServer.hint":
+    "Pēc noklusējuma izslēgts. Ieslēgts: aģents, kas izpilda `tervin mcp`, var nolasīt, kas šajā datorā ir izpildīts, ko katrs aģenta Thread pēdējoreiz darīja, un pārbaudīt, ka Ledger zīmogi joprojām saskan. Tas jūsu datorā neko nedara, un no klienta uz čaulu ceļa nav. Tas nesūta komandu izvadi, failu saturu un vidi, un katra atbilde tiek pierakstīta Ledger kā ārējs rīks, nekad kā jūs.",
+  "settings.knowledge.hint":
+    "Pēc noklusējuma izslēgts, un tikai, kamēr augstāk esošais serveris ir ieslēgts. Ieslēgts: aģents, kas izpilda `tervin mcp`, var ieteikt piezīmi par savu projektu un nolasīt jūsu apstiprinātās piezīmes. Tas nevar caur Tervin nevienu apstiprināt: to jūs darāt Diagnostikā, un nevienam aģentam piezīmi neparāda, pirms to esat izdarījuši. Aģents, kas palaists Worktree, darbojas ar jūsu tiesībām un varētu kādu atzīmēt par apstiprinātu Tervin paša failos, tāpēc šis solījums ir spēkā pret aģentiem Konteinerā vai gVisor, ja vien neviens projektam saglabāts mount nesasniedz Tervin datu mapi. Tas nesūta failu saturu, un katra atbilde tiek pierakstīta Ledger kā ārējs rīks, nekad kā jūs.",
+  "settings.passages.hint":
+    "Pēc noklusējuma izslēgts, un tikai, kamēr abi augstāk esošie slēdži ir ieslēgti. Ieslēgts: aģents, kas izpilda `tervin mcp`, var meklēt tāda projekta tekstā, kuram meklēšanu ieslēdzāt Diagnostikā, un saņem atrastās rindas: katru reizi līdz 20 faila fragmentiem, kādi tie bija pēdējā indeksēšanā. Tas ir failu saturs, kas aiziet tam aģentam, kurš palaiž serveri, tāpēc tam ir savs slēdzis. Izslēgts: meklēšana atbild bez teksta. Katra meklēšana tiek pierakstīta Ledger kā ārējs rīks, ar tās vārdiem un to, cik fragmentu aizgāja.",
+  "settings.completions.key":
+    "Tervin jautā čaulai, kas pabeidz rindu, kad nospiežat ⌘E, un nevienā citā brīdī. Katrs Tab ir jūsu čaulas.",
+  "settings.completions.tab":
+    "Tab gaida līdz sekundei, kamēr Tervin jautā čaulai, ko tas palaiž šajā mapē, bez tīkla. Divas atbildes vai vairāk atver izvēlni; citādi jūsu čaula saņem Tab. Tab vēlreiz izvēlnē to nodod jūsu čaulai, kuras pašas konfigurācija var zināt vairāk. Jūsu pabeigšanas skripti izpildās katrā šādā Tab un vēlreiz, kad jūsu čaula to saņem.",
+  "settings.completions.typing":
+    "Kad pārstājat rakstīt vārda vidū, Tervin jautā čaulai, ko tas palaiž šajā mapē, bez tīkla, un uzskaita atbildes zem rindas. Jūsu pabeigšanas skripti izpildās bez taustiņa nospiešanas un var tur palaist programmas. ↓ ieiet sarakstā, un Escape to aizver; Return izpilda jūsu rindu, ja vien neesat atzīmējuši rindu sarakstā.",
+  "settings.completions.where":
+    "Tab un rakstīšana netiek aiztikta pilnekrāna programmās, paroles jautājumos, citā datorā un tur, kur aiz kursora ir teksts vai jūsu čaula kaut ko zīmēja zem rindas.",
+  "settings.completion.hint": "Ko Tervin nevarēja pajautāt jūsu čaulai.",
+  "settings.mcpSessions.hint":
+    "Serveri, ko sesija ziņoja darbības laikā, ar ziņoto statusu. Nav nolasīts no mcp.json: konfigurēts un nekad nepalaists serveris nav tiltā.",
+  "settings.adapters.hint":
+    "Viena rinda katram izpildlaikam un MCP atbalsts, ko deklarē tā adapteris: adaptera apgalvojums, nevis novērojums.",
+  "settings.bypass.refused":
+    "Apzināti nav. Viena klikšķa veids, kā atslēgt katru pārbaudi, nav savienojams ar to, ka jums saka, ka jūsu darbības ir pārskatāmas.",
+  "settings.bypass.why":
+    "Tervin to noņem no jebkura aģenta režīmu saraksta, to pasaka šajā sesijā un atsaka katrā pieraksta veidā: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint":
+    "Katrs aģents, ko Tervin atpazīst, neatkarīgi no tā, vai tam ir dziļais adapteris.",
+  "settings.breaker.none": "Nav, ko lietot",
+  "settings.breaker.link":
+    "Tervin jautā `cb` tikai tur, kur ir atvērta circuit-breaker sesija, un tad tā atteikums ir spēkā, lai ko atļautu jūsu noteikumi. Spraudnis `cb` neieliek nevienā PATH: piesaistiet circuit-breaker paša bin/cb direktorijā tajā, vai katra darbība atvērtā sesijā tiek atteikta.",
+  "settings.breaker.evals":
+    "Tā paša novērtējumi spraudņa variantu trīs no pieciem gadījumiem vērtēja sliktāk un nevienā labāk (vidējā starpība -0,147), un kopš tā laika tas nav pārvērtēts.",
+  "settings.foundAgents.hint":
+    "Nolasīts no jūsu čaulas aizstājvārdiem un konfigurācijas direktorijām, un nekas netiek pārņemts automātiski.",
+  "settings.agentProfiles.hint":
+    "Viens profils katrai instalācijai vai kontam, un tas pilnībā nosaka, kurš konts darbojas: čaulas aizstājvārdi neattiecas, un apkārtējais CLAUDE_CONFIG_DIR tiek notīrīts, nekad nemantots.",
+  "settings.keepRunning.hint":
+    "Izslēgts, līdz to ieslēdzat. Jauns Codex Thread, ko sākat savā worktree, tad turpina, kad aizverat Tervin, līdz to atverat vēlreiz vai pagājusi diena. Jebkurš cits Thread beidzas kopā ar Tervin, kā tagad.",
+  "settings.keepRunning.asks":
+    "Kamēr Tervin ir aizvērts, tas neko neatbild: tas, ko aģents jautā, gaida un tiek nodots jums, kad atverat Tervin. Tas, ko Codex dara nejautājot, turpinās bez uzraudzības: komandas, ko atļauj tā smilškaste, un rīki no jūsu pašu MCP serveriem, kas darbojas ārpus šīs smilškastes.",
+  "settings.keepRunning.risk":
+    "Risks: jebkura programma, kas darbojas ar jūsu tiesībām, var spēt sasniegt aģentu, kamēr Tervin ir aizvērts, un apstiprināt to, ko tas prasa. Tervin pārbaudes to apgrūtina un nenovērš.",
+  "settings.keepRunning.limits":
+    "Tervin nav novērots to darām ar īstu Codex gājienu vai pāri instalētas lietotnes atjauninājumam. Jaunāks Tervin, ielikts šī vietā, turpina ar aģentu. Tāds, kas ir citā mapē, nevar ne turpināt ar to, ne to apturēt. Neatveriet vecāku, kamēr aģents tiek turēts: tas var spēt tikai to apturēt vai nezināt, ka tas tur ir.",
+  "settings.keepRunning.switch": "Turpināt {name}, kad Tervin tiek aizvērts",
+  "settings.keepRunning.secret":
+    "Šis profils izmanto noslēpumu pa lokālu adresi, un šī adrese aizveras kopā ar Tervin.",
+  "settings.keepRunning.none":
+    "Nevienu no jūsu aģentu profiliem nevar paturēt: to var tikai Codex caur tā app-server.",
+  "settings.secretAddress.hint":
+    "Ļauj aģentam lasīt no vietnes ar noslēpumu, Tervin tam noslēpumu neiedodot. Katrs noslēpums ir vienai vietnei. Izslēgts, līdz šeit iestatāt kādu.",
+  "settings.secretAddress.route":
+    "{profile} saņem aizstājēju kā {name} un adresi šajā Mac kā {address_env}. Pieprasījumi uz šo adresi iet uz {host}.",
+  "settings.secretAddress.profile": "Aģenta profils",
+  "settings.secretAddress.name": "Noslēpuma mainīgais",
+  "settings.secretAddress.host": "Vietne, uz kuru tas iet",
+  "settings.secretAddress.address": "Adreses mainīgais",
+  "settings.secretAddress.value": "Pats noslēpums",
+  "settings.secretAddress.valueFor": "Pats noslēpums priekš {host}",
+  "settings.secretAddress.add": "Pievienot noslēpumu",
+  "settings.secretAddress.row": "{host}, priekš {profile}",
+  "settings.secretAddress.last": "Pēdējoreiz lietots: {method} {time}, to darīja {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Atbildes vēl nav",
+  "settings.secretAddress.unused": "Nav lietots kopš Tervin atvēršanas.",
+  "settings.secretAddress.allows":
+    "Tervin noslēpumu sūtīs tikai uz {host}, pa HTTPS, kā Authorization: Bearer, un tikai lasīšanai (GET un HEAD). Dažas vietnes lasīšanā kaut ko maina, un Tervin to nevar pateikt.",
+  "settings.secretAddress.hold": "Turēt, līdz Tervin tiek aizvērts",
+  "settings.secretAddress.held":
+    "Tervin tur noslēpumu atmiņā. {n, plural, zero {# Thread} one {# Thread} other {# Thread}} to tagad var izmantot.",
+  "settings.secretAddress.forget": "Aizmirst noslēpumu",
+  "settings.secretAddress.remove": "Noņemt",
+  "settings.secretAddress.partial":
+    "Tervin zem katra nosaukuma nodod aizstājēju. Vērtības kopiju citur joprojām var atrast, un aģents var ļaunprātīgi izmantot to, ko noslēpums atļauj. Lietot to drīkst tikai Thread, ko sākat ziņojuma laukā vai atsākat. Profila maiņa aizmirst tā noslēpumus; cita pievienošana to nedara.",
+  "settings.mcp.hint":
+    "Tervin tos nodod aģentiem, kas runā ACP, sesijai sākoties. Claude Code un Codex nolasa paši savu konfigurāciju un paši pierakstās. Šeit nekas netiek jautāts vai atvērts, līdz to nospiežat.",
+  "settings.mcp.none": "Failā {path} nav serveru.",
+  "settings.mcp.kind": "Veids",
+  "settings.mcp.kind.stdio": "programma",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, vecākais veids",
+  "settings.mcp.off": "izslēgts failā mcp.json",
+  "settings.mcp.tokenFrom": "Tā tokens tiek nolasīts no {name}.",
+  "settings.mcp.check": "Pārbaudīt",
+  "settings.mcp.checkFor": "Pārbaudīt {name}",
+  "settings.mcp.checking": "Jautā {name}…",
+  "settings.mcp.answers": "{name} atbild un neprasa pierakstīšanos.",
+  "settings.mcp.answersSignedIn": "{name} atbild ar jūsu pierakstīšanos.",
+  "settings.mcp.isOlder": "{name} runā vecāko SSE veidu, un mcp.json saka HTTP.",
+  "settings.mcp.setOlder": "Pierakstīt kā SSE",
+  "settings.mcp.olderSet": "{name} ir pierakstīts kā SSE.",
+  "settings.mcp.signedInAt": "Pierakstījies ar {issuer}, {time}.",
+  "settings.mcp.again": "Pierakstīšanās tika atteikta. Nospiediet „Pārbaudīt”, lai pierakstītos vēlreiz.",
+  "settings.mcp.unsaved":
+    "Jūsu Keychain atjaunoto tokenu nepieņēma. Tas darbojas, līdz Tervin tiek aizvērts, un tad pierakstieties vēlreiz.",
 };
 
 export const READ: LanguageFile["READ"] = {};
