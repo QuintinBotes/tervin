@@ -12,7 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_runtime::mcp::is_loopback;
-use reqwest::{Client, Response, StatusCode, Url};
+pub use reqwest::Url;
+use reqwest::{Client, Response, StatusCode};
 use serde_json::Value;
 
 use crate::commands::blocking;

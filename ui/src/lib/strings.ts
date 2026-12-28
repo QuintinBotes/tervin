@@ -3350,7 +3350,7 @@ export const STRINGS = {
   "settings.label.agentProfiles": "Agent profiles",
   "settings.label.keepRunning": "Keep running when Tervin closes",
   "settings.label.secretAddress": "A secret by a local address",
-  "settings.label.mcpServers": "MCP servers",
+  "settings.label.mcpFile": "MCP servers for ACP agents",
   "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
   "settings.label.allowExternalControl": "Allow external control",

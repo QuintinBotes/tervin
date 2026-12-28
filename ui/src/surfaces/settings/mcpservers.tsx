@@ -173,7 +173,7 @@ export function McpServersGroup() {
   }
 
   return (
-    <Group label={t("settings.label.mcpServers")} hint={t("settings.mcp.hint")}>
+    <Group label={t("settings.label.mcpFile")} hint={t("settings.mcp.hint")}>
       <div className="flex min-w-0 flex-col gap-3" data-testid="mcp-servers">
         {view?.problem && <p role="alert" className="m-0 text-sm text-destructive select-text">{view.problem}</p>}
         {view && !view.problem && view.servers.length === 0 && (

@@ -93,8 +93,8 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
     (
         "TcpListener",
         "a listening port. Inbound rather than outbound, and here because SECURITY.md \
-         claims a downloadable build opens none but the browser preview's guard and the \
-         address that adds a secret.",
+         claims a downloadable build opens none but the browser preview's guard, the \
+         address that adds a secret, and an MCP server's sign-in and door.",
     ),
     ("UdpSocket", "UDP, which needs no connection to send"),
     ("connect_timeout", "the bounded form of a TCP connect"),
@@ -399,7 +399,7 @@ const OUTBOUND: &[Site] = &[
         constructs: &["reqwest"],
         reaches: "the MCP server URL the person configured in `mcp.json` (HTTPS, or HTTP \
                   on loopback only). Tervin uses `reqwest::Url` to check the address. The \
-                  ACP agent opens the connection.",
+                  ACP agent opens the connection, except where `mcp_door.rs` stands between.",
         carries: "over stdio to an ACP agent that declares HTTP MCP support, the enabled \
                   server's name, checked URL and headers. If `bearerTokenEnv` names a \
                   variable, its value goes in the Authorization header. An absent or \
@@ -644,6 +644,37 @@ const OUTBOUND: &[Site] = &[
                   does not hold the launch's stand-in is refused.",
         carries: "the secret, in `Authorization`, and what the agent chose: the path, the query, \
                   and five headers by name (`PASSED_ON`). No other header and no body.",
+    },
+    Site {
+        path: "crates/tervin-app/src/mcp_reach.rs",
+        constructs: &["reqwest", "connect_timeout"],
+        reaches: "the addresses an MCP server names for its sign-in, on a press in Settings, \
+                  Agents or when a token has run out: public https only, each name looked up \
+                  and the connection held to the answers, with the server's own origin and \
+                  this machine, where the server is on it, let through. And one page of the \
+                  registry whose address the person typed, on their press. No redirect, no \
+                  proxy, no retry.",
+        carries: "to a registry the request and the words searched for; to a sign-in service \
+                  what `mcp_sign_in.rs` gives it.",
+    },
+    Site {
+        path: "crates/tervin-app/src/mcp_sign_in.rs",
+        constructs: &["reqwest", "TcpListener", "TcpStream"],
+        reaches: "the MCP server the person presses Check on, and through `mcp_reach.rs` the \
+                  sign-in service it names. The listener is on `127.0.0.1` for one sign-in and \
+                  takes only the answer with its `state`.",
+        carries: "to the server a session's first message; to the service Tervin's name, the \
+                  local address, the scopes, a one-time code with its PKCE proof, and later \
+                  the token to renew or end.",
+    },
+    Site {
+        path: "crates/tervin-app/src/mcp_door.rs",
+        constructs: &["reqwest", "TcpListener", "TcpStream"],
+        reaches: "the one MCP server an ACP agent was given a local address for, as the agent \
+                  asks. No redirect followed, no proxy used. The listener is on `127.0.0.1` \
+                  while that agent runs, and a caller without its stand-in is refused.",
+        carries: "the agent's message, five headers by name (`PASSED_ON`) and its `mcp-` ones, \
+                  what `mcp.json` gives that server, and the person's token.",
     },
     Site {
         path: "crates/tervin-app/src/confine.rs",
@@ -1163,7 +1194,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 33] = [
+    const NUMERAL: [&str; 36] = [
         "Zero",
         "One",
         "Two",
@@ -1197,6 +1228,9 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty",
         "Thirty-one",
         "Thirty-two",
+        "Thirty-three",
+        "Thirty-four",
+        "Thirty-five",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

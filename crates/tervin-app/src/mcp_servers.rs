@@ -1,4 +1,4 @@
-//! Settings, Agents, MCP servers: the servers in `mcp.json`, their sign-ins, and a list to choose
+//! Settings, Agents, MCP servers for ACP agents: the servers in `mcp.json`, their sign-ins, and a list to choose
 //! one from (#1018).
 //!
 //! The list has three sources and each says which it is: [`PUBLISHED`], a handful written here from
@@ -13,7 +13,6 @@ use agent_runtime::instructions::{McpConfigFile, McpConfigKind};
 use agent_runtime::mcp::is_variable_name;
 use agent_runtime::{McpConfig, McpServer};
 use parking_lot::Mutex;
-use reqwest::Url;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -22,7 +21,7 @@ use sha2::{Digest, Sha256};
 use tauri::State;
 
 use crate::commands::{blocking, CommandError, Result};
-use crate::mcp_reach::shown;
+use crate::mcp_reach::{shown, Url};
 use crate::mcp_sign_in::{Drawn, Found, Revoked, SignIns};
 use crate::state::AppState;
 

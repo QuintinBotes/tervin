@@ -136,7 +136,7 @@ pub enum NoToken {
 }
 
 pub const AGAIN: &str =
-    "The sign-in to this MCP server has ended. Sign in again in Tervin: Settings, Agents, MCP servers.";
+    "The sign-in to this MCP server has ended. Sign in again in Tervin: Settings, Agents, MCP servers for ACP agents.";
 
 /// What a sign-in would do, for the person to read before it does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

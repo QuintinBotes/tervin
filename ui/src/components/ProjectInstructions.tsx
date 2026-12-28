@@ -232,7 +232,7 @@ export function ProjectInstructions() {
             <span className={HEADER_NOTE}>
               Tervin supplies MCP servers to ACP agents, which have no config of their
               own. Copying one adds tools to an agent, so nothing is adopted
-              automatically: choose it under Settings, Agents, MCP servers.
+              automatically: choose it under Settings, Agents, MCP servers for ACP agents.
             </span>
           </div>
           {adoptable.map((c) => (

@@ -105,9 +105,9 @@ pub(crate) fn shell_join(args: &[String]) -> String {
 /// One MCP server, as every client spells it.
 ///
 /// Either a program the agent starts (stdio) or a server it reaches over streamable HTTP
-/// (`"type": "http"` with a `url`), or over the older HTTP+SSE transport (`"sse"`). One struct rather than an enum so a stdio entry reads
-/// and writes exactly as it did before HTTP existed; [`McpServer::check`] is what keeps the
-/// two shapes apart.
+/// (`"type": "http"` with a `url`), or over the older HTTP+SSE transport (`"sse"`). One struct
+/// rather than an enum so a stdio entry reads and writes exactly as it did before HTTP existed;
+/// [`McpServer::check`] is what keeps the two shapes apart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServer {
     /// `"http"` for a server reached over HTTP, `"sse"` for one that speaks the transport of
@@ -608,7 +608,7 @@ impl McpConfig {
   "//8": "\"bearerTokenEnv\": \"NAME\"}. The token is read from NAME as a session starts",
   "//9": "and is never written here. Plain http is taken for localhost only.",
   "//10": "\"type\": \"sse\" is the older kind. A server with a sign-in needs no token here:",
-  "//11": "sign in under Settings, Agents, MCP servers.",
+  "//11": "sign in under Settings, Agents, MCP servers for ACP agents.",
   "mcpServers": {}
 }
 "#
@@ -850,6 +850,101 @@ mod tests {
 
     fn config(text: &str) -> McpConfig {
         serde_json::from_str(text).expect("could not parse")
+    }
+
+    /// Signed in to every address that holds `signed`, and opens no socket.
+    struct Stood;
+
+    impl McpDoors for Stood {
+        fn signed_in(&self, url: &str) -> bool {
+            url.contains("signed")
+        }
+        fn open(&self, ask: DoorAsk) -> Result<Door, String> {
+            if ask.url.contains("ended") {
+                return Err("sign in again.".into());
+            }
+            Ok(Door {
+                url: format!("http://127.0.0.1:1/{}/{}", ask.older, ask.signed_in),
+                stand_in: "stand-in".into(),
+                open: Box::new(()),
+            })
+        }
+    }
+
+    #[test]
+    fn a_server_goes_through_a_door_only_where_the_agent_cannot_be_sent_to_it() {
+        let config = config(
+            r#"{"mcpServers": {
+                "plain": {"type": "http", "url": "https://plain.example/mcp"},
+                "signed": {"type": "http", "url": "https://signed.example/mcp"},
+                "old": {"type": "sse", "url": "https://old.example/sse"},
+                "own": {"type": "http", "url": "https://signed.example/mcp", "bearerTokenEnv": "T"},
+                "ended": {"type": "http", "url": "https://signed-ended.example/mcp"}
+            }}"#,
+        );
+        config.check().unwrap();
+        let handed = |takes: Takes, doors: Option<&dyn McpDoors>| {
+            let handed = config.to_acp(takes, |_| Some("tok".into()), doors);
+            let servers = handed.servers.as_array().unwrap().clone();
+            let to: BTreeMap<String, (String, String)> = servers
+                .iter()
+                .map(|s| {
+                    let text = |v: &Value| v.as_str().unwrap().to_string();
+                    (text(&s["name"]), (text(&s["type"]), text(&s["url"])))
+                })
+                .collect();
+            (to, handed.left_out.join("\n"), handed.doors.len())
+        };
+        let to = |kind: &str, url: &str| Some((kind.to_string(), url.to_string()));
+        let http = Takes {
+            http: true,
+            ..Takes::default()
+        };
+
+        let (got, left, doors) = handed(http, Some(&Stood));
+        assert_eq!(
+            got.get("plain").cloned(),
+            to("http", "https://plain.example/mcp")
+        );
+        assert_eq!(
+            got.get("signed").cloned(),
+            to("http", "http://127.0.0.1:1/false/true")
+        );
+        assert_eq!(
+            got.get("old").cloned(),
+            to("http", "http://127.0.0.1:1/true/false")
+        );
+        // The person's own token variable is their way in, whatever else is held.
+        assert_eq!(
+            got.get("own").cloned(),
+            to("http", "https://signed.example/mcp")
+        );
+        assert_eq!((got.len(), doors), (4, 2));
+        assert!(
+            left.contains("`ended`") && left.contains("sign in again"),
+            "{left}"
+        );
+
+        // One that speaks the older kind is sent straight to it.
+        let both = Takes { sse: true, ..http };
+        let (got, _, doors) = handed(both, Some(&Stood));
+        assert_eq!(
+            got.get("old").cloned(),
+            to("sse", "https://old.example/sse")
+        );
+        assert_eq!(doors, 1);
+
+        // A container's 127.0.0.1 is its own, so no door is handed to it, and it is said.
+        let contained = Takes {
+            contained: true,
+            ..http
+        };
+        let (got, left, doors) = handed(contained, Some(&Stood));
+        assert_eq!((got.len(), doors), (2, 0));
+        assert!(
+            left.contains("`signed`") && left.contains("in a container"),
+            "{left}"
+        );
     }
 
     #[test]

@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### MCP servers that need a sign-in, and a list to choose one from
+
+- Settings, Agents has the MCP servers Tervin gives to agents that speak ACP. Press **Check** and, where a server wants a sign-in,
+  you see who signs you in, which address opens and what is asked for before your browser opens. The token is in your Keychain,
+  is renewed as it runs out, and is never given to the agent. Sign out deletes it. Claude Code and Codex still do their own.
+- A server of the older SSE kind works, with `"type": "sse"`. It used to make the whole of `mcp.json` unusable.
+- **Choose from a list**: a handful from their publishers' own pages, the names in your other tools' files, or a registry whose
+  address you type. Each says where it comes from, and nobody here has reviewed them. Choosing fills in a form, and nothing is
+  added until you press Add.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,

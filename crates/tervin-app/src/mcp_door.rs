@@ -441,7 +441,7 @@ impl Room {
                         StatusCode::FORBIDDEN,
                         format!(
                             "{} asks for a sign-in. The person can do it in Tervin: Settings, \
-                             Agents, MCP servers.",
+                             Agents, MCP servers for ACP agents.",
                             shown(url)
                         ),
                     );
