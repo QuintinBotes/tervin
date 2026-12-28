@@ -225,6 +225,12 @@ function rebaseline(requested: string, version: string) {
     .catch(() => {});
 }
 
+/**
+ * Saves that are out, by path. A file opened again meanwhile is read once its save has ended: a read
+ * before that is about to be out of date, and the next edit would be measured against it.
+ */
+const SAVES = new Map<string, Promise<void>>();
+
 /** Which of a markdown file's two renderings is on screen. */
 type Mode = "edit" | "preview";
 
@@ -268,6 +274,8 @@ export function MarkdownView() {
   const [saving, setSaving] = useState(false);
   /** The path a save is out for, for `edit`, which has to know it between two renders. */
   const savingPath = useRef<string | null>(null);
+  /** The save that waits for a formatter. Dropped with the edit it is about. */
+  const waiting = useRef<object | null>(null);
   /** Whether *Discard the edit* has been armed. Never armed across a file change. */
   const [discarding, setDiscarding] = useState(false);
   /**
@@ -297,7 +305,7 @@ export function MarkdownView() {
    * reader can change tabs while it is in flight. A comparison drawn from another file's
    * bytes would be the most confidently wrong thing on this screen.
    */
-  const [theirs, setTheirs] = useState<{ requested: string; text: string } | null>(null);
+  const [theirs, setTheirs] = useState<{ requested: string; text: string; about: api.OpenFileChanged } | null>(null);
   /** Whether the two versions are on screen side by side. */
   const [comparing, setComparing] = useState(false);
   /** Whether *Take theirs* has been armed. It is the branch that drops the edit. */
@@ -346,13 +354,15 @@ export function MarkdownView() {
     setReloaded(null);
     setTheirs(null);
     setAutosaved(null);
-    // Not text, so there is nothing to edit and nothing to watch: `PictureFile` reads it.
-    if (pictureKind(path) !== null) return;
+    // Not text, so there is nothing to edit and nothing to watch: `PictureFile` reads it. An edit
+    // that was kept is text, whatever the file was renamed to.
+    if (kept === null && pictureKind(path) !== null) return;
 
-    api
-      .fsReadText(path)
+    const out = SAVES.get(path);
+    (out ? out.then(() => api.fsReadText(path)) : api.fsReadText(path))
       .then((answer) => {
         if (!current) return;
+        if (out) setDraft(DRAFTS.get(path) ?? null);
         // Before the state, because the watch effect reads this map and a baseline that
         // arrived after the render it belongs to would leave the file unwatched until
         // something else re-rendered the panel.
@@ -511,6 +521,14 @@ export function MarkdownView() {
 
   /** What the host says happened to the file that is on screen, if anything did. */
   const change = path === null ? undefined : changes[path];
+  // A change that was undone takes its comparison and its question with it.
+  const settled = change === undefined;
+  useEffect(() => {
+    if (!settled) return;
+    setComparing(false);
+    setTaking(false);
+    setTheirs(null);
+  }, [settled]);
   /** Whether the buffer holds work the reader has not written. */
   const edited = draft !== null;
 
@@ -548,11 +566,11 @@ export function MarkdownView() {
     if (DRAFTS.has(path)) {
       // Already fetched for this file. The band's numbers come from this copy, so
       // re-fetching on every render would re-diff on every render as well.
-      if (theirs !== null && theirs.requested === path) return;
+      if (theirs?.about === change) return;
       api
         .fsReadText(path)
         .then((answer) => {
-          if (current) setTheirs({ requested: path, text: answer.text });
+          if (current) setTheirs({ requested: path, text: answer.text, about: change });
         })
         .catch(() => {
           // Deliberately silent, and it is the one place in this file that is. The band
@@ -700,7 +718,8 @@ export function MarkdownView() {
    * rail. Losing an edit to a failed write is the one outcome this panel may not have.
    *
    * `pressed` is false for a save after a pause, which says what it did beside the file
-   * rather than in a notice every few seconds.
+   * rather than in a notice every few seconds. What let it start has to be true still when the
+   * formatter has answered; a press stands, whatever is on screen by then.
    */
   async function save(pressed: boolean) {
     if (path === null || file === null || draft === null || savingPath.current !== null) return;
@@ -708,20 +727,33 @@ export function MarkdownView() {
     const shown = () => useWorkspace.getState().markdownFile === path;
     savingPath.current = path;
     setSaving(true);
+    let over = () => {};
+    SAVES.set(path, new Promise((done) => (over = done)));
+    const ended = () => {
+      savingPath.current = null;
+      SAVES.delete(path);
+      over();
+      setSaving(false);
+    };
     let text = draft;
     let unformatted = "";
     if (s.appearance.formatOnSave) {
+      const mine = (waiting.current = {});
       const why = await language.format(draft);
       const now = DRAFTS.get(path);
-      if (now === undefined) {
-        // Discarded, or moved to another name, while it was being formatted.
-        savingPath.current = null;
-        setSaving(false);
+      // Discarded, or moved to another name, while it was being formatted. A new edit made since is
+      // not the one that was to be saved.
+      if (waiting.current !== mine || now === undefined || (!pressed && mayAutosave.current !== path)) {
+        ended();
         return;
       }
+      waiting.current = null;
       if (why === null) text = now;
       else unformatted = t("viewer.save.unformatted", { why });
     }
+    // The editor holds every line end as one character. A file whose line ends are all CRLF keeps them.
+    const typed = text;
+    if (/\r\n/.test(file.text) && !/(^|[^\r])\n/.test(file.text)) text = text.replace(/\r?\n/g, "\r\n");
     api
       .fsWriteText(path, file.text, text)
       .then((written) => {
@@ -732,7 +764,7 @@ export function MarkdownView() {
         //
         // Only what was saved: `:w` leaves the hands on the keys, and a character typed while
         // the write was on its way is an edit to what it wrote.
-        if (DRAFTS.get(path) === text) DRAFTS.delete(path);
+        if (DRAFTS.get(path) === typed) DRAFTS.delete(path);
         if (shown()) {
           setDraft(DRAFTS.get(path) ?? null);
           setRead({ requested: path, file: { ...file, path: written.path, bytes: written.bytes, text } });
@@ -742,7 +774,8 @@ export function MarkdownView() {
         // Tervin's own save is not the next thing the watcher reports — and this is the
         // panel's copy of the same fact, which the next Save sends as `expected`.
         BASELINES.set(path, text);
-        BASES.set(path, text);
+        if (DRAFTS.has(path)) BASES.set(path, text);
+        else BASES.delete(path);
         setReloaded(null);
         setAutosaved(pressed ? null : { path, unformatted });
         if (shown()) language.saved(text);
@@ -754,15 +787,12 @@ export function MarkdownView() {
         s.pushNotice(describeError(e));
         // Not tried again by itself: whatever refused it is the person's to read first.
         BASES.delete(path);
-        // The file did not change, so a buffer that came back to it is no edit after all.
-        if (DRAFTS.get(path) !== file.text) return;
+        // Where the file did not change, a buffer that came back to it is no edit after all.
+        if ((e as { code?: unknown }).code === "changed_on_disk" || DRAFTS.get(path) !== file.text) return;
         DRAFTS.delete(path);
         if (shown()) setDraft(null);
       })
-      .finally(() => {
-        savingPath.current = null;
-        setSaving(false);
-      });
+      .finally(ended);
   }
 
   const language = useLanguageServer({
@@ -790,15 +820,24 @@ export function MarkdownView() {
   saveNow.current = save;
   // Counted again from every keystroke. Never over a question: a file that changed on disk, or a
   // Discard that is armed, waits for the person.
-  const autosaves =
+  const allowed =
     s.appearance.fileAutosave &&
     edited &&
     file !== null &&
     file.not_writable === null &&
-    !saving &&
     !held &&
     !discarding &&
     change === undefined;
+  /** The file that may be saved by itself, for a save that waited. None once the panel is gone. */
+  const mayAutosave = useRef<string | null>(null);
+  mayAutosave.current = allowed ? path : null;
+  useEffect(
+    () => () => {
+      mayAutosave.current = null;
+    },
+    [],
+  );
+  const autosaves = allowed && !saving;
   useEffect(() => {
     if (!autosaves) return;
     const wait = setTimeout(() => void saveNow.current(false), AUTOSAVE_PAUSE);
@@ -806,7 +845,7 @@ export function MarkdownView() {
   }, [autosaves, draft, path]);
 
   if (path === null) return null;
-  const kind = pictureKind(path);
+  const kind = edited ? null : pictureKind(path);
   const svg = isSvgPath(path);
   // Which of the two renderings this file gets, decided once and read four times below.
   // The parse is the markdown arm's alone: running it over a lock file to throw the
@@ -1159,7 +1198,9 @@ export function MarkdownView() {
                   variant="destructive"
                   data-testid="file-discard-confirm"
                   onClick={() => {
+                    waiting.current = null;
                     DRAFTS.delete(path);
+                    BASES.delete(path);
                     setDraft(null);
                     setDiscarding(false);
                   }}

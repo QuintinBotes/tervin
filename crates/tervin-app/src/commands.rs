@@ -13893,6 +13893,15 @@ pub fn write_project_text(
         ));
     }
 
+    // Asked again here, because the rename below needs only the directory: a file made read-only
+    // after the panel opened it would be replaced.
+    if let Some(why) = observe_writability(&target) {
+        return Err(CommandError::new(
+            "not_writable",
+            format!("{why}. Nothing was written."),
+        ));
+    }
+
     // A half-written source file is worse than an unchanged one: the compiler, the
     // shell and the agent reading it next all see whatever the interrupted write left.
     //
@@ -23474,6 +23483,26 @@ mod tests {
         assert_eq!(written.bytes, edited.len() as u64);
         assert_eq!(written.bytes, 38);
         assert_eq!(edited.chars().count(), 36);
+    }
+
+    #[test]
+    fn a_file_made_read_only_after_it_was_opened_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("main.rs");
+        std::fs::write(&file, "one\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let error = write_project_text(
+            file.display().to_string(),
+            "one\n",
+            "two\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a read-only file was replaced through its directory");
+        assert_eq!(error.code, "not_writable");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n");
     }
 
     #[test]

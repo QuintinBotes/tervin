@@ -17,7 +17,7 @@ The two paths go through `confined_to_project`, like `fs_read_text`. `lsp_format
 `lsp_ask` has: agreed, running, and the text numbered `version` is the one the server holds. It starts
 nothing. All three answer the window; none writes.
 
-**Pictures.** What the bytes are decides, never the name. At most 20 MB and 50 megapixels, from the header, so
+**Pictures.** The name decides which reader is asked, and the bytes whether it is a picture. At most 20 MB and 50 megapixels, from the header, so
 a small file cannot make the window allocate gigabytes. The window shows them in an `<img>` from a `blob:`
 address, which the content security policy allows today. An SVG is text: it is read by `fs_read_text`, edited
 like text, and its preview is an `<img>` too, where no script runs and nothing is fetched. It is never put
@@ -40,7 +40,7 @@ in every picker. Not into a pane that reads without echo, shows a full-screen pr
 can see.
 
 **Mermaid.** `mermaid` 13.0.0, MIT, loaded by `import()` when a block in a document names it. Security
-level `stricter`, no HTML labels, colours from the theme's tokens and not from the file. It draws to a string
+level `stricter`, no HTML labels, colours from the theme's tokens, except where the file styles a node. It draws to a string
 without touching the page, and that string is shown as the SVG above is.
 
 **Saving after a pause.** One second after the last change, for the file on screen. Not while a save runs, not over a

@@ -2875,7 +2875,7 @@ Nothing here is recursive or walks a directory, and the only thing it can make m
 line about the file you already have open.
 
 The gap it closes is real. `fs_write_text` compares the whole file against the bytes the panel read
-and refuses a write over somebody else's edit, but that check runs only when Save is pressed, so ten
+and refuses a write over somebody else's edit, but that check runs only at a save, so ten
 minutes of typing against a file an agent rewrote in the first thirty seconds ended in a refusal
 with all of that work behind it. Registration is explicit at both ends, `fs_watch_open` and
 `fs_watch_close`, so the watch set is exactly what is on screen, and a caller that stops closing

@@ -728,11 +728,13 @@ from its header.
   `the_program_that_draws_a_page_can_write_no_file_and_reach_no_network` holds the profile. Where
   `sandbox-exec` is missing nothing is drawn.
 - **A Mermaid diagram** is drawn by the `mermaid` package at its strictest level, which a line in the file cannot
-  lower: links and remote pictures are taken out, and a label is text. The package runs in the window, so a fault in it
+  lower: links to other sites and remote pictures are taken out, and a label is text. A relative link stays in the picture,
+  where it does nothing. The package runs in the window, so a fault in it
   that ran script would be a fault in Tervin's window; the content policy is the limit behind it.
 
 **A code block goes to a prompt by a press alone**, through the route every picker uses: one line, no Return, no control
-character, and never while the pane reads a password or shows no prompt.
+character, and not while Tervin sees the pane read a line it does not echo, or sees no prompt there. Both are what Tervin
+can see: a program that draws its own mask, and one that took the prompt with no word from the shell, are not (above).
 
 ### Driving Tervin from outside it
 
@@ -1264,9 +1266,9 @@ is for a path: a program replaced at the same path is started without a new ques
 
 **What it says is data.** Messages over 8 MiB, or that are not the protocol, stop it. Control and direction characters are taken
 out, and hover text goes through the panel's own renderer: no HTML, no image is fetched, and a link does nothing until
-it is pressed. It cannot change a file or open anything through Tervin: `workspace/applyEdit` and `window/showDocument` are
+it is pressed. It cannot change a file or open anything by asking Tervin: `workspace/applyEdit` and `window/showDocument` are
 answered no and the bar says so, and Tervin never sends `workspace/executeCommand`. With Format on save on, which is off
-until you turn it on, a save asks a server that is already running for changes to that one file. They go into the editor, where
+until you turn it on, a save asks the server you turned on for changes to that one file. They go into the editor, where
 an undo takes them back, and are then saved. A server may run a program for that, as rust-analyzer runs rustfmt. A definition outside the project is
 named and not opened. Turning it off, opening another project and quitting end its process group and the processes seen
 under it. One that detached itself from its parent before Tervin looked, which it does once a second, is not found. macOS signals a

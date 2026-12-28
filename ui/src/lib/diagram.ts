@@ -8,7 +8,7 @@
  */
 
 /** Diagram colours in the order Mermaid numbers them. */
-const SERIES = ["--primary", "--success", "--path", "--muted-foreground", "--activity"];
+const SERIES = ["--primary", "--success", "--activity", "--muted-foreground"];
 
 export interface Diagram {
   svg: string;

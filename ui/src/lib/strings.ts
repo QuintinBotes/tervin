@@ -2505,7 +2505,7 @@ export const STRINGS = {
   "explorer.copyPath.refused":
     "The clipboard refused the write, so nothing was copied. The path is in this row's tooltip.",
   "explorer.footer.click":
-    "A click opens the file in a panel: markdown rendered, anything else as its own text, editable where Tervin can write it.",
+    "A click opens the file in a panel: markdown rendered, a picture or a PDF shown, anything else as its own text, editable where Tervin can write it.",
   /* The two labelled controls that used to sit in every row are a menu now. The footer
      has to name the gesture, because a menu nobody right-clicks for is a menu that is
      not there, and the keyboard half is named too, since it is the one nobody guesses. */
@@ -2566,7 +2566,7 @@ export const STRINGS = {
   "viewer.save.unformatted": "It was not formatted: {why}",
   "viewer.autosave.done": "Saved by itself.",
   "viewer.autosave.held":
-    "It is not saved by itself, because the file is not what this edit began from or the last save was refused. Save writes it.",
+    "It is not saved by itself, because the file is not what this edit began from or the last save was refused. Press Save to try it.",
   "viewer.picture.damaged": "The picture is damaged or is of a kind this window cannot draw.",
   "viewer.pdf.page": "Page {page} of {pages}",
   "viewer.pdf.previous": "Previous page",
@@ -2650,6 +2650,9 @@ export const STRINGS = {
   "lsp.format.none": "Tervin has no language server for this kind of file.",
   "lsp.format.notRunning": "{server} is not running for this project.",
   "lsp.format.cannot": "{server} says it does not format.",
+  "lsp.format.notYet": "Tervin has not looked for this file's language server yet.",
+  "lsp.format.outside": "{server} asked to change lines this file does not have.",
+  "lsp.format.large": "Formatted, it would be larger than this panel saves.",
   "lsp.format.slow": "{server} did not answer in time.",
   "lsp.look": "Look again",
   "lsp.turnOn": "Turn on…",

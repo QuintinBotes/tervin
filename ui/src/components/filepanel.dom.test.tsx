@@ -15,10 +15,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { undo } from "@codemirror/commands";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { BASES, DRAFTS } from "./drafts";
+import { MOST_BYTES } from "./LanguageServer";
 import { MarkdownBlocks, MarkdownView } from "./MarkdownView";
 import { parseMarkdown } from "../lib/markdown";
 import * as pane from "./TerminalPane";
@@ -52,7 +54,7 @@ beforeEach(() => {
     return { path, bytes: text.length, text, not_writable: path.includes("locked") ? "It cannot be written." : null };
   });
   write = vi.spyOn(api, "fsWriteText").mockImplementation(async (path, expected, text) => {
-    if (readFileSync(path, "utf8") !== expected) throw new Error("It has changed on disk.");
+    if (readFileSync(path, "utf8") !== expected) throw Object.assign(new Error("It has changed on disk."), { code: "changed_on_disk" });
     writeFileSync(path, text);
     return { path, bytes: text.length };
   });
@@ -123,6 +125,17 @@ const drawn = async () => {
   return { img, type: blob.type, text };
 };
 const notice = () => useWorkspace.getState().notices.at(-1);
+/** The host says the file on disk is, or is no longer, another one than was opened. */
+const moved = (path: string, state: "differs" | "as_opened") =>
+  act(() =>
+    feed!({
+      path,
+      state,
+      bytes: 7,
+      ts: new Date().toISOString(),
+      attribution: { confidence: "unattributed", threads: [], sentence: "" },
+    }),
+  );
 const past = (ms: number) => act(() => new Promise((done) => setTimeout(done, ms)));
 
 describe("pictures and PDFs", () => {
@@ -294,15 +307,7 @@ describe("saving by itself", () => {
     const path = await openToEdit("a.txt", "one\n");
     typeInEditor("mine\n");
     writeFileSync(path, "theirs\n");
-    act(() =>
-      feed!({
-        path,
-        state: "differs",
-        bytes: 7,
-        ts: new Date().toISOString(),
-        attribution: { confidence: "unattributed", threads: [], sentence: "" },
-      }),
-    );
+    moved(path, "differs");
     expect(screen.getByTestId("file-autosave").textContent).toBe(t("viewer.autosave.held"));
     await past(PAUSE);
     expect(write).not.toHaveBeenCalled();
@@ -362,6 +367,36 @@ describe("saving by itself", () => {
     await past(PAUSE);
     expect(write).toHaveBeenCalledOnce();
     await act(async () => answer());
+  });
+
+  it("a_change_that_is_undone_takes_its_comparison_with_it", async () => {
+    const path = await openToEdit("a.txt", "one\n");
+    typeInEditor("mine\n");
+    writeFileSync(path, "theirs\n");
+    moved(path, "differs");
+    fireEvent.click(await screen.findByTestId("file-compare"));
+    expect(screen.queryByTestId("file-editor")).toBeNull();
+    writeFileSync(path, "one\n");
+    moved(path, "as_opened");
+    await editorMounted(path);
+    expect(editorText()).toBe("mine\n");
+  });
+
+  it("a_file_whose_lines_end_in_crlf_keeps_them", async () => {
+    set({ fileAutosave: true });
+    const path = await openToEdit("a.txt", "one\r\ntwo\r\n");
+    typeInEditor("one!\ntwo\n");
+    await waitFor(() => expect(readFileSync(path, "utf8")).toBe("one!\r\ntwo\r\n"), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByTestId("file-state").textContent).toContain("Saved by itself."));
+    expect(DRAFTS.size + BASES.size).toBe(0);
+  });
+
+  it("an_edit_kept_under_a_name_that_became_a_pictures_is_still_there_to_edit", async () => {
+    const path = join(dir, "notes.png");
+    DRAFTS.set(path, "mine\n");
+    open("notes.png", "one\n");
+    await editorMounted(path);
+    expect(editorText()).toBe("mine\n");
   });
 
   it("a_file_that_cannot_be_written_is_not_saved", async () => {
@@ -478,6 +513,129 @@ describe("formatting on save", () => {
     await past(50);
     expect(write).not.toHaveBeenCalled();
     expect(readFileSync(path, "utf8")).toBe("x\n");
+  });
+
+  /** A formatter that answers when the test says so. */
+  const slow = () => {
+    const held = { answer: (_: api.LanguageEdit[]) => {} };
+    format.mockImplementation(() => new Promise((done) => (held.answer = done)));
+    return held;
+  };
+  const asked = () => waitFor(() => expect(format).toHaveBeenCalled(), { timeout: 3000 });
+
+  it("a_new_edit_made_after_a_discard_does_not_bring_the_discarded_one_to_the_disk", async () => {
+    const held = slow();
+    const path = await save("discarded\n");
+    await asked();
+    fireEvent.click(screen.getByTestId("file-discard"));
+    fireEvent.click(screen.getByTestId("file-discard-confirm"));
+    typeInEditor("new\n");
+    await act(async () => held.answer([]));
+    await past(50);
+    expect(write).not.toHaveBeenCalled();
+    expect(readFileSync(path, "utf8")).toBe("x\n");
+    expect(editorText()).toBe("new\n");
+  });
+
+  it("a_file_opened_again_while_its_save_is_out_is_read_after_it", async () => {
+    const held = slow();
+    const path = await save("a b\n");
+    await asked();
+    act(() => useWorkspace.getState().setMarkdownFile(null));
+    cleanup();
+    open("a.c");
+    expect(screen.queryByTestId("file-editor")).toBeNull();
+    await act(async () => held.answer([]));
+    await editorMounted(path);
+    // The press stands, and what is open again is what it wrote.
+    expect(readFileSync(path, "utf8")).toBe("a b\n");
+    expect(editorText()).toBe("a b\n");
+    expect(DRAFTS.size).toBe(0);
+    typeInEditor("x\n");
+    expect(DRAFTS.get(path)).toBe("x\n");
+  });
+
+  it("a_save_refused_for_a_change_on_disk_keeps_an_edit_that_came_back_to_the_old_text", async () => {
+    const held = slow();
+    const path = await save("a b\n");
+    await asked();
+    writeFileSync(path, "theirs\n");
+    typeInEditor("x\n");
+    await act(async () => held.answer([]));
+    await waitFor(() => expect(notice()).toContain("changed on disk"));
+    expect(DRAFTS.get(path)).toBe("x\n");
+    expect(editorText()).toBe("x\n");
+  });
+
+  it.each(["the panel is closed", "the file changed on disk"])(
+    "a_save_by_itself_is_not_made_where_%s_while_it_was_formatted",
+    async (what) => {
+      set({ fileAutosave: true });
+      const held = slow();
+      const path = await openToEdit("a.c", "x\n");
+      await screen.findByTestId("lsp-bar");
+      typeInEditor("a b\n");
+      await asked();
+      if (what === "the panel is closed") {
+        act(() => useWorkspace.getState().setMarkdownFile(null));
+        cleanup();
+      } else {
+        // And back again on disk, so the host's own comparison would let it through.
+        moved(path, "differs");
+      }
+      await act(async () => held.answer([]));
+      await past(50);
+      expect(write).not.toHaveBeenCalled();
+      expect(DRAFTS.get(path)).toBe("a b\n");
+    },
+  );
+
+  it("a_change_to_a_line_that_is_not_there_is_refused_and_the_whole_text_is_not", async () => {
+    format.mockResolvedValue([{ ...edit(2, 0, ""), to: { line: 9, character: 1 } }]);
+    const path = await save("abcdef\n");
+    await saved(path, "abcdef\n");
+    await waitFor(() => expect(notice()).toContain("lines this file does not have"));
+    // "abcdef\n" is two lines, and a whole text ends where a third would start.
+    format.mockResolvedValue([{ ...edit(0, 0, "whole\n"), to: { line: 2, character: 0 } }]);
+    typeInEditor("abcdefg\n");
+    fireEvent.click(screen.getByTestId("file-save"));
+    await saved(path, "whole\n");
+  });
+
+  it("a_format_that_would_make_the_file_too_large_to_save_is_not_applied", async () => {
+    const host = readFileSync(join(process.cwd(), "crates/tervin-app/src/commands.rs"), "utf8");
+    expect(host).toContain("const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;");
+    expect(MOST_BYTES).toBe(4 * 1024 * 1024);
+    format.mockResolvedValue([edit(0, 0, "y".repeat(MOST_BYTES))]);
+    const path = await save("a b\n");
+    await saved(path, "a b\n");
+    expect(editorText()).toBe("a b\n");
+  });
+
+  it("nothing_is_asked_of_the_server_once_the_save_has_gone_on", async () => {
+    const path = await openToEdit("a.c", "x\n");
+    await screen.findByTestId("lsp-bar");
+    const held: (() => void)[] = [];
+    let late = false;
+    vi.spyOn(api, "lspSync").mockImplementation(async () => {
+      if (!late) await new Promise<void>((done) => held.push(done));
+      return row;
+    });
+    typeInEditor("a b\n");
+    fireEvent.click(screen.getByTestId("file-save"));
+    await saved(path, "a b\n");
+    late = true;
+    await act(async () => held.forEach((done) => done()));
+    await past(50);
+    expect(format).not.toHaveBeenCalled();
+  }, 12_000);
+
+  it("one_undo_takes_back_the_format_and_not_what_was_typed_before_it", async () => {
+    const path = await save("a b\n");
+    await saved(path, "(ab)\n");
+    const view = await editorMounted(path);
+    act(() => void undo(view));
+    expect(editorText()).toBe("a b\n");
   });
 
   it("a_save_by_itself_that_was_not_formatted_says_so_beside_the_file", async () => {
