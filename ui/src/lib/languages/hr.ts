@@ -1098,7 +1098,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Obrađuje ga samo polje za poruku Threada; ponovno vezanje ovdje ga ne pomiče. ⌘I i ⌃I oboje prebacuju smjer, a kontrola Agent | Terminal na polju za poruku isti je prekidač kao klik.",
   "keymap.sendText.empty": "Nema što poslati. Upišite tekst, uključujući escape nizove.",
   "keymap.sendText.controlChar":
-    "Tekst sadrži doslovni upravljački znak, koji oznaka vezanja ne može prikazati. Umjesto toga zapišite ga kao \\r, \n, \\t ili \\xHH.",
+    "Tekst sadrži doslovni upravljački znak, koji oznaka vezanja ne može prikazati. Umjesto toga zapišite ga kao \\r, \\n, \\t ili \\xHH.",
   "keymap.tabGoto.hint": "Položaj kartice na traci, brojen od 1.",
   "keymap.tabGoto.refusal": "Argument je položaj kartice: cijeli broj, brojen od 1.",
   "keymap.hotkey.modifierOnly": "To je sam modifikator, što je početak kombinacije, a ne kombinacija.",
