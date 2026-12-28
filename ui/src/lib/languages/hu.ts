@@ -4165,6 +4165,410 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keyHints.hint":
     "Az állapotsáv fölötti sor, amely megnevezi az érvényes kötéseket, felsorolja, ami elfér, és megmondja, hány maradt ki.",
   "settings.audibleBell.hint": "Rövid hangot játszik le a rendszer kimeneti hangerején.",
+  "settings.visualBell.hint":
+    "Egy pillanatra megjelöli a panel keretét, és a lapot, ha a csengő olyan panelben szólt, amelyben nem vagy.",
+  "settings.editorVim.hint":
+    "A fájlfából megnyíló panelben. Az Escape kilép egy módból, normál módban pedig bezárja a panelt és megtartja a szerkesztésedet. A :w a Mentés.",
+  "settings.guessTyping": "Lassú kapcsolaton azonnal mutassa, amit gépelsz",
+  "settings.guessTyping.hint":
+    "Olyan panelben, amelynek a shellje másik gépen van. A betűk alá vannak húzva, amíg a shell meg nem mutatta őket. Csak akkor rajzolódik ki, ha már látszott, hogy megmutatja, amit gépelsz, tehát jelszókérdésnél nem, és gyors kapcsolaton sem.",
+  "settings.commandField": "Parancsok szerkesztése szövegmezőben",
+  "settings.commandField.hint":
+    "zsh-hoz és bash-hez ezen a Macen. A shelled saját billentyűi, vi módja és javaslatai nem működnek benne.",
+  "commandField.label": "Parancs ehhez:",
+  "commandField.placeholder": "Írj egy parancsot. A Return futtatja, a Shift-Return új sort ad.",
+  "commandField.here": "Szövegmező parancshoz",
+  "commandField.gone": "A szövegmező nincs itt",
+  "commandField.shell": "Szerkesztés a shellben",
+  "commandField.sending": "Várakozás a shelledre",
+  "commandField.history":
+    "Úgy lett elküldve, ahogy le van írva: a(z) {what} itt nem ismétel meg korábbi parancsot.",
+  "commandField.unknown":
+    "A Tervin nem tudja megmondani, hogy ez lefutott-e. Nézz feljebb, mielőtt újra elküldöd.",
+  "commandField.refused.held":
+    "Ez a szöveg vezérlőkaraktert tartalmaz ({held}), amelyet a shell billentyűnek olvas. Semmi nem lett beírva.",
+  "commandField.refused.control":
+    "Ez vezérlőkaraktert tartalmaz, amelyet a shell billentyűnek olvas. Semmi nem futott.",
+  "commandField.refused.lines":
+    "A bash minden sort külön parancsként futtat, ezért egynél több sort oda nem küld. Semmi nem futott.",
+  "commandField.refused.lineBreaks":
+    "Ez a terminál nem adná tovább a sortöréseket úgy, ahogy leírtad őket. Semmi nem futott.",
+  "commandField.refused.tooLong":
+    "A zsh ilyen hosszú parancstól összeomolhat. Rövidítsd le, vagy tedd szkriptbe. Semmi nem futott.",
+  "commandField.refused.notNow": "A shelled már nincs üres promptnál. Semmi nem futott.",
+  "commandField.refused.notEmptied":
+    "A shelled nem válaszolta azt, hogy a sora üres. Lehet, hogy egy keresés vagy a sorának egy másik módja van nyitva. Semmi nem futott.",
+  "commandField.refused.changed":
+    "A shelled nem pontosan ezt a sort vette át: valami nálad megváltoztatta, vagy nem érkezett meg egészben. Nézz feljebb, mielőtt újra elküldöd.",
+  "commandField.refused.shellLines":
+    "A shelled sora egy tabulátor nélküli sort fogad, mert ott a sortörés Return. Semmi nem lett áthelyezve.",
+  "commandField.refused.shell":
+    "A shelled nincs olyan promptnál, amely ezt fogadni tudná. Semmi nem lett áthelyezve.",
+  "commandField.never.tmux":
+    "Ezen a panelen nincs szövegmező: a Tervin nem tudja megmondani, melyik gépen van egy tmux-panel.",
+  "commandField.never.elsewhere": "Ezen a panelen nincs szövegmező: az ezen a Macen futó shellhez való.",
+  "commandField.never.otherShell":
+    "Ezen a panelen nincs szövegmező: zsh vagy bash kell hozzá ezen a Macen, a Tervin shellintegrációjával.",
+  "commandField.never.keyTaken":
+    "Ezen a panelen nincs szövegmező: a Tervin sorátadó billentyűjének helyén egy másik billentyűkötés van, vagy a sorszerkesztés ki van kapcsolva.",
+  "settings.fileAutosave.hint":
+    "A fájlpanelen, egy másodperccel azután, hogy abbahagytad a gépelést, és csak amíg a fájl a képernyőn van. A lemezen megváltozott vagy nem írható fájlt soha nem menti magától.",
+  "settings.formatOnSave.hint":
+    "A fájlpanelen, a projekthez bekapcsolt nyelvi szerverrel, minden mentés előtt. Hat másodperce van. Válasz nélkül a fájl úgy mentődik, ahogy van, és a panel ezt jelzi.",
+  "settings.scrollOnInput.hint":
+    "Egy billentyűleütés visszaviszi a nézetet az élő végre; a kimenet soha nem húzza magával a nézetet.",
+  "settings.translucency.refused":
+    "Elutasítva, nem hiányzik: olyan fordításidejű kapcsoló kell hozzá, amely ebben a buildben nincs.",
+  "settings.translucency.why":
+    "Mindkettőhöz átlátszó ablak kell, ami macOS-en privát API, amelyet a Tauri az egész buildre a macOSPrivateApi mögött fordít be. A pótmegoldás, a terminál halványítása egy átlátszatlan ablakban, a Tervin hátterét mutatná, nem az asztalt.",
+  "settings.terminalFont.hint":
+    "A powerlevel10k és starship jeleihez Nerd Font kell; nélküle a promptok négyzeteket mutatnak.",
+  "settings.disclosure.hint":
+    "Egyik szint sem vesz el biztonsági megerősítést, és nem változtat azon, mit tehet egy agent.",
+  "settings.chrome.hint":
+    "Ugyanaz az elrendezés és betűkészlet egy másik tokenkészleten. A terminálfelület mindkettőben sötét marad, így a programok színei nem változnak.",
+  "settings.chrome.systemDeciding": "a rendszer választ",
+  "triggers.project.hint":
+    "A repositoryba commitolva a .tervin/triggers.toml fájlban, és onnan olvasva. A Tervin nem írja a .tervin/ könyvtárat, ezért itt fel vannak sorolva, és ott módosíthatók. Már illeszkednek a projekt kimenetére, mert az illeszkedés semmit nem futtat; ami a könyvtárról adott válaszra vár, az a trigger által futtatott parancs és az általa indított Thread.",
+  "triggers.editing.hint": "Itt semmi nincs érvényben, amíg a készletet el nem mented.",
+  "triggers.own.hint":
+    "Reguláris kifejezés minden nyitott panel kimenetére, soronként illesztve. Maga az illeszkedés semmit nem futtat és semmit nem küld: hogy egy találat mit tesz, azt triggerenként lent választod ki.",
+  "connections.layouts.hint":
+    "Elnevezett panelelrendezések, amelyeket újra megnyithatsz. A mentett parancs fel van kínálva, a Return a tiéd, hacsak az elrendezés nem kérdez valamit: ekkor minden parancsot látsz, és a Megnyitás futtatja őket.",
+  "connections.wsl.hint": "Windows Subsystem for Linux disztribúciók.",
+  "connections.multiplexers.hint":
+    "Meglévő munkamenetek. A csatlakozás a meglévő munkamenetet használja, nem indít újat.",
+  "connections.shells.hint":
+    "A telepített shelljeid. A Tervin bejelentkezési shellként futtatja őket, így a promptod, aliasaid és pluginjeid érintetlenek.",
+  "connections.saved.hint":
+    "A saját neveid a használt kapcsolatokra. A név a Terviné: nem módosítja a ~/.ssh/config fájlt, és semmi titkos nincs tárolva.",
+  "palette.text.hint":
+    "Ezen keresztül látszik a terminálfelület, amikor egy program egyáltalán nem nevez meg színt.",
+  "palette.ansi.hint":
+    "A programok helyet választanak, nem színt, ezért ez a tizenhat dönti el, hogyan néz ki az ls, a git és egy prompt-keretrendszer.",
+  "plan.revision": "javasolva: {at}",
+  "plan.proposedBy.fallback": "Az agent",
+  "plan.save": "Mentés a fájlba",
+  "plan.save.busy": "Mentés…",
+  "plan.save.why": "Visszaírja ide: {path}, lecserélve, amit az agent írt",
+  "plan.save.unchanged": "Még semmi nem változott",
+  "plan.save.done": "A terv elmentve ide: {path}.",
+  "plan.save.matches": "A fájl egyezik ezzel a tervvel.",
+  "plan.save.notYet": "Ez a terv még nincs benne a fájlban.",
+  "plan.rendered": "Olvasás formázva",
+  "plan.rendered.why": "Olvasd elrendezve, a Tervin markdown nézetében",
+  "plan.pane": "A panel, amelyben fut",
+  "plan.pane.why":
+    "Megmutatja a panelt, amelyben ez a Thread dolgozik, és felkínálja a visszautat ide. A Tervin Threadenként rögzíti a panelt, nem lépésenként, így ez az egész terv panelje, nem egy lépésé.",
+  "plan.takeSteps": "{n, plural, one {# lépés kiemelése} other {# lépés kiemelése}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {A # számozott elemet alakítsa} other {A # számozott elemet alakítsa}} átrendezhető és kihagyható lépésekké. Ezek a te módosításod lesznek, nem az agent terve.",
+  "plan.backToDocument": "Dokumentum szerkesztése",
+  "plan.backToDocument.why": "Vissza a tervhez dokumentumként, minden eddigi átrendezéssel",
+  "plan.onDisk": "A lemezen itt:",
+  "plan.document.note":
+    "Dokumentum, nem lépéslista: itt nincs mit átrendezni vagy kihagyni, az alábbi markdown pedig olyan, ahogy az agent írta.",
+  "plan.document.asWritten": "Ahogy az agent írta",
+  "plan.document.asStands": "A terv jelenlegi állapotában",
+  "plan.steps.label": "Lépések",
+  "plan.state.observedSuffix": " · megfigyelt",
+  "plan.step.skipped": "kihagyva",
+  "plan.step.included": "benne",
+  "plan.step.skip": "Kihagyás",
+  "plan.step.include": "Bevétel",
+  "plan.dragHint": "Húzz egy lépést az átrendezéshez.",
+  "plan.refused.staysOnRecord": "és a feljegyzésben megmarad",
+  "plan.guidance.ended":
+    "Ez a Thread véget ért, ezért semmi nem küldhető vissza neki. A terv így is futtatható: szerkeszd itt, és indíts új Threadet.",
+  "plan.guidance.waiting.document":
+    "Az agent vár. Hagyd jóvá, vagy szerkeszd fent a tervet, és küldd vissza a módosítást.",
+  "plan.guidance.waiting.steps":
+    "Az agent vár. Hagyd jóvá, módosítsd a lépéseket, vagy add át a Thread fejlécéből.",
+  "plan.guidance.working": "Az agent továbblépett ettől a tervtől és dolgozik. Nincs mit jóváhagyni.",
+  "plan.guidance.idle.document":
+    "Az agent leállt, és itt semmi nincs kapuzva. Szerkeszd fent a tervet, és küldd vissza a módosítást promptként.",
+  "plan.guidance.idle.steps":
+    "Az agent leállt, és itt semmi nincs kapuzva. A lépések módosítása promptként küldi vissza őket.",
+  "plan.sending": "Küldés…",
+  "plan.approve": "Jóváhagyás és folytatás",
+  "plan.approve.why": "Szólj az agentnek, hogy haladjon ezzel a tervvel",
+  "plan.approve.notWaiting": "Az agent most nem vár döntésre",
+  "plan.sendRevision": "Módosított terv küldése",
+  "plan.sendRevision.why": "Visszaküldi az átrendezett tervet az agentnek",
+  "plan.sendRevision.nothingEdited": "Előbb rendezz át, szerkessz vagy hagyj ki egy lépést",
+  "plan.newThread": "Futtatás új Threadben",
+  "plan.newThread.why":
+    "Ezt a tervet az üzenetmezőbe teszi egy új Thread promptjaként. Semmi nem megy el, amíg meg nem nyomod a Küldés gombot.",
+  "plan.newThread.done": "A terv az üzenetmezőben van, amely most új Threadet indít. Még semmi nem ment el.",
+  "tasks.title": "Ebbe a repóba commitolva",
+  "tasks.couldNotRead": "Nem lehetett beolvasni",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": ".tervin/ beolvasása…",
+  "tasks.notice.noPane": "Nincs panel, amelyben sorozatot lehetne futtatni.",
+  "tasks.state.runsNothing": "felsorolva, semmit nem futtat",
+  "tasks.state.consented": "hozzájárultál",
+  "tasks.state.stale": "elavult, a bájtok megváltoztak",
+  "tasks.state.notEnabled": "felsorolva, nincs engedélyezve",
+  "tasks.notEnabled.stale":
+    "Ennek a projektnek a .tervin/ könyvtára megváltozott, mióta engedélyezték, ezért semmi nem indítható belőle, amíg újra be nem olvasták.",
+  "tasks.notEnabled.unasked":
+    "Ennek a projektnek a .tervin/ könyvtára nincs engedélyezve, ezért semmi nem indítható belőle, amíg a parancssorokat el nem olvasták.",
+  "tasks.openDirectory": "Projektkönyvtár megnyitása",
+  "tasks.openInWorkflows": "Megnyitás a Workflow-k között",
+  "tasks.fillInWorkflows": "Kitöltés a Workflow-k között",
+  "tasks.run": "Futtatás",
+  "tasks.cancel": "Mégse",
+  "tasks.unused.keys":
+    "{keys}: {n, plural, one {olyan kulcs} other {olyan kulcsok}}, amelyekre ez a build nem reagál",
+  "tasks.unused.arguments":
+    "{names}: {n, plural, one {deklarálva van} other {deklarálva vannak}}, de egyetlen parancs sem használja",
+  "tasks.unused.adoptedByNothing": ". Beolvasva és felsorolva, de semmi nem veszi át.",
+  "tasks.detail.reading": "A sorozat által beküldendő parancsok beolvasása…",
+  "tasks.detail.unfilled":
+    "{names}: {n, plural, one {nincs értéke} other {nincs értékük}} és deklarált alapértéke sem, ezért ez a sorozat innen nem indítható.",
+  "tasks.step.notClassified": "nincs osztályozva",
+  "tasks.run.inFlight": "„{name}” még nem fejeződött be.",
+  "tasks.run.unfilled": "Ennek a sorozatnak vannak alapérték nélküli értékei.",
+  "tasks.run.unread": "A sorozat által beküldendő parancsok nincsenek beolvasva.",
+  "tasks.run.unobserved": "Ez a panel nem tudja jelenteni, mit csinált egy lépés.",
+  "tasks.consent.noCommandLine":
+    "Ez a fájl nem tartalmaz parancssort: nincs mit futtatni, nincs mihez hozzájárulni.",
+  "tasks.consent.stale":
+    "Ennek a projektnek a .tervin/ könyvtára megváltozott, miután hozzájárultál. Olvasd el az új sorokat, és járulj hozzá újra: Projektkönyvtár megnyitása, fent.",
+  "tasks.consent.unasked":
+    "Ennek a projektnek a .tervin/ könyvtára nincs engedélyezve, ezért innen semmi nem indítható. Projektkönyvtár megnyitása, fent.",
+  "tasks.consent.notRead":
+    "A fenti sorok a fájl sajátjai. Amit ez a sorozat beküldene, nincs beolvasva, ezért a Futtatás nem érhető el.",
+  "tasks.consent.inFlight": "Semmi nem lesz beküldve, amíg „{name}” még fut.",
+  "tasks.consent.hole":
+    "Az alapérték nélküli érték lyukként marad a parancsban, ezért ez a sorozat innen nem indítható.",
+  "tasks.consent.unreadable":
+    "A sorozat által beküldendő sorokat nem lehetett beolvasni, ezért semmi nem indítható belőle. A fenti sorok a fájl sajátjai.",
+  "tasks.consent.reading": "A parancsok beolvasása tart. Semmi nem indítható, amíg nincsenek a képernyőn.",
+  "tasks.consent.unobserved":
+    "A sorozat az első sikertelen lépésnél megáll, a fókuszban lévő panel pedig nem tudja jelenteni, mit csinált egy lépés, ezért semmit nem küld bele.",
+  "tasks.consent.ready":
+    "Ezek a fájl saját sorai, lyukakkal együtt. Mindegyik a Tervin Rules elé kerül, a fókuszban lévő panel promptjához íródik és elküldésre kerül, és a futás az első sikertelen lépésnél megáll.",
+  "tasks.triggers.reading": "A triggereid beolvasása…",
+  "tasks.triggers.inForce": "{n} érvényben",
+  "tasks.trigger.fromProject": "a .tervin/ könyvtárból",
+  "tasks.trigger.fromProject.why":
+    "A projekt .tervin/triggers.toml fájljába commitolva. A Tervin olvassa ezt a könyvtárat, és soha nem írja, ezért ez itt és a Beállításokban sem szerkeszthető.",
+  "tasks.trigger.neverMatched": "Ennek az ablaknak a megnyitása óta nem illeszkedett",
+  "tasks.trigger.lastMatched": "Utoljára illeszkedett: {at}",
+  "tasks.background.count": "{n} ebben a munkamenetben",
+  "tasks.background.running": "{n} fut",
+  "tasks.reindex.why": "Lecseréli azt az indexet, amelyet az @útvonal-kiegészítés és a fájlkeresés olvas.",
+  "tasks.reindex.failed": "A fájlindexet nem lehetett újraépíteni: {error}",
+  "impact.dependents":
+    "{n, plural, one {# hely függ} other {# hely függ}} ettől: {what}, három lépésen belül.",
+  "impact.dependents.atLeast": "Legalább {n, plural, one {# hely függ} other {# hely függ}} ettől: {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# hely} other {# hely}} függhet ettől: {what}; némelyiket névegyezés alapján találta.",
+  "impact.dependents.none": "Semmit nem talált, ami ettől függ: {what}.",
+  "impact.tests": "{n, plural, one {# teszt futtatja} other {# teszt futtatja}}.",
+  "impact.tests.atLeast": "Legalább {n, plural, one {# teszt futtatja} other {# teszt futtatja}}.",
+  "impact.tests.inferred":
+    "{n, plural, one {# teszt} other {# teszt}} futtathatja; némelyiket névegyezés alapján találta.",
+  "impact.tests.none": "Nem talált tesztet, amely futtatja.",
+  "impact.what.file": "ez a fájl",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} és még {n}",
+  "impact.read.none_seen": "Proofmesh, a(z) {commit} commitot olvasva:",
+  "impact.read.other_file":
+    "Proofmesh, a(z) {commit} commitot olvasva, ennek a fájlnak a szerkesztettől eltérő verzióját olvasta:",
+  "impact.read.not_compared":
+    "Proofmesh, a(z) {commit} commitot olvasva; a Tervin nem tudta megmondani, hogy ezt a fájlt a szerkesztett állapotában olvasta-e:",
+  "impact.list.dependents": "Ettől függ",
+  "thread.event.claim": "az agent Proofmesh-ellenőrzése: {verdict}",
+  "recipe.read": "Recept beolvasása",
+  "recipe.reading": "A recept beolvasása a Proofmeshedből…",
+  "recipe.lead":
+    "Az agent ezt készítette elő, hogy a Proofmesh egyszer lefuttassa a pillanatkép fájljainak egy másolatában. A jóváhagyás mindegyikét leköti:",
+  "recipe.expires": "A Proofmesh eddig tartja: {at}.",
+  "recipe.state": "A Proofmesh szerint ez a recept {state}, ezért itt nem hagyható jóvá.",
+  "recipe.run": "Jóváhagyás és futtatás",
+  "recipe.running": "Jóváhagyás és futtatás…",
+  "recipe.asYou":
+    "Mindkét parancs a tiéd: a Tervin Rules mindkettőről megkérdeződik, és mindkettő a te sorod a Ledgerben.",
+  "recipe.unsandboxed":
+    "A Tervin konténer nélkül futtatja: a Proofmesh ekkor csak az idejét és a kimenetét korlátozza. A parancs sima folyamatként fut ezen a Macen, a fájljaiddal és hálózatoddal, akármit mond a kötés.",
+  "review.deletion.used":
+    "Proofmesh, a(z) {commit} commitot olvasva: {n, plural, one {# hely használja} other {# hely használja}} ezt: {name}, amit ez töröl:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, a(z) {commit} commitot olvasva: valami használja ezt: {name}, amit ez töröl, bár helyet nem nevez meg: {why}",
+  "review.deletion.unused":
+    "Proofmesh, a(z) {commit} commitot olvasva: semmi, amit lát, nem használja ezt: {name}, amit ez töröl.",
+  "review.deletion.unknown":
+    "Proofmesh, a(z) {commit} commitot olvasva, nem tudta megmondani, hogy valami használja-e ezt: {name}, amit ez töröl.",
+  "impact.list.tests": "Tesztek, amelyek futtatják",
+  "impact.list.more": "és még {n}",
+  "impact.list.inferred": "(névegyezés alapján)",
+  "impact.list.limits": "Amit a saját állítása szerint nem lát",
+  "impact.mainCheckout":
+    "A Proofmesh a projekt fő checkoutját olvassa, soha nem egy agent saját worktreejét, és olvashatott senki által nem commitolt módosításokat; csak ezt a fájlt vetette össze. Semmit nem változtat azon, amit a Tervin Rules dönt.",
+  "unknot.map": "az unknot {version} szerint, {commit} commitnál",
+  "unknot.noCommit": "ismeretlen commit",
+  "unknot.stale": "elavult: a térkép {mapped}, a HEAD {head} commitnál; az `unknot map` frissíti",
+  "unknot.reaches": "Elér, az Unknot térképe szerint",
+  "unknot.reading": "az Unknot térképének beolvasása",
+  "unknot.outside": "Az Unknot térképe ezen az útvonalon nem tartalmaz csomópontot.",
+  "unknot.importer": "importálja: {id}",
+  "unknot.importers": "{n} modul importálja",
+  "unknot.hub": "{rank}. helyen a hubok között a legfelső {listed} közül, {edge_type} fan-in szerint",
+  "unknot.cut": "{n} látszik, az Unknot korlátja levágta",
+  "unknot.confidence": "bizonyosság: {value}",
+  "unknot.mcp":
+    "egy Unknot-futáson belül az Unknot mcp.allowed_servers listáján kívüli MCP-szervereket az Unknot hookjai elutasítják",
+  "unknot.verdict":
+    "Az Unknot módosításjóváhagyása külön van: `unknot approve {slice} --role <role> --as <you>` egy panelben, amelybe te gépelsz; ez a szelet az unknot szerint {state}",
+  "unknot.override": "Jóváhagyás az Unknot ellenében",
+  "unknot.bundle.ledger": "Az első beolvasás rögzíti az Unknot jelentését a Ledgerben.",
+  "unknot.bundle.read": "Az Unknot bizonyítékcsomagjának beolvasása",
+  "unknot.bundle.title": "Az Unknot bizonyítékcsomagja",
+  "unknot.bundle.broker": "az Unknot brókere igazolta",
+  "unknot.bundle.human": "ember",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Architektúra az Unknot szerint",
+  "unknot.hubs": "Hubok {type} fan-in szerint",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Körök",
+  "unknot.cycleCut": "Az Unknot rövidre vágta ezt a körlistát.",
+  "unknot.none": "Nem jelentett",
+  "unknot.diagnose": "Az unknot diagnose futtatása (futást rögzít a .unknot/ könyvtárban)",
+  "unknot.ran": "Utolsó diagnózis: {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · prioritás {priority}, {source}",
+  "unknot.unknown": "ismeretlen",
+  "unknot.explain": "Magyarázat",
+  "unknot.noAnswer": "nem tud válaszolni",
+  "unknot.alternatives": "Alternatívák",
+  "unknot.accept": "unknot accept {id} --rationale \"\"",
+  "unknot.fill": "Panel kitöltése ezzel: {command}",
+  "unknot.slice": "az unknot szerint {state}",
+  "unknot.campaign": "Tervezés egy Unknot-kampányból",
+  "unknot.campaigns": "Kampányok",
+  "unknot.write": "Spec-fájl megírása",
+  "unknot.file": "{n, plural, one {# javasolt Task felvétele} other {# javasolt Task felvétele}}",
+  "unknot.filed": "A terv felvéve",
+  "unknot.replayed": "Ezt a tervet már felvették. A Taskjai a Boardon vannak.",
+  "unknot.created": "{n, plural, one {# Task felvéve} other {# Task felvéve}} a Boardra.",
+  "unknot.diagnosing": "Az unknot diagnose futtatása és a futás rögzítése a .unknot/ könyvtárban…",
+  "unknot.bundle.reading": "Az Unknot bizonyítékcsomagjának beolvasása…",
+  "unknot.specs.loading": "A projekt Spec-fájljainak beolvasása…",
+  "unknot.specs.busy": "Várakozás a folyamatban lévő Specek-művelet befejezésére.",
+  "approvalCard.heading": "Az agent jóváhagyásra vár",
+  "approvalCard.headingObserved": "Az agent megfigyelt művelete",
+  "approvalCard.stages": "Hogyan osztotta fel a parancsot: {agent}",
+  "approvalCard.stage.incomplete": "(nem az egész)",
+  "approvalCard.stage.resolution": "{agent} így jelöli:",
+  "approvalCard.stage.prefix": "{agent} azt javasolja, hogy mindig engedélyezd:",
+  "approvalCard.stage.noRule": ". A Tervin nem ír ilyen szabályt.",
+  "approvalCard.waited": "{agent} · vár: {age}",
+  "approvalCard.age.now": "1 percnél kevesebb",
+  "approvalCard.age.minutes": "{n} perc",
+  "approvalCard.age.hours": "{n} óra",
+  "approvalCard.command": "A parancs, amelyet ez futtatni akar: {agent}",
+  "approvalCard.commandObserved": "A parancs, amelyet ez futtatott: {agent}",
+  "approvalCard.why": "Miért lett megjelölve",
+  "approvalCard.rule": "Egyezik a(z) {rule} szabályoddal.",
+  "approvalCard.where": "Hol",
+  "approvalCard.host": "Itt: {host}",
+  "approvalCard.more": "További válaszok",
+  "approvalCard.position": "{n}. kérés / {total} ezen a panelen",
+  "approvalCard.recorded": "A válaszod rögzül az Előzményekben.",
+  "approvalCard.paused": "{agent} szünetel, amíg nem válaszolsz.",
+  "tokenLimit.title": "Tokenkorlát",
+  "tokenLimit.field": "Tokenek",
+  "tokenLimit.hint":
+    "Ennyi tokennél a Task agentje megáll és megkérdez. Minden token számít, amelyet a runtime-ja jelent, a gyorsítótárazottak is, és az az agent, amely egyet sem jelent, soha nem áll le. Hagyd üresen, ha nincs korlát.",
+  "tokenLimit.notANumber": "Nullánál nagyobb egész szám, például 50 000.",
+  "tokenLimit.save": "Mentés",
+  "tokenLimit.raise": "Korlát emelése",
+  "tokenLimit.raise.above": "Állítsd a már felhasznált {used} fölé.",
+  "tokenLimit.stop": "Agent leállítása",
+  "tokenLimit.stop.reason": "A Task tokenkorlátjánál leállítva.",
+  "tokenLimit.card": "{used} / {limit} token felhasználva",
+  "tokenLimit.card.none": "Korlát: {limit} token, egyet sem jelentett",
+  "approvalCard.keysHeld": "Ezen a panelen a gépelés vissza van tartva, amíg nem válaszolsz.",
+  "paneHead.split": "Panel felosztása",
+  "paneHead.close": "Panel bezárása",
+  "paneHead.broadcast": "Szétküldés",
+  "paneHead.broadcast.why":
+    "Egy tag panelbe gépelt billentyűk minden taghoz eljutnak. A bekapcsoláskor kimaradt vagy azóta megnyitott panel nem tag, és másik lapon lévő sem, hacsak te nem adtad hozzá.",
+  "paneHead.keyPrefix": "{chord} függőben",
+  "paneHead.keyPrefix.why":
+    "{chord} egy billentyűsorozatot indít. Az Escape megszakítja. A sorozatba nem tartozó billentyű a panelhez megy, az itt visszatartottak után.",
+  "paneHead.focused": "fókuszban",
+  "paneHead.zoomed": "Nagyítva · {n} rejtve",
+  "paneHead.zoomed.waiting": "{n} várakozik",
+  "paneHead.zoomed.why":
+    "Ez a panel kitölti a lapját. {n, plural, one {A másik panel} other {A másik # panel}} rejtve van és fut tovább; a Panel nagyítása újra megmutatja őket.",
+  "paneHead.rename": "Kattints duplán a panel átnevezéséhez.",
+  "paneHead.runsIn.python": "py {name}",
+  "paneHead.runsIn.python.why":
+    "A Python-környezet, amelyet ennek a panelnek a shellje az utolsó promptjánál jelentett.",
+  "paneHead.runsIn.node": "node {name}",
+  "paneHead.runsIn.node.why":
+    "Annak a node-nak a mappájában szereplő verzió, amelyet ennek a panelnek a shellje elindítana. A Tervin nem futtatta.",
+  "paneHead.runsIn.kube": "k8s {name}",
+  "paneHead.runsIn.kube.why":
+    "Az aktuális kontextus abban a fájlban, amelyet ennek a panelnek a shellje a kubectlnek ad, bármely panel utolsó promptjánál beolvasva. A Tervinen kívüli módosítás a következőnél látszik, és egy parancson a --context felülírja.",
+  "paneHead.runsIn.none":
+    "A fókuszban lévő panel shellje nem jelentett Python-környezetet, a Tervin által olvasható Node-verziót és Kubernetes-kontextust.",
+  "paneHead.branchOutside":
+    "Nincs branch kirajzolva: ez a könyvtár a nyitott projekten kívül van, és a Tervin csak azon belül olvas gitet.",
+  "glyph.running": "Fut",
+  "glyph.waitingApproval": "Jóváhagyásra vár",
+  "glyph.waitingAnswer": "Válaszra vár",
+  "glyph.observed": "Megfigyelt",
+  "glyph.queued": "Sorban",
+  "glyph.merging": "Mergelés",
+  "glyph.finished": "Befejezett",
+  "glyph.failed": "Sikertelen",
+  "glyph.stopped": "Leállítva",
+  "glyph.exit": "kilépési kód: {code}",
+  "glyph.done": "Kész",
+  "glyph.cancelled": "Megszakítva",
+  "glyph.notReviewed": "Nincs átnézve",
+  "glyph.accepted": "Elfogadva",
+  "glyph.found": "Megtalálva",
+  "glyph.notFound": "Nem található",
+  "glyph.couldNotCheck": "Nem lehetett ellenőrizni",
+  "card.feed": "Befejezett parancsok",
+  "card.copy": "Kimenet másolása",
+  "card.checkpoint.title":
+    "{sha} checkpoint, közvetlenül a parancs befejezése után készült: a repó e másolata az akkori állapotában. Megnyitja a Review-ban, ahol visszaállítható.",
+  "card.copied": "Másolva ennek a kimenete: {command}",
+  "card.copiedCommands": "{n, plural, one {# parancs másolva} other {# parancs másolva}}",
+  "card.copiedOutputs": "{n} parancs kimenete másolva",
+  "card.copiedBoth":
+    "{n, plural, one {# parancs és kimenete másolva} other {# parancs és kimenetük másolva}}",
+  "card.copyEmpty": "Nincs másolható kimenet, ezért semmi nem lett másolva.",
+  "card.copyRefused": "A vágólap elutasította a szöveget, így semmi nem lett másolva.",
+  "card.menu": "Műveletek: {command}",
+  "card.menu.footer":
+    "A Visszatétel a parancsot ennek a panelnek a promptjához írja. Returnt nem küld vele; a shelled billentyűkiosztása érvényes.",
+  "card.menu.copyCommand": "Parancs másolása",
+  "card.menu.copyBoth": "Parancs és kimenet másolása",
+  "card.menu.bookmark": "Könyvjelző",
+  "card.menu.unbookmark": "Könyvjelző eltávolítása",
+  "card.menu.put": "Visszatétel a prompthoz",
+  "card.menu.putSudo": "Visszatétel sudóval",
+  "card.menu.find": "Keresés ebben a kimenetben",
+  "card.menu.filter": "Csak az egyező sorok mutatása",
+  "card.filter.name": "Keresés ennek a kimenetében: {command}",
+  "card.filter.query": "Keresett szöveg",
+  "card.filter.regex": "Reguláris kifejezés",
+  "card.filter.case": "Kis- és nagybetű",
+  "card.filter.invert": "Fordított",
+  "card.filter.invert.name": "A nem egyező sorok",
+  "card.filter.only": "Csak az egyezők",
+  "card.filter.context": "Környező sorok",
+  "card.filter.prev": "Előző egyező sor",
+  "card.filter.next": "Következő egyező sor",
+  "card.filter.clear": "Törlés",
 };
 
 export const READ: LanguageFile["READ"] = {};
