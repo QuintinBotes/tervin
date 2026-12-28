@@ -6192,6 +6192,194 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.readingYourTriggers": "Loen teie triggereid…",
   "triggers.tervinStoresUpToTriggers":
     "Tervin salvestab kuni {maxStored} triggerit ja selles loendis on juba {n}. Midagi ei lisatud.",
+  "triggers.theLastSaveIsStill":
+    "Eelmist salvestamist alles talletatakse. Kui see on tehtud, vajutage uuesti „Salvesta“.",
+  "triggers.nothingWasSaved": "Midagi ei salvestatud. {blank}",
+  "triggers.nothingWasSaved2": "Midagi ei salvestatud. {reason}",
+  "triggers.nothingWasSaved3": "Midagi ei salvestatud. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Salvestatud. {n, plural, one {# trigger} other {# triggerit}} kontrollib nüüd väljundit.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Loendis on nüüd nende triggerid koos teie muudatustega; kontrollige see üle ja salvestage.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} kontrollib nüüd väljundit, {n}-st siin ja {n2}-st selles projektis talletatust. Korraga kompileeritakse kuni {maxEnabled} sisselülitatud triggerit; talletatakse kuni {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Neist {enabled} on sisse lülitatud ja korraga kompileeritakse {maxEnabled}. Selle loendi salvestamisel jäävad ülejäänud nimeliselt alles, kuid ei leia midagi.",
+  "triggers.youHaveNoTriggers": "Teil pole triggereid.",
+  "triggers.addATrigger": "Lisa trigger",
+  "triggers.belowWritesAPatternAnd":
+    "allpool kirjutab ainult mustri: midagi ei käivitata ega saadeta enne, kui mõni tegevus seda küsib.",
+  "triggers.save": "Salvesta",
+  "triggers.changesHereAreNotSaved":
+    "Siinsed muudatused pole salvestatud ega leia midagi enne, kui need salvestate.",
+  "triggers.isSwitchedOn": "{name} on sisse lülitatud",
+  "triggers.close": "Sulge",
+  "triggers.edit": "Muuda",
+  "triggers.remove": "Eemalda",
+  "triggers.tervinCouldNotPutThis": "Tervin ei saanud seda mustrit mootorile anda: {reason}",
+  "triggers.editing": "Muudan: „{name}“",
+  "triggers.name": "Nimi",
+  "triggers.patternMatchedOneLineAt": "Muster. Võrreldakse ühe rea kaupa, paojadad on juba eemaldatud, seega",
+  "triggers.and": "ja",
+  "triggers.areTheEndsOfThe": "on rea otsad.",
+  "triggers.sampleOutputPasteWhatA":
+    "Näidisväljund. Kleepige paani väljastatud tekst: seda skannib sama mootor, mida kasutab paan, ilma paani, faili ja protsessita.",
+  "triggers.whatAMatchDoesChosen":
+    "Mida vaste teeb, valitakse siin. Trigger, mis sellest midagi ei küsi, leiab vaste vaikselt.",
+  "triggers.saySoInTheNotice": "Teata sellest teateribal",
+  "triggers.oneLineNamingThisTrigger":
+    "Üks rida, mis nimetab selle triggeri ja leitud rea; vastete jätkudes loendur kasvab, rida ei kordu.",
+  "triggers.noteTheMatchOnThe": "Märgi vaste Block'ile",
+  "triggers.writesTheMatchedLineOnto":
+    "Kirjutab leitud rea Block'ile, milles käsk töötas. Selleks on vaja Block'i: paan ilma shelli integratsioonita või otse teise masinasse avatud paan leiab vaste, kuid märkust pole kuhugi kirjutada.",
+  "triggers.noOpenPaneIsForming":
+    "Praegu ei teki üheski avatud paanis Block'e, seega pole märkusel kuhu minna.",
+  "triggers.runACommand": "Käivita käsk",
+  "triggers.waitsForTheMatchedCommand":
+    "Ootab, kuni leitud käsk lõpetab, ja annab selle siis Tervini reeglitele kui järelevalveta toimija: see tipitakse viibale ainult siis, kui reegel või inimene seda lubab. Trigger, mis juba midagi käitab, ei käivita seda uuesti, ja käsupiirideta paani vaste korral keeldutakse, öeldes põhjuse.",
+  "triggers.startAThreadAboutThe": "Alusta vaste kohta Thread'i",
+  "triggers.waitsForTheMatchedCommand2":
+    "Ootab, kuni leitud käsk lõpetab, ja alustab siis ühe Thread'i, millele on lisatud teie prompt ja selle käsu väljund.",
+  "triggers.attachTheOutputOfThe": "Lisa vaste leidnud käsu väljund",
+  "triggers.theOnlyThingOnThis":
+    "Ainus asi sellel lehel, mis saadab midagi sellest masinast välja, ja ainus nõusolek selleks. Ilma selleta ei alustata ühtegi Thread'i.",
+  "triggers.thisTriggerAlsoAsksTo": "See trigger küsib ka: {kept}.",
+  "triggers.pasteOutputAboveToSee": "Kleepige ülal väljundit, et näha, milliseid ridu see muster leiab.",
+  "triggers.thePatternCompiledAndMatched":
+    "Muster kompileerus ega leidnud selles näidises ühtegi rida; see on teine vastus kui muster, mida ei saanud kompileerida.",
+  "triggers.matchingLines": "{n, plural, one {# sobiv rida} other {# sobivat rida}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Numbrid on samad, millega Block nummerdab, alates väljundi esimesest reast.",
+  "triggers.lineCutToWhatThe": "rida kärbitud selleni, mida skanner loeb",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Leiti veel {suppressed} vastet, mida ei loetletud. Muster, mis jõuab selleni kleebitud näidises, jõuab selleni ka päris väljundis.",
+  "triggers.onlyTheHeadOfThis":
+    "Skanniti ainult selle näidise algust. Ülejäänu on pikem, kui Tervin ühe korraga testib, seega selle kohta ei väideta midagi.",
+  "triggers.thisProjectHasNoCommitted": "Sellel projektil pole commit'itud triggereid. Need on",
+  "triggers.inTheRepositoryWhichTervin": "repositooriumis, mida Tervin loeb ega kirjuta sinna kunagi.",
+  "triggers.openTheProjectDirectory": "Ava projekti kaust",
+  "triggers.showsWhereItGoes": "näitab, kuhu see läheb.",
+  "triggers.offInTheFile": "failis välja lülitatud",
+  "triggers.runs": "Käivitab: {command}",
+  "triggers.startsAThread": "Alustab Thread'i: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(leitud käsu väljund lisatud)",
+  "triggers.noOutputAttachedSoNothing": "(väljundit pole lisatud, seega midagi ei alustata)",
+  "triggers.asksToRunACommand":
+    "„{name}“ küsib käsu käivitamist, kuid selle käsurida on tühi. Tühi käsurida vajutab Return'i selle paani viibal, kus vaste leiti.",
+  "triggers.asksToStartAThread":
+    "„{name}“ küsib Thread'i alustamist, kuid selle prompt on tühi. Prompt on kõik, mis saadetaks.",
+  "triggers.theNoteOnTheBlock": "märkus Block'il",
+  "triggers.theOutputItAttachesTo": "väljund, mille see lisab Thread'ile",
+  "triggers.thePromptItWouldType": "viip, kuhu see käsu tipiks",
+  "triggers.noOpenPaneIsForming2":
+    "Üheski avatud paanis ei teki Block'e, seega pole millegi külge ankurdada: {what} {n, plural, one {jääb} other {jäävad}} kinnitamata. Vastest teatatakse siiski.",
+  "universalSearch.anyTime": "Igal ajal",
+  "universalSearch.pastDay": "Viimane päev",
+  "universalSearch.pastWeek": "Viimane nädal",
+  "universalSearch.pastMonth": "Viimane kuu",
+  "universalSearch.and": "{controls} ja {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Filtrit} other {Filtreid}} {named} ei õnnestunud koostada: {reasons} {n, plural, one {See puudub} other {Need puuduvad}} siin, sest lugemine ebaõnnestus, mitte sellepärast, et poleks millegi vahel valida.",
+  "universalSearch.blocks": "Block'id",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Ükski Block ei vasta otsingule „{query}“. Block'id vajavad shelli integratsiooni: käivitage terminalis käsk ning selle tekst, väljund ja väljumiskood on siin otsitavad.",
+  "universalSearch.prompts": "Prompt'id",
+  "universalSearch.noPromptOrReplyMatches":
+    "Ükski prompt ega vastus ei vasta otsingule „{query}“. Agendi arutluskäik on indeksist meelega välja jäetud, seega ainult seal esinenud fraasi ei leita.",
+  "universalSearch.files": "Failid",
+  "universalSearch.noFileMatchesTheIndex":
+    "Ükski fail ei vasta otsingule „{query}“. Indeks käib läbi avatud projekti ja järgib .gitignore'i, seega faili väljaspool projekti juurkataloogi või git'i eiratud faili ei otsita.",
+  "universalSearch.commits": "Commit'id",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Ükski commit ei vasta otsingule „{query}“. Otsitakse selle repositooriumi hiljutise ajaloo teemaridu, autorinimesid ja sha algust.",
+  "universalSearch.sessions": "Seansid",
+  "universalSearch.noSessionMatches": "Ükski seanss ei vasta otsingule „{query}“.",
+  "universalSearch.branch": "Haru",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Host",
+  "universalSearch.tag": "Silt",
+  "universalSearch.thereIsNoFocusedPane": "Pole fookuses paani, kuhu „{command}“ panna.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "See järk ei tea, millest allikas „{source}“ otsib, seega ei saa ta öelda, mis siin vastaks. Host on sellest liidesest uuem.",
+  "universalSearch.typeToSearchWhatThe":
+    "Tippige, et otsida avatud paanide sisust, käivitatud käskudest, iga Thread'i prompt'idest ja vastustest, selle projekti failide nimedest ja tekstist ning selle repositooriumi commit'idest.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Block'idest, prompt'idest, failinimedest ega commit'idest ei otsitud.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter tipib käsu fookuses paani viibale. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed. Prompt avab oma Thread'i; scrollback'i rida avab paani, milles see on, ja faili rida avab seal faili.",
+  "universalSearch.searching": "Otsin…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Ainult see, mida käivitasid agendi {agent} Thread'id. Tavalisel paanil tipitud käsul pole Thread'i, seega seda siin pole, isegi kui see sobib.",
+  "universalSearch.thereIsNoTableBehind":
+    "Nende taga pole tabelit, seega see pole sama vastus kui „midagi ei sobinud“.",
+  "universalSearch.undrawn":
+    "See allikas teatas {n, plural, one {# vastest} other {# vastest}} ja see järk ei suutnud {n, plural, one {seda} other {neid}} joonistada.",
+  "universalSearch.notSearched": "ei otsitud",
+  "universalSearch.matches": "{n, plural, one {# vaste} other {# vastet}}",
+  "universalSearch.soFar": "{counted} seni",
+  "universalSearch.theMostAskedFor": "{counted} · suurim, mida küsiti",
+  "universalSearch.aPaneThatHasClosed": "suletud paan",
+  "universalSearch.and2": "{set} ja {last}",
+  "universalSearch.open": "avatud",
+  "webPage.webPage": "veebileht: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Eeskätt terminal. Agendid töötavad teie shelli kõrval ja Tervin peab arvestust, mida igaüks neist tegi.",
+  "welcome.whereAgentsAreStarted": "Kus agente käivitatakse",
+  "welcome.from": "Kust",
+  "welcome.agents": "Agendid",
+  "welcome.n3OrACardOn": "(⌘3) või kaart, mis asub",
+  "welcome.board": "Board'il",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Seal käivitatud agent töötab Tervini reeglite all, oma git'i worktree's, kui te ei vali projekti kausta.",
+  "welcome.anAgentYouTypeInto": "Agent, mille tipite ise paanile, näiteks",
+  "welcome.isRecordedAsAThread":
+    ", salvestatakse Thread'ina, kuid gate'i tal pole: Tervin näeb, mida ta teeb, ega saa teda peatada.",
+  "welcome.whatObservedMeans": "Mida tähendab „täheldatud“",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin nägi tegevust ega saanud seda peatada. Kui runtime ootab Tervini vastust, ütleb liides „heaks kiidetud“ või „keelatud“; kui ei oota, ütleb see „täheldatud“, mitte kunagi „heaks kiidetud“.",
+  "welcome.offUntilYouTurnThem": "Väljas, kuni need sisse lülitate",
+  "welcome.externalControl": "Väline juhtimine:",
+  "welcome.andApplescriptSettingsBridge": "ja AppleScript (Seaded › Sild)",
+  "welcome.andProjectFilesOverMcp": "ja projektifailid üle MCP, kumbki oma lülitiga (Seaded › Sild)",
+  "welcome.touchIdInFrontOf": "Touch ID kõrge ja kriitilise tasemega heakskiitude ees",
+  "welcome.bannersRaisedByAProgram": "Paanil töötava programmi saadetud bännerid (Seaded › Teavitused)",
+  "welcome.tokenUseCostMachineLoad":
+    "Tokenikasutus, kulu, masina koormus, tööriistade versioonid ning iga paani Pythoni keskkond, Node'i versioon ja Kubernetese kontekst (Seaded › Näidikud)",
+  "welcome.nothingLeavesThisMachineThat": "Sellest masinast ei lahku midagi, mida te pole lisanud.",
+  "workflows.isNotInAnExtension":
+    "{path} pole enam üheski kasutusel olevas laienduses. See loend loeti just praegu.",
+  "workflows.isNotInThisProjects":
+    "{path} pole enam selle projekti .tervin/ kaustas. See loend loeti just praegu.",
+  "workflows.wroteBytesTo": "{path} kirjutati {bytes} baiti.",
+  "workflows.thereIsNoPaneTo": "Pole paani, kus töövoogu käivitada.",
+  "workflows.workflows": "Töövood",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ kaustas {projectRoot}",
+  "workflows.close": "Sulge",
+  "workflows.readingThisProjectsWorkflows": "Loen selle projekti töövooge…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Sellel projektil pole töövooge. Töövoog on YAML-fail, mille commit'ite asukohta",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin loeb seda kausta ega kirjuta sinna kunagi.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Selle projekti .tervin/ on pärast lubamist muutunud, seega midagi sealt ei saa käivitada enne, kui see on uuesti loetud.",
+  "workflows.thisProjectsTervinIsNot":
+    "Selle projekti .tervin/ pole lubatud, seega midagi sealt ei saa käivitada enne, kui käsuread on läbi loetud.",
+  "workflows.openProjectDirectory": "Ava projekti kaust",
+  "workflows.discoveryStoppedAtItsCap": "Avastamine peatus oma piiril, seega see on ainult osa seal olevast.",
+  "workflows.aWorkflowRunsInThe":
+    "Töövoog töötab fookuses paanil, üks samm korraga. Iga samm läbib kõigepealt Tervini reeglid ja käivitus peatub esimesel, mis ei õnnestu. Eksport kirjutab faili sinna, kuhu te selle selles masinas suunate.",
+  "workflows.warpFormatOneCommand": "Warpi vorming · üks käsk",
+  "workflows.steps": "{n, plural, one {# samm} other {# sammu}}",
+  "workflows.toFill": "{n} täita",
+  "workflows.exportToAFile": "Ekspordi faili",
+  "workflows.foundNotEnabledItsCommand":
+    "Leitud · pole lubatud. Selle käsuridu ei saa ette valmistada enne, kui selle projekti .tervin/ on lubatud.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} on arguments: all deklareeritud, kuid ükski käsk neid ei kasuta.",
+  "workflows.keysThisBuildDoesNot": "Võtmed, mille järgi see järk ei tegutse: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Väärtused asendatakse nii, nagu kirjutatud, ega panda shelli jaoks jutumärkidesse. Järgmisel ekraanil on käsud ise, enne kui ühtegi neist sisestatakse.",
+  "workflows.back": "Tagasi",
+  "workflows.showTheCommands": "Näita käske",
 };
 
 export const READ: LanguageFile["READ"] = {};
