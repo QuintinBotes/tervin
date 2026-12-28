@@ -95,7 +95,9 @@ No verb floats, docks or moves a pane, makes a space or changes the one on scree
 
 ## Protected surface
 
-One IPC payload changes. `pane_places` gains an optional `at`: where a pane is in the window's words, for a pane
+Two IPC payloads change. `pane_places` gains an optional `at`: where a pane is in the window's words, for a pane
 that "tab 2, pane 1" does not describe. The host cleans it as it does a program's text and uses it in the banner and
 the quit question. `tab` stays unique in a window, because `ctl_tab_of` reads "in one tab" from it.
+A row of `kept_terminals` gains the same optional `at`, added after the review, so that Settings names the place of a
+kept terminal in another space.
 No command is added and no SQLite schema changes.
