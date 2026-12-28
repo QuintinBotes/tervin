@@ -480,7 +480,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.runner.says": "O SCF diz",
   "scf.runner.once":
     "O SCF concede o lease de um Run uma única vez. Se o Tervin fechar ou o lease se perder, o SCF dá o Run como falhado. Passa a ser uma Task aqui, que se inicia, e o que o seu agente faz é comunicado ao SCF como nomes de ferramentas, decisões e contagens, sem qualquer texto.",
-  "scf.runner.lease": "Obter o lease e criar uma Task",
+  "scf.runner.lease": "Obter o lease e registar uma Task",
   "scf.result.row": "Run SCF e resultado",
   "scf.result.title": "{key} para o SCF",
   "scf.result.what":
@@ -570,7 +570,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.own": "O Orbit acrescentou {n, plural, one {# critério} other {# critérios}} próprios",
   "orbit.range": "Alterações no intervalo {range}",
   "orbit.cut":
-    "Aprovar e integrar cria o branch {branch} no candidato {candidate} do Orbit, faz squash para {target} e elimina esse branch. Quando há outra aprovação à espera, ou {target} avançou, fica na fila de merge num checkout próprio.",
+    "Aprovar e fazer merge cria o branch {branch} no candidato {candidate} do Orbit, faz squash para {target} e elimina esse branch. Quando há outra aprovação à espera, ou {target} avançou, fica na fila de merge num checkout próprio.",
   "orbit.cut.delivered":
     "O Orbit deixou os mesmos ficheiros no branch {branch}. Esse branch é do Orbit e é mantido.",
   "orbit.cut.kept": "A worktree anterior da Task {path} não é o que é integrado, e é mantida.",
@@ -582,7 +582,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.diff.failed": "Não foi possível ler o diff do candidato do Orbit: {why}",
   "orbit.diff.again": "Ler novamente o diff do candidato",
   "orbit.diff.below":
-    "O diff abaixo é o candidato do Orbit face ao commit de que o seu Run partiu: o que Aprovar e integrar junta em squash. O trabalho sem commit neste checkout não está incluído.",
+    "O diff abaixo é o candidato do Orbit face ao commit de que o seu Run partiu: o que Aprovar e fazer merge junta em squash. O trabalho sem commit neste checkout não está incluído.",
   "orbit.diff.not":
     "O diff abaixo são as alterações da árvore de trabalho e do index deste checkout, não o candidato do Orbit.",
   "orbit.verify": "Verificar com o Orbit",
@@ -2226,7 +2226,7 @@ export const LINES: LanguageFile["LINES"] = {
   "explorer.refresh": "Atualizar",
   "explorer.refresh.why": "Voltar a ler todas as pastas abertas",
   "explorer.refresh.notice":
-    "Todas as pastas abertas foram lidas novamente. Não há vigilância, por isso também volta a ler ao receber o foco.",
+    "Ler novamente todas as pastas abertas. Não há vigilância, por isso também volta a ler ao receber o foco.",
   "explorer.reading": "A ler…",
   "explorer.symlink": "{path} (ligação simbólica)",
   "explorer.search.placeholder": "Pesquisar ficheiros",
@@ -3797,7 +3797,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Regista o que foi pedido, o que foi decidido, por quem e o que correu. As entradas mais antigas do que a definição de histórico são eliminadas.",
   "settings.policyRules.hint":
     "O Tervin detém as aprovações, seja qual for o agente a agir. Uma aprovação está ligada à ação exata: aprovar `rm -rf build` nunca aprova `rm -rf /`.",
-  "settings.label.boardRules": "Regras do board",
+  "settings.label.boardRules": "Regras do Board",
   "settings.boardRules.hint":
     "No máximo 10 movimentos por regra depois de uma alteração. Uma regra que os ultrapasse desliga-se e diz isso aqui.",
   "settings.label.routines": "Rotinas",
@@ -3961,7 +3961,7 @@ export const LINES: LanguageFile["LINES"] = {
     "O Tervin enviará o segredo apenas para {host}, por HTTPS, como Authorization: Bearer, e apenas para ler (GET e HEAD). Alguns sites alteram coisas numa leitura, e o Tervin não consegue saber.",
   "settings.secretAddress.hold": "Manter até o Tervin fechar",
   "settings.secretAddress.held":
-    "O Tervin mantém o segredo em memória. {n, plural, one {Um Thread} other {# Threads}} pode(m) usá-lo agora.",
+    "O Tervin mantém o segredo em memória. {n, plural, one {Um Thread pode usá-lo agora} other {# Threads podem usá-lo agora}}.",
   "settings.secretAddress.forget": "Esquecer o segredo",
   "settings.secretAddress.remove": "Remover",
   "settings.secretAddress.partial":
@@ -4374,7 +4374,7 @@ export const LINES: LanguageFile["LINES"] = {
   "unknot.campaign": "Plano de uma campanha do Unknot",
   "unknot.campaigns": "Campanhas",
   "unknot.write": "Escrever o ficheiro Spec",
-  "unknot.file": "Criar {n, plural, one {a # Task proposta} other {as # Tasks propostas}}",
+  "unknot.file": "Registar {n, plural, one {a # Task proposta} other {as # Tasks propostas}}",
   "unknot.filed": "Plano registado",
   "unknot.replayed": "Este plano já tinha sido registado. As suas Tasks estão no Board.",
   "unknot.created": "{n, plural, one {# Task criada} other {# Tasks criadas}} no Board.",
@@ -4608,7 +4608,7 @@ export const LINES: LanguageFile["LINES"] = {
     "O Launchpad lista os issues e pull requests abertos deste repositório e transforma um issue numa Task. Abrir a partir da paleta ou de um conjunto de alterações.",
   "launchpad.reading": "A ler os issues e pull requests abertos através do gh.",
   "launchpad.sentence":
-    "Abertos em github.com/{repo}, tal como o gh os leu. Criar uma Task lê esse issue através do gh e regista-o no Board. Não altera nada no GitHub nem inicia nenhum agente.",
+    "Abertos em github.com/{repo}, tal como o gh os leu. Registar uma Task lê esse issue através do gh e regista-o no Board. Não altera nada no GitHub nem inicia nenhum agente.",
   "launchpad.more": "O GitHub pode ter mais do que os {n} de cada que são lidos.",
   "launchpad.issues": "Issues",
   "launchpad.pulls": "Pull requests",
@@ -4630,9 +4630,9 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.reading": "A ler a fila de merge.",
   "mergeQueue.unread": "Não foi possível ler a fila de merge: {why}",
   "mergeQueue.empty":
-    "Nada está na fila. Aprovar e integrar integra uma Task de imediato quando não há nada à frente, não está em nenhum conjunto e o seu branch tem o commit mais recente do destino. Qualquer outra espera aqui.",
+    "Nada está na fila. Aprovar e fazer merge integra uma Task de imediato quando não há nada à frente, não está em nenhum conjunto e o seu branch tem o commit mais recente do destino. Qualquer outra espera aqui.",
   "mergeQueue.how":
-    "Os branches são integrados um de cada vez, e um conjunto num só movimento. Fora de um conjunto, cada um sofre rebase sobre o anterior, é transformado num único commit e {checks}, e depois esse commit é integrado. Enviar de volta ou Rejeitar retira uma Task.",
+    "Os branches são integrados um de cada vez, e um conjunto num só movimento. Fora de um conjunto, cada um sofre rebase sobre o anterior, é transformado num único commit e {checks}, e depois esse commit é integrado. Devolver ou Rejeitar retira uma Task.",
   "mergeQueue.checks.none": "não é verificado, porque este projeto não tem verificações",
   "mergeQueue.checks.one": "tem a única verificação do projeto executada sobre ele",
   "mergeQueue.checks.many": "tem as {n} verificações do projeto executadas sobre ele",
@@ -4643,9 +4643,9 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.behind.paths": "Na fila atrás de {key}. Ambos tocam em {path}.",
   "mergeQueue.behind.more": "Na fila atrás de {key}. Ambos tocam em {path} e em mais {n}.",
   "mergeQueue.stopped.override":
-    "Fazer o próximo merge tenta novamente. Aprovar e integrar no veredicto integra-o tal como está, sem estas verificações, quando o seu branch tem o commit mais recente do destino.",
+    "Fazer o próximo merge tenta novamente. Aprovar e fazer merge no veredicto integra-o tal como está, sem estas verificações, quando o seu branch tem o commit mais recente do destino.",
   "mergeQueue.stopped.candidate":
-    "Fazer o próximo merge tenta novamente. Aprovar e integrar no veredicto recomeça do candidato do Orbit, e estas verificações correm de novo.",
+    "Fazer o próximo merge tenta novamente. Aprovar e fazer merge no veredicto recomeça do candidato do Orbit, e estas verificações correm de novo.",
   "mergeQueue.breaker": "circuit-breaker, consultado antes do merge: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Lane {lane} da Arena, escolhida por si. {then}",
@@ -4809,7 +4809,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.requests.more":
     "Os {shown} mais recentes de {n}. Escolher um tipo para ver todos os seus pedidos.",
   "diagnostics.requests.gone":
-    "{label}: {n, plural, one {# pedido mais antigo já não é} other {# pedidos mais antigos já não são}} listado(s). O Tervin guarda os {kept} mais recentes de cada tipo.",
+    "{label}: {n, plural, one {# pedido mais antigo já não é listado} other {# pedidos mais antigos já não são listados}}. O Tervin guarda os {kept} mais recentes de cada tipo.",
   "diagnostics.knowledge": "Notas do projeto",
   "diagnostics.knowledge.line":
     "O que os agentes devem saber sobre este projeto. As notas aprovadas são escritas em {path}, e uma Task iniciada começa com esse ficheiro. Nenhum agente vê uma nota que não tenha sido aprovada por si, a menos que um agente que possa escrever os ficheiros do próprio Tervin a aprove aí: um a correr como o utilizador fora de um contentor, ou num a que foi dada uma montagem da pasta de dados do Tervin.",
@@ -5067,15 +5067,15 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.board.unread": "Não foi possível ler o board: {problem}",
   "usage.verdicts": "Resultados de veredictos",
   "usage.verdicts.total":
-    "{n, plural, one {# veredicto registado} other {# veredictos registados}} na janela. São decisões ainda guardadas: uma Task enviada de volta e depois aprovada é uma de cada, e os veredictos de uma Task eliminada desaparecem com ela.",
+    "{n, plural, one {# veredicto registado} other {# veredictos registados}} na janela. São decisões ainda guardadas: uma Task devolvida e depois aprovada é uma de cada, e os veredictos de uma Task eliminada desaparecem com ela.",
   "usage.verdicts.none": "Nenhum veredicto registado na janela.",
   "usage.verdicts.approve": "Aprovar",
-  "usage.verdicts.sendBack": "Enviar de volta",
+  "usage.verdicts.sendBack": "Devolver",
   "usage.verdicts.reject": "Rejeitar",
   "usage.verdicts.unreadable":
     "{n, plural, one {# veredicto neste board não pôde ser lido e não está} other {# veredictos neste board não puderam ser lidos e não estão}} em nenhum resultado.",
   "usage.verdicts.unscoped":
-    "{n, plural, one {# veredicto numa Task que não regista projeto não é contado, seja quando for que tenha sido dado: não pode} other {# veredictos em Tasks que não registam projeto não são contados, seja quando for que tenham sido dados: não podem}} ser colocado(s) num projeto.",
+    "{n, plural, one {# veredicto numa Task que não regista projeto não é contado, seja quando for que tenha sido dado: não pode ser colocado num projeto} other {# veredictos em Tasks que não registam projeto não são contados, seja quando for que tenham sido dados: não podem ser colocados num projeto}}.",
   "usage.waits": "Quanto tempo os gates esperaram",
   "usage.waits.about":
     "Os gates de revisão do board, cada um na janela pela hora em que foi pedido. Um pedido de permissão de um agente não é um deles.",
@@ -5090,7 +5090,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.waits.unreadable":
     "{n, plural, one {# gate neste board} other {# gates neste board}} não puderam ser lidos.",
   "usage.waits.unscoped":
-    "{n, plural, one {# gate não regista projeto e não é contado, seja quando for que tenha sido pedido: não pode} other {# gates não registam projeto e não são contados, seja quando for que tenham sido pedidos: não podem}} ser colocado(s) num projeto.",
+    "{n, plural, one {# gate não regista projeto e não é contado, seja quando for que tenha sido pedido: não pode ser colocado num projeto} other {# gates não registam projeto e não são contados, seja quando for que tenham sido pedidos: não podem ser colocados num projeto}}.",
   "verdicts.title": "Veredictos",
   "verdicts.reading": "A ler os veredictos do board…",
   "verdicts.none":
@@ -5100,16 +5100,16 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# veredicto} other {# veredictos}} no board deste projeto, mais recentes primeiro.",
   "verdicts.capped": "Os {shown} mais recentes de {n} veredictos no board deste projeto.",
   "verdicts.unreadable":
-    "{n, plural, one {# veredicto não pôde ser lido e não é} other {# veredictos não puderam ser lidos e não são}} listado(s).",
+    "{n, plural, one {# veredicto não pôde ser lido e não é listado} other {# veredictos não puderam ser lidos e não são listados}}.",
   "verdicts.unscoped":
-    "{n, plural, one {# veredicto está numa Task que não regista projeto e não é} other {# veredictos estão em Tasks que não registam projeto e não são}} listado(s).",
+    "{n, plural, one {# veredicto está numa Task que não regista projeto e não é listado} other {# veredictos estão em Tasks que não registam projeto e não são listados}}.",
   "verdicts.search": "Pesquisar veredictos",
   "verdicts.search.placeholder": "Pesquisar por Task, resultado, nota ou autor",
   "verdicts.matching": "{k} de {n} correspondem",
   "verdicts.noMatch": "Nenhum veredicto corresponde a esta pesquisa.",
   "verdicts.noMatch.capped": "Nenhum dos {shown} veredictos mais recentes corresponde a esta pesquisa.",
   "verdicts.outcome.approve": "Aprovado",
-  "verdicts.outcome.sendBack": "Enviado de volta",
+  "verdicts.outcome.sendBack": "Devolvido",
   "verdicts.outcome.reject": "Rejeitado",
   "verdicts.who.person": "O utilizador",
   "verdicts.note.none": "sem nota",
@@ -5122,7 +5122,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cycles.about":
     "Cada Task desde a sua primeira passagem para Em curso até à primeira para Concluída, na janela pela primeira vez que foi concluída.",
   "usage.cycles.median":
-    "Mediana de {time} do primeiro início à primeira conclusão, em {n, plural, one {# Task} other {# Tasks}} concluídas pela primeira vez na janela. Um Enviar de volta não reinicia o relógio.",
+    "Mediana de {time} do primeiro início à primeira conclusão, em {n, plural, one {# Task} other {# Tasks}} concluídas pela primeira vez na janela. Uma devolução não reinicia o relógio.",
   "usage.cycles.none": "Nenhuma Task foi concluída pela primeira vez na janela.",
   "usage.cycles.noMedian":
     "{n, plural, one {# Task foi concluída} other {# Tasks foram concluídas}} pela primeira vez na janela, nenhuma depois de iniciada, por isso não há mediana.",
@@ -5131,7 +5131,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cycles.unreadable":
     "{n, plural, one {# Task neste board tem} other {# Tasks neste board têm}} um movimento que não pôde ser lido.",
   "usage.cycles.unscoped":
-    "{n, plural, one {# Task não regista projeto e não é contada: não pode} other {# Tasks não registam projeto e não são contadas: não podem}} ser colocada(s) num projeto.",
+    "{n, plural, one {# Task não regista projeto e não é contada: não pode ser colocada num projeto} other {# Tasks não registam projeto e não são contadas: não podem ser colocadas num projeto}}.",
   "usage.routines": "O que as rotinas fizeram",
   "usage.routines.about":
     "Pela data em que uma rotina disparou ou falhou. Do que iniciou, quantos estão retidos à sua espera ou falharam é lido agora, e um pedido não é guardado após um reinício.",
@@ -5141,7 +5141,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.routines.count":
     "{fired} disparos, {missed} falhados; {launched} iniciadas, das quais {held} retidas à sua espera e {failed} falhadas; {refused} recusadas, {notStarted} não arrancaram",
   "usage.routines.unfinished":
-    "{n, plural, one {# disparo não tem} other {# disparos não têm}} fim registado e {n, plural, one {não é contado} other {não são contados}} como disparado(s).",
+    "{n, plural, one {# disparo não tem} other {# disparos não têm}} fim registado e {n, plural, one {não é contado como disparado} other {não são contados como disparados}}.",
   "usage.routines.unread":
     "{n, plural, one {# Thread iniciado} other {# Threads iniciados}} não puderam ser lidos, por isso não se sabe se {n, plural, one {está retido ou falhou} other {estão retidos ou falharam}}.",
   "usage.notDrawn": "Ainda não desenhado",
@@ -7308,10 +7308,10 @@ export const LINES: LanguageFile["LINES"] = {
     "A difusão não foi ligada: precisa de pelo menos dois painéis que não deixe de fora, e este separador tem {n}. {leftOut}",
   "store.whatYouTypeInThis": "O que for escrito neste painel só chega a ele.",
   "store.focusOneAndChooseIn": "Focar um e escolher “{add}” na paleta para o adicionar.",
-  "store.moreWereAlsoRefused": "{n} também foram recusados.",
+  "store.moreWereAlsoRefused": "Mais {n} também foram recusados.",
   "store.customPalettesLoadedRefused":
     "{n, plural, one {# paleta personalizada carregada} other {# paletas personalizadas carregadas}}. Recusado: {first}.{more}",
-  "store.moreWereAlsoBroughtForward": "{n} também foram trazidos para a frente.",
+  "store.moreWereAlsoBroughtForward": "Mais {n} também foram trazidos para a frente.",
   "store.theStoredWindowThemeIs":
     "O tema de janela guardado {jSON} não é um que esta build tenha, por isso a janela está escura. Escolher um tema em Definições → Aspeto.",
   "store.theStoredTerminalPaletteIs":
@@ -8238,9 +8238,9 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.pickTheLaneThisVerdict":
     "Escolher a lane sobre a qual é este veredicto. O seu trabalho passa a ser o da Task e a escolha é feita uma só vez.",
   "verdict.rejectNeedsNoPickIt":
-    "Rejeitar não precisa de escolha: para todas as lanes e mantém as suas worktrees até a Task ser arquivada.",
+    "Rejeitar não precisa de escolha: faz parar todas as lanes e mantém as suas worktrees até a Task ser arquivada.",
   "verdict.anyVerdictStopsTheOther":
-    "Qualquer veredicto para as outras lanes. Aprovar remove depois as suas worktrees onde não há nada sem commit, e mantém os seus branches. Os ficheiros que o git ignora vão com a worktree.",
+    "Qualquer veredicto faz parar as outras lanes. Aprovar remove depois as suas worktrees onde não há nada sem commit, e mantém os seus branches. Os ficheiros que o git ignora vão com a worktree.",
   "verdict.reconcileTheIncompleteLaunchBefore2":
     "Reconciliar o arranque incompleto antes de Aprovar e fazer merge; falta o registo do seu branch ou worktree.",
   "verdict.worktreeRejectKeepsItUntil":
@@ -8469,7 +8469,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostdisconnect.pauseTheRun": "Pausar a run",
   "hostdisconnect.whileNoOneIsAttached": "Enquanto ninguém está ligado a uma run em {alias}",
   "hostdisconnect.stopsTheAgentWithSigstop":
-    "Para o agente com SIGSTOP quando o último cliente se desliga e retoma-o ao voltar a ligar; um pedido em curso pode perder-se. Uma tampa fechada só conta quando o host der por isso: horas, talvez.",
+    "Suspende o agente com SIGSTOP quando o último cliente se desliga e retoma-o ao voltar a ligar; um pedido em curso pode perder-se. Uma tampa fechada só conta quando o host der por isso: horas, talvez.",
   "hostdisconnect.tervinSetsNothingThereWhere":
     "O Tervin não define nada aí: onde a CLI do agente pergunta, o seu pedido espera no seu painel até voltar a ligar. As definições próprias no host, que o Tervin não lê, podem deixá-lo agir sem perguntar.",
   "hostdisconnect.aStandingDenyOnlyPolicy":
