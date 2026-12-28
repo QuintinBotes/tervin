@@ -451,6 +451,55 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "SCF-taskens id",
   "scf.start.press": "Skicka och starta i SCF",
   "scf.start.close": "Stäng",
+  "move.row": "Flytta till en annan maskin…",
+  "move.off.agent":
+    "Bara en Claude Code-agent kan flyttas, eftersom Tervin inte känner till någon annan agents konversation",
+  "move.off.working": "Dess agent arbetar. Flytta den när den är i vila",
+  "move.off.waiting": "Dess agent väntar på ditt svar. Svara innan du flyttar den",
+  "move.title": "Flytta agenten för {key} till en annan maskin",
+  "move.what":
+    "Den stoppas här och fortsätter där, med sin konversation och sitt ocommittade arbete. Allt går över, eller ingenting.",
+  "move.noHosts": "Dina ssh-inställningar namnger ingen maskin.",
+  "move.machine": "Maskin",
+  "move.machine.pick": "Välj en maskin",
+  "move.machines": "Värdar i din ssh config",
+  "move.repo": "Projektets mapp på {host}",
+  "move.asks": "Kontrollera frågar {host} vad den har. Den får veta den här mappen och inget annat.",
+  "move.asking": "Frågar {host} vad den har…",
+  "move.check": "Kontrollera",
+  "move.notStopped":
+    "Där kan Tervin inte stoppa dess kommandon eller fråga dig om dem. Agentens egna frågor väntar i dess panel.",
+  "move.host": "Maskinen och dess nyckel",
+  "move.goes": "Vad som går över, och vart",
+  "move.goes.commits": "{n, plural, one {# commit} other {# commits}} som {host} inte har.",
+  "move.changed": "{n, plural, one {En ändrad fil} other {# ändrade filer}}, skickas",
+  "move.new": "{n, plural, one {En ny fil} other {# nya filer}}, skickas",
+  "move.removed": "{n, plural, one {En borttagen fil} other {# borttagna filer}}, tas bort även där",
+  "move.talk": "Konversationen",
+  "move.talk.size": "{size} totalt, med {n, plural, one {# fil} other {# filer}} bredvid.",
+  "move.talk.secret": "Den innehåller allt agenten har läst eller skrivit ut här, även hemligheter.",
+  "move.ignored": "{n, plural, one {En ignorerad fil} other {# ignorerade filer}}, skickas inte",
+  "move.stays": "Vad mer som stannar här",
+  "move.checks": "Hittat på {host}",
+  "move.misses": "Vad den inte kommer att ha där",
+  "move.command": "Kommandot där",
+  "move.message": "Det första meddelandet den får där",
+  "move.left":
+    "Lämnat på {host} av en flytt som inte blev klar. Flytten tar bort det först, där ingenting i det har ändrats sedan dess",
+  "move.byHand":
+    "Kopian här blir kvar, markeras som Flyttad och Tervin startar den inte igen. Att köra claude --resume för hand förhindras inte: då skulle den köras på båda ställena.",
+  "move.press": "Flytta till {host}",
+  "move.cancel": "Avbryt",
+  "move.close": "Stäng",
+  "move.step.looking": "Tittar på båda sidor en gång till…",
+  "move.step.stopping": "Stoppar här…",
+  "move.step.packing": "Packar…",
+  "move.step.sending": "Skickar…",
+  "move.step.checking": "Kontrollerar där…",
+  "move.step.starting": "Startar där…",
+  "move.giveUp": "Fortsätt här ändå",
+  "move.giveUp.why":
+    "Återanslut frågar maskinen och avgör saken. Att fortsätta här frågar ingen. Om den körs där kommer den då att köras två gånger.",
   "scf.card": "SCF-körning {id} på {server}, begärd {at}. SCF:s, inte den här Taskens tillstånd.",
   "scf.card.unseen": "En start skickades till SCF {at}, och svaret sågs inte.",
   "scf.steer": "Den här körningen är SCF:s. Styr den i SCF.",
@@ -692,6 +741,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Uppfattat",
   "menu.keyboard.title": "Öppnar tangentbordsreferensen: varje bindning, så som den är bunden nu.",
   "menu.log": "Felsökningslogg",
+  "menu.log.title":
+    "Öppnar Diagnostik: raderna det här fönstret har sparat i minnet. Själva händelserna finns på disken.",
   "menu.docs": "Dokumentation",
   "menu.releases": "Versionsnyheter",
   "menu.issues": "Rapportera ett problem",
@@ -1963,6 +2014,45 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "avkortad: sidan är längre än Tervin bifogar",
   "webpage.text": "Sidans text",
   "webpage.close": "Stäng",
+  "keptSignIns.palette": "Öppna en webbsida och förbli inloggad",
+  "keptSignIns.palette.ask":
+    "Ange en webbplats https-adress. Return öppnar den i fönstret som behåller dina inloggningar: Tervin låter ingen agent öppna, läsa eller styra det.",
+  "keptSignIns.label": "Behålla dina inloggningar?",
+  "keptSignIns.problem": "Fönstret som behåller inloggningar öppnades inte",
+  "keptSignIns.what":
+    "Vad som sparas: cookies som har ett slutdatum, och det webbplatser lagrar i sidan. En webbplats som håller inloggningen på ett annat sätt frågar dig igen varje gång.",
+  "keptSignIns.where":
+    "Var: en enda krypterad fil på den här Macen, vars nyckel finns i din Keychain. Ingenting hämtas från Safari eller någon annan webbläsare.",
+  "keptSignIns.agents":
+    "Agenter kan inte använda det här fönstret, och Tervin berättar inte för dem att det finns.",
+  "keptSignIns.programs":
+    "En agent är också ett program som körs som du. Det som håller ett sådant program borta från nyckeln är macOS egen fråga, som inte är en mur: om ett program ber om ”Tervin browser profile” och du inte just har öppnat det här fönstret, svara Neka.",
+  "keptSignIns.not":
+    "Att logga in med Google fungerar inte här, och inte heller passkeys, popup-fönster och nedladdningar. Efter 30 dagar utan användning tar Tervin bort det som sparats.",
+  "keptSignIns.make": "Skapa profilen",
+  "keptSignIns.cancel": "Avbryt",
+  "keptSignIns.close": "Stäng",
+  "keptSignIns.forget": "Glöm allt",
+  "keptSignIns.forget.sure": "Ja, glöm allt",
+  "keptSignIns.settings": "Fönstret som behåller inloggningar",
+  "keptSignIns.settings.hint":
+    "Öppna en webbsida och förbli inloggad, i kommandopaletten, öppnar det. Cookies och det webbplatser lagrar finns i en enda krypterad fil, vars nyckel finns i din Keychain. Agenter kan inte använda fönstret.",
+  "keptSignIns.settings.kept": "Sparat på den här Macen",
+  "keptSignIns.settings.none": "Ingenting är sparat.",
+  "keptSignIns.settings.broken":
+    "Nyckeln finns i din Keychain och dess fil är borta, så ingenting kan öppnas.",
+  "keptSignIns.settings.last": "Senast använt {when}. Tas bort efter 30 dagar utan användning.",
+  "keptSignIns.settings.sites": "Webbplatser med något sparat: {sites}",
+  "keptSignIns.settings.notYet": "Fönstret är öppet. Dess webbplatser listas när en sida i det har laddats.",
+  "keptSignIns.settings.noSites": "Fönstret är öppet. Ingen webbplats har något sparat än.",
+  "keptSignIns.settings.closed":
+    "Vilka webbplatser som finns i det står inuti den krypterade filen, så de listas bara medan fönstret är öppet.",
+  "keptSignIns.settings.sure":
+    "Det här stänger fönstret och loggar ut dig från alla webbplatser i det. Det går inte att ångra.",
+  "keptSignIns.settings.yes": "Glöm",
+  "keptSignIns.settings.keep": "Behåll",
+  "settings.nav.browser": "Webbläsare",
+  "settings.section.browser": "Om ett internetfönster behåller dina inloggningar, och att glömma dem.",
   "agentsmd.ask": "Be om en första AGENTS.md",
   "agentsmd.exists": "Projektet har redan en AGENTS.md i roten, så ingenting lades i skrivfältet.",
   "agentsmd.note": "Lägger en begäran i skrivfältet. Du läser den och skickar den.",
@@ -2227,6 +2317,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# träff till i den här filen} other {# träffar till i den här filen}}",
   "pane.copy.refused":
     "Urklipp nekade skrivningen, så ingenting kopierades. Markeringen finns kvar, och Command-C kopierar den.",
+  "pane.paste.elsewhere": "Ingenting klistrades in: panelen var på ett annat ställe när urklipp hade lästs.",
   "pane.paste.refused": "Urklipp kunde inte läsas, så ingenting klistrades in. Command-V klistrar in det.",
   "pane.copy.joined": "Kopiera med sammanfogade rader",
   "pane.copy.joined.done":
@@ -3722,6 +3813,33 @@ export const LINES: LanguageFile["LINES"] = {
     "Osignerad efter ett medvetet beslut. Kontrollsumman gör det jobb en signatur skulle göra.",
   "settings.signature.why":
     "Ett Developer ID kostar $99 om året, så varje utgåva publicerar en kontrollsumma och installationsvägarna nekar en nedladdning som inte stämmer. SECURITY.md säger vad det skyddar mot och vad det inte skyddar mot.",
+  "settings.phone": "Telefon",
+  "settings.phone.line": "Neka en väntande agent från din egen telefon, som aldrig kan tillåta någon.",
+  "settings.phone.switch": "Låt min telefon neka förfrågningar",
+  "settings.phone.hint":
+    "En sida i din telefon listar agenterna som väntar och kan neka dem. Den säger vilken sorts åtgärd det är och hur riskabel, och aldrig kommandot, titeln eller projektet. Att tillåta sker fortfarande bara på den här Macen.",
+  "settings.phone.needs":
+    "Det fungerar medan Tervin är öppet och den här Macen är vaken, över ditt eget Tailscale. Med Tailscales https påslaget är den här Macens namn offentligt i certifikatloggarna.",
+  "settings.phone.open": "Öppet bara på den här Macen, på port {port}.",
+  "settings.phone.run":
+    "Kör detta själv, en gång. Tervin kör det inte. Det tar platsen för allt Tailscale serverar på den adressen nu:",
+  "settings.phone.end": "Avsluta det genom att köra {line}. Att slå av det här reglaget gör det inte.",
+  "settings.phone.address": "Öppna sedan detta i din telefon:",
+  "settings.phone.never":
+    "Ingen telefon har loggat in än, så Tervin kan inte säga om din kan nå den här Macen.",
+  "settings.phone.seen": "Den loggade senast in {time}, så då kunde den nå den här Macen.",
+  "settings.phone.pair": "Parkoppla en telefon",
+  "settings.phone.code": "Skriv den här koden i din telefon inom två minuter. Den fungerar en gång.",
+  "settings.phone.yours": "Är det här din?",
+  "settings.phone.asking": "En telefon som kallar sig {name} kunde koden och skapade en passkey.",
+  "settings.phone.login":
+    "Tailscales huvud säger {login}. Ett annat program på den här Macen kan också skriva det, så det är inget bevis.",
+  "settings.phone.yes": "Ja, parkoppla den",
+  "settings.phone.no": "Nej",
+  "settings.phone.paired": "{name}, parkopplad {time}. Den måste parkopplas igen efter 30 dagar.",
+  "settings.phone.forget": "Glöm den här telefonen",
+  "settings.phone.lost":
+    "Om du har tappat bort den, ta även bort den från ditt Tailscale-konto. Tervin kan inte göra det. Tills du trycker på Glöm fungerar dess passkey också på dina andra enheter som delar den.",
   "settings.newer": "Sök efter en nyare version",
   "settings.newer.hint":
     "Frågar api.github.com efter Tervins senaste utgåva, en gång om dagen medan Tervin är öppet och vid Kontrollera nu. Ingenting om dig, den här Macen eller den här versionen skickas; GitHub ser din nätverksadress.",
@@ -4085,6 +4203,44 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.guessTyping": "Visa det du skriver direkt på en långsam länk",
   "settings.guessTyping.hint":
     "I en panel vars skal finns på en annan maskin. Bokstäver stryks under tills den har visat dem. Ritas bara när den har setts visa det du skriver, alltså inte vid en lösenordsfråga, och inte på en snabb länk.",
+  "settings.commandField": "Redigera kommandon i ett textfält",
+  "settings.commandField.hint":
+    "För zsh och bash på den här Macen. Skalets egna tangenter, vi-läge och förslag fungerar inte i det.",
+  "commandField.label": "Kommando för",
+  "commandField.placeholder": "Skriv ett kommando. Return kör det, Shift-Return lägger till en rad.",
+  "commandField.here": "Textfält för ett kommando",
+  "commandField.gone": "Textfältet är undanlagt",
+  "commandField.shell": "Redigera i skalet",
+  "commandField.sending": "Väntar på ditt skal",
+  "commandField.history": "Skickat som skrivet: {what} upprepar inte ett tidigare kommando här.",
+  "commandField.unknown":
+    "Tervin kan inte avgöra om det här kördes. Titta ovanför innan du skickar det igen.",
+  "commandField.refused.held":
+    "Texten innehåller ett styrtecken ({held}), som ett skal läser som en tangent. Ingenting lades in.",
+  "commandField.refused.control":
+    "Det här innehåller ett styrtecken, som ett skal läser som en tangent. Ingenting kördes.",
+  "commandField.refused.lines":
+    "bash kör varje rad som ett eget kommando, så mer än en rad skickas inte dit. Ingenting kördes.",
+  "commandField.refused.lineBreaks":
+    "Den här terminalen skulle inte föra radbrytningarna vidare som du skrev dem. Ingenting kördes.",
+  "commandField.refused.tooLong":
+    "zsh kan krascha på ett så här långt kommando. Korta det eller lägg det i ett skript. Ingenting kördes.",
+  "commandField.refused.notNow": "Ditt skal står inte längre vid en tom prompt. Ingenting kördes.",
+  "commandField.refused.notEmptied":
+    "Ditt skal svarade inte att dess rad är tom. En sökning eller ett annat läge för raden kan vara öppet. Ingenting kördes.",
+  "commandField.refused.changed":
+    "Ditt skal tog inte emot exakt den här raden: något hos dig ändrade den, eller så kom den inte fram hel. Titta ovanför innan du skickar den igen.",
+  "commandField.refused.shellLines":
+    "Skalets rad tar en rad utan tabbar, eftersom en radbrytning där är en Return. Ingenting flyttades.",
+  "commandField.refused.shell":
+    "Ditt skal står inte vid en prompt som kan ta emot det här. Ingenting flyttades.",
+  "commandField.never.tmux":
+    "Inget textfält i den här panelen: Tervin kan inte avgöra vilken maskin en tmux-panel finns på.",
+  "commandField.never.elsewhere": "Inget textfält i den här panelen: det är för ett skal på den här Macen.",
+  "commandField.never.otherShell":
+    "Inget textfält i den här panelen: det kräver zsh eller bash på den här Macen, med Tervins shellintegration.",
+  "commandField.never.keyTaken":
+    "Inget textfält i den här panelen: en annan tangentbindning ligger på platsen för den Tervin lämnar över en rad med, eller så är radredigering avstängd.",
   "settings.fileAutosave.hint":
     "I filpanelen, en sekund efter att du slutar skriva och bara medan filen visas. En fil som har ändrats på disk, eller inte kan skrivas, sparas aldrig av sig själv.",
   "settings.formatOnSave.hint":
@@ -6204,6 +6360,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Bara det {agent}s Threads körde. Ett kommando du skrev i en vanlig panel har ingen Thread, så det finns inte här även om det matchar.",
   "universalSearch.thereIsNoTableBehind":
     "Det finns ingen tabell bakom de här, så det här är inte samma svar som ”ingenting matchade”.",
+  "universalSearch.undrawn":
+    "Den här källan rapporterade {n, plural, one {# träff} other {# träffar}} och det här bygget kunde inte rita {n, plural, one {den} other {dem}}.",
   "universalSearch.notSearched": "inte sökt",
   "universalSearch.matches": "{n, plural, one {# träff} other {# träffar}}",
   "universalSearch.soFar": "{counted} hittills",
@@ -6342,6 +6500,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ingenting öppnades: sedan granskningen ritades har projektet eller vart svaren leder ändrats. Det frågas igen nedan.",
   "workspaceDirectory.nothingWasOpened2": "Ingenting öppnades:",
   "workspaceDirectory.theProjectChangedFrom": "Projektet bytte från",
+  "workspaceDirectory.changedTo": "till",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "sedan granskningen ritades, så ingenting öppnades. Granskningen nedan läses igen för det projekt fönstret är i.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7013,7 +7172,10 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.tabSTreeIsNested":
     "Trädet i flik {index} är nästlat mer än {mAXCOMMITTEDDEPTH} nivåer djupt, så ingenting i den här layouten öppnas.",
   "layouts.thisTabHoldsNoOther": "Den här fliken har ingen annan panel, så den öppnas inte.",
-  "layouts.which": ", vilket",
+  "layouts.names": "namnger",
+  "layouts.andAnother": "; och",
+  "layouts.which": ", som",
+  "layouts.holds": "har",
   "layouts.aPaneOpensInOne": ". En panel öppnas bara i en flik, så den öppnas där.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", som den här layouten inte definierar, så den delen av trädet utelämnas.{notOpened}",
@@ -8498,6 +8660,8 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Meddela mig",
   "macos.thisIsOnAndThis":
     "Det här är på och den här Macen kan inte fråga, så varje godkännande av hög och kritisk risk nekas, inte bekräftas. Ingenting kördes och ingen begäran gick förlorad. Slå av detta för att besvara dem i godkännandebladet igen.",
+  "quickterminal.windowOfTheWidth": "Snabbterminalfönster · {round}% av skärmens bredd",
+  "quickterminal.windowOfTheHeight": "Snabbterminalfönster · {round}% av skärmens höjd",
   "quickterminal.inForceAtTheNext":
     "Gäller från nästa tryck på dess tangent. Den täcker varken menyraden eller Dock.",
   "quickterminal.edgeOfTheScreenThe": "Skärmkant som snabbterminalen öppnas vid",
