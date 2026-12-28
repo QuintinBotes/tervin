@@ -4670,6 +4670,277 @@ export const LINES: LanguageFile["LINES"] = {
   "card.menu.save": "Salva in un file…",
   "card.menu.agent": "Allega a un prompt per l'agente",
   "card.menu.select": "Seleziona",
+  "card.menu.deselect": "Rimuovi dalla selezione",
+  "card.bookmarked": "Nei segnalibri",
+  "card.selected": "Selezionato",
+  "card.selection": "{n, plural, one {# comando selezionato} other {# comandi selezionati}}",
+  "card.selection.commands": "Copia comandi",
+  "card.selection.outputs": "Copia output",
+  "card.selection.both": "Copia entrambi",
+  "card.selection.clear": "Cancella selezione",
+  "card.put.running":
+    "In questo riquadro è in esecuzione un comando, quindi non c'è un prompt in cui metterlo. Non è stato digitato nulla.",
+  "card.put.noShell":
+    "Questo riquadro non ha una shell raggiungibile da questa finestra, quindi non è stato digitato nulla.",
+  "card.saved": "Scritti {bytes} byte in {path}.",
+  "app.notice.noEarlierBookmark":
+    "Nessun comando nei segnalibri precedente in questo riquadro. La Cronologia elenca ogni segnalibro.",
+  "app.notice.noLaterBookmark": "Nessun comando nei segnalibri successivo in questo riquadro.",
+  "card.copyFailed":
+    "Non è stato possibile leggere l'output salvato di {command}, quindi non è stato copiato nulla: {detail}",
+  "card.fold.more": "{n, plural, one {Mostra # altra riga} other {Mostra altre # righe}}",
+  "card.fold.full": "Mostra l'output completo ({size})",
+  "card.fold.fewer": "Mostra meno righe",
+  "card.fold.showing": "Mostrate le ultime {shown} righe di {total}",
+  "card.fold.showingLast": "Mostrate le ultime {shown} righe",
+  "card.earlier": "{n, plural, one {Mostra # riga precedente} other {Mostra righe precedenti, # sopra}}",
+  "card.stored.failed":
+    "Non è stato possibile leggere l'output salvato, quindi questo è ciò che c'era a schermo: {detail}",
+  "card.stored.aboveFailed":
+    "{n, plural, one {# riga} other {# righe}} sopra non sono state lette dall'output salvato: {detail}",
+  "card.ended": "Terminato, nessuno stato ancora dichiarato",
+  "card.stillRunning": "Ancora in esecuzione",
+  "card.interrupted": "Interrotto",
+  "card.unknown": "Nessun codice di uscita dichiarato",
+  "card.unrecorded": "Nessun registro di questo comando è arrivato alla finestra. Disegnato dallo schermo.",
+  "card.trimmed":
+    "Le sue prime righe erano uscite dallo scrollback prima che questa scheda fosse creata. La Cronologia ha l'output salvato.",
+  "card.source.replay": "Output ripetuto dal supervisore del riquadro",
+  "card.source.restore": "Ripristinato dall'ultima sessione",
+  "card.source.before": "Stampato prima del primo prompt",
+  "card.source.unpaired": "Output che nessun comando catturato da Tervin possiede",
+  "card.agent.ran": "{agent} ha eseguito questo",
+  "card.agent.someone": "L'agente",
+  "card.agent.excerpt": "Come l'ha dichiarato l'agente. Può essere incompleto.",
+  "card.group": "Comandi che {agent} ha eseguito in questo riquadro, fuori da un comando catturato da Tervin",
+  "typedCompletions.name": "Completamenti per la parola che stai digitando",
+  "typedCompletions.keys": "↓ per scegliere, esc per chiudere",
+  "typedCompletions.keysMarked": "↵ lo digita senza Return, esc per chiudere",
+  "typedCompletions.count": "{count} in tutto",
+  "typedCompletions.quoting": "{count} altri richiedono apici",
+  "describe.noPrompt":
+    "Tervin non vede alcun prompt nel riquadro con il focus: un programma potrebbe stare leggendo lì, o la sua shell non dice dove sia il prompt. Tervin non vi digita la riga. Copiala invece.",
+  "describe.fullScreen":
+    "Un programma a schermo intero sta usando il riquadro con il focus e leggerebbe la riga come suoi tasti, quindi Tervin non vi digita. Copiala invece.",
+  "describe.password":
+    "Il riquadro con il focus sta leggendo un input che non mostra, come una password, quindi Tervin non vi digita. Copia invece la riga.",
+  "describe.taken": "Il riquadro con il focus non è più a un prompt, quindi non è stato digitato nulla.",
+  "describe.copy": "Copia",
+  "describe.copied": "Riga copiata.",
+  "describe.notCopied": "Non è stato possibile copiare la riga.",
+  "aliasOffer.row": "è un alias di {expansion}",
+  "aliasOffer.sentence": "{name} è un alias di",
+  "aliasOffer.type": "Mettilo nella riga",
+  "aliasOffer.gone": "La riga o l'alias non è più ciò che era mostrato, quindi nulla è stato cambiato.",
+  "optionHelp.name": "Opzioni su questa riga",
+  "optionHelp.source": "Con le parole di {program} --help",
+  "optionHelp.unsaid":
+    "La shell di questo riquadro non dice le sue funzioni e alias, quindi uno creato qui con quel nome non si vede.",
+  "optionHelp.none": "nessun aiuto trovato",
+  "optionHelp.noneFor": "Nessun aiuto trovato per {options}.",
+  "optionHelp.off":
+    "Tervin legge l'aiuto proprio di un programma solo con l'interruttore --help attivo in Impostazioni, Integrazione della shell.",
+  "optionHelp.notRun":
+    "Non è stato eseguito alcun programma: Tervin esegue --help solo per un nome nel tuo PATH le cui opzioni la tua shell non completa.",
+  "optionHelp.rest": "Ciò che segue un apice o un operatore non viene letto.",
+  "completionMenu.filter": "Filtra completamenti",
+  "completionMenu.noMatch": "Nessuno dei {count} completamenti corrisponde a ciò che hai digitato qui.",
+  "completionMenu.tab": "Un altro Tab lo lascia alla tua shell.",
+  "card.correction": "Forse intendevi",
+  "card.correction.title":
+    "Lo digita al prompt. Nessun Return viene inviato con esso; valgono le associazioni di tasti della tua shell.",
+  "card.correction.busy":
+    "C'è già del testo a questo prompt, o un comando è in esecuzione, quindi non è stato digitato nulla. Cancella la riga e premi di nuovo.",
+  "card.evicted":
+    "{n, plural, one {# comando più vecchio è} other {# comandi più vecchi sono}} nella Cronologia",
+  "paneHead.agentCommands": "{n, plural, one {# comando in esecuzione} other {# comandi in esecuzione}}",
+  "decisions.gate.enforced_allow": "Consentito",
+  "decisions.gate.enforced_deny": "Rifiutato",
+  "decisions.gate.enforced_unanswered": "Senza risposta",
+  "decisions.gate.observed": "Osservato",
+  "decisions.gate.ungated": "Non chiesto",
+  "decisions.gate.unreadable": "Illeggibile",
+  "glyph.connected": "Connesso",
+  "glyph.ownedHere": "Di proprietà di questa finestra",
+  "glyph.lost": "Perso",
+  "glyph.unreachable": "Non raggiungibile",
+  "launchpad.title": "Launchpad",
+  "launchpad.where":
+    "Launchpad elenca le issue e le pull request aperte di questo repository, e fa di una issue un Task. Aprilo dalla palette o da un set di modifiche.",
+  "launchpad.reading": "Lettura delle issue e delle pull request aperte tramite gh.",
+  "launchpad.sentence":
+    "Aperte su github.com/{repo}, come le ha lette gh. Crea un Task legge quella issue tramite gh e la registra sulla Board. Non cambia nulla su GitHub e non avvia alcun agente.",
+  "launchpad.more": "GitHub può averne più delle {n} di ciascun tipo che vengono lette.",
+  "launchpad.issues": "Issue",
+  "launchpad.pulls": "Pull request",
+  "launchpad.none": "Nessuna aperta.",
+  "launchpad.take": "Crea un Task",
+  "launchpad.takeOne": "Crea un Task da #{n}",
+  "launchpad.held": "Su {key}",
+  "launchpad.voice": "Chiedi a Review Voice cosa richiede la tua review",
+  "launchpad.voice.sentence":
+    "Esegue review-voice con l'accesso che il tuo gh conserva. Cerca in tutto il tuo account GitHub le pull request che ti richiedono, ti sono assegnate o che hai rivisto, ed elenca quelle nei repository nominati da .review-voice/config.yaml di questo progetto. Quel file può anche fargli leggere i tuoi team, CODEOWNERS e pull request di cui nessuno ti ha chiesto. Non avvia alcuna review.",
+  "launchpad.voice.title": "Richiede la tua review, secondo review-voice",
+  "launchpad.voice.none": "Non ne elenca nessuna.",
+  "launchpad.voice.more":
+    "{reached} non raggiunte in questa passata, {outside} risultati di ricerca fuori dai repository che elenca.",
+  "launchpad.voice.cut": "Dice che la sua ricerca può essere incompleta.",
+  "launchpad.voice.asking": "Chiedo a review-voice",
+  "launchpad.took": "#{n} è {key} sulla Board.",
+  "mergeQueue.title": "Coda di merge",
+  "mergeQueue.reading": "Lettura della coda di merge.",
+  "mergeQueue.unread": "Non è stato possibile leggere la coda di merge: {why}",
+  "mergeQueue.empty":
+    "Nulla in coda. Approva e unisci unisce un Task subito dove nulla lo precede, non è in alcun insieme e il suo branch ha il commit più recente della destinazione. Ogni altro aspetta qui.",
+  "mergeQueue.how":
+    "I branch si uniscono uno alla volta, e un insieme in un'unica mossa. Fuori da un insieme, ognuno viene ribasato sul precedente, ridotto a un commit e {checks}, poi quel commit viene unito. Rimanda indietro o Rifiuta toglie un Task.",
+  "mergeQueue.checks.none": "non viene controllato, perché questo progetto non ha controlli",
+  "mergeQueue.checks.one": "ha il solo controllo del progetto eseguito su di esso",
+  "mergeQueue.checks.many": "ha i {n} controlli del progetto eseguiti su di esso",
+  "mergeQueue.next": "Unisci il prossimo",
+  "mergeQueue.first": "Il prossimo da unire in {target}.",
+  "mergeQueue.now": "In unione in {target} ora.",
+  "mergeQueue.behind": "In coda dietro {key}.",
+  "mergeQueue.behind.paths": "In coda dietro {key}. Entrambi toccano {path}.",
+  "mergeQueue.behind.more": "In coda dietro {key}. Entrambi toccano {path} e altri {n}.",
+  "mergeQueue.stopped.override":
+    "Unisci il prossimo lo riprova. Approva e unisci nel verdetto lo unisce com'è, senza questi controlli, dove il suo branch ha il commit più recente della destinazione.",
+  "mergeQueue.stopped.candidate":
+    "Unisci il prossimo lo riprova. Approva e unisci nel verdetto riparte dal candidato di Orbit, e questi controlli vengono rieseguiti.",
+  "mergeQueue.breaker": "circuit-breaker, interrogato prima del merge: {words}.",
+  "mergeQueue.voice": "review-voice: {words}.",
+  "mergeQueue.lane": "Corsia arena {lane}, scelta da te. {then}",
+  "mergeQueue.check": "{name}: {said}, come osservato da Tervin.",
+  "mergeQueue.with": "Si unisce insieme a {key}, tutti o nessuno.",
+  "mergeQueue.waits": "Approvato. Aspetta {keys} del suo insieme.",
+  "mergeQueue.stopped.set":
+    "Unisci il prossimo riprova l'intero insieme. Scomponi l'insieme per unire ognuno per conto proprio.",
+  "mergeSet.title": "Unisci insieme",
+  "mergeSet.how":
+    "Scegli in Review i Task che la coda unisce tutti insieme o per niente. Tervin non sa se i Task siano indipendenti. Guarda mostra cosa ne vede.",
+  "mergeSet.look": "Guarda",
+  "mergeSet.looking": "Controllo in corso",
+  "mergeSet.dependency": "La Board registra che {key} attende {on}.",
+  "mergeSet.dependency.none":
+    "La Board non registra alcuna dipendenza diretta tra loro. Possono averne solo i Task importati da un unico tasks.md.",
+  "mergeSet.shared": "{keys} hanno modificato ciascuno {path}.",
+  "mergeSet.shared.none": "Nessuna sovrapposizione vista: nessun file è modificato da più di uno di essi.",
+  "mergeSet.trial":
+    "Provato su {target} a {at}, i loro commit uniti uno dopo l'altro senza conflitti. Nulla è stato spostato.",
+  "mergeSet.trial.conflict": "Provato a {at}, {key} non si è unito dopo {after}: conflitto in {files}.",
+  "mergeSet.uncommitted": "Non incluso in quella prova: modifiche non contenute in alcun commit, su {keys}.",
+  "mergeSet.then":
+    "Un insieme aspetta che ogni Task sia approvato. I controlli del progetto vengono poi eseguiti una volta, su tutti insieme in un checkout nuovo, e si uniscono tutti o nessuno.",
+  "mergeSet.make": "Crea un insieme",
+  "mergeSet.break": "Scomponi",
+  "mergeSet.approved": "{key}: approvato",
+  "mergeSet.unapproved": "{key}: non ancora approvato",
+  "mergeSet.left": "{key}: non più in Review",
+  "mergeSet.deleted": "{key}: eliminato dalla Board",
+  "mergeQueue.approved":
+    "Approvato, e nella coda di merge. Nulla è ancora unito. Il primo in coda parte ora; Unisci il prossimo avvia ognuno dopo di esso. Un Task in un insieme aspetta il resto del suo insieme.",
+  "mergeQueue.approve.waits": "Già approvato: è nella coda di merge qui sotto",
+  "verdict.approve.reading": "Lettura della modifica di questo Task",
+  "verdict.approve.unread":
+    "Qui non è stato possibile leggere la modifica di questo Task, quindi non c'è ancora nulla da approvare. {why}",
+  "verdict.approve.elsewhere":
+    "Il checkout di questo Task è cambiato mentre Review lo leggeva. Aggiorna Review.",
+  "verdict.change.title": "Committato sul branch di questo Task",
+  "verdict.change.below":
+    "Qui sotto, prima ciò che il branch del Task ha committato da quando ha lasciato la destinazione del merge, che è ciò che Approva riguarda, poi le modifiche senza commit nel suo checkout, che nessun merge prende.",
+  "verdict.change.none":
+    "Questo Task non ha un checkout, quindi non c'è una sua modifica da mostrare. Un diff qui sotto è di un altro set di modifiche.",
+  "verdict.on_host":
+    "Il lavoro è ancora su {host}. Premi Recupera branch sulla scheda del Task, leggilo qui, poi approva.",
+  "verdict.gate.observed":
+    "Il gate è stato osservato, non approvato. Tervin ha visto qualcosa fatto dall'agente di questo Task e non ha potuto fermarlo.",
+  "diagnostics.daemon": "Demone",
+  "diagnostics.daemon.connected":
+    "Il demone su {socket} tiene i riquadri di questa finestra, quindi sopravvivono a un riavvio della finestra.",
+  "diagnostics.daemon.window": "Questa finestra tiene i propri riquadri: {reason}",
+  "diagnostics.daemon.lost":
+    "Questa finestra non riesce a raggiungere il demone: {reason}. Non sa se i processi in quei riquadri siano ancora in esecuzione.",
+  "diagnostics.daemon.asking": "Chiedo al demone su {socket} i suoi riquadri.",
+  "diagnostics.daemon.unreachable": "Il demone su {socket} non ha risposto a questa finestra: {reason}",
+  "diagnostics.daemon.notAttached":
+    "{n, plural, one {# riquadro è vivo} other {# riquadri sono vivi}} nel demone e non collegati a questa finestra.",
+  "diagnostics.renderer": "Renderer",
+  "diagnostics.renderer.none": "Nessun riquadro sta ancora disegnando.",
+  "diagnostics.renderer.fellBack": "Passato a {to} dopo che un'esecuzione ha smesso di rispondere.",
+  "diagnostics.renderer.idle": "Inattivo, nulla da misurare.",
+  "diagnostics.renderer.frames":
+    "{n, plural, one {# frame} other {# frame}} nell'ultimo secondo, {late} in ritardo.",
+  "diagnostics.renderer.panes": "{n, plural, one {# riquadro} other {# riquadri}} in questa finestra.",
+  "diagnostics.daemon.pending":
+    "L'ambiente non ha ancora risposto, quindi non si dice nulla su chi tiene i riquadri.",
+  "diagnostics.index": "Indice dei file",
+  "diagnostics.index.held":
+    "{files, plural, one {# file} other {# file}} e {directories, plural, one {# directory} other {# directory}} sotto {root}, percorsi in {ms} ms.",
+  "diagnostics.index.truncated":
+    "La scansione si è fermata al suo limite, quindi i file oltre non sono nell'indice.",
+  "diagnostics.index.reading": "Lettura dell'indice dei file…",
+  "diagnostics.index.unread": "Non è stato possibile leggere l'indice dei file: {detail}",
+  "diagnostics.index.rebuild": "Ricostruisci indice",
+  "diagnostics.index.rebuilding": "Nuova scansione del progetto…",
+  "diagnostics.tools": "Versioni degli strumenti",
+  "diagnostics.tools.reading": "Chiedo alla shell di login…",
+  "diagnostics.tools.unread": "Non è stato possibile leggere le versioni: {detail}",
+  "diagnostics.tasks": "Lavoro in background",
+  "diagnostics.tasks.running": "{n} in esecuzione",
+  "diagnostics.tasks.none": "In questa sessione non è stato eseguito nulla in background.",
+  "diagnostics.search": "Ricerca nel progetto",
+  "diagnostics.search.line":
+    "Cerca le parole nei file di questo progetto. Se attivata, Tervin legge i file di testo del progetto in un indice su questa macchina; se disattivata, non ne legge alcuno e dimentica ciò che ha letto. Il testo lascia questa macchina solo verso un embedder che scegli per questo progetto qui sotto, e verso uno fuori da questa macchina solo dopo che hai visto le cartelle che gli verrebbero inviate.",
+  "diagnostics.search.switch": "Cerca in {project}",
+  "diagnostics.search.on": "Attiva",
+  "diagnostics.search.off": "Disattiva",
+  "diagnostics.search.reading": "Controllo se la ricerca è attiva…",
+  "diagnostics.search.unread": "Non è stato possibile leggere l'indice di ricerca: {detail}",
+  "diagnostics.search.never": "Non ancora indicizzato.",
+  "diagnostics.search.indexed":
+    "{files, plural, one {# file} other {# file}}, {chunks, plural, one {# passaggio} other {# passaggi}}, {skipped} saltati perché binari o troppo grandi. Letto {when}.",
+  "diagnostics.search.truncated":
+    "La scansione si è fermata al limite di dimensione o di profondità, quindi parte del progetto non è nell'indice.",
+  "diagnostics.search.running": "Lettura dei file del progetto…",
+  "diagnostics.search.reindex": "Reindicizza",
+  "diagnostics.search.query": "Parole da trovare in questo progetto",
+  "diagnostics.search.find": "Cerca",
+  "diagnostics.search.none": "Nulla nell'indice corrisponde.",
+  "diagnostics.search.lines": "{path}:{start}–{end}",
+  "diagnostics.search.transcripts": "Includi in questa ricerca i Thread degli agenti di {project}",
+  "diagnostics.search.transcripts.hint":
+    "Prompt, risposte e i comandi che hanno eseguito, solo in questa finestra: tervin mcp non serve mai una trascrizione, e nessuna viene inviata a un embedder.",
+  "diagnostics.search.embedder.answered": "{model} su {host}, ha risposto {when}",
+  "diagnostics.search.embedder.chosen": "{model} su {host}",
+  "diagnostics.search.embedder.local": "Su questa macchina: il testo del progetto resta su questa macchina.",
+  "diagnostics.search.embedder.remote": "Remoto: inviato il testo di {folders}, a cui hai detto sì.",
+  "diagnostics.search.embedder.address": "Indirizzo dell'embedder",
+  "diagnostics.search.embedder.model": "Modello di embedding",
+  "diagnostics.search.embedder.key": "Variabile della chiave (facoltativa)",
+  "diagnostics.search.embedder.useLocal": "Usa su questa macchina",
+  "diagnostics.search.embedder.useRemote": "Usa come embedder remoto…",
+  "diagnostics.search.embedder.stop": "Smetti di usarlo",
+  "diagnostics.search.consent.title": "Inviare il testo di questo progetto a {host}?",
+  "diagnostics.search.consent.body":
+    "Tervin invierà a {host} il testo di ogni file indicizzato in questo progetto, nelle cartelle qui sotto, e le parole di ogni ricerca. Una cartella aggiunta in seguito non viene inviata finché non dici sì qui.",
+  "diagnostics.search.consent.root": "File nella radice del progetto",
+  "diagnostics.search.consent.none":
+    "Non è ancora indicizzato nulla, quindi non ci sono cartelle da elencare. Reindicizza prima.",
+  "diagnostics.search.consent.cancel": "Annulla",
+  "diagnostics.search.consent.send": "Invia queste cartelle",
+  "diagnostics.search.mode.fused": "Per parole e significato, fusi.",
+  "diagnostics.search.mode.fts": "Per parole.",
+  "diagnostics.search.mode.ftsWhy": "Per parole: {reason}",
+  "diagnostics.requests": "Richieste",
+  "diagnostics.requests.line":
+    "Cosa Tervin stesso ha inviato fuori da questo Mac da quando è stato aperto. Conservato solo in memoria, e sparisce quando Tervin si chiude. Le dimensioni sono del solo corpo, non di intestazioni o cifratura, e ciò che è stato inviato è contato quando inizia una risposta. Una richiesta che un server reindirizza sullo stesso host è una sola riga.",
+  "diagnostics.requests.unseen":
+    "Non sono in questo elenco: ciò che agenti, shell e i programmi a cui Tervin chiede inviano da sé, le risoluzioni dei nomi, i link che apri nel browser, e un comando tervin digitato in un terminale. Ciò che resta su questo Mac è escluso.",
+  "diagnostics.requests.filter": "Mostra le richieste per",
+  "diagnostics.requests.all": "Tutto",
+  "diagnostics.requests.refresh": "Aggiorna",
+  "diagnostics.requests.copy": "Copia",
+  "diagnostics.requests.copied": "{n, plural, one {Copiata # richiesta.} other {Copiate # richieste.}}",
 };
 
 export const READ: LanguageFile["READ"] = {};
