@@ -8692,6 +8692,256 @@ export const LINES: LanguageFile["LINES"] = {
     "Níl soicéad ceangailte, mar sin níl rud ar bith ag tervin ctl le ceangal leis. Freagraíonn an dá bhriathar AppleScript fós na cláir a ligeann an rogha thíos isteach. Múch é seo chun iad a dhúnadh, nó múch agus cuir ar siúl arís chun an soicéad a thriail arís.",
   "agents.messages": "{n} teachtaireacht",
   "agents.mostRecent": "Is déanaí, {row}",
+  "agents.hideMessage": "Folaigh an teachtaireacht",
+  "agents.showMessage": "Taispeáin an teachtaireacht",
+  "agents.noMessageBodyWasKept": "Níor coinníodh corp teachtaireachta ar bith",
+  "agents.partsOfThisMessageWere":
+    "Baineadh codanna den teachtaireacht seo sular stóráladh í. Ní hé a leanann an rud a sheol an runtime, ina iomláine.",
+  "agents.reading": "Ag léamh…",
+  "agents.nothingIsStoredUnderThis":
+    "Níl rud ar bith stóráilte faoi phointeoir an imeachta seo. Níor choinnigh an oiriaitheoir corp leis, nó tá sé bainte cheana ag an gcoinneáil.",
+  "agents.checking": "Ag seiceáil…",
+  "agents.add2": "Cuir leis",
+  "agents.theEndpointIsBeingChecked": "Tá an críochphointe á sheiceáil.",
+  "agents.aNameAndAnAddress": "Teastaíonn ainm agus seoladh.",
+  "agents.theNameAndAddressAre": "Scríobhtar an t-ainm agus an seoladh chuig agents.toml, agus",
+  "agents.addedIfYouLeaveIt":
+    "curtha leis má fhágann tú amach é, mar sin maireann an críochphointe thar atosú. Is é an tríú réimse ainm athróige timpeallachta, ní eochair: léitear a luach ón timpeallacht inar lainseáladh Tervin agus ní scríobhtar chuig diosca riamh é. Mura bhfuil sí socraithe, deir an ró Áitiúil faoi Soláthraithe samhlacha amhlaidh agus ainmníonn sé í.",
+  "agents.added": "Cuireadh {displayName}{discovery} leis.",
+  "agents.adding": "Á chur leis…",
+  "agents.theAgentIsBeingAdded": "Tá an gníomhaire á chur leis.",
+  "agents.aNameAndACommand": "Teastaíonn ainm agus ordú.",
+  "appearance.block": "Bloc",
+  "appearance.underline": "Líne faoi",
+  "appearance.bar": "Barra",
+  "appearance.full16ColourTerminalPalettes":
+    "Seoltar {n} pailéad teirminéil 16 dath iomlán, móide aon cheann a scríobhann tú. Ní athraíonn an téama thuas iad.",
+  "appearance.weakest1": "an ceann is laige {ratio}:1",
+  "appearance.newPalette": "Pailéad nua",
+  "appearance.edit": "Cuir {name} in eagar",
+  "appearance.toChangeAPaletteYou": "Chun pailéad a scríobh tú a athrú, cuir i bhfeidhm ar dtús é.",
+  "appearance.startsFromTheAppliedPalette":
+    "Tosaíonn ón bpailéad atá i bhfeidhm; iompórtáil comhad pailéid ón taobh istigh den eagarthóir.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Má fheictear na ceithre ghlif tar éis na saigheada mar bhoscaí, ní cló Nerd Font an cló roghnaithe.",
+  "appearance.sizePx": "Méid · {fontSize}px",
+  "appearance.lineHeight": "Airde líne · {lineHeight}",
+  "appearance.dimInactivePanes": "Maolaigh pánaí neamhghníomhacha · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Céimníonn pánaí gan an méarchlár i dtreo chúlra an teirminéil, ag stopadh ag {round}% ionas go bhfanann marc cloigín ar an imlíne le feiceáil.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} líne",
+  "appearance.rowsEachPaneKeepsIn":
+    "Na rónna a choinníonn gach pána sa chuimhne ar feadh a ré. Léann Aimsigh agus Cuardaigh gach áit iad ar fad.",
+  "appearance.measuredByGraphemeCluster": "Tomhaiste de réir braisle grafaim",
+  "appearance.measuredOneCharacterAtA": "Tomhaiste carachtar amháin ag an am",
+  "appearance.drawsAFlagASkin":
+    "Tarraingíonn sé bratach, ton craicinn nó teaghlach ZWJ mar charachtar amháin dhá chill.",
+  "appearance.commandColours": "Dathanna orduithe",
+  "appearance.colourTheCommandAsYou": "Dathaigh an t-ordú de réir mar a chlóscríobhann tú é",
+  "appearance.inZshAndBashUnless":
+    "In zsh agus bash, mura ndathaíonn do bhlaosc an líne cheana. In zsh faigheann clár nach bhfuil ann líne phoncaithe faoi; áit nach féidir le Tervin a rá, ní tharraingítear rud ar bith. Ní sheoltar rud ar bith chuig an mblaosc.",
+  "appearance.onForInterfaceText": "Ar siúl do théacs an chomhéadain",
+  "appearance.off": "Múchta",
+  "appearance.onInTheTerminalGrid": "Ar siúl i ngreille an teirminéil",
+  "appearance.offInTheTerminalGrid": "Múchta i ngreille an teirminéil",
+  "appearance.joinsAndTheLikeIn":
+    "Ceanglaíonn sé => != agus a leithéid i bpánaí, san áit a dtarraingíonn an cló iad mar ghlif amháin.",
+  "appearance.reopeningTheLastSession": "Ag athoscailt an tseisiúin dheireanaigh",
+  "appearance.startingWithOneEmptyPane": "Ag tosú le pána folamh amháin",
+  "appearance.inMemoryOnlyNeverOn":
+    "Sa chuimhne amháin, riamh ar an diosca, teoranta do {pASTEHISTORYCAP} iontráil agus folmhaithe an nóiméad a mhúchann tú é. Ní hé stair ghearrthaisce an chórais é: ní féidir le Tervin í sin a léamh.",
+  "appearance.keepingTheLast": "Ag coinneáil na {pASTEHISTORYCAP} deireanacha",
+  "appearance.keepingNothing": "Gan rud ar bith á choinneáil",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Leanann gluaiseacht Socruithe an Chórais → Inrochtaineacht → Taispeáint → Laghdaigh gluaiseacht. Ní bhaintear do bheochan cláir sa teirminéal: ní chuireann Tervin a aschur in eagar.",
+  "appearance.tabs": "Cluaisíní",
+  "appearance.newTerminal": "Teirminéal nua",
+  "appearance.newTab": "Cluaisín nua",
+  "appearance.newPane": "Pána nua",
+  "appearance.newWindow": "Fuinneog nua",
+  "appearance.fileExplorer": "Taiscéalaí comhad",
+  "appearance.left": "ar chlé",
+  "appearance.right": "ar dheis",
+  "appearance.clickingAFileOpensIt": "Osclaíonn cliceáil ar chomhad é i bpainéal.",
+  "appearance.copyPath": "Cóipeáil an chonair",
+  "appearance.besideTheNameTypesThe":
+    "taobh leis an ainm, clóscríobhann sé an chonair le comharthaí athfhriotail blaoisce ag leid an phána faoi fhócas gan Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Glanadh taifead an chúltaca, ach tá an rindreálaí pionnáilte fós le {renderer}. Roghnaigh Uathoibríoch thíos chun ligean do Tervin triail eile a bhaint as WebGL.",
+  "appearance.tryTheFastRendererAgain": "Bain triail eile as an rindreálaí tapa",
+  "appearance.use": "Úsáid",
+  "appearance.untilTheyHaveBeenOut": "go mbeidh siad as radharc ar feadh nóiméid",
+  "appearance.rendererPinnedToPanesOpened":
+    "Rindreálaí pionnáilte le {renderer}. Úsáideann pánaí a osclaítear as seo amach é; coinníonn na cinn atá oscailte cheana an rindreálaí a cheangail siad{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Níorbh fhéidir le Tervin rialacha Board an tionscadail seo a léamh, mar sin níl aon cheann liostaithe. {unread}",
+  "boardrules.noBoardRulesInThis": "Níl rialacha Board sa tionscadal seo",
+  "boardrules.addRule": "Cuir riail leis",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Roghnaigh an dá stádas thíos; sábhálann Cuir riail leis an péire sin, curtha ar siúl.",
+  "boardrules.board": "Board",
+  "boardrules.whenATaskMovesInto": "Nuair a bhogann Task isteach i",
+  "boardrules.moveItTo": "bog é go",
+  "boardrules.moveItTo2": "Bog é go",
+  "checks.checkName": "Seiceáil {n}, ainm",
+  "checks.checkCommand": "Seiceáil {n}, ordú",
+  "checks.runCheckEarlier": "Rith seiceáil {n} níos luaithe",
+  "checks.runEarlier": "Rith níos luaithe",
+  "checks.removeCheck": "Bain seiceáil {n}",
+  "checks.remove": "Bain",
+  "checks.addCheck": "Cuir seiceáil leis",
+  "checks.saveChecks": "Sábháil na seiceálacha",
+  "fromotherterminals.on": "{name} ar {keys}",
+  "hostdisconnect.wait": "Fan",
+  "hostdisconnect.pauseTheRun": "Cuir an rith ar sos",
+  "hostdisconnect.whileNoOneIsAttached": "Fad nach bhfuil aon duine ceangailte le rith ar {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Stopann sé an gníomhaire le SIGSTOP nuair a dhícheanglaíonn an cliant deireanach agus leanann sé leis nuair a cheanglaítear; d'fhéadfaí iarratas atá ar an mbealach a chailleadh. Ní chomhairtear clúdach dúnta go dtugann an t-óstach faoi deara é: uaireanta an chloig, b'fhéidir.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Ní shocraíonn Tervin rud ar bith ansin: áit a bhfiafraíonn CLI an ghníomhaire, fanann a leid ina phána go gceanglaíonn tú arís. Is féidir lena shocruithe féin ar an óstach, nach léann Tervin, ligean dó gníomhú gan fiafraí.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Níl polasaí seasta diúltaithe amháin ar an óstach tógtha: teastaíonn dearadh athbhreithnithe. Bheadh sé ina dhara meastóir rialacha ar mheaisín nach bhfuil faoi smacht Tervin.",
+  "integrations.gaveNoAnswer": "níor thug sé freagra",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Coimeádán",
+  "isolation.savingTheImagesIdIs": "Ag sábháil: léitear id na híomhá ó docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Ag seiceáil: tosaíonn coimeádáin ghearra agus baintear iad, laistigh de 75 soicind.",
+  "isolation.noTerminalPaneIsOpen":
+    "Níl pána teirminéil ar bith oscailte le go gclóscríobhfaí an líne thógála isteach ann.",
+  "isolation.theFocusedPaneIsOn":
+    "Tá an pána faoi fhócas ar mheaisín eile, agus níl comhad an tionscadail seo ansin.",
+  "isolation.thisProjectsPathHoldsA":
+    "Tá comhartha athfhriotail nó cúlslais i gconair an tionscadail seo, a chuireann blaoscanna comharthaí athfhriotail orthu ar bhealaí difriúla, mar sin ní chlóscríobhtar líne ar bith.",
+  "isolation.theFocusedPaneHasNo": "Níl blaosc sa phána faoi fhócas le clóscríobh isteach inti.",
+  "isolation.readingDockerNoContainerIs": "Ag léamh docker. Ní thosaítear coimeádán ar bith.",
+  "isolation.defaultTier": "Sraith réamhshocraithe",
+  "isolation.containerImage": "Íomhá coimeádáin",
+  "isolation.imageTag": "Clib íomhá",
+  "isolation.mounts": "Gléasadh",
+  "isolation.dockerAndRunsc": "docker agus runsc",
+  "isolation.save": "Sábháil",
+  "isolation.savedForThisProjectIn": "Sábháilte don tionscadal seo in isolation.toml.",
+  "isolation.theOpenProjectIsNot":
+    "Ní fios fós cé acu an tionscadal oscailte, mar sin níl áit ar bith le sábháil.",
+  "isolation.checkTheImage": "Seiceáil an íomhá",
+  "isolation.runsTheChosenProfilesAgent":
+    "Ritheann sé gníomhaire na próifíle roghnaithe le --version, ansin coimeádán breathnaithe amháin, gach ceann faoi bhratacha na lainseála féin. Ní tharraingítear rud ar bith anuas.",
+  "isolation.profileToCheck": "Próifíl le seiceáil",
+  "isolation.selectAProfile": "Roghnaigh próifíl",
+  "isolation.profiles": "Próifílí",
+  "isolation.selectAProfileToCheck": "Roghnaigh próifíl chun a gníomhaire a sheiceáil san íomhá.",
+  "isolation.check": "Seiceáil",
+  "isolation.saveRecordsYourConsentTo":
+    "Taifeadann Sábháil do thoiliú leis an téacs thíos go beacht, SHA-256 {digest}, agus pionnálann sé an íomhá {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Comhad féin an tionscadail seo, SHA-256 {digest}. Léigh é, tóg é, ansin úsáid é. Clóscríobhann Tóg íomhá an líne docker isteach i do theirminéal agus ní bhrúnn sé Return.",
+  "isolation.buildImage": "Tóg íomhá",
+  "isolation.useThisFile": "Úsáid an comhad seo",
+  "isolation.theTextOfTervinDockerfile": "Téacs .tervin/Dockerfile",
+  "keyboard.commandsYouStoppedTervinSuggesting": "Orduithe ar stop tú Tervin á moladh, i ngach tionscadal.",
+  "keyboard.commandsNotSuggested": "Orduithe nach moltar",
+  "keyboard.suggestAgain": "Mol {command} arís",
+  "keyboard.suggestAgain2": "Mol arís",
+  "keyboard.eitherOptionKeySendsMeta":
+    "Seolann ceachtar den dá eochair Option Meta, mar sin bogann ⌥B focal ar ais sa bhlaosc.",
+  "keyboard.leftOptionSendsMetaRight":
+    "Seolann Option ar chlé Meta; clóscríobhann Option ar dheis an carachtar a chuireann do leagan amach ansin.",
+  "keyboard.rightOptionSendsMetaLeft":
+    "Seolann Option ar dheis Meta; clóscríobhann Option ar chlé an carachtar a chuireann do leagan amach ansin.",
+  "keyboard.optionTypesTheCharacterYour":
+    "Clóscríobhann Option an carachtar a chuireann do leagan amach ansin; ní sheolann eochair ar bith Meta.",
+  "keyboard.pressTheChordForThe": "Brúigh an corda don eochair uilíoch. Cealaíonn Escape.",
+  "keyboard.pressTheChordForThe2": "Brúigh an corda don teirminéal tapa. Cealaíonn Escape.",
+  "keyboard.isAlsoHereAChord":
+    "Is é {chord} {shadowed} anseo freisin. Seachadtar corda atá ag an gcóras oibriúcháin chuig Tervin mar an eochair the cibé áit a mbrúitear é, mar sin stopann an ceangal sin de bheith á fhreagairt.",
+  "keyboard.theHostCouldNotBe": "Níorbh fhéidir fiafraí den óstach: {unreadable}",
+  "keyboard.readingTheSetting": "Ag léamh an tsocraithe…",
+  "keyboard.notSet": "Gan socrú",
+  "keyboard.isStoredAndThisBuild":
+    "Tá {accelerator} stóráilte agus ní féidir leis an tógáil seo é a léamh. Glan é, nó taifead corda eile.",
+  "keyboard.registeredWithTheSystem": "cláraithe leis an gcóras",
+  "keyboard.notRegistered": "gan chlárú",
+  "keyboard.cancel": "Cealaigh",
+  "keyboard.record": "Taifead",
+  "keyboard.clear": "Glan",
+  "keyboard.registeredMeansTheSystemTook":
+    "Ciallaíonn Cláraithe gur ghlac an córas an clárú; ní cruthúnas é go sroicheann an corda. Brúigh é ó fheidhmchlár eile uair amháin chun a fháil amach.",
+  "keyboard.collidesWithALoneChord":
+    "Tá {keys} ag teacht salach ar {rivals}: freagraíonn corda aonair sular féidir le seicheamh a thosaíonn leis tosú, mar sin ní lasfadh ceann den dá cheann choíche. Níor stóráladh rud ar bith. Taifead eochracha difriúla, nó athcheangail an gníomh eile ar dtús.",
+  "keyboard.isAlreadyTwoBindingsOn":
+    "Is é {keys} {rivals} cheana. Réitíonn dhá cheangal ar na heochracha céanna sa raon céanna de réir ord an liosta, rud nach bhfeiceann tú, mar sin níor stóráladh rud ar bith. Taifead eochracha difriúla, nó athcheangail an gníomh sin ar dtús.",
+  "keyboard.fallsThroughToTheProgram":
+    "Ligtear tríd chuig an gclár nuair nach bhfuil rud ar bith le déanamh aige.",
+  "keyboard.isNotAnActionThis":
+    "Ní gníomh é {action} a sheolann an tógáil seo, mar sin ní dhéanann na heochracha seo rud ar bith. Ní athraíonn baint an ró ach a bhfuil stóráilte.",
+  "keyboard.remove": "Bain",
+  "keyboard.takesAnArgument": "Glacann argóint",
+  "keyboard.stockActions": "Gníomhartha stoic",
+  "keyboard.scope": "Raon",
+  "keyboard.twoChordSequence": "Seicheamh dhá chorda",
+  "keyboard.fallThroughWhenThereIs": "Lig tríd nuair nach bhfuil rud ar bith le déanamh",
+  "keyboard.recordSequence": "Taifead seicheamh",
+  "keyboard.recordChord": "Taifead corda",
+  "keyboard.addBinding": "Cuir ceangal leis",
+  "keyboard.pendingPressTheSecondChord":
+    "{firstChord} ar feitheamh. Brúigh an dara corda: féadfaidh sé a bheith ina eochair lom, nach léitear ach fad a choinnítear an chéad cheann. Cealaíonn Escape.",
+  "keyboard.optionAsMeta": "Option mar Meta",
+  "keyboard.both": "An dá cheann",
+  "keyboard.left": "Ar chlé",
+  "keyboard.right": "Ar dheis",
+  "keyboard.neither": "Ceachtar acu",
+  "keyboard.completions": "Comhlánuithe",
+  "keyboard.showCompletions": "Taispeáin comhlánuithe",
+  "keyboard.eOnly": "⌘E amháin",
+  "keyboard.onTab": "Ar Tab",
+  "keyboard.whileTyping": "Agus tú ag clóscríobh",
+  "keyboard.inlineSuggestions": "Moltaí inlíne",
+  "keyboard.suggestFromThisProjectsHistory": "Mol ó stair an tionscadail seo",
+  "keyboard.drawsTheRestOfA":
+    "Tarraingíonn sé an chuid eile d'ordú a ritheadh sa tionscadal seo, go lag i ndiaidh an chúrsóra ag leid a mharcáil an bhlaosc. Ní chlóscríobhtar rud ar bith go mbrúnn tú an eochair ghlactha, agus ní thairgtear rud ar bith ó thionscadal eile.",
+  "keyboard.acceptASuggestionWith": "Glac le moladh le",
+  "keyboard.end": "End",
+  "keyboard.theKeyTypesTheSuggestion":
+    "Ní chlóscríobhann an eochair an moladh ach fad atá ceann á tharraingt; ar shlí eile sroicheann sí an bhlaosc mar is gnách. Tá na cordaí a ghlacann focal amháin agus a stopann moladh faoi I bpána teirminéil, thíos.",
+  "keyboard.askYourShellWhenHistory": "Fiafraigh de do bhlaosc nuair nach bhfuil rud ar bith sa stair",
+  "keyboard.atAPauseTervinAsks":
+    "Ag sos, fiafraíonn Tervin de bhlaosc a thosaíonn sé san fhillteán seo cad a chomhlánaíonn an focal, gan líonra. Ritheann do scripteanna comhlánaithe gan brú eochrach, agus is féidir leo cláir a rith ansin. Riamh do mheaisín eile.",
+  "keyboard.needsTheSuggestionsAboveTo": "Teastaíonn na moltaí thuas a bheith ar siúl.",
+  "keyboard.notBound": "Gan cheangal",
+  "keyboard.noDefault": "Gan réamhshocrú",
+  "keyboard.default": "Réamhshocrú {keys}",
+  "keyboard.pressTheChordForEscape": "Brúigh an corda do {label}. Cealaíonn Escape.",
+  "keyboard.isTwoActionsOnOne":
+    "Is é {keys} {rivals}. Réitíonn dhá ghníomh ar chorda amháin sa raon céanna de réir ord an liosta, rud nach bhfeiceann tú, mar sin ní stóráiltear é seo go bhfreagraíonn tú.",
+  "keyboard.recordADifferentChord": "Taifead corda eile",
+  "keyboard.areNowUnbound":
+    "Tá {names} {n, plural, one {gan cheangal} two {gan cheangal} few {gan cheangal} many {gan cheangal} other {gan cheangal}} anois.",
+  "keyboard.takeIt": "Glac é",
+  "keyboard.reset": "Athshocraigh",
+  "keyboard.onlyTheRowsYouChange":
+    "Ní stóráiltear ach na rónna a athraíonn tú; leanann an chuid eile réamhshocruithe Tervin. Sroicheann corda nach bhfreagraíonn Tervin an clár sa phána gan athrú.",
+  "keyboard.resetEverything": "Athshocraigh gach rud",
+  "keyboard.keepThem": "Coinnigh iad",
+  "keyboard.resetAllKeybindings": "Athshocraigh gach ceangal eochrach",
+  "macos.built": "Tógtha",
+  "macos.partly": "Go páirteach",
+  "macos.absent": "Ar iarraidh",
+  "macos.tervinCouldNotReadWhat":
+    "Níorbh fhéidir le Tervin a léamh cad é a chomhtháthú macOS, mar sin níl rud ar bith liostaithe anseo. Ní deir sé seo rud ar bith faoi cé na codanna a oibríonn. {unread}",
+  "macos.readingWhatThisBuildDoes": "Ag léamh cad a dhéanann an tógáil seo ar macOS…",
+  "macos.openAppearance": "Oscail Cuma",
+  "macos.requireAFingerprint": "Éiligh méarlorg",
+  "macos.thisMacReportsItCannot": "tuairiscíonn an Mac seo nach féidir leis méarlorg a iarraidh",
+  "macos.notifyMe": "Cuir in iúl dom",
+  "macos.thisIsOnAndThis":
+    "Tá sé seo ar siúl agus ní féidir leis an Mac seo fiafraí, mar sin diúltaítear do gach faomhadh Ard agus Criticiúil, ní dheimhnítear é. Níor ritheadh rud ar bith agus níor cailleadh iarratas. Múch é seo chun iad a fhreagairt sa bhileog faofa arís.",
+  "quickterminal.windowOfTheWidth": "Fuinneog an teirminéil tapa · {round}% de leithead an scáileáin",
+  "quickterminal.windowOfTheHeight": "Fuinneog an teirminéil tapa · {round}% d'airde an scáileáin",
+  "quickterminal.inForceAtTheNext":
+    "I bhfeidhm ag an gcéad bhrú eile ar a eochair. Ní chlúdaíonn sí an barra roghchláir ná an Dock.",
+  "quickterminal.edgeOfTheScreenThe": "Imeall an scáileáin ag a n-osclaíonn an teirminéal tapa",
+  "quickterminal.top": "Barr",
 };
 
 export const READ: LanguageFile["READ"] = {};
