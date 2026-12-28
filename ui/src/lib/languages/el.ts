@@ -1392,6 +1392,436 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.attachOnce": "Επισύναψη μία φορά",
   "approval.refuseAttach": "Άρνηση",
   "approval.acknowledge": "Επιβεβαίωση",
+  "approval.allowTask": "Επιτρέπεται για αυτό το task",
+  "approval.acknowledgeTask": "Επιβεβαίωση για αυτό το task",
+  "approval.allowWorkspace": "Επιτρέπεται για αυτόν τον χώρο εργασίας",
+  "approval.acknowledgeWorkspace": "Επιβεβαίωση για αυτόν τον χώρο εργασίας",
+  "approval.workspace.why": "Ισχύει μόνο για αυτήν ακριβώς την ενέργεια, όχι για παρόμοιες",
+  "approval.dontRun": "Να μην εκτελεστεί",
+  "approval.recordRefusal": "Καταγραφή άρνησης",
+  "approval.alwaysDeny": "Να απορρίπτεται πάντα",
+  "approval.alwaysDeny.why":
+    "Αρνείται αυτό και προσθέτει κανόνα που αρνείται αυτήν τη γραμμή από εδώ και πέρα, όπως κι αν είναι τα κενά της και όποιος κι αν ρωτήσει. Μπορείτε να τον αφαιρέσετε στις Ρυθμίσεις.",
+  "approval.alwaysDeny.name": "Πάντα απορρίπτεται, από έγκριση",
+  "approval.alwaysDeny.reason": "Ο χρήστης αρνείται αυτό πάντα.",
+  "deck.group.waiting": "Σας περιμένουν",
+  "deck.group.working": "Εργάζονται",
+  "deck.group.failed": "Απέτυχαν",
+  "deck.group.done": "Ολοκληρώθηκαν",
+  "deck.group.idle": "Αδρανείς ή άγνωστοι",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "Τι κάνει το ίδιο το Tervin",
+  "deck.background.heading": "Παρασκήνιο · {n}",
+  "deck.background.line": "Τίποτα από αυτά δεν είναι agent και τίποτα δεν σας περιμένει.",
+  "deck.heading.reading": "Ανάγνωση όσων έχει εκτελέσει αυτό το έργο",
+  "deck.heading.unread": "Δεν ήταν δυνατό να διαβαστεί τι έχει εκτελέσει αυτό το έργο",
+  "deck.heading.none": "Κανένας agent ακόμη",
+  "deck.heading.waiting":
+    "{waiting} από {total, plural, one {# agent} other {# agent}} {waiting, plural, one {σας χρειάζεται} other {σας χρειάζονται}}",
+  "deck.heading.calm":
+    "{n, plural, one {# agent, κανένας δεν σας περιμένει} other {# agent, κανένας δεν σας περιμένει}}",
+  "deck.newThread.why": "Εκκίνηση Thread, αφήνοντας όποιο εκτελείται να συνεχίσει",
+  "deck.newThread.whyChord": "Εκκίνηση Thread, αφήνοντας όποιο εκτελείται να συνεχίσει ({chord})",
+  "deck.forgetAll": "Καθαρισμός ιστορικού",
+  "deck.forgetAll.why": "Διαγραφή κάθε καταγεγραμμένου Thread. Τα Block δεν αγγίζονται.",
+  "deck.forgetAll.confirm":
+    "{n, plural, one {Να διαγραφεί # καταγεγραμμένο Thread; Το χρονολόγιό του φεύγει. Τα Block που παρήγαγε μένουν.} other {Να διαγραφούν # καταγεγραμμένα Thread; Τα χρονολόγιά τους φεύγουν. Τα Block που παρήγαγαν μένουν.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Να διαγραφούν όλα τα καταγεγραμμένα Thread, {n} ή περισσότερα; Τα χρονολόγιά τους φεύγουν. Τα Block που παρήγαγαν μένουν.",
+  "deck.forgetAll.do": "Διαγραφή τους",
+  "deck.forgetAll.cancel": "Ακύρωση",
+  "deck.filter.placeholder": "Φιλτράρισμα κατά τίτλο, runtime ή φάκελο",
+  "deck.filter.label": "Φιλτράρισμα Thread",
+  "deck.filter.count": "{shown} από {total}",
+  "deck.filter.clear": "Καθαρισμός",
+  "deck.filter.clear.why": "Εμφάνιση ξανά όλων των Thread",
+  "deck.decisions": "{n, plural, one {# απόφαση} other {# αποφάσεις}}",
+  "deck.decisions.why":
+    "{decisions, plural, one {# απόφαση} other {# αποφάσεις}} σε {threads, plural, one {# Thread σε αναμονή} other {# Thread σε αναμονή}}, μαζί με όσες δεν ανήκουν σε κανένα Thread",
+  "deck.rename": "Μετονομασία",
+  "deck.rename.label": "Μετονομασία του {title}",
+  "deck.rename.why": "Δώστε στο «{title}» ένα δικό σας όνομα",
+  "deck.title.why": "{title}\nΔιπλό κλικ για μετονομασία",
+  "deck.age.why": "Από το τελευταίο συμβάν αυτού του Thread",
+  "deck.interrupted": "δεν επέζησε της επανεκκίνησης · ήταν {doing}",
+  "deck.interrupted.why":
+    "Αυτό το Thread δεν επέζησε της επανεκκίνησης. Ο agent εκτελούνταν ως θυγατρική διεργασία του παραθύρου που έκλεισε, οπότε δεν έμεινε κάτι για επανασύνδεση. Ήταν {doing}{where}.",
+  "deck.interrupted.in": " στο {cwd}",
+  "deck.providerGated": "gate του παρόχου",
+  "deck.gate.why": "Το Tervin κρατά τις ενέργειες αυτού του Thread και περιμένει απάντηση πριν εκτελεστούν.",
+  "deck.cost.why": "Όσα έχει αναφέρει αυτό το runtime ότι έχει ξοδέψει μέχρι τώρα.",
+  "deck.cost.none": "δεν αναφέρθηκε",
+  "deck.cost.none.why":
+    "Δεν έχει φτάσει στιγμιότυπο κόστους. Ένα runtime που δεν κοστολογεί τους γύρους του δεν στέλνει, και ένα αποθηκευμένο Thread δεν έχει συμβάντα μέχρι να ανοίξει.",
+  "deck.plan": "Πλάνο",
+  "deck.plan.why": "Άνοιγμα του πλάνου αυτού του Thread",
+  "deck.forget": "Διαγραφή",
+  "deck.forget.why": "Διαγραφή του «{title}»: το χρονολόγιο φεύγει, τα Block του μένουν",
+  "agents.role.none": "χωρίς ρόλο",
+  "agents.role.why": "Το Role που δόθηκε στο Task που εκκίνησε αυτό το Thread, όπως ήταν κατά την εκκίνηση.",
+  "agents.role.level.why":
+    "Το Role με το οποίο εκκινήθηκε αυτό το Thread, και το επίπεδο αδειών του, που ορίστηκε κατά την εκκίνηση. Το επίπεδο είναι αυστηρότερο από τους κανόνες σας, ποτέ πιο χαλαρό, και καλύπτει τις ενέργειες για τις οποίες αυτός ο agent ρωτά το Tervin.",
+  "agents.role.none.why":
+    "Αυτό το Thread δεν εκκινήθηκε από Task με Role, οπότε δεν κατονομάζεται κανένα. Ένα προφίλ κατονομάζει μια διαμόρφωση και ένα αναγνωριστικό runtime ένα πρόγραμμα, και κανένα από τα δύο δεν είναι Role.",
+  "agents.spec.none": "χωρίς spec",
+  "agents.spec.none.why":
+    "Τίποτα σε αυτήν την έκδοση δεν γράφει spec, οπότε κανένα Thread δεν έχει κάποιο για να συνδεθεί. Η επιφάνεια Spec το συμπληρώνει στη φάση 3.",
+  "agents.duration.why":
+    "Ανάμεσα στο πρώτο πράγμα που παρατηρήθηκε να κάνει αυτό το Thread και στο τελευταίο. Το τελευταίο ενός Thread που εκτελείται δεν έχει τελειώσει, οπότε μετράει προς τα πάνω.",
+  "agents.duration.none.why":
+    "Δεν παρατηρήθηκε τίποτα σε αυτό το Thread, οπότε δεν υπάρχουν δύο άκρα για μέτρηση ανάμεσά τους. Ένα Thread που διαβάστηκε από τη βάση δεδομένων δεν έχει συμβάντα μέχρι να ανοίξει.",
+  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.container": "Container",
+  "agents.isolation.gvisor": "gVisor",
+  "agents.isolation.shared": "Κοινόχρηστο",
+  "agents.absent": "δεν καταγράφηκε",
+  "agents.isolation.none.why":
+    "Το Tervin δεν τοποθέτησε αυτό το Thread, οπότε το πού καταλήγουν οι αλλαγές του δεν είναι κάτι που το Tervin είδε να αποφασίζεται.",
+  "agents.kebab.terminal": "Άνοιγμα στο Terminal",
+  "agents.timeline.close": "Όλοι οι agent",
+  "agents.timeline.close.why":
+    "Εμφάνιση ξανά όλων των agent. Το «{title}» συνεχίζει να εκτελείται, μένει επιλεγμένο, και το παρακάτω πεδίο μηνύματος εξακολουθεί να στέλνει σε αυτό.",
+  "agents.inbox.way": "Οι απαντήσεις σας καταγράφονται στο Ιστορικό.",
+  "agents.start": "Εκκίνηση agent",
+  "agents.group.waiting": "Σας περιμένουν",
+  "agents.group.running": "Εκτελούνται",
+  "agents.group.finished": "Ολοκληρώθηκαν",
+  "agents.flagged": "Επισημάνθηκε επειδή {reason}",
+  "agents.openTerminal": "Άνοιγμα στο terminal",
+  "agents.openPane": "Άνοιγμα του πλαισίου του",
+  "agents.answerTerminal": "Απάντηση στο terminal",
+  "agents.open": "Άνοιγμα",
+  "agents.stop": "Διακοπή",
+  "agents.running.for": "εκτελείται εδώ και {span}",
+  "agents.pinned.label": "Agents, καρφιτσωμένο δίπλα στο terminal",
+  "agents.pinned.title": "Agents",
+  "agents.pinned.word": "Καρφιτσωμένο",
+  "agents.pinned.close": "Κλείσιμο του καρφιτσωμένου πίνακα Agents",
+  "agents.pinned.narrow":
+    "Ο πίνακας Agents είναι καρφιτσωμένος και δεν σχεδιάζεται: δίπλα του το terminal θα είχε λιγότερες από 80 στήλες. Μεγαλώστε το παράθυρο για να τον δείτε.",
+  "agents.pinned.none": "Κανένα Thread agent ακόμη.",
+  "agents.stop.why": "Διακοπή του γύρου που βρίσκεται σε εξέλιξη. Η συνεδρία μένει ανοιχτή.",
+  "agents.reviewChanges": "Αξιολόγηση αλλαγών",
+  "agents.reviewChanges.why": "Το Tervin έδωσε σε αυτόν τον agent δικό του worktree. Το Review το διαβάζει.",
+  "agents.terminal": "Άνοιγμα terminal",
+  "agents.terminal.why":
+    "Ένα δικό σας shell στο worktree αυτού του agent. Ό,τι εκτελείτε εκεί είναι δικό σας και δεν χρεώνεται στον agent.",
+  "agents.outside": "Δεν ξεκίνησε από το Tervin",
+  "agents.outside.note":
+    "Το Tervin βλέπει τις εντολές αυτού του agent αλλά δεν μπορεί να τις θέσει σε παύση ή να τις σταματήσει.",
+  "agents.observedAt": "παρατηρήθηκε {time}",
+  "agents.question.absent":
+    "Το Tervin δεν έχει ανοιχτή ερώτηση από αυτόν τον agent, οπότε δεν μπορεί να σχεδιάσει τις απαντήσεις εδώ. Αν ρωτά, η ερώτηση είναι στο terminal του.",
+  "agents.question.mayEnd": "Μέχρι να ξεκινήσετε μια ερώτηση, {agent} μπορεί να την τερματίσει αναπάντητη.",
+  "agents.question.pickSeveral": "Μπορούν να επιλεγούν περισσότερες από μία και να σταλούν μαζί.",
+  "agents.question.send": "Αποστολή απάντησης",
+  "agents.question.sent": "Επιλέξατε: {answer}. {agent} δεν το έχει επιβεβαιώσει ακόμη.",
+  "agents.question.together": "Οι ερωτήσεις που τέθηκαν μαζί απαντώνται μαζί, μόλις καθεμία έχει απάντηση.",
+  "agents.question.timedOut": "έληξε ο χρόνος, αναπάντητη",
+  "agents.approval.elsewhere":
+    "Το Tervin δεν κρατά αυτό το αίτημα, οπότε δεν μπορεί να απαντηθεί εδώ. Ο agent ρωτά στο terminal του.",
+  "agents.review.elsewhere": "Ο agent ζήτησε αξιολόγηση. Το terminal του λέει για ποιο πράγμα.",
+  "agents.rebuild": "Αναδόμηση ευρετηρίου",
+  "agents.rebuild.why":
+    "Νέα διάσχιση του έργου. Η γραμμή που προσθέτει πιο κάτω λέει τι βρήκε η διάσχιση, ή γιατί σταμάτησε.",
+  "thread.profile.shadowed":
+    "Δύο προφίλ είναι αποθηκευμένα με το id «{id}», και ό,τι αναλύει ένα προφίλ παίρνει το πρώτο, οπότε αυτή η γραμμή δεν μπορεί να επιλεγεί ούτε να ξεκινήσει. Δώστε σε ένα από τα δύο άλλο id.",
+  "thread.profile.shadowedIn":
+    "Δύο προφίλ είναι αποθηκευμένα με το id «{id}», και ό,τι αναλύει ένα προφίλ παίρνει το πρώτο, οπότε αυτή η γραμμή δεν μπορεί να επιλεγεί ούτε να ξεκινήσει. Δώστε σε ένα από τα δύο άλλο id στο {path}.",
+  "thread.fill.multiline":
+    "Το κείμενο έχει πολλές γραμμές, και ένα πλαίσιο εκτελεί κάθε γραμμή που τελειώνει με αλλαγή γραμμής, οπότε δεν συμπληρώθηκε και δεν εκτελέστηκε τίποτα. Στείλτε το σε agent: το ⌘I αλλάζει τη διαδρομή.",
+  "thread.fill.noPane": "Κανένα πλαίσιο δεν έχει την εστίαση, οπότε δεν υπάρχει πού να γίνει συμπλήρωση.",
+  "thread.fill.noShell":
+    "Το εστιασμένο πλαίσιο δεν έχει shell που να φτάνει αυτό το παράθυρο, οπότε δεν συμπληρώθηκε τίποτα.",
+  "thread.turnLimit.unstated":
+    "Αυτό το runtime αναφέρει έναν γύρο ήδη σε εξέλιξη. Δεν είπε γιατί απορρίπτεται δεύτερος.",
+  "thread.turnLimit.held":
+    "{reason} Το Tervin κρατά το επόμενο prompt σας και το στέλνει όταν τελειώσει αυτός ο γύρος.",
+  "thread.held.overCap":
+    "Το Tervin δεν μπόρεσε να κρατήσει {count, plural, one {# συμβάν} other {# συμβάντα}} που έφτασαν για το «{title}» πριν αυτό το παράθυρο καταχωρίσει το Thread. Λείπουν από το χρονολόγιό του εδώ.",
+  "thread.held.evicted":
+    "Έφτασαν συμβάντα για περισσότερα από {max} Thread που αυτό το παράθυρο δεν είχε καταχωρίσει ακόμη, και το παλιότερο απορρίφθηκε για να γίνει χώρος. Λείπουν από το χρονολόγιο εκείνου του Thread εδώ.",
+  "thread.return.why": "Επιστρέφει στην επιφάνεια, το Thread και το πλαίσιο από όπου ήρθατε.",
+  "thread.interrupt": "Διακοπή",
+  "thread.interrupt.why":
+    "Διακοπή του γύρου σε εξέλιξη. Η συνεδρία μένει ανοιχτή και μπορεί να λάβει άλλο prompt.",
+  "thread.interrupt.failed": "Ο γύρος δεν διακόπηκε, οπότε εκτελείται ακόμη: {reason}",
+  "thread.route.line": "Διαδρομή: {rule} · {runtime} · προφίλ {profile}",
+  "thread.route.good": "Καλή",
+  "thread.route.wrongAgent": "Λάθος agent",
+  "thread.route.failed": "Απέτυχε",
+  "thread.route.rateFailed": "Η βαθμολογία δεν αποθηκεύτηκε: {reason}",
+  "thread.none": "Δεν εκτελείται Thread",
+  "thread.timeline.label": "Χρονολόγιο Thread",
+  "thread.earlier.count.one": "1 παλιότερο συμβάν δεν εμφανίζεται.",
+  "thread.earlier.count": "{n} παλιότερα συμβάντα δεν εμφανίζονται.",
+  "thread.earlier.show": "Εμφάνιση παλιότερων συμβάντων",
+  "thread.earlier.asking": "Ανάγνωση παλιότερων συμβάντων",
+  "thread.earlier.none": "Δεν υπάρχουν παλιότερα συμβάντα.",
+  "thread.earlier.unreadable.one": "1 αποθηκευμένο συμβάν δεν ήταν δυνατό να διαβαστεί.",
+  "thread.earlier.unreadable": "{n} αποθηκευμένα συμβάντα δεν ήταν δυνατό να διαβαστούν.",
+  "thread.perms.tervin": "Το Tervin Rules ελέγχει αυτό το Thread",
+  "thread.perms.provider": "Εγκρίσεις του ίδιου του παρόχου",
+  "thread.protocol.acp": "Μιλά ACP v{version}, όπως απάντησε ο agent όταν ξεκίνησε αυτή η συνεδρία.",
+  "thread.route.label": "Αποστολή σε",
+  "thread.route.agent": "Agent",
+  "thread.route.terminal": "Terminal",
+  "thread.route.agent.why": "Αποστολή του κειμένου στον agent ως prompt. Το ⌘I αλλάζει τη διαδρομή.",
+  "thread.route.terminal.why":
+    "Πληκτρολογεί το κείμενο στην προτροπή του εστιασμένου πλαισίου. Δεν στέλνεται Return μαζί του. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας. Το ⌘I αλλάζει τη διαδρομή.",
+  "thread.profile.label": "Προφίλ agent",
+  "thread.profile.why": "Ποιον agent και λογαριασμό θα χρησιμοποιήσει",
+  "thread.profile.shadowedTag": " · δεύτερο προφίλ με αυτό το id",
+  "thread.profile.sensitive": "Αυτό το προφίλ χρησιμοποιεί εργασιακό ή κοινόχρηστο λογαριασμό",
+  "thread.profile.badge": "λογαριασμός {badge}",
+  "thread.profile.badge.shared": "κοινόχρηστος",
+  "thread.profile.none": "Δεν έχει διαμορφωθεί προφίλ agent",
+  "thread.share": "Κοινή χρήση του φακέλου του έργου",
+  "thread.share.why":
+    "Ένα Thread παίρνει από προεπιλογή δικό του git worktree, ώστε οι agent να μην αγγίζουν ο ένας τα αρχεία του άλλου. Η κοινή χρήση το στρέφει στον φάκελο όπου εργάζεστε, όπου βρίσκεται η εργασία χωρίς commit.",
+  "thread.appliesToNext": " Ισχύει για το επόμενο Thread, όχι για αυτό που εκτελείται.",
+  "thread.vim.why": "Escape για κανονική λειτουργία, i για εισαγωγή",
+  "thread.vim.normal": "NORMAL",
+  "thread.vim.insert": "INSERT",
+  "thread.reasoning.show": "Εμφάνιση συλλογισμού",
+  "thread.reasoning.hide": "Απόκρυψη συλλογισμού",
+  "thread.reasoning.why": "Ο συλλογισμός μένει συμπτυγμένος από προεπιλογή",
+  "thread.reasoning.measured":
+    "Δεν υπάρχει ακόμη κείμενο συλλογισμού σε αυτό το Thread. Έχει φτάσει μια καταμέτρησή του, και εμφανίζεται πάνω από το πεδίο μηνύματος όσο εκτελείται ένας γύρος.",
+  "thread.reasoning.absent":
+    "Δεν υπάρχει συλλογισμός σε αυτό το Thread: δεν έχει φτάσει ούτε κείμενο ούτε καταμέτρηση.",
+  "thread.reasoning.meter": "Συλλογισμός · ",
+  "thread.reasoning.tokens": "~{n} token",
+  "thread.composer.terminal":
+    "Γράψτε μία γραμμή. Το ⌘⏎ την πληκτρολογεί στην προτροπή του πλαισίου χωρίς Return. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας.",
+  "thread.composer.reply": "Απάντηση στον agent… το @ επισυνάπτει αρχείο ή απευθύνεται σε ενεργό Thread",
+  "thread.composer.steer": "Κατευθύνετε τον γύρο σε εξέλιξη. Το ⌘⏎ στέλνει αυτό μέσα του.",
+  "thread.composer.joins":
+    "Ο agent εργάζεται. Το ⌘⏎ στέλνει αυτό στην ίδια συζήτηση χωρίς να διακόψει τον γύρο.",
+  "thread.composer.start":
+    "Περιγράψτε μια εργασία. Το @ επισυνάπτει αρχείο ή απευθύνεται σε ενεργό Thread, το ⌘⏎ στέλνει.",
+  "thread.composer.label": "Prompt",
+  "thread.composer.restReply": "Μήνυμα στο {handle}",
+  "thread.composer.restStart": "Περιγράψτε μια εργασία για νέο agent",
+  "thread.composer.restTerminal": "Γράψτε μια γραμμή για την προτροπή αυτού του πλαισίου",
+  "thread.composer.sends": "για αποστολή",
+  "thread.composer.interrupts": "για διακοπή",
+  "thread.attachments.clear": "Καθαρισμός",
+  "thread.attachments.lead":
+    "{n, plural, one {# συνημμένο πηγαίνει με αυτό το prompt} other {# συνημμένα πηγαίνουν με αυτό το prompt}}",
+  "thread.attachments.remove": "Αφαίρεση",
+  "thread.held":
+    "{n, plural, one {Το κρατά το Tervin. Στέλνεται όταν τελειώσει αυτός ο γύρος.} other {Τα κρατά το Tervin. Στέλνονται με τη σειρά, ένα ανά γύρο, αρχίζοντας όταν τελειώσει αυτός ο γύρος. # σε αναμονή.}}",
+  "thread.held.attachments": "{n, plural, one {# συνημμένο} other {# συνημμένα}}",
+  "thread.held.cancel": "Ακύρωση",
+  "thread.held.cancel.why": "Απόρριψη αυτού του prompt. Δεν στάλθηκε τίποτα, οπότε δεν διακόπτεται τίποτα.",
+  "thread.held.stopped":
+    "Το κρατά το Tervin. Το πρώτο δεν στάλθηκε, και τίποτα εδώ δεν φεύγει μέχρι να το στείλετε ξανά ή να το ακυρώσετε.",
+  "thread.held.unsent": "Η αποστολή του απέτυχε: {reason}",
+  "thread.held.ended": "Η συνεδρία τερματίστηκε πριν μπορέσει να σταλεί.",
+  "thread.held.again": "Νέα αποστολή",
+  "thread.held.drop.why": "Αφαίρεση αυτού του prompt και όσων είναι συνημμένα σε αυτό.",
+  "thread.send.type": "Πληκτρολόγηση στο πλαίσιο",
+  "thread.send.working": "Εργασία…",
+  "thread.send.hold": "Κράτηση",
+  "thread.send.send": "Αποστολή",
+  "thread.send.start": "Εκκίνηση Thread",
+  "thread.send.stop": "Διακοπή",
+  "threads.column.label": "Thread",
+  "threads.feedLost":
+    "Αυτό το παράθυρο δεν λαμβάνει ενημερώσεις των Thread, οπότε όσα δείχνει μπορεί να μην είναι ενημερωμένα.",
+  "threads.feedLost.reload": "Επαναφόρτωση",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Μετρήθηκε ανάμεσα στα δύο τελευταία στιγμιότυπα χρήσης που έστειλε αυτό το runtime. Δεν είναι ο μέσος όρος της εκτέλεσης.",
+  "threads.deadline.open": "περιμένει την απάντησή σας",
+  "threads.deadline.open.why": "Ο agent περιμένει όσο χρόνο χρειαστείτε.",
+  "threads.deadline.hook": "κρατείται περίπου {n} δευτερόλεπτα",
+  "threads.deadline.hook.why":
+    "Ένα hook του Claude Code: κρατείται περίπου {n} δευτερόλεπτα και μετά η κλήση εργαλείου απορρίπτεται. Το αίτημα μένει εδώ, και η απάντησή σας καταγράφεται και πάλι.",
+  "threads.deadline.passed": "δεν απαντήθηκε εγκαίρως",
+  "threads.kebab.pause": "Παύση",
+  "threads.kebab.kill": "Τερματισμός",
+  "threads.kebab.cleanup": "Καθαρισμός worktree",
+  "threads.kebab.bundle": "Αντιγραφή πακέτου πλαισίου αναφοράς",
+  "threads.kebab.window": "Άνοιγμα σε νέο παράθυρο",
+  "threads.kebab.split": "Άνοιγμα σε διαχωρισμό",
+  "threads.kebab.resume": "Συνέχιση",
+  "threads.kept.back":
+    "{n, plural, one {# agent συνέχισε} other {# agent συνέχισαν}} όσο το Tervin ήταν κλειστό. Ό,τι {n, plural, one {ρώτησε} other {ρώτησαν}} στο μεταξύ δεν απαντήθηκε, και ρωτιέται τώρα.",
+  "threads.kept.unread":
+    "Το Tervin δεν μπόρεσε να αναζητήσει agent που διατηρήθηκαν σε εκτέλεση όσο ήταν κλειστό, οπότε κάποιος μπορεί να εκτελείται ακόμη: {reason}",
+  "threads.resume.offer":
+    "Η Συνέχιση, στο μενού του, το ξεκινά ξανά με τη συνέχιση του ίδιου του runtime, εκεί όπου εκτελούνταν, με το προφίλ, τη λειτουργία, το Role και το όριο token της καταγραφής του. Το Tervin δεν του στέλνει prompt, και ο γύρος στον οποίο βρισκόταν δεν συνεχίζεται από το Tervin.",
+  "threads.resume.unrecorded":
+    "Το Tervin δεν έχει καταγραφή του πώς εκκινήθηκε αυτό το Thread, οπότε δεν μπορεί να το συνεχίσει: ξεκίνησε πριν το Tervin αρχίσει να την κρατά, παρατηρήθηκε σε πλαίσιο, εκτελέστηκε σε container ή διακόπηκε.",
+  "threads.resume.noSession":
+    "{runtime} δεν ανέφερε αναγνωριστικό συνεδρίας για αυτό το Thread, οπότε δεν υπάρχει τίποτα για συνέχιση.",
+  "threads.resume.done":
+    "Το Tervin ξεκίνησε ξανά το «{title}» με το αποθηκευμένο αναγνωριστικό συνεδρίας του και δεν του έστειλε prompt. Το αν το runtime ανέλαβε ξανά τη συνεδρία θα φανεί όταν απαντήσει.",
+  "threads.kebab.fork": "Διακλάδωση σε νέο worktree",
+  "threads.fork.ask":
+    "Να γίνει διακλάδωση; Ένα νέο Thread παίρνει αντίγραφο της συζήτησης και δικό του worktree, κομμένο στο τελευταίο commit εδώ. Οι αλλαγές χωρίς commit δεν μεταφέρονται. Δεν στέλνεται prompt, και το Tervin δεν αλλάζει τίποτα σε αυτό το Thread.",
+  "threads.fork.confirm": "Διακλάδωση",
+  "threads.fork.done":
+    "Ξεκίνησε διακλάδωση του «{title}» σε δικό της worktree. Οι αλλαγές χωρίς commit δεν μεταφέρθηκαν, και δεν στάλθηκε prompt.",
+  "threads.fork.from": "Διακλάδωση του «{title}»",
+  "threads.fork.fromForgotten": "Διακλάδωση ενός Thread που αυτό το παράθυρο δεν εμφανίζει",
+  "threads.fork.off": "Η διακλάδωση είναι ανενεργή: {why}",
+  "threads.fork.busy": "ένας γύρος είναι σε εξέλιξη. Κάντε διακλάδωση του Thread όταν τελειώσει.",
+  "threads.fork.task":
+    "αυτό το Thread εργάζεται σε Task, και ένας agent κρατά ένα Task κάθε φορά. Αντιγράψτε το πακέτο πλαισίου αναφοράς και επικολλήστε το σε νέο Thread.",
+  "threads.fork.unrecorded":
+    "το Tervin δεν έχει καταγραφή συζήτησης που να μπορεί να αντιγράψει για αυτό το Thread. Αντιγράψτε το πακέτο πλαισίου αναφοράς και επικολλήστε το σε νέο Thread.",
+  "threads.fork.unseen":
+    "το Tervin δεν έχει παρατηρήσει αυτό το runtime να αντιγράφει συζήτηση. Αντιγράψτε το πακέτο πλαισίου αναφοράς και επικολλήστε το σε νέο Thread.",
+  "threads.kebab.compact": "Συντόμευση της συζήτησης",
+  "threads.compact.ask":
+    "Να ζητηθεί από τον agent να τη συντομεύσει; Αντικαθιστά το παλιότερο μέρος όσων θυμάται με μια σύνοψη που γράφει ο ίδιος. Μπορεί να χαθούν λεπτομέρειες, δεν αναιρείται εδώ και χρησιμοποιεί token. Αυτό το χρονολόγιο μένει ολόκληρο.",
+  "threads.compact.confirm": "Συντόμευση",
+  "threads.compact.off": "Η συντόμευση είναι ανενεργή: {why}",
+  "threads.compact.busy": "ένας γύρος είναι σε εξέλιξη. Συντομεύστε τη συζήτηση όταν τελειώσει.",
+  "threads.compact.none": "το Tervin δεν έχει συνεδρία αυτού του Thread για να ρωτήσει.",
+  "threads.compact.unseen":
+    "το Tervin δεν γνωρίζει τρόπο με τον οποίο αυτό το runtime να μπορεί να το κάνει.",
+  "threads.kebab.reason.record":
+    "Το Tervin δεν έχει συνεδρία για αυτό το Thread, οπότε δεν υπάρχει κάτι για παύση ή τερματισμό. Το Tervin δεν έχει επίσης εντολή που να ανοίγει δεύτερο παράθυρο σε Thread.",
+  "threads.kebab.reason.window":
+    "Το Tervin δεν έχει εντολή που να ανοίγει δεύτερο παράθυρο σε Thread, οπότε το Άνοιγμα σε νέο παράθυρο δεν κάνει τίποτα ακόμη.",
+  "threads.pause.none":
+    "Δεν υπήρχε γύρος σε εξέλιξη όταν πατήθηκε η Παύση, οπότε δεν τέθηκε τίποτα σε παύση.",
+  "threads.kebab.reason.idle":
+    "Δεν υπάρχει γύρος σε εξέλιξη, οπότε δεν υπάρχει κάτι για παύση. Το Tervin δεν έχει επίσης εντολή που να ανοίγει δεύτερο παράθυρο σε Thread.",
+  "threads.kebab.reason.both":
+    "Αυτό το runtime δεν έχει αναφέρει ότι ένας γύρος μπορεί να διακοπεί, και το Tervin δεν έχει εντολή που να ανοίγει δεύτερο παράθυρο σε Thread.",
+  "threads.bundle.copied":
+    "Η ενημέρωση βρίσκεται στο πρόχειρο. Δεν στάλθηκε τίποτα: επικολλήστε την όπου θέλετε να διαβαστεί.",
+  "threads.bundle.refused":
+    "Η ενημέρωση δημιουργήθηκε και το πρόχειρο την αρνήθηκε, οπότε δεν αντιγράφηκε τίποτα.",
+  "thread.model.label": "Μοντέλο",
+  "thread.model.why": "Με ποιο μοντέλο ξεκινά ένα Thread.{scope}",
+  "thread.effort.label": "Προσπάθεια",
+  "thread.effort.why": "Πόσος συλλογισμός θα ξοδευτεί.{scope}",
+  "thread.effort.perModel":
+    "Αυτό το runtime δημοσιεύει επίπεδα συλλογισμού ανά μοντέλο. Διαλέξτε μοντέλο για να δείτε όσα δέχεται.",
+  "thread.startMode.label": "Λειτουργία εκκίνησης",
+  "thread.startMode.why": "Σε ποια λειτουργία ξεκινά ένα Thread.{scope}",
+  "thread.startMode.default": "Λειτουργία εκκίνησης: προεπιλογή",
+  "thread.nextThread": "επόμενο Thread",
+  "thread.nextThread.why": "Αυτά ισχύουν όταν ξεκινήσει το επόμενο Thread",
+  "thread.cwd.pinned.why": "Καρφιτσωμένο. Το επόμενο Thread ξεκινά εδώ.",
+  "thread.cwd.following.why":
+    "Ακολουθεί το εστιασμένο πλαίσιο. Κάντε κλικ για να πληκτρολογήσετε άλλον φάκελο.",
+  "thread.cwd.pinnedPrefix": "καρφιτσωμένο · ",
+  "thread.cwd.unpin": "ξεκαρφίτσωμα",
+  "thread.cwd.unpin.why": "Επιστροφή στην ακολούθηση του εστιασμένου πλαισίου",
+  "thread.cwd.label": "Φάκελος για το επόμενο Thread",
+  "thread.destination.running": "Αυτό το prompt πηγαίνει στο Thread που εργάζεται στο {cwd}.",
+  "thread.destination.runningUnknown":
+    "Αυτό το prompt πηγαίνει στο Thread που εκτελείται, το οποίο δεν έχει αναφέρει σε ποιον φάκελο εργάζεται.",
+  "thread.destination.projectRoot":
+    "Το επόμενο Thread στρέφεται στη ρίζα του έργου. Το Tervin δεν έχει διαβάσει ακόμη ποιος φάκελος είναι αυτός.",
+  "thread.destination.shared":
+    "Το επόμενο Thread στρέφεται στο {cwd} και επεξεργάζεται απευθείας αυτόν τον φάκελο.",
+  "thread.destination.own":
+    "Το επόμενο Thread στρέφεται στο {cwd}. Το αν επεξεργάζεται αυτόν τον φάκελο ή δικό του αντίγραφο λέγεται όταν ξεκινήσει.",
+  "thread.destination.addressed":
+    "Το {handle} απευθύνεται στο Thread «{name}». Αυτό το prompt πηγαίνει εκεί και όχι στο επιλεγμένο Thread, και το Tervin μεταβαίνει σε αυτό.",
+  "thread.mention.lead": "Απευθυνθείτε σε ενεργό Thread",
+  "thread.mention.label": "Ενεργά Thread",
+  "thread.subagent.noun": "subagent",
+  "thread.subagent.tools": "{n, plural, one {# εργαλείο} other {# εργαλεία}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# token}}",
+  "thread.subagent.tokensK": "{n}k token",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Λειτουργία",
+  "thread.mode.unnamed": "Λειτουργία",
+  "thread.mode.busy": "Αναμονή να δεχτεί ο agent τη νέα λειτουργία.",
+  "thread.mode.noProcess":
+    "Δεν εκτελείται διεργασία στην οποία να οριστεί λειτουργία. Ο διπλανός επιλογέας ορίζει τη λειτουργία με την οποία ξεκινά το επόμενο Thread.",
+  "thread.mode.why": "Πώς χειρίζεται αυτός ο agent τις άδειες",
+  "thread.mode.inert": "δεν εκτελείται διεργασία για να οριστεί",
+  "thread.mode.refused": "δεν προσφέρεται: {modes}",
+  "thread.mode.refused.why":
+    "Το Tervin δεν προσφέρει λειτουργία που απενεργοποιεί με τη μία όλους τους ελέγχους άδειας, επειδή ένα προϊόν που σας λέει ότι οι ενέργειές σας μπορούν να ελεγχθούν δεν μπορεί ταυτόχρονα να σας δίνει ένα κλικ που σταματά τον έλεγχό τους.",
+  "thread.end": "Τερματισμός Thread",
+  "thread.end.why": "Κλείσιμο αυτής της συνεδρίας και απόφαση για το τι θα γίνει με το worktree της",
+  "thread.end.confirm": "Να τερματιστεί; Η εργασία χωρίς commit στο worktree του διατηρείται.",
+  "thread.end.ending": "Τερματισμός…",
+  "thread.end.cancel": "Ακύρωση",
+  "thread.worktree.none": "Το Thread τερματίστηκε. Δεν είχε δικό του worktree, οπότε δεν αφαιρέθηκε τίποτα.",
+  "thread.worktree.removed":
+    "Το Thread τερματίστηκε. Το worktree του ήταν καθαρό, οπότε το {path} και το branch {branch} δεν υπάρχουν πια.",
+  "thread.worktree.branchKept":
+    "Το Thread τερματίστηκε. Το {path} αφαιρέθηκε. Το branch {branch} διατηρήθηκε επειδή το git δεν το διέγραφε ({reason}).",
+  "thread.worktree.kept":
+    "Το Thread τερματίστηκε. Το worktree του {path} διατηρήθηκε ολόκληρο στο branch {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Το Thread τερματίστηκε. Το worktree του {path} διατηρήθηκε ολόκληρο στο branch {branch} με {n, plural, one {# αρχείο χωρίς commit} other {# αρχεία χωρίς commit}}: {reason}",
+  "thread.refusedBy.rules": "διακόπηκε από το Tervin Rules",
+  "thread.refusedBy.role": "απορρίφθηκε βάσει του ρόλου με τον οποίο εργαζόταν",
+  "thread.refusedBy.runtime": "απορρίφθηκε από το runtime που εργαζόταν σε αυτό",
+  "thread.refusedBy.unattributed": "διακόπηκε από gate που η ενημέρωση δεν κατονόμασε",
+  "thread.briefing.chip": "ενημέρωση",
+  "thread.briefing.chip.why":
+    "Το κείμενο παρακάτω είναι ενημέρωση φτιαγμένη από την καταγραφή άλλου Thread. Δεν έχει κοινοποιηθεί τίποτα ακόμη.",
+  "thread.briefing.source": "Από «{title}» · {origin}",
+  "thread.briefing.source.why": "Λήφθηκε από το Thread «{title}», που εκτελούνταν με {origin}.",
+  "thread.briefing.hop": ", που το είχε από {who}",
+  "thread.briefing.edited": "επεξεργασμένη",
+  "thread.briefing.edited.why":
+    "Η ενημέρωση άλλαξε από τότε που ετοιμάστηκε. Όλα όσα λέει αυτή η λωρίδα αφορούν την καταγραφή από την οποία φτιάχτηκε, που δεν άλλαξε.",
+  "thread.briefing.summary":
+    "{summary}, αντιγραμμένα από την καταγραφή εκείνου του Thread και όχι συνοψισμένα. Δεν έχει κοινοποιηθεί τίποτα ακόμη.",
+  "thread.briefing.tests":
+    "Εκτελέσεις τεστ: {observed} παρατηρήθηκαν από το Tervin, {reported} όπως τις ανέφερε ο agent.",
+  "thread.briefing.testsForeign":
+    "Εκτελέσεις τεστ: {observed} παρατηρήθηκαν από το Tervin, {reported} όπως τις ανέφερε ο agent, {foreign} εκτελέστηκαν από άλλο εργαλείο και μεταφέρονται στο πακέτο του.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Μία ενέργεια σταμάτησε και πηγαίνει μαζί με την ενημέρωση:} other {# ενέργειες σταμάτησαν και πηγαίνουν μαζί με την ενημέρωση:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Μία ενέργεια απορρίφθηκε και πηγαίνει μαζί με την ενημέρωση:} other {# ενέργειες απορρίφθηκαν και πηγαίνουν μαζί με την ενημέρωση:}}",
+  "thread.briefing.refusalTo": ", σε {who} πριν από αυτό το Thread",
+  "thread.briefing.undrawn": "{n} ακόμη, αναγράφονται στην παρακάτω ενημέρωση.",
+  "thread.briefing.notPredictive":
+    "Τίποτα από αυτά δεν λέει ότι και ο επόμενος agent θα σταματήσει. Η ενημέρωση του ζητά να μην τις ξαναδοκιμάσει χωρίς να σας ρωτήσει.",
+  "thread.briefing.omissions": "Δεν περιλαμβάνονται: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Μία άρνηση} other {# αρνήσεις}} σε αυτήν προήλθαν από {who}, πριν από αυτό το Thread.",
+  "thread.briefing.carriedAgents": "{n} agent που το κρατούσαν νωρίτερα",
+  "thread.handoff": "Παράδοση",
+  "thread.handoff.preparing": "Προετοιμασία…",
+  "thread.handoff.why":
+    "Άνοιγμα της καταγραφής αυτού του Thread ως πακέτου για άλλον agent, για ανάγνωση, επεξεργασία και αποστολή. Δεν στέλνεται τίποτα μέχρι να πατήσετε Αποστολή ή Εκκίνηση.",
+  "thread.hook.failed": "απέτυχε (έξοδος {code})",
+  "thread.hook.failedWith": "απέτυχε (έξοδος {code}): {message}",
+  "thread.hook.times": "{n} φορές",
+  "thread.hook.ran":
+    "{n, plural, one {# εκτέλεση hook ολοκληρώθηκε} other {# εκτελέσεις hook ολοκληρώθηκαν}}",
+  "thread.hook.events": "Το hook του Tervin",
+  "thread.hook.event.fired": "ενεργοποιήθηκε",
+  "thread.hook.event.registered": "καταχωρισμένο, δεν έχει ερωτηθεί ακόμη",
+  "thread.hook.blocked": "{n} μπλόκαραν ενέργεια",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {# ακόμη πρόβλημα που ανέφερε αυτό το runtime.} other {# ακόμη προβλήματα που ανέφερε αυτό το runtime.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# άλλη γραμμή από αυτό το runtime} other {# άλλες γραμμές από αυτό το runtime}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Αυτό συνέβη {n} φορές στη σειρά. Η χρονοσήμανση που εμφανίζεται είναι η πρώτη.",
+  "thread.event.receipt.unedited": "ένα πακέτο που το Tervin έφτιαξε και παρέδωσε χωρίς επεξεργασία",
+  "handoff.title": "Παράδοση",
+  "handoff.text": "Το πακέτο, ακριβώς όπως θα σταλεί",
+  "handoff.target": "Αποστολή σε",
+  "handoff.target.launch": "Ένα νέο Thread στο {name}",
+  "handoff.target.thread": "{title}, εκτελείται ήδη",
+  "handoff.ask": "Τι να ζητηθεί από τον επόμενο",
+  "handoff.askBlank": "Γράψτε μία οδηγία για τον επόμενο agent.",
+  "handoff.leftOut":
+    "Παραλείπονται: μία γραμμή το καθένα, μετά από όποιο βήμα βρήκε το Tervin ακόμη σε εξέλιξη",
+  "handoff.preparing": "Νέα προετοιμασία του πακέτου με τις αλλαγές σας.",
+  "handoff.rebuildFailed": "Το πακέτο δεν περιέχει τις αλλαγές σας, οπότε δεν μπορεί να σταλεί.",
+  "handoff.prepareAgain": "Νέα προετοιμασία",
 };
 
 export const READ: LanguageFile["READ"] = {};
