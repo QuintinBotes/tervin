@@ -1043,9 +1043,9 @@ export const LINES: LanguageFile["LINES"] = {
     " {n, plural, one {# jeho spouštěč se stále porovnává} few {# jeho spouštěče se stále porovnávají} other {# jeho spouštěčů se stále porovnává}} s výstupem tohoto projektu, což nic nespouští.",
   "workspace.unattended.lead": "Co povolení spustí bez vás: ",
   "workspace.unattended.runs":
-    "{n, plural, one {# příkaz spouštěný zdejším triggerem} few {# příkazy spouštěné zdejším triggerem} other {# příkazů spouštěných zdejším triggerem}}",
+    "{n, plural, one {# příkaz spouštěný zdejším spouštěčem} few {# příkazy spouštěné zdejším spouštěčem} other {# příkazů spouštěných zdejším spouštěčem}}",
   "workspace.unattended.threads":
-    "{n, plural, one {# Thread zahajovaný zdejším triggerem} few {# Thready zahajované zdejším triggerem} other {# Threadů zahajovaných zdejším triggerem}}",
+    "{n, plural, one {# Thread zahajovaný zdejším spouštěčem} few {# Thready zahajované zdejším spouštěčem} other {# Threadů zahajovaných zdejším spouštěčem}}",
   "workspace.unattended.and": ", a také ",
   "workspace.unattended.rules":
     ". Spouštěč se spustí, když se vzor shoduje s výstupem tohoto projektu, aniž by byl kdokoli přítomen. Příkaz, který spustí, se předkládá Tervin Rules jako každý jiný: zastaví to, co pravidlo jmenuje a co klasifikátor označí za riskantní, a zbytek povolí bez dotazu.",
@@ -2073,7 +2073,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Panel s fokusem nemá shell, na který toto okno dosáhne, takže „{text}“ se neposlalo.",
   "search.label": "Hledat všude",
   "search.placeholder": "Hledat v terminálech, Blocích, promptech, souborech, jejich textu a commitech",
-  "search.kind.scrollback": "Scrollback",
+  "search.kind.scrollback": "Historie posouvání",
   "search.kind.scrollback.hint": "Co právě drží otevřené panely",
   "search.kind.blocks": "Blocky",
   "search.kind.blocks.hint": "Spuštěné příkazy s výstupem a návratovými kódy",
@@ -2156,14 +2156,14 @@ export const LINES: LanguageFile["LINES"] = {
     "Neprohledáno: otevřené terminály se prohledávají jen na prostý text, protože regulární výraz by mohl zablokovat okno. {find}",
   "search.scrollback.filtered":
     "Neprohledáno: panel obsahuje text a nic o tom, odkud pochází (žádnou větev, stroj, návratový kód ani agenta). {n, plural, one {Nastaven je filtr} few {Nastaveny jsou filtry} other {Nastaveny jsou filtry}}: {named}. Chcete-li znovu prohledat otevřené panely, filtr zrušte.",
-  "search.scrollback.heading": "Scrollback napříč panely",
+  "search.scrollback.heading": "Historie posouvání napříč panely",
   "search.scrollback.none":
-    "Žádný panel zatím nemá terminál, takže není žádný scrollback k prohledání. Karta, která nikdy nebyla na obrazovce, nespustila shell.",
+    "Žádný panel zatím nemá terminál, takže není žádná historie posouvání k prohledání. Karta, která nikdy nebyla na obrazovce, nespustila shell.",
   "search.scrollback.empty":
     "Žádný řádek přečtený v otevřených terminálech neodpovídá „{query}“. Co příkaz vypsal v zavřeném panelu, je pod Blocky.",
   "search.scrollback.covered":
     "Ten řádek je na kartičce dokončeného příkazu, která není vidět, dokud to, co běží, zabírá celý panel.",
-  "search.scrollback.closed": "Ten panel se zavřel, takže jeho scrollback už tam není.",
+  "search.scrollback.closed": "Ten panel se zavřel, takže jeho historie posouvání už tam není.",
   "search.scrollback.gone":
     "Ten řádek už v panelu není: byl vymazán, nebo se odroloval z toho, co panel uchovává.",
   "search.scrollback.find": "{chord} prohledá panel před vámi, a to celý.",
@@ -3153,7 +3153,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.ghostty": "Konfigurace Ghostty",
   "settings.ghostty.switch": "Použít mou konfiguraci Ghostty",
   "settings.ghostty.hint":
-    "Písmo, šestnáct barev motivu, kurzor, scrollback v řádcích, kopírování, ztlumení a klávesy, čtené z vlastních souborů Ghostty, do kterých Tervin nikdy nezapisuje. Co nastavíte v Tervinu, vyhrává.",
+    "Písmo, šestnáct barev motivu, kurzor, historie posouvání v řádcích, kopírování, ztlumení a klávesy, čtené z vlastních souborů Ghostty, do kterých Tervin nikdy nezapisuje. Co nastavíte v Tervinu, vyhrává.",
   "settings.ghostty.none": "Žádná konfigurace Ghostty se nenašla.",
   "settings.ghostty.again": "Přečíst znovu",
   "settings.ghostty.values": "Nastavení z vaší konfigurace Ghostty",
@@ -3338,7 +3338,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Každé Povolit jednou, Zamítnout a pozorovaný příkaz, s kontrolou pečeti a exportem.",
   "settings.decisions.open": "Otevřít v Historii",
   "settings.field.scope": "Rozsah",
-  "settings.field.scrollbackLinesPerPane": "Řádky scrollbacku na panel",
+  "settings.field.scrollbackLinesPerPane": "Řádky historie posouvání na panel",
   "settings.field.settings": "Nastavení",
   "template.newBranch": "Název nové větve. Zatím nesmí existovat.",
   "template.base": "Větev, ze které vycházet. Prázdné znamená právě vybraný commit.",
@@ -3689,7 +3689,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.advanced.more": "Další pokročilá nastavení",
   "settings.fold.terminal": "Písmo terminálu a další",
   "settings.fold.terminal.line":
-    "Paleta, písmo a velikost, kurzor, scrollback, ligatury, renderer, relace, historie vkládání, přístupnost, rozložení a úpravy promptu.",
+    "Paleta, písmo a velikost, kurzor, historie posouvání, ligatury, renderer, relace, historie vkládání, přístupnost, rozložení a úpravy promptu.",
   "settings.fold.approvals": "Další nastavení schvalování",
   "settings.fold.approvals.line":
     "Jak moc Tervin vysvětluje, zápisy programů do schránky, pravidla zásad a auditní protokol.",
@@ -4544,7 +4544,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.unknown": "Návratový kód nehlášen",
   "card.unrecorded": "Žádný záznam o tomto příkazu do okna nedorazil. Vykresleno z obrazovky.",
   "card.trimmed":
-    "Jeho první řádky opustily scrollback dřív, než tato kartička vznikla. Uložený výstup má Historie.",
+    "Jeho první řádky opustily historii posouvání dřív, než tato kartička vznikla. Uložený výstup má Historie.",
   "card.source.replay": "Výstup přehraný správcem panelů",
   "card.source.restore": "Obnoveno z poslední relace",
   "card.source.before": "Vypsáno před první výzvou",
