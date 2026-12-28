@@ -1087,7 +1087,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Håndteres af Threadens skrivefelt selv; at ombinde her flytter den ikke. ⌘I og ⌃I skifter begge ruten, og kontrollen Agent | Terminal på skrivefeltet er samme kontakt som et klik.",
   "keymap.sendText.empty": "Der er intet at sende. Skriv teksten, escapesekvenser inklusive.",
   "keymap.sendText.controlChar":
-    "Teksten indeholder et bogstaveligt kontroltegn, som bindingens etiket ikke kan vise. Skriv det som \\r, \n, \\t eller \\xHH i stedet.",
+    "Teksten indeholder et bogstaveligt kontroltegn, som bindingens etiket ikke kan vise. Skriv det som \\r, \\n, \\t eller \\xHH i stedet.",
   "keymap.tabGoto.hint": "Fanens placering på linjen, talt fra 1.",
   "keymap.tabGoto.refusal": "Argumentet er en faneplacering: et helt tal, talt fra 1.",
   "keymap.hotkey.modifierOnly":
@@ -6860,6 +6860,525 @@ export const LINES: LanguageFile["LINES"] = {
   "disclosure.yourDisclosureLevelWasStored":
     "Dit detaljeniveau var gemt som {quoted}, hvilket ikke er et niveau, Tervin har, så {disclosure} gælder.{bypass} At vælge et i Indstillinger erstatter det.",
   "ghostty.aLaterLineReplacesIt": "En senere linje erstatter den.",
+  "ghostty.aLaterLineClearsIt": "En senere linje rydder den.",
+  "ghostty.itCountsBytesAndTervin":
+    "Den tæller bytes, og Tervin tæller linjer. scrollback-limit-lines bruges.",
+  "ghostty.programsInAPaneCan":
+    "Programmer i en rude kan bruge musen i Tervin, og Slå musrapportering til/fra holder den fra én rude ad gangen.",
+  "ghostty.settingsAppearancePasteWithA":
+    "Indstillinger, Udseende, Indsæt med et klik har den midterste knap. Tervin indsætter med én knap.",
+  "ghostty.aDimmedPaneFadesToward": "En dæmpet rude toner mod terminalens egen baggrund.",
+  "ghostty.tervinAsksYouEachTime":
+    "Tervin spørger dig, hver gang et program vil læse udklipsholderen, og ingen fil ændrer det.",
+  "ghostty.whetherAProgramMayWrite":
+    "Om et program må skrive til udklipsholderen, spørges der om eller afvises i Tervin, og ingen fil ændrer det.",
+  "ghostty.tervinsOwnQuestionBeforeA":
+    "Tervins eget spørgsmål før en indsætning bliver, uanset hvad en fil siger.",
+  "ghostty.tervinHasItsOwnSetting": "Tervin har sin egen indstilling for det, som ikke tages fra Ghostty.",
+  "ghostty.tervinHasItsOwnSettings":
+    "Tervin har sine egne indstillinger for klokken, som ikke tages fra Ghostty.",
+  "ghostty.tervinLeavesWhatIsOver":
+    "Tervin lader det, der er til overs af hele kolonner og rækker, blive i højre side og nederst.",
+  "ghostty.tervinDrawsThatSpaceAs": "Tervin tegner den plads som terminalens egen baggrund.",
+  "ghostty.usedAsTheLeastTervin": "Bruges som {least}, det mindste, Tervin tillader.",
+  "ghostty.usedAsTheMostTervin": "Bruges som {most}, det meste, Tervin tillader.",
+  "ghostty.tervinTakesOnlyTheName": "Tervin tager her kun navnet på en vægt, såsom Light eller SemiBold.",
+  "ghostty.ofAFontsAxesTervin": "Af en skrifttypes akser sætter Tervin vægten, wght, og ingen andre.",
+  "ghostty.itIsNotAWeight": "Det er ikke en vægt.",
+  "ghostty.ofAFontWithFixed": "Af en skrifttype med faste vægte tegner Tervin den nærmeste.",
+  "ghostty.tervinCopiesToTheClipboard":
+    "Tervin kopierer til udklipsholderen. Den har ingen anden til markeringer.",
+  "ghostty.ghosttyCopiesToASecond":
+    "Ghostty kopierer her til en anden udklipsholder, som Tervin ikke har, så intet kopieres.",
+  "ghostty.itIsNotOneOf": "Det er ikke en af Ghosttys værdier.",
+  "ghostty.itAsksFirstAsV": "Den spørger først, som ⌘V gør, og ikke mens et program bruger musen.",
+  "ghostty.aRightClickOpensThe": "Et højreklik åbner rudens menu i Tervin eller indsætter.",
+  "ghostty.itIsNotAnOpacity": "Det er ikke en opacitet.",
+  "ghostty.dimmedByTheMostTervin": "Dæmpet med {dim}%, det meste, Tervin tillader.",
+  "ghostty.itIsNotASize": "Det er ikke en størrelse.",
+  "ghostty.itIsNotANumber": "Det er ikke et antal linjer.",
+  "ghostty.itIsNotAContrast": "Det er ikke et kontrastforhold.",
+  "ghostty.itIsNotANumber2": "Det er ikke et antal punkter eller to.",
+  "ghostty.theLeftAndTheRight": "venstre og højre",
+  "ghostty.theTopAndTheBottom": "toppen og bunden",
+  "ghostty.usedAsForBothTervin": "Bruges som {space} for begge: Tervin har ét tal for {sides}.",
+  "ghostty.tervinDrawsABlockA": "Tervin tegner en blok, en bjælke eller en understregning.",
+  "ghostty.itIsNotTrueOr": "Det er ikke true eller false.",
+  "ghostty.line": "{config}, linje {line}",
+  "ghostty.thisLine": "Denne linje",
+  "ghostty.notUsed": "Ikke brugt: {problem}.",
+  "ghostty.tervinHasNoSettingFor": "Tervin har ingen indstilling for det.",
+  "ghostty.tervinsPaletteHoldsTheColours": "Tervins palet indeholder farverne 0 til 15.",
+  "ghostty.itHoldsACharacterA": "Det indeholder et tegn, et skrifttypenavn ikke kan.",
+  "ghostty.ghosttyUsesItOnlyWith": "Ghostty bruger det kun sammen med en font-family, og ingen er sat.",
+  "ghostty.theLineSetsTheWeight": "{key}-linjen sætter vægten.",
+  "ghostty.tervinTakesTheBackgroundThe":
+    "Tervin tager baggrunden, teksten, markøren og farverne 0 til 15 fra et tema.",
+  "ghostty.tervinStopsAtTheFirst":
+    "Tervin stopper ved den første fane, hvor Ghostty går rundt til den sidste.",
+  "ghostty.tervinStopsAtTheLast":
+    "Tervin stopper ved den sidste fane, hvor Ghostty går rundt til den første.",
+  "ghostty.tervinHasNoKeyTables":
+    "Tervin har ingen tastetabeller, hvor en tast betyder noget andet, indtil tabellen forlades.",
+  "ghostty.thatActionTakesNoParameter": "Den handling tager ingen parameter.",
+  "ghostty.itDoesNotSayBy": "Den siger ikke, med hvor meget.",
+  "ghostty.itWouldSendSomethingTo":
+    "Den ville sende noget til terminalen, og Tervin tager ikke en sådan tast fra en fil.",
+  "ghostty.withFewerTabsTervinSays": "Med færre faner siger Tervin det, hvor Ghostty går til den sidste.",
+  "ghostty.tervinsStepIs1": "Tervins trin er 1.",
+  "ghostty.tervinsStepIsItsOwn": "Tervins trin er dens eget.",
+  "ghostty.tervinsQuickTerminalHasA":
+    "Tervins hurtigterminal har sin egen systemomfattende tast, i Indstillinger, Tastatur.",
+  "ghostty.copyIsMacossOwnC": "Kopiér er macOS' eget ⌘C i Tervin.",
+  "ghostty.tervinHasNoActionFor": "Tervin har ingen handling for det.",
+  "ghostty.itAsksForTheKey":
+    "Den beder om tasten tilbage, når intet sker, hvilket Tervin kun gør for at lukke, flytte og gå til en fane eller rude efter nummer.",
+  "ghostty.itClearsTheLinesAbove":
+    "Den rydder linjerne ovenfor, hvilket er gjort. Tervins egne taster bliver; Indstillinger, Tastatur ændrer dem.",
+  "ghostty.theKeyItAddsAn": "Den tast, den føjer en handling til, bruges ikke.",
+  "ghostty.tervinCannotGoOnIn": "Tervin kan ikke fortsætte i et vindue, den lige har åbnet.",
+  "ghostty.aChainLineAddsAn":
+    "En chain-linje føjer en handling til den, som Tervin ikke kan, og halvdelen af den er ikke det, din konfiguration siger.",
+  "ghostty.itActsOnThePane": "Den virker på den rude, der har tastaturet til den tid.",
+  "ghostty.aKeyHeldSystemWide": "En tast, der holdes systemomfattende, sættes i Indstillinger, Tastatur.",
+  "ghostty.tervinSendsAKeysAction": "Tervin sender en tasts handling til én rude.",
+  "ghostty.tervinDoesNotBothAct": "Tervin handler ikke både på en tast og sender den videre.",
+  "ghostty.tervinsOwnKeysStaySettings": "Tervins egne taster bliver; Indstillinger, Tastatur ændrer dem.",
+  "ghostty.tervinCannotNameThatKey": "Tervin kan ikke navngive den tast.",
+  "ghostty.escapeLetsGoOfA": "Escape slipper en sekvens i Tervin.",
+  "ghostty.tervinHasNoActionThat": "Tervin har ingen handling, der intet gør.",
+  "ghostty.youChoseTheKeyFor": "Du valgte tasten til {label} i Tervin.",
+  "ghostty.youGaveToInTervin": "Du gav {keys} til {label} i Tervin.",
+  "ghostty.yourGhosttyConfigCouldNot": "Din Ghostty-konfiguration kunne ikke læses: {e}",
+  "ghostty.tervinIsUsingYourGhostty":
+    "Tervin bruger din Ghostty-konfiguration. Indstillinger, Udseende siger, hvad den tog fra den, og slår den fra.",
+  "ghostty.tervinCanUseYourGhostty":
+    "Tervin kan bruge din Ghostty-konfiguration: dens skrifttype, tema, markør, scrollback og taster. Slå den til i Indstillinger, Udseende.",
+  "hostinstall.installOnMuse": "Installer {plugin} på Muse",
+  "hostinstall.installOn": "Installer {plugin} på {host}",
+  "hostinstall.activateOnMuse": "Aktivér {plugin} på Muse",
+  "keymap.newPane": "Ny rude",
+  "keymap.splitRight": "Opdel til højre",
+  "keymap.splitDown": "Opdel nedad",
+  "keymap.closePane": "Luk rude",
+  "keymap.focusNextPane": "Fokusér næste rude",
+  "keymap.focusPreviousPane": "Fokusér forrige rude",
+  "keymap.focusPaneLeft": "Fokusér rude til venstre",
+  "keymap.focusPaneRight": "Fokusér rude til højre",
+  "keymap.focusPaneUp": "Fokusér rude ovenfor",
+  "keymap.focusPaneDown": "Fokusér rude nedenfor",
+  "keymap.moveDividerLeft": "Flyt skillelinje til venstre",
+  "keymap.moveDividerRight": "Flyt skillelinje til højre",
+  "keymap.moveDividerUp": "Flyt skillelinje op",
+  "keymap.moveDividerDown": "Flyt skillelinje ned",
+  "keymap.undoLayoutChange": "Fortryd layoutændring",
+  "keymap.redoLayoutChange": "Annuller fortryd af layoutændring",
+  "keymap.evenOutPanes": "Fordel ruder ligeligt",
+  "keymap.focusWaitingPane": "Fokusér ventende rude",
+  "keymap.swapPaneWithNext": "Byt rude med den næste",
+  "keymap.movePaneLeft": "Flyt rude til venstre",
+  "keymap.movePaneRight": "Flyt rude til højre",
+  "keymap.movePaneUp": "Flyt rude op",
+  "keymap.movePaneDown": "Flyt rude ned",
+  "keymap.duplicatePane": "Dupliker rude",
+  "keymap.reopenClosedTabOrPane": "Genåbn lukket fane eller rude",
+  "keymap.detachPaneToNewTab": "Frigør rude til ny fane",
+  "keymap.floatPaneOrPutBack": "Gør rude flydende, eller sæt den tilbage",
+  "keymap.dockPaneLeft": "Dok rude til venstre",
+  "keymap.dockPaneRight": "Dok rude til højre",
+  "keymap.dockPaneBottom": "Dok rude nederst",
+  "keymap.focusFloatingOrDocked": "Fokusér flydende eller dokket",
+  "keymap.newSpace": "Nyt område",
+  "keymap.nextSpace": "Næste område",
+  "keymap.previousSpace": "Forrige område",
+  "keymap.newTabInThisSplit": "Ny fane i denne opdeling",
+  "keymap.joinAnotherSplitsTabs": "Saml en anden opdelings faner",
+  "keymap.leaveThisSplitsTabs": "Forlad denne opdelings faner",
+  "keymap.movePaneToNewWindow": "Flyt rude til nyt vindue",
+  "keymap.moveTabToNewWindow": "Flyt fane til nyt vindue",
+  "keymap.newTab": "Ny fane",
+  "keymap.newTabInAGit": "Ny fane i et Git-worktree",
+  "keymap.newTerminal": "Ny terminal",
+  "keymap.newWindow": "Nyt vindue",
+  "keymap.closeTab": "Luk fane",
+  "keymap.nextTab": "Næste fane",
+  "keymap.previousTab": "Forrige fane",
+  "keymap.cycleTabs": "Skift rundt mellem faner",
+  "keymap.cycleTabsBackwards": "Skift rundt mellem faner baglæns",
+  "keymap.moveTabEarlier": "Flyt fane tidligere",
+  "keymap.moveTabLater": "Flyt fane senere",
+  "keymap.commandPalette": "Kommandopalet",
+  "keymap.palettePreviousChord": "Palet, forrige tastekombination",
+  "keymap.findInTerminal": "Søg i terminal",
+  "keymap.searchEverywhere": "Søg overalt",
+  "keymap.savedCommands": "Gemte kommandoer",
+  "keymap.jumpToADirectory": "Hop til en mappe",
+  "keymap.commandHistory": "Kommandohistorik",
+  "keymap.describeACommand": "Beskriv en kommando",
+  "keymap.dictateOrStop": "Diktér, eller stop",
+  "keymap.pasteHistory": "Indsætningshistorik",
+  "keymap.findNext": "Find næste",
+  "keymap.findPrevious": "Find forrige",
+  "keymap.keyboardReference": "Tastaturoversigt",
+  "keymap.closeOverlay": "Luk overlay",
+  "keymap.pinTheAgentsPanel": "Fastgør panelet Agenter",
+  "keymap.toggleFileExplorer": "Vis/skjul filudforsker",
+  "keymap.hideOrShowTabStrip": "Skjul eller vis fanelinjen",
+  "keymap.settings": "Indstillinger",
+  "keymap.terminalSurface": "Overfladen Terminal",
+  "keymap.boardSurface": "Overfladen Board",
+  "keymap.agentsSurface": "Overfladen Agenter",
+  "keymap.reviewSurface": "Overfladen Review",
+  "keymap.historySurface": "Overfladen Historik",
+  "keymap.graphSurface": "Overfladen Graph",
+  "keymap.usageSurface": "Overfladen Forbrug",
+  "keymap.diagnosticsSurface": "Overfladen Diagnostik",
+  "keymap.settingsSurface": "Overfladen Indstillinger",
+  "keymap.connections": "Forbindelser",
+  "keymap.newThread": "Ny Thread",
+  "keymap.switchAgentProfile": "Skift agentprofil",
+  "keymap.interruptTheCurrentTurn": "Afbryd den aktuelle tur",
+  "keymap.denyThisPanesRequest": "Afvis denne rudes anmodning",
+  "keymap.interruptFromComposer": "Afbryd fra skrivefeltet",
+  "keymap.cycleAgentMode": "Skift agenttilstand",
+  "keymap.sendToAgent": "Send til agent",
+  "keymap.routeToAgentOrTerminal": "Send til agent eller terminal",
+  "keymap.selectAll": "Markér alt",
+  "keymap.clearTerminal": "Ryd terminalen",
+  "keymap.copyWithLinesJoined": "Kopiér med linjer sammensat",
+  "keymap.showACoveredValue": "Vis en dækket værdi",
+  "keymap.toggleMouseReporting": "Slå musrapportering til/fra",
+  "keymap.increaseFontSize": "Forøg skriftstørrelse",
+  "keymap.decreaseFontSize": "Formindsk skriftstørrelse",
+  "keymap.resetFontSize": "Nulstil skriftstørrelse",
+  "keymap.completeThisCommand": "Fuldfør denne kommando",
+  "keymap.broadcastInputToThisTab": "Broadcast input til denne fane",
+  "keymap.viModeScrollback": "Vi-tilstand i scrollback",
+  "keymap.hintLinksPathsAndHashes": "Hint links, stier og hashes",
+  "keymap.takeSuggestedWord": "Tag foreslået ord",
+  "keymap.ignoreThisSuggestion": "Ignorer dette forslag",
+  "keymap.previousBlock": "Forrige Block",
+  "keymap.nextBlock": "Næste Block",
+  "keymap.previousBookmark": "Forrige bogmærke",
+  "keymap.nextBookmark": "Næste bogmærke",
+  "keymap.aSpaceAtEitherEnd":
+    "Et mellemrum i en af enderne ville være usynligt i bindingens etiket. Skriv \\x20, hvor et mellemrum i kanten er ment, så rækken viser, hvad den sender.",
+  "keymap.xNeedsTwoHexDigits": "\\x kræver to hexcifre, som i \\x1b.",
+  "keymap.xIsPastTheOne":
+    "\\x{hex} er uden for det én-byte-område, denne escape dækker (00–7F). For et kodepunkt over det, skriv \\uXXXX eller selve tegnet.",
+  "keymap.uNeedsFourHexDigits": "\\u kræver fire hexcifre, som i \\u00e9.",
+  "keymap.uIsHalfOfA":
+    "\\u{hex} er halvdelen af et surrogatpar, som ingen UTF-8-bytesekvens kan bære alene. Skriv selve tegnet.",
+  "keymap.theTextEndsInA": "Teksten slutter med en enlig backslash. Skriv \\\\ for en bogstavelig.",
+  "keymap.isNotAnEscapeThis":
+    "\\{next} er ikke en escape, dette felt læser. Hele listen: \\\\, \\r, \\n, \\t, \\xHH og \\uXXXX.",
+  "keymap.goToATabBy": "Gå til en fane efter dens placering",
+  "keymap.goToTab": "Gå til fane {arg}",
+  "keymap.sendTextToThePane": "Send tekst til ruden",
+  "keymap.theTextAsItWill":
+    "Teksten, som den bliver sendt, hver byte synlig: bogstavelige tegn plus \\\\, \\r, \\n, \\t, \\xHH (00-7F) og \\uXXXX. Intet tilføjes, så en binding, der skal trykke Return, slutter på \\r.",
+  "keymap.then": "derefter {label}",
+  "keymap.movesToTheStartOf": "flytter til linjens start",
+  "keymap.interruptsTheRunningCommand": "afbryder den kørende kommando",
+  "keymap.signalsEndOfFile": "signalerer filslut",
+  "keymap.movesToTheEndOf": "flytter til linjens slutning",
+  "keymap.killsToTheEndOf": "sletter til linjens slutning",
+  "keymap.searchesHistoryBackwards": "søger baglæns i historikken",
+  "keymap.killsTheLine": "sletter linjen",
+  "keymap.deletesTheWordBeforeThe": "sletter ordet før markøren",
+  "keymap.suspendsTheRunningCommand": "suspenderer den kørende kommando",
+  "keymap.anOverlayIsAField": "et overlay er et felt med en liste under",
+  "keymap.theComposerIsABox": "skrivefeltet er en boks, du skriver en prompt i",
+  "keymap.aChordWithNoModifier":
+    "En tastekombination uden modifikatortast er almindelig skrivning, og {field}: tasten ville besvare denne handling i stedet for at nå feltet. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} En binding her ville tage den fra terminalen. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "En tastekombination uden modifikatortast er almindelig skrivning, og terminalen ville aldrig modtage tasten. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Ctrl-{chord} {taken} ved en shellprompt. At binde den her tager det fra terminalen.",
+  "keymap.isNotAValidChord": "“{keys}” er ikke en gyldig tastekombination eller række af tastekombinationer.",
+  "layouts.theTerminalProfileIsNo":
+    "Terminalprofilen {profileId} findes ikke længere i terminals.toml, så {titles} i “{name}” åbner uden sit tema og sin skrifttype. Hvad de kører, påvirkes ikke: kommandoen, mappen og miljøet blev gemt med konfigurationen.",
+  "layouts.and": "{quoted} og {quoted2}",
+  "layouts.aControlCharacterWhichA": "et kontroltegn, som en linjeeditor læser som en tast",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "et tovejs formateringstegn, som ændrer den rækkefølge, kommandoen tegnes i",
+  "layouts.aLineOrParagraphSeparator":
+    "en linje- eller afsnitsseparator, som en visning kan tegne som et linjeskift",
+  "layouts.aLoneSurrogateHalfOf": "et enligt surrogat, et halvt tegn, som ville blive skrevet som U+FFFD",
+  "layouts.notTypedItHoldsThe": "Ikke skrevet: den indeholder {named}. Ruden åbner med intet skrevet.",
+  "layouts.tab": "Fane {index},",
+  "layouts.theRepositoryRoot": "repositoryets rod",
+  "layouts.thisLayoutIsNotValid": "Dette layout er ikke gyldig JSON, så intet i det åbnes.",
+  "layouts.thisLayoutDoesNotName":
+    "Dette layout nævner ikke en layoutversion, denne build læser, så intet i det åbnes.",
+  "layouts.thisLayoutsSoNothingIn": "Dette layouts {problem}, så intet i det åbnes.",
+  "layouts.thisLayoutHasNoList": "Dette layout har ingen liste over ruder, så intet i det åbnes.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Dette layout definerer mere end {mAXCOMMITTEDPANES} ruder ({n}), så intet i det åbnes: gennemgangen viser hver rude, og en så lang liste er ikke en, nogen læser.",
+  "layouts.paneOfThisLayoutHas": "Rude {index} i dette layout har intet id, så intet i det åbnes.",
+  "layouts.thisLayoutDefinesThePane": "Dette layout definerer ruden",
+  "layouts.moreThanOnceSoNothing":
+    "mere end én gang, så intet i det åbnes: gennemgangen kunne ikke sige, hvilken definition der ville gælde.",
+  "layouts.thisLayoutHasNoList2": "Dette layout har ingen liste over faner, så intet i det åbnes.",
+  "layouts.tabOfThisLayoutHas":
+    "Fane {index} i dette layout har intet træ, der kan tolkes, så intet i det åbnes.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Dette layouts træer har mere end {mAXCOMMITTEDNODES} knuder, så intet i det åbnes.",
+  "layouts.tabSTreeIsNested":
+    "Fane {index}s træ er indlejret mere end {mAXCOMMITTEDDEPTH} niveauer dybt, så intet i dette layout åbnes.",
+  "layouts.thisTabHoldsNoOther": "Denne fane har ingen anden rude, så den åbnes ikke.",
+  "layouts.names": "nævner",
+  "layouts.andAnother": "; og",
+  "layouts.which": ", som",
+  "layouts.holds": "indeholder",
+  "layouts.aPaneOpensInOne": ". En rude åbner kun i én fane, så den åbner dér.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", som dette layout ikke definerer, så den del af dets træ udelades.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "indeholder ingen rude, så den åbnes ikke.",
+  "layouts.opensInAnotherWindowNumber": "åbner i et andet vindue, nummer {number} i dette layout.",
+  "layouts.putsPanesBehindOneAnother":
+    "lægger ruder bag hinanden i én opdeling, så ikke hver rude, der er på listen her, ses, når det åbner.",
+  "layouts.hasASplitWhoseWritten":
+    "har en opdeling, hvis skrevne andele ikke er ét positivt tal for hver del, den indeholder, så den opdeling lægges ud i lige store andele.",
+  "layouts.hasATitleHoldingA":
+    "har en titel med et kodepunkt, der vises som en escape her, så den åbner med titlen Shell.",
+  "layouts.thePane": "Ruden",
+  "layouts.isDefinedAndNoTab": "er defineret, og ingen fane nævner den, så den åbner ikke.",
+  "layouts.andItsCommandIsTyped": ", og dens kommando skrives dér.",
+  "layouts.climbsOutOfTheRepository": "klatrer ud af repositoryet, så denne rude åbner i {place},",
+  "layouts.thisPaneOpensAt": "Denne rude åbner i {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Dens navn eller titel indeholder et kodepunkt, der vises som en escape her, så den åbner med navnet Shell frem for at bære det ind i sin header og fanelinjen.",
+  "layouts.noTabInThisLayout": "Ingen fane i dette layout har en rude, der kan åbne, så intet åbnes.",
+  "linediff.theseTwoDifferOverLines":
+    "Disse to er forskellige over {n} linjer på den ene side og {n2} på den anden, hvilket er mere, end Tervin kan stille op. Begge versioner er nedenfor, ikke justeret. Intet er skrevet nogen af vejene.",
+  "links.open": "Åbn {what}",
+  "links.composeTo": "Skriv til {what}",
+  "links.openAtLine": "Åbn {what} ved linje {what2}",
+  "links.openAt": "Åbn {what} ved {what2}:{what3}",
+  "links.openAtLine2": "Åbn {path} ved linje {what}",
+  "links.openHttpLocalhost": "Åbn http://localhost:{port}",
+  "links.searchFor": "Søg efter {what}",
+  "links.openIssue": "Åbn issue {what}",
+  "links.showCommit": "Vis commit {text}",
+  "links.commitHash": "commithash",
+  "links.emailAddress": "e-mailadresse",
+  "links.issueReference": "issuehenvisning",
+  "links.stackFrame": "stackramme",
+  "links.thisPasteContainsLinesWithout":
+    "Denne indsætning indeholder {lines} linjer. Uden bracketed paste kører shellen hver enkelt, efterhånden som den ankommer.",
+  "links.thisPasteIsCharacters": "Denne indsætning er på {length} tegn.",
+  "markdown.thisLinkHasNoDestination": "Dette link har ingen destination.",
+  "markdown.thisLinksDestinationContainsControl": "Dette links destination indeholder kontroltegn.",
+  "markdown.thisLinkStartsWithAnd": "Dette link begynder med // og nævner en vært snarere end en sti.",
+  "markdown.isNotASchemeTervin": "{name}: er ikke et skema, Tervin åbner.",
+  "overlap.youInYourProjectDirectory": "dig, i din projektmappe",
+  "overlap.anAgent": "en agent",
+  "overlap.on": "{by} på {taskKey}",
+  "overlap.yourProjectDirectory": "Din projektmappe",
+  "overlap.anAgentsCopy": "En agents kopi",
+  "overlap.on2": "{who} på {runtimeName}",
+  "overlap.yourProjectDirectory2": "din projektmappe",
+  "overlap.theCopyOfTheRepo": "den kopi af repoet, {checkout} arbejder i",
+  "overlap.filesAlsoChangedBy": "{n, plural, one {# fil} other {# filer}} også ændret af {who}",
+  "panes.sideBySide": "side om side",
+  "panes.stacked": "stablet",
+  "panes.grid": "gitter",
+  "panes.columnsThatScroll": "kolonner, der ruller",
+  "panes.mainAndStack": "hovedrude og stak",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin startede denne Thread i {path}, og runtimen rapporterer, at den arbejder i {reportedCwd} i stedet.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "De to stemmer ikke, så Tervin siger ikke, hvilke filer dens redigeringer lander i.",
+  "placement.notWhereItStarted": "ikke hvor den startede",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Redigerer projektmappen direkte. En anden Thread, der redigerer de samme filer, giver konflikter.",
+  "placement.sharedTree": "delt træ",
+  "placement.tervinCutThisThreadA":
+    "Tervin oprettede et worktree på {branch} til denne Thread, og runtimen rapporterer, at den arbejder i {reportedCwd} i stedet.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "De to stemmer ikke, så Tervin hævder ikke, at denne Threads redigeringer er isoleret fra dit eget træ.",
+  "placement.notInItsWorktree": "ikke i sit worktree",
+  "placement.workingInItsOwnWorktree":
+    "Arbejder i sit eget worktree på {branch}. Ikke-committede ændringer beholdes, når denne Thread stopper.",
+  "placement.itWasCheckedOutAt":
+    "Det blev tjekket ud ved HEAD, så arbejde, du ikke har committet, er ikke i det.",
+  "renderer.rendererPinnedToInSettings": "Rendereren er fastlåst til {forced} i indstillingerne.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Den forrige kørsel holdt op med at svare, mens den brugte rendereren {attempted}, så Tervin har skiftet til {next}. Indstillinger → Udseende kan fastlåse en renderer.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice blev stoppet efter {stoppedAfterSecs} s; om den ændrede sit lager, vides ikke.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice blev afsluttet af et signal.",
+  "reviewvoice.reviewVoiceExited": "review-voice sluttede med {exit}.",
+  "runrecord.neverRunFromTervin": "Aldrig kørt fra Tervin",
+  "runrecord.atStepOf": "ved trin {what} af {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Afvist, før noget blev sendt",
+  "runrecord.failedExit": "Mislykkedes{where}, exit {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Holdt op med at vente{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Afvist{where}: flere kommandolinjer",
+  "runrecord.paneStoppedReporting": "Ruden holdt op med at rapportere{where} · {took}",
+  "scrollback.scrollbackViMode": "Vi-tilstand i scrollback",
+  "scrollback.lineOf": "linje {line} af {total}",
+  "scrollback.selectingLines": "markerer linjer",
+  "scrollback.pending": "{pending} afventer",
+  "session.tabsSplitsEachPanesDirectory":
+    "Faner, opdelinger, hver rudes mappe og dens seneste output kommer tilbage ved opstart.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Seneste output gemmes ukrypteret, hvert 30. sekund, mens en rude skriver, i den samme lokale database som Blocks, og udløber efter samme opbevaringsperiode. Slår du dette fra, slettes det, og det siges, om det lykkedes.",
+  "session.aPaneWhoseSessionThe":
+    "En rude, hvis session daemonen stadig holder, kommer tilbage kørende, under en linje, der siger, at sessionen ovenfor er live; en rude, den ikke kan give tilbage, starter en frisk shell under sit gamle output, under linjen, der siger, at intet ovenfor kører. Hver rude siger, hvilken af de to den er.",
+  "session.theProcessesDoNotThey":
+    "Processerne gør ikke; de sluttede sammen med appen, så hver rude starter en frisk shell under sit gamle output og siger det.",
+  "severity.refused": "Afvist",
+  "severity.error": "Fejl",
+  "severity.warning": "Advarsel",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin sagde ikke, hvilken mappe dette trin blev afgjort for. Start det igen.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Det # trin efter det blev} other {De # trin efter det blev}} ikke sendt.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {# trin} other {# trin}} kørte, og hvert lykkedes.",
+  "steprunner.wasNotStarted": "{name} blev ikke startet. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} stoppede før {where}: {reason} Intet blev sendt for det.{rest}",
+  "steprunner.stoppedAt": "{name} stoppede ved {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} holdt op med at vente ved {where}: ingen Block for det ankom inden for {n, plural, one {# minut} other {# minutter}}. Det kører måske stadig i ruden. Intet blev dræbt, og intet yderligere blev sendt.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} stoppede ved {where}: `{command}` blev færdig i denne rude, og kørslen sendte den ikke, så det, ruden laver, er ikke længere denne sekvens.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} stoppede før {where}: det er {n, plural, one {# kommandolinje} other {# kommandolinjer}}, og programmet i denne rude har ikke slået bracketed paste til, så de ville ankomme som {n, plural, one {# separat kommando} other {# separate kommandoer}} frem for som ét trin. Intet blev sendt for det.{rest}",
+  "steprunner.stoppedAt2": "{name} stoppede ved {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} blev annulleret ved {where}. Intet efter det blev sendt; alt, der allerede kører i ruden, kører stadig.{rest}",
+  "steprunner.exit": "{status} · exit {exitCode}",
+  "steprunner.beingChecked": "bliver kontrolleret",
+  "steprunner.waitingForPermission": "venter på tilladelse",
+  "steprunner.waitingItsTurn": "venter på sin tur",
+  "steprunner.notSubmitted": "ikke sendt",
+  "steprunner.theSequence": "sekvensen",
+  "steprunner.stepOf": "trin {what} af {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "venter på tilladelse til",
+  "steprunner.finishedAt": "sluttede ved",
+  "steprunner.itFailed": "det mislykkedes.",
+  "steprunner.itExited": "det sluttede med {exitCode}.",
+  "steprunner.itWasInterrupted": "det blev afbrudt.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin kunne ikke afgøre, om det lykkedes, så sekvensen stoppede dér.",
+  "steprunner.thisPaneHasNoShell":
+    "Denne rude har ingen shell, der kører, så der er intet at sende en sekvens til.",
+  "steprunner.aSequenceStopsOnThe":
+    "En sekvens stopper ved det første trin, der ikke lykkes, og denne rude kan ikke rapportere, hvad et trin gjorde. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} indeholder kontroltegnet {control}, som en terminal handler på som en tast i stedet for at skrive som tekst, så det ville ikke ankomme som den ene kommando, der står på listen.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} indeholder {unseen}, som ikke tegnes som sig selv, hvor trinnet står på listen, så det, der kørte, ville ikke være den viste linje.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} er {n, plural, one {# kommandolinje} other {# kommandolinjer}}, og Tervin sender et trin som én linje: deres linjeskift ville hver være et Return eller blive læst som taster af en editor, Tervin ikke kan se. Kør det i hånden, eller del det i trin.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} er tomt, så dets Return ville køre det, der står skrevet ved prompten.",
+  "steprunner.thisSequenceHasNoSteps": "Denne sekvens har ingen trin.",
+  "steprunner.stepOf2": "Trin {what} af {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin har ikke længere nogen måde at skrive til denne rude på.",
+  "steprunner.theSequenceEndedBeforeThis": "Sekvensen “{name}” sluttede, før dette blev besvaret.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules kunne ikke spørges om dette trin: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Tilladelsesanmodningen blev afvist.",
+  "steprunner.thisStepWasEditedTimes":
+    "Dette trin blev redigeret {mAXEDITSPERSTEP} gange uden at blive godkendt.",
+  "steprunner.theEditedCommand": "Den redigerede kommando",
+  "steprunner.thePermissionRequestCameBack":
+    "Tilladelsesanmodningen kom tilbage som “{result}”, hvilket ikke er et svar, denne build kan handle på.",
+  "store.terminalFirst": "Terminal først",
+  "store.terminalInspectorClosed": "Terminal, inspektør lukket",
+  "store.missionControl": "Mission Control",
+  "store.agentsNoInspectorBesideIt": "Agenter, ingen inspektør ved siden af",
+  "store.reviewDesk": "Reviewbord",
+  "store.reviewInspectorOpen": "Review, inspektør åben",
+  "store.debugBench": "Fejlfindingsbænk",
+  "store.diagnosticsInspectorOpen": "Diagnostik, inspektør åben",
+  "store.panesInTabs": "ruder i {tabs} faner",
+  "store.broadcast": "Broadcast · {total} {panes}",
+  "store.oneShellHasExited": "én shell er sluttet",
+  "store.shellsHaveExited": "{exited} shells er sluttet",
+  "store.oneHasNoSessionYet": "en har ingen session endnu",
+  "store.haveNoSessionYet": "{starting} har ingen session endnu",
+  "store.oneHasLostItsSupervisor": "en har mistet sin supervisor",
+  "store.haveLostTheirSupervisor": "{lost} har mistet deres supervisor",
+  "store.broadcastOf": "Broadcast · {reachable} af {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Broadcast er slået til: det, du skriver i en rude, det dækker, går til hver rude, det dækker, på én gang. Intet bag en gate kontrollerer det, og en indsætning, du bekræfter én gang, sendes til dem alle. Nye ruder kommer ikke med; slå det fra og til igen for at tage dem med.",
+  "store.broadcastIsHoldingAPane":
+    "Broadcast holder: en rude, det dækker, læser input, den ikke viser (en adgangskodeprompt), så intet, du skriver, når de andre. Det genoptages, når den prompt er besvaret.",
+  "store.aShell": "en shell",
+  "store.n1PaneRunningAnAgent": "1 rude, der kører en agent, blev udeladt: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} ruder, der kører en agent, blev udeladt: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 rude på den alternative skærm blev udeladt: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "{n} ruder på den alternative skærm blev udeladt: {fullScreen}.",
+  "store.thisMachine": "denne maskine",
+  "store.theWindowIsTooNarrow":
+    "Vinduet er for smalt til at sætte inspektøren ved siden af terminalen uden at bringe terminalen under 80 kolonner. Gør vinduet bredere, så kommer inspektøren tilbage, hvis den var åben.",
+  "store.theAgentsSurfaceIsThe":
+    "Overfladen Agenter er Thread'en, så inspektøren har intet at tilføje ved siden af den. Den åbner på alle andre overflader.",
+  "store.sWorktreeIsNotOn":
+    "{title}s worktree, {worktree}, findes ikke længere på disken, så ingen terminal blev åbnet dér. {reason}",
+  "store.nothingToDetachThisPane": "Intet at frigøre: denne rude er den eneste i sin fane.",
+  "store.broadcastNeedsASecondPane":
+    "Broadcast kræver en anden rude i denne fane: det dækker de ruder, der er åbne, når du slår det til, og ruder, der åbnes bagefter, kommer ikke med.",
+  "store.broadcastWasNotSwitchedOn":
+    "Broadcast blev ikke slået til: det kræver mindst to ruder, det ikke udelader, og denne fane har {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Det, du skriver i denne rude, når kun den.",
+  "store.focusOneAndChooseIn": "Fokusér en, og vælg “{add}” i paletten for at tilføje den.",
+  "store.moreWereAlsoRefused": "{n} mere blev også afvist.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# egen palet} other {# egne paletter}} indlæst. Afvist: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "{n} mere blev også hentet frem.",
+  "store.theStoredWindowThemeIs":
+    "Det gemte vinduestema {jSON} er ikke et, denne build har, så vinduet er mørkt. Vælg et tema i Indstillinger → Udseende.",
+  "store.theStoredTerminalPaletteIs":
+    "Den gemte terminalpalet {jSON} er ikke installeret her, så ruder tegnes i {findPalette}. Vælg en i Indstillinger → Udseende for at erstatte den.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin kunne ikke læse, hvilket baggrundsarbejde den har udført i denne session, så Deck viser intet af det. {reason}",
+  "store.aProgramOnAskedTo":
+    "Et program på {where} bad om at skrive {bytes} bytes til udklipsholderen. Skrivninger til udklipsholderen er sat til Afvis, så intet blev skrevet.",
+  "store.aProgramOnWroteTo":
+    "Et program på {where} skrev til udklipsholderen. Du tillader altid denne vært; Indstillinger → Tervin Rules fortryder det.",
+  "store.aProgramOnAskedTo2":
+    "Et program på {where} bad om at skrive {bytes} bytes til udklipsholderen. Du tillader denne vært, men systemet afviste skrivningen, så udklipsholderen er uændret. Vinduet skal have fokus, for at en skrivning kan lande.",
+  "store.theClipboardWriteFromWas":
+    "Skrivningen til udklipsholderen fra {host} blev tilladt, men systemet afviste den, så udklipsholderen er uændret. En webview kan ikke skrive til den, mens dens vindue ikke har fokus.",
+  "store.thereIsNoTerminalProfile": "Der er ingen terminalprofil, der hedder {id}.",
+  "store.couldNotBeRead": "{name} kunne ikke læses: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} er gemt som en startkonfiguration og er ikke længere en. Glem den, og gem opstillingen igen.",
+  "store.aLaunchConfigurationNeedsA": "En startkonfiguration skal have et navn.",
+  "store.thereIsNothingHereThat":
+    "Der er intet her, der kan genåbnes, så der er intet at gemme. En rude, der kører en agent, kan ikke genstartes; dens Thread er i Historik.",
+  "store.describesNoPaneThatCan": "“{name}” beskriver ingen rude, der kan åbnes, så intet blev åbnet.",
+  "store.tervinCouldNotReadIts":
+    "Tervin kunne ikke læse sine ventende tilladelsesanmodninger, så en, der venter, er måske ikke på skærmen, og en, der er besvaret andetsteds, er der måske stadig. {reason}",
+  "store.backTo": "Tilbage til {title}",
+  "store.thePane": "ruden",
+  "store.backTo2": "Tilbage til {panes}",
+  "store.theSessionEndedBeforeA":
+    "Sessionen sluttede, før en tilbageholdt prompt kunne sendes. Den er bevaret over beskedfeltet: “{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Sessionen sluttede, før {n} tilbageholdte prompts kunne sendes. De er bevaret over beskedfeltet.",
+  "store.sendingAHeldPromptFailed":
+    "Afsendelse af en tilbageholdt prompt mislykkedes: {unsent} (“{summarise}”)",
+  "store.hasNoWindowsToAttach": "“{session}” har ingen vinduer at koble til, så intet blev åbnet.",
+  "store.aTmuxSession": "en tmux-session",
+  "store.tmuxAddedAWindowTo":
+    "tmux føjede et vindue til {session}, som ikke vises her. Frakobl og kobl til igen for at se det som en fane.",
+  "store.tmuxControlModeEnded": "tmux-kontroltilstanden sluttede",
+  "store.controlModeToEnded": "Kontroltilstanden til {session} sluttede. {ended}",
+  "store.files": "{n, plural, one {# fil} other {# filer}}",
+  "store.commands": "{n, plural, one {# kommando} other {# kommandoer}}",
+  "store.openProjectDirectoryInThe": "Åbn “Projektmappe” i kommandopaletten for at læse den.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Dens # trigger matcher} other {Dens # triggers matcher}} allerede dette projekts output, hvilket intet kører; det, aktivering dækker dér, er de kommandoer, de kører, og de Threads, de starter.",
+  "store.itsPolicyYamlHas1":
+    "Dens policy.yaml har 1 regel, der afviser eller spørger, som ikke venter på, at denne mappe aktiveres. Indstillinger, Godkendelser siger, om den gælder.",
 };
 
 export const READ: LanguageFile["READ"] = {};
