@@ -257,8 +257,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.view.tasks": "Tasks",
   "board.view.specs": "Specs",
   "board.view.label": "Ko rāda Board",
-  "board.handoff.tests": "Nodošana gatava: lomai {role}, jo testi Block {block} izdevās {time}",
-  "board.handoff.ended": "Nodošana gatava: lomai {role}, jo tās Thread pēdējais gājiens beidzās {time}",
+  "board.handoff.tests": "Nodošana gatava: Role {role}, jo testi Block {block} izdevās {time}",
+  "board.handoff.ended": "Nodošana gatava: Role {role}, jo tās Thread pēdējais gājiens beidzās {time}",
   "board.handoff.launch": "Palaist nodošanu",
   "launch.runsOn": "Darbojas ar {runtime} {version}: {path}",
   "launch.handoff.title": "Nodot šo Task",
@@ -565,7 +565,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.own": "Orbit pats pievienoja {n, plural, zero {# kritēriju} one {# kritēriju} other {# kritērijus}}",
   "orbit.range": "Izmaiņas pēc diapazona {range}",
   "orbit.cut":
-    "„Apstiprināt un sapludināt” izveido zaru {branch} pie Orbit kandidāta {candidate}, saspiež to zarā {target} un dzēš šo zaru. Ja gaida cits apstiprinājums vai {target} ir pavirzījies, tas gaida sapludināšanas rindā savā checkout.",
+    "„Apstiprināt un sapludināt” izveido zaru {branch} pie Orbit kandidāta {candidate}, apvieno to ar squash zarā {target} un dzēš šo zaru. Ja gaida cits apstiprinājums vai {target} ir pavirzījies, tas gaida sapludināšanas rindā savā checkout.",
   "orbit.cut.delivered":
     "Orbit atstāja tos pašus failus zarā {branch}. Šis zars pieder Orbit un tiek paturēts.",
   "orbit.cut.kept": "Task agrākais worktree {path} nav tas, kas tiek sapludināts, un tiek paturēts.",
@@ -577,7 +577,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.diff.failed": "Orbit kandidāta diff nevarēja nolasīt: {why}",
   "orbit.diff.again": "Nolasīt kandidāta diff vēlreiz",
   "orbit.diff.below":
-    "Zemāk esošais diff ir Orbit kandidāts pret komitu, no kura sākās tā run: tieši to saspiež „Apstiprināt un sapludināt”. Nekomitētais darbs šajā checkout tajā nav.",
+    "Zemāk esošais diff ir Orbit kandidāts pret komitu, no kura sākās tā run: tieši to „Apstiprināt un sapludināt” apvieno ar squash. Nekomitētais darbs šajā checkout tajā nav.",
   "orbit.diff.not":
     "Zemāk esošais diff ir šī checkout darba koka un indeksa izmaiņas, nevis Orbit kandidāts.",
   "orbit.verify": "Verificēt ar Orbit",
@@ -622,7 +622,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.rail.mode": "Režīms, kurā šī sesija ziņo, ka atrodas. Aprakstu tā tam nenorādīja.",
   "app.rail.back": "Atgriežas uz virsmu, Thread un rūti, no kuras atnācāt.",
   "app.rail.decisions": "{n, plural, zero {# lēmumu} one {# lēmums} other {# lēmumi}}",
-  "app.remote.ended": "Sesija šajā resursdatorā beidzās. „Pievienoties vēlreiz” rūtī sāk jaunu.",
+  "app.remote.ended": "Sesija šajā resursdatorā beidzās. „Savienot vēlreiz” rūtī sāk jaunu.",
   "app.remote.pending": "Tervin prasīja sesiju šajā resursdatorā un vēl nav saņēmis atbildi.",
   "app.remote.other": "Šī rūts darbojas citā datorā.",
   "app.remote.noHost":
@@ -1426,12 +1426,12 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.plan.why": "Atvērt šī Thread plānu",
   "deck.forget": "Aizmirst",
   "deck.forget.why": "Aizmirst „{title}”: laika līnija pazūd, tā Block paliek",
-  "agents.role.none": "nav lomas",
-  "agents.role.why": "Loma, kas tika dota Task, kurš palaida šo Thread, kāda tā bija palaišanas brīdī.",
+  "agents.role.none": "nav Role",
+  "agents.role.why": "Role, kas tika dota Task, kurš palaida šo Thread, kāda tā bija palaišanas brīdī.",
   "agents.role.level.why":
-    "Loma, ar kuru šis Thread tika palaists, un tās atļauju līmenis, kas tika fiksēts palaišanas brīdī. Līmenis ir stingrāks par jūsu noteikumiem, nekad brīvāks, un aptver darbības, par kurām šis aģents jautā Tervin.",
+    "Role, ar kuru šis Thread tika palaists, un tās atļauju līmenis, kas tika fiksēts palaišanas brīdī. Līmenis ir stingrāks par jūsu noteikumiem, nekad brīvāks, un aptver darbības, par kurām šis aģents jautā Tervin.",
   "agents.role.none.why":
-    "Šis Thread netika palaists no Task ar lomu, tāpēc neviena nav nosaukta. Profils nosauc konfigurāciju un izpildlaika id nosauc programmu, un ne viens, ne otrs nav Role.",
+    "Šis Thread netika palaists no Task ar Role, tāpēc neviena nav nosaukta. Profils nosauc konfigurāciju un izpildlaika id nosauc programmu, un ne viens, ne otrs nav Role.",
   "agents.spec.none": "nav spec",
   "agents.spec.none.why":
     "Nekas šajā būvējumā neraksta spec, tāpēc nevienam Thread nav, uz ko saistīt. Virsma Specs to aizpildīs 3. fāzē.",
@@ -1713,7 +1713,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.worktree.keptDirty":
     "Thread beigts. Tā worktree {path} tika paturēts neskarts zarā {branch} ar {n, plural, zero {# nekomitētiem failiem} one {# nekomitētu failu} other {# nekomitētiem failiem}}: {reason}",
   "thread.refusedBy.rules": "apturēja Tervin Rules",
-  "thread.refusedBy.role": "atteikts pēc lomas, ar kuru tas strādāja",
+  "thread.refusedBy.role": "atteikts saskaņā ar Role, ar kuru tas strādāja",
   "thread.refusedBy.runtime": "atteica izpildlaiks, kas pie tā strādāja",
   "thread.refusedBy.unattributed": "apturēja vārti, ko instruktāža nenosauca",
   "thread.briefing.chip": "instruktāža",
@@ -2777,7 +2777,7 @@ export const LINES: LanguageFile["LINES"] = {
   "connections.title.unresolved": "Resursdatora nosaukumu neizdevās atrisināt",
   "host.lost": "Nav savienojuma ar {host}. Tervin tagad neredz šo čaulu.",
   "host.lost.heard": "Nav savienojuma ar {host}. Pēdējoreiz dzirdēts {at}. Tervin tagad neredz šo čaulu.",
-  "host.lost.task": "„Pievienoties vēlreiz” ir Task kartītē Board.",
+  "host.lost.task": "„Savienot vēlreiz” ir Task kartītē Board.",
   "host.here.files": "Šie ir faili šajā Mac. Šī rūts ir resursdatorā {host}.",
   "host.here.git": "Šis ir Git šajā Mac. Fokusētā rūts ir resursdatorā {host}.",
   "host.here.review": "Review lasa šī Mac checkout. Ielādējiet zaru no {host}, lai to šeit recenzētu.",
@@ -2819,11 +2819,11 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.unmerged": "{path} ir sapludināšanas konfliktā. Atrisiniet to tur čaulā.",
   "host.link.localhost":
     "Šajā rūtī localhost ir {host}, nevis šis Mac, tāpēc nekas netika atvērts. Pārsūtiet portu sadaļā Savienojumi.",
-  "host.reconnect": "Pievienoties vēlreiz",
+  "host.reconnect": "Savienot vēlreiz",
   "host.reconnecting": "Savienojas…",
   "keptShell.label": "Čaulas, kas paliek resursdatorā",
   "keptShell.hint":
-    "Tās patur paša resursdatora tmux, tāpēc tās pārdzīvo savienojumu un Tervin. Nekas netiek sasniegts, līdz nospiežat „Pievienoties vēlreiz” vai „Beigt”. Šis tmux kādu laiku patur jūsu rakstīto savā ziņojumu žurnālā, arī paroli.",
+    "Tās patur paša resursdatora tmux, tāpēc tās pārdzīvo savienojumu un Tervin. Nekas netiek sasniegts, līdz nospiežat „Savienot vēlreiz” vai „Beigt”. Šis tmux kādu laiku patur jūsu rakstīto savā ziņojumu žurnālā, arī paroli.",
   "connections.mosh": "Atvērt ar mosh",
   "tailscale.label": "Tailscale",
   "tailscale.hint":
@@ -2876,7 +2876,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.options": "ssh opcijas",
   "keptShell.runs": "Izpildās tur",
   "keptShell.script": "Kas skan šādi",
-  "keptShell.attach": "Pēc tam, un katrā „Pievienoties vēlreiz”",
+  "keptShell.attach": "Pēc tam, un katrā „Savienot vēlreiz”",
   "keptShell.agree": "Nospiežot „Atvērt”, jūs piekrītat, ka šis tiek ielikts datorā {host}.",
   "keptShell.press": "Atvērt datorā {host}",
   "keptShell.opening": "Atver…",
@@ -3027,7 +3027,7 @@ export const LINES: LanguageFile["LINES"] = {
   "integrations.test": "Pārbaudīt savienojumu: nosūta uz {hosts}",
   "integrations.saveFirst": "Saglabājiet {variable}, lai to pārbaudītu.",
   "integrations.testing": "Pārbauda…",
-  "integrations.board": "Dēļa sinhronizācija",
+  "integrations.board": "Board sinhronizācija",
   "integrations.board.none": "{trackers}. Neviens nav savienots.",
   "integrations.board.answered": "{name} atbildēja {time}",
   "integrations.board.rest": "Nav savienoti: {trackers}",
@@ -3109,7 +3109,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.nav.agentTools.line": "Aģenti, ko Tervin atrada šajā datorā, un profili, kas tos palaiž.",
   "settings.nav.advanced": "Papildu",
   "settings.nav.advanced.line":
-    "Tastatūra, čaulas hook, lomas, resursdatori, Ledger, macOS un kas ir šis būvējums. Izskats, taustiņi un paziņojumu skaņa tiek glabāti arī failā settings.toml Tervin konfigurācijas direktorijā.",
+    "Tastatūra, čaulas hook, Roles, resursdatori, Ledger, macOS un kas ir šis būvējums. Izskats, taustiņi un paziņojumu skaņa tiek glabāti arī failā settings.toml Tervin konfigurācijas direktorijā.",
   "settings.other": "Iestatījumi no cita termināļa",
   "settings.other.line": "Kā iestatīts iTerm2, Terminal vai Alacritty, parādīts, pirms kaut ko pārņemat.",
   "settings.other.hint":
@@ -3814,7 +3814,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Pieraksta, kas prasīts, kas izlemts, kas to izlēma un kas tika izpildīts. Ierakstus, kas vecāki par vēstures iestatījumu, dzēš.",
   "settings.policyRules.hint":
     "Apstiprinājumi pieder Tervin, lai kurš aģents rīkotos. Apstiprinājums ir piesaistīts tieši darbībai: `rm -rf build` apstiprināšana nekad neapstiprina `rm -rf /`.",
-  "settings.label.boardRules": "Dēļa noteikumi",
+  "settings.label.boardRules": "Board noteikumi",
   "settings.boardRules.hint":
     "Ne vairāk kā 10 pārvietojumi katram noteikumam pēc vienas izmaiņas. Noteikums, kas to pārsniedz, pats izslēdzas un to pasaka šeit.",
   "settings.label.routines": "Rutīnas",
@@ -3849,13 +3849,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roleForm.hint":
     "Flīzes forma ir viena no dizaina piecām, un tās krāsa ir Role akcents. Tā tiek zīmēta blakus nosaukumam, tāpēc nekad nav vienīgais, kas pasaka, kura Role šī ir.",
   "settings.roles.held":
-    "To tur {live, plural, zero {# Task dēlī} one {# Task dēlī} other {# Task dēlī}} un {archived, plural, zero {# arhivētu Task} one {# arhivēts Task} other {# arhivēti Task}}, saskaitīts, kad šis saraksts tika nolasīts.",
+    "To tur {live, plural, zero {# Task uz Board} one {# Task uz Board} other {# Task uz Board}} un {archived, plural, zero {# arhivētu Task} one {# arhivēts Task} other {# arhivēti Task}}, saskaitīts, kad šis saraksts tika nolasīts.",
   "settings.roles.unassign":
-    "Dzēšot to atsaista no {live, plural, zero {# Task dēlī} one {# Task dēlī} other {# Task dēlī}} un {archived, plural, zero {# arhivētiem Task} one {# arhivēta Task} other {# arhivētiem Task}}. Katrs patur savu zaru, statusu un vēsturi.",
+    "Dzēšot to atsaista no {live, plural, zero {# Task uz Board} one {# Task uz Board} other {# Task uz Board}} un {archived, plural, zero {# arhivētiem Task} one {# arhivēta Task} other {# arhivētiem Task}}. Katrs patur savu zaru, statusu un vēsturi.",
   "settings.roles.unassigned":
-    "{name} vairs nav. Tas tika atsaistīts no {live, plural, zero {# Task dēlī} one {# Task dēlī} other {# Task dēlī}} un {archived, plural, zero {# arhivētiem Task} one {# arhivēta Task} other {# arhivētiem Task}}.",
+    "{name} vairs nav. Tas tika atsaistīts no {live, plural, zero {# Task uz Board} one {# Task uz Board} other {# Task uz Board}} un {archived, plural, zero {# arhivētiem Task} one {# arhivēta Task} other {# arhivētiem Task}}.",
   "settings.roles.recount":
-    "Sarakstā bija teikts: {live} dēlī un {archived} arhivēti; šie ir tie, ko saskaitīja dzēšana.",
+    "Sarakstā bija teikts: {live} uz Board un {archived} arhivēti; šie ir tie, ko saskaitīja dzēšana.",
   "settings.roles.unbound":
     "Definēta, pirms Role bija katram projektam, tāpēc tiek piedāvāta visos projektos, un Task jebkurā no tiem var to turēt. Saglabājot šeit, to piesaista šim.",
   "settings.clipboard.hint":
@@ -4957,8 +4957,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.view.trace.tip": "Viena kolonna katram Thread, tādā secībā, kā tajā notika",
   "graph.view.threads": "Thread",
   "graph.view.threads.tip": "Viens aplis katram Thread, ierāmēts pēc Task, no kura tas palaists",
-  "graph.view.roles": "Lomas",
-  "graph.view.roles.tip": "Viens aplis katrai saglabātai lomai, ar Thread, kas palaisti kā tā",
+  "graph.view.roles": "Roles",
+  "graph.view.roles.tip": "Viens aplis katrai saglabātai Role, ar Thread, kas palaisti kā tā",
   "graph.reset": "Atiestatīt skatu",
   "graph.reset.from": "Atiestatīt skatu, no {zoom}%",
   "graph.inspector.label": "Inspektors",
@@ -4972,8 +4972,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Atskaņo no pierakstītās trases. Neviens modelis netiek izsaukts un neviens fails netiek rakstīts.",
   "graph.inspector.runtime": "Izpildlaiks",
   "graph.inspector.state": "Stāvoklis",
-  "graph.inspector.role": "Loma",
-  "graph.inspector.role.none": "Loma nav pierakstīta",
+  "graph.inspector.role": "Role",
+  "graph.inspector.role.none": "Role nav pierakstīta",
   "graph.inspector.task": "Task",
   "graph.inspector.task.none": "Neviens aizzīmogots Run nenosauc Task",
   "graph.inspector.unreported": "šis izpildlaiks neziņo",
@@ -5014,14 +5014,14 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.flag": "Atzīme",
   "graph.inspector.agents": "Aģenti",
   "graph.inspector.mode": "Noklusējuma režīms",
-  "graph.inspector.filter": "Filtrēt Aģentus pēc lomas",
+  "graph.inspector.filter": "Filtrēt Aģentus pēc Role",
   "graph.flag.stalled": "{name} nav radījis izvadi jau {for}. Nekas neizdevās nav.",
   "graph.flag.stalled.tool":
     "{name} nav radījis izvadi jau {for}. Nekas neizdevās nav; tas gaida rīku, kas neko negaida.",
   "graph.flag.bottleneck": "{tag} ir atvērts jau {for}, {n} reizes ilgāk nekā garākais pabeigtais izsaukums.",
   "graph.flag.bottleneck.only":
     "{tag} ir atvērts jau {for}, un neviens izsaukums šajā Thread nav pabeidzies, ar ko to salīdzināt.",
-  "graph.flag.waiting": "{role} ir atvērts lēmums. Darbs aiz šīs lomas nevirzās, līdz atbildat.",
+  "graph.flag.waiting": "{role} ir atvērts lēmums. Darbs aiz šīs Role nevirzās, līdz atbildat.",
   "graph.role.agents": "{n, plural, zero {# aģentu} one {# aģents} other {# aģenti}}",
   "graph.role.waiting": "{n} gaida",
   "graph.role.handoffs": "{n, plural, zero {# nodošanu} one {# nodošana} other {# nodošanas}}",
@@ -5032,18 +5032,18 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.alerts.threads":
     "{n, plural, zero {# Thread vajag paskatīties} one {# Thread vajag paskatīties} other {# Thread vajag paskatīties}}",
   "graph.alerts.roles":
-    "{n, plural, zero {# lomām vajag paskatīties} one {# lomai vajag paskatīties} other {# lomām vajag paskatīties}}",
+    "{n, plural, zero {# Role vajag paskatīties} one {# Role vajag paskatīties} other {# Role vajag paskatīties}}",
   "graph.filter.trace": "Tikai atzīmētie",
   "graph.filter.trace.on": "Rāda atzīmētos: {n}",
   "graph.filter.trace.tip": "Aptumšot katru mezglu, ko Tervin nav atzīmējis",
   "graph.filter.waiting": "Tikai gaidošie",
   "graph.filter.waiting.on": "Rāda gaidošos",
   "graph.filter.threads.tip": "Aptumšot katru Thread, kas negaida jūs",
-  "graph.filter.roles.tip": "Aptumšot katru lomu, kurā nekas negaida jūs",
-  "graph.legend.label": "Lomas",
+  "graph.filter.roles.tip": "Aptumšot katru Role, kurā nekas negaida jūs",
+  "graph.legend.label": "Roles",
   "graph.note.trace": "Kolonna katram Thread, tādā secībā, kā tajā notika.",
   "graph.note.threads": "Rāmis ir Spec, un līnija ir Tervin pierakstīta nodošana.",
-  "graph.note.roles": "Līnija skaita nodošanas, kas pierakstītas starp divu lomu Thread.",
+  "graph.note.roles": "Līnija skaita nodošanas, kas pierakstītas starp divu Role Thread.",
   "graph.inspector.request": "Pieprasījums, {verdict}",
   "graph.readout.live": "tiešraidē, līdz šim {span}",
   "graph.readout.at": "{at} no {span}",
@@ -5107,11 +5107,11 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.gates.unknown":
     "Vārtu vārdu, ko šis būvējums nezina, skaita kā nenolasāmu, nekad kā vienu no augstāk esošajiem vārtiem.",
   "usage.gates.reading": "Nolasa Ledger…",
-  "usage.board": "Uz šī projekta dēļa",
+  "usage.board": "Uz šī projekta Board",
   "usage.board.about":
     "Pēdējās 30 vietējās dienas, šodienu līdz šim ieskaitot. Rindu, kas nepieraksta projektu, skaita atsevišķi, lai kad tā rakstīta, jo to nevar ielikt nevienā.",
-  "usage.board.reading": "Nolasa dēli…",
-  "usage.board.unread": "Dēli nevarēja nolasīt: {problem}",
+  "usage.board.reading": "Nolasa Board…",
+  "usage.board.unread": "Board nevarēja nolasīt: {problem}",
   "usage.verdicts": "Spriedumu iznākumi",
   "usage.verdicts.total":
     "Periodā pierakstīti {n, plural, zero {# spriedumu} one {# spriedums} other {# spriedumi}}. Tie ir vēl glabātie lēmumi: Task, kas atgriezts un tad apstiprināts, ir viens no katra, un dzēsta Task spriedumi pazūd ar to.",
@@ -5120,12 +5120,12 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.verdicts.sendBack": "Atgriezt",
   "usage.verdicts.reject": "Noraidīt",
   "usage.verdicts.unreadable":
-    "{n, plural, zero {# spriedumu uz šī dēļa nevarēja nolasīt, un tie nav} one {# spriedumu uz šī dēļa nevarēja nolasīt, un tas nav} other {# spriedumus uz šī dēļa nevarēja nolasīt, un tie nav}} nevienā iznākumā.",
+    "{n, plural, zero {# spriedumu uz šī Board nevarēja nolasīt, un tie nav} one {# spriedumu uz šī Board nevarēja nolasīt, un tas nav} other {# spriedumus uz šī Board nevarēja nolasīt, un tie nav}} nevienā iznākumā.",
   "usage.verdicts.unscoped":
     "{n, plural, zero {# spriedumu uz Task, kas nepieraksta projektu, neskaita, lai kad tie doti: tos} one {# spriedumu uz Task, kas nepieraksta projektu, neskaita, lai kad tas dots: to} other {# spriedumus uz Task, kas nepieraksta projektu, neskaita, lai kad tie doti: tos}} nevar ielikt projektā.",
   "usage.waits": "Cik ilgi gaidīja vārti",
   "usage.waits.about":
-    "Dēļa recenzijas vārti, katrs periodā pēc pieprasīšanas laika. Aģenta atļaujas pieprasījums nav viens no tiem.",
+    "Board recenzijas vārti, katrs periodā pēc pieprasīšanas laika. Aģenta atļaujas pieprasījums nav viens no tiem.",
   "usage.waits.median":
     "Gaidīšanas mediāna {wait}, pār {answered} atbildētiem no periodā veiktajiem {requests, plural, zero {# vārtu pieprasījumiem} one {# vārtu pieprasījuma} other {# vārtu pieprasījumiem}}.",
   "usage.waits.noMedian":
@@ -5136,17 +5136,17 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.waits.negative":
     "{n, plural, zero {# atbildēti pirms pieprasīšanas un nav} one {# atbildēts pirms pieprasīšanas un nav} other {# atbildēti pirms pieprasīšanas un nav}} nevienā mediānā.",
   "usage.waits.unreadable":
-    "{n, plural, zero {# vārtus uz šī dēļa} one {# vārtus uz šī dēļa} other {# vārtus uz šī dēļa}} nevarēja nolasīt.",
+    "{n, plural, zero {# vārtus uz šī Board} one {# vārtus uz šī Board} other {# vārtus uz šī Board}} nevarēja nolasīt.",
   "usage.waits.unscoped":
     "{n, plural, zero {# vārti nepieraksta projektu un netiek skaitīti, lai kad tie pieprasīti: tos} one {# vārti nepieraksta projektu un netiek skaitīti, lai kad tie pieprasīti: tos} other {# vārti nepieraksta projektu un netiek skaitīti, lai kad tie pieprasīti: tos}} nevar ielikt projektā.",
   "verdicts.title": "Spriedumi",
-  "verdicts.reading": "Nolasa dēļa spriedumus…",
+  "verdicts.reading": "Nolasa Board spriedumus…",
   "verdicts.none":
-    "Šī projekta dēlim nav saglabāts neviens spriedums. Spriedumu dod Review, Task, kas tur gaida.",
-  "verdicts.noneListed": "Nevienu šī projekta dēļa spriedumu nevarēja uzskaitīt.",
+    "Šī projekta Board nav saglabāts neviens spriedums. Spriedumu dod Review, Task, kas tur gaida.",
+  "verdicts.noneListed": "Nevienu šī projekta Board spriedumu nevarēja uzskaitīt.",
   "verdicts.total":
-    "{n, plural, zero {# spriedumu} one {# spriedums} other {# spriedumi}} uz šī projekta dēļa, jaunākie pirmie.",
-  "verdicts.capped": "Jaunākie {shown} no {n} spriedumiem uz šī projekta dēļa.",
+    "{n, plural, zero {# spriedumu} one {# spriedums} other {# spriedumi}} uz šī projekta Board, jaunākie pirmie.",
+  "verdicts.capped": "Jaunākie {shown} no {n} spriedumiem uz šī projekta Board.",
   "verdicts.unreadable":
     "{n, plural, zero {# spriedumu nevarēja nolasīt, un tie nav uzskaitīti} one {# spriedumu nevarēja nolasīt, un tas nav uzskaitīts} other {# spriedumus nevarēja nolasīt, un tie nav uzskaitīti}}.",
   "verdicts.unscoped":
@@ -5177,7 +5177,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cycles.unstarted":
     "{n, plural, zero {# pabeigti, iepriekš nesākti, un tiem nav} one {# pabeigts, iepriekš nesākts, un tam nav} other {# pabeigti, iepriekš nesākti, un tiem nav}} laika.",
   "usage.cycles.unreadable":
-    "{n, plural, zero {# Task uz šī dēļa ir} one {# Task uz šī dēļa ir} other {# Task uz šī dēļa ir}} pārvietojums, ko nevarēja nolasīt.",
+    "{n, plural, zero {# Task uz šī Board ir} one {# Task uz šī Board ir} other {# Task uz šī Board ir}} pārvietojums, ko nevarēja nolasīt.",
   "usage.cycles.unscoped":
     "{n, plural, zero {# Task nepieraksta projektu un netiek skaitīti: tos} one {# Task nepieraksta projektu un netiek skaitīts: to} other {# Task nepieraksta projektu un netiek skaitīti: tos}} nevar ielikt projektā.",
   "usage.routines": "Ko darīja rutīnas",
@@ -8725,7 +8725,7 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.noAuditEntryOneIs":
     "Audita ierakstu nav. Vienu raksta, kad Thread prasa kaut ko izpildīt un kad noteikums par to izlemj, un izdzēš, kad tas ir vecāks par jūsu vēstures iestatījumu.",
   "sidecars.stop2": "Apturēt {name}",
-  "sidecars.start2": "Sākt {name}",
+  "sidecars.start2": "Palaist {name}",
   "sidecars.logOf": "{name} žurnāls",
   "skills.noSkillFoundTervinLooked":
     "Neviena prasme netika atrasta. Tervin meklēja zemāk esošajās direktorijās, kuras katrs resursdators ir dokumentēts lasīt.",
@@ -8996,7 +8996,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.somethingElseOnThisSpec": "Kaut kas cits šajā Spec vēl darbojas.",
   "specFiles.recordsTheAnswerInThe": "Pieraksta atbildi Board. Failu ieraksta tikai „Saglabāt”.",
   "specFiles.resolve": "Atrisināt",
-  "specs.theRolesToolsRefusedIt": "{role} lomas rīki to atteica",
+  "specs.theRolesToolsRefusedIt": "{role} Role rīki to atteica",
   "specs.tervinRulesStoppedIt": "Tervin Rules to apturēja",
   "specs.aStandingTervinRuleStopped": "to apturēja pastāvīgs Tervin noteikums, nevienam nepajautājot",
   "specs.theRuntimeStoppedItTervin": "to apturēja izpildlaiks; Tervin tikai novēroja",
