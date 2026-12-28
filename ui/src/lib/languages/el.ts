@@ -8391,6 +8391,295 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.apply": "Εφαρμογή",
   "rewrite.appliedToAndKept": "Εφαρμόστηκε στο {where}, και κρατήθηκε.",
   "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Εφαρμόστηκε στο {where}, και αφαιρέθηκε από τη λίστα. Το git stash store {sha} το επαναφέρει.",
+  "rewrite.drop": "Απόρριψη",
+  "rewrite.thisTakesOffTheList": "Αυτό αφαιρεί το «{subject}» από τη λίστα χωρίς να το εφαρμόσει.",
+  "rewrite.droppedUntilGitCleansUp":
+    "Απορρίφθηκε. Μέχρι το git να κάνει εκκαθάριση, το git stash store {sha} το επαναφέρει.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Επιλέξτε ποιου το αντίγραφο του repo θα γίνει rebase πάνω στον κατάλογο του έργου σας.",
+  "rewrite.readingTheCommits": "Ανάγνωση των commit.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commit}} του {branch}, από το παλιότερο, πάνω στο {target}, όπου είναι ο κατάλογος του έργου σας.",
+  "rewrite.thisCopyOfTheRepo":
+    "Αυτό το αντίγραφο του repo, ή ο κατάλογος του έργου σας, μετακινήθηκε από τότε που διαβάστηκαν αυτά τα commit. Ανανεώστε για να τα διαβάσετε ξανά.",
+  "rewrite.runTheRebase": "Εκτέλεση του rebase",
+  "rewrite.andLeavesOut": "και αφήνει έξω το {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Το Tervin αποθηκεύει πρώτα κάθε νέο μήνυμα στο git. Η εντολή το κατονομάζει με το id του.",
+  "rewrite.thisRewritesRunItWhen":
+    "Αυτό ξαναγράφει το {branch}{dropped}. Εκτελέστε το όταν κανένας agent δεν δουλεύει σε αυτό το αντίγραφο του repo. Το git branch <name> {headSha} επαναφέρει ό,τι αντικατέστησε.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Το rebase σταμάτησε στη μέση. Διευθετήστε το στις Συγκρούσεις. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Το rebase σταμάτησε στη μέση.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Έγινε rebase. Το git branch <name> {before} επαναφέρει ό,τι αντικατέστησε.",
+  "rewrite.chooseWhoseCopyOfThe2": "Επιλέξτε ποιου αντίγραφου του repo τα checkpoint να δείτε.",
+  "rewrite.readingTheCheckpoints": "Ανάγνωση των checkpoint.",
+  "rewrite.noCheckpointYetOneIs":
+    "Δεν υπάρχει ακόμη checkpoint. Λαμβάνεται ένα πριν πάει κάθε prompt στον agent, και μετά από κάθε εντολή που τελειώνει εδώ.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Λήφθηκαν πριν πάει κάθε prompt στον agent και μετά από κάθε εντολή που τελείωσε εδώ, τα νεότερα πρώτα. Τα αρχεία που αγνοεί το git, και τα repository που έχουν κλωνοποιηθεί μέσα σε αυτό, δεν είναι σε αυτά, και μια αποκατάσταση δεν τα αγγίζει. Σταματήστε τον agent πριν από την αποκατάσταση.",
+  "rewrite.restore": "Αποκατάσταση",
+  "rewrite.thisPutsTheFilesIn":
+    "Αυτό επαναφέρει τα αρχεία σε αυτό το αντίγραφο του repo όπως ήταν εδώ. Τα commit μένουν όπως είναι. Το Tervin πρώτα λαμβάνει ένα checkpoint των αρχείων όπως είναι τώρα, οπότε δεν χάνεται τίποτα.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Αποκαταστάθηκε. Το checkpoint {before} κρατά τα αρχεία όπως ήταν, και η αποκατάστασή του τα επαναφέρει.",
+  "verdict.currentRole": "{roleName} (τρέχων ρόλος)",
+  "verdict.noRole": "Χωρίς ρόλο",
+  "verdict.runtimeNotRecorded": "το runtime δεν καταγράφηκε",
+  "verdict.runtimeLastRecorded": "{runtimeName} (runtime που καταγράφηκε τελευταία)",
+  "verdict.testsReportedInTheOutput":
+    ", test που αναφέρθηκαν στην έξοδο της {testsCommand}: {passed} πέρασαν, {failed} απέτυχαν",
+  "verdict.noTestRunObserved": ", δεν παρατηρήθηκε εκτέλεση test",
+  "verdict.on": "{role} στο {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Η αλλαγή του δεν ήταν δυνατό να διαβαστεί",
+  "verdict.changedSinceTheBase": "{files} άλλαξαν από τη βάση",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} έξω από τον κατάλογο αυτού του έργου, που μια έγκριση κάνει επίσης merge",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} χωρίς commit, που μια έγκριση δεν κάνει merge",
+  "verdict.testsReportedInTheOutput2":
+    "Test που αναφέρθηκαν στην έξοδο της {testsCommand}: {passed} πέρασαν, {failed} απέτυχαν",
+  "verdict.noTestRunObserved2": "Δεν παρατηρήθηκε εκτέλεση test",
+  "verdict.pendingVerdictsCouldNotBe":
+    "{failure} Οι εκκρεμείς ετυμηγορίες δεν ήταν δυνατό να ανανεωθούν: {reason}",
+  "verdict.approve": "Έγκριση",
+  "verdict.approveAndMerge": "Έγκριση και merge",
+  "verdict.pickedOnTheVerdictIs": "Το {title} επιλέχθηκε στο {key}. Η ετυμηγορία αφορά τη δουλειά του.",
+  "verdict.recordingTheVerdict": "Καταγραφή της ετυμηγορίας",
+  "verdict.waitingForGithub": "Αναμονή για το GitHub",
+  "verdict.readingPendingVerdicts": "Ανάγνωση εκκρεμών ετυμηγοριών",
+  "verdict.chooseTheTaskThisVerdict": "Επιλέξτε το Task που αφορά αυτή η ετυμηγορία",
+  "verdict.pickALaneFirst": "Πρώτα επιλέξτε λωρίδα",
+  "verdict.thePickedLanesBranchCould": "Το branch της επιλεγμένης λωρίδας δεν ήταν δυνατό να διαβαστεί",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Συμβιβάστε την ελλιπή εκκίνηση πριν από την Έγκριση και merge",
+  "verdict.writeANoteBeforeSend": "Γράψτε μια σημείωση πριν από την Επιστροφή ή την Απόρριψη",
+  "verdict.writeTheReasonForApproving": "Γράψτε στη σημείωση τον λόγο για την έγκριση παρά το Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: Εγκρίθηκε στο {head}. Δεν έγινε merge σε τίποτα.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Εγκρίθηκε. Το GitHub είχε ήδη κάνει merge. Το worktree και το branch κρατούνται.",
+  "verdict.approvedAndSquashMergedThe":
+    "Εγκρίθηκε και έγινε squash merge. Το worktree και το branch διαγράφηκαν.",
+  "verdict.approvedNoWorktreeToDelete": "Εγκρίθηκε. Δεν υπάρχει worktree προς διαγραφή και δεν έγινε merge.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Απορρίφθηκε και ακυρώθηκε. Τυχόν worktree κρατείται μέχρι την αρχειοθέτηση.",
+  "verdict.sentBackToInProgress": "Επιστράφηκε σε εξέλιξη με τη σημείωση ως το επόμενο prompt.",
+  "verdict.sentBackToReadyFor":
+    "Επιστράφηκε στο «Έτοιμο για agent» με τη σημείωση συνημμένη. Δεν υπάρχει Thread σε αυτό το παράθυρο για να λάβει prompt.",
+  "verdict.itsCardSaysWhatBecame": "Η κάρτα του λέει τι έγιναν οι άλλες λωρίδες.",
+  "verdict.pickTheLaneThisVerdict":
+    "Επιλέξτε τη λωρίδα που αφορά αυτή η ετυμηγορία. Η δουλειά της γίνεται του Task και η επιλογή γίνεται μία φορά.",
+  "verdict.rejectNeedsNoPickIt":
+    "Η Απόρριψη δεν χρειάζεται επιλογή: σταματά κάθε λωρίδα και κρατά τα worktree τους μέχρι να αρχειοθετηθεί το Task.",
+  "verdict.anyVerdictStopsTheOther":
+    "Κάθε ετυμηγορία σταματά τις άλλες λωρίδες. Η Έγκριση τότε αφαιρεί τα worktree τους όπου δεν υπάρχει τίποτα χωρίς commit, και κρατά τα branch τους. Τα αρχεία που αγνοεί το git φεύγουν με το worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Συμβιβάστε την ελλιπή εκκίνηση πριν από την Έγκριση και merge. Λείπει η εγγραφή του branch ή του worktree της.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Η Απόρριψη το κρατά μέχρι την αρχειοθέτηση. Η Έγκριση και merge το διαγράφει, μαζί με το branch του, αφού ολοκληρωθεί το merge.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Δεν υπάρχει worktree προς διαγραφή. Η Έγκριση καταγράφει την ετυμηγορία χωρίς να κάνει merge.",
+  "verdict.or": "{approveLabel} ή",
+  "verdict.aRunningThreadWasObserved":
+    "Στην τελευταία ανανέωση παρατηρήθηκε ένα Thread που εκτελείται σε αυτό το παράθυρο. Η Επιστροφή ελέγχει ξανά πριν στείλει αυτήν τη σημείωση. {github}Η Απόρριψη του ζητά να σταματήσει.",
+  "verdict.noThreadToPromptWas":
+    "Στην τελευταία ανανέωση δεν παρατηρήθηκε σε αυτό το παράθυρο Thread που να μπορεί να λάβει prompt. Η Επιστροφή ελέγχει ξανά και επισυνάπτει τη σημείωση στο «Έτοιμο για agent» αν δεν εκτελείται κανένα.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Η ένδειξη ότι ένα Thread εκτελείται καλύπτει μόνο αυτό το παράθυρο. Ένα Thread κάτω από daemon που αυτό το παράθυρο δεν ξεκίνησε ποτέ δεν παρατηρείται εδώ.",
+  "verdict.squashIntoAsReviewLast": "Squash στο {landsOn}, όπως το διάβασε τελευταία το Review",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash στο branch του έργου, το οποίο κατονομάζεται εδώ μόλις διαβαστεί η αλλαγή του Task",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Οι ρυθμίσεις squash, merge ή rebase ανά έργο δεν έχουν φτιαχτεί ακόμη.",
+  "verdict.theCommitMessageUsesThe":
+    "Το μήνυμα commit χρησιμοποιεί το κλειδί του Task, τον τίτλο και τη διαθέσιμη απόδοση. Η επεξεργασία του εδώ δεν έχει φτιαχτεί ακόμη.",
+  "verdict.theLanesConvergedEveryOne":
+    "Οι λωρίδες συνέκλιναν: όλες όσες εκτελέστηκαν έκαναν commit το ίδιο περιεχόμενο",
+  "verdict.taskAwaitingVerdict": "Task που περιμένει ετυμηγορία",
+  "verdict.chooseATask": "Επιλέξτε Task",
+  "verdict.tasksInReview": "Task σε αξιολόγηση",
+  "verdict.noGateWasRecordedFor": "Δεν καταγράφηκε gate για αυτό το Task",
+  "verdict.sendBack": "Επιστροφή",
+  "verdict.reject": "Απόρριψη",
+  "runs.theRunsCouldNotBe": "Τα run δεν ήταν δυνατό να διαβαστούν",
+  "runs.readRunsAgain": "Νέα ανάγνωση των run",
+  "runs.noRunsMatchThisPage": "Κανένα run δεν ταιριάζει σε αυτήν τη σελίδα",
+  "runs.showNewestRuns": "Εμφάνιση των νεότερων run",
+  "runs.newTabInTheCommand": "Η Νέα καρτέλα στην παλέτα εντολών",
+  "runs.opensAShellItsFinished": "ανοίγει ένα shell. Οι εντολές του που τελείωσαν εμφανίζονται εδώ.",
+  "runs.theTraceCouldNotBe": "Το ίχνος δεν ήταν δυνατό να διαβαστεί",
+  "runs.readTraceAgain": "Νέα ανάγνωση του ίχνους",
+  "runCheckpoints.passed": "{passed} πέρασαν",
+  "runCheckpoints.failed": "{failed} απέτυχαν",
+  "runCheckpoints.theSameFilesAsThe": "Τα ίδια αρχεία με το commit σε checkout",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Αμετάβλητο από το προηγούμενο checkpoint",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} από το προηγούμενο checkpoint",
+  "runCheckpoints.checkpointsOnRun": "Checkpoint στο run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Ανάγνωση των checkpoint.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Δεν υπάρχουν ακόμη checkpoint. Λαμβάνεται ένα μετά από κάθε εντολή που τελειώνει στο αντίγραφο του repo αυτού του Thread.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Το Tervin δεν κρατά checkpoint των εντολών αυτού του Thread. Λαμβάνονται μόνο για agent με δικό του αντίγραφο του repo, και χάνονται όταν αφαιρεθεί εκείνο το αντίγραφο.",
+  "runs.you": "Εσείς",
+  "runs.sidecarTervinStarted": "{name} (sidecar που ξεκίνησε το Tervin)",
+  "runs.extensionsProgram": "{id} (πρόγραμμα επέκτασης)",
+  "runs.notKnown": "άγνωστο",
+  "runs.anActorThisBuildCannot": "δράστης που αυτή η έκδοση δεν μπορεί να διαβάσει",
+  "runs.notObserved": "δεν παρατηρήθηκε",
+  "runs.rowsCheckedEverySealAgreed": "Ελέγχθηκαν {checked} γραμμές. Κάθε σφραγίδα συμφώνησε.",
+  "runs.firstBrokenSealRowRun":
+    "Πρώτη σπασμένη σφραγίδα: γραμμή {atSeq}, Run {runId}. Ελέγχθηκαν {checked} γραμμές. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Δεν μπορεί να διαβαστεί η γραμμή {atSeq}, Run {runId}. Ελέγχθηκαν {checked} γραμμές. {detail}",
+  "runs.theEndDoesNotMatch": "Το τέλος δεν ταιριάζει: {detail}. Ελέγχθηκαν {checked} γραμμές.",
+  "runs.sealCannotDecideAtRow":
+    "Η σφραγίδα δεν μπορεί να κριθεί στη γραμμή {atSeq}, Run {runId}. Ελέγχθηκαν {checked} γραμμές. {detail}",
+  "runs.theTraceCouldNotBe2": "Το ίχνος δεν ήταν δυνατό να αντιγραφεί: {reason}",
+  "runs.theChainCouldNotBe": "Η αλυσίδα δεν ήταν δυνατό να ελεγχθεί: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Τα run καταγράφουν τι συνέβη. Τα συμβάντα Thread δείχνουν τι παρατηρήθηκε.",
+  "runs.thisPageReachedItsLimit": ", αυτή η σελίδα έφτασε στο όριό της, οπότε ίσως μένουν περισσότερα",
+  "runs.rowsReadNewestFirst": "{n} γραμμές διαβάστηκαν, οι νεότερες πρώτες{runs}.",
+  "runs.traceCopiedAsMarkdown": "Το ίχνος αντιγράφηκε ως Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Το πρόχειρο αρνήθηκε το ίχνος.",
+  "runs.copiedAsAnUnsignedIn":
+    "Αντιγράφηκε ως μη υπογεγραμμένο in-toto statement. Αυτό δεν είναι υπογραφή: όποιος μπορεί να ξαναγράψει όλο το αρχείο μπορεί να ξαναγράψει και την αλυσίδα μαζί του.",
+  "runs.theClipboardRefusedTheStatement": "Το πρόχειρο αρνήθηκε το statement.",
+  "settings.typeACommandLineTo": "Πληκτρολογήστε πρώτα μια γραμμή εντολής για δοκιμή.",
+  "about.theAgentNativeTerminalWorkspace": "Ο χώρος εργασίας terminal φτιαγμένος για agent.",
+  "about.version": "Έκδοση {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Η βάση δεδομένων του χώρου εργασίας, τα Block, τα συμβάντα και το αρχείο ελέγχου αποθηκεύονται τοπικά.",
+  "about.noTelemetryNoCloudSync": "Χωρίς τηλεμετρία. Χωρίς συγχρονισμό cloud. Χωρίς λογαριασμό.",
+  "about.tervinItselfReachesTheNetwork":
+    "Το ίδιο το Tervin φτάνει στο δίκτυο μόνο στα σημεία που απαριθμεί το SECURITY.md, το καθένα με όσα μεταφέρει. Ένας agent που εκτελείτε είναι ξεχωριστό πρόγραμμα και συνδέεται στον δικό του πάροχο. Για κάθε HTTP server MCP που ενεργοποιείτε, το Tervin δίνει σε συμβατό agent ACP το URL και τις κεφαλίδες, μαζί με τυχόν bearer token. Ο agent συνδέεται στον server.",
+  "agents.tervinDidNotFindThe":
+    "Το Tervin δεν βρήκε το {displayName}. Η σημείωση πιο κάτω λέει πώς να το εγκαταστήσετε.",
+  "agents.tervinFoundReadyToStart":
+    "Το Tervin βρήκε το {displayName} έτοιμο να ξεκινήσει. Η ανακάλυψη δεν εκτελεί γύρο, οπότε αυτό δεν αποδεικνύει ότι λειτουργεί.",
+  "agents.tervinFoundAndItIs":
+    "Το Tervin βρήκε το {displayName}, και δεν είναι έτοιμο. Η σημείωση πιο κάτω λέει γιατί.",
+  "agents.duplicateId": "διπλό id: {shadowedProfileNote}",
+  "agents.sharedAccount": "κοινός λογαριασμός",
+  "agents.aVariableShownAs": "Μια μεταβλητή που εμφανίζεται ως",
+  "agents.isReadFromTheEnvironment":
+    "διαβάζεται από το περιβάλλον όπου εκκινήθηκε το Tervin. Το Tervin δεν αποθηκεύει την τιμή της. Αν δεν έχει οριστεί εκεί, το Thread δεν ξεκινά και λέει ποια λείπει.",
+  "agents.profilesLiveIn": "Τα προφίλ βρίσκονται στον",
+  "agents.theTervinConfigDirectory": "κατάλογο διαμόρφωσης του Tervin",
+  "agents.andAnEditThatDoes":
+    ", και μια επεξεργασία που δεν αναλύεται αναφέρεται, ενώ τα φορτωμένα προφίλ μένουν σε χρήση.",
+  "agents.mcpServersForAcpAgents": "Οι server MCP για agent ACP βρίσκονται στο",
+  "agents.readByEachSessionAs": ", και τους διαβάζει κάθε συνεδρία όταν ξεκινά.",
+  "agents.addProfile": "Προσθήκη προφίλ",
+  "agents.lookingForInstalledAgents": "Αναζήτηση εγκατεστημένων agent…",
+  "agents.tervinGates": "Ελέγχει το Tervin",
+  "agents.observed2": "Παρατηρήθηκε",
+  "agents.theListsBelowAreThings":
+    "Οι λίστες πιο κάτω είναι πράγματα που συνέβησαν, και ένα runtime χωρίς κανένα από τα δύο απουσιάζει αντί να εμφανίζεται ως μηδέν.",
+  "agents.supportedWhereARuntimeSupports":
+    "Υποστηρίζεται όπου το υποστηρίζει ένα runtime, και δεν απαιτείται πουθενά: το δικό του gate αδειών, το σχέδιο και τα συμβάντα εργαλείων του Tervin δεν ταξιδεύουν πάνω από MCP.",
+  "agents.channelRelay": "Αναμετάδοση καναλιού {level}: {channelRelay}",
+  "agents.servers": "{n} server",
+  "agents.n1ToolInTheSession": "1 εργαλείο στη συνεδρία",
+  "agents.toolsInTheSession": "{tools} εργαλεία στη συνεδρία",
+  "agents.mcpServersForAcpAgents2": "Οι server MCP για agent ACP ρυθμίζονται στο",
+  "agents.whichEachSessionReadsAs":
+    ", το οποίο διαβάζει κάθε συνεδρία όταν ξεκινά. Ένας server εμφανίζεται πιο πάνω μόλις τον αναφέρει μια συνεδρία.",
+  "agents.notSupported": "δεν υποστηρίζεται",
+  "agents.askingTheHostWhetherThe": "Ερώτηση στον host αν ο server MCP είναι ενεργός…",
+  "agents.add": "Προσθέστε το",
+  "agents.asAnMcpServerIn":
+    "ως server MCP στη διαμόρφωση του agent σας. Δεν ακούει τίποτα μέχρι να το ξεκινήσει ένας agent: κανένα socket και καμία θύρα, μόνο το stdin και το stdout εκείνης της διεργασίας.",
+  "agents.askingTheHostWhetherProject": "Ερώτηση στον host αν παρέχονται οι σημειώσεις έργου…",
+  "agents.askingTheHostWhetherPassages": "Ερώτηση στον host αν παρέχονται αποσπάσματα αρχείων έργου…",
+  "agents.askingTheHostWhetherExternal": "Ερώτηση στον host αν ο εξωτερικός έλεγχος είναι ενεργός…",
+  "agents.noSocketIsBoundSo":
+    "Δεν έχει δεσμευτεί socket, οπότε το tervin ctl δεν έχει με τι να συνδεθεί. Τα δύο ρήματα AppleScript απαντούν ακόμη στα προγράμματα που δέχεται η επιλογή πιο κάτω. Απενεργοποιήστε το για να κλείσουν, ή απενεργοποιήστε και ενεργοποιήστε το ξανά για νέα προσπάθεια του socket.",
+  "agents.messages": "{n} μηνύματα",
+  "agents.mostRecent": "Πιο πρόσφατο, {row}",
+  "agents.hideMessage": "Απόκρυψη μηνύματος",
+  "agents.showMessage": "Εμφάνιση μηνύματος",
+  "agents.noMessageBodyWasKept": "Δεν κρατήθηκε σώμα μηνύματος",
+  "agents.partsOfThisMessageWere":
+    "Μέρη αυτού του μηνύματος αφαιρέθηκαν πριν αποθηκευτεί. Ό,τι ακολουθεί δεν είναι ολόκληρο όσα έστειλε το runtime.",
+  "agents.reading": "Ανάγνωση…",
+  "agents.nothingIsStoredUnderThis":
+    "Δεν υπάρχει αποθηκευμένο τίποτα κάτω από τον δείκτη αυτού του συμβάντος. Είτε ο adapter δεν κράτησε σώμα μαζί του, είτε η διατήρηση το έχει ήδη αφαιρέσει.",
+  "agents.checking": "Έλεγχος…",
+  "agents.add2": "Προσθήκη",
+  "agents.theEndpointIsBeingChecked": "Το endpoint ελέγχεται.",
+  "agents.aNameAndAnAddress": "Χρειάζονται όνομα και διεύθυνση.",
+  "agents.theNameAndAddressAre": "Το όνομα και η διεύθυνση γράφονται στο agents.toml, με το",
+  "agents.addedIfYouLeaveIt":
+    "να προστίθεται αν το παραλείψετε, ώστε το endpoint να επιβιώνει από μια επανεκκίνηση. Το τρίτο πεδίο είναι το όνομα μιας μεταβλητής περιβάλλοντος, όχι ένα κλειδί: η τιμή της διαβάζεται από το περιβάλλον όπου εκκινήθηκε το Tervin και δεν γράφεται ποτέ στον δίσκο. Αν δεν έχει οριστεί, η γραμμή Local στους Παρόχους μοντέλων το λέει και την κατονομάζει.",
+  "agents.added": "Προστέθηκε το {displayName}{discovery}.",
+  "agents.adding": "Προσθήκη…",
+  "agents.theAgentIsBeingAdded": "Ο agent προστίθεται.",
+  "agents.aNameAndACommand": "Χρειάζονται όνομα και εντολή.",
+  "appearance.block": "Μπλοκ",
+  "appearance.underline": "Υπογράμμιση",
+  "appearance.bar": "Μπάρα",
+  "appearance.full16ColourTerminalPalettes":
+    "Παρέχονται {n} πλήρεις παλέτες terminal 16 χρωμάτων, μαζί με όσες γράψετε. Το θέμα πιο πάνω δεν τις αλλάζει.",
+  "appearance.weakest1": "η πιο αδύναμη {ratio}:1",
+  "appearance.newPalette": "Νέα παλέτα",
+  "appearance.edit": "Επεξεργασία του {name}",
+  "appearance.toChangeAPaletteYou": "Για να αλλάξετε μια παλέτα που γράψατε, πρώτα εφαρμόστε την.",
+  "appearance.startsFromTheAppliedPalette":
+    "Ξεκινά από την παλέτα που εφαρμόζεται. Εισαγάγετε ένα αρχείο παλέτας μέσα από τον επεξεργαστή.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Αν τα τέσσερα σύμβολα μετά τα βέλη φαίνονται ως κουτιά, η επιλεγμένη γραμματοσειρά δεν είναι Nerd Font.",
+  "appearance.sizePx": "Μέγεθος · {fontSize}px",
+  "appearance.lineHeight": "Ύψος γραμμής · {lineHeight}",
+  "appearance.dimInactivePanes": "Ξεθώριασμα ανενεργών πλαισίων · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Τα πλαίσια χωρίς το πληκτρολόγιο ξεθωριάζουν προς το φόντο του terminal, σταματώντας στο {round}% ώστε το σημάδι ενός κουδουνιού στο περίγραμμα να μένει ορατό.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} γραμμές",
+  "appearance.rowsEachPaneKeepsIn":
+    "Γραμμές που κρατά κάθε πλαίσιο στη μνήμη όσο υπάρχει. Η Εύρεση και η Αναζήτηση παντού τις διαβάζουν όλες.",
+  "appearance.measuredByGraphemeCluster": "Μετριέται κατά grapheme cluster",
+  "appearance.measuredOneCharacterAtA": "Μετριέται έναν χαρακτήρα κάθε φορά",
+  "appearance.drawsAFlagASkin":
+    "Σχεδιάζει μια σημαία, έναν τόνο δέρματος ή μια οικογένεια ZWJ ως έναν χαρακτήρα δύο κελιών.",
+  "appearance.commandColours": "Χρώματα εντολής",
+  "appearance.colourTheCommandAsYou": "Χρωματισμός της εντολής καθώς την πληκτρολογείτε",
+  "appearance.inZshAndBashUnless":
+    "Σε zsh και bash, εκτός αν το shell σας χρωματίζει ήδη τη γραμμή. Στο zsh ένα πρόγραμμα που δεν υπάρχει παίρνει διακεκομμένη υπογράμμιση. Όπου το Tervin δεν μπορεί να καταλάβει, δεν σχεδιάζεται τίποτα. Δεν στέλνεται τίποτα στο shell.",
+  "appearance.onForInterfaceText": "Ενεργά για το κείμενο του περιβάλλοντος",
+  "appearance.off": "Ανενεργό",
+  "appearance.onInTheTerminalGrid": "Ενεργά στο πλέγμα του terminal",
+  "appearance.offInTheTerminalGrid": "Ανενεργά στο πλέγμα του terminal",
+  "appearance.joinsAndTheLikeIn":
+    "Ενώνει τα => != και τα παρόμοια στα πλαίσια, όπου η γραμματοσειρά τα σχεδιάζει ως ένα σύμβολο.",
+  "appearance.reopeningTheLastSession": "Άνοιγμα ξανά της τελευταίας συνεδρίας",
+  "appearance.startingWithOneEmptyPane": "Έναρξη με ένα άδειο πλαίσιο",
+  "appearance.inMemoryOnlyNeverOn":
+    "Μόνο στη μνήμη, ποτέ στον δίσκο, με όριο {pASTEHISTORYCAP} καταχωρίσεις και αδειάζει τη στιγμή που το απενεργοποιείτε. Όχι το ιστορικό του πρόχειρου του συστήματος: το Tervin δεν μπορεί να το διαβάσει.",
+  "appearance.keepingTheLast": "Διατηρούνται οι τελευταίες {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Δεν διατηρείται τίποτα",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Η κίνηση ακολουθεί τις Ρυθμίσεις συστήματος → Προσβασιμότητα → Οθόνη → Μείωση κίνησης. Η κίνηση του ίδιου ενός προγράμματος στο terminal δεν επηρεάζεται: το Tervin δεν επεξεργάζεται την έξοδό του.",
+  "appearance.tabs": "Καρτέλες",
+  "appearance.newTerminal": "Νέο terminal",
+  "appearance.newTab": "Νέα καρτέλα",
+  "appearance.newPane": "Νέο πλαίσιο",
+  "appearance.newWindow": "Νέο παράθυρο",
+  "appearance.fileExplorer": "Εξερευνητής αρχείων",
+  "appearance.left": "αριστερά",
+  "appearance.right": "δεξιά",
+  "appearance.clickingAFileOpensIt": "Ένα κλικ σε αρχείο το ανοίγει σε πίνακα.",
+  "appearance.copyPath": "Αντιγραφή διαδρομής",
+  "appearance.besideTheNameTypesThe":
+    "δίπλα στο όνομα πληκτρολογεί τη διαδρομή, σε εισαγωγικά shell, στην προτροπή του εστιασμένου πλαισίου χωρίς Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Η καταγραφή εφεδρικής λύσης καθαρίστηκε, αλλά ο renderer είναι ακόμη καρφιτσωμένος σε {renderer}. Επιλέξτε Αυτόματο πιο κάτω για να αφήσετε το Tervin να ξαναδοκιμάσει το WebGL.",
+  "appearance.tryTheFastRendererAgain": "Νέα δοκιμή του γρήγορου renderer",
 };
 
 export const READ: LanguageFile["READ"] = {};
