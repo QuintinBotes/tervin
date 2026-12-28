@@ -93,8 +93,8 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
     (
         "TcpListener",
         "a listening port. Inbound rather than outbound, and here because SECURITY.md \
-         claims a downloadable build opens none but the browser preview's guard and the \
-         address that adds a secret.",
+         claims a downloadable build opens none but the browser preview's guard, the \
+         address that adds a secret, and an MCP server's sign-in and door.",
     ),
     ("UdpSocket", "UDP, which needs no connection to send"),
     ("connect_timeout", "the bounded form of a TCP connect"),
@@ -399,7 +399,7 @@ const OUTBOUND: &[Site] = &[
         constructs: &["reqwest"],
         reaches: "the MCP server URL the person configured in `mcp.json` (HTTPS, or HTTP \
                   on loopback only). Tervin uses `reqwest::Url` to check the address. The \
-                  ACP agent opens the connection.",
+                  ACP agent opens the connection, except where `mcp_door.rs` stands between.",
         carries: "over stdio to an ACP agent that declares HTTP MCP support, the enabled \
                   server's name, checked URL and headers. If `bearerTokenEnv` names a \
                   variable, its value goes in the Authorization header. An absent or \
@@ -535,9 +535,13 @@ const OUTBOUND: &[Site] = &[
                   the open project or a worktree cut from it, and again, once the answer is \
                   over two minutes old, when a command ends, the window regains focus or \
                   the tabs or their settings change. \
+                  Review's Pull request view (`pull_request/branch.rs`) reads when it is \
+                  opened, refreshed, given another branch or its Create is pressed, and \
+                  while it is open when the window looks at its project again, and \
+                  only about a branch this clone has seen on `origin`. \
                   Nothing else at startup and nothing on a timer.",
-        carries: "on a read, the repository's name, the branch name of the Task or of \
-                  a side tab's folder, and a pull request or job number. On Create, the title, body, base and branch on \
+        carries: "on a read, the repository's name, the branch name of the Task, of \
+                  a side tab's folder or of the pushed branch chosen in Review, and a pull request or job number. On Create, the title, body, base and branch on \
                   screen at the press, the body on stdin. On Merge, the number and the \
                   approved commit. On Create issues, each issue's title, labels and body \
                   as the sheet showed them. `gh` adds its own token, which Tervin never \
@@ -646,6 +650,37 @@ const OUTBOUND: &[Site] = &[
                   and five headers by name (`PASSED_ON`). No other header and no body.",
     },
     Site {
+        path: "crates/tervin-app/src/mcp_reach.rs",
+        constructs: &["reqwest", "connect_timeout"],
+        reaches: "the addresses an MCP server names for its sign-in, on a press in Settings, \
+                  Agents or when a token has run out: public https only, each name looked up \
+                  and the connection held to the answers, with the server's own origin and \
+                  this machine, where the server is on it, let through. And one page of the \
+                  registry whose address the person typed, on their press. No redirect, no \
+                  proxy, no retry.",
+        carries: "to a registry the request and the words searched for; to a sign-in service \
+                  what `mcp_sign_in.rs` gives it.",
+    },
+    Site {
+        path: "crates/tervin-app/src/mcp_sign_in.rs",
+        constructs: &["reqwest", "TcpListener", "TcpStream"],
+        reaches: "the MCP server the person presses Check on, and through `mcp_reach.rs` the \
+                  sign-in service it names. The listener is on `127.0.0.1` for one sign-in and \
+                  takes only the answer with its `state`.",
+        carries: "to the server a session's first message; to the service Tervin's name, the \
+                  local address, the scopes, a one-time code with its PKCE proof, and later \
+                  the token to renew or end.",
+    },
+    Site {
+        path: "crates/tervin-app/src/mcp_door.rs",
+        constructs: &["reqwest", "TcpListener", "TcpStream"],
+        reaches: "the one MCP server an ACP agent was given a local address for, as the agent \
+                  asks. No redirect followed, no proxy used. The listener is on `127.0.0.1` \
+                  while that agent runs, and a caller without its stand-in is refused.",
+        carries: "the agent's message, five headers by name (`PASSED_ON`) and its `mcp-` ones, \
+                  what `mcp.json` gives that server, and the person's token.",
+    },
+    Site {
         path: "crates/tervin-app/src/confine.rs",
         constructs: &["TcpListener"],
         reaches: "nothing off this machine. The confinement self-check binds a free port on \
@@ -672,6 +707,17 @@ const OUTBOUND: &[Site] = &[
                   headers, which name its version. To GitHub's API, the owner and the name out of \
                   that address, `Accept: */*` and `User-Agent: repository-check`. No sign-in, cookie or token, and nothing of \
                   any project: the person's Git configuration and environment do not reach it.",
+    },
+    Site {
+        path: "crates/tervin-app/src/web_page.rs",
+        constructs: &["reqwest"],
+        reaches: "the public https page whose address the person typed under Attach a web page, on \
+                  port 443, on the press of Fetch, and the public https addresses it redirects to, \
+                  at most five. Each name is looked up once and refused if any answer is not \
+                  public, and the connection is held to those answers. No proxy, no retry.",
+        carries: "the address's path and query, `Accept`, `Accept-Encoding: identity` and \
+                  `User-Agent: page-reader`. No cookie, no sign-in, no referrer and nothing of a \
+                  project.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
@@ -1164,7 +1210,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 33] = [
+    const NUMERAL: [&str; 37] = [
         "Zero",
         "One",
         "Two",
@@ -1198,6 +1244,10 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty",
         "Thirty-one",
         "Thirty-two",
+        "Thirty-three",
+        "Thirty-four",
+        "Thirty-five",
+        "Thirty-six",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

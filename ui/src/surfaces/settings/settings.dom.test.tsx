@@ -123,7 +123,7 @@ describe("settings, one page", () => {
     // build wrote since (spec 009's Model providers, spec 008's Isolation defaults, spec
     // 015's Integrations).
     const filed: Record<string, string[]> = {
-      appearance: ["terminals"],
+      appearance: ["terminals", "otherTerminals", "settingsSets"],
       approvals: ["triggers"],
       notifications: [],
       readouts: [],
@@ -228,8 +228,8 @@ describe("the rows the design draws", () => {
 
   it("a_readout_is_absent_until_switched_on", () => {
     const view = render(<SettingsSurface />);
-    // All four are off on a new workspace, each with its own switch.
-    for (const key of ["tokens", "cost", "load", "versions"] as const) {
+    // Every one is off on a new workspace, each with its own switch.
+    for (const key of ["tokens", "cost", "load", "versions", "python", "node", "kube"] as const) {
       const control = view.getByTestId(`settings-readout-${key}`);
       expect(control.getAttribute("aria-checked"), key).toBe("false");
     }
@@ -239,6 +239,9 @@ describe("the rows the design draws", () => {
       cost: false,
       load: true,
       versions: false,
+      python: false,
+      node: false,
+      kube: false,
     });
   });
 
@@ -274,7 +277,7 @@ describe("the rows the design draws", () => {
     const switches = [
       ...view.getByTestId("settings-section-readouts").querySelectorAll<HTMLElement>("[role='switch']"),
     ];
-    expect(switches).toHaveLength(4);
+    expect(switches).toHaveLength(7);
     for (const control of switches) {
       const before = JSON.stringify(useWorkspace.getState().appearance);
       fireEvent.click(control);

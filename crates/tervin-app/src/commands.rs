@@ -1808,6 +1808,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 });
             }
 
+            BlockEvent::RunsIn { pane_id } => {
+                // Only that it was said. The window asks for the answer if it draws one.
+                let _ = app.emit("pane://runs-in", serde_json::json!({ "paneId": pane_id }));
+            }
             BlockEvent::TitleChanged { pane_id, title } => {
                 // Shaped like `pane://cwd` and for the same reason: the pane component
                 // is the only place that knows both this id — the one `pty_spawn` made
@@ -3836,6 +3840,37 @@ pub async fn ghostty_config() -> Result<crate::ghostty_config::Config> {
         Ok(places
             .map(|p| crate::ghostty_config::read(&p))
             .unwrap_or_default())
+    })
+    .await
+}
+
+/// What iTerm2, Terminal or Alacritty is set to (#1015), from its standard place or, with `choose`,
+/// from a file the person picks. The host opens that dialog, so the page names no path. None when
+/// they picked nothing. Writes nothing.
+#[tauri::command]
+pub async fn other_terminal_settings(
+    window: tauri::WebviewWindow,
+    app: crate::other_terminals::App,
+    choose: bool,
+) -> Result<Option<crate::other_terminals::Found>> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let chosen = if choose {
+            let picked = window
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("Choose a settings file")
+                .blocking_pick_file();
+            match picked {
+                Some(picked) => Some(picked.into_path()?),
+                None => return Ok(None),
+            }
+        } else {
+            None
+        };
+        Ok(crate::other_terminals::Places::here()
+            .map(|places| crate::other_terminals::read(app, chosen.as_deref(), &places)))
     })
     .await
 }
@@ -10308,7 +10343,7 @@ fn fork_of_a_task() -> CommandError {
 
 /// Asked before the worktree is cut and again when the agent is about to start.
 fn refuse_fork_in_a_turn(state: &AppState, parent: &ThreadId) -> Result<()> {
-    let in_a_turn = |t: &ThreadRuntime| t.session.turn_active();
+    let in_a_turn = |t: &ThreadRuntime| t.session.mid_turn();
     if !state.threads.read().get(parent).is_some_and(in_a_turn) {
         return Ok(());
     }
@@ -10955,6 +10990,36 @@ pub async fn thread_send(
         .map_err(|e| CommandError::new("send", e))?;
     crate::gates::thread_sent(&state, &id);
     Ok(notices)
+}
+
+/// Ask a Thread's agent to shorten its own conversation (#1017), on the person's press. That it did
+/// is the agent's to report, and is then on the timeline.
+#[tauri::command]
+pub async fn thread_compact(state: State<'_, Arc<AppState>>, thread_id: String) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    let id = ThreadId::from_external(thread_id);
+    compact_session(&*session, &id).await?;
+    crate::gates::thread_sent(&state, &id);
+    Ok(())
+}
+
+/// [`thread_compact`] on a session already found, apart from it for its test.
+pub async fn compact_session(
+    session: &dyn agent_runtime::AgentSession,
+    id: &ThreadId,
+) -> Result<()> {
+    crate::work::judge::refuse_more(id)?;
+    crate::clarify::refuse_more(id)?;
+    if session.mid_turn() {
+        return Err(CommandError::new(
+            "compact_busy",
+            "This Thread is in a turn. Shorten its conversation when the turn ends.",
+        ));
+    }
+    session
+        .compact()
+        .await
+        .map_err(|e| CommandError::new("compact", e))
 }
 
 #[tauri::command]
@@ -14567,6 +14632,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
         "notice_project_mute",
     ),
     (crate::notice_sound::KEY, "notice_sound_save"),
+    (crate::dock_icon::PICTURE_KEY, "app_icon"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.
@@ -15352,6 +15418,8 @@ pub const SETTINGS_PAGES: &[&str] = &[
     "agentTools",
     "advanced",
     "terminals",
+    "otherTerminals",
+    "settingsSets",
     "triggers",
     "agents",
     "agentSkills",

@@ -74,7 +74,11 @@ pub mod language_server;
 pub mod ledger;
 pub mod login_item;
 pub mod macos;
+pub mod mcp_door;
+pub mod mcp_reach;
 pub mod mcp_server;
+pub mod mcp_servers;
+pub mod mcp_sign_in;
 pub mod newer_version;
 pub mod notice_sound;
 pub mod notices;
@@ -82,6 +86,7 @@ pub mod open_files;
 pub mod opened_links;
 pub mod orbit;
 pub mod origin;
+pub mod other_terminals;
 pub mod pane_agents;
 pub mod pane_move;
 pub mod partner;
@@ -110,6 +115,7 @@ pub mod review_voice_run;
 pub mod reviewers;
 pub mod route_cli;
 pub mod routines;
+pub mod runs_in;
 pub mod saved_prompts;
 pub mod scf;
 pub mod scf_runner;
@@ -137,6 +143,7 @@ pub mod variable_sets;
 pub mod verification;
 pub mod warden;
 pub mod web_links;
+mod web_page;
 pub mod window;
 pub mod work;
 
@@ -1526,6 +1533,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write_not_run,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
+            runs_in::pane_runs_in,
             hand_over::dropped_image,
             hand_over::pane_image_offer,
             hand_over::pane_image_copy,
@@ -1616,6 +1624,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::proofmesh_watch_start,
             commands::extension_list,
             commands::ghostty_config,
+            commands::other_terminal_settings,
             commands::extension_inspect,
             commands::extension_install,
             commands::extension_fetch,
@@ -1669,7 +1678,9 @@ pub fn run() -> anyhow::Result<()> {
             review_commit::git_push_offer,
             review_commit::git_push,
             review_commit::git_compare,
-            review_commit::git_edit_line,
+            review_commit::git_edit_lines,
+            pull_request::branch::git_pull_offer,
+            pull_request::branch::git_pull_create,
             commands::code_map_read,
             // universal search
             commands::search_all,
@@ -1761,6 +1772,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_resume,
             commands::threads_take_back,
             commands::thread_fork,
+            commands::thread_compact,
+            web_page::web_page_fetch,
             commands::thread_worktrees,
             commands::threads_recent,
             commands::plan_read,
@@ -1846,6 +1859,17 @@ pub fn run() -> anyhow::Result<()> {
             secret_address::secret_address_set,
             secret_address::secret_address_forget,
             secret_address::secret_address_remove,
+            mcp_servers::mcp_servers,
+            mcp_servers::mcp_server_add,
+            mcp_servers::mcp_server_remove,
+            mcp_servers::mcp_server_older,
+            mcp_servers::mcp_look,
+            mcp_servers::mcp_sign_in,
+            mcp_servers::mcp_sign_in_cancel,
+            mcp_servers::mcp_sign_out,
+            mcp_servers::mcp_choices,
+            mcp_servers::mcp_choice_found,
+            mcp_servers::mcp_registry_read,
             scf::scf_approval,
             scf::scf_decide,
             scf::scf_start_sheet,
@@ -1979,6 +2003,7 @@ pub fn run() -> anyhow::Result<()> {
             opened_links::link_next,
             login_item::login_item,
             dock_icon::dock_icon,
+            dock_icon::app_icon,
             command_file::command_file_next,
             command_file::command_file_ask,
             command_file::command_file_check,
@@ -2038,6 +2063,9 @@ pub fn run() -> anyhow::Result<()> {
                 continue;
             }
             open_link(app, &link_state, url);
+        }
+        if matches!(event, tauri::RunEvent::Ready) {
+            dock_icon::draw(app, &link_state.store);
         }
         // The Dock icon, which is the route back that macOS provides itself and the only
         // one a person finds without being told. `RunEvent::Reopen` is

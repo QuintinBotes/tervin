@@ -118,6 +118,7 @@ import * as api from "../lib/api";
 import {
   BROADCAST_SECURE_INPUT_NOTICE,
   anyReadout,
+  broadcastTabOf,
   describeBroadcast,
   describeError,
   errorCode,
@@ -227,6 +228,7 @@ import { PromptColours, type PromptContext } from "../terminal/promptcolours";
 import { aliasOffer, aliasesIn, EXPAND_KEY, NO_ALIASES, type Aliases } from "../terminal/aliasoffer";
 import { TypedMenu, type PromptLine } from "../terminal/typedmenu";
 import { GridCover } from "../terminal/gridcover";
+import { GuessLayer } from "../terminal/guesslayer";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom, selectedText } from "../terminal/HistoryColumn";
 import { keepMouse, mouseKept } from "../terminal/mousereport";
@@ -237,7 +239,8 @@ import { FarShellPanel } from "../terminal/FarShellPanel";
 import { PicturePanel, placePicture, type HeldPicture } from "../terminal/PicturePanel";
 import { handOver } from "../lib/attach";
 import { clipboardImage } from "../lib/images";
-import { farShellReason, isFarBlock, useFarShell } from "../terminal/farshell";
+import { useRunsIn } from "../terminal/runsin";
+import { farShellReason, isFarBlock, reachesHost, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -650,6 +653,8 @@ interface Handles {
   typedMenu: TypedMenu;
   /** What is drawn over a key or a password, where that is asked for (#981). */
   cover: GridCover;
+  /** Typed letters another machine has not answered yet (#1009). */
+  guesses: GuessLayer;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -1922,8 +1927,8 @@ export const stepPaneAccess: PaneAccess = {
  * and beside `writeToPane` because it is the same act — bytes to a PTY — done to several
  * panes at once. It writes to shells the user is not looking at, and **nothing gates it**:
  * Tervin Rules classify a command a shell reports, and a keystroke is not a command yet.
- * The mark each member pane draws is the whole of the safety, which is why membership is
- * a tab (`Broadcast` in the store says why) — every member is on screen, wearing one.
+ * The mark each member pane draws is the whole of the safety, and `Broadcast` in the store says
+ * what stands in for it where a member is in a tab out of sight.
  *
  * Which panes those are, and which are skipped, is {@link broadcastTargets}.
  *
@@ -1959,7 +1964,7 @@ function broadcastWrite(fromPaneId: string, bytes: Uint8Array): void {
  * Skipping only the secure panes would deliver the password to exactly the panes that
  * capture it, which is the whole failure; skipping only when the *source* holds one
  * would still type an ordinary command into a password prompt somewhere else in the
- * tab. So the set is answered as a set: nothing goes anywhere while any pane in it is
+ * set. So the set is answered as a set: nothing goes anywhere while any pane in it is
  * reading a line it does not echo.
  *
  * The rail says so — the store's `BROADCAST_SECURE_INPUT_NOTICE` — because keystrokes
@@ -1985,7 +1990,7 @@ function broadcastHeldBySecureInput(fromPaneId: string): boolean {
 /**
  * The panes a broadcast from `fromPaneId` reaches, itself excluded.
  *
- * Empty unless the source is a member: typing in another tab writes only where it was
+ * Empty unless the source is a member: typing in any other pane writes only where it was
  * typed, and a pane that has left the set stops fanning out at the same instant it stops
  * being marked.
  *
@@ -3844,6 +3849,15 @@ function mayAskShell(paneId: string): boolean {
   return appearance.shellSuggestions && !!pane && !pane.remote && !pane.tmuxCc;
 }
 
+/** Whether typed letters may be drawn before they are answered: only with the shell elsewhere (#1009). */
+function guessesWanted(paneId: string): boolean {
+  const { appearance, panes } = useWorkspace.getState();
+  const pane = panes[paneId];
+  const handles = handlesByPane.get(paneId);
+  if (!appearance.guessTyping || !pane || pane.secureInput || !handles || handles.takingBack) return false;
+  return !!pane.remote || reachesHost(handles.backendPaneId);
+}
+
 /** The suggestion to draw after the cursor, and the line it was made for, or null. */
 function suggestionFor(paneId: string, handles: Handles, term: Terminal): Handles["suggestion"] {
   const line = suggestibleLine(paneId, handles, term);
@@ -4206,7 +4220,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       else if (s.panes[id]?.supervisorLost) lost++;
       else if (!handlesByPane.get(id)?.backendPaneId) starting++;
     }
-    return describeBroadcast(broadcast.paneIds.length, exited, starting, lost);
+    const tabs = new Set(broadcast.paneIds.map((id) => broadcastTabOf(broadcast, id))).size;
+    return describeBroadcast(broadcast.paneIds.length, exited, starting, lost, tabs);
   });
   /**
    * Whether this pane is reading input it does not echo.
@@ -4630,6 +4645,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         tab,
         typedMenu,
         cover: new GridCover(term),
+        guesses: new GuessLayer(term, () => guessesWanted(paneId)),
         selectionFrom: null,
         prompt: null,
         blockOpenedOnPrompt: null,
@@ -6188,6 +6204,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // The line at this prompt has been handed over; what the row holds now may be a program's.
       if (handles.prompt && /[\r\n]/.test(data)) handles.prompt.entered = true;
       if (handles.prompt && typed) handles.prompt.typed = true;
+      if (byUser) handles.guesses.typed(data);
       const bytes = new TextEncoder().encode(data);
       // Kept for the session that is on its way back. Not fanned out yet either: this may
       // be a password, and the answer is what says so.
@@ -7043,6 +7060,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // Nothing is drawn while the pane is moving, so nothing answers a key.
       handles.suggestion = null;
       handles.typedMenu.hide();
+      handles.guesses.drop();
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
@@ -7083,6 +7101,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       handles.disposed = true;
       handles.colours.dispose();
       handles.cover.dispose();
+      handles.guesses.dispose();
       unsavedOutput.delete(paneId);
       withdrawOffer();
       // The cards and the path spans go with the pane and not with the mount. A pane that
@@ -7827,6 +7846,9 @@ function PaneHead({
   const unplaced = useWorkspace((s) => s.panes[paneId]?.unplacedBlocksReason ?? null);
   const backendId = useWorkspace((s) => s.panes[paneId]?.backendId);
   const far = useFarShell(backendId);
+  // No session, or none in sight: what its shell said last is not said of it now.
+  const gone = useWorkspace((s) => Boolean(s.panes[paneId]?.exited || s.panes[paneId]?.supervisorLost));
+  const runsIn = useRunsIn(gone ? null : backendId);
   const [settingUp, setSettingUp] = useState(false);
   // The offer goes with the shell it was made for, and does not come back with the next one.
   useEffect(() => {
@@ -8068,6 +8090,7 @@ function PaneHead({
       where={where}
       whereTitle={whereTitle}
       branch={branch}
+      runsIn={runsIn}
       // Only a request Tervin is holding: an observed one has not paused the agent, and a
       // badge saying it waits would present an observation as a gate.
       waiting={approvalsForThread(pending, threadId).some((r) => r.interceptable)}

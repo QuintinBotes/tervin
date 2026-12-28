@@ -578,6 +578,11 @@ describe("what the line starts with is an alias for (#1008)", () => {
       expect(aliasAt(PANE, "ll /tmp/"), JSON.stringify(change)).toBeNull();
       pane({ remote: false, tmuxCc: false, secureInput: false });
     }
+    // Under a broadcast it was added to from another tab: the key would be for every pane (#1007).
+    useWorkspace.setState({ broadcast: { tabId: "tab_else", paneIds: ["pane_else", PANE], others: { [PANE]: "tab_here" } } });
+    expect(aliasAt(PANE, "ll /tmp/")).toBeNull();
+    useWorkspace.setState({ broadcast: null });
+    expect(aliasAt(PANE, "ll /tmp/")).not.toBeNull();
     // A command is running, a nested shell among them.
     output(COMMAND_START);
     await wait(50);

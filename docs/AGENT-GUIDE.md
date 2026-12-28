@@ -193,6 +193,11 @@ person wrote a rule that allows them, and you are told so. `notify` puts a notic
 titled with your tool's name, and `set-status` a line on its header under that name. Each is off when external control is off, and a rule the person
 writes can deny any of them.
 
+`list-windows` names each window and the panes in it, and `focus-window --pane <id>` brings forward
+the one holding a pane. While the person is typing it waits four seconds for them to stop and is then
+refused, so ask again later. It never brings Tervin in front of another application. `list-settings` and `get-setting <name>` read what
+`settings.toml` may hold, by its names. You cannot change a setting.
+
 `launch-task <task>` starts an agent on a task of the open project, the launch the Launch
 dialog composes with every field at its default. It is never put to the person: it happens only
 where the person wrote a rule allowing exactly that request (`match: control`, `request:
@@ -283,6 +288,10 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent moving or resizing them would move what the person is reading. split-pane opens one pane beside the agent's own, and nothing else changes the arrangement. |
 | Focus a pane | `tervin ctl focus-pane` |
 | Focus a tab | `tervin ctl focus-tab` |
+| See the open windows, and which panes are in each | `tervin ctl list-windows` |
+| Bring another window forward | `tervin ctl focus-window (not while the person is typing)` |
+| Read a setting | `tervin ctl get-setting (only what settings.toml may hold)` |
+| Change a setting | refused: Settings are the person's to change, in Settings or in settings.toml. |
 | Close a pane | `tervin ctl close-pane` |
 | Close a tab | `tervin ctl close-tab` |
 | Rename a pane | `tervin ctl rename-pane` |

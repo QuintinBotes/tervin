@@ -749,6 +749,40 @@ async fn a_real_thread_resumes_where_it_ran_and_forks_anywhere_else() {
     let _ = forked.session.shutdown_and_wait().await;
 }
 
+/// #1017. Costs one one-word turn and one summary: `TERVIN_LIVE_CODEX=1 cargo test -p agent-runtime
+/// --test codex_app_server -- --nocapture a_real_codex_shortens`.
+#[tokio::test]
+async fn a_real_codex_shortens_its_conversation_and_says_so() {
+    if std::env::var("TERVIN_LIVE_CODEX").as_deref() != Ok("1") {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), project.path().display().to_string())
+        .with_prompt("Reply with the single word: one");
+    config.permission_mode = Some("read-only".into());
+    let mut launched = CodexRuntime::new().launch(config).await.unwrap();
+    // A turn and a summary, and still finite.
+    for shortened in [false, true] {
+        if shortened {
+            launched.session.compact().await.unwrap();
+        }
+        let mut seen = false;
+        tokio::time::timeout(Duration::from_secs(240), async {
+            while let Some(event) = launched.events.recv().await {
+                seen |= event.kind() == "context.compacted";
+                if matches!(event.kind(), "thread.completed" | "thread.failed") {
+                    eprintln!("RECORD {} compacted={seen}", event.kind());
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the turn did not end");
+        assert_eq!(seen, shortened);
+    }
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
 #[tokio::test]
 async fn a_missing_codex_fails_to_launch_with_the_located_reason() {
     let dir = tempfile::tempdir().unwrap();
@@ -2215,6 +2249,83 @@ async fn a_steer_with_no_turn_running_sends_nothing_and_starts_no_turn() {
         got.iter().filter(|m| m["method"] == "turn/start").count(),
         1
     );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+/// #1017: Codex's own request, one row for it though Codex reports it twice, and no token count,
+/// since Codex gives none.
+#[tokio::test]
+async fn shortening_asks_codex_and_the_timeline_says_so_once_without_a_made_up_number() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "collab").await.expect("launch failed");
+    drain(&mut launched).await;
+    launched.session.compact().await.expect("Codex took it");
+    let mut events = drain(&mut launched).await;
+    let asked: Vec<_> = (peer.received().into_iter())
+        .filter(|m| m["method"] == "thread/compact/start")
+        .collect();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0]["params"],
+        serde_json::json!({ "threadId": "thr_1" })
+    );
+    events.retain(|e| e.kind() == "context.compacted");
+    assert_eq!(events.len(), 1, "{:?}", kinds(&events));
+    assert!(matches!(
+        events[0].payload,
+        EventPayload::ContextCompacted {
+            automatic: None,
+            tokens_before: None,
+            tokens_after: None
+        }
+    ));
+    // The claim was let go of: the next prompt is a turn of its own.
+    launched
+        .session
+        .send_input("go on".into(), Vec::new())
+        .await
+        .expect("a prompt after a shortening");
+    let received = peer.received();
+    let turns = methods(&received)
+        .iter()
+        .filter(|m| **m == "turn/start")
+        .count();
+    assert_eq!(turns, 2, "it was steered into the summary");
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn no_prompt_starts_a_turn_between_codex_taking_a_shortening_and_beginning_it() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "compact-waits").await.expect("launch failed");
+    drain(&mut launched).await;
+    launched.session.compact().await.expect("Codex took it");
+    assert!(launched.session.turn_active());
+    let refused = launched
+        .session
+        .send_input("go on".into(), Vec::new())
+        .await;
+    let refused = refused
+        .expect_err("it went beside the shortening")
+        .to_string();
+    assert!(refused.contains("is shortening"), "{refused}");
+    assert!(launched.session.compact().await.is_err());
+    let received = peer.received();
+    let count = |name| methods(&received).iter().filter(|m| **m == name).count();
+    assert_eq!((count("turn/start"), count("thread/compact/start")), (1, 1));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_conversation_is_not_shortened_in_a_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let launched = launch(&peer, "hold").await.expect("launch failed");
+    let refused = launched.session.compact().await.expect_err("a turn runs");
+    assert!(
+        refused.to_string().contains("a turn is running"),
+        "{refused}"
+    );
+    assert!(!methods(&peer.received()).contains(&"thread/compact/start"));
     let _ = launched.session.shutdown_and_wait().await;
 }
 

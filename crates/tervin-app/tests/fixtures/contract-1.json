@@ -193,6 +193,21 @@
     "done": "boolean",
     "ok": "boolean"
   },
+  "ctl focus-window": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl get-setting": {
+    "name": "string",
+    "ok": "boolean",
+    "set": "boolean",
+    "value": "boolean|null|number|object|string",
+    "value.cost": "boolean",
+    "withheld": "absent|string",
+    "{name,ok,set,value,withheld}": "variant",
+    "{name,ok,set,value}": "variant"
+  },
   "ctl group-tab": {
     "detail": "string",
     "done": "boolean",
@@ -267,6 +282,18 @@
     "runs[]{actor,block_id,branch,cwd,ended_at,exit_code,gate,intent,outcome,seq,started_at,thread_id,was_enforceable}": "variant",
     "runs[]{actor,branch,cwd,ended_at,exit_code,gate,intent,outcome,seq,started_at,was_enforceable}": "variant"
   },
+  "ctl list-settings": {
+    "ok": "boolean",
+    "settings": "array",
+    "settings[]": "object",
+    "settings[].name": "string",
+    "settings[].set": "boolean",
+    "settings[].value": "boolean|null|number|object|string",
+    "settings[].value.cost": "boolean",
+    "settings[].withheld": "absent|string",
+    "settings[]{name,set,value,withheld}": "variant",
+    "settings[]{name,set,value}": "variant"
+  },
   "ctl list-threads": {
     "capped": "boolean",
     "ok": "boolean",
@@ -298,6 +325,14 @@
     "threads[].title": "string",
     "threads[].updated_at": "string",
     "threads[].worktree": "null|string"
+  },
+  "ctl list-windows": {
+    "ok": "boolean",
+    "windows": "array",
+    "windows[]": "object",
+    "windows[].panes": "array",
+    "windows[].panes[]": "string",
+    "windows[].window": "string"
   },
   "ctl notify": {
     "detail": "string",
@@ -477,6 +512,11 @@
   "ctl read-thread context.attached": {
     "kinds": "array",
     "kinds[]": "string"
+  },
+  "ctl read-thread context.compacted": {
+    "automatic": "boolean",
+    "tokens_after": "number",
+    "tokens_before": "number"
   },
   "ctl read-thread cost.updated": {
     "cost": "object",

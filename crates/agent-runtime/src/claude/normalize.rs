@@ -1071,6 +1071,43 @@ impl Normalizer {
                 }
             },
 
+            "compact_boundary" => {
+                let said = value.get("compact_metadata");
+                let count = |key: &str| said?.get(key)?.as_u64();
+                // `post_tokens` is in the CLI (2.1.358) and not in its documentation.
+                let (summary, payload) = tervin_core::events::compacted(
+                    said.and_then(|m| m.get("trigger")?.as_str())
+                        .map(|trigger| trigger == "auto"),
+                    count("pre_tokens"),
+                    count("post_tokens"),
+                );
+                let raw = self.stash_raw(value);
+                out.push(self.event(summary, payload).with_raw(raw));
+            }
+
+            // The one `status` that is an outcome: a shortening that was asked for and failed.
+            "status" if value.get("compact_result").and_then(Value::as_str) == Some("failed") => {
+                let why = value
+                    .get("compact_error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Claude Code gave no reason.");
+                let raw = self.stash_raw(value);
+                out.push(
+                    self.event(
+                        "The conversation was not shortened",
+                        EventPayload::DiagnosticDetected {
+                            diagnostic_id: DiagnosticId::new(),
+                            severity: Severity::Warning,
+                            message: why.to_string(),
+                            path: None,
+                            line: None,
+                            source: Some("claude-code/compact".to_string()),
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+
             // Named here rather than left to the catch-all so a reader can see they
             // were recognised and still not modelled. Each is a restatement, not a
             // milestone, and each keeps its raw payload:
@@ -1082,11 +1119,7 @@ impl Normalizer {
             // saying only what the completion already said.
             // `background_tasks_changed` — the whole task list restated. A list is a
             // state, not an event, and nothing in Tervin reads one.
-            "status"
-            | "compact_boundary"
-            | "task_notification"
-            | "task_updated"
-            | "background_tasks_changed" => {
+            "status" | "task_notification" | "task_updated" | "background_tasks_changed" => {
                 let raw = self.stash_raw(value);
                 out.push(
                     self.event(
@@ -2213,6 +2246,22 @@ impl Normalizer {
             EventPayload::ThreadFailed {
                 reason: "Interrupted from Tervin.".to_string(),
                 recoverable: Some(true),
+            },
+        )]
+    }
+
+    /// A session that was to be a copy of a conversation is not one, and was stopped.
+    pub fn no_copy(&mut self, why: &str) -> Vec<TervinEvent> {
+        self.turn_over();
+        self.state = ThreadState::Failed;
+        vec![self.event(
+            "Not a copy, so it was stopped",
+            EventPayload::ThreadFailed {
+                reason: format!(
+                    "Tervin asked Claude Code for a copy, and {why}. It was stopped.\nThe prompt \
+                     you sent here may be in the original conversation."
+                ),
+                recoverable: Some(false),
             },
         )]
     }

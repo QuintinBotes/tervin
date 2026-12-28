@@ -38,6 +38,7 @@ const EVERY_KIND = [
   "thread.started",
   "user.prompted",
   "context.attached",
+  "context.compacted",
   "agent.message",
   "reasoning.progress",
   "plan.proposed",

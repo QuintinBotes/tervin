@@ -1501,6 +1501,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One route at most, and the form that makes it where there is none; with no agent profile the group is not drawn.",
   },
+  "surfaces/settings/mcpservers.tsx": {
+    sites: false,
+    because: "With no server it says so in a sentence that names the file, above Add a server and the list; an empty registry page says how many it has.",
+  },
   "surfaces/settings/keeprunning.tsx": {
     sites: false,
     because: "One switch per agent profile that can be held; with none the group is not drawn.",
@@ -1529,6 +1533,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because:
       "One choice per host the connections editor above it lists; with no host that editor says " +
       "so, and this draws only the deny-only absence.",
+  },
+  "surfaces/settings/otherterminals.tsx": {
+    sites: false,
+    because: "With no settings found it says so and names the way to choose a file; a list with no rows is not drawn.",
+  },
+  "surfaces/settings/settingssets.tsx": {
+    sites: false,
+    because: "With no set it is its one sentence under the field and the button that save one.",
   },
   "surfaces/settings/changes.tsx": {
     sites: false,
@@ -1657,6 +1669,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/SavedCommands.tsx": { sites: true },
   "components/SavedPrompts.tsx": { sites: true },
+  "components/WebPage.tsx": {
+    sites: false,
+    because: "One field and its button. Before a page is fetched it says what Fetch does; a page with no text says so in the quotation.",
+  },
   "components/ArgumentField.tsx": {
     sites: false,
     because: "One field. With no choices it is a field that takes any text, and a command that printed nothing says 0 lines.",

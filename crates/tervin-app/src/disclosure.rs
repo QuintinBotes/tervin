@@ -296,6 +296,7 @@ const SERVES: &[&str] = &[
     "Permission requests still held: the action as the approval sheet shows it, its risk, \
      its deadline and the Thread holding it.",
     "Paths of files a Thread changed, and diffs Tervin had already computed.",
+    "Settings that settings.toml may hold, by their names there, and no other setting.",
     "Blocks: the command, where and when it ran, and how it ended; how much it printed, \
      never what.",
 ];
@@ -663,6 +664,16 @@ fn payload_row(disclosure: &Disclosure, event: &TervinEvent, held: bool) -> Opti
         // "diff of src/x.rs". What was attached is content and is not here; that
         // something was is a fact about the turn and is.
         EventPayload::ContextAttached { kinds, .. } => json!({ "kinds": kinds }),
+
+        EventPayload::ContextCompacted {
+            automatic,
+            tokens_before,
+            tokens_after,
+        } => json!({
+            "automatic": automatic,
+            "tokens_before": tokens_before,
+            "tokens_after": tokens_after,
+        }),
 
         EventPayload::AgentMessage {
             text, is_reasoning, ..

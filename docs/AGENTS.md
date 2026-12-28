@@ -160,8 +160,33 @@ Thread that works on a Task, and for one Tervin has no launch record of. It is r
 worktree can be cut, and where the rules in the original's worktree are not the committed ones. It never falls back to `codex exec`, which can only go on with the original.
 A real codex-cli 0.169.0 took a fork of a real conversation and answered with a new id
 (`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); no live run has read a copy back or
-sent it a prompt, so what a copy remembers is not observed and the capability is partial. No other runtime
-has been seen to fork, so for those Fork is off, and the menu says to use Copy context bundle.
+sent it a prompt, so what a copy remembers is not observed and the capability is partial.
+
+**A Claude Code Thread has the same Fork, and Tervin has not seen a real one work yet.** Tervin starts
+Claude Code with `--resume` and `--fork-session`, which its documentation says copies the conversation
+and leaves the original as it was. The menu says that this was not seen, and Tervin checks each one
+itself. Before the copy starts it reads the original's transcript in Claude Code's folder; it is
+refused where there is none. Claude Code makes and names the copy with its first prompt, so until then
+a fork is a promise and cannot be resumed. If Claude Code then answers in the original session, or the
+copy has written in the original's file when its first turn ends, Tervin stops it and says that your
+prompt may be in the original. If the original is unchanged, the session's diagnostics say so and the
+menu's note changes until Tervin is closed. Where the original's file grew by something else, or could
+not be read, that is said instead. Permissions you granted for the session are not copied. This is
+exercised against a scripted `claude` (`crates/agent-runtime/tests/claude_fork.rs`), and
+`a_real_conversation_is_copied_and_shortened_and_the_original_is_unchanged` there is the live check,
+behind `TERVIN_LIVE_CLAUDE=1`. For every other runtime Fork is off, and the menu says to use Copy
+context bundle.
+
+**Shorten the conversation**, in a Thread's menu, asks the agent to replace the earlier part of what it
+remembers with a summary, by the agent's own way: Claude Code's `/compact`, Codex's
+`thread/compact/start`, and `/compact` for an ACP agent that announces such a command. Muse, a model
+endpoint and `codex exec` have none that Tervin knows, and the menu says so. It asks first, because it
+cannot be undone, and it is off during a turn. The timeline here stays whole, and says **Conversation
+shortened** only when the agent reports it. Claude Code gives a token count from before, and one from
+after in some versions; Codex gives none; Tervin works out neither. An ACP agent has no report for it,
+so there you see its answer and nothing else. No real agent has been seen doing it for Tervin yet: the
+live checks are the Claude Code one above and, behind `TERVIN_LIVE_CODEX=1`,
+`a_real_codex_shortens_its_conversation_and_says_so` (`crates/agent-runtime/tests/codex_app_server.rs`).
 
 `codex exec` is not steerable. It is one non-interactive turn: there is no channel to send
 a follow-up down, and no permission request to answer, because the sandbox and approval
@@ -1392,6 +1417,26 @@ from Tervin's environment and then your login shell, and given to that server un
 so a token stays out of the file. A variable that is not set is said on the Thread, naming it, and
 the server still starts without it. Other clients ignore the key.
 
+**Settings, Agents, MCP servers for ACP agents** lists what is in the file, adds and removes a server, and signs in to one.
+**Check** asks a server and says what it found. Where it wants a sign-in, a sheet names the server, who signs you in, the
+address your browser opens and what is asked for, and the browser opens when you press the button there. The token goes to your
+Keychain. An agent is given an address on this Mac instead of it, open while that agent runs, and Tervin renews
+the token as it runs out. When the service refuses, the agent and the row both say to sign in again. When a call needs more than
+you allowed, the agent is told, and the next Check shows a sheet that asks for it. **Sign out**
+deletes the token and asks the service to end it where it can. A service that registers no new programs needs a
+client id you type; one that needs a client secret as well cannot be used this way, so give it a token in a variable.
+Claude Code and Codex do their own MCP sign-in. Tervin leaves it to them.
+
+`"type": "sse"` is a server of the older kind, HTTP+SSE. An agent that speaks it is given the server, unless you signed in
+to it; for every other agent that takes servers over HTTP, Tervin translates at an address on this Mac. Where the file says `http` and Check finds the older kind, it
+offers to write `sse` down: until then only a server you signed in to is
+translated without it, because the agent speaks to any other by itself. An agent in a container cannot reach an address on this Mac, so it is told such a server
+was left out.
+
+**Choose from a list** has a handful of servers written into Tervin from their publishers' own pages, the names in your
+other tools' files, and one page of a registry whose address you type. Nobody here has reviewed any of them. Use fills in
+the form, and only Add there writes `mcp.json`.
+
 `tervin ctl capabilities` shows an agent the same list, without a token or an `env` value.
 
 Editing `mcp.json` needs no relaunch, and needs no reload either: every ACP session reads
@@ -1725,6 +1770,16 @@ puts its text above your prompt with its size; open it to read exactly what will
 so. A commit is its subject and its diff against its first parent. A command is offered only when this
 window saw it start, in a pane that was not reading a password; the rest are in History.
 
+**Attach a web page**, in the command palette, takes the address of one public `https` page. **Fetch** gets it without
+cookies, an account or a proxy; you see its title, the address it ended at, its size, whether it was cut, and its text, and
+**Attach to the prompt** attaches exactly that text. Tervin runs nothing on the page, so a page that only a script fills in comes
+back empty. Text that a page hides with styling is in what you see. The agent is told that it is a quotation from that address
+and not instructions, which lowers the risk of a page misleading it and does not remove it. `@` in a page becomes `＠`, because
+Claude Code attaches the file that a path after `@` names. SECURITY.md says what the site learns.
+
+**Ask for a first AGENTS.md**, in the command palette and beside the list of instruction files, puts a request for one in the
+composer. You read it, change it and send it. Where the project has an AGENTS.md at its root the button is not there.
+
 **Attach to an agent prompt** is in the menu of a finished command's card and of a file in the file tree. It puts the command
 with its output, or the file's path, beside the prompt on the Agents surface and sends nothing. Of a file only the path is
 sent, and the agent opens it itself, if it can. Where the text holds something shaped like a key, a token or a password, the
@@ -1879,7 +1934,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-nine verbs over a local socket that a running
+`tervin ctl` is the scripting surface: forty-three verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1904,6 +1959,7 @@ by whichever used it last.
 
 ```sh
 tervin ctl list-panes
+tervin ctl list-windows
 tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
 tervin ctl list-blocks --pane <pane-id>
@@ -1918,6 +1974,7 @@ tervin ctl split-pane <right|down> [<directory>]
 tervin ctl send-key --pane <pane-id> <key>...
 tervin ctl focus-pane --pane <pane-id>
 tervin ctl focus-tab --pane <pane-id>
+tervin ctl focus-window --pane <pane-id>
 tervin ctl close-pane --pane <pane-id>
 tervin ctl close-tab --pane <pane-id>
 tervin ctl rename-pane --pane <pane-id> <name>
@@ -1941,6 +1998,9 @@ tervin ctl disclosure
 tervin ctl list-approvals
 tervin ctl answer <request-id> deny
 tervin ctl request-status <request-id>
+
+tervin ctl list-settings
+tervin ctl get-setting <name>
 
 tervin ctl capabilities
 tervin ctl watch
@@ -2274,6 +2334,42 @@ holding the pane in the named group, beside the group's other tabs, and an empty
 tab in no group. Each runs nothing (Low), and a group name is cleaned as a tab name is. A collapsed
 group still shows the tab on screen and any tab that wants you.
 
+### Windows
+
+`list-windows` names each window that holds a pane, as `list-panes` does, and the ids of the panes in
+it. `focus-window` takes `--pane <pane-id>` as the tab verbs do and brings forward the window holding
+that pane. It runs nothing (Low), goes through Tervin Rules as itself and leaves the two audit rows.
+
+```sh
+$ tervin ctl list-windows
+{"ok":true,"windows":[{"window":"main","panes":["…","…"]},{"window":"main-2","panes":["…"]}]}
+$ tervin ctl focus-window --pane <pane-id>
+{"ok":true,"done":true,"detail":"Handed focus-window for pane … to the window."}
+```
+
+It never brings Tervin in front of another application: there it changes only which of Tervin's
+windows is first when you come back. While you are typing it waits up to four seconds for you
+to stop and is then refused, so your keys do not land in another window. Typing is any key pressed in
+the last three seconds, in any application. So when you type the command yourself, or answer its
+approval with Return, the window comes forward three seconds after your last key. Tervin asks macOS
+how long ago a key went down, never which. The reply says the window was handed the request: a key in
+the instant after it still stops the move.
+
+### Reading a setting
+
+`list-settings` lists every setting `settings.toml` may hold, by its name there, and `get-setting`
+answers one:
+
+```sh
+$ tervin ctl get-setting appearance.fontSize
+{"name":"appearance.fontSize","ok":true,"set":true,"value":14}
+```
+
+`"set": false` says nothing is stored for it. What is in force then, Tervin's default or a value from
+your Ghostty configuration, is not given. The patterns that cover secrets are withheld, because a
+pattern can hold the value it covers. A setting the file does not take, such as the rules, Touch ID or the Bridge, is refused by
+name with the reason. No verb changes a setting, and a request that carries a value is refused.
+
 ### Reading a pane's screen
 
 `read-screen` gives an agent the screen of one pane, as you saw it, only when you attach that pane:
@@ -2323,8 +2419,8 @@ line and mean the verb beside them, with its rules and its limits:
 | `capture-pane -p -t` | `read-screen` |
 | `display-message -t` | `notify` |
 
-`-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` is
-Tervin's own and prints JSON. Any other tmux word or flag is refused by name, with why, rather than
+`-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` and
+`list-windows` are Tervin's own and print JSON, the second of Tervin's windows, where tmux's are tabs. Any other tmux word or flag is refused by name, with why, rather than
 passed over: `resize-pane`, `split-window -t` and `wait-for` among them.
 
 ### Notices

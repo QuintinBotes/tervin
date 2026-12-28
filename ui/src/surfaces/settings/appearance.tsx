@@ -46,7 +46,7 @@ import {
   SwitchRow,
   TextField,
 } from "./controls";
-import { NewTabRows } from "./newtabs";
+import { NewTabRows, TabStripRows } from "./newtabs";
 import { TerminalImage } from "./terminalimage";
 import { TerminalLook, TerminalMouse } from "./terminallook";
 import { FromGhostty } from "./ghostty";
@@ -464,6 +464,13 @@ export function AppearanceSection() {
           hint={t("settings.scrollOnInput.hint")}
         />
         <SwitchRow
+          on={a.guessTyping}
+          onChange={(guessTyping) => s.setAppearance({ guessTyping })}
+          label={t("settings.guessTyping")}
+          hint={t("settings.guessTyping.hint")}
+          testId="guess-typing"
+        />
+        <SwitchRow
           on={a.visualBell}
           onChange={(visualBell) => s.setAppearance({ visualBell })}
           label={t("settings.label.visualBell")}
@@ -674,6 +681,7 @@ export function AppearanceSection() {
             onChange={(tabBarPosition) => s.setAppearance({ tabBarPosition })}
           />
         </div>
+        <TabStripRows />
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>

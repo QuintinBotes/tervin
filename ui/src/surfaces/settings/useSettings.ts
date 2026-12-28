@@ -92,6 +92,9 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
       name: "Terminal profiles",
       line: t("settings.section.terminals"),
     },
+    // #1015: what another terminal is set to, read on a press, and sets of settings to switch between.
+    { id: "otherTerminals", name: t("settings.other"), line: t("settings.other.line") },
+    { id: "settingsSets", name: t("settings.sets"), line: t("settings.sets.line") },
   ],
   approvals: [{ id: "triggers", name: "Triggers", line: t("settings.section.triggers") }],
   notifications: [],

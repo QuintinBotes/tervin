@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 38 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 39 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -463,6 +463,13 @@ no timer. Create and Merge are each a person's press in Review: the press goes t
 the person's own command, each carries what was on screen and is refused when the host finds
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
+`pull_request/branch.rs` (#1016) opens one from any branch `origin` has: `git_pull_offer` reads it and
+`git_pull_create` is its one press, through the same argument list, scan, Rules, lock and Ledger row. What is
+pushed is what `git-service/src/pushed.rs` finds under `refs/remotes/origin/`, so a branch never pushed is not
+asked about on GitHub, and an `origin` pushed to another address than it is fetched from is refused. The
+pushed commit that was drawn is read again before Rules and after it. An unfinished Task whose branch it is
+has the pull request noted, in whichever folder of the repository its project is, or an Approve would squash
+what GitHub was just handed; a `gh` that failed is followed by one read of what GitHub lists.
 `tab_pull_request` (#974) reads the number and state for a side tab's folder, on the branch git reports
 there. The host refuses it unless the row `tabs.pullRequests` says `true`, which it reads again just before
 `gh` runs. It is a row of its own because a window writes the appearance record whole, and one with an old
@@ -606,6 +613,18 @@ such a profile for the same reason. A `Grant` holds the session weakly: a Thread
 `AppState::threads` ends it with no call to make. The value is read under the same lock that ends a grant,
 after the audit row is written and with nothing awaited before the send. A request is parsed by `httparse`,
 one to a connection, and made again from its checked parts; the caller's bytes are never forwarded.
+
+MCP servers in `mcp.json` (#1018) are five files. `agent-runtime/src/mcp.rs` decides which server an ACP agent is
+handed directly and asks its one hook, `McpDoors`, for the rest: a server the person signed in to, and one of the
+older HTTP+SSE kind the agent does not speak. `tervin-app/src/mcp_door.rs` answers it with a listener on
+`127.0.0.1` for that server and that session, which speaks streamable HTTP to the agent and either transport to the
+server; `Shared` in the ACP adapter holds it, so it closes with the process. The token stays on Tervin's side because one in
+`session/new` runs out during the session. `mcp_sign_in.rs` does the sign-in and keeps it in the Keychain
+under the server's URL, with the addresses it may be sent to: a changed `mcp.json` cannot point it elsewhere. `look` and
+`sign_in` are two calls, and what was looked at stays in the host between them. `mcp_reach.rs` is the one
+place that decides which address an outsider's metadata may name, by `preview_guard.rs`'s rule for a public one.
+`mcp_servers.rs` is the commands, the list to choose from and the only writer of `mcp.json`, which keeps the person's order
+and refuses a file it cannot read.
 
 `tervin-app/src/variable_sets.rs` (#984) keeps named sets of variables for a terminal tab. `variables.toml` has the plain
 values, the secrets' names and the Keychain account each value is under. A value typed again gets a new account, and the file
@@ -1253,6 +1272,17 @@ again.
   rules are read. It never shares a tree. The link is `Thread.lineage.parent` and nowhere else: a runtime
   may count a fork's tokens on from its parent's, so a sum over Threads has to read it
   (`crates/tervin-app/tests/thread_fork.rs`).
+- **A Claude Code fork is watched, because nothing answers before its first prompt.** Codex names the
+  copy in reply to `thread/fork`; Claude Code names it in `init`, with the first prompt already read
+  (#1017). So `agent-runtime/src/claude/fork.rs` hashes the original's transcript before the launch,
+  compares the session `init` names, and reads the file again at the first `result`. A copy that is the
+  original ends at once and says the prompt may be there. Its capability is `Partial` always, and its
+  note says "seen" only in a process whose own `ForkWatch` saw the whole sequence.
+- **Shortening is asked for, and reported by the agent or not at all.** `AgentSession::compact` (#1017)
+  refuses by default with the `compact` capability's own words. `context.compacted` is made only from an
+  agent's report (Claude Code's `compact_boundary`, Codex's `contextCompaction` item), and its counts
+  are that report's or absent. `mid_turn` is apart from `turn_active` because Claude Code takes a prompt
+  during a turn: the second says a prompt would be refused, and Claude's is always false.
 - **Blocks resume after the reattach, and the window says so.** Replayed bytes are never fed to a
   fresh `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The notice states that.
@@ -1923,6 +1953,16 @@ written nowhere. Choosing an entry fills the Add form at most, and only where th
 whole command. `npx` and `uvx` answer `--version` for themselves, so a profile started by one shows
 the runner's version as the runner's and no gate until something has seen the agent.
 
+### A web page is a quotation the person has read
+
+`tervin-app/src/web_page.rs` (#1017) fetches one page on a press and returns text. It reuses the
+preview's `on_the_internet` and `public_addresses`, once per hop, and hands the checked addresses to
+the client, so a name is not looked up again between the check and the connection. The HTML goes through
+a tokenizer and no tree: nothing in it runs, and what a page hides with CSS is kept, so that the person
+sees it. The quotation's two marker lines hold a value made after the page was read, so a page cannot
+close its own quotation. The command returns the packed text itself, and the window shows and attaches
+that one string.
+
 ### A newer release is a notice, and off until somebody asks for it
 
 `tervin-app/src/newer_version.rs` (#928) asks GitHub for Tervin's latest published release and keeps
@@ -1952,6 +1992,21 @@ patterns, run in a worker that is ended after two seconds, and asks before a cov
 decoration on the alternate screen, and replaces the value in what xterm gives a screen reader. That last
 part reads two private objects of xterm's; `terminal-cover.dom.test.tsx` fails if an upgrade moves them.
 Every copy goes through `copyText`, so a new one that calls `writeClipboard` itself would not ask.
+
+### A typed letter is drawn before a far machine answers only once that machine was seen to echo
+
+`ui/src/terminal/guesses.ts` (#1009) decides which typed letters may be drawn ahead of their echo, and
+`ui/src/terminal/guesslayer.ts` draws them, underlined, as elements over the grid. Only in a pane whose
+shell is reached by `ssh`. No byte is written to the terminal, so search, copy, Blocks, the saved
+scrollback and an agent's screen read hold only what arrived, and the elements are hidden from a screen
+reader. Whether the far side echoes is learnt: after Return, a control key, output nobody typed, a wrong
+guess, a missing answer or a second's pause, nothing is drawn until a letter or a digit has come back as
+itself. That is what keeps a password off the screen where the far machine cannot say it asks for one.
+One case is not covered: a program that turns its echo off in the middle of a line, prints nothing, and
+is typed at within a second. Its letters are drawn until the echo is overdue, the slowest answer lately
+plus 250ms, and then taken back. The link is timed by the quickest of the last eight echoes: guesses are
+drawn above 60ms and go off again below 40ms. Nothing is drawn on the alternate screen, so not in a
+`tmux` attached there without control mode.
 
 ### A route names the rule that picked it, and picks only among the person's profiles
 
@@ -2518,7 +2573,7 @@ finds; only a worktree Tervin holds is rebased, never with uncommitted changes, 
 agent says it is mid-turn (not every runtime says). What was replaced stays reachable by the id the
 answer carries.
 
-**Commit, push, compare and one edited line** (#988) are `git-service/src/publish.rs` and
+**Commit, push, compare and edited lines** (#988, #1016) are `git-service/src/publish.rs` and
 `tervin-app/src/review_commit.rs`. A commit takes the index and no path, held to the branch, the HEAD
 and the tree of the index that were drawn; the message goes on standard input. A push sends one commit
 by its full id to a branch of its own name on the remote that was drawn, with no `+` and no force in any
@@ -2527,8 +2582,11 @@ with the person's hooks and signing in force, unlike every read around them, for
 both go past publish-guard and Rules as the person's own command, both are one Run, and only a workspace
 window reaches them. A hook may change what a commit holds, so the commit is read back and what differs
 from the drawing is named rather than undone. A push that ended with neither a success nor a rejection is
-`Unobserved`. A typed branch or commit reaches `rev-parse` alone, after `--end-of-options`. An edited line
-is written by Reject's own replacement, only over the blob the drawn diff ended at.
+`Unobserved`. A typed branch or commit reaches `rev-parse` alone, after `--end-of-options`. An edited run
+of neighbouring lines is written by Reject's own replacement, only over the blob the drawn diff ended at. It
+can come to more lines, fewer or none; a line typed back as it was keeps its own ending, and no line outside
+the run changes, but that a file with no newline after its last line stays so when that line is removed. The
+host refuses a file the file panel holds an unsaved edit of, by the file it is and not by its name.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 
@@ -2612,6 +2670,15 @@ mark: plenty of shells that will never produce a Block emit OSC 7, so reading it
 would be a capability claimed from configuration. The host a pane reports *for* is refreshed by the
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
+
+### What a pane runs in is said by its shell and read off the prompt
+
+Each hook says at every prompt which Python environment, `node` file and kubeconfig its shell has (#1010), as names and
+paths in one signed mark and with no process. `BlockBuilder::runs_in` gives that back only while this pane's own shell
+has the prompt, so a container, a nested shell or another host has none. `tervin-app/src/runs_in.rs` turns it into labels when the window
+asks, and runs nothing: a `node` found on PATH can be a cloned project's, so its version is taken from the folder it is
+in or not said. The kubeconfig is opened only for a pane that draws its context, for that one field. They are labels
+and Tervin Rules are not given them. `ui/src/terminal/runsin.ts` draws each under its own switch in Settings, Readouts.
 
 ### A shell inside the pane's own is set up for one press, and its cards are its own word
 
@@ -2798,7 +2865,9 @@ file does not reset its setting; the row keeps what it last held.
 - `tervin-app/src/login_item.rs` asks `SMAppService`. Nothing is stored: macOS's own status is the
   setting, read again after every change, so a refusal is never drawn as on.
 - `tervin-app/src/dock_icon.rs` hides the Dock icon only while the menu bar item exists, because the
-  two together are the window's way back. Opening Tervin again brings the window back as well.
+  two together are the window's way back. Opening Tervin again brings the window back as well. It also
+  gives the running app's Dock icon the picture chosen in Settings (#1020), one of four compiled in
+  from `icons/`. The bundle is signed and is not written, so Finder keeps the built icon.
 - `tervin-app/src/command_file.rs` shows a `.command` file opened from Finder and starts nothing. On
   Run, `ui/src/components/CommandFileSheet.tsx` opens a tab, waits for an empty prompt and hands
   `lib/steprunner.ts` the one line, the file's quoted path. The step gate sees only that path, so
@@ -2812,7 +2881,7 @@ The search in Settings has no list of rows. `useSettingsSearch.ts` mounts every 
 reads the elements the shared row pieces mark, so a new row is found by being drawn.
 
 **The settings history covers three of those rows, the appearance, the keybindings and the notices, and not
-the quick terminal, the editor or the Dock icon** (#926). `ui/src/lib/settingshistory.ts`
+the quick terminal, the editor, the Dock icon or its picture** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
 written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
@@ -2820,6 +2889,21 @@ recorded either, which `keeps_what_it_refuses_out_of_the_settings_history` holds
 list; a rule, a grant or a token is written by a command of its own and never passes there. Putting a
 change back calls the setter its control calls, and only while the setting still holds what the row
 says it became.
+
+**A named set of settings is a copy of what that history covers** (#1015), without the disclosure level,
+the Ghostty switch, `keepTerminals` and `pauseAgentsAfter`. `ui/src/lib/settingssets.ts` keeps the list in a `kv` row,
+`settingsSets`, and not in `settings.toml`, which is what is in force, merged field by field. A row read back is
+held to the history's own names and types. A switch calls the setters the controls call, inside `inOnePress`,
+which marks its changes as one press: the history then keeps the whole of a press its fiftieth row is part of,
+and Change history puts one back together, since two actions can have exchanged keys.
+
+**Another terminal's settings are read on a press and taken by the line** (#1015).
+`tervin-app/src/other_terminals.rs` answers one command, `other_terminal_settings`, for iTerm2, Terminal and Alacritty,
+in Tervin's own words: a field of the appearance record with a value `settings_file::offered` accepts, a chord with
+an action's id, a profile, or a name with the reason it is left out. A property list is read through a
+visitor with a budget, because a small binary one can name one array many times. The page chooses the
+application and never a path. `ui/src/surfaces/settings/fromotherterminals.ts` compares the answer with what is in force and takes
+the ticked lines. Unlike the Ghostty config nothing is read again later: what was taken is the person's own setting.
 
 **The person's Ghostty config is read and never written** (#968). `tervin-app/src/ghostty_config.rs`
 finds the files Ghostty reads, follows `config-file` and `theme`, and answers one command,
@@ -4956,7 +5040,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|list-threads|wait-thread|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
@@ -5024,6 +5108,15 @@ back in `SpawnRequest::split_token` once the shell has started; a pane it made c
 that asked first, or four could each make four. The place is taken when the act is carried out, so a
 request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is not
 `splitFocusedPane`, which splits the pane you are in and takes the keyboard.
+
+`tervin-app/src/ctl/windows.rs` is `list-windows`, `focus-window`, `list-settings` and `get-setting` (#1020).
+The first is made from `list-panes`' own rows. `focus-window` names a pane, as the tab verbs do, and
+is put to the rules in `acting.rs` as they are; the host carries it out and not the webview, because
+it moves windows. Two things are its own: it waits up to four seconds for the person
+to have pressed no key for three, on an approval as well, which macOS answers and Tervin never stores,
+and it does not activate the application. The settings verbs read the two lists in `settings_file.rs`, so what may be
+read from outside is what a file may set, and a setting kept out of the file is refused by name.
+Nothing in the module writes: `no_ctl_verb_changes_a_setting` holds it over the real socket.
 
 `tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
 after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,
@@ -5186,7 +5279,8 @@ nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-ic
 the terminal was removed in spec 048 phase 3, and `surfaces/terminal/Readouts.tsx` says where each
 of its fields went: a pane's own facts to its header, the faults to the problem row, the readouts
 to the focused pane's header under their switches, and background tasks, the way back from a
-reveal and the inspector toggle to the right end of the Terminal's tab band.
+reveal and the inspector toggle to the right end of the Terminal's tab band. With the tab strip hidden
+(`tabStripHidden`, #1007), `shell/HiddenTabs.tsx` stands under the four places and says what the strip's marks said.
 
 **What the frame is built from.** `ui/src/components/ui/` is shadcn/ui on Base UI, vendored, and
 `ui/src/design/tervin/` is Tervin's own components and the presentational half of each surface; a

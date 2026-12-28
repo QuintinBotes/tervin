@@ -48,6 +48,11 @@ export function unsavedUnder(at: string): string[] {
   return [...DRAFTS.keys()].filter((path) => spelledUnder(path, at) !== null);
 }
 
+/** Every file with an unsaved edit, as the host last named it. */
+export function unsavedFiles(): string[] {
+  return [...DRAFTS.keys()].map((path) => REAL.get(path) ?? path);
+}
+
 /**
  * Carry every edit at or inside `from` to the same place under `to`. Answers the paths left
  * where they were, because an edit is already kept under the new name.

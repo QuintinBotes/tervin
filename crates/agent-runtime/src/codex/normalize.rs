@@ -100,6 +100,9 @@ pub struct CodexNormalizer {
     /// When the line being read was printed, for one read after the fact (#911). Every event
     /// made meanwhile happened then, and one made earlier keeps its own time.
     pub(super) printed: Option<tervin_core::Timestamp>,
+    /// The turn of the last shortening on the timeline, and whether an item reported it: Codex may
+    /// report one in both ways, and shorten twice in one turn.
+    compacted: Option<(Option<String>, bool)>,
 }
 
 /// What a later line depends on, for a Codex that outlives the window that read it (#911).
@@ -158,6 +161,7 @@ impl CodexNormalizer {
             tokens: None,
             unstarted: HashMap::new(),
             printed: None,
+            compacted: None,
         }
     }
 
@@ -416,6 +420,29 @@ impl CodexNormalizer {
                 if params.pointer("/item/type").and_then(|v| v.as_str()) == Some("userMessage") =>
             {
                 Vec::new()
+            }
+            // An item now, and `thread/compacted` before that; a Codex that sends both says one thing.
+            "item/started" | "item/completed" | "thread/compacted"
+                if method == "thread/compacted"
+                    || params.pointer("/item/type").and_then(|v| v.as_str())
+                        == Some("contextCompaction") =>
+            {
+                let text = |key: &str| params.get(key).and_then(|v| v.as_str());
+                if text("threadId").is_some()
+                    && self.codex_session.is_some()
+                    && text("threadId") != self.codex_session.as_deref()
+                {
+                    return vec![self.unclassified(&format!("{method} of another thread"), &raw())];
+                }
+                let turn = text("turnId").map(String::from);
+                let by_item = method != "thread/compacted";
+                let told = |(at, item): &(Option<String>, bool)| *at == turn && *item != by_item;
+                if method == "item/started" || self.compacted.as_ref().is_some_and(told) {
+                    return Vec::new();
+                }
+                self.compacted = Some((turn, by_item));
+                let (summary, payload) = tervin_core::events::compacted(None, None, None);
+                vec![self.event(summary, payload)]
             }
             "item/started" | "item/completed" => {
                 match params

@@ -5113,6 +5113,7 @@ dependencies = [
  "getrandom 0.3.4",
  "git-service",
  "globset",
+ "html5ever 0.39.0",
  "httparse",
  "jiff",
  "libc",

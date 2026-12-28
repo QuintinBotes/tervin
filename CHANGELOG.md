@@ -12,6 +12,32 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Hide the tab strip, and type in several tabs at once
+
+- Settings, Appearance, or "Hide or show tab strip" in the command palette, hides the strip. The sidebar then says how many tabs
+  there are, which want you and which ended, and its menu goes to one or brings the strip back.
+- A tab's close button can be on the left.
+- Broadcast can reach panes in other tabs. Search the palette for "Broadcast also to": every pane is named in the row that
+  adds it, and each tab it reaches says "broadcast".
+
+### What a pane runs in
+
+- Settings, Readouts: each pane can show its Python environment, its Node version and its Kubernetes context beside its folder and
+  branch. Each has its own switch, and all three are off until you turn them on.
+- Tervin runs no program for them. A Node version is shown where the folder names one, as with nvm, fnm, mise and
+  Homebrew, and not for a volta or asdf shim or the installer's `/usr/local/bin/node`.
+- "What this pane runs in" in the command palette says all three once.
+
+### Settings from another terminal, and sets of settings
+
+- Settings, Appearance, Settings from another terminal reads the font, colours, cursor, keys and profiles of iTerm2, Terminal
+  or Alacritty when you press Read, or from a file you choose. You see what each line becomes in Tervin, and only what you
+  tick is taken. The rest is listed with the reason. Their files are never changed.
+- A profile becomes a terminal profile beside yours. Its command is shown, and is taken only with a tick of its own. A key that
+  would type something, and a setting that lets a program do more, are not taken.
+- Settings, Appearance, Sets of settings keeps named copies of your appearance, terminal settings and keys. Switch between them
+  there or from the command palette. Change history puts back what a switch changed.
+
 ### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
 
 - Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an
@@ -42,6 +68,34 @@ marked superseded. Each entry below says what a person who used one of them does
 - Settings, Advanced, Shell integration, Pause idle agents: an agent you started in a pane is paused when its turn has ended and nobody has used
   the pane for 10 minutes, or the time you choose. The pane says so, and it goes on when you go there or type. Off by
   default. Never while it works, waits for an answer or runs a command, and it goes on if Tervin quits or crashes.
+
+### Typed letters appear at once on a slow link
+
+- In a pane that `ssh` took to another machine, what you type is drawn before that machine answers. It is underlined until
+  the machine has shown it, and goes away if it was wrong or never comes.
+- Nothing is drawn until the machine has shown a letter you typed since the last Return, so not at a password question. On a
+  fast link and in full-screen programs nothing changes. Settings, Appearance turns it off.
+
+### Fork Claude Code, shorten a conversation, and a web page as context
+
+- Fork into a new worktree is in a Claude Code Thread's menu too. Tervin has not seen a real one work yet and says so there. It
+  checks each one, and stops the copy if Claude Code goes on in the original conversation.
+- Shorten the conversation, in a Thread's menu, asks the agent to summarise what came before, where the agent has a way to do
+  that (docs/AGENTS.md says which). It asks you first. The timeline says so when the agent reports it, with the token counts it
+  gives. Tervin has not seen a real agent do it yet.
+- Attach a web page, in the command palette: type an `https` address and press Fetch, read the text, then attach it. Nothing on
+  your Mac or your network can be fetched, and the site gets no cookies.
+- Ask for a first AGENTS.md, in the command palette and beside the list of instruction files, puts a request in the composer.
+
+### MCP servers that need a sign-in, and a list to choose one from
+
+- Settings, Agents has the MCP servers Tervin gives to agents that speak ACP. Press **Check** and, where a server wants a sign-in,
+  you see who signs you in, which address opens and what is asked for before your browser opens. The token is in your Keychain,
+  is renewed as it runs out, and is never given to the agent. Sign out deletes it. Claude Code and Codex still do their own.
+- A server of the older SSE kind works, with `"type": "sse"`. It used to make the whole of `mcp.json` unusable.
+- **Choose from a list**: a handful from their publishers' own pages, the names in your other tools' files, or a registry whose
+  address you type. Each says where it comes from, and nobody here has reviewed them. Choosing fills in a form, and nothing is
+  added until you press Add.
 
 ### Hand a command, a picture or a file to an agent
 
@@ -170,6 +224,14 @@ marked superseded. Each entry below says what a person who used one of them does
 - The cards show what that shell reports, which Tervin cannot check. They are not used for suggestions, rules,
   steps or the ledger. The `ssh` or `docker exec` card stays "Still running" and ends with its own exit code.
 
+### Another app icon, and `tervin ctl` for windows and settings
+
+- Settings, Advanced, App icon: the standard one, a light one, a grey one or a black and white one, in the Dock while Tervin
+  runs. Finder, and the Dock while Tervin is closed, keep the standard one.
+- `tervin ctl list-windows` names the windows and the panes in each, and `focus-window --pane <id>` brings one forward. It
+  waits while you are typing, and is refused if you go on; it never puts Tervin in front of another application.
+- `tervin ctl list-settings` and `get-setting <name>` read the settings `settings.toml` may hold. No verb changes one.
+
 ### A script can open a pane beside its own
 
 - `tervin ctl split-pane right` or `down`, with a directory if you like, opens a shell beside the pane the script
@@ -265,7 +327,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - Push is a button of its own. It shows the remote, the branch and the commits that go, passes Tervin Rules, and
   never forces: a push the remote rejects is reported as rejected. No agent, trigger or script can press it.
 - Compare shows what a copy of the repo committed since it left any branch, tag or commit.
-- A line in an uncommitted diff can be edited where it is drawn. It is saved to the file, unless the file changed.
+- Lines in an uncommitted diff can be edited where they are drawn, one or several next to each other: press Edit on one
+  and "Edit to here" on another. You can add lines and remove them. They are saved to the file, unless the file changed or
+  the file panel holds an unsaved edit of it.
+- Pull request opens one on GitHub from any branch you have pushed, through your own `gh`. You choose the branch and the one
+  it goes into, and see and change the title and the text first. A branch that has one shows it instead. Nothing is pushed.
 
 ### Extensions that carry palettes, workflows and saved commands
 
@@ -786,7 +852,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - **Two of those formats are read again since 2026-12-13**: a Ghostty theme (#337) and an
   iTerm2 `.itermcolors` scheme (#574) open in the palette editor through the same *Import
   from a file…*, as a draft with its contrast measured, when the file holds colours and
-  nothing else. `.terminal` and Alacritty profiles and the picture are still gone.
+  nothing else. The picture is still gone, and a `.terminal` or an Alacritty config is read
+  again under Settings, Appearance (#1015).
 
 ### Installing the shell hook on a remote host is gone
 

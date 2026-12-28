@@ -19,11 +19,17 @@ const editors = (over: Partial<api.Editors> = {}): api.Editors => ({
   ...over,
 });
 
+const icons = (choice: api.AppIconName): api.AppIcon => ({
+  choice,
+  pictures: (["standard", "light", "grey", "mono"] as const).map((name) => [name, `data:image/png;base64,${name}`]),
+});
+
 beforeEach(() => {
   vi.spyOn(api, "editorsList").mockResolvedValue(editors());
   vi.spyOn(api, "webLinkRules").mockResolvedValue([]);
   vi.spyOn(api, "loginItem").mockResolvedValue({ on: false, said: null, available: true });
   vi.spyOn(api, "dockIcon").mockResolvedValue({ hidden: false, wanted: false, refused: null });
+  vi.spyOn(api, "appIcon").mockResolvedValue(icons("standard"));
 });
 afterEach(() => {
   cleanup();
@@ -114,6 +120,35 @@ describe("the app's own rows in Settings", () => {
     const view = render(<AppRows />);
     expect((await view.findByTestId("settings-login-said")).textContent).toContain("not the built");
     expect(view.queryByTestId("settings-login-switch")).toBeNull();
+  });
+
+  it("an_icon_is_shown_as_a_picture_and_the_one_marked_is_the_one_the_host_answered", async () => {
+    const view = render(<AppRows />);
+    const grey = await view.findByTestId("settings-icon-grey");
+    expect(grey.querySelector("img")?.getAttribute("src")).toContain("grey");
+    expect(view.getByTestId("settings-icon-standard").getAttribute("aria-pressed")).toBe("true");
+    expect(view.getByTestId("settings-icon").textContent).toContain("Finder");
+    vi.mocked(api.appIcon).mockRejectedValueOnce({ code: "app_icon", message: "Not stored." });
+    fireEvent.click(grey);
+    expect(api.appIcon).toHaveBeenLastCalledWith("grey");
+    expect((await view.findByRole("alert")).textContent).toContain("Not stored.");
+    expect(grey.getAttribute("aria-pressed")).toBe("false");
+    vi.mocked(api.appIcon).mockResolvedValue(icons("grey"));
+    fireEvent.click(grey);
+    await waitFor(() => expect(grey.getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("a_saved_settings_toml_moves_the_chosen_icon_under_the_open_page", async () => {
+    let reloaded!: () => void;
+    vi.spyOn(api, "on").mockImplementation(async (_event, heard) => {
+      reloaded = heard as () => void;
+      return () => {};
+    });
+    const view = render(<AppRows />);
+    const grey = await view.findByTestId("settings-icon-grey");
+    vi.mocked(api.appIcon).mockResolvedValue(icons("grey"));
+    reloaded();
+    await waitFor(() => expect(grey.getAttribute("aria-pressed")).toBe("true"));
   });
 
   it("the_dock_icon_cannot_be_hidden_without_a_way_back_and_can_always_be_shown", async () => {

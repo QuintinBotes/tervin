@@ -63,6 +63,8 @@ const TERMINAL_TEXT = new Set([
   "components/TerminalPane.tsx: fontSize",
   "terminal/heldgrid.ts: own",
   "terminal/heldgrid.ts: Math.max(px",
+  // A typed letter drawn before it is answered, at the grid's own size (#1009).
+  "terminal/guesslayer.ts: `${fontSize",
   // The Appearance record's field and the resolved pair's, as type annotations.
   "components/TerminalPane.tsx: number",
   "lib/store.ts: number",

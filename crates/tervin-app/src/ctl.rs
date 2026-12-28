@@ -145,6 +145,7 @@ pub mod screen_wait;
 pub mod splits;
 mod tmux_words;
 pub mod watch;
+pub mod windows;
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
 /// its separator; this is 9.
@@ -515,6 +516,8 @@ pub type OpenTab = Arc<dyn Fn(Option<&Path>) + Send + Sync>;
 pub enum WindowAct {
     FocusPane,
     FocusTab,
+    /// The window holding the pane, brought forward by the host (`windows`).
+    FocusWindow,
     /// `ending`: a rule the person wrote allowed ending what runs in it. Without one the
     /// window refuses the close if it sees a command running when the event arrives, since
     /// one may have started after Tervin looked.
@@ -560,6 +563,7 @@ impl WindowAct {
         match self {
             Self::FocusPane => crate::cli::VERB_FOCUS_PANE,
             Self::FocusTab => crate::cli::VERB_FOCUS_TAB,
+            Self::FocusWindow => crate::cli::VERB_FOCUS_WINDOW,
             Self::ClosePane { .. } => crate::cli::VERB_CLOSE_PANE,
             Self::CloseTab { .. } => crate::cli::VERB_CLOSE_TAB,
             Self::RenamePane(_) => crate::cli::VERB_RENAME_PANE,
@@ -615,6 +619,9 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
                 actor.to_string(),
                 text.clone(),
             );
+        }
+        if matches!(act, WindowAct::FocusWindow) {
+            return windows::bring_forward(&app, crate::window::owner_of(&state, &pane));
         }
         let name = match act {
             WindowAct::RenamePane(name)
@@ -707,6 +714,8 @@ pub struct CtlDeps {
     /// Where an allowed pane or tab verb goes. Silent until [`CtlDeps::windowed`] gives it a
     /// window.
     pub window: WindowDoor,
+    /// Whether the person is typing now, which `focus-window` waits out. See [`windows::typing`].
+    pub typing: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Why closing this pane would end something, or `None` where Tervin saw nothing running
     /// in it. See [`AppState::ctl_occupied`].
     pub occupied: Occupied,
@@ -894,6 +903,7 @@ impl CtlDeps {
             )),
             notify: Arc::new(|_| {}),
             window: Arc::new(|_, _, _| {}),
+            typing: Arc::new(windows::typing),
             occupied: Arc::new(move |pane_id| {
                 occupied.ctl_occupied(&tervin_core::PaneId::from_external(pane_id))
             }),
@@ -1279,6 +1289,14 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    ListWindows(windows::Nothing),
+    FocusWindow {
+        pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    ListSettings(windows::Nothing),
+    GetSetting(windows::Named),
     ClosePane {
         pane_id: String,
         #[serde(default)]
@@ -1772,12 +1790,20 @@ pub fn is_enabled(store: &Store) -> bool {
 /// pressed the switch will see.
 pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Result<CtlStatus> {
     if enabled {
+        // Held over the write as well, so switching off cannot come between the two.
         let mut slot = state.ctl.lock();
-        if slot.is_none() {
+        let started = slot.is_none();
+        if started {
             *slot = Some(CtlServer::start(socket_path(), deps)?);
         }
+        if let Err(e) = state.store.kv_set(CTL_KEY, "on") {
+            // Left listening, it would answer programs while the switch reads as off.
+            if let Some(server) = slot.take_if(|_| started) {
+                server.stop();
+            }
+            return Err(e.into());
+        }
         drop(slot);
-        state.store.kv_set(CTL_KEY, "on")?;
     } else {
         if let Some(server) = state.ctl.lock().take() {
             server.stop();
@@ -2173,6 +2199,12 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::FocusTab { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusTab, tool)
         }
+        Request::ListWindows(_) => windows::list(deps),
+        Request::FocusWindow { pane_id, tool } => {
+            window_verb(deps, &pane_id, WindowAct::FocusWindow, tool)
+        }
+        Request::ListSettings(_) => windows::settings(deps),
+        Request::GetSetting(asked) => windows::setting(deps, &asked),
         Request::ClosePane { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::ClosePane { ending: false }, tool)
         }
@@ -3460,6 +3492,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             verb @ (crate::cli::VERB_READ_SCREEN
             | crate::cli::VERB_FOCUS_PANE
             | crate::cli::VERB_FOCUS_TAB
+            | crate::cli::VERB_FOCUS_WINDOW
             | crate::cli::VERB_CLOSE_PANE
             | crate::cli::VERB_CLOSE_TAB
             | crate::cli::VERB_COLLAPSE_GROUP
@@ -3636,12 +3669,31 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             request["nonce"] = json!(nonce);
             request
         }
-        Some(verb @ (crate::cli::VERB_CAPABILITIES | crate::cli::VERB_WATCH))
-            if rest.len() == 1 =>
-        {
+        Some(crate::cli::VERB_GET_SETTING) if rest.len() == 2 => {
+            json!({ "verb": crate::cli::VERB_GET_SETTING, "name": rest[1] })
+        }
+        Some(crate::cli::VERB_GET_SETTING) => {
+            return Some(refused(&format!(
+                "`{}` takes one setting's name and nothing else, and changes none; the names \
+                 come from `{}`",
+                crate::cli::VERB_GET_SETTING,
+                crate::cli::VERB_LIST_SETTINGS
+            )));
+        }
+        Some(
+            verb @ (crate::cli::VERB_CAPABILITIES
+            | crate::cli::VERB_WATCH
+            | crate::cli::VERB_LIST_WINDOWS
+            | crate::cli::VERB_LIST_SETTINGS),
+        ) if rest.len() == 1 => {
             json!({ "verb": verb })
         }
-        Some(verb @ (crate::cli::VERB_CAPABILITIES | crate::cli::VERB_WATCH)) => {
+        Some(
+            verb @ (crate::cli::VERB_CAPABILITIES
+            | crate::cli::VERB_WATCH
+            | crate::cli::VERB_LIST_WINDOWS
+            | crate::cli::VERB_LIST_SETTINGS),
+        ) => {
             return Some(refused(&format!("`{verb}` takes nothing after it")));
         }
         _ => {
@@ -4524,6 +4576,7 @@ mod tests {
             )),
             notify: Arc::new(|_| {}),
             window: Arc::new(|_, _, _| panic!("an answer acted on the window")),
+            typing: Arc::new(|| false),
             occupied: Arc::new(|_| None),
             tab_of: Arc::new(|_| None),
             ground: Arc::new(|cwd| rules_engine::Ground {

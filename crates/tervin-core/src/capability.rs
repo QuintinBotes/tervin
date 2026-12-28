@@ -105,8 +105,12 @@ pub struct Capabilities {
     ///
     /// Not `resume`, which goes on with the original. A runtime whose documentation names a
     /// fork and that nobody has watched make one is `Unsupported` here, because `is_usable`
-    /// is what offers the control.
+    /// is what offers the control; or `Partial` with a note that says so, where the adapter
+    /// checks each copy itself and stops one that is not (#1017).
     pub fork: CapabilityLevel,
+    /// Whether the agent can replace the earlier part of its conversation with a summary of its
+    /// own when a person asks (#1017). Tervin never writes one for it.
+    pub compact: CapabilityLevel,
     /// Whether an agent goes on when Tervin's window closes, and is taken back when it opens (#911).
     pub hold: CapabilityLevel,
     pub tool_events: CapabilityLevel,
@@ -179,6 +183,7 @@ impl Capabilities {
             plan_mode: CapabilityLevel::Unknown,
             resume: CapabilityLevel::Unknown,
             fork: CapabilityLevel::Unknown,
+            compact: CapabilityLevel::Unknown,
             hold: CapabilityLevel::Unknown,
             tool_events: CapabilityLevel::Unknown,
             file_edits: CapabilityLevel::Unknown,
@@ -212,6 +217,10 @@ impl Capabilities {
             fork: CapabilityLevel::unsupported(
                 "No adapter for this command, so Tervin cannot copy its conversation. Open \
                  another pane and start it again there.",
+            ),
+            compact: CapabilityLevel::unsupported(
+                "No adapter for this command. If it has a command that shortens its conversation, \
+                 type that in the pane.",
             ),
             hold: CapabilityLevel::unsupported(
                 "No adapter for this command. `tervin daemon start` keeps the programs in panes \
@@ -261,6 +270,7 @@ impl Capabilities {
             ("Plan mode", &self.plan_mode),
             ("Resume", &self.resume),
             ("Fork", &self.fork),
+            ("Shorten a conversation", &self.compact),
             ("Keeps running when Tervin closes", &self.hold),
             ("Tool events", &self.tool_events),
             ("File edits", &self.file_edits),

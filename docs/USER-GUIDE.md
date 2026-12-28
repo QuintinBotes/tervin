@@ -35,6 +35,17 @@ A key can be a sequence of any length, and can do several things in turn. The pa
 far. Escape lets go of them; a key that is not part of the sequence sends them all to the program. Ghostty's key
 tables are not used, nor any key that would type.
 
+**If you come from iTerm2, Terminal or Alacritty**, Settings › Appearance › Settings from another
+terminal reads that application's settings when you press Read, or a file you choose: iTerm2's `.itermcolors` or a profile
+exported as JSON, a `.terminal`, or an `alacritty.toml`. Each line says what it becomes, and only what you tick is taken. What is not
+taken is listed with the reason. A profile becomes a terminal profile beside yours, and its command has a tick of its own.
+Alacritty's older YAML file is not read; `alacritty migrate` turns it into the new one. For iTerm2 profiles kept in a folder
+of your own, choose the file.
+
+**To switch between looks**, save the settings as they are under Settings › Appearance › Sets of settings, and pick a set there or in
+the command palette. A set holds your appearance, terminal settings and keys, without keys you made yourself. Change
+history puts back what a switch changed, one setting at a time or all of it. Sets are not in `settings.toml`, which holds what is in force.
+
 Every command you run becomes a **Block**: its output, exit code, duration and any diagnostics,
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration
 Tervin injects into zsh, bash and fish; a pane where it could not be injected says so.
@@ -53,10 +64,24 @@ when you press it, without running anything. ⌘E also gives each option on the 
 program's own `--help`. That needs the switch under Settings › Shell integration › Flag completion from
 --help, and works only for options your shell does not complete; otherwise it says that no help was found.
 
+**Typing over a slow `ssh`.** What you type is drawn at once, underlined until the other machine has shown
+it, and taken away if it does not. It starts when that machine has shown a letter you typed, so not at a
+password question, and stays off on a fast link and in full-screen programs. Settings › Appearance › Show
+what you type at once on a slow link turns it off. In `settings.toml` it is `guessTyping` under `[appearance]`.
+
 **New tabs, windows and panes.** ⌘T opens a terminal. Settings › Appearance › New tab opens can make it a new Git
 worktree or one of your saved layouts; ⌘N and the + button stay a terminal. The rows under it say where a new window, tab and
 pane start. In `settings.toml` these are `newTabOpens` (`"terminal"`, `"worktree"` or a layout's id), `newWindowFolder`,
 `newTabFolder` and `newPaneFolder` (`"default"`, `"focused"`, `"project"`, `"home"` or a whole path) under `[appearance]`.
+
+**The tab strip.** Settings › Appearance › Hide the tab strip, or "Hide or show tab strip" in the palette, gives its place to
+your terminals. The sidebar then says how many tabs there are and which want you, and its menu lists them and brings the
+strip back. Close button puts a tab's ✕ on the left. In `settings.toml` these are `tabStripHidden` and `tabCloseSide`
+(`"left"` or `"right"`) under `[appearance]`.
+
+**Typing in several panes.** ⌥⌘B sends what you type to every pane of the tab. For panes in other tabs, search the palette for
+"Broadcast also to": each row names the panes it adds. While it is on, every pane it reaches says so, and so does its tab.
+A pane that runs an agent or a full-screen program joins only if you go to it and choose "Add this pane to the broadcast".
 
 **Layouts and tab templates.** Connections › Save this arrangement keeps your tabs and panes, of this window or of every one,
 and a command for each pane. Write `{{name}}` in a command and the layout asks for it each time. It then shows every
@@ -99,6 +124,11 @@ pane or type in it. Paused, it and the MCP servers it started do nothing at all,
 server that does work of its own between turns stops too, because Tervin cannot tell it from one that waits. Only an agent that tells Tervin when its turn
 ends is paused, as Claude Code does. In `settings.toml` it is `pauseAgentsAfter` under `[appearance]`, in minutes; `0` is never.
 
+**Another app icon.** Settings › Advanced › App icon has four: the standard one, a light one, a grey
+one and a black and white one. It changes the Dock icon while Tervin runs. Finder, and the Dock while
+Tervin is closed, keep the standard one. In `settings.toml` it is `app_icon = "light"`, or `"grey"`,
+`"mono"` or `"standard"`.
+
 **Finding things.** ⌘F in Settings searches every setting's name and explanation. In the command
 palette (⌘K), `branch:` or any other kind's name and a colon lists only that kind; the kinds are also
 buttons under the field.
@@ -139,6 +169,8 @@ one before it.
 - Touch ID in front of High and Critical approvals
 - Banners raised by a program in a pane (Settings › Notifications)
 - Token use, cost, machine load and tool versions (Settings › Readouts)
+- What each pane runs in, beside its folder and branch: Python environment, Node version and
+  Kubernetes context, each by a switch of its own (Settings › Readouts)
 - A daily check for a newer Tervin, which asks GitHub (Settings › Advanced › About)
 
 Nothing leaves this machine that you did not attach: no scrollback, no files, no environment.

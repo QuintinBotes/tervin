@@ -1544,6 +1544,15 @@ pub trait AgentSession: Send + Sync {
         Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)))
     }
 
+    /// Ask the agent to replace the earlier part of its conversation with a summary of its own, by
+    /// the way its host has for that (#1017). `Ok` is that it was asked: that it happened is the
+    /// agent's to report. The default refuses in the words of the `compact` capability.
+    async fn compact(&self) -> Result<()> {
+        let reason = self.capabilities().compact.note().map(String::from);
+        let reason = reason.unwrap_or_else(|| "this runtime cannot shorten a conversation".into());
+        Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)))
+    }
+
     /// Ask the agent to stop what it is doing.
     async fn interrupt(&self) -> Result<()>;
 
@@ -1595,6 +1604,12 @@ pub trait AgentSession: Send + Sync {
     /// arriving as a protocol error after.
     fn turn_active(&self) -> bool {
         false
+    }
+
+    /// True while the agent is at work on a turn, whether or not a second prompt would be refused
+    /// for it: what copying or shortening a conversation must not happen in (#1017).
+    fn mid_turn(&self) -> bool {
+        self.turn_active()
     }
 
     /// The raw payloads behind this session's events, if the runtime keeps them.

@@ -1741,8 +1741,11 @@ pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Res
 }
 
 /// Everything a pull request command touches. `permit` runs once, on the press, and puts the
-/// exact command to Rules as the person's own.
-async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
+/// exact command to Rules as the person's own, in the checkout `at` or else in the project.
+pub(crate) async fn pull_requests(
+    state: &Arc<AppState>,
+    at: Option<crate::review_git::Checkout>,
+) -> Result<PullRequests> {
     let (app, root) = (state.clone(), state.project_root());
     let gh = blocking(|| Ok(Gh::find())).await?;
     Ok(PullRequests {
@@ -1760,7 +1763,14 @@ async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
                     "The open project changed, so nothing was sent.",
                 ));
             }
-            permit(&app, command)
+            match &at {
+                None => permit(&app, command),
+                Some(at) => {
+                    let thread = at.thread_id.clone().map(ThreadId::from_external);
+                    let cwd = at.path.display().to_string();
+                    permit_at(&app, command, app.ground_for(thread.as_ref(), &cwd))
+                }
+            }
         }),
         publish_guard: Arc::new(crate::publish_guard::Guard::locate),
     })
@@ -2158,7 +2168,7 @@ pub async fn pr_status(
     state: State<'_, Arc<AppState>>,
     task_id: String,
 ) -> Result<PullRequestView> {
-    let requests = pull_requests(&state).await?;
+    let requests = pull_requests(&state, None).await?;
     read_pull_request(
         &requests,
         verdict_host(&state),
@@ -2222,7 +2232,7 @@ pub async fn pr_create(
     task_id: String,
     draft: CreateDraft,
 ) -> Result<Created> {
-    pull_requests(&state)
+    pull_requests(&state, None)
         .await?
         .create(&TaskId::from_external(task_id), &draft, &state.verdicts)
         .await
@@ -2235,7 +2245,7 @@ pub async fn pr_check_log(
     task_id: String,
     link: String,
 ) -> Result<String> {
-    pull_requests(&state)
+    pull_requests(&state, None)
         .await?
         .check_log(&TaskId::from_external(task_id), &link)
         .await
@@ -2248,7 +2258,7 @@ pub async fn pr_merge(
     task_id: String,
     shown: MergeShown,
 ) -> Result<Merged> {
-    let requests = pull_requests(&state).await?;
+    let requests = pull_requests(&state, None).await?;
     merge_pull_request(
         &requests,
         verdict_host(&state),

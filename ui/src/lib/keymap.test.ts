@@ -68,6 +68,7 @@ const NO_DEFAULT_CHORD = [
   "surface.usage",
   "tab.window",
   "tab.worktree",
+  "tabstrip.toggle",
   "terminal.copyJoined",
   "terminal.mouse",
   "terminal.showCovered",
@@ -224,7 +225,7 @@ describe("Keymap", () => {
 
   // Was `mod_k_is_the_one_chord_bound_twice_and_every_other_one_is_bound_once`. The sweep
   // and the enumerated exceptions are the same; what changed is that the list is empty.
-  it("no_chord_is_bound_twice_and_twelve_actions_have_no_default_chord", () => {
+  it("no_chord_is_bound_twice_and_the_actions_with_no_default_chord_are_listed", () => {
     // The fact the test above stopped depending on, asserted on its own so that it is
     // recorded rather than merely true. A chord that does one thing in a pane and
     // another everywhere else is a decision worth making deliberately, so the whole
@@ -247,7 +248,7 @@ describe("Keymap", () => {
     const byChord = new Map<string, string[]>();
     const unbound: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {
-      // An empty `keys` is not a chord, so twelve rows sharing it share nothing. They are
+      // An empty `keys` is not a chord, so the rows sharing it share nothing. They are
       // enumerated rather than skipped, because a tenth is an action nobody can reach
       // from the keyboard and should be a decision too.
       if (binding.keys === "") {

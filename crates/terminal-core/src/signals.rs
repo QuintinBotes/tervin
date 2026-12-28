@@ -288,6 +288,26 @@ pub struct CommandMeta {
     /// prompt; `done` when one has emptied the line (#936); and `ran.` or `refused.` with the token of
     /// the command one was given (#942).
     pub clear: Option<String>,
+    /// What the shell's programs run in, said at each prompt (#1010). An older daemon sends none.
+    #[serde(default)]
+    pub runs_in: Option<RunsIn>,
+}
+
+/// What a shell's own variables and PATH say its programs run in, as its hook wrote it (#1010).
+///
+/// Text for a label and nothing more. Empty where the shell has none, or will not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunsIn {
+    /// `VIRTUAL_ENV`.
+    pub venv: String,
+    /// `CONDA_DEFAULT_ENV`: a name, or a path for an environment without one.
+    pub conda: String,
+    /// The `node` file a line would start. Empty behind a function or an alias of that name.
+    pub node: String,
+    /// The files `kubectl` would read, joined with `:`.
+    pub kube: String,
+    /// This shell names a command only once it has ended, as PowerShell does.
+    pub late: bool,
 }
 
 impl CommandMeta {
@@ -892,6 +912,11 @@ fn parse_tervin(rest: &[u8]) -> Option<ShellSignal> {
             "dur" => meta.duration_ms = value.parse().ok(),
             "exit" => meta.exit_code = value.parse().ok(),
             "clear" => meta.clear = Some(value.to_string()),
+            "venv" => runs_in(&mut meta).venv = percent_decode(value),
+            "conda" => runs_in(&mut meta).conda = percent_decode(value),
+            "node" => runs_in(&mut meta).node = percent_decode(value),
+            "kube" => runs_in(&mut meta).kube = percent_decode(value),
+            "late" => runs_in(&mut meta).late = value == "1",
             _ => {}
         }
     }
@@ -900,6 +925,10 @@ fn parse_tervin(rest: &[u8]) -> Option<ShellSignal> {
         return None;
     }
     Some(ShellSignal::Meta { meta })
+}
+
+fn runs_in(meta: &mut CommandMeta) -> &mut RunsIn {
+    meta.runs_in.get_or_insert_default()
 }
 
 fn decode_b64_utf8(value: &str) -> Option<String> {
@@ -1125,6 +1154,30 @@ mod tests {
             }
             other => panic!("expected Meta, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn what_a_pane_runs_in_is_read_and_an_empty_answer_is_still_one() {
+        let read = |payload: &[u8]| match parse(payload) {
+            Some(ShellSignal::Meta { meta }) => meta.runs_in,
+            other => panic!("expected Meta, got {other:?}"),
+        };
+        assert_eq!(
+            read(b"7373;venv=/w/a%3Bb/.venv;conda=;node=/n/bin/node;kube=/k/a%3A/k/b"),
+            Some(RunsIn {
+                venv: "/w/a;b/.venv".into(),
+                conda: String::new(),
+                node: "/n/bin/node".into(),
+                kube: "/k/a:/k/b".into(),
+                late: false,
+            })
+        );
+        // Which is how leaving an environment takes its name away.
+        assert_eq!(
+            read(b"7373;venv=;conda=;node=;kube="),
+            Some(RunsIn::default())
+        );
+        assert_eq!(read(b"7373;clear=no"), None);
     }
 
     #[test]

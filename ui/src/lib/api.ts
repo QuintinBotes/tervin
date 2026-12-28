@@ -666,6 +666,8 @@ export interface Capabilities {
   resume: CapabilityLevel;
   /** Whether a conversation can be copied into another worktree, leaving the original as it was. */
   fork: CapabilityLevel;
+  /** Whether the agent has its own way to shorten a conversation, and Tervin knows it. */
+  compact: CapabilityLevel;
   tool_events: CapabilityLevel;
   file_edits: CapabilityLevel;
   native_permission_bridge: CapabilityLevel;
@@ -1555,6 +1557,23 @@ export interface PaneNestedEvent {
   /** Whether {@link farShellOffer} may be asked about this shell. */
   canSetUp: boolean;
 }
+
+/** One label in a pane's header, and what it was taken from (#1010). */
+export interface Seen {
+  text: string;
+  from: string;
+}
+
+/** What a pane's own shell said its programs run in. Null is "nothing to say", never "there is none". */
+export interface PaneRunsIn {
+  python: Seen | null;
+  node: Seen | null;
+  kube: Seen | null;
+}
+
+/** Ask that of one pane. The host opens a kubeconfig only where `kube` is true. */
+export const paneRunsIn = (paneId: string, kube: boolean) =>
+  invoke<PaneRunsIn>("pane_runs_in", { paneId, kube });
 
 /** The line that sets up the shell inside a pane's own, whole, for the person to read (#994). */
 export interface FarShellOffer {
@@ -2643,6 +2662,108 @@ export const secretAddressForget = () => invoke<SecretAddressState>("secret_addr
 
 export const secretAddressRemove = (profileId: string) =>
   invoke<SecretAddressState>("secret_address_remove", { profileId });
+
+// --------------------------------------------- the MCP servers in mcp.json (#1018)
+
+/** What the add form holds: names of variables, and never a value of one. */
+export interface McpForm {
+  name: string;
+  transport: "stdio" | "http" | "sse";
+  command: string;
+  args: string[];
+  env_from: string[];
+  url: string;
+  token_env: string;
+}
+
+export interface McpSignedIn {
+  id: string;
+  /** The server's address without its query. */
+  server: string;
+  issuer: string;
+  scopes: string[];
+  at: string;
+  /** It was refused since, and only the person can renew it. */
+  again: boolean;
+  /** Renewed, and the Keychain did not take it: gone when Tervin closes. */
+  unsaved: boolean;
+}
+
+export interface McpServerRow {
+  name: string;
+  /** Handed back with a press on the row, so that it is about what was drawn. */
+  rev: string;
+  transport: McpForm["transport"];
+  at: string;
+  disabled: boolean;
+  token_env: string | null;
+  sign_in: McpSignedIn | null;
+}
+
+export interface McpServersView {
+  path: string;
+  servers: McpServerRow[];
+  /** Sign-ins to an address no entry has any more. */
+  left: McpSignedIn[];
+  problem: string | null;
+}
+
+export interface McpSheet {
+  ticket: string;
+  server: string;
+  issuer: string;
+  opens: string;
+  exchanges: string;
+  registers: string | null;
+  scopes: string[];
+}
+
+export type McpFound =
+  | { kind: "answers"; older: boolean; signed_in: boolean }
+  | ({ kind: "sign_in" } & McpSheet);
+
+export type McpRevoked = "yes" | "not_offered" | "failed" | "nothing";
+
+export interface McpFilled {
+  form: McpForm;
+  notes: string[];
+}
+
+export interface McpElsewhere {
+  name: string;
+  source: string;
+}
+
+export interface McpChoices {
+  published: { title: string; publisher: string; page: string; reaches: string; note: string; form: McpForm }[];
+  elsewhere: McpElsewhere[];
+}
+
+export interface McpRegistryPage {
+  asked: string;
+  servers: { name: string; version: string; description: string; page: string | null; ways: McpFilled[] }[];
+  more: boolean;
+}
+
+export const mcpServers = () => invoke<McpServersView>("mcp_servers");
+export const mcpServerAdd = (form: McpForm) => invoke<McpServersView>("mcp_server_add", { form });
+export const mcpServerRemove = (name: string, rev: string) =>
+  invoke<McpRevoked | null>("mcp_server_remove", { name, rev });
+export const mcpServerOlder = (name: string, rev: string) =>
+  invoke<McpServersView>("mcp_server_older", { name, rev });
+/** Asks the server, and reads its sign-in where it wants one. Opens nothing. */
+export const mcpLook = (name: string, rev: string) => invoke<McpFound>("mcp_look", { name, rev });
+/** Opens the browser, and answers when the person is back, cancelled or took too long. */
+export const mcpSignIn = (ticket: string, clientId: string | null) =>
+  invoke<McpServersView>("mcp_sign_in", { ticket, clientId });
+export const mcpSignInCancel = () => invoke<void>("mcp_sign_in_cancel");
+export const mcpSignOut = (id: string) => invoke<McpRevoked>("mcp_sign_out", { id });
+export const mcpChoices = () => invoke<McpChoices>("mcp_choices");
+export const mcpChoiceFound = (name: string, source: string) =>
+  invoke<McpFilled>("mcp_choice_found", { name, source });
+/** One request to the address the person typed. */
+export const mcpRegistryRead = (address: string, words: string) =>
+  invoke<McpRegistryPage>("mcp_registry_read", { address, words });
 
 /** One press, two or three reads of SCF, one Ledger row. */
 export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
@@ -3890,9 +4011,36 @@ export const gitPush = (root: string | null, at: string, shown: PushOffer) => in
 export const gitCompare = (root: string | null, name: string) =>
   invoke<Compared>("git_compare", { root, with: name });
 
-/** Write one line of a file, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`. */
-export const gitEditLine = (path: string, shown: string, line: number, text: string, drawnIn: string, root?: string) =>
-  invoke<void>("git_edit_line", { path, shown, line, text, drawnIn, root: root ?? null });
+/** Put `lines` where `count` lines are from `first`, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`, and none of the `unsaved` ones. */
+export const gitEditLines = (path: string, shown: string, first: number, count: number, lines: string[], drawnIn: string, unsaved: string[], root?: string) =>
+  invoke<void>("git_edit_lines", { path, shown, first, count, lines, drawnIn, unsaved, root: root ?? null });
+
+/** Mirrors `BranchPullView` in `crates/tervin-app/src/pull_request/branch.rs`. */
+export interface BranchPullView {
+  /** The checkout it was read in, which a press sends back. */
+  at: string;
+  read_at: string;
+  repo: string | null;
+  here: string | null;
+  pushed: string[];
+  branch: string | null;
+  base: string | null;
+  /** `count` is null where this clone has not seen the base on `origin`. */
+  bringing: { head: string; unpushed: number; count: number | null; commits: string[]; title: string; body: string } | null;
+  existing: { number: number; url: string; title: string; state: PullRequestState; draft: boolean; base: string } | null;
+  create: { base: string; command: string } | null;
+  cannot: string | null;
+  problem: string | null;
+}
+
+/** What a pull request from a pushed branch would hold. Asks GitHub through `gh`; opens nothing. */
+export const gitPullOffer = (root: string | null, branch: string | null, base: string | null) =>
+  invoke<BranchPullView>("git_pull_offer", { root, branch, base });
+
+/** Open the pull request that was shown. One press, one `gh pr create`. */
+export const gitPullCreate = (root: string | null, at: string,
+  draft: { title: string; body: string; repo: string; branch: string; base: string; head: string }) =>
+  invoke<{ url: string; problem: string | null }>("git_pull_create", { root, at, draft });
 
 // ------------------------------------------------------------------ code map
 
@@ -4913,6 +5061,24 @@ export const threadsTakeBack = () => invoke<HeldThread[]>("threads_take_back");
 export const threadFork = (threadId: string) =>
   invoke<ThreadStartResponse>("thread_fork", { threadId });
 
+/**
+ * Ask a Thread's agent to shorten its own conversation. Only a confirmed press calls this. That it
+ * happened is the agent's to report, and is a `context.compacted` event then.
+ */
+export const threadCompact = (threadId: string) => invoke<void>("thread_compact", { threadId });
+
+/** One page as text. `text` is the whole of what an attachment of it is, marked as a quotation. */
+export interface WebPageText {
+  title: string | null;
+  address: string;
+  bytes: number;
+  cut: boolean;
+  text: string;
+}
+
+/** Fetch a public https page. Only the press of Fetch in the web page sheet calls this. */
+export const webPageFetch = (address: string) => invoke<WebPageText>("web_page_fetch", { address });
+
 /** A worktree Tervin cut for a Thread and has not removed. */
 export interface KeptWorktree {
   path: string;
@@ -5446,6 +5612,40 @@ export interface GhosttyLine {
 }
 
 export const ghosttyConfig = () => invoke<GhosttyConfig>("ghostty_config");
+
+export type OtherTerminal = "iterm2" | "terminal" | "alacritty";
+
+/** `#rrggbb`, or null where the file does not say. */
+export interface OtherTerminalColours {
+  ansi: (string | null)[];
+  foreground: string | null;
+  cursor: string | null;
+  background: string | null;
+  /** Whether one was given in another space than sRGB and is read as sRGB. */
+  other_space: boolean;
+}
+
+/** Another terminal's settings in Tervin's words (#1015): `Found` in `other_terminals.rs`. */
+export interface OtherTerminalFound {
+  files: { path: string; problem: string | null }[];
+  settings: { name: string; field: string; value: string | number | boolean; note: string }[];
+  keys: { name: string; keys: string; action: string; note: string }[];
+  profiles: {
+    name: string;
+    main: boolean;
+    opens: boolean;
+    font_family: string | null;
+    font_size: number | null;
+    cwd: string | null;
+    command: { shown: string; program: string | null; args: string[]; why: string | null } | null;
+    colours: OtherTerminalColours | null;
+  }[];
+  left: { at: string; names: string[]; why: string }[];
+}
+
+/** Null when the person chose no file. The host opens the dialog, so no path is given here. */
+export const otherTerminalSettings = (app: OtherTerminal, choose: boolean) =>
+  invoke<OtherTerminalFound | null>("other_terminal_settings", { app, choose });
 
 export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
 
@@ -6831,6 +7031,15 @@ export interface DockIcon {
   refused: string | null;
 }
 export const dockIcon = (hidden: boolean | null = null) => invoke<DockIcon>("dock_icon", { hidden });
+
+/** `dock_icon.rs`'s `PICTURES`: the built icon, and the three `scripts/app-icons.mjs` draws. */
+export type AppIconName = "standard" | "light" | "grey" | "mono";
+/** Which picture the running app's Dock icon has, and each one as a `data:` address (#1020). */
+export interface AppIcon {
+  choice: AppIconName;
+  pictures: [AppIconName, string][];
+}
+export const appIcon = (choice: AppIconName | null = null) => invoke<AppIcon>("app_icon", { choice });
 
 /** A `.command` file opened from Finder. Mirrors `command_file::Shown`. */
 export interface CommandFile {

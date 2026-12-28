@@ -149,7 +149,8 @@ Everything in §1 above is the mechanism; none of it is a report.
   the top bar's and is `shell/Announcements.tsx` now, a `status` with `aria-live="polite"`
   mounted empty by the shell: `a_command_finished_elsewhere_is_still_announced`.
 - **The readout switches hide readouts and no announcement.** Settings, Readouts, turns
-  token use, cost, machine load and tool versions on and off, and all four start off. Both
+  token use, cost, machine load, tool versions and what each pane runs in on and off, and all
+  start off. Both
   live regions, the waiting slot and the problem row stay whatever they say. A lost daemon
   is the problem row's sentence, which no switch reaches:
   `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts the shell and reads it. The row says how many problems there are in words and

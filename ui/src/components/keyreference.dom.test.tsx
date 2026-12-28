@@ -106,6 +106,7 @@ describe("the keyboard reference sheet", () => {
       "surface.usage",
       "tab.window",
       "tab.worktree",
+      "tabstrip.toggle",
       "terminal.copyJoined",
       "terminal.mouse",
       "terminal.showCovered",

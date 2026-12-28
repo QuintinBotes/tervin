@@ -1278,6 +1278,8 @@ pub struct AppState {
     pub previews: Arc<crate::drive::Previews>,
     /// The one secret agents may use by a local address and never see (#916).
     pub secret_address: Arc<crate::secret_address::Desk>,
+    /// The person's sign-ins to MCP servers (#1018).
+    pub mcp_sign_ins: Arc<crate::mcp_sign_in::SignIns>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1799,6 +1801,11 @@ impl AppState {
                 },
             )),
             secret_address: Arc::new(crate::secret_address::Desk::new(Arc::clone(&store))),
+            mcp_sign_ins: Arc::new(crate::mcp_sign_in::SignIns::new(
+                tervin_core::paths::config_dir().join("mcp-sign-ins.json"),
+                Arc::new(crate::variable_sets::Login("Tervin MCP sign-in")),
+                Arc::clone(&store),
+            )),
             store,
             work,
             launches: crate::work::Launches::default(),
@@ -1938,6 +1945,9 @@ impl AppState {
             Some(arbiter.clone()),
             Some(tasks),
             Some(state.thread_forms.clone()),
+            Some(Arc::new(crate::mcp_door::Doors(Arc::clone(
+                &state.mcp_sign_ins,
+            )))),
         );
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.

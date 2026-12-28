@@ -66,7 +66,7 @@ function capabilities(cost: api.CapabilityLevel): api.Capabilities {
     tier: "structured",
     plan_mode: unknown,
     resume: unknown,
-    fork: { level: "unknown" }, hold: { level: "unknown" },
+    fork: { level: "unknown" }, hold: { level: "unknown" }, compact: { level: "unknown" },
     tool_events: unknown,
     file_edits: unknown,
     native_permission_bridge: unknown,
@@ -180,7 +180,7 @@ beforeEach(() => {
   useWorkspace.setState({
     // All four switched on, so each claim below is about the field and not the switch;
     // "each of the four has its own switch" turns them off one at a time.
-    appearance: { ...DEFAULT_APPEARANCE, readouts: { tokens: true, cost: true, load: true, versions: true } },
+    appearance: { ...DEFAULT_APPEARANCE, readouts: { ...DEFAULT_APPEARANCE.readouts, tokens: true, cost: true, load: true, versions: true } },
     threads: {},
     activeThreadId: null,
     pendingApprovals: [],
@@ -1132,7 +1132,9 @@ describe("what mounting the readouts asks the host", () => {
 });
 
 describe("the four switches", () => {
-  const ALL_OFF = { tokens: false, cost: false, load: false, versions: false };
+  const ALL_OFF = {
+    tokens: false, cost: false, load: false, versions: false, python: false, node: false, kube: false,
+  };
 
   it("each_of_the_four_has_its_own_switch", async () => {
     useWorkspace.setState({
@@ -1180,6 +1182,7 @@ describe("the four switches", () => {
 
   it("quiet_chrome_off_starts_all_four_on", () => {
     expect(appearanceFromStored({ quietChrome: false }).readouts).toEqual({
+      ...ALL_OFF,
       tokens: true,
       cost: true,
       load: true,

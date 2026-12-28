@@ -95,6 +95,12 @@ pub const VERB_SEND_KEY: &str = "send-key";
 /// itself. A pane names the tab holding it and its group, so there is no second kind of id.
 pub const VERB_FOCUS_PANE: &str = "focus-pane";
 pub const VERB_FOCUS_TAB: &str = "focus-tab";
+/// The workspace windows (#1020): a pane names the one holding it, as it names its tab.
+pub const VERB_LIST_WINDOWS: &str = "list-windows";
+pub const VERB_FOCUS_WINDOW: &str = "focus-window";
+/// The settings `settings.toml` may hold, read and never written (#1020).
+pub const VERB_LIST_SETTINGS: &str = "list-settings";
+pub const VERB_GET_SETTING: &str = "get-setting";
 pub const VERB_CLOSE_PANE: &str = "close-pane";
 pub const VERB_CLOSE_TAB: &str = "close-tab";
 pub const VERB_RENAME_PANE: &str = "rename-pane";
@@ -144,6 +150,9 @@ pub const CTL_READING: &[&str] = &[
     VERB_WATCH,
     // A sidecar reading the answer to its own form; `contribute` draws in the window, so it acts.
     VERB_READ_FORM,
+    VERB_LIST_WINDOWS,
+    VERB_LIST_SETTINGS,
+    VERB_GET_SETTING,
 ];
 
 /// The `ctl` verbs that act, in the table's order: [`CTL`] less [`CTL_READING`].
@@ -727,6 +736,37 @@ pub static CTL: WordSpec = WordSpec {
             flags: KEY_AND_PANE,
             operands: &[],
             sentence: "bring forward the tab holding a pane, leaving its keyboard where it was",
+        },
+        VerbSpec {
+            verb: VERB_LIST_WINDOWS,
+            flags: &[],
+            operands: &[],
+            sentence: "list, as JSON, each window that holds a pane and the ids of the panes in it",
+        },
+        VerbSpec {
+            verb: VERB_FOCUS_WINDOW,
+            flags: KEY_AND_PANE,
+            operands: &[],
+            sentence: "bring forward the window holding a pane, among the windows of Tervin and \
+                       never in front of another application; waits four seconds for a person who \
+                       is typing to stop, and is refused if they do not",
+        },
+        VerbSpec {
+            verb: VERB_LIST_SETTINGS,
+            flags: &[],
+            operands: &[],
+            sentence: "list, as JSON, every setting settings.toml may hold, by its name there, \
+                       with the value stored, or that none is; no verb changes one",
+        },
+        VerbSpec {
+            verb: VERB_GET_SETTING,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<name>",
+                required: true,
+            }],
+            sentence: "print one of those settings, as JSON; one that settings.toml does not take \
+                       is refused with the reason",
         },
         VerbSpec {
             verb: VERB_CLOSE_PANE,
@@ -2224,6 +2264,10 @@ mod tests {
                 VERB_SEND_KEY,
                 VERB_FOCUS_PANE,
                 VERB_FOCUS_TAB,
+                VERB_LIST_WINDOWS,
+                VERB_FOCUS_WINDOW,
+                VERB_LIST_SETTINGS,
+                VERB_GET_SETTING,
                 VERB_CLOSE_PANE,
                 VERB_CLOSE_TAB,
                 VERB_RENAME_PANE,

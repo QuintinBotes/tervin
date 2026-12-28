@@ -267,6 +267,10 @@ pub fn codex_capabilities() -> Capabilities {
              as an app-server, or use Copy context bundle in the Thread's menu and paste it into \
              a new Thread.",
         ),
+        compact: CapabilityLevel::unsupported(
+            "`codex exec` takes no request to shorten a conversation; Codex as an app-server does. \
+             Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
+        ),
         hold: CapabilityLevel::unsupported(
             "Each turn of `codex exec` is a process of its own, which ends with Tervin. Run Codex \
              as an app-server.",

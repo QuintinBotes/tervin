@@ -558,7 +558,7 @@ describe("the shell, at the narrowest window", () => {
     // about truncation is a claim about that one.
     await act(async () => {
       useWorkspace.getState().setAppearance({
-        readouts: { tokens: true, cost: true, load: true, versions: true },
+        readouts: { tokens: true, cost: true, load: true, versions: true, python: true, node: true, kube: true },
       });
     });
 
@@ -597,6 +597,7 @@ describe("the overlays, at the narrowest window", () => {
     { flag: "connectionsOpen", label: "Connections" },
     { flag: "savedCommandsOpen", label: "Saved commands" },
     { flag: "savedPromptsOpen", label: "Saved prompts" },
+    { flag: "webPageOpen", label: "Attach a web page" },
     { flag: "workflowsOpen", label: "Workflows" },
     { flag: "notebooksOpen", label: "Notebooks" },
     { flag: "commandHistoryOpen", label: "Command history" },

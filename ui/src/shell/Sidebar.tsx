@@ -42,6 +42,7 @@ import { t } from "@/lib/strings";
 import { useWorkspace } from "@/lib/store";
 import { useChangeSetCount } from "@/surfaces/review/changesets";
 import { cn } from "@/lib/utils";
+import { HiddenTabs } from "./HiddenTabs";
 import { MoreMenu } from "./MoreMenu";
 import { NAV_ICONS } from "./nav-icons";
 import { ProblemRow } from "./ProblemRow";
@@ -136,6 +137,8 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
             );
           })}
         </SidebarMenu>
+
+        <HiddenTabs rail={rail} />
 
         <div className="flex-1" />
 

@@ -90,7 +90,9 @@ import { EXTENSION_HANDLE } from "../design/themes";
 import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import { openWithVariables } from "../lib/variablesets";
+import { isInForce, loadSettingsSets, switchToSet, useSettingsSets } from "../lib/settingssets";
 import { isFarBlock } from "../terminal/farshell";
+import { runsInNotice } from "../terminal/runsin";
 import {
   defaultPaneFields,
   describeError,
@@ -116,10 +118,12 @@ import {
   SURFACES,
 } from "../App";
 import { actingOn } from "../surfaces/terminal/pickedtabs";
+import { broadcastChoices, takeBroadcastChoice } from "../lib/broadcasttabs";
 import { FOLDER_COLOURS, folderName } from "../lib/foldercolours";
 import { muteProject, showPastNotices, useNoticeMutes } from "../lib/noticemutes";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
+import { askForAgentsMd } from "./ProjectInstructions";
 import { paneWriteRefusal, sendToWindow, writeToPane } from "./TerminalPane";
 import { useOtherWindows, windowName } from "./otherwindows";
 
@@ -240,6 +244,8 @@ export interface Entry {
    * Board and History, which the History row's own label names.
    */
   typedOnly?: boolean;
+  /** Drawn over as many lines as it takes: a label that names what the press acts on. */
+  wraps?: boolean;
   /** The group this row is drawn in, where its category does not decide it. */
   group?: PaletteGroup;
   /**
@@ -409,6 +415,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const [commits, setCommits] = useState<api.Commit[]>([]);
   const [saved, setSaved] = useState<api.SavedConnection[]>([]);
   const [variableSets, setVariableSets] = useState<api.VariableSet[]>([]);
+  const settingsSets = useSettingsSets();
+  useEffect(loadSettingsSets, []);
   /** The row that is waiting for a word, or null while the rows are on screen. */
   const [ask, setAsk] = useState<Ask | null>(null);
   // While a row asks for a word, what is typed is that word and never a limit.
@@ -739,6 +747,21 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     });
 
+    out.push({
+      id: "show.runsIn",
+      label: "What this pane runs in",
+      category: "Show",
+      run: () => {
+        const paneId = focusedPane();
+        const backendId = paneId ? s.panes[paneId]?.backendId : null;
+        void (backendId ? api.paneRunsIn(backendId, true) : Promise.resolve(null)).then(
+          // The notice names no pane, so it is dropped where the focus moved on meanwhile.
+          (seen) => focusedPane() === paneId && s.pushNotice(runsInNotice(seen)),
+          (error: unknown) => s.pushNotice(`Tervin could not ask what this pane runs in: ${describeError(error)}`),
+        );
+      },
+    });
+
     // Its own row rather than the generic keyboard one, for the glyph: it leads the untyped
     // Terminal group, and the design draws the `+` there.
     out.push({
@@ -821,6 +844,16 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         run: () => void s.launchTerminalProfile(profile.id),
       });
     }
+    // One press, because a set holds no more than the settings history can put back (#1015).
+    for (const set of settingsSets ?? []) {
+      out.push({
+        id: `settings.set.${set.name}`,
+        label: t("palette.settingsSet", { name: set.name }),
+        category: "Workspace",
+        hint: isInForce(set) ? t("settings.sets.inUse") : undefined,
+        run: () => s.pushNotice(switchToSet(set)),
+      });
+    }
     for (const set of variableSets) {
       out.push({
         id: `variables.${set.id}`,
@@ -851,6 +884,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       label: t("palette.savedPrompts"),
       category: "Agents",
       run: () => s.setSavedPrompts(true),
+    });
+    out.push({
+      id: "webpage.attach",
+      group: "show",
+      label: t("webpage.label"),
+      category: "Agents",
+      run: () => s.setWebPage(true),
+    });
+    out.push({
+      id: "agentsmd.ask",
+      group: "show",
+      label: t("agentsmd.ask"),
+      category: "Agents",
+      run: () => void askForAgentsMd(),
     });
     // The route to the committed `.tervin/`. It is here and not on a chord or a button
     // because opening a project deliberately does not put this in front of anyone: the
@@ -1014,13 +1061,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.toggleBroadcast();
       },
     });
-    // The one way into a broadcast after it is switched on (spec 051, US9): offered on a
-    // pane of the broadcast's own tab that is not a member, while that tab is in front, so
-    // the row cannot name a pane the person is not looking at.
+    // The one way in for a pane that is left out by rule (spec 051, US9): offered on the pane
+    // in focus and no other, so the row cannot name a pane the person is not looking at.
     const addable = focusedPaneOf(s);
     if (
       s.broadcast &&
-      s.broadcast.tabId === s.activeTabId &&
       addable !== null &&
       !s.broadcast.paneIds.includes(addable)
     ) {
@@ -1029,6 +1074,17 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         label: t("palette.broadcast.add"),
         category: "Workspace",
         run: () => s.addToBroadcast(addable),
+      });
+    }
+    // Panes elsewhere (#1007), each named in full in the row that adds it.
+    for (const choice of broadcastChoices(s)) {
+      out.push({
+        id: `input.broadcast.${choice.id}`,
+        label: choice.label,
+        category: "Panes",
+        typedOnly: true,
+        wraps: true,
+        run: () => takeBroadcastChoice(useWorkspace, choice),
       });
     }
     // Spec 012 US5. No hint naming the Block: which one was last is read at the press.
@@ -1146,6 +1202,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({ id: "view.review.graph", label: "Commit graph", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("graph") });
     out.push({ id: "view.review.commit", label: "Commit and push", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("commit") });
     out.push({ id: "view.review.compare", label: "Compare with a branch or commit", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("compare") });
+    out.push({ id: "view.review.pull", label: "Open a pull request from a branch", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("pull") });
     out.push({
       id: "view.review.blame",
       label: "Blame a file",
@@ -1861,7 +1918,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, windows, mutes]);
+  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, settingsSets, windows, mutes]);
 
   const grouped = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of
@@ -2171,6 +2228,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                       key={entry.id}
                       id={`palette-row-${i}`}
                       data-testid="palette-result"
+                      className={entry.wraps ? "h-auto min-h-8 py-1.5" : undefined}
                       selected={i === index}
                       onMouseEnter={() => setIndex(i)}
                       onClick={runSelected}
@@ -2200,7 +2258,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                           minWidth: 0,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
+                          whiteSpace: entry.wraps ? "normal" : "nowrap",
                           color: "var(--foreground)",
                           fontFamily: entry.mono ? "var(--font-mono)" : undefined,
                         }}

@@ -67,6 +67,19 @@ for line in sys.stdin:
     print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
 "#;
 
+/// A `claude` that answers the handshake and keeps what it was started with.
+const CLAUDE: &str = r#"#!/usr/bin/python3
+import json, os, sys
+if '--version' in sys.argv:
+    print('2.1.358 (Claude Code)'); sys.exit(0)
+with open('HOME_DIR/peer.log', 'a') as out:
+    out.write(json.dumps({'method': 'started', 'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\n')
+for line in sys.stdin:
+    m = json.loads(line)
+    if m['type'] == 'control_request':
+        print(json.dumps({'type': 'control_response', 'response': {'subtype': 'success', 'request_id': m['request_id']}}), flush=True)
+"#;
+
 struct World {
     _turn: std::sync::MutexGuard<'static, ()>,
     home: throwaway_home::ThrowawayHome,
@@ -117,14 +130,26 @@ impl World {
             .replace("PARENT", PARENT)
             .replace("FORKED", FORKED);
         std::fs::write(&script, peer).unwrap();
+        // Claude Code is asked under its own name and not through an interpreter's arguments.
+        let claude = home.path().join("claude");
+        std::fs::write(
+            &claude,
+            CLAUDE.replace("HOME_DIR", &home.path().display().to_string()),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
         let dir = tervin_core::paths::config_dir();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("agents.toml"),
             format!(
                 "default_profile = \"cx\"\n\n[[profile]]\nid = \"cx\"\nname = \"Codex\"\n\
-                 runtime_id = \"codex\"\nbinary = \"{PYTHON}\"\nargs = [\"{}\"]\n",
-                script.display()
+                 runtime_id = \"codex\"\nbinary = \"{PYTHON}\"\nargs = [\"{}\"]\n\n\
+                 [[profile]]\nid = \"cc\"\nname = \"Claude\"\nruntime_id = \"claude-code\"\n\
+                 binary = \"{}\"\n",
+                script.display(),
+                claude.display()
             ),
         )
         .unwrap();
@@ -140,9 +165,13 @@ impl World {
     /// A Thread launched as the composer launches one, in `mode`, and registered with its agent
     /// still running between turns.
     async fn parent(&self, mode: &str) -> (ThreadId, PathBuf) {
-        let resolved = resolve_launch(&self.state, Some("cx"), None, None).unwrap();
+        self.parent_on("cx", mode).await
+    }
+
+    async fn parent_on(&self, profile: &str, mode: &str) -> (ThreadId, PathBuf) {
+        let resolved = resolve_launch(&self.state, Some(profile), None, None).unwrap();
         let mut request = ThreadStartRequest {
-            profile_id: Some("cx".into()),
+            profile_id: Some(profile.into()),
             cwd: Some(self.project.display().to_string()),
             prompt: String::new(),
             attachments: Vec::new(),
@@ -189,8 +218,8 @@ impl World {
             id.clone(),
             ThreadRuntime {
                 session: Arc::from(started.launched.session),
-                profile_id: "cx".into(),
-                runtime_id: "codex".into(),
+                profile_id: profile.into(),
+                runtime_id: resolved.profile.runtime_id.clone(),
                 identity: thread.agent.clone(),
                 placement: started.placement,
                 task_hold: None,
@@ -551,4 +580,46 @@ async fn a_thread_outside_git_is_not_forked_into_the_directory_it_shares() {
     let refusal = world.refused(&parent).await;
     assert_eq!(refusal.code, "fork_no_worktree", "{}", refusal.message);
     assert!(!world.agent_started());
+}
+
+/// #1017. That the copy is one, and is stopped where it is not, is `agent-runtime`'s
+/// `tests/claude_fork.rs`; this is that the app reaches it, and refuses in a turn, which Claude
+/// Code's `turn_active` never says.
+#[tokio::test]
+async fn a_claude_code_thread_forks_by_its_own_flag_and_not_in_a_turn() {
+    let Some(world) = World::start() else { return };
+    let (parent, theirs) = world.parent_on("cc", "default").await;
+    let kept = world.home.path().join(".claude/projects/p");
+    std::fs::create_dir_all(&kept).unwrap();
+    let transcript = kept.join(format!("{PARENT}.jsonl"));
+    std::fs::write(&transcript, "{}\n").unwrap();
+
+    let fork = world.fork(&parent).await.expect("the fork was refused");
+    let ours = fork.placement.worktree().expect("isolated").clone();
+    assert_ne!(ours.path, theirs);
+    let asked = world.asked();
+    let argv = asked.last().unwrap()["argv"].to_string();
+    assert!(
+        argv.contains(&format!(r#""--resume","{PARENT}""#)),
+        "{argv}"
+    );
+    assert!(argv.contains("--fork-session"), "{argv}");
+    assert_eq!(asked.last().unwrap()["cwd"], ours.cwd.display().to_string());
+    assert_eq!(fork.parent.as_ref(), Some(&parent));
+    assert_eq!(std::fs::read_to_string(&transcript).unwrap(), "{}\n");
+
+    let session = world.state.threads.read()[&parent].session.clone();
+    session
+        .send_input("go on".into(), Vec::new())
+        .await
+        .unwrap();
+    assert!(!session.turn_active() && session.mid_turn());
+    let refusal = world
+        .fork(&parent)
+        .await
+        .err()
+        .expect("half a turn was copied");
+    assert_eq!(refusal.code, "fork_busy", "{}", refusal.message);
+    let refusal = tervin_app::commands::compact_session(&*session, &parent).await;
+    assert_eq!(refusal.unwrap_err().code, "compact_busy");
 }

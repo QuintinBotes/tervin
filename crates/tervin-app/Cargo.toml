@@ -29,10 +29,11 @@ tervin-work.workspace = true
 tervin-connect.workspace = true
 # Spec 042's SCF stream: the client, version and features `tervin-connect` already uses, so the
 # workspace still holds one HTTP stack.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "json"] }
 
 serde.workspace = true
-serde_json.workspace = true
+# `raw_value` for `src/mcp_servers.rs`, which puts back what it does not change as it was written.
+serde_json = { workspace = true, features = ["raw_value"] }
 shell-words.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
@@ -71,6 +72,9 @@ sha2 = "0.11.0"
 # `src/secret_address.rs` reads what an agent sends its local address with the parser hyper
 # reads HTTP/1.1 with. Already locked through it, so this is an edge and no new crate.
 httparse = "1.10.1"
+# `src/web_page.rs` reads a fetched page with this tokenizer and builds no tree. Already locked
+# through Tauri's build, so this is an edge and no new crate.
+html5ever = "0.39"
 # 128 random bits for a prepared packet's id; already locked through Tauri.
 getrandom = "0.3.4"
 # The preview's guard asks for its password the way every proxy does, in base64.
@@ -162,7 +166,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # play the notice sound a person chose (#1011). Nothing else here draws anything: Tervin's
 # window is Tauri's, and this crate is linked into the process already — tao and muda
 # both depend on it — so this makes an existing edge direct rather than adding a crate.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSGraphics", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSSound", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSGraphics", "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSSound", "NSWindow"] }
 # `src/variable_sets.rs`: the login Keychain. In the lock file already, as wry's own.
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 objc2-security = { version = "0.3.2", default-features = false, features = ["std", "SecBase", "SecItem"] }

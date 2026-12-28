@@ -721,7 +721,7 @@ function readKey(
 }
 
 /** Whether pressing one of two bindings could be the start, or the whole, of the other. */
-function overlap(a: Chord[], b: Chord[]): boolean {
+export function overlap(a: Chord[], b: Chord[]): boolean {
   return a.every((chord, at) => at >= b.length || sameChord(chord, b[at]!));
 }
 

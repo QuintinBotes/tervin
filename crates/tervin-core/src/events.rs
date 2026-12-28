@@ -338,6 +338,19 @@ pub enum EventPayload {
         kinds: Vec<String>,
     },
 
+    /// The agent replaced the earlier part of its conversation with a summary, by its own report
+    /// and never by what was asked of it (#1017). Each count is the runtime's, or absent.
+    #[serde(rename = "context.compacted")]
+    ContextCompacted {
+        /// Whether the agent did it by itself, where it says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        automatic: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_after: Option<u64>,
+    },
+
     #[serde(rename = "agent.message")]
     AgentMessage {
         text: String,
@@ -717,12 +730,44 @@ pub enum EventPayload {
     },
 }
 
+/// What a timeline row says of a conversation its agent shortened, with the counts the agent gave.
+pub fn compacted(
+    automatic: Option<bool>,
+    tokens_before: Option<u64>,
+    tokens_after: Option<u64>,
+) -> (String, EventPayload) {
+    let counts = match (tokens_before, tokens_after) {
+        (Some(before), Some(after)) => format!("{before} tokens before, {after} after"),
+        (Some(before), None) => {
+            format!("{before} tokens before; the agent did not say how many after")
+        }
+        (None, Some(after)) => {
+            format!("{after} tokens after; the agent did not say how many before")
+        }
+        (None, None) => "the agent gave no token count with it".into(),
+    };
+    let by = if automatic == Some(true) {
+        "The agent shortened the conversation by itself"
+    } else {
+        "Conversation shortened"
+    };
+    (
+        format!("{by} · {counts}"),
+        EventPayload::ContextCompacted {
+            automatic,
+            tokens_before,
+            tokens_after,
+        },
+    )
+}
+
 impl EventPayload {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::ThreadStarted { .. } => "thread.started",
             Self::UserPrompted { .. } => "user.prompted",
             Self::ContextAttached { .. } => "context.attached",
+            Self::ContextCompacted { .. } => "context.compacted",
             Self::AgentMessage { .. } => "agent.message",
             Self::ReasoningProgress { .. } => "reasoning.progress",
             Self::PlanProposed { .. } => "plan.proposed",

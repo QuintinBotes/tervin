@@ -95,6 +95,26 @@ if $__tervin_file != '' and ($__tervin_file | path exists) {
                 }
                 let path = ($env.PWD | split row '/' | each {|part| $part | url encode --all } | str join '/')
                 __tervin_mark $key $"7;file://($host)($path)" 55
+                # What this shell's programs run in (#1010): names and paths, for a label. `which` is
+                # nushell's own, and says when a definition or an alias comes before any file. In a
+                # `try`, so that a value nobody thought of costs the label and not the prompt.
+                let runs_in = try {
+                    let node = (which node | where type == 'external' | get 0?.path? | default '')
+                    let kube = ($env.KUBECONFIG? | default '')
+                    let kube = if $kube == '' { $"($env.HOME? | default '')/.kube/config" } else { $kube }
+                    [
+                        [name value];
+                        [venv ($env.VIRTUAL_ENV? | default '')] [conda ($env.CONDA_DEFAULT_ENV? | default '')]
+                        [node $node] [kube $kube]
+                    ] | each {|pair|
+                        # Your `ENV_CONVERSIONS` can have made a list of the files.
+                        let value = ([$pair.value] | flatten | str join ':')
+                        # Left out rather than cut: half a path is another path.
+                        let value = if ($value | str length) > 1024 { '' } else { $value | url encode --all }
+                        $";($pair.name)=($value)"
+                    } | str join
+                } catch { '' }
+                if $runs_in != '' { __tervin_mark $key $"7373($runs_in)" 77 }
                 __tervin_mark $key '133;A' 65
 
                 # The end of the prompt goes on whichever indicator nushell draws last.

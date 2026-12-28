@@ -31,6 +31,7 @@
 //! risk, and can interrupt — but it does not claim to have prevented anything.
 //! Presenting an observation as a gate would be worse than showing no gate at all.
 
+mod fork;
 pub mod hooks;
 pub mod normalize;
 pub mod transcript;
@@ -48,7 +49,7 @@ use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, TervinEvent, Tier};
+use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, TervinEvent, ThreadState, Tier};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
@@ -326,9 +327,106 @@ struct Shared {
     events: mpsc::UnboundedSender<TervinEvent>,
     /// Raw payloads drained alongside events, for the store to persist.
     raw_out: mpsc::UnboundedSender<(String, String)>,
+    /// What a copy is checked against, until its first turn has ended (#1017).
+    fork: Mutex<Option<fork::ForkWatch>>,
+    /// The runtime's own, so one copy watched is what the next one's question says.
+    fork_seen: Arc<AtomicBool>,
+    /// Kills the process now: a copy that turned out to be the original.
+    halt: tokio::sync::Notify,
+    /// From the press of Shorten to the end of the turn it became. Written under the normalizer's
+    /// lock, as a prompt is put on the timeline, so neither goes out beside the other.
+    compacting: AtomicBool,
+    stderr_read: tokio::sync::Notify,
 }
 
 impl Shared {
+    fn note(&self, message: &str) {
+        self.diagnostics.lock().push(RuntimeDiagnostic {
+            severity: tervin_core::events::Severity::Info,
+            message: message.to_string(),
+            at: tervin_core::now(),
+        });
+    }
+
+    /// End a session that was to be a copy and is not one.
+    fn no_copy(&self, why: &str) {
+        self.running.store(false, Ordering::SeqCst);
+        self.end_asks();
+        self.publish(|n| {
+            self.over.store(true, Ordering::SeqCst);
+            n.no_copy(why)
+        });
+        self.halt.notify_one();
+    }
+
+    /// Look at a line of a copy's stream; `false` where it shows the session is no copy, which has
+    /// then been ended.
+    async fn is_still_a_copy(&self, value: &Value) -> bool {
+        let kind = value.get("type").and_then(Value::as_str);
+        let init =
+            kind == Some("system") && value.get("subtype").and_then(Value::as_str) == Some("init");
+        if init {
+            let session = value.get("session_id").and_then(Value::as_str);
+            let answered = self
+                .fork
+                .lock()
+                .as_mut()
+                .map(|watch| watch.answered(session));
+            if let Some(Err(why)) = answered {
+                self.no_copy(why);
+                return false;
+            }
+        }
+        if kind != Some("result") {
+            return true;
+        }
+        let Some(mut watch) = self.fork.lock().take() else {
+            return true;
+        };
+        // A result with no `init` before it: what it says of its session is all there is.
+        if !watch.is_named() {
+            let session = value.get("session_id").and_then(Value::as_str);
+            if let Err(why) = watch.answered(session) {
+                self.no_copy(why);
+                return false;
+            }
+        }
+        let failed = value.get("is_error").and_then(Value::as_bool) != Some(false);
+        let (watch, after) = match tokio::task::spawn_blocking(move || {
+            let after = watch.after();
+            (watch, after)
+        })
+        .await
+        {
+            Ok(looked) => looked,
+            Err(_) => return true,
+        };
+        match after {
+            // A turn that failed shows nothing of a copy that works: looked at again after the next.
+            Ok(_) if failed => *self.fork.lock() = Some(watch),
+            Err(why) => {
+                self.no_copy(why);
+                return false;
+            }
+            Ok(fork::Original::Unchanged) => {
+                self.fork_seen.store(true, Ordering::SeqCst);
+                self.note(
+                    "This conversation is a copy: Claude Code answered in a session of its own, and \
+                     the original's file is as it was.",
+                );
+            }
+            Ok(fork::Original::WentOn) => self.note(
+                "This conversation is in a session of its own. The original's file grew meanwhile, by \
+                 something in another directory than this one, so Tervin does not say it is unchanged.",
+            ),
+            Ok(fork::Original::NotRead) => self.note(
+                "This conversation is in a session of its own. Tervin could not read the original's \
+                 file, so it does not say it is unchanged.",
+            ),
+        }
+        true
+    }
+
     fn calls(&self) -> Calls {
         Calls {
             normalizer: self.normalizer.clone(),
@@ -374,6 +472,8 @@ pub struct ClaudeCodeRuntime {
     tasks: Option<Arc<dyn HostHooks>>,
     /// [`crate::runtime::FIRST_PROMPT`], except in a test.
     prompt_limit: std::time::Duration,
+    /// Whether a session of this runtime was watched being a copy that left its original as it was.
+    fork_seen: Arc<AtomicBool>,
 }
 
 /// The relay reading and how many discoveries have started, under one lock.
@@ -522,6 +622,7 @@ impl ClaudeCodeRuntime {
             relay: RelayReading::unread(),
             tasks: None,
             prompt_limit: crate::runtime::FIRST_PROMPT,
+            fork_seen: Arc::default(),
         }
     }
 
@@ -570,9 +671,13 @@ impl ClaudeCodeRuntime {
             // Observed: `a_variable_exported_in_one_bash_call_is_absent_from_the_next`
             // (tests/fresh_shell.rs, live, Claude Code 2.1.325, 2026-11-16) resumes a real session.
             resume: CapabilityLevel::Supported,
-            fork: CapabilityLevel::unsupported(
-                "Tervin has not seen Claude Code copy a conversation into another worktree. \
-                 Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
+            fork: fork::level(false),
+            // From Claude Code's documentation (agent-sdk/slash-commands, read 2026-12-28), and the
+            // `compact` in the `slash_commands` of `claude_stream_sample.jsonl`.
+            compact: CapabilityLevel::partial(
+                "Tervin sends Claude Code its own `/compact`, which Claude Code's documentation says \
+                 a session like this one takes. Tervin has not seen a real one do it yet. The \
+                 timeline says so when Claude Code reports it, with the tokens it gives.",
             ),
             hold: CapabilityLevel::unsupported(
                 "Tervin keeps only Codex running when it closes, not Claude Code yet. Resume the \
@@ -841,7 +946,12 @@ impl ClaudeCodeRuntime {
         Ok(args)
     }
 
-    async fn start(&self, config: LaunchConfig, resume: Option<&str>) -> Result<LaunchedSession> {
+    async fn start(
+        &self,
+        config: LaunchConfig,
+        resume: Option<&str>,
+        fork: Option<fork::ForkWatch>,
+    ) -> Result<LaunchedSession> {
         // The event channel comes first, because the gate writes into it: a refusal
         // has to appear in the Thread's timeline, not only in a status line.
         let (events_tx, events_rx) = mpsc::unbounded_channel();
@@ -973,7 +1083,12 @@ impl ClaudeCodeRuntime {
                     .to_string(),
             });
         }
-        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()))?;
+        let mut args =
+            self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()))?;
+        let forks = fork.is_some();
+        if forks {
+            args.push("--fork-session".into());
+        }
 
         let mut command = tokio::process::Command::new(&program);
         // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
@@ -1035,6 +1150,11 @@ impl ClaudeCodeRuntime {
             contained,
             events: events_tx,
             raw_out: raw_tx,
+            fork: Mutex::new(fork),
+            fork_seen: self.fork_seen.clone(),
+            halt: tokio::sync::Notify::new(),
+            compacting: AtomicBool::new(false),
+            stderr_read: tokio::sync::Notify::new(),
         });
 
         for note in gate_notes {
@@ -1076,6 +1196,7 @@ impl ClaudeCodeRuntime {
                         at: tervin_core::now(),
                     });
                 }
+                shared.stderr_read.notify_one();
             });
         }
 
@@ -1093,13 +1214,22 @@ impl ClaudeCodeRuntime {
                 let finished = tokio::select! {
                     status = child.wait() => Some(status),
                     _ = stop_rx => None,
+                    // It is at work in a conversation it was not to touch, so it gets no grace.
+                    () = shared.halt.notified() => {
+                        let _ = child.start_kill();
+                        Some(child.wait().await)
+                    }
                 };
                 let ended = finished.is_none();
                 let status = match finished {
                     Some(status) => status,
-                    None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
-                        Ok(status) => status,
-                        Err(_) => {
+                    None => match tokio::select! {
+                        status = child.wait() => Some(status),
+                        () = tokio::time::sleep(SHUTDOWN_GRACE) => None,
+                        () = shared.halt.notified() => None,
+                    } {
+                        Some(status) => status,
+                        None => {
                             let _ = child.kill().await;
                             child.wait().await
                         }
@@ -1138,12 +1268,31 @@ impl ClaudeCodeRuntime {
 
         // Declare the permission-arbitration capability. Success only means the
         // handshake was accepted, never that callbacks will arrive.
-        let _ = session
-            .control_request(
-                "initialize",
-                json!({ "hooks": {}, "capabilities": { "canUseTool": true } }),
-            )
-            .await;
+        let greeted = session.control_request(
+            "initialize",
+            json!({ "hooks": {}, "capabilities": { "canUseTool": true } }),
+        );
+        let gone = tokio::select! {
+            _ = greeted => !session.shared.running.load(Ordering::SeqCst),
+            _ = crate::runtime::wait_for_reaped(&session.reaped), if forks => true,
+        };
+        // A copy sent nothing yet is only as good as the process that would make it.
+        if forks && gone {
+            let _ =
+                tokio::time::timeout(crate::runtime::STDERR_DRAIN, shared.stderr_read.notified())
+                    .await;
+            let said: Vec<String> = shared
+                .diagnostics
+                .lock()
+                .iter()
+                .map(|d| d.message.clone())
+                .collect();
+            let why = crate::runtime::reason_from_stderr(&said)
+                .unwrap_or_else(|| "it gave no reason".into());
+            let ended =
+                RuntimeError::Protocol(format!("Claude Code ended before the copy began: {why}"));
+            return Err(armed.fail(ended).await);
+        }
 
         if let Some(prompt) = config.prompt.clone() {
             // A failed initial delivery before hand-over goes through `armed` (A1 part 1).
@@ -1249,6 +1398,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
     fn capabilities(&self) -> Capabilities {
         let mut caps = Self::static_capabilities();
         caps.channel_relay = self.relay.lock().level.clone();
+        caps.fork = fork::level(self.fork_seen.load(Ordering::SeqCst));
         caps
     }
 
@@ -1290,11 +1440,23 @@ impl AgentRuntime for ClaudeCodeRuntime {
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
-        self.start(config, None).await
+        self.start(config, None, None).await
     }
 
     async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
-        self.start(config, Some(resume_id)).await
+        self.start(config, Some(resume_id), None).await
+    }
+
+    async fn fork(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
+        let (original, cwd) = (resume_id.to_string(), config.cwd.clone());
+        let folder = known_config_dir(&config);
+        let watch = tokio::task::spawn_blocking(move || {
+            fork::ForkWatch::before(&original, &cwd, folder.as_deref())
+        })
+        .await
+        .map_err(|e| RuntimeError::Protocol(e.to_string()))?
+        .map_err(|why| RuntimeError::Protocol(why.into()))?;
+        self.start(config, Some(resume_id), Some(watch)).await
     }
 }
 
@@ -1379,6 +1541,58 @@ impl ClaudeSession {
     }
 }
 
+/// Whether a Thread in `state` is in a turn.
+fn at_work(state: ThreadState) -> bool {
+    !state.is_terminal() && !matches!(state, ThreadState::Starting | ThreadState::Idle)
+}
+
+impl ClaudeSession {
+    /// Put one prompt on the timeline and write it, as `wire`. `compacts` is `/compact`, which has
+    /// the session to itself.
+    async fn send(
+        &self,
+        content: &str,
+        attachments: &[Attachment],
+        wire: Value,
+        compacts: bool,
+    ) -> Result<Sent> {
+        // Emitted before the write, so a reply can never land on the timeline ahead of the
+        // prompt it answers; from here a failure may have sent something.
+        let mut prompt_event = None;
+        let mut busy = None;
+        self.shared.publish(|n| {
+            if self.shared.compacting.load(Ordering::SeqCst) {
+                busy =
+                    Some("Claude Code is shortening the conversation; send it when that is done");
+                return Vec::new();
+            }
+            if compacts && at_work(n.state()) {
+                busy = Some("a turn is running; shorten the conversation when it ends");
+                return Vec::new();
+            }
+            self.shared.compacting.store(compacts, Ordering::SeqCst);
+            let events = n.user_prompt(content, attachments);
+            prompt_event = crate::runtime::prompted(&events);
+            events
+        });
+        let prompt_event = prompt_event.ok_or_else(|| {
+            let why = busy.unwrap_or("no prompt event");
+            RuntimeError::not_sent(RuntimeError::Protocol(why.into()))
+        })?;
+
+        self.write_line(&json!({
+            "type": "user",
+            "message": { "role": "user", "content": wire }
+        }))
+        .await
+        .map_err(RuntimeError::possibly_sent)?;
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
+    }
+}
+
 #[async_trait]
 impl AgentSession for ClaudeSession {
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
@@ -1404,33 +1618,31 @@ impl AgentSession for ClaudeSession {
         }
         blocks.push(json!({ "type": "text", "text": content.clone() }));
 
-        // Emitted before the write, so a reply can never land on the timeline ahead of the
-        // prompt it answers; from here a failure may have sent something.
-        let mut prompt_event = None;
-        self.shared.publish(|n| {
-            let events = n.user_prompt(&content, &attachments);
-            prompt_event = crate::runtime::prompted(&events);
-            events
-        });
-        let prompt_event = prompt_event.ok_or_else(|| {
-            RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
-        })?;
+        self.send(&content, &attachments, json!(blocks), false)
+            .await
+    }
 
-        self.write_line(&json!({
-            "type": "user",
-            "message": { "role": "user", "content": blocks }
-        }))
-        .await
-        .map_err(RuntimeError::possibly_sent)?;
-        Ok(Sent {
-            prompt_event,
-            handed_over: true,
-        })
+    /// `/compact` as the whole message and a plain string, which is the form documented.
+    async fn compact(&self) -> Result<()> {
+        if !self.shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        self.send("/compact", &[], json!("/compact"), true)
+            .await
+            .map(drop)
+    }
+
+    /// Claude Code has no turn a prompt is refused for, so this is the state it was last seen in.
+    fn mid_turn(&self) -> bool {
+        at_work(self.shared.normalizer.lock().state())
     }
 
     async fn interrupt(&self) -> Result<()> {
         let result = self.control_request("interrupt", json!({})).await;
-        self.shared.publish(|n| n.interrupted());
+        self.shared.publish(|n| {
+            self.shared.compacting.store(false, Ordering::SeqCst);
+            n.interrupted()
+        });
         result.map(|_| ())
     }
 
@@ -1563,6 +1775,7 @@ impl AgentSession for ClaudeSession {
 
     fn capabilities(&self) -> Capabilities {
         let mut caps = ClaudeCodeRuntime::static_capabilities();
+        caps.fork = fork::level(self.shared.fork_seen.load(Ordering::SeqCst));
         // Upgraded only by evidence: an inbound `can_use_tool`, or a hook that has
         // actually called in. Configuration alone is not proof. Observed against the real
         // CLI (hooks.rs, live): `the_real_cli_honours_a_refusal`, and on 2.1.318
@@ -1737,10 +1950,18 @@ async fn read_stream(
             }
 
             _ => {
+                if !shared.is_still_a_copy(&value).await {
+                    break;
+                }
                 // Looked at under the normalizer's lock, which the end is announced under.
-                shared.publish(|n| match shared.over.load(Ordering::SeqCst) {
-                    true => Vec::new(),
-                    false => n.ingest(&value),
+                shared.publish(|n| {
+                    if value.get("type").and_then(Value::as_str) == Some("result") {
+                        shared.compacting.store(false, Ordering::SeqCst);
+                    }
+                    match shared.over.load(Ordering::SeqCst) {
+                        true => Vec::new(),
+                        false => n.ingest(&value),
+                    }
                 });
                 let to_start = std::mem::take(&mut shared.normalizer.lock().to_start);
                 for call in to_start {
@@ -2063,6 +2284,25 @@ pub fn project_folder(project: &str) -> Option<String> {
         && project.len() <= LONGEST_PROJECT_FOLDER
         && project.chars().all(seen);
     known.then(|| project.replace(['/', '.', '_'], "-"))
+}
+
+/// The transcript of `session` under `<config dir>/projects/*`, which is where Claude Code keeps it
+/// whatever directory it ran in. `Ok(None)` is that there is none.
+fn transcript_of(
+    config: &std::path::Path,
+    session: &str,
+) -> std::io::Result<Option<std::path::PathBuf>> {
+    let folders = match std::fs::read_dir(config.join("projects")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        folders => folders?,
+    };
+    for folder in folders {
+        let file = folder?.path().join(format!("{session}.jsonl"));
+        if file.is_file() {
+            return Ok(Some(file));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether `path`, read as text, names a file under `dir`.
@@ -2981,6 +3221,7 @@ HELP",
             relay: RelayReading::unread(),
             tasks: None,
             prompt_limit: crate::runtime::FIRST_PROMPT,
+            fork_seen: Arc::default(),
         };
         let (gate, notes) = rt
             .start_gate(
@@ -3411,6 +3652,7 @@ HELP",
             relay: RelayReading::unread(),
             tasks: None,
             prompt_limit: crate::runtime::FIRST_PROMPT,
+            fork_seen: Arc::default(),
         };
         let d = rt.discover().await;
         assert!(!d.available);
