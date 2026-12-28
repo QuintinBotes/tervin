@@ -1042,7 +1042,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.stale":
     "Disse filer er ændret, siden du aktiverede dem {when}, så det svar dækker ikke længere det ovenfor. Intet herfra kører eller starter, før det er læst igen.",
   "workspace.stale.matching":
-    " Dens {n, plural, one {# trigger matcher} other {# triggere matcher}} stadig projektets output, hvilket ikke kører noget.",
+    " Dens {n, plural, one {# trigger matcher} other {# triggers matcher}} stadig projektets output, hvilket ikke kører noget.",
   "workspace.unattended.lead": "Hvad aktivering starter uden dig: ",
   "workspace.unattended.runs": "{n, plural, one {# kommando} other {# kommandoer}}, en trigger her kører",
   "workspace.unattended.threads": "{n, plural, one {# Thread} other {# Threads}}, en trigger her starter",
@@ -1325,7 +1325,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.section.affects": "Hvad den påvirker",
   "approval.section.sideEffects": "Forventede bivirkninger",
   "approval.section.pointed": "Hvor den peger hen",
-  "approval.leavesWorktree": "Dette rækker uden for den kopi af repo'et, denne Thread fik.",
+  "approval.leavesWorktree": "Dette rækker uden for den kopi af repoet, denne Thread fik.",
   "approval.tooLate.lead": "Agenten er holdt op med at vente på denne.",
   "approval.tooLate.rest":
     "At svare registrerer stadig din afgørelse og opretter den tilladelse, du vælger, men kan ikke stoppe den handling, der allerede er sluppet igennem.",
@@ -1407,7 +1407,7 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.interrupted.why":
     "Denne Thread overlevede ikke genstarten. Agenten kørte som barn af det vindue, der blev lukket, så der var intet tilbage at koble sig på igen. Den var {doing}{where}.",
   "deck.interrupted.in": " i {cwd}",
-  "deck.providerGated": "styret af udbyderen",
+  "deck.providerGated": "bag udbyderens gate",
   "deck.gate.why": "Tervin holder denne Threads handlinger og venter på et svar, før de kører.",
   "deck.cost.why": "Hvad denne runtime hidtil har rapporteret at have brugt.",
   "deck.cost.none": "ikke rapporteret",
@@ -2008,7 +2008,7 @@ export const LINES: LanguageFile["LINES"] = {
   "letters.label": "Meddelelser fra andre agenter",
   "letters.from": "Skrevet af {author}, ikke af dig",
   "letters.elsewhere":
-    "Til {to}, i et andet projekt. Åbn det projekt for at læse den over dens meddelelsesfelt og sende den.",
+    "Til {to}, i et andet projekt. Åbn det projekt for at læse den over dens beskedfelt og sende den.",
   "letters.unsure":
     "Et tidligere Send mislykkedes undervejs, og agenten har den måske allerede. Se på dens tidslinje, før du sender den igen.",
   "letters.queued": "Din egen prompt venter på at blive sendt til denne agent. Den går først.",
@@ -2613,7 +2613,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.checkout.project": "Din projektmappe",
   "review.notice.noChangeInScope": "{path} har ingen ikke-committet ændring. Review viser det, der har.",
   "review.notice.worktreeGone":
-    "Den agents egen kopi af repo'et er ikke længere åben. Review viser projektmappen.",
+    "Den agents egen kopi af repoet er ikke længere åben. Review viser projektmappen.",
   "review.changedBy": "ændret af {who}",
   "review.changedBy.none": "ingen agent har rapporteret at have ændret den",
   "review.empty.worktree":
@@ -2621,7 +2621,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.empty.committed":
     "Ingen ikke-committede ændringer i {branch}. Det, dens branch har committet, står ovenfor.",
   "review.empty.project":
-    "Ingen kopi af repo'et, der står her, har heller nogen. En Tasks kopi står ikke på denne liste: den vises, når Tasken er i review og valgt ovenfor. Tervin committer aldrig på dine vegne.",
+    "Ingen kopi af repoet, der står her, har heller nogen. En Tasks kopi står ikke på denne liste: den vises, når Tasken er i review og valgt ovenfor. Tervin committer aldrig på dine vegne.",
   "review.acceptFile": "Accepter fil",
   "review.rejectFile": "Afvis fil",
   "review.acceptHunk": "Accepter hunk",
@@ -2647,7 +2647,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.cannot.untracked":
     "git sporer ikke denne fil endnu, så Tervin kan ikke stage eller kassere den. Brug git add, eller slet den, i en shell.",
   "review.cannot.outside":
-    "Tervin har ikke lavet denne kopi af repo'et, så den stager eller kasserer intet i den. Brug git i en shell.",
+    "Tervin har ikke lavet denne kopi af repoet, så den stager eller kasserer intet i den. Brug git i en shell.",
   "review.cannot.binary": "Tervin kan ikke stage eller kassere en binær fil. Brug git i en shell.",
   "review.cannot.unmerged": "Denne fil har en mergekonflikt. Løs den under Konflikter ovenfor.",
   "review.binary": "{path} er en binær fil. Tervin viser, at den er ændret, ikke hvordan.",
@@ -4519,7 +4519,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.feed": "Færdige kommandoer",
   "card.copy": "Kopier output",
   "card.checkpoint.title":
-    "Checkpoint {sha}, taget lige efter at denne kommando var færdig: denne kopi af repo'et, som den var da. Åbner det i Review, hvor det kan gendannes.",
+    "Checkpoint {sha}, taget lige efter at denne kommando var færdig: denne kopi af repoet, som den var da. Åbner det i Review, hvor det kan gendannes.",
   "card.copied": "Kopierede outputtet fra {command}",
   "card.copiedCommands": "{n, plural, one {Kopierede # kommando} other {Kopierede # kommandoer}}",
   "card.copiedOutputs": "Kopierede outputtet fra {n} kommandoer",
@@ -5268,8 +5268,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin kunne ikke afgøre det. Linjen består af substitutioner, så hvor den peger, afgøres, når den kører.",
   "approvalSheet.nothingThisBuildCouldName": "Intet, denne build kunne navngive i linjen.",
-  "approvalSheet.pathsOutsideTheCopyOf": "Stier uden for den kopi af repo'et, denne Thread fik.",
-  "approvalSheet.pathsInsideTheCopyOf": "Stier inde i den kopi af repo'et, denne Thread fik.",
+  "approvalSheet.pathsOutsideTheCopyOf": "Stier uden for den kopi af repoet, denne Thread fik.",
+  "approvalSheet.pathsInsideTheCopyOf": "Stier inde i den kopi af repoet, denne Thread fik.",
   "blocksPanel.running": "Kører",
   "blocksPanel.commands": "{n} kommandoer",
   "blocksPanel.noBlocksMatchThisFilter":
@@ -5725,7 +5725,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.lane2": ", spor {letter}",
   "launchModal.roleRecordedOnTheTask": "Role registreret på Tasken",
   "launchModal.noRolesAreDefinedIn":
-    "Ingen roller er defineret i dette projekt, så denne start registrerer ingen. Indstillinger → Avanceret → Roller definerer en.",
+    "Ingen roller er defineret i dette projekt, så denne start registrerer ingen. Indstillinger → Avanceret → Roles definerer en.",
   "launchModal.role": "Role",
   "launchModal.selectABaseBranch": "Vælg en basisbranch",
   "launchModal.localBranches": "Lokale branches",
@@ -7319,7 +7319,7 @@ export const LINES: LanguageFile["LINES"] = {
   "store.theWindowIsTooNarrow":
     "Vinduet er for smalt til at sætte inspektøren ved siden af terminalen uden at bringe terminalen under 80 kolonner. Gør vinduet bredere, så kommer inspektøren tilbage, hvis den var åben.",
   "store.theAgentsSurfaceIsThe":
-    "Overfladen Agenter er Thread'en, så inspektøren har intet at tilføje ved siden af den. Den åbner på alle andre overflader.",
+    "Overfladen Agenter er Threaden, så inspektøren har intet at tilføje ved siden af den. Den åbner på alle andre overflader.",
   "store.sWorktreeIsNotOn":
     "{title}s worktree, {worktree}, findes ikke længere på disken, så ingen terminal blev åbnet dér. {reason}",
   "store.nothingToDetachThisPane": "Intet at frigøre: denne rude er den eneste i sin fane.",
@@ -8959,7 +8959,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.openQuestions2": "åbne spørgsmål",
   "specFiles.shownRaw": "vist rå",
   "specFiles.tervinCouldNotSayWhich":
-    "Tervin kunne ikke sige, hvilken del af Spec'en disse linjer er, så den viser dem som skrevet frem for at udelade dem.",
+    "Tervin kunne ikke sige, hvilken del af Specen disse linjer er, så den viser dem som skrevet frem for at udelade dem.",
   "specFiles.theFileAsItStands": "filen, som den står her",
   "specFiles.nothingHasBeenChangedSo": "Intet er ændret, så filen indeholder allerede det ovenfor.",
   "specFiles.writes": "Skriver {path}",
@@ -9070,7 +9070,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.answeredHereAndOpenUntil": "Besvaret her og åben, indtil Gem skriver det i spec.md.",
   "specs.questionResolved": "Spørgsmål løst.",
   "specs.noReasonWasGiven": "ingen grund blev givet",
-  "specs.theSpecCouldNotBe": "{did} Spec'en kunne ikke læses igen: {why}",
+  "specs.theSpecCouldNotBe": "{did} Specen kunne ikke læses igen: {why}",
   "specs.nothingIsOpen": "{did} Intet er åbent.",
   "specs.stillOpen": "{did} {open} stadig åbne.",
   "specs.decidedHereAt": "Afgjort her kl. {at}: {answer}",
