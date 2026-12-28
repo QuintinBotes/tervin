@@ -1671,6 +1671,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One file under a header. A file that is refused or empty is answered by `MarkdownView`'s viewer in it.",
   },
+  "components/ThreadPane.tsx": {
+    sites: false,
+    because: "One Thread under a header. `ThreadPanel` answers an empty timeline; one that is not here or not read yet is a sentence of its own.",
+  },
   "components/panehead.tsx": { sites: false, because: "What one pane's header says. It lists nothing." },
   "components/InnerTabs.tsx": {
     sites: false,

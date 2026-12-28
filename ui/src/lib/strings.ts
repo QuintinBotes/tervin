@@ -89,6 +89,8 @@ export const STRINGS = {
   "app.tabClose.label": "Confirm closing a tab",
   "app.tabClose.running":
     "{n, plural, one {One command started in this tab and has not finished:} other {# commands started in this tab and have not finished:}}",
+  "app.tabClose.conversation":
+    "{n, plural, one {A pane here shows a conversation.} other {# panes here show a conversation.}} Closing one does not stop an agent, and removes no Thread.",
   "app.tabClose.endsInTmux":
     "tmux ends what runs in it. To leave it running, detach the session in Connections instead.",
   "tmux.new": "New session",
@@ -260,6 +262,8 @@ export const STRINGS = {
   "broadcast.added.many": "{names} were added to the broadcast: what you type in any member reaches them too.",
   "broadcast.leftOut.files":
     "{n, plural, one {1 pane showing a file was left out} other {# panes showing a file were left out}}: {names}.",
+  "broadcast.leftOut.talks":
+    "{n, plural, one {1 pane showing a conversation was left out} other {# panes showing a conversation were left out}}: {names}.",
   "broadcast.leftOut.unseen":
     "{n, plural, one {1 pane out of sight was left out} other {# panes out of sight were left out}}: {names}.",
   "broadcast.otherTabs": "For a pane in another tab, search the palette for “Broadcast also to”.",
@@ -1690,6 +1694,7 @@ export const STRINGS = {
   "agents.group.finished": "Finished",
   "agents.flagged": "Flagged because {reason}",
   "agents.openTerminal": "Open in terminal",
+  "agents.openPane": "Open its pane",
   "agents.answerTerminal": "Answer in terminal",
   "agents.open": "Open",
   "agents.stop": "Stop",
@@ -1879,6 +1884,7 @@ export const STRINGS = {
   "threads.kebab.cleanup": "Clean up worktree",
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
+  "threads.kebab.split": "Open in a split",
   "threads.kebab.resume": "Resume",
   "threads.kept.back":
     "{n, plural, one {# agent} other {# agents}} went on while Tervin was closed. What {n, plural, one {it} other {they}} asked meanwhile was not answered, and is asked now.",
@@ -2246,6 +2252,14 @@ export const STRINGS = {
     "That window has its own unsaved text of {path}. Save or discard one of the two first.",
   "windowMove.typedSince":
     "Text typed in {path} while it moved is kept in this window. Open the file here to see it.",
+  "windowMove.sending":
+    "A message to this Thread is on its way or held, and this window is what sends it. Move the pane once it has gone.",
+  "windowMove.typedThere":
+    "That window has a message of its own to this Thread that is not sent. Send or clear one of the two first.",
+  "windowMove.attached":
+    "Something is attached to the next message of this conversation, and it cannot go along. Send it or take it off first.",
+  "windowMove.unsentKept":
+    "This window stays open: a message that is not sent is kept in it. Open its Thread here to see it.",
   "windowMove.nothing": "There is no terminal here to move.",
   "windowMove.only": "Nothing to move: this is the only tab here, so a new window would look the same as this one.",
   "windowMove.tmux":
@@ -2322,6 +2336,7 @@ export const STRINGS = {
   // named when it is switched on (spec 051, US9).
   "palette.broadcast.start": "Broadcast input to this tab's panes",
   "palette.broadcast.stop": "Stop broadcasting input",
+  "palette.threadInSplit": "Open in a split, {title}",
   "palette.openInSplit": "Open in a split: {path}",
   "palette.broadcast.add": "Add this pane to the broadcast",
   "palette.group.new": "Group this tab…",
@@ -2683,6 +2698,18 @@ export const STRINGS = {
   "viewer.split.why": "Show this file in a pane beside the one in focus. An unsaved edit goes with it.",
   "viewer.save.otherView":
     "it is open twice here, and the language server works with the other one",
+  "threadPane.name": "Conversation",
+  "threadPane.reading": "Reading this Thread…",
+  "threadPane.missing":
+    "This Thread is not here. It was forgotten, it aged out of the history, or it was recorded by another copy of Tervin. The pane is kept: close it when you are done with it.",
+  "threadPane.unread": "This Thread could not be read: {reason}",
+  "threadPane.again": "Read it again",
+  "threadPane.deaf":
+    "This Thread takes no message now: its agent is not running. What you type is kept here, and nothing is sent.",
+  "threadPane.astray":
+    "This is addressed to “{title}”, and this pane sends only to its own Thread. Send it from the box under the terminals, or take the @name out.",
+  "threadPane.notTerminal": "This pane shows an agent's conversation, not a terminal. Focus a terminal first.",
+  "threadPane.noFind": "Find works in a terminal or a file, and this pane shows a conversation.",
   "filePane.unsaved": "Unsaved",
   "filePane.kept": "The unsaved text of {path} is kept in this window until Tervin quits. Open the file again to save it.",
   "filePane.notTerminal": "This pane shows a file, not a terminal. Focus a terminal first.",

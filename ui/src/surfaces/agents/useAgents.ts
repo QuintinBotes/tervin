@@ -26,6 +26,7 @@ import {
   answerStillReaches,
   describeError,
   pendingDecisions,
+  paneForRequest,
   sheetRequest,
   useKeymap,
   useWorkspace,
@@ -45,6 +46,7 @@ import type { Role } from "../../design/tervin/roles";
 import type { ActionProps as ButtonProps, StateWord as PillState } from "../../design/tervin/shapes";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
+import { openThreadInSplit } from "../../lib/filepane";
 import { testsLine, useLastTests, type TestsLine } from "../review/testsline";
 import { usePhases } from "./usePhases";
 
@@ -382,8 +384,8 @@ export interface QuestionRow {
   title: string;
   /** The newest thing it said, which is the question where it ends in one. */
   message: string | null;
-  /** Where the answer is given: its pane, or its timeline. */
-  answer: () => void;
+  /** Where the answer is given: its pane, or its timeline. Null where that is where it is drawn. */
+  answer: (() => void) | null;
   /** The questions its runtime put to the person itself, which are answered on the card. */
   asked: AskedQuestion[];
   /** Sends one question's labels. Answers with why it was not taken, or null. */
@@ -474,6 +476,8 @@ export interface InboxRow {
   flagged: string;
   /** The pane the request is drawn in, where this window has one. */
   openInTerminal: (() => void) | null;
+  /** What that is called where the pane is no terminal. */
+  openLabel?: string;
 }
 
 /** One background task, as the foot of the surface draws it. */
@@ -531,6 +535,29 @@ export function agentsHeading(
   return waiting > 0
     ? t("deck.heading.waiting", { waiting, total: threads.length })
     : t("deck.heading.calm", { n: threads.length });
+}
+
+/** A Thread waiting on you with no request behind it, wherever its card is drawn. */
+export function questionRow(view: ThreadView, profiles: readonly api.AgentProfile[]): Omit<QuestionRow, "answer"> {
+  const profile = profiles.find((p) => p.id === view.profileId);
+  return {
+    id: view.id,
+    who: profile?.name ?? view.runtimeId,
+    sub: [runtimeName(view), repoOf(view, view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
+    kind:
+      view.state === "awaiting_input"
+        ? "question"
+        : view.state === "waiting_for_permission"
+          ? "approval"
+          : "review",
+    title: view.title,
+    message: lastMessage(view),
+    asked: view.state === "awaiting_input" ? askedQuestions(view) : [],
+    send: (questionId, labels) =>
+      api.threadAnswerQuestion(view.id, questionId, labels).then(() => null, describeError),
+    // Not said: the countdown runs on, and an answer that came too late says so itself.
+    engage: (questionId) => void api.threadQuestionEngaged(view.id, questionId).catch(() => undefined),
+  };
 }
 
 export function useAgents() {
@@ -649,6 +676,7 @@ export function useAgents() {
             s.setSurface("terminal");
           },
         },
+        { label: t("threads.kebab.split"), onSelect: () => openThreadInSplit(view.id) },
         // Offered on the strength of an answer rather than a guess: a live Thread's events
         // are here, and a row read back from disk carries `hasPlan` from the event store. A
         // Thread with no plan gets no row, because a route to an empty surface is the control
@@ -801,7 +829,8 @@ export function useAgents() {
       // that request and a dead end for every other one.
       const inTheSheet = sheetRequest(s)?.id ?? null;
       const asker = request.thread_id === null ? undefined : s.threads[request.thread_id];
-      const pane = asker?.windowPaneId ?? null;
+      const own = asker?.windowPaneId;
+      const pane = own && s.panes[own] ? own : paneForRequest(s, request);
       return {
         id: request.id,
         blast: request.blast,
@@ -815,6 +844,7 @@ export function useAgents() {
                 s.setSurface("terminal");
               }
             : null,
+        openLabel: pane !== null && s.panes[pane]?.content ? t("agents.openPane") : undefined,
         who: whoAsked(request.actor, profiles),
         held: held === null ? null : t("inbox.held", { age: held }),
         gate: {
@@ -954,31 +984,15 @@ export function useAgents() {
   const questions: QuestionRow[] = shown
     .filter((view) => deckGroup(view.state) === "waiting" && !asking.has(view.id))
     .map((view) => {
-      const profile = profiles.find((p) => p.id === view.profileId);
       const pane = view.windowPaneId ?? null;
       return {
-        id: view.id,
-        who: profile?.name ?? view.runtimeId,
-        sub: [runtimeName(view), repoOf(view, view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
-        kind:
-          view.state === "awaiting_input"
-            ? "question"
-            : view.state === "waiting_for_permission"
-              ? "approval"
-              : "review",
-        title: view.title,
-        message: lastMessage(view),
+        ...questionRow(view, profiles),
         answer: () => {
           if (pane !== null && s.panes[pane]) {
             s.setActivePane(pane);
             s.setSurface("terminal");
           } else open(view);
         },
-        asked: view.state === "awaiting_input" ? askedQuestions(view) : [],
-        send: (questionId, labels) =>
-          api.threadAnswerQuestion(view.id, questionId, labels).then(() => null, describeError),
-        // Not said: the countdown runs on, and an answer that came too late says so itself.
-        engage: (questionId) => void api.threadQuestionEngaged(view.id, questionId).catch(() => undefined),
       };
     });
 

@@ -215,7 +215,7 @@ export function rebasePane(pane: SavedPane, from: string | undefined, to: string
   return {
     ...pane,
     cwd: rebase(pane.cwd, from, to),
-    ...(content ? { content: { ...content, path: rebase(content.path, from, to) } } : {}),
+    ...(content?.kind === "file" ? { content: { ...content, path: rebase(content.path, from, to) } } : {}),
   };
 }
 
@@ -375,7 +375,8 @@ export const COMMITTED_PANE_FIELDS = {
   name: "kept",
   command: "kept",
   cwd: "directory",
-  // A clone does not choose which file opens: the pane is a terminal in its directory.
+  // A clone does not choose which file or whose conversation opens: the pane is a terminal in its
+  // directory.
   content: "dropped",
   program: "dropped",
   args: "dropped",
