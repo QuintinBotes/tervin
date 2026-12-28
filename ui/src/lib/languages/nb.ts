@@ -1012,7 +1012,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.active.highlight":
     "Utføres ikke: ingenting i denne utgaven markerer en linje inne i et panel. Merket et treff etterlater, er notatet på Block.",
   "workspace.active.notify":
-    "Allerede aktiv: én linje i meldingsfeltet ditt med navnet på denne triggeren fra denne filen. Den kjører ingenting og sender ingenting.",
+    "Allerede aktiv: én linje i meldingsraden din med navnet på denne triggeren fra denne filen. Den kjører ingenting og sender ingenting.",
   "workspace.active.capture": "Allerede aktiv: dette kjører ingenting og sender ingenting.",
   "workspace.reach.notebook.prose": "Bare tekst: denne notatboken har ingen kommandoceller.",
   "workspace.reach.notebook.cells": "Kommandoceller, kjørt én om gangen fra panelet Notatbøker.",
@@ -2677,7 +2677,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.profile.loginShell": "innloggingsshellet ditt",
   "settings.profile.needsName": "En terminalprofil trenger et navn. Det er det velgeren viser.",
   "settings.profile.unreadable":
-    "Tervin kunne ikke lese terminalprofilene dine. Grunnen står i meldingsfeltet; ingenting her er endret.",
+    "Tervin kunne ikke lese terminalprofilene dine. Grunnen står i meldingsraden; ingenting her er endret.",
   "settings.renderer.auto": "Automatisk",
   "settings.renderer.auto.why": "WebGL, som går et steg ned av seg selv hvis en kjøring ikke overlever det.",
   "settings.renderer.dom.why": "xterms innebygde renderer. Den tregeste av de to og den uten GPU i veien.",
@@ -3821,7 +3821,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roles.unbound":
     "Definert før Roles var per prosjekt, så den tilbys i hvert prosjekt, og Tasks i alle kan ha den. Å lagre den her binder den til dette.",
   "settings.clipboard.hint":
-    "Et program i et panel kan be om utklippstavlen med OSC 52, og over SSH er programmet på en annen maskin. Spør navngir verten og den første linjen i meldingsfeltet. Det er med vilje ingen Tillat her: det ville dekke hvert panel og hver vert på én gang. En alltid-tillatelse gjelder én navngitt maskin, nedenfor. Verten er det shellet rapporterte gjennom OSC 7, så en ssh-økt uten shell-integrasjon huskes som denne maskinen og ikke som seg selv.",
+    "Et program i et panel kan be om utklippstavlen med OSC 52, og over SSH er programmet på en annen maskin. Spør navngir verten og den første linjen i meldingsraden. Det er med vilje ingen Tillat her: det ville dekke hvert panel og hver vert på én gang. En alltid-tillatelse gjelder én navngitt maskin, nedenfor. Verten er det shellet rapporterte gjennom OSC 7, så en ssh-økt uten shell-integrasjon huskes som denne maskinen og ikke som seg selv.",
   "settings.label.clipboardReadsFromPrograms": "Utklippstavlelesing fra programmer",
   "settings.clipboardReads.hint":
     "Tervin spør hver gang, med størrelsen og ikke teksten. Etter et nei kan et panel ikke spørre på et minutt. En vert kan spørre når du lar den; navnet er det fjerne shellets eget, og en ssh et skript startet, oppdages ikke.",
