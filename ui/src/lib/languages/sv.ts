@@ -7910,6 +7910,493 @@ export const LINES: LanguageFile["LINES"] = {
   "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, av {runtimeId}, enligt commitmeddelandet",
   "gitHistory.latestRunOf": "Senaste Run för {taskKey}",
   "gitHistory.theHistoryCouldNotBe": "Historiken gick inte att läsa: {problem}",
+  "gitHistory.readingTheHistory": "Läser historiken.",
+  "gitHistory.thereIsNoCommitHere": "Det finns ingen commit här än.",
+  "gitHistory.theNewestCommitsGitLog": "De {n} nyaste commits. git log har resten.",
+  "gitHistory.isAtOlderThanThese": "{checkout} står vid {sha}, äldre än dessa.",
+  "gitHistory.nameAFileByIts": "Namnge en fil med dess sökväg i repot.",
+  "gitHistory.reading": "Läser {path}.",
+  "gitHistory.isNotText": "{path} är inte text.",
+  "gitHistory.isEmpty": "{path} är tom.",
+  "gitHistory.onlyItsFirst5000": "Bara de första 5 000 raderna läses.",
+  "gitHistory.asLastCommittedHereA":
+    "{path} som den senast committades här; en rad som ändrats sedan dess markeras inte.{found}",
+  "overlap.whoseSessionCanContinue": "vars session kan fortsätta",
+  "overlap.notObservedRunningInThis": "inte observerad köra i det här fönstret",
+  "overlap.overlapCouldNotBeRead": "Överlappet gick inte att läsa: {problem}",
+  "overlap.readingWhichFilesChanged": "Läser vilka filer som har ändrats.",
+  "overlap.noFileIsChangedIn": "Ingen fil har ändrats i mer än en levande checkout.",
+  "overlap.noFileIsChangedIn2": "Ingen fil har ändrats i mer än en av de checkouter git kunde läsa {at}.",
+  "overlap.changedInMoreThanOne":
+    "Ändrade i mer än en levande checkout, enligt git {at}. Den som mergas sist måste ta in den första.",
+  "overlap.notRead": "Inte läst: {checkout}. {why}",
+  "overlap.andBy": "; och av",
+  "overlap.changedBy": "Ändrad av {changedIn}.",
+  "overlap.open": "Öppna {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub mergade pull request #{number}. Worktreen och branchen behålls.",
+  "pullRequest.sendsToGithubCom": "Skickas till github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin är en sökväg på den här maskinen, {path}, inte en värd.",
+  "pullRequest.originIsWhichIsNot": "origin är {url}, vilket inte är github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Det här repot har ingen remote med namnet origin.",
+  "pullRequest.took": ", tog {ms}",
+  "pullRequest.startedBeforeThisRead": ", startade {ms} före den här läsningen",
+  "pullRequest.aDeletedAccount": "ett borttaget konto",
+  "pullRequest.opened": "Öppnade {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub tog emot mergen och rapporterar den inte som mergad än. Uppdatera läser den igen.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Ingen Thread är registrerad för den här Tasken, så det finns inget att skicka till.",
+  "pullRequest.thisTasksThreadIsNot": "Den här Taskens Thread körs inte i det här fönstret.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "Tervin observerar den här Threaden i en panel och kan inte skicka till den.",
+  "pullRequest.sending": "Skickar",
+  "pullRequest.anotherActionIsRunning": "En annan åtgärd pågår",
+  "pullRequest.tickAFailedCheckOr":
+    "Bocka för en misslyckad kontroll eller en granskningstråd för att skicka den",
+  "pullRequest.readingTheLog": "Läser loggen",
+  "pullRequest.sentItemsToTheAgent": "Skickade {n, plural, one {# sak} other {# saker}} till agenten {at}.",
+  "pullRequest.openingThePullRequest": "Öppnar pull requesten",
+  "pullRequest.merging": "Mergar",
+  "pullRequest.recordingTheVerdict": "Registrerar utslaget",
+  "pullRequest.readingThePullRequest": "Läser pull requesten",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} stod vid {pushedHead} när den här klonen senast såg den, och branchen här står vid {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Den här klonen har inte sett {branch} på origin.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Pusha den under Committa och pusha, i den här Taskens kopia av repot, eller med git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Pull requesten gick inte att läsa",
+  "pullRequest.theBranchIsOnOrigin":
+    "Branchen finns på origin, och om den har en öppen pull request gick inte att läsa",
+  "pullRequest.theTasksBranchCouldNot": "Taskens branch gick inte att läsa",
+  "pullRequest.theBranchThePullRequest": "Branchen som pull requesten mergas in i gick inte att läsa",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} är öppen. Godkänn registrerar utslaget på commit {short} och lämnar branchen orörd; Merga finns nedan, när den committen är godkänd.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Ocommittade ändringar i worktreen ingår inte i den committen. Avslå och Skicka tillbaka lämnar pull requesten öppen på GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub mergade pull request #{number}. Godkänn markerar Tasken som Klart och mergar ingenting här; worktreen och branchen behålls.",
+  "pullRequest.theBranchHereIsAt":
+    "Branchen här står vid {localHead}, vilket inte är {head}, committen som GitHub mergade.",
+  "pullRequest.refreshPullRequest": "Uppdatera pull requesten",
+  "pullRequest.readThroughGhAt": "Läst via gh {at}.",
+  "pullRequest.whenItLastAnsweredPull": "När den senast svarade var pull request #{number} {state}: {url}",
+  "pullRequest.draft": ", utkast",
+  "pullRequest.intoAt": "{state}{draft}, in i {base}, vid {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub rapporterar inga kontroller.",
+  "pullRequest.send": "Skicka {check}",
+  "pullRequest.readingTheLog2": "Läser loggen.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Dess namn och länk skickas.",
+  "pullRequest.moreReviewThreadsWereNot": "{threadsUnread} granskningstrådar till lästes inte.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub rapporterar inga granskningstrådar.",
+  "pullRequest.noAuthor": "Ingen författare",
+  "pullRequest.on": "{said} på {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "{commentsUnread} kommentarer till lästes inte.",
+  "pullRequest.sendTheThreadOn": "Skicka tråden på {t}",
+  "pullRequest.sendTickedToTheAgent": "Skicka de förbockade till agenten",
+  "pullRequest.composingTheDraft": "Sätter ihop utkastet",
+  "pullRequest.runsThisWithTheTitle": "Kör detta, med titeln och texten ovan:",
+  "pullRequest.draftThePullRequestTo":
+    "Gör ett utkast till pull requesten för att läsa det innan den skapas.",
+  "pullRequest.mergeIsNotOffered": "Merge erbjuds inte. {reason}",
+  "reach.anUnnamedCommit": "en commit utan namn",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# beroende är} other {# beroenden är}} varken ändrade eller testade, av {total} som {m, plural, one {den # ändrade symbolen har} other {de # ändrade symbolerna har}}, enligt Proofmesh vid ögonblicksbilden {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Frågar Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Kontrollera vad den här ändringen når (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh kunde inte svara: {problem}",
+  "reach.commits": "Commits {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Ocommittat arbete här täcks inte: Proofmesh läser commits, så det kontrolleras när agenten committar.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), som har ändrats; varken ändrad eller testad. Grund: {basis}.",
+  "reach.moreNotListed": "{n} till listas inte.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh hittade inget test som når den här ändringen.",
+  "reach.testsThatReachThisChange": "Test som når den här ändringen, enligt Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "Listan kan sakna test: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Inget blad, och ingenting skickades: {reason}",
+  "reviewVoice.itDidNotRun": "Den kördes inte: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin har inget svar om den här granskningen, och den kan ha körts: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Stoppa nådde inte granskningen.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} I review-voices lager.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice gav ingen redogörelse för körningen {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Läser commits…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Granska commits med Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Granska {head} mot {base} med review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "med konfigurationen i {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Skickar diffen för commits från {mergeBase} till {head} ({length}) till Claude, via Claude Code på {claude}{sheet}. Den debiteras det konto det är inloggat på, vilket Tervin inte har kontrollerat.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Dess agenter kan läsa valfri fil i den committen och allt review-voice lägger i granskningens mapp: de ändrade filerna som de var före den, de tio senaste commits på var och en, vem som skrev commits, dess rapporter om ändringen och dess konfiguration vid bascommitten, granskarnamn och kommandon inräknade. Det de läser går också till Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Utdrag ur tidigare granskningar från {store} kan följa med: dina, och sådana av andra personer eller i andra repon som review-voice har synkat dit. Granskningen registreras där, under {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Ocommittade ändringar granskas inte. Ingenting läggs upp på GitHub, och repots egna kommandon körs inte. Dess agenter körs under review-voices gränser, inte Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice utelämnade ett konventionsdokument: {line}",
+  "reviewVoice.reviewingAgainst": "Granskar {head} mot {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} på {short} mot {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice lämnade ingen diff att jämföra med bladets.",
+  "reviewVoice.theDiffReviewVoiceTook": "Diffen review-voice tog är inte den som bladet visade.",
+  "reviewVoice.heldBack": "Hållen tillbaka, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Körningen {runId} i review-voices lager.",
+  "reviewVoice.thereIsNoReportTo": "Det finns ingen rapport att rita. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Stoppades efter {stoppedAfterSecs} s, så det här är inte en hel granskning.",
+  "reviewVoice.onASignal": "av en signal",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice avslutades med {exit}, så det här är ingen slutförd granskning. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice tog inte upp något fynd",
+  "reviewVoice.raised": "{n} upptagna",
+  "reviewVoice.heldBack2": ", {n} tillbakahållna",
+  "rewrite.yourProjectDirectory": "Din projektkatalog",
+  "rewrite.readingTheStashes": "Läser stasharna.",
+  "rewrite.thereIsNoStashIn": "Det finns ingen stash i det här repot.",
+  "rewrite.stashesBelongToTheWhole": "Stashar tillhör hela repot, oavsett i vilken checkout de gjordes.",
+  "rewrite.apply": "Tillämpa",
+  "rewrite.appliedToAndKept": "Tillämpad på {where}, och behållen.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Tillämpad på {where}, och borttagen ur listan. git stash store {sha} lägger tillbaka den.",
+  "rewrite.drop": "Drop",
+  "rewrite.thisTakesOffTheList": "Det här tar bort ”{subject}” ur listan utan att tillämpa den.",
+  "rewrite.droppedUntilGitCleansUp": "Borttagen. Tills git städar lägger git stash store {sha} tillbaka den.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe": "Välj vems kopia av repot som ska rebasas på din projektkatalog.",
+  "rewrite.readingTheCommits": "Läser commits.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commits}} på {branch}, äldsta först, på {target}, där din projektkatalog står.",
+  "rewrite.thisCopyOfTheRepo":
+    "Den här kopian av repot, eller din projektkatalog, har flyttats sedan de här commits lästes. Uppdatera för att läsa dem igen.",
+  "rewrite.runTheRebase": "Kör rebasen",
+  "rewrite.andLeavesOut": "och utelämnar {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin sparar varje nytt meddelande i git först; kommandot namnger det med dess id.",
+  "rewrite.thisRewritesRunItWhen":
+    "Det här skriver om {branch}{dropped}. Kör det när ingen agent arbetar i den här kopian av repot. git branch <name> {headSha} tar tillbaka det den ersatte.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Rebasen stannade halvvägs. Reda ut den under Konflikter. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebasen stannade halvvägs.",
+  "rewrite.rebasedGitBranchNameBrings": "Rebasad. git branch <name> {before} tar tillbaka det den ersatte.",
+  "rewrite.chooseWhoseCopyOfThe2": "Välj vems kopia av repot du vill se kontrollpunkterna för.",
+  "rewrite.readingTheCheckpoints": "Läser kontrollpunkterna.",
+  "rewrite.noCheckpointYetOneIs":
+    "Ingen kontrollpunkt än. En tas före varje prompt som går till agenten, och efter varje kommando som blir klart här.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Tagna innan varje prompt gick till agenten och efter varje kommando som blev klart här, nyaste först. Filer som git ignorerar, och repon klonade inne i det här, finns inte med, och en återställning rör dem inte. Stoppa agenten innan du återställer.",
+  "rewrite.restore": "Återställ",
+  "rewrite.thisPutsTheFilesIn":
+    "Det här lägger tillbaka filerna i den här kopian av repot som de var här. Commits förblir som de är. Tervin tar först en kontrollpunkt av filerna som de är nu, så ingenting går förlorat.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Återställt. Kontrollpunkten {before} innehåller filerna som de var, och att återställa den lägger tillbaka dem.",
+  "verdict.currentRole": "{roleName} (nuvarande Role)",
+  "verdict.noRole": "Ingen Role",
+  "verdict.runtimeNotRecorded": "runtime inte registrerad",
+  "verdict.runtimeLastRecorded": "{runtimeName} (senast registrerad runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", test rapporterade i utdatan från {testsCommand}: {passed} godkända, {failed} misslyckade",
+  "verdict.noTestRunObserved": ", ingen testkörning observerad",
+  "verdict.on": "{role} på {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Dess ändring gick inte att läsa",
+  "verdict.changedSinceTheBase": "{files} ändrade sedan basen",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} utanför det här projektets katalog, som ett godkännande också mergar",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} inte committade, vilket ett godkännande inte mergar",
+  "verdict.testsReportedInTheOutput2":
+    "Test rapporterade i utdatan från {testsCommand}: {passed} godkända, {failed} misslyckade",
+  "verdict.noTestRunObserved2": "Ingen testkörning observerad",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Väntande utslag gick inte att uppdatera: {reason}",
+  "verdict.approve": "Godkänn",
+  "verdict.approveAndMerge": "Godkänn och merga",
+  "verdict.pickedOnTheVerdictIs": "{title} valdes för {key}. Utslaget gäller dess arbete.",
+  "verdict.recordingTheVerdict": "Registrerar utslaget",
+  "verdict.waitingForGithub": "Väntar på GitHub",
+  "verdict.readingPendingVerdicts": "Läser väntande utslag",
+  "verdict.chooseTheTaskThisVerdict": "Välj den Task som utslaget gäller",
+  "verdict.pickALaneFirst": "Välj en bana först",
+  "verdict.thePickedLanesBranchCould": "Den valda banans branch gick inte att läsa",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Stäm av den ofullständiga starten före Godkänn och merga",
+  "verdict.writeANoteBeforeSend": "Skriv en anteckning före Skicka tillbaka eller Avslå",
+  "verdict.writeTheReasonForApproving": "Skriv skälet till att godkänna trots Unknot i anteckningen",
+  "verdict.approvedAtNothingIsMerged": "{key}: Godkänd vid {head}. Ingenting mergades.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Godkänd. GitHub hade redan mergat den; worktreen och branchen behålls.",
+  "verdict.approvedAndSquashMergedThe": "Godkänd och squash-mergad; worktreen och branchen togs bort.",
+  "verdict.approvedNoWorktreeToDelete": "Godkänd. Ingen worktree att ta bort och ingen merge utfördes.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Avslagen och avbruten; en eventuell worktree behålls tills arkivering.",
+  "verdict.sentBackToInProgress": "Skickad tillbaka till Pågår med anteckningen som nästa prompt.",
+  "verdict.sentBackToReadyFor":
+    "Skickad tillbaka till Redo för agent med anteckningen bifogad. Ingen Thread att prompta i det här fönstret.",
+  "verdict.itsCardSaysWhatBecame": "Kortet säger vad det blev av de andra banorna.",
+  "verdict.pickTheLaneThisVerdict":
+    "Välj den bana utslaget gäller. Dess arbete blir Taskens och valet görs en gång.",
+  "verdict.rejectNeedsNoPickIt":
+    "Avslå behöver inget val: det stoppar varje bana och behåller deras worktrees tills Tasken arkiveras.",
+  "verdict.anyVerdictStopsTheOther":
+    "Varje utslag stoppar de andra banorna. Godkänn tar sedan bort deras worktrees där ingenting är ocommittat, och behåller deras brancher. Filer som git ignorerar försvinner med en worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Stäm av den ofullständiga starten före Godkänn och merga; dess registrering av branch eller worktree saknas.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Avslå behåller den tills arkivering; Godkänn och merga tar bort den och dess branch efter att mergen gått in.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Ingen worktree att ta bort. Godkänn registrerar utslaget utan att utföra en merge.",
+  "verdict.or": "{approveLabel} eller",
+  "verdict.aRunningThreadWasObserved":
+    "En körande Thread observerades i det här fönstret vid senaste uppdateringen. Skicka tillbaka kontrollerar igen innan anteckningen skickas; {github}Avslå ber den stoppa.",
+  "verdict.noThreadToPromptWas":
+    "Ingen Thread att prompta observerades i det här fönstret vid senaste uppdateringen. Skicka tillbaka kontrollerar igen och bifogar anteckningen till Redo för agent om ingen körs.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Threadens liv täcker bara det här fönstret; en Thread under en daemon som det här fönstret aldrig startade observeras inte här.",
+  "verdict.squashIntoAsReviewLast": "Squash in i {landsOn}, som Review senast läste den",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash in i projektets branch, som namnges här när Taskens ändring har lästs",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Inställningar för squash, merge eller rebase per projekt är inte byggda än.",
+  "verdict.theCommitMessageUsesThe":
+    "Commitmeddelandet använder Taskens nyckel, titel och tillgänglig tillskrivning; att redigera det här är inte byggt än.",
+  "verdict.theLanesConvergedEveryOne": "Banorna sammanföll: alla som körde committade samma innehåll",
+  "verdict.taskAwaitingVerdict": "Task som väntar på utslag",
+  "verdict.chooseATask": "Välj en Task",
+  "verdict.tasksInReview": "Tasks under granskning",
+  "verdict.noGateWasRecordedFor": "Ingen gate registrerades för den här Tasken",
+  "verdict.sendBack": "Skicka tillbaka",
+  "verdict.reject": "Avslå",
+  "runs.theRunsCouldNotBe": "Runs gick inte att läsa",
+  "runs.readRunsAgain": "Läs Runs igen",
+  "runs.noRunsMatchThisPage": "Inga Runs matchar den här sidan",
+  "runs.showNewestRuns": "Visa de nyaste Runs",
+  "runs.newTabInTheCommand": "Ny flik i kommandopaletten",
+  "runs.opensAShellItsFinished": "öppnar ett skal; dess avslutade kommandon visas här.",
+  "runs.theTraceCouldNotBe": "Spåret gick inte att läsa",
+  "runs.readTraceAgain": "Läs spåret igen",
+  "runCheckpoints.passed": "{passed} godkända",
+  "runCheckpoints.failed": "{failed} misslyckade",
+  "runCheckpoints.theSameFilesAsThe": "Samma filer som den utcheckade committen",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Oförändrat sedan kontrollpunkten före",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} sedan kontrollpunkten före",
+  "runCheckpoints.checkpointsOnRun": "Kontrollpunkter för run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Läser kontrollpunkterna.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Inga kontrollpunkter än. En tas efter varje kommando som blir klart i Threadens kopia av repot.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin har ingen kontrollpunkt för den här Threadens kommandon. De tas bara för en agent med en egen kopia av repot, och försvinner när den kopian tas bort.",
+  "runs.you": "Du",
+  "runs.sidecarTervinStarted": "{name} (sidoprocess startad av Tervin)",
+  "runs.extensionsProgram": "{id} (tilläggets program)",
+  "runs.notKnown": "inte känt",
+  "runs.anActorThisBuildCannot": "en aktör som det här bygget inte kan läsa",
+  "runs.notObserved": "inte observerad",
+  "runs.rowsCheckedEverySealAgreed": "{checked} rader kontrollerade; varje sigill stämde.",
+  "runs.firstBrokenSealRowRun":
+    "Första brutna sigillet: rad {atSeq}, Run {runId}; {checked} rader kontrollerade. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Kan inte läsa rad {atSeq}, Run {runId}; {checked} rader kontrollerade. {detail}",
+  "runs.theEndDoesNotMatch": "Slutet stämmer inte: {detail}; {checked} rader kontrollerade.",
+  "runs.sealCannotDecideAtRow":
+    "Sigillet kan inte avgöras vid rad {atSeq}, Run {runId}; {checked} rader kontrollerade. {detail}",
+  "runs.theTraceCouldNotBe2": "Spåret gick inte att kopiera: {reason}",
+  "runs.theChainCouldNotBe": "Kedjan gick inte att kontrollera: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Runs registrerar vad som hände; Threadhändelser visar vad som observerades.",
+  "runs.thisPageReachedItsLimit": "; den här sidan nådde sin gräns, så det kan finnas fler",
+  "runs.rowsReadNewestFirst": "{n} rader lästa, nyaste först{runs}.",
+  "runs.traceCopiedAsMarkdown": "Spåret kopierat som Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Urklipp nekade spåret.",
+  "runs.copiedAsAnUnsignedIn":
+    "Kopierat som ett osignerat in-toto-uttalande. Det här är ingen signatur: den som kan skriva om hela filen kan skriva om kedjan med den.",
+  "runs.theClipboardRefusedTheStatement": "Urklipp nekade uttalandet.",
+  "settings.typeACommandLineTo": "Skriv en kommandorad att prova först.",
+  "about.theAgentNativeTerminalWorkspace": "Terminalarbetsytan byggd för agenter.",
+  "about.version": "Version {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Arbetsytans databas, Block, händelser och granskningsloggen lagras lokalt.",
+  "about.noTelemetryNoCloudSync": "Ingen telemetri. Ingen molnsynk. Inget konto.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin når själv nätet bara på de ställen SECURITY.md listar, vart och ett med vad det bär. En agent du kör är ett separat program och ansluter till sin egen leverantör. För varje HTTP-MCP-server du aktiverar ger Tervin en kompatibel ACP-agent URL:en och headrarna, inklusive eventuell bearer-token. Agenten ansluter till servern.",
+  "agents.tervinDidNotFindThe":
+    "Tervin hittade inte {displayName}. Anteckningen nedan säger hur man installerar det.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin hittade {displayName} redo att starta. Upptäckten kör ingen tur, så det är inget bevis för att den fungerar.",
+  "agents.tervinFoundAndItIs":
+    "Tervin hittade {displayName}, och den är inte redo. Anteckningen nedan säger varför.",
+  "agents.duplicateId": "dubblett-id: {shadowedProfileNote}",
+  "agents.sharedAccount": "delat konto",
+  "agents.aVariableShownAs": "En variabel visad som",
+  "agents.isReadFromTheEnvironment":
+    "läses ur miljön Tervin startades i; Tervin sparar inte värdet. Om den inte är satt där startar inte Threaden och säger vilken som saknas.",
+  "agents.profilesLiveIn": "Profiler finns i",
+  "agents.theTervinConfigDirectory": "Tervins konfigurationskatalog",
+  "agents.andAnEditThatDoes":
+    ", och en redigering som inte går att tolka rapporteras medan de inlästa profilerna fortsätter användas.",
+  "agents.mcpServersForAcpAgents": "MCP-servrar för ACP-agenter finns i",
+  "agents.readByEachSessionAs": ", som varje session läser när den startar.",
+  "agents.addProfile": "Lägg till profil",
+  "agents.lookingForInstalledAgents": "Söker efter installerade agenter…",
+  "agents.tervinGates": "Tervin grindar",
+  "agents.observed2": "Observerade",
+  "agents.theListsBelowAreThings":
+    "Listorna nedan är saker som har hänt, och en runtime utan någotdera saknas hellre än att visas som noll.",
+  "agents.supportedWhereARuntimeSupports":
+    "Stöds där en runtime stöder det, och krävs ingenstans: Tervins egen tillståndsgate, plan- och verktygshändelser går inte över MCP.",
+  "agents.channelRelay": "Kanalrelä {level}: {channelRelay}",
+  "agents.servers": "{n} servrar",
+  "agents.n1ToolInTheSession": "1 verktyg i sessionen",
+  "agents.toolsInTheSession": "{tools} verktyg i sessionen",
+  "agents.mcpServersForAcpAgents2": "MCP-servrar för ACP-agenter konfigureras i",
+  "agents.whichEachSessionReadsAs":
+    ", som varje session läser när den startar; en server visas ovan när en session har rapporterat den.",
+  "agents.notSupported": "stöds inte",
+  "agents.askingTheHostWhetherThe": "Frågar värden om MCP-servern är på…",
+  "agents.add": "Lägg till",
+  "agents.asAnMcpServerIn":
+    "som en MCP-server i din agents konfiguration. Ingenting lyssnar förrän en agent startar den: ingen socket och ingen port, bara den processens stdin och stdout.",
+  "agents.askingTheHostWhetherProject": "Frågar värden om projektanteckningar serveras…",
+  "agents.askingTheHostWhetherPassages": "Frågar värden om passager ur projektfiler serveras…",
+  "agents.askingTheHostWhetherExternal": "Frågar värden om extern styrning är på…",
+  "agents.noSocketIsBoundSo":
+    "Ingen socket är bunden, så tervin ctl har inget att ansluta till. De två AppleScript-verben svarar fortfarande de program valet nedan släpper in. Slå av detta för att stänga dem, eller av och på igen för att försöka med socketen på nytt.",
+  "agents.messages": "{n} meddelanden",
+  "agents.mostRecent": "Senaste, {row}",
+  "agents.hideMessage": "Dölj meddelandet",
+  "agents.showMessage": "Visa meddelandet",
+  "agents.noMessageBodyWasKept": "Ingen meddelandetext sparades",
+  "agents.partsOfThisMessageWere":
+    "Delar av det här meddelandet togs bort innan det sparades. Det som följer är inte allt runtimen skickade.",
+  "agents.reading": "Läser…",
+  "agents.nothingIsStoredUnderThis":
+    "Ingenting är sparat under den här händelsens pekare. Antingen sparade adaptern ingen text med den, eller så har gallringen redan tagit bort den.",
+  "agents.checking": "Kontrollerar…",
+  "agents.add2": "Lägg till",
+  "agents.theEndpointIsBeingChecked": "Ändpunkten kontrolleras.",
+  "agents.aNameAndAnAddress": "Ett namn och en adress behövs.",
+  "agents.theNameAndAddressAre": "Namnet och adressen skrivs till agents.toml, med",
+  "agents.addedIfYouLeaveIt":
+    "tillagt om du utelämnar det, så att ändpunkten överlever en omstart. Det tredje fältet är namnet på en miljövariabel, inte en nyckel: dess värde läses ur miljön Tervin startades i och skrivs aldrig till disk. Om den inte är satt säger raden Local under Modelleverantörer det och namnger den.",
+  "agents.added": "La till {displayName}{discovery}.",
+  "agents.adding": "Lägger till…",
+  "agents.theAgentIsBeingAdded": "Agenten läggs till.",
+  "agents.aNameAndACommand": "Ett namn och ett kommando behövs.",
+  "appearance.block": "Block",
+  "appearance.underline": "Understrykning",
+  "appearance.bar": "Streck",
+  "appearance.full16ColourTerminalPalettes":
+    "{n} fullständiga terminalpaletter med 16 färger följer med, plus de du skriver. Temat ovan ändrar dem inte.",
+  "appearance.weakest1": "svagast {ratio}:1",
+  "appearance.newPalette": "Ny palett",
+  "appearance.edit": "Redigera {name}",
+  "appearance.toChangeAPaletteYou": "För att ändra en palett du skrivit, tillämpa den först.",
+  "appearance.startsFromTheAppliedPalette":
+    "Utgår från den tillämpade paletten; importera en palettfil inifrån redigeraren.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Om de fyra glyferna efter pilarna visas som rutor är det valda typsnittet inget Nerd Font.",
+  "appearance.sizePx": "Storlek · {fontSize}px",
+  "appearance.lineHeight": "Radhöjd · {lineHeight}",
+  "appearance.dimInactivePanes": "Tona ned inaktiva paneler · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Paneler utan tangentbordet tonar mot terminalens bakgrund och stannar vid {round}% så att en klockas märke på kanten syns.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} rader",
+  "appearance.rowsEachPaneKeepsIn":
+    "Rader som varje panel håller i minnet så länge den finns. Sök och Sök överallt läser dem alla.",
+  "appearance.measuredByGraphemeCluster": "Mätt per grafemkluster",
+  "appearance.measuredOneCharacterAtA": "Mätt ett tecken i taget",
+  "appearance.drawsAFlagASkin":
+    "Ritar en flagga, en hudton eller en ZWJ-familj som ett enda tecken på två celler.",
+  "appearance.commandColours": "Kommandofärger",
+  "appearance.colourTheCommandAsYou": "Färglägg kommandot medan du skriver det",
+  "appearance.inZshAndBashUnless":
+    "I zsh och bash, om inte ditt skal redan färglägger raden. I zsh får ett program som inte finns en prickad understrykning; där Tervin inte kan avgöra ritas ingenting. Ingenting skickas till skalet.",
+  "appearance.onForInterfaceText": "På för gränssnittstext",
+  "appearance.off": "Av",
+  "appearance.onInTheTerminalGrid": "På i terminalrutnätet",
+  "appearance.offInTheTerminalGrid": "Av i terminalrutnätet",
+  "appearance.joinsAndTheLikeIn":
+    "Sammanfogar => != och liknande i paneler, där typsnittet ritar dem som en glyf.",
+  "appearance.reopeningTheLastSession": "Öppnar förra sessionen igen",
+  "appearance.startingWithOneEmptyPane": "Startar med en tom panel",
+  "appearance.inMemoryOnlyNeverOn":
+    "Bara i minnet, aldrig på disk, högst {pASTEHISTORYCAP} poster och töms i samma stund som du slår av detta. Inte systemurklippets historik: den kan Tervin inte läsa.",
+  "appearance.keepingTheLast": "Behåller de senaste {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Behåller ingenting",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Rörelse följer Systeminställningar → Hjälpmedel → Skärm → Minska rörelse. Ett programs egen animering i terminalen påverkas inte: Tervin redigerar inte dess utdata.",
+  "appearance.tabs": "Flikar",
+  "appearance.newTerminal": "Ny terminal",
+  "appearance.newTab": "Ny flik",
+  "appearance.newPane": "Ny panel",
+  "appearance.newWindow": "Nytt fönster",
+  "appearance.fileExplorer": "Filutforskaren",
+  "appearance.left": "vänster",
+  "appearance.right": "höger",
+  "appearance.clickingAFileOpensIt": "Ett klick på en fil öppnar den i en panel.",
+  "appearance.copyPath": "Kopiera sökväg",
+  "appearance.besideTheNameTypesThe":
+    "bredvid namnet skriver den skalciterade sökvägen vid den fokuserade panelens prompt utan någon Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Reservposten har rensats, men renderaren är fortfarande låst till {renderer}. Välj Automatiskt nedan för att låta Tervin prova WebGL igen.",
+  "appearance.tryTheFastRendererAgain": "Prova den snabba renderaren igen",
+  "appearance.use": "Använd",
+  "appearance.untilTheyHaveBeenOut": "tills de har varit ur sikte i en minut",
+  "appearance.rendererPinnedToPanesOpened":
+    "Renderaren är låst till {renderer}. Paneler som öppnas från och med nu använder den; de redan öppna behåller renderaren de har{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin kunde inte läsa det här projektets Board-regler, så inga listas. {unread}",
+  "boardrules.noBoardRulesInThis": "Inga Board-regler i det här projektet",
+  "boardrules.addRule": "Lägg till regel",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Välj de två statusarna nedan; Lägg till regel sparar det paret, påslaget.",
+  "boardrules.board": "Board",
+  "boardrules.whenATaskMovesInto": "När en Task flyttas till",
+  "boardrules.moveItTo": "flytta den till",
+  "boardrules.moveItTo2": "Flytta den till",
+  "checks.checkName": "Kontroll {n}, namn",
+  "checks.checkCommand": "Kontroll {n}, kommando",
+  "checks.runCheckEarlier": "Kör kontroll {n} tidigare",
+  "checks.runEarlier": "Kör tidigare",
+  "checks.removeCheck": "Ta bort kontroll {n}",
+  "checks.remove": "Ta bort",
+  "checks.addCheck": "Lägg till kontroll",
+  "checks.saveChecks": "Spara kontrollerna",
+  "fromotherterminals.on": "{name} på {keys}",
+  "hostdisconnect.wait": "Vänta",
+  "hostdisconnect.pauseTheRun": "Pausa körningen",
+  "hostdisconnect.whileNoOneIsAttached": "Medan ingen är ansluten till en körning på {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Stoppar agenten med SIGSTOP när den sista klienten kopplas loss och fortsätter den vid anslutning; en pågående begäran kan gå förlorad. Ett stängt lock räknas först när värden märker det: timmar, kanske.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin ställer inte in något där: där agentens CLI frågar väntar prompten i dess panel tills du ansluter igen. Dess egna inställningar på värden, som Tervin inte läser, kan låta den agera utan att fråga.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "En stående policy på värden som bara nekar är inte byggd: den behöver en granskad design. Det vore en andra regelmotor på en maskin Tervin inte kontrollerar.",
+  "integrations.gaveNoAnswer": "gav inget svar",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Container",
+  "isolation.savingTheImagesIdIs": "Sparar: imagens id läses från docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Kontrollerar: kortlivade containrar startar och tas bort, inom 75 sekunder.",
+  "isolation.noTerminalPaneIsOpen": "Ingen terminalpanel är öppen att skriva byggraden i.",
+  "isolation.theFocusedPaneIsOn":
+    "Panelen i fokus är på en annan maskin, och det här projektets fil finns inte där.",
+  "isolation.thisProjectsPathHoldsA":
+    "Det här projektets sökväg innehåller ett citattecken eller ett omvänt snedstreck, som skal citerar olika, så ingen rad skrivs.",
+  "isolation.theFocusedPaneHasNo": "Panelen i fokus har inget skal att skriva i.",
+  "isolation.readingDockerNoContainerIs": "Läser docker. Ingen container startas.",
+  "isolation.defaultTier": "Standardnivå",
+  "isolation.containerImage": "Containerimage",
+  "isolation.imageTag": "Imagetagg",
+  "isolation.mounts": "Monteringar",
+  "isolation.dockerAndRunsc": "docker och runsc",
+  "isolation.save": "Spara",
+  "isolation.savedForThisProjectIn": "Sparat för det här projektet i isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Det öppna projektet är inte känt än, så det finns ingenstans att spara.",
+  "isolation.checkTheImage": "Kontrollera imagen",
+  "isolation.runsTheChosenProfilesAgent":
+    "Kör den valda profilens agent med --version och sedan en observationscontainer, var och en med en starts egna flaggor. Ingenting hämtas.",
+  "isolation.profileToCheck": "Profil att kontrollera",
+  "isolation.selectAProfile": "Välj en profil",
+  "isolation.profiles": "Profiler",
 };
 
 export const READ: LanguageFile["READ"] = {};
