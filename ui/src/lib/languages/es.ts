@@ -465,17 +465,17 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Id de la task de SCF",
   "scf.start.press": "Enviar e iniciar en SCF",
   "scf.start.close": "Cerrar",
-  "move.row": "Mover a otro equipo…",
+  "move.row": "Mover a otra máquina…",
   "move.off.agent":
     "Solo se puede mover un agente de Claude Code, porque Tervin no conoce la conversación de ningún otro agente",
   "move.off.working": "Su agente está trabajando. Muévelo cuando esté en reposo",
   "move.off.waiting": "Su agente espera tu respuesta. Respóndele antes de moverlo",
-  "move.title": "Mover el agente de {key} a otro equipo",
+  "move.title": "Mover el agente de {key} a otra máquina",
   "move.what":
     "Se detiene aquí y continúa allí, con su conversación y su trabajo sin commit. Va todo, o no va nada.",
-  "move.noHosts": "Tus ajustes de ssh no nombran ningún equipo.",
-  "move.machine": "Equipo",
-  "move.machine.pick": "Elegir un equipo",
+  "move.noHosts": "Tus ajustes de ssh no nombran ninguna máquina.",
+  "move.machine": "Máquina",
+  "move.machine.pick": "Elegir una máquina",
   "move.machines": "Hosts de tu configuración de ssh",
   "move.repo": "La carpeta del proyecto en {host}",
   "move.asks": "Comprobar pregunta a {host} qué tiene. Se le dice esta carpeta y nada más.",
@@ -483,7 +483,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.check": "Comprobar",
   "move.notStopped":
     "Allí, Tervin no puede detener sus comandos ni preguntarte por ellos. Las preguntas del propio agente esperarán en su panel.",
-  "move.host": "El equipo y su clave",
+  "move.host": "La máquina y su clave",
   "move.goes": "Qué va, y adónde",
   "move.goes.commits": "{n, plural, one {# commit} other {# commits}} que {host} no tiene.",
   "move.changed":
@@ -516,7 +516,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.step.starting": "Iniciando allí…",
   "move.giveUp": "Seguir aquí de todos modos",
   "move.giveUp.why":
-    "Volver a conectar pregunta al equipo y lo resuelve. Seguir aquí no pregunta a nadie. Si se está ejecutando allí, entonces se ejecutará dos veces.",
+    "Volver a conectar pregunta a la máquina y lo resuelve. Seguir aquí no pregunta a nadie. Si se está ejecutando allí, entonces se ejecutará dos veces.",
   "scf.card": "Ejecución de SCF {id} en {server}, pedida a las {at}. Es de SCF, no el estado de esta Task.",
   "scf.card.unseen": "Se envió a SCF un inicio a las {at}, y no se vio su respuesta.",
   "scf.steer": "Esta ejecución es de SCF. Dirígela en SCF.",
@@ -4308,7 +4308,7 @@ export const LINES: LanguageFile["LINES"] = {
     "La línea de tu shell admite una sola línea sin tabulaciones, porque un salto de línea allí es un Return. No se movió nada.",
   "commandField.refused.shell": "Tu shell no está en un prompt que pueda recibir esto. No se movió nada.",
   "commandField.never.tmux":
-    "No hay campo de texto en este panel: Tervin no puede saber en qué equipo está un panel de tmux.",
+    "No hay campo de texto en este panel: Tervin no puede saber en qué máquina está un panel de tmux.",
   "commandField.never.elsewhere": "No hay campo de texto en este panel: es para una shell en este Mac.",
   "commandField.never.otherShell":
     "No hay campo de texto en este panel: necesita zsh o bash en este Mac, con la integración de shell de Tervin.",
