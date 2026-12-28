@@ -760,6 +760,316 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.member.notebook": "Notebook",
   "workspace.member.savedCommands": "Uložené příkazy",
   "workspace.member.layout": "Konfigurace spuštění",
+  "workspace.member.triggers": "Triggery",
+  "workspace.member.sidecars": "Sidecary",
+  "workspace.member.routing": "Pravidla směrování",
+  "workspace.member.policy": "Pravidla pro Tervin Rules",
+  "workspace.policy.rules": "{n, plural, one {# pravidlo} few {# pravidla} other {# pravidel}}",
+  "settings.section.sidecars":
+    "Programy, které soubor .tervin/sidecars.toml tohoto projektu žádá Tervin udržovat v běhu.",
+  "settings.section.extensions":
+    "Palety, workflow, uložené příkazy a programy nainstalované ze složky nebo z adresy Gitu.",
+  "extensions.about":
+    "Rozšíření je složka souborů, kterou Tervin kopíruje a uchovává pro vás, ať je otevřený kterýkoli projekt. Může také spouštět program, který se spustí jen po stisku Spustit. Workflow z rozšíření spouštíte vy a každý krok jde přes Tervin Rules.",
+  "extensions.heading.installed": "Nainstalovaná",
+  "extensions.heading.notUsed": "Tato Tervin nepoužívá",
+  "extensions.heading.add": "Přidat rozšíření",
+  "extensions.loading": "Čte se, která rozšíření jsou nainstalovaná.",
+  "extensions.none": "Žádná rozšíření nejsou nainstalovaná.",
+  "extensions.unread":
+    "Tervin nemohl přečíst, která rozšíření jsou nainstalovaná, takže seznam zde může být starší.",
+  "extensions.unread.again": "Přečíst seznam znovu",
+  "extensions.switch": "Používat {id}",
+  "extensions.switchedOff": "{id} je vypnuté. Nic z něj se nenabízí ani nespouští.",
+  "extensions.stillNotUsed": "{id} se nepoužívá. {why}",
+  "extensions.busy": "Tervin ještě dělá to, co jste stiskli předtím. Až skončí, stiskněte znovu.",
+  "extensions.switchedOn": "{id} je zapnuté. Nic se nespustilo.",
+  "extensions.pick": "Instalovat ze složky",
+  "extensions.git.address": "Adresa Gitu",
+  "extensions.git.revision": "Commit, větev nebo tag",
+  "extensions.git.pick": "Instalovat z adresy Gitu",
+  "extensions.git.about":
+    "Tervin se na tu adresu obrátí jen po stisku tlačítka. Neposílá žádné přihlášení. U adresy github.com se také zeptá api.github.com na číslo repozitáře podle vlastníka a názvu, aby pozdější kontrola poznala, že název patří jinému repozitáři. Novější commit nehledá, dokud nestisknete Zkontrolovat aktualizaci.",
+  "extensions.git.reading": "Čte se {address}",
+  "extensions.fromUnknown": "Tervin nemá žádný záznam o tom, odkud tyto soubory jsou.",
+  "extensions.fromSource": "Nainstalováno z: {source}, {when}.",
+  "extensions.update.check": "Zkontrolovat aktualizaci",
+  "extensions.update.check.label": "Zkontrolovat aktualizaci pro {id}",
+  "extensions.update.revision": "Commit, větev nebo tag pro {id}",
+  "extensions.update.none": "{id}: žádný soubor se neliší. Soubory na {source} jsou ty, které máte.",
+  "extensions.update.title": "Aktualizovat {id} z {was} na {now}?",
+  "extensions.update.take": "Aktualizovat",
+  "extensions.update.leave": "Nechat, jak je",
+  "extensions.update.until":
+    "Verze {version} zůstane nainstalovaná, dokud nestisknete Aktualizovat. Tervin ji pak uchová, abyste se k ní mohli vrátit.",
+  "extensions.update.untilSame":
+    "Verze {version} zůstane nainstalovaná, dokud nestisknete Aktualizovat. Soubory jsou tytéž, takže se tím změní jen to, odkud podle Tervinu jsou, a nic pro návrat se neuchová.",
+  "extensions.update.untilProgram":
+    "Do té doby její program zůstane, jak je. Aktualizovat ho nejprve zastaví a nic nespustí.",
+  "extensions.update.anotherRepository":
+    "Toto je jiný repozitář než ten, ze kterého proběhla instalace. Číslo na GitHubu bylo {was} a teď je {now}, takže ho berte jako nového vydavatele: přečtěte si v něm všechno jako poprvé.",
+  "extensions.update.elsewhere":
+    "Tyto soubory nejsou odtud, odkud nainstalované. Ty pocházejí z: {source}. Berte to jako nového vydavatele: přečtěte si v tom všechno jako poprvé.",
+  "extensions.update.sameRepository": "Číslo repozitáře na GitHubu je stále {now}.",
+  "extensions.update.notKnown": "Zda je to stále tentýž vydavatel, není známo.",
+  "extensions.update.wider": "Dosáhla by na víc než verze, kterou máte:",
+  "extensions.update.asks": "Od Tervinu nově žádá:",
+  "extensions.update.off": "Toto rozšíření máte vypnuté a vypnuté zůstane.",
+  "extensions.update.dropped": "Už nežádá:",
+  "extensions.update.program.new": "Verze {version} neměla žádný program. Tato program spouští:",
+  "extensions.update.program.gone": "Už nespouští žádný program. Toto byl jeho příkaz:",
+  "extensions.update.program.was": "Jeho příkaz se změnil. Byl:",
+  "extensions.update.program.now": "Byl by:",
+  "extensions.update.nothingNew": "Od Tervinu nežádá nic nového a jeho příkaz je stejný.",
+  "extensions.update.noFile": "Od verze {version} se neliší žádný soubor.",
+  "extensions.update.files":
+    "{n, plural, one {# soubor se liší} few {# soubory se liší} other {# souborů se liší}} od verze {version}.",
+  "extensions.update.everything": "Všechno ve verzi {version}",
+  "extensions.update.differs": "Co se liší od verze {version}",
+  "extensions.update.added": "Nový soubor.",
+  "extensions.update.gone": "Odstraněno.",
+  "extensions.update.madeExecutable": "Nově ho lze spustit jako program.",
+  "extensions.update.notExecutable": "Už ho nelze spustit jako program.",
+  "extensions.update.sameBytes": "Obsah je stejný.",
+  "extensions.update.notText": "Není to text, takže Tervin nemůže ukázat, co se v něm změnilo.",
+  "extensions.update.tooLong": "Nezobrazeno: tento rozdíl přesahuje to, co Tervin kreslí na jednu stránku.",
+  "extensions.update.notCompared": "Nezobrazeno: Tervin nemohl porovnat jeho text.",
+  "extensions.update.failed": "Tervin nemohl porovnat text souborů. {why}",
+  "extensions.update.hash.was": "SHA-256 dříve: {hash}",
+  "extensions.update.hash.now": "SHA-256 nyní: {hash}",
+  "extensions.previous": "Tervin uchovává verzi před touto, {version}, z: {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Vrátit se na {version}",
+  "extensions.previous.back.label": "Vrátit se na verzi {version} rozšíření {id}",
+  "extensions.previous.done": "{id} je znovu na verzi {version}. Nic se nespustilo.",
+  "extensions.source.git": "{address}, commit {commit}",
+  "extensions.source.folder": "složka {folder}",
+  "extensions.source.unknown": "místo, o kterém Tervin nemá záznam",
+  "extensions.dataOnly": "Jen data",
+  "extensions.runsProgram": "Spouští program",
+  "extensions.kindUnknown": "Není známo, zda spouští program",
+  "extensions.program.warning":
+    "Spouští program pod vaším účtem. Tervin nezastaví nic, co ten program dělá sám od sebe.",
+  "extensions.program.confined":
+    "macOS tento program nepouští k vašim souborům ani k síti. Tervin to na tomto Macu zkontroloval při jeho spuštění. Program může číst vlastní složku a složky macOS, Xcode a Homebrew a zapisovat do své vlastní složky.",
+  "extensions.program.confined.network":
+    "Může používat síť, včetně serverů na tomto Macu. macOS ho nepouští k vašim souborům.",
+  "extensions.program.confined.unchecked":
+    "Spouští program, který má macOS nepouštět k vašim souborům ani k síti. Tervin to na tomto Macu zkontroluje před spuštěním programu, a pokud kontrola neprojde, nespustí ho.",
+  "extensions.program.confined.network.unchecked":
+    "Spouští program, který může používat síť, včetně serverů na tomto Macu, a macOS ho nemá pouštět k vašim souborům. Tervin to na tomto Macu zkontroluje před spuštěním programu, a pokud kontrola neprojde, nespustí ho.",
+  "extensions.program.network.asked": "Žádá o použití sítě, včetně serverů na tomto Macu.",
+  "extensions.program.starts":
+    "Instalace ho nespustí. Spouštíte ho zde v Nastavení a o tomto příkazu pokaždé rozhodují Tervin Rules. Odstraněním rozšíření se zastaví, ale Tervin neví, co zapsal jinam.",
+  "extensions.program.asks": "O co smí Tervin žádat:",
+  "extensions.program.asksNothing": "Od Tervinu nežádá nic.",
+  "extensions.program.switches":
+    "O co smí Tervin žádat. Co vypnete, se od jeho dalšího volání odmítá. Přepínač nemění to, co program dělá sám od sebe.",
+  "extensions.program.switch": "{ask}, pro {id}",
+  "extensions.program.reason": "Důvod uvedený autorem:",
+  "extensions.program.start.label": "Spustit program rozšíření {id}",
+  "extensions.program.stop.label": "Zastavit program rozšíření {id}",
+  "extensions.program.log.label": "Protokol rozšíření {id}",
+  "extensions.program.loading": "Zjišťuje se stav jeho programu.",
+  "extensions.program.unread": "Tervin nemohl zjistit stav jeho programu: {why}",
+  "extensions.executable": "Lze spustit jako program",
+  "extensions.summary":
+    "{palettes, plural, one {# paleta} few {# palety} other {# palet}}, {workflows, plural, one {# workflow} few {# workflow} other {# workflow}}, {commands, plural, one {# uložený příkaz} few {# uložené příkazy} other {# uložených příkazů}}.",
+  "extensions.notUsed": "Nepoužívá se.",
+  "extensions.again": "Přečíst jeho soubory",
+  "extensions.again.label": "Znovu přečíst soubory rozšíření {id}",
+  "extensions.remove": "Odstranit",
+  "extensions.remove.label": "Odstranit {id}",
+  "extensions.installed": "Nainstalováno: {id}.",
+  "extensions.removed":
+    "Odstraněno: {id}. Tervin smazal svou kopii, starší verzi, pokud ji uchovával, a případnou soukromou složku, kterou pro něj vytvořil, a nic jiného.",
+  "extensions.bytes": "{n, plural, one {# bajt} few {# bajty} other {# bajtů}}",
+  "extensions.adds.manifest": "Pojmenovává rozšíření.",
+  "extensions.adds.program": "Program, který spouští.",
+  "extensions.adds.palette": "Paleta terminálu:",
+  "extensions.adds.workflow":
+    "{n, plural, one {Workflow s # příkazem:} few {Workflow s # příkazy:} other {Workflow s # příkazy:}}",
+  "extensions.adds.commands":
+    "{n, plural, one {# uložený příkaz.} few {# uložené příkazy.} other {# uložených příkazů.}}",
+  "extensions.adds.nothing": "Nic nepřidává. Kopíruje se s ostatním.",
+  "extensions.sheet.title": "Instalovat {id} {version}?",
+  "extensions.sheet.adds": "Co přidává",
+  "extensions.sheet.program": "Jeho program",
+  "extensions.sheet.noProgram": "Jeho manifest neuvádí žádný program.",
+  "extensions.sheet.files": "Jeho soubory",
+  "extensions.sheet.off": "{id} máte vypnuté. Zůstane vypnuté, dokud ho nezapnete.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Toto je # soubor} few {Toto jsou všechny # soubory} other {Toto je všech # souborů}} ve složce. Tervin je zkopíruje a nikdo je za vás nezkontroloval. Pokud se některá z kopií později změní, Tervin přestane rozšíření používat a zeptá se vás znovu.",
+  "extensions.sheet.from": "Z {address}, commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Toto je # soubor} few {Toto jsou všechny # soubory} other {Toto je všech # souborů}} v tomto commitu. Tervin je zkopíruje a nikdo je za vás nezkontroloval. Pokud se některá z kopií později změní, Tervin přestane rozšíření používat a zeptá se vás znovu.",
+  "extensions.sheet.replaces":
+    "{id} už máte a ta kopie se nepoužívá, takže s ní Tervin tyto soubory neporovnává. Instalací ji nahradíte.",
+  "extensions.sheet.digest":
+    "SHA-256 přes všechny názvy, všechny bajty a to, které soubory lze spustit: {digest}",
+  "extensions.sheet.install": "Instalovat",
+  "extensions.sheet.cancel": "Zrušit",
+  "extensions.sheet.listed":
+    "Uvedeno v katalogu na {address}. Soubory odpovídají hashům katalogu. Kód za vás nikdo nezkontroloval.",
+  "extensions.revoked": "Katalog na {by} tyto soubory odvolal, jak ho Tervin přečetl {when}. Uvádí důvod:",
+  "extensions.revoked.on": "Znovu ho zapínáte vy.",
+  "extensions.turnOn": "Znovu zapnout",
+  "extensions.turnOn.label": "Znovu zapnout {id}",
+  "extensions.turnedOn":
+    "{id} je znovu zapnuté. Nový důvod z katalogu ho opět vypne. Jeho program, pokud nějaký má, se nespustil.",
+  "catalogues.title": "Katalogy",
+  "catalogues.about":
+    "Katalog je podepsaný seznam rozšíření, který někdo udržuje ve veřejném repozitáři Git. Tervin žádný nedodává. Na adresu se obrací jen po stisku tlačítka zde, takže co katalog odvolá, se k vám dostane, až ho znovu přečtete.",
+  "catalogues.loading": "Čte se, které katalogy máte přidané.",
+  "catalogues.none": "Žádný katalog není uveden.",
+  "catalogues.unread": "Tervin nemohl přečíst, které katalogy máte přidané.",
+  "catalogues.address": "Adresa katalogu",
+  "catalogues.look": "Přečíst katalog a přidat ho",
+  "catalogues.read": "Přečíst znovu",
+  "catalogues.read.label": "Znovu přečíst {address}",
+  "catalogues.read.when":
+    "Naposledy přečteno {when}. Číslo seznamu je {number}, {n, plural, one {# rozšíření} few {# rozšíření} other {# rozšíření}}.",
+  "catalogues.stopped": "Čtení {when} bylo zastaveno a to, co se přečetlo dříve, zůstává.",
+  "catalogues.key": "Podepsáno klíčem {key}",
+  "catalogues.search": "Hledat v názvech a popisech",
+  "catalogues.listed":
+    "Uvedeno neznamená zkontrolováno: katalog říká, kde soubory rozšíření jsou, a kód za vás nikdo nezkontroloval. Seznam neříká, co spouští program; to říká stránka, kterou uvidíte před instalací.",
+  "catalogues.found": "{n, plural, one {# rozšíření.} few {# rozšíření.} other {# rozšíření.}}",
+  "catalogues.found.first": "Vykresleno prvních {n}.",
+  "catalogues.more": "Vykreslit dalších {n}",
+  "catalogues.entry.from": "Z {repository}, uvedeno v {address}",
+  "catalogues.install": "Instalovat",
+  "catalogues.install.label": "Instalovat {id} {version} z {address}",
+  "catalogues.sheet.title": "Přidat tento katalog?",
+  "catalogues.sheet.key": "Seznam je podepsán klíčem s tímto otiskem:",
+  "catalogues.sheet.means":
+    "Porovnejte ho s tím, který jeho správce zveřejňuje jinde. Tervin neví, čí ten klíč je. Od této chvíle zastaví čtení, které najde jiný klíč.",
+  "catalogues.sheet.lists":
+    "Seznam má číslo {number}, {n, plural, one {# rozšíření} few {# rozšíření} other {# rozšíření}}.",
+  "catalogues.sheet.add": "Přidat",
+  "extensions.from": "z {id}",
+  "extensions.planChanged":
+    "Soubory rozšíření {id} se po vypsání těchto řádků změnily. Nic se nespustilo. Toto jsou jeho řádky teď.",
+  "extensions.notice": "Rozšíření {id} se nepoužívá. {why} Najdete ho v Nastavení, Pokročilé, Rozšíření.",
+  "sidecars.unread": "Tervin nemohl přečíst sidecary tohoto projektu: {why}",
+  "sidecars.none": "{project} žádné sidecary nedeklaruje.",
+  "sidecars.held": "Tervin Rules se ptají na spuštění {name}. Odpovězte na listu schválení.",
+  "sidecars.cwd": "Běží v {cwd}",
+  "sidecars.file": "{path}, soubor v tomto repozitáři, SHA-256 {sha}…",
+  "sidecars.start": "Spustit",
+  "sidecars.stop": "Zastavit",
+  "sidecars.log": "Protokol",
+  "sidecars.log.whose": "Vlastní slova programu {name}, jak je vypsal:",
+  "sidecars.log.none": "Tervin ho nespustil.",
+  "contributions.title": "Od sidecarů",
+  "contributions.none": "Žádný sidecar ničím nepřispěl.",
+  "contributions.from": "Od sidecaru {name}",
+  "contributions.badge": "Od sidecaru {name}, ohledně {target}",
+  "contributions.extension.title": "Co ukazuje",
+  "contributions.extension.from": "Od rozšíření {name}",
+  "contributions.extension.badge": "Od rozšíření {name}, ohledně {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, jako varování: {text}",
+  "contributions.more": "dalších {n} v Nastavení, Sidecary",
+  "contributions.answer": "Odpovědět na otázku od {name}: {title}",
+  "form.asks": "{name} se ptá",
+  "form.no_password": "Sem nepište heslo. Toto jde do {name}.",
+  "form.send": "Poslat do {name}",
+  "form.decline": "Odmítnout",
+  "form.choose": "Nevybráno",
+  "form.required": "{label}: před odesláním je potřeba odpověď.",
+  "form.requiredMark": "(vyžaduje odpověď)",
+  "form.whole": "{label}: zadejte celé číslo.",
+  "form.number": "{label}: zadejte číslo.",
+  "workspace.entry.panes": " · {n, plural, one {# panel} few {# panely} other {# panelů}}",
+  "workspace.tag.notRunning": "neběží",
+  "workspace.tag.notRunning.why": "Tento trigger neběží, takže se s ničím neshoduje.",
+  "workspace.tag.offInFile": "vypnuto v souboru",
+  "workspace.tag.offInFile.why": "Commitnutý soubor tento trigger vypnul. S ničím se neshoduje.",
+  "workspace.tag.outputAttached": "výstup přiložen",
+  "workspace.tag.outputAttached.why":
+    "Tento trigger žádá, aby se s promptem poslal výstup příkazu, ve kterém našel shodu.",
+  "workspace.tag.noOutputAttached": "výstup nepřiložen",
+  "workspace.tag.noOutputAttached.why":
+    "Nežádal o přiložení výstupu shodného příkazu a tato akce bez něj nic nedělá.",
+  "workspace.tag.enabled": "povoleno",
+  "workspace.tag.enabled.why": "Pokrývá to odpověď zaznamenaná níže.",
+  "workspace.tag.notEnabled": "nepovoleno",
+  "workspace.tag.notEnabled.why":
+    "Tervin to našel a nebylo mu řečeno, že to smí použít. Trigger se stále shoduje; tato akce se neprovede.",
+  "workspace.tag.found": "nalezeno · nepovoleno",
+  "workspace.tag.found.why": "Tervin tento soubor našel a nebylo mu řečeno, že ho smí použít.",
+  "workspace.tag.matchingNow": "shoduje se nyní",
+  "workspace.tag.matchingNow.why":
+    "Zkompilováno při otevření projektu a porovnává se s jeho výstupem. Co rozhoduje odpověď níže, je dáno pro každou akci.",
+  "workspace.tag.unreadable": "nepodařilo se přečíst",
+  "workspace.tag.unreadable.why": "Tervin tento soubor nemohl přečíst, takže tu není co povolit.",
+  "workspace.action.runs": "Spouští",
+  "workspace.action.startsThread": "Zahájí Thread",
+  "workspace.action.highlight": "Označí řádek",
+  "workspace.action.notify": "Oznámí to",
+  "workspace.action.capture": "Poznamená u Blocku",
+  "workspace.active.highlight":
+    "Neprovádí se: nic v tomto sestavení neoznačuje řádek uvnitř panelu. Značkou, kterou shoda zanechá, je poznámka u jejího Blocku.",
+  "workspace.active.notify":
+    "Už aktivní: jeden řádek v liště oznámení s názvem tohoto triggeru z tohoto souboru. Nic nespouští a nic neposílá.",
+  "workspace.active.capture": "Už aktivní: nic to nespouští a nic neposílá.",
+  "workspace.reach.notebook.prose": "Jen text: tento notebook nemá žádné příkazové buňky.",
+  "workspace.reach.notebook.cells": "Příkazové buňky, spouštějí se po jedné z panelu Notebooky.",
+  "workspace.reach.savedCommands":
+    "Vypsáno zde a nepřevzato: Uložené příkazy nabízejí ty, které máte uložené na tomto stroji. Povolením se k nim tyto nepřidají.",
+  "workspace.reach.layout":
+    "Otevírá se jen odsud, přes Zkontrolovat: vypíše adresář a příkaz každého panelu a vše, co soubor uvádí ke spuštění, vypustí dřív, než se cokoli otevře, a nic se neotevře, dokud tam nestisknete Otevřít. K jeho přečtení je třeba tento adresář povolit. Připojení → Konfigurace spuštění nabízí jen ty uložené na tomto stroji.",
+  "workspace.layout.review": "Zkontrolovat",
+  "workspace.reach.sidecars":
+    "Programy, které tento projekt žádá Tervin udržovat v běhu. Povolením se žádný nespustí: každý se spustí jen po stisku Spustit v Nastavení, Pokročilé, Sidecary, při zapnutém externím ovládání, a jeho příkazový řádek stále jde do Tervin Rules. Co sidecar posílá po síti, je jeho věc a Tervin to nesleduje.",
+  "workspace.reach.routing":
+    "Pravidla navrhující, kterému agentovi Task půjde. Povolením se zapnutým pravidlům umožní vybrat agenta před vaší volbou, z vašich vlastních profilů; pravidlo uvádí runtime a nic jiného a nic nespouští.",
+  "workspace.reach.policy":
+    "Povolení tohoto adresáře se na ně nevztahuje. Nastavení, Schvalování říká, která z těchto pravidel platí, a tam se povolující pravidlo schvaluje.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# z nich povoluje a platí} few {# z nich povolují a platí} other {# z nich povoluje a platí}} jen tehdy, když tam máte schválené přesně tyto bajty souboru.",
+  "workspace.routing.keywords": "když Task říká",
+  "workspace.routing.categories": "nebo pro kategorii",
+  "workspace.routing.off.why": "Commitnutý soubor toto pravidlo vypnul. Nic nevybírá.",
+  "workspace.routing.always": "nikdy samo od sebe: žádné klíčové slovo ani kategorie",
+  "workspace.decision.rules":
+    "{lines} a {n, plural, one {# pravidlo směrování} few {# pravidla směrování} other {# pravidel směrování}}",
+  "workspace.reach.triggers":
+    "Tyto se teď porovnávají s výstupem tohoto projektu. Povolení pokrývá jen dvě akce, které opouštějí panel: spuštění příkazu a zahájení Threadu s přiloženým výstupem shodného příkazu. Příkaz, který trigger spustí, stále jde do Tervin Rules jako ten, který napíšete.",
+  "workspace.stale":
+    "Tyto soubory se změnily od povolení dne {when}, takže tehdejší odpověď už nepokrývá to, co je výše. Nic odsud se nespustí ani nezahájí, dokud to nebude znovu přečteno.",
+  "workspace.stale.matching":
+    " {n, plural, one {# jeho trigger se stále porovnává} few {# jeho triggery se stále porovnávají} other {# jeho triggerů se stále porovnává}} s výstupem tohoto projektu, což nic nespouští.",
+  "workspace.unattended.lead": "Co povolení spustí bez vás: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# příkaz spouštěný zdejším triggerem} few {# příkazy spouštěné zdejším triggerem} other {# příkazů spouštěných zdejším triggerem}}",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread zahajovaný zdejším triggerem} few {# Thready zahajované zdejším triggerem} other {# Threadů zahajovaných zdejším triggerem}}",
+  "workspace.unattended.and": ", a také ",
+  "workspace.unattended.rules":
+    ". Trigger se spustí, když se vzor shoduje s výstupem tohoto projektu, aniž by byl kdokoli přítomen. Příkaz, který spustí, se předkládá Tervin Rules jako každý jiný: zastaví to, co pravidlo jmenuje a co klasifikátor označí za riskantní, a zbytek povolí bez dotazu.",
+  "workspace.unattended.output":
+    " Thread, který také žádá o přiložení výstupu shodného příkazu, pošle tento výstup agentovi, který ho provozuje; to je jediná věc v tomto adresáři, která opouští tento počítač.",
+  "workspace.decision.lines":
+    "{n, plural, one {tento # příkazový řádek} few {tyto # příkazové řádky} other {těchto # příkazových řádků}}",
+  "workspace.decision.above": "to, co je výše",
+  "workspace.decision.notPolicy": "{lines}, nikoli policy.yaml",
+  "workspace.decision.given":
+    "Povoleno {when}, přesně pro {lines}. Jakákoli změna kteréhokoli z nich znamená nový dotaz.",
+  "workspace.decision.pending":
+    "Povolením potvrzujete, že znáte {lines}. Workflow, buňka notebooku a konfigurace spuštění se stále spouštějí ručně a každý jejich krok jde do Tervin Rules; změna kteréhokoli z těchto souborů znamená nový dotaz, tato odpověď se na ni nepřenáší.",
+  "workspace.decision.withdraw": "Odvolat",
+  "workspace.decision.enable": "Povolit pro tento projekt",
+  "keymap.scope.global": "Všude",
+  "keymap.scope.global.hint":
+    "Platí, ať je klávesnice kdekoli, i uvnitř panelu. Zkratka zde se k terminálu nikdy nedostane.",
+  "keymap.scope.terminal": "V panelu terminálu",
+  "keymap.scope.terminal.hint":
+    "Porovnávají se před globálními vazbami, když má panel fokus, takže vazba zde zastíní globální stejného tvaru a nekoliduje s ní.",
+  "keymap.scope.overlay": "Když je otevřené překrytí",
+  "keymap.scope.overlay.hint":
+    "Paleta, hledání, Nastavení a ostatní. Ty už klávesnici drží, takže Escape je zde vazbou a samotné písmeno stále ne.",
 };
 
 export const READ: LanguageFile["READ"] = {};
