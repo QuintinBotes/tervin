@@ -701,8 +701,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Rozumiem",
   "menu.keyboard.title": "Otvorí prehľad klávesnice: každú väzbu tak, ako je teraz nastavená.",
   "menu.log": "Ladiaci záznam",
-  "menu.log.title":
-    "Otvorí Debug: riadky, ktoré si toto okno nechalo v pamäti. Samotné udalosti sú na disku.",
   "menu.docs": "Dokumentácia",
   "menu.releases": "Poznámky k vydaniam",
   "menu.issues": "Nahlásiť problém",

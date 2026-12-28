@@ -61,6 +61,8 @@ export function languageFor(choice: string, mac: string = macLanguage()): "en" |
     wanted = mac.toLowerCase().split("-")[0]!;
     // Chinese is two scripts: a bare `zh`, `Hans`, China and Singapore read the simplified one.
     if (wanted === "zh" && /^zh(-(hans(-.*)?|cn|sg))?$/i.test(mac)) wanted = "zh-Hans";
+    // macOS also reports Bokmål as `no`; Nynorsk (`nn`) has no file and stays English.
+    if (wanted === "no") wanted = "nb";
   }
   return has(wanted) ? wanted : "en";
 }

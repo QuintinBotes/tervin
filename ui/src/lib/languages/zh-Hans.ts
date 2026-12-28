@@ -611,7 +611,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "知道了",
   "menu.keyboard.title": "打开键盘参考：当前实际绑定的每一个快捷键。",
   "menu.log": "调试日志",
-  "menu.log.title": "打开“调试”：此窗口保留在内存中的日志行。事件本身保存在磁盘上。",
   "menu.docs": "文档",
   "menu.releases": "发行说明",
   "menu.issues": "报告问题",

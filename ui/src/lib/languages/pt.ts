@@ -704,8 +704,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Entendido",
   "menu.keyboard.title": "Abre a referência do teclado: todas as associações, como estão agora.",
   "menu.log": "Registo de depuração",
-  "menu.log.title":
-    "Abre o Debug: as linhas que esta janela guardou em memória. Os próprios eventos estão em disco.",
   "menu.docs": "Documentação",
   "menu.releases": "Notas de versão",
   "menu.issues": "Comunicar um problema",
@@ -6291,9 +6289,6 @@ export const LINES: LanguageFile["LINES"] = {
     "Só o que os Threads de {agent} executaram. Um comando escrito num painel simples não tem Thread, por isso não está aqui mesmo que corresponda.",
   "universalSearch.thereIsNoTableBehind":
     "Não há nenhuma tabela por trás destes, por isso esta não é a mesma resposta que “nada correspondeu”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {Esta fonte comunicou # correspondência} other {Esta fonte comunicou # correspondências}}",
-  "universalSearch.andThisBuildCouldNot": "e esta build não conseguiu desenhar",
   "universalSearch.notSearched": "não pesquisado",
   "universalSearch.matches": "{n, plural, one {# correspondência} other {# correspondências}}",
   "universalSearch.soFar": "{counted} até agora",
@@ -8607,7 +8602,6 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Avisar-me",
   "macos.thisIsOnAndThis":
     "Isto está ligado e este Mac não pode perguntar, por isso todas as aprovações High e Critical são recusadas, não confirmadas. Nada correu e nenhum pedido se perdeu. Desligar isto para voltar a responder na folha de aprovação.",
-  "quickterminal.quickTerminalWindowOfThe": "Janela do terminal rápido · {round}% da {across} do ecrã",
   "quickterminal.inForceAtTheNext":
     "Em vigor na próxima vez que a tecla for premida. Não cobre a barra de menus nem a Dock.",
   "quickterminal.edgeOfTheScreenThe": "Margem do ecrã onde o terminal rápido abre",

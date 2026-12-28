@@ -703,8 +703,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Selvä",
   "menu.keyboard.title": "Avaa näppäimistöohjeen: jokainen sidonta sellaisena kuin se on nyt.",
   "menu.log": "Virheenkorjausloki",
-  "menu.log.title":
-    "Avaa Debug-näkymän: rivit, jotka tämä ikkuna on pitänyt muistissa. Itse tapahtumat ovat levyllä.",
   "menu.docs": "Dokumentaatio",
   "menu.releases": "Julkaisutiedot",
   "menu.issues": "Ilmoita ongelmasta",

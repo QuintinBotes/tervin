@@ -691,8 +691,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Skjønner",
   "menu.keyboard.title": "Åpner tastaturoversikten: hver binding, slik den er bundet nå.",
   "menu.log": "Feilsøkingslogg",
-  "menu.log.title":
-    "Åpner feilsøking: linjene dette vinduet har holdt i minnet. Selve hendelsene ligger på disk.",
   "menu.docs": "Dokumentasjon",
   "menu.releases": "Utgivelsesnotater",
   "menu.issues": "Meld et problem",
@@ -1547,8 +1545,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.reasoning.why": "Resonnement holdes sammenslått som standard",
   "thread.reasoning.measured":
     "Ingen resonnementstekst i denne Threaden ennå. Et antall for det har kommet, og vises over meldingsfeltet mens en runde pågår.",
-  "thread.reasoning.absent":
-    "Ingen resonnement i denne Threaden: verken teksten eller et antall har kommet.",
+  "thread.reasoning.absent": "Ingen resonnement i denne Threaden: verken teksten eller et antall har kommet.",
   "thread.reasoning.meter": "Resonnement · ",
   "thread.reasoning.tokens": "~{n} tokens",
   "thread.composer.terminal":
@@ -6690,7 +6687,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.recordedRunRowAndSeal": "Registrert kjøringsrad og segl",
   "runs.findingsItLeftOnA": "Funn den la igjen på en Task",
   "runs.theSidecarsClaimsKeptOn":
-    "Påstandene fra sidevognen, beholdt på Tasken under Fra anmeldere i Review. Seglet dekker dem ikke.",
+    "Påstandene fra sidecaren, beholdt på Tasken under Fra anmeldere i Review. Seglet dekker dem ikke.",
   "runs.onlyTheFirst200Are": "Bare de første 200 leses.",
   "runs.onTask": "{path}:{line} ({side}){kept}: {text} {state}, på Task {taskId}.",
   "runs.namedBlock": "Navngitt Block",
@@ -7956,7 +7953,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.thatWasNotRecorded": "Det ble ikke registrert: {reason}",
   "findings.shortenedByTervin": "Forkortet av Tervin: {cut}.",
   "findings.listedUnderItsFileTervin":
-    "Listet under filen sin: Tervin kunne ikke plassere det i endringene til denne Tasken da sidevognen navnga det.",
+    "Listet under filen sin: Tervin kunne ikke plassere det i endringene til denne Tasken da sidecaren navnga det.",
   "findings.readItsOwnDiffSo":
     "{reviewer} leste sin egen diff, så dette plasseres ikke i den som tegnes her.",
   "findings.orItsHunkIsOver": ", eller hunken er over 64 KiB",
@@ -8264,7 +8261,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runCheckpoints.tervinHoldsNoCheckpointOf":
     "Tervin har ikke noe sjekkpunkt av kommandoene til denne Threaden. De tas bare for en agent med en egen kopi av repoet, og forsvinner når den kopien fjernes.",
   "runs.you": "Du",
-  "runs.sidecarTervinStarted": "{name} (sidevogn Tervin startet)",
+  "runs.sidecarTervinStarted": "{name} (sidecar Tervin startet)",
   "runs.extensionsProgram": "{id} (program fra en utvidelse)",
   "runs.notKnown": "ikke kjent",
   "runs.anActorThisBuildCannot": "en aktør denne utgaven ikke kan lese",

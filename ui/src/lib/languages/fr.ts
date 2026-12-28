@@ -708,8 +708,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Compris",
   "menu.keyboard.title": "Ouvre la référence clavier : chaque raccourci, tel qu’il est attribué maintenant.",
   "menu.log": "Journal de débogage",
-  "menu.log.title":
-    "Ouvre Debug : les lignes que cette fenêtre a gardées en mémoire. Les événements eux-mêmes sont sur le disque.",
   "menu.docs": "Documentation",
   "menu.releases": "Notes de version",
   "menu.issues": "Signaler un problème",

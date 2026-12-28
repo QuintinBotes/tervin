@@ -712,8 +712,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Am înțeles",
   "menu.keyboard.title": "Deschide referința de tastatură: fiecare legătură, așa cum este legată acum.",
   "menu.log": "Jurnal de depanare",
-  "menu.log.title":
-    "Deschide Debug: liniile pe care această fereastră le-a ținut în memorie. Evenimentele în sine sunt pe disc.",
   "menu.docs": "Documentație",
   "menu.releases": "Note de versiune",
   "menu.issues": "Raportați o problemă",

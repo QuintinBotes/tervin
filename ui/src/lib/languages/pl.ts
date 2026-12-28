@@ -707,7 +707,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Rozumiem",
   "menu.keyboard.title": "Otwiera listę klawiatury: każde przypisanie w obecnej postaci.",
   "menu.log": "Log debugowania",
-  "menu.log.title": "Otwiera Debug: wiersze, które to okno trzyma w pamięci. Same zdarzenia są na dysku.",
   "menu.docs": "Dokumentacja",
   "menu.releases": "Informacje o wydaniach",
   "menu.issues": "Zgłoś problem",
@@ -6315,9 +6314,6 @@ export const LINES: LanguageFile["LINES"] = {
     "Tylko to, co uruchomiły Thready agenta {agent}. Polecenie wpisane w zwykłym panelu nie ma Threadu, więc nie ma go tutaj, nawet jeśli pasuje.",
   "universalSearch.thereIsNoTableBehind":
     "Za nimi nie ma tabeli, więc to nie ta sama odpowiedź co „nic nie pasuje”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {To źródło zgłosiło # trafienie} few {To źródło zgłosiło # trafienia} many {To źródło zgłosiło # trafień} other {To źródło zgłosiło # trafienia}}",
-  "universalSearch.andThisBuildCouldNot": "a ta kompilacja nie mogła narysować",
   "universalSearch.notSearched": "nieprzeszukane",
   "universalSearch.matches":
     "{n, plural, one {# trafienie} few {# trafienia} many {# trafień} other {# trafienia}}",
@@ -8618,7 +8614,6 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Powiadamiaj mnie",
   "macos.thisIsOnAndThis":
     "To jest włączone, a ten Mac nie może zapytać, więc każdemu zatwierdzeniu High i Critical się odmawia, a nie potwierdza go. Nic się nie uruchomiło i żadna prośba nie przepadła. Wyłącz to, aby znów odpowiadać na nie w arkuszu zatwierdzenia.",
-  "quickterminal.quickTerminalWindowOfThe": "Okno szybkiego terminala · {round}% {across} ekranu",
   "quickterminal.inForceAtTheNext":
     "Obowiązuje od następnego naciśnięcia jego klawisza. Nie zakrywa paska menu ani Docka.",
   "quickterminal.edgeOfTheScreenThe": "Krawędź ekranu, przy której otwiera się szybki terminal",

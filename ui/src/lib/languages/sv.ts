@@ -692,8 +692,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Uppfattat",
   "menu.keyboard.title": "Öppnar tangentbordsreferensen: varje bindning, så som den är bunden nu.",
   "menu.log": "Felsökningslogg",
-  "menu.log.title":
-    "Öppnar Felsökning: raderna det här fönstret har sparat i minnet. Själva händelserna ligger på disk.",
   "menu.docs": "Dokumentation",
   "menu.releases": "Versionsnyheter",
   "menu.issues": "Rapportera ett problem",
@@ -6206,9 +6204,6 @@ export const LINES: LanguageFile["LINES"] = {
     "Bara det {agent}s Threads körde. Ett kommando du skrev i en vanlig panel har ingen Thread, så det finns inte här även om det matchar.",
   "universalSearch.thereIsNoTableBehind":
     "Det finns ingen tabell bakom de här, så det här är inte samma svar som ”ingenting matchade”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {Den här källan rapporterade # träff} other {Den här källan rapporterade # träffar}}",
-  "universalSearch.andThisBuildCouldNot": "och det här bygget kunde inte rita",
   "universalSearch.notSearched": "inte sökt",
   "universalSearch.matches": "{n, plural, one {# träff} other {# träffar}}",
   "universalSearch.soFar": "{counted} hittills",
@@ -8503,7 +8498,6 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Meddela mig",
   "macos.thisIsOnAndThis":
     "Det här är på och den här Macen kan inte fråga, så varje godkännande av hög och kritisk risk nekas, inte bekräftas. Ingenting kördes och ingen begäran gick förlorad. Slå av detta för att besvara dem i godkännandebladet igen.",
-  "quickterminal.quickTerminalWindowOfThe": "Snabbterminalens fönster · {round}% av skärmens {across}",
   "quickterminal.inForceAtTheNext":
     "Gäller från nästa tryck på dess tangent. Den täcker varken menyraden eller Dock.",
   "quickterminal.edgeOfTheScreenThe": "Skärmkant som snabbterminalen öppnas vid",

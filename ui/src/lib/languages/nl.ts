@@ -706,8 +706,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Begrepen",
   "menu.keyboard.title": "Opent het overzicht van het toetsenbord: elke koppeling, zoals ze nu is.",
   "menu.log": "Debuglog",
-  "menu.log.title":
-    "Opent Diagnose: de regels die dit venster in het geheugen bewaarde. De gebeurtenissen zelf staan op schijf.",
   "menu.docs": "Documentatie",
   "menu.releases": "Versienotities",
   "menu.issues": "Een probleem melden",

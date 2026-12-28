@@ -698,8 +698,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Értem",
   "menu.keyboard.title": "Megnyitja a billentyűreferenciát: minden kötést, ahogy most be van állítva.",
   "menu.log": "Hibakeresési napló",
-  "menu.log.title":
-    "Megnyitja a Debugot: a sorokat, amelyeket ez az ablak a memóriában tart. Maguk az események a lemezen vannak.",
   "menu.docs": "Dokumentáció",
   "menu.releases": "Kiadási megjegyzések",
   "menu.issues": "Hiba bejelentése",

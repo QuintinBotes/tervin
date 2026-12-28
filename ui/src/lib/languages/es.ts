@@ -709,8 +709,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Entendido",
   "menu.keyboard.title": "Abre la referencia del teclado: todas las asignaciones, tal como están ahora.",
   "menu.log": "Registro de depuración",
-  "menu.log.title":
-    "Abre Debug: las líneas que esta ventana ha conservado en memoria. Los propios eventos están en disco.",
   "menu.docs": "Documentación",
   "menu.releases": "Notas de la versión",
   "menu.issues": "Informar de un problema",

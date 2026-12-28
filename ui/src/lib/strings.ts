@@ -777,7 +777,7 @@ export const STRINGS = {
   "menu.keyboard.title": "Opens the keyboard reference: every binding, as it is bound now.",
   "menu.log": "Debug log",
   "menu.log.title":
-    "Opens Debug: the lines this window has kept in memory. The events themselves are on disk.",
+    "Opens Diagnostics: the lines this window has kept in memory. The events themselves are on disk.",
 
   "menu.docs": "Documentation",
   "menu.releases": "Release notes",

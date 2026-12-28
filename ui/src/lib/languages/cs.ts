@@ -695,7 +695,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Rozumím",
   "menu.keyboard.title": "Otevře přehled klávesnice: všechny vazby tak, jak jsou právě nastaveny.",
   "menu.log": "Protokol ladění",
-  "menu.log.title": "Otevře Debug: řádky, které toto okno drží v paměti. Samotné události jsou na disku.",
   "menu.docs": "Dokumentace",
   "menu.releases": "Poznámky k vydání",
   "menu.issues": "Nahlásit problém",
@@ -4892,7 +4891,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.verb.asked": "požádal o čtení",
   "graph.code.verb.proposed": "navrhl změnu",
   "graph.code.verb.changed": "změnil",
-  "graph.code.overlay.outside": "{n, plural, one {# soubor mimo tuto mapu, umístěný} few {# soubory mimo tuto mapu, umístěné} other {# souborů mimo tuto mapu, umístěných}} podle cesty, kterou použil agent.",
+  "graph.code.overlay.outside":
+    "{n, plural, one {# soubor mimo tuto mapu, umístěný} few {# soubory mimo tuto mapu, umístěné} other {# souborů mimo tuto mapu, umístěných}} podle cesty, kterou použil agent.",
   "graph.code.overlay.offLevel":
     "{n, plural, one {# soubor} few {# soubory} other {# souborů}} v tomto projektu na žádném uzlu této úrovně.",
   "graph.code.overlay.unplaced":

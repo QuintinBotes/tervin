@@ -706,8 +706,6 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Reg so",
   "menu.keyboard.title": "Maak die sleutelbordverwysing oop: elke binding, soos dit nou gebind is.",
   "menu.log": "Ontfoutlog",
-  "menu.log.title":
-    "Maak Debug oop: die reëls wat hierdie venster in die geheue gehou het. Die gebeurtenisse self is op skyf.",
   "menu.docs": "Dokumentasie",
   "menu.releases": "Vrystellingsnotas",
   "menu.issues": "Rapporteer 'n probleem",
