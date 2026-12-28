@@ -223,6 +223,7 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
 pub struct AcpRuntime {
     spec: AcpAgentSpec,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
+    doors: Option<Arc<dyn crate::mcp::McpDoors>>,
     /// [`crate::runtime::FIRST_PROMPT`], except in a test.
     prompt_limit: std::time::Duration,
 }
@@ -232,6 +233,7 @@ impl AcpRuntime {
         Self {
             spec,
             arbiter: None,
+            doors: None,
             prompt_limit: crate::runtime::FIRST_PROMPT,
         }
     }
@@ -255,6 +257,12 @@ impl AcpRuntime {
 
     pub fn with_arbiter(mut self, arbiter: Arc<dyn PermissionArbiter>) -> Self {
         self.arbiter = Some(arbiter);
+        self
+    }
+
+    /// For the servers in `mcp.json` an agent cannot be sent to directly.
+    pub fn with_doors(mut self, doors: Arc<dyn crate::mcp::McpDoors>) -> Self {
+        self.doors = Some(doors);
         self
     }
 
@@ -466,6 +474,7 @@ impl AcpRuntime {
             running: AtomicBool::new(true),
             permission_asks: AtomicU64::new(0),
             terminals: Mutex::new(HashMap::new()),
+            doors: Mutex::default(),
             held: Arc::new(tokio::sync::Semaphore::new(MAX_HELD_BYTES)),
             terminal_processes: Mutex::new(Vec::new()),
             stopping: tokio::sync::RwLock::new(false),
@@ -547,6 +556,7 @@ impl AcpRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
+                shared.doors.lock().clear();
                 let (published, detail) =
                     crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
                 let _ = reaped_tx.send(Some(published));
@@ -673,12 +683,31 @@ impl AcpRuntime {
             if let Some(error) = mcp_error {
                 shared.note(Severity::Warning, error);
             }
-            let http = init.agent_capabilities.mcp.http;
+            let takes = crate::mcp::Takes {
+                http: init.agent_capabilities.mcp.http,
+                sse: init.agent_capabilities.mcp.sse,
+                contained: shared.contained,
+            };
+            let doors = self.doors.clone();
             // Off the async worker: a login shell can take seconds to answer.
-            let (mut servers, left_out) =
-                tokio::task::spawn_blocking(move || mcp.to_acp(http, session_variables()))
-                    .await
-                    .unwrap_or_else(|_| (json!([]), vec!["MCP servers could not be read.".into()]));
+            let crate::mcp::Handed {
+                mut servers,
+                left_out,
+                doors,
+            } = tokio::task::spawn_blocking(move || {
+                mcp.to_acp(takes, session_variables(), doors.as_deref())
+            })
+            .await
+            .unwrap_or_else(|_| crate::mcp::Handed {
+                servers: json!([]),
+                left_out: vec!["MCP servers could not be read.".into()],
+                ..Default::default()
+            });
+            *shared.doors.lock() = doors;
+            // The agent may have ended meanwhile, and its reaper has already closed what was open.
+            if !shared.running.load(Ordering::SeqCst) {
+                shared.doors.lock().clear();
+            }
             for sentence in left_out {
                 shared.note(Severity::Warning, sentence);
             }
@@ -1050,6 +1079,8 @@ struct Shared {
     /// that asks from one that never does.
     permission_asks: AtomicU64,
     terminals: Mutex<HashMap<String, Arc<Terminal>>>,
+    /// Open while the process runs: the addresses standing in for its MCP servers.
+    doors: Mutex<Vec<Box<dyn std::any::Any + Send + Sync>>>,
     /// What answering the agent's messages may still hold, in bytes: see [`MAX_HELD_BYTES`].
     held: Arc<tokio::sync::Semaphore>,
     /// Release removes a protocol handle before its process has necessarily exited.

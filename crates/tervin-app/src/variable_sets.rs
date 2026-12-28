@@ -321,7 +321,7 @@ fn environment(path: &Path, keychain: &dyn Secrets, id: &str) -> Result<Vec<(Str
 /// [`environment`] from the person's own file and Keychain, for `pty_spawn`. macOS may ask the
 /// person first, so not on a thread anything else waits for.
 pub(crate) async fn for_a_pane(id: String) -> Result<Vec<(String, String)>> {
-    blocking(move || environment(&path(), &Login, &id)).await
+    blocking(move || environment(&path(), &SETS, &id)).await
 }
 
 /// The sets by name, with the names of their secrets.
@@ -338,17 +338,22 @@ pub async fn variable_set_save(
     typed: BTreeMap<String, Typed>,
     was: Option<VariableSet>,
 ) -> Result<Option<String>> {
-    blocking(move || save(&path(), &Login, set, &typed, was.as_ref())).await
+    blocking(move || save(&path(), &SETS, set, &typed, was.as_ref())).await
 }
 
 #[tauri::command]
 pub async fn variable_set_delete(id: String) -> Result<Option<String>> {
-    blocking(move || delete(&path(), &Login, &id)).await
+    blocking(move || delete(&path(), &SETS, &id)).await
 }
 
 /// The person's default Keychain, which is the login one unless they chose another. Each item is one macOS lets this program read without asking; a
 /// build with another signature is another program to macOS, which then asks the person.
-struct Login;
+pub(crate) struct Login(
+    /// What Keychain Access shows an item as.
+    pub(crate) &'static str,
+);
+
+const SETS: Login = Login("Tervin variable set");
 
 #[cfg(target_os = "macos")]
 mod login {
@@ -359,9 +364,6 @@ mod login {
         SecItemCopyMatching, SecItemDelete, SecItemUpdate,
     };
 
-    /// What Keychain Access shows an item as.
-    const SERVICE: &str = "Tervin variable set";
-
     fn dictionary(pairs: &[(&CFString, &CFType)]) -> CFRetained<CFDictionary<CFString, CFType>> {
         let (keys, values): (Vec<_>, Vec<_>) = pairs.iter().copied().unzip();
         CFDictionary::from_slices(&keys, &values)
@@ -369,11 +371,12 @@ mod login {
 
     /// Call `act` with what names the item, and `more`.
     fn with<T>(
+        service: &str,
         account: &str,
         more: &[(&CFString, &CFType)],
         act: impl FnOnce(&CFDictionary) -> T,
     ) -> T {
-        let (service, account) = (CFString::from_str(SERVICE), CFString::from_str(account));
+        let (service, account) = (CFString::from_str(service), CFString::from_str(account));
         // SAFETY: constants of the Security framework, set before any code of ours runs.
         let mut pairs: Vec<(&CFString, &CFType)> = unsafe {
             vec![
@@ -401,14 +404,14 @@ mod login {
             let value: (&CFString, &CFType) = (unsafe { kSecValueData }, data.as_ref());
             let change = dictionary(&[value]);
             // SAFETY: every key is a `kSec` constant with a value of the type it asks for.
-            let changed = with(account, &[], |item| unsafe {
+            let changed = with(self.0, account, &[], |item| unsafe {
                 SecItemUpdate(item, change.as_opaque())
             });
             if changed != errSecItemNotFound {
                 return said(changed);
             }
             // SAFETY: as above, and a null result asks for no reference back.
-            said(with(account, &[value], |item| unsafe {
+            said(with(self.0, account, &[value], |item| unsafe {
                 SecItemAdd(item, std::ptr::null_mut())
             }))
         }
@@ -419,7 +422,7 @@ mod login {
             let wanted: (&CFString, &CFType) = (unsafe { kSecReturnData }, yes.as_ref());
             let mut found: *const CFType = std::ptr::null();
             // SAFETY: as in `put`, and `found` is ours to write to.
-            let status = with(account, &[wanted], |item| unsafe {
+            let status = with(self.0, account, &[wanted], |item| unsafe {
                 SecItemCopyMatching(item, &mut found)
             });
             if status == errSecItemNotFound {
@@ -440,7 +443,7 @@ mod login {
 
         fn forget(&self, account: &str) -> Result<(), String> {
             // SAFETY: as in `put`.
-            match with(account, &[], |item| unsafe { SecItemDelete(item) }) {
+            match with(self.0, account, &[], |item| unsafe { SecItemDelete(item) }) {
                 s if s == errSecItemNotFound => Ok(()),
                 s => said(s),
             }

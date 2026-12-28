@@ -105,12 +105,13 @@ pub(crate) fn shell_join(args: &[String]) -> String {
 /// One MCP server, as every client spells it.
 ///
 /// Either a program the agent starts (stdio) or a server it reaches over streamable HTTP
-/// (`"type": "http"` with a `url`). One struct rather than an enum so a stdio entry reads
-/// and writes exactly as it did before HTTP existed; [`McpServer::check`] is what keeps the
-/// two shapes apart.
+/// (`"type": "http"` with a `url`), or over the older HTTP+SSE transport (`"sse"`). One struct
+/// rather than an enum so a stdio entry reads and writes exactly as it did before HTTP existed;
+/// [`McpServer::check`] is what keeps the two shapes apart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServer {
-    /// `"http"` for a server reached over HTTP; absent or `"stdio"` for a program.
+    /// `"http"` for a server reached over HTTP, `"sse"` for one that speaks the transport of
+    /// 2024-11-05; absent or `"stdio"` for a program.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub transport: Option<String>,
     /// Executable to run, for a stdio server.
@@ -152,17 +153,27 @@ impl McpServer {
             || (self.transport.is_none() && self.url.is_some() && self.command.is_empty())
     }
 
+    /// Reached over HTTP the way the protocol did it before streamable HTTP (#1018).
+    pub fn is_older(&self) -> bool {
+        self.transport.as_deref() == Some("sse")
+    }
+
+    /// Reached at a `url`, either way.
+    pub fn is_remote(&self) -> bool {
+        self.is_http() || self.is_older()
+    }
+
     /// Why this entry cannot be used, if it cannot.
     pub fn check(&self) -> Result<(), String> {
         match self.transport.as_deref() {
-            None | Some("stdio") | Some("http") => {}
+            None | Some("stdio" | "http" | "sse") => {}
             Some(other) => {
                 return Err(format!(
-                    "type `{other}` is not one Tervin passes on; use `stdio` or `http`"
+                    "type `{other}` is not one Tervin passes on; use `stdio`, `http` or `sse`"
                 ))
             }
         }
-        if !self.is_http() {
+        if !self.is_remote() {
             // Other keys are ignored, as they were before HTTP existed: refusing them would
             // turn a file that worked into one that starts no server at all.
             if self.command.is_empty() {
@@ -230,7 +241,7 @@ impl McpServer {
     /// The URL as it was checked. Sent rather than the text in the file, because a
     /// spelling such as `http://localhost\x` is `localhost` to the parser that checked it
     /// and another host to some HTTP clients.
-    fn checked_url(&self) -> Option<String> {
+    pub fn checked_url(&self) -> Option<String> {
         Some(reqwest::Url::parse(self.url.as_deref()?).ok()?.to_string())
     }
 
@@ -255,7 +266,7 @@ pub fn is_variable_name(name: &str) -> bool {
 }
 
 /// `localhost` or a loopback address, by the whole name a parsed URL reports.
-pub(crate) fn is_loopback(host: &str) -> bool {
+pub fn is_loopback(host: &str) -> bool {
     use std::net::IpAddr;
     let name = host.strip_suffix('.').unwrap_or(host);
     name.eq_ignore_ascii_case("localhost")
@@ -266,6 +277,59 @@ pub(crate) fn is_loopback(host: &str) -> bool {
             }
             Err(_) => false,
         }
+}
+
+/// What an agent can be handed, from its own `initialize` answer and where it runs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Takes {
+    /// `mcpCapabilities.http`.
+    pub http: bool,
+    /// `mcpCapabilities.sse`.
+    pub sse: bool,
+    /// In a container, where `127.0.0.1` is the container and no door can be reached.
+    pub contained: bool,
+}
+
+/// A server a door is asked for.
+pub struct DoorAsk {
+    /// As it was checked.
+    pub url: String,
+    /// `mcp.json` says it speaks the older transport.
+    pub older: bool,
+    /// The person holds a sign-in for it. Otherwise only `headers` are sent.
+    pub signed_in: bool,
+    /// What `mcp.json` gives it, a token read from a variable among them.
+    pub headers: Vec<(String, String)>,
+}
+
+/// An address on this machine that stands in for one server, for one session.
+pub struct Door {
+    pub url: String,
+    /// What the agent presents there, which is nothing anywhere else.
+    pub stand_in: String,
+    /// Dropped to close it.
+    pub open: Box<dyn std::any::Any + Send + Sync>,
+}
+
+/// Whoever stands between an agent and a server it cannot be sent to directly (#1018): one the
+/// person signed in to, whose token no agent is given, or one of the older kind.
+pub trait McpDoors: Send + Sync {
+    /// Whether the person has signed in to `url`, asked of what is written down and not of the
+    /// Keychain. Still true for a sign-in that was refused since, which [`Self::open`] says.
+    fn signed_in(&self, url: &str) -> bool;
+    /// Called on a thread that may block, inside a Tokio runtime.
+    fn open(&self, ask: DoorAsk) -> Result<Door, String>;
+}
+
+/// What a session is started with.
+#[derive(Default)]
+pub struct Handed {
+    /// The `mcpServers` parameter for `session/new`.
+    pub servers: Value,
+    /// A sentence for each server that is not in it, or is there without something.
+    pub left_out: Vec<String>,
+    /// Kept for as long as the agent runs.
+    pub doors: Vec<Box<dyn std::any::Any + Send + Sync>>,
 }
 
 /// The on-disk set.
@@ -362,15 +426,21 @@ impl McpConfig {
     ///
     /// ACP wants an array with the name inline, while the config file uses an object map.
     ///
-    /// `http` is whether the agent declared `mcpCapabilities.http`; `var` reads one
-    /// environment variable. A bearer token is read here, as the session starts, and goes
+    /// `var` reads one environment variable. A bearer token is read here, as the session starts, and goes
     /// only into this value, which only the agent receives. A server whose variable is
-    /// unset is left out rather than sent without its token.
-    pub fn to_acp(&self, http: bool, var: impl Fn(&str) -> Option<String>) -> (Value, Vec<String>) {
+    /// unset is left out rather than sent without its token. A server the person signed in to,
+    /// and one of the older kind for an agent that does not speak it, goes through a door.
+    pub fn to_acp(
+        &self,
+        takes: Takes,
+        var: impl Fn(&str) -> Option<String>,
+        doors: Option<&dyn McpDoors>,
+    ) -> Handed {
         let mut servers = Vec::new();
         let mut left_out = Vec::new();
+        let mut open = Vec::new();
         for (name, server) in self.enabled() {
-            if !server.is_http() {
+            if !server.is_remote() {
                 let mut env = server.env.clone();
                 for variable in &server.env_from {
                     match var(variable) {
@@ -400,7 +470,18 @@ impl McpConfig {
                 }));
                 continue;
             }
-            if !http {
+            let url = server.checked_url().unwrap_or_default();
+            // A token variable is the person's own way in, so a sign-in is not used beside it.
+            let signed_in =
+                server.bearer_token_env.is_none() && doors.is_some_and(|d| d.signed_in(&url));
+            let spoken = if server.is_older() {
+                takes.sse
+            } else {
+                takes.http
+            };
+            let direct = spoken && !signed_in;
+            // A door speaks streamable HTTP to the agent, whatever is behind it.
+            if !direct && !takes.http {
                 left_out.push(format!(
                     "MCP server `{name}` was not passed on: it is reached over HTTP, and this \
                      agent does not declare HTTP MCP support."
@@ -431,14 +512,52 @@ impl McpConfig {
                     }
                 }
             }
-            servers.push(json!({
-                "type": "http",
-                "name": name,
-                "url": server.checked_url(),
-                "headers": headers,
-            }));
+            if direct {
+                servers.push(json!({
+                    "type": if server.is_older() { "sse" } else { "http" },
+                    "name": name,
+                    "url": url,
+                    "headers": headers,
+                }));
+                continue;
+            }
+            let pair = |header: &Value| {
+                let text = |key: &str| header[key].as_str().unwrap_or_default().to_string();
+                (text("name"), text("value"))
+            };
+            let door = match doors {
+                _ if takes.contained => Err("Tervin passes it on at an address on this Mac, \
+                    which an agent in a container cannot reach."
+                    .to_string()),
+                None => Err("this agent does not declare support for the older SSE kind.".into()),
+                Some(doors) => doors.open(DoorAsk {
+                    url,
+                    older: server.is_older(),
+                    signed_in,
+                    headers: headers.iter().map(pair).collect(),
+                }),
+            };
+            match door {
+                Ok(door) => {
+                    let bearer = format!("Bearer {}", door.stand_in);
+                    servers.push(json!({
+                        "type": "http",
+                        "name": name,
+                        "url": door.url,
+                        "headers": [{ "name": "Authorization", "value": bearer }],
+                    }));
+                    open.push(door.open);
+                }
+                Err(why) => {
+                    left_out.push(format!("MCP server `{name}` was not passed on: {why}"));
+                }
+            }
         }
-        (Value::Array(servers), left_out)
+        Handed {
+            servers: Value::Array(servers),
+            left_out,
+            doors: open,
+        }
     }
 
     /// Every configured server as an agent may see it through `tervin ctl capabilities`:
@@ -449,10 +568,10 @@ impl McpConfig {
         self.servers
             .iter()
             .map(|(name, server)| {
-                if server.is_http() {
+                if server.is_remote() {
                     json!({
                         "name": name,
-                        "transport": "http",
+                        "transport": if server.is_older() { "sse" } else { "http" },
                         "url": server.shown_url(),
                         "header_names": server.headers.keys().collect::<Vec<_>>(),
                         "bearer_token_env": server.bearer_token_env,
@@ -488,6 +607,8 @@ impl McpConfig {
   "//7": "A server reached over HTTP: {\"type\": \"http\", \"url\": \"https://...\",",
   "//8": "\"bearerTokenEnv\": \"NAME\"}. The token is read from NAME as a session starts",
   "//9": "and is never written here. Plain http is taken for localhost only.",
+  "//10": "\"type\": \"sse\" is the older kind. A server with a sign-in needs no token here:",
+  "//11": "sign in under Settings, Agents, MCP servers for ACP agents.",
   "mcpServers": {}
 }
 "#
@@ -697,7 +818,10 @@ mod tests {
         let server = OfferedServer::new("proofmesh", "/bin/proofmesh", vec!["mcp".into()]).unwrap();
         let configured =
             config(r#"{"mcpServers":{"proofmesh":{"command":"/bin/proofmesh","args":["mcp"]}}}"#);
-        assert_eq!(server.acp_entry(), configured.to_acp(false, |_| None).0[0]);
+        assert_eq!(
+            server.acp_entry(),
+            handed(&configured, false, |_| None).0[0]
+        );
     }
 
     #[test]
@@ -710,8 +834,117 @@ mod tests {
         assert_eq!(crate::muse::MuseRuntime::new().mcp_offer(&server), None);
     }
 
+    /// Without a door, as an agent that declares `http` or nothing is handed it.
+    fn handed(
+        config: &McpConfig,
+        http: bool,
+        var: impl Fn(&str) -> Option<String>,
+    ) -> (Value, Vec<String>) {
+        let takes = Takes {
+            http,
+            ..Takes::default()
+        };
+        let handed = config.to_acp(takes, var, None);
+        (handed.servers, handed.left_out)
+    }
+
     fn config(text: &str) -> McpConfig {
         serde_json::from_str(text).expect("could not parse")
+    }
+
+    /// Signed in to every address that holds `signed`, and opens no socket.
+    struct Stood;
+
+    impl McpDoors for Stood {
+        fn signed_in(&self, url: &str) -> bool {
+            url.contains("signed")
+        }
+        fn open(&self, ask: DoorAsk) -> Result<Door, String> {
+            if ask.url.contains("ended") {
+                return Err("sign in again.".into());
+            }
+            Ok(Door {
+                url: format!("http://127.0.0.1:1/{}/{}", ask.older, ask.signed_in),
+                stand_in: "stand-in".into(),
+                open: Box::new(()),
+            })
+        }
+    }
+
+    #[test]
+    fn a_server_goes_through_a_door_only_where_the_agent_cannot_be_sent_to_it() {
+        let config = config(
+            r#"{"mcpServers": {
+                "plain": {"type": "http", "url": "https://plain.example/mcp"},
+                "signed": {"type": "http", "url": "https://signed.example/mcp"},
+                "old": {"type": "sse", "url": "https://old.example/sse"},
+                "own": {"type": "http", "url": "https://signed.example/mcp", "bearerTokenEnv": "T"},
+                "ended": {"type": "http", "url": "https://signed-ended.example/mcp"}
+            }}"#,
+        );
+        config.check().unwrap();
+        let handed = |takes: Takes, doors: Option<&dyn McpDoors>| {
+            let handed = config.to_acp(takes, |_| Some("tok".into()), doors);
+            let servers = handed.servers.as_array().unwrap().clone();
+            let to: BTreeMap<String, (String, String)> = servers
+                .iter()
+                .map(|s| {
+                    let text = |v: &Value| v.as_str().unwrap().to_string();
+                    (text(&s["name"]), (text(&s["type"]), text(&s["url"])))
+                })
+                .collect();
+            (to, handed.left_out.join("\n"), handed.doors.len())
+        };
+        let to = |kind: &str, url: &str| Some((kind.to_string(), url.to_string()));
+        let http = Takes {
+            http: true,
+            ..Takes::default()
+        };
+
+        let (got, left, doors) = handed(http, Some(&Stood));
+        assert_eq!(
+            got.get("plain").cloned(),
+            to("http", "https://plain.example/mcp")
+        );
+        assert_eq!(
+            got.get("signed").cloned(),
+            to("http", "http://127.0.0.1:1/false/true")
+        );
+        assert_eq!(
+            got.get("old").cloned(),
+            to("http", "http://127.0.0.1:1/true/false")
+        );
+        // The person's own token variable is their way in, whatever else is held.
+        assert_eq!(
+            got.get("own").cloned(),
+            to("http", "https://signed.example/mcp")
+        );
+        assert_eq!((got.len(), doors), (4, 2));
+        assert!(
+            left.contains("`ended`") && left.contains("sign in again"),
+            "{left}"
+        );
+
+        // One that speaks the older kind is sent straight to it.
+        let both = Takes { sse: true, ..http };
+        let (got, _, doors) = handed(both, Some(&Stood));
+        assert_eq!(
+            got.get("old").cloned(),
+            to("sse", "https://old.example/sse")
+        );
+        assert_eq!(doors, 1);
+
+        // A container's 127.0.0.1 is its own, so no door is handed to it, and it is said.
+        let contained = Takes {
+            contained: true,
+            ..http
+        };
+        let (got, left, doors) = handed(contained, Some(&Stood));
+        assert_eq!((got.len(), doors), (2, 0));
+        assert!(
+            left.contains("`signed`") && left.contains("in a container"),
+            "{left}"
+        );
     }
 
     #[test]
@@ -761,7 +994,7 @@ mod tests {
     fn the_acp_shape_moves_the_name_inline_and_lists_the_environment() {
         let parsed =
             config(r#"{"mcpServers":{"fs":{"command":"npx","args":["-y","s"],"env":{"K":"V"}}}}"#);
-        let (acp, left_out) = parsed.to_acp(false, |_| None);
+        let (acp, left_out) = handed(&parsed, false, |_| None);
         assert!(left_out.is_empty());
         let entry = &acp[0];
         assert_eq!(entry["name"], json!("fs"));
@@ -774,7 +1007,7 @@ mod tests {
     #[test]
     fn an_empty_configuration_produces_an_empty_array_not_null() {
         // The schema requires the parameter; `null` would be a protocol error.
-        assert_eq!(McpConfig::default().to_acp(true, |_| None).0, json!([]));
+        assert_eq!(handed(&McpConfig::default(), true, |_| None).0, json!([]));
     }
 
     #[test]
@@ -861,7 +1094,7 @@ mod tests {
     fn an_http_entry_reaches_the_agent_with_its_token_from_the_named_variable() {
         let parsed = forge("https://forge.example/mcp");
         assert_eq!(parsed.check(), Ok(()));
-        let (acp, left_out) = parsed.to_acp(true, |name| {
+        let (acp, left_out) = handed(&parsed, true, |name| {
             (name == "FORGE_TOKEN").then(|| "tok-from-env".to_string())
         });
         assert!(left_out.is_empty(), "{left_out:?}");
@@ -891,7 +1124,7 @@ mod tests {
             Some("a b".to_string()),
         ] {
             let (acp, left_out) =
-                forge("https://forge.example/mcp").to_acp(true, |_| unset.clone());
+                handed(&forge("https://forge.example/mcp"), true, |_| unset.clone());
             assert_eq!(acp, json!([]));
             assert_eq!(left_out.len(), 1);
             assert!(left_out[0].contains("`FORGE_TOKEN`"), "{}", left_out[0]);
@@ -901,8 +1134,9 @@ mod tests {
 
     #[test]
     fn an_agent_without_http_support_is_not_sent_an_http_server_and_is_told() {
-        let (acp, left_out) =
-            forge("https://forge.example/mcp").to_acp(false, |_| Some("tok".into()));
+        let (acp, left_out) = handed(&forge("https://forge.example/mcp"), false, |_| {
+            Some("tok".into())
+        });
         assert_eq!(acp, json!([]));
         assert!(left_out[0].contains("HTTP"), "{}", left_out[0]);
     }
@@ -950,8 +1184,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for (text, says) in [
             (
-                r#"{"mcpServers":{"x":{"type":"sse","url":"https://a.example"}}}"#,
-                "sse",
+                r#"{"mcpServers":{"x":{"type":"websocket","url":"https://a.example"}}}"#,
+                "websocket",
             ),
             (
                 r#"{"mcpServers":{"x":{"type":"http","url":"https://a.example","command":"c"}}}"#,
@@ -973,8 +1207,9 @@ mod tests {
     fn the_agent_is_sent_the_url_that_was_checked_not_the_text_in_the_file() {
         // `\` is a path separator to the parser that approved `localhost`, and part of the
         // host name to some HTTP clients.
-        let (acp, _) =
-            forge(r"http://localhost\\evil.example/mcp").to_acp(true, |_| Some("t".into()));
+        let (acp, _) = handed(&forge(r"http://localhost\\evil.example/mcp"), true, |_| {
+            Some("t".into())
+        });
         assert_eq!(acp[0]["url"], json!("http://localhost/evil.example/mcp"));
     }
 
@@ -986,7 +1221,7 @@ mod tests {
                               "files":{"command":"files-mcp"}}}"#,
         );
         assert_eq!(parsed.check(), Ok(()));
-        let (acp, _) = parsed.to_acp(true, |_| None);
+        let (acp, _) = handed(&parsed, true, |_| None);
         assert_eq!(acp[0]["command"], json!("bridge"));
         assert_eq!(acp[1]["command"], json!("files-mcp"));
     }
@@ -1009,7 +1244,7 @@ mod tests {
     fn a_url_without_a_type_is_an_http_server() {
         let parsed = config(r#"{"mcpServers":{"f":{"url":"https://f.example/mcp"}}}"#);
         assert_eq!(parsed.check(), Ok(()));
-        assert_eq!(parsed.to_acp(true, |_| None).0[0]["type"], json!("http"));
+        assert_eq!(handed(&parsed, true, |_| None).0[0]["type"], json!("http"));
     }
 
     #[test]
@@ -1022,7 +1257,7 @@ mod tests {
         );
         assert_eq!(parsed.check(), Ok(()));
         for http in [false, true] {
-            let (acp, left_out) = parsed.to_acp(http, |_| panic!("no variable is read"));
+            let (acp, left_out) = handed(&parsed, http, |_| panic!("no variable is read"));
             assert!(left_out.is_empty());
             assert_eq!(
                 acp,
@@ -1086,7 +1321,7 @@ mod tests {
     fn an_entry_naming_a_variable_passes_its_value_to_the_server_and_writes_it_nowhere() {
         let parsed = named(r#"["SCF_TOKEN"]"#);
         assert_eq!(parsed.check(), Ok(()));
-        let (acp, left_out) = parsed.to_acp(false, |name| {
+        let (acp, left_out) = handed(&parsed, false, |name| {
             (name == "SCF_TOKEN").then(|| "tok-042".into())
         });
         assert!(left_out.is_empty(), "{left_out:?}");
@@ -1106,7 +1341,7 @@ mod tests {
     #[test]
     fn a_named_variable_that_is_unset_is_said_on_the_thread_and_the_server_still_starts() {
         let parsed = named(r#"["SCF_TOKEN"]"#);
-        let (acp, left_out) = parsed.to_acp(false, |_| None);
+        let (acp, left_out) = handed(&parsed, false, |_| None);
         assert_eq!(acp[0]["name"], json!("scf"));
         assert_eq!(acp[0]["env"], json!([{ "name": "K", "value": "V" }]));
         assert_eq!(left_out.len(), 1, "{left_out:?}");
@@ -1127,7 +1362,7 @@ mod tests {
     #[test]
     fn a_value_env_also_gives_is_not_sent_when_the_named_variable_is_unset() {
         let parsed = named(r#"["K"]"#);
-        let (acp, left_out) = parsed.to_acp(false, |_| None);
+        let (acp, left_out) = handed(&parsed, false, |_| None);
         assert_eq!(acp[0]["env"], json!([]));
         assert!(left_out[0].contains("`K`"), "{left_out:?}");
     }

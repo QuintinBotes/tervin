@@ -74,7 +74,11 @@ pub mod language_server;
 pub mod ledger;
 pub mod login_item;
 pub mod macos;
+pub mod mcp_door;
+pub mod mcp_reach;
 pub mod mcp_server;
+pub mod mcp_servers;
+pub mod mcp_sign_in;
 pub mod newer_version;
 pub mod notice_sound;
 pub mod notices;
@@ -1855,6 +1859,17 @@ pub fn run() -> anyhow::Result<()> {
             secret_address::secret_address_set,
             secret_address::secret_address_forget,
             secret_address::secret_address_remove,
+            mcp_servers::mcp_servers,
+            mcp_servers::mcp_server_add,
+            mcp_servers::mcp_server_remove,
+            mcp_servers::mcp_server_older,
+            mcp_servers::mcp_look,
+            mcp_servers::mcp_sign_in,
+            mcp_servers::mcp_sign_in_cancel,
+            mcp_servers::mcp_sign_out,
+            mcp_servers::mcp_choices,
+            mcp_servers::mcp_choice_found,
+            mcp_servers::mcp_registry_read,
             scf::scf_approval,
             scf::scf_decide,
             scf::scf_start_sheet,

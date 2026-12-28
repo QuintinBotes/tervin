@@ -1417,6 +1417,26 @@ from Tervin's environment and then your login shell, and given to that server un
 so a token stays out of the file. A variable that is not set is said on the Thread, naming it, and
 the server still starts without it. Other clients ignore the key.
 
+**Settings, Agents, MCP servers for ACP agents** lists what is in the file, adds and removes a server, and signs in to one.
+**Check** asks a server and says what it found. Where it wants a sign-in, a sheet names the server, who signs you in, the
+address your browser opens and what is asked for, and the browser opens when you press the button there. The token goes to your
+Keychain. An agent is given an address on this Mac instead of it, open while that agent runs, and Tervin renews
+the token as it runs out. When the service refuses, the agent and the row both say to sign in again. When a call needs more than
+you allowed, the agent is told, and the next Check shows a sheet that asks for it. **Sign out**
+deletes the token and asks the service to end it where it can. A service that registers no new programs needs a
+client id you type; one that needs a client secret as well cannot be used this way, so give it a token in a variable.
+Claude Code and Codex do their own MCP sign-in. Tervin leaves it to them.
+
+`"type": "sse"` is a server of the older kind, HTTP+SSE. An agent that speaks it is given the server, unless you signed in
+to it; for every other agent that takes servers over HTTP, Tervin translates at an address on this Mac. Where the file says `http` and Check finds the older kind, it
+offers to write `sse` down: until then only a server you signed in to is
+translated without it, because the agent speaks to any other by itself. An agent in a container cannot reach an address on this Mac, so it is told such a server
+was left out.
+
+**Choose from a list** has a handful of servers written into Tervin from their publishers' own pages, the names in your
+other tools' files, and one page of a registry whose address you type. Nobody here has reviewed any of them. Use fills in
+the form, and only Add there writes `mcp.json`.
+
 `tervin ctl capabilities` shows an agent the same list, without a token or an `env` value.
 
 Editing `mcp.json` needs no relaunch, and needs no reload either: every ACP session reads

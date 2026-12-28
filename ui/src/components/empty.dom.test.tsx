@@ -1501,6 +1501,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One route at most, and the form that makes it where there is none; with no agent profile the group is not drawn.",
   },
+  "surfaces/settings/mcpservers.tsx": {
+    sites: false,
+    because: "With no server it says so in a sentence that names the file, above Add a server and the list; an empty registry page says how many it has.",
+  },
   "surfaces/settings/keeprunning.tsx": {
     sites: false,
     because: "One switch per agent profile that can be held; with none the group is not drawn.",

@@ -426,6 +426,8 @@ pub struct AgentCapabilities {
 #[serde(default)]
 pub struct McpCapabilities {
     pub http: bool,
+    /// The older HTTP+SSE transport, which the protocol has deprecated.
+    pub sse: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

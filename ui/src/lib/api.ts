@@ -2663,6 +2663,108 @@ export const secretAddressForget = () => invoke<SecretAddressState>("secret_addr
 export const secretAddressRemove = (profileId: string) =>
   invoke<SecretAddressState>("secret_address_remove", { profileId });
 
+// --------------------------------------------- the MCP servers in mcp.json (#1018)
+
+/** What the add form holds: names of variables, and never a value of one. */
+export interface McpForm {
+  name: string;
+  transport: "stdio" | "http" | "sse";
+  command: string;
+  args: string[];
+  env_from: string[];
+  url: string;
+  token_env: string;
+}
+
+export interface McpSignedIn {
+  id: string;
+  /** The server's address without its query. */
+  server: string;
+  issuer: string;
+  scopes: string[];
+  at: string;
+  /** It was refused since, and only the person can renew it. */
+  again: boolean;
+  /** Renewed, and the Keychain did not take it: gone when Tervin closes. */
+  unsaved: boolean;
+}
+
+export interface McpServerRow {
+  name: string;
+  /** Handed back with a press on the row, so that it is about what was drawn. */
+  rev: string;
+  transport: McpForm["transport"];
+  at: string;
+  disabled: boolean;
+  token_env: string | null;
+  sign_in: McpSignedIn | null;
+}
+
+export interface McpServersView {
+  path: string;
+  servers: McpServerRow[];
+  /** Sign-ins to an address no entry has any more. */
+  left: McpSignedIn[];
+  problem: string | null;
+}
+
+export interface McpSheet {
+  ticket: string;
+  server: string;
+  issuer: string;
+  opens: string;
+  exchanges: string;
+  registers: string | null;
+  scopes: string[];
+}
+
+export type McpFound =
+  | { kind: "answers"; older: boolean; signed_in: boolean }
+  | ({ kind: "sign_in" } & McpSheet);
+
+export type McpRevoked = "yes" | "not_offered" | "failed" | "nothing";
+
+export interface McpFilled {
+  form: McpForm;
+  notes: string[];
+}
+
+export interface McpElsewhere {
+  name: string;
+  source: string;
+}
+
+export interface McpChoices {
+  published: { title: string; publisher: string; page: string; reaches: string; note: string; form: McpForm }[];
+  elsewhere: McpElsewhere[];
+}
+
+export interface McpRegistryPage {
+  asked: string;
+  servers: { name: string; version: string; description: string; page: string | null; ways: McpFilled[] }[];
+  more: boolean;
+}
+
+export const mcpServers = () => invoke<McpServersView>("mcp_servers");
+export const mcpServerAdd = (form: McpForm) => invoke<McpServersView>("mcp_server_add", { form });
+export const mcpServerRemove = (name: string, rev: string) =>
+  invoke<McpRevoked | null>("mcp_server_remove", { name, rev });
+export const mcpServerOlder = (name: string, rev: string) =>
+  invoke<McpServersView>("mcp_server_older", { name, rev });
+/** Asks the server, and reads its sign-in where it wants one. Opens nothing. */
+export const mcpLook = (name: string, rev: string) => invoke<McpFound>("mcp_look", { name, rev });
+/** Opens the browser, and answers when the person is back, cancelled or took too long. */
+export const mcpSignIn = (ticket: string, clientId: string | null) =>
+  invoke<McpServersView>("mcp_sign_in", { ticket, clientId });
+export const mcpSignInCancel = () => invoke<void>("mcp_sign_in_cancel");
+export const mcpSignOut = (id: string) => invoke<McpRevoked>("mcp_sign_out", { id });
+export const mcpChoices = () => invoke<McpChoices>("mcp_choices");
+export const mcpChoiceFound = (name: string, source: string) =>
+  invoke<McpFilled>("mcp_choice_found", { name, source });
+/** One request to the address the person typed. */
+export const mcpRegistryRead = (address: string, words: string) =>
+  invoke<McpRegistryPage>("mcp_registry_read", { address, words });
+
 /** One press, two or three reads of SCF, one Ledger row. */
 export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
 

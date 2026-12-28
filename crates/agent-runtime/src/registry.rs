@@ -19,6 +19,7 @@
 use crate::acp::{known_acp_agents, AcpRuntime};
 use crate::claude::ClaudeCodeRuntime;
 use crate::local::{known_local_endpoints, LocalModelRuntime};
+use crate::mcp::McpDoors;
 use crate::profile::SavedEndpoint;
 use crate::runtime::{AgentRuntime, Discovery, FormAsker, HostHooks, PermissionArbiter};
 use futures_util::future::BoxFuture;
@@ -145,6 +146,23 @@ pub fn agent_programs() -> Vec<String> {
 /// Adapters and discovery.
 pub struct RuntimeRegistry {
     runtimes: Vec<Arc<dyn AgentRuntime>>,
+    /// Given to every ACP agent, those added later too.
+    doors: Option<Arc<dyn McpDoors>>,
+}
+
+fn acp(
+    spec: crate::acp::AcpAgentSpec,
+    arbiter: Option<Arc<dyn PermissionArbiter>>,
+    doors: Option<Arc<dyn McpDoors>>,
+) -> AcpRuntime {
+    let mut runtime = AcpRuntime::new(spec);
+    if let Some(arbiter) = arbiter {
+        runtime = runtime.with_arbiter(arbiter);
+    }
+    if let Some(doors) = doors {
+        runtime = runtime.with_doors(doors);
+    }
+    runtime
 }
 
 impl RuntimeRegistry {
@@ -162,14 +180,16 @@ impl RuntimeRegistry {
         arbiter: Option<Arc<dyn PermissionArbiter>>,
         tasks: Option<Arc<dyn HostHooks>>,
     ) -> Self {
-        Self::with_forms(arbiter, tasks, None)
+        Self::with_forms(arbiter, tasks, None, None)
     }
 
-    /// Only a host with a window to draw a question supplies a form asker.
+    /// Only a host with a window to draw a question supplies a form asker, and only one that keeps
+    /// sign-ins to MCP servers supplies doors to them.
     pub fn with_forms(
         arbiter: Option<Arc<dyn PermissionArbiter>>,
         tasks: Option<Arc<dyn HostHooks>>,
         forms: Option<Arc<dyn FormAsker>>,
+        doors: Option<Arc<dyn McpDoors>>,
     ) -> Self {
         let mut runtimes: Vec<Arc<dyn AgentRuntime>> = Vec::new();
 
@@ -194,10 +214,7 @@ impl RuntimeRegistry {
         runtimes.push(Arc::new(codex));
 
         for spec in known_acp_agents() {
-            runtimes.push(Arc::new(match arbiter.clone() {
-                Some(a) => AcpRuntime::new(spec).with_arbiter(a),
-                None => AcpRuntime::new(spec),
-            }));
+            runtimes.push(Arc::new(acp(spec, arbiter.clone(), doors.clone())));
         }
 
         // Model endpoints take no arbiter: they cannot act, so there is nothing to
@@ -206,7 +223,7 @@ impl RuntimeRegistry {
             runtimes.push(Arc::new(LocalModelRuntime::new(endpoint)));
         }
 
-        Self { runtimes }
+        Self { runtimes, doors }
     }
 
     /// Register a user-configured model endpoint.
@@ -268,10 +285,8 @@ impl RuntimeRegistry {
         // Replacing rather than appending, so re-registering an id does not leave a
         // stale adapter shadowing the new one.
         self.runtimes.retain(|r| r.runtime_id() != spec.runtime_id);
-        self.runtimes.push(Arc::new(match arbiter {
-            Some(a) => AcpRuntime::new(spec).with_arbiter(a),
-            None => AcpRuntime::new(spec),
-        }));
+        self.runtimes
+            .push(Arc::new(acp(spec, arbiter, self.doors.clone())));
     }
 
     pub fn get(&self, runtime_id: &str) -> Option<Arc<dyn AgentRuntime>> {

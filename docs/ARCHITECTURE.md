@@ -614,6 +614,18 @@ such a profile for the same reason. A `Grant` holds the session weakly: a Thread
 after the audit row is written and with nothing awaited before the send. A request is parsed by `httparse`,
 one to a connection, and made again from its checked parts; the caller's bytes are never forwarded.
 
+MCP servers in `mcp.json` (#1018) are five files. `agent-runtime/src/mcp.rs` decides which server an ACP agent is
+handed directly and asks its one hook, `McpDoors`, for the rest: a server the person signed in to, and one of the
+older HTTP+SSE kind the agent does not speak. `tervin-app/src/mcp_door.rs` answers it with a listener on
+`127.0.0.1` for that server and that session, which speaks streamable HTTP to the agent and either transport to the
+server; `Shared` in the ACP adapter holds it, so it closes with the process. The token stays on Tervin's side because one in
+`session/new` runs out during the session. `mcp_sign_in.rs` does the sign-in and keeps it in the Keychain
+under the server's URL, with the addresses it may be sent to: a changed `mcp.json` cannot point it elsewhere. `look` and
+`sign_in` are two calls, and what was looked at stays in the host between them. `mcp_reach.rs` is the one
+place that decides which address an outsider's metadata may name, by `preview_guard.rs`'s rule for a public one.
+`mcp_servers.rs` is the commands, the list to choose from and the only writer of `mcp.json`, which keeps the person's order
+and refuses a file it cannot read.
+
 `tervin-app/src/variable_sets.rs` (#984) keeps named sets of variables for a terminal tab. `variables.toml` has the plain
 values, the secrets' names and the Keychain account each value is under. A value typed again gets a new account, and the file
 is written between putting the new one in and taking the old one out, so a failure at any step leaves a set that opens. An edit
