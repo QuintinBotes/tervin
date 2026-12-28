@@ -373,8 +373,10 @@ pub static DAEMON: WordSpec = WordSpec {
 /// No verbs: what follows it is the start of a terminal's id, which no table can list.
 pub static ATTACH: WordSpec = WordSpec {
     word: WORD_ATTACH,
-    sentence: "list the terminals that keep running, or show the one whose id starts with \
-               what follows in this terminal; Ctrl-Backslash and then d leaves it running",
+    sentence: "show the terminals that keep running in their tabs and splits; --prefix ctrl+a \
+               sets the key before each command, and that key and then ? lists them, d leaves. \
+               --list names them, and the start of an id shows one alone, which \
+               Ctrl-Backslash and then d leaves",
     verbs: &[],
 };
 

@@ -4346,7 +4346,10 @@ export const STRINGS = {
   "settings.keepTerminals.next": "Applies at the next launch. Off, new terminals end with Tervin, and ones already kept stay until you stop them.",
   "settings.keepTerminals.needsRestore": "Reopen last session is off, so no pane would come back to them.",
   "settings.keepTerminals.none": "No terminal is being kept.",
-  "settings.keepTerminals.attach": "Any other terminal can show one: tervin attach.",
+  "settings.keepTerminals.attach": "Any other terminal can show them: tervin attach.",
+  "settings.label.attachPrefix": "Prefix key of tervin attach",
+  "settings.attachPrefix.hint":
+    "Such as ctrl+a. Empty, it is the one in your tmux.conf, and otherwise Ctrl-b. A key given with --prefix goes before both.",
   "settings.keepTerminals.unnamed": "Terminal",
   "settings.keepTerminals.tab": "tab {n}",
   "settings.keepTerminals.notShown": "not in this window",

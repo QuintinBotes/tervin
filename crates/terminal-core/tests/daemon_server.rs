@@ -259,6 +259,8 @@ fn open_pane(client: &mut RawClient, pane_id: &PaneId, script: &str) {
             alive: true,
             child,
             secure_input: false,
+            size: Some((80, 24)),
+            watchers: Some(1),
         }],
         "a spawn is answered with the pane it opened"
     );
@@ -287,6 +289,8 @@ fn attach_pane(client: &mut RawClient, pane_id: &PaneId) {
             alive: true,
             child,
             secure_input: false,
+            size: Some((80, 24)),
+            watchers: panes[0].watchers,
         }],
         "an attach to a live pane is answered with that pane"
     );
@@ -435,6 +439,8 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
             alive: true,
             child,
             secure_input: false,
+            size: Some((80, 24)),
+            watchers: Some(0),
         }],
         "the daemon lost track of a pane it is still running"
     );
@@ -450,6 +456,8 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
             alive: true,
             child,
             secure_input: false,
+            size: Some((80, 24)),
+            watchers: Some(1),
         }]
     );
 
@@ -502,6 +510,8 @@ fn closing_a_pane_ends_the_child_and_a_later_attach_is_told_why_it_is_gone() {
             alive: false,
             child: None,
             secure_input: false,
+            size: None,
+            watchers: None,
         }]
     );
     match client.expect_control() {
@@ -1130,4 +1140,35 @@ fn two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_nei
         2,
         "one of the two connections was dropped during the exchange"
     );
+}
+
+/// What `tervin attach` puts back when it leaves, and how it knows whether anybody else answers a
+/// program's questions (#1031).
+#[test]
+fn an_attach_is_told_the_size_the_pane_had_and_a_list_the_one_it_has_and_who_watches() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("bind the daemon socket");
+    let pane = PaneId::from("pane_sized");
+    let mut first = RawClient::connect(&socket);
+    first.handshake();
+    open_pane(&mut first, &pane, "cat");
+
+    let mut second = RawClient::connect(&socket);
+    second.handshake();
+    second.send(&ControlMessage::Attach {
+        pane_id: pane.clone(),
+        size: Some((40, 10)),
+    });
+    let answer = second.expect_panes();
+    assert_eq!(
+        (answer[0].size, answer[0].watchers),
+        (Some((80, 24)), Some(2))
+    );
+    assert!(matches!(
+        second.expect_control(),
+        ControlMessage::Replayed { size: (40, 10), .. }
+    ));
+    first.send(&ControlMessage::List);
+    assert_eq!(first.expect_panes()[0].size, Some((40, 10)));
 }

@@ -1520,6 +1520,8 @@ export interface Appearance {
   restoreSession: boolean;
   /** Whether a launch starts the process that keeps terminals running (`kept.rs`, #992). */
   keepTerminals: boolean;
+  /** The prefix key of `tervin attach`, as `ctrl+a`. Empty is tmux.conf's, then Ctrl-b (`attach/keys.rs`, #1031). */
+  attachPrefix: string;
   /** Minutes until an agent nobody uses is paused (`agent_pause.rs`, #1006). 0 is never. */
   pauseAgentsAfter: number;
   /**
@@ -1829,6 +1831,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   keyHints: false,
   restoreSession: true,
   keepTerminals: true,
+  attachPrefix: "",
   pauseAgentsAfter: 0,
   inactivePaneDim: 0,
   theme: "dark",

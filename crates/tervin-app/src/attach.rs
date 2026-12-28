@@ -8,9 +8,18 @@
 //! The terminal it runs in is put back on every way out this process can see: leaving, the
 //! pane ending, the supervisor going, a signal, a panic. `SIGKILL` is the one it cannot.
 //!
-//! Output is passed through and not redrawn, so a program that asks the terminal a question is
+//! With an id, output is passed through and not redrawn, so a program that asks the terminal a question is
 //! answered by this one. With the pane open in Tervin at the same time both answer, and the
 //! pane has the size of whichever asked last.
+//!
+//! Without one, the kept terminals are drawn in their tabs and splits ([`tabs`], #1031).
+
+#[cfg(target_os = "macos")]
+mod arrange;
+#[cfg(target_os = "macos")]
+mod keys;
+#[cfg(target_os = "macos")]
+mod tabs;
 
 use std::io::{IsTerminal, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -31,11 +40,17 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if first != cli::WORD_ATTACH {
         return None;
     }
-    let done = match rest {
-        [] => list(),
-        [wanted] => find(wanted).and_then(|kept| show(&kept)),
+    let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let done = match rest.as_slice() {
+        [] => arranged(None),
+        ["--list"] => list(),
+        ["--prefix", key] => arranged(Some(key)),
+        [wanted] if !wanted.starts_with('-') => find(wanted).and_then(|kept| show(&kept)),
         _ => {
-            eprintln!("{} [id]", cli::word_usage(&cli::ATTACH).trim_end());
+            eprintln!(
+                "{} [--prefix <key>] | --list | <id>",
+                cli::word_usage(&cli::ATTACH).trim_end()
+            );
             return Some(EXIT_USAGE);
         }
     };
@@ -46,6 +61,26 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             EXIT_FAILED
         }
     })
+}
+
+/// The tabs and splits, or the list where there is nothing to draw them in.
+fn arranged(prefix: Option<&str>) -> Result<(), String> {
+    let drawable = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if !drawable || in_a_pane() {
+        return list();
+    }
+    #[cfg(target_os = "macos")]
+    return tabs::run(prefix);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = prefix;
+        list()
+    }
+}
+
+/// Whether this is one of Tervin's own terminals, whose Block would keep what is drawn.
+fn in_a_pane() -> bool {
+    std::env::var_os("TERVIN_PANE").is_some_and(|pane| !pane.is_empty())
 }
 
 fn described(kept: &Kept) -> String {
@@ -244,30 +279,17 @@ fn size() -> Option<(u16, u16)> {
     (answered && size.ws_col > 0 && size.ws_row > 0).then_some((size.ws_col, size.ws_row))
 }
 
-// -------------------------------------------------------------------- the pane in it
+/// The terminal, raw, until this is dropped.
+struct Taken {
+    _put_back: PutBack,
+    /// Read from when a signal arrives or something calls [`wake`].
+    woken: OwnedFd,
+    _waker: OwnedFd,
+}
 
-fn show(kept: &Kept) -> Result<(), String> {
-    if !kept.showable {
-        return Err(
-            "another version of Tervin holds that terminal, and this one cannot show \
-                    it. Settings, Shell can stop it"
-                .to_string(),
-        );
-    }
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return Err("this needs a terminal to show it in".to_string());
-    }
-    if std::env::var_os("TERVIN_PANE").is_some_and(|pane| !pane.is_empty()) {
-        return Err(
-            "this is a terminal in Tervin, which would record what the other one \
-                    prints. Run it in another terminal"
-                .to_string(),
-        );
-    }
-    let pane = PaneId::from_external(kept.pane_id.clone());
-    let client =
-        DaemonClient::connect(&crate::state::daemon_socket()).map_err(|e| e.to_string())?;
-
+/// Take the terminal this runs in, with its settings saved and every way out this process can see
+/// putting them back.
+fn take_terminal() -> Result<Taken, String> {
     let mut ends = [0; 2];
     // SAFETY: `pipe` fills the two descriptors, owned from here on.
     if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
@@ -288,7 +310,7 @@ fn show(kept: &Kept) -> Result<(), String> {
         return Err(std::io::Error::last_os_error().to_string());
     }
     let _ = BEFORE.set(before);
-    let _put_back = PutBack;
+    let put_back_after = PutBack;
     let after_panic = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |what| {
         put_back();
@@ -319,6 +341,38 @@ fn show(kept: &Kept) -> Result<(), String> {
         return Err(std::io::Error::last_os_error().to_string());
     }
     *SHOWING.lock() = true;
+    Ok(Taken {
+        _put_back: put_back_after,
+        woken,
+        _waker: waker,
+    })
+}
+
+// -------------------------------------------------------------------- the pane in it
+
+fn show(kept: &Kept) -> Result<(), String> {
+    if !kept.showable {
+        return Err(
+            "another version of Tervin holds that terminal, and this one cannot show \
+                    it. Settings, Shell can stop it"
+                .to_string(),
+        );
+    }
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err("this needs a terminal to show it in".to_string());
+    }
+    if in_a_pane() {
+        return Err(
+            "this is a terminal in Tervin, which would record what the other one \
+                    prints. Run it in another terminal"
+                .to_string(),
+        );
+    }
+    let pane = PaneId::from_external(kept.pane_id.clone());
+    let client =
+        DaemonClient::connect(&crate::state::daemon_socket()).map_err(|e| e.to_string())?;
+
+    let taken = take_terminal()?;
     draw(ENTER, false);
 
     let exit: Arc<Mutex<Option<i32>>> = Arc::default();
@@ -340,7 +394,7 @@ fn show(kept: &Kept) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
 
     let why = if shown.alive {
-        carry(&client, &pane, woken)?
+        carry(&client, &pane, taken.woken)?
     } else {
         ENDED
     };

@@ -485,6 +485,8 @@ fn a_refusal_about_a_resize_is_not_taken_as_the_answer_to_a_spawn() {
                 alive: true,
                 child: None,
                 secure_input: false,
+                size: None,
+                watchers: None,
             }],
         },
     ]);

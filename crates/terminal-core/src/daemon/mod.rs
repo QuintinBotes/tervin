@@ -37,6 +37,8 @@ pub mod protocol;
 mod screen;
 pub mod server;
 #[cfg(target_os = "macos")]
+pub mod view;
+#[cfg(target_os = "macos")]
 mod vt;
 
 pub use client::{ClientError, DaemonClient, Disconnect, Replay};

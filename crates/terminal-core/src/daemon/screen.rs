@@ -46,7 +46,7 @@ pub(super) struct ScreenReplay {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) use model::Screen;
+pub(super) use model::{Screen, MAX_SIDE};
 #[cfg(not(target_os = "macos"))]
 pub(super) use none::Screen;
 
@@ -139,7 +139,7 @@ mod model {
 
     pub struct Screen {
         /// The model, or why this pane no longer has one.
-        pub(super) terminal: Result<Terminal, String>,
+        pub(in crate::daemon) terminal: Result<Terminal, String>,
         size: (u16, u16),
         /// Whether a reset leaves the pane measuring by grapheme cluster.
         graphemes: bool,
@@ -208,6 +208,27 @@ mod model {
             if let Err(reason) = resized {
                 self.terminal = Err(reason);
             }
+        }
+
+        /// Take what the pane wrote, and what the library answers to it. For `view.rs`: the
+        /// daemon's own screens answer nothing.
+        pub fn feed_answering(&mut self, bytes: &[u8], answers: &mut Vec<u8>) {
+            let Ok(terminal) = &mut self.terminal else {
+                return;
+            };
+            self.watch.read(bytes);
+            if let Err(why) = terminal.feed_answering(bytes, answers) {
+                self.terminal = Err(why.to_string());
+            }
+        }
+
+        /// The last cursor shape a program asked for, by its DECSCUSR number.
+        pub fn cursor_shape(&self) -> u8 {
+            self.watch.cursor_shape.unwrap_or(0)
+        }
+
+        pub fn size(&self) -> (u16, u16) {
+            self.size
         }
 
         /// The pane as it stands, or why it cannot be given.

@@ -521,7 +521,7 @@ impl Supervisor {
                 // Answered rather than left silent: a client must not have to infer
                 // that a pane opened from the absence of a refusal.
                 client.send_control(&ControlMessage::Panes {
-                    panes: vec![Self::status(&session, &backlog.lock())],
+                    panes: vec![self.status(&session, &backlog.lock())],
                 });
             }
             Err(err) => {
@@ -540,12 +540,14 @@ impl Supervisor {
     }
 
     /// What the daemon observes of a pane it holds, with that pane's lock held.
-    fn status(session: &PtySession, backlog: &Backlog) -> PaneStatus {
+    fn status(&self, session: &PtySession, backlog: &Backlog) -> PaneStatus {
         PaneStatus {
             pane_id: session.pane_id().clone(),
             alive: session.is_alive(),
             child: session.child_process(),
             secure_input: backlog.secure_input,
+            size: Some(backlog.size),
+            watchers: u32::try_from(self.subscribers(session.pane_id()).len()).ok(),
         }
     }
 
@@ -596,7 +598,7 @@ impl Supervisor {
         let open = held.as_deref_mut().filter(|backlog| !backlog.ended);
         if let (Some(backlog), Some(session)) = (open, self.registry.get(&pane_id)) {
             client.subscribe(&pane_id);
-            let status = Self::status(&session, backlog);
+            let status = self.status(&session, backlog);
             let alive = status.alive;
             client.send_control(&ControlMessage::Panes {
                 panes: vec![status],
@@ -655,6 +657,8 @@ impl Supervisor {
                     alive: false,
                     child: None,
                     secure_input: false,
+                    size: None,
+                    watchers: None,
                 }],
             });
             // No boundary here, and none is owed. A boundary marks where a replay
@@ -813,7 +817,7 @@ impl Supervisor {
             .filter_map(|pane_id| {
                 let session = self.registry.get(&pane_id)?;
                 let backlog = self.backlog_of(&pane_id)?;
-                let status = Self::status(&session, &backlog.lock());
+                let status = self.status(&session, &backlog.lock());
                 Some(status)
             })
             .collect();
@@ -828,6 +832,8 @@ impl Supervisor {
                     alive: false,
                     child: None,
                     secure_input: false,
+                    size: None,
+                    watchers: None,
                 });
             }
         }

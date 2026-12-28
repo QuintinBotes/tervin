@@ -6,12 +6,13 @@
 //! replay is made of is decided in `screen.rs`; this file only says what the library
 //! was asked and whether it answered.
 //!
-//! ### It never answers a program
+//! ### The daemon never answers a program
 //!
 //! The library replies to a query, a device attribute request or a cursor report only
-//! through a callback installed with `GHOSTTY_TERMINAL_OPT_WRITE_PTY`, and none is
-//! installed here. The window's own xterm answers those, and a second answer would
-//! arrive at the program as typing.
+//! through a callback installed with `GHOSTTY_TERMINAL_OPT_WRITE_PTY`. The daemon installs
+//! none: the window's own xterm answers those, and a second answer would arrive at the
+//! program as typing. [`Terminal::feed_answering`] installs one for the length of one write,
+//! for `view.rs`, whose panes no window may be showing (#1031).
 //!
 //! ### Threads
 //!
@@ -137,6 +138,8 @@ pub(super) fn cluster_of(cps: &[u32]) -> (usize, u8) {
 // From terminal.h, formatter.h and types.h at vt-1.1.0.
 const SUCCESS: c_int = 0;
 const NO_VALUE: c_int = -4;
+const OPT_USERDATA: c_int = 1;
+const OPT_WRITE_PTY: c_int = 2;
 const OPT_KITTY_IMAGE_STORAGE_LIMIT: c_int = 16;
 const OPT_APC_MAX_BYTES: c_int = 20;
 const OPT_SCROLLBACK_MAX_BYTES: c_int = 28;
@@ -172,6 +175,11 @@ const FORMAT_VT: c_int = 1;
 const EXTRAS: u32 = 0xFFF & !1;
 /// DECAWM, a DEC private mode, so the ANSI bit is clear.
 const MODE_WRAPAROUND: u16 = 7;
+/// Application cursor keys, the application keypad, bracketed paste and a visible cursor.
+pub(super) const MODE_CURSOR_KEYS: u16 = 1;
+pub(super) const MODE_KEYPAD: u16 = 66;
+pub(super) const MODE_BRACKETED_PASTE: u16 = 2004;
+pub(super) const MODE_CURSOR_VISIBLE: u16 = 25;
 /// Measuring a whole emoji sequence as one character, also a DEC private mode.
 const MODE_GRAPHEME_CLUSTER: u16 = 2027;
 
@@ -216,6 +224,24 @@ extern "C" fn collect(userdata: *mut c_void, data: *const u8, len: usize) -> boo
     sink.bytes
         .extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
     true
+}
+
+/// `GhosttyTerminalWritePtyFn`.
+type WritePty = extern "C" fn(Handle, *mut c_void, *const u8, usize);
+
+extern "C" fn answer(_terminal: Handle, userdata: *mut c_void, data: *const u8, len: usize) {
+    if data.is_null() {
+        return;
+    }
+    // SAFETY: `userdata` is the `Vec` `feed_answering` was given, exclusively borrowed for the
+    // length of the write this runs inside, and `data` is `len` readable bytes for that long.
+    let (out, said) = unsafe {
+        (
+            &mut *userdata.cast::<Vec<u8>>(),
+            std::slice::from_raw_parts(data, len),
+        )
+    };
+    out.extend_from_slice(said);
 }
 
 /// Run one call that writes its output through a callback.
@@ -320,6 +346,30 @@ impl Terminal {
         unsafe { ghostty_terminal_vt_write(self.0, bytes.as_ptr(), bytes.len()) }
     }
 
+    /// [`Self::feed`], with what the library answers a program's questions added to `answers`.
+    pub(super) fn feed_answering(
+        &mut self,
+        bytes: &[u8],
+        answers: &mut Vec<u8>,
+    ) -> Result<(), VtError> {
+        let write: WritePty = answer;
+        self.point(OPT_USERDATA, ptr::from_mut(answers).cast())?;
+        self.point(OPT_WRITE_PTY, write as *const c_void)?;
+        self.feed(bytes);
+        // Taken out again before `answers` can go: nothing may be left pointing at it.
+        self.point(OPT_WRITE_PTY, ptr::null())?;
+        self.point(OPT_USERDATA, ptr::null())
+    }
+
+    /// Set an option whose value is itself a pointer.
+    fn point(&self, option: c_int, value: *const c_void) -> Result<(), VtError> {
+        // SAFETY: the handle is live until `drop`; `feed_answering`, the one caller, keeps
+        // what the pointer names alive until it has set it back to null.
+        check("terminal_set", unsafe {
+            ghostty_terminal_set(self.0, option, value)
+        })
+    }
+
     /// Measure text by grapheme cluster (mode 2027), or not, from here and after a reset.
     pub(super) fn set_graphemes(&self, on: bool) -> Result<(), VtError> {
         let config = ModeConfig {
@@ -335,7 +385,7 @@ impl Terminal {
         self.mode(MODE_GRAPHEME_CLUSTER)
     }
 
-    fn mode(&self, mode: u16) -> Result<bool, VtError> {
+    pub(super) fn mode(&self, mode: u16) -> Result<bool, VtError> {
         let mut config = ModeConfig { mode, value: false };
         self.get(DATA_MODE, &mut config)?;
         Ok(config.value)
@@ -364,7 +414,6 @@ impl Terminal {
         Ok(rows)
     }
 
-    #[cfg_attr(not(test), allow(dead_code, reason = "only the tests compare it"))]
     pub(super) fn cursor(&self) -> Result<(u16, u16), VtError> {
         let (mut x, mut y) = (0u16, 0u16);
         self.get(DATA_CURSOR_X, &mut x)?;
@@ -464,6 +513,26 @@ impl Terminal {
         written("formatter_format", limit, |writer| {
             // SAFETY: the formatter is live and borrows `self`, which outlives it, and
             // the callback only touches its own `Sink`.
+            unsafe { ghostty_formatter_format(formatter.handle, writer) }
+        })
+    }
+
+    /// The first `cols` cells of one visible row, as text and what styles it.
+    pub(super) fn row(&self, y: u16, cols: u16, limit: usize) -> Result<Vec<u8>, VtError> {
+        let formatter = Formatter::new(self)?;
+        formatter.set(FORMATTER_OPT_EMIT, &FORMAT_VT)?;
+        formatter.set(FORMATTER_OPT_UNWRAP, &false)?;
+        // A coloured blank at the end of a row is part of what a program drew.
+        formatter.set(FORMATTER_OPT_TRIM, &false)?;
+        formatter.set(FORMATTER_OPT_EXTRAS, &0u32)?;
+        let selection = Selection {
+            start: self.cell(POINT_ACTIVE, 0, u32::from(y))?,
+            end: self.cell(POINT_ACTIVE, cols.saturating_sub(1), u32::from(y))?,
+            rectangle: true,
+        };
+        formatter.set(FORMATTER_OPT_SELECTION, &selection)?;
+        written("formatter_format", limit, |writer| {
+            // SAFETY: as in `format`.
             unsafe { ghostty_formatter_format(formatter.handle, writer) }
         })
     }
