@@ -77,7 +77,7 @@ fn running(state: &AppState, thread: &ThreadId) -> bool {
 
 /// The Thread that is the assistant now, or `None`. One whose agent has ended is not, and none is
 /// while the socket would not answer it as one.
-pub fn now(state: &AppState) -> Option<ThreadId> {
+pub fn now(state: &Arc<AppState>) -> Option<ThreadId> {
     if !crate::ctl::status(state).listening || Mode::read(&state.store) != Mode::Spawned {
         return None;
     }
@@ -88,7 +88,7 @@ pub fn now(state: &AppState) -> Option<ThreadId> {
 }
 
 /// Make a running Thread the assistant, on the person's press.
-pub fn start(state: &AppState, thread: &ThreadId) -> Result<()> {
+pub fn start(state: &Arc<AppState>, thread: &ThreadId) -> Result<()> {
     if !crate::ctl::status(state).listening {
         return Err(refused(
             "The assistant reads and proposes through `tervin ctl`, and external control is off. \

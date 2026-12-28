@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, ControlEffect, Decision, Subject};
+use rules_engine::{ActionContext, ActionKind, ControlEffect, Decision, Subject};
 use serde_json::{json, Map, Value};
 use tervin_core::ThreadId;
 
@@ -405,10 +405,13 @@ fn open_question(
     let events = (deps.store)
         .thread_events_from_newest(&thread.id, "question.asked", 50)
         .map_err(|e| e.to_string())?;
-    let answered = events
-        .iter()
-        .any(|event| matches!(event.payload, EventPayload::QuestionAnswered { .. }));
-    let Some(asked) = events.first().filter(|_| !answered) else {
+    let over = events.iter().any(|event| {
+        matches!(
+            event.payload,
+            EventPayload::QuestionAnswered { .. } | EventPayload::QuestionClosed { .. }
+        )
+    });
+    let Some(asked) = events.first().filter(|_| !over) else {
         return Ok(Value::Null);
     };
     let rows =

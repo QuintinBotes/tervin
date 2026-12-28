@@ -4625,6 +4625,7 @@ fn switching_external_control_off_withdraws_what_is_waiting() {
                 ctl::News::Asked(..) => None,
                 ctl::News::Ended(said) => Some(said.to_string()),
                 ctl::News::Watching { .. } => panic!("nobody asked for a wait"),
+                ctl::News::Letter { .. } => panic!("nobody wrote a message"),
             })
     }));
     ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");

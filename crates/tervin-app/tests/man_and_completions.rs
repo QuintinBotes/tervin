@@ -636,6 +636,10 @@ fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
         "forty-one",
         "forty-two",
         "forty-three",
+        "forty-four",
+        "forty-five",
+        "forty-six",
+        "forty-seven",
     ];
     let guide = include_str!("../../../docs/AGENTS.md");
     let stated = format!(

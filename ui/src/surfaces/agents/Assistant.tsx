@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
-import { GroupHeading } from "../../design/tervin/Agents";
 import { AssistantSheet } from "../../design/tervin/AssistantSheet";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
@@ -59,7 +58,7 @@ export function Assistant() {
   const held = current ? threads[current] : undefined;
   return (
     <>
-      <GroupHeading label={t("assistant.label")} count={current ? 1 : 0} />
+      <h2 className="m-0 mt-2.5 text-sm font-semibold">{t("assistant.label")}</h2>
       <section aria-label={t("assistant.label")} className="flex flex-col rounded-xl border bg-card text-card-foreground">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 py-3">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 [overflow-wrap:anywhere]">

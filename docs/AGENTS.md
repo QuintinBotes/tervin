@@ -1934,7 +1934,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: forty-three verbs over a local socket that a running
+`tervin ctl` is the scripting surface: forty-seven verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 

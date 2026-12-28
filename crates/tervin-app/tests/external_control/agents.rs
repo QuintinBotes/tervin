@@ -403,9 +403,11 @@ fn a_proposal_is_put_to_the_person_whatever_a_rule_allows_and_is_done_once_they_
     let rows = rows_for(&ws, &stop);
     assert_eq!(rows.last().unwrap().2.as_deref(), Some("allowed"));
 
+    let folder = ws.home().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
     let ask_split = json!({
         "verb": "propose-split", "pane_id": pane.as_str(), "direction": "down",
-        "drive_token": held,
+        "cwd": folder.display().to_string(), "drive_token": held,
     });
     let split = client.call(ask_split.clone());
     assert_eq!(split["held"], json!(true), "{split}");
@@ -472,6 +474,56 @@ fn only_a_press_in_the_window_sends_a_message_or_makes_an_assistant() {
     assert_eq!(registered, 2, "each is registered once, as a command");
 }
 
+/// `of` has asked a question, and its row holds all a row can.
+fn asks(ws: &Workspace, of: &Scribe) {
+    let mut row = ws.state.store.get_thread(&of.id).unwrap().unwrap();
+    row.state = tervin_core::ThreadState::AwaitingInput;
+    row.git_branch = Some("main".into());
+    row.pane_id = Some(PaneId::new());
+    row.worktree = Some("/proj/tree".into());
+    row.agent.model = Some("m".into());
+    ws.state.store.upsert_thread(&row).unwrap();
+    let payload = tervin_core::EventPayload::QuestionAsked {
+        question_id: "q1".into(),
+        header: "Branch".into(),
+        question: "Which branch?".into(),
+        options: vec!["main".into()],
+        selection: "one".into(),
+    };
+    record_event(ws, &of.id, "test-acp", "asked", payload);
+}
+
+#[test]
+fn a_question_is_listed_until_it_is_over_and_its_words_stay_under_the_persons_setting() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let agents = runtime();
+    let (Some(me), Some(other)) = (scribe(&ws, &agents, "A"), scribe(&ws, &agents, "B")) else {
+        return;
+    };
+    let mut client = ws.serve();
+    let held = token(&me);
+    assistant::start(&ws.state, &me.id).unwrap();
+    asks(&ws, &other);
+    let mut question = || {
+        let seen = client.call(json!({ "verb": "list-agents", "drive_token": held }));
+        let rows = seen["agents"].as_array().expect("no agents").clone();
+        (rows.into_iter())
+            .find(|row| row["id"] == json!(other.id.as_str()))
+            .unwrap()["question"]
+            .clone()
+    };
+    let asked = question();
+    assert_eq!(asked["kind"], json!("question.asked"), "{asked}");
+    assert!(!asked.to_string().contains("Which branch?"), "{asked}");
+    let closed = tervin_core::EventPayload::QuestionClosed {
+        question_id: "q1".into(),
+        outcome: "timed out".into(),
+    };
+    record_event(&ws, &other.id, "test-acp", "closed", closed);
+    assert_eq!(question(), Value::Null);
+}
+
 /// The answers the contract holds.
 pub(super) fn answers(answers: &mut contract::Answers) {
     let ws = Workspace::open().narrow();
@@ -487,11 +539,12 @@ pub(super) fn answers(answers: &mut contract::Answers) {
     answers.add("ctl message-agent", left);
     assistant::start(&ws.state, &me.id).unwrap();
     hold_for(&ws, &other.id);
+    asks(&ws, &other);
     let list = client.call(json!({ "verb": "list-agents", "drive_token": held }));
     answers.add("ctl list-agents", list);
     let split = client.call(json!({
         "verb": "propose-split", "pane_id": pane.as_str(), "direction": "right",
-        "drive_token": held,
+        "cwd": ws.home().display().to_string(), "drive_token": held,
     }));
     answers.add("ctl propose-split, held", split);
     let stop = client.call(json!({
