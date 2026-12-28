@@ -360,7 +360,7 @@ export const LINES: LanguageFile["LINES"] = {
   "partner.running": "{agent} працює через stack-partner уже {elapsed}.",
   "partner.printed": "stack-partner вивів",
   "partner.observed": "Спостережено Tervin",
-  "partner.selfReported": "{agent} через stack-partner (власне повідомлення): {text}",
+  "partner.selfReported": "{agent} через stack-partner (повідомлено ним самим): {text}",
   "partner.noAnswer": "Партнер не залишив структурованої відповіді.",
   "partner.saidLast": "Останній рядок помилки від {agent}: {line}",
   "partner.invalid": "last.json не відповідає схемі {schema} від stack-partner: {violation}",
@@ -674,7 +674,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Перед перезапуском Tervin у “{title}” спостерігався сеанс Claude Code. «Набрати» ставить команду, яка його продовжує, в запрошення панелі. Return разом із нею не надсилається; діють прив'язки клавіш вашої оболонки. Її виконання може витрачати токени. Команда: {command}",
   "app.toast.heldCommand":
     "“{title}” було відкрито з командою, яка може запустити агента, тому Tervin не запустив її самостійно. «Набрати» ставить її в запрошення панелі. Return разом із нею не надсилається; діють прив'язки клавіш вашої оболонки. Її виконання може витрачати токени. Команда: {command}",
-  "app.notice.noThreadToInterrupt": "Жоден Thread не вибрано, тож переривати нічий хід.",
+  "app.notice.noThreadToInterrupt": "Жоден Thread не вибрано, тож немає ходу, який перервати.",
   "app.notice.noPaneToClear": "Жодна панель не у фокусі, тож очищати нічого.",
   "app.notice.directoryGone": "Теки {gone} немає, тому ця оболонка стартувала в {root}.",
   "app.notice.noPaneWaiting": "Жодна інша панель на вас не чекає.",
@@ -1101,7 +1101,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Обробляє саме поле повідомлення Thread; переприв'язка тут його не переносить. ⌘I і ⌃I обидва перемикають маршрут, а перемикач «Агент | Термінал» у полі повідомлення — той самий перемикач, але клацанням.",
   "keymap.sendText.empty": "Надсилати нічого. Напишіть текст разом з екрануваннями.",
   "keymap.sendText.controlChar":
-    "Текст містить буквальний керівний символ, якого підпис прив'язки не може показати. Напишіть його натомість як \\r, \n, \\t або \\xHH.",
+    "Текст містить буквальний керівний символ, якого підпис прив'язки не може показати. Напишіть його натомість як \\r, \\n, \\t або \\xHH.",
   "keymap.tabGoto.hint": "Позиція вкладки у смузі, рахуючи з 1.",
   "keymap.tabGoto.refusal": "Аргумент — це позиція вкладки: ціле число, рахуючи з 1.",
   "keymap.hotkey.modifierOnly": "Це сам модифікатор, тобто початок сполучення, а не сполучення.",
@@ -1509,7 +1509,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.fill.noShell":
     "У панелі у фокусі немає оболонки, до якої може дістатися це вікно, тож нічого не вставлено.",
   "thread.turnLimit.unstated":
-    "Цей runtime повідомляє, що хід уже триває. Чому другий відхиляється, він не сказав.",
+    "Цей runtime повідомляє, що хід уже триває. Чому другому відмовлено, він не сказав.",
   "thread.turnLimit.held":
     "{reason} Tervin тримає ваш наступний промпт і надішле його, коли цей хід закінчиться.",
   "thread.held.overCap":
@@ -2315,7 +2315,7 @@ export const LINES: LanguageFile["LINES"] = {
   "dictation.button.stop": "Припинити диктування",
   "dictation.settings": "Диктування",
   "dictation.settings.hint":
-    "macOS перетворює ваше мовлення на текст на цьому Mac. Мову, яку вона може розпізнати лише надсиланням звуку до Apple, відхилено. Tervin не зберігає звук і нічого не завантажує.",
+    "macOS перетворює ваше мовлення на текст на цьому Mac. У мові, яку вона може розпізнати лише надсиланням звуку до Apple, відмовлено. Tervin не зберігає звук і нічого не завантажує.",
   "dictation.settings.programs":
     "Першого разу macOS запитує двічі. Щойно вона дозволить Tervin користуватися мікрофоном, програма в панелі, зокрема агент, теж зможе, і macOS більше не запитає.",
   "dictation.settings.switch": "Пропонувати диктування",
@@ -2485,7 +2485,7 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.save.unformatted": "Його не відформатовано: {why}",
   "viewer.autosave.done": "Збережено самостійно.",
   "viewer.autosave.held":
-    "Він не зберігається сам, бо файл не той, з якого почалася ця правка, або останнє збереження було відхилено. Натисніть «Зберегти», щоб спробувати.",
+    "Він не зберігається сам, бо файл не той, з якого почалася ця правка, або в останньому збереженні відмовлено. Натисніть «Зберегти», щоб спробувати.",
   "viewer.picture.damaged": "Зображення пошкоджене або такого типу, який це вікно не може намалювати.",
   "viewer.pdf.page": "Сторінка {page} з {pages}",
   "viewer.pdf.previous": "Попередня сторінка",
@@ -3930,7 +3930,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Кожен агент, якого Tervin розпізнає, хоч є для нього глибокий адаптер, хоч ні.",
   "settings.breaker.none": "Нема чого використовувати",
   "settings.breaker.link":
-    "Tervin питає `cb` лише там, де відкрито сеанс circuit-breaker, і тоді його відмова діє, хоч що дозволяють ваші правила. Плагін не кладе `cb` в жодну теку PATH: додайте посилання на власний bin/cb від circuit-breaker у теку з PATH, інакше кожну дію під відкритим сеансом буде відхилено.",
+    "Tervin питає `cb` лише там, де відкрито сеанс circuit-breaker, і тоді його відмова діє, хоч що дозволяють ваші правила. Плагін не кладе `cb` в жодну теку PATH: додайте посилання на власний bin/cb від circuit-breaker у теку з PATH, інакше кожну дію під відкритим сеансом отримає відмову.",
   "settings.breaker.evals":
     "Його власні оцінювання показали, що з плагіном гірше в трьох із п'яти випадків і краще в жодному (середня різниця -0.147), відтоді не переоцінено.",
   "settings.foundAgents.hint":
@@ -4190,7 +4190,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.scrollOnInput.hint":
     "Натискання клавіші повертає область перегляду до живого кінця; вивід ніколи не тягне її за собою.",
   "settings.translucency.refused":
-    "Відхилено, а не бракує: потрібен перемикач часу компіляції, якого ця збірка не має.",
+    "Відмовлено, а не бракує: потрібен перемикач часу компіляції, якого ця збірка не має.",
   "settings.translucency.why":
     "Обом потрібне прозоре вікно, а на macOS це приватний API, який Tauri вкомпільовує в усю збірку через macOSPrivateApi. Замінник, тобто вицвітання термінала всередині непрозорого вікна, показував би тло Tervin, а не стільницю.",
   "settings.terminalFont.hint":
@@ -4870,7 +4870,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.knowledge.proposed": "Запропоновані",
   "diagnostics.knowledge.approved": "Схвалені",
   "diagnostics.knowledge.refused":
-    "{n, plural, one {# відхилена} few {# відхилені} many {# відхилених} other {# відхиленої}}",
+    "{n, plural, one {# з відмовою} few {# з відмовою} many {# з відмовою} other {# з відмовою}}",
   "diagnostics.knowledge.reason": "Відмовлено: {reason}",
   "diagnostics.knowledge.byYou": "Написано вами",
   "diagnostics.knowledge.byProgram":
@@ -6267,7 +6267,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.noOpenPaneIsForming": "Жодна відкрита панель зараз не формує Block, тож примітці нікуди лягти.",
   "triggers.runACommand": "Виконати команду",
   "triggers.waitsForTheMatchedCommand":
-    "Чекає, доки зіставлена команда завершиться, потім подає її до Tervin Rules як учасника без нагляду: вона набирається в запрошенні, лише якщо дозволить правило або людина. Тригер, який уже щось виконує, не запускає це знову, а збіг у панелі без меж команд відхиляється з назвою.",
+    "Чекає, доки зіставлена команда завершиться, потім подає її до Tervin Rules як учасника без нагляду: вона набирається в запрошенні, лише якщо дозволить правило або людина. Тригер, який уже щось виконує, не запускає це знову, а збіг у панелі без меж команд отримує відмову, яка її називає.",
   "triggers.startAThreadAboutThe": "Почати Thread про збіг",
   "triggers.waitsForTheMatchedCommand2":
     "Чекає, доки зіставлена команда завершиться, потім починає один Thread з вашим промптом і прикріпленим виводом цієї команди.",
@@ -6475,8 +6475,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Вилучено з файлу: {dropped}. Закомічене компонування не може вибирати, що виконується чи з чим виконується, тож ця панель відкривається як login-оболонка.",
   "workspaceDirectory.theNewWorktree": "новий worktree",
   "workspaceDirectory.theFolderYouChose": "вибрана вами тека",
-  "workspaceDirectory.readingTheLayoutWasRefused": "Читання компонування відхилено:",
-  "workspaceDirectory.askingWhereItsDirectoriesLead": "Запит про те, куди ведуть його теки, відхилено:",
+  "workspaceDirectory.readingTheLayoutWasRefused": "У читанні компонування відмовлено:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead": "У запиті про те, куди ведуть його теки, відмовлено:",
   "workspaceDirectory.nothingWasOpened": "Нічого не відкрито.",
   "workspaceDirectory.theLayoutFileChanged": "файл компонування змінився",
   "workspaceDirectory.theRepositoryRootChanged": "корінь репозиторію змінився",
@@ -6801,7 +6801,7 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileIsNotJson": "Цей файл не є JSON: {reason}",
   "themefile.lineOfThatFileIs": "Рядок {what} цього файлу не є рядком key = value, тож це не тема Ghostty.",
   "themefile.thatFileSetsWhichTervin":
-    "Цей файл задає {key}, чого Tervin не читає. Читається лише тема Ghostty, що містить тільки свої кольори, тож цілу конфігурацію відхиляють, а не використовують наполовину.",
+    "Цей файл задає {key}, чого Tervin не читає. Читається лише тема Ghostty, що містить тільки свої кольори, тож цілій конфігурації відмовляють, а не використовують наполовину.",
   "themefile.paletteIsNotOneOf":
     "\"palette = {value}\" не є одним із palette від 0 до 15, за яким іде колір.",
   "themefile.thatFileSetsTwiceAnd":
@@ -6811,7 +6811,7 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileIsNotA":
     "Цей файл не є списком властивостей з одним словником, тож це не колірна схема iTerm2.",
   "themefile.thatFileHoldsWhichIs":
-    "Цей файл містить {jSON}, а це не колір. Читається лише колірна схема iTerm2, тож цілий файл налаштувань відхиляють, а не використовують наполовину.",
+    "Цей файл містить {jSON}, а це не колір. Читається лише колірна схема iTerm2, тож цілому файлу налаштувань відмовляють, а не використовують наполовину.",
   "themefile.thatFileGivesItsTwice":
     "Цей файл дає {slot} його {field} двічі, і не можна знати, що мали на увазі.",
   "themefile.thatFileGivesWithoutA":
@@ -7095,12 +7095,12 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.theTextEndsInA":
     "Текст закінчується самотньою зворотною скісною рискою. Для буквальної пишіть \\\\.",
   "keymap.isNotAnEscapeThis":
-    "\\{next} — не escape-послідовність, яку читає це поле. Увесь список: \\\\, \\r, \n, \\t, \\xHH і \\uXXXX.",
+    "\\{next} — не escape-послідовність, яку читає це поле. Увесь список: \\\\, \\r, \\n, \\t, \\xHH і \\uXXXX.",
   "keymap.goToATabBy": "Перейти до вкладки за її позицією",
   "keymap.goToTab": "Перейти до вкладки {arg}",
   "keymap.sendTextToThePane": "Надіслати текст у панель",
   "keymap.theTextAsItWill":
-    "Текст, як його буде надіслано, з видимим кожним байтом: буквальні символи плюс \\\\, \\r, \n, \\t, \\xHH (00-7F) і \\uXXXX. Нічого не додається, тож прив'язка, що має натиснути Return, закінчується на \\r.",
+    "Текст, як його буде надіслано, з видимим кожним байтом: буквальні символи плюс \\\\, \\r, \\n, \\t, \\xHH (00-7F) і \\uXXXX. Нічого не додається, тож прив'язка, що має натиснути Return, закінчується на \\r.",
   "keymap.then": "потім {label}",
   "keymap.movesToTheStartOf": "переміщує на початок рядка",
   "keymap.interruptsTheRunningCommand": "перериває команду, що виконується",
@@ -7355,9 +7355,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Трансляцію не увімкнено: їй потрібні щонайменше дві панелі, яких вона не пропускає, а в цій вкладці їх {n}. {leftOut}",
   "store.whatYouTypeInThis": "Те, що ви набираєте в цій панелі, доходить лише до неї.",
   "store.focusOneAndChooseIn": "Сфокусуйте її й виберіть «{add}» у палітрі, щоб додати.",
-  "store.moreWereAlsoRefused": "Ще відхилено: {n}.",
+  "store.moreWereAlsoRefused": "Ще відмовлено: {n}.",
   "store.customPalettesLoadedRefused":
-    "Завантажено {n, plural, one {# власну палітру} few {# власні палітри} many {# власних палітр} other {# власної палітри}}. Відхилено: {first}.{more}",
+    "Завантажено {n, plural, one {# власну палітру} few {# власні палітри} many {# власних палітр} other {# власної палітри}}. Відмовлено: {first}.{more}",
   "store.moreWereAlsoBroughtForward": "Ще перенесено вперед: {n}.",
   "store.theStoredWindowThemeIs":
     "Збереженої теми вікна {jSON} у цій збірці немає, тож вікно темне. Виберіть тему в «Налаштуваннях» → «Вигляд».",
@@ -8343,10 +8343,10 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.thisPageReachedItsLimit": "; ця сторінка досягла своєї межі, тож їх може лишатися більше",
   "runs.rowsReadNewestFirst": "Прочитано рядків: {n}, спершу найновіші{runs}.",
   "runs.traceCopiedAsMarkdown": "Трасу скопійовано як Markdown.",
-  "runs.theClipboardRefusedTheTrace": "Буфер обміну відмовив у трасі.",
+  "runs.theClipboardRefusedTheTrace": "Буфер обміну не прийняв трасу.",
   "runs.copiedAsAnUnsignedIn":
     "Скопійовано як непідписаний in-toto statement. Це не підпис: кожен, хто може переписати весь файл, може разом з ним переписати ланцюг.",
-  "runs.theClipboardRefusedTheStatement": "Буфер обміну відмовив у statement.",
+  "runs.theClipboardRefusedTheStatement": "Буфер обміну не прийняв statement.",
   "settings.typeACommandLineTo": "Наберіть командний рядок, щоб спершу спробувати.",
   "about.theAgentNativeTerminalWorkspace": "Агентський термінальний робочий простір.",
   "about.version": "Версія {version}",
@@ -8722,7 +8722,7 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.whatABlockHeaderAnd": "Що намалюють заголовок Block і картка Thread.",
   "roles.accentAHexColour": "Акцент · шістнадцятковий колір, {eXAMPLEHEX}",
   "roles.theColourTheTileIs":
-    "Колір, яким малюється плитка, і зразок там, де плитки немає. Шістнадцятковий, бо малюнок задає значення напряму, а те, яке він не може прочитати, там не з'явилося б. Хост такі відхиляє, а не зберігає.",
+    "Колір, яким малюється плитка, і зразок там, де плитки немає. Шістнадцятковий, бо малюнок задає значення напряму, а те, яке він не може прочитати, там не з'явилося б. Хост таким відмовляє, а не зберігає.",
   "roles.defaultMode": "Типовий режим",
   "roles.whatThisRoleSuggestsA":
     "Що пропонує ця Role. Запуск використовує власний режим Task, а перед наглядовим багатоагентним стоїть гейт плану.",
@@ -8751,13 +8751,13 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.onARequestAddsOne": "на запиті додає такий сюди.",
   "rules.writesWithoutAsking": "записує без запиту",
   "rules.forget": "Забути",
-  "rules.noOtherHostMayAsk": "Жоден інший хост не може запитувати. Відхилений запит пропонує",
+  "rules.noOtherHostMayAsk": "Жоден інший хост не може запитувати. Запит, якому відмовлено, пропонує",
   "rules.letThatHostAsk": "Дозволити тому хосту запитувати",
   "rules.whichAddsOneHere": ", що додає такий сюди.",
   "rules.tervinCouldNotReadIts":
     "Tervin не зміг прочитати свої правила політики, тож жодного не перелічено. Це нічого не каже про те, які правила чинні: рушій має власну копію. {rules}",
   "rules.tervinCouldNotSaveThese":
-    "Tervin не зміг зберегти це в журнал аудиту, і цей список зникає, коли Tervin завершується. Схвалення, дане людиною, лишалося чинним; дозвіл, за яким Tervin діяв би сам, натомість відхилено. {set}",
+    "Tervin не зміг зберегти це в журнал аудиту, і цей список зникає, коли Tervin завершується. Схвалення, дане людиною, лишалося чинним; дозвіл, за яким Tervin діяв би сам, натомість отримав відмову. {set}",
   "rules.tervinCouldNotReadThe":
     "Tervin не зміг прочитати журнал аудиту, тож тут з нього нічого не показано. Записи пише рушій правил, і вони не губляться через невдале читання. {audit}",
   "rules.readingTheAuditLog": "Читаємо журнал аудиту…",
@@ -8874,7 +8874,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.everyChangeIsDeniedSo":
     "Кожну зміну відхиляють, тож агент може читати й пропонувати. Вас запитують, перш ніж він щось отримує.",
   "settings.checkedWhereTheAgentAsks":
-    "Перевіряється там, де агент питає Tervin перед дією: виклик поза ними відхиляється ще до читання Tervin Rules. Те, що агент робить, не питаючи, не перевіряється, і це залежить від агента: попередній перегляд запуску каже, як його агент їх тримає. Коли якийсь вид вимкнено, виклик, який Tervin не може віднести до жодного з них, теж відхиляється, серед них TodoWrite та ExitPlanMode Claude Code.",
+    "Перевіряється там, де агент питає Tervin перед дією: виклик поза ними отримує відмову ще до читання Tervin Rules. Те, що агент робить, не питаючи, не перевіряється, і це залежить від агента: попередній перегляд запуску каже, як його агент їх тримає. Коли якийсь вид вимкнено, виклик, який Tervin не може віднести до жодного з них, теж отримує відмову, серед них TodoWrite та ExitPlanMode Claude Code.",
   "settings.backlog": "Беклог",
   "settings.ready": "Готово до роботи",
   "settings.readyForAgent": "Готово для агента",

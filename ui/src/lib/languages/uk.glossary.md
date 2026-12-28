@@ -64,6 +64,10 @@ names in files.
 | seal | печатка | |
 | secret | секрет | |
 | session | сеанс | |
+| card, checks, extension | картка, перевірки, розширення | |
+| lane (arena) | доріжка | |
+| sidecar | супутня програма | |
+| skill | навичка | |
 | shell | оболонка | |
 | sign in | увійти | |
 | split | поділ, розділити | |
