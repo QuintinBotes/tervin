@@ -3826,6 +3826,555 @@ export const LINES: LanguageFile["LINES"] = {
   "routines.unreadable": "{name} gaan nooit af nie: sy skedule kon nie gelees word nie. {why}",
   "routines.line": "{name}: om {at} op {days}, begin Tasks wat gereed is vir 'n agent met {agent}.",
   "routines.name": "Naam",
+  "routines.at": "Tyd, 24 uur",
+  "routines.days": "Dae",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Verander",
+  "routines.change.off": "'n Verandering word afgeskakel gestoor. Skakel dit weer aan vanuit sy ry.",
+  "routines.change.named": "Verander {name}",
+  "roles.level.ask": "vra voor veranderings",
+  "roles.level.plan": "slegs plan",
+  "settings.label.checks": "Kontroles",
+  "settings.checks.hint":
+    "Loop in hierdie volgorde in 'n Task se worktree elke keer as sy agent klaar is, tot by die eerste wat nie slaag nie. Rules lees eers elke opdrag, en een wat goedkeuring nodig het, wag vir jou.",
+  "settings.checks.noproject":
+    "Die oop projek is nog nie gelees nie, dus kan sy kontroles nie gelees word nie.",
+  "settings.roleForm.instructions":
+    "Saamgestel in die beginprompt waartoe jy toestem; die Ledger se verseëlde prompt is die rekord van wat geloop het.",
+  "settings.roleForm.skillsNoneLeft": "Geen ander skill van jou is gevind om by te voeg nie.",
+  "settings.roleForm.skillsProject":
+    "'n Projek se skills word nie aangebied nie: toestemming vir hulle grepe is nie gebou nie.",
+  "settings.roleForm.skillsLaunch":
+    "'n Begin noem elkeen in sy prompt waar die host volgens dokumentasie dit lees, en sê hoekom nie waar hy dit nie doen nie.",
+  "settings.roles.hint":
+    "Waarmee 'n Task begin word: 'n naam, 'n teël, 'n aksent en die teks daarvoor. Per projek gedefinieer, en 'n begin teken die een aan wat jy kies.",
+  "settings.roleForm.hint":
+    "Die teël se vorm is een van die ontwerp se vyf en sy kleur is die Role se aksent. Dit word langs die naam geteken, dus is dit nooit die enigste ding wat sê watter Role dit is nie.",
+  "settings.roles.held":
+    "Gehou deur {live, plural, one {# Task op die bord} other {# Tasks op die bord}} en {archived, plural, one {# geargiveerde Task} other {# geargiveerde Tasks}}, getel toe hierdie lys gelees is.",
+  "settings.roles.unassign":
+    "Om dit te skrap, ontken dit aan {live, plural, one {# Task op die bord} other {# Tasks op die bord}} en {archived, plural, one {# geargiveerde Task} other {# geargiveerde Tasks}}. Elkeen hou sy branch, sy status en sy geskiedenis.",
+  "settings.roles.unassigned":
+    "{name} is weg. Dit is ontken aan {live, plural, one {# Task op die bord} other {# Tasks op die bord}} en {archived, plural, one {# geargiveerde Task} other {# geargiveerde Tasks}}.",
+  "settings.roles.recount":
+    "Die lys het gesê {live} op die bord en {archived} geargiveer; dit is wat die skrapping getel het.",
+  "settings.roles.unbound":
+    "Gedefinieer voordat Roles per projek was, dus word dit in elke projek aangebied en kan Tasks in enige daarvan dit hou. Om dit hier te stoor, bind dit aan hierdie een.",
+  "settings.clipboard.hint":
+    "'n Program in 'n paneel kan met OSC 52 vir die knipbord vra, en oor SSH is daardie program op 'n ander masjien. Vra noem die host en die eerste reël in die kennisgewingstrook. Daar is doelbewus geen Laat toe hier nie: dit sou elke paneel en host gelyktydig dek. 'n Laat-altyd-toe word hieronder oor een genoemde masjien beantwoord. Die host is wat die shell ook al deur OSC 7 gerapporteer het, dus word 'n ssh-sessie sonder shell-integrasie as hierdie masjien onthou eerder as homself.",
+  "settings.label.clipboardReadsFromPrograms": "Knipbordlees deur programme",
+  "settings.clipboardReads.hint":
+    "Tervin vra elke keer, met die grootte en nie die teks nie. Ná 'n nee kan 'n paneel 'n minuut lank nie vra nie. 'n Host mag vra sodra jy dit toelaat; sy naam is die verre shell se eie, en 'n ssh wat 'n skrip begin het, word gemis.",
+  "settings.clipboardReads.asks": "mag vra",
+  "settings.acpAgent.hint":
+    "Enige agent wat die Agent Client Protocol praat, kry hier 'n regte toestemmingsgate, omdat dit Tervin vra voordat dit optree. Gee die opdrag wat dit in ACP-modus begin.",
+  "settings.registry.read": "Lees die ACP-register van cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Lees tans die ACP-register…",
+  "settings.registry.head":
+    "{time} van {url} gelees. Deur die ACP-projek gepubliseer. Om hierdie lys te lees, laat nie sy inskrywings loop of verifieer hulle nie.",
+  "settings.registry.empty": "Die register lys geen agente nie.",
+  "settings.registry.unreadable":
+    "{n, plural, one {Een inskrywing kon nie gelees word nie, of was te groot, en is nie gelys nie.} other {# inskrywings kon nie gelees word nie, of was te groot, en is nie gelys nie.}}",
+  "settings.registry.version": "Gepubliseerde weergawe",
+  "settings.registry.choose": "Kies {kind}",
+  "settings.registry.chooseFor": "Kies {kind} vir {name}",
+  "settings.registry.noDistribution": "Die register noem geen manier om dit te begin nie.",
+  "settings.registry.unknownKind": "Tervin kan nie hierdie verspreiding lees nie:",
+  "settings.registry.command": "Gepubliseerde opdrag:",
+  "settings.registry.npx":
+    "Wanneer dit begin word, laat hierdie opdrag npm {package} haal en met jou voorregte laat loop. `-y` slaan npm se eie bevestiging oor, omdat die agent se invoer die protokol is. npm mag 'n kopie laat loop wat reeds op hierdie masjien is eerder as om een te haal.",
+  "settings.registry.uvx":
+    "Wanneer dit begin word, laat hierdie opdrag uv {package} haal en met jou voorregte laat loop. uv mag 'n kopie laat loop wat reeds op hierdie masjien is eerder as om een te haal.",
+  "settings.registry.needsEnv":
+    "Hierdie inskrywing het omgewingsveranderlikes nodig wat die Voeg by-vorm nie kan dra nie; stel dit in agents.toml op.",
+  "settings.registry.notTypable":
+    "Hierdie inskrywing se opdrag kan nie in die opdragreëlveld getik word sonder om dit te verander nie; stel dit in agents.toml op.",
+  "settings.registry.notPinned":
+    "Hierdie inskrywing noem nie een weergawe van een pakket nie, dus kan Tervin nie sê wat sy opdrag sou laat loop nie; stel dit in agents.toml op.",
+  "settings.registry.archive": "Gepubliseerde argief:",
+  "settings.registry.noArchive": "Die register publiseer geen argief vir hierdie platform, {platform}, nie.",
+  "settings.registry.digest": "Die register se gepubliseerde SHA-256:",
+  "settings.registry.noDigest": "Die register het geen SHA-256 daarvoor gepubliseer nie.",
+  "settings.registry.install": "Installeer dit, en tik dan sy pad hier. Tervin laai niks af nie.",
+  "settings.modelEndpoint.hint":
+    "Enigiets wat die OpenAI-dialek praat by 'n adres wat Tervin nie reeds ondersoek nie. 'n Model beantwoord vrae en dra konteks tussen agente; dit kan nie opdragte laat loop of lêers wysig nie.",
+  "settings.unclassified.hint":
+    "Enigiets wat 'n runtime gestuur het wat geen adapter kon modelleer nie, word hier gehou en getel, nie weggegooi nie. Die gestoorde boodskap is wat Tervin gesien het, nie wat dit daarvan gemaak het nie.",
+  "settings.externalControl.hint":
+    "By verstek af. Aan bedien Tervin 'n plaaslike sok vir tervin ctl (lys panele, lees 'n Block, sit teks by 'n prompt, vra vir 'n tab, lys teruggehoue toestemmingsversoeke en weier een) en beantwoord twee AppleScript-werkwoorde, nuwe tab en laat workflow loop; af is daar geen sok nie en albei werkwoorde weier in woorde wat hierdie skakelaar noem. Teks wat by 'n prompt gesit word, word getik sonder Return en sonder beheerkarakter. 'n Opdrag wat met --submit gestuur word, gaan as 'n eksterne akteur deur Tervin Rules, word hier aan jou voorgelê as dit goedkeuring nodig het, en beland in elk geval in die ouditlog. Die woordeboek se drie leesalleen-eienskappe (paneeltelling, projekwortel, weergawe) antwoord in elk geval en kan nie optree nie. Enigiets wat as jou gebruiker loop, kan die sok bereik terwyl dit aan is; die keuse hieronder besluit watter van daardie programme dit antwoord.",
+  "settings.ctlMode.spawned.why":
+    "Slegs 'n program wat in 'n Tervin-paneel begin is, by elke versoek nagegaan, nuwe tab en laat workflow loop ingesluit. Dit is 'n vernouing, nie 'n grens nie: 'n program wat as jy loop, kan steeds in 'n paneel tik.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin antwoord elke program wat jy laat loop, enige plek op hierdie Mac, soos voordat hierdie keuse bestaan het, nuwe tab en laat workflow loop ingesluit. Slegs 'n sidecar en die programme wat dit begin, kan onder sy naam optree.",
+  "settings.agentTeams.why":
+    "By verstek af. Aan word claude wat by 'n prompt in 'n nuwe paneel begin is, gesê dit loop binne tmux en kry dit Tervin se plaasvervanger daarvoor, dus gaan elke lid van 'n agentspan as 'n verdeling oop, hoogstens vier. Jy keur elke lid goed voordat dit begin, een keer elk, wat jou reëls ook al toelaat. Enige ander tmux-oproep laat jou eie tmux loop. Claude Code maak panele slegs oop met agentspanne aan en teammateMode op auto in sy instellings. Terwyl dit aan is, word sy prente, kennisgewings en kopieë vir tmux toegedraai en bereik hulle dalk nie Tervin nie. 'n Shell op 'n ander masjien of in 'n houer kry niks daarvan nie.",
+  "settings.agentTeams.needs":
+    "Eksterne beheer is af, dus hou claude sy span in sy eie venster totdat jy dit aanskakel.",
+  "settings.mcpServer.hint":
+    "By verstek af. Aan kan 'n agent wat `tervin mcp` laat loop, lees wat op hierdie masjien geloop het, wat elke agent-Thread laas gedoen het, en nagaan dat die ledger se seëls steeds ooreenstem. Dit doen niks op jou masjien nie, en daar is geen roete van 'n kliënt na 'n shell nie. Dit stuur geen opdraguitvoer, geen lêerinhoud en geen omgewing nie, en elke antwoord word in die Ledger as 'n eksterne nutsding aangeteken, nooit as jy nie.",
+  "settings.knowledge.hint":
+    "By verstek af, en slegs terwyl die bediener hierbo aan is. Aan kan 'n agent wat `tervin mcp` laat loop, 'n nota oor sy projek voorstel en die notas lees wat jy goedgekeur het. Dit kan nie een deur Tervin goedkeur nie: jy doen dit in Diagnostiek, en geen agent word 'n nota gewys voordat jy dit gedoen het nie. 'n Agent wat in 'n Worktree begin is, loop as jy en kan een in Tervin se eie lêers as goedgekeur merk, dus geld daardie belofte teenoor agente in 'n Houer of gVisor, solank geen mount wat jy vir die projek gestoor het, Tervin se datagids bereik nie. Dit stuur geen lêerinhoud nie, en elke antwoord word in die Ledger as 'n eksterne nutsding aangeteken, nooit as jy nie.",
+  "settings.passages.hint":
+    "By verstek af, en slegs terwyl albei skakelaars hierbo aan is. Aan kan 'n agent wat `tervin mcp` laat loop, die teks van 'n projek deursoek waarvoor jy soek in Diagnostiek aangeskakel het, en kry dit die reëls wat dit vind: tot 20 gedeeltes van 'n lêer elke keer, soos hulle was toe hulle laas geïndekseer is. Dit is lêerinhoud, wat gaan na watter agent ook al die bediener laat loop, dus is dit sy eie skakelaar. Af antwoord die soektog met geen teks nie. Elke soektog word in die Ledger as 'n eksterne nutsding aangeteken, met sy woorde en hoeveel gedeeltes gegaan het.",
+  "settings.completions.key":
+    "Tervin vra 'n shell wat die reël voltooi wanneer jy ⌘E druk, en op geen ander tyd nie. Elke Tab is jou shell s'n.",
+  "settings.completions.tab":
+    "Tab wag tot 'n sekonde terwyl Tervin 'n shell vra wat dit in hierdie gids begin, sonder netwerk. Twee of meer antwoorde maak die kieslys oop; andersins kry jou shell die Tab. Tab weer in die kieslys gee dit aan jou shell, wie se eie konfigurasie meer kan weet. Jou voltooiingskripte loop by elke sulke Tab, en weer een keer wanneer jou shell dit kry.",
+  "settings.completions.typing":
+    "Wanneer jy ophou tik binne 'n woord, vra Tervin 'n shell wat dit in hierdie gids begin, sonder netwerk, en lys die antwoorde onder die reël. Jou voltooiingskripte loop sonder 'n toetsdruk, en kan programme daar laat loop. ↓ gaan in die lys in en Escape maak dit toe; Return laat jou reël loop tensy jy 'n ry gemerk het.",
+  "settings.completions.where":
+    "Tab en tik word met rus gelaat in volskermprogramme, by wagwoordvrae, op 'n ander masjien, en waar teks ná die wyser volg of jou shell iets onder die reël geteken het.",
+  "settings.completion.hint": "Waarvoor Tervin nie jou shell kon vra nie.",
+  "settings.mcpSessions.hint":
+    "Bedieners wat 'n sessie gerapporteer het terwyl dit geloop het, met die status wat dit gerapporteer het. Nie uit mcp.json gelees nie: 'n bediener wat gekonfigureer is en nooit begin is nie, is nie op die brug nie.",
+  "settings.adapters.hint":
+    "Een ry per runtime, en die MCP-ondersteuning wat sy adapter verklaar: 'n bewering van die adapter, nie 'n waarneming nie.",
+  "settings.bypass.refused":
+    "Doelbewus afwesig. 'n Manier om elke kontrole met een klik af te skakel, kan nie versoen word met om jou te vertel jou aksies kan nagegaan word nie.",
+  "settings.bypass.why":
+    "Tervin verwyder dit uit enige agent se moduslys, sê so in daardie sessie, en weier dit onder elke spelling: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint": "Elke agent wat Tervin herken, of dit 'n diep adapter het of nie.",
+  "settings.breaker.none": "Geen om te gebruik nie",
+  "settings.breaker.link":
+    "Tervin vra `cb` slegs waar 'n circuit-breaker-sessie oop is, en dan staan sy weiering wat jou reëls ook al toelaat. Die plugin sit `cb` op geen PATH nie: skakel circuit-breaker se eie bin/cb in 'n gids daarop, of elke aksie onder 'n oop sessie word geweier.",
+  "settings.breaker.evals":
+    "Sy eie evals het die plugin-arm slegter op drie van vyf gevalle en beter op geen beoordeel (gemiddelde delta -0.147), sedertdien nie weer beoordeel nie.",
+  "settings.foundAgents.hint":
+    "Uit jou shell-aliasse en konfigurasiegidse gelees, en niks word outomaties aangeneem nie.",
+  "settings.agentProfiles.hint":
+    "Een profiel per installasie of rekening, en dit bepaal volledig watter rekening loop: shell-aliasse geld nie, en 'n omringende CLAUDE_CONFIG_DIR word skoongemaak, nooit geërf nie.",
+  "settings.keepRunning.hint":
+    "Af totdat jy dit aanskakel. 'n Nuwe Codex-Thread wat jy in 'n worktree van sy eie begin, gaan dan aan nadat jy Tervin afgesluit het, totdat jy dit weer oopmaak of 'n dag verby is. Enige ander Thread eindig met Tervin, soos nou.",
+  "settings.keepRunning.asks":
+    "Terwyl Tervin toe is, antwoord dit niks: wat die agent vra, wag, en word aan jou voorgelê wanneer jy Tervin oopmaak. Wat Codex doen sonder om te vra, gaan aan sonder dat iemand kyk: opdragte wat sy sandbox toelaat, en nutsgoed van jou eie MCP-bedieners, wat buite daardie sandbox loop.",
+  "settings.keepRunning.risk":
+    "Die risiko: enige program wat as jy loop, kan dalk die agent bereik terwyl Tervin toe is, en goedkeur wat dit vra. Tervin se kontroles maak dit moeiliker en verhoed dit nie.",
+  "settings.keepRunning.limits":
+    "Tervin is nog nie gesien dat dit dit met 'n regte Codex-beurt doen nie, of oor 'n opdatering van 'n geïnstalleerde toep nie. 'n Nuwer Tervin wat gesit word waar hierdie een is, gaan aan met die agent. Een in 'n ander gids kan nie daarmee aangaan of dit stop nie. Moenie 'n ouer een oopmaak terwyl 'n agent gehou word nie: dit kan dit dalk slegs stop, of nie weet dat dit daar is nie.",
+  "settings.keepRunning.switch": "Hou {name} aan die loop wanneer Tervin toemaak",
+  "settings.keepRunning.secret":
+    "Hierdie profiel gebruik 'n geheim deur 'n plaaslike adres, en daardie adres maak saam met Tervin toe.",
+  "settings.keepRunning.none":
+    "Geeneen van jou agentprofiele kan gehou word nie: slegs Codex, deur sy app-server, kan.",
+  "settings.secretAddress.hint":
+    "Laat 'n agent met 'n geheim van 'n webwerf lees, sonder dat Tervin die geheim aan hom gee. Elke geheim is vir een webwerf. Af totdat jy een hier opstel.",
+  "settings.secretAddress.route":
+    "{profile} kry 'n plaasvervanger as {name}, en 'n adres op hierdie Mac as {address_env}. Versoeke na daardie adres gaan na {host}.",
+  "settings.secretAddress.profile": "Agentprofiel",
+  "settings.secretAddress.name": "Geheim se veranderlike",
+  "settings.secretAddress.host": "Webwerf waarheen dit gaan",
+  "settings.secretAddress.address": "Veranderlike vir die adres",
+  "settings.secretAddress.value": "Die geheim self",
+  "settings.secretAddress.valueFor": "Die geheim self, vir {host}",
+  "settings.secretAddress.add": "Voeg 'n geheim by",
+  "settings.secretAddress.row": "{host}, vir {profile}",
+  "settings.secretAddress.last": "Laas gebruik: {method} om {time} deur {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Nog geen antwoord nie",
+  "settings.secretAddress.unused": "Nie gebruik sedert Tervin oopgemaak het nie.",
+  "settings.secretAddress.allows":
+    "Tervin sal die geheim slegs aan {host} stuur, oor HTTPS, as Authorization: Bearer, en slegs om te lees (GET en HEAD). Sommige webwerwe verander dinge by 'n lees, en Tervin kan nie sê nie.",
+  "settings.secretAddress.hold": "Hou dit totdat Tervin toemaak",
+  "settings.secretAddress.held":
+    "Tervin hou die geheim in die geheue. {n, plural, one {Een Thread} other {# Threads}} kan dit nou gebruik.",
+  "settings.secretAddress.forget": "Vergeet die geheim",
+  "settings.secretAddress.remove": "Verwyder",
+  "settings.secretAddress.partial":
+    "Tervin gee 'n plaasvervanger onder elke naam deur. 'n Kopie van die waarde elders kan steeds gevind word, en 'n agent kan misbruik wat die geheim toelaat. Slegs 'n Thread wat jy in die boodskapveld begin of hervat, mag dit gebruik. Om die profiel te verander, vergeet sy geheime; om nog een by te voeg, doen dit nie.",
+  "settings.mcp.hint":
+    "Tervin gee hierdie aan agente wat ACP praat wanneer 'n sessie begin. Claude Code en Codex lees hulle eie konfigurasie en doen hulle eie aanmelding. Niks word hier gevra of oopgemaak totdat jy daarvoor druk nie.",
+  "settings.mcp.none": "Daar is geen bedieners in {path} nie.",
+  "settings.mcp.kind": "Soort",
+  "settings.mcp.kind.stdio": "program",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, die ouer soort",
+  "settings.mcp.off": "af in mcp.json",
+  "settings.mcp.tokenFrom": "Sy token word uit {name} gelees.",
+  "settings.mcp.check": "Kontroleer",
+  "settings.mcp.checkFor": "Kontroleer {name}",
+  "settings.mcp.checking": "Vra tans {name}…",
+  "settings.mcp.answers": "{name} antwoord, en vra geen aanmelding nie.",
+  "settings.mcp.answersSignedIn": "{name} antwoord met jou aanmelding.",
+  "settings.mcp.isOlder": "{name} praat die ouer SSE-soort en mcp.json sê HTTP.",
+  "settings.mcp.setOlder": "Skryf dit as SSE neer",
+  "settings.mcp.olderSet": "{name} is as SSE neergeskryf.",
+  "settings.mcp.signedInAt": "Aangemeld by {issuer}, {time}.",
+  "settings.mcp.again": "Die aanmelding is geweier. Druk Kontroleer om weer aan te meld.",
+  "settings.mcp.unsaved":
+    "Jou Keychain het nie die hernude token aanvaar nie. Dit werk totdat Tervin toemaak, en dan meld jy weer aan.",
+  "settings.mcp.signOut": "Meld af",
+  "settings.mcp.signOutOf": "Meld af by {name}",
+  "settings.mcp.signingOut": "Meld tans af…",
+  "settings.mcp.signedOut.yes": "Die tokens is hier geskrap en by die diens beëindig.",
+  "settings.mcp.signedOut.notOffered":
+    "Die tokens is hier geskrap. Die diens bied geen manier om hulle te beëindig nie, dus verval hulle vanself.",
+  "settings.mcp.signedOut.failed":
+    "Die tokens is hier geskrap. Die diens het nie bevestig dat dit hulle beëindig het nie.",
+  "settings.mcp.signedOut.nothing": "Geen tokens is gehou nie.",
+  "settings.mcp.left": "Aangemeld, en nie meer in mcp.json nie:",
+  "settings.mcp.remove": "Verwyder",
+  "settings.mcp.removeNamed": "Verwyder {name}",
+  "settings.mcp.removing": "Verwyder tans {name}…",
+  "settings.mcp.removed": "{name} is uit mcp.json. 'n Agent wat nou loop, hou dit totdat hy eindig.",
+  "settings.mcp.saving": "Skryf tans mcp.json…",
+  "settings.mcp.waiting": "Wag vir jou in die blaaier. Dit eindig ná vyf minute.",
+  "settings.mcp.cancel": "Kanselleer die aanmelding",
+  "settings.mcp.signedIn": "By {name} aangemeld. 'n Agent het dit vanaf sy volgende sessie.",
+  "settings.mcp.sheet.title": "Meld aan by {name}",
+  "settings.mcp.sheet.server": "Die token gaan aan",
+  "settings.mcp.sheet.issuer": "Aangemeld deur",
+  "settings.mcp.sheet.opens": "Jou blaaier maak oop",
+  "settings.mcp.sheet.exchanges": "Uitgeruil by",
+  "settings.mcp.sheet.registers": "Tervin registreer by",
+  "settings.mcp.sheet.scopes": "Dit vra vir",
+  "settings.mcp.sheet.noScopes": "niks volgens naam nie, dus besluit die diens",
+  "settings.mcp.sheet.kept":
+    "Die bediener het hierdie adresse genoem, en niemand hier het nagegaan wie agter hulle is nie. Die token word in jou Keychain gehou. 'n Agent kry 'n adres op hierdie Mac in plaas van die token, en kan gebruik wat die aanmelding toelaat.",
+  "settings.mcp.sheet.needsId":
+    "Kliënt-id, wat hierdie diens nodig het. Registreer http://127.0.0.1/callback daar, met enige poort",
+  "settings.mcp.sheet.ownId": "Kliënt-id, as jy een van jou eie het",
+  "settings.mcp.sheet.idFirst": "Gee eers 'n kliënt-id.",
+  "settings.mcp.sheet.signIn": "Maak die blaaier oop en meld aan",
+  "settings.mcp.close": "Maak toe",
+  "settings.mcp.addOne": "Voeg 'n bediener by…",
+  "settings.mcp.form": "Voeg 'n MCP-bediener by",
+  "settings.mcp.add": "Voeg by mcp.json",
+  "settings.mcp.added": "{name} is in mcp.json. 'n Agent het dit vanaf sy volgende sessie.",
+  "settings.mcp.name": "Naam",
+  "settings.mcp.command": "Program",
+  "settings.mcp.args": "Argumente, een per reël",
+  "settings.mcp.envFrom": "Veranderlikes wat dit kry, volgens naam",
+  "settings.mcp.url": "Adres",
+  "settings.mcp.tokenEnv": "Veranderlike wat sy token hou, as dit een nodig het",
+  "settings.mcp.willRun":
+    "'n Agent wat ACP praat, begin hierdie program met jou toegang, vanaf sy volgende sessie.",
+  "settings.mcp.willReach":
+    "'n Agent wat ACP praat, kan hierdie bediener vanaf sy volgende sessie gebruik, as dit bedieners oor HTTP neem. Een wat nie kan nie, word gesê dit is uitgelaat.",
+  "settings.mcp.hidden":
+    "Daardie inskrywing bevat iets wat hierdie velde nie kan wys nie, soos 'n versteekte karakter of 'n leë argument, dus is dit nie ingevul nie.",
+  "settings.mcp.choose": "Kies uit 'n lys…",
+  "settings.mcp.unreviewed":
+    "Niemand by Tervin het enige van hierdie bedieners nagegaan nie. Gebruik vul die vorm in, en niks word bygevoeg totdat jy daar Voeg by druk nie.",
+  "settings.mcp.from.app": "In Tervin ingeskryf, elkeen van sy uitgewer se eie bladsy:",
+  "settings.mcp.from.files":
+    "In jou ander nutsgoed se lêers genoem. Gebruik wys daardie een inskrywing, sonder die waardes van sy veranderlikes en kopreëls:",
+  "settings.mcp.from.noFiles": "Jou ander nutsgoed se lêers noem geen bedieners nie.",
+  "settings.mcp.from.registry":
+    "Uit 'n register wie se adres jy tik. Tervin stel geeneen voor nie. Om te lees, stuur die versoek en die woorde waarvoor jy soek, en niks anders nie.",
+  "settings.mcp.publisher": "Van {name}:",
+  "settings.mcp.use": "Gebruik",
+  "settings.mcp.useNamed": "Gebruik {name}",
+  "settings.mcp.registry.address": "Register se adres",
+  "settings.mcp.registry.words": "Waarvoor om te soek, as jy wil",
+  "settings.mcp.registry.read": "Lees hierdie register",
+  "settings.mcp.registry.reading": "Lees tans die register…",
+  "settings.mcp.registry.head": "{n, plural, one {Een bediener} other {# bedieners}}, soos gelys by",
+  "settings.mcp.registry.more": "Die register het meer as hierdie bladsy. Soek om dit te vernou.",
+  "settings.mcp.registry.noWay": "Niks hier wat Tervin as een program of adres kan neerskryf nie.",
+  "settings.routing.rules": "{n, plural, one {# reël} other {# reëls}}",
+  "settings.routing.off": "{n} af",
+  "settings.routing.default": "verstek {runtime}",
+  "settings.routing.refused":
+    "Dit is wat Tervin gelaai het, en nie wat die lêer nou sê nie, wat nie gebruik kan word nie: {problem}",
+  "settings.routing.open": "Maak die lêer oop",
+  "settings.routing.outside": "{reason} Dit is {path}. Druk weer Maak die lêer oop om dit oop te maak.",
+  "settings.projectInstructions.hint":
+    "Instruksielêers wat hierdie repository reeds dra, met of die runtime wat jy kies, elkeen sal gehoorsaam.",
+  "settings.terminalProfileForm.hint":
+    "Los die program leeg om jou aanmeld-shell te gebruik; argumente het 'n program nodig om aan deur te gee.",
+  "settings.terminalProfiles.hint":
+    "Een profiel per benoemde terminaal: program, argumente, gids, omgewing, voorkoms. 'n Tema wat hier gestel word, verf slegs daardie paneel en los die venster se chrome uit.",
+  "settings.helpCompletion.hint":
+    "Ontleed --help vir opdragte waarvoor jou shell geen voltooiings het nie. By verstek af, omdat dit die program laat loop om sy vlae te lees.",
+  "settings.aliases.hint":
+    "Uit jou shell gelees sodat 'n alias uitgebrei word voordat sy risiko geklassifiseer word, en jy sien wat werklik sal loop.",
+  "settings.supervisor.hint":
+    "Watter proses jou panele se pseudoterminale besit: 'n proses van sy eie in die agtergrond, wat die daemon genoem word, of hierdie venster waar dit nie gebruik kon word nie. Die daemon hou panele aan die loop verby 'n venster wat omgeval het, elke paneel sê op sy eie bewyse of sy sessie teruggekom het, en 'n paneel wie se daemon weg is, word nooit as afgesluit gerapporteer nie: niks het dit sien afsluit nie.",
+  "settings.pauseAgents": "Onderbreek ledige agente",
+  "settings.pauseAgents.hint":
+    "Vir 'n agent in 'n paneel wat sê wanneer sy beurt eindig, soos Claude Code doen. Nooit terwyl dit werk of vir jou wag nie. Dit en sy MCP-bedieners doen dan niks totdat jy daarheen gaan of tik.",
+  "settings.pauseAgents.never": "Nooit",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminale wat aanhou loop",
+  "settings.label.keepTerminals": "Hou terminale aan die loop wanneer Tervin afsluit",
+  "settings.keepTerminals.hint":
+    "'n Proses van Tervin se eie hou hulle, dus gaan hulle aan wanneer jy afsluit, opdateer of omval. Dit begin met Tervin en nooit by aanmelding nie. As niks sewe dae lank daaraan koppel nie, eindig dit met die terminale daarin.",
+  "settings.keepTerminals.next":
+    "Geld by die volgende begin. Af eindig nuwe terminale met Tervin, en dié wat reeds gehou word, bly totdat jy hulle stop.",
+  "settings.keepTerminals.needsRestore":
+    "Maak laaste sessie weer oop is af, dus sou geen paneel na hulle terugkom nie.",
+  "settings.keepTerminals.none": "Geen terminaal word gehou nie.",
+  "settings.keepTerminals.attach": "Enige ander terminaal kan hulle wys: tervin attach.",
+  "settings.label.attachPrefix": "Voorvoegseltoets van tervin attach",
+  "settings.attachPrefix.hint":
+    "Soos ctrl+a. Leeg is dit die een in jou tmux.conf, en andersins Ctrl-b. 'n Toets wat met --prefix gegee word, gaan voor albei.",
+  "settings.keepTerminals.unnamed": "Terminaal",
+  "settings.keepTerminals.tab": "tab {n}",
+  "settings.keepTerminals.notShown": "nie in hierdie venster nie",
+  "settings.keepTerminals.otherVersion":
+    "'n Ander weergawe van Tervin hou hierdie een, dus kan hierdie weergawe dit nie wys nie.",
+  "settings.keepTerminals.readAgain": "Lees weer",
+  "settings.keepTerminals.stop": "Stop",
+  "settings.keepTerminals.stopOne": "Stop {name}",
+  "settings.keepTerminals.stopping": "Stop tans…",
+  "settings.keepTerminals.sure": "Stop dit en wat daarin loop",
+  "settings.keepTerminals.keep": "Hou dit",
+  "settings.shellIntegration.hint":
+    "Opsioneel: daarmee word elke opdrag 'n Block wat sy presiese teks, afsluitstatus, duur en werkgids dra. Tervin voeg een omheinde reël by en maak eers 'n rugsteun van die lêer.",
+  "settings.orphanBindings.hint":
+    "Aksies wat hierdie weergawe van Tervin nie het nie: geeneen van hulle bind nou iets nie, en om een te verwyder, verander slegs wat gestoor is.",
+  "settings.customBindings.hint":
+    "'n Aksie op 'n kombinasie of 'n reeks van twee kombinasies; deurval word slegs aangebied vir aksies wat kan antwoord of iets gebeur het.",
+  "settings.hotkey.hint":
+    "Een kombinasie, deur die bedryfstelsel gehou, wat Tervin na vore bring en dit weer wegsit.",
+  "settings.quickHotkey.hint":
+    "'n Tweede kombinasie wat een shell aan 'n rand van die skerm oopmaak, oor enige toepassing, en dit weer wegsit. Die werkruimtevenster word nie geraak nie.",
+  "settings.renderer.hint":
+    "WebGL is wat 'n stromende build-log teen raamtempo hou; die DOM-renderer is stadiger en net so korrek.",
+  "settings.promptEditing.hint":
+    "Slegs die boodskapveld; 'n terminaalpaneel kry altyd elke toetsaanslag onaangeraak. ⌘⏎ stuur in elke modus, gewone ⏎ is 'n nuwe reël.",
+  "settings.layout.hint": "Waar die tabstrook en die lêerverkenner woon.",
+  "settings.screenReader.hint":
+    "Die reëls wat die terminaal teken, word weerspieël in 'n lewendige gebied wat 'n skermleser kan lees; dit dek slegs die rooster.",
+  "settings.accessibility.hint":
+    "Die werkruimte se chrome dra rolle en name, en die wagtelling is 'n lewendige gebied; die terminaalrooster word op 'n ander manier gelees, wat die skakelaar hieronder is.",
+  "settings.graphemes.hint":
+    "Bereik panele wat oopgemaak word nadat dit verander is. zsh en bash meet 'n saamgevoegde emoji een karakter op 'n slag, dus kan die wyser met dit aan 'n sel of meer uit wees terwyl jy 'n opdrag wysig wat een bevat.",
+  "settings.ligatures.toggle": "Gee => en != as enkele glyphs weer, waar die lettertipe hulle verskaf.",
+  "settings.ligatures.hint":
+    "Tervin se eie monogespasieerde teks, en die terminaalrooster op sy eie skakelaar. Die rooster voeg 'n vaste lys reekse saam (=> != === -> en dergelike), dus word 'n ligatuur wat jou lettertipe vir enigiets anders het, nie geteken nie.",
+  "settings.keyHints.hint":
+    "'n Ry bo die statusstrook wat die geldende bindings noem, wat lys wat pas en sê hoeveel dit uitgelaat het.",
+  "settings.audibleBell.hint": "Speel 'n kort toon teen jou stelsel se uitsetvolume.",
+  "settings.visualBell.hint":
+    "Merk die paneelrand vir 'n oomblik, en die tab wanneer dit gelui het in 'n paneel waarin jy nie is nie.",
+  "settings.editorVim.hint":
+    "In die paneel wat uit die lêerboom oopmaak. Escape verlaat 'n modus, en in normale modus maak dit die paneel toe en hou jou wysiging. :w is Stoor.",
+  "settings.guessTyping": "Wys wat jy tik dadelik op 'n stadige skakel",
+  "settings.guessTyping.hint":
+    "In 'n paneel wie se shell op 'n ander masjien is. Letters is onderstreep totdat dit hulle gewys het. Slegs geteken nadat gesien is dat dit wys wat jy tik, dus nie by 'n wagwoordvraag nie, en nie op 'n vinnige skakel nie.",
+  "settings.fileAutosave.hint":
+    "In die lêerpaneel, 'n sekonde nadat jy ophou tik en slegs terwyl die lêer op die skerm is. 'n Lêer wat op skyf verander het, of wat nie geskryf kan word nie, word nooit vanself gestoor nie.",
+  "settings.formatOnSave.hint":
+    "In die lêerpaneel, deur die taalbediener wat jy vir die projek aangeskakel het, voor elke stoor. Dit het ses sekondes. Sonder 'n antwoord word die lêer gestoor soos dit is, en die paneel sê so.",
+  "settings.scrollOnInput.hint":
+    "'n Toetsaanslag bring die aansig terug na die lewendige einde; uitvoer sleep nooit die aansig saam nie.",
+  "settings.translucency.refused":
+    "Geweier, nie ontbreek nie: dit het 'n kompileertydskakelaar nodig wat hierdie build nie het nie.",
+  "settings.translucency.why":
+    "Albei het 'n deursigtige venster nodig, wat op macOS 'n private API is wat Tauri vir die hele build agter macOSPrivateApi inkompileer. Die plaasvervanger, om die terminaal binne 'n ondeursigtige venster te laat vervaag, sou Tervin se agtergrond wys, nie die lessenaar nie.",
+  "settings.terminalFont.hint":
+    "powerlevel10k- en starship-glyphs het 'n Nerd Font nodig; sonder een wys prompts blokkies.",
+  "settings.disclosure.hint":
+    "Geen vlak verwyder 'n veiligheidsbevestiging of verander wat 'n agent toegelaat word om te doen nie.",
+  "settings.chrome.hint":
+    "Dieselfde uitleg en tipografie op 'n ander stel tokens. Die terminaalvlak bly donker onder albei, dus skuif 'n program se kleure nie.",
+  "settings.chrome.systemDeciding": "die stelsel kies",
+  "triggers.project.hint":
+    "In .tervin/triggers.toml in die repository gecommit en daaruit gelees. Tervin skryf nie .tervin/ nie, dus word hulle hier gelys en daar verander. Hulle pas reeds by hierdie projek se uitvoer, omdat om te pas niks laat loop nie; wat vir die antwoord oor daardie gids wag, is die opdrag wat 'n trigger laat loop en die Thread wat dit begin.",
+  "triggers.editing.hint": "Niks hier geld totdat die stel gestoor is nie.",
+  "triggers.own.hint":
+    "'n Gewone uitdrukking oor die uitvoer van elke oop paneel, een reël op 'n slag gepas. Om te pas, laat self niks loop nie en stuur niks nie: wat 'n treffer doen, word hieronder per trigger gekies.",
+  "connections.layouts.hint":
+    "Benoemde paneelrangskikkings wat jy weer kan oopmaak. 'n Gestoorde opdrag word aangebied en Return is joune, tensy die rangskikking jou iets vra: dan sien jy elke opdrag, en Maak oop laat hulle loop.",
+  "connections.wsl.hint": "Windows Subsystem for Linux-verspreidings.",
+  "connections.multiplexers.hint":
+    "Bestaande sessies. Om aan te koppel, gebruik die sessie weer eerder as om 'n nuwe een te begin.",
+  "connections.shells.hint":
+    "Jou geïnstalleerde shells. Tervin laat hulle as aanmeld-shells loop, dus is jou prompt, aliasse en plugins onaangeraak.",
+  "connections.saved.hint":
+    "Jou eie name vir die verbindings wat jy gebruik. Die naam is Tervin s'n: dit verander nie ~/.ssh/config nie, en niks geheims word gestoor nie.",
+  "palette.text.hint": "Waardeur die terminaalvlak gelees word wanneer 'n program glad geen kleur noem nie.",
+  "palette.ansi.hint":
+    "Programme kies 'n gleuf, nie 'n kleur nie, dus besluit hierdie sestien hoe ls, git en 'n promptraamwerk lyk.",
+  "plan.revision": "voorgestel {at}",
+  "plan.proposedBy.fallback": "Die agent",
+  "plan.save": "Stoor in die lêer",
+  "plan.save.busy": "Stoor tans…",
+  "plan.save.why": "Skryf dit terug na {path}, en vervang wat die agent geskryf het",
+  "plan.save.unchanged": "Niks is nog verander nie",
+  "plan.save.done": "Plan in {path} gestoor.",
+  "plan.save.matches": "Die lêer stem ooreen met hierdie plan.",
+  "plan.save.notYet": "Hierdie plan is nog nie in die lêer nie.",
+  "plan.rendered": "Lees dit weergegee",
+  "plan.rendered.why": "Lees dit uitgelê, in Tervin se markdown-aansig",
+  "plan.pane": "Die paneel waarin dit loop",
+  "plan.pane.why":
+    "Wys die paneel waarin hierdie Thread werk, en bied die pad terug hierheen. Tervin teken die paneel per Thread aan en nie per stap nie, dus is dit die hele plan se paneel eerder as een stap s'n.",
+  "plan.takeSteps": "{n, plural, one {Haal sy # stap uit} other {Haal sy # stappe uit}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Maak die # genommerde item 'n stap} other {Maak die # genommerde items stappe}} wat jy kan herrangskik en oorslaan. Hulle word jou hersiening, nie die agent se plan nie.",
+  "plan.backToDocument": "Wysig die dokument",
+  "plan.backToDocument.why": "Gaan terug na die plan as 'n dokument, met elke herrangskikking reeds daarin",
+  "plan.onDisk": "Op skyf by",
+  "plan.document.note":
+    "'n Dokument eerder as 'n lys stappe: niks hier om te herrangskik of oor te slaan nie, en die markdown hieronder is soos die agent dit geskryf het.",
+  "plan.document.asWritten": "Soos die agent dit geskryf het",
+  "plan.document.asStands": "Die plan soos dit staan",
+  "plan.steps.label": "Stappe",
+  "plan.state.observedSuffix": " · waargeneem",
+  "plan.step.skipped": "oorgeslaan",
+  "plan.step.included": "ingesluit",
+  "plan.step.skip": "Slaan oor",
+  "plan.step.include": "Sluit in",
+  "plan.dragHint": "Sleep 'n stap om te herrangskik.",
+  "plan.refused.staysOnRecord": "en dit bly op die rekord",
+  "plan.guidance.ended":
+    "Hierdie Thread is beëindig, dus kan niks daarheen teruggestuur word nie. Die plan kan steeds laat loop word: wysig dit hier en begin 'n nuwe Thread.",
+  "plan.guidance.waiting.document":
+    "Die agent wag. Keur dit goed, of wysig die plan hierbo en stuur die hersiening terug.",
+  "plan.guidance.waiting.steps":
+    "Die agent wag. Keur goed, hersien die stappe, of oorhandig vanuit die Thread se kop.",
+  "plan.guidance.working": "Die agent het van hierdie plan aanbeweeg en werk. Niks om goed te keur nie.",
+  "plan.guidance.idle.document":
+    "Die agent het gestop en niks hier is agter 'n gate nie. Wysig die plan hierbo en stuur die hersiening as 'n prompt terug.",
+  "plan.guidance.idle.steps":
+    "Die agent het gestop en niks hier is agter 'n gate nie. Om die stappe te hersien, stuur hulle as 'n prompt terug.",
+  "plan.sending": "Stuur tans…",
+  "plan.approve": "Keur goed en gaan voort",
+  "plan.approve.why": "Sê vir die agent om met hierdie plan voort te gaan",
+  "plan.approve.notWaiting": "Die agent wag nie nou vir 'n besluit nie",
+  "plan.sendRevision": "Stuur hersiene plan",
+  "plan.sendRevision.why": "Stuur die herrangskikte plan terug aan die agent",
+  "plan.sendRevision.nothingEdited": "Herrangskik, wysig of slaan eers 'n stap oor",
+  "plan.newThread": "Laat dit in 'n nuwe Thread loop",
+  "plan.newThread.why":
+    "Sit hierdie plan in die boodskapveld as 'n nuwe Thread se prompt. Niks word gestuur totdat jy Stuur druk nie.",
+  "plan.newThread.done":
+    "Die plan is in die boodskapveld, wat nou 'n nuwe Thread begin. Niks is nog gestuur nie.",
+  "tasks.title": "In hierdie repo gecommit",
+  "tasks.couldNotRead": "Kon nie gelees word nie",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Lees tans .tervin/…",
+  "tasks.notice.noPane": "Daar is geen paneel om 'n reeks in te laat loop nie.",
+  "tasks.state.runsNothing": "gelys, laat niks loop nie",
+  "tasks.state.consented": "toegestem",
+  "tasks.state.stale": "verouderd, grepe verander",
+  "tasks.state.notEnabled": "gelys, nie geaktiveer nie",
+  "tasks.notEnabled.stale":
+    "Hierdie projek se .tervin/ het verander sedert dit geaktiveer is, dus kan niks daarin begin word totdat dit weer gelees is nie.",
+  "tasks.notEnabled.unasked":
+    "Hierdie projek se .tervin/ is nie geaktiveer nie, dus kan niks daarin begin word totdat die opdragreëls gelees is nie.",
+  "tasks.openDirectory": "Maak Projekgids oop",
+  "tasks.openInWorkflows": "Maak dit in Workflows oop",
+  "tasks.fillInWorkflows": "Vul hulle in Workflows in",
+  "tasks.run": "Laat loop",
+  "tasks.cancel": "Kanselleer",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {is 'n sleutel} other {is sleutels}} waarop hierdie weergawe nie reageer nie",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {is verklaar} other {is verklaar}} en deur geen opdrag gebruik nie",
+  "tasks.unused.adoptedByNothing": ". Gelees en gelys, en deur niks aangeneem nie.",
+  "tasks.detail.reading": "Lees tans die opdragte wat hierdie reeks sou indien…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {het} other {het}} geen waarde en geen verklaarde verstek nie, dus kan hierdie reeks nie van hier af begin word nie.",
+  "tasks.step.notClassified": "nie geklassifiseer nie",
+  "tasks.run.inFlight": "“{name}” is nog nie klaar nie.",
+  "tasks.run.unfilled": "Hierdie reeks het waardes sonder verstek.",
+  "tasks.run.unread": "Die opdragte wat hierdie reeks sou indien, is nie gelees nie.",
+  "tasks.run.unobserved": "Hierdie paneel kan nie rapporteer wat 'n stap gedoen het nie.",
+  "tasks.consent.noCommandLine":
+    "Hierdie lêer dra geen opdragreël nie: niks om te laat loop nie, niks om toe in te stem nie.",
+  "tasks.consent.stale":
+    "Hierdie projek se .tervin/ het verander nadat jy toegestem het. Lees die nuwe reëls en stem weer toe: Maak Projekgids oop, hierbo.",
+  "tasks.consent.unasked":
+    "Hierdie projek se .tervin/ is nie geaktiveer nie, dus kan niks hier begin word nie. Maak Projekgids oop, hierbo.",
+  "tasks.consent.notRead":
+    "Die reëls hierbo is die lêer se eie. Wat hierdie reeks sou indien, is nie gelees nie, dus word Laat loop nie aangebied nie.",
+  "tasks.consent.inFlight": "Niks sal ingedien word terwyl “{name}” nog aan die gang is nie.",
+  "tasks.consent.hole":
+    "'n Waarde sonder verstek word as 'n gat in die opdrag gelaat, dus kan hierdie reeks nie van hier af begin word nie.",
+  "tasks.consent.unreadable":
+    "Die reëls wat hierdie reeks sou indien, kon nie gelees word nie, dus kan niks daaruit begin word nie. Die reëls hierbo is die lêer se eie.",
+  "tasks.consent.reading": "Die opdragte word gelees. Niks kan begin word voordat hulle op die skerm is nie.",
+  "tasks.consent.unobserved":
+    "'n Reeks stop by die eerste stap wat nie slaag nie, en die gefokusde paneel kan nie rapporteer wat 'n stap gedoen het nie, dus word niks daaraan ingedien nie.",
+  "tasks.consent.ready":
+    "Hierdie is die lêer se eie reëls, gate en al. Elkeen word aan Tervin Rules voorgelê, by die gefokusde paneel se prompt getik en gestuur, en die lopie stop by die eerste stap wat nie slaag nie.",
+  "tasks.triggers.reading": "Lees tans jou triggers…",
+  "tasks.triggers.inForce": "{n} van krag",
+  "tasks.trigger.fromProject": "uit .tervin/",
+  "tasks.trigger.fromProject.why":
+    "In hierdie projek se .tervin/triggers.toml gecommit. Tervin lees daardie gids en skryf dit nooit nie, dus kan hierdie een nie hier of in Instellings gewysig word nie.",
+  "tasks.trigger.neverMatched": "Het nie gepas sedert hierdie venster oopgemaak het nie",
+  "tasks.trigger.lastMatched": "Laas gepas {at}",
+  "tasks.background.count": "{n} hierdie sessie",
+  "tasks.background.running": "{n} loop",
+  "tasks.reindex.why": "Vervang die indeks wat @path-voltooiing en lêersoek lees.",
+  "tasks.reindex.failed": "Die lêerindeks kon nie herbou word nie: {error}",
+  "impact.dependents":
+    "{n, plural, one {# plek hang} other {# plekke hang}} van {what} af, binne drie stappe.",
+  "impact.dependents.atLeast": "Minstens {n, plural, one {# plek hang} other {# plekke hang}} van {what} af.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# plek} other {# plekke}} hang dalk van {what} af, sommige deur 'n naamooreenkoms gevind.",
+  "impact.dependents.none": "Dit het niks gevind wat van {what} afhang nie.",
+  "impact.tests": "{n, plural, one {# test laat} other {# tests laat}} dit loop.",
+  "impact.tests.atLeast": "Minstens {n, plural, one {# test laat} other {# tests laat}} dit loop.",
+  "impact.tests.inferred":
+    "{n, plural, one {# test} other {# tests}} laat dit dalk loop, sommige deur 'n naamooreenkoms gevind.",
+  "impact.tests.none": "Dit het geen test gevind wat dit laat loop nie.",
+  "impact.what.file": "hierdie lêer",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} en nog {n}",
+  "impact.read.none_seen": "Proofmesh, lees commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, lees commit {commit}, het 'n ander weergawe van hierdie lêer gelees as die een wat gewysig word:",
+  "impact.read.not_compared":
+    "Proofmesh, lees commit {commit}; Tervin kon nie sê of dit hierdie lêer gelees het soos dit gewysig word nie:",
+  "impact.list.dependents": "Hang daarvan af",
+  "thread.event.claim": "agent se Proofmesh-kontrole: {verdict}",
+  "recipe.read": "Lees die resep",
+  "recipe.reading": "Lees tans die resep uit jou Proofmesh…",
+  "recipe.lead":
+    "Die agent het dit voorberei vir Proofmesh om een keer te laat loop, in 'n kopie van die momentopname se lêers. Goedkeuring bind dit alles:",
+  "recipe.expires": "Proofmesh hou dit tot {at}.",
+  "recipe.state": "Proofmesh sê hierdie resep is {state}, dus kan dit nie hier goedgekeur word nie.",
+  "recipe.run": "Keur goed en laat loop",
+  "recipe.running": "Keur tans goed en laat loop…",
+  "recipe.asYou":
+    "Albei opdragte is joune: Tervin Rules word oor elkeen gevra, en elkeen is 'n ry van jou in die Ledger.",
+  "recipe.unsandboxed":
+    "Tervin laat dit sonder 'n houer loop: Proofmesh beperk dan slegs sy tyd en uitvoer. Die opdrag loop as 'n gewone proses op hierdie Mac, met jou lêers en netwerk, wat die binding ook al sê.",
+  "review.deletion.used":
+    "Proofmesh, lees commit {commit}: {n, plural, one {# plek gebruik} other {# plekke gebruik}} {name}, wat dit skrap:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, lees commit {commit}: iets gebruik {name}, wat dit skrap, hoewel dit geen plek noem nie: {why}",
+  "review.deletion.unused":
+    "Proofmesh, lees commit {commit}: niks wat dit kan sien, gebruik {name}, wat dit skrap, nie.",
+  "review.deletion.unknown":
+    "Proofmesh, lees commit {commit}, kon nie sê of enigiets {name} gebruik, wat dit skrap, nie.",
+  "impact.list.tests": "Tests wat dit laat loop",
+  "impact.list.more": "en nog {n}",
+  "impact.list.inferred": "(deur 'n naamooreenkoms)",
+  "impact.list.limits": "Wat dit sê dit nie kan sien nie",
+  "impact.mainCheckout":
+    "Proofmesh lees die projek se hoof-checkout, nooit 'n agent se eie worktree nie, en het dalk veranderings gelees wat niemand gecommit het nie; slegs hierdie lêer is vergelyk. Dit verander niks wat Tervin Rules besluit nie.",
+  "unknot.map": "volgens unknot {version} by {commit}",
+  "unknot.noCommit": "onbekende commit",
+  "unknot.stale": "verouderd: kaart by {mapped}, HEAD by {head}; `unknot map` verfris dit",
+  "unknot.reaches": "Reik, volgens Unknot se kaart",
+  "unknot.reading": "lees tans Unknot se kaart",
+  "unknot.outside": "Unknot se kaart het geen nodus by hierdie pad nie.",
+  "unknot.importer": "ingevoer deur {id}",
+  "unknot.importers": "ingevoer deur {n} modules",
+  "unknot.hub": "spilrang {rank} van die top {listed} volgens {edge_type}-inwaaier",
+  "unknot.cut": "{n} gewys, deur Unknot se perk gesny",
+  "unknot.confidence": "vertroue {value}",
+  "unknot.mcp":
+    "binne 'n Unknot-run word MCP-bedieners buite Unknot se mcp.allowed_servers deur Unknot se hooks geweier",
+  "unknot.verdict":
+    "Unknot se goedkeuring van veranderings is apart: `unknot approve {slice} --role <role> --as <you>` in 'n paneel waarin jy tik; hierdie slice is {state} volgens unknot",
+  "unknot.override": "Keur goed ondanks Unknot",
+  "unknot.bundle.ledger": "Die eerste lees teken Unknot se verslag in die ledger aan.",
+  "unknot.bundle.read": "Lees Unknot se bewysbundel",
+  "unknot.bundle.title": "Unknot se bewysbundel",
+  "unknot.bundle.broker": "deur Unknot se broker geverifieer",
+  "unknot.bundle.human": "mens",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Argitektuur, volgens Unknot",
+  "unknot.hubs": "Spilpunte volgens {type}-inwaaier",
 };
 
 export const READ: LanguageFile["READ"] = {};
