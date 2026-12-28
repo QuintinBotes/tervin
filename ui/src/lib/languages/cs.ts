@@ -7891,6 +7891,379 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "Při rebase je naše to, na co se commity přehrávají, a jejich je commit, který se přehrává.",
   "conflicts.oursIsWhatWasHere": "Naše je to, co tu bylo, a jejich to, co přišlo.",
+  "conflicts.continueThe": "Pokračovat: {word}",
+  "conflicts.gitGoesOnWithThe":
+    "Git pokračuje v operaci {word} a commitne, co je tady vyřešeno, se zprávou, kterou připravil.",
+  "conflicts.itThenRuns": "Potom spustí: {runs}",
+  "conflicts.theWentOn": "Operace {word} pokračovala.",
+  "conflicts.abortThe": "Zrušit: {word}",
+  "conflicts.thisPutsBackToBefore":
+    "Tím se {checkout} vrátí do stavu před operací {word}. Všechna řešení se ztratí",
+  "conflicts.andSoIsAnythingUncommitted": ", a také vše necommitnuté v {lost}.",
+  "conflicts.theWasAborted": "Operace {word} byla zrušena.",
+  "conflicts.whatYouTypedForWhich":
+    "Co jste napsali pro {path}, který se od té doby změnil. Chcete-li to použít, zkopírujte si to.",
+  "conflicts.conflictsCouldNotBeRead": "Konflikty se nepodařilo přečíst: {problem}",
+  "conflicts.readingConflicts": "Čtou se konflikty.",
+  "conflicts.noConflictInAnyCheckout": "V žádném checkoutu, který git dokázal přečíst, není konflikt.",
+  "conflicts.noConflictInAnyCheckout2":
+    "V žádném checkoutu není konflikt a neprobíhá žádný merge ani rebase.",
+  "conflicts.notRead": "Nepřečteno: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "Diff se od této revize změnil.",
+  "findings.on": "{at} dne {date}",
+  "findings.theReviewersCouldNotBe": "Recenzenty se nepodařilo přečíst: {reason}",
+  "findings.theFindingsKeptOnThis": "Nálezy uchované u tohoto Tasku se nepodařilo přečíst: {reason}",
+  "findings.itDidNotRun": "Neběželo: {reason}",
+  "findings.theProcessEndedOnSignal": "Proces skončil na signál {signal}.",
+  "findings.theProcessHadAlreadyExited":
+    "Proces už skončil s kódem {code}; něco, co spustil, může stále běžet.",
+  "findings.theProcessWasNotSeen": "Nebylo vidět, že by proces skončil; může stále běžet.",
+  "findings.stoppedNothingItPrintedWas": "Zastaveno. Nic z jeho výstupu nebylo přečteno. {a}",
+  "findings.itsOutputPassed1Mib":
+    "Jeho výstup překročil 1 MiB, takže ho Tervin zastavil a nic nepřečetl. {a}",
+  "findings.itsOutputCouldNotBe":
+    "Jeho výstup se nepodařilo přečíst, takže ho Tervin zastavil a nic nepřečetl. {a}",
+  "findings.endedBySignalNoFinding": "Skončil na signál {signal}. Žádný nález se z něj nevyvozuje.",
+  "findings.exitNoFindingIsDrawn": "návratový kód {code}. Z částečného výstupu se žádný nález nevyvozuje.",
+  "findings.itClosedItsInputAfter":
+    "Zavřel svůj vstup po zapsání {bytes} z {textEncoder} bajtů, takže se z něj žádný nález nevyvozuje.",
+  "findings.itsLastErrorOutput": "Jeho poslední chybový výstup: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Jeho nálezy se uchovávají u Tasku, který při jeho běhu držel tuto sadu změn a už ji nedrží.",
+  "findings.notTheFindingsShape": "Není ve tvaru nálezů: {reason}",
+  "findings.thatWasNotRecorded": "To se nezaznamenalo: {reason}",
+  "findings.shortenedByTervin": "Zkráceno Tervinem: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "Uvedeno pod svým souborem: když ho sidecar jmenoval, Tervin ho nedokázal umístit na změny tohoto Tasku.",
+  "findings.readItsOwnDiffSo":
+    "{reviewer} četl vlastní diff, takže to není umístěno na ten, který se kreslí tady.",
+  "findings.orItsHunkIsOver": ", nebo má jeho hunk více než 64 KiB",
+  "findings.listedUnderItsFileThat":
+    "Uvedeno pod svým souborem: tento řádek není v diffu, který zkontroloval{held}.",
+  "findings.theHunkItIsOn": "Hunk, na kterém je, se od revize změnil.",
+  "findings.candidateTheReviewersClaimNot": "Kandidát: tvrzení recenzenta, neověřeno",
+  "findings.verifiedObservedInBlock": "Ověřeno: pozorováno v Blocku {judgedBy},",
+  "findings.anUnrecordedTime": "nezaznamenaný čas",
+  "findings.at": "{judgedBy} v {judgedAt}",
+  "findings.perItRead": "Podle: {reviewer}, četl {head}.",
+  "findings.moreFindingsWereNotDrawn": "Nevykresleny další nálezy: {n}.",
+  "findings.reviewWith": "Zkontrolovat pomocí {name}",
+  "findings.wasNotRead": "{file} se nepřečetl: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Pošle tento diff ({n, plural, one {# soubor} few {# soubory} other {# souborů}}) do {program}. Ten program ho může poslat jinam.",
+  "findings.theProjectDirectory": "adresář projektu",
+  "findings.theChangeAgainstHeadStaged":
+    "Změna proti HEAD, ve stage i mimo stage dohromady, přesně tak, jak se odešle:",
+  "findings.itIsHandedTheseArguments":
+    "Dostane tyto argumenty, tento diff na standardní vstup, adresář výše, vaše HOME a PATH=/usr/bin:/bin:/usr/sbin:/sbin. Běží pod vaším účtem, může číst vaše soubory a sám se připojit k síti a nemá žádný časový limit. Zastavit ukončí proces, který spustil Tervin, ne ten, který on spustí na pozadí.",
+  "findings.perRun": "podle: {name}, běh {id}",
+  "findings.stopping": "Zastavuje se",
+  "findings.runningFor": "Běží {elapsed}",
+  "findings.perRun2": "podle: {reviewer}, běh {id}",
+  "gitHistory.noTervinRecordForThis": "Tervin o tomto commitu nemá záznam",
+  "gitHistory.whoseRoleIsNow": ", jehož Role je teď {roleName}",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, od {runtimeId}, podle zprávy commitu",
+  "gitHistory.latestRunOf": "Poslední běh {taskKey}",
+  "gitHistory.theHistoryCouldNotBe": "Historii se nepodařilo přečíst: {problem}",
+  "gitHistory.readingTheHistory": "Čte se historie.",
+  "gitHistory.thereIsNoCommitHere": "Zatím tu není žádný commit.",
+  "gitHistory.theNewestCommitsGitLog": "Nejnovější commity: {n}. Zbytek má git log.",
+  "gitHistory.isAtOlderThanThese": "{checkout} je na {sha}, starším než tyto.",
+  "gitHistory.nameAFileByIts": "Jmenujte soubor jeho cestou v repozitáři.",
+  "gitHistory.reading": "Čte se {path}.",
+  "gitHistory.isNotText": "{path} není text.",
+  "gitHistory.isEmpty": "{path} je prázdný.",
+  "gitHistory.onlyItsFirst5000": "Čte se jen jeho prvních 5 000 řádků.",
+  "gitHistory.asLastCommittedHereA":
+    "{path}, jak byl zde naposledy commitnut; řádek změněný od té doby není označen.{found}",
+  "overlap.whoseSessionCanContinue": "jehož relace může pokračovat",
+  "overlap.notObservedRunningInThis": "v tomto okně nepozorováno, že by běžel",
+  "overlap.overlapCouldNotBeRead": "Překryv se nepodařilo přečíst: {problem}",
+  "overlap.readingWhichFilesChanged": "Čte se, které soubory se změnily.",
+  "overlap.noFileIsChangedIn": "Žádný soubor se nemění ve více než jednom živém checkoutu.",
+  "overlap.noFileIsChangedIn2":
+    "Žádný soubor se nemění ve více než jednom checkoutu, které git dokázal v {at} přečíst.",
+  "overlap.changedInMoreThanOne":
+    "Změněno ve více než jednom živém checkoutu, podle gitu v {at}. Který se sloučí jako druhý, musí převzít ten první.",
+  "overlap.notRead": "Nepřečteno: {checkout}. {why}",
+  "overlap.andBy": "; a změnil(a)",
+  "overlap.changedBy": "Změnili: {changedIn}.",
+  "overlap.open": "Otevřít {taskKey}",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: GitHub sloučil pull request #{number}. Worktree a větev se uchovávají.",
+  "pullRequest.sendsToGithubCom": "Posílá na github.com {repo}.",
+  "pullRequest.originIsAPathOn": "origin je cesta na tomto stroji, {path}, ne hostitel.",
+  "pullRequest.originIsWhichIsNot": "origin je {url}, což není github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Tento repozitář nemá vzdálený repozitář origin.",
+  "pullRequest.took": ", trvalo {ms}",
+  "pullRequest.startedBeforeThisRead": ", spuštěno {ms} před tímto čtením",
+  "pullRequest.aDeletedAccount": "smazaný účet",
+  "pullRequest.opened": "Otevřen {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub merge přijal a zatím nehlásí, že je sloučeno. Obnovení to přečte znovu.",
+  "pullRequest.noThreadIsRecordedFor": "U tohoto Tasku není zaznamenán žádný Thread, takže není komu poslat.",
+  "pullRequest.thisTasksThreadIsNot": "Thread tohoto Tasku v tomto okně neběží.",
+  "pullRequest.tervinObservesThisThreadIn": "Tervin tento Thread pozoruje v panelu a nemůže mu nic poslat.",
+  "pullRequest.sending": "Odesílá se",
+  "pullRequest.anotherActionIsRunning": "Běží jiná akce",
+  "pullRequest.tickAFailedCheckOr": "Zaškrtněte selhanou kontrolu nebo vlákno review, abyste je odeslali",
+  "pullRequest.readingTheLog": "Čte se protokol",
+  "pullRequest.sentItemsToTheAgent":
+    "Agentovi odesláno v {at}: {n, plural, one {# položka} few {# položky} other {# položek}}.",
+  "pullRequest.openingThePullRequest": "Otevírá se pull request",
+  "pullRequest.merging": "Slučuje se",
+  "pullRequest.recordingTheVerdict": "Zaznamenává se verdikt",
+  "pullRequest.readingThePullRequest": "Čte se pull request",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} byl na {pushedHead}, když ho tento klon naposledy viděl, a větev zde je na {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Tento klon neviděl {branch} na originu.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Pushněte ji přes Commitnout a pushnout v kopii repozitáře tohoto Tasku, nebo přes git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Pull request se nepodařilo přečíst",
+  "pullRequest.theBranchIsOnOrigin":
+    "Větev je na originu a nepodařilo se přečíst, zda má otevřený pull request",
+  "pullRequest.theTasksBranchCouldNot": "Větev Tasku se nepodařilo přečíst",
+  "pullRequest.theBranchThePullRequest": "Větev, do které se pull request slučuje, se nepodařilo přečíst",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} je otevřený. Schválit zaznamená verdikt na commitu {short} a větev nechá být; Sloučit je níže, až bude ten commit schválen.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Necommitnuté změny ve worktree nejsou součástí toho commitu. Zamítnout a Vrátit nechají pull request na GitHubu otevřený.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub sloučil pull request #{number}. Schválit označí Task jako „Hotovo“ a tady nic nesloučí; worktree a větev se uchovávají.",
+  "pullRequest.theBranchHereIsAt":
+    "Větev zde je na {localHead}, což není {head}, commit, který GitHub sloučil.",
+  "pullRequest.refreshPullRequest": "Obnovit pull request",
+  "pullRequest.readThroughGhAt": "Přečteno přes gh v {at}.",
+  "pullRequest.whenItLastAnsweredPull": "Když naposledy odpověděl, pull request #{number} byl {state}: {url}",
+  "pullRequest.draft": ", koncept",
+  "pullRequest.intoAt": "{state}{draft}, do {base}, na {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub nehlásí žádné kontroly.",
+  "pullRequest.send": "Odeslat {check}",
+  "pullRequest.readingTheLog2": "Čte se protokol.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Posílá se jeho název a odkaz.",
+  "pullRequest.moreReviewThreadsWereNot": "Nepřečtena další vlákna review: {threadsUnread}.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub nehlásí žádná vlákna review.",
+  "pullRequest.noAuthor": "Žádný autor",
+  "pullRequest.on": "{said} dne {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "Nepřečteny další komentáře: {commentsUnread}.",
+  "pullRequest.sendTheThreadOn": "Odeslat vlákno k {t}",
+  "pullRequest.sendTickedToTheAgent": "Odeslat zaškrtnuté agentovi",
+  "pullRequest.composingTheDraft": "Sestavuje se koncept",
+  "pullRequest.runsThisWithTheTitle": "Spustí toto s titulkem a textem výše:",
+  "pullRequest.draftThePullRequestTo": "Sestavte koncept pull requestu a přečtěte si ho před vytvořením.",
+  "pullRequest.mergeIsNotOffered": "Sloučení se nenabízí. {reason}",
+  "reach.anUnnamedCommit": "nepojmenovaný commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# závislý symbol není změněný ani testovaný} few {# závislé symboly nejsou změněné ani testované} other {# závislých symbolů není změněno ani testováno}}, z {total}, které {m, plural, one {má # změněný symbol} few {mají # změněné symboly} other {má # změněných symbolů}}, podle Proofmesh ve snapshotu {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Ptá se Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Zkontrolovat, kam tato změna dosáhne (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh nedokázal odpovědět: {problem}",
+  "reach.commits": "Commity {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Necommitnutá práce zde není pokryta: Proofmesh čte commity, takže se zkontroluje, až agent commitne.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), který se změnil; sám nezměněný ani netestovaný. Podklad: {basis}.",
+  "reach.moreNotListed": "Neuvedeny další: {n}.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh nenašel žádný test, který by dosáhl na tuto změnu.",
+  "reach.testsThatReachThisChange": "Testy, které dosáhnou na tuto změnu, podle Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "V seznamu mohou testy chybět: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Žádný dotaz a nic se neodeslalo: {reason}",
+  "reviewVoice.itDidNotRun": "Neběželo: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout": "Tervin o této revizi nemá odpověď a možná běžela: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Zastavení k revizi nedorazilo.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} V úložišti review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice nepodal o běhu {runId} žádný přehled. {out}",
+  "reviewVoice.readingTheCommits": "Čtou se commity…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Zkontrolovat commity pomocí Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice":
+    "Zkontrolovat {head} proti {base} pomocí review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "s konfigurací v {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Pošle diff commitů od {mergeBase} do {head} ({length}) do Claude přes Claude Code na {claude}{sheet}. Účtuje se účtu, ke kterému je přihlášen, což Tervin neověřil.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Jeho agenti mohou číst jakýkoli soubor toho commitu a vše, co review-voice vloží do složky revize: změněné soubory, jak byly před ním, posledních deset commitů u každého, kdo commity napsal, jeho zprávy o změně a jeho konfiguraci v základním commitu, včetně jmen recenzentů a příkazů. Co přečtou, jde také do Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "S tím mohou jít úryvky dřívějších revizí z {store}: vaše i jakékoli od jiných lidí nebo z jiných repozitářů, které tam review-voice synchronizoval. Revize se tam zaznamená pod {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Necommitnuté změny se nekontrolují. Na GitHub se nic nezveřejňuje a vlastní příkazy repozitáře se nespouštějí. Jeho agenti běží pod omezeními review-voice, ne pod Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice vynechal dokument s konvencemi: {line}",
+  "reviewVoice.reviewingAgainst": "Kontroluje se {head} proti {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} na {short} proti {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice nezanechal žádný diff k porovnání s diffem z dotazu.",
+  "reviewVoice.theDiffReviewVoiceTook": "Diff, který review-voice vzal, není ten, který ukázal dotaz.",
+  "reviewVoice.heldBack": "Zadrženo, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Běh {runId} v úložišti review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Není žádná zpráva k vykreslení. {out}",
+  "reviewVoice.stoppedAfterSSoThese": "Zastaveno po {stoppedAfterSecs} s, takže to není celá revize.",
+  "reviewVoice.onASignal": "na signál",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice skončil s {exit}, takže to není dokončená revize. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice nevznesl žádný nález",
+  "reviewVoice.raised": "vzneseno: {n}",
+  "reviewVoice.heldBack2": ", zadrženo: {n}",
+  "rewrite.yourProjectDirectory": "Váš adresář projektu",
+  "rewrite.readingTheStashes": "Čtou se stashe.",
+  "rewrite.thereIsNoStashIn": "V tomto repozitáři není žádný stash.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stashe patří celému repozitáři, ať byly vytvořeny v kterémkoli checkoutu.",
+  "rewrite.apply": "Použít",
+  "rewrite.appliedToAndKept": "Použito na {where} a ponecháno.",
+  "rewrite.pop": "Vyjmout",
+  "rewrite.appliedToAndTakenOff": "Použito na {where} a vyjmuto ze seznamu. git stash store {sha} ho vrátí.",
+  "rewrite.drop": "Zahodit",
+  "rewrite.thisTakesOffTheList": "Tím se „{subject}“ odstraní ze seznamu, aniž by se použil.",
+  "rewrite.droppedUntilGitCleansUp": "Zahozeno. Dokud git neuklidí, git stash store {sha} ho vrátí.",
+  "rewrite.pick": "Ponechat",
+  "rewrite.squash": "Spojit",
+  "rewrite.reword": "Přeformulovat",
+  "rewrite.drop2": "Zahodit",
+  "rewrite.chooseWhoseCopyOfThe": "Vyberte, čí kopii repozitáře rebasovat na váš adresář projektu.",
+  "rewrite.readingTheCommits": "Čtou se commity.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} few {# commity} other {# commitů}} z {branch}, od nejstaršího, na {target}, kde je váš adresář projektu.",
+  "rewrite.thisCopyOfTheRepo":
+    "Tato kopie repozitáře nebo váš adresář projektu se od přečtení těchto commitů posunuly. Obnovte, abyste je přečetli znovu.",
+  "rewrite.runTheRebase": "Spustit rebase",
+  "rewrite.andLeavesOut": "a vynechá {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin nejprve uloží každou novou zprávu do gitu; příkaz ji jmenuje jejím id.",
+  "rewrite.thisRewritesRunItWhen":
+    "Tím se přepíše {branch}{dropped}. Spusťte to, když v této kopii repozitáře nepracuje žádný agent. git branch <name> {headSha} vrátí to, co nahradilo.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Rebase se zastavil uprostřed. Vyřešte to v části Konflikty. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase se zastavil uprostřed.",
+  "rewrite.rebasedGitBranchNameBrings": "Rebase proveden. git branch <name> {before} vrátí to, co nahradil.",
+  "rewrite.chooseWhoseCopyOfThe2": "Vyberte, čí kopii repozitáře kontrolní body zobrazit.",
+  "rewrite.readingTheCheckpoints": "Čtou se kontrolní body.",
+  "rewrite.noCheckpointYetOneIs":
+    "Zatím žádný kontrolní bod. Vytvoří se před každým promptem pro agenta a po každém příkazu, který tu skončí.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Vytvořeny před odesláním každého promptu agentovi a po každém příkazu, který tu skončil, od nejnovějších. Soubory, které git ignoruje, a repozitáře naklonované uvnitř tohoto v nich nejsou a obnovení je nechá být. Před obnovením zastavte agenta.",
+  "rewrite.restore": "Obnovit",
+  "rewrite.thisPutsTheFilesIn":
+    "Tím se soubory v této kopii repozitáře vrátí do stavu, v jakém tu byly. Commity zůstanou, jak jsou. Tervin nejprve vytvoří kontrolní bod souborů v současném stavu, takže se nic neztratí.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Obnoveno. Kontrolní bod {before} drží soubory, jak byly, a jeho obnovením se vrátí.",
+  "verdict.currentRole": "{roleName} (současná Role)",
+  "verdict.noRole": "Bez Role",
+  "verdict.runtimeNotRecorded": "runtime nezaznamenán",
+  "verdict.runtimeLastRecorded": "{runtimeName} (poslední zaznamenaný runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", testy hlášené ve výstupu {testsCommand}: prošlo: {passed}, selhalo: {failed}",
+  "verdict.noTestRunObserved": ", žádný běh testů nepozorován",
+  "verdict.on": "{role} na {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Jeho změnu se nepodařilo přečíst",
+  "verdict.changedSinceTheBase": "od základu změněno: {files}",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "mimo adresář tohoto projektu: {outside}, což schválení také sloučí",
+  "verdict.notCommittedWhichAnApproval": "necommitnuto: {uncommitted}, což schválení nesloučí",
+  "verdict.testsReportedInTheOutput2":
+    "Testy hlášené ve výstupu {testsCommand}: prošlo: {passed}, selhalo: {failed}",
+  "verdict.noTestRunObserved2": "Žádný běh testů nepozorován",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Čekající verdikty se nepodařilo obnovit: {reason}",
+  "verdict.approve": "Schválit",
+  "verdict.approveAndMerge": "Schválit a sloučit",
+  "verdict.pickedOnTheVerdictIs": "{title} vybráno u {key}. Verdikt se týká jeho práce.",
+  "verdict.recordingTheVerdict": "Zaznamenává se verdikt",
+  "verdict.waitingForGithub": "Čeká se na GitHub",
+  "verdict.readingPendingVerdicts": "Čtou se čekající verdikty",
+  "verdict.chooseTheTaskThisVerdict": "Vyberte Task, kterého se tento verdikt týká",
+  "verdict.pickALaneFirst": "Nejprve vyberte dráhu",
+  "verdict.thePickedLanesBranchCould": "Větev vybrané dráhy se nepodařilo přečíst",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Před Schválit a sloučit srovnejte neúplné spuštění",
+  "verdict.writeANoteBeforeSend": "Než dáte Vrátit nebo Zamítnout, napište poznámku",
+  "verdict.writeTheReasonForApproving": "Do poznámky napište důvod schválení navzdory Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: Schváleno na {head}. Nic se neslučuje.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Schváleno. GitHub to už sloučil; worktree a větev se uchovávají.",
+  "verdict.approvedAndSquashMergedThe": "Schváleno a sloučeno přes squash; worktree a větev byly smazány.",
+  "verdict.approvedNoWorktreeToDelete":
+    "Schváleno. Žádný worktree ke smazání a žádné sloučení se neprovedlo.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Zamítnuto a zrušeno; případný worktree se uchová, dokud nebude archivován.",
+  "verdict.sentBackToInProgress": "Vráceno do „Probíhá“ s poznámkou jako dalším promptem.",
+  "verdict.sentBackToReadyFor":
+    "Vráceno do stavu Ready for agent s přiloženou poznámkou. V tomto okně není Thread, kterému by šlo poslat prompt.",
+  "verdict.itsCardSaysWhatBecame": "Jeho kartička říká, co se stalo s ostatními drahami.",
+  "verdict.pickTheLaneThisVerdict":
+    "Vyberte dráhu, které se tento verdikt týká. Její práce se stane prací Tasku a výběr se provede jednou.",
+  "verdict.rejectNeedsNoPickIt":
+    "Zamítnutí výběr nepotřebuje: zastaví všechny dráhy a jejich worktree uchová, dokud nebude Task archivován.",
+  "verdict.anyVerdictStopsTheOther":
+    "Jakýkoli verdikt zastaví ostatní dráhy. Schválit pak odstraní jejich worktree tam, kde není nic necommitnutého, a ponechá jejich větve. Soubory, které git ignoruje, odejdou s worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Před Schválit a sloučit srovnejte neúplné spuštění; chybí záznam jeho větve nebo worktree.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Zamítnout ho uchová do archivace; Schválit a sloučit ho po sloučení smaže i s jeho větví.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Žádný worktree ke smazání. Schválit zaznamená verdikt bez provedení sloučení.",
+  "verdict.or": "{approveLabel} nebo",
+  "verdict.aRunningThreadWasObserved":
+    "Při posledním obnovení byl v tomto okně pozorován běžící Thread. Vrátit před odesláním této poznámky zkontroluje znovu; {github}Zamítnout ho požádá, aby se zastavil.",
+  "verdict.noThreadToPromptWas":
+    "Při posledním obnovení nebyl v tomto okně pozorován žádný Thread, kterému by šlo poslat prompt. Vrátit zkontroluje znovu, a pokud žádný neběží, přiloží poznámku ke stavu Ready for agent.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Živost Threadů pokrývá jen toto okno; Thread pod démonem, který toto okno nikdy nespustilo, se tu nepozoruje.",
+  "verdict.squashIntoAsReviewLast": "Squash do {landsOn}, jak ho Review naposledy přečetlo",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash do větve projektu, která se tu pojmenuje, až se přečte změna Tasku",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Nastavení squash, merge nebo rebase pro jednotlivé projekty zatím není hotové.",
+  "verdict.theCommitMessageUsesThe":
+    "Zpráva commitu používá klíč Tasku, titulek a dostupné připsání autorství; upravit ji tady zatím nelze.",
+  "verdict.theLanesConvergedEveryOne": "Dráhy se sešly: každá, která běžela, commitnula stejný obsah",
+  "verdict.taskAwaitingVerdict": "Task čekající na verdikt",
+  "verdict.chooseATask": "Vyberte Task",
+  "verdict.tasksInReview": "Tasky v Review",
+  "verdict.noGateWasRecordedFor": "U tohoto Tasku nebyla zaznamenána žádná brána",
+  "verdict.sendBack": "Vrátit",
+  "verdict.reject": "Zamítnout",
+  "runs.theRunsCouldNotBe": "Běhy se nepodařilo přečíst",
+  "runs.readRunsAgain": "Přečíst běhy znovu",
+  "runs.noRunsMatchThisPage": "Žádné běhy neodpovídají této stránce",
+  "runs.showNewestRuns": "Zobrazit nejnovější běhy",
+  "runs.newTabInTheCommand": "Nová karta v paletě příkazů",
+  "runs.opensAShellItsFinished": "otevře shell; jeho dokončené příkazy se objeví tady.",
+  "runs.theTraceCouldNotBe": "Trasu se nepodařilo přečíst",
+  "runs.readTraceAgain": "Přečíst trasu znovu",
+  "runCheckpoints.passed": "prošlo: {passed}",
+  "runCheckpoints.failed": "selhalo: {failed}",
+  "runCheckpoints.theSameFilesAsThe": "Stejné soubory jako vyzvednutý commit",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Beze změny od předchozího kontrolního bodu",
+  "runCheckpoints.sinceTheCheckpointBefore": "od předchozího kontrolního bodu: {changed}",
+  "runCheckpoints.checkpointsOnRun": "Kontrolní body na run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Čtou se kontrolní body.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Zatím žádné kontrolní body. Vytvoří se po každém příkazu, který skončí v kopii repozitáře tohoto Threadu.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin nedrží žádný kontrolní bod příkazů tohoto Threadu. Vytvářejí se jen pro agenta s vlastní kopií repozitáře a zmizí s odstraněním té kopie.",
+  "runs.you": "Vy",
+  "runs.sidecarTervinStarted": "{name} (sidecar spuštěný Tervinem)",
+  "runs.extensionsProgram": "{id} (program rozšíření)",
+  "runs.notKnown": "není známo",
+  "runs.anActorThisBuildCannot": "aktér, kterého toto sestavení neumí přečíst",
+  "runs.notObserved": "nepozorováno",
+  "runs.rowsCheckedEverySealAgreed": "Zkontrolované řádky: {checked}; všechny pečeti souhlasily.",
+  "runs.firstBrokenSealRowRun":
+    "První porušená pečeť: řádek {atSeq}, běh {runId}; zkontrolované řádky: {checked}. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Nelze přečíst řádek {atSeq}, běh {runId}; zkontrolované řádky: {checked}. {detail}",
+  "runs.theEndDoesNotMatch": "Konec nesouhlasí: {detail}; zkontrolované řádky: {checked}.",
+  "runs.sealCannotDecideAtRow":
+    "Pečeť nemůže rozhodnout na řádku {atSeq}, běh {runId}; zkontrolované řádky: {checked}. {detail}",
+  "runs.theTraceCouldNotBe2": "Trasu se nepodařilo zkopírovat: {reason}",
+  "runs.theChainCouldNotBe": "Řetězec se nepodařilo zkontrolovat: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Běhy zaznamenávají, co se stalo; události Threadu ukazují, co bylo pozorováno.",
+  "runs.thisPageReachedItsLimit": "; tato stránka dosáhla svého limitu, takže mohou zbývat další",
+  "runs.rowsReadNewestFirst": "Přečtené řádky, od nejnovějších: {n}{runs}.",
+  "runs.traceCopiedAsMarkdown": "Trasa zkopírována jako Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Schránka trasu odmítla.",
+  "runs.copiedAsAnUnsignedIn":
+    "Zkopírováno jako nepodepsaný in-toto statement. Tohle není podpis: kdokoli, kdo může přepsat celý soubor, může s ním přepsat i řetězec.",
+  "runs.theClipboardRefusedTheStatement": "Schránka statement odmítla.",
+  "settings.typeACommandLineTo": "Nejprve napište příkazový řádek k vyzkoušení.",
+  "about.theAgentNativeTerminalWorkspace": "Terminálový pracovní prostor nativní pro agenty.",
 };
 
 export const READ: LanguageFile["READ"] = {};
