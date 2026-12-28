@@ -4157,6 +4157,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
   const setPaneTitle = useWorkspace((s) => s.setPaneTitle);
   const setPaneProgress = useWorkspace((s) => s.setPaneProgress);
   const applyProgramStatusChange = useWorkspace((s) => s.applyProgramStatusChange);
+  const setPaneAgentPaused = useWorkspace((s) => s.setPaneAgentPaused);
   const noteLogLine = useWorkspace((s) => s.noteLogLine);
   const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
   const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
@@ -4966,6 +4967,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           titleUnlisten,
           progressUnlisten,
           programStatusUnlisten,
+          agentPausedUnlisten,
           clipboardUnlisten,
           clipboardReadUnlisten,
           secureInputUnlisten,
@@ -6294,6 +6296,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         applyProgramStatusChange(paneId, payload.change);
       },
     );
+    const agentPausedUnlisten = onHost<api.PaneAgentPausedEvent>("pane://agent-paused", (payload) => {
+      if (payload.paneId === handles.backendPaneId) setPaneAgentPaused(paneId, payload.paused);
+    });
 
     /**
      * When the stored command is offered if the shell reports no prompt first.
@@ -6937,6 +6942,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       void titleUnlisten.then((un) => un());
       void progressUnlisten.then((un) => un());
       void programStatusUnlisten.then((un) => un());
+      void agentPausedUnlisten.then((un) => un());
       // Synchronous, unlike the IPC subscriptions around it: a parser handler belongs to
       // the terminal, and a pane being moved keeps its terminal. Disposing it here is
       // what stops a re-mount from stacking a second handler on the same instance.
@@ -7675,6 +7681,7 @@ function PaneHead({
   const home = useWorkspace((s) => s.environment?.home ?? null);
   const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
   const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
+  const agentPaused = useWorkspace((s) => s.panes[paneId]?.agentPaused);
   const externalStatus = useWorkspace((s) => s.panes[paneId]?.externalStatus);
   // `Shell::from_env` answers null for anything outside the five shells it knows, so the
   // last arm is a neutral noun: it names no shell and guesses at none.
@@ -7888,6 +7895,11 @@ function PaneHead({
       }
       programStatus={
         <>
+          {agentPaused && (
+            <span data-testid="pane-head-agent-paused" title={t("pane.agentPaused.title")}>
+              {t("pane.agentPaused")}
+            </span>
+          )}
           {externalStatus && (
             // An outside tool's claim, under its name as the host recorded it, never as
             // Tervin's. The name leads and the line is cut at the end, so a narrow pane

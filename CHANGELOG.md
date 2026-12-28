@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Pause an agent nobody uses
+
+- Settings, Shell, Pause idle agents: an agent you started in a pane is paused when its turn has ended and nobody has used
+  the pane for 10 minutes, or the time you choose. The pane says so, and it goes on when you go there or type. Off by
+  default. Never while it works, waits for an answer or runs a command, and it goes on if Tervin quits or crashes.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,

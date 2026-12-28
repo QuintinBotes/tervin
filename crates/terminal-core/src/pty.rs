@@ -1163,6 +1163,7 @@ impl PtySession {
         if !self.is_alive() {
             return Err(PtyError::NotRunning(self.pane_id.clone()));
         }
+        self.go_on();
         let (queue, wake) = &*self.input;
         let mut queue = queue.lock();
         if queue.closed {
@@ -1198,8 +1199,17 @@ impl PtySession {
         Ok(())
     }
 
+    /// Let a paused agent go on (#1006). Here as well as in the window that paused it, so that
+    /// `tervin attach` can type to it and a daemon that ends it lets it clean up.
+    fn go_on(&self) {
+        if let Some(child) = &self.child_process {
+            crate::job::go_on(child, None);
+        }
+    }
+
     /// Ask the child to terminate.
     pub fn kill(&self) -> Result<(), PtyError> {
+        self.go_on();
         let _ = self.child.lock().kill();
         Ok(())
     }
@@ -1256,6 +1266,7 @@ impl Drop for PtySession {
         // when the child below does.
         self.input.0.lock().closed = true;
         self.input.1.notify_one();
+        self.go_on();
         // A dropped session must not leave an orphaned process holding the PTY.
         let _ = self.child.lock().kill();
     }

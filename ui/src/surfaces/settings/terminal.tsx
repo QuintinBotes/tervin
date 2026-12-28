@@ -55,6 +55,7 @@ import {
 } from "./useSettings";
 import {
   BusyButton,
+  ChoiceRow,
   Group,
   NAME_COLUMN,
   SHELL_COLUMN,
@@ -65,6 +66,7 @@ import {
 export function ShellSection() {
   const s = useWorkspace();
   const env = s.environment;
+  const pauseAfter = s.appearance.pauseAgentsAfter;
   const [busy, setBusy] = useState<string | null>(null);
   // Separate from `busy`, which names the shell an install or a remove is running for.
   // Rereading the aliases is not per shell: it asks the login shell, whichever that is.
@@ -197,6 +199,21 @@ export function ShellSection() {
       </Group>
 
       <KeptTerminals />
+
+      <Group label={t("settings.pauseAgents")} hint={t("settings.pauseAgents.hint")}>
+        <ChoiceRow
+          label={t("settings.pauseAgents")}
+          // A time set in `settings.toml` is offered too, so the row shows what is in force.
+          options={[...new Set([0, 10, 30, 60, 240, pauseAfter])]
+            .sort((a, b) => a - b)
+            .map((n) => ({
+              id: String(n),
+              label: n === 0 ? t("settings.pauseAgents.never") : t("settings.pauseAgents.after", { n }),
+            }))}
+          value={String(pauseAfter)}
+          onChange={(n) => s.setAppearance({ pauseAgentsAfter: Number(n) })}
+        />
+      </Group>
 
       {/* Who owns the pseudo-terminals, stated because the answer changes what closing
           this window costs. A row rather than a control: nothing here is settable from

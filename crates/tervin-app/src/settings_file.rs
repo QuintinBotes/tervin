@@ -133,6 +133,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("keyHints", Kind::Bool),
     ("inactivePaneDim", Kind::Num(0.0, 0.5)),
     ("keepTerminals", Kind::Bool),
+    // Minutes, to a day; 0 is never.
+    ("pauseAgentsAfter", Kind::Int(0, 1_440)),
     ("theme", Kind::OneOf(&["system", "dark", "light"])),
     ("terminalColours", Kind::OneOf(&["follow", "dark"])),
     (

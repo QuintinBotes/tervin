@@ -1148,6 +1148,20 @@ app on a version 4 daemon would read every refusal as about the connection.
 `an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
 holds the refusal at the handshake.
 
+**An idle agent in a pane can be paused** (#1006), off by default (`pauseAgentsAfter`, minutes, 0 is never).
+`tervin-app/src/agent_pause.rs` decides and `terminal-core/src/job.rs` signals. It pauses only what
+was seen to be idle: the agent said its turn ended and nothing since; no output, input or focus for that long;
+the job in front is the one that spoke, by id and start time, and has the agent's own name, which the `ssh` or `tmux` in
+front of a far agent has not; and nothing under it is in a group of its own, started late, or uses the processor.
+- **The shell is stopped first and goes on last.** A stopped foreground job alone makes zsh, bash and fish take
+  the prompt back. Tested on all three
+  (`an_idle_agent_is_paused_and_its_shell_notices_neither_that_nor_the_going_on`). A shell inside the pane's
+  shell is therefore left alone: the outer one would see it stop.
+- **It never needs Tervin to go on.** A `/bin/sh` holding a pipe from Tervin is started before anything is stopped, and
+  lets it go on when the pipe ends (`an_agent_paused_by_a_tervin_that_was_killed_goes_on`).
+- **`PtySession::write` and `kill` let it go on too**, in whichever process holds the terminal, so `tervin attach`
+  reaches a paused agent and one that is ended can clean up.
+
 **A pane's answer names its child.** `PaneStatus.child` is the pane's process id with the start time
 `terminal-core/src/process.rs` read from the kernel (`proc_pidinfo`, `PROC_PIDTBSDINFO`) once, at the
 spawn, so a reader can tell that process from a later one holding the same id: it compares two

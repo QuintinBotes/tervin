@@ -1718,6 +1718,15 @@ export interface PanePlace {
 /** Every pane's place, replacing what the host last had. */
 export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
 
+/** The backend id of the pane this window's keyboard is in, or null for none (#1006). */
+export const paneLookedAt = (paneId: string | null) => invoke<void>("pane_looked_at", { paneId });
+
+/** `pane://agent-paused`: Tervin paused the idle agent in a pane, or let it go on. */
+export interface PaneAgentPausedEvent {
+  paneId: string;
+  paused: boolean;
+}
+
 /**
  * Where a reattached pane's replay stopped and its live stream started.
  *
