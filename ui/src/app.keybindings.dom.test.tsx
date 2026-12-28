@@ -56,6 +56,7 @@ import {
   resetWorkspace,
   setWindowWidth,
 } from "./app.harness";
+import { innerTabs } from "./lib/panes";
 import * as api from "./lib/api";
 import { SURFACES } from "./App";
 import { useWorkspace, type Surface } from "./lib/store";
@@ -307,7 +308,7 @@ function pendingRequest(): api.ApprovalRequest {
  * `keys: ""` in `DEFAULT_BINDINGS`: the five places under More since spec 048 (spec 010
  * added Graph and spec 011 built Usage), where the digits stop at the four primary places,
  * New pane and Swap pane with next since spec 051, whose chords went to New tab and
- * Next tab, and the two of #978 a pane's menu already offers, and the Git worktree tab of #982. Each is bound by whoever
+ * Next tab, and the two of #978 a pane's menu already offers, the Git worktree tab of #982, and the three for tabs in a split of #1030. Each is bound by whoever
  * wants it bound. Written out so that another action
  * losing its chord is a failure here rather than one fewer press.
  */
@@ -317,6 +318,9 @@ const NO_DEFAULT_CHORD = [
   "pane.dock.right",
   "pane.new",
   "pane.swap",
+  "pane.tab.join",
+  "pane.tab.leave",
+  "pane.tab.new",
   "pane.window",
   "surface.diagnostics",
   "surface.graph",
@@ -419,6 +423,7 @@ describe("which bindings actually do something", () => {
     const panes: [string, string][] = [
       ["pane.new", "8"],
       ["pane.swap", "9"],
+      ["pane.tab.new", "q"],
     ];
     // And those a terminal answers, each of which says what came of it.
     const inTerminal: [string, string, string][] = [
@@ -429,6 +434,9 @@ describe("which bindings actually do something", () => {
       ["pane.dock.bottom", ";", t("aside.onlyTab")],
       ["pane.dock.left", "i", t("aside.onlyTab")],
       ["pane.dock.right", "'", t("aside.onlyTab")],
+      // The only pane there is (#1030).
+      ["pane.tab.join", "h", t("innerTabs.noNeighbour")],
+      ["pane.tab.leave", "s", t("innerTabs.none")],
       ["pane.window", "m", t("windowMove.starting")],
       ["tab.window", "x", t("windowMove.starting")],
     ];
@@ -467,6 +475,8 @@ describe("which bindings actually do something", () => {
     const before = JSON.stringify(tab().root);
     expect(pressKey(document.body, "9", { meta: true }).reachedTarget).toBe(false);
     expect(JSON.stringify(tab().root)).not.toBe(before);
+    expect(pressKey(document.body, "q", { meta: true }).reachedTarget).toBe(false);
+    expect(innerTabs(tab().root!, tab().activePaneId!)).toHaveLength(2);
   });
 
   // Was `mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces`. What it

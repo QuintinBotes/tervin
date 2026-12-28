@@ -56,14 +56,11 @@ afterEach(cleanup);
 
 const active = () => s().tabs.find((tab) => tab.id === s().activeTabId)!;
 const focused = () => active().activePaneId!;
-const holding = (paneId: string) => s().tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId))!;
 const paneEl = (paneId: string) => document.querySelector<HTMLElement>(`[data-pane="${paneId}"]`)!;
 /** The input of the pane with the keyboard, which is where a key a person presses goes. */
 const input = () => paneEl(focused()).querySelector(".xterm-helper-textarea")!;
 const started = (paneId: string) =>
   waitFor(() => expect(paneObservability(paneId)).toEqual({ kind: "observed" }));
-/** On screen: no box around the pane is hidden. */
-const onScreen = (paneId: string) => !paneEl(paneId).closest(".hidden");
 
 async function key(k: string, mods: Parameters<typeof pressKey>[2] = {}) {
   let result!: ReturnType<typeof pressKey>;

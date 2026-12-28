@@ -213,8 +213,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "space.prev", label: "Previous space", keys: "mod+ctrl+[", when: "global" },
   // Tabs in one split (#1030). No default chords: ⌘] and ⌘[ step through them as through any panes.
   { id: "pane.tab.new", label: "New tab in this split", keys: "", when: "global" },
-  { id: "pane.tab.join", label: "Put pane in the next split's tabs", keys: "", when: "global" },
-  { id: "pane.tab.leave", label: "Take pane out of its split's tabs", keys: "", when: "global" },
+  { id: "pane.tab.join", label: "Join another split's tabs", keys: "", when: "global" },
+  { id: "pane.tab.leave", label: "Leave this split's tabs", keys: "", when: "global" },
   // No default chord for either: ⌥⌘T and ⇧⌘N, the two they are nearest to, are taken (#980).
   { id: "pane.window", label: "Move pane to new window", keys: "", when: "global" },
   { id: "tab.window", label: "Move tab to new window", keys: "", when: "global" },

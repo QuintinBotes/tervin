@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Tabs inside a split, and columns that scroll
+
+- One split can hold several panes, with small tabs of its own: "New tab in this split" in a pane's menu or the command
+  palette. Two more rows there put a pane in the next split's tabs and take it out. None has a key until you give it one.
+- "Arrange panes: columns that scroll" gives every pane of a row the same width and lets the row scroll sideways.
+- A pane out of sight that waits on you is marked in the row above, with a glyph, and in words at its end.
+- Switching broadcast on leaves out panes you cannot see, and names them.
+- Closing a pane that has tabs beside it goes to the next of those.
+
 ### A file beside a terminal
 
 - A file can sit in a pane of its own: "Open in a split" in the file panel, the file list's menu, the menu of a file link in

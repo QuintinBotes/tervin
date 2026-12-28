@@ -1650,6 +1650,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "One file under a header. A file that is refused or empty is answered by `MarkdownView`'s viewer in it.",
   },
   "components/panehead.tsx": { sites: false, because: "What one pane's header says. It lists nothing." },
+  "components/InnerTabs.tsx": {
+    sites: false,
+    because: "The tabs over one split and the row that scrolls. A split always has two children, so neither is ever empty.",
+  },
   "components/PaneTree.tsx": {
     sites: false,
     because:

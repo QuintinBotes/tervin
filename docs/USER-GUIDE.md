@@ -79,9 +79,15 @@ your terminals. The sidebar then says how many tabs there are and which want you
 strip back. Close button puts a tab's ✕ on the left. In `settings.toml` these are `tabStripHidden` and `tabCloseSide`
 (`"left"` or `"right"`) under `[appearance]`.
 
+**Several panes in one split.** "New tab in this split" in a pane's menu or the palette opens a terminal in front of the one you
+are in, with small tabs over both. ⌘] and ⌘[ go through them. "Join another split's tabs" and "Leave this split's tabs" move
+a pane in and out, a file as well. "Arrange panes: columns that scroll" gives every pane of a row one width
+and lets the row scroll sideways; ⌘D adds a column, a divider or ⌃⌘→ changes the width, and any other arrangement ends it. A
+pane out of sight that waits on you is marked in the row of tabs above.
+
 **Typing in several panes.** ⌥⌘B sends what you type to every pane of the tab. For panes in other tabs, search the palette for
 "Broadcast also to": each row names the panes it adds. While it is on, every pane it reaches says so, and so does its tab.
-A pane that runs an agent or a full-screen program joins only if you go to it and choose "Add this pane to the broadcast".
+A pane out of sight, or one that runs an agent or a full-screen program, joins only if you go to it and choose "Add this pane to the broadcast".
 
 **Layouts and tab templates.** Connections › Save this arrangement keeps your tabs and panes, of this window or of every one,
 and a command for each pane. Write `{{name}}` in a command and the layout asks for it each time. It then shows every
