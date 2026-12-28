@@ -389,14 +389,15 @@ fn clear_there(record: &Record, ssh: &Ssh) -> bool {
 
 /// `made` and `talked` are marks the restore leaves once it made the worktree and the place for the
 /// conversation: without one, whatever has that name is not Tervin's. `started` is made here too, so
-/// a start that is still on its way finds it taken.
+/// a start that is still on its way finds it taken, and `failed` beside it lets a clearing that was cut
+/// short be done again.
 fn clearing(record: &Record) -> String {
     format!(
         "echo\n\
          set -u\n\
          {{\n\
          {names}\
-         if [ -d \"$folder\" ] && ! mkdir \"$folder/started\" 2>/dev/null && [ ! -e \"$folder/failed\" ]; then echo 'tervin: may run'; exit 0; fi\n\
+         if [ -d \"$folder\" ]; then if mkdir \"$folder/started\" 2>/dev/null; then : > \"$folder/failed\"; elif [ ! -e \"$folder/failed\" ]; then echo 'tervin: may run'; exit 0; fi; fi\n\
          if [ -e \"$folder/made\" ]; then\n\
          git -C \"$repo\" worktree remove --force \"$worktree\" >&2\n\
          [ \"$(git -C \"$repo\" rev-parse -q --verify \"refs/heads/$branch\")\" = \"$head\" ] && git -C \"$repo\" branch -q -D \"$branch\" >&2\n\

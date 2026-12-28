@@ -25,9 +25,9 @@ use tervin_app::remote::moving::{self, At, Counts, Record, Sheet, Step, Went};
 use tervin_app::remote::Ssh;
 use tervin_app::state::{AppState, ThreadRuntime};
 use tervin_app::work::TaskDraft;
-use tervin_core::work::RemoteRun;
 use tervin_core::{TaskId, ThreadId};
 use tervin_work::status::TaskStatus;
+use tervin_work::RemoteRun;
 
 /// `AppState::new` reads `HOME`, one value per process: tests take turns.
 static HOME: Mutex<()> = Mutex::new(());
@@ -402,7 +402,7 @@ async fn launched(state: &Arc<AppState>, project: &Path) -> (TaskId, ThreadId, P
     task.branch = Some(worktree.branch.clone());
     task.worktree = Some(worktree.path.display().to_string());
     (state.work)
-        .create_task(&task, &tervin_work::transitions::MoveActor::Person)
+        .create_task(&task, &tervin_work::MoveActor::Person)
         .unwrap();
 
     let mut thread = launched_thread(
