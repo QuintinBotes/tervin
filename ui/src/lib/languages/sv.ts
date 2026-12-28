@@ -3692,6 +3692,539 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.changes.name.explorerShowIgnored": "Ignorerade filer i utforskaren",
   "settings.changes.name.newButtonAction": "Vad Ny terminal och knappen + öppnar",
   "settings.section.about": "Vad det här bygget är, var det sparar dina data och var det når nätverket.",
+  "settings.group.show": "Visa {name}",
+  "settings.group.hide": "Dölj {name}",
+  "settings.group.showLabel": "Visa",
+  "settings.advanced.more": "Fler avancerade inställningar",
+  "settings.fold.terminal": "Terminaltypsnitt och mer",
+  "settings.fold.terminal.line":
+    "Palett, typsnitt och storlek, markör, scrollback, ligaturer, renderare, session, klistringshistorik, tillgänglighet, layout och redigering av prompten.",
+  "settings.fold.approvals": "Fler godkännandeinställningar",
+  "settings.fold.approvals.line":
+    "Hur mycket Tervin förklarar, urklippsskrivningar från program, policyregler och granskningsloggen.",
+  "settings.group.hideLabel": "Dölj",
+  "settings.retention.hint":
+    "Rensar agenttranskript, sparad utdata och granskningsloggen vid start; noll slår av det. Ledgern är undantagen: databasen vägrar radera en förseglad körning.",
+  "settings.retention.never": "Rensar aldrig",
+  "settings.retention.days": "{n, plural, one {# dag} other {# dagar}}",
+  "settings.retention.unread":
+    "Tervin kunde inte läsa det. Ingenting raderas av ett fönster det inte kan läsa.",
+  "settings.retention.open": "Öppna Historik",
+  "settings.retention.route":
+    "Stänger Inställningar och öppnar Historik, där fönstret ställs in bredvid de transkript det rensar.",
+  "settings.seal.hint":
+    "Namnger den första raden som inte stämmer med den före, eller en sista rad som inte är det registrerade slutet. Manipulation syns, men det är inte signerat: det som kan skriva i databasen kan också försegla om varje rad i den.",
+  "settings.seal.unread": "Genomgången blev inte klar: {reason}. Ingenting om sigillet ändrades.",
+  "settings.export.hint":
+    "Ingen väg exporterar Ledgern som helhet; ett spår kan kopieras i Runs, som Markdown eller ett osignerat in-toto-uttalande. Sigillet visar manipulation, och bevis är det enda ord det inte får beskrivas med.",
+  "settings.export.control": "Exportera",
+  "settings.aboutKeyboard.hint":
+    "Kortkommandona som gäller; avsnittet Tangentbord har varje åtgärd och är där de ändras.",
+  "settings.signature.refused":
+    "Osignerad av ett beslut. Kontrollsumman gör det jobb en signatur skulle göra.",
+  "settings.signature.why":
+    "Ett Developer ID kostar $99 om året, så varje utgåva publicerar en kontrollsumma och installationsvägarna nekar en nedladdning som inte stämmer. SECURITY.md säger vad det skyddar mot och vad det inte skyddar mot.",
+  "settings.newer": "Sök efter en nyare version",
+  "settings.newer.hint":
+    "Frågar api.github.com efter Tervins senaste utgåva, en gång om dagen medan Tervin är öppet och vid Kontrollera nu. Ingenting om dig, den här Macen eller den här versionen skickas; GitHub ser din nätverksadress.",
+  "settings.newer.check": "Kontrollera nu",
+  "settings.newer.checking": "Kontrollerar…",
+  "settings.newer.notChecked": "Inte kontrollerat än.",
+  "settings.newer.newer": "Tervin {latest} är publicerad. Det här bygget säger {build}.",
+  "settings.newer.same":
+    "Ingen nyare utgåva. Den senaste är {latest}, vilket är vad det här bygget säger att det är.",
+  "settings.newer.ahead":
+    "Ingen nyare utgåva. Det här bygget säger {build}, som är före den senaste utgåvan, {latest}.",
+  "settings.newer.failed": "Kunde inte kontrollera. {reason}",
+  "settings.newer.asked": "Frågat {time}.",
+  "settings.newer.numbers":
+    "Bara versionsnumren jämförs. Ett bygge från källkod kan innehålla annan kod än numret säger.",
+  "settings.newer.steps": "Tervin installerar den inte. För att bygga den, i din checkout av Tervin:",
+  "settings.newer.releases":
+    "Avsluta sedan Tervin och öppna det nya bygget. Utgåvorna finns på https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Threads fortsätter inte när Tervin avslutas: agenterna det startade på den här Macen tappar anslutningen till det, och en som ignorerar det kan fortsätta köra. Portvidarebefordringarna, gates, sidecars, granskningar och partnerkörningar det startade stoppas, och skalen i panelerna fortsätter, om inte fortsatt körning av terminaler är av. Ett nytt bygge kanske inte kan använda processen som håller dem. Det namnger dem då och frågar innan det avslutar någon.",
+  "settings.localFirst.hint":
+    "Tervin skickar bara din prompt och de bilagor du väljer som innehållet i en tur.",
+  "settings.auditLog.hint":
+    "Registrerar vad som begärdes, vad som beslutades, av vem och vad som kördes. Poster äldre än historikinställningen raderas.",
+  "settings.policyRules.hint":
+    "Tervin äger godkännandena, vilken agent som än agerar. Ett godkännande är knutet till den exakta åtgärden: att godkänna `rm -rf build` godkänner aldrig `rm -rf /`.",
+  "settings.label.boardRules": "Boardregler",
+  "settings.boardRules.hint":
+    "Högst 10 flyttar per regel efter en ändring. En regel som når det slår av sig själv och säger det här.",
+  "settings.label.routines": "Rutiner",
+  "settings.routines.hint":
+    "Medan Tervin är öppet startar en rutin som är på projektets Tasks som är redo för en agent, högst 10 per körning, utan att någon trycker. Var och en kan använda betalda tokens. Det som kräver ditt godkännande väntar på dig.",
+  "routines.unread": "Tervin kunde inte läsa projektets rutiner, så inga listas. {problem}",
+  "routines.unreadable": "{name} utlöses aldrig: schemat kunde inte läsas. {why}",
+  "routines.line": "{name}: kl. {at} på {days}, starta Tasks som är redo för en agent med {agent}.",
+  "routines.name": "Namn",
+  "routines.at": "Tid, 24 timmar",
+  "routines.days": "Dagar",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Ändra",
+  "routines.change.off": "En ändring sparas avslagen. Slå på den igen från dess rad.",
+  "routines.change.named": "Ändra {name}",
+  "roles.level.ask": "frågar före ändringar",
+  "roles.level.plan": "bara plan",
+  "settings.label.checks": "Kontroller",
+  "settings.checks.hint":
+    "Körs i den här ordningen i en Tasks worktree varje gång dess agent är klar, till den första som inte går igenom. Rules läser varje kommando först, och ett som kräver godkännande väntar på dig.",
+  "settings.checks.noproject": "Det öppna projektet har inte lästs än, så dess kontroller kan inte läsas.",
+  "settings.roleForm.instructions":
+    "Sätts in i startprompten som du godkänner; Ledgerns förseglade prompt är registret över vad som kördes.",
+  "settings.roleForm.skillsNoneLeft": "Ingen annan skill av dina hittades att lägga till.",
+  "settings.roleForm.skillsProject":
+    "Ett projekts skills erbjuds inte: samtycke till deras byte är inte byggt.",
+  "settings.roleForm.skillsLaunch":
+    "En start namnger var och en i sin prompt där värden enligt dokumentationen läser den, och säger varför inte där den inte gör det.",
+  "settings.roles.hint":
+    "Vad en Task startas som: ett namn, en bricka, en accent och texten till den. Definieras per projekt, och en start registrerar den du väljer.",
+  "settings.roleForm.hint":
+    "Brickans form är en av designens fem och dess färg är Rolens accent. Den ritas bredvid namnet, så den är aldrig det enda som säger vilken Role det är.",
+  "settings.roles.held":
+    "Hålls av {live, plural, one {# Task på Board} other {# Tasks på Board}} och {archived, plural, one {# arkiverad Task} other {# arkiverade Tasks}}, räknat när listan lästes.",
+  "settings.roles.unassign":
+    "Att ta bort den tar bort tilldelningen från {live, plural, one {# Task på Board} other {# Tasks på Board}} och {archived, plural, one {# arkiverad Task} other {# arkiverade Tasks}}. Var och en behåller sin branch, sin status och sin historik.",
+  "settings.roles.unassigned":
+    "{name} är borta. Tilldelningen togs bort från {live, plural, one {# Task på Board} other {# Tasks på Board}} och {archived, plural, one {# arkiverad Task} other {# arkiverade Tasks}}.",
+  "settings.roles.recount":
+    "Listan hade sagt {live} på Board och {archived} arkiverade; det här är vad borttagningen räknade.",
+  "settings.roles.unbound":
+    "Definierad innan Roles var per projekt, så den erbjuds i varje projekt och Tasks i vilket som helst av dem kan ha den. Att spara den här knyter den till det här.",
+  "settings.clipboard.hint":
+    "Ett program i en panel kan be om urklipp med OSC 52, och över SSH finns det programmet på en annan maskin. Fråga namnger värden och den första raden i notislisten. Det finns medvetet inget Tillåt här: det skulle omfatta varje panel och värd på en gång. Ett alltid-tillåt besvaras om en namngiven maskin, nedan. Värden är vad skalet än rapporterade genom OSC 7, så en ssh-session utan shellintegration kommer ihåg som den här maskinen i stället för sig själv.",
+  "settings.label.clipboardReadsFromPrograms": "Urklippsläsningar från program",
+  "settings.clipboardReads.hint":
+    "Tervin frågar varje gång, med storleken och inte texten. Efter ett nej kan en panel inte fråga på en minut. En värd får fråga när du tillåter det; namnet är det bortre skalets eget, och en ssh som ett skript startade missas.",
+  "settings.clipboardReads.asks": "får fråga",
+  "settings.acpAgent.hint":
+    "Varje agent som talar Agent Client Protocol får en riktig behörighetsgate här, eftersom den frågar Tervin innan den agerar. Ange kommandot som startar den i ACP-läge.",
+  "settings.registry.read": "Läs ACP-registret från cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Läser ACP-registret…",
+  "settings.registry.head":
+    "Läst {time} från {url}. Publicerat av ACP-projektet. Att läsa listan kör eller verifierar inte posterna.",
+  "settings.registry.empty": "Registret listar inga agenter.",
+  "settings.registry.unreadable":
+    "{n, plural, one {En post kunde inte läsas, eller var för stor, och listas inte.} other {# poster kunde inte läsas, eller var för stora, och listas inte.}}",
+  "settings.registry.version": "Publicerad version",
+  "settings.registry.choose": "Välj {kind}",
+  "settings.registry.chooseFor": "Välj {kind} för {name}",
+  "settings.registry.noDistribution": "Registret anger inget sätt att starta den.",
+  "settings.registry.unknownKind": "Tervin kan inte läsa den här distributionen:",
+  "settings.registry.command": "Publicerat kommando:",
+  "settings.registry.npx":
+    "När det startas låter kommandot npm hämta {package} och köra det med dina rättigheter. `-y` hoppar över npms egen bekräftelse, eftersom agentens inmatning är protokollet. npm kan köra en kopia som redan finns på den här maskinen i stället för att hämta en.",
+  "settings.registry.uvx":
+    "När det startas låter kommandot uv hämta {package} och köra det med dina rättigheter. uv kan köra en kopia som redan finns på den här maskinen i stället för att hämta en.",
+  "settings.registry.needsEnv":
+    "Posten behöver miljövariabler som formuläret Lägg till inte kan bära; ställ in den i agents.toml.",
+  "settings.registry.notTypable":
+    "Postens kommando kan inte skrivas in i kommandoradsfältet utan att ändras; ställ in den i agents.toml.",
+  "settings.registry.notPinned":
+    "Posten anger inte en version av ett paket, så Tervin kan inte säga vad dess kommando skulle köra; ställ in den i agents.toml.",
+  "settings.registry.archive": "Publicerat arkiv:",
+  "settings.registry.noArchive": "Registret publicerar inget arkiv för den här plattformen, {platform}.",
+  "settings.registry.digest": "Registrets publicerade SHA-256:",
+  "settings.registry.noDigest": "Registret publicerade ingen SHA-256 för det.",
+  "settings.registry.install":
+    "Installera det och skriv sedan in dess sökväg här. Tervin laddar inte ned något.",
+  "settings.modelEndpoint.hint":
+    "Allt som talar OpenAI-dialekten på en adress som Tervin inte redan söker av. En modell svarar på frågor och bär kontext mellan agenter; den kan inte köra kommandon eller redigera filer.",
+  "settings.unclassified.hint":
+    "Allt en runtime skickade som ingen adapter kunde modellera sparas och räknas här, och kastas inte. Det sparade meddelandet är det Tervin såg, inte det det gjorde av det.",
+  "settings.externalControl.hint":
+    "Av som standard. På erbjuder Tervin en lokal socket för tervin ctl (lista paneler, läsa ett Block, lägga text vid en prompt, be om en flik, lista hållna behörighetsbegäranden och neka en) och svarar på två AppleScript-verb, ny flik och kör workflow; av finns ingen socket och båda verben nekar med ord som namnger den här brytaren. Text som läggs vid en prompt skrivs utan Return och utan styrtecken. Ett kommando skickat med --submit passerar Tervin Rules som en extern aktör, läggs fram för dig här om det kräver ett godkännande och hamnar i granskningsloggen hur som helst. Ordlistans tre skrivskyddade egenskaper (antal paneler, projektrot, version) svarar hur som helst och kan inte agera. Allt som körs som din användare kan nå socketen medan den är på; valet nedan avgör vilka av de programmen den svarar.",
+  "settings.ctlMode.spawned.why":
+    "Bara ett program startat i en Tervin-panel, kontrollerat vid varje begäran, ny flik och kör workflow inräknade. Det här är en avsmalning, inte en gräns: ett program som körs som du kan fortfarande skriva i en panel.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin svarar varje program du kör, var som helst på den här Macen, som före det här valet, ny flik och kör workflow inräknade. Bara en sidecar och programmen den startar kan agera under dess namn.",
+  "settings.agentTeams.why":
+    "Av som standard. På får claude, startad vid en prompt i en ny panel, veta att den körs inne i tmux och får Tervins ersättare för det, så att varje medlem i ett agentteam öppnas som en delning, högst fyra. Du godkänner varje medlem innan den startar, en gång var, vad dina regler än tillåter. Alla andra tmux-anrop kör din egen tmux. Claude Code öppnar paneler bara med agentteam på och teammateMode satt till auto i sina inställningar. Medan det här är på paketeras dess bilder, notiser och kopieringar för tmux och når kanske inte Tervin. Ett skal på en annan maskin eller i en container får inget av det.",
+  "settings.agentTeams.needs":
+    "Extern styrning är av, så claude behåller sitt team i sitt eget fönster tills du slår på det.",
+  "settings.mcpServer.hint":
+    "Av som standard. På kan en agent som kör `tervin mcp` läsa vad som har körts på den här maskinen, vad varje agent-Thread senast gjorde, och kontrollera att Ledgerns sigill fortfarande stämmer. Den gör ingenting på din maskin, och det finns ingen väg från en klient till ett skal. Den skickar ingen kommandoutdata, inget filinnehåll och ingen miljö, och varje svar registreras i Ledgern som ett externt verktyg, aldrig som du.",
+  "settings.knowledge.hint":
+    "Av som standard, och bara medan servern ovan är på. På kan en agent som kör `tervin mcp` föreslå en anteckning om sitt projekt och läsa anteckningarna du har godkänt. Den kan inte godkänna en genom Tervin: det gör du i Diagnostik, och ingen agent får se en anteckning innan du har gjort det. En agent startad i en Worktree körs som du och skulle kunna markera en som godkänd i Tervins egna filer, så det löftet gäller mot agenter i en container eller gVisor, så länge ingen montering du har sparat för projektet når Tervins datamapp. Den skickar inget filinnehåll, och varje svar registreras i Ledgern som ett externt verktyg, aldrig som du.",
+  "settings.passages.hint":
+    "Av som standard, och bara medan båda brytarna ovan är på. På kan en agent som kör `tervin mcp` söka i texten i ett projekt du har slagit på sökning för i Diagnostik, och får raderna den hittar: upp till 20 utdrag ur en fil varje gång, så som de var vid senaste indexeringen. Det är filinnehåll, som går till den agent som kör servern, så det är en egen brytare. Av svarar sökningen utan text. Varje sökning registreras i Ledgern som ett externt verktyg, med sina ord och hur många utdrag som gick.",
+  "settings.completions.key":
+    "Tervin frågar ett skal vad som kompletterar raden när du trycker ⌘E, och vid inget annat tillfälle. Varje Tab är ditt skals.",
+  "settings.completions.tab":
+    "Tab väntar upp till en sekund medan Tervin frågar ett skal det startar i den här mappen, utan nätverk. Två svar eller fler öppnar menyn; annars får ditt skal din Tab. Tab igen i menyn ger den till ditt skal, vars egen konfiguration kan veta mer. Dina kompletteringsskript körs vid varje sådan Tab, och en gång till när ditt skal får den.",
+  "settings.completions.typing":
+    "När du slutar skriva inne i ett ord frågar Tervin ett skal det startar i den här mappen, utan nätverk, och listar svaren under raden. Dina kompletteringsskript körs utan tangenttryckning och kan köra program där. ↓ går in i listan och Escape stänger den; Return kör din rad om du inte har markerat en rad.",
+  "settings.completions.where":
+    "Tab och skrivande lämnas i fred i helskärmsprogram, vid lösenordsfrågor, på en annan maskin, och där text följer efter markören eller ditt skal har ritat något under raden.",
+  "settings.completion.hint": "Det Tervin inte kunde be ditt skal om.",
+  "settings.mcpSessions.hint":
+    "Servrar som en session rapporterade medan den kördes, med den status den rapporterade. Inte lästa ur mcp.json: en server som är konfigurerad och aldrig startad finns inte på bryggan.",
+  "settings.adapters.hint":
+    "En rad per runtime, och det MCP-stöd dess adapter deklarerar: ett påstående från adaptern, inte en observation.",
+  "settings.bypass.refused":
+    "Medvetet frånvarande. Ett sätt att stänga av alla kontroller med ett klick går inte ihop med att säga att dina åtgärder går att granska.",
+  "settings.bypass.why":
+    "Tervin tar bort det ur varje agents lägeslista, säger det i sessionen och nekar det under varje stavning: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint":
+    "Varje agent Tervin känner igen, vare sig den har en djup adapter eller inte.",
+  "settings.breaker.none": "Ingen att använda",
+  "settings.breaker.link":
+    "Tervin frågar `cb` bara där en circuit-breaker-session är öppen, och då gäller dess nekande vad dina regler än tillåter. Pluginet lägger `cb` i ingen PATH: länka circuit-breakers egen bin/cb till en katalog i den, annars nekas varje åtgärd under en öppen session.",
+  "settings.breaker.evals":
+    "Dess egna utvärderingar gav pluginarmen sämre resultat i tre av fem fall och bättre i inget (genomsnittlig skillnad -0.147), och har inte poängsatts om sedan dess.",
+  "settings.foundAgents.hint":
+    "Lästa ur dina skalalias och konfigurationskataloger, och ingenting antas automatiskt.",
+  "settings.agentProfiles.hint":
+    "En profil per installation eller konto, och den avgör helt vilket konto som körs: skalalias gäller inte, och en omgivande CLAUDE_CONFIG_DIR rensas, ärvs aldrig.",
+  "settings.keepRunning.hint":
+    "Av tills du slår på det. En ny Codex-Thread som du startar i en egen worktree fortsätter då efter att du avslutat Tervin, tills du öppnar det igen eller ett dygn har gått. Alla andra Threads slutar med Tervin, som nu.",
+  "settings.keepRunning.asks":
+    "Medan Tervin är stängt svarar det på ingenting: det agenten frågar väntar och läggs fram för dig när du öppnar Tervin. Det Codex gör utan att fråga fortsätter utan att någon tittar: kommandon som dess sandlåda tillåter, och verktyg från dina egna MCP-servrar, som körs utanför den sandlådan.",
+  "settings.keepRunning.risk":
+    "Risken: varje program som körs som du kan kanske nå agenten medan Tervin är stängt, och godkänna det den frågar. Tervins kontroller gör det svårare och förhindrar det inte.",
+  "settings.keepRunning.limits":
+    "Tervin har inte setts göra det här med en riktig Codex-tur, eller över en uppdatering av en installerad app. Ett nyare Tervin som läggs där det här finns fortsätter med agenten. Ett i en annan mapp kan varken fortsätta med den eller stoppa den. Öppna inte ett äldre medan en agent hålls kvar: det kanske bara kan stoppa den, eller inte vet att den finns där.",
+  "settings.keepRunning.switch": "Håll {name} igång när Tervin stängs",
+  "settings.keepRunning.secret":
+    "Profilen använder en hemlighet via en lokal adress, och den adressen stängs med Tervin.",
+  "settings.keepRunning.none":
+    "Ingen av dina agentprofiler kan hållas kvar: bara Codex, genom sin app-server, kan det.",
+  "settings.secretAddress.hint":
+    "Låter en agent läsa från en webbplats med en hemlighet, utan att Tervin ger den hemligheten. Varje hemlighet gäller en webbplats. Av tills du ställer in en här.",
+  "settings.secretAddress.route":
+    "{profile} får en ersättare som {name}, och en adress på den här Macen som {address_env}. Begäranden till den adressen går till {host}.",
+  "settings.secretAddress.profile": "Agentprofil",
+  "settings.secretAddress.name": "Hemlighetens variabel",
+  "settings.secretAddress.host": "Webbplats den går till",
+  "settings.secretAddress.address": "Variabel för adressen",
+  "settings.secretAddress.value": "Själva hemligheten",
+  "settings.secretAddress.valueFor": "Själva hemligheten, för {host}",
+  "settings.secretAddress.add": "Lägg till en hemlighet",
+  "settings.secretAddress.row": "{host}, för {profile}",
+  "settings.secretAddress.last": "Senast använd: {method} {time} av {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Inget svar än",
+  "settings.secretAddress.unused": "Inte använd sedan Tervin öppnades.",
+  "settings.secretAddress.allows":
+    "Tervin skickar hemligheten bara till {host}, över HTTPS, som Authorization: Bearer, och bara för att läsa (GET och HEAD). Vissa webbplatser ändrar saker vid en läsning, och Tervin kan inte avgöra det.",
+  "settings.secretAddress.hold": "Behåll den tills Tervin stängs",
+  "settings.secretAddress.held":
+    "Tervin har hemligheten i minnet. {n, plural, one {En Thread} other {# Threads}} kan använda den nu.",
+  "settings.secretAddress.forget": "Glöm hemligheten",
+  "settings.secretAddress.remove": "Ta bort",
+  "settings.secretAddress.partial":
+    "Tervin skickar en ersättare under varje namn. En kopia av värdet någon annanstans kan fortfarande hittas, och en agent kan missbruka det hemligheten tillåter. Bara en Thread du startar i skrivfältet eller återupptar får använda den. Att ändra profilen glömmer dess hemligheter; att lägga till en annan gör det inte.",
+  "settings.mcp.hint":
+    "Tervin lämnar de här till agenter som talar ACP när en session startar. Claude Code och Codex läser sin egen konfiguration och gör sin egen inloggning. Ingenting frågas eller öppnas här förrän du trycker för det.",
+  "settings.mcp.none": "Det finns inga servrar i {path}.",
+  "settings.mcp.kind": "Sort",
+  "settings.mcp.kind.stdio": "program",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, den äldre sorten",
+  "settings.mcp.off": "av i mcp.json",
+  "settings.mcp.tokenFrom": "Dess token läses från {name}.",
+  "settings.mcp.check": "Kontrollera",
+  "settings.mcp.checkFor": "Kontrollera {name}",
+  "settings.mcp.checking": "Frågar {name}…",
+  "settings.mcp.answers": "{name} svarar och ber inte om någon inloggning.",
+  "settings.mcp.answersSignedIn": "{name} svarar med din inloggning.",
+  "settings.mcp.isOlder": "{name} talar den äldre SSE-sorten och mcp.json säger HTTP.",
+  "settings.mcp.setOlder": "Skriv in den som SSE",
+  "settings.mcp.olderSet": "{name} är inskriven som SSE.",
+  "settings.mcp.signedInAt": "Inloggad hos {issuer}, {time}.",
+  "settings.mcp.again": "Inloggningen nekades. Tryck på Kontrollera för att logga in igen.",
+  "settings.mcp.unsaved":
+    "Din Keychain tog inte emot den förnyade token. Den fungerar tills Tervin stängs, och sedan loggar du in igen.",
+  "settings.mcp.signOut": "Logga ut",
+  "settings.mcp.signOutOf": "Logga ut från {name}",
+  "settings.mcp.signingOut": "Loggar ut…",
+  "settings.mcp.signedOut.yes": "Tokens raderas här och avslutas hos tjänsten.",
+  "settings.mcp.signedOut.notOffered":
+    "Tokens raderas här. Tjänsten erbjuder inget sätt att avsluta dem, så de löper ut av sig själva.",
+  "settings.mcp.signedOut.failed": "Tokens raderas här. Tjänsten bekräftade inte att den avslutade dem.",
+  "settings.mcp.signedOut.nothing": "Inga tokens hölls.",
+  "settings.mcp.left": "Inloggad, och inte längre i mcp.json:",
+  "settings.mcp.remove": "Ta bort",
+  "settings.mcp.removeNamed": "Ta bort {name}",
+  "settings.mcp.removing": "Tar bort {name}…",
+  "settings.mcp.removed": "{name} är borta ur mcp.json. En agent som körs nu behåller den tills den slutar.",
+  "settings.mcp.saving": "Skriver mcp.json…",
+  "settings.mcp.waiting": "Väntar på dig i webbläsaren. Det här slutar efter fem minuter.",
+  "settings.mcp.cancel": "Avbryt inloggningen",
+  "settings.mcp.signedIn": "Inloggad hos {name}. En agent har den från sin nästa session.",
+  "settings.mcp.sheet.title": "Logga in hos {name}",
+  "settings.mcp.sheet.server": "Token går till",
+  "settings.mcp.sheet.issuer": "Inloggning hos",
+  "settings.mcp.sheet.opens": "Din webbläsare öppnar",
+  "settings.mcp.sheet.exchanges": "Växlas in hos",
+  "settings.mcp.sheet.registers": "Tervin registrerar sig hos",
+  "settings.mcp.sheet.scopes": "Den ber om",
+  "settings.mcp.sheet.noScopes": "ingenting vid namn, så tjänsten avgör",
+  "settings.mcp.sheet.kept":
+    "Servern namngav de här adresserna, och ingen här har kontrollerat vem som ligger bakom dem. Token sparas i din Keychain. En agent får en adress på den här Macen i stället för token, och kan använda det inloggningen tillåter.",
+  "settings.mcp.sheet.needsId":
+    "Klient-id, som tjänsten kräver. Registrera http://127.0.0.1/callback där, med valfri port",
+  "settings.mcp.sheet.ownId": "Klient-id, om du har ett eget",
+  "settings.mcp.sheet.idFirst": "Ange ett klient-id först.",
+  "settings.mcp.sheet.signIn": "Öppna webbläsaren och logga in",
+  "settings.mcp.close": "Stäng",
+  "settings.mcp.addOne": "Lägg till en server…",
+  "settings.mcp.form": "Lägg till en MCP-server",
+  "settings.mcp.add": "Lägg till i mcp.json",
+  "settings.mcp.added": "{name} finns i mcp.json. En agent har den från sin nästa session.",
+  "settings.mcp.name": "Namn",
+  "settings.mcp.command": "Program",
+  "settings.mcp.args": "Argument, ett per rad",
+  "settings.mcp.envFrom": "Variabler den får, vid namn",
+  "settings.mcp.url": "Adress",
+  "settings.mcp.tokenEnv": "Variabel som håller dess token, om den behöver en",
+  "settings.mcp.willRun":
+    "En agent som talar ACP startar programmet med din åtkomst, från sin nästa session.",
+  "settings.mcp.willReach":
+    "En agent som talar ACP kan använda servern från sin nästa session, om den tar servrar över HTTP. En som inte kan får veta att den utelämnades.",
+  "settings.mcp.hidden":
+    "Posten innehåller något som de här fälten inte kan visa, till exempel ett dolt tecken eller ett tomt argument, så den fylldes inte i.",
+  "settings.mcp.choose": "Välj ur en lista…",
+  "settings.mcp.unreviewed":
+    "Ingen på Tervin har granskat någon av de här servrarna. Använd fyller i formuläret, och ingenting läggs till förrän du trycker på Lägg till där.",
+  "settings.mcp.from.app": "Inskrivna i Tervin, var och en från utgivarens egen sida:",
+  "settings.mcp.from.files":
+    "Namngivna i dina andra verktygs filer. Använd visar den enda posten, utan värdena för dess variabler och headrar:",
+  "settings.mcp.from.noFiles": "Dina andra verktygs filer namnger inga servrar.",
+  "settings.mcp.from.registry":
+    "Från ett register vars adress du skriver. Tervin föreslår inget. Att läsa skickar begäran och orden du söker efter, och ingenting annat.",
+  "settings.mcp.publisher": "Från {name}:",
+  "settings.mcp.use": "Använd",
+  "settings.mcp.useNamed": "Använd {name}",
+  "settings.mcp.registry.address": "Registrets adress",
+  "settings.mcp.registry.words": "Sök efter, om du vill",
+  "settings.mcp.registry.read": "Läs registret",
+  "settings.mcp.registry.reading": "Läser registret…",
+  "settings.mcp.registry.head": "{n, plural, one {En server} other {# servrar}}, så som listade på",
+  "settings.mcp.registry.more": "Registret har mer än den här sidan. Sök för att avgränsa.",
+  "settings.mcp.registry.noWay": "Ingenting här som Tervin kan skriva ned som ett program eller en adress.",
+  "settings.routing.rules": "{n, plural, one {# regel} other {# regler}}",
+  "settings.routing.off": "{n} av",
+  "settings.routing.default": "standard {runtime}",
+  "settings.routing.refused":
+    "Det är vad Tervin har läst in, och inte vad filen säger nu, som inte kan användas: {problem}",
+  "settings.routing.open": "Öppna filen",
+  "settings.routing.outside": "{reason} Den är {path}. Tryck på Öppna filen igen för att öppna den.",
+  "settings.projectInstructions.hint":
+    "Instruktionsfiler som repot redan bär, med om den runtime du väljer kommer att lyda var och en.",
+  "settings.terminalProfileForm.hint":
+    "Lämna programmet tomt för att använda ditt inloggningsskal; argument behöver ett program att skickas till.",
+  "settings.terminalProfiles.hint":
+    "En profil per namngiven terminal: program, argument, katalog, miljö, utseende. Ett tema satt här målar bara den panelen och lämnar fönstrets ram orörd.",
+  "settings.helpCompletion.hint":
+    "Tolka --help för kommandon som ditt skal inte har kompletteringar för. Av som standard, eftersom det kör programmet för att läsa dess flaggor.",
+  "settings.aliases.hint":
+    "Läst från ditt skal så att ett alias expanderas innan dess risk klassificeras, och du ser vad som faktiskt körs.",
+  "settings.supervisor.hint":
+    "Vilken process som äger dina panelers pseudoterminaler: en egen process i bakgrunden, kallad daemonen, eller det här fönstret där den inte kunde användas. Daemonen håller paneler igång förbi ett kraschat fönster, varje panel säger på eget underlag om dess session kom tillbaka, och en panel vars daemon försvann rapporteras aldrig som avslutad: ingenting observerade att den avslutades.",
+  "settings.pauseAgents": "Pausa vilande agenter",
+  "settings.pauseAgents.hint":
+    "För en agent i en panel som säger när dess tur är slut, som Claude Code gör. Aldrig medan den arbetar eller väntar på dig. Den och dess MCP-servrar gör då ingenting förrän du går dit eller skriver.",
+  "settings.pauseAgents.never": "Aldrig",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminaler som fortsätter att köra",
+  "settings.label.keepTerminals": "Håll terminaler igång när Tervin avslutas",
+  "settings.keepTerminals.hint":
+    "En egen process från Tervin håller dem, så de fortsätter när du avslutar, uppdaterar eller kraschar. Den startar med Tervin och aldrig vid inloggning. Om ingenting ansluter till den på sju dagar avslutas den med terminalerna i den.",
+  "settings.keepTerminals.next":
+    "Gäller vid nästa start. Av slutar nya terminaler med Tervin, och redan behållna finns kvar tills du stoppar dem.",
+  "settings.keepTerminals.needsRestore":
+    "Öppna senaste sessionen igen är av, så ingen panel skulle komma tillbaka till dem.",
+  "settings.keepTerminals.none": "Ingen terminal hålls kvar.",
+  "settings.keepTerminals.attach": "Vilken annan terminal som helst kan visa dem: tervin attach.",
+  "settings.label.attachPrefix": "Prefixtangent för tervin attach",
+  "settings.attachPrefix.hint":
+    "Till exempel ctrl+a. Tomt är det den i din tmux.conf, och annars Ctrl-b. En tangent given med --prefix går före båda.",
+  "settings.keepTerminals.unnamed": "Terminal",
+  "settings.keepTerminals.tab": "flik {n}",
+  "settings.keepTerminals.notShown": "inte i det här fönstret",
+  "settings.keepTerminals.otherVersion":
+    "En annan version av Tervin håller den här, så den här versionen kan inte visa den.",
+  "settings.keepTerminals.readAgain": "Läs igen",
+  "settings.keepTerminals.stop": "Stoppa",
+  "settings.keepTerminals.stopOne": "Stoppa {name}",
+  "settings.keepTerminals.stopping": "Stoppar…",
+  "settings.keepTerminals.sure": "Stoppa den och det som körs i den",
+  "settings.keepTerminals.keep": "Behåll den",
+  "settings.shellIntegration.hint":
+    "Valfritt: med den blir varje kommando ett Block med sin exakta text, avslutsstatus, tid och arbetskatalog. Tervin lägger till en avgränsad rad och säkerhetskopierar filen först.",
+  "settings.orphanBindings.hint":
+    "Åtgärder som den här versionen av Tervin inte har: ingen av dem binder något nu, och att ta bort en ändrar bara det som är sparat.",
+  "settings.customBindings.hint":
+    "En åtgärd på ett kortkommando eller en sekvens av två; genomsläpp erbjuds bara för åtgärder som kan svara om något hände.",
+  "settings.hotkey.hint":
+    "Ett kortkommando, hållet av operativsystemet, som tar fram Tervin och lägger undan det igen.",
+  "settings.quickHotkey.hint":
+    "Ett andra kortkommando som öppnar ett skal vid en kant av skärmen, ovanpå vilket program som helst, och lägger undan det igen. Arbetsytans fönster rörs inte.",
+  "settings.renderer.hint":
+    "WebGL är det som håller en strömmande bygglogg i bildfrekvensen; DOM-renderaren är långsammare och lika korrekt.",
+  "settings.promptEditing.hint":
+    "Bara skrivfältet; en terminalpanel får alltid varje tangenttryckning orörd. ⌘⏎ skickar i varje läge, ren ⏎ är en radbrytning.",
+  "settings.layout.hint": "Var flikraden och filutforskaren finns.",
+  "settings.screenReader.hint":
+    "Raderna terminalen ritar speglas till en live-region som en skärmläsare kan läsa; den omfattar bara rutnätet.",
+  "settings.accessibility.hint":
+    "Arbetsytans ram bär roller och namn, och antalet som väntar är en live-region; terminalens rutnät läses på ett annat sätt, vilket är brytaren nedan.",
+  "settings.graphemes.hint":
+    "Når paneler som öppnas efter att det ändrats. zsh och bash mäter en sammansatt emoji ett tecken i taget, så med det här på kan markören sitta en cell eller mer fel medan du redigerar ett kommando som innehåller en.",
+  "settings.ligatures.toggle": "Ritar => och != som enstaka glyfer, där typsnittet har dem.",
+  "settings.ligatures.hint":
+    "Tervins egen text med fast teckenbredd, och terminalens rutnät med egen brytare. Rutnätet sammanfogar en fast lista sekvenser (=> != === -> och liknande), så en ligatur ditt typsnitt har för något annat ritas inte.",
+  "settings.keyHints.hint":
+    "En rad ovanför statusraden som namnger de bindningar som gäller, som listar det som får plats och säger hur många den utelämnade.",
+  "settings.audibleBell.hint": "Spelar en kort ton på systemets utvolym.",
+  "settings.visualBell.hint":
+    "Markerar panelens kant en stund, och fliken när den ringde i en panel du inte är i.",
+  "settings.editorVim.hint":
+    "I panelen som öppnas från filträdet. Escape lämnar ett läge, och i normalläget stänger den panelen och behåller din ändring. :w är Spara.",
+  "settings.guessTyping": "Visa det du skriver direkt på en långsam länk",
+  "settings.guessTyping.hint":
+    "I en panel vars skal finns på en annan maskin. Bokstäver stryks under tills den har visat dem. Ritas bara när den har setts visa det du skriver, alltså inte vid en lösenordsfråga, och inte på en snabb länk.",
+  "settings.fileAutosave.hint":
+    "I filpanelen, en sekund efter att du slutar skriva och bara medan filen visas. En fil som har ändrats på disk, eller inte kan skrivas, sparas aldrig av sig själv.",
+  "settings.formatOnSave.hint":
+    "I filpanelen, av språkservern du har slagit på för projektet, före varje sparning. Den har sex sekunder. Utan svar sparas filen som den är, och panelen säger det.",
+  "settings.scrollOnInput.hint":
+    "En tangenttryckning för vyn tillbaka till den levande änden; utdata drar aldrig med vyn.",
+  "settings.translucency.refused":
+    "Nekad, inte saknad: den kräver en kompileringsbrytare som det här bygget saknar.",
+  "settings.translucency.why":
+    "Båda kräver ett genomskinligt fönster, vilket på macOS är ett privat API som Tauri kompilerar in i hela bygget bakom macOSPrivateApi. Ersättningen, att tona terminalen inne i ett ogenomskinligt fönster, skulle visa Tervins bakgrund, inte skrivbordet.",
+  "settings.terminalFont.hint":
+    "Glyferna i powerlevel10k och starship kräver ett Nerd Font; utan ett visar prompterna rutor.",
+  "settings.disclosure.hint":
+    "Ingen nivå tar bort en säkerhetsbekräftelse eller ändrar vad en agent får göra.",
+  "settings.chrome.hint":
+    "Samma layout och typografi på en annan uppsättning tokens. Terminalytan förblir mörk under båda, så ett programs färger flyttas inte.",
+  "settings.chrome.systemDeciding": "systemet väljer",
+  "triggers.project.hint":
+    "Committade till repot i .tervin/triggers.toml och lästa därifrån. Tervin skriver inte i .tervin/, så de listas här och ändras där. De matchar redan projektets utdata, eftersom matchning inte kör något; det som väntar på svaret om katalogen är kommandot en trigger kör och Threaden den startar.",
+  "triggers.editing.hint": "Ingenting här gäller förrän uppsättningen sparas.",
+  "triggers.own.hint":
+    "Ett reguljärt uttryck över utdatan från varje öppen panel, matchat en rad i taget. Själva matchningen kör ingenting och skickar ingenting: vad en träff gör väljs per trigger nedan.",
+  "connections.layouts.hint":
+    "Namngivna paneluppställningar du kan öppna igen. Ett sparat kommando erbjuds och Return är ditt, om inte uppställningen frågar dig något: då ser du varje kommando, och Öppna kör dem.",
+  "connections.wsl.hint": "Distributioner i Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Befintliga sessioner. Att ansluta återanvänder sessionen i stället för att starta en ny.",
+  "connections.shells.hint":
+    "Dina installerade skal. Tervin kör dem som inloggningsskal, så din prompt, dina alias och plugins rörs inte.",
+  "connections.saved.hint":
+    "Dina egna namn på anslutningarna du använder. Namnet är Tervins: det ändrar inte ~/.ssh/config, och ingenting hemligt sparas.",
+  "palette.text.hint": "Vad terminalytan läses igenom när ett program inte anger någon färg alls.",
+  "palette.ansi.hint":
+    "Program väljer en plats, inte en färg, så de här sexton avgör hur ls, git och ett promptramverk ser ut.",
+  "plan.revision": "föreslagen {at}",
+  "plan.proposedBy.fallback": "Agenten",
+  "plan.save": "Spara till filen",
+  "plan.save.busy": "Sparar…",
+  "plan.save.why": "Skriv tillbaka det här till {path} och ersätt det agenten skrev",
+  "plan.save.unchanged": "Ingenting har ändrats än",
+  "plan.save.done": "Planen sparades till {path}.",
+  "plan.save.matches": "Filen matchar den här planen.",
+  "plan.save.notYet": "Planen finns inte i filen än.",
+  "plan.rendered": "Läs den renderad",
+  "plan.rendered.why": "Läs den uppställd, i Tervins markdownvy",
+  "plan.pane": "Panelen den körs i",
+  "plan.pane.why":
+    "Visa panelen den här Threaden arbetar i och erbjud vägen tillbaka hit. Tervin registrerar panelen per Thread och inte per steg, så det här är hela planens panel och inte ett stegs.",
+  "plan.takeSteps": "{n, plural, one {Plocka ut dess # steg} other {Plocka ut dess # steg}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Gör # numrerad punkt till ett steg} other {Gör # numrerade punkter till steg}} som du kan ordna om och hoppa över. De blir din revision, inte agentens plan.",
+  "plan.backToDocument": "Redigera dokumentet",
+  "plan.backToDocument.why": "Gå tillbaka till planen som dokument, med varje omordning redan i den",
+  "plan.onDisk": "På disk i",
+  "plan.document.note":
+    "Ett dokument och inte en lista med steg: här finns inget att ordna om eller hoppa över, och markdowntexten nedan är så som agenten skrev den.",
+  "plan.document.asWritten": "Så som agenten skrev den",
+  "plan.document.asStands": "Planen som den står",
+  "plan.steps.label": "Steg",
+  "plan.state.observedSuffix": " · observerat",
+  "plan.step.skipped": "överhoppat",
+  "plan.step.included": "inkluderat",
+  "plan.step.skip": "Hoppa över",
+  "plan.step.include": "Ta med",
+  "plan.dragHint": "Dra ett steg för att ordna om.",
+  "plan.refused.staysOnRecord": "och det finns kvar i registret",
+  "plan.guidance.ended":
+    "Den här Threaden har avslutats, så ingenting kan skickas tillbaka till den. Planen kan fortfarande köras: redigera den här och starta en ny Thread.",
+  "plan.guidance.waiting.document":
+    "Agenten väntar. Godkänn den, eller redigera planen ovan och skicka tillbaka revisionen.",
+  "plan.guidance.waiting.steps":
+    "Agenten väntar. Godkänn, revidera stegen, eller lämna över från Threadens huvud.",
+  "plan.guidance.working": "Agenten har gått vidare från planen och arbetar. Inget att godkänna.",
+  "plan.guidance.idle.document":
+    "Agenten har stannat och ingenting här är grindat. Redigera planen ovan och skicka tillbaka revisionen som en prompt.",
+  "plan.guidance.idle.steps":
+    "Agenten har stannat och ingenting här är grindat. Att revidera stegen skickar tillbaka dem som en prompt.",
+  "plan.sending": "Skickar…",
+  "plan.approve": "Godkänn och fortsätt",
+  "plan.approve.why": "Säg till agenten att gå vidare med planen",
+  "plan.approve.notWaiting": "Agenten väntar inte på något beslut just nu",
+  "plan.sendRevision": "Skicka reviderad plan",
+  "plan.sendRevision.why": "Skicka tillbaka den omordnade planen till agenten",
+  "plan.sendRevision.nothingEdited": "Ordna om, redigera eller hoppa över ett steg först",
+  "plan.newThread": "Kör den i en ny Thread",
+  "plan.newThread.why":
+    "Lägg planen i skrivfältet som en ny Threads prompt. Ingenting skickas förrän du trycker på Skicka.",
+  "plan.newThread.done":
+    "Planen finns i skrivfältet, som nu startar en ny Thread. Ingenting har skickats än.",
+  "tasks.title": "Committade i det här repot",
+  "tasks.couldNotRead": "Kunde inte läsas",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Läser .tervin/…",
+  "tasks.notice.noPane": "Det finns ingen panel att köra en sekvens i.",
+  "tasks.state.runsNothing": "listad, kör ingenting",
+  "tasks.state.consented": "godkänd",
+  "tasks.state.stale": "inaktuell, byten ändrade",
+  "tasks.state.notEnabled": "listad, inte aktiverad",
+  "tasks.notEnabled.stale":
+    "Projektets .tervin/ har ändrats sedan den aktiverades, så ingenting i den kan startas förrän den har lästs igen.",
+  "tasks.notEnabled.unasked":
+    "Projektets .tervin/ är inte aktiverad, så ingenting i den kan startas förrän kommandoraderna har lästs.",
+  "tasks.openDirectory": "Öppna projektkatalogen",
+  "tasks.openInWorkflows": "Öppna den i Workflows",
+  "tasks.fillInWorkflows": "Fyll i dem i Workflows",
+  "tasks.run": "Kör",
+  "tasks.cancel": "Avbryt",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {är en nyckel} other {är nycklar}} som det här bygget inte agerar på",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {är deklarerad} other {är deklarerade}} och används av inget kommando",
+  "tasks.unused.adoptedByNothing": ". Läst och listad, och antagen av ingenting.",
+  "tasks.detail.reading": "Läser kommandona som sekvensen skulle skicka in…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {har} other {har}} inget värde och inget deklarerat standardvärde, så sekvensen kan inte startas härifrån.",
+  "tasks.step.notClassified": "inte klassificerat",
+  "tasks.run.inFlight": "”{name}” har inte avslutats.",
+  "tasks.run.unfilled": "Sekvensen har värden utan standardvärde.",
+  "tasks.run.unread": "Kommandona som sekvensen skulle skicka in har inte lästs.",
+  "tasks.run.unobserved": "Den här panelen kan inte rapportera vad ett steg gjorde.",
+  "tasks.consent.noCommandLine": "Filen har ingen kommandorad: inget att köra, inget att godkänna.",
+  "tasks.consent.stale":
+    "Projektets .tervin/ ändrades efter att du godkände. Läs de nya raderna och godkänn igen: Öppna projektkatalogen, ovan.",
+  "tasks.consent.unasked":
+    "Projektets .tervin/ har inte aktiverats, så ingenting här kan startas. Öppna projektkatalogen, ovan.",
+  "tasks.consent.notRead":
+    "Raderna ovan är filens egna. Vad sekvensen skulle skicka in har inte lästs, så Kör erbjuds inte.",
+  "tasks.consent.inFlight": "Ingenting skickas in medan ”{name}” fortfarande pågår.",
+  "tasks.consent.hole":
+    "Ett värde utan standardvärde lämnas i kommandot som ett hål, så sekvensen kan inte startas härifrån.",
+  "tasks.consent.unreadable":
+    "Raderna som sekvensen skulle skicka in kunde inte läsas, så ingenting kan startas från den. Raderna ovan är filens egna.",
+  "tasks.consent.reading": "Kommandona läses. Ingenting kan startas förrän de visas på skärmen.",
+  "tasks.consent.unobserved":
+    "En sekvens stannar vid det första steget som inte lyckas, och panelen i fokus kan inte rapportera vad ett steg gjorde, så ingenting skickas till den.",
+  "tasks.consent.ready":
+    "Det här är filens egna rader, hål och allt. Var och en läggs fram för Tervin Rules, skrivs vid prompten i panelen i fokus och skickas, och körningen stannar vid det första steget som inte lyckas.",
+  "tasks.triggers.reading": "Läser dina triggers…",
 };
 
 export const READ: LanguageFile["READ"] = {};
