@@ -5,8 +5,8 @@ exclamation marks, no advertising. A sentence that says what Tervin does not kno
 
 German runs long. A button, tab or menu row takes the shortest wording that still says the same: the
 infinitive ("Speichern", "Tab schließen"), no article where German does without it. Sentences to the
-person use the "du" imperative ("Öffne …"). Quotation marks are „…“. Times that open a sentence with
-a number or a name stay as they are.
+person use the "du" imperative ("Öffne …"). Quotation marks are „…“. A sentence that opens with
+a number or a name stays that way.
 
 ## Stays as it is
 
