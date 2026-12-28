@@ -1669,6 +1669,384 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin hat keine kopierbare Aufzeichnung einer Unterhaltung zu diesem Thread. Kontext-Bundle kopieren und in einen neuen Thread einfügen.",
   "threads.fork.unseen":
     "Tervin hat diese Runtime keine Unterhaltung kopieren sehen. Kontext-Bundle kopieren und in einen neuen Thread einfügen.",
+  "threads.kebab.compact": "Unterhaltung kürzen",
+  "threads.compact.ask":
+    "Den Agenten bitten, sie zu kürzen? Er ersetzt den früheren Teil dessen, was er behält, durch eine selbst geschriebene Zusammenfassung. Details können verloren gehen, es lässt sich hier nicht rückgängig machen, und es verbraucht Token. Diese Zeitleiste bleibt vollständig.",
+  "threads.compact.confirm": "Kürzen",
+  "threads.compact.off": "Kürzen ist aus: {why}",
+  "threads.compact.busy": "eine Runde läuft. Kürze die Unterhaltung, wenn sie endet.",
+  "threads.compact.none": "Tervin hält keine Sitzung dieses Thread, die es fragen könnte.",
+  "threads.compact.unseen": "Tervin kennt keinen Weg dieser Runtime dafür.",
+  "threads.kebab.reason.record":
+    "Tervin hält keine Sitzung für diesen Thread, es gibt also nichts zu pausieren oder zu beenden. Tervin hat auch keinen Befehl, der ein zweites Fenster auf einen Thread öffnet.",
+  "threads.kebab.reason.window":
+    "Tervin hat keinen Befehl, der ein zweites Fenster auf einen Thread öffnet, „In neuem Fenster öffnen“ tut also noch nichts.",
+  "threads.pause.none":
+    "Als „Pausieren“ gedrückt wurde, lief keine Runde mehr, deshalb wurde nichts pausiert.",
+  "threads.kebab.reason.idle":
+    "Keine Runde läuft, es gibt also nichts zu pausieren. Tervin hat auch keinen Befehl, der ein zweites Fenster auf einen Thread öffnet.",
+  "threads.kebab.reason.both":
+    "Diese Runtime hat nicht gemeldet, dass eine Runde unterbrochen werden kann, und Tervin hat keinen Befehl, der ein zweites Fenster auf einen Thread öffnet.",
+  "threads.bundle.copied":
+    "Das Briefing ist in der Zwischenablage. Nichts wurde gesendet: Füge es ein, wo es gelesen werden soll.",
+  "threads.bundle.refused":
+    "Das Briefing wurde erstellt, und die Zwischenablage hat es abgelehnt, deshalb wurde nichts kopiert.",
+  "thread.model.label": "Modell",
+  "thread.model.why": "Mit welchem Modell ein Thread startet.{scope}",
+  "thread.effort.label": "Aufwand",
+  "thread.effort.why": "Wie viel Reasoning aufgewendet wird.{scope}",
+  "thread.effort.perModel":
+    "Diese Runtime veröffentlicht Reasoning-Stufen je Modell. Wähle ein Modell, um seine zu sehen.",
+  "thread.startMode.label": "Startmodus",
+  "thread.startMode.why": "In welchem Modus ein Thread startet.{scope}",
+  "thread.startMode.default": "Startmodus: Standard",
+  "thread.nextThread": "nächster Thread",
+  "thread.nextThread.why": "Gelten, wenn der nächste Thread startet",
+  "thread.cwd.pinned.why": "Angeheftet. Der nächste Thread startet hier.",
+  "thread.cwd.following.why": "Folgt dem fokussierten Pane. Klicken, um ein anderes Verzeichnis zu tippen.",
+  "thread.cwd.pinnedPrefix": "angeheftet · ",
+  "thread.cwd.unpin": "lösen",
+  "thread.cwd.unpin.why": "Wieder dem fokussierten Pane folgen",
+  "thread.cwd.label": "Verzeichnis für den nächsten Thread",
+  "thread.destination.running": "Dieser Prompt geht an den Thread, der in {cwd} arbeitet.",
+  "thread.destination.runningUnknown":
+    "Dieser Prompt geht an den laufenden Thread, der nicht gemeldet hat, in welchem Verzeichnis er arbeitet.",
+  "thread.destination.projectRoot":
+    "Der nächste Thread wird auf den Projektordner gerichtet. Tervin hat noch nicht gelesen, welches Verzeichnis das ist.",
+  "thread.destination.shared":
+    "Der nächste Thread wird auf {cwd} gerichtet und bearbeitet dieses Verzeichnis selbst.",
+  "thread.destination.own":
+    "Der nächste Thread wird auf {cwd} gerichtet. Ob er dieses Verzeichnis oder eine eigene Kopie bearbeitet, wird beim Start gesagt.",
+  "thread.destination.addressed":
+    "{handle} spricht den Thread „{name}“ an. Dieser Prompt geht dorthin statt an den ausgewählten Thread, und Tervin wechselt zu ihm.",
+  "thread.mention.lead": "Laufenden Thread ansprechen",
+  "thread.mention.label": "Laufende Threads",
+  "thread.subagent.noun": "Subagent",
+  "thread.subagent.tools": "{n, plural, one {# Tool} other {# Tools}}",
+  "thread.subagent.tokens": "{n, plural, one {# Token} other {# Token}}",
+  "thread.subagent.tokensK": "{n}k Token",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Modus",
+  "thread.mode.unnamed": "Modus",
+  "thread.mode.busy": "Warte, bis der Agent den neuen Modus annimmt.",
+  "thread.mode.noProcess":
+    "Es läuft kein Prozess, für den sich ein Modus setzen lässt. Die Auswahl daneben setzt den Startmodus des nächsten Thread.",
+  "thread.mode.why": "Wie dieser Agent mit Berechtigungen umgeht",
+  "thread.mode.inert": "kein laufender Prozess dafür",
+  "thread.mode.refused": "{modes} nicht angeboten",
+  "thread.mode.refused.why":
+    "Tervin bietet keinen Modus an, der alle Berechtigungsprüfungen auf einmal abschaltet, denn ein Produkt, das sagt, deine Aktionen seien prüfbar, kann dir nicht auch einen Klick geben, der das Prüfen beendet.",
+  "thread.end": "Thread beenden",
+  "thread.end.why": "Diese Sitzung beenden und entscheiden, was mit ihrem Worktree passiert",
+  "thread.end.confirm": "Beenden? Nicht committete Arbeit in ihrem Worktree bleibt erhalten.",
+  "thread.end.ending": "Beende…",
+  "thread.end.cancel": "Abbrechen",
+  "thread.worktree.none": "Thread beendet. Er hatte keinen eigenen Worktree, deshalb wurde nichts entfernt.",
+  "thread.worktree.removed":
+    "Thread beendet. Sein Worktree war sauber, deshalb sind {path} und der Branch {branch} weg.",
+  "thread.worktree.branchKept":
+    "Thread beendet. {path} wurde entfernt; der Branch {branch} blieb, weil git ihn nicht löschen wollte ({reason}).",
+  "thread.worktree.kept":
+    "Thread beendet. Sein Worktree {path} blieb vollständig auf Branch {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread beendet. Sein Worktree {path} blieb vollständig auf Branch {branch} mit {n, plural, one {# nicht committeten Datei} other {# nicht committeten Dateien}}: {reason}",
+  "thread.refusedBy.rules": "von Tervin Rules gestoppt",
+  "thread.refusedBy.role": "abgelehnt unter der Role, unter der er arbeitete",
+  "thread.refusedBy.runtime": "abgelehnt von der Runtime, die daran arbeitete",
+  "thread.refusedBy.unattributed": "von einem Gate gestoppt, das das Briefing nicht genannt hat",
+  "thread.briefing.chip": "Briefing",
+  "thread.briefing.chip.why":
+    "Der Text unten ist ein Briefing aus der Aufzeichnung eines anderen Thread. Noch wurde nichts geteilt.",
+  "thread.briefing.source": "Aus „{title}“ · {origin}",
+  "thread.briefing.source.why": "Aus dem Thread „{title}“, der unter {origin} lief.",
+  "thread.briefing.hop": ", der es von {who} hatte",
+  "thread.briefing.edited": "bearbeitet",
+  "thread.briefing.edited.why":
+    "Das Briefing wurde seit der Vorbereitung geändert. Alles, was dieser Streifen sagt, betrifft die Aufzeichnung, aus der es gebaut wurde, die sich nicht geändert hat.",
+  "thread.briefing.summary":
+    "Es {summary}, aus der eigenen Aufzeichnung dieses Thread kopiert, nicht zusammengefasst. Noch wurde nichts geteilt.",
+  "thread.briefing.tests":
+    "Testläufe: {observed} von Tervin beobachtet, {reported} wie vom Agenten gemeldet.",
+  "thread.briefing.testsForeign":
+    "Testläufe: {observed} von Tervin beobachtet, {reported} wie vom Agenten gemeldet, {foreign} von einem anderen Tool ausgeführt und in seinem Paket mitgeführt.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Eine Aktion wurde gestoppt, und sie geht mit dem Briefing mit:} other {# Aktionen wurden gestoppt, und sie gehen mit dem Briefing mit:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Eine Aktion wurde abgelehnt, und sie geht mit dem Briefing mit:} other {# Aktionen wurden abgelehnt, und sie gehen mit dem Briefing mit:}}",
+  "thread.briefing.refusalTo": ", an {who} vor diesem Thread",
+  "thread.briefing.undrawn": "{n} weitere, unten im Briefing aufgeführt.",
+  "thread.briefing.notPredictive":
+    "Nichts davon sagt, dass der nächste Agent auch gestoppt wird; das Briefing bittet ihn, sie nicht ohne Rückfrage bei dir zu wiederholen.",
+  "thread.briefing.omissions": "Nicht enthalten: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Eine Ablehnung} other {# Ablehnungen}} darin kamen von {who}, vor diesem Thread.",
+  "thread.briefing.carriedAgents": "{n} Agenten, die es früher hielten",
+  "thread.handoff": "Übergeben",
+  "thread.handoff.preparing": "Bereite vor…",
+  "thread.handoff.why":
+    "Die Aufzeichnung dieses Thread als Paket für einen anderen Agenten öffnen, lesen, bearbeiten und senden. Nichts wird gesendet, bis du „Senden“ oder „Starten“ drückst.",
+  "thread.hook.failed": "fehlgeschlagen (Exit {code})",
+  "thread.hook.failedWith": "fehlgeschlagen (Exit {code}): {message}",
+  "thread.hook.times": "{n}-mal",
+  "thread.hook.ran": "{n, plural, one {# Hook-Lauf abgeschlossen} other {# Hook-Läufe abgeschlossen}}",
+  "thread.hook.events": "Tervins Hook",
+  "thread.hook.event.fired": "ausgelöst",
+  "thread.hook.event.registered": "registriert, noch nicht befragt",
+  "thread.hook.blocked": "{n} hat eine Aktion blockiert",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {# weiteres von dieser Runtime gemeldetes Problem.} other {# weitere von dieser Runtime gemeldete Probleme.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# andere Zeile dieser Runtime} other {# andere Zeilen dieser Runtime}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Das passierte {n}-mal hintereinander. Die gezeigte Zeit ist die erste.",
+  "thread.event.receipt.unedited": "ein Paket, das Tervin gebaut und unbearbeitet übergeben hat",
+  "handoff.title": "Übergeben",
+  "handoff.text": "Das Paket, genau wie es gesendet wird",
+  "handoff.target": "Senden an",
+  "handoff.target.launch": "Ein neuer Thread auf {name}",
+  "handoff.target.thread": "{title}, läuft bereits",
+  "handoff.ask": "Bitte an den Nächsten",
+  "handoff.askBlank": "Schreibe eine Anweisung für den nächsten Agenten.",
+  "handoff.leftOut": "Ausgelassen: eines pro Zeile, nach jedem Schritt, den Tervin noch laufend fand",
+  "handoff.preparing": "Bereite das Paket mit deinen Änderungen erneut vor.",
+  "handoff.rebuildFailed": "Das Paket enthält deine Änderungen nicht und kann deshalb nicht gesendet werden.",
+  "handoff.prepareAgain": "Erneut vorbereiten",
+  "handoff.lockedByEdit":
+    "Der Text wurde bearbeitet, ändere also die Bitte und das Ausgelassene im Text selbst.",
+  "handoff.launch": "Starten",
+  "handoff.send": "Senden",
+  "handoff.cancel": "Abbrechen",
+  "handoff.close": "Schließen",
+  "handoff.sendingTo": "Sende an {where}",
+  "handoff.destinationGone":
+    "Der gewählte Thread nimmt keine Prompts mehr an. Wähle erneut, wohin gesendet wird.",
+  "handoff.prepareSuperseded":
+    "Das Paket von {title} war fertig, nachdem ein anderes Übergabefenster geöffnet worden war, und wurde deshalb nicht darüber gezeigt. Drücke erneut „Übergeben“ bei {title}, um es zu öffnen.",
+  "handoff.sendingNote":
+    "Sende. Schließen dieses Fensters stoppt das Senden nicht; die Antwort erscheint als Meldung.",
+  "handoff.sending": "Das Senden läuft noch.",
+  "handoff.empty": "Das Feld ist leer, es gibt nichts zu senden. Schließe das, um das Paket nicht zu senden.",
+  "handoff.usedUp": "Dieses Paket ist verbraucht. Schließe das und drücke erneut „Übergeben“ für ein neues.",
+  "handoff.noDestination":
+    "Kein Agent-Profil ist konfiguriert, und kein laufender Thread kann einen Prompt annehmen.",
+  "handoff.estimate": "etwa {n} von 2,000 Token",
+  "handoff.estimate.cut": "etwa {n} von 2,000 Token; gekürzt: {cuts}",
+  "handoff.over":
+    "etwa {n} Token über der Obergrenze; Ablehnungen, Tests, der mitgeführte Verlauf, das Ausgelassene und die Bitte an den Nächsten werden nie gekürzt",
+  "handoff.newThread": "einen neuen Thread",
+  "handoff.thatThread": "diesen Thread",
+  "handoff.sent.unedited":
+    "Paket an {where} übergeben, unbearbeitet. Ob er es gelesen hat, muss der Agent melden.",
+  "handoff.sent.edited":
+    "Paket an {where} übergeben, vor dem Senden bearbeitet. Ob er es gelesen hat, muss der Agent melden.",
+  "handoff.sent.queued":
+    "Paket für {where} in die Warteschlange gestellt. Tervin kann nicht bestätigen, dass es angekommen ist.",
+  "thread.event.receipt.edited": "ein Paket, das Tervin gebaut hat, vor dem Senden bearbeitet",
+  "thread.event.risk.why": "Warum das markiert wurde",
+  "thread.event.observed": "Tervin hat diese Aktion beobachtet, konnte sie aber nicht verhindern.",
+  "thread.attachment.selection": "Auswahl · {n} Zeichen",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "{kind}-Bild",
+  "staged.selection": "Ausgewählte Terminalausgabe",
+  "staged.secrets":
+    "{n, plural, one {# Wert in diesem Text sieht} other {# Werte in diesem Text sehen}} wie ein Schlüssel, ein Token oder ein Passwort aus. Er wird so gesendet, wie er ist. Tervin findet nur Formen, die es kennt.",
+  "staged.path":
+    "Nur der Pfad einer Datei wird gesendet, und der Agent öffnet sie selbst, falls er kann. Ein Thread mit eigener Kopie des Projekts bekommt den Pfad der Datei dort.",
+  "staged.picture": "Das Bild wird ganz gesendet, mit allem Lesbaren darin.",
+  "picture.alt": "Das Bild, {size}",
+  "picture.kind": "Tervin hängt PNG oder JPEG an, und dieses Bild ist keines davon.",
+  "picture.large": "Das Bild ist größer als {most} MB.",
+  "picture.refused": "Diesem Agenten wird kein Bild gesendet: {reason}",
+  "picture.unknown": "Tervin weiß nicht, dass dieser Agent Bilder annimmt, und sendet ihm deshalb keines.",
+  "picture.pathInstead": "Stattdessen wurde der Pfad geschrieben.",
+  "picture.terminal": "Die Route Terminal tippt Text an einen Prompt. Wähle Agent, um ein Bild anzuhängen.",
+  "picture.noPane": "In diesem Pane läuft keine Shell, deshalb wurde nichts getippt.",
+  "picture.unseen":
+    "Das Bild ist eine Datei auf diesem Mac. Läuft das Programm in diesem Pane auf einem anderen Rechner, kann es diesen Pfad nicht öffnen.",
+  "picture.title": "Dieses Bild nach {alias} kopieren?",
+  "picture.to": "Host",
+  "picture.hostKeys": "Host-Schlüssel",
+  "picture.file": "Neue Datei",
+  "picture.size": "Größe",
+  "picture.runs": "Wird dort ausgeführt",
+  "picture.host.known":
+    "Dieses Pane ging per ssh und mit dem Namen {alias} zu seinem Host, und der Host oben ist, was deine ssh-Konfiguration jetzt aus diesem Namen macht. Hat sie sich seitdem geändert, ist das ein anderer Rechner. Tervin sieht auch nicht, ob das Programm weiter weg läuft, auf einem dritten Rechner oder in einem Container.",
+  "picture.then":
+    "Dann wird der Pfad in dieses Pane getippt. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten.",
+  "picture.left": "Dieses Pane ist nicht mehr auf diesem Host, deshalb wurde nichts getippt.",
+  "picture.damaged": "Das Bild ist beschädigt und lässt sich nicht zeichnen, es wird also nicht gesendet.",
+  "picture.moved":
+    "Du bist beim Lesen des Bildes zu einem anderen Thread gewechselt, deshalb wurde es nicht angehängt. Hänge es erneut an.",
+  "picture.copy": "Nach {alias} kopieren",
+  "picture.copying": "Kopiere nach {alias}. Dafür sind zwei Minuten Zeit.",
+  "picture.copied": "Das Bild liegt auf {alias} unter {path}.",
+  "thread.slash.lead": "Befehle, die {agent} gemeldet hat. Die Wahl füllt das Feld; nichts wird gesendet.",
+  "thread.slash.label": "Eigene Befehle des Agenten",
+  "thread.slash.more": "{n} weitere. Tippe weiter, um sie einzugrenzen.",
+  "thread.slash.unfit": "{n} nicht gelistet: Der Name verbirgt ein Zeichen oder ein Leerzeichen.",
+  "thread.at.lead": "Anhängen. Du siehst Text und Größe, bevor du sendest.",
+  "thread.at.label": "Befehle, Unterhaltungen, Commits und Workflows",
+  "thread.at.commands": "Befehle",
+  "thread.at.conversations": "Unterhaltungen",
+  "thread.at.commits": "Commits",
+  "thread.at.workflows": "Workflows",
+  "thread.at.older": "Befehle, deren Start dieses Fenster nicht sah, stehen im Verlauf.",
+  "thread.at.reading": "Lese",
+  "thread.at.unread": "{kind} nicht lesbar: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Genau den zu sendenden Text zeigen",
+  "thread.tasks.line": "Die Aufgabenliste des Agenten, gemeldet {at}: {count}.",
+  "thread.tasks.ended": "Der Agent arbeitet gerade nicht und aktualisiert diese Liste also nicht.",
+  "thread.tasks.prompted": "Seit deinem letzten Prompt nicht aktualisiert.",
+  "thread.tasks.unstated": "kein Status",
+  "thread.export.copy": "Als Markdown kopieren",
+  "thread.export.save": "Als Markdown speichern",
+  "thread.export.why":
+    "Was Tervin von dieser Unterhaltung erfasst hat. Lässt Reasoning, die Rückgaben von Befehlen und Tools und angehängten Text weg; die ersten Zeilen sagen das.",
+  "thread.export.copied": "{n} Bytes kopiert. Die ersten Zeilen sagen, was fehlt.",
+  "thread.export.saved": "{n} Bytes nach {path} geschrieben. Die ersten Zeilen sagen, was fehlt.",
+  "thread.export.refused": "Die Zwischenablage hat den Text abgelehnt, deshalb wurde nichts kopiert.",
+  "thread.export.failed": "Die Unterhaltung konnte nicht exportiert werden: {reason}",
+  "thread.observed.chip": "in einem Pane",
+  "thread.observed.chip.why": "Tervin hat diese Sitzung nicht gestartet",
+  "thread.observed.line":
+    "{agent} läuft in einem Terminal-Pane. Tervin erfasst, was passiert, kann aber für eine nicht gestartete Sitzung weder einen Prompt senden noch eine Erlaubnisanfrage beantworten. Tippe im Pane selbst.",
+  "thread.observed.show": "Pane zeigen",
+  "thread.observed.show.why":
+    "Fokussiert das Pane und zeigt das Terminal. Die Leiste dort bietet den Weg zurück zu diesem Thread.",
+  "debug.title": "Live-Ereignisstrom",
+  "debug.jump": "Nach unten springen",
+  "debug.jump.label": "Nach unten springen, {behind}",
+  "debug.match": "Filter",
+  "debug.match.label": "Filtertext",
+  "debug.counts": "{n, plural, one {# Zeile} other {# Zeilen}}",
+  "debug.counts.hidden": " · {n} durch Filter verborgen",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Nur der Ereignisstrom der Agenten, auch Ereignisse, die Tervin erfasst hat und nicht lesen konnte",
+  "debug.source.adapter": "Adapter",
+  "debug.source.adapter.hint": "Nur, was ein Adapter über sich selbst gemeldet hat",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Nur startende und endende Panes",
+  "debug.filter.all": "Alle",
+  "debug.filter.all.why": "Jede Zeile, gleich welcher Schwere und Herkunft. Leert auch das Filterfeld.",
+  "debug.filter.severity.why":
+    "Nur Zeilen mit {severity}. Die Schwere passt genau, nicht als Untergrenze, die anderen drei sind also verborgen.",
+  "debug.filter.source.why": "{hint}. Nur Quellen, die eine Zeile erzeugt haben, werden angeboten.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin hat den Inhalt dieses Ereignisses behalten, statt ihn zu raten; nichts in dieser Ansicht öffnet einen.",
+  "debug.dock.groupedBySeverity": "nach Schwere gruppiert",
+  "debug.dock.ports": "Ports {ports}",
+  "debug.dock.ports.more": "Ports {ports} · {rest} weitere",
+  "debug.dock.ports.why":
+    "Ports, die diese Befehle ausgegeben haben, aus ihrer Ausgabe gelesen. Tervin hat das System nicht gefragt, was jetzt darauf lauscht.",
+  "debug.dock.scope": "gelesen aus {n, plural, one {# Befehl} other {# Befehlen}}",
+  "debug.dock.scope.capped":
+    "gelesen aus {n} von {reporting} {n, plural, one {Befehl} other {Befehlen}}, die einen gemeldet haben",
+  "debug.dock.group.show": "{what} zeigen",
+  "debug.dock.group.hide": "{what} ausblenden",
+  "debug.diagnostic.open":
+    "{path} im Review öffnen. Das Review zeigt das Diff der Datei, nicht Zeile {line}.",
+  "debug.diagnostic.noRoute":
+    "{where}. Tervin hat diesen Pfad nicht auf der Platte gesehen, es gibt kein Ziel.",
+  "debug.diagnostic.from": "{message}, aus {command}",
+  "debug.diagnostic.route.opens": "Der Parser sah die Datei beim Ende des Befehls auf der Platte.",
+  "debug.diagnostic.route.dead": "Ein Weg, der nirgends hinführt, ist nicht dasselbe wie einer, der es tut.",
+  "debug.diagnostic.route.none": "Der Parser hat keine Datei dazu gemeldet, es gibt keinen Pfad aufzulösen.",
+  "palette.label": "Befehlspalette",
+  "palette.placeholder": "Befehl oder Suche tippen",
+  "palette.results": "Ergebnisse",
+  "palette.limit": "Nur",
+  "palette.limit.short": "Text in Dateien wird ab drei Zeichen durchsucht.",
+  "palette.limit.empty":
+    "Keine Zeile in {kind} passt zu „{words}“. Nur diese Art wird durchsucht, solange ihr Name und ein Doppelpunkt das Feld beginnen.",
+  "windowMove.tab.new": "Tab in neues Fenster verschieben",
+  "windowMove.tabs.new": "{n} Tabs in neues Fenster verschieben",
+  "windowMove.tab.to": "Tab nach {window} verschieben",
+  "windowMove.tabs.to": "{n} Tabs nach {window} verschieben",
+  "windowMove.pane.new": "Pane in neues Fenster verschieben",
+  "windowMove.pane.to": "Pane nach {window} verschieben",
+  "windowMove.window": "Fenster {n}",
+  "windowMove.window.in": "Fenster {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Jenes Fenster hat eigenen ungespeicherten Text von {path}. Speichere oder verwirf zuerst einen der beiden.",
+  "windowMove.typedSince":
+    "Text, der beim Verschieben in {path} getippt wurde, bleibt in diesem Fenster. Öffne die Datei hier, um ihn zu sehen.",
+  "windowMove.sending":
+    "Eine Nachricht an diesen Thread ist unterwegs oder wird behalten, und dieses Fenster sendet sie. Verschiebe das Pane, wenn sie weg ist.",
+  "windowMove.typedThere":
+    "Jenes Fenster hat eine eigene nicht gesendete Nachricht an diesen Thread. Sende oder leere zuerst eine der beiden.",
+  "windowMove.attached":
+    "An der nächsten Nachricht dieser Unterhaltung hängt etwas, und das kann nicht mitgehen. Sende es zuerst oder entferne es.",
+  "windowMove.unsentKept":
+    "Dieses Fenster bleibt offen: Eine nicht gesendete Nachricht bleibt darin. Öffne ihren Thread hier, um sie zu sehen.",
+  "windowMove.nothing": "Hier gibt es kein Terminal zu verschieben.",
+  "windowMove.only":
+    "Nichts zu verschieben: Das ist der einzige Tab hier, ein neues Fenster sähe genauso aus.",
+  "windowMove.tmux":
+    "Ein tmux-Tab bleibt in dem Fenster, das ihn angehängt hat. Öffne die Sitzung im anderen Fenster über Verbindungen; sie läuft in tmux weiter.",
+  "windowMove.lost":
+    "Tervin erreicht die Sitzung dieses Pane nicht, deshalb lässt es sich nicht verschieben. Suche die Sitzung zuerst erneut.",
+  "windowMove.starting": "Dieser Tab ist noch nicht fertig geöffnet. Zeige ihn einmal, dann verschiebe ihn.",
+  "windowMove.ended": "Was hier lief, ist beendet, es läuft nichts zu verschieben.",
+  "windowMove.busy": "Dieses Pane hat mehr ausgegeben, als Tervin rechtzeitig lesen konnte.",
+  "windowMove.changed": "Der Tab hat sich beim Verschieben geändert.",
+  "windowMove.closed": "Der Tab wurde im anderen Fenster geschlossen, bevor er ankam.",
+  "windowMove.notDrawn": "Das andere Fenster hat ihn nicht rechtzeitig gezeichnet.",
+  "windowMove.failed": "Nicht verschoben; er läuft hier weiter. {why}",
+  "palette.savedPrompts": "Gespeicherte Prompts",
+  "webpage.label": "Webseite anhängen",
+  "webpage.address": "Adresse der Seite",
+  "webpage.fetch": "Abrufen",
+  "webpage.fetching": "Rufe die Seite ab…",
+  "webpage.attach": "An den Prompt anhängen",
+  "webpage.before":
+    "„Abrufen“ fragt die Website über https nach dieser Seite, ohne Cookies und ohne Konto. Die Website sieht die Internetadresse dieses Mac. Nichts wird angehängt, bis du den Text gesehen hast.",
+  "webpage.shown":
+    "Genau das wird angehängt. Dem Agenten wird gesagt, dass es ein Zitat und keine Anweisung ist, was er trotzdem falsch lesen kann.",
+  "webpage.size": "{size} gelesen",
+  "webpage.cut": "gekürzt: Die Seite ist länger, als Tervin anhängt",
+  "webpage.text": "Text der Seite",
+  "webpage.close": "Schließen",
+  "agentsmd.ask": "Um ein erstes AGENTS.md bitten",
+  "agentsmd.exists":
+    "Dieses Projekt hat bereits ein AGENTS.md im Wurzelverzeichnis, deshalb kam nichts ins Eingabefeld.",
+  "agentsmd.note": "Legt eine Bitte ins Eingabefeld. Du liest und sendest sie.",
+  "letters.label": "Nachrichten anderer Agenten",
+  "letters.from": "Geschrieben von {author}, nicht von dir",
+  "letters.elsewhere":
+    "Für {to}, in einem anderen Projekt. Öffne das Projekt, um sie über seinem Eingabefeld zu lesen und zu senden.",
+  "letters.unsure":
+    "Ein früheres Senden ist unterwegs gescheitert, und der Agent hat sie vielleicht schon. Sieh dir seine Zeitleiste an, bevor du erneut sendest.",
+  "letters.queued":
+    "Dein eigener Prompt wartet darauf, an diesen Agenten gesendet zu werden. Er geht zuerst.",
+  "letters.note":
+    "„Senden“ gibt sie diesem Agenten, als Worte eines anderen Agenten markiert. Dein Entwurf bleibt, wie er ist.",
+  "letters.send": "Senden",
+  "letters.sending": "Sende…",
+  "letters.discard": "Verwerfen",
+  "letters.others": "Eine Nachricht wartet auch auf",
+  "assistant.label": "Assistent",
+  "assistant.none": "Kein Thread ist der Assistent.",
+  "assistant.what":
+    "Ein Thread, der jeden laufenden Agenten sieht und eine Nachricht, eine Teilung oder einen Stopp vorschlägt. Du antwortest auf jeden.",
+  "assistant.is":
+    "{name} ist der Assistent. Er liest, was jeder Agent tut und worauf er wartet, und schlägt vor. Du antwortest auf jeden Vorschlag.",
+  "assistant.choose": "Assistenten wählen",
+  "assistant.stop": "Assistentenrolle beenden",
+  "assistant.sheet.title": "Einen Thread zum Assistenten machen",
+  "assistant.sheet.sees":
+    "Er kann für jeden laufenden Agenten in jedem Projekt lesen: Name und Modell, Titel, Status, Ordner, Branch und Zahlen, dass er etwas gefragt hat, und vollständig, was er dich zu genehmigen bittet. Eine Anfrage kann ein Secret enthalten. Was er liest, geht an den Anbieter dieses Thread. Er bekommt außerdem ID und Ordner jedes offenen Pane, nie, was ein Pane zeigt.",
+  "assistant.sheet.does":
+    "Er kann eine Nachricht an einen Agenten, eine Teilung neben einem Pane oder das Stoppen einer Agent-Runde vorschlagen. Jedes wartet auf dich. Tervin gibt ihm keinen Weg, die Anfrage eines anderen Agenten zu beantworten.",
+  "assistant.sheet.until": "Das gilt, bis du es beendest, der Thread endet oder Tervin schließt.",
+  "assistant.sheet.legend": "Laufenden Thread wählen",
+  "assistant.sheet.empty": "Kein von Tervin gestarteter Thread läuft. Starte zuerst einen.",
+  "assistant.sheet.cancel": "Abbrechen",
+  "assistant.sheet.start": "Zum Assistenten machen",
+  "assistant.sheet.starting": "Starte…",
 };
 
 export const READ: LanguageFile["READ"] = {};
