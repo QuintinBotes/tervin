@@ -113,6 +113,7 @@ import { asksFirst, byWindow, pinned, unsavable, withExtras, type LayoutExtras, 
 // Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
 // `TerminalPane`; the set lives in a library module so the store imports no component.
 import { isOnAltScreen } from "./altscreen";
+import { joinBroadcast } from "./broadcasttabs";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup, threadStatus } from "./threadstate";
@@ -124,7 +125,6 @@ import { hostLost } from "./hostpane";
 import { t } from "./strings";
 import { routeToTmux, tmuxPane } from "./tmuxtabs";
 import { recordLayout } from "./layoutundo";
-import { joinBroadcast } from "./broadcasttabs";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
