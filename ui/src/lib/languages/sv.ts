@@ -822,6 +822,385 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.update.program.gone": "Det kör inte längre något program. Det här var dess kommando:",
   "extensions.update.program.was": "Kommandot har ändrats. Det var:",
   "extensions.update.program.now": "Det skulle bli:",
+  "extensions.update.nothingNew": "Det ber inte Tervin om något nytt, och kommandot är detsamma.",
+  "extensions.update.noFile": "Ingen fil skiljer sig från version {version}.",
+  "extensions.update.files":
+    "{n, plural, one {# fil skiljer sig} other {# filer skiljer sig}} från version {version}.",
+  "extensions.update.everything": "Allt i version {version}",
+  "extensions.update.differs": "Det som skiljer sig från version {version}",
+  "extensions.update.added": "Ny fil.",
+  "extensions.update.gone": "Borttagen.",
+  "extensions.update.madeExecutable": "Den kan nu köras som ett program.",
+  "extensions.update.notExecutable": "Den kan inte längre köras som ett program.",
+  "extensions.update.sameBytes": "Innehållet är detsamma.",
+  "extensions.update.notText": "Inte text, så Tervin kan inte visa vad som ändrats i den.",
+  "extensions.update.tooLong": "Visas inte: skillnaden är större än vad Tervin ritar på en sida.",
+  "extensions.update.notCompared": "Visas inte: Tervin kunde inte jämföra dess text.",
+  "extensions.update.failed": "Tervin kunde inte jämföra filernas text. {why}",
+  "extensions.update.hash.was": "SHA-256 före: {hash}",
+  "extensions.update.hash.now": "SHA-256 nu: {hash}",
+  "extensions.previous":
+    "Tervin behåller versionen före den här, {version}, från {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Gå tillbaka till {version}",
+  "extensions.previous.back.label": "Gå tillbaka till version {version} av {id}",
+  "extensions.previous.done": "{id} är på {version} igen. Ingenting startades.",
+  "extensions.source.git": "{address} vid commit {commit}",
+  "extensions.source.folder": "mappen {folder}",
+  "extensions.source.unknown": "ett ställe Tervin inte har någon uppgift om",
+  "extensions.dataOnly": "Endast data",
+  "extensions.runsProgram": "Kör ett program",
+  "extensions.kindUnknown": "Okänt om det kör ett program",
+  "extensions.program.warning":
+    "Kör ett program som dig. Tervin stoppar inte det programmet gör på egen hand.",
+  "extensions.program.confined":
+    "macOS håller det här programmet borta från dina filer och från nätverket. Tervin kontrollerade det på den här Macen när det startade. Programmet kan läsa sin egen mapp och macOS, Xcodes och Homebrews mappar, och skriva till en egen mapp.",
+  "extensions.program.confined.network":
+    "Det kan använda nätverket, även servrar på den här Macen. macOS håller det borta från dina filer.",
+  "extensions.program.confined.unchecked":
+    "Kör ett program som macOS ska hålla borta från dina filer och från nätverket. Tervin kontrollerar det på den här Macen innan det startar programmet, och startar det inte om kontrollen misslyckas.",
+  "extensions.program.confined.network.unchecked":
+    "Kör ett program som kan använda nätverket, även servrar på den här Macen, och som macOS ska hålla borta från dina filer. Tervin kontrollerar det på den här Macen innan det startar programmet, och startar det inte om kontrollen misslyckas.",
+  "extensions.program.network.asked": "Det ber om att få använda nätverket, även servrar på den här Macen.",
+  "extensions.program.starts":
+    "Installationen startar det inte. Du startar det här i Inställningar, och Tervin Rules avgör det här kommandot varje gång. Att ta bort tillägget stoppar det, men Tervin vet inte vad det har skrivit på andra ställen.",
+  "extensions.program.asks": "Vad det får be Tervin om:",
+  "extensions.program.asksNothing": "Det ber inte Tervin om något.",
+  "extensions.program.switches":
+    "Vad det får be Tervin om. Det du slår av nekas från nästa anrop. En brytare ändrar inte vad programmet gör på egen hand.",
+  "extensions.program.switch": "{ask}, för {id}",
+  "extensions.program.reason": "Författarens skäl:",
+  "extensions.program.start.label": "Starta programmet för {id}",
+  "extensions.program.stop.label": "Stoppa programmet för {id}",
+  "extensions.program.log.label": "Logg för {id}",
+  "extensions.program.loading": "Läser hur dess program står till.",
+  "extensions.program.unread": "Tervin kunde inte läsa hur dess program står till: {why}",
+  "extensions.executable": "Kan köras som ett program",
+  "extensions.summary":
+    "{palettes, plural, one {# palett} other {# paletter}}, {workflows, plural, one {# workflow} other {# workflows}}, {commands, plural, one {# sparat kommando} other {# sparade kommandon}}.",
+  "extensions.notUsed": "Används inte.",
+  "extensions.again": "Läs dess filer",
+  "extensions.again.label": "Läs filerna för {id} igen",
+  "extensions.remove": "Ta bort",
+  "extensions.remove.label": "Ta bort {id}",
+  "extensions.installed": "Installerade {id}.",
+  "extensions.removed":
+    "Tog bort {id}. Tervin raderade sin kopia, den äldre versionen om den behölls och den eventuella privata mapp det hade skapat åt det, och inget annat.",
+  "extensions.bytes": "{n, plural, one {# byte} other {# byte}}",
+  "extensions.adds.manifest": "Namnger tillägget.",
+  "extensions.adds.program": "Programmet det kör.",
+  "extensions.adds.palette": "Terminalpalett:",
+  "extensions.adds.workflow": "{n, plural, one {Workflow med # kommando:} other {Workflow med # kommandon:}}",
+  "extensions.adds.commands": "{n, plural, one {# sparat kommando.} other {# sparade kommandon.}}",
+  "extensions.adds.nothing": "Lägger inte till något. Den kopieras med resten.",
+  "extensions.sheet.title": "Installera {id} {version}?",
+  "extensions.sheet.adds": "Vad det lägger till",
+  "extensions.sheet.program": "Dess program",
+  "extensions.sheet.noProgram": "Dess manifest namnger inget program.",
+  "extensions.sheet.files": "Dess filer",
+  "extensions.sheet.off": "Du har slagit av {id}. Det förblir av tills du slår på det.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Det här är # fil} other {Det här är alla # filer}} i mappen. Tervin kopierar dem, och ingen har granskat dem åt dig. Om någon av kopiorna ändras senare slutar Tervin använda tillägget och frågar dig igen.",
+  "extensions.sheet.from": "Från {address} vid commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Det här är # fil} other {Det här är alla # filer}} vid den committen. Tervin kopierar dem, och ingen har granskat dem åt dig. Om någon av kopiorna ändras senare slutar Tervin använda tillägget och frågar dig igen.",
+  "extensions.sheet.replaces":
+    "Du har redan {id}, och den kopian används inte, så Tervin jämför inte de här filerna med den. Att installera det här ersätter den.",
+  "extensions.sheet.digest": "SHA-256 över varje namn, varje byte och vilka filer som kan köras: {digest}",
+  "extensions.sheet.install": "Installera",
+  "extensions.sheet.cancel": "Avbryt",
+  "extensions.sheet.listed":
+    "Listat av katalogen på {address}. Filerna stämmer med katalogens hashar. Ingen har granskat koden åt dig.",
+  "extensions.revoked":
+    "Katalogen på {by} återkallade de här filerna, enligt vad Tervin läste {when}. Skälet den anger:",
+  "extensions.revoked.on": "Du slog på det igen.",
+  "extensions.turnOn": "Slå på igen",
+  "extensions.turnOn.label": "Slå på {id} igen",
+  "extensions.turnedOn":
+    "Slog på {id} igen. Ett nytt skäl från en katalog slår av det igen. Dess program, om det har ett, startades inte.",
+  "catalogues.title": "Kataloger",
+  "catalogues.about":
+    "En katalog är en signerad lista över tillägg som någon håller i ett publikt Git-repo. Tervin har inga med sig. Det kontaktar en adress bara när du trycker på en knapp här, så det en katalog återkallar når dig först när du läser den igen.",
+  "catalogues.loading": "Läser vilka kataloger du har lagt till.",
+  "catalogues.none": "Ingen katalog är listad.",
+  "catalogues.unread": "Tervin kunde inte läsa vilka kataloger du har lagt till.",
+  "catalogues.address": "Katalogadress",
+  "catalogues.look": "Läs en katalog för att lägga till den",
+  "catalogues.read": "Läs igen",
+  "catalogues.read.label": "Läs {address} igen",
+  "catalogues.read.when":
+    "Senast läst {when}. Listan har nummer {number}, med {n, plural, one {# tillägg} other {# tillägg}}.",
+  "catalogues.stopped": "Läsningen {when} stoppades, och det som lästes förut behålls.",
+  "catalogues.key": "Signerad med {key}",
+  "catalogues.search": "Sök i namn och beskrivningar",
+  "catalogues.listed":
+    "Listat är inte granskat: en katalog säger var ett tilläggs filer finns, och ingen har granskat koden åt dig. Listan säger inte vad som kör ett program; sidan du ser före en installation gör det.",
+  "catalogues.found": "{n, plural, one {# tillägg.} other {# tillägg.}}",
+  "catalogues.found.first": "De första {n} ritas.",
+  "catalogues.more": "Rita {n} till",
+  "catalogues.entry.from": "Från {repository}, listat av {address}",
+  "catalogues.install": "Installera",
+  "catalogues.install.label": "Installera {id} {version} från {address}",
+  "catalogues.sheet.title": "Lägg till den här katalogen?",
+  "catalogues.sheet.key": "Listan är signerad med nyckeln som har det här fingeravtrycket:",
+  "catalogues.sheet.means":
+    "Jämför det med det dess underhållare publicerar någon annanstans. Tervin vet inte vems nyckel det är. Från och med nu stoppar det en läsning som hittar en annan nyckel.",
+  "catalogues.sheet.lists": "Listan har nummer {number}, med {n, plural, one {# tillägg} other {# tillägg}}.",
+  "catalogues.sheet.add": "Lägg till",
+  "extensions.from": "från {id}",
+  "extensions.planChanged":
+    "Filerna för {id} ändrades efter att de här raderna listades. Ingenting kördes. Det här är dess rader nu.",
+  "extensions.notice":
+    "Tillägget {id} används inte. {why} Det finns under Inställningar, Avancerat, Tillägg.",
+  "sidecars.unread": "Tervin kunde inte läsa projektets sidecars: {why}",
+  "sidecars.none": "{project} deklarerar inga sidecars.",
+  "sidecars.held": "Tervin Rules frågade om att starta {name}. Svara i godkännandedialogen.",
+  "sidecars.cwd": "Körs i {cwd}",
+  "sidecars.file": "{path}, en fil i det här repot, SHA-256 {sha}…",
+  "sidecars.start": "Starta",
+  "sidecars.stop": "Stoppa",
+  "sidecars.log": "Logg",
+  "sidecars.log.whose": "{name}s egna ord, så som det skrev ut dem:",
+  "sidecars.log.none": "Tervin har inte startat den.",
+  "contributions.title": "Från sidecars",
+  "contributions.none": "Ingen sidecar har bidragit med något.",
+  "contributions.from": "Från sidecaren {name}",
+  "contributions.badge": "Från sidecaren {name}, om {target}",
+  "contributions.extension.title": "Vad det visar",
+  "contributions.extension.from": "Från tillägget {name}",
+  "contributions.extension.badge": "Från tillägget {name}, om {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, som en varning: {text}",
+  "contributions.more": "{n} till i Inställningar, Sidecars",
+  "contributions.answer": "Svara på {name}s fråga: {title}",
+  "form.asks": "{name} frågar",
+  "form.no_password": "Skriv inte ett lösenord här. Det här går till {name}.",
+  "form.send": "Skicka till {name}",
+  "form.decline": "Avböj",
+  "form.choose": "Inte valt",
+  "form.required": "{label} behöver ett svar innan det här kan skickas.",
+  "form.requiredMark": "(behöver ett svar)",
+  "form.whole": "{label} tar ett heltal.",
+  "form.number": "{label} tar ett tal.",
+  "workspace.entry.panes": " · {n, plural, one {# panel} other {# paneler}}",
+  "workspace.tag.notRunning": "körs inte",
+  "workspace.tag.notRunning.why": "Den här triggern körs inte, så den matchar ingenting.",
+  "workspace.tag.offInFile": "av i filen",
+  "workspace.tag.offInFile.why": "Den committade filen slog av triggern. Den matchar ingenting.",
+  "workspace.tag.outputAttached": "utdata bifogas",
+  "workspace.tag.outputAttached.why":
+    "Den här triggern ber att utdatan från kommandot den matchade i skickas med den prompten.",
+  "workspace.tag.noOutputAttached": "ingen utdata bifogas",
+  "workspace.tag.noOutputAttached.why":
+    "Den bad inte om att bifoga det matchade kommandots utdata, och den åtgärden gör ingenting utan den.",
+  "workspace.tag.enabled": "aktiverad",
+  "workspace.tag.enabled.why": "Täcks av svaret som registrerats nedan.",
+  "workspace.tag.notEnabled": "inte aktiverad",
+  "workspace.tag.notEnabled.why":
+    "Tervin hittade det här och har inte fått veta att det får användas. Triggern matchar fortfarande; den här åtgärden sker inte.",
+  "workspace.tag.found": "hittad · inte aktiverad",
+  "workspace.tag.found.why": "Tervin hittade den här filen och har inte fått veta att den får användas.",
+  "workspace.tag.matchingNow": "matchar nu",
+  "workspace.tag.matchingNow.why":
+    "Kompilerad när projektet öppnades och matchar projektets utdata. Vad svaret nedan avgör gäller per åtgärd.",
+  "workspace.tag.unreadable": "kunde inte läsas",
+  "workspace.tag.unreadable.why": "Tervin kunde inte läsa filen, så det finns inget här att aktivera.",
+  "workspace.action.runs": "Kör",
+  "workspace.action.startsThread": "Startar en Thread",
+  "workspace.action.highlight": "Markerar raden",
+  "workspace.action.notify": "Säger till",
+  "workspace.action.capture": "Noterar det på Blocket",
+  "workspace.active.highlight":
+    "Utförs inte: ingenting i det här bygget markerar en rad inne i en panel. Märket en träff lämnar är anteckningen på dess Block.",
+  "workspace.active.notify":
+    "Redan aktiv: en rad i din notislist med triggerns namn från den här filen. Den kör ingenting och skickar ingenting.",
+  "workspace.active.capture": "Redan aktiv: det här kör ingenting och skickar ingenting.",
+  "workspace.reach.notebook.prose": "Bara prosa: den här notebooken har inga kommandoceller.",
+  "workspace.reach.notebook.cells": "Kommandoceller, körda en i taget från panelen Notebooks.",
+  "workspace.reach.savedCommands":
+    "Listade här och inte antagna: Sparade kommandon erbjuder dem du har sparat på den här maskinen. Att aktivera lägger inte till de här där.",
+  "workspace.reach.layout":
+    "Öppnas bara härifrån, av Granska: det listar varje panels katalog och kommando och tar bort allt filen namnger att köra, innan något öppnas, och ingenting öppnas förrän du trycker på Öppna där. Att läsa den kräver att den här katalogen är aktiverad. Anslutningar → Startkonfigurationer erbjuder bara dem som sparats på den här maskinen.",
+  "workspace.layout.review": "Granska",
+  "workspace.reach.sidecars":
+    "Program som projektet ber Tervin att hålla igång. Att aktivera startar inget av dem: var och ett startar bara när du trycker på Starta i Inställningar, Avancerat, Sidecars, med extern styrning på, och kommandoraden går ändå till Tervin Rules. Det en sidecar skickar över nätverket är dess eget, och Tervin bevakar det inte.",
+  "workspace.reach.routing":
+    "Regler som föreslår vilken agent en Task går till. Att aktivera låter de regler som är på välja agenten före din, bland dina egna profiler; en regel namnger en runtime och inget annat, och kör ingenting.",
+  "workspace.reach.policy":
+    "Täcks inte av att aktivera den här katalogen. Inställningar, Godkännanden säger vilka av de här reglerna som gäller, och det är där en regel som tillåter godkänns.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# av dem tillåter och gäller} other {# av dem tillåter och gäller}} bara så länge du har godkänt exakt den här filens byte där.",
+  "workspace.routing.keywords": "när Tasken säger",
+  "workspace.routing.categories": "eller för kategorin",
+  "workspace.routing.off.why": "Den committade filen slog av regeln. Den väljer ingenting.",
+  "workspace.routing.always": "aldrig av sig själv: inget nyckelord eller kategori",
+  "workspace.decision.rules": "{lines} och {n, plural, one {# routningsregel} other {# routningsregler}}",
+  "workspace.reach.triggers":
+    "De här matchar projektets utdata nu. Att aktivera omfattar bara de två åtgärder som lämnar panelen: att köra ett kommando, och att starta en Thread med det matchade kommandots utdata bifogad. Ett kommando som en trigger kör går ändå till Tervin Rules, som ett du själv skriver.",
+  "workspace.stale":
+    "De här filerna har ändrats sedan du aktiverade dem {when}, så det svaret täcker inte längre det som står ovan. Ingenting härifrån körs eller startar förrän det har lästs igen.",
+  "workspace.stale.matching":
+    " {n, plural, one {Dess # trigger matchar} other {Dess # triggers matchar}} fortfarande projektets utdata, vilket inte kör någonting.",
+  "workspace.unattended.lead": "Vad aktiveringen startar utan dig: ",
+  "workspace.unattended.runs": "{n, plural, one {# kommando} other {# kommandon}} som en trigger här kör",
+  "workspace.unattended.threads": "{n, plural, one {# Thread} other {# Threads}} som en trigger här startar",
+  "workspace.unattended.and": ", och ",
+  "workspace.unattended.rules":
+    ". En trigger utlöses när ett mönster matchar projektets utdata, utan att någon är närvarande. Ett kommando den kör läggs fram för Tervin Rules som vilket annat som helst: de stoppar det en regel namnger och det klassificeraren kallar riskfyllt, och tillåter resten utan att fråga.",
+  "workspace.unattended.output":
+    " En Thread som också ber att få bifoga det matchade kommandots utdata skickar den utdatan till den agent som kör den; det är det enda i den här katalogen som lämnar den här maskinen.",
+  "workspace.decision.lines": "de här {n, plural, one {# kommandoraden} other {# kommandoraderna}}",
+  "workspace.decision.above": "det som står ovan",
+  "workspace.decision.notPolicy": "{lines}, inte policy.yaml",
+  "workspace.decision.given":
+    "Aktiverat {when}, för exakt {lines}. Varje ändring av någon av dem frågar igen.",
+  "workspace.decision.pending":
+    "Att aktivera registrerar att du har läst {lines}. En workflow, en notebookcell och en startkonfiguration startas fortfarande för hand, och varje steg i en går till Tervin Rules; en ändring i någon av de här filerna frågar igen i stället för att ärva svaret.",
+  "workspace.decision.withdraw": "Återkalla",
+  "workspace.decision.enable": "Aktivera för det här projektet",
+  "keymap.scope.global": "Överallt",
+  "keymap.scope.global.hint":
+    "Gäller var tangentbordet än är, även inne i en panel. Ett kortkommando här når aldrig terminalen.",
+  "keymap.scope.terminal": "I en terminalpanel",
+  "keymap.scope.terminal.hint":
+    "Matchas före de globala bindningarna medan en panel har fokus, så en bindning här skuggar en global med samma form i stället för att krocka med den.",
+  "keymap.scope.overlay": "Medan ett överlägg är öppet",
+  "keymap.scope.overlay.hint":
+    "Paletten, sökningen, Inställningar och resten. De har redan tangentbordet, så Escape är en bindning här och en ensam bokstav är det fortfarande inte.",
+  "keymap.scope.composer": "I ett skrivfält för agent",
+  "keymap.scope.composer.hint": "Promptrutan på ytan Agenter.",
+  "keymap.scope.approval": "I en panel som visar ett godkännande",
+  "keymap.scope.approval.hint":
+    "En panel vars agent väntar på en begäran som Tervin fortfarande kan stoppa. Terminalens tangenter fungerar här också. Bara ett nekande är bundet: att tillåta kräver ett tryck på kortet.",
+  "keymap.none.searchNext":
+    "Ingenting utlöser det. Att stega genom träffar finns bara inne i sökningens överlägg, på Enter och ⇧Enter.",
+  "keymap.none.searchPrev": "Ingenting utlöser det. ⇧Enter stegar bakåt inne i sökningens överlägg.",
+  "keymap.none.agentMode":
+    "Ingenting utlöser det, och det finns inget agentläge att växla mellan: en Thread körs under en agentprofil, som ⇧⌘P öppnar.",
+  "keymap.component.composerSend":
+    "Hanteras av Threadens skrivfält självt; att binda om här flyttar det inte. ⌘⏎ och ⌃⏎ skickar båda.",
+  "keymap.component.agentInterrupt":
+    "Hanteras av Threadens skrivfält självt; att binda om här flyttar det inte. Escape avbryter turen bara i det inbyggda redigeringsläget för prompten, och bara där runtimen säger att en tur kan avbrytas; i vim- och emacs-lägena gör ⌘. det.",
+  "keymap.component.composerRoute":
+    "Hanteras av Threadens skrivfält självt; att binda om här flyttar det inte. ⌘I och ⌃I växlar båda rutten, och kontrollen Agent | Terminal på skrivfältet är samma växling som ett klick.",
+  "keymap.sendText.empty": "Det finns inget att skicka. Skriv texten, med eventuella escape-sekvenser.",
+  "keymap.sendText.controlChar":
+    "Texten innehåller ett bokstavligt styrtecken, som bindningens etikett inte kan visa. Skriv det som \\r, \n, \\t eller \\xHH i stället.",
+  "keymap.tabGoto.hint": "Flikens position i raden, räknat från 1.",
+  "keymap.tabGoto.refusal": "Argumentet är en flikposition: ett heltal, räknat från 1.",
+  "keymap.hotkey.modifierOnly":
+    "Det är en modifierare ensam, vilket är början på ett kortkommando och inte ett.",
+  "keymap.hotkey.noModifier":
+    "Ett globalt kortkommando utan modifierare hålls av operativsystemet för varje program, så tangenten skulle sluta nå det du skriver i. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin kan inte namnge den tangenten för operativsystemet. Använd en bokstav, en siffra, en funktionstangent, en piltangent eller ett skiljetecken.",
+  "keymap.advice.apple": "Lägg till Command, Control eller Option.",
+  "keymap.advice.other": "Lägg till Control eller Alt.",
+  "keymap.terminal.tab": "Tab kompletterar ett ord i zsh och fish.",
+  "keymap.terminal.escape": "Escape är en tangent som vim och readline är beroende av.",
+  "keymap.terminal.enter": "Enter kör kommandot.",
+  "keymap.terminal.backspace": "Backsteg redigerar kommandoraden.",
+  "disclosure.note.guided": "En mening på vanligt språk under ett kommando, och ingen andra.",
+  "disclosure.note.standard": "Standardläget. Förklaringar där en yta har någon att ge.",
+  "disclosure.note.expert":
+    "Ingen förklarande text, och ingen bekräftelse som inte bär säkerhet. Säkerhetsbekräftelser finns kvar: ingen nivå i Tervin tar bort någon.",
+  "disclosure.readsToday":
+    "En yta läser nivån: i Guided har ett Block en mening under kommandot där Tervins klassificerare har en, och ingen där den inte har det. Inget annat ändras än. Expert tar inte bort någon text, och ingen nivå tar bort en säkerhetsbekräftelse.",
+  "ledger.unread":
+    "Ledgern kunde inte läsas: det här fönstret kunde inte fråga, vilket inte säger något om vad som kördes. {detail}",
+  "ledger.reading": "Läser Ledgern…",
+  "ledger.actor.you": "Du, vid en prompt på den här maskinen.",
+  "ledger.actor.agent": "En agenttur. Runtimen kallade sig {id}.",
+  "ledger.actor.trigger": "En trigger du har konfigurerat, med namnet {name}.",
+  "ledger.actor.external":
+    "Något utanför Tervin som kallade sig {tool}. En socket kan inte bevisa vem som anslöt till den.",
+  "ledger.actor.sidecar":
+    "Sidecaren {name} från projektets .tervin/, som Tervin startade: begäran bar den nonce som Tervin gav den. En process som körs som du och som läste sidecarens miljö skulle ha samma nonce.",
+  "ledger.actor.extension":
+    "Programmet i tillägget {id}, som du bad att få starta. Tervin Rules avgjorde det, och Tervin stoppar inte det programmet gör på egen hand.",
+  "ledger.actor.unresolved":
+    "Tervin kunde inte avgöra vem som körde det här. Det kördes i en panel som öppnats för en Thread, och inget utskick som Tervin såg matchades mot det.",
+  "ledger.actor.unreadable": "En aktör som det här bygget inte kan läsa. Vem som körde det är inte känt här.",
+  "ledger.gate.unreadable":
+    "En gate som det här bygget inte kan läsa. Ingenting här säger om den kunde ha stoppat det.",
+  "ledger.gate.held": "Tervin höll det innan det kördes och väntade på ett svar.",
+  "ledger.gate.observed": "Tervin såg det här och kunde inte stoppa det. Det är registrerat, inte godkänt.",
+  "ledger.gate.ungated":
+    "Ingen regel frågade om det här, så ingenting höll det. Det är inte samma sak som att tillåta det.",
+  "ledger.column.stoppable": "Om Tervin höll det här innan det kördes, eller bara såg det passera.",
+  "ledger.when.unrecorded": "Tervin registrerade inte när det här startade.",
+  "ledger.filter.notYou": "Agenter, triggers och allt utanför Tervin.",
+  "ledger.filter.couldntStop": "Tervin såg de här passera och kunde inte ha förhindrat dem.",
+  "ledger.filter.stopped": "Nekat innan det kördes, eller stoppat halvvägs.",
+  "ledger.controls.label": "Avgränsa Ledgern",
+  "ledger.search.label": "Avgränsa Ledgern med text",
+  "ledger.search.placeholder": "avgränsa på kommando, vem som körde det eller katalog",
+  "ledger.count": "{shown} av {loaded} visas · nyaste först",
+  "ledger.count.paged":
+    "{shown} av {loaded} visas · nyaste först · de nyaste {limit}, så långt den här listan når",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Öppna Tervins register över agentsessionen som körningen är arkiverad under: dess promptar, vad den ändrade och vad som nekades.",
+  "ledger.thread.gone":
+    "Den Threaden finns inte längre i arbetsytan. Retentionen rensar agenthistoriken, och en rad i Ledgern lever längre än det den namnger.",
+  "ledger.back": "Tillbaka till Ledgern",
+  "ledger.seal.check": "Kontrollera sigillet",
+  "ledger.seal.checking": "Kontrollerar…",
+  "ledger.seal.checkRunning": "genomgången pågår",
+  "ledger.seal.export": "Exportera Ledgern",
+  "ledger.seal.exportRefused":
+    "Ingen väg exporterar Ledgern som helhet; ett spår kan kopieras i Runs, som Markdown eller ett osignerat in-toto-uttalande.",
+  "ledger.seal.state.checking": "sigillet kontrolleras",
+  "ledger.seal.detail.checking": "går igenom varje rad",
+  "ledger.seal.why.checking": "Ingenting har verifierats förrän genomgången är klar.",
+  "ledger.seal.state.unchecked": "sigillet inte kontrollerat",
+  "ledger.seal.detail.unchecked": "ingenting har gått igenom den",
+  "ledger.seal.why.unchecked":
+    "Ingenting har verifierat filen i det här fönstret. Ett okontrollerat sigill är inte ett intakt sigill.",
+  "ledger.seal.state.intact": "sigillet kontrollerat",
+  "ledger.seal.detail.empty": "Ledgern är tom",
+  "ledger.seal.detail.walked": "{n, plural, one {# rad genomgången} other {# rader genomgångna}}",
+  "ledger.seal.why.intact": "Varje rads sigill stämmer med raden före.",
+  "ledger.seal.state.broken": "sigillet brutet",
+  "ledger.seal.detail.broken": "rad {seq} stämmer inte",
+  "ledger.seal.why.broken": "En rad stämmer inte med sitt eget sigill.",
+  "ledger.seal.state.unsealable": "sigillet går inte att avgöra",
+  "ledger.seal.detail.unsealable": "rad {seq} kan inte förseglas",
+  "ledger.seal.why.unsealable":
+    "En rad innehåller den byte som sigillet skiljer fält med, så ingenting kan säga om den har ändrats.",
+  "ledger.seal.state.unreadable": "sigillet går inte att läsa",
+  "ledger.seal.detail.unreadable": "rad {seq} kan inte läsas",
+  "ledger.seal.why.unreadable":
+    "En rad innehåller en gate, ett resultat eller en aktör som det här bygget inte kan läsa, så dess sigill kan inte kontrolleras här.",
+  "ledger.unreadable": "oläslig",
+  "ledger.seal.state.endMismatch": "slutet stämmer inte",
+  "ledger.seal.detail.endMismatch": "den sista raden är inte det registrerade slutet",
+  "ledger.seal.why.endMismatch":
+    "Varje rad som finns stämmer med den före, och Ledgerns uppgift om sin sista rad saknas eller anger ett annat slut.",
+  "ledger.endMismatch.empty": "Slutet stämmer inte: {detail}.",
+  "ledger.endMismatch":
+    "Slutet stämmer inte: {detail}. {n, plural, one {Den # rad som finns verifieras.} other {De # rader som finns verifieras.}}",
+  "ledger.intact.empty": "Inga rader finns. En tom Ledger är intakt.",
+  "ledger.intact.walked":
+    "{n, plural, one {Gick igenom # körning. Dess sigill stämmer.} other {Gick igenom alla # körningar. Varje sigill stämmer med raden före.}}",
+  "ledger.row.seal": "Rad {seq}, sigill {hash}",
+  "ledger.intact.head":
+    "Den sista genomgångna raden är rad {seq}, sigill {hash}. Rader som skurits bort från slutet tillsammans med Ledgerns uppgift om sitt slut går inte att upptäcka härifrån.",
+  "ledger.broken":
+    "Rad {seq} stämmer inte: {detail} {n, plural, one {Den # raden före den verifieras.} other {De # raderna före den verifieras.}}",
+  "ledger.unsealable":
+    "Rad {seq} kan inte förseglas: {detail} {n, plural, one {Den # raden före den verifieras.} other {De # raderna före den verifieras.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Vad granskningsloggen säger om det här nekandet. Sigillet täcker det inte.",
+  "ledger.row.does":
+    "Skriver det här vid panelens prompt i fokus. Ingen Return skickas med; ditt skals tangentbindningar gäller.",
+  "ledger.fill.noPane": "Ingen panel har fokus, så det finns ingenstans att lägga kommandot.",
+  "ledger.fill.noShell": "Panelen med fokus har inget skal som det här fönstret når, så ingenting skrevs.",
+  "ledger.nomatch.lead": "Ingen körning matchar det.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Den enda raden som det här fönstret laddade är inte den.} other {Ingen av de # rader som det här fönstret laddade är den.}}",
+  "ledger.nomatch.clear": "Rensa sökningen och filtren",
+  "history.list.commands": "Historik",
 };
 
 export const READ: LanguageFile["READ"] = {};
