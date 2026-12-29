@@ -38,6 +38,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import * as api from "../../lib/api";
 import { LedgerSurface } from "./LedgerSurface";
 import { useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 
 function row(over: Partial<api.LedgerRow> = {}): api.LedgerRow {
   return {
@@ -136,14 +137,17 @@ describe("The Ledger surface", () => {
   });
 
   it("a_rewritten_command_says_what_tervins_hook_was_shown_and_is_not_drawn_as_allowed", async () => {
+    const asked = "ls (as the agent asked for it; another hook rewrote it)";
     const said = "Tervin's hook was shown `ls`; your `PreToolUse:Bash` hook rewrote it to `ls -a`, which Tervin's hook did not assess";
     const container = await show([
-      row({ id: "rewritten-a", intent: "ls -a", gate: "observed", rewritten: said }),
+      row({ id: "rewritten-a", intent: asked, gate: "observed", rewritten: said }),
       row({ id: "run_plain" }),
     ]);
     const drawn = rows(container).map((r) => r.querySelector('[data-slot="rewritten"]')?.textContent ?? null);
     expect(drawn).toEqual([said, null]);
-    expect(cells(rows(container)[0]!)[RAN]!.textContent).toBe("ls -a");
+    expect(cells(rows(container)[0]!)[RAN]!.textContent).toBe(asked);
+    // Nothing offers to type the words at a prompt.
+    expect(rows(container)[0]!.querySelector(`[title="${t("ledger.row.does")}"]`)).toBeNull();
   });
 
   it("says the seal is tamper_evident_and_not_signed_before_anybody_has_checked", async () => {

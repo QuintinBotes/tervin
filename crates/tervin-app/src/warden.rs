@@ -220,6 +220,12 @@ struct SummaryStep {
 /// Only the default directory: a command passing `--artifacts-dir` wrote its summary elsewhere,
 /// and parsing a command line to follow it would be reading wherever a line pointed.
 pub fn pipeline_trace(block: &block_engine::model::Block) -> Option<PipelineTrace> {
+    if !tervin_core::events::split_as_asked(&block.command)
+        .1
+        .is_empty()
+    {
+        return None;
+    }
     let mut words = block.command.split_whitespace();
     let node = words.next()?;
     if Path::new(node).file_name()? != "node" || !PIPELINE.contains(&words.next()?) {

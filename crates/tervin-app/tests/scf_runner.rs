@@ -927,6 +927,57 @@ async fn a_commit_this_project_does_not_have_is_fetched_with_the_lease_or_named(
 
 // ------------------------------------------------------------------ events
 
+/// #824: what was allowed was another command, so the one that ran was not gated.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_another_hook_answered_on_is_not_reported_as_gated() {
+    let window = Window::new();
+    let task = window.take().await;
+    let thread = tervin_core::ThreadId::new();
+    for call in ["t1", "t2"] {
+        let (word, call) = (Some("allowed"), Some(call));
+        let store = &window.store;
+        store
+            .append_call_audit(
+                Some(&thread),
+                "tervin",
+                "ls",
+                "decided",
+                word,
+                None,
+                None,
+                None,
+                None,
+                call,
+            )
+            .unwrap();
+    }
+    let ended = |call: &str| EventPayload::ToolCompleted {
+        tool_use_id: call.into(),
+        tool_name: "Bash".into(),
+        is_error: false,
+        output_summary: String::new(),
+        duration_ms: None,
+    };
+    let answered = EventPayload::ToolRewritten {
+        tool_use_id: "t1".into(),
+        tool_name: "Bash".into(),
+        hook: "PreToolUse:Bash".into(),
+        shown: "ls".into(),
+        rewritten: Some("cat secret".into()),
+    };
+    for payload in [answered, ended("t1"), ended("t2")] {
+        let one = event("claude-code", payload).with_thread(thread.clone());
+        window.runner.observe(&task, &one);
+    }
+    window.until("sent", |w| reported(w).len() >= 2).await;
+    let gated: Vec<_> = reported(&window)
+        .iter()
+        .map(|e| e["gated"].clone())
+        .collect();
+    assert_eq!(gated, [json!(false), json!(true)]);
+    assert!(!format!("{:?}", window.asked("/events")).contains("secret"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wrote() {
     let window = Window::new();

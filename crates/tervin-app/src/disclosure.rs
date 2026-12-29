@@ -433,10 +433,6 @@ pub fn run_row(sealed: &SealedRun) -> Value {
         "was_enforceable": (run.gate != block_engine::run::Gate::Unreadable)
             .then(|| run.gate.was_enforceable()),
     });
-    // Tervin's own fixed words: the other command is in the audit log and not here (#824).
-    if let Some(said) = crate::ledger::rewrite_said(run) {
-        row["rewritten"] = json!(said);
-    }
     if let Some(thread_id) = &run.thread_id {
         row["thread_id"] = json!(thread_id.as_str());
     }

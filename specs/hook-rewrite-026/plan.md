@@ -40,34 +40,42 @@ summary says the same thing.
 A `hook_started` line binds its `hook_id` to the calls of that tool open at that moment, so an
 answer that arrives after another call opened is still tied to its own.
 
-After a known rewrite, `command.started`, `command.completed`, `patch.applied`, `file.read` and
-`test.completed` name the rewritten input, since that is what Claude Code was told to run.
+A command another hook answered on keeps the agent's words in every record, with Tervin's own words
+after it: "(as the agent asked for it; another hook rewrote it)", or "may have rewritten it"
+(`tervin_core::events::as_asked`). The words are part of the command, so nothing that stores, shows
+or matches it can lose them, and no evidence, history or gate is read off a command that did not
+run. **What the hook put in its place is in the event, the audit row's detail and the notes drawn
+from them, and nowhere else**, so no reader outside the window gets a text it did not get before. A
+file call is different: `patch.applied` and `file.read` take the rewrite's path, because that is the
+file that changed.
 
-Where the permission prompt then asks Tervin about a marked call, the input it carries is what
-Tervin's answer sends back, so it settles the command.
+Where the permission prompt asks Tervin about a marked call, the input it carries is what Tervin's
+answer sends back, so it settles the call, and no later hook answer is read as about it.
+
+This is the design after the review ([review-round1.md](review-round1.md)). The first build put the
+rewrite in the command's place, and looked up elsewhere that it was one.
 
 ## Consumers of the recorded command
 
 | Consumer | What it does now |
 |---|---|
-| Event stream, Thread panel, log feed | the new event, and later events name the rewrite |
-| Block | a live Block takes the rewritten command; an unknown one keeps the original, no note |
-| Ledger Run | intent is the rewrite, gate `observed`; the row's note is read from the audit record |
-| Audit record | one more row, phase `observed`, tied by `call_id` |
-| Ledger surface, Runs trace, trace Markdown | the note; the Markdown says it without the command outside its fence |
-| `tervin ctl` runs, `tervin_recent_runs` | a fixed sentence, no command text |
-| Handoff | the command record names the rewrite, or says "as shown to Tervin's hook" |
-| Agent graph | the tool's tag is the rewrite's; its Command row is the sentence |
-| Evidence matched by command text (circuit-breaker experiments, a finding's failing case) | a Block whose command is not known to be the one that ran is not matched |
-| scf runner | sends tool names and counts only, never a command: unchanged |
+| Thread panel, log feed | the new event's sentence, covered as other secrets are; later events carry the words |
+| Block, and `tervin ctl` read-block and watch, checkpoints, knowledge, a card's test command | the command with the words; a Block whose start was already said is corrected |
+| Ledger Run | intent with the words, gate `observed` read off them; its id names the audit row |
+| Audit record | one more row, phase `observed`, tied by `call_id`, with both commands |
+| Ledger surface, Runs trace | the audit row's sentence under the intent; the row is not offered to type at a prompt |
+| Trace Markdown and in-toto copy, a Thread's Markdown export | a person's own copy: the sentence with both commands is in it |
+| `tervin ctl` runs and read-thread, `tervin_recent_runs` | the words, never the rewrite |
+| Handoff | the command and its tests with the words |
+| Agent graph | the tool's name for its tag, not the command's first word; the inspector says it |
+| Criterion evidence, findings, circuit-breaker experiments, Warden steps, command history | a command with the words is not matched; for a criterion it is a run whose results are not known, so an older pass does not stand for it |
+| scf runner | sends names and counts, never a command; such a call is sent as not gated |
 
 A Run approved by a person on the prompt sheet with the rewritten command in view is still
 `observed`: it claims less than happened, never more.
 
-A Run is tied to its audit row by its id (`rewritten-<audit id>`, `as-shown-<audit id>`), as a
-refused one already is. **No change to the ledger's seal, the rules policy, the SQLite schema or
-the IPC command list.** Command text shown to a person goes through the masking other command text
-goes through. Nothing new leaves this machine.
+A Run is tied to its audit row by its id (`rewritten-<audit id>`), as a refused one already is. **No
+change to the ledger's seal, the rules policy, the SQLite schema or the IPC command list.**
 
 ## T006
 
@@ -85,10 +93,10 @@ composer's "joins" sentence must keep holding for it, which is the one interface
 
 ## Limits
 
-- A Block of the not-known kind carries no words of its own: `tervin ctl` read-block and watch,
-  checkpoints, a card's test command and the knowledge transcript show the command as the agent
-  asked for it. Its Run, trace, Thread and handoff say so.
 - A pane session followed by its transcript sees no hook answers.
 - `PermissionRequest` hooks can carry an `updatedInput` too. Not measured and not covered.
-- Where the other hook answers more than a second after Tervin's yes, the start is said with the
-  original first; the Block and the completion are then corrected.
+- Where the other hook answers more than a second after Tervin's yes, the start is said without the
+  words; the Block and the completion then have them.
+- Evidence from a run RTK rewrote (`cargo test` to `rtk cargo test`) no longer counts for a
+  criterion, since Tervin cannot say its runner was the one named.
+- A file call whose rewrite is not known is recorded under the path the agent asked for.

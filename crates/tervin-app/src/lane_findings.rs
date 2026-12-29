@@ -79,8 +79,7 @@ pub fn join_blocks(
             // A set-up shell's word is no evidence, and its directory is the pane's (#994).
             (!block_engine::far::is_far_host(&block.host)
                 && block.command.trim() == command
-                && crate::circuit_breaker::in_checkout(Path::new(&block.cwd), &root)
-                && !blocks.command_in_doubt(&block.id).unwrap_or(true))
+                && crate::circuit_breaker::in_checkout(Path::new(&block.cwd), &root))
             .then(|| failed(block).map(|exit| (block, exit)))
             .flatten()
         }) else {

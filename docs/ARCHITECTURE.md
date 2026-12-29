@@ -165,7 +165,8 @@ marked enforceable where Tervin was asked, and a Thread that waits for permissio
 answer with `updatedInput`, and Claude Code runs that. The stream carries that hook's answer with no
 call id, once the call is past every gate, so `tool.rewritten` is an observation: it names both commands
 where one call of that tool was open, and else says the command is as shown to Tervin's hook. The
-rewrite gets no risk. Its Run is `observed` whatever was decided, and the Run's id names the audit row.
+rewrite gets no risk. Every record keeps the agent's command with words after it that say so
+(`events::as_asked`), so none is taken for what ran, and its Run is `observed` whatever was decided.
 
 **Nor is a Codex item or a line in a transcript (#948).** Codex can send `item/started` before it asks,
 with the same status as for a command that runs, so the start is said at once only where the item

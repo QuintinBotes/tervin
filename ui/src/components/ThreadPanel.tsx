@@ -58,6 +58,7 @@ import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { beginSend, draftSent, useIsSending } from "../lib/threadsend";
 import { addressedThread, liveHandles } from "../surfaces/terminal/useComposer";
+import { CoveredText } from "../design/tervin/Covered";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -3832,7 +3833,7 @@ function TimelineRow({
             {severityLabel(severity)}
           </span>
         )}
-        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text">{event.summary}</span>
+        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text"><CoveredText text={event.summary} /></span>
         {verdict && (
           <Badge variant="outline" data-testid="thread-event-claim">
             {t("thread.event.claim", { verdict })}

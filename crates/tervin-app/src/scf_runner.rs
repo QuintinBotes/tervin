@@ -237,6 +237,8 @@ struct Live {
     tools: Vec<String>,
     /// Calls that began, and whether as a command, which some hosts report beside the call.
     calls: HashMap<String, bool>,
+    /// Calls another hook answered on, until they end.
+    rewritten: std::collections::HashSet<String>,
     /// A tool finished since the worktree was last read.
     touched: bool,
     git: Option<(u64, u64)>,
@@ -371,6 +373,10 @@ impl Live {
                 self.calls.insert(call.clone(), true);
                 self.requested(id, "shell", "shell");
             }
+            // Whatever was decided was about another command (#824). Said by neither text.
+            EventPayload::ToolRewritten { tool_use_id, .. } => {
+                self.rewritten.insert(tool_use_id.clone());
+            }
             EventPayload::ToolCompleted {
                 tool_use_id,
                 tool_name,
@@ -469,6 +475,8 @@ impl Live {
         payload["kind"] = kind.into();
         let call = event.thread_id.clone().filter(|_| !call.is_empty());
         let call = call.map(|thread| (thread, call_id(event)));
+        // Not looked up, so said as not gated.
+        let call = call.filter(|(_, call)| !self.rewritten.remove(call));
         let summary = format!("Tool completed: {name}");
         self.queue_call(id, "tool.completed", summary, payload, false, call);
     }
@@ -1373,6 +1381,7 @@ impl Host<'_> {
                 model: None,
                 tools: Vec::new(),
                 calls: HashMap::new(),
+                rewritten: Default::default(),
                 touched: false,
                 git: None,
             }),

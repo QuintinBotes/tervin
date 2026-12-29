@@ -85,13 +85,16 @@ describe("what the inspector says (spec 010 T029)", () => {
     expect(value(rowsOf(threads, "thr_one:tool:t1"), "Command")?.value).toBe("cargo test");
   });
 
-  it("a_call_another_hook_rewrote_is_drawn_as_the_rewrite_and_its_command_names_both", () => {
-    const said = "Tervin's hook was shown `git status`; your hook rewrote it to `rtk git status`";
-    const rewrite = { ...event("tool.rewritten", undefined, { tool_use_id: "t1", shown: "git status", rewritten: "rtk git status" }), summary: said };
+  it("a_call_another_hook_rewrote_is_not_drawn_as_the_command_that_was_asked_for", () => {
+    const rewrite = event("tool.rewritten", "2026-01-01T00:00:05Z", { tool_use_id: "t1", shown: "git status", rewritten: "rtk git status" });
     const threads = [thread({ state: "completed", events: [requested("t1", "git status"), rewrite, completed("t1", false, 10)] })];
-    const drawn = deriveFleet({ ...NONE, view: "trace", threads });
-    expect(drawn.nodes.find((n) => n.id === "thr_one:tool:t1")?.tag).toBe("rtk");
-    expect(value(rowsOf(threads, "thr_one:tool:t1"), "Command")?.value).toBe(said);
+    const at = (cut: number | null) => {
+      const node = deriveFleet({ ...NONE, view: "trace", threads, cut }).nodes.find((n) => n.id === "thr_one:tool:t1")!;
+      return [node.tag, value(inspectorRows(threads[0]!, node, [], [], [], NONE.now, cut), "Command")?.value];
+    };
+    expect(at(null)).toEqual(["Bash", "git status (as the agent asked for it; the Thread says what another hook did to it)"]);
+    // A replay does not know yet what the hook will answer.
+    expect(at(Date.parse("2026-01-01T00:00:02Z"))).toEqual(["git", "git status"]);
   });
 
   it("finish_reason_is_still_running_then_the_failure_then_not_reported", () => {

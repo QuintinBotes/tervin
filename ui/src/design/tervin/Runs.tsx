@@ -90,7 +90,6 @@ export function RunsView({
                               {row.role !== null && <span data-slot="run-role" className="text-xs">{row.role}</span>}
                             </span>
                             <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">{row.intent}</span>
-                            {row.rewrite !== null && <span data-slot="run-rewrite" className="text-xs text-muted-foreground">{row.rewrite}</span>}
                             {beside && <span className="text-xs text-muted-foreground tabular-nums">{row.started} · {row.duration}</span>}
                             {row.task !== null && <span className="text-xs text-muted-foreground">{t("runs.task", { task: row.task })}</span>}
                           </button>
@@ -153,7 +152,7 @@ function Recorded({ summary, value }: { summary: string; value: unknown }) {
   return (
     <details className="text-xs">
       <summary className="cursor-default text-muted-foreground">{summary}</summary>
-      <pre className={cn(PRE, "mt-1 text-muted-foreground")}>{JSON.stringify(value, null, 2)}</pre>
+      <pre className={cn(PRE, "mt-1 text-muted-foreground")}><CoveredText text={JSON.stringify(value, null, 2)} /></pre>
     </details>
   );
 }

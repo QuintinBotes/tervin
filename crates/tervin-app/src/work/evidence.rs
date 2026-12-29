@@ -35,7 +35,7 @@ pub enum Seen {
         at: Timestamp,
     },
     /// It names a test, and no result line of that test was found, or a newer run's output was cut
-    /// before one could be.
+    /// before one could be, or its command was one another hook answered on.
     NotSeen,
     /// It names no test, so there is nothing to look for.
     NoTest,
@@ -80,7 +80,18 @@ fn read(store: &block_engine::Store, summary: &BlockSummary) -> Option<Ran> {
     if !matches!(summary.status, BlockStatus::Succeeded | BlockStatus::Failed) {
         return None;
     }
-    let runner = runner(&summary.command)?;
+    let (command, replaced) = tervin_core::events::split_as_asked(&summary.command);
+    let runner = runner(command)?;
+    if !replaced.is_empty() {
+        // Not known to be what ran (#824), so its output is no runner's report. It may have been a
+        // run of the test all the same, so an older pass does not stand for it.
+        return Some(Ran {
+            command: summary.command.clone(),
+            at: summary.started_at,
+            results: Vec::new(),
+            whole: false,
+        });
+    }
     let output = store.get_block(&summary.id).ok().flatten()?.output;
     let text = block_engine::parse::strip_ansi(&output.inline_text());
     Some(Ran {
@@ -375,6 +386,29 @@ mod tests {
         ] {
             assert_eq!(runner(line), said, "{line}");
         }
+    }
+
+    #[test]
+    fn a_run_another_hook_replaced_is_no_evidence_and_no_older_pass_stands_for_it() {
+        let store = block_engine::Store::open_in_memory().unwrap();
+        let block = |command: String| {
+            let mut block = block_engine::Block::new(
+                tervin_core::PaneId::new(),
+                tervin_core::SessionId::new(),
+                command,
+                "/proj",
+                "local",
+            );
+            block.status = BlockStatus::Succeeded;
+            block.output.inline = b"running 1 test\ntest checkout ... ok\n".to_vec();
+            store.upsert_block(&block).unwrap();
+            read(&store, &BlockSummary::from(&block)).unwrap()
+        };
+        let asked = tervin_core::events::as_asked("cargo test", false);
+        let (older, newer) = (block("cargo test".into()), block(asked));
+        assert_eq!(newest(&[newer, older], "checkout"), Seen::NotSeen);
+        let alone = block("cargo test".into());
+        assert!(matches!(newest(&[alone], "checkout"), Seen::Passed { .. }));
     }
 
     #[test]

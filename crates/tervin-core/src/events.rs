@@ -776,6 +776,26 @@ pub fn compacted(
     )
 }
 
+/// What follows a command another hook answered on (#824): the command is the agent's own words
+/// and not known to be what ran. Part of the text itself, so nothing that keeps, shows or matches
+/// a command can lose it; what the hook put in its place is on `tool.rewritten` alone.
+const REWROTE: &str = " (as the agent asked for it; another hook rewrote it)";
+const MAY_HAVE_REWRITTEN: &str = " (as the agent asked for it; another hook may have rewritten it)";
+
+/// `command`, saying another hook rewrote it, or may have where `known` is false.
+pub fn as_asked(command: &str, known: bool) -> String {
+    let words = if known { REWROTE } else { MAY_HAVE_REWRITTEN };
+    format!("{command}{words}")
+}
+
+/// A command and the words [`as_asked`] put after it, which are empty for any other.
+pub fn split_as_asked(command: &str) -> (&str, &'static str) {
+    [REWROTE, MAY_HAVE_REWRITTEN]
+        .into_iter()
+        .find_map(|words| Some((command.strip_suffix(words)?, words)))
+        .unwrap_or((command, ""))
+}
+
 impl EventPayload {
     pub fn kind(&self) -> &'static str {
         match self {

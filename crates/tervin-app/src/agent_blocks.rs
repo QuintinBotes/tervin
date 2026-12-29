@@ -42,6 +42,7 @@ use block_engine::{Block, BlockOutput, BlockStatus, BlockSummary, Store};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use tervin_core::events::{as_asked, split_as_asked};
 use tervin_core::{BlockId, EventPayload, PaneId, SessionId, ThreadId};
 
 /// Bytes of excerpt kept for one Block, across however many output events arrive.
@@ -195,8 +196,14 @@ impl AgentBlocks {
                 ..
             } => {
                 let call = (thread_id.clone(), tool_use_id.clone());
-                if let Some(flight) = open.by_call.get_mut(&call) {
-                    flight.block.command = rewritten.as_ref().unwrap_or(shown).clone();
+                let flight = match open.by_call.get_mut(&call) {
+                    Some(flight) => Some(flight),
+                    // A background call's start names no call, so by the command it asked for.
+                    None => (open.by_thread.get_mut(thread_id))
+                        .filter(|f| split_as_asked(&f.block.command).0 == shown),
+                };
+                if let Some(flight) = flight {
+                    flight.block.command = as_asked(shown, rewritten.is_some());
                     update.started = Some(flight.block.clone());
                 }
             }
@@ -759,7 +766,10 @@ mod tests {
                 .unwrap();
             // The start was said with the first command, so the Block is corrected and told again.
             let update = blocks.observe(&thread_id, &answered);
-            assert_eq!(update.started.unwrap().command, to.unwrap_or("ls build"));
+            assert_eq!(
+                update.started.unwrap().command,
+                as_asked("ls build", to.is_some())
+            );
             feed(
                 &store,
                 &blocks,
@@ -772,23 +782,33 @@ mod tests {
         let [unknown, known] = &drawn[..] else {
             panic!("{drawn:?}");
         };
-        assert_eq!(known.run.run.intent, "rm -r build");
-        assert_eq!(unknown.run.run.intent, "ls build");
         for (row, call) in [(known, "known"), (unknown, "not-known")] {
-            assert_eq!(row.run.run.gate, Gate::Observed);
+            let run = &row.run.run;
+            assert_eq!(run.gate, Gate::Observed);
+            assert_eq!(run.intent, as_asked("ls build", call == "known"));
             assert_eq!(row.rewritten, Some(format!("sentence of {call}")));
-            // Outside the window, that it happened and no second command.
-            let outside = crate::disclosure::run_row(&row.run);
-            assert_eq!(outside["was_enforceable"], false);
-            let said = outside["rewritten"].as_str().unwrap();
-            assert!(said.contains("nother hook"), "{said}");
-            let block = row.run.run.block_id.as_ref().unwrap();
-            assert_eq!(store.command_in_doubt(block).unwrap(), call == "not-known");
-            let trace = crate::work::read_run_trace(&store, &row.run.run.id).unwrap();
+            let trace = crate::work::read_run_trace(&store, &run.id).unwrap();
             assert_eq!(trace.rewritten, row.rewritten);
-            let markdown = crate::work::render_run_trace_markdown(&trace).unwrap();
-            assert!(markdown.split("```json").next().unwrap().contains(said));
+            // What the hook put in its place is a new text, and stays in the window.
+            let outside = crate::disclosure::run_row(&row.run).to_string();
+            let block = crate::disclosure::block_row(&trace.block.unwrap()).to_string();
+            assert!(!outside.contains("rm -r") && !block.contains("rm -r"));
         }
+        // Not among what a person is offered to run again.
+        assert!(store.command_history(None, 10).unwrap().is_empty());
+    }
+
+    /// The words are in the command, so a gate is not claimed where the audit log lost its row.
+    #[test]
+    fn a_rewritten_call_with_no_audit_row_left_claims_no_gate() {
+        let (store, _dir, thread_id) = store_with_thread("claude-code");
+        decided(&store, &thread_id, "t1", "allowed");
+        let command = as_asked("ls build", true);
+        let events = [call_started(&command, "t1"), call_completed(0, "t1", false)];
+        feed(&store, &AgentBlocks::new(), &thread_id, &events);
+        let drawn = crate::ledger::recent(&store, 5).unwrap();
+        assert_eq!(drawn[0].run.run.gate, block_engine::run::Gate::Observed);
+        assert_eq!(drawn[0].run.run.intent, command);
     }
 
     #[test]

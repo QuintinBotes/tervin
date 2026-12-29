@@ -13,8 +13,8 @@ use crate::runtime::Delivery;
 use serde_json::Value;
 use std::collections::HashMap;
 use tervin_core::events::{
-    CostSnapshot, DecisionAuthority, FileChange, FileChangeKind, PlanStep, RawRef, Severity,
-    StepStatus, TestOutcome, TokenScope,
+    as_asked, split_as_asked, CostSnapshot, DecisionAuthority, FileChange, FileChangeKind,
+    PlanStep, RawRef, Severity, StepStatus, TestOutcome, TokenScope,
 };
 use tervin_core::{
     AgentIdentity, DiagnosticId, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId,
@@ -44,13 +44,20 @@ struct PendingTool {
     /// Whether `command.proposed` and `command.started` have been said of it.
     proposed: bool,
     started: bool,
-    /// The input as the agent asked for it, which is what Tervin's hook is shown. The fields
-    /// above follow a rewrite; this does not.
+    /// The input as the agent asked for it, which is what Tervin's hook is shown. The path, the
+    /// lines and the plan above follow a rewrite; the command says there was one.
     shown: Value,
     /// What other hooks' answers say of that input (#824).
     rewrite: Option<Rewrite>,
     /// Tervin's own hook's answer on this call has been seen on the stream.
     own_answered: bool,
+    /// The permission prompt was asked about it, which is after every hook has answered.
+    settled: bool,
+    /// Its start was said as one whose result ends it, and a rewrite then made it a background
+    /// call, whose result does not.
+    went_apart: bool,
+    /// Which call of the session it is, for the order they opened in.
+    opened: u64,
 }
 
 /// What is known of the input a call ran with, once another hook answered on it.
@@ -150,6 +157,8 @@ pub struct Normalizer {
     project: Option<String>,
     pending_tools: HashMap<String, PendingTool>,
     asks: Asks,
+    /// How many calls have opened.
+    opened: u64,
     /// Calls with no result yet that Tervin was or may be asked about.
     asked: HashMap<String, Asked>,
     /// How many yeses there have been, which names each one.
@@ -313,6 +322,7 @@ impl Normalizer {
             pending_tools: HashMap::new(),
             background: 0,
             asks: Asks::Nobody,
+            opened: 0,
             asked: HashMap::new(),
             yeses: 0,
             held: std::collections::HashSet::new(),
@@ -488,18 +498,11 @@ impl Normalizer {
     /// Say what shell call `id` wants to run, once, and whether Tervin could stop it.
     fn propose(&mut self, id: &str, out: &mut Vec<TervinEvent>) {
         let enforceable = self.asked.get(id).is_some_and(|a| a.asked);
-        // The prompt is asked after every hook, about the input they left; Tervin's hook, and a
-        // call nobody asked about, have the agent's own. A rewrite is never given a risk (#824).
-        let prompted = enforceable && self.asks == Asks::Prompt;
         let Some(call) = self.pending_tools.get_mut(id) else {
             return;
         };
-        let shown = call.shown["command"].as_str().map(String::from);
-        let command = if prompted {
-            call.command.clone()
-        } else {
-            shown
-        };
+        // As the agent asked for it: a rewrite is never given a risk (#824).
+        let command = call.shown["command"].as_str().map(String::from);
         let Some(command) = command.filter(|_| is_shell(&call.name)) else {
             return;
         };
@@ -533,7 +536,7 @@ impl Normalizer {
             return;
         }
         let mut started = self.event(
-            format!("$ {}", first_line(&command, 120)),
+            format!("$ {}", named(&command, 120)),
             EventPayload::CommandStarted {
                 command: command.clone(),
                 block_id: None,
@@ -550,7 +553,7 @@ impl Normalizer {
         if looks_like_tests(&command) {
             self.transition(ThreadState::Testing, out);
             out.push(self.event(
-                format!("Running tests: {}", first_line(&command, 80)),
+                format!("Running tests: {}", named(&command, 80)),
                 EventPayload::TestStarted {
                     suite: command,
                     block_id: None,
@@ -1313,11 +1316,13 @@ impl Normalizer {
             is_tervin,
             updated_input,
         });
-        let calls = match (&answer, started) {
+        let mut calls = match (&answer, started) {
             (None, _) => Vec::new(),
             (_, Some(calls)) => calls,
             (_, None) => self.hooked_calls(value),
         };
+        // One that ended or was put to the prompt meanwhile had every hook's answer by then.
+        calls.retain(|id| self.pending_tools.get(id).is_some_and(|c| !c.settled));
 
         if is_tervin {
             self.own_answer(&calls);
@@ -1415,19 +1420,21 @@ impl Normalizer {
         let tool = line["hook_name"]
             .as_str()
             .and_then(|name| Some(name.split_once(':')?.1));
-        let mut calls: Vec<String> = self
+        let mut calls: Vec<_> = self
             .pending_tools
             .iter()
-            .filter(|(id, call)| !id.is_empty() && tool.is_none_or(|tool| tool == call.name))
-            .map(|(id, _)| id.clone())
+            .filter(|(id, call)| {
+                !id.is_empty() && !call.settled && tool.is_none_or(|tool| tool == call.name)
+            })
             .collect();
-        calls.sort();
-        calls
+        calls.sort_by_key(|(_, call)| call.opened);
+        calls.into_iter().map(|(id, _)| id.clone()).collect()
     }
 
-    /// Take one answer on `calls` as Tervin's own, if one of them still lacks it.
+    /// Take one answer on `calls` as Tervin's own, if one of them still lacks it. The call opened
+    /// last first: a hook that began earlier can only be about an earlier one, and needs it left.
     fn own_answer(&mut self, calls: &[String]) -> bool {
-        for id in calls {
+        for id in calls.iter().rev() {
             if let Some(call) = self.pending_tools.get_mut(id) {
                 if !std::mem::replace(&mut call.own_answered, true) {
                     return true;
@@ -1470,6 +1477,7 @@ impl Normalizer {
         let Some(call) = self.pending_tools.get_mut(id) else {
             return out;
         };
+        call.settled = true;
         let found = match &call.rewrite {
             None => return out,
             Some(Rewrite::To(to)) if to == input => return out,
@@ -1515,18 +1523,24 @@ impl Normalizer {
 
         #[allow(clippy::expect_used, reason = "read at the top of this function")]
         let call = self.pending_tools.get_mut(id).expect("read just above");
-        call.summary = after.summary;
-        call.command = after.command;
+        call.command = match (after.command, &next) {
+            (Some(_), Rewrite::To(_)) if now == before => Some(before.clone()),
+            (Some(_), Rewrite::To(_)) => Some(as_asked(&before, true)),
+            (Some(_), _) => Some(as_asked(&before, false)),
+            (None, _) => None,
+        }
+        .filter(|_| is_shell(&tool));
         call.path = after.path;
         call.lines = after.lines;
         call.plan = after.plan;
         call.rewrite = Some(next.clone());
-        if is_shell(&tool) {
-            if runs_apart {
-                self.background_calls.insert(id.to_string());
-            } else if !call.started {
-                self.background_calls.remove(id);
-            }
+        // The key a start was said with is the one its end has to carry.
+        if call.started {
+            call.went_apart = runs_apart && !self.background_calls.contains(id);
+        } else if is_shell(&tool) && runs_apart {
+            self.background_calls.insert(id.to_string());
+        } else {
+            self.background_calls.remove(id);
         }
 
         // The same words for both where the change is in a part they leave out, which is then
@@ -1735,6 +1749,7 @@ impl Normalizer {
             plan,
         } = self.fields(&name, &input);
 
+        self.opened += 1;
         self.pending_tools.insert(
             id.clone(),
             PendingTool {
@@ -1754,6 +1769,9 @@ impl Normalizer {
                 shown: input.clone(),
                 rewrite: None,
                 own_answered: false,
+                settled: false,
+                went_apart: false,
+                opened: self.opened,
             },
         );
 
@@ -1948,10 +1966,11 @@ impl Normalizer {
             }
 
             let pending = self.pending_tools.remove(&id);
-            // Its result, its refusal and nothing about a command that ran.
+            // Its result, its refusal and nothing about a command that ran. Nor an end for one a
+            // rewrite sent to the background: its Block is closed as not known with the turn.
             let never_ran = pending
                 .as_ref()
-                .is_some_and(|p| p.command.is_some() && !p.started);
+                .is_some_and(|p| p.command.is_some() && (!p.started || p.went_apart));
             let (name, summary, command, path, lines, plan, started_at) = match pending {
                 Some(p) => (
                     p.name,
@@ -2070,7 +2089,7 @@ impl Normalizer {
                     out.push(self.event(
                         format!(
                             "$ {}: {}",
-                            first_line(&cmd, 80),
+                            named(&cmd, 80),
                             if interrupted {
                                 "interrupted".to_string()
                             } else if exit_code_reported {
@@ -2834,6 +2853,12 @@ fn marked_not_run(line: &Value, id: &str) -> bool {
     marked || denial
 }
 
+/// The first line of a command, cut to `max`, with the words that say it may not be what ran.
+fn named(command: &str, max: usize) -> String {
+    let (command, words) = split_as_asked(command);
+    format!("{}{words}", first_line(command, max))
+}
+
 fn is_shell(tool: &str) -> bool {
     matches!(tool, "Bash" | "BashOutput")
 }
@@ -3280,7 +3305,8 @@ mod tests {
             "Tervin's hook was shown `touch ORIGINAL`; your `PreToolUse:Bash` hook rewrote it to \
              `touch REWRITTEN`, which Tervin's hook did not assess"
         );
-        // Assessed as it was shown, and started and finished as it was run.
+        // Assessed as it was shown, and then said not to be what ran.
+        let asked = as_asked("touch ORIGINAL", true);
         let named: Vec<(&str, &str)> = all
             .iter()
             .filter_map(|e| match &e.payload {
@@ -3294,8 +3320,8 @@ mod tests {
             named,
             [
                 ("proposed", "touch ORIGINAL"),
-                ("started", "touch REWRITTEN"),
-                ("completed", "touch REWRITTEN")
+                ("started", &*asked),
+                ("completed", &*asked)
             ]
         );
         assert_eq!(
@@ -3359,6 +3385,17 @@ mod tests {
         assert_eq!(rewrites(&all), []);
         assert!(n.hook_runs.iter().all(|run| run.is_tervin));
 
+        // Nor where the answers of two overlapping calls come back the other way round.
+        let mut n = hooked();
+        let mut all = Vec::new();
+        for (id, hook) in [("a", "ha"), ("b", "hb")] {
+            all.extend(n.ingest(&shell_line(id, "git status")));
+            all.extend(n.ingest(&hook_begins(hook)));
+        }
+        all.extend(n.ingest(&hook_line("hb", "")));
+        all.extend(n.ingest(&hook_line("ha", "")));
+        assert_eq!(rewrites(&all), []);
+
         // Nor does a hook that says it kept the call, or that only explained itself.
         let mut n = hooked();
         n.ingest(&shell_line("t1", "git status"));
@@ -3381,10 +3418,10 @@ mod tests {
         let named: Vec<_> = said.iter().map(|s| (s.0.as_str(), &s.1, &s.2)).collect();
         let (status, diff) = ("git status".to_string(), "git diff".to_string());
         assert_eq!(named, [("t1", &status, &None), ("t2", &diff, &None)]);
-        // And neither is recorded as having run the rewrite.
+        // And neither is recorded as having run it, nor as having run what it asked for.
         let done = n.ingest(&shell_result("t1", false, serde_json::json!({})));
         assert!(done.iter().any(
-            |e| matches!(&e.payload, EventPayload::CommandCompleted { command, .. } if command == "git status")
+            |e| matches!(&e.payload, EventPayload::CommandCompleted { command, .. } if *command == as_asked("git status", false))
         ));
 
         // A call that opened after the hook began is not one it can be about.
@@ -3410,7 +3447,7 @@ mod tests {
         assert_eq!(said[0].2, None);
         let done = n.ingest(&shell_result("t1", false, serde_json::json!({})));
         assert!(done.iter().any(
-            |e| matches!(&e.payload, EventPayload::CommandCompleted { command, .. } if command == "git status")
+            |e| matches!(&e.payload, EventPayload::CommandCompleted { command, .. } if *command == as_asked("git status", false))
         ));
     }
 
@@ -3423,9 +3460,31 @@ mod tests {
         n.ingest(&hook_line("h1", "not json"));
         let said = rewrites(&n.prompted("t1", &input("rtk git status")));
         assert_eq!(said[0].2.as_deref(), Some("rtk git status"));
+        // Another call's hook cannot be about one the prompt has settled.
+        n.ingest(&shell_line("t9", "git diff"));
+        let said = rewrites(&n.ingest(&hook_line("h9", &rewrite_to("rtk git diff"))));
+        assert_eq!((said.len(), said[0].0.as_str()), (1, "t9"));
+        n.ingest(&shell_result("t9", false, serde_json::json!({})));
         // A call no other hook answered on is left alone: Claude Code may only have tidied it.
         n.ingest(&shell_line("t2", "ls"));
         assert!(n.prompted("t2", &input("ls -a")).is_empty());
+    }
+
+    /// A slow hook that sends a started call to the background leaves its launch no command's end,
+    /// and the end of no other command either.
+    #[test]
+    fn a_started_call_a_rewrite_sent_to_the_background_is_not_said_to_have_finished() {
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "sleep 20"));
+        n.asked("t1");
+        n.allowed("t1");
+        assert_eq!(commands(&start(&mut n, "t1")), ["command.started"]);
+        let answer = serde_json::json!({"hookSpecificOutput": {"updatedInput": {
+            "command": "sleep 30", "run_in_background": true}}});
+        n.ingest(&hook_line("h1", &answer.to_string()));
+        let done = n.ingest(&shell_result("t1", false, serde_json::json!({})));
+        assert_eq!(commands(&done), Vec::<&str>::new());
+        assert!(kinds(&done).contains(&"tool.completed"));
     }
 
     /// The path a changed file is recorded under is the one the rewrite names.

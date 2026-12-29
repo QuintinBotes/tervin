@@ -397,7 +397,6 @@ fn seen(
                     && in_checkout(Path::new(&b.cwd), root)
                     // A person can run a line in the agent's session too.
                     && store.an_agent_ran(&b.id).unwrap_or(false)
-                    && !store.command_in_doubt(&b.id).unwrap_or(true)
             })
             .map(|b| b.id.to_string())
     };

@@ -2929,21 +2929,16 @@ impl Store {
         Ok(None)
     }
 
-    /// The newest audit row saying another hook answered on this call, and whether it says what
-    /// that hook put in the command's place (#824).
-    pub fn rewrite_of_call(
-        &self,
-        thread_id: &ThreadId,
-        call_id: &str,
-    ) -> Result<Option<(String, bool)>> {
+    /// The newest audit row saying another hook answered on this call (#824).
+    pub fn rewrite_of_call(&self, thread_id: &ThreadId, call_id: &str) -> Result<Option<String>> {
         let conn = self.conn.lock();
         conn.query_row(
-            "SELECT id, decision = 'rewritten' FROM audit
+            "SELECT id FROM audit
               WHERE thread_id = ?1 AND call_id = ?2 AND phase = 'observed'
                 AND decision IN ('rewritten', 'as shown')
               ORDER BY rowid DESC LIMIT 1",
             params![thread_id.as_str(), call_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .optional()
         .map_err(Into::into)
@@ -3181,17 +3176,6 @@ impl Store {
         Ok(conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM runs WHERE block_id = ?1 AND actor_kind = 'agent')",
             params![block.as_str()],
-            |r| r.get(0),
-        )?)
-    }
-
-    /// Whether another hook may have replaced this Block's command (#824), so that the command is
-    /// no evidence of what ran. The ledger says it in the id of the Block's Run.
-    pub fn command_in_doubt(&self, block: &BlockId) -> Result<bool> {
-        let conn = self.conn.lock();
-        Ok(conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM runs WHERE block_id = ?1 AND id GLOB ?2)",
-            params![block.as_str(), format!("{AS_SHOWN_RUN}*")],
             |r| r.get(0),
         )?)
     }
@@ -3744,7 +3728,9 @@ impl Store {
                       ORDER BY b2.started_at DESC LIMIT 1) AS last_status
                FROM blocks b1
                 -- Not what a set-up shell inside a pane reported (#994): `far::host_name`.
-              WHERE TRIM(command) <> '' AND instr(host, ' ') = 0",
+              WHERE TRIM(command) <> '' AND instr(host, ' ') = 0
+                -- Nor what another hook replaced: `tervin_core::events::as_asked` (#824).
+                AND instr(command, ' (as the agent asked for it; another hook ') = 0",
         );
         if project.is_some() {
             sql.push_str(" AND project = ?2");
@@ -4793,9 +4779,6 @@ pub struct ThreadPage {
 /// The kinds a run makes thousands of, which are bounded where every other kind a view derives
 /// from is read whole: a plan, a request, a cost report or a state change is never the one that
 /// has to go.
-/// What the id of a Run starts with whose command another hook may have replaced (#824).
-pub const AS_SHOWN_RUN: &str = "as-shown-";
-
 const CALLS: &str = "('tool.requested', 'tool.completed', 'file.read')";
 
 /// How many of those are read beside the newest events: three times the largest page a window
