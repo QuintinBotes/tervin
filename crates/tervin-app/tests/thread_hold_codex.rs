@@ -638,3 +638,86 @@ async fn a_codex_that_ended_while_away_is_reported_with_when_and_that_nobody_was
     assert!(last.ts < back);
     assert!(!second.session.is_running());
 }
+
+/// Spec 056 T016, against the real Codex: a turn goes on with no Tervin there, its question waits,
+/// and the next Tervin answers it.
+///
+/// One turn on the cheapest model, with one minute in which nobody is there:
+/// `TERVIN_LIVE_CODEX=1 cargo test -p tervin-app --test thread_hold_codex -- --nocapture
+/// a_real_codex_turn_goes_on`.
+#[tokio::test]
+async fn a_real_codex_turn_goes_on_and_waits_with_no_tervin_running() {
+    if std::env::var("TERVIN_LIVE_CODEX").as_deref() != Ok("1") {
+        return;
+    }
+    let Some(codex) = tervin_core::binaries::which("codex") else {
+        eprintln!("skipped: codex is not on this PATH");
+        return;
+    };
+    let Some(mut peer) = Peer::new() else { return };
+    let project = tempfile::tempdir().unwrap();
+    peer.config.binary = Some(codex);
+    peer.config.env = Vec::new();
+    peer.config.cwd = project.path().display().to_string();
+    peer.config.model = Some("gpt-6-luna".into());
+    peer.config.permission_mode = Some("read-only".into());
+    peer.config.prompt = Some(
+        "First run the shell command `sleep 20` and wait for it. Then create a file named \
+         kept.txt in the current directory with the shell command `touch kept.txt`. The sandbox \
+         is read-only and will block it: request approval to run that command with escalated \
+         permissions. Then reply with the single word: finished."
+            .into(),
+    );
+    let made = project.path().join("kept.txt");
+    let person = Arc::new(Person::default());
+    let mut first = peer.launch(&person).await;
+    let agent = first.session.held().unwrap();
+    timeout(Duration::from_secs(120), async {
+        while let Some(event) = first.events.recv().await {
+            if event.kind() == "command.started" {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("Codex never ran the first command");
+    let asked_before = person.asked.lock().len();
+    hand_over(&*first.session, Value::Null).await;
+    drop(first);
+    sleep(Duration::from_secs(60)).await;
+    let alone = (agent.now(), made.exists());
+
+    let (mut second, _) = peer.take_back(&person).await;
+    let kept = second.session.held() == Some(agent.clone());
+    let answered = timeout(Duration::from_secs(60), async {
+        while person.asked.lock().len() == asked_before {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .is_ok();
+    let before_the_answer = made.exists();
+    *person.answer.lock() = Some(ArbiterDecision::Allow);
+    let mut seen = Vec::new();
+    let ended = timeout(Duration::from_secs(120), async {
+        while let Some(event) = second.events.recv().await {
+            seen.push(format!("{} {}", event.kind(), event.summary));
+            if event.kind() == "thread.completed" {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false);
+    let _ = second.session.shutdown_and_wait().await;
+    eprintln!(
+        "RECORD asked_before={asked_before} alone={alone:?} the_same_agent={kept} \
+         asked_after={answered} file_before_the_answer={before_the_answer} \
+         file_after={} ended={ended}\n{seen:#?}",
+        made.exists()
+    );
+    assert_eq!(alone, (Now::Running, false));
+    assert!(kept && answered && !before_the_answer);
+    assert!(ended && made.exists());
+}

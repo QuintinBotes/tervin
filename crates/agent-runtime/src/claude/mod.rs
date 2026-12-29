@@ -675,9 +675,8 @@ impl ClaudeCodeRuntime {
             // From Claude Code's documentation (agent-sdk/slash-commands, read 2026-12-28), and the
             // `compact` in the `slash_commands` of `claude_stream_sample.jsonl`.
             compact: CapabilityLevel::partial(
-                "Tervin sends Claude Code its own `/compact`, which Claude Code's documentation says \
-                 a session like this one takes. Tervin has not seen a real one do it yet. The \
-                 timeline says so when Claude Code reports it, with the tokens it gives.",
+                "Tervin sends Claude Code its own `/compact`. Claude Code 2.1.358 was seen to \
+                 shorten one conversation for it. The timeline says so when Claude Code reports it, with the tokens it gives.",
             ),
             hold: CapabilityLevel::unsupported(
                 "Tervin keeps only Codex running when it closes, not Claude Code yet. Resume the \
