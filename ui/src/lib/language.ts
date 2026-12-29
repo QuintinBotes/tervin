@@ -24,7 +24,33 @@ export interface LanguageFile {
 
 /** Every language there is beside English: its own name for itself, and its file. */
 export const LANGUAGES = {
+  af: { name: "Afrikaans", load: () => import("./languages/af") },
+  bg: { name: "Български", load: () => import("./languages/bg") },
+  cs: { name: "Čeština", load: () => import("./languages/cs") },
+  da: { name: "Dansk", load: () => import("./languages/da") },
+  de: { name: "Deutsch", load: () => import("./languages/de") },
+  el: { name: "Ελληνικά", load: () => import("./languages/el") },
+  es: { name: "Español", load: () => import("./languages/es") },
+  et: { name: "Eesti", load: () => import("./languages/et") },
+  fi: { name: "Suomi", load: () => import("./languages/fi") },
+  fr: { name: "Français", load: () => import("./languages/fr") },
+  ga: { name: "Gaeilge", load: () => import("./languages/ga") },
+  hr: { name: "Hrvatski", load: () => import("./languages/hr") },
+  hu: { name: "Magyar", load: () => import("./languages/hu") },
+  it: { name: "Italiano", load: () => import("./languages/it") },
+  lt: { name: "Lietuvių", load: () => import("./languages/lt") },
+  lv: { name: "Latviešu", load: () => import("./languages/lv") },
+  mt: { name: "Malti", load: () => import("./languages/mt") },
+  nb: { name: "Norsk bokmål", load: () => import("./languages/nb") },
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
+  pl: { name: "Polski", load: () => import("./languages/pl") },
+  pt: { name: "Português", load: () => import("./languages/pt") },
+  ro: { name: "Română", load: () => import("./languages/ro") },
+  sk: { name: "Slovenčina", load: () => import("./languages/sk") },
+  sl: { name: "Slovenščina", load: () => import("./languages/sl") },
+  sv: { name: "Svenska", load: () => import("./languages/sv") },
+  uk: { name: "Українська", load: () => import("./languages/uk") },
+  "zh-Hans": { name: "简体中文", load: () => import("./languages/zh-Hans") },
 } satisfies Record<string, { name: string; load: () => Promise<LanguageFile> }>;
 
 type Tag = keyof typeof LANGUAGES;
@@ -39,7 +65,14 @@ const macLanguage = (): string => navigator.language;
 
 /** The language a choice comes to. One there is no file for, or a word that is none, is English. */
 export function languageFor(choice: string, mac: string = macLanguage()): "en" | Tag {
-  const wanted = choice === "system" ? mac.toLowerCase().split("-")[0]! : choice;
+  let wanted = choice;
+  if (choice === "system") {
+    wanted = mac.toLowerCase().split("-")[0]!;
+    // Chinese is two scripts: a bare `zh`, `Hans`, China and Singapore read the simplified one.
+    if (wanted === "zh" && /^zh(-(hans(-.*)?|cn|sg))?$/i.test(mac)) wanted = "zh-Hans";
+    // macOS also reports Bokmål as `no`; Nynorsk (`nn`) has no file and stays English.
+    if (wanted === "no") wanted = "nb";
+  }
   return has(wanted) ? wanted : "en";
 }
 

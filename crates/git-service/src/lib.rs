@@ -39,6 +39,7 @@
     )
 )]
 
+pub mod carry;
 pub mod checkpoint;
 pub mod conflict;
 pub mod diff;

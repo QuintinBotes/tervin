@@ -254,6 +254,7 @@ export function resetWorkspace(): void {
     savedCommandsOpen: false,
     savedPromptsOpen: false,
     webPageOpen: false,
+    keptSignIns: null,
     hostText: null,
     // A listing left behind by one test would describe the next test's project, and
     // the panel it opens into is the one that says what a repository may do.

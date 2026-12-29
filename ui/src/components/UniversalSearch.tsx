@@ -1495,7 +1495,7 @@ function Group({
           data-slot="empty"
           className={SECTION_NOTE}
           data-testid={`universal-search-undrawn-${section.source}`}
-        >{t("universalSearch.thisSourceReportedMatches", { n: section.matches })}{section.matches === 1 ? "" : "es"}{" "}{t("universalSearch.andThisBuildCouldNot")}{" "}{section.matches === 1 ? "it" : "them"}.
+        >{t("universalSearch.undrawn", { n: section.matches })}
         </div>
       ) : (
         <div

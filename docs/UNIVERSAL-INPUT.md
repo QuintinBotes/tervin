@@ -103,6 +103,27 @@ The completions Tervin can list on Tab or while typing (#993) are not such a hin
 shell's own answers, off by default; no row is typed until a person marks it, and none is sent with a
 Return. While nothing is marked, Return runs the line as typed.
 
+## The one text field, behind a setting
+
+Settings, Appearance, **Edit commands in a text field** (#1032), off by default, lets a pane at a prompt draw
+a text field in place of the shell's own line. It is the one exception to this page's rule that the line at a
+prompt is the shell's, and it holds only while that switch is on. What the page is about stays: the field is for
+commands, it says so, and it never guesses that a sentence was meant for an agent.
+
+- **Return runs exactly the text**, once, by the key the shell's hook has for a whole line, and the field empties
+  when the shell says it ran. Where the shell does not say, the text stays with "Tervin cannot tell whether this
+  ran", and nothing sends it again. Text that cannot be sent as it stands is refused with the reason.
+- **bash takes one line.** It reads several as separate commands, each with its own prompt and history entry. zsh
+  takes several as one.
+- **Any doubt means no field.** It is drawn at a fresh prompt that zsh or bash on this Mac signed itself, with
+  nothing on the line, no password being read and no full-screen program; never over `ssh`, in a container or in tmux.
+- **The keyboard does not jump.** After a key in the terminal the field waits half a second, and after a password
+  it waits for a click or ⌘L.
+- **A picker fills it as it fills the shell's line**, with no Return. ⌘L or Edit in the shell moves one line to the
+  shell's own prompt, also without one, and that is the way to the person's own keys, widgets and vi mode, none of
+  which work in the field. `!!` and `!$` are sent as written.
+- **The draft is in memory only.** It is not saved, not logged, and no verb of `tervin ctl` reads or fills it.
+
 ## What this does not claim
 
 This is not Warp's feature and does not pretend to be. Tervin does not read intent from

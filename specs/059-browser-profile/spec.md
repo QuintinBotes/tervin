@@ -2,7 +2,7 @@
 
 **Feature Branch**: `designs-1228` (cut from `origin/v3-p4-models` at `d7773235`)
 **Created**: 2026-12-28
-**Status**: Draft for the owner. A security design; nothing is built.
+**Status**: The owner accepted every recommended answer on 2026-12-28. T001 worked (`seen.md`); how it is built is in `plan.md`.
 **Input**: issue #1038. It builds on the internet window (#940, `specs/browser-internet-940/plan.md`) and on
 `specs/044-agent-driven-browser/security-design.md`, whose rules stand except where this file says otherwise.
 
@@ -32,7 +32,7 @@ encrypted file whose key is in the Keychain. That keeps less than Safari does, a
    file on this Mac), that agents cannot use this window, and that a program running as them is kept out by the
    Keychain's question and not by a wall. **Make the profile** or **Cancel**.
 3. Touch ID is asked where the Mac has it. The window opens. Its bar says **Keeps sign-ins**, in words.
-4. They sign in. At each finished page load, at most once a minute, and at close, the profile is sealed again.
+4. They sign in. At the first finished page load, once a minute after it, and at close, the profile is sealed again.
 5. Next time the site knows them, as far as the site allows it.
 6. **Forget everything** is in the window's bar and in Settings, Browser. It ends the window, deletes the file and
    deletes the key. Settings also shows when the profile was last used and which sites have something in it, but
@@ -138,7 +138,6 @@ and is still signed in; after Forget everything they are not. Neither the file n
 
 ## Not verified
 
-- Nothing was run. That a sealed cookie and local storage come back, that a store which keeps nothing writes nothing
-  to disk, and which real sites then stay signed in, all wait for T001.
+- T001 was run on macOS 27 only (`seen.md`). macOS 26, and which real sites then stay signed in, were not tried.
 - WebKit's source on `main` is not the WebKit in macOS 26 or 27, which may differ.
 - What macOS shows when another program asks for this Keychain item was not observed.

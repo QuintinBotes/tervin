@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Tervin</title>
+    <link rel="stylesheet" href="/page.css" />
+    <script src="/page.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Tervin</h1>
+      <p id="said" role="status"></p>
+
+      <section id="in">
+        <button id="sign-in" type="button">Sign in with your passkey</button>
+        <details>
+          <summary>Pair this phone</summary>
+          <form id="pair">
+            <label for="code">The code on your Mac</label>
+            <input id="code" inputmode="numeric" autocomplete="off" maxlength="12" required />
+            <label for="name">A name for this phone</label>
+            <input id="name" autocomplete="off" maxlength="40" required />
+            <button type="submit">Pair</button>
+          </form>
+        </details>
+      </section>
+
+      <section id="list" hidden>
+        <button id="again" type="button">Look again</button>
+        <ul id="rows"></ul>
+        <p class="quiet">
+          Only requests an agent is stopped on are listed. This page can refuse them. To allow one, or to read
+          what it is, go to your Mac.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

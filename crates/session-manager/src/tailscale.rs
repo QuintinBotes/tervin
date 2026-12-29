@@ -40,21 +40,52 @@ pub struct Machines {
 
 /// Ask once. The error is the sentence to show.
 pub fn machines() -> Result<Machines, String> {
+    ask(&program()?.0, LIMIT)
+}
+
+/// This Mac on the tailnet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThisMac {
+    pub name: String,
+    /// What the person types to run Tailscale's own command on this Mac.
+    pub command: String,
+}
+
+/// The same question as [`machines`], for the name a phone opens this Mac by (#929).
+pub fn this_mac() -> Result<ThisMac, String> {
+    let (program, command) = program()?;
+    let name = own_name(&status(&program, LIMIT)?)?;
+    Ok(ThisMac { name, command })
+}
+
+fn own_name(answer: &Value) -> Result<String, String> {
+    running(answer)?;
+    (answer.get("Self").and_then(name))
+        .filter(|name| name.contains('.'))
+        .map(|name| name.to_ascii_lowercase())
+        .ok_or_else(|| {
+            "Tailscale gave this Mac no name. MagicDNS has to be on in your Tailscale account."
+                .to_string()
+        })
+}
+
+fn program() -> Result<(PathBuf, String), String> {
     let located = locate("tailscale");
     let app = PathBuf::from(MAC_APP);
-    let program = match located.path() {
-        Some(path) => path.to_path_buf(),
-        None if app.is_file() => app,
-        None => {
-            return Err(located
-                .note("tailscale")
-                .unwrap_or_else(|| "`tailscale` was not found.".to_string()))
-        }
-    };
-    ask(&program, LIMIT)
+    match located.path() {
+        Some(path) => Ok((path.to_path_buf(), "tailscale".to_string())),
+        None if app.is_file() => Ok((app, MAC_APP.to_string())),
+        None => Err(located
+            .note("tailscale")
+            .unwrap_or_else(|| "`tailscale` was not found.".to_string())),
+    }
 }
 
 fn ask(program: &Path, limit: Duration) -> Result<Machines, String> {
+    read(&status(program, limit)?)
+}
+
+fn status(program: &Path, limit: Duration) -> Result<Value, String> {
     let mut command = Command::new(program);
     command
         .args(["status", "--json"])
@@ -75,7 +106,7 @@ fn ask(program: &Path, limit: Duration) -> Result<Machines, String> {
             }
         })?;
     if let Ok(answer) = serde_json::from_slice::<Value>(&stdout) {
-        return read(&answer);
+        return Ok(answer);
     }
     if status.success() {
         return Err("tailscale answered in a form Tervin does not know.".to_string());
@@ -95,19 +126,23 @@ fn ask(program: &Path, limit: Duration) -> Result<Machines, String> {
     ))
 }
 
-fn read(answer: &Value) -> Result<Machines, String> {
+fn running(answer: &Value) -> Result<(), String> {
     match answer.get("BackendState").and_then(Value::as_str) {
-        Some("Running") => {}
-        Some("NeedsLogin") => return Err("Tailscale is signed out on this Mac.".to_string()),
+        Some("Running") => Ok(()),
+        Some("NeedsLogin") => Err("Tailscale is signed out on this Mac.".to_string()),
         Some("NeedsMachineAuth") => {
-            return Err("Tailscale is waiting for an admin to approve this Mac.".to_string())
+            Err("Tailscale is waiting for an admin to approve this Mac.".to_string())
         }
-        Some("Stopped") => return Err("Tailscale is not connected on this Mac.".to_string()),
+        Some("Stopped") => Err("Tailscale is not connected on this Mac.".to_string()),
         Some("NoState" | "Starting") => {
-            return Err("Tailscale is still starting on this Mac. Ask again.".to_string())
+            Err("Tailscale is still starting on this Mac. Ask again.".to_string())
         }
-        _ => return Err("tailscale answered in a form Tervin does not know.".to_string()),
+        _ => Err("tailscale answered in a form Tervin does not know.".to_string()),
     }
+}
+
+fn read(answer: &Value) -> Result<Machines, String> {
+    running(answer)?;
     let peers = match answer.get("Peer") {
         // No other machine: Tailscale writes null.
         None | Some(Value::Null) => {
@@ -237,6 +272,21 @@ JSON"#,
             .unwrap()
             .machines
             .is_empty());
+    }
+
+    #[test]
+    fn this_macs_own_name_is_read_from_the_same_answer_and_a_missing_one_says_why() {
+        let (_dir, path) = tailscale(
+            r#"echo '{"BackendState":"Running","Self":{"DNSName":"Desk.example.ts.net."}}'"#,
+        );
+        let name = |path: &Path| own_name(&status(path, LIMIT).unwrap());
+        assert_eq!(name(&path).unwrap(), "desk.example.ts.net");
+        let asked = std::fs::read_to_string(path.with_file_name("tailscale.asked")).unwrap();
+        assert_eq!(asked, "status --json\n", "nothing but the question");
+        let (_dir, path) = tailscale(r#"echo '{"BackendState":"Running","Self":{"DNSName":""}}'"#);
+        assert!(name(&path).unwrap_err().contains("MagicDNS"));
+        let (_dir, path) = tailscale(r#"echo '{"BackendState":"Stopped"}'"#);
+        assert!(name(&path).unwrap_err().contains("not connected"));
     }
 
     #[test]

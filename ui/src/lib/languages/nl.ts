@@ -461,6 +461,56 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Id van de SCF-task",
   "scf.start.press": "Versturen en starten in SCF",
   "scf.start.close": "Sluiten",
+  "move.row": "Naar een andere machine verplaatsen…",
+  "move.off.agent":
+    "Alleen een Claude Code-agent kan verplaatst worden, omdat Tervin van geen andere agent het gesprek kent",
+  "move.off.working": "De agent is bezig. Verplaats hem zodra hij in rust is",
+  "move.off.waiting": "De agent wacht op je antwoord. Beantwoord hem voordat je hem verplaatst",
+  "move.title": "De agent van {key} naar een andere machine verplaatsen",
+  "move.what":
+    "Hij wordt hier gestopt en gaat daar verder, met zijn gesprek en zijn niet gecommitte werk. Alles gaat mee, of niets.",
+  "move.noHosts": "Je ssh-instellingen noemen geen machine.",
+  "move.machine": "Machine",
+  "move.machine.pick": "Kies een machine",
+  "move.machines": "Hosts in je ssh-configuratie",
+  "move.repo": "De map van het project op {host}",
+  "move.asks": "Controleren vraagt {host} wat daar is. De host krijgt deze map te horen en niets anders.",
+  "move.asking": "{host} wordt gevraagd wat daar is…",
+  "move.check": "Controleren",
+  "move.notStopped":
+    "Daar kan Tervin zijn opdrachten niet stoppen of je ernaar vragen. De eigen vragen van de agent wachten in zijn paneel.",
+  "move.host": "De machine en de sleutel ervan",
+  "move.goes": "Wat gaat, en waarheen",
+  "move.goes.commits": "{n, plural, one {# commit} other {# commits}} die {host} niet heeft.",
+  "move.changed": "{n, plural, one {Eén gewijzigd bestand} other {# gewijzigde bestanden}}, verstuurd",
+  "move.new": "{n, plural, one {Eén nieuw bestand} other {# nieuwe bestanden}}, verstuurd",
+  "move.removed":
+    "{n, plural, one {Eén verwijderd bestand} other {# verwijderde bestanden}}, daar ook verwijderd",
+  "move.talk": "Het gesprek",
+  "move.talk.size": "{size} in totaal, met {n, plural, one {# bestand} other {# bestanden}} ernaast.",
+  "move.talk.secret": "Het bevat alles wat de agent hier heeft gelezen of afgedrukt, ook elk geheim.",
+  "move.ignored": "{n, plural, one {Eén genegeerd bestand} other {# genegeerde bestanden}}, niet verstuurd",
+  "move.stays": "Wat er nog meer hier blijft",
+  "move.checks": "Gevonden op {host}",
+  "move.misses": "Wat hij daar niet zal hebben",
+  "move.command": "De opdracht daar",
+  "move.message": "Het eerste bericht dat hij daar krijgt",
+  "move.left":
+    "Op {host} achtergebleven van een verplaatsing die niet is afgemaakt. Verplaatsen verwijdert het eerst, waar er sindsdien niets in is gewijzigd",
+  "move.byHand":
+    "De kopie hier blijft, wordt als Moved gemarkeerd, en Tervin start haar niet meer. claude --resume met de hand uitvoeren wordt niet voorkomen: dan draait hij op beide plekken.",
+  "move.press": "Naar {host} verplaatsen",
+  "move.cancel": "Annuleren",
+  "move.close": "Sluiten",
+  "move.step.looking": "Beide kanten worden nog een keer bekeken…",
+  "move.step.stopping": "Hier stoppen…",
+  "move.step.packing": "Inpakken…",
+  "move.step.sending": "Versturen…",
+  "move.step.checking": "Daar controleren…",
+  "move.step.starting": "Daar starten…",
+  "move.giveUp": "Toch hier verdergaan",
+  "move.giveUp.why":
+    "Opnieuw verbinden vraagt het de machine en beslist het. Hier verdergaan vraagt het aan niemand. Draait hij daar, dan draait hij daarna twee keer.",
   "scf.card": "SCF-run {id} op {server}, aangevraagd voor {at}. Van SCF, niet de staat van deze Task.",
   "scf.card.unseen": "SCF kreeg een start {at}, en het antwoord is niet gezien.",
   "scf.steer": "Deze run is van SCF. Stuur hem bij in SCF.",
@@ -707,7 +757,7 @@ export const LINES: LanguageFile["LINES"] = {
   "menu.keyboard.title": "Opent het overzicht van het toetsenbord: elke koppeling, zoals ze nu is.",
   "menu.log": "Debuglog",
   "menu.log.title":
-    "Opent Diagnose: de regels die dit venster in het geheugen bewaarde. De gebeurtenissen zelf staan op schijf.",
+    "Opent Diagnose: de regels die dit venster in het geheugen heeft bewaard. De gebeurtenissen zelf staan op schijf.",
   "menu.docs": "Documentatie",
   "menu.releases": "Versienotities",
   "menu.issues": "Een probleem melden",
@@ -1998,6 +2048,45 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "afgekapt: de pagina is langer dan Tervin bijvoegt",
   "webpage.text": "De tekst van de pagina",
   "webpage.close": "Sluiten",
+  "keptSignIns.palette": "Een webpagina openen en aangemeld blijven",
+  "keptSignIns.palette.ask":
+    "Voer het https-adres van een site in. Return opent het in het venster dat je aanmeldingen bewaart: Tervin laat geen enkele agent het openen, lezen of besturen.",
+  "keptSignIns.label": "Je aanmeldingen bewaren?",
+  "keptSignIns.problem": "Het venster dat aanmeldingen bewaart, ging niet open",
+  "keptSignIns.what":
+    "Wat bewaard wordt: cookies met een einddatum, en wat sites in de pagina opslaan. Een site die je aanmelding op een andere manier bijhoudt, vraagt het je elke keer opnieuw.",
+  "keptSignIns.where":
+    "Waar: één versleuteld bestand op deze Mac, waarvan de sleutel in je Sleutelhanger staat. Er wordt niets uit Safari of een andere browser gehaald.",
+  "keptSignIns.agents": "Agents kunnen dit venster niet gebruiken, en Tervin vertelt ze niet dat het er is.",
+  "keptSignIns.programs":
+    "Een agent is ook een programma dat als jou draait. Wat zo'n programma van de sleutel weghoudt, is de eigen vraag van macOS, en die is geen muur: vraagt een programma om “Tervin browser profile” en heb je dit venster niet net geopend, antwoord dan Weiger.",
+  "keptSignIns.not":
+    "Aanmelden met Google werkt hier niet, en passkeys, pop-ups en downloads ook niet. Na 30 dagen zonder gebruik verwijdert Tervin wat bewaard is.",
+  "keptSignIns.make": "Profiel aanmaken",
+  "keptSignIns.cancel": "Annuleren",
+  "keptSignIns.close": "Sluiten",
+  "keptSignIns.forget": "Alles vergeten",
+  "keptSignIns.forget.sure": "Ja, alles vergeten",
+  "keptSignIns.settings": "Het venster dat aanmeldingen bewaart",
+  "keptSignIns.settings.hint":
+    "Een webpagina openen en aangemeld blijven, in het opdrachtenpalet, opent het. Cookies en wat sites opslaan staan in één versleuteld bestand, waarvan de sleutel in je Sleutelhanger staat. Agents kunnen het venster niet gebruiken.",
+  "keptSignIns.settings.kept": "Bewaard op deze Mac",
+  "keptSignIns.settings.none": "Er is niets bewaard.",
+  "keptSignIns.settings.broken":
+    "De sleutel staat in je Sleutelhanger en het bestand ervan is weg, dus er kan niets geopend worden.",
+  "keptSignIns.settings.last": "Laatst gebruikt {when}. Wordt na 30 dagen zonder gebruik verwijderd.",
+  "keptSignIns.settings.sites": "Sites waarvan iets bewaard is: {sites}",
+  "keptSignIns.settings.notYet":
+    "Het venster is open. De sites worden getoond zodra er een pagina in geladen is.",
+  "keptSignIns.settings.noSites": "Het venster is open. Van geen enkele site is al iets bewaard.",
+  "keptSignIns.settings.closed":
+    "Welke sites erin staan, zit in het versleutelde bestand, dus ze worden alleen getoond zolang het venster open is.",
+  "keptSignIns.settings.sure":
+    "Dit sluit het venster en meldt je af bij elke site erin. Het kan niet ongedaan worden gemaakt.",
+  "keptSignIns.settings.yes": "Vergeten",
+  "keptSignIns.settings.keep": "Behouden",
+  "settings.nav.browser": "Browser",
+  "settings.section.browser": "Of een internetvenster je aanmeldingen bewaart, en ze laten vergeten.",
   "agentsmd.ask": "Vraag om een eerste AGENTS.md",
   "agentsmd.exists":
     "Dit project heeft al een AGENTS.md in de hoofdmap, dus er is niets in het berichtveld gezet.",
@@ -2263,6 +2352,8 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {nog # treffer in dit bestand} other {nog # treffers in dit bestand}}",
   "pane.copy.refused":
     "Het klembord weigerde de tekst, dus er is niets gekopieerd. De selectie staat er nog, en Command-C kopieert haar.",
+  "pane.paste.elsewhere":
+    "Er is niets geplakt: het paneel stond op een andere plek toen het klembord gelezen was.",
   "pane.paste.refused": "Het klembord kon niet gelezen worden, dus er is niets geplakt. Command-V plakt het.",
   "pane.copy.joined": "Kopiëren met regels samengevoegd",
   "pane.copy.joined.done":
@@ -3787,6 +3878,33 @@ export const LINES: LanguageFile["LINES"] = {
     "Met opzet zonder handtekening. De controlesom doet het werk dat een handtekening zou doen.",
   "settings.signature.why":
     "Een Developer ID kost $99 per jaar, dus elke uitgave publiceert een controlesom en de installatieroutes weigeren een download die niet klopt. SECURITY.md zegt waar dat tegen beschermt en waartegen niet.",
+  "settings.phone": "Telefoon",
+  "settings.phone.line": "Weiger een wachtende agent vanaf je eigen telefoon, die er nooit een kan toestaan.",
+  "settings.phone.switch": "Mijn telefoon verzoeken laten weigeren",
+  "settings.phone.hint":
+    "Een pagina op je telefoon toont de agents die wachten en kan ze weigeren. Ze zegt wat voor soort actie het is en hoe riskant, en nooit de opdracht, de titel of het project. Toestaan blijft op deze Mac.",
+  "settings.phone.needs":
+    "Het werkt zolang Tervin open is en deze Mac wakker is, via je eigen Tailscale. Staat https van Tailscale aan, dan is de naam van deze Mac openbaar in de certificaatlogboeken.",
+  "settings.phone.open": "Alleen op deze Mac open, op poort {port}.",
+  "settings.phone.run":
+    "Voer dit zelf uit, eenmalig. Tervin voert het niet uit. Het komt in de plaats van alles wat Tailscale nu op dat adres aanbiedt:",
+  "settings.phone.end": "Voer {line} uit om het te beëindigen. Deze schakelaar uitzetten doet dat niet.",
+  "settings.phone.address": "Open daarna dit op je telefoon:",
+  "settings.phone.never":
+    "Er heeft zich nog geen telefoon aangemeld, dus Tervin kan niet zeggen of de jouwe deze Mac kan bereiken.",
+  "settings.phone.seen": "Die meldde zich het laatst {time} aan, dus kon deze Mac toen bereiken.",
+  "settings.phone.pair": "Een telefoon koppelen",
+  "settings.phone.code": "Typ deze code binnen twee minuten op je telefoon. Hij werkt één keer.",
+  "settings.phone.yours": "Is dit de jouwe?",
+  "settings.phone.asking": "Een telefoon die zich {name} noemt, kende de code en heeft een passkey gemaakt.",
+  "settings.phone.login":
+    "De header van Tailscale zegt {login}. Een ander programma op deze Mac kan dat ook schrijven, dus het is geen bewijs.",
+  "settings.phone.yes": "Ja, koppelen",
+  "settings.phone.no": "Nee",
+  "settings.phone.paired": "{name}, gekoppeld {time}. Na 30 dagen moet hij opnieuw gekoppeld worden.",
+  "settings.phone.forget": "Deze telefoon vergeten",
+  "settings.phone.lost":
+    "Ben je hem kwijt, verwijder hem dan ook uit je Tailscale-account. Tervin kan dat niet. Tot je op Deze telefoon vergeten drukt, werkt de passkey ervan ook op je andere apparaten die hem delen.",
   "settings.newer": "Controleren op een nieuwere versie",
   "settings.newer.hint":
     "Vraagt api.github.com naar de laatste uitgave van Tervin, één keer per dag zolang Tervin open is en als je op Nu controleren drukt. Er wordt niets over jou, deze Mac of deze versie verstuurd; GitHub ziet je netwerkadres.",
@@ -4150,6 +4268,45 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.guessTyping": "Bij een trage verbinding meteen tonen wat je typt",
   "settings.guessTyping.hint":
     "In een paneel waarvan de shell op een andere machine staat. Letters zijn onderstreept tot die ze getoond heeft. Alleen getekend als gezien is dat die toont wat je typt, dus niet bij een vraag om een wachtwoord, en niet op een snelle verbinding.",
+  "settings.commandField": "Opdrachten bewerken in een tekstveld",
+  "settings.commandField.hint":
+    "Voor zsh en bash op deze Mac. De eigen toetsen van je shell, vi-modus en suggesties werken er niet in.",
+  "commandField.label": "Opdracht voor",
+  "commandField.placeholder":
+    "Schrijf een opdracht. Return voert haar uit, Shift-Return voegt een regel toe.",
+  "commandField.here": "Tekstveld voor een opdracht",
+  "commandField.gone": "Het tekstveld is weg",
+  "commandField.shell": "In de shell bewerken",
+  "commandField.sending": "Wachten op je shell",
+  "commandField.history": "Verstuurd zoals geschreven: {what} herhaalt hier geen eerdere opdracht.",
+  "commandField.unknown":
+    "Tervin kan niet zeggen of dit is uitgevoerd. Kijk hierboven voordat je het opnieuw verstuurt.",
+  "commandField.refused.held":
+    "Die tekst bevat een stuurteken ({held}), dat een shell als een toets leest. Er is niets ingevoerd.",
+  "commandField.refused.control":
+    "Dit bevat een stuurteken, dat een shell als een toets leest. Er is niets uitgevoerd.",
+  "commandField.refused.lines":
+    "bash voert elke regel als een eigen opdracht uit, dus meer dan één regel wordt daar niet heen gestuurd. Er is niets uitgevoerd.",
+  "commandField.refused.lineBreaks":
+    "Deze terminal zou de regeleinden niet doorgeven zoals jij ze schreef. Er is niets uitgevoerd.",
+  "commandField.refused.tooLong":
+    "zsh kan crashen op een opdracht die zo lang is. Maak haar korter of zet haar in een script. Er is niets uitgevoerd.",
+  "commandField.refused.notNow": "Je shell staat niet meer bij een lege prompt. Er is niets uitgevoerd.",
+  "commandField.refused.notEmptied":
+    "Je shell heeft niet geantwoord dat zijn regel leeg is. Er staat misschien een zoekopdracht of een andere regelmodus open. Er is niets uitgevoerd.",
+  "commandField.refused.changed":
+    "Je shell nam niet precies deze regel over: iets van jou heeft haar veranderd, of ze is niet heel aangekomen. Kijk hierboven voordat je haar opnieuw verstuurt.",
+  "commandField.refused.shellLines":
+    "De regel van je shell neemt één regel zonder tabs aan, omdat een regeleinde daar een Return is. Er is niets verplaatst.",
+  "commandField.refused.shell":
+    "Je shell staat niet bij een prompt die dit kan aannemen. Er is niets verplaatst.",
+  "commandField.never.tmux":
+    "Geen tekstveld in dit paneel: Tervin kan niet zeggen op welke machine een tmux-paneel zit.",
+  "commandField.never.elsewhere": "Geen tekstveld in dit paneel: het is voor een shell op deze Mac.",
+  "commandField.never.otherShell":
+    "Geen tekstveld in dit paneel: daarvoor is zsh of bash op deze Mac nodig, met de shell-integratie van Tervin.",
+  "commandField.never.keyTaken":
+    "Geen tekstveld in dit paneel: een andere toetsbinding staat op de plaats van die waarmee Tervin een regel overgeeft, of regelbewerking staat uit.",
   "settings.fileAutosave.hint":
     "In het bestandspaneel, een seconde nadat je stopt met typen en alleen zolang het bestand in beeld is. Een bestand dat op schijf veranderd is, of dat niet te schrijven is, wordt nooit vanzelf bewaard.",
   "settings.formatOnSave.hint":
@@ -6297,9 +6454,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Alleen wat Threads van {agent} uitvoerden. Een opdracht die je in een gewoon paneel typte heeft geen Thread en staat hier dus niet, ook als ze past.",
   "universalSearch.thereIsNoTableBehind":
     "Hier zit geen tabel achter, dus dit is niet hetzelfde antwoord als “niets gevonden”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {Deze bron meldde # treffer} other {Deze bron meldde # treffers}}",
-  "universalSearch.andThisBuildCouldNot": "en deze build kon niet tekenen:",
+  "universalSearch.undrawn":
+    "Deze bron meldde {n, plural, one {# treffer} other {# treffers}}, en deze build kon {n, plural, one {hem} other {ze}} niet tekenen.",
   "universalSearch.notSearched": "niet doorzocht",
   "universalSearch.matches": "{n, plural, one {# treffer} other {# treffers}}",
   "universalSearch.soFar": "{counted} tot nu toe",
@@ -6441,6 +6597,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Er is niets geopend: sinds dit overzicht getekend werd, veranderde het project of waar de antwoorden naartoe leiden. Hieronder wordt het opnieuw gevraagd.",
   "workspaceDirectory.nothingWasOpened2": "Er is niets geopend:",
   "workspaceDirectory.theProjectChangedFrom": "Het project veranderde van",
+  "workspaceDirectory.changedTo": "naar",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "sinds dit overzicht getekend werd, dus er is niets geopend. Het overzicht hieronder wordt opnieuw gelezen voor het project waarin het venster is.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7120,7 +7277,10 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.tabSTreeIsNested":
     "De boom van tab {index} is meer dan {mAXCOMMITTEDDEPTH} niveaus diep, dus er opent niets uit deze indeling.",
   "layouts.thisTabHoldsNoOther": "Deze tab heeft geen ander paneel en wordt dus niet geopend.",
+  "layouts.names": "noemt",
+  "layouts.andAnother": "; en",
   "layouts.which": ", die",
+  "layouts.holds": "heeft",
   "layouts.aPaneOpensInOne": ". Een paneel opent in maar één tab, dus het opent daar.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", dat deze indeling niet definieert, dus dat deel van de boom is weggelaten.{notOpened}",
@@ -8615,8 +8775,8 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Mij een melding geven",
   "macos.thisIsOnAndThis":
     "Dit staat aan en deze Mac kan het niet vragen, dus elke goedkeuring met risico High of Critical wordt geweigerd, niet bevestigd. Er is niets uitgevoerd en geen verzoek verloren gegaan. Zet dit uit om ze weer in het goedkeuringsvenster te beantwoorden.",
-  "quickterminal.quickTerminalWindowOfThe":
-    "Venster van de snelle terminal · {round}% van de {across} van het scherm",
+  "quickterminal.windowOfTheWidth": "Venster van de snelle terminal · {round}% van de breedte van het scherm",
+  "quickterminal.windowOfTheHeight": "Venster van de snelle terminal · {round}% van de hoogte van het scherm",
   "quickterminal.inForceAtTheNext":
     "Geldt vanaf de volgende druk op zijn toets. Het bedekt de menubalk en het Dock niet.",
   "quickterminal.edgeOfTheScreenThe": "Rand van het scherm waar de snelle terminal opent",

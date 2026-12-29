@@ -29,7 +29,7 @@ describe("a language file", () => {
 
   it("settings_toml_takes_exactly_the_languages_there_are", () => {
     const rust = readFileSync(join(SRC, "../../crates/tervin-app/src/settings_file.rs"), "utf8");
-    const listed = /\("language", Kind::OneOf\(&\[([^\]]*)\]\)\)/.exec(rust)?.[1];
+    const listed = /\(\s*"language",\s*Kind::OneOf\(&\[([^\]]*)\]\)/.exec(rust)?.[1];
     expect(listed?.match(/[\w-]+/g)).toEqual(["system", "en", ...tags]);
   });
 

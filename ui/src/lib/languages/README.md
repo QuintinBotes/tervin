@@ -59,8 +59,10 @@ Rules for a line:
 - A sentence that is put together from two keys is found by its neighbours in `strings.ts`: read the
   keys around it before you choose the word order.
 
-`zh` would answer for every Chinese Mac, because only the first part of the Mac's language is
-compared. A file for Traditional beside Simplified needs `languageFor` to look at the script.
+Only the first part of the Mac's language is compared, except for Chinese: `zh-Hans` answers for
+`zh`, `zh-CN`, `zh-SG` and `zh-Hans-…`, and `zh-TW`, `zh-HK`, `zh-MO` and `zh-Hant-…` get English.
+A file for Traditional needs a row in `LANGUAGES` and a branch in `languageFor`. A language chosen
+by hand is matched on its whole tag.
 
 ## When English changes
 

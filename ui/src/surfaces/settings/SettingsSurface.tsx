@@ -58,6 +58,7 @@ import { ExtensionsSection } from "./extensions";
 import { AppearanceSection } from "./appearance";
 import { GhosttySection } from "./ghostty";
 import { BoardRulesSection } from "./boardrules";
+import { BrowserSection } from "./browser";
 import { ChangesSection } from "./changes";
 import { OtherTerminalsSection } from "./otherterminals";
 import { SettingsSetsSection } from "./settingssets";
@@ -75,6 +76,7 @@ import { NoticeOptions } from "./notices";
 import { NoticeSoundRows } from "./noticesound";
 import { MutedProjects, PastNotices } from "./pastnotices";
 import { NotificationContext, NotificationMatrix, useNotificationSettings } from "./notifications";
+import { PhoneSection } from "./phone";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { SkillsSection } from "./skills";
@@ -135,6 +137,8 @@ function GroupBody({ id }: { id: string }) {
       return <VariablesSection />;
     case "triggers":
       return <Triggers />;
+    case "phone":
+      return <PhoneSection />;
     case "keys":
       return <KeysSection />;
     case "shell":
@@ -158,6 +162,8 @@ function GroupBody({ id }: { id: string }) {
           <HostDisconnectSection />
         </>
       );
+    case "browser":
+      return <BrowserSection />;
     case "ledger":
       return <LedgerSection />;
     case "sidecars":

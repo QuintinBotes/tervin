@@ -21,6 +21,7 @@ import type { IMarker, Terminal } from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
 import type { GraphemeMode, Widths } from "../lib/graphemes";
 import { cardsOn, closeCard, openCard, type BlockRole } from "./blockcards";
+import type { PackedField } from "./commandfield";
 import type { PackedHistory, PaneHistory } from "./history";
 
 /** The part of a pane's handles that is about what it has drawn. */
@@ -38,6 +39,8 @@ export interface DrawnPane {
   markedCommandOpen: boolean;
   /** What its shell's aliases are, which the shell will not say again (#1008). */
   aliases?: ReadonlyMap<string, string>;
+  /** The command being written at its foot (#1032). */
+  field?: { pack(): PackedField; unpack(field: PackedField): void };
   noBlocksReason: string | null;
   unplacedBlocksReason: string | null;
 }
@@ -72,6 +75,7 @@ export interface PackedPane {
   /** The cursor stands after a full line, and the next character goes on the one below. */
   wraps: boolean;
   aliases?: [string, string][];
+  field?: PackedField;
   /** What the last character was, as `lib/graphemes` packs it: the next may join it. */
   joining: number;
   noBlocks: string | null;
@@ -161,6 +165,7 @@ export function packPane(pane: DrawnPane): { state: PackedPane; screen: PackedSc
       open: pane.markedCommandOpen,
       wraps: term.buffer.active.cursorX === term.cols,
       aliases: [...(pane.aliases ?? [])],
+      field: pane.field?.pack(),
       joining: coreOf(term)._inputHandler._parser.precedingJoinState,
       noBlocks: pane.noBlocksReason,
       unplacedBlocks: pane.unplacedBlocksReason,
@@ -220,6 +225,7 @@ export async function unpackPane(pane: DrawnPane, state: PackedPane, screen: Pac
   for (const [id, ordinal] of state.ordinals) pane.ends.ordinalOf.set(id, ordinal);
   pane.markedCommandOpen = state.open;
   pane.aliases = new Map(state.aliases);
+  if (state.field) pane.field?.unpack(state.field);
   pane.noBlocksReason = state.noBlocks;
   pane.unplacedBlocksReason = state.unplacedBlocks;
   await write(screen.rest);

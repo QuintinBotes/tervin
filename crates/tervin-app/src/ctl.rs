@@ -136,6 +136,7 @@ mod acting;
 pub mod agents;
 mod ask;
 mod browse;
+pub mod command_line;
 pub use ask::{Asks, News, Notify, Withdraw};
 pub(crate) use browse::SHOWN_NOT_KEPT;
 pub mod discovery;

@@ -47,7 +47,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const on = () => act(async () => s().setAppearance({ tmuxKeys: true }));
+const on = () => act(async () => s().setAppearance({ tmuxKeys: true, commandField: false }));
 async function settle(): Promise<void> {
   await act(async () => {
     for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 1));
@@ -111,7 +111,7 @@ it("a_binding_the_person_made_comes_before_tmuxs", () => {
     // Global, which a pane's own rows would otherwise answer before.
     customKeybindings: [{ id: "mine", action: "palette.open", keys: "ctrl+b c", when: "global" }],
     ghostty: s().ghostty,
-    appearance: { tmuxKeys: true },
+    appearance: { tmuxKeys: true, commandField: false },
   });
   expect(keymap.resolveWithPrefix("ctrl+b", second as KeyboardEvent, "terminal")?.id).toBe("mine");
 });

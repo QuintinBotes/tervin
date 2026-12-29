@@ -284,8 +284,9 @@ describe("in a pane", () => {
     const shown = await screen.findByTestId("picture-sheet");
     for (const part of ["prod", sheet.resolved, sheet.hostKeys[0]!, PATH, "7 B", sheet.commandLine, sheet.crosses[0]!])
       expect(shown.textContent).toContain(part);
-    // A Return meant for the shell presses nothing.
-    expect(document.activeElement).toBe(shown);
+    // A Return meant for the shell presses nothing. Waited for: the sheet takes the focus in an
+    // effect, which a loaded machine can run after the sheet is found.
+    await waitFor(() => expect(document.activeElement).toBe(shown));
     expect(copy).not.toHaveBeenCalled();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Copy to prod" })));
     expect(copy).toHaveBeenCalledWith("backend_picture", sheet, DATA);

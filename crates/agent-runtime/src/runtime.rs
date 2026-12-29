@@ -1612,6 +1612,17 @@ pub trait AgentSession: Send + Sync {
         self.turn_active()
     }
 
+    /// How many commands or subagents it said go on between turns; 0 where a runtime does not say.
+    fn background_tasks(&self) -> usize {
+        0
+    }
+
+    /// The agent's process on this machine, for a caller that must know what outlives it. `None`
+    /// where there is none, or the runtime does not name it.
+    fn process_id(&self) -> Option<u32> {
+        None
+    }
+
     /// The raw payloads behind this session's events, if the runtime keeps them.
     ///
     /// Handed out once, like the event stream, because there is one consumer. Events

@@ -452,6 +452,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
     keys: "mod+alt+b",
     when: "global",
   },
+  // ⌘L for "line": to the command field, and from it to the shell's own line with the text (#1032).
+  // `global`, because both ends press it. Unclaimed here, and ⌘ never reaches the tty.
+  { id: "terminal.commandField", label: "Text field, or shell's line", keys: "mod+l", when: "global" },
   // The one binding vi-mode scrollback has. Everything the mode does once it is on —
   // `hjkl`, `/`, `n`, `v`, `y` — is answered by `lib/scrollback.ts` before this table is
   // consulted, and deliberately: those are bare keys, `reservedByTerminal` refuses a bare
@@ -617,6 +620,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "tab.close": { where: "window" },
   "tab.reopen": { where: "window" },
   "terminal.hints": { where: "window" },
+  "terminal.commandField": { where: "window" },
   "tab.next": { where: "window" },
   "tab.prev": { where: "window" },
   "tab.cycle.next": { where: "window" },

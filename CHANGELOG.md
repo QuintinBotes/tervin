@@ -12,13 +12,46 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
-### The interface in Dutch
+### An internet window that stays signed in
 
-- Settings › Appearance › Language: the language of this Mac, English or Dutch. It changes at once, and your terminals and what you
-  were typing stay. A Mac set to Dutch gets Dutch from the first launch (#1039).
-- A machine translated it. Where a sheet has a sentence about approvals, rules, secrets or what leaves this Mac that no Dutch
+- **Open a web page and stay signed in**, in the command palette, opens a site in a window of your own that remembers you the next time. No agent can
+  open, read or use it. What it keeps is in one encrypted file on this Mac, whose key is in your Keychain, and Touch ID is asked each time
+  where the Mac has it (#1038).
+- **Forget everything** is in the window's bar and in Settings, Browser. After 30 days without use Tervin deletes it by itself.
+- It needs macOS 26. Some sites will still ask you to sign in each time. Google sign-in, passkeys, pop-ups and downloads do not work in it, and it closes when Tervin
+  does. Open internet page still keeps nothing.
+
+### The interface in other languages
+
+- Settings › Appearance › Language: the language of this Mac, English, Afrikaans, Bulgarian, Croatian, Czech, Danish, Dutch, Estonian, Finnish, French, German, Greek, Hungarian, Irish, Italian, Latvian, Lithuanian, Maltese, Norwegian, Polish, Portuguese, Romanian, Simplified Chinese, Slovak, Slovenian, Spanish, Swedish or Ukrainian. It changes at once, and your terminals and what you
+  were typing stay. A Mac set to one of them gets it from the first launch (#1039).
+- A machine translated them. Where a sheet has a sentence about approvals, rules, secrets or what leaves this Mac that no
   speaker has read yet, it says so and can show the English.
 - Errors and notices from Tervin's own engine, the reasons Tervin Rules gives, macOS notifications and the menu bar are still English.
+
+### Refuse a waiting agent from your phone
+
+- Settings, Approvals, Phone opens a page your own phone can reach over your own Tailscale. It lists the agents that wait and can refuse
+  them, with your passkey each time: a face, a fingerprint or the phone's passcode. It can never allow one, and never shows the command, the title or the project (#929).
+- It is off until you turn it on. Tervin shows the `tailscale serve` line and you run it. One phone at a time, paired again after 30
+  days. It works while Tervin is open and the Mac is awake. No real phone has been tried with it yet, and it cannot stop an agent yet.
+
+### Write a command in a text field
+
+- Settings, Appearance, Edit commands in a text field draws a field at the foot of a pane that waits for a command. The mouse,
+  selection and undo work in it, ⇧Return adds a line in zsh, and Return runs exactly what you wrote. Off by default (#1032).
+- It is for zsh and bash on this Mac. Your shell's own keys do not work in it; ⌘L puts the line at your shell's own prompt.
+
+### Move an agent to another machine
+
+- On the board, a Claude Code agent at rest can be moved to a machine from your ssh settings, with its conversation and its
+  uncommitted work (#1035). Check shows what goes, what stays and what is on that machine, before any of it is sent.
+- **There, Tervin cannot stop its commands or ask you about them.** The agent's own questions wait in its pane. Its conversation
+  holds everything it read or printed, also any secret.
+- Everything goes or nothing does. If the connection is lost at the last moment it may already run there. Tervin then starts it in
+  neither place until Reconnect has asked the machine. The copy here is kept, marked Moved, and not started again.
+- Both sides need the same version of Claude Code. Ignored files such as `.env` stay here. There is no move back yet; Fetch
+  brings the work.
 
 ### Start a Codex agent with Tervin closed
 

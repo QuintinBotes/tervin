@@ -27,6 +27,15 @@ pub struct Member {
     pub cpu: Duration,
 }
 
+/// What the terminal of a pane's shell is set to while the shell itself is in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineEditor {
+    /// The shell reads key by key, as its line editor does and a program in canonical mode does not.
+    pub reading: bool,
+    /// A Return arrives as a line break and a line break as a Return, as zsh sets it.
+    pub swaps_returns: bool,
+}
+
 /// Most processes looked at. An agent with its servers is a dozen; past this it is not idle.
 #[cfg(target_os = "macos")]
 const MOST: usize = 256;
@@ -152,8 +161,8 @@ mod kernel {
         }
     }
 
-    pub fn unread(child: &ChildProcess) -> Option<usize> {
-        use std::os::fd::AsRawFd as _;
+    /// `child`'s own terminal, opened for a look.
+    fn terminal(child: &ChildProcess) -> Option<std::fs::File> {
         use std::os::unix::fs::OpenOptionsExt as _;
         extern "C" {
             fn devname_r(
@@ -168,15 +177,42 @@ mod kernel {
         // SAFETY: it writes a name and its NUL into the buffer, no longer than the length given.
         let found = unsafe { devname_r(device, libc::S_IFCHR, name.as_mut_ptr(), 64) };
         let name = (!found.is_null()).then(|| text(&name)).flatten()?;
-        let terminal = std::fs::OpenOptions::new()
+        std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
             .open(format!("/dev/{name}"))
-            .ok()?;
+            .ok()
+    }
+
+    pub fn unread(child: &ChildProcess) -> Option<usize> {
+        use std::os::fd::AsRawFd as _;
+        let terminal = terminal(child)?;
         let mut waiting: libc::c_int = 0;
         // SAFETY: `FIONREAD` writes one int. It takes nothing out of the queue.
         let asked = unsafe { libc::ioctl(terminal.as_raw_fd(), libc::FIONREAD, &mut waiting) };
         (asked == 0).then(|| usize::try_from(waiting).ok())?
+    }
+
+    pub fn line_editor(child: &ChildProcess) -> Option<LineEditor> {
+        use std::os::fd::AsRawFd as _;
+        if leader(child) != Some(*child) {
+            return None;
+        }
+        let terminal = terminal(child)?;
+        // SAFETY: `tcgetattr` only reads, and only into the local struct.
+        let settings = unsafe {
+            let mut settings: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(terminal.as_raw_fd(), &mut settings) != 0 {
+                return None;
+            }
+            settings
+        };
+        Some(LineEditor {
+            reading: settings.c_lflag & libc::ICANON == 0,
+            swaps_returns: settings.c_iflag & libc::ICRNL != 0
+                && settings.c_iflag & libc::INLCR != 0
+                && settings.c_iflag & libc::IGNCR == 0,
+        })
     }
 
     /// Whether `process` is known to run, or to be gone. An answer the kernel did not give is
@@ -220,6 +256,9 @@ mod kernel {
     pub fn unread(_child: &ChildProcess) -> Option<usize> {
         None
     }
+    pub fn line_editor(_child: &ChildProcess) -> Option<LineEditor> {
+        None
+    }
     pub fn go_on(_child: &ChildProcess, _job: &ChildProcess) -> bool {
         true
     }
@@ -252,6 +291,12 @@ pub fn stop(child: &ChildProcess, job: &ChildProcess) -> io::Result<()> {
 /// shows from the second. One that waits with `poll` or `kqueue`, as an agent does, takes none.
 pub fn unread(child: &ChildProcess) -> Option<usize> {
     kernel::unread(child)
+}
+
+/// How the terminal of the pane `child` was started for is set, where `child` itself is in front of
+/// it, or `None` where something else is or it could not be read.
+pub fn line_editor(child: &ChildProcess) -> Option<LineEditor> {
+    kernel::line_editor(child)
 }
 
 /// Undo [`stop`]: `job` goes on, then the pane's shell. True once both are seen to run, or to be

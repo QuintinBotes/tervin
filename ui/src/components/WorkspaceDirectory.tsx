@@ -1020,7 +1020,7 @@ function LayoutReview({
       setSaid([
         `${t("workspaceDirectory.theProjectChangedFrom")} `,
         rootPart(drawn.w),
-        " to ",
+        ` ${t("workspaceDirectory.changedTo")} `,
         rootPart(before),
         ` ${t("workspaceDirectory.sinceThisReviewWasDrawn")}`,
       ]);
@@ -1061,7 +1061,7 @@ function LayoutReview({
       setSaid([
         `${t("workspaceDirectory.theProjectChangedFrom")} `,
         rootPart(drawn.w),
-        " to ",
+        ` ${t("workspaceDirectory.changedTo")} `,
         rootPart(cancelled.to),
         ` ${t("workspaceDirectory.whileOpenWasCheckingSo")}`,
       ]);

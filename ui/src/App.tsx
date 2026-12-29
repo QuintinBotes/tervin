@@ -130,6 +130,7 @@ import {
   ignoreSuggested,
   lineToComplete,
   takeSuggestedWord,
+  toggleCommandField,
   toggleHints,
   togglePaneMouse,
   selectAllInPane,
@@ -213,6 +214,7 @@ import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { SavedPrompts } from "./components/SavedPrompts";
 import { WebPage } from "./components/WebPage";
+import { KeptSignIns } from "./components/KeptSignIns";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
@@ -1134,6 +1136,7 @@ export default function App() {
       // answer to say so in, and a Thread whose checkpoints went with its copy of the repo.
       api.on<api.BlockCheckpoint>("block://checkpoint", (checkpoint) => store().noteCheckpoint(checkpoint)),
       api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
+      api.on<string>("browser-profile://said", (why) => store().pushNotice(why)),
       // #976: its pane is in another window, which marks its own tab.
       api.on<string>("pane://password-elsewhere", (said) => store().pushNotice(said)),
       api.on<string>(api.NOTICE_SOUND_FALLBACK_EVENT, (said) => store().pushNotice(said)),
@@ -1331,9 +1334,9 @@ export default function App() {
         keybindings: s.keybindings,
         customKeybindings: s.customKeybindings,
         ghostty: s.ghostty,
-        appearance: { tmuxKeys: s.appearance.tmuxKeys },
+        appearance: { tmuxKeys: s.appearance.tmuxKeys, commandField: s.appearance.commandField },
       }),
-    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys],
+    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys, s.appearance.commandField],
   );
 
   // Set by a denial from the keyboard and cleared by the next fresh press: while Cmd+. is held,
@@ -1668,6 +1671,7 @@ export default function App() {
       {s.savedCommandsOpen && <SavedCommands />}
       {s.savedPromptsOpen && <SavedPrompts />}
       {s.webPageOpen && <WebPage />}
+      {s.keptSignIns && <KeptSignIns {...s.keptSignIns} />}
       {s.hostText && <HostText shown={s.hostText} />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
       {s.workflowsOpen && <Workflows />}
@@ -4695,7 +4699,7 @@ export function dispatchAction(
       s.setSavedCommands(false);
       s.setSavedPrompts(false);
       s.setWebPage(false);
-      useWorkspace.setState({ hostText: null });
+      useWorkspace.setState({ hostText: null, keptSignIns: null });
       s.setConnections(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
@@ -4866,6 +4870,9 @@ export function dispatchAction(
       if (outcome.kind === "refused") s.pushNotice(outcome.reason);
       return "done";
     }
+    // The program's while no field is drawn, which is always with the setting off.
+    case "terminal.commandField":
+      return pane && toggleCommandField(pane) ? "done" : "unhandled";
     case "suggestion.word":
       return pane && takeSuggestedWord(pane) ? "done" : "unhandled";
     case "suggestion.ignore":
