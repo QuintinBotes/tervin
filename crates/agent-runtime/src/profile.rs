@@ -792,6 +792,7 @@ pub fn import_candidates_in(home: Option<&Path>) -> Vec<ImportCandidate> {
         .chain(candidates_from_config_dirs(home))
         .chain(candidates_from_acp_agents())
         .chain(candidates_from_codex())
+        .chain(candidates_from_muse())
     {
         if seen.contains(&candidate.profile.id) {
             continue;
@@ -834,6 +835,37 @@ fn candidates_from_codex() -> Vec<ImportCandidate> {
         },
         source: format!(
             "{path} (structured JSONL; Tervin reads it but cannot gate it: Codex's own sandbox decides)"
+        ),
+    }]
+}
+
+/// Offer Muse Code when a `muse` is installed. Whether it is Muse Code is the version line's to
+/// say, which discovery reads and this does not.
+fn candidates_from_muse() -> Vec<ImportCandidate> {
+    let binary = crate::muse::BINARY;
+    let Some(path) = crate::path::which(binary) else {
+        return Vec::new();
+    };
+    vec![ImportCandidate {
+        profile: AgentProfile {
+            id: crate::muse::RUNTIME_ID.to_string(),
+            name: crate::muse::DISPLAY_NAME.to_string(),
+            runtime_id: crate::muse::RUNTIME_ID.to_string(),
+            binary: binary.to_string(),
+            endpoint: None,
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            secrets_from_env: Vec::new(),
+            secret_addresses: Vec::new(),
+            keep_on_quit: false,
+            model: None,
+            permission_mode: None,
+            badge: None,
+            sensitive: false,
+        },
+        source: format!(
+            "{path} (its own session protocol; it asks Tervin where its profile and your saved \
+             Muse rules do not allow a command)"
         ),
     }]
 }

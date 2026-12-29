@@ -35,7 +35,7 @@ use tervin_core::{Capabilities, Tier};
 /// belongs to the user — every saved endpoint and every configured ACP agent adds to
 /// it.
 ///
-/// Sixteen, because fourteen adapters ship: Claude Code, Codex, the three
+/// Sixteen, because fifteen adapters ship: Claude Code, Codex, Muse Code, the three
 /// [`known_acp_agents`] and the nine [`known_local_endpoints`]. The bound has to be at
 /// or above that number or a stock machine's probes do not go out in one wave — the
 /// ones past it wait for a free slot, and if any adapter ahead of them is holding a
@@ -212,6 +212,13 @@ impl RuntimeRegistry {
             codex = codex.with_forms(forms);
         }
         runtimes.push(Arc::new(codex));
+
+        let mut muse =
+            crate::muse::MuseRuntime::new().with_gating_profile(crate::muse::GATING_PROFILE);
+        if let Some(a) = arbiter.clone() {
+            muse = muse.with_arbiter(a);
+        }
+        runtimes.push(Arc::new(muse));
 
         for spec in known_acp_agents() {
             runtimes.push(Arc::new(acp(spec, arbiter.clone(), doors.clone())));
@@ -888,6 +895,7 @@ mod tests {
         assert_eq!(registry.tier_for("claude-code"), Some(Tier::Structured));
         assert_eq!(registry.tier_for("gemini-acp"), Some(Tier::Structured));
         assert_eq!(registry.tier_for("codex"), Some(Tier::Structured));
+        assert_eq!(registry.tier_for("muse"), Some(Tier::Structured));
     }
 
     #[test]
@@ -1032,6 +1040,7 @@ mod tests {
         // Codex is not an ACP agent but must still be reachable, or the adapter exists
         // and nothing can select it.
         assert!(registry.get("codex").is_some(), "codex has no adapter");
+        assert!(registry.get("muse").is_some(), "muse has no adapter");
     }
 
     #[test]

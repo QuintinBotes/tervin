@@ -1412,7 +1412,7 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
 /// The kind of action a host's request to the arbiter is, by the name that host hands it
 /// (spec 012 T018); `None` is a call Tervin cannot classify. Each host's words are kept beside
 /// its adapter: Claude Code's tool names, ACP's permission kinds and routes, and Codex's
-/// app-server, which asks only about commands. Muse is not registered (T024).
+/// app-server, which asks only about commands. Muse's kinds are not mapped to a Role's.
 pub fn tool_kind(runtime_id: &str, tool_name: &str) -> Option<tervin_core::ToolKind> {
     match runtime_id {
         crate::claude::RUNTIME_ID => crate::claude::tool_kind(tool_name),

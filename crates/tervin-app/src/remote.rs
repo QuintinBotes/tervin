@@ -1272,6 +1272,12 @@ const UNPROMPTED_VALUES: &[(&str, &str)] = &[
     ("-a", "never"),
 ];
 
+/// Why a Muse profile may not run on a host, whatever its arguments: `muse` with no profile named
+/// starts on `:auto-review` (spec 003 research R11).
+pub const MUSE_ANSWERS_ITSELF: &str = "On a host an agent's own permission prompts are the only \
+    gate while Tervin is not connected, and Muse Code's default lets an AI answer them instead of \
+    you, so it cannot launch there. Launch it on this machine.";
+
 /// Why a launch with these arguments may not run on a host, or `None`.
 pub fn unprompted(args: &[String], permission_mode: Option<&str>) -> Option<String> {
     let bypass = |mode: &str| mode == "bypassPermissions";

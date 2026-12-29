@@ -1952,17 +1952,17 @@ because nothing else can be held. `specs/cold-start-1034/plan.md` has the reason
   agent back to read what it printed, and then stops it as any Thread. Where this build cannot read that, it ends both, and
   what is lost was said on the card and in the question before the press (#1049).
 
-### Muse Code has a runtime, and nothing registers it
+### Muse Code, on the one profile seen to ask
 
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
 declarations, the parsers for what a host answers (`protocol.rs`), the view notifications as
 events (`normalize.rs`), and `MuseRuntime`, which holds one `muse serve` per Thread over its stdio.
 The parsers and the normaliser are tested against bytes Muse Code 1.5.5 wrote to a real pipe, what the adapter sends is held to that
 version's own schema, and
-`muse_echo.rs` runs a whole turn through the installed host with the echo provider. **Nothing
-registers it, and a launch is refused** until the gating permission profile is known: which of the
-host's profiles asks the client about a stage no saved rule allows shows only in a real model turn
-on the person's own configuration (spec 003 T002), and a session started on the host's default is
+`muse_echo.rs` runs a whole turn through the installed host with the echo provider.
+`RuntimeRegistry::with_forms` registers it beside Codex on `GATING_PROFILE`, `:ask-me`, where one real
+turn on 1.5.5 asked, was refused and did not run (spec 003 research R12). A runtime given no profile
+refuses every launch, because the host's default is
 `:auto-review` on 1.5.5 with an empty configuration, where an AI answers and not a person. Every session is started in `promptUnmatched`; a profile or launch naming
 another approval mode is refused with a sentence true of that mode, and so is a profile argument
 that removes the sandbox, the durable session or the single stdio client. `session/resume` has no
@@ -1984,9 +1984,12 @@ policy grant, and with neither on offer nothing is sent. A request that is not a
 with a command line is rated from its kind by `classify_subject`, never by reading its JSON as
 a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: an open request
 stays parked in Muse's durable session, and its row says so without promising it comes back,
-because no session has shown the re-issue the schema describes. Muse is not beside Codex in
-`RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
-`.muse/hooks.json`, `.mcp.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
+because no session has shown the re-issue the schema describes. The bridge rises for one session, on a
+decision Muse credits to Tervin's own command, and not where `InitializeResult::drift` finds another
+version or schema. The trust consent over `.agents/`, `.muse/hooks.json`, `.mcp.json` and `AGENTS.md` is not
+built, so `--trust-workspace` is refused on every spawn. Two launches are refused for what registration
+would have opened: a container (`MUSE_HELD_BACK`: the adapter has no reaper for one) and a host
+(`remote::MUSE_ANSWERS_ITSELF`: the CLI's own prompts are the only gate there, and an AI answers them).
 
 A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
 belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse

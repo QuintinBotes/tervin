@@ -13,9 +13,13 @@ use serde_json::Value;
 ///
 /// Read from `initialize` on Muse Code 1.5.5 (1.5.5-R11585.1) on 2026-12-26. The schema
 /// calls a different one "a warning condition, not an error", so a host that reports
-/// another continues and says so ([`InitializeResult::schema_drift`]).
+/// another continues and says so ([`InitializeResult::drift`]).
 pub const TESTED_FINGERPRINT: &str =
     "sha256:3021e84b1e324a9e5b68e24ad3434460aaee7c2c767f0bfe8fc862901f4b54d1";
+
+/// The release the gate was seen to hold on, once (research R12). Another may keep the schema
+/// and change what its profile asks about.
+pub const TESTED_VERSION: &str = "1.5.5";
 
 /// `initialize`'s result, the members this adapter uses.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -47,11 +51,15 @@ pub struct SchemaInfo {
 }
 
 impl InitializeResult {
-    /// The Thread panel's drift line (spec US1.5), or `None` on the tested schema.
-    pub fn schema_drift(&self) -> Option<String> {
-        let installed = &self.schema.fingerprint;
-        (installed != TESTED_FINGERPRINT)
-            .then(|| format!("schema {installed} differs from {TESTED_FINGERPRINT}"))
+    /// How this host differs from the one Tervin was tested on (spec US1.5), or `None`.
+    pub fn drift(&self) -> Option<String> {
+        let differs = |what: &str, installed: &str, tested: &str| {
+            (installed != tested).then(|| format!("{what} {installed} differs from {tested}"))
+        };
+        let version = differs("version", &self.server_info.version, TESTED_VERSION);
+        let schema = differs("schema", &self.schema.fingerprint, TESTED_FINGERPRINT);
+        let said: Vec<String> = version.into_iter().chain(schema).collect();
+        (!said.is_empty()).then(|| said.join(" and "))
     }
 }
 
@@ -515,7 +523,8 @@ mod tests {
         assert_eq!(init.server_info.version, "1.5.5");
         assert_eq!(init.schema.version, 1);
         assert_eq!(init.schema.fingerprint, TESTED_FINGERPRINT);
-        assert_eq!(init.schema_drift(), None);
+        assert_eq!(init.server_info.version, TESTED_VERSION);
+        assert_eq!(init.drift(), None);
         assert_eq!(init.session_durability.as_deref(), Some("durable"));
         assert_eq!(init.sandbox_availability.as_deref(), Some("unavailable"));
         // The host sent no reason, and none is made up for it.
@@ -529,8 +538,19 @@ mod tests {
         answer["schema"]["fingerprint"] = json!(other);
         let init: InitializeResult = serde_json::from_value(answer).unwrap();
         assert_eq!(
-            init.schema_drift(),
+            init.drift(),
             Some(format!("schema {other} differs from {TESTED_FINGERPRINT}"))
+        );
+    }
+
+    #[test]
+    fn another_release_on_the_same_schema_is_said_to_differ() {
+        let mut answer = result(0);
+        answer["serverInfo"]["version"] = json!("1.5.6");
+        let init: InitializeResult = serde_json::from_value(answer).unwrap();
+        assert_eq!(
+            init.drift().as_deref(),
+            Some("version 1.5.6 differs from 1.5.5")
         );
     }
 

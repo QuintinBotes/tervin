@@ -622,8 +622,8 @@ describe("what the sheet says before a decision is taken", () => {
   });
 });
 
-// Spec 003 T021: a Muse request as the host hands it over. No Muse Thread can be launched yet,
-// so the shape is the host's own type and not a recording.
+// Spec 003 T021: a Muse request as the host hands it over. The shape is the
+// host's own type and not a recording.
 describe("a request Muse asked", () => {
   const muse = (): api.ApprovalRequest => ({
     ...pendingRequest(),

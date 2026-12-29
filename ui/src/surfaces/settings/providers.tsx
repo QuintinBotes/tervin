@@ -10,13 +10,14 @@
  * pill is an outlined Badge whose word is the statement; its colour only repeats it.
  */
 
-import type { ReactNode } from "react";
-import type * as api from "../../lib/api";
+import { useState, type ReactNode } from "react";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { t } from "../../lib/strings";
 import { NOTE } from "./bodyparts";
-import { SettingsButton as Button } from "./controls";
+import { BusyButton, SettingsButton as Button } from "./controls";
 import {
   type ProviderPillState,
   actionOf,
@@ -140,6 +141,53 @@ function ProviderRowView({
   );
 }
 
+/**
+ * Muse's models, read on a press and never when Settings opens, because reading them starts
+ * `muse serve` (spec 003 FR-005). What that does and does not mean is drawn before the press.
+ */
+function MuseModels() {
+  const options = useWorkspace((s) => s.agents?.launch_options.muse);
+  const refresh = useWorkspace((s) => s.refreshAgentProfiles);
+  const [busy, setBusy] = useState(false);
+  const [read, setRead] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const models = options?.models.length ?? 0;
+  const said = models > 0 ? t("providers.muse.read", { models }) : read ? options?.models_absent : null;
+  const press = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.runtimeReadModels("muse");
+      if (await refresh()) setRead(true);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1" data-testid="muse-models">
+      <span className={NOTE}>{t("providers.muse.why")}</span>
+      <BusyButton
+        variant="ghost"
+        size="inline"
+        testId="muse-read-models"
+        busy={busy}
+        busyReason={t("providers.muse.busy")}
+        onClick={() => void press()}
+      >
+        {t("providers.muse.button")}
+      </BusyButton>
+      {said && <span className={cn(NOTE, "select-text")}>{said}</span>}
+      {error && (
+        <span role="alert" className={cn(NOTE, "select-text")}>
+          {t("providers.muse.failed", { error })}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ProvidersPanel({
   status,
   results,
@@ -162,7 +210,7 @@ export function ProvidersPanel({
           pending={pending === row.provider}
           refusal={refusals[row.provider]}
         >
-          {row.provider === "local" ? local : null}
+          {row.provider === "local" ? local : row.runtimes.includes("muse") ? <MuseModels /> : null}
         </ProviderRowView>
       ))}
       {own && (

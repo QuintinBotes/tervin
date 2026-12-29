@@ -56,6 +56,7 @@ When Tervin can see an action but not stop it, the interface says "observed", no
 | --- | --- | --- |
 | **Claude Code** | `stream-json` on stdio, plus a `PreToolUse` hook | **Yes**, verified against the real CLI |
 | **Any ACP agent** (Gemini CLI, GitHub Copilot CLI, Claude Code via bridge, and more) | Agent Client Protocol over stdio | **Yes**, the agent waits for the answer |
+| **Muse Code** | Its session protocol over stdio | **For what it asks**: one refused command was seen to hold, on 1.5.5 |
 | **A local model endpoint** speaking the OpenAI dialect | HTTP on an address you control | N/A: it answers, it cannot act |
 | **Codex, Aider, OpenCode, Cursor Agent** | Managed pane, full terminal fidelity | No, and Tervin says so |
 

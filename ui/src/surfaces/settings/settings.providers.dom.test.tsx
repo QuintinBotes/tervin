@@ -69,7 +69,7 @@ function status(): api.ProvidersStatus {
           },
         ],
       }),
-      // Before spec 003 registers `muse`, nothing serves Meta, and the CLI was not looked for.
+      // A build that registers nothing for Meta, whose CLI was not looked for.
       row("meta", {
         name: "Meta",
         runtimes: [],
@@ -296,6 +296,50 @@ describe("a press, and what it says afterwards", () => {
     fireEvent.click(screen.getByTestId("provider-test-anthropic-cli"));
     await waitFor(() => expect(press).toHaveBeenCalledTimes(2));
     expect(press.mock.calls[1]).toEqual(["anthropic", "cli_status"]);
+  });
+});
+
+describe("Muse's models, on the Meta row (spec 003 T023)", () => {
+  const overview = (muse: Partial<api.LaunchOptions>) =>
+    ({ profiles: [], default_profile: null, launch_options: { muse }, tiers: {} }) as unknown as api.AgentsOverview;
+
+  async function open() {
+    const served = status();
+    served.rows[3]!.runtimes = ["muse"];
+    vi.spyOn(api, "providersStatus").mockResolvedValue(served);
+    useWorkspace.setState({ agents: overview({ models: [], models_absent: "unread" }) });
+    render(<SettingsSurface />);
+    fireEvent.click(screen.getByTestId("settings-nav-providers"));
+    return within(await screen.findByTestId("muse-models"));
+  }
+
+  it("the_muse_row_says_what_reading_models_starts_and_what_tervin_has_not_observed", async () => {
+    vi.spyOn(api, "runtimeReadModels").mockResolvedValue();
+    const muse = await open();
+    expect(muse.getByText(/^Starts `muse serve --provider echo` with `MUSE_NO_AUTO_UPDATE=1`/).textContent).toContain(
+      "Tervin has not observed whether `muse serve` makes network attempts",
+    );
+    expect(screen.getAllByTestId("muse-models")).toHaveLength(1);
+  });
+
+  it("opening_settings_reads_no_muse_models_and_a_press_reads_them_once", async () => {
+    const read = vi.spyOn(api, "runtimeReadModels").mockResolvedValue();
+    const muse = await open();
+    expect(read).not.toHaveBeenCalled();
+    expect(muse.queryByText("unread")).toBeNull();
+    const models = [{ value: "a", label: "a" }, { value: "b", label: "b" }] as api.LaunchChoice[];
+    vi.spyOn(api, "agentsOverview").mockResolvedValue(overview({ models }));
+    fireEvent.click(muse.getByTestId("muse-read-models"));
+    await muse.findByText("2 models read since Tervin started. A launch offers them.");
+    expect(read).toHaveBeenCalledExactlyOnceWith("muse");
+  });
+
+  it("a_read_muse_refused_says_why_and_can_be_pressed_again", async () => {
+    vi.spyOn(api, "runtimeReadModels").mockRejectedValue(new Error("did not finish within 10s"));
+    const muse = await open();
+    fireEvent.click(muse.getByTestId("muse-read-models"));
+    expect((await muse.findByRole("alert")).textContent).toBe("Muse's models were not read: did not finish within 10s");
+    expect(muse.getByTestId<HTMLButtonElement>("muse-read-models").disabled).toBe(false);
   });
 });
 

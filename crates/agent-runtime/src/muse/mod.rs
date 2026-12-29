@@ -1,11 +1,9 @@
 //! Muse Code, over the Muse Session Protocol (spec 003).
 //!
 //! Discovery, the declarations, and [`MuseRuntime`], which holds one `muse serve` per
-//! Thread over its stdio. **Nothing registers it**, and a launch is refused until the
-//! gating permission profile is known: which of the host's profiles asks Tervin about a
-//! stage no saved rule allows can only be seen in a real model turn on the person's own
-//! configuration (spec 003 T002, research R9), and a session started on the host default
-//! may start on `:unrestricted`. Tests start it on a profile they name.
+//! Thread over its stdio. The registry starts it on [`GATING_PROFILE`]. A runtime given no
+//! profile refuses every launch, because a session started on the host's default starts where
+//! an AI answers, or on `:unrestricted`. Tests start it on a profile they name.
 //!
 //! `~/.local/bin/muse` is a launcher script that checks for an update on every
 //! invocation, with `curl` in the background, unless `MUSE_NO_AUTO_UPDATE=1`
@@ -42,6 +40,14 @@ pub(crate) const BINARY: &str = "muse";
 
 /// The variable the launcher reads before it checks for an update (research R1).
 pub const NO_AUTO_UPDATE: (&str, &str) = ("MUSE_NO_AUTO_UPDATE", "1");
+
+/// The permission profile every session the app starts names.
+///
+/// What was seen is one thing: on Muse Code 1.5.5, on this profile, one shell command was put
+/// to Tervin, refused and credited, and did not run (spec 003 research R12). Muse's own words
+/// for the profile leave other stages unasked, workspace edits among them, so nothing here or
+/// in the interface says that everything is asked.
+pub const GATING_PROFILE: &str = ":ask-me";
 
 /// How long `muse --version` gets. The ACP adapter's bound for the same probe: the
 /// answer is a printed constant, and five seconds is a binary that is not answering.
@@ -135,8 +141,9 @@ async fn discovery_for(located: Located) -> Discovery {
 
 /// What the adapter can do, each gap with its reason (spec FR-004).
 ///
-/// Nothing is `Supported`: no Muse session has been observed through Tervin, and a
-/// level rises only on an observation. Each note names the one that would raise it.
+/// Nothing is `Supported` before a session: the gate was seen to hold for one command on one
+/// version (research R12), which is no claim about the next session, so the bridge rises in
+/// the session that shows it. Each other note names what has not been seen.
 pub fn capabilities() -> Capabilities {
     let unobserved = |what: &str| {
         CapabilityLevel::partial(format!(
@@ -167,8 +174,10 @@ pub fn capabilities() -> Capabilities {
         file_edits: unobserved("Muse reports each file change as an item's patch summary."),
         native_permission_bridge: CapabilityLevel::partial(
             "Muse asks Tervin through approval/request; unproven until the first request is \
-             answered in this session. Muse's own saved rules and its approval judge can also \
-             settle a request, and those are Muse's decisions, not Tervin's.",
+             answered in this session. Seen so far: one refused shell command, on Muse Code \
+             1.5.5. Muse's profile can let it edit files in the workspace without asking, and \
+             its own saved rules and its approval judge can settle a request; those are Muse's \
+             decisions, not Tervin's.",
         ),
         mcp: unobserved("MCP servers are passed when the session starts."),
         hooks: unobserved(
@@ -258,15 +267,23 @@ const REFUSED_FLAGS: [&str; 18] = [
 /// this machine (research R10); ten seconds is fifteen times the slowest.
 const MODELS_BUDGET: Duration = Duration::from_secs(10);
 
-/// Said where the picker would be while nobody has pressed the read. It names no control,
-/// because the window draws none yet (spec 009).
-const MODELS_UNREAD: &str = "Muse's models have not been read since Tervin started. A launch \
-    uses the model its profile names.";
+/// Said where the picker would be while nobody has pressed the read.
+const MODELS_UNREAD: &str = "Muse's models have not been read since Tervin started. Read them in \
+    Settings, Agent tools, Model providers. Until then a launch uses the model its profile names.";
+
+/// What the Thread panel says of the gate, whose words were read off research R12's one
+/// request, and of the project's own files, which Muse loads only on a flag Tervin refuses.
+const PANEL: &str = "Muse asks Tervin about what its permission profile and your saved Muse rules \
+    do not allow, and waits for the answer. The profile can let it edit files in the workspace \
+    without asking. Your saved rules can settle a request first, and so can Muse's approval judge, \
+    though in the one request seen so far, on Muse Code 1.5.5, the judge settled nothing. Those are \
+    Muse's decisions, not Tervin's. Tervin starts Muse with the workspace untrusted, so the \
+    project's own Muse skills, rules, hooks and MCP servers are not loaded: Tervin has no sheet yet \
+    that shows you what they hold first. Trust you saved in Muse yourself is not read here.";
 
 /// Why a session is not started on the host's default profile.
-const NO_GATING_PROFILE: &str = "a Muse session yet: which of Muse's permission profiles asks \
-    Tervin before a stage no saved rule allows has not been observed, and \
-    Tervin does not start one on the host's default, which can be `:unrestricted`";
+const NO_GATING_PROFILE: &str = "a Muse session with no permission profile named: Tervin does \
+    not start one on the host's default, which can be `:unrestricted`";
 
 /// A fresh UUIDv7, the idempotency handle every MSP command carries. Written out because
 /// the workspace's `uuid` has no `v7` feature: 48 bits of Unix milliseconds, then the
@@ -284,11 +301,11 @@ fn uuid7() -> String {
     uuid::Uuid::from_u128(bits).to_string()
 }
 
-/// Muse Code as a runtime. Not registered: see the module header.
+/// Muse Code as a runtime.
 pub struct MuseRuntime {
     arbiter: Option<Arc<dyn PermissionArbiter>>,
-    /// The permission profile every session names on `session/start`. `None` until T002
-    /// observes which one gates, and a launch is refused while it is.
+    /// The permission profile every session names on `session/start`. A launch is refused
+    /// while it is `None`.
     gating_profile: Option<String>,
     /// What discovery and the model read resolve: `muse`, or an install a profile names.
     binary: String,
@@ -324,7 +341,7 @@ impl MuseRuntime {
     }
 
     /// Start every session on this profile. Only a caller that knows the profile asks
-    /// Tervin may name it: today, a test.
+    /// Tervin may name it: the registry, with [`GATING_PROFILE`], and a test.
     pub fn with_gating_profile(mut self, profile: impl Into<String>) -> Self {
         self.gating_profile = Some(profile.into());
         self
@@ -1442,7 +1459,7 @@ impl MuseSession {
         let init: protocol::InitializeResult = serde_json::from_value(init).map_err(|e| {
             RuntimeError::Protocol(format!("initialize answered an unexpected shape: {e}"))
         })?;
-        if let Some(drift) = init.schema_drift() {
+        if let Some(drift) = init.drift() {
             shared.note(Severity::Warning, drift.clone());
             *shared.drift.lock() = Some(drift);
         }
@@ -1698,10 +1715,7 @@ impl AgentSession for MuseSession {
         PermissionState {
             mode: protocol::APPROVAL_MODE.to_string(),
             tervin_can_intercept: self.shared.arbiter.is_some(),
-            explanation: "Muse asks Tervin about every stage its saved rules do not allow, and \
-                          waits for the answer. Its own rules and judge can settle a request \
-                          first, and those are Muse's decisions."
-                .to_string(),
+            explanation: PANEL.to_string(),
             denials: Vec::new(),
         }
     }
@@ -2144,7 +2158,7 @@ for line in sys.stdin:
         for (name, level) in declared.entries() {
             match level {
                 CapabilityLevel::Supported => {
-                    panic!("{name} is Supported, and no Muse session has been observed")
+                    panic!("{name} is Supported before a session has shown it")
                 }
                 CapabilityLevel::Unknown => panic!("{name} is Unknown; say what is known"),
                 other => assert!(

@@ -238,7 +238,7 @@ agents, shells and those programs send by themselves, a link you open in your br
 `every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing` holds it to the table.
 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
-Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
+Claude Code, an ACP agent, Codex or Muse Code and speaks to it over stdio, and that program opens its own
 connection to its own provider and any MCP servers it uses. No test here can speak for what
 that program sends. **A reviewer is one too** (spec 043): a program you name by its path in
 `reviewers.toml`, run as you only when you press Run on its sheet, and handed its arguments, the

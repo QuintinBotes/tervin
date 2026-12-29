@@ -9901,6 +9901,8 @@ pub fn preview_launch(
                      not carry; a Task on a host runs a CLI with a terminal interface of its own."
                         .into(),
                 );
+            } else if profile.runtime_id == agent_runtime::muse::RUNTIME_ID {
+                unmet = Some(crate::remote::MUSE_ANSWERS_ITSELF.into());
             } else if let Some(why) = match draft.purpose {
                 LaunchPurpose::Grill => Some("A Grill is a Thread on this Mac whose write tools Tervin refuses, and on a host Tervin refuses none. Launch the Grill on this machine."),
                 LaunchPurpose::Handoff => Some("A handoff goes from one Thread on this Mac to another. Launch it on this machine."),

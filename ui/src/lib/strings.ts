@@ -3485,6 +3485,12 @@ export const STRINGS = {
   "providers.button.cli": "Test: {command}",
   "providers.button.pending": "Waiting for the answer to the {name} test.",
   "providers.refused": "The test was not run: {error}",
+  "providers.muse.button": "Read Muse's models",
+  "providers.muse.why":
+    "Starts `muse serve --provider echo` with `MUSE_NO_AUTO_UPDATE=1`, asks it for its model list and closes it. Tervin has not observed whether `muse serve` makes network attempts or starts anything from your Muse configuration.",
+  "providers.muse.busy": "Waiting for Muse to answer with its model list.",
+  "providers.muse.read": "{models, plural, one {# model} other {# models}} read since Tervin started. A launch offers them.",
+  "providers.muse.failed": "Muse's models were not read: {error}",
   "settings.nav.isolation": "Isolation defaults",
   "settings.nav.isolation.line":
     "What docker answered, the tier and image a launch here starts from, and a check that starts containers only when pressed.",

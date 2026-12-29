@@ -19,6 +19,7 @@ const AGENT_NAMES: Readonly<Record<string, string>> = {
   "claude-code": "Claude Code",
   "claude-code-acp": "Claude Code (ACP)",
   codex: "Codex",
+  muse: "Muse Code",
   gemini: "Gemini CLI",
   "gemini-acp": "Gemini CLI (ACP)",
   "copilot-acp": "Copilot (ACP)",

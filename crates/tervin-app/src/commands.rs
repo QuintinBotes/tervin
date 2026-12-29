@@ -7040,6 +7040,24 @@ async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
     agent_runtime::registry::discover_snapshot(adapters).await
 }
 
+/// The found profiles worth offering: none the person has, and Muse Code only where discovery
+/// read its own version line, since another program can be named `muse` (spec 003 T013).
+fn offered(
+    candidates: Vec<ImportCandidate>,
+    existing: &[String],
+    discovered: &[agent_runtime::Discovery],
+) -> Vec<ImportCandidate> {
+    let muse = agent_runtime::muse::RUNTIME_ID;
+    let is_muse = discovered
+        .iter()
+        .any(|d| d.runtime_id == muse && d.available);
+    candidates
+        .into_iter()
+        .filter(|c| !existing.contains(&c.profile.id))
+        .filter(|c| c.profile.runtime_id != muse || is_muse)
+        .collect()
+}
+
 /// What is installed. Slow and failure-prone by nature, which is why it stands alone.
 #[tauri::command]
 pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsDiscovery> {
@@ -7057,14 +7075,8 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
         .iter()
         .map(|p| p.id.clone())
         .collect();
-
-    let import_candidates = blocking(move || {
-        Ok(agent_runtime::profile::import_candidates()
-            .into_iter()
-            .filter(|c| !existing.contains(&c.profile.id))
-            .collect::<Vec<_>>())
-    })
-    .await?;
+    let candidates = blocking(|| Ok(agent_runtime::profile::import_candidates())).await?;
+    let import_candidates = offered(candidates, &existing, &discovered);
 
     Ok(AgentsDiscovery {
         discovered,
@@ -21259,6 +21271,41 @@ mod tests {
         assert!(agent_programs_for_restore(&[], &file).is_empty());
         std::fs::remove_file(&file).unwrap();
         assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
+    }
+
+    /// Another program can be named `muse`, so its name on PATH is not enough (spec 003 T013).
+    #[test]
+    fn a_muse_profile_is_offered_only_where_discovery_read_muse_codes_own_version() {
+        let candidate = |id: &str| ImportCandidate {
+            profile: AgentProfile {
+                id: id.into(),
+                runtime_id: id.into(),
+                ..AgentProfile::default_claude()
+            },
+            source: String::new(),
+        };
+        let row = |available| agent_runtime::Discovery {
+            runtime_id: "muse".into(),
+            display_name: "Muse Code".into(),
+            available,
+            presence: agent_runtime::runtime::Presence::Observed,
+            checked_at: String::new(),
+            version: None,
+            path: None,
+            notes: Vec::new(),
+            capabilities: agent_runtime::muse::capabilities(),
+            endpoint: None,
+        };
+        let ids = |existing: &[String], available| -> Vec<String> {
+            let found = vec![candidate("codex"), candidate("muse")];
+            offered(found, existing, &[row(available)])
+                .into_iter()
+                .map(|c| c.profile.id)
+                .collect()
+        };
+        assert_eq!(ids(&[], true), ["codex", "muse"]);
+        assert_eq!(ids(&[], false), ["codex"]);
+        assert_eq!(ids(&["muse".into()], true), ["codex"]);
     }
 
     #[test]

@@ -309,16 +309,31 @@ before its own rules, for every agent that asks Tervin.
 
 ## Muse Code
 
-**Not launchable yet, and Settings does not list it.** The adapter is built
-(`crates/agent-runtime/src/muse/`): it holds one `muse serve` per Thread over its stdio, starts
-every session in Muse's `promptUnmatched` mode so each stage no saved Muse rule allows is put to
-Tervin, and answers with Muse's own allow-once or deny choice. What it waits on is one fact
-nobody has observed: which of Muse's permission profiles asks Tervin before a stage runs. That
-shows only in a real model turn on your own Muse configuration, and Muse's own default is not a
-safe guess: on 1.5.5, with an empty configuration, it is `:auto-review`, where an AI answers and not you. Until it is observed every launch is
-refused, and Muse is registered with nothing.
+Tervin holds one `muse serve` per Thread over its stdio (`crates/agent-runtime/src/muse/`), on your
+own Muse sign-in, which it does not read. Settings, Agent tools offers a profile for it where
+`muse --version` answered as Muse Code.
 
-What it will do once it is, each held by a test against a peer that speaks Muse's protocol over
+**What has been seen is one refused shell command, on Muse Code 1.5.5** (2026-12-29,
+`specs/003-muse-runtime/research.md` R12): Muse asked, Tervin refused, Muse recorded the refusal as
+Tervin's, and the command did not run. So the gate is Partial until the first request is answered in your
+own session, and stays Partial on another version or protocol schema. Every session starts on Muse's
+`:ask-me` permission profile, the one that was seen to ask, and in its `promptUnmatched` mode. Muse's own
+default is not used: on 1.5.5 it is `:auto-review`, where an AI answers and not you.
+
+**Not everything is asked.** Muse describes `:ask-me` as "Edits workspace and temporary files; requires
+approval for protected writes, new network targets, and other restricted actions", so an edit in the
+workspace can happen without a question. Your saved Muse rules settle what they allow, and Muse's approval
+judge can settle a request before you do. In the one request seen it settled nothing.
+
+**A project's own Muse files are not loaded.** Muse loads a project's skills, rules and hooks, and starts
+its MCP servers, only when it is told to trust the workspace. Tervin never passes `--trust-workspace`,
+and refuses a profile that does, because those files come with the repository and Tervin has no sheet yet
+that shows them to you first. Trust you saved in Muse yourself is not read here.
+
+**Not in a container and not on another machine.** Tervin cannot yet stop a Muse container it started. On a
+host nothing would be asking you. Both are refused with a sentence.
+
+Each of these is held by a test against a peer that speaks Muse's protocol over
 a real pipe: a denied stage does not run and Muse is told why
 (`a_denied_shell_stage_never_runs_and_muse_is_told_why`); an allowance is for that stage once,
 never for the session (`an_allowed_stage_is_answered_approved_once_and_never_for_the_session`);
@@ -335,10 +350,14 @@ Every `muse` Tervin starts runs with `MUSE_NO_AUTO_UPDATE=1`, because the launch
 checks for an update with `curl` on every invocation.
 
 Muse's models are not read when Settings opens, because reading them starts `muse serve`. They
-are read when you press **Read Muse's models**, which starts `muse serve --provider echo` with
+are read when you press **Read Muse's models**, on the Meta row under Settings, Agent tools, Model
+providers. That starts `muse serve --provider echo` with
 the update check off, asks it for its model list and closes it. Tervin has not observed whether
-`muse serve` makes network attempts or starts anything from your Muse configuration. The
-control belongs to the Settings row spec 009 draws and is not in the window yet.
+`muse serve` makes network attempts or starts anything from your Muse configuration. The list is
+kept until Tervin closes. A Task's launch needs a named model, so read them first or name one in the profile.
+
+Muse's input tokens leave out the cached ones, which Muse counts inside its own figure. Where its total
+does not show that, the input count is left out.
 
 ## Swarm Code Factory
 
@@ -1016,7 +1035,7 @@ told it exists.
 **Steering a running turn is a capability of its own, `steer`.** Where a host can take a
 prompt into the turn it is running, the composer's placeholder reads *Steer the running
 turn* and the send chord puts the prompt there, naming the turn: Codex over its app-server
-with `turn/steer`, and Muse the same way once Muse is launchable. Each is partial until the
+with `turn/steer`, and Muse the same way. Each is partial until the
 host has taken one in that session and supported for the rest of it: Codex by accepting the
 `turn/steer`, Muse by reporting the prompt as steered
 (`a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered`).
@@ -1058,9 +1077,9 @@ can stop the session, but does not gate individual actions.
 
 **"Nothing to approve"**: a model endpoint. It cannot act.
 
-A **Muse** Thread, once one can be launched, starts as "installed but not consulted yet" and
+A **Muse** Thread starts as "installed but not consulted yet" and
 reads as gated only after Muse records a person's decision as the one Tervin sent, on the Muse
-schema Tervin was built against. A request Muse's own saved rules or its approval judge settle
+version and schema Tervin was tested on. A request Muse's own saved rules or its approval judge settle
 is shown as Muse's decision, "allowed by Muse's saved rules, not by Tervin", and never as
 Tervin's.
 
@@ -2763,9 +2782,9 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/local/mod.rs:429` | model endpoint `model_selection` | pipe: `discovery_reports_the_models_the_server_actually_has` (`tests/local_model.rs`, a hand-written HTTP server) |
 | `crates/agent-runtime/src/local/mod.rs:434` | model endpoint `multi_turn` | pipe: `the_conversation_is_carried_because_the_server_keeps_nothing` |
 | `crates/agent-runtime/src/local/mod.rs:453` | model endpoint `interrupt` | pipe: `interrupting_mid_stream_is_not_reported_as_a_failure` |
-| `crates/agent-runtime/src/muse/mod.rs:1715` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`. No Muse session has been run live (spec 054 T031) |
-| `crates/agent-runtime/src/muse/mod.rs:1724` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
-| `crates/agent-runtime/src/isolation.rs:1176` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
+| `crates/agent-runtime/src/muse/mod.rs:1735` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`; live: `the_real_host_asks_and_a_denied_command_leaves_no_file`, Muse Code 1.5.5, 2026-12-29 (spec 003 R12) |
+| `crates/agent-runtime/src/muse/mod.rs:1744` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
+| `crates/agent-runtime/src/isolation.rs:1195` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
 
 ### Completions and the macOS section
 

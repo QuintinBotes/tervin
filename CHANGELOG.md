@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Muse Code as an agent
+
+- Settings, Agent tools offers a Muse Code profile where `muse` is installed. Its Threads ask Tervin, and one refused shell command was seen
+  to hold, on Muse Code 1.5.5. Muse can still edit files in the workspace without asking, and your saved Muse rules settle what they allow (#98).
+- **Read Muse's models** is on the Meta row under Model providers. Nothing reads them before you press it.
+- A project's own Muse skills, rules, hooks and MCP servers are not loaded, because Tervin does not show them to you first yet.
+- It is not offered in a container or on another machine.
+
 ### An internet window that stays signed in
 
 - **Open a web page and stay signed in**, in the command palette, opens a site in a window of your own that remembers you the next time. No agent can

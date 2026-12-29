@@ -839,6 +839,7 @@ fn every_connector_the_app_registers_declares_partial_with_a_note_until_observed
 const FAMILIES: &[(&str, &str)] = &[
     ("claude-code", "the direct Claude Code adapter"),
     ("codex", "the Codex adapter"),
+    ("muse", "the Muse Code adapter"),
     (
         "gemini-acp",
         "an agent reached over the Agent Client Protocol",

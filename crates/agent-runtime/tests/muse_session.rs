@@ -339,11 +339,11 @@ async fn session_start_carries_prompt_unmatched_and_an_explicit_profile() {
 }
 
 #[tokio::test]
-async fn a_launch_is_refused_until_the_gating_profile_is_known() {
+async fn a_launch_with_no_permission_profile_named_is_refused() {
     let (peer, config) = Peer::new(json!([]), json!([]));
     let refused = MuseRuntime::new().launch(config).await.err().unwrap();
     assert!(
-        refused.to_string().contains("has not been observed"),
+        refused.to_string().contains("no permission profile named"),
         "{refused}"
     );
     assert!(
