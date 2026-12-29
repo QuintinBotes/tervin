@@ -83,7 +83,8 @@ struct InputFields {
 /// What another `PreToolUse` hook's `hook_response` says it did to the call's input.
 enum HookAnswer {
     Kept,
-    /// Nothing on either stream, which is also how Tervin's own yes looks.
+    /// Nothing on either stream: Tervin's own yes, or a hook that kept the input. A rewrite is in
+    /// the stdout, for a command hook and for an http one (`specs/026-stack/seen.md`).
     Silent,
     Unreadable,
     Rewrote(Value),
@@ -1454,14 +1455,15 @@ impl Normalizer {
     ) {
         let found = match answer {
             HookAnswer::Kept => return,
-            HookAnswer::Silent if self.asks == Asks::Hook && self.own_answer(calls) => {
+            HookAnswer::Silent => {
                 // One per call, and every silent run of one tool reads the same in the list.
-                if let Some(run) = self.hook_runs.last_mut() {
+                let own = self.asks == Asks::Hook && self.own_answer(calls);
+                if let Some(run) = self.hook_runs.last_mut().filter(|_| own) {
                     run.is_tervin = true;
                 }
                 return;
             }
-            HookAnswer::Silent | HookAnswer::Unreadable => Rewrite::Maybe,
+            HookAnswer::Unreadable => Rewrite::Maybe,
             HookAnswer::Rewrote(input) if calls.len() == 1 => Rewrite::To(input),
             HookAnswer::Rewrote(_) => Rewrite::Unclear,
         };
@@ -1959,6 +1961,12 @@ impl Normalizer {
             // ran: a call no hook asked about, or one quicker than the wait for a second
             // question. The words of Tervin's own refusal are not a status.
             self.asked.remove(&id);
+            // Claude Code's own word that the input was changed, on a call no answer read above says
+            // it of. One put to the prompt may have been changed by the answer Tervin sent back.
+            let settled = self.pending_tools.get(&id).is_none_or(|call| call.settled);
+            if !settled && result_metas(value, &id).any(|meta| meta["input_changed"] == true) {
+                self.rewrite(&id, "PreToolUse", Rewrite::Maybe, out);
+            }
             let said = if refused_by_tervin { "" } else { &content };
             let ran = ran(value, &id, is_error, said);
             if ran {
@@ -2834,20 +2842,20 @@ pub(crate) fn exit_of(is_error: bool, interrupted: bool, content: &str) -> (i32,
     }
 }
 
+/// What a result line says of call `id` beside its content.
+fn result_metas<'a>(line: &'a Value, id: &'a str) -> impl Iterator<Item = &'a Value> {
+    let metas = line["tool_result_meta"].as_array().into_iter().flatten();
+    metas.filter(move |meta| meta["id"] == id)
+}
+
 /// Whether the host itself marks call `id` as one it did not run (`non_execution_kind`, or a
 /// `reject` decision).
 fn marked_not_run(line: &Value, id: &str) -> bool {
     let reject = Value::from("reject");
-    let marked = line
-        .get("tool_result_meta")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|meta| meta.get("id").and_then(Value::as_str) == Some(id))
-        .any(|meta| {
-            meta.get("non_execution_kind").is_some_and(|k| !k.is_null())
-                || meta.pointer("/permission_decision/decision") == Some(&reject)
-        });
+    let marked = result_metas(line, id).any(|meta| {
+        meta.get("non_execution_kind").is_some_and(|k| !k.is_null())
+            || meta.pointer("/permission_decision/decision") == Some(&reject)
+    });
     let denial = line.get("toolDenialKind").is_some_and(|k| !k.is_null())
         || line.pointer("/permissionDecision/decision") == Some(&reject);
     marked || denial
@@ -3361,11 +3369,48 @@ mod tests {
                 "{answer}"
             );
         }
-        // A second silent answer is one Tervin's hook did not give.
+    }
+
+    /// Seen on 2.1.358 with command and http hooks: an empty answer never held a rewrite, and the
+    /// result of a changed call says `input_changed`.
+    #[test]
+    fn a_silent_hook_changes_nothing_and_a_result_that_says_the_input_changed_is_believed() {
+        let result = |changed: bool| {
+            let mut line = shell_result("t1", false, serde_json::json!({}));
+            let mut meta = serde_json::json!({"id": "t1"});
+            if changed {
+                meta["input_changed"] = true.into();
+            }
+            line["tool_result_meta"] = serde_json::json!([meta]);
+            line
+        };
+        for changed in [false, true] {
+            let mut n = hooked();
+            let mut all = n.ingest(&shell_line("t1", "git status"));
+            all.extend(n.ingest(&hook_line("h0", "")));
+            all.extend(n.ingest(&hook_line("h1", "")));
+            assert_eq!(rewrites(&all), []);
+            assert!(n.hook_runs[0].is_tervin && !n.hook_runs[1].is_tervin);
+            all.extend(n.ingest(&result(changed)));
+            assert_eq!(rewrites(&all).len(), usize::from(changed));
+            let ran = all.iter().find_map(|e| match &e.payload {
+                EventPayload::CommandCompleted { command, .. } => Some(command.clone()),
+                _ => None,
+            });
+            let asked = as_asked("git status", false);
+            let named = if changed { &*asked } else { "git status" };
+            assert_eq!(ran.as_deref(), Some(named));
+        }
+        // One a hook's own answer named keeps both commands.
         let mut n = hooked();
         n.ingest(&shell_line("t1", "git status"));
-        assert!(n.ingest(&hook_line("h0", "")).is_empty());
-        assert_eq!(rewrites(&n.ingest(&hook_line("h1", ""))).len(), 1);
+        n.ingest(&hook_line("h1", &rewrite_to("rtk git status")));
+        assert_eq!(rewrites(&n.ingest(&result(true))), []);
+        // And one put to the prompt may have been changed by Tervin's own answer.
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "git status"));
+        n.prompted("t1", &serde_json::json!({"command": "git status"}));
+        assert_eq!(rewrites(&n.ingest(&result(true))), []);
     }
 
     #[test]

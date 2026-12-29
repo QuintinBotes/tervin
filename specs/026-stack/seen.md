@@ -25,3 +25,12 @@ hook was the project's own `.claude/settings.json`, answering `allow` with
   two calls of one tool are open. The `tool_result` says nothing of the rewrite.
 
 Not tried: the person's own `settings.json`, and a plugin's hook.
+
+## An http hook, and a silent answer (2026-12-29, Claude Code 2.1.358, Haiku, one turn each)
+
+An http `PreToolUse` hook that answered `updatedInput.command = "echo REWRITTEN"` for `echo ORIGINAL`:
+the stream's `hook_response` carried the whole body as `stdout`, with `exit_code` 200, and the result
+line said `"tool_result_meta":[{"id":"…","input_changed":true,…}]`. The rewrite ran.
+
+The same hook answering 200 with an empty body: `stdout` and `stderr` were empty, the result had no
+`input_changed`, and `echo ORIGINAL` ran. So a hook that says nothing did not rewrite the call.
