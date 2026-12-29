@@ -3101,6 +3101,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testaa: {command}",
   "providers.button.pending": "Odotetaan vastausta testiin: {name}.",
   "providers.refused": "Testiä ei ajettu: {error}",
+  "providers.muse.button": "Lue Musen mallit",
+  "providers.muse.why":
+    "Käynnistää komennon `muse serve --provider echo` asetuksella `MUSE_NO_AUTO_UPDATE=1`, pyytää mallien luettelon ja sulkee sen. Tervin ei ole havainnut, yrittääkö `muse serve` käyttää verkkoa tai käynnistääkö se jotain Muse-määrityksestäsi.",
+  "providers.muse.busy": "Odotetaan, että Muse vastaa malliensa luettelolla.",
+  "providers.muse.read":
+    "{models, plural, one {# malli} other {# mallia}} luettu Tervinin käynnistyksen jälkeen. Käynnistys tarjoaa niitä.",
+  "providers.muse.failed": "Musen malleja ei luettu: {error}",
   "settings.nav.isolation": "Eristyksen oletukset",
   "settings.nav.isolation.line":
     "Mitä docker vastasi, taso ja levykuva, joista käynnistys täällä alkaa, sekä tarkistus, joka käynnistää kontteja vain painalluksesta.",

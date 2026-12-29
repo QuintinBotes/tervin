@@ -3120,6 +3120,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testuoti: {command}",
   "providers.button.pending": "Laukiama {name} testo atsakymo.",
   "providers.refused": "Testas neįvykdytas: {error}",
+  "providers.muse.button": "Skaityti Muse modelius",
+  "providers.muse.why":
+    "Paleidžia `muse serve --provider echo` su `MUSE_NO_AUTO_UPDATE=1`, paprašo modelių sąrašo ir uždaro. Tervin nepastebėjo, ar `muse serve` bando naudotis tinklu arba paleidžia ką nors iš jūsų Muse konfigūracijos.",
+  "providers.muse.busy": "Laukiama, kol Muse atsakys savo modelių sąrašu.",
+  "providers.muse.read":
+    "Nuo Tervin paleidimo {models, plural, one {perskaitytas # modelis} few {perskaityti # modeliai} many {perskaityta # modelio} other {perskaityta # modelių}}. Paleidžiant jie siūlomi.",
+  "providers.muse.failed": "Muse modeliai neperskaityti: {error}",
   "settings.nav.isolation": "Izoliavimo numatytosios reikšmės",
   "settings.nav.isolation.line":
     "Ką atsakė docker, lygis ir atvaizdas, nuo kurių čia pradeda paleidimas, ir patikra, kuri konteinerius paleidžia tik paspaudus.",

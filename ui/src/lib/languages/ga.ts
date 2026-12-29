@@ -3211,6 +3211,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Tástáil: {command}",
   "providers.button.pending": "Ag feitheamh leis an bhfreagra ar thástáil {name}.",
   "providers.refused": "Níor ritheadh an tástáil: {error}",
+  "providers.muse.button": "Léigh samhlacha Muse",
+  "providers.muse.why":
+    "Tosaíonn sé `muse serve --provider echo` le `MUSE_NO_AUTO_UPDATE=1`, iarrann sé a liosta samhlacha air agus dúnann sé é. Níor bhreathnaigh Tervin an ndéanann `muse serve` iarrachtaí líonra nó an dtosaíonn sé aon rud ó do chumraíocht Muse.",
+  "providers.muse.busy": "Ag feitheamh le Muse freagra a thabhairt lena liosta samhlacha.",
+  "providers.muse.read":
+    "{models, plural, one {# samhail} two {# shamhail} few {# shamhail} many {# samhail} other {# samhail}} léite ó thosaigh Tervin. Cuireann lainseáil ar fáil iad.",
+  "providers.muse.failed": "Níor léadh samhlacha Muse: {error}",
   "settings.nav.isolation": "Réamhshocruithe leithlisithe",
   "settings.nav.isolation.line":
     "A d'fhreagair docker, an tsraith agus an íomhá a dtosaíonn lainseáil anseo uathu, agus seiceáil nach dtosaíonn coimeádáin ach nuair a bhrúitear í.",

@@ -3163,6 +3163,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Δοκιμή: {command}",
   "providers.button.pending": "Αναμονή απάντησης στη δοκιμή του {name}.",
   "providers.refused": "Η δοκιμή δεν εκτελέστηκε: {error}",
+  "providers.muse.button": "Ανάγνωση των μοντέλων του Muse",
+  "providers.muse.why":
+    "Εκκινεί το `muse serve --provider echo` με `MUSE_NO_AUTO_UPDATE=1`, του ζητά τη λίστα μοντέλων και το κλείνει. Το Tervin δεν έχει παρατηρήσει αν το `muse serve` κάνει προσπάθειες σύνδεσης στο δίκτυο ή εκκινεί κάτι από τη διαμόρφωση του Muse σας.",
+  "providers.muse.busy": "Αναμονή να απαντήσει το Muse με τη λίστα μοντέλων του.",
+  "providers.muse.read":
+    "{models, plural, one {Διαβάστηκε # μοντέλο} other {Διαβάστηκαν # μοντέλα}} από τότε που ξεκίνησε το Tervin. Μια εκκίνηση τα προσφέρει.",
+  "providers.muse.failed": "Τα μοντέλα του Muse δεν διαβάστηκαν: {error}",
   "settings.nav.isolation": "Προεπιλογές απομόνωσης",
   "settings.nav.isolation.line":
     "Τι απάντησε το docker, η βαθμίδα και το image από τα οποία ξεκινά μια εκκίνηση εδώ, και ένας έλεγχος που ξεκινά container μόνο όταν πατηθεί.",

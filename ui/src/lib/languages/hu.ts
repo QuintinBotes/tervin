@@ -3099,6 +3099,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Teszt: {command}",
   "providers.button.pending": "Várakozás a(z) {name} teszt válaszára.",
   "providers.refused": "A teszt nem futott le: {error}",
+  "providers.muse.button": "A Muse modelljeinek beolvasása",
+  "providers.muse.why":
+    "Elindítja ezt: `muse serve --provider echo`, ezzel: `MUSE_NO_AUTO_UPDATE=1`, elkéri a modellek listáját, majd bezárja. A Tervin nem figyelte meg, hogy a `muse serve` próbál-e hálózatot használni, vagy indít-e valamit a Muse-konfigurációdból.",
+  "providers.muse.busy": "Várakozás arra, hogy a Muse a modelljei listájával válaszoljon.",
+  "providers.muse.read":
+    "{models, plural, one {# modell} other {# modell}} beolvasva a Tervin indulása óta. Indításkor választhatók.",
+  "providers.muse.failed": "A Muse modelljeit nem sikerült beolvasni: {error}",
   "settings.nav.isolation": "Elszigetelési alapértékek",
   "settings.nav.isolation.line":
     "Mit válaszolt a docker, melyik szintről és image-ből indul itt egy indítás, és egy ellenőrzés, amely csak gombnyomásra indít konténereket.",

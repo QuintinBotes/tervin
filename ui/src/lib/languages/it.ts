@@ -3135,6 +3135,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testa: {command}",
   "providers.button.pending": "Attesa della risposta al test di {name}.",
   "providers.refused": "Il test non è stato eseguito: {error}",
+  "providers.muse.button": "Leggi i modelli di Muse",
+  "providers.muse.why":
+    "Avvia `muse serve --provider echo` con `MUSE_NO_AUTO_UPDATE=1`, gli chiede l'elenco dei modelli e lo chiude. Tervin non ha osservato se `muse serve` fa tentativi di rete o avvia qualcosa dalla tua configurazione di Muse.",
+  "providers.muse.busy": "In attesa che Muse risponda con l'elenco dei suoi modelli.",
+  "providers.muse.read":
+    "{models, plural, one {# modello letto} other {# modelli letti}} da quando Tervin è stato avviato. Un avvio li propone.",
+  "providers.muse.failed": "I modelli di Muse non sono stati letti: {error}",
   "settings.nav.isolation": "Isolamento predefinito",
   "settings.nav.isolation.line":
     "Cosa ha risposto docker, il livello e l'immagine da cui parte un avvio qui, e un controllo che avvia container solo se premuto.",

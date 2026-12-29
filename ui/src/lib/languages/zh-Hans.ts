@@ -2589,6 +2589,12 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "测试：{command}",
   "providers.button.pending": "正在等待 {name} 测试的回应。",
   "providers.refused": "测试未运行：{error}",
+  "providers.muse.button": "读取 Muse 的模型",
+  "providers.muse.why":
+    "以 `MUSE_NO_AUTO_UPDATE=1` 启动 `muse serve --provider echo`，向它请求模型列表，然后关闭。Tervin 尚未观察到 `muse serve` 是否会尝试联网，或是否会启动你的 Muse 配置中的任何内容。",
+  "providers.muse.busy": "正在等待 Muse 回应其模型列表。",
+  "providers.muse.read": "自 Tervin 启动以来已读取 {models, plural, other {# 个模型}}。启动时会提供这些模型。",
+  "providers.muse.failed": "未读取 Muse 的模型：{error}",
   "settings.nav.isolation": "隔离默认值",
   "settings.nav.isolation.line": "docker 的应答、此处启动所用的层级和镜像，以及仅在按下时启动容器的检查。",
   "settings.nav.integrations": "集成",

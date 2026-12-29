@@ -3111,6 +3111,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Toets: {command}",
   "providers.button.pending": "Wag tans vir die antwoord op die {name}-toets.",
   "providers.refused": "Die toets is nie laat loop nie: {error}",
+  "providers.muse.button": "Lees Muse se modelle",
+  "providers.muse.why":
+    "Begin `muse serve --provider echo` met `MUSE_NO_AUTO_UPDATE=1`, vra dit vir sy lys modelle en maak dit toe. Tervin het nie waargeneem of `muse serve` netwerkpogings maak of enigiets uit jou Muse-konfigurasie begin nie.",
+  "providers.muse.busy": "Wag vir Muse om met sy lys modelle te antwoord.",
+  "providers.muse.read":
+    "{models, plural, one {# model} other {# modelle}} gelees sedert Tervin begin het. 'n Begin bied hulle aan.",
+  "providers.muse.failed": "Muse se modelle is nie gelees nie: {error}",
   "settings.nav.isolation": "Isolasieverstekke",
   "settings.nav.isolation.line":
     "Wat docker geantwoord het, die vlak en image waarmee 'n begin hier begin, en 'n kontrole wat houers slegs begin wanneer gedruk word.",

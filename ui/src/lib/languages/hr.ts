@@ -3085,6 +3085,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Test: {command}",
   "providers.button.pending": "Čekam odgovor na test za {name}.",
   "providers.refused": "Test nije izvršen: {error}",
+  "providers.muse.button": "Pročitaj modele Musea",
+  "providers.muse.why":
+    "Pokreće `muse serve --provider echo` uz `MUSE_NO_AUTO_UPDATE=1`, traži popis modela i zatvara ga. Tervin nije opazio pokušava li `muse serve` pristupiti mreži ili pokreće li nešto iz vaše konfiguracije Musea.",
+  "providers.muse.busy": "Čekam da Muse odgovori popisom modela.",
+  "providers.muse.read":
+    "Od pokretanja Tervina {models, plural, one {pročitan je # model} few {pročitana su # modela} other {pročitano je # modela}}. Pokretanje ih nudi.",
+  "providers.muse.failed": "Modeli Musea nisu pročitani: {error}",
   "settings.nav.isolation": "Zadane postavke izolacije",
   "settings.nav.isolation.line":
     "Što je docker odgovorio, razina i slika s kojima ovdje počinje pokretanje te provjera koja pokreće kontejnere samo kad je pritisnete.",

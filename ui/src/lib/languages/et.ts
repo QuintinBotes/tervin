@@ -3058,6 +3058,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testi: {command}",
   "providers.button.pending": "Ootan testi {name} vastust.",
   "providers.refused": "Testi ei käivitatud: {error}",
+  "providers.muse.button": "Loe Muse'i mudelid",
+  "providers.muse.why":
+    "Käivitab `muse serve --provider echo` muutujaga `MUSE_NO_AUTO_UPDATE=1`, küsib mudelite loendit ja sulgeb selle. Tervin ei ole täheldanud, kas `muse serve` proovib võrku kasutada või käivitab midagi teie Muse'i seadistusest.",
+  "providers.muse.busy": "Ootan, et Muse vastaks oma mudelite loendiga.",
+  "providers.muse.read":
+    "Tervini käivitumisest alates loetud {models, plural, one {# mudel} other {# mudelit}}. Käivitamisel pakutakse neid.",
+  "providers.muse.failed": "Muse'i mudeleid ei loetud: {error}",
   "settings.nav.isolation": "Isolatsiooni vaikeväärtused",
   "settings.nav.isolation.line":
     "Mida docker vastas, tase ja tõmmis, millest siinne käivitus algab, ning kontroll, mis käivitab konteinerid ainult vajutusel.",

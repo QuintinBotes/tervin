@@ -3060,6 +3060,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Test: {command}",
   "providers.button.pending": "Venter på svaret fra testen av {name}.",
   "providers.refused": "Testen ble ikke kjørt: {error}",
+  "providers.muse.button": "Les modellene til Muse",
+  "providers.muse.why":
+    "Starter `muse serve --provider echo` med `MUSE_NO_AUTO_UPDATE=1`, ber om modellisten og lukker den. Tervin har ikke observert om `muse serve` prøver å bruke nettverket eller starter noe fra Muse-konfigurasjonen din.",
+  "providers.muse.busy": "Venter på at Muse svarer med modellisten sin.",
+  "providers.muse.read":
+    "{models, plural, one {# modell} other {# modeller}} lest siden Tervin startet. En oppstart tilbyr dem.",
+  "providers.muse.failed": "Modellene til Muse ble ikke lest: {error}",
   "settings.nav.isolation": "Standarder for isolasjon",
   "settings.nav.isolation.line":
     "Hva docker svarte, nivået og imaget en oppstart her starter fra, og en sjekk som bare starter containere når du trykker.",

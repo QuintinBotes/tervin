@@ -3142,6 +3142,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Ittestja: {command}",
   "providers.button.pending": "Qed tistenna t-tweġiba għat-test ta' {name}.",
   "providers.refused": "It-test ma tħaddimx: {error}",
+  "providers.muse.button": "Aqra l-mudelli ta' Muse",
+  "providers.muse.why":
+    "Jibda `muse serve --provider echo` b'`MUSE_NO_AUTO_UPDATE=1`, jitolbu l-lista tal-mudelli u jagħlqu. Tervin ma osservax jekk `muse serve` jipprovax juża n-netwerk jew jibdiex xi ħaġa mill-konfigurazzjoni tiegħek ta' Muse.",
+  "providers.muse.busy": "Qed nistennew li Muse jirrispondi bil-lista tal-mudelli tiegħu.",
+  "providers.muse.read":
+    "{models, plural, one {Mudell wieħed inqara} two {# mudelli nqraw} few {# mudelli nqraw} many {#-il mudell inqraw} other {# mudell inqraw}} minn meta beda Tervin. Tnedija toffrihom.",
+  "providers.muse.failed": "Il-mudelli ta' Muse ma nqrawx: {error}",
   "settings.nav.isolation": "Prestabbiliti tal-iżolament",
   "settings.nav.isolation.line":
     "X'wieġeb docker, il-livell u l-image li minnhom tibda tnedija hawn, u kontroll li jibda containers biss meta jingħafas.",

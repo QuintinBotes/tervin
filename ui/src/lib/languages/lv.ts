@@ -3062,6 +3062,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Tests: {command}",
   "providers.button.pending": "Gaida atbildi uz {name} testu.",
   "providers.refused": "Tests netika palaists: {error}",
+  "providers.muse.button": "Nolasīt Muse modeļus",
+  "providers.muse.why":
+    "Palaiž `muse serve --provider echo` ar `MUSE_NO_AUTO_UPDATE=1`, paprasa modeļu sarakstu un aizver to. Tervin nav novērojis, vai `muse serve` mēģina izmantot tīklu vai palaiž kaut ko no jūsu Muse konfigurācijas.",
+  "providers.muse.busy": "Gaida, līdz Muse atbildēs ar savu modeļu sarakstu.",
+  "providers.muse.read":
+    "Kopš Tervin palaišanas {models, plural, zero {nolasīti # modeļi} one {nolasīts # modelis} other {nolasīti # modeļi}}. Palaišana tos piedāvā.",
+  "providers.muse.failed": "Muse modeļi netika nolasīti: {error}",
   "settings.nav.isolation": "Izolācijas noklusējumi",
   "settings.nav.isolation.line":
     "Ko atbildēja docker, līmenis un attēls, no kā šeit sākas palaišana, un pārbaude, kas palaiž konteinerus tikai pēc nospiediena.",

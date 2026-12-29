@@ -3140,6 +3140,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testați: {command}",
   "providers.button.pending": "Se așteaptă răspunsul la testul {name}.",
   "providers.refused": "Testul nu a fost rulat: {error}",
+  "providers.muse.button": "Citește modelele Muse",
+  "providers.muse.why":
+    "Pornește `muse serve --provider echo` cu `MUSE_NO_AUTO_UPDATE=1`, îi cere lista de modele și îl închide. Tervin nu a observat dacă `muse serve` face încercări de rețea sau pornește ceva din configurația Muse a dumneavoastră.",
+  "providers.muse.busy": "Se așteaptă ca Muse să răspundă cu lista sa de modele.",
+  "providers.muse.read":
+    "{models, plural, one {# model citit} few {# modele citite} other {# de modele citite}} de la pornirea Tervin. O lansare le oferă.",
+  "providers.muse.failed": "Modelele Muse nu au fost citite: {error}",
   "settings.nav.isolation": "Setări implicite de izolare",
   "settings.nav.isolation.line":
     "Ce a răspuns docker, nivelul și imaginea de la care pornește o lansare aici și o verificare care pornește containere doar când este apăsată.",

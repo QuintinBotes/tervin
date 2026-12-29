@@ -3089,6 +3089,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Preizkusi: {command}",
   "providers.button.pending": "Čakam na odgovor preizkusa {name}.",
   "providers.refused": "Preizkus ni bil izveden: {error}",
+  "providers.muse.button": "Preberi modele Muse",
+  "providers.muse.why":
+    "Zažene `muse serve --provider echo` z `MUSE_NO_AUTO_UPDATE=1`, zahteva seznam modelov in ga zapre. Tervin ni opazil, ali `muse serve` poskuša uporabiti omrežje ali zažene kaj iz vaše konfiguracije Muse.",
+  "providers.muse.busy": "Čakam, da Muse odgovori s seznamom modelov.",
+  "providers.muse.read":
+    "Od zagona Tervina {models, plural, one {prebran # model} two {prebrana # modela} few {prebrani # modeli} other {prebranih # modelov}}. Zagon jih ponudi.",
+  "providers.muse.failed": "Modeli Muse niso bili prebrani: {error}",
   "settings.nav.isolation": "Privzeta izolacija",
   "settings.nav.isolation.line":
     "Kaj je odgovoril docker, raven in slika, s katerima se tukaj začne zagon, in preverjanje, ki zažene vsebnike samo ob pritisku.",

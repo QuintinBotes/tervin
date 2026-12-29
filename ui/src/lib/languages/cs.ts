@@ -3060,6 +3060,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Test: {command}",
   "providers.button.pending": "Čeká se na odpověď testu {name}.",
   "providers.refused": "Test se nespustil: {error}",
+  "providers.muse.button": "Přečíst modely Muse",
+  "providers.muse.why":
+    "Spustí `muse serve --provider echo` s `MUSE_NO_AUTO_UPDATE=1`, vyžádá si seznam modelů a zavře ho. Tervin nepozoroval, zda se `muse serve` pokouší o síťové spojení nebo spouští něco z vaší konfigurace Muse.",
+  "providers.muse.busy": "Čeká se, až Muse odpoví seznamem modelů.",
+  "providers.muse.read":
+    "Od spuštění Tervinu {models, plural, one {přečten # model} few {přečteny # modely} other {přečteno # modelů}}. Spuštění je nabízí.",
+  "providers.muse.failed": "Modely Muse se nepřečetly: {error}",
   "settings.nav.isolation": "Výchozí izolace",
   "settings.nav.isolation.line":
     "Co odpověděl docker, z jaké úrovně a image tady spuštění vychází, a kontrola, která spouští kontejnery jen po stisku.",
