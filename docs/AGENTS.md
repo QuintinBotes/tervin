@@ -352,8 +352,9 @@ root. You cannot agree where a link leads out of the project, a file cannot be r
 are more than 2000 entries, the folder is not in a Git repository, or there is a Sapling or Mercurial one,
 whose hooks Muse could run. **What it cannot cover**: Muse publishes no full list of what it loads; a program
 a hook or MCP server names is not in it, nor a plugin installed from elsewhere; and Muse can read a changed
-file again while a Thread runs. Tervin has not seen a real Muse session on this answer. Trust you saved in
-Muse yourself is not read here.
+file again while a Thread runs. On Muse Code 1.5.5 a project's `AGENTS.md` reached the model
+with your answer and did not without it; hooks and MCP servers were not tried. Trust you saved in Muse yourself
+is not read here.
 
 **Not in a container and not on another machine.** Tervin cannot yet stop a Muse container it started. On a
 host nothing would be asking you. Both are refused with a sentence.
@@ -381,8 +382,11 @@ the update check off, asks it for its model list and closes it. Tervin has not o
 `muse serve` makes network attempts or starts anything from your Muse configuration. The list is
 kept until Tervin closes, and a Thread's launch offers it.
 
-**Threads only.** A Task on the Board does not launch on Muse yet: nobody has seen Tervin confirm that a
-Muse session and what it started have ended, which Stop, Approve and Reject rest on. The Board says so.
+**On the Board.** A Task can run on Muse on this Mac. Stop, Approve and Reject rest on Tervin seeing the
+session end: on Muse Code 1.5.5, stopping it in the middle of a command ended the command and the background
+job its script had started. A Role's permission level holds only what Muse asks about, and Muse can edit
+files in the Task's checkout without asking, so a Role that may not edit is not held to that. The launch
+sheet says so.
 
 Muse's input tokens leave out the cached ones, which Muse counts inside its own figure. Where its total
 does not show that, the input count is left out.

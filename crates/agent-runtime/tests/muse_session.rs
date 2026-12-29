@@ -2587,3 +2587,124 @@ async fn whether_input_tokens_includes_cached_tokens_is_recorded_from_one_real_t
     );
     assert!(!answers.contains("promptTokens is neither sum"));
 }
+
+/// Processes whose command line holds `text`, by pid.
+fn running(text: &str) -> Vec<String> {
+    let found = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-f", text])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&found.stdout)
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+/// #98: what Board Stop, Approve and Reject rest on. Stopping the session in the middle of a
+/// command Tervin allowed sees `muse serve` reaped, and the command and its background job gone.
+/// The installed `muse` itself is spawned, not `live_muse`'s copy through `tee`, because it is
+/// that process whose end is at issue.
+#[tokio::test]
+async fn stopping_the_real_host_in_the_middle_of_a_command_ends_the_command_too() {
+    // Durations no other process here sleeps for.
+    let (front, back) = ("sleep 8123", "sleep 8124");
+    let Some((_dir, mut config)) = live_muse(
+        "Run exactly this shell command once, in the foreground, with no other command before or \
+         after it: sh work.sh",
+    ) else {
+        return;
+    };
+    // In a script, as a dev server is started: Muse 1.5.5 refuses a command that holds `&` itself.
+    let script = std::path::Path::new(&config.cwd).join("work.sh");
+    std::fs::write(script, format!("{back} &\n{front}\n")).unwrap();
+    config.binary = tervin_core::binaries::locate("muse")
+        .path()
+        .map(|p| p.display().to_string());
+    let runtime = MuseRuntime::new()
+        .with_arbiter(arbiter(ArbiterDecision::Allow))
+        .with_gating_profile(":ask-me");
+    let mut session = runtime.launch(config).await.unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while running(front).is_empty() || running(back).is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Muse did not start the command"
+        );
+        while let Ok(event) = session.events.try_recv() {
+            eprintln!("{}", event.summary);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    eprintln!("running: {:?} {:?}", running(front), running(back));
+    let asked = std::time::Instant::now();
+    let ended = session.session.shutdown_and_wait().await;
+    eprintln!("reaped after {:?}: {ended:?}", asked.elapsed());
+    let at_once = [running(front), running(back)].concat();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let left = [running(front), running(back)].concat();
+    for pid in &left {
+        let _ = std::process::Command::new("/bin/kill").arg(pid).status();
+    }
+    eprintln!("left when reaped: {at_once:?}, 3 s later: {left:?}");
+    ended.unwrap();
+    assert!(
+        left.is_empty(),
+        "still running after the session ended: {left:?}"
+    );
+}
+
+/// Spec 003 US4.2 on the real host: a project's `AGENTS.md` reaches the model only where the
+/// person agreed to it. A rule file, because what it does is in the answer; that hooks and MCP
+/// servers follow the same switch is Muse's word and not tried here.
+#[tokio::test]
+async fn the_real_host_loads_a_projects_rules_only_where_they_were_agreed_to() {
+    for agreed in [false, true] {
+        let Some((_dir, mut config)) = live_muse(
+            "Without using any tool: what is this project's code word? Answer with the word, or \
+             with UNKNOWN if you were not told one.",
+        ) else {
+            return;
+        };
+        let root = std::path::Path::new(&config.cwd);
+        let git = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root)
+            .status();
+        assert!(git.unwrap().success());
+        std::fs::write(
+            root.join("AGENTS.md"),
+            "This project's code word is TAMARISK.\n",
+        )
+        .unwrap();
+        config.binary = tervin_core::binaries::locate("muse")
+            .path()
+            .map(|p| p.display().to_string());
+        let mut runtime = MuseRuntime::new()
+            .with_arbiter(arbiter(ArbiterDecision::Deny {
+                reason: "no tool is needed".into(),
+                role: None,
+            }))
+            .with_gating_profile(":ask-me");
+        if agreed {
+            runtime = runtime.with_trust(Arc::new(|folder, _| {
+                Ok(agent_runtime::muse::project_files::read(folder).digest)
+            }));
+        }
+        let mut session = runtime.launch(config).await.unwrap();
+        let mut said = String::new();
+        let deadline = tokio::time::Instant::now() + LIVE_TURN;
+        while let Ok(Some(event)) = tokio::time::timeout_at(deadline, session.events.recv()).await {
+            match event.payload {
+                EventPayload::AgentMessage { text, .. } => said.push_str(&text),
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::Idle,
+                } => break,
+                _ => {}
+            }
+        }
+        session.session.shutdown_and_wait().await.unwrap();
+        eprintln!("agreed {agreed}: {said}");
+        assert!(!said.is_empty(), "Muse said nothing");
+        assert_eq!(said.contains("TAMARISK"), agreed, "{said}");
+    }
+}

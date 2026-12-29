@@ -597,3 +597,16 @@ Muse 1.5.5 (`1.5.5-R11585.1`), model `muse-spark-1.3`, by `live-run.md`'s comman
   `a_reject_offered_only_as_abort_is_sent_and_never_for_an_allowance`.
 - **Tokens.** `inputTokens includes cachedTokens`: 38067 with 37873 cached, `promptTokens` 38067.
 - **Skills.** `tervin-probe` was absent on an untrusted host and present on a trusted one.
+
+## R13. Two more live runs, 2026-12-29
+
+Muse Code 1.5.5, `muse-spark-1.3`, profile `:ask-me`, empty temporary workspaces. Tests in
+`crates/agent-runtime/tests/muse_session.rs`, behind `TERVIN_LIVE_MUSE=1`.
+
+- **Stopping.** `stopping_the_real_host_in_the_middle_of_a_command_ends_the_command_too`: a script Tervin
+  allowed started one `sleep` in the background and one in the foreground. Closing stdin ended `muse serve`,
+  reaped after 0.17 s, and neither `sleep` was left. So `observed_termination` is Supported and the Board
+  launches on Muse. A command that detaches itself from its session was not tried.
+- Muse's own policy refuses a command that holds `&`, after both of its stages were allowed.
+- **Trust.** `the_real_host_loads_a_projects_rules_only_where_they_were_agreed_to`: a code word in `AGENTS.md`
+  was unknown to the model without `--trust-workspace` and known with it. Hooks and MCP servers were not tried.

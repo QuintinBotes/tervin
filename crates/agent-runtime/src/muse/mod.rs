@@ -736,6 +736,9 @@ impl AgentRuntime for MuseRuntime {
                 Some(list) if list.models.is_empty() => list.source_note(),
                 Some(_) => None,
             },
+            // Observed on 1.5.5 in tests/muse_session.rs:
+            // `stopping_the_real_host_in_the_middle_of_a_command_ends_the_command_too`.
+            observed_termination: CapabilityLevel::Supported,
             token_limit: CapabilityLevel::partial(
                 "Muse decides for itself what to ask Tervin about, so past the limit its turn is \
                  stopped at its next token report.",

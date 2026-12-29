@@ -1683,7 +1683,7 @@ pub trait AgentSession: Send + Sync {
 
     /// End the session and observe its child process, if any, being reaped.
     /// Cleanup callers must not infer this stronger guarantee from a liveness bit.
-    /// ACP, Claude Code and Codex implement observed termination. The conversational
+    /// ACP, Claude Code, Codex and Muse implement observed termination. The conversational
     /// local model keeps this unsupported default and cannot launch a Board Task.
     async fn shutdown_and_wait(&self) -> Result<()> {
         Err(RuntimeError::Unsupported {
