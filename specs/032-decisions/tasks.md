@@ -193,3 +193,7 @@ T011 ui/src/surfaces/board/board.dom.test.tsx, useboard.test.ts
 - Then US2 (P1) once 001 lands, US3 and US4 (P2) once 018 lands, US5 (P3) per producer.
 - Stop and report if an adversarial review overturns the backfill scope (plan open question 5) or
   if a later step has taken schema number 6.
+
+## Seen with a real Claude (2026-12-29, 2.1.358, Haiku, one turn)
+
+`a_real_claude_s_clarify_is_read_into_questions`: four questions read into rows, and no file changed. A fifth quoted the spec's own `[NEEDS CLARIFICATION: ...]` marker; the marker is a row of its own already, so that one is kept as written and not listed. In a run whose hook program was broken every read was refused, and Claude said so and asked nothing. #849.
