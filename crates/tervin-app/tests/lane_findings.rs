@@ -686,3 +686,85 @@ fn an_mcp_reviewer_runs_only_as_the_file_names_it() {
         .unwrap()
         .contains("Two reviewers"));
 }
+
+/// #824: a real Claude answers a Ponytail check of a long diff, and its last message is read. The
+/// hook that asks Tervin is this test's own program here, so the gate is not shown. One turn, on
+/// its own: `TERVIN_LIVE_CLAUDE=1 cargo test -p tervin-app --test lane_findings -- --nocapture
+/// a_real_claude_answers_a_ponytail_check_of_a_long_diff`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_claude_answers_a_ponytail_check_of_a_long_diff() {
+    if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+        return;
+    }
+    let real_home = std::env::var("HOME").unwrap();
+    let Some(claude) = tervin_core::binaries::which("claude") else {
+        return;
+    };
+    let Some(lane) = Lane::new().await else {
+        return;
+    };
+    lane.holds_the_tree();
+    let identity = {
+        let mut profiles = lane.state.profiles.write();
+        let profile = &mut profiles.profiles[0];
+        profile.binary = claude;
+        profile.model = Some("haiku".into());
+        profile.env.insert("HOME".into(), real_home);
+        if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR") {
+            profile.env.insert("CLAUDE_CONFIG_DIR".into(), dir);
+        }
+        execution_identity(profile)
+    };
+    // One function that returns the first item of a list that can be empty, among many that are fine.
+    let mut added: Vec<String> = (0..700)
+        .map(|n| format!("+pub fn price_{n}(cents: u64) -> u64 {{ cents + {n} }}"))
+        .collect();
+    added.push("+pub fn first(items: &[u64]) -> u64 { items[0] }".into());
+    let diff = format!(
+        "diff --git a/src/a.rs b/src/a.rs\n--- /dev/null\n+++ b/src/a.rs\n@@ -0,0 +1,{} @@\n{}\n",
+        added.len(),
+        added.join("\n")
+    );
+    let on = KeepOn {
+        task_id: lane.task.clone(),
+        diff_mark: "1.2".into(),
+    };
+    let sent = diff.len();
+    let (_, mut started) = start_check(
+        &lane.state,
+        "claude",
+        &identity,
+        lane.tree.clone(),
+        diff,
+        on,
+        None,
+    )
+    .await
+    .expect("the launch failed");
+    let ended = tokio::time::timeout(Duration::from_secs(420), async {
+        loop {
+            let event = started.launched.events.recv().await.expect("it closed");
+            eprintln!("EVENT {}", event.kind());
+            let ended = check_ended(&lane.state.work, &started.thread_id, &event.payload);
+            if let Some(ended) = ended {
+                return ended;
+            }
+        }
+    })
+    .await
+    .expect("the check never ended");
+    let _ = started.launched.session.shutdown_and_wait().await;
+    let found = lane.state.work.findings(&lane.task).unwrap();
+    eprintln!("RECORD sent_bytes={sent} said={:?}", ended.said);
+    eprintln!("RECORD unread={:?}", ended.text);
+    for kept in &found {
+        eprintln!(
+            "RECORD {}:{} {}",
+            kept.finding.path, kept.finding.line, kept.finding.text
+        );
+    }
+    assert_eq!(
+        ended.text, None,
+        "its last message was not the findings shape"
+    );
+}

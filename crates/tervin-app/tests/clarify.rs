@@ -1,6 +1,6 @@
 //! Clarify (spec 032 US4) up to registration, which needs a window: a stand-in `claude` and a
-//! stand-in `codex app-server` over real pipes, real Git and real SQLite stores. No real agent has
-//! clarified anything here. Not driven: the event loop that ends the process after its one turn.
+//! stand-in `codex app-server` over real pipes, real Git and real SQLite stores. One
+//! test asks a real Claude, and only where `TERVIN_LIVE_CLAUDE` is set. Not driven: the event loop that ends the process after its one turn.
 //! Each test returns early without Git or Python.
 
 use std::collections::BTreeMap;
@@ -745,4 +745,61 @@ async fn a_run_that_a_person_did_not_launch_is_no_clarify() {
             forged.intent
         );
     }
+}
+
+/// Give the bench's Claude profile the `claude` on this machine, on its own sign-in and the
+/// cheapest model. `home` is the person's, read before the bench replaced it.
+fn real_claude(b: &Bench, claude: &str, home: &str) {
+    let mut profiles = b.state.profiles.write();
+    let profile = &mut profiles.profiles[0];
+    // The hook is the program that is running, which is this test: named as `tervin` instead.
+    let shim = b.at.join("real").join("claude");
+    std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+    let hook = std::env::current_exe().unwrap();
+    let script = format!(
+        "#!/bin/sh\nfor last; do :; done\n\
+         [ -f \"$last\" ] && sed -i '' 's#{}#{}#' \"$last\"\nexec '{claude}' \"$@\"\n",
+        hook.display(),
+        env!("CARGO_BIN_EXE_tervin")
+    );
+    std::fs::write(&shim, script).unwrap();
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    profile.binary = shim.display().to_string();
+    profile.model = Some("haiku".into());
+    profile.env.insert("HOME".into(), home.into());
+    if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR") {
+        profile.env.insert("CLAUDE_CONFIG_DIR".into(), dir);
+    }
+}
+
+/// #824: a real Claude's Clarify is read into questions and changes no file. One turn, on its own: `TERVIN_LIVE_CLAUDE=1 cargo test -p tervin-app --test clarify
+/// -- --nocapture a_real_claude_s_clarify_is_read_into_questions`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_claude_s_clarify_is_read_into_questions() {
+    if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+        return;
+    }
+    let home = std::env::var("HOME").unwrap();
+    let Some(claude) = tervin_core::binaries::which("claude") else {
+        return;
+    };
+    let Some(b) = Bench::new().await else { return };
+    real_claude(&b, &claude, &home);
+    let before = files(&b.project);
+    let sheet = b.sheet("claude").unwrap();
+    b.run(&sheet.id).await;
+    let (questions, view) = (b.questions(), b.view());
+    for row in &questions {
+        let options = row.asked.as_ref().and_then(|a| a.question.as_ref());
+        eprintln!(
+            "RECORD question {:?} options={:?}",
+            row.text,
+            options.map(|q| q.options.len())
+        );
+    }
+    for left in &view {
+        eprintln!("RECORD raw={:?} problem={:?}", left.raw, left.problem);
+    }
+    assert_eq!(files(&b.project), before);
+    assert!(!questions.is_empty(), "no question was read back");
 }
