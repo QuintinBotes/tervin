@@ -1180,6 +1180,7 @@ impl AgentSession for CodexHandle {
             tervin_hook_events: Vec::new(),
             plugins: Vec::new(),
             skills: Vec::new(),
+            workspace_trusted: None,
             // No modes: `codex exec` has no plan mode to switch into, so offering a
             // picker would be offering something that cannot work.
             modes: Vec::new(),

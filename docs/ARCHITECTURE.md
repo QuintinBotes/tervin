@@ -1993,8 +1993,15 @@ a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: 
 stays parked in Muse's durable session, and its row says so without promising it comes back,
 because no session has shown the re-issue the schema describes. The bridge rises for one session, on a
 decision Muse credits to Tervin's own command, and not where `InitializeResult::drift` finds another
-version or schema. The trust consent over `.agents/`, `.muse/hooks.json`, `.mcp.json` and `AGENTS.md` is not
-built, so `--trust-workspace` is refused on every spawn. Two launches are refused for what registration
+version or schema. **A project's own files are trusted on a person's answer to these bytes and on nothing else.**
+`muse/project_files.rs` lists and hashes what Muse may load, refusing what it cannot read whole, and
+`tervin-app/src/muse_trust.rs` keeps the answer under a `kv` key of its own, so neither it nor the
+`.tervin/` answer gives the other. The adapter asks it just before each spawn through a closure
+(`AskTrust`) and not through `LaunchConfig`, because a profile, a `.tervin/` file and an agent can fill in
+the second. The digest is taken in the folder Muse starts in, so a Thread's worktree is read itself, and
+again once the session is open and before anything is sent. `session/resume` names no folder, so a resume is
+trusted only where every Thread recorded for that session ran in this one. A `--trust-workspace` among a
+profile's arguments is still refused. Two launches are refused for what registration
 would have opened: a container (`MUSE_HELD_BACK`: the adapter has no reaper for one) and a host
 (`remote::MUSE_ANSWERS_ITSELF`: the CLI's own prompts are the only gate there, and an AI answers them).
 

@@ -49,6 +49,7 @@ import { dropImages, imageLevel, imageRefusal, pasteImage } from "../lib/images"
 // importing a component module to reach a pure function.
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { AgentLetters } from "./AgentLetters";
+import { MuseTrust } from "./MuseTrust";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
 import { StagedAttachment, StagedNotes, usePromptMenus } from "./PromptMenus";
@@ -1306,6 +1307,9 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
               </span>
             </div>
           )}
+          {thread.runtimeId === "muse" && threadCwd && (
+            <MuseTrust folder={threadCwd} trusted={thread.info?.metadata?.workspace_trusted} />
+          )}
           {caps && <CapabilityStrip caps={caps} />}
           {protocol && <div className={cn(META, "select-text")}>{protocol}</div>}
           {liveSubagents.map((progress, i) => (
@@ -1432,6 +1436,8 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
               could not reach the model picker was while watching a Thread use the
               wrong model. */}
           <LaunchPickers profile={profile} appliesToNext={!!thread?.info?.running} />
+          {/* Before the first prompt, because what Muse loads is settled when it starts. */}
+          {profile?.runtime_id === "muse" && !continuesThread && nextCwd && <MuseTrust folder={nextCwd} />}
           </>
           )}
 

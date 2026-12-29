@@ -180,16 +180,18 @@ impl RuntimeRegistry {
         arbiter: Option<Arc<dyn PermissionArbiter>>,
         tasks: Option<Arc<dyn HostHooks>>,
     ) -> Self {
-        Self::with_forms(arbiter, tasks, None, None)
+        Self::with_forms(arbiter, tasks, None, None, None)
     }
 
     /// Only a host with a window to draw a question supplies a form asker, and only one that keeps
-    /// sign-ins to MCP servers supplies doors to them.
+    /// sign-ins to MCP servers supplies doors to them. Only one that shows a project's Muse files and
+    /// keeps the answer supplies `muse_trust`.
     pub fn with_forms(
         arbiter: Option<Arc<dyn PermissionArbiter>>,
         tasks: Option<Arc<dyn HostHooks>>,
         forms: Option<Arc<dyn FormAsker>>,
         doors: Option<Arc<dyn McpDoors>>,
+        muse_trust: Option<crate::muse::AskTrust>,
     ) -> Self {
         let mut runtimes: Vec<Arc<dyn AgentRuntime>> = Vec::new();
 
@@ -217,6 +219,9 @@ impl RuntimeRegistry {
             crate::muse::MuseRuntime::new().with_gating_profile(crate::muse::GATING_PROFILE);
         if let Some(a) = arbiter.clone() {
             muse = muse.with_arbiter(a);
+        }
+        if let Some(trust) = muse_trust {
+            muse = muse.with_trust(trust);
         }
         runtimes.push(Arc::new(muse));
 

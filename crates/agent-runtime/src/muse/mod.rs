@@ -11,6 +11,7 @@
 //! here, so nothing Tervin starts reaches the network on the launcher's account.
 
 pub mod normalize;
+pub mod project_files;
 pub mod protocol;
 
 use crate::path::Located;
@@ -24,6 +25,7 @@ use normalize::MuseNormalizer;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -248,7 +250,7 @@ pub fn runs(runtime_id: &str, binary: &str) -> bool {
 /// Flags a profile's arguments may not carry onto a Muse spawn, each because it removes
 /// what the gate or the record depends on: the sandbox, shell or write limits, the
 /// durable session a parked request lives in, the single stdio client, the approval
-/// prompts, or workspace trust, which waits for its own consent (spec US4.2). `-c` sets any
+/// prompts, or workspace trust, which only [`AskTrust`]'s answer may pass (spec US4.2). `-c` sets any
 /// one of Muse's settings, those among them, so it is refused whole (research R11).
 const REFUSED_FLAGS: [&str; 19] = [
     "--disable-sandbox",
@@ -281,15 +283,39 @@ const MODELS_BUDGET: Duration = Duration::from_secs(10);
 const MODELS_UNREAD: &str = "Muse's models have not been read since Tervin started. Read them in \
     Settings, Agent tools, Model providers. Until then a launch uses the model its profile names.";
 
+/// Whether the person agreed to what a project brings for Muse to load: the digest of
+/// [`project_files::read`] they agreed to, or why the session starts untrusted.
+///
+/// Asked just before every spawn with the folder Muse is started in and, for a resume, the
+/// session. The app's to answer, so nothing in a [`LaunchConfig`] can.
+pub type AskTrust =
+    Arc<dyn Fn(&Path, Option<&str>) -> std::result::Result<String, String> + Send + Sync>;
+
+/// Passed on [`AskTrust`]'s answer alone.
+const TRUST_FLAG: &str = "--trust-workspace";
+
 /// What the Thread panel says of the gate, whose words were read off research R12's one
-/// request, and of the project's own files, which Muse loads only on a flag Tervin refuses.
+/// request. [`trust_said`] follows it.
 const PANEL: &str = "Muse asks Tervin about what its permission profile and your saved Muse rules \
     do not allow, and waits for the answer. The profile can let it edit files in the workspace \
     without asking. Your saved rules can settle a request first, and so can Muse's approval judge, \
     though in the one request seen so far, on Muse Code 1.5.5, the judge settled nothing. Those are \
-    Muse's decisions, not Tervin's. Tervin starts Muse with the workspace untrusted, so the \
-    project's own Muse skills, rules, hooks and MCP servers are not loaded: Tervin has no sheet yet \
-    that shows you what they hold first. Trust you saved in Muse yourself is not read here.";
+    Muse's decisions, not Tervin's.";
+
+/// What the Thread panel says of the project's own files, as this session was started.
+fn trust_said(trust: &std::result::Result<String, String>) -> String {
+    match trust {
+        Ok(_) => "You agreed to this project's Muse files, so Tervin started Muse with \
+            `--trust-workspace`. Its hooks and MCP servers are programs that run with your rights, \
+            and Tervin does not ask you before one of them acts."
+            .into(),
+        Err(why) => format!(
+            "Tervin started Muse with the workspace untrusted, so the project's own Muse skills, \
+             rules, hooks and MCP servers are not loaded: {why} Trust you saved in Muse yourself \
+             is not read here."
+        ),
+    }
+}
 
 /// Why a session is not started on the host's default profile.
 const NO_GATING_PROFILE: &str = "a Muse session with no permission profile named: Tervin does \
@@ -319,6 +345,7 @@ pub struct MuseRuntime {
     gating_profile: Option<String>,
     /// What discovery and the model read resolve: `muse`, or an install a profile names.
     binary: String,
+    trust: Option<AskTrust>,
     /// The catalogue the person's press read, kept for the life of the app.
     models: Mutex<Option<protocol::ModelList>>,
 }
@@ -335,6 +362,7 @@ impl MuseRuntime {
             arbiter: None,
             gating_profile: None,
             binary: BINARY.to_string(),
+            trust: None,
             models: Mutex::new(None),
         }
     }
@@ -347,6 +375,12 @@ impl MuseRuntime {
 
     pub fn with_arbiter(mut self, arbiter: Arc<dyn PermissionArbiter>) -> Self {
         self.arbiter = Some(arbiter);
+        self
+    }
+
+    /// Without one, every session starts untrusted.
+    pub fn with_trust(mut self, trust: AskTrust) -> Self {
+        self.trust = Some(trust);
         self
     }
 
@@ -474,12 +508,28 @@ impl MuseRuntime {
         let binary = config.binary.clone().unwrap_or_else(|| BINARY.to_string());
         let program = crate::path::spawn_name_for(&binary, &config.env);
 
+        // The last thing before the spawn, so what changes after it has the least time to.
+        let trust = match self.trust.clone() {
+            // The list is this Mac's, and a container's Muse would read the container's files.
+            _ if config.isolation != tervin_core::Isolation::Worktree => {
+                Err("Tervin does not trust a project's files in a container.".into())
+            }
+            None => Err("nothing here can say that you agreed to them.".into()),
+            Some(ask) => {
+                let (cwd, session) = (config.cwd.clone(), resume.map(String::from));
+                tokio::task::spawn_blocking(move || ask(Path::new(&cwd), session.as_deref()))
+                    .await
+                    .unwrap_or_else(|_| Err("Tervin could not check them.".into()))
+            }
+        };
+
         let mut command = Command::new(&program);
         crate::runtime::apply_env(&mut command, &config.env);
         let mut child = command
             .env(NO_AUTO_UPDATE.0, NO_AUTO_UPDATE.1)
             .args(&config.extra_args)
             .arg("serve")
+            .args(trust.is_ok().then_some(TRUST_FLAG))
             .current_dir(&config.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -523,7 +573,11 @@ impl MuseRuntime {
             diagnostics: Mutex::new(Vec::new()),
             stderr_lines: Mutex::new(Vec::new()),
             session_id: Mutex::new(None),
-            metadata: Mutex::new(SessionMetadata::default()),
+            metadata: Mutex::new(SessionMetadata {
+                workspace_trusted: Some(trust.is_ok()),
+                ..SessionMetadata::default()
+            }),
+            trust,
             running: AtomicBool::new(true),
             stopped: AtomicBool::new(false),
             active_turn: Mutex::new(None),
@@ -715,6 +769,8 @@ struct Shared {
     /// Muse's own session id, which is also the resume handle.
     session_id: Mutex<Option<String>>,
     metadata: Mutex<SessionMetadata>,
+    /// The digest this session was trusted on, or why it was not.
+    trust: std::result::Result<String, String>,
     running: AtomicBool,
     stopped: AtomicBool,
     /// The turn Muse said is running (`turn/started`) and has not said ended
@@ -1604,6 +1660,8 @@ impl MuseSession {
                 "{method} answered no session id"
             )));
         };
+        self.still_what_was_agreed(config, started.pointer("/session/workspaceRoot"))
+            .await?;
         // The mode in effect, as Muse says it. A resume restores the mode the session was left
         // in, and `session/resume` has no member to name another: 1.5.5 ignores one it is sent
         // (research R11), so the mode is set after it, before any turn can start. A start whose
@@ -1704,6 +1762,37 @@ impl MuseSession {
             self.turn(prompt).await?;
         }
         Ok(())
+    }
+
+    /// Whether a trusted session opened the folder and the bytes that were agreed to. Asked once
+    /// it is open and before anything is sent: what changed since the spawn ends it. A hook or an
+    /// MCP server can have started by then, which nothing outside Muse can prevent.
+    async fn still_what_was_agreed(
+        &self,
+        config: &LaunchConfig,
+        opened: Option<&Value>,
+    ) -> Result<()> {
+        let Ok(agreed) = self.shared.trust.clone() else {
+            return Ok(());
+        };
+        let cwd = config.cwd.clone();
+        let opened = opened.and_then(Value::as_str).map(String::from);
+        let same = tokio::task::spawn_blocking(move || {
+            let here = std::fs::canonicalize(&cwd).ok();
+            here.is_some()
+                && opened.and_then(|at| std::fs::canonicalize(at).ok()) == here
+                && project_files::read(Path::new(&cwd)).digest == agreed
+        });
+        if same.await.unwrap_or(false) {
+            return Ok(());
+        }
+        Err(RuntimeError::Protocol(
+            "Muse was started to trust this project's files, and they or the folder it opened are \
+             not the ones you agreed to, so Tervin ended the session before sending it anything. A \
+             hook or MCP server of the project may already have started. Look at the files again, \
+             then start the Thread again"
+                .into(),
+        ))
     }
 
     /// The one `user.prompted` for a prompt, emitted before its write so no reply precedes it.
@@ -1810,20 +1899,21 @@ impl AgentSession for MuseSession {
     }
 
     fn permissions(&self) -> PermissionState {
+        let gate = match self.shared.drift.lock().as_deref() {
+            Some(drift) => format!(
+                "Tervin has not seen this Muse Code hold an action back: the installed {drift}. "
+            ),
+            None if !self.shared.bridge_confirmed.load(Ordering::SeqCst) => {
+                "Muse has not confirmed an answer in this session yet. ".into()
+            }
+            None => String::new(),
+        };
         PermissionState {
             mode: protocol::APPROVAL_MODE.to_string(),
             // Installed is configuration. The gate is claimed on the evidence the bridge waits for.
             tervin_can_intercept: self.shared.arbiter.is_some()
                 && self.capabilities().native_permission_bridge == CapabilityLevel::Supported,
-            explanation: match self.shared.drift.lock().as_deref() {
-                Some(drift) => format!(
-                    "Tervin has not seen this Muse Code hold an action back: the installed {drift}. {PANEL}"
-                ),
-                None if !self.shared.bridge_confirmed.load(Ordering::SeqCst) => {
-                    format!("Muse has not confirmed an answer in this session yet. {PANEL}")
-                }
-                None => PANEL.to_string(),
-            },
+            explanation: format!("{gate}{PANEL} {}", trust_said(&self.shared.trust)),
             denials: Vec::new(),
         }
     }

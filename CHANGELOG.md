@@ -17,7 +17,9 @@ marked superseded. Each entry below says what a person who used one of them does
 - Settings, Agent tools offers a Muse Code profile where `muse` is installed. Its Threads ask Tervin, and one refused shell command was seen
   to hold, on Muse Code 1.5.5. Muse can still edit files in the workspace without asking, and your saved Muse rules settle what they allow (#98).
 - **Read Muse's models** is on the Meta row under Model providers. Nothing reads them before you press it.
-- A project's own Muse skills, rules, hooks and MCP servers are not loaded, because Tervin does not show them to you first yet.
+- **Project files for Muse** lists each of a project's own files that Muse can load, with its SHA-256. Muse loads the project's skills,
+  rules, hooks and MCP servers only after you agree to exactly those files, and a changed, added or removed one takes the answer back.
+  Hooks and MCP servers run with your rights, and Tervin does not ask you before they act. No real Muse session was run on it yet (#98).
 - It runs in Threads. It is not offered for a Board Task, in a container or on another machine.
 
 ### Another hook that changes a command

@@ -1295,6 +1295,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One recipe the agent prepared: a button until it is read, then its binding; the lines a run printed are drawn only once it ran.",
   },
+  "components/MuseTrust.tsx": {
+    sites: false,
+    because: "The consent sheet for what Muse loads from a project: no files is a sentence in the sheet's own list, beside why.",
+  },
   "components/PartnerSheet.tsx": {
     sites: false,
     because: "The partner consent sheet and a run's rows: what is sent, requested and observed for one Task, an empty report field reading \"none\"; no list that can be empty.",

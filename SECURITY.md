@@ -1460,6 +1460,20 @@ holds a character your shell acts on is pointed out beside the field, and the ne
 extension's workflow cannot name such a command. A saved prompt can, and
 it is one you wrote, so the project's `.tervin/` need not be enabled for it.
 
+### A project's Muse files, which can start programs
+
+A repository can also bring hooks (`.muse/hooks.json`), MCP servers (`.mcp.json`), skills and rules for Muse
+Code. Muse loads them only where it is started with `--trust-workspace`, and Tervin passes that flag only on
+your answer to a sheet that lists each file with its SHA-256. The answer is for exactly those bytes, is asked
+again before every start and resume, and is not the answer for `.tervin/`. In doubt Muse starts without the
+flag: a link out of the project, a file that cannot be read or is too large, no Git repository.
+
+**After you agree, those programs run with your rights and Tervin Rules do not see what they do.** The list
+covers the files that name a program and not the program itself, Muse publishes no full list of what it loads,
+and between Tervin's last look and Muse's own there is a moment nothing outside Muse can close: Tervin looks
+again before it sends the first prompt and ends the session where a file differs, but a hook or server can
+have started by then. Muse can also read a changed file while a Thread runs.
+
 ### A language server, which runs beside the file panel
 
 A language server (`crates/tervin-app/src/language_server.rs`, #989) is a program from outside that can run the project's

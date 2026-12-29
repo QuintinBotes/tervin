@@ -174,6 +174,11 @@
 //!   (`workspace_dir::policy`); an approval needs its digest, which only that read gives, and
 //!   the main window and Touch ID. Rules it puts in force speak only inside `root`.
 //!
+//! - [`muse_workspace_trust`] and [`muse_workspace_trust_answer`]: `root` is where a Muse Thread
+//!   works or would, unconfined as [`thread_start`]'s `cwd` is. Only the names
+//!   `muse::project_files` holds are read, in it and up to its repository's root, no link is
+//!   followed out of that, and what goes back is names, sizes and digests, never contents.
+//!
 //! *Reaches no filesystem*, so there is nothing to confine and a check would be
 //! theatre:
 //!
@@ -5525,6 +5530,35 @@ pub async fn rules_project_answer(
     let state = state.inner().clone();
     blocking(move || {
         crate::project_rules::answer(&state, std::path::Path::new(&root), digest.as_deref())
+    })
+    .await
+}
+
+/// What Muse Code may load from the project when it is started in `root`, and how the person's
+/// answer about it stands. Read now, and nothing is run or recorded.
+#[tauri::command]
+pub async fn muse_workspace_trust(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+) -> Result<crate::muse_trust::MuseTrust> {
+    let state = state.inner().clone();
+    blocking(move || crate::muse_trust::look(&state, Path::new(&root))).await
+}
+
+/// Agree to exactly the files the sheet showed, or take the answer back (`digest: null`). It
+/// decides the next start or resume in `root`; a session that is running keeps what it has.
+#[tauri::command]
+pub async fn muse_workspace_trust_answer(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    digest: Option<String>,
+    revision: i64,
+) -> Result<crate::muse_trust::MuseTrust> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || {
+        crate::muse_trust::answer(&state, Path::new(&root), digest.as_deref(), revision)
     })
     .await
 }
@@ -15107,6 +15141,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
         "workspace_dir_consent",
     ),
+    (crate::muse_trust::PREFIX, "muse_workspace_trust_answer"),
     (crate::extensions::CONSENT_PREFIX, "extension_install"),
     (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
     (crate::extensions::ORIGIN_PREFIX, "extension_install"),

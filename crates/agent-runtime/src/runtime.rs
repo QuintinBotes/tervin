@@ -649,6 +649,10 @@ pub struct SessionMetadata {
     /// not of what was used, and a name, not a folder: two folders of one name read alike.
     #[serde(default)]
     pub skills: Vec<String>,
+    /// Whether Tervin started the runtime with the flag that lets it load the project's own
+    /// files, for a runtime that has one (Muse Code). What it then loaded is the runtime's to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_trusted: Option<bool>,
     /// Permission or operating modes this session will accept.
     ///
     /// Reported rather than hard-coded in the UI, because they differ per runtime

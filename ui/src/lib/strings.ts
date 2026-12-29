@@ -6370,6 +6370,46 @@ export const STRINGS = {
   "markdownView.nothingCanBeAddedTo": "Nothing can be added to it here: {notWritable}",
   "markdownView.imageNotLoaded": "[image not loaded",
 
+  // components/MuseTrust.tsx
+  "museTrust.open": "Project files for Muse",
+  "museTrust.openWhy":
+    "See which of this project's files Muse can load, and decide whether Tervin lets it.",
+  "museTrust.notLoaded":
+    "Not loaded in this Thread: the project's Muse skills, rules, hooks and MCP servers.",
+  "museTrust.allowed":
+    "Tervin started this Thread with the project's files allowed. What Muse did with them it reports itself.",
+  "museTrust.title": "Let Muse load this project's files?",
+  "museTrust.reading": "Reading the files.",
+  "museTrust.programs":
+    "Hooks and MCP servers are programs. If you agree, Muse can start them with your rights, and Tervin does not ask you before they act. A plugin under .agents/ may bring its own. Skills and rules tell the agent what to do.",
+  "museTrust.flag":
+    "If you agree, Tervin starts Muse with --trust-workspace in this folder, and in a checkout it cuts from it, as long as the files are exactly these. It checks at every start and resume. A Thread that is running now does not change.",
+  "museTrust.limits":
+    "What Tervin cannot cover: Muse publishes no full list of what it loads, so it may read a file that is not here. A program that a hook or MCP server names is not in the list, and neither is a plugin installed from elsewhere. Muse can read a changed file again while a Thread runs.",
+  "museTrust.folder": "Folder",
+  "museTrust.digest": "Digest of the list",
+  "museTrust.files": "Files ({count})",
+  "museTrust.none": "Tervin found no files here that Muse is known to load.",
+  "museTrust.file": "{bytes} bytes, SHA-256 {digest}",
+  "museTrust.link": "a link to {link}",
+  "museTrust.hooks": "names hooks: programs Muse can run",
+  "museTrust.servers": "names MCP servers: programs Muse can start",
+  "museTrust.unasked": "You have not agreed. Tervin starts Muse here without these files.",
+  "museTrust.given": "You agreed to exactly these files ({at}).",
+  "museTrust.through": "That answer was given for {project}.",
+  "museTrust.stale":
+    "You agreed ({at}), but the files are not the same now. That answer no longer counts, and Tervin starts Muse here without them.",
+  "museTrust.changed": "Changed: {path}",
+  "museTrust.added": "Added: {path}",
+  "museTrust.removed": "Removed: {path}",
+  "museTrust.problems": "You cannot agree to these files, because:",
+  "museTrust.agree": "Agree to these files",
+  "museTrust.withdraw": "Take my answer back",
+  "museTrust.decline": "Do not agree",
+  "museTrust.close": "Close",
+  "museTrust.again": "Read the files again",
+  "museTrust.answering": "Checking the files again before your answer is kept.",
+
   // components/Notebook.tsx
   "notebook.isStillBeingSavedIt": "{path} is still being saved. It opens when that is done.",
   "notebook.wroteBytesTo": "Wrote {bytes} bytes to {path}.",

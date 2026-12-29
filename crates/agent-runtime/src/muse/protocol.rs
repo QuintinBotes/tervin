@@ -55,7 +55,8 @@ impl InitializeResult {
     /// How this host differs from the one Tervin was tested on (spec US1.5), or `None`.
     pub fn drift(&self) -> Option<String> {
         let differs = |what: &str, installed: &str, tested: &str| {
-            (installed != tested).then(|| format!("{what} {installed} differs from {tested}"))
+            (installed != tested)
+                .then(|| format!("{what} {installed} differs from the tested {tested}"))
         };
         let version = differs("version", &self.server_info.version, TESTED_VERSION);
         let schema = differs("schema", &self.schema.fingerprint, TESTED_FINGERPRINT);
@@ -553,7 +554,9 @@ mod tests {
         let init: InitializeResult = serde_json::from_value(answer).unwrap();
         assert_eq!(
             init.drift(),
-            Some(format!("schema {other} differs from {TESTED_FINGERPRINT}"))
+            Some(format!(
+                "schema {other} differs from the tested {TESTED_FINGERPRINT}"
+            ))
         );
     }
 
@@ -564,14 +567,14 @@ mod tests {
         let init: InitializeResult = serde_json::from_value(answer).unwrap();
         assert_eq!(
             init.drift().as_deref(),
-            Some("version 1.5.6 differs from 1.5.5")
+            Some("version 1.5.6 differs from the tested 1.5.5")
         );
         let mut answer = result(0);
         answer["schema"]["version"] = json!(2);
         let init: InitializeResult = serde_json::from_value(answer).unwrap();
         assert_eq!(
             init.drift().as_deref(),
-            Some("schema version 2 differs from 1")
+            Some("schema version 2 differs from the tested 1")
         );
     }
 

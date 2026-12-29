@@ -343,6 +343,75 @@ async fn the_spawn_never_passes_a_disable_listen_or_no_session_log_flag() {
     }
 }
 
+/// A peer whose workspace is a repository with one rules file, and a runtime told that a person
+/// agreed to it.
+fn agreed_to(steps: Value) -> (Peer, LaunchConfig, MuseRuntime) {
+    let (peer, config) = Peer::new(steps, json!([]));
+    let workspace = std::path::Path::new(&config.cwd);
+    std::fs::create_dir_all(workspace.join(".git/objects")).unwrap();
+    std::fs::write(workspace.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(workspace.join("AGENTS.md"), "rules").unwrap();
+    let runtime = runtime(Arc::default()).with_trust(Arc::new(|folder, _| {
+        Ok(agent_runtime::muse::project_files::read(folder).digest)
+    }));
+    (peer, config, runtime)
+}
+
+#[tokio::test]
+async fn trust_is_passed_after_serve_and_never_in_a_container() {
+    let (peer, config, runtime) = agreed_to(json!([]));
+    let session = runtime.launch(config).await.unwrap();
+    assert_eq!(
+        peer.lines()[0]["argv"],
+        json!(["serve", "--trust-workspace"])
+    );
+    let metadata = session.session.session_metadata();
+    assert_eq!(metadata.workspace_trusted, Some(true));
+    session.session.shutdown_and_wait().await.unwrap();
+
+    let (peer, mut config, runtime) = agreed_to(json!([]));
+    config.isolation = tervin_core::Isolation::Container;
+    let session = runtime.launch(config).await.unwrap();
+    assert_eq!(peer.lines()[0]["argv"], json!(["serve"]));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+/// The peer changes the project as it starts, which is after the check that let it be trusted.
+#[tokio::test]
+async fn a_file_changed_while_a_trusted_muse_starts_ends_it_before_a_prompt_is_sent() {
+    let (peer, mut config, runtime) = agreed_to(json!([]));
+    let binary = config.binary.clone().unwrap();
+    let text = std::fs::read_to_string(&binary).unwrap();
+    std::fs::write(
+        &binary,
+        text.replace("\nexec ", "\necho more >> AGENTS.md\nexec "),
+    )
+    .unwrap();
+    config.prompt = Some("hello".into());
+    let ended = runtime.launch(config).await.err().unwrap();
+    assert!(ended.to_string().contains("ended the session"), "{ended}");
+    assert_eq!(peer.calls("session/start").len(), 1);
+    assert_eq!(peer.calls("turn/start").len(), 0);
+}
+
+/// `session/resume` names no folder, so a session can open another than the one checked.
+#[tokio::test]
+async fn a_trusted_session_that_opens_another_folder_is_ended() {
+    let (peer, config, runtime) = agreed_to(json!([]));
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mut config = config;
+    config.env.retain(|(name, _)| name != "PEER_OVERRIDES");
+    let opened = json!([{"on": "session/resume", "result": {"session": {
+        "sessionId": "s-9", "workspaceRoot": elsewhere.path()}}}]);
+    config
+        .env
+        .push(("PEER_OVERRIDES".into(), opened.to_string()));
+    let ended = runtime.resume("s-9", config).await.err().unwrap();
+    assert!(ended.to_string().contains("ended the session"), "{ended}");
+    assert_eq!(peer.calls("session/resume").len(), 1);
+    assert_eq!(peer.calls("session/setApprovalMode").len(), 0);
+}
+
 #[tokio::test]
 async fn initialize_names_tervin_and_offers_user_input_dialogs() {
     let (peer, config) = Peer::new(json!([]), json!([]));

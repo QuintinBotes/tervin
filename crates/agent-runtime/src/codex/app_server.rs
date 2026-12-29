@@ -2679,6 +2679,7 @@ impl AgentSession for AppServerSession {
             tervin_hook_events: Vec::new(),
             plugins: Vec::new(),
             skills: self.shared.skills.lock().clone(),
+            workspace_trusted: None,
             modes: Vec::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),
