@@ -2896,9 +2896,11 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Das ist Git auf diesem Mac. Das fokussierte Pane ist auf {host}.",
   "host.here.review":
     "Review liest den Checkout dieses Mac. Hole einen Branch von {host}, um ihn hier zu prüfen.",
+  "host.here.board": "Dieses Board gehört zum Projekt auf diesem Mac. Das fokussierte Pane ist auf {host}.",
   "hostRead.open.files": "Dateien auf {host} lesen",
   "hostRead.open.git": "Git auf {host} lesen",
   "hostRead.open.review": "Änderungen auf {host} zeigen",
+  "hostRead.open.board": "Das Board des Ordners auf {host} zeigen",
   "hostRead.sheet": "Auf {host} lesen",
   "hostRead.sheet.asking": "Lese deine ssh-Konfiguration…",
   "hostRead.folder": "Ordner dort",
@@ -6168,6 +6170,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} lange Befehle",
   "searchOverlay.searchedInPart": ", {result} teilweise durchsucht",
   "searchOverlay.noMatch": "kein Treffer{inPart}",
+  "searchOverlay.stopped": "nach 2 Sekunden gestoppt",
   "searchOverlay.inCommands": "in {commands} Befehlen",
   "searchOverlay.andOnScreen": "{commands} und am Bildschirm",
   "searchOverlay.regularExpression": "Regulärer Ausdruck",
@@ -7740,6 +7743,28 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Das offene Projekt wurde noch nicht gelesen, es gibt also kein Board dafür.",
   "newTask.filed": "{key} angelegt.",
+  "hostBoard.title": "Board eines Ordners auf {host}",
+  "hostBoard.mac": "Das Board dieses Mac zeigen",
+  "hostBoard.about":
+    "Diese Tasks gehören zu diesem Ordner auf {host}. Die Liste wird auf diesem Mac behalten, und beim Anzeigen wird {host} nichts gefragt.",
+  "hostBoard.reconnected": "Wieder mit {host} verbunden. Der Tab dazu ist im Terminal offen.",
+  "hostBoard.place": "Ordner auf {host}:",
+  "hostBoard.reading": "Lese die Tasks…",
+  "hostBoard.none": "Noch kein Task für diesen Ordner.",
+  "hostBoard.launch": "Auf {host} starten",
+  "hostBoard.look": "Frage {host}, auf welchem Commit dieser Ordner ist…",
+  "hostBoard.lookAgain": "Erneut fragen",
+  "hostBoard.close": "Schließen",
+  "hostBoard.review": "Ins Review",
+  "hostBoard.done": "Als fertig markieren",
+  "hostBoard.merges":
+    "Die Arbeit liegt auf Branch {branch} auf {host}. Tervin holt sie nicht und mergt sie nicht.",
+  "hostBoard.sendBack": "{key} zurückschicken",
+  "hostBoard.sendBack.why": "Der Task wartet auf einen anderen Agenten, der diese Notiz beim Start bekommt.",
+  "hostBoard.reject": "{key} ablehnen",
+  "hostBoard.reject.why": "Die Notiz bleibt beim Task. Auf {host} wird nichts entfernt.",
+  "newTask.there":
+    "Der Task wird auf diesem Mac behalten, für diesen Ordner auf {host}. Ein dafür gestarteter Agent bekommt Titel und Kriterien geschickt.",
   "newTask.newTask": "Neuer Task",
   "newTask.anAgentLaunchedOnIt":
     "Ein dafür gestarteter Agent bekommt Titel und Kriterien. Unter einer nicht genehmigten Spec wartet er im Backlog, bis jemand sie genehmigt.",

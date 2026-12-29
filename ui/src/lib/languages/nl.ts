@@ -2875,9 +2875,11 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Dit is Git op deze Mac. Het paneel in focus staat op {host}.",
   "host.here.review":
     "Review leest de checkout van deze Mac. Haal een branch van {host} op om die hier te bekijken.",
+  "host.here.board": "Dit Board hoort bij het project op deze Mac. Het paneel in focus staat op {host}.",
   "hostRead.open.files": "Bestanden lezen op {host}",
   "hostRead.open.git": "Git lezen op {host}",
   "hostRead.open.review": "Tonen wat er op {host} veranderd is",
+  "hostRead.open.board": "Het Board van de map op {host} tonen",
   "hostRead.sheet": "Lezen op {host}",
   "hostRead.sheet.asking": "Je ssh-configuratie wordt gelezen…",
   "hostRead.folder": "Map daar",
@@ -6140,6 +6142,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} lange opdrachten",
   "searchOverlay.searchedInPart": ", {result} deels doorzocht",
   "searchOverlay.noMatch": "niets gevonden{inPart}",
+  "searchOverlay.stopped": "gestopt na 2 seconden",
   "searchOverlay.inCommands": "in {commands} opdrachten",
   "searchOverlay.andOnScreen": "{commands} en op het scherm",
   "searchOverlay.regularExpression": "Reguliere expressie",
@@ -7710,6 +7713,28 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Het open project is nog niet gelezen, dus er is geen Board om dit op te zetten.",
   "newTask.filed": "{key} is aangemaakt.",
+  "hostBoard.title": "Board van een map op {host}",
+  "hostBoard.mac": "Het Board van deze Mac tonen",
+  "hostBoard.about":
+    "Deze Tasks horen bij deze map op {host}. De lijst wordt op deze Mac bewaard, en bij het tonen ervan wordt {host} niets gevraagd.",
+  "hostBoard.reconnected": "Opnieuw verbonden met {host}. Het tabblad ervan staat open in Terminal.",
+  "hostBoard.place": "Map op {host}:",
+  "hostBoard.reading": "De Tasks worden gelezen…",
+  "hostBoard.none": "Nog geen Task voor deze map.",
+  "hostBoard.launch": "Starten op {host}",
+  "hostBoard.look": "{host} wordt gevraagd op welke commit deze map staat…",
+  "hostBoard.lookAgain": "Opnieuw vragen",
+  "hostBoard.close": "Sluiten",
+  "hostBoard.review": "Naar Review verplaatsen",
+  "hostBoard.done": "Als klaar markeren",
+  "hostBoard.merges":
+    "Het werk staat op branch {branch} op {host}. Tervin haalt het niet op en merget het niet.",
+  "hostBoard.sendBack": "{key} terugsturen",
+  "hostBoard.sendBack.why": "De Task wacht op een andere agent, die deze notitie bij de start krijgt.",
+  "hostBoard.reject": "{key} afwijzen",
+  "hostBoard.reject.why": "De notitie blijft bij de Task bewaard. Op {host} wordt niets verwijderd.",
+  "newTask.there":
+    "De Task wordt op deze Mac bewaard, voor deze map op {host}. Een agent die hierop start krijgt de titel en de criteria toegestuurd.",
   "newTask.newTask": "Nieuwe Task",
   "newTask.anAgentLaunchedOnIt":
     "Een agent die hierop start krijgt de titel en de criteria. Onder een Spec die niemand heeft goedgekeurd wacht hij in de backlog tot iemand dat doet.",
