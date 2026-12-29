@@ -224,10 +224,18 @@ fn a_new_terminal_starts_the_supervisor_again_and_the_quick_one_is_never_kept() 
     let sandbox = Sandbox::new();
     let terminals = sandbox.open();
     let first = sandbox.pid();
+    let (lost, noticed) = std::sync::mpsc::channel();
+    terminals.watch_disconnect(Arc::new(move |_| {
+        let _ = lost.send(());
+    }));
     signal(first, libc::SIGKILL);
     until("it has gone", || {
         running_daemon_pid(&sandbox.socket).is_none()
     });
+    // The process can be gone before this side has read the end of its connection.
+    noticed
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the lost connection was never noticed");
 
     let (id, _) = sandbox.shell(&terminals);
     assert_ne!(sandbox.pid(), first);

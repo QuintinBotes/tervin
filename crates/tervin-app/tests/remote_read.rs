@@ -834,7 +834,7 @@ fn a_config_that_never_answers_is_left_within_the_limit_and_nothing_is_sent() {
     };
     let begun = Instant::now();
     let refused = host.read_with(folder(""), &ssh).unwrap_err();
-    assert!(refused.message.contains("Your ssh config"), "{refused:?}");
+    assert_eq!(refused.code, "host_config_slow", "{refused:?}");
     assert!(begun.elapsed() < Duration::from_secs(6));
     assert_eq!(host.connections(), 0);
 }

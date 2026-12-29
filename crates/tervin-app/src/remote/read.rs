@@ -278,32 +278,6 @@ const READS: [(&str, &str); 6] = [
 /// files and connects to nothing.
 pub fn sheet(store: &Store, session: &str, ssh: &Ssh) -> Result<ReadSheet> {
     let kept = kept(store, session)?;
-    let alias = kept.alias.clone();
-    let limit = ssh.wait.unwrap_or(LIMIT);
-    let own = Ssh {
-        config: ssh.config.clone(),
-        ..*ssh
-    };
-    // On a thread of its own, because a `Match exec` in the person's config can run for ever.
-    // shortcut: that command is not ended, end it here if one is ever seen to pile up.
-    let (tell, told) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tell.send(composed(kept, &own));
-    });
-    told.recv_timeout(limit).unwrap_or_else(|_| {
-        Err(CommandError::new(
-            "host_unreached",
-            format!(
-                "Your ssh config did not say where {alias} is within {} seconds, so nothing was \
-                 sent.",
-                limit.as_secs()
-            ),
-        ))
-    })
-}
-
-fn composed(kept: super::shell::Kept, ssh: &Ssh) -> Result<ReadSheet> {
-    let session = kept.session.as_str();
     let alias = &kept.alias;
     still_that_host(alias, Some(&kept.host_key), "this shell was opened", ssh)?;
     let way = way(alias, ssh)?;
