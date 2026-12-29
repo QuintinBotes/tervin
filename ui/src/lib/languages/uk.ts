@@ -815,7 +815,8 @@ export const LINES: LanguageFile["LINES"] = {
   "inspector.block.output": "Вивід",
   "inspector.block.reading": "Збережений уривок, поки читається повний вивід.",
   "inspector.block.full": "Увесь вивід, як його збережено після завершення команди.",
-  "inspector.block.unreadable": "Не вдалося прочитати повний вивід: {reason}. Вище показано збережений уривок.",
+  "inspector.block.unreadable":
+    "Не вдалося прочитати повний вивід: {reason}. Вище показано збережений уривок.",
   "inspector.block.empty": "Ця команда нічого не вивела.",
   "workspace.label": "Тека проєкту",
   "workspace.header.at": ".tervin/ у {root}",
@@ -1797,8 +1798,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Інструктаж змінено після підготовки. Усе, що говорить ця смуга, стосується запису, з якого його побудовано, а той не змінився.",
   "thread.briefing.summary":
     "Він {summary}, скопійовано з власного запису того Thread, а не підсумовано. Ще нічим не поділилися.",
-  "thread.briefing.tests":
-    "Запуски тестів: спостережено Tervin: {observed}, як повідомив агент: {reported}.",
+  "thread.briefing.tests": "Запуски тестів: спостережено Tervin: {observed}, як повідомив агент: {reported}.",
   "thread.briefing.testsForeign":
     "Запуски тестів: спостережено Tervin: {observed}, як повідомив агент: {reported}, виконано іншим інструментом і перенесено в його пакеті: {foreign}.",
   "thread.briefing.refusals":
@@ -2873,9 +2873,11 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Це Git на цьому Mac. Панель у фокусі на {host}.",
   "host.here.review":
     "Review читає робочу копію цього Mac. Отримайте гілку з {host}, щоб переглянути її тут.",
+  "host.here.board": "Цей Board належить проєкту на цьому Mac. Панель у фокусі на {host}.",
   "hostRead.open.files": "Читати файли на {host}",
   "hostRead.open.git": "Читати Git на {host}",
   "hostRead.open.review": "Показати, що змінилося на {host}",
+  "hostRead.open.board": "Показати Board теки на {host}",
   "hostRead.sheet": "Читати на {host}",
   "hostRead.sheet.asking": "Читаємо вашу конфігурацію ssh…",
   "hostRead.folder": "Тека там",
@@ -2945,10 +2947,12 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# назву копіювати} few {# назви копіювати} many {# назв копіювати} other {# назви копіювати}}",
   "hostCopy.leftOut":
     "{n, plural, one {# назву пропущено} few {# назви пропущено} many {# назв пропущено} other {# назви пропущено}}",
-  "hostCopy.remote.to": "Куди покласти на {host}: тека або нова назва. Порожньо означає вашу домашню теку там.",
+  "hostCopy.remote.to":
+    "Куди покласти на {host}: тека або нова назва. Порожньо означає вашу домашню теку там.",
   "hostCopy.local.into": "Куди на цьому Mac покласти нову теку",
   "hostCopy.local.what": "Файл або тека на цьому Mac",
-  "hostCopy.name": "Назва нової теки, в яку все покласти. Якщо порожньо, тека отримає назву за тим, що копіюється, і хостом.",
+  "hostCopy.name":
+    "Назва нової теки, в яку все покласти. Якщо порожньо, тека отримає назву за тим, що копіюється, і хостом.",
   "hostCopy.pick.file": "Вибрати файл",
   "hostCopy.pick.folder": "Вибрати теку",
   "hostCopy.show": "Показати команду",
@@ -3536,7 +3540,8 @@ export const LINES: LanguageFile["LINES"] = {
   "commandFile.close": "Закрити",
   "commandFile.notRun": "{path} не виконано. {reason}",
   "commandFile.tabEnded": "Оболонка нової вкладки завершилася раніше.",
-  "commandFile.remote": "Ваш типовий профіль термінала відкриває оболонку на іншій машині, а файл лежить на цій.",
+  "commandFile.remote":
+    "Ваш типовий профіль термінала відкриває оболонку на іншій машині, а файл лежить на цій.",
   "commandFile.denied": "Запит щодо того, що в ньому, не схвалено.",
   "commandFile.typed": "Його нова вкладка вже не мала порожнього запрошення.",
   "commandFile.noPrompt":
@@ -6121,6 +6126,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "довгих команд: {inPart}",
   "searchOverlay.searchedInPart": ", частково переглянуто: {result}",
   "searchOverlay.noMatch": "збігів немає{inPart}",
+  "searchOverlay.stopped": "зупинено через 2 секунди",
   "searchOverlay.inCommands": "у командах: {commands}",
   "searchOverlay.andOnScreen": "{commands} і на екрані",
   "searchOverlay.regularExpression": "Регулярний вираз",
@@ -7675,6 +7681,27 @@ export const LINES: LanguageFile["LINES"] = {
   "board.delete": "Видалити",
   "newTask.theOpenProjectHasNot": "Відкритий проєкт ще не прочитано, тож подавати це нікуди.",
   "newTask.filed": "Подано {key}.",
+  "hostBoard.title": "Board теки на {host}",
+  "hostBoard.mac": "Показати Board цього Mac",
+  "hostBoard.about":
+    "Ці Tasks належать цій теці на {host}. Список зберігається на цьому Mac, і для його показу {host} ні про що не запитують.",
+  "hostBoard.reconnected": "Знову підключено до {host}. Його вкладку відкрито в Терміналі.",
+  "hostBoard.place": "Тека на {host}:",
+  "hostBoard.reading": "Читаємо Tasks…",
+  "hostBoard.none": "Для цієї теки ще немає жодного Task.",
+  "hostBoard.launch": "Запустити на {host}",
+  "hostBoard.look": "Запитуємо {host}, на якому коміті ця тека…",
+  "hostBoard.lookAgain": "Запитати знову",
+  "hostBoard.close": "Закрити",
+  "hostBoard.review": "Перемістити на рев'ю",
+  "hostBoard.done": "Позначити готовим",
+  "hostBoard.merges": "Робота на гілці {branch} на {host}. Tervin її не отримує і не зливає.",
+  "hostBoard.sendBack": "Повернути {key}",
+  "hostBoard.sendBack.why": "Task чекає на іншого агента, якому цю примітку надішлють під час запуску.",
+  "hostBoard.reject": "Відхилити {key}",
+  "hostBoard.reject.why": "Примітка зберігається разом із Task. На {host} нічого не видаляється.",
+  "newTask.there":
+    "Task зберігається на цьому Mac, для цієї теки на {host}. Агенту, запущеному на ньому, надсилають назву й критерії.",
   "newTask.newTask": "Новий Task",
   "newTask.anAgentLaunchedOnIt":
     "Агент, запущений на ньому, отримує назву й критерії. Під Spec, який ніхто не схвалив, він чекає в беклозі, доки хтось не схвалить.",
@@ -8993,7 +9020,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.aRoleNeedsAName": "Role потрібна назва. Саме її пропонує вибір під час запуску.",
   "settings.pickATileARole":
     "Виберіть плитку. Role без неї є тим, як ця збірка записує ту, що написана до того, як почали зберігати форму, а «Власна» є вибором для Role, яку не описують інші чотири.",
-  "settings.isNotAnEnvironmentVariable": "`{text}` не є змінною середовища. Кожен рядок має вигляд NAME=value.",
+  "settings.isNotAnEnvironmentVariable":
+    "`{text}` не є змінною середовища. Кожен рядок має вигляд NAME=value.",
   "settings.in": "у {cwd}",
   "settings.worktree": "Worktree",
   "settings.container": "Контейнер",

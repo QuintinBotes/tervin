@@ -2889,9 +2889,12 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Tai Git šiame Mac. Pasirinktas skydelis yra {host}.",
   "host.here.review":
     "Review skaito šio Mac kopiją. Parsisiųskite šaką iš {host}, kad ją peržiūrėtumėte čia.",
+  "host.here.board":
+    "Ši Board lenta priklauso šiame Mac esančiam projektui. Pasirinktas skydelis yra {host}.",
   "hostRead.open.files": "Skaityti failus {host}",
   "hostRead.open.git": "Skaityti Git {host}",
   "hostRead.open.review": "Rodyti, kas pasikeitė {host}",
+  "hostRead.open.board": "Rodyti aplanko serveryje {host} Board",
   "hostRead.sheet": "Skaityti {host}",
   "hostRead.sheet.asking": "Skaitoma jūsų ssh konfigūracija…",
   "hostRead.folder": "Aplankas ten",
@@ -6148,6 +6151,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "ilgų komandų: {inPart}",
   "searchOverlay.searchedInPart": ", ieškota iš dalies: {result}",
   "searchOverlay.noMatch": "atitikmenų nėra{inPart}",
+  "searchOverlay.stopped": "sustabdyta po 2 sekundžių",
   "searchOverlay.inCommands": "komandose: {commands}",
   "searchOverlay.andOnScreen": "{commands} ir ekrane",
   "searchOverlay.regularExpression": "Reguliarusis reiškinys",
@@ -7715,6 +7719,27 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Atvertas projektas dar neperskaitytas, todėl nėra Board, į kurį tai būtų galima įrašyti.",
   "newTask.filed": "Įrašyta {key}.",
+  "hostBoard.title": "Aplanko serveryje {host} Board",
+  "hostBoard.mac": "Rodyti šio Mac Board",
+  "hostBoard.about":
+    "Šios Task užduotys priklauso šiam aplankui serveryje {host}. Sąrašas saugomas šiame Mac, ir jį rodant serverio {host} nieko neklausiama.",
+  "hostBoard.reconnected": "Iš naujo prisijungta prie {host}. Jo kortelė atidaryta Terminale.",
+  "hostBoard.place": "Aplankas serveryje {host}:",
+  "hostBoard.reading": "Skaitomos Task užduotys…",
+  "hostBoard.none": "Šiam aplankui dar nėra Task užduočių.",
+  "hostBoard.launch": "Paleisti serveryje {host}",
+  "hostBoard.look": "Klausiama {host}, ties kuriuo commit yra šis aplankas…",
+  "hostBoard.lookAgain": "Klausti dar kartą",
+  "hostBoard.close": "Uždaryti",
+  "hostBoard.review": "Perkelti į peržiūrą",
+  "hostBoard.done": "Pažymėti kaip baigtą",
+  "hostBoard.merges": "Darbas yra šakoje {branch} serveryje {host}. Tervin jo neparsiunčia ir nesulieja.",
+  "hostBoard.sendBack": "Grąžinti {key}",
+  "hostBoard.sendBack.why": "Task užduotis laukia kito agento, kuriam ši pastaba nusiunčiama paleidžiant.",
+  "hostBoard.reject": "Atmesti {key}",
+  "hostBoard.reject.why": "Pastaba saugoma kartu su Task užduotimi. Serveryje {host} niekas nepašalinama.",
+  "newTask.there":
+    "Task užduotis saugoma šiame Mac, šiam aplankui serveryje {host}. Jai paleistam agentui siunčiama antraštė ir kriterijai.",
   "newTask.newTask": "Nauja Task užduotis",
   "newTask.anAgentLaunchedOnIt":
     "Jai paleistam agentui siunčiama antraštė ir kriterijai. Kol Spec niekas nepatvirtino, ji laukia Backlog, kol kas nors patvirtins.",

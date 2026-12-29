@@ -2927,9 +2927,12 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Αυτό είναι το Git σε αυτόν τον Mac. Το εστιασμένο πλαίσιο βρίσκεται στο {host}.",
   "host.here.review":
     "Το Review διαβάζει το checkout αυτού του Mac. Φέρτε ένα branch από το {host} για να το αξιολογήσετε εδώ.",
+  "host.here.board":
+    "Αυτό το Board ανήκει στο έργο σε αυτόν τον Mac. Το εστιασμένο πλαίσιο βρίσκεται στο {host}.",
   "hostRead.open.files": "Ανάγνωση αρχείων στο {host}",
   "hostRead.open.git": "Ανάγνωση του Git στο {host}",
   "hostRead.open.review": "Εμφάνιση όσων άλλαξαν στο {host}",
+  "hostRead.open.board": "Εμφάνιση του Board του φακέλου στο {host}",
   "hostRead.sheet": "Ανάγνωση στο {host}",
   "hostRead.sheet.asking": "Ανάγνωση του ssh config σας…",
   "hostRead.folder": "Φάκελος εκεί",
@@ -6255,6 +6258,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} μακριές εντολές",
   "searchOverlay.searchedInPart": ", {result} αναζητήθηκαν μερικώς",
   "searchOverlay.noMatch": "καμία αντιστοιχία{inPart}",
+  "searchOverlay.stopped": "διακόπηκε μετά από 2 δευτερόλεπτα",
   "searchOverlay.inCommands": "σε {commands} εντολές",
   "searchOverlay.andOnScreen": "{commands} και στην οθόνη",
   "searchOverlay.regularExpression": "Κανονική έκφραση",
@@ -7853,6 +7857,28 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Το ανοιχτό έργο δεν έχει διαβαστεί ακόμη, οπότε δεν υπάρχει board όπου να καταχωριστεί.",
   "newTask.filed": "Καταχωρίστηκε το {key}.",
+  "hostBoard.title": "Board ενός φακέλου στο {host}",
+  "hostBoard.mac": "Εμφάνιση του Board αυτού του Mac",
+  "hostBoard.about":
+    "Αυτά τα Task ανήκουν σε αυτόν τον φάκελο στο {host}. Η λίστα κρατείται σε αυτόν τον Mac, και για την εμφάνισή της δεν ζητείται τίποτα από το {host}.",
+  "hostBoard.reconnected": "Έγινε επανασύνδεση στο {host}. Η καρτέλα του είναι ανοιχτή στο Terminal.",
+  "hostBoard.place": "Φάκελος στο {host}:",
+  "hostBoard.reading": "Ανάγνωση των Task…",
+  "hostBoard.none": "Δεν υπάρχει ακόμη Task για αυτόν τον φάκελο.",
+  "hostBoard.launch": "Εκκίνηση στο {host}",
+  "hostBoard.look": "Ερώτηση στο {host} σε ποιο commit βρίσκεται αυτός ο φάκελος…",
+  "hostBoard.lookAgain": "Νέα ερώτηση",
+  "hostBoard.close": "Κλείσιμο",
+  "hostBoard.review": "Μετακίνηση σε αξιολόγηση",
+  "hostBoard.done": "Σήμανση ως ολοκληρωμένο",
+  "hostBoard.merges":
+    "Η εργασία βρίσκεται στο branch {branch} στο {host}. Το Tervin δεν τη φέρνει εδώ ούτε την κάνει merge.",
+  "hostBoard.sendBack": "Επιστροφή του {key}",
+  "hostBoard.sendBack.why": "Το Task περιμένει άλλον agent, που λαμβάνει αυτήν τη σημείωση στην εκκίνηση.",
+  "hostBoard.reject": "Απόρριψη του {key}",
+  "hostBoard.reject.why": "Η σημείωση κρατείται μαζί με το Task. Τίποτα στο {host} δεν αφαιρείται.",
+  "newTask.there":
+    "Το Task κρατείται σε αυτόν τον Mac, για αυτόν τον φάκελο στο {host}. Σε έναν agent που εκκινείται σε αυτό στέλνονται ο τίτλος και τα κριτήρια.",
   "newTask.newTask": "Νέο Task",
   "newTask.anAgentLaunchedOnIt":
     "Ένας agent που εκκινείται σε αυτό λαμβάνει τον τίτλο και τα κριτήρια. Κάτω από Spec που δεν έχει εγκρίνει κανείς περιμένει στο backlog μέχρι να το εγκρίνει κάποιος.",
