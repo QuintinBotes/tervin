@@ -862,6 +862,8 @@ impl ContextBundle {
                             // call's, and is only this one's when it named no call.
                             None => open
                                 .filter(|i| !by_call.values().any(|v| v == i))
+                                // A refusal takes its command out, so only the one it names.
+                                .filter(|i| !refused || bundle.commands[*i].command == *command)
                                 .inspect(|_| open = None),
                         },
                         (None, None) => open.take(),
@@ -3195,6 +3197,32 @@ mod tests {
             ),
             "{prompt}"
         );
+    }
+
+    #[test]
+    fn a_refusal_whose_start_is_not_on_the_page_takes_out_no_other_command() {
+        let bundle = ContextBundle::from_events(&[
+            event(EventPayload::CommandStarted {
+                command: "git status".into(),
+                block_id: None,
+                allowed: false,
+                call_id: None,
+                by_person: false,
+            }),
+            event(EventPayload::CommandCompleted {
+                command: "git push".into(),
+                exit_code: 1,
+                duration_ms: 1,
+                exit_code_reported: false,
+                exit_observed: false,
+                block_id: None,
+                call_id: Some("b".into()),
+                refused: true,
+            }),
+        ]);
+        let ran: Vec<_> = bundle.commands.iter().map(|c| c.command.as_str()).collect();
+        assert_eq!(ran, ["git status"]);
+        assert!(bundle.to_prompt().contains("did not run: `git push`"));
     }
 
     #[test]
