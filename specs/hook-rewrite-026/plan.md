@@ -9,7 +9,8 @@ tool's name in `hook_name` (`PreToolUse:Bash`), and no `tool_use_id`. Tervin's o
 a yes with exit 0 and nothing on either stream, so a yes of Tervin's and a silent answer of
 another hook look the same there.
 
-Not known: what a hook of a kind other than `command` (prompt, http, agent) puts on the stream.
+An http hook puts its body in the same stdout, and a changed call's result says `input_changed`
+beside its id (measured later the same day; `seen.md`). Not known: prompt and agent hooks.
 
 ## An observation, never a gate
 
@@ -31,8 +32,8 @@ summary says the same thing.
 | `updatedInput`, and one call of that tool open | both commands |
 | `updatedInput`, and two calls of that tool open | "as shown to Tervin's hook", on each |
 | stdout that is not JSON, or no stdout field at all | "as shown to Tervin's hook" |
-| nothing on either stream, once per call | nothing: that is Tervin's own yes |
-| nothing on either stream, a second time | "as shown to Tervin's hook" |
+| nothing on either stream | nothing: Tervin's own yes, or a hook that kept the input |
+| the call's result says `input_changed`, and no answer above did | "as shown to Tervin's hook" |
 | JSON with no `updatedInput`, or only stderr text | nothing: a hook that rewrote nothing |
 | two different rewrites of one call | "as shown to Tervin's hook" |
 | no call of that tool open | nothing beside the hook run |
