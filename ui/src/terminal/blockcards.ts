@@ -93,6 +93,7 @@ import type { Role } from "../design/tervin/roles";
 import { DIFF_SCAN_START, scanDiffRow } from "./difflines";
 import type { DiffKind, DiffScan } from "./difflines";
 import { frontTrimEvidence, frontTrimmed, watchFrontTrims } from "./fronttrim";
+import { t } from "../lib/strings";
 
 /**
  * The most cards one window holds at once, across every pane.
@@ -767,7 +768,7 @@ function paintRowTime(term: Terminal, tint: Tint, element: HTMLElement): void {
   // gives this element pointer events back so the sentence is reachable; `mousedown`
   // still reaches xterm, which listens on `.xterm` and therefore on every ancestor of
   // this, so a selection that starts on it works as it does over a bare row.
-  drawn.title = `Tervin received this line at ${text}. That is when it reached this window, not when the program wrote it.`;
+  drawn.title = t("blockcards.tervinReceivedThisLineAt", { text });
 }
 
 /**

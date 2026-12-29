@@ -35,10 +35,11 @@ import {
   plainText,
   tierLine,
 } from "./useSettings";
+import { t } from "../../lib/strings";
 
 const TIERS: { id: api.Isolation; label: string }[] = [
-  { id: "worktree", label: "Worktree" },
-  { id: "container", label: "Container" },
+  { id: "worktree", get label() { return t("isolation.worktree"); } },
+  { id: "container", get label() { return t("isolation.container"); } },
   { id: "gvisor", label: "gVisor" },
 ];
 
@@ -121,7 +122,7 @@ export function IsolationSection() {
   };
 
   const save = (expectedProject: string) =>
-    run("Saving: the image's id is read from docker.", async (mine) => {
+    run(t("isolation.savingTheImagesIdIs"), async (mine) => {
       const tag = image.trim() || null;
       const same = tag !== null && tag === saved?.image;
       // Consent is to this project's own tag: another typed over it is a tag from Settings.
@@ -138,7 +139,7 @@ export function IsolationSection() {
     });
 
   const check = () =>
-    run("Checking: short containers start and are removed, within 75 seconds.", async (mine) => {
+    run(t("isolation.checkingShortContainersStartAnd"), async (mine) => {
       const answer = await api.isolationProbe({ kind: "check_image", profile_id: profileId });
       if (mine()) setStatus(answer);
     });
@@ -147,17 +148,17 @@ export function IsolationSection() {
     const s = useWorkspace.getState();
     const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
     const pane = paneId === null ? undefined : s.panes[paneId];
-    if (!pane) return setProblem("No terminal pane is open to type the build line into.");
+    if (!pane) return setProblem(t("isolation.noTerminalPaneIsOpen"));
     if (pane.remote) {
-      return setProblem("The focused pane is on another machine, and this project's file is not there.");
+      return setProblem(t("isolation.theFocusedPaneIsOn"));
     }
     const line = buildLine(root, digest);
     if (line === null) {
-      return setProblem("This project's path holds a quote or a backslash, which shells quote differently, so no line is typed.");
+      return setProblem(t("isolation.thisProjectsPathHoldsA"));
     }
     const wrote = writeToPane(pane.id, line);
     if (wrote !== "written") {
-      return setProblem(paneWriteRefusal(wrote, "The focused pane has no shell to type into."));
+      return setProblem(paneWriteRefusal(wrote, t("isolation.theFocusedPaneHasNo")));
     }
     // Where the line is read before anything runs it.
     s.setSurface("terminal");
@@ -172,15 +173,15 @@ export function IsolationSection() {
       )}
       {busy && <p role="status">{busy}</p>}
       {status === null ? (
-        !problem && <p role="status">Reading docker. No container is started.</p>
+        !problem && <p role="status">{t("isolation.readingDockerNoContainerIs")}</p>
       ) : (
         <>
-          <SettingRow label="Default tier" why={tierLine(status)} testId="isolation-tier">
-            <ChoiceRow label="Default tier" value={tier} options={TIERS} onChange={setTier} />
+          <SettingRow label={t("isolation.defaultTier")} why={tierLine(status)} testId="isolation-tier">
+            <ChoiceRow label={t("isolation.defaultTier")} value={tier} options={TIERS} onChange={setTier} />
           </SettingRow>
-          <SettingRow label="Container image" why={imageLine(status)} testId="isolation-image">
+          <SettingRow label={t("isolation.containerImage")} why={imageLine(status)} testId="isolation-image">
             <TextField
-              label="Image tag"
+              label={t("isolation.imageTag")}
               value={image}
               onChange={setImage}
               placeholder="tervin/project"
@@ -188,12 +189,12 @@ export function IsolationSection() {
             />
           </SettingRow>
           <SettingRow
-            label="Mounts"
+            label={t("isolation.mounts")}
             why={[mountsLine(status.defaults), mounted].filter(Boolean).join(" ")}
             testId="isolation-mounts"
           />
           <SettingRow
-            label="docker and runsc"
+            label={t("isolation.dockerAndRunsc")}
             why={dockerLines(status.probe).join(" ")}
             testId="isolation-docker"
           />
@@ -209,36 +210,32 @@ export function IsolationSection() {
               }}
             />
           )}
-          <SettingRow label="Save" why="Saved for this project in isolation.toml." testId="isolation-save">
+          <SettingRow label={t("isolation.save")} why={t("isolation.savedForThisProjectIn")} testId="isolation-save">
             {busy || project === null ? (
               <Button
                 variant="ghost"
                 onClick={() => {}}
                 disabled
-                disabledReason={busy ?? "The open project is not known yet, so there is nowhere to save."}
-              >
-                Save
-              </Button>
+                disabledReason={busy ?? t("isolation.theOpenProjectIsNot")}
+              >{t("isolation.save")}</Button>
             ) : (
               <Button
                 variant="ghost"
                 testId="isolation-save-button"
                 onClick={() => void save(project)}
-              >
-                Save
-              </Button>
+              >{t("isolation.save")}</Button>
             )}
           </SettingRow>
           <SettingRow
-            label="Check the image"
-            why="Runs the chosen profile's agent with --version, then one observation container, each under a launch's own flags. Nothing is pulled."
+            label={t("isolation.checkTheImage")}
+            why={t("isolation.runsTheChosenProfilesAgent")}
             testId="isolation-check"
           >
             <GroupedSelect
-              label="Profile to check"
-              placeholder="Select a profile"
+              label={t("isolation.profileToCheck")}
+              placeholder={t("isolation.selectAProfile")}
               value={profileId}
-              groups={[{ label: "Profiles", rows: profiles.map((p) => ({ id: p.id, label: p.name })) }]}
+              groups={[{ label: t("isolation.profiles"), rows: profiles.map((p) => ({ id: p.id, label: p.name })) }]}
               onChange={setProfileId}
             />
             {busy || !profileId ? (
@@ -246,14 +243,10 @@ export function IsolationSection() {
                 variant="ghost"
                 onClick={() => {}}
                 disabled
-                disabledReason={busy ?? "Select a profile to check its agent in the image."}
-              >
-                Check
-              </Button>
+                disabledReason={busy ?? t("isolation.selectAProfileToCheck")}
+              >{t("isolation.check")}</Button>
             ) : (
-              <Button variant="ghost" testId="isolation-check-button" onClick={() => void check()}>
-                Check
-              </Button>
+              <Button variant="ghost" testId="isolation-check-button" onClick={() => void check()}>{t("isolation.check")}</Button>
             )}
           </SettingRow>
           {status.observed.map((o) => (
@@ -298,24 +291,20 @@ function ProjectDockerfile({
         label=".tervin/Dockerfile"
         why={
           using
-            ? `Save records your consent to exactly the text below, SHA-256 ${file.digest}, and pins the image ${tag}.`
-            : `This project's own file, SHA-256 ${file.digest}. Read it, build it, then use it. Build image types the docker line into your terminal and does not press Return.`
+            ? t("isolation.saveRecordsYourConsentTo", { digest: file.digest, tag })
+            : t("isolation.thisProjectsOwnFileSha", { digest: file.digest })
         }
         testId="isolation-dockerfile"
       >
-        <Button variant="ghost" testId="isolation-build" onClick={() => onBuild(file.digest)}>
-          Build image
-        </Button>
+        <Button variant="ghost" testId="isolation-build" onClick={() => onBuild(file.digest)}>{t("isolation.buildImage")}</Button>
         {!using && (
-          <Button variant="ghost" testId="isolation-use" onClick={() => onUse(file.digest)}>
-            Use this file
-          </Button>
+          <Button variant="ghost" testId="isolation-use" onClick={() => onUse(file.digest)}>{t("isolation.useThisFile")}</Button>
         )}
       </SettingRow>
       <pre
         className="m-0 max-h-64 overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"
         tabIndex={0}
-        aria-label="The text of .tervin/Dockerfile"
+        aria-label={t("isolation.theTextOfTervinDockerfile")}
         data-testid="isolation-dockerfile-text"
       >
         {plainText(file.text)}

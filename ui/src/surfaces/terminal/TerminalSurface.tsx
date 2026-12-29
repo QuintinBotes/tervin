@@ -57,6 +57,7 @@ import { t } from "../../lib/strings";
 import { SpaceNames } from "./SpaceNames";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useSpokenTag } from "../../lib/language";
 import { Composer } from "./Composer";
 import { Dock } from "./Dock";
 import { ThreadsColumn } from "./ThreadsColumn";
@@ -155,6 +156,7 @@ function DockEdge({ tab, aside }: { tab: string; aside: Extract<Aside, { kind: "
  * every `TerminalPane`'s render (`one_agent_event_renders_no_pane`).
  */
 export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurfaceProps) {
+  useSpokenTag();
   const front = isInFront(props);
   const tabBarPosition = useWorkspace((s) => s.appearance.tabBarPosition);
   const stripHidden = useWorkspace((s) => s.appearance.tabStripHidden);
@@ -212,11 +214,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
         <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
           {/* The chord is the useful half of this sentence, so it is read from the binding
               rather than written here. Unbound, the sentence says where the action still
-              is instead of naming a key that does nothing. */}
-          No panes open.{" "}
-          <Shortcut action="tab.new" otherwise="New tab in the command palette" /> opens
-          one.
-        </div>
+              is instead of naming a key that does nothing. */}{t("terminal.noPanesOpen")}{" "}<Shortcut action="tab.new" otherwise={t("terminal.newTabInTheCommand")} />{" "}{t("terminal.opensOne")}</div>
       )}
       {/* In the order first shown and not the strip's: an element moved in the document loses its
           focus and its scroll, and docking or floating a pane moves its tab in `tabs`. */}

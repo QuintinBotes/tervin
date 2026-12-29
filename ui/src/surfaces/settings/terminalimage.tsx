@@ -66,12 +66,8 @@ export function TerminalImage() {
         }}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <SettingsButton variant="ghost" size="inline" onClick={() => void choose()}>
-          Choose a picture
-        </SettingsButton>
-        <SettingsButton variant="ghost" size="inline" onClick={() => void remove()}>
-          Remove the copy
-        </SettingsButton>
+        <SettingsButton variant="ghost" size="inline" onClick={() => void choose()}>{t("terminalimage.chooseAPicture")}</SettingsButton>
+        <SettingsButton variant="ghost" size="inline" onClick={() => void remove()}>{t("terminalimage.removeTheCopy")}</SettingsButton>
       </div>
       {why && (
         <div role="status" className="text-xs text-muted-foreground">

@@ -58,16 +58,16 @@ export interface SettingsSection {
 }
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  { id: "appearance", name: t("settings.nav.appearance"), line: t("settings.nav.appearance.line") },
-  { id: "approvals", name: t("settings.nav.approvals"), line: t("settings.nav.approvals.line") },
+  { id: "appearance", get name() { return t("settings.nav.appearance"); }, get line() { return t("settings.nav.appearance.line"); } },
+  { id: "approvals", get name() { return t("settings.nav.approvals"); }, get line() { return t("settings.nav.approvals.line"); } },
   {
     id: "notifications",
-    name: t("settings.nav.notifications"),
-    line: t("settings.nav.notifications.line"),
+    get name() { return t("settings.nav.notifications"); },
+    get line() { return t("settings.nav.notifications.line"); },
   },
-  { id: "readouts", name: t("settings.nav.readouts"), line: t("settings.nav.readouts.line") },
-  { id: "agentTools", name: t("settings.nav.agentTools"), line: t("settings.nav.agentTools.line") },
-  { id: "advanced", name: t("settings.nav.advanced"), line: t("settings.nav.advanced.line") },
+  { id: "readouts", get name() { return t("settings.nav.readouts"); }, get line() { return t("settings.nav.readouts.line"); } },
+  { id: "agentTools", get name() { return t("settings.nav.agentTools"); }, get line() { return t("settings.nav.agentTools.line"); } },
+  { id: "advanced", get name() { return t("settings.nav.advanced"); }, get line() { return t("settings.nav.advanced.line"); } },
 ];
 
 /**
@@ -89,53 +89,53 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
       id: "terminals",
       // Never "Profiles". The agents have profiles of their own that mean something else
       // entirely, and one word for both is how a user ends up editing the wrong file.
-      name: "Terminal profiles",
-      line: t("settings.section.terminals"),
+      get name() { return t("settings.terminalProfiles"); },
+      get line() { return t("settings.section.terminals"); },
     },
     // #1015: what another terminal is set to, read on a press, and sets of settings to switch between.
-    { id: "otherTerminals", name: t("settings.other"), line: t("settings.other.line") },
-    { id: "settingsSets", name: t("settings.sets"), line: t("settings.sets.line") },
+    { id: "otherTerminals", get name() { return t("settings.other"); }, get line() { return t("settings.other.line"); } },
+    { id: "settingsSets", get name() { return t("settings.sets"); }, get line() { return t("settings.sets.line"); } },
   ],
-  approvals: [{ id: "triggers", name: "Triggers", line: t("settings.section.triggers") }],
+  approvals: [{ id: "triggers", get name() { return t("settings.triggers"); }, get line() { return t("settings.section.triggers"); } }],
   notifications: [],
   readouts: [],
   agentTools: [
-    { id: "agents", name: "Agents", line: t("settings.section.agents") },
+    { id: "agents", get name() { return t("settings.agents"); }, get line() { return t("settings.section.agents"); } },
     // Spec 038: the skill folders each host is documented to read, listed and never run.
-    { id: "agentSkills", name: t("settings.nav.agentSkills"), line: t("settings.section.agentSkills") },
+    { id: "agentSkills", get name() { return t("settings.nav.agentSkills"); }, get line() { return t("settings.section.agentSkills"); } },
     // Spec 009: one row per provider the host returns, and a test only on a press. The
     // Local row carries Look again and Add a model endpoint.
-    { id: "providers", name: t("settings.nav.providers"), line: t("settings.nav.providers.line") },
+    { id: "providers", get name() { return t("settings.nav.providers"); }, get line() { return t("settings.nav.providers.line"); } },
     // Spec 008: what docker answered, the saved default tier and image, and a check that
     // starts containers only on a press.
-    { id: "isolation", name: t("settings.nav.isolation"), line: t("settings.nav.isolation.line") },
-    { id: "bridge", name: "Bridge", line: t("settings.section.bridge") },
+    { id: "isolation", get name() { return t("settings.nav.isolation"); }, get line() { return t("settings.nav.isolation.line"); } },
+    { id: "bridge", get name() { return t("settings.bridge"); }, get line() { return t("settings.section.bridge"); } },
   ],
   advanced: [
-    { id: "integrations", name: t("settings.nav.integrations"), line: t("settings.nav.integrations.line") },
+    { id: "integrations", get name() { return t("settings.nav.integrations"); }, get line() { return t("settings.nav.integrations.line"); } },
     // A Role is board vocabulary, and no section on this page is about the board.
-    { id: "roles", name: "Roles", line: t("settings.section.roles") },
+    { id: "roles", get name() { return t("settings.roles"); }, get line() { return t("settings.section.roles"); } },
     // Spec 012, US6: board vocabulary too, beside the Roles for the same reason.
-    { id: "boardRules", name: "Board rules", line: t("settings.section.boardRules") },
-    { id: "routines", name: "Routines", line: t("settings.section.routines") },
-    { id: "checks", name: "Checks", line: t("settings.section.checks") },
+    { id: "boardRules", get name() { return t("settings.boardRules"); }, get line() { return t("settings.section.boardRules"); } },
+    { id: "routines", get name() { return t("settings.routines"); }, get line() { return t("settings.section.routines"); } },
+    { id: "checks", get name() { return t("settings.checks"); }, get line() { return t("settings.section.checks"); } },
     // Spec 043 US2: the programs Review can hand a change set to, as `reviewers.toml` names them.
-    { id: "reviewers", name: "Reviewers", line: t("settings.section.reviewers") },
+    { id: "reviewers", get name() { return t("settings.reviewers"); }, get line() { return t("settings.section.reviewers"); } },
     // Spec 020 US6: the policies review-voice keeps in its own store.
-    { id: "reviewVoice", name: "Review Voice", line: t("settings.section.reviewVoice") },
-    { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
-    { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
-    { id: "variables", name: t("settings.label.variables"), line: t("settings.section.variables") },
-    { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },
+    { id: "reviewVoice", get name() { return t("settings.reviewVoice"); }, get line() { return t("settings.section.reviewVoice"); } },
+    { id: "keys", get name() { return t("settings.keyboard"); }, get line() { return t("settings.section.keys"); } },
+    { id: "shell", get name() { return t("settings.shellIntegration"); }, get line() { return t("settings.section.shell"); } },
+    { id: "variables", get name() { return t("settings.label.variables"); }, get line() { return t("settings.section.variables"); } },
+    { id: "hosts", get name() { return t("settings.hosts"); }, get line() { return t("settings.section.hosts"); } },
     // Spec 041: programs a project's `.tervin/sidecars.toml` asks Tervin to keep running.
-    { id: "sidecars", name: "Sidecars", line: t("settings.section.sidecars") },
+    { id: "sidecars", get name() { return t("settings.sidecars"); }, get line() { return t("settings.section.sidecars"); } },
     // Spec 058: folders of data the person installed, never a project's.
-    { id: "extensions", name: "Extensions", line: t("settings.section.extensions") },
-    { id: "ledger", name: "Ledger", line: t("settings.section.ledger") },
-    { id: "macos", name: "macOS", line: t("settings.section.macos") },
+    { id: "extensions", get name() { return t("settings.extensions"); }, get line() { return t("settings.section.extensions"); } },
+    { id: "ledger", get name() { return t("settings.ledger"); }, get line() { return t("settings.section.ledger"); } },
+    { id: "macos", name: "macOS", get line() { return t("settings.section.macos"); } },
     // #926: here because it covers Appearance, Readouts, Keyboard and how much is explained.
-    { id: "changes", name: t("settings.changes"), line: t("settings.changes.line") },
-    { id: "about", name: "About", line: t("settings.section.about") },
+    { id: "changes", get name() { return t("settings.changes"); }, get line() { return t("settings.changes.line"); } },
+    { id: "about", get name() { return t("settings.about"); }, get line() { return t("settings.section.about"); } },
   ],
 };
 
@@ -160,12 +160,12 @@ export function rulePattern(pattern: Record<string, unknown>): string {
     case "prefix":
       return text("prefix") !== null ? `${text("prefix")}*` : JSON.stringify(pattern);
     case "program":
-      return text("program") !== null ? `${text("program")} (any use)` : JSON.stringify(pattern);
+      return text("program") !== null ? t("settings.anyUse", { text: text("program") ?? "" }) : JSON.stringify(pattern);
     case "regex":
       return text("pattern") !== null ? `/${text("pattern")}/` : JSON.stringify(pattern);
     case "control":
       return text("request") !== null
-        ? `${text("request")} (over the control socket)`
+        ? t("settings.overTheControlSocket", { text: text("request") ?? "" })
         : JSON.stringify(pattern);
     case "classified":
       return "";
@@ -272,8 +272,8 @@ export function discoveryKey(d: api.Discovery, index: number): string {
  * rather than guessing at an answer.
  */
 export function systemAppearanceNote(system: "light" | "dark" | "unreadable" | null): string {
-  if (system === null) return "The system setting has not been read yet.";
-  return `The system is currently ${system}.`;
+  if (system === null) return t("settings.theSystemSettingHasNot");
+  return t("settings.theSystemIsCurrently", { system });
 }
 
 /**
@@ -286,10 +286,10 @@ export function systemAppearanceNote(system: "light" | "dark" | "unreadable" | n
  */
 export function rendererInUse(inUse: RendererMode[]): string {
   if (inUse.length === 0) return t("settings.renderer.none");
-  if (inUse.length === 1) return `Drawing with ${RENDERER_NAMES[inUse[0]!]}.`;
-  return `Panes are drawing with ${inUse
+  if (inUse.length === 1) return t("settings.drawingWith", { renderer: RENDERER_NAMES[inUse[0]!] });
+  return t("settings.panesAreDrawingWithA", { inUse: inUse
     .map((m) => RENDERER_NAMES[m])
-    .join(" and ")}. A pane falls to the DOM renderer on its own when its WebGL context is lost.`;
+    .join(" and ") });
 }
 
 /**
@@ -302,10 +302,10 @@ export function rendererInUse(inUse: RendererMode[]): string {
  */
 export function rendererFellBackNote(from: RendererMode | null, to: RendererMode): string {
   return from
-    ? `A previous run stopped responding while using ${RENDERER_NAMES[from]}, so Tervin stepped down to ${RENDERER_NAMES[to]} and has stayed there since.`
+    ? t("settings.aPreviousRunStoppedResponding", { renderer: RENDERER_NAMES[from], renderer2: RENDERER_NAMES[to] })
     : // No origin recorded: an install carried across an update, before the step's
       // starting rung was written down. Naming a guess would be worse.
-      `A previous run stopped responding, so Tervin stepped down to ${RENDERER_NAMES[to]} and has stayed there since. Which renderer it stepped down from was not recorded.`;
+      t("settings.aPreviousRunStoppedResponding2", { renderer: RENDERER_NAMES[to] });
 }
 
 /**
@@ -444,18 +444,18 @@ export interface RoleForm {
 export const ROLE_LEVELS: { id: api.PermissionLevel; label: string; why: string }[] = [
   {
     id: "as_rules",
-    label: "As the rules say",
-    why: "Your rules decide, as they do for a Thread with no Role.",
+    get label() { return t("settings.asTheRulesSay"); },
+    get why() { return t("settings.yourRulesDecideAsThey"); },
   },
   {
     id: "ask",
-    label: "Ask",
-    why: "You are asked each time about anything that isn't a read. What your rules deny stays denied.",
+    get label() { return t("settings.ask"); },
+    get why() { return t("settings.youAreAskedEachTime"); },
   },
   {
     id: "plan",
-    label: "Plan only",
-    why: "Every change is denied, so the agent can read and propose. You are asked before it fetches anything.",
+    get label() { return t("settings.planOnly"); },
+    get why() { return t("settings.everyChangeIsDeniedSo"); },
   },
 ];
 
@@ -469,22 +469,18 @@ export const ROLE_TOOL_KINDS: api.ToolKind[] = ["read", "edit", "shell", "web", 
  * ExitPlanMode would take a Claude Code launched in plan mode out of it.
  */
 export const ROLE_TOOLS_NOTE =
-  "Checked where the agent asks Tervin before acting: a call outside these is refused before " +
-  "Tervin Rules are read. What an agent does without asking is not checked, and that differs " +
-  "by agent: the launch preview says how its agent holds them. With any kind off, a call " +
-  "Tervin cannot sort into one of these is refused too, Claude Code's TodoWrite and " +
-  "ExitPlanMode among them.";
+  () => t("settings.checkedWhereTheAgentAsks");
 
 /** A status as a board rule's sentence names it. */
 const RULE_STATUS: Record<api.TaskStatus, string> = {
-  backlog: "Backlog",
-  ready: "Ready",
-  ready_for_agent: "Ready for agent",
-  in_progress: "In progress",
-  in_review: "In review",
-  blocked: "Blocked",
-  done: "Done",
-  cancelled: "Cancelled",
+  get backlog() { return t("settings.backlog"); },
+  get ready() { return t("settings.ready"); },
+  get ready_for_agent() { return t("settings.readyForAgent"); },
+  get in_progress() { return t("settings.inProgress"); },
+  get in_review() { return t("settings.inReview"); },
+  get blocked() { return t("settings.blocked"); },
+  get done() { return t("settings.done"); },
+  get cancelled() { return t("settings.cancelled"); },
 };
 
 /** The statuses a rule may wait on, and the ones it may move a Task to (`board_rules.rs`). */
@@ -496,18 +492,18 @@ export const ruleStatusChoices = (statuses: api.TaskStatus[]) =>
 
 /** What one board rule does, in a sentence. */
 export function boardRuleLine(rule: Pick<api.BoardRule, "when_status" | "move_to">): string {
-  return `When a Task moves into ${RULE_STATUS[rule.when_status]}, move it to ${RULE_STATUS[rule.move_to]}.`;
+  return t("settings.whenATaskMovesInto", { rule: RULE_STATUS[rule.when_status], rule2: RULE_STATUS[rule.move_to] });
 }
 
 /** The days a routine can list, in the week's order. */
 export const ROUTINE_DAYS: { id: api.RoutineDay; label: string }[] = [
-  { id: "mon", label: "Mon" },
-  { id: "tue", label: "Tue" },
-  { id: "wed", label: "Wed" },
-  { id: "thu", label: "Thu" },
-  { id: "fri", label: "Fri" },
-  { id: "sat", label: "Sat" },
-  { id: "sun", label: "Sun" },
+  { id: "mon", get label() { return t("settings.mon"); } },
+  { id: "tue", get label() { return t("settings.tue"); } },
+  { id: "wed", get label() { return t("settings.wed"); } },
+  { id: "thu", get label() { return t("settings.thu"); } },
+  { id: "fri", get label() { return t("settings.fri"); } },
+  { id: "sat", get label() { return t("settings.sat"); } },
+  { id: "sun", get label() { return t("settings.sun"); } },
 ];
 
 /** What one routine does, in a sentence. A profile no longer in Settings is named by its id. */
@@ -526,13 +522,11 @@ export function routineLine(
 
 /** Beside the `read` switch, which is held on: the host refuses a Role without it. */
 export const ROLE_READ_HELD =
-  "Always on. ACP agents and Codex read files without asking Tervin, so turning read off " +
-  "could not be held.";
+  () => t("settings.alwaysOnAcpAgentsAnd");
 
 /** Under Subagent policy: the text is kept, and the `subagent` switch is the one answer. */
 export const ROLE_SUBAGENT_NOTE =
-  "Kept as you wrote it and read by nothing. The subagent switch under Tools is what decides " +
-  "whether this Role's Thread may start one, where the agent asks Tervin first.";
+  () => t("settings.keptAsYouWroteIt");
 
 export const EMPTY_ROLE_FORM: RoleForm = {
   editing: null,
@@ -582,12 +576,11 @@ export function roleFormOf(role: api.Role): RoleForm {
  */
 export function roleFromForm(form: RoleForm): { draft: api.RoleDraft } | { problem: string } {
   const name = form.name.trim();
-  if (!name) return { problem: "A Role needs a name. It is what a launch picker offers." };
+  if (!name) return { problem: t("settings.aRoleNeedsAName") };
   if (form.glyph === null && form.editing === null) {
     return {
       problem:
-        "Pick a tile. A Role with none is how this build records one written before it " +
-        "kept a shape, and Custom is the choice for a Role the other four do not describe.",
+        t("settings.pickATileARole"),
     };
   }
   return {
@@ -692,7 +685,7 @@ export function profileFromDraft(draft: ProfileDraft): { profile: api.TerminalPr
     const at = text.indexOf("=");
     if (at <= 0) {
       return {
-        problem: `\`${text}\` is not an environment variable. Each line is NAME=value.`,
+        problem: t("settings.isNotAnEnvironmentVariable", { text }),
       };
     }
     env[text.slice(0, at).trim()] = text.slice(at + 1);
@@ -723,7 +716,7 @@ export function describeProfile(profile: api.TerminalProfile): string {
     ? [profile.program, ...(profile.args ?? [])].join(" ")
     : t("settings.profile.loginShell");
   const parts = [command];
-  if (profile.cwd) parts.push(`in ${profile.cwd}`);
+  if (profile.cwd) parts.push(t("settings.in", { cwd: profile.cwd }));
   const vars = Object.keys(profile.env ?? {});
   if (vars.length > 0) parts.push(vars.join(" "));
   return parts.join(" · ");
@@ -804,8 +797,8 @@ export const RENDERER_NAMES: Record<RendererMode, string> = {
 /* ------------------------------------------------------------------ isolation (spec 008) */
 
 const TIER_WORDS: Record<api.Isolation, string> = {
-  worktree: "Worktree",
-  container: "Container",
+  get worktree() { return t("settings.worktree"); },
+  get container() { return t("settings.container"); },
   gvisor: "gVisor",
 };
 
@@ -821,7 +814,7 @@ export function clock(at: string): string {
 export function dockerLines(probe: api.IsolationStatus["probe"]): string[] {
   const found =
     probe.docker.kind === "on_path" || probe.docker.kind === "on_login_path"
-      ? [`docker found: ${probe.docker.value}${probe.socket ? `, through ${probe.socket}` : ""}.`]
+      ? [t("settings.dockerFound", { value: probe.docker.value, probe: probe.socket ? t("settings.through", { socket: probe.socket }) : "" })]
       : [];
   return [
     ...found,
@@ -833,13 +826,13 @@ export function dockerLines(probe: api.IsolationStatus["probe"]): string[] {
 /** What is saved for this project, and what an unreadable file means for a launch. */
 export function savedLine(saved: api.IsolationStatus["defaults"]): string {
   if (saved.state === "absent") {
-    return "Nothing saved for this project: a launch takes its Task's own tier.";
+    return t("settings.nothingSavedForThisProject");
   }
   if (saved.state === "unusable") {
-    return `${saved.path} could not be read: ${saved.reason}. Until it is fixed or removed, a launch needs a tier chosen in its modal.`;
+    return t("settings.couldNotBeReadUntil", { path: saved.path, reason: saved.reason });
   }
   const d = saved.defaults;
-  const image = d.image ? `, image ${d.image} (${d.image_id ?? "no id"})` : "";
+  const image = d.image ? t("settings.image", { image: d.image, imageId: d.image_id ?? t("settings.noId") }) : "";
   return `Saved: ${TIER_WORDS[d.default_tier]}${image}.`;
 }
 
@@ -847,7 +840,7 @@ export function savedLine(saved: api.IsolationStatus["defaults"]): string {
 export function tierLine(status: api.IsolationStatus): string {
   const saved = savedLine(status.defaults);
   return status.probe.daemon === null
-    ? `Worktree, the only tier a launch can use until docker answers. ${saved}`
+    ? t("settings.worktreeTheOnlyTierA", { saved })
     : saved;
 }
 
@@ -859,38 +852,38 @@ export function tierLine(status: api.IsolationStatus): string {
  */
 export function imageLine(status: api.IsolationStatus): string {
   const d = status.defaults.state === "read" ? status.defaults.defaults : null;
-  if (!d?.image) return "No image set. Tervin ships none.";
-  const pinned = `${d.image}, pinned to ${d.image_id ?? "no id"} when it was chosen. Tervin never pulls an image.`;
+  if (!d?.image) return t("settings.noImageSetTervinShips");
+  const pinned = t("settings.pinnedToWhenItWas", { image: d.image, imageId: d.image_id ?? t("settings.noId") });
   if (d.image_source !== "dockerfile") return pinned;
   const label = status.probe.image?.digest === d.image_id ? status.probe.dockerfile_label : null;
   // No label read is also what a timed-out inspection returns, so it claims nothing either way.
   const word =
     label === null
-      ? "Could not read whether it is labelled"
+      ? t("settings.couldNotReadWhetherIt")
       : d.consented_digest !== null && label === d.consented_digest
-        ? "Labelled"
-        : "Not labelled";
-  return `${pinned} ${word} with the digest of the .tervin/Dockerfile you consented to.`;
+        ? t("settings.labelled")
+        : t("settings.notLabelled");
+  return t("settings.withTheDigestOfThe", { pinned, word });
 }
 
 /** What a container launch mounts, before any has: the host's own rule, in the next tense. */
 export function mountsLine(saved: api.IsolationStatus["defaults"]): string {
   if (saved.state === "unusable") {
-    return "Will mount: the worktree, read-write. Saved mounts could not be read.";
+    return t("settings.willMountTheWorktreeRead");
   }
   const extra = saved.state === "read" ? saved.defaults.extra_mounts : [];
   return [
-    `Will mount: ${["the worktree, read-write", ...extra.map(mountWords)].join("; ")}.`,
+    t("settings.willMount", { worktree: [t("settings.theWorktreeReadWrite"), ...extra.map(mountWords)].join("; ") }),
     // Only without extra mounts: one of them may hold the repository's git directory.
     extra.length === 0
-      ? "Nothing else is mounted, the repository's git directory included."
-      : "Nothing else is mounted.",
-    "Network: bridge, egress open.",
+      ? t("settings.nothingElseIsMountedThe")
+      : t("settings.nothingElseIsMounted"),
+    t("settings.networkBridgeEgressOpen"),
   ].join(" ");
 }
 
 function mountWords(m: api.ProjectIsolation["extra_mounts"][number]): string {
-  const at = m.host === m.guest ? m.host : `${m.host} at ${m.guest}`;
+  const at = m.host === m.guest ? m.host : t("settings.at", { host: m.host, guest: m.guest });
   return `${at}, ${m.mode === "rw" ? "read-write" : "read-only"}`;
 }
 
@@ -912,7 +905,7 @@ export function mountedLine(runs: readonly api.SealedRun[], project: string): st
       continue;
     }
     if (row?.kind !== "task_launch" || !row.isolation_detail || !Array.isArray(row.mounts)) continue;
-    return `The container launch at ${clock(run.started_at)} mounted: ${row.mounts.join("; ")}.`;
+    return t("settings.theContainerLaunchAtMounted", { at: clock(run.started_at), mounts: row.mounts.join("; ") });
   }
   return null;
 }
@@ -946,8 +939,8 @@ export function buildLine(project: string, digest: string): string | null {
 export function observationLine(o: api.IsolationStatus["observed"][number]): string {
   const saw =
     o.level.level === "supported"
-      ? "every check held (a write inside the mount, none outside, no capabilities)"
+      ? t("settings.everyCheckHeldAWrite")
       : capabilityNote(o.level);
-  return `${TIER_WORDS[o.tier]}, ${o.agent} in ${o.image_id}, observed at ${clock(o.observed_at)}: ${saw}`;
+  return t("settings.inObservedAt", { tier: TIER_WORDS[o.tier], agent: o.agent, imageId: o.image_id, at: clock(o.observed_at), saw });
 }
 

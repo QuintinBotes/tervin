@@ -16,6 +16,7 @@ import type { useConflicts } from "@/surfaces/review/useConflicts";
 import type { useOverlap } from "@/surfaces/review/useOverlap";
 import type { useReach } from "@/surfaces/review/useReach";
 import type { Press } from "@/surfaces/review/usePresses";
+import { t } from "@/lib/strings";
 
 /** A titled band above the change sets, scrolling inside itself so it never hides them. */
 export function Section({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
@@ -40,7 +41,7 @@ export function OverlapSection({ overlap, importers }: {
   importers: (path: string) => ReactNode;
 }) {
   return (
-    <Section title="Overlap">
+    <Section title={t("reviewGit.overlap")}>
       {overlap.problem && <Problem>{overlap.problem}</Problem>}
       {overlap.sentence && <p className="m-0 text-muted-foreground">{overlap.sentence}</p>}
       {overlap.unread.map((line) => <p key={line} className="m-0 text-muted-foreground">{line}</p>)}
@@ -63,7 +64,7 @@ export function OverlapSection({ overlap, importers }: {
 export function ReachSection({ reach }: { reach: ReturnType<typeof useReach> }) {
   if (!reach.offered) return null;
   return (
-    <Section title="Reach">
+    <Section title={t("reviewGit.reach")}>
       <div>
         <Button variant="outline" size="sm" disabled={reach.busy} onClick={reach.onPress}>{reach.label}</Button>
       </div>
@@ -92,12 +93,12 @@ export function Asks({ press, busy }: { press: Press; busy: boolean }) {
     return <Button variant="outline" size="sm" disabled={busy} onClick={press.onPress}>{press.label}</Button>;
   }
   return (
-    <div role="group" aria-label="Confirm" className="flex w-full flex-wrap items-center gap-2">
+    <div role="group" aria-label={t("reviewGit.confirm")} className="flex w-full flex-wrap items-center gap-2">
       <span className="text-destructive">{press.confirm.text}</span>
       <Button variant="destructive" size="sm" disabled={busy} onClick={press.confirm.onConfirm}>
         {press.label}
       </Button>
-      <Button variant="outline" size="sm" onClick={press.confirm.onCancel}>Cancel</Button>
+      <Button variant="outline" size="sm" onClick={press.confirm.onCancel}>{t("reviewGit.cancel")}</Button>
     </div>
   );
 }
@@ -106,7 +107,7 @@ export function Asks({ press, busy }: { press: Press; busy: boolean }) {
 export function BreakerSection({ breaker }: { breaker: ReturnType<typeof useBreaker> }) {
   const { busy } = breaker;
   return (
-    <Section title="Circuit breaker" className="max-h-[70vh]">
+    <Section title={t("reviewGit.circuitBreaker")} className="max-h-[70vh]">
       {breaker.problem && <Problem>{breaker.problem}</Problem>}
       {breaker.done && <p role="status" className="m-0">{breaker.done}</p>}
       {breaker.place && (
@@ -119,7 +120,7 @@ export function BreakerSection({ breaker }: { breaker: ReturnType<typeof useBrea
       {breaker.header && <p className="m-0" data-testid="review-breaker-header">{breaker.header}</p>}
       {breaker.stale && <p className="m-0 font-medium">{breaker.stale}</p>}
       {breaker.stop && <p className="m-0">{breaker.stop}</p>}
-      {([["Hypotheses", breaker.hypotheses], ["Experiments", breaker.experiments], ["Gates", breaker.gates]] as const)
+      {([[t("reviewGit.hypotheses"), breaker.hypotheses], [t("reviewGit.experiments"), breaker.experiments], [t("reviewGit.gates"), breaker.gates]] as const)
         .filter(([, rows]) => rows.length > 0).map(([title, rows]) => (
           <div key={title} role="group" aria-label={title} className="flex flex-col gap-1">
             <h3 className="m-0 text-xs font-medium text-muted-foreground">{title}</h3>
@@ -170,14 +171,14 @@ export function EditBox({ label, text, onText, onLeave, readOnly }: {
 export function ConflictsSection({ conflicts }: { conflicts: ReturnType<typeof useConflicts> }) {
   const { busy } = conflicts;
   return (
-    <Section title="Conflicts" className="max-h-[45vh]">
+    <Section title={t("reviewGit.conflicts")} className="max-h-[45vh]">
       {conflicts.problem && <Problem>{conflicts.problem}</Problem>}
       {conflicts.done && <p role="status" className="m-0">{conflicts.done}</p>}
       {conflicts.kept && (
         <div className="flex flex-col gap-1.5">
           <span>{conflicts.kept.label}</span>
           <EditBox label={conflicts.kept.label} text={conflicts.kept.text} onText={conflicts.kept.onText} />
-          <div><Button variant="outline" size="sm" onClick={conflicts.kept.onClose}>Discard it</Button></div>
+          <div><Button variant="outline" size="sm" onClick={conflicts.kept.onClose}>{t("reviewGit.discardIt")}</Button></div>
         </div>
       )}
       {conflicts.sentence && <p className="m-0 text-muted-foreground">{conflicts.sentence}</p>}
@@ -201,7 +202,7 @@ export function ConflictsSection({ conflicts }: { conflicts: ReturnType<typeof u
                       <div key={side.name} className="flex min-w-60 flex-1 flex-col gap-0.5">
                         <span className="font-medium">{side.name}</span>
                         <pre className="m-0 overflow-auto rounded-md bg-muted px-2 py-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
-                          {side.text === "" ? <span className="text-muted-foreground">No lines</span> : side.text}
+                          {side.text === "" ? <span className="text-muted-foreground">{t("reviewGit.noLines")}</span> : side.text}
                         </pre>
                       </div>
                     ))}
@@ -210,8 +211,8 @@ export function ConflictsSection({ conflicts }: { conflicts: ReturnType<typeof u
                     <div className="flex flex-col gap-1.5">
                       <EditBox label={block.edit.label} text={block.edit.text} onText={block.edit.onText} />
                       <div className="flex gap-2">
-                        <Button size="sm" disabled={busy} onClick={block.edit.onSave}>Use this</Button>
-                        <Button variant="outline" size="sm" onClick={block.edit.onCancel}>Cancel</Button>
+                        <Button size="sm" disabled={busy} onClick={block.edit.onSave}>{t("reviewGit.useThis")}</Button>
+                        <Button variant="outline" size="sm" onClick={block.edit.onCancel}>{t("reviewGit.cancel")}</Button>
                       </div>
                     </div>
                   ) : block.actions.length > 0 && (

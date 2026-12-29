@@ -29,9 +29,9 @@ const leftOut = (s: State, paneId: string): boolean =>
 /** A pane as a person can tell it from the others of its tab. */
 function paneName(s: State, tab: Tab, paneId: string): string {
   const pane = s.panes[paneId];
-  const name = `“${pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell"}”`;
+  const name = `“${pane?.name ?? pane?.oscTitle ?? pane?.title ?? t("broadcasttabs.aShell")}”`;
   const ids = tab.root ? listPanes(tab.root) : [];
-  return ids.length > 1 ? `${name} (pane ${ids.indexOf(paneId) + 1})` : name;
+  return ids.length > 1 ? t("broadcasttabs.pane", { name, ids: ids.indexOf(paneId) + 1 }) : name;
 }
 
 /** The members in one tab or floating over it, by name, or null where the broadcast covers none. */
@@ -107,7 +107,7 @@ export function joinBroadcast(store: Store, paneIds: string[]): void {
       leftOut: sentence,
     },
   });
-  if (!before) s.pushNotice(BROADCAST_NOTICE);
+  if (!before) s.pushNotice(BROADCAST_NOTICE());
   // In place of the sentence that named a pane as left out, which may be the one added here.
   s.replaceNotice(before?.leftOut ?? null, sentence);
 }

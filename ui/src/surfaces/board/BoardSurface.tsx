@@ -90,7 +90,7 @@ export function BoardSurface() {
   return (
     <SurfaceFrame
       header={
-        <PageHeader title="Board" headingRef={heading} headingTestId="board-heading">
+        <PageHeader title={t("board.board")} headingRef={heading} headingTestId="board-heading">
           <Tabs value={view} onValueChange={(next) => show(next as BoardShows)}>
             <TabsList aria-label={t("board.view.label")}>
               <TabsTrigger value="tasks">{t("board.view.tasks")}</TabsTrigger>
@@ -105,9 +105,7 @@ export function BoardSurface() {
                 setFrom(null);
                 setNewTaskAt(here);
               }}
-            >
-              New task
-            </Button>
+            >{t("board.newTask")}</Button>
           )}
         </PageHeader>
       }
@@ -231,8 +229,8 @@ function BoardTasks({
       {board.problem !== null && (
         <div data-testid="board-unreadable" className="flex-none">
           <Empty
-            absent="The board could not be read"
-            route={{ kind: "control", label: "Read the board again", onPress: board.reload }}
+            absent={t("board.theBoardCouldNotBe")}
+            route={{ kind: "control", label: t("board.readTheBoardAgain"), onPress: board.reload }}
           >
             {/* The host's own words. A sentence of this surface's would be a second
                 account of one failure, and the useful half is the part Tervin did not
@@ -245,22 +243,17 @@ function BoardTasks({
       {board.empty && (
         <div data-testid="board-empty" className="flex-none">
           <Empty
-            absent="Nothing on the board yet."
+            absent={t("board.nothingOnTheBoardYet")}
             // A control and not a chord: Specs is a view of this surface since spec 048,
             // and approving a plan there is what files its Tasks here. The label is a
             // literal because `empty.dom.test.tsx` reads every empty state's route here.
             route={{
               kind: "control",
-              label: "Open Specs",
+              label: t("board.openSpecs"),
               onPress: () => useWorkspace.getState().showBoard("specs"),
             }}
           >
-            <p className="m-0 text-xs text-muted-foreground">
-              A Task is one piece of delegated work: a spec somebody wrote, a Role, and a
-              branch it runs on. Specs are the files under .tervin/specs/ in this project,
-              and spec-kit's under specs/. Approving a plan or importing a tasks.md under
-              Specs files its Tasks here, and New task above files one.
-            </p>
+            <p className="m-0 text-xs text-muted-foreground">{t("board.aTaskIsOnePiece")}</p>
           </Empty>
         </div>
       )}
@@ -319,7 +312,7 @@ function BoardTasks({
           className="w-[440px] max-w-[92vw] sm:max-w-[92vw]"
         >
           <DialogHeader>
-            <DialogTitle>Delete this Task?</DialogTitle>
+            <DialogTitle>{t("board.deleteThisTask")}</DialogTitle>
             {board.pendingDelete?.key && (
               <DialogDescription>{board.pendingDelete.key}</DialogDescription>
             )}
@@ -328,12 +321,10 @@ function BoardTasks({
             {board.pendingDelete === null
               ? ""
               : board.pendingDelete.criteria === 0
-                ? `${board.pendingDelete.key} goes, with its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`
-                : `${board.pendingDelete.key} goes, with its ${board.pendingDelete.criteria} acceptance criteria, its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`}
+                ? t("board.goesWithItsTransitionsIts", { key: board.pendingDelete.key })
+                : t("board.goesWithItsAcceptanceCriteria", { key: board.pendingDelete.key, criteria: board.pendingDelete.criteria })}
           </p>
-          <p className="m-0 text-xs text-muted-foreground">
-            Archive keeps the card and everything it recorded, and takes it off the board.
-          </p>
+          <p className="m-0 text-xs text-muted-foreground">{t("board.archiveKeepsTheCardAnd")}</p>
           <DialogFooter>
             {/* **The safe answer is the primary one**, which is `ApprovalSheet`'s own
                 arrangement and its argument: that sheet used to draw the destructive red
@@ -341,10 +332,8 @@ function BoardTasks({
                 through, and the accent now sits on the refusal. Exactly one primary per
                 view, so Delete beside it is a plain ghost. The word on it is the whole of
                 what it says it does. */}
-            <Button onClick={board.cancelDelete}>Keep it</Button>
-            <Button variant="ghost" onClick={board.confirmDelete} data-testid="board-delete-confirm">
-              Delete
-            </Button>
+            <Button onClick={board.cancelDelete}>{t("board.keepIt")}</Button>
+            <Button variant="ghost" onClick={board.confirmDelete} data-testid="board-delete-confirm">{t("board.delete")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

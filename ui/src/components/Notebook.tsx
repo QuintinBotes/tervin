@@ -69,6 +69,7 @@ import {
 import { MarkdownBlocks, followTarget } from "./MarkdownView";
 import { holdUnsaved } from "./drafts";
 import { paneObservability, stepPaneAccess } from "./TerminalPane";
+import { t } from "@/lib/strings";
 
 /** A notebook as this panel holds it: the file, plus anything not in it yet. */
 interface Open {
@@ -177,7 +178,7 @@ export function Notebook() {
       // Read now, the file may still be the one the save is replacing, and a change made to
       // that copy could not be saved.
       setOpen(null);
-      setRefusal(`${path} is still being saved. It opens when that is done.`);
+      setRefusal(t("notebook.isStillBeingSavedIt", { path }));
       await running.over;
       if (ask !== asked.current) return;
       setRefusal(null);
@@ -290,18 +291,18 @@ export function Notebook() {
       const written = await api.notebookExport(current.path, destination, includeOutput);
       // The path the host used, not the one that went in: a `~/` is expanded on that
       // side, and a sentence naming a path nothing wrote to is a sentence that is wrong.
-      let said = `Wrote ${written.bytes.toLocaleString()} bytes to ${written.path}.`;
+      let said = t("notebook.wroteBytesTo", { bytes: written.bytes.toLocaleString(), path: written.path });
       if (includeOutput) {
         // The counts are said rather than implied, because "with output" and "there was
         // no output to put in it" produce the same file and are not the same fact.
         said +=
           written.runs_written === 0
-            ? " No run's output went into it."
-            : ` What ${written.runs_written} run${written.runs_written === 1 ? "" : "s"} printed is in the file.`;
+            ? ` ${t("notebook.noRunsOutputWentInto")}`
+            : t("notebook.whatRunsPrintedIsIn", { n: written.runs_written });
         if (written.runs_unresolved > 0) {
           // Counted rather than left out: a run whose Block this machine no longer has is
           // named in the file too, so the two cannot disagree about how many there were.
-          said += ` ${written.runs_unresolved} recorded run${written.runs_unresolved === 1 ? " is" : "s are"} named in it with no output, because this machine does not have what ${written.runs_unresolved === 1 ? "it" : "they"} printed.`;
+          said += t("notebook.recordedRunsAreNamedIn", { n: written.runs_unresolved });
         }
       }
       setExported(said);
@@ -315,7 +316,7 @@ export function Notebook() {
     async (current: Open, index: number) => {
       setRefusal(null);
       if (!paneId) {
-        setRefusal("There is no pane to run a cell in.");
+        setRefusal(t("notebook.thereIsNoPaneTo"));
         return;
       }
       let plan: api.NotebookPlan;
@@ -348,9 +349,7 @@ export function Notebook() {
       );
       if (shown?.kind === "cell" && shown.command !== plan.command) {
         setRefusal(
-          `This cell reads “${shown.command}” here and the file now holds ` +
-            `“${plan.command}”. Nothing was submitted. Save this notebook, or open it ` +
-            `again to see what is in the file.`,
+          t("notebook.thisCellReadsHereAnd", { command: shown.command, command2: plan.command }),
         );
         return;
       }
@@ -396,15 +395,15 @@ export function Notebook() {
   );
 
   return (
-    <CommandDialog label="Notebooks" onClose={close} className="max-h-[78vh] w-[860px]">
+    <CommandDialog label={t("notebook.notebooks")} onClose={close} className="max-h-[78vh] w-[860px]">
       <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
-        <span className="text-xs font-medium text-muted-foreground">Notebooks</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("notebook.notebooks")}</span>
         <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1" title={list?.project_root}>
           {open
-            ? `${open.path}${open.dirty ? " · unsaved" : ""}`
+            ? `${open.path}${open.dirty ? ` · ${t("app.unsavedMark")}` : ""}`
             : list
-              ? `.tervin/notebooks/ in ${list.project_root}`
-              : "Reading .tervin/…"}
+              ? t("notebook.tervinNotebooksIn", { projectRoot: list.project_root })
+              : t("files.readingTervin")}
         </span>
         {open && (
           <Button
@@ -420,13 +419,9 @@ export function Notebook() {
               setRunId(null);
               setRunCell(null);
             }}
-          >
-            Notebooks
-          </Button>
+          >{t("notebook.notebooks")}</Button>
         )}
-        <Button variant="ghost" size="sm" data-testid="notebooks-close" onClick={close}>
-          Close
-        </Button>
+        <Button variant="ghost" size="sm" data-testid="notebooks-close" onClick={close}>{t("notebook.close")}</Button>
       </div>
 
       {refusal && (
@@ -508,7 +503,7 @@ export function Notebook() {
     asked.current += 1;
     // Its answer would be taken for this one's, and the file it is writing is not this one.
     if (saving.current.has(path)) {
-      setRefusal(`${path} is still being saved, so no notebook of that name was created.`);
+      setRefusal(t("notebook.isStillBeingSavedSo", { path }));
       return;
     }
     const draft: Open = {
@@ -599,17 +594,13 @@ function ListView({
   onCreate: (name: string) => void;
 }) {
   const [name, setName] = useState("");
-  if (!list) return <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]">Reading this project's notebooks…</div>;
+  if (!list) return <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]">{t("notebook.readingThisProjectsNotebooks")}</div>;
 
   return (
     <>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {list.notebooks.length === 0 && list.problems.length === 0 && (
-          <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="notebooks-empty">
-            This project has no notebooks. <strong>New notebook</strong> below writes one:
-            a markdown file in <code>.tervin/notebooks/</code>, committed to the
-            repository, holding prose and command cells that run one at a time.
-          </div>
+          <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="notebooks-empty">{t("notebook.thisProjectHasNoNotebooks")}{" "}<strong>{t("notebook.newNotebook")}</strong>{" "}{t("notebook.belowWritesOneAMarkdown")}{" "}<code>.tervin/notebooks/</code>{t("notebook.committedToTheRepositoryHolding")}</div>
         )}
 
         {list.notebooks.map((notebook) => (
@@ -636,13 +627,10 @@ function ListView({
               </span>
               {/* Said as what it is. A cell is a command line, and "3 cells" reads as
                   three commands rather than three paragraphs. */}
-              <Badge variant="outline">
-                {notebook.cells} command{notebook.cells === 1 ? "" : "s"}
+              <Badge variant="outline">{t("notebook.commands", { n: notebook.cells })}{notebook.cells === 1 ? "" : "s"}
               </Badge>
               {notebook.runs > 0 && (
-                <Badge variant="outline">
-                  {notebook.runs} run{notebook.runs === 1 ? "" : "s"} recorded
-                </Badge>
+                <Badge variant="outline">{t("notebook.runs", { n: notebook.runs })}{notebook.runs === 1 ? "" : "s"}{" "}{t("notebook.recorded")}</Badge>
               )}
             </div>
           </div>
@@ -662,10 +650,7 @@ function ListView({
         ))}
 
         {list.truncated && (
-          <div className="text-xs text-muted-foreground py-1.5 px-2.5">
-            Discovery stopped at its cap, so this is part of what is in there rather than
-            all of it.
-          </div>
+          <div className="text-xs text-muted-foreground py-1.5 px-2.5">{t("notebook.discoveryStoppedAtItsCap")}</div>
         )}
       </div>
 
@@ -673,7 +658,7 @@ function ListView({
         <Input
           className="min-h-0 min-w-0 flex-1"
           data-testid="notebook-new-name"
-          placeholder="New notebook name"
+          placeholder={t("notebook.newNotebookName")}
           value={name}
           spellCheck={false}
           onChange={(e) => setName(e.target.value)}
@@ -689,14 +674,12 @@ function ListView({
           variant="outline" size="sm"
           data-testid="notebook-create"
           disabled={name.trim().length === 0}
-          title={name.trim().length === 0 ? "Type a name first." : undefined}
+          title={name.trim().length === 0 ? t("notebook.typeANameFirst") : undefined}
           onClick={() => {
             onCreate(name);
             setName("");
           }}
-        >
-          New notebook
-        </Button>
+        >{t("notebook.newNotebook")}</Button>
       </Footer>
     </>
   );
@@ -752,11 +735,11 @@ function ReadView({
    */
   const blocked =
     open.file === null
-      ? "This notebook has not been written yet. A cell is run as the file has it, so save it first."
+      ? t("notebook.thisNotebookHasNotBeen")
       : inFlight
-        ? `“${inFlight.name}” has not finished. Tervin follows one sequence at a time.`
+        ? t("notebook.hasNotFinishedTervinFollows", { name: inFlight.name })
         : readiness.kind === "no-shell"
-          ? "The focused pane has no shell running, so there is nothing to submit a command to."
+          ? t("notebook.theFocusedPaneHasNo")
           : readiness.kind === "unobserved"
             ? readiness.reason
             : null;
@@ -768,11 +751,7 @@ function ReadView({
         data-testid="notebook-document"
       >
         {open.file?.runs_dropped ? (
-          <div className="text-xs text-muted-foreground" data-testid="notebook-runs-dropped">
-            {open.file.runs_dropped} older run reference
-            {open.file.runs_dropped === 1 ? " was" : "s were"} dropped: a notebook keeps the
-            most recent few per cell. The Blocks themselves are still in the history.
-          </div>
+          <div className="text-xs text-muted-foreground" data-testid="notebook-runs-dropped">{t("notebook.olderRunReferencesWere", { n: open.file.runs_dropped })}{open.file.runs_dropped === 1 ? " was" : "s were"}{" "}{t("notebook.droppedANotebookKeepsThe")}</div>
         ) : null}
 
         {open.file?.problems.map((problem) => (
@@ -780,9 +759,7 @@ function ReadView({
             key={`${problem.line}-${problem.detail}`}
             className="text-xs text-foreground text-pretty"
             data-testid="notebook-file-problem"
-          >
-            Line {problem.line}: {problem.detail}
-          </div>
+          >{t("notebook.line", { line: problem.line, detail: problem.detail })}</div>
         ))}
 
         {blocked !== null && (
@@ -792,10 +769,7 @@ function ReadView({
         )}
 
         {open.segments.length === 0 && (
-          <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="notebook-empty">
-            This notebook is empty. <strong>Edit</strong> below adds prose and command
-            cells; a cell is one command, run one at a time.
-          </div>
+          <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="notebook-empty">{t("notebook.thisNotebookIsEmpty")}{" "}<strong>{t("notebook.edit")}</strong>{" "}{t("notebook.belowAddsProseAndCommand")}</div>
         )}
 
         {open.segments.map((segment, i) =>
@@ -830,12 +804,10 @@ function ReadView({
             disabled={open.file === null}
             title={
               open.file === null
-                ? "This notebook has not been written yet. An export is of the file, so save it first."
+                ? t("notebook.thisNotebookHasNotBeen2")
                 : undefined
             }
-          >
-            Export to a file
-          </Button>
+          >{t("notebook.exportToAFile")}</Button>
           <label className="flex min-w-0 items-center gap-1.5 cursor-pointer">
             <input className="size-4 flex-none accent-primary"
               type="checkbox"
@@ -843,17 +815,14 @@ function ReadView({
               checked={withOutput}
               onChange={(e) => setWithOutput(e.target.checked)}
             />
-            <span className="text-xs text-muted-foreground">Include what each run printed</span>
+            <span className="text-xs text-muted-foreground">{t("notebook.includeWhatEachRunPrinted")}</span>
           </label>
         </div>
-        <span className="text-xs text-muted-foreground text-pretty">
-          Export writes the markdown where you point it on this machine. Nothing is sent
-          anywhere.
-          {withOutput
-            ? " This puts what each run printed into the exported file. Output routinely carries a token, a hostname or a home directory; the committed notebook never holds it."
-            : " What each run printed stays in the Blocks history and is not in the file."}
+        <span className="text-xs text-muted-foreground text-pretty">{t("notebook.exportWritesTheMarkdownWhere")}{withOutput
+            ? ` ${t("notebook.thisPutsWhatEachRun")}`
+            : ` ${t("notebook.whatEachRunPrintedStays")}`}
           {open.dirty
-            ? " The export is the file on disk, so nothing unsaved here is in it."
+            ? ` ${t("notebook.theExportIsTheFile")}`
             : ""}
         </span>
       </div>
@@ -861,20 +830,18 @@ function ReadView({
       <Footer>
         <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1 text-pretty">
           {open.dirty
-            ? "Not written yet. Saving records the prose and a reference to each run: its Block id, exit code and time. Never its output."
-            : "A cell is put to Tervin Rules, typed at the focused pane's prompt, and sent. What it prints stays in the Blocks history."}
+            ? t("notebook.notWrittenYetSavingRecords")
+            : t("notebook.aCellIsPutTo")}
         </span>
-        <Button variant="outline" size="sm" data-testid="notebook-edit" onClick={onEdit}>
-          Edit
-        </Button>
+        <Button variant="outline" size="sm" data-testid="notebook-edit" onClick={onEdit}>{t("notebook.edit")}</Button>
         <Button
           variant="default" size="sm"
           data-testid="notebook-save"
           onClick={onSave}
           disabled={saving || !open.dirty}
-          title={open.dirty ? undefined : "Nothing here differs from the file."}
+          title={open.dirty ? undefined : t("notebook.nothingHereDiffersFromThe")}
         >
-          {saving ? "Saving…" : "Save"}
+          {saving ? t("notebook.saving") : t("notebook.save")}
         </Button>
       </Footer>
     </>
@@ -926,9 +893,7 @@ function CellView({
           {cell.command}
         </pre>
         {running ? (
-          <Button variant="outline" size="sm" data-testid="notebook-cancel" onClick={onCancel}>
-            Cancel
-          </Button>
+          <Button variant="outline" size="sm" data-testid="notebook-cancel" onClick={onCancel}>{t("notebook.cancel")}</Button>
         ) : (
           <Button
             variant="outline" size="sm"
@@ -936,9 +901,7 @@ function CellView({
             onClick={onRun}
             disabled={blocked !== null}
             title={blocked ?? undefined}
-          >
-            Run
-          </Button>
+          >{t("notebook.run")}</Button>
         )}
       </div>
 
@@ -957,11 +920,7 @@ function CellView({
           key={`u${i}-${reference.block_id}`}
           className="text-xs text-muted-foreground text-pretty"
           data-testid="notebook-unsaved-run"
-        >
-          Ran just now: {reference.status}
-          {reference.exit_code === null ? "" : ` · exit ${reference.exit_code}`}. Not in
-          the file until you save.
-        </div>
+        >{t("notebook.ranJustNow", { status: reference.status ?? "" })}{reference.exit_code === null ? "" : ` ${t("notebook.exit", { exitCode: reference.exit_code })}`}{t("notebook.notInTheFileUntil")}</div>
       ))}
     </div>
   );
@@ -990,20 +949,15 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
         className="flex min-w-0 flex-col gap-0.5 text-pretty"
         data-testid="notebook-run-unresolved"
       >
-        <span className="text-xs text-muted-foreground">
-          Recorded here: {evidence.status ?? "ran"}
-          {evidence.exit_code === null ? "" : ` · exit ${evidence.exit_code}`}
+        <span className="text-xs text-muted-foreground">{t("notebook.recordedHere")}{" "}{evidence.status ?? "ran"}
+          {evidence.exit_code === null ? "" : ` ${t("notebook.exit", { exitCode: evidence.exit_code })}`}
           {evidence.at ? ` · ${stamp(evidence.at)}` : ""}
         </span>
         {/* Neither "aged out" nor "never run": retention never prunes a Block, so the
             first names something that cannot have happened, and the second is false.
             Another machine is offered as an example rather than the diagnosis, since a
             replaced database or a Block write that failed leave the same gap. */}
-        <span className="text-xs text-muted-foreground">
-          Block {evidence.block_id} is not in this machine's history, so what it printed
-          cannot be shown. The run may have happened on another machine and arrived here
-          with the file.
-        </span>
+        <span className="text-xs text-muted-foreground">{t("notebook.blockIsNotInThis", { blockId: evidence.block_id })}</span>
         <span className="font-mono text-xs text-muted-foreground select-text break-all">
           <CoveredText text={evidence.command} />
         </span>
@@ -1015,7 +969,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
     <div className="flex min-w-0 flex-col gap-0.5" data-testid="notebook-run-block">
       <span className="text-xs text-muted-foreground">
         {evidence.status}
-        {evidence.exit_code === null ? "" : ` · exit ${evidence.exit_code}`} ·{" "}
+        {evidence.exit_code === null ? "" : ` ${t("notebook.exit", { exitCode: evidence.exit_code })}`} ·{" "}
         {stamp(evidence.started_at)}
         {evidence.duration_ms === null ? "" : ` · ${formatRunDuration(evidence.duration_ms)}`}
       </span>
@@ -1046,9 +1000,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
               .then(setFull)
               .catch((e) => setFailed(describeError(e)));
           }}
-        >
-          Show all {evidence.output_bytes.toLocaleString()} bytes
-        </Button>
+        >{t("notebook.showAllBytes", { outputBytes: evidence.output_bytes.toLocaleString() })}</Button>
       )}
     </div>
   );
@@ -1094,18 +1046,16 @@ function EditView({
           <div key={i} className="flex min-w-0 flex-col gap-1">
             <div className="flex min-w-0 gap-1.5 items-baseline">
               <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
-                {segment.kind === "prose" ? "Prose · markdown" : "Command cell"}
+                {segment.kind === "prose" ? t("notebook.prose") : t("notebook.commandCell")}
                 {segment.kind === "cell" && segment.runs.length > 0
-                  ? ` · ${segment.runs.length} run${segment.runs.length === 1 ? "" : "s"} recorded`
+                  ? t("notebook.runsRecorded", { n: segment.runs.length })
                   : ""}
               </span>
               <Button
                 variant="ghost" size="sm"
                 data-testid="notebook-remove-segment"
                 onClick={() => remove(i)}
-              >
-                Remove
-              </Button>
+              >{t("notebook.remove")}</Button>
             </div>
             <textarea
               className={`w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 resize-y ${segment.kind === "cell" ? "font-mono" : ""}`}
@@ -1126,28 +1076,18 @@ function EditView({
         ))}
 
         <div className="flex min-w-0 items-center gap-1.5">
-          <Button variant="outline" size="sm" data-testid="notebook-add-prose" onClick={() => add("prose")}>
-            Add prose
-          </Button>
-          <Button variant="outline" size="sm" data-testid="notebook-add-cell" onClick={() => add("cell")}>
-            Add command cell
-          </Button>
+          <Button variant="outline" size="sm" data-testid="notebook-add-prose" onClick={() => add("prose")}>{t("notebook.addProse")}</Button>
+          <Button variant="outline" size="sm" data-testid="notebook-add-cell" onClick={() => add("cell")}>{t("notebook.addCommandCell")}</Button>
         </div>
 
-        <span className="text-xs text-muted-foreground text-pretty">
-          The file is markdown: prose is written as markdown and each command cell is a
-          fenced block Tervin marks as runnable. It stays readable in any editor and in a
-          pull request.
-        </span>
+        <span className="text-xs text-muted-foreground text-pretty">{t("notebook.theFileIsMarkdownProse")}</span>
       </div>
 
       <Footer>
         <div className="min-h-0 min-w-0 flex-1" />
-        <Button variant="outline" size="sm" data-testid="notebook-cancel-edit" onClick={onCancel}>
-          Cancel
-        </Button>
+        <Button variant="outline" size="sm" data-testid="notebook-cancel-edit" onClick={onCancel}>{t("notebook.cancel")}</Button>
         <Button variant="default" size="sm" data-testid="notebook-save-edit" onClick={onSave} disabled={saving}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? t("notebook.saving") : t("notebook.save")}
         </Button>
       </Footer>
     </>

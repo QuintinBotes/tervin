@@ -27,11 +27,11 @@ function lengthName(seconds: number): string {
 }
 
 const SOUNDS = [
-  { id: "approval", label: t("notices.sound.approval") },
-  { id: "password", label: t("notices.sound.password") },
-  { id: "threadEnd", label: t("notices.sound.threadEnd") },
-  { id: "longCommand", label: t("notices.sound.longCommand") },
-  { id: "program", label: t("notices.sound.program") },
+  { id: "approval", get label() { return t("notices.sound.approval"); } },
+  { id: "password", get label() { return t("notices.sound.password"); } },
+  { id: "threadEnd", get label() { return t("notices.sound.threadEnd"); } },
+  { id: "longCommand", get label() { return t("notices.sound.longCommand"); } },
+  { id: "program", get label() { return t("notices.sound.program"); } },
 ] as const;
 
 /**

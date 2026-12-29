@@ -94,9 +94,7 @@ export function SavedPrompts() {
         <>
           <div className="min-h-0 flex-1 overflow-auto p-1.5">
             {prompts?.length === 0 && !problem ? (
-              <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">
-                No prompt is kept yet. <strong>Keep a prompt</strong> below writes one, with the parts
-                that change named: <code className="font-mono">{"Review {{area}}"}</code>.
+              <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">{t("savedPrompts.noPromptIsKeptYet")}{" "}<strong>{t("savedPrompts.keepAPrompt")}</strong>{" "}{t("savedPrompts.belowWritesOneWithThe")}{" "}<code className="font-mono">{"Review {{area}}"}</code>.
               </div>
             ) : (
               prompts?.map((prompt) => (
@@ -144,9 +142,7 @@ export function SavedPrompts() {
             )}
           </div>
           <Foot note={t("prompts.note")}>
-            <Button variant="outline" size="sm" onClick={() => setMode({ kind: "edit", prompt: null })}>
-              Keep a prompt
-            </Button>
+            <Button variant="outline" size="sm" onClick={() => setMode({ kind: "edit", prompt: null })}>{t("savedPrompts.keepAPrompt")}</Button>
             <Button variant="outline" size="sm" onClick={close}>{t("prompts.close")}</Button>
           </Foot>
         </>

@@ -6,6 +6,7 @@ import { copyText } from "../../lib/cover";
 import { describeError, useWorkspace } from "../../lib/store";
 import { formatDuration } from "../../lib/time";
 import { useRunCheckpoints } from "./useRunCheckpoints";
+import { t } from "../../lib/strings";
 
 // Fifty rows keep this two-panel reader bounded; a full page offers an explicit older page.
 const PAGE_SIZE = 50;
@@ -13,36 +14,36 @@ const FIRST_PAGE: RunFilter = { task_id: null, spec_hash: null, limit: PAGE_SIZE
 
 export function actor(run: SealedRun): string {
   switch (run.actor.kind) {
-    case "human": return "You";
+    case "human": return t("runs.you");
     case "agent": return run.actor.runtime_id;
     case "trigger": return run.actor.name;
     case "external": return `${run.actor.tool} (self-reported)`;
-    case "sidecar": return `${run.actor.name} (sidecar Tervin started)`;
-    case "extension": return `${run.actor.id} (extension's program)`;
-    case "unresolved": return "not known";
-    case "unreadable": return "an actor this build cannot read";
+    case "sidecar": return t("runs.sidecarTervinStarted", { name: run.actor.name });
+    case "extension": return t("runs.extensionsProgram", { id: run.actor.id });
+    case "unresolved": return t("runs.notKnown");
+    case "unreadable": return t("runs.anActorThisBuildCannot");
   }
 }
 
 function duration(run: SealedRun): string {
-  if (run.outcome === "refused" || run.outcome === "unobserved" || run.outcome === "unreadable") return "not observed";
+  if (run.outcome === "refused" || run.outcome === "unobserved" || run.outcome === "unreadable") return t("runs.notObserved");
   const milliseconds = Date.parse(run.ended_at) - Date.parse(run.started_at);
   if (milliseconds === 0) return "0ms";
-  return Number.isFinite(milliseconds) && milliseconds > 0 ? formatDuration(milliseconds) : "not observed";
+  return Number.isFinite(milliseconds) && milliseconds > 0 ? formatDuration(milliseconds) : t("runs.notObserved");
 }
 
 function verificationLine(result: LedgerVerification): string {
-  if (result.result === "intact") return `${result.checked} rows checked; every seal agreed.`;
+  if (result.result === "intact") return t("runs.rowsCheckedEverySealAgreed", { checked: result.checked });
   if (result.result === "broken") {
-    return `First broken seal: row ${result.at_seq}, Run ${result.run_id}; ${result.checked} rows checked. ${result.detail}`;
+    return t("runs.firstBrokenSealRowRun", { atSeq: result.at_seq, runId: result.run_id, checked: result.checked, detail: result.detail });
   }
   if (result.result === "unreadable") {
-    return `Cannot read row ${result.at_seq}, Run ${result.run_id}; ${result.checked} rows checked. ${result.detail}`;
+    return t("runs.cannotReadRowRunRows", { atSeq: result.at_seq, runId: result.run_id, checked: result.checked, detail: result.detail });
   }
   if (result.result === "end_mismatch") {
-    return `The end does not match: ${result.detail}; ${result.checked} rows checked.`;
+    return t("runs.theEndDoesNotMatch", { detail: result.detail, checked: result.checked });
   }
-  return `Seal cannot decide at row ${result.at_seq}, Run ${result.run_id}; ${result.checked} rows checked. ${result.detail}`;
+  return t("runs.sealCannotDecideAtRow", { atSeq: result.at_seq, runId: result.run_id, checked: result.checked, detail: result.detail });
 }
 
 export function useRuns() {
@@ -149,7 +150,7 @@ export function useRuns() {
       if (copied !== undefined) setCopyResult(copied ? copiedLine : refusedLine);
     } catch (error) {
       if (!mounted.current || generation !== traceGeneration.current) return;
-      setCopyResult(`The trace could not be copied: ${describeError(error)}`);
+      setCopyResult(t("runs.theTraceCouldNotBe2", { reason: describeError(error) }));
     } finally {
       if (mounted.current && generation === traceGeneration.current) setCopying(false);
     }
@@ -165,7 +166,7 @@ export function useRuns() {
       setVerification(verificationLine(result));
     } catch (error) {
       if (!mounted.current || generation !== verificationGeneration.current) return;
-      setVerification(`The chain could not be checked: ${describeError(error)}`);
+      setVerification(t("runs.theChainCouldNotBe", { reason: describeError(error) }));
     } finally {
       if (mounted.current && generation === verificationGeneration.current) setChecking(false);
     }
@@ -178,7 +179,7 @@ export function useRuns() {
 
   return {
     replay, checkpoints,
-    line: "Runs record what happened; Thread events show what was observed.",
+    line: t("runs.runsRecordWhatHappenedThread"),
     taskId, specHash, setTaskId, setSpecHash, reading, problem, selectedId,
     trace, traceReading, traceProblem, copying, copyResult, checking, verification,
     rows: runs.map((run) => ({
@@ -189,7 +190,7 @@ export function useRuns() {
       started: run.started_at, duration: duration(run), task: run.task_id, role: run.role_name,
       selected: run.id === selectedId, select: () => { void select(run.id); },
     })),
-    count: `${runs.length} rows read, newest first${runs.length === PAGE_SIZE ? "; this page reached its limit, so more may remain" : ""}.`,
+    count: t("runs.rowsReadNewestFirst", { n: runs.length, runs: runs.length === PAGE_SIZE ? t("runs.thisPageReachedItsLimit") : "" }),
     hasOlder: runs.length === PAGE_SIZE,
     hasFilter: Boolean(filter.task_id || filter.spec_hash || filter.cursor),
     apply: () => { void read({ task_id: taskId.trim() || null, spec_hash: specHash.trim() || null, limit: PAGE_SIZE, cursor: null }); },
@@ -200,12 +201,12 @@ export function useRuns() {
       if (last) void read({ ...filter, cursor: String(last.seq) });
     },
     retryTrace: () => { if (selectedId) void select(selectedId); },
-    copy: () => { void copyAs(runTraceMarkdown, "Trace copied as Markdown.", "The clipboard refused the trace."); },
+    copy: () => { void copyAs(runTraceMarkdown, t("runs.traceCopiedAsMarkdown"), t("runs.theClipboardRefusedTheTrace")); },
     copyStatement: () => {
       void copyAs(
         runTraceStatement,
-        "Copied as an unsigned in-toto statement. This is not a signature: anyone who can rewrite the whole file can rewrite the chain with it.",
-        "The clipboard refused the statement.",
+        t("runs.copiedAsAnUnsignedIn"),
+        t("runs.theClipboardRefusedTheStatement"),
       );
     },
     verify: () => { void verify(); },

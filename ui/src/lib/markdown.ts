@@ -51,6 +51,8 @@
  * acts on the answer and never on the raw text.
  */
 
+import { t } from "./strings";
+
 /** What a link destination turns out to be, once it has been read. */
 export type MdTarget =
   /** `http:`, `https:` or `mailto:` — the system browser's business, not this one's. */
@@ -499,13 +501,13 @@ export function slug(text: string, seen?: Map<string, number>): string {
 export function resolveTarget(raw: string): MdTarget {
   const href = raw.trim();
   if (href.length === 0) {
-    return { kind: "refused", reason: "This link has no destination." };
+    return { kind: "refused", reason: t("markdown.thisLinkHasNoDestination") };
   }
   // A control character in a destination is either an encoding accident or an attempt
   // to break a check that reads the string differently from whatever consumes it.
    
   if (/[\u0000-\u001f\u007f]/.test(href)) {
-    return { kind: "refused", reason: "This link's destination contains control characters." };
+    return { kind: "refused", reason: t("markdown.thisLinksDestinationContainsControl") };
   }
   if (href.startsWith("#")) {
     return { kind: "anchor", id: href.slice(1).toLowerCase() };
@@ -516,7 +518,7 @@ export function resolveTarget(raw: string): MdTarget {
     // directory named after somebody's domain.
     return {
       kind: "refused",
-      reason: "This link starts with // and names a host rather than a path.",
+      reason: t("markdown.thisLinkStartsWithAnd"),
     };
   }
   const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(href);
@@ -525,7 +527,7 @@ export function resolveTarget(raw: string): MdTarget {
     if (name === "http" || name === "https" || name === "mailto") {
       return { kind: "external", url: href };
     }
-    return { kind: "refused", reason: `${name}: is not a scheme Tervin opens.` };
+    return { kind: "refused", reason: t("markdown.isNotASchemeTervin", { name }) };
   }
   // A path, with a fragment that belongs to the document at the far end rather than
   // to the filesystem. Split rather than dropped so `DESIGN.md#tokens` opens the file.

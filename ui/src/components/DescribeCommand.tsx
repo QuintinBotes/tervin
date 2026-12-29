@@ -109,10 +109,10 @@ export function DescribeCommand() {
     if (wrote !== "written") {
       s.pushNotice(
         wrote === null
-          ? "There is no pane to send a command to."
+          ? t("describeCommand.thereIsNoPaneTo")
           : paneWriteRefusal(
               wrote,
-              "The focused pane has no shell this window can reach, so nothing was typed.",
+              t("describeCommand.theFocusedPaneHasNo"),
             ),
       );
       return;
@@ -127,7 +127,7 @@ export function DescribeCommand() {
   }
 
   return (
-    <CommandDialog label="Describe a command" onClose={close} className="w-[760px]">
+    <CommandDialog label={t("describeCommand.describeACommand")} onClose={close} className="w-[760px]">
       <CommandInput
         ref={inputRef}
         data-testid="describe-command-input"
@@ -152,35 +152,26 @@ export function DescribeCommand() {
             close();
           }
         }}
-        placeholder="Describe what the command should do"
-        aria-label="Describe a command"
+        placeholder={t("describeCommand.describeWhatTheCommandShould")}
+        aria-label={t("describeCommand.describeACommand")}
         spellCheck={false}
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 text-sm">
         {looked === "looking" && s.agentsDiscovery === null ? (
-          <div data-testid="describe-command-pending" className="text-muted-foreground">
-            Looking for model endpoints.
-          </div>
+          <div data-testid="describe-command-pending" className="text-muted-foreground">{t("describeCommand.lookingForModelEndpoints")}</div>
         ) : s.agentsDiscovery === null ? (
-          <div data-testid="describe-command-unread" role="alert">
-            Tervin could not find out which endpoints are running, so nothing can be asked yet.{" "}
-            <Button variant="outline" size="sm" onClick={lookAgain}>
-              Look again
-            </Button>
+          <div data-testid="describe-command-unread" role="alert">{t("describeCommand.tervinCouldNotFindOut")}{" "}<Button variant="outline" size="sm" onClick={lookAgain}>{t("describeCommand.lookAgain")}</Button>
           </div>
         ) : endpoint === null ? (
           <div data-testid="describe-command-none">
-            <div data-slot="empty" className="max-w-[62ch] text-muted-foreground">
-              No model endpoint is answering, so there is nothing to ask and nothing is sent.
-              Start a local server such as LM Studio or Ollama, or add an endpoint in
-              Settings, Agents: <Shortcut action="settings.open" otherwise="Settings in the command palette" />.
+            <div data-slot="empty" className="max-w-[62ch] text-muted-foreground">{t("describeCommand.noModelEndpointIsAnswering")}{" "}<Shortcut action="settings.open" otherwise={t("describeCommand.settingsInTheCommandPalette")} />.
             </div>
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Answered by">
-              <span className="text-muted-foreground">Answered by</span>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("describeCommand.answeredBy")}>
+              <span className="text-muted-foreground">{t("describeCommand.answeredBy")}</span>
               {endpoints.map((e) => (
                 <Button
                   key={e.runtime_id}
@@ -196,18 +187,12 @@ export function DescribeCommand() {
                 </Button>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground" data-testid="describe-command-sends">
-              Sends only what you typed above, with an instruction asking for one line, to{" "}
-              {endpoint.display_name}, using the first model it lists. Agents that can act are
-              not offered here. The list was read when this box opened.
-            </p>
+            <p className="text-xs text-muted-foreground" data-testid="describe-command-sends">{t("describeCommand.sendsOnlyWhatYouTyped", { displayName: endpoint.display_name })}</p>
             {answer.kind === "asking" && (
-              <div className="text-muted-foreground">Asking {endpoint.display_name}.</div>
+              <div className="text-muted-foreground">{t("describeCommand.asking", { displayName: endpoint.display_name })}</div>
             )}
             {answer.kind === "failed" && (
-              <div role="alert" data-testid="describe-command-failed">
-                {endpoint.display_name} did not give a line: {answer.reason}
-              </div>
+              <div role="alert" data-testid="describe-command-failed">{t("describeCommand.didNotGiveALine", { displayName: endpoint.display_name, reason: answer.reason })}</div>
             )}
             {answer.kind === "line" && (
               <div className="flex items-start gap-2">
@@ -232,40 +217,31 @@ export function DescribeCommand() {
       </div>
 
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Enter asks; ⌘Enter fills the prompt with the line as typed text. No Return is sent
-          with it; your shell&rsquo;s key bindings apply.
-        </span>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("describeCommand.enterAsksEnterFillsThe")}</span>
         <Button
           variant="outline"
           size="sm"
           disabled={!endpoint || text.trim() === "" || answer.kind === "asking"}
           title={
             !endpoint
-              ? "No model endpoint answered, so there is nobody to ask."
+              ? t("describeCommand.noModelEndpointAnsweredSo")
               : text.trim() === ""
-                ? "Type what the command should do first."
+                ? t("describeCommand.typeWhatTheCommandShould")
                 : answer.kind === "asking"
-                  ? `Already asking ${endpoint.display_name}.`
+                  ? t("describeCommand.alreadyAsking", { displayName: endpoint.display_name })
                   : undefined
           }
           onClick={ask}
-        >
-          Ask
-        </Button>
+        >{t("describeCommand.ask")}</Button>
         <Button
           size="sm"
           data-testid="describe-command-fill"
           disabled={answer.kind !== "line" || held !== null}
           aria-describedby={held ? "describe-command-held" : undefined}
-          title={held ?? (answer.kind !== "line" ? "There is no line to fill yet: ask first." : undefined)}
+          title={held ?? (answer.kind !== "line" ? t("describeCommand.thereIsNoLineTo") : undefined)}
           onClick={() => answer.kind === "line" && fill(answer.line)}
-        >
-          Fill the prompt
-        </Button>
-        <Button variant="outline" size="sm" onClick={close}>
-          Close
-        </Button>
+        >{t("describeCommand.fillThePrompt")}</Button>
+        <Button variant="outline" size="sm" onClick={close}>{t("describeCommand.close")}</Button>
       </div>
     </CommandDialog>
   );

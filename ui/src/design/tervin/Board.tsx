@@ -44,11 +44,9 @@ function AgentLine({ card }: { card: BoardCardView }) {
     if (card.orbit || card.arena?.line) return null;
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <span className="flex-1 text-xs text-muted-foreground">No agent</span>
+        <span className="flex-1 text-xs text-muted-foreground">{t("board.noAgent")}</span>
         {card.assign && (
-          <Button variant="outline" size="sm" onClick={card.assign} data-testid="board-assign">
-            Assign agent
-          </Button>
+          <Button variant="outline" size="sm" onClick={card.assign} data-testid="board-assign">{t("board.assignAgent")}</Button>
         )}
       </div>
     );
@@ -56,9 +54,7 @@ function AgentLine({ card }: { card: BoardCardView }) {
   if (agent.kind === "remote") return null;
   if (agent.kind === "unseen") {
     return (
-      <span className="text-xs text-muted-foreground">
-        An agent is on this Task in a Thread this window does not hold.
-      </span>
+      <span className="text-xs text-muted-foreground">{t("board.anAgentIsOnThis")}</span>
     );
   }
   if (agent.glyph === "waitingApproval" || agent.glyph === "waitingAnswer") {
@@ -133,7 +129,7 @@ function BoardCard({
             dismissRequest={menuDismissal}
             items={card.kebab}
             disabledReason={card.kebabReason}
-            triggerLabel="Task actions"
+            triggerLabel={t("board.taskActions")}
           />
         </span>
         <div className="flex items-center gap-3">
@@ -145,7 +141,7 @@ function BoardCard({
               className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-muted text-xs font-semibold"
             >
               <span aria-hidden>{card.role.letter}</span>
-              <span className="sr-only">Role: {card.role.name}</span>
+              <span className="sr-only">{t("board.role", { name: card.role.name })}</span>
             </span>
           )}
           <span className="min-w-0 flex-1 font-mono text-xs text-muted-foreground">
@@ -160,9 +156,7 @@ function BoardCard({
               data-testid="board-spec"
               className="inline-flex items-center gap-1 text-xs text-muted-foreground underline"
             >
-              <FileText aria-hidden className="size-3.5" />
-              Spec
-            </button>
+              <FileText aria-hidden className="size-3.5" />{t("board.spec")}</button>
           )}
         </div>
         {card.orbit ? (
@@ -242,13 +236,9 @@ function BoardCard({
               <span key={line}>{line}</span>
             ))}
             <div className="flex flex-wrap gap-2 pt-1">
-              <Button variant="outline" size="sm" onClick={card.remote.reconnect}>
-                Reconnect
-              </Button>
+              <Button variant="outline" size="sm" onClick={card.remote.reconnect}>{t("board.reconnect")}</Button>
               {card.remote.fetch && (
-                <Button variant="outline" size="sm" onClick={card.remote.fetch}>
-                  Fetch branch
-                </Button>
+                <Button variant="outline" size="sm" onClick={card.remote.fetch}>{t("board.fetchBranch")}</Button>
               )}
               {card.remote.resume?.press && (
                 <Button variant="outline" size="sm" onClick={card.remote.resume.press}>
@@ -284,20 +274,16 @@ function BoardCard({
                 {line}
               </span>
             ))}
-            {card.checks.running && <span>Checks running</span>}
+            {card.checks.running && <span>{t("board.checksRunning")}</span>}
             {card.checks.stoppedAt && (
-              <span className="font-medium text-foreground">Stopped at {card.checks.stoppedAt}</span>
+              <span className="font-medium text-foreground">{t("board.stoppedAt", { stoppedAt: card.checks.stoppedAt })}</span>
             )}
             <div className="flex flex-wrap gap-2 empty:hidden">
               {card.checks.sendBack && (
-                <Button variant="outline" size="sm" onClick={card.checks.sendBack} data-testid="board-send-back">
-                  Send back
-                </Button>
+                <Button variant="outline" size="sm" onClick={card.checks.sendBack} data-testid="board-send-back">{t("board.sendBack")}</Button>
               )}
               {card.checks.runAgain && (
-                <Button variant="ghost" size="sm" onClick={card.checks.runAgain} data-testid="board-run-checks">
-                  Run checks again
-                </Button>
+                <Button variant="ghost" size="sm" onClick={card.checks.runAgain} data-testid="board-run-checks">{t("board.runChecksAgain")}</Button>
               )}
             </div>
           </div>
@@ -319,15 +305,11 @@ function BoardCard({
         {(card.openReview || card.openTerminal) && (
           <div className="flex flex-wrap gap-2">
             {card.openReview && (
-              <Button variant="outline" size="sm" onClick={card.openReview}>
-                Open review
-              </Button>
+              <Button variant="outline" size="sm" onClick={card.openReview}>{t("board.openReview")}</Button>
             )}
             {/* A shell of the person's own in the worktree the launch cut (spec 051, US8). */}
             {card.openTerminal && (
-              <Button variant="outline" size="sm" onClick={card.openTerminal} data-testid="board-terminal">
-                Open terminal
-              </Button>
+              <Button variant="outline" size="sm" onClick={card.openTerminal} data-testid="board-terminal">{t("board.openTerminal")}</Button>
             )}
           </div>
         )}

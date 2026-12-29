@@ -23,6 +23,7 @@ import "./design/app.css";
 import { TerminalPane } from "./components/TerminalPane";
 import { CopyCovered } from "./design/tervin/CopyCovered";
 import { applyTheme, rereadSetting, useWorkspace, type Pane } from "./lib/store";
+import { followLanguage, speakFirst, useSpokenTag } from "./lib/language";
 import * as api from "./lib/api";
 
 /** Best-effort: without the host's answer the window hides, and the question is there on its return. */
@@ -36,6 +37,8 @@ const keepWhileAsking = (asking: boolean) => void api.quickTerminalHold(asking).
  * project open in the other window is not evidence of what that was.
  */
 export function QuickTerminal() {
+  useSpokenTag();
+  useEffect(followLanguage, []);
   const appearance = useWorkspace((s) => s.appearance);
   const systemAppearance = useWorkspace((s) => s.systemAppearance);
   const [paneId, setPaneId] = useState<string | null>(null);
@@ -112,9 +115,11 @@ export function QuickTerminal() {
 
 const root = document.getElementById("quick-root");
 if (root) {
-  ReactDOM.createRoot(root).render(
-    <React.StrictMode>
-      <QuickTerminal />
-    </React.StrictMode>,
+  void speakFirst().finally(() =>
+    ReactDOM.createRoot(root).render(
+      <React.StrictMode>
+        <QuickTerminal />
+      </React.StrictMode>,
+    ),
   );
 }

@@ -19,6 +19,8 @@
  *     and the divider between b and c behaves like the one between a and b.
  */
 
+import { t } from "./strings";
+
 export type SplitDirection = "row" | "column";
 
 export type PaneNode =
@@ -599,11 +601,11 @@ export type ArrangePreset = "side-by-side" | "stacked" | "grid" | "main-and-stac
  * pane menu read, so the two cannot offer different shapes under the same words.
  */
 export const ARRANGE_PRESETS: { id: ArrangePreset; label: string }[] = [
-  { id: "side-by-side", label: "side by side" },
-  { id: "stacked", label: "stacked" },
-  { id: "grid", label: "grid" },
-  { id: "columns", label: "columns that scroll" },
-  { id: "main-and-stack", label: "main and stack" },
+  { id: "side-by-side", get label() { return t("panes.sideBySide"); } },
+  { id: "stacked", get label() { return t("panes.stacked"); } },
+  { id: "grid", get label() { return t("panes.grid"); } },
+  { id: "columns", get label() { return t("panes.columnsThatScroll"); } },
+  { id: "main-and-stack", get label() { return t("panes.mainAndStack"); } },
 ];
 
 /**

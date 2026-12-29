@@ -16,25 +16,25 @@ type Disabled = { disabled: true; disabledReason: string } | { disabled: false }
  * test count is a summary parsed from one Block's output, never a run Tervin watched.
  */
 function verdictSub(row: api.GateReview): string {
-  const role = row.role_name ? `${row.role_name} (current Role)` : "No Role";
-  const runtime = !row.runtime_name ? "runtime not recorded"
-    : row.runtime_source === "run" ? `${row.runtime_name} (runtime last recorded)` : row.runtime_name;
+  const role = row.role_name ? t("verdict.currentRole", { roleName: row.role_name }) : t("verdict.noRole");
+  const runtime = !row.runtime_name ? t("verdict.runtimeNotRecorded")
+    : row.runtime_source === "run" ? t("verdict.runtimeLastRecorded", { runtimeName: row.runtime_name }) : row.runtime_name;
   const tests = row.tests && row.tests_command
-    ? `, tests reported in the output of ${row.tests_command}: ${row.tests.passed} passed, ${row.tests.failed} failed`
-    : ", no test run observed";
-  return `${role} on ${runtime}${tests}`;
+    ? t("verdict.testsReportedInTheOutput", { testsCommand: row.tests_command, passed: row.tests.passed, failed: row.tests.failed })
+    : t("verdict.noTestRunObserved");
+  return t("verdict.on", { role, runtime, tests });
 }
 
 /** What git and a lane's own Blocks say of its work, as Review draws it under the lane. */
 function laneFacts(lane: api.ArenaReview["lanes"][number]): string[] {
   const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
   return [
-    lane.files === null ? "Its change could not be read" : `${files(lane.files)} changed since the base`,
-    ...(lane.outside ? [`${files(lane.outside)} outside this project's directory, which an approval merges too`] : []),
-    ...(lane.uncommitted ? [`${files(lane.uncommitted)} not committed, which an approval does not merge`] : []),
+    lane.files === null ? t("verdict.itsChangeCouldNotBe") : t("verdict.changedSinceTheBase", { files: files(lane.files) }),
+    ...(lane.outside ? [t("verdict.outsideThisProjectsDirectoryWhich", { outside: files(lane.outside) })] : []),
+    ...(lane.uncommitted ? [t("verdict.notCommittedWhichAnApproval", { uncommitted: files(lane.uncommitted) })] : []),
     lane.tests && lane.tests_command
-      ? `Tests reported in the output of ${lane.tests_command}: ${lane.tests.passed} passed, ${lane.tests.failed} failed`
-      : "No test run observed",
+      ? t("verdict.testsReportedInTheOutput2", { testsCommand: lane.tests_command, passed: lane.tests.passed, failed: lane.tests.failed })
+      : t("verdict.noTestRunObserved2"),
     ...lane.criteria.map(criterionLine),
   ];
 }
@@ -177,7 +177,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     } catch (error) {
       if (!current()) return;
       setRows([]);
-      setProblem(failure ? `${failure} Pending verdicts could not be refreshed: ${describeError(error)}` : describeError(error));
+      setProblem(failure ? t("verdict.pendingVerdictsCouldNotBe", { failure, reason: describeError(error) }) : describeError(error));
     }
     if (current()) setLoading(false);
   }, [sameProject, here]);
@@ -242,7 +242,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
   // Orbit's candidate and not the Task's own branch: a pull request of that branch is about other work.
   const cut = orbit?.report?.cut ?? null;
   const candidate = useCandidateDiff(cut, here);
-  const approveLabel = !cut && (github.onGithub === "open" || github.onGithub === "merged") ? "Approve" : "Approve and merge";
+  const approveLabel = !cut && (github.onGithub === "open" || github.onGithub === "merged") ? t("verdict.approve") : t("verdict.approveAndMerge");
   function choose(id: string) {
     if (!sameProject() || writing.current || loading) return;
     const row = rows.find((entry) => entry.task.id === id);
@@ -276,7 +276,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     let picked: api.Task | null = null;
     try {
       picked = await api.arenaPick(chosen.task.id, lane.letter);
-      if (sameProject()) pushNotice(`${lane.title} picked on ${picked.key}. The verdict is about its work.`);
+      if (sameProject()) pushNotice(t("verdict.pickedOnTheVerdictIs", { title: lane.title, key: picked.key }));
     } catch (error) {
       failure = describeError(error);
     }
@@ -309,20 +309,20 @@ export function useVerdict(chooseRoot: (path: string) => void,
     if (verdict === "approve" && candidate?.waiting) {
       return { disabled: true, disabledReason: candidate.waiting };
     }
-    const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
-      ? "Choose the Task this verdict is about" : unpicked && verdict !== "reject" ? "Pick a lane first" : verdict === "approve" && !cut && github.waiting ? github.waiting : verdict === "approve" && !cut && arena && !reviewed && !merged
-        ? "The picked lane's branch could not be read" : verdict === "approve" && !cut && unfetched
+    const reason = busy ? t("verdict.recordingTheVerdict") : github.writing ? t("verdict.waitingForGithub") : loading ? t("verdict.readingPendingVerdicts") : !chosen
+      ? t("verdict.chooseTheTaskThisVerdict") : unpicked && verdict !== "reject" ? t("verdict.pickALaneFirst") : verdict === "approve" && !cut && github.waiting ? github.waiting : verdict === "approve" && !cut && arena && !reviewed && !merged
+        ? t("verdict.thePickedLanesBranchCould") : verdict === "approve" && !cut && unfetched
         ? t("verdict.on_host", { host: unfetched }) : verdict === "approve" && !cut && incompleteLaunch
-        ? "Reconcile the incomplete launch before Approve and merge" : verdict === "approve" && unreadWork
+        ? t("verdict.reconcileTheIncompleteLaunchBefore") : verdict === "approve" && unreadWork
         ? unreadWork : verdict === "approve" && (chosen.queued === "queued" || chosen.queued === "merging")
         ? t("mergeQueue.approve.waits") : verdict !== "approve" && !note.trim()
-        ? "Write a note before Send back or Reject" : null;
+        ? t("verdict.writeANoteBeforeSend") : null;
     return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
   }
   function overDisabled(): Disabled {
     const first = disabled("approve");
     return first.disabled || note.trim() ? first
-      : { disabled: true, disabledReason: "Write the reason for approving over Unknot in the note" };
+      : { disabled: true, disabledReason: t("verdict.writeTheReasonForApproving") };
   }
   async function answer(verdict: api.Verdict, overUnknot = false) {
     if (!sameProject() || !chosen || selection.current !== chosen.task.id || writing.current
@@ -353,7 +353,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
       carried?.done();
       if (verdict === "approve" && !cut && github.head) {
         // Still in Review, with Merge the next press: the Task stays chosen.
-        pushNotice(`${result.key}: Approved at ${short(github.head)}. Nothing is merged.`);
+        pushNotice(t("verdict.approvedAtNothingIsMerged", { key: result.key, head: short(github.head) }));
         setNote("");
         writing.current = false;
         setBusy(false);
@@ -364,16 +364,16 @@ export function useVerdict(chooseRoot: (path: string) => void,
       }
       const ending = verdict === "approve"
         ? result.status === "in_review" ? t("mergeQueue.approved") : cut ? t("orbit.cut.done", { candidate: short(cut.candidate), branch: cut.branch })
-          : github.onGithub === "merged" ? "Approved. GitHub had already merged it; the worktree and branch are kept."
+          : github.onGithub === "merged" ? t("verdict.approvedGithubHadAlreadyMerged")
           : chosen.task.worktree
-          ? "Approved and squash merged; the worktree and branch were deleted."
-          : "Approved. No worktree to delete and no merge was performed."
+          ? t("verdict.approvedAndSquashMergedThe")
+          : t("verdict.approvedNoWorktreeToDelete")
         : verdict === "reject"
-          ? "Rejected and cancelled; any worktree is kept until archived."
+          ? t("verdict.rejectedAndCancelledAnyWorktree")
           : result.status === "in_progress"
-            ? "Sent back to In progress with the note as the next prompt."
-            : "Sent back to Ready for agent with the note attached. No Thread to prompt in this window.";
-      const others = arena && verdict !== "send_back" ? " Its card says what became of the other lanes." : "";
+            ? t("verdict.sentBackToInProgress")
+            : t("verdict.sentBackToReadyFor");
+      const others = arena && verdict !== "send_back" ? ` ${t("verdict.itsCardSaysWhatBecame")}` : "";
       const hostRun = result.host_run ? ` ${result.host_run}` : "";
       pushNotice(`${result.key}: ${ending}${others}${hostRun}`);
       clearSelection();
@@ -406,10 +406,10 @@ export function useVerdict(chooseRoot: (path: string) => void,
     }
   }
   const facts = unpicked ? [
-    "Pick the lane this verdict is about. Its work becomes the Task's and the pick is made once.",
-    "Reject needs no pick: it stops every lane and keeps their worktrees until the Task is archived.",
+    t("verdict.pickTheLaneThisVerdict"),
+    t("verdict.rejectNeedsNoPickIt"),
   ] : chosen ? [
-    ...(arena ? ["Any verdict stops the other lanes. Approve then removes their worktrees where nothing is uncommitted, and keeps their branches. Files git ignores go with a worktree."] : []),
+    ...(arena ? [t("verdict.anyVerdictStopsTheOther")] : []),
     ...(chosen.gate_observed ? [t("verdict.gate.observed")] : []),
     ...(cut ? [] : github.fact ?? []),
     ...(cut ? [
@@ -418,17 +418,17 @@ export function useVerdict(chooseRoot: (path: string) => void,
       ...(chosen.task.worktree ? [t("orbit.cut.kept", { path: chosen.task.worktree })] : []),
     // Why not is drawn beside Approve, or is the host's to say while the report is unread.
     ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [unfetched ? t("verdict.on_host", { host: unfetched }) : incompleteLaunch
-      ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."
+      ? t("verdict.reconcileTheIncompleteLaunchBefore2")
       : github.fact ? `Worktree: ${chosen.task.worktree ?? "none"}.`
       : chosen.task.worktree
-      ? `Worktree: ${chosen.task.worktree}. Reject keeps it until archived; Approve and merge deletes it and its branch after the merge lands.`
-      : "No worktree to delete. Approve records the verdict without performing a merge."]),
+      ? t("verdict.worktreeRejectKeepsItUntil", { worktree: chosen.task.worktree })
+      : t("verdict.noWorktreeToDeleteApprove")]),
     chosen.thread_live
-      ? `A running Thread was observed in this window at the last refresh. Send back checks again before sending this note; ${github.onGithub === "open" ? "" : `${approveLabel} or `}Reject asks it to stop.`
-      : "No Thread to prompt was observed in this window at the last refresh. Send back checks again and attaches the note to Ready for agent if none is running.",
-    "Thread liveness covers this window only; a Thread under a daemon this window never started is not observed here.",
-    ...(github.fact ? [] : [`${landsOn ? `Squash into ${landsOn}, as Review last read it` : "Squash into the project's branch, which is named here once the Task's change is read"}. Per-project squash, merge or rebase settings are not built yet.`,
-    "The commit message uses the Task key, title and available attribution; editing it here is not built yet."]),
+      ? t("verdict.aRunningThreadWasObserved", { github: github.onGithub === "open" ? "" : `${t("verdict.or", { approveLabel })} ` })
+      : t("verdict.noThreadToPromptWas"),
+    t("verdict.threadLivenessCoversThisWindow"),
+    ...(github.fact ? [] : [t("verdict.perProjectSquashMergeOr", { landsOn: landsOn ? t("verdict.squashIntoAsReviewLast", { landsOn }) : t("verdict.squashIntoTheProjectsBranch") }),
+    t("verdict.theCommitMessageUsesThe")]),
     cut ? t("orbit.diff.below") : chosen.task.worktree ? t("verdict.change.below")
       : orbit ? t("orbit.diff.not") : t("verdict.change.none"),
   ] : [];
@@ -436,7 +436,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     rows, chosen, busy, loading, problem, facts, clearSelection, candidate, base: github.base,
     arena: arena && {
       judge,
-      converged: arena.converged ? "The lanes converged: every one that ran committed the same content" : null,
+      converged: arena.converged ? t("verdict.theLanesConvergedEveryOne") : null,
       lanes: laneViews(arena.arena, threads, pending).map((view, at) => {
         const lane = arena.arena.lanes[at]!;
         const facts = arena.lanes.find((row) => row.letter === lane.letter);
@@ -445,8 +445,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
           facts: facts && lane.outcome !== "failed" ? laneFacts(facts) : [],
           range: facts?.tip && lane.outcome !== "failed" ? { base: arena.arena.base_sha, candidate: facts.tip } : null,
           pick: unpicked && (lane.outcome === "running" || lane.outcome === "stopped")
-            ? { onClick: () => { void pick(view); }, disabled: (busy ? { disabled: true, disabledReason: "Recording the verdict" }
-              : loading ? { disabled: true, disabledReason: "Reading pending verdicts" } : { disabled: false }) as Disabled }
+            ? { onClick: () => { void pick(view); }, disabled: (busy ? { disabled: true, disabledReason: t("verdict.recordingTheVerdict") }
+              : loading ? { disabled: true, disabledReason: t("verdict.readingPendingVerdicts") } : { disabled: false }) as Disabled }
             : null,
         };
       }),
@@ -457,15 +457,15 @@ export function useVerdict(chooseRoot: (path: string) => void,
     note, onNote: (value: string) => { if (!writing.current && sameProject() && selection.current === selected) setNote(value); },
     empty: !loading && !problem && rows.length === 0,
     picker: rows.length > 0 ? {
-      label: "Task awaiting verdict", placeholder: "Choose a Task", value: selected,
-      groups: [{ label: "Tasks in Review", rows: rows.map((row) => ({
+      label: t("verdict.taskAwaitingVerdict"), placeholder: t("verdict.chooseATask"), value: selected,
+      groups: [{ label: t("verdict.tasksInReview"), rows: rows.map((row) => ({
         id: row.task.id, label: `${row.task.key}: ${row.task.title}`,
-        note: row.gate?.summary ?? "No gate was recorded for this Task",
-        ...(busy || loading ? { unavailable: busy ? "Recording the verdict" : "Reading pending verdicts" } : {}),
+        note: row.gate?.summary ?? t("verdict.noGateWasRecordedFor"),
+        ...(busy || loading ? { unavailable: busy ? t("verdict.recordingTheVerdict") : t("verdict.readingPendingVerdicts") } : {}),
       })) }], onChange: choose,
     } : null,
     actions: (["approve", "send_back", "reject"] as const).map((verdict) => ({
-      verdict, label: verdict === "approve" ? approveLabel : verdict === "send_back" ? "Send back" : "Reject",
+      verdict, label: verdict === "approve" ? approveLabel : verdict === "send_back" ? t("verdict.sendBack") : t("verdict.reject"),
       disabled: disabled(verdict), onClick: () => { void answer(verdict); },
     })),
     overUnknot: { disabled: overDisabled(), onClick: () => { void answer("approve", true); } },

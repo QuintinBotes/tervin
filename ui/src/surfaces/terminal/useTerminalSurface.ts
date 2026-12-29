@@ -17,6 +17,7 @@
 import { useCallback, useEffect } from "react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 
 /** The settings rows. Named once, because a key written in two places is a key that drifts. */
 const THREADS_KEY = "terminalThreadsOpen";
@@ -96,11 +97,11 @@ export function useTerminalSurface() {
     threadsOpen,
     toggleThreads,
     threadsWidth: THREADS_WIDTH,
-    threadsLabel: threadsOpen ? "Hide Threads" : "Show Threads",
+    threadsLabel: threadsOpen ? t("terminal.hideThreads") : t("terminal.showThreads"),
     dockOpen,
     toggleDock,
     dockWidth: DOCK_WIDTH,
-    dockLabel: dockOpen ? "Hide the dock" : "Show the dock",
+    dockLabel: dockOpen ? t("terminal.hideTheDock") : t("terminal.showTheDock"),
   };
 }
 

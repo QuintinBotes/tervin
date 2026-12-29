@@ -25,6 +25,7 @@ import type { CardState, StateWord } from "../../design/tervin/shapes";
 import { Sparkline } from "../../design/tervin/Sparkline";
 import { cn } from "@/lib/utils";
 import { SPARK_H, SPARK_W, useThreads } from "./useThreads";
+import { t } from "@/lib/strings";
 
 /**
  * A card's edge per state. A running card blooms under the live selector and nothing else
@@ -152,9 +153,7 @@ export function ThreadsColumn() {
                   data-testid="threads-filter-clear"
                   title={threads.clearWhy}
                   onClick={threads.onClear}
-                >
-                  Clear
-                </Button>
+                >{t("threadsColumn.clear")}</Button>
               )}
             </>
           ) : (
@@ -196,25 +195,25 @@ export function ThreadsColumn() {
           geometry. */}
       {threads.emptyKind === "pending" && (
         <div data-testid="threads-empty" className="flex justify-center py-6">
-          <Empty absent="Reading the Threads this project has run." route={threads.emptyRoute} />
+          <Empty absent={t("threadsColumn.readingTheThreadsThisProject")} route={threads.emptyRoute} />
         </div>
       )}
       {threads.emptyKind === "failed" && (
         <div data-testid="threads-empty" className="flex justify-center py-6">
           <Empty
-            absent="The Threads this project has run could not be read, so this empty list is no count of them."
+            absent={t("threadsColumn.theThreadsThisProjectHas")}
             route={threads.emptyRoute}
           />
         </div>
       )}
       {threads.emptyKind === "loaded" && (
         <div data-testid="threads-empty" className="flex justify-center py-6">
-          <Empty absent="No agent Threads yet." route={threads.emptyRoute} />
+          <Empty absent={t("threadsColumn.noAgentThreadsYet")} route={threads.emptyRoute} />
         </div>
       )}
       {threads.noMatchQuery !== null && (
         <div data-testid="threads-nomatch" className="flex justify-center py-6">
-          <Empty absent={`No Thread matches ${threads.noMatchQuery}.`} route={threads.noMatchRoute} />
+          <Empty absent={t("threadsColumn.noThreadMatches", { noMatchQuery: threads.noMatchQuery })} route={threads.noMatchRoute} />
         </div>
       )}
 
@@ -397,9 +396,7 @@ export function ThreadsColumn() {
                       </span>
                     )}
                     {card.providerGated && (
-                      <Badge variant="outline" title={card.providerGated}>
-                        provider-gated
-                      </Badge>
+                      <Badge variant="outline" title={card.providerGated}>{t("threadsColumn.providerGated")}</Badge>
                     )}
                   </div>
 

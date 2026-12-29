@@ -21,6 +21,7 @@
  */
 
 import type { Isolation, ThreadPlacement } from "./api";
+import { t } from "./strings";
 
 /** What one surface needs to say where a Thread is working, in the space it has. */
 export interface PlacementNote {
@@ -81,21 +82,21 @@ export function placementNote(
   if (placement.kind === "shared") {
     if (!inside(placement.path, reportedCwd ?? null)) {
       return {
-        claim: `Tervin started this Thread in ${placement.path}, and the runtime reports working in ${reportedCwd} instead.`,
-        detail: "Those disagree, so Tervin does not say which files its edits land in.",
-        marker: "not where it started",
+        claim: t("placement.tervinStartedThisThreadIn", { path: placement.path, reportedCwd: reportedCwd ?? "" }),
+        detail: t("placement.thoseDisagreeSoTervinDoes"),
+        marker: t("placement.notWhereItStarted"),
         tier: null,
         disagrees: true,
       };
     }
     return {
       claim:
-        "Editing the project directory directly. Another Thread editing the same files will conflict.",
+        t("placement.editingTheProjectDirectoryDirectly"),
       // Tervin's own reason, not one written here: sharing happens because it was asked
       // for, because the directory is not a repository, because the repository has no
       // commits, or because git refused — and those want four different sentences.
       detail: placement.reason,
-      marker: "shared tree",
+      marker: t("placement.sharedTree"),
       tier: null,
       disagrees: false,
     };
@@ -104,21 +105,21 @@ export function placementNote(
   const { worktree } = placement;
   if (!inside(worktree.path, reportedCwd ?? null)) {
     return {
-      claim: `Tervin cut this Thread a worktree on ${worktree.branch}, and the runtime reports working in ${reportedCwd} instead.`,
+      claim: t("placement.tervinCutThisThreadA", { branch: worktree.branch, reportedCwd: reportedCwd ?? "" }),
       detail:
-        "Those disagree, so Tervin does not claim this Thread's edits are isolated from your own tree.",
-      marker: "not in its worktree",
+        t("placement.thoseDisagreeSoTervinDoes2"),
+      marker: t("placement.notInItsWorktree"),
       tier: placement.tier,
       disagrees: true,
     };
   }
 
   return {
-    claim: `Working in its own worktree on ${worktree.branch}. Uncommitted changes are kept when this Thread stops.`,
+    claim: t("placement.workingInItsOwnWorktree", { branch: worktree.branch }),
     // The thing the spec does not mention and a user otherwise discovers the hard way:
     // `git worktree add` checks out a commit, so whatever is uncommitted in the tree
     // they are looking at is not in the tree the agent is reading.
-    detail: "It was checked out at HEAD, so work you have not committed is not in it.",
+    detail: t("placement.itWasCheckedOutAt"),
     marker: worktree.branch,
     tier: placement.tier,
     disagrees: false,

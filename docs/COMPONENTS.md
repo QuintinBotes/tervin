@@ -74,7 +74,8 @@ A later `shadcn add` overwrites a vendored file. Each edit below has to be made 
   no trigger of its own.
 - **`dialog.tsx`**'s overlay lost `supports-backdrop-filter:backdrop-blur-xs`, because there is
   no glass, and reads `bg-scrim` where shadcn writes `bg-black/10`, because no colour is written
-  outside `theme.css`.
+  outside `theme.css`. `DialogContent` ends with `EnglishOriginals`, so a dialog in another language
+  can show the English of its safety sentences ([how](../ui/src/lib/languages/README.md)). In English it draws nothing.
 - **`scroll-area.tsx`** lost an unused `React` import that `noUnusedLocals` refuses.
 - **Every file imports `cn` from `@/lib/utils`.** The registry's Base UI components import it from
   an npm package named `cn`. The plan keeps `clsx` and `tailwind-merge` behind
@@ -110,6 +111,10 @@ block in the attention colour: a pause glyph, the count as a sentence, and one r
 saying what it needs. In the 64px rail it is a square with the pause glyph and the count, named by
 the same sentence. A row goes to the agent and does not answer for it. It owns the live region
 that announces a new wait. `design/tervin/waitingblock.dom.test.tsx` holds the three shapes.
+
+**`EnglishOriginals.tsx`: one quiet line under a sheet in another language.** It says that a
+sentence there about approvals, rules, secrets or what leaves this Mac is a machine translation no
+speaker has read, and its button shows the English. Three states: absent, folded, open.
 
 **`ApprovalCard.tsx`: the approval, in the pane where the command would run.** It takes no focus
 and is not an overlay: the pane refuses typing while it is drawn (`paneHoldsApproval` in

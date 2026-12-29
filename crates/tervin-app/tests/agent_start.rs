@@ -373,7 +373,7 @@ async fn only_a_rule_the_person_wrote_starts_one_and_the_audit_has_both_rows() {
     ends(&state, &thread).await;
 }
 
-/// The window's own Stop throws it away; from a command line nobody has read it yet.
+/// The window's own Stop reads it at once; from a command line nobody has read it yet.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_an_agent_did_before_it_was_stopped_is_read_when_tervin_opens() {
     let Some(world) = World::start() else { return };

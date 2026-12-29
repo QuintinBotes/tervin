@@ -44,6 +44,7 @@
 
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readAsWritten } from "../lib/aswritten.testkit";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STRINGS } from "../lib/strings";
@@ -52,7 +53,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** One source file, by its path under `ui/src`. */
 function source(name: string): string {
-  return readFileSync(join(SRC, name), "utf8");
+  return readAsWritten(join(SRC, name));
 }
 
 /**
@@ -731,6 +732,8 @@ function rowKey(file: string, label: string): string {
  * otherwise land in this list and be read as one that never did.
  */
 const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
+  "surfaces/settings/language.tsx":
+    "One row in the design's own shape: its sentence is `SettingsRow`'s description, which wraps.",
   "surfaces/settings/SettingsSurface.tsx":
     "The page: six sections and the rows the design draws, whose sentences are catalogue " +
     "keys the section table names. The older sections' rows carry their own clauses.",
@@ -824,7 +827,7 @@ describe("what a settings row may say beside its control", () => {
     // catalogue is a `t()` that would throw at runtime, and TypeScript already refuses
     // it. What is checked here is that this file is reading the same catalogue.
     const keys = ROW_FILES.flatMap((file) =>
-      [...source(file).matchAll(/\b(?:hint|why|refused)=\{t\("([^"]+)"\)\}/g)].map((m) => m[1]!),
+      [...readFileSync(join(SRC, file), "utf8").matchAll(/\b(?:hint|why|refused)=\{t\("([^"]+)"\)\}/g)].map((m) => m[1]!),
     );
     const missing = keys.filter((key) => !(key in STRINGS));
 

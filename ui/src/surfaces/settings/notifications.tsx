@@ -26,12 +26,12 @@ const OFF: api.SlackCells = {
 };
 
 const EVENTS = [
-  { id: "approval", event: "approval", label: t("notifications.approval") },
-  { id: "runFailed", event: "run_failed", label: t("notifications.runFailed") },
-  { id: "gateRefused", event: "gate_refused", label: t("notifications.gateRefused") },
-  { id: "threadEnd", event: "thread_end", label: t("notifications.threadEnd") },
-  { id: "longCommand", event: "long_command", label: t("notifications.longCommand") },
-  { id: "program", event: null, label: t("notifications.program") },
+  { id: "approval", event: "approval", get label() { return t("notifications.approval"); } },
+  { id: "runFailed", event: "run_failed", get label() { return t("notifications.runFailed"); } },
+  { id: "gateRefused", event: "gate_refused", get label() { return t("notifications.gateRefused"); } },
+  { id: "threadEnd", event: "thread_end", get label() { return t("notifications.threadEnd"); } },
+  { id: "longCommand", event: "long_command", get label() { return t("notifications.longCommand"); } },
+  { id: "program", event: null, get label() { return t("notifications.program"); } },
 ] as const;
 
 /** What one control changed. Of an inner object, only the fields that moved. */

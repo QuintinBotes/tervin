@@ -51,7 +51,7 @@ function ProfileMark({ sensitive }: { sensitive: boolean }) {
   return (
     <Icon
       role="img"
-      aria-label={sensitive ? "sensitive profile" : "ordinary profile"}
+      aria-label={sensitive ? t("defaultAgentChip.sensitiveProfile") : t("defaultAgentChip.ordinaryProfile")}
       className={sensitive ? "size-3 flex-none" : "size-2 flex-none fill-current text-muted-foreground"}
     />
   );
@@ -72,7 +72,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
   const profileChord = keymap.keysFor("agent.profile");
   const selection = profile ? s.agents?.model_selection?.[profile.runtime_id] : undefined;
   const refused = selection?.level === "unsupported" ? selection.reason : null;
-  const title = withChord(keymap, "Default agent and model for a new launch", "agent.profile");
+  const title = withChord(keymap, t("defaultAgentChip.defaultAgentAndModelFor"), "agent.profile");
 
   // Any click outside closes the menu.
   useEffect(() => {
@@ -102,7 +102,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
         className="w-full min-w-0 justify-start font-normal"
         data-testid="default-agent-chip"
         aria-pressed={open}
-        title={refused === null ? title : `${title}\nNo model is drawn, by the adapter's declaration: ${refused}`}
+        title={refused === null ? title : t("defaultAgentChip.noModelIsDrawnBy", { title, refused })}
         onClick={() => setOpen(!open)}
       >
         {profile ? (
@@ -141,7 +141,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
           // Not "No agent". There are agents on the machine, quite possibly several: what
           // is absent is a profile saying which one a launch should use, and Settings is
           // where one is written.
-          <span className="overflow-hidden text-ellipsis whitespace-nowrap">No agent profile</span>
+          <span className="overflow-hidden text-ellipsis whitespace-nowrap">{t("defaultAgentChip.noAgentProfile")}</span>
         )}
       </Button>
 
@@ -210,9 +210,9 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
                 )}
                 {/* The word beside the refusal, because a row that is only dimmer is a row
                     somebody reads as "not chosen" rather than "cannot be chosen". */}
-                {shadowed && <span className="text-xs text-muted-foreground">duplicate id</span>}
+                {shadowed && <span className="text-xs text-muted-foreground">{t("defaultAgentChip.duplicateId")}</span>}
                 {!shadowed && p.id === s.activeProfileId && (
-                  <Check role="img" aria-label="selected" className="size-3.5 flex-none text-primary" />
+                  <Check role="img" aria-label={t("defaultAgentChip.selected")} className="size-3.5 flex-none text-primary" />
                 )}
               </button>
             );
@@ -226,9 +226,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
                 setOpen(false);
                 s.setSurface("settings");
               }}
-            >
-              Manage
-            </Button>
+            >{t("defaultAgentChip.manage")}</Button>
           </div>
         </div>
       )}

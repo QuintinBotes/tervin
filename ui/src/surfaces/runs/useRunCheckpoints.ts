@@ -3,14 +3,15 @@ import { checkpointBlocks, type CheckpointRow } from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { checkpointName } from "../../design/tervin/CommandCard";
 import { useHostRead } from "../review/useHostRead";
+import { t } from "../../lib/strings";
 
 /** Each clause is one fact, and the second is exactly one of the three that can be known. */
 function facts(row: CheckpointRow): string {
   const tests = row.tests
-    && [`${row.tests.passed} passed`, row.tests.failed > 0 && `${row.tests.failed} failed`].filter(Boolean).join(", ");
-  const files = row.clean ? "The same files as the commit checked out"
-    : row.unchanged ? "Unchanged since the checkpoint before"
-    : row.changed && `${row.changed.replace(/\([+-]\)/g, "")} since the checkpoint before`;
+    && [t("runCheckpoints.passed", { passed: row.tests.passed }), row.tests.failed > 0 && t("runCheckpoints.failed", { failed: row.tests.failed })].filter(Boolean).join(", ");
+  const files = row.clean ? t("runCheckpoints.theSameFilesAsThe")
+    : row.unchanged ? t("runCheckpoints.unchangedSinceTheCheckpointBefore")
+    : row.changed && t("runCheckpoints.sinceTheCheckpointBefore", { changed: row.changed.replace(/\([+-]\)/g, "") });
   return [tests, files].filter(Boolean).map((clause) => `${clause}.`).join(" ");
 }
 
@@ -48,13 +49,13 @@ export function useRunCheckpoints(thread: string | null) {
     })),
   ];
   return {
-    title: `Checkpoints on run_${thread.replace(/^[a-z]+_/, "").slice(0, 8)}`,
+    title: t("runCheckpoints.checkpointsOnRun", { thread: thread.replace(/^[a-z]+_/, "").slice(0, 8) }),
     problem: read.problem,
     rows,
-    sentence: !read.value ? (read.problem ? null : "Reading the checkpoints.")
+    sentence: !read.value ? (read.problem ? null : t("runCheckpoints.readingTheCheckpoints"))
       : rows.length > 0 ? null
-      : root ? "No checkpoints yet. One is taken after each command that finishes in this Thread's copy of the repo."
-      : "Tervin holds no checkpoint of this Thread's commands. They are taken only for an agent with a copy of the repo of its own, and go when that copy is removed.",
+      : root ? t("runCheckpoints.noCheckpointsYetOneIs")
+      : t("runCheckpoints.tervinHoldsNoCheckpointOf"),
     open: root ? () => showReview("checkpoints", { root, path: null }) : null,
   };
 }

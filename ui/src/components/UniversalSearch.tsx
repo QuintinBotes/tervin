@@ -178,12 +178,12 @@ type ContentKind = (typeof CONTENT_KINDS)[number];
 
 /** What each content-type chip says, and what it promises. */
 const CONTENT_LABELS: Record<ContentKind, [string, string]> = {
-  scrollback: [t("search.kind.scrollback"), t("search.kind.scrollback.hint")],
-  blocks: [t("search.kind.blocks"), t("search.kind.blocks.hint")],
-  prompts: [t("search.kind.prompts"), t("search.kind.prompts.hint")],
-  files: [t("search.kind.files"), t("search.kind.files.hint")],
-  text: [t("search.kind.text"), t("search.kind.text.hint")],
-  commits: [t("search.kind.commits"), t("search.kind.commits.hint")],
+  get scrollback(): [string, string] { return [t("search.kind.scrollback"), t("search.kind.scrollback.hint")]; },
+  get blocks(): [string, string] { return [t("search.kind.blocks"), t("search.kind.blocks.hint")]; },
+  get prompts(): [string, string] { return [t("search.kind.prompts"), t("search.kind.prompts.hint")]; },
+  get files(): [string, string] { return [t("search.kind.files"), t("search.kind.files.hint")]; },
+  get text(): [string, string] { return [t("search.kind.text"), t("search.kind.text.hint")]; },
+  get commits(): [string, string] { return [t("search.kind.commits"), t("search.kind.commits.hint")]; },
 };
 
 /**
@@ -195,10 +195,10 @@ const CONTENT_LABELS: Record<ContentKind, [string, string]> = {
  * the last seven days wherever the week is thought to start.
  */
 const WITHIN: { id: string; label: string; days: number | null }[] = [
-  { id: "any", label: "Any time", days: null },
-  { id: "day", label: "Past day", days: 1 },
-  { id: "week", label: "Past week", days: 7 },
-  { id: "month", label: "Past month", days: 30 },
+  { id: "any", get label() { return t("universalSearch.anyTime"); }, days: null },
+  { id: "day", get label() { return t("universalSearch.pastDay"); }, days: 1 },
+  { id: "week", get label() { return t("universalSearch.pastWeek"); }, days: 7 },
+  { id: "month", get label() { return t("universalSearch.pastMonth"); }, days: 30 },
 ];
 
 /**
@@ -286,7 +286,7 @@ function vocabularyUnread(failed: { control: string; reason: string }[]): string
   if (failed.length === 0) return null;
   const controls = failed.map((f) => f.control);
   const last = controls.pop();
-  const named = controls.length > 0 ? `${controls.join(", ")} and ${last}` : last;
+  const named = controls.length > 0 ? t("universalSearch.and", { controls: controls.join(", "), last: last ?? "" }) : last;
   // Punctuated here because the reason is the store's own text and arrives either way —
   // `CommandError`'s messages end in a stop, a thrown `TypeError`'s does not, and the
   // sentence after this one runs straight into it.
@@ -294,9 +294,7 @@ function vocabularyUnread(failed: { control: string; reason: string }[]): string
     /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`;
   const reasons = [...new Set(failed.map((f) => stopped(f.reason)))].join(" ");
   return (
-    `The ${named} filter${failed.length === 1 ? "" : "s"} could not be built: ${reasons} ` +
-    `${failed.length === 1 ? "It is" : "They are"} missing here because a read failed, ` +
-    `not because there is nothing to choose from.`
+    t("universalSearch.theFiltersCouldNotBe", { n: failed.length, named: named ?? "", reasons })
   );
 }
 
@@ -375,7 +373,7 @@ interface Section {
  */
 const SECTIONS: Record<api.SearchSource, Section> = {
   blocks: {
-    heading: "Blocks",
+    get heading() { return t("universalSearch.blocks"); },
     kind: "block",
     // The sentence History already gives for the same absence, because it is the same
     // absence: a workspace with no Blocks in it has a shell that is not reporting, and
@@ -383,35 +381,30 @@ const SECTIONS: Record<api.SearchSource, Section> = {
     // How the hook gets there — injected per pane — is the mechanism rather than the way
     // out, and the way out is the half an empty state owes the reader.
     empty: (query) =>
-      `No Block matches “${query}”. Blocks need shell integration: run a command in a ` +
-      `terminal and its text, its output and its exit code are searchable here.`,
+      t("universalSearch.noBlockMatchesBlocksNeed", { query }),
   },
   prompts: {
-    heading: "Prompts",
+    get heading() { return t("universalSearch.prompts"); },
     kind: "prompt",
     // The exclusion is named rather than left to be discovered. Somebody searching for a
     // phrase they remember an agent producing, and not finding it, is owed the reason.
     empty: (query) =>
-      `No prompt or reply matches “${query}”. An agent's reasoning is deliberately left ` +
-      `out of the index, so a phrase that appeared only there is not findable.`,
+      t("universalSearch.noPromptOrReplyMatches", { query }),
   },
   files: {
-    heading: "Files",
+    get heading() { return t("universalSearch.files"); },
     kind: "file",
     empty: (query) =>
-      `No file matches “${query}”. The index walks the open project and honours ` +
-      `.gitignore, so a file outside the project root, or one git ignores, is not ` +
-      `searched.`,
+      t("universalSearch.noFileMatchesTheIndex", { query }),
   },
   commits: {
-    heading: "Commits",
+    get heading() { return t("universalSearch.commits"); },
     kind: "commit",
     empty: (query) =>
-      `No commit matches “${query}”. Subjects, author names and the start of a sha are ` +
-      `searched, over this repository's recent history.`,
+      t("universalSearch.noCommitMatchesSubjectsAuthor", { query }),
   },
   sessions: {
-    heading: "Sessions",
+    get heading() { return t("universalSearch.sessions"); },
     // No hit variant, and none is coming: the source exists to report why it cannot
     // answer. See `SearchSource` in `lib/api.ts`.
     kind: null,
@@ -419,7 +412,7 @@ const SECTIONS: Record<api.SearchSource, Section> = {
     // Never drawn while the host declares this source unavailable, which it does on
     // every query. Written anyway rather than left blank, so a build where sessions
     // start answering shows a sentence instead of an empty box.
-    empty: (query) => `No session matches “${query}”.`,
+    empty: (query) => t("universalSearch.noSessionMatches", { query }),
   },
 };
 
@@ -599,7 +592,7 @@ export function UniversalSearch() {
   // be searched, one row of the interface higher up.
   useEffect(() => {
     let cancelled = false;
-    const controls = ["Branch", "Agent", "Host", "Tag"];
+    const controls = [t("universalSearch.branch"), t("universalSearch.agent"), t("universalSearch.host"), t("universalSearch.tag")];
     void Promise.allSettled([
       api.blockBranchesAll(),
       api.blockAgentsAll(),
@@ -773,7 +766,7 @@ export function UniversalSearch() {
     const fill = (command: string): boolean => {
       const pane = focusedPane();
       if (pane === null) {
-        s.pushNotice(`There is no focused pane to put “${command}” in.`);
+        s.pushNotice(t("universalSearch.thereIsNoFocusedPane", { command }));
         return false;
       }
       const wrote = writeToPane(pane, command);
@@ -877,8 +870,7 @@ export function UniversalSearch() {
         heading: report.source,
         kind: null,
         empty: () =>
-          `This build does not know what the “${report.source}” source searches, so it ` +
-          `cannot say what would match here. The host is newer than this interface.`,
+          t("universalSearch.thisBuildDoesNotKnow", { source: report.source }),
       };
       const hits = section.kind
         ? (results?.hits ?? []).filter((hit) => hit.kind === section.kind)
@@ -1061,11 +1053,7 @@ export function UniversalSearch() {
             // What is searched, and nothing about what the box will do afterwards. A group
             // that could not be asked prints the reason under its own heading, and a source
             // a filter stood down names that filter.
-            <div data-slot="empty" className={NOTE}>
-              Type to search what the open panes are holding, the commands you have run,
-              the prompts and replies of every Thread, the names and the text of the files in
-              this project, and this repository's commits.
-            </div>
+            <div data-slot="empty" className={NOTE}>{t("universalSearch.typeToSearchWhatThe")}</div>
           ) : (
             <>
               {/* Above the groups rather than instead of them: the panes are searched in
@@ -1074,9 +1062,7 @@ export function UniversalSearch() {
                   answer it still had. What the failure cost is named, so a Scrollback
                   group standing alone is not read as a complete search. */}
               {failure !== null && (
-                <div data-slot="empty" className={NOTE} data-testid="universal-search-failure">
-                  {failure} Blocks, prompts, file names and commits were not searched.
-                </div>
+                <div data-slot="empty" className={NOTE} data-testid="universal-search-failure">{t("universalSearch.blocksPromptsFileNamesAnd", { failure })}</div>
               )}
               {view.sections.map((section) => (
                 <Group
@@ -1094,15 +1080,11 @@ export function UniversalSearch() {
         </div>
 
         <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
-          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-            Enter types a command at the focused pane&rsquo;s prompt. No Return is sent
-            with it; your shell&rsquo;s key bindings apply. A prompt opens its Thread; a line
-            of scrollback opens the pane it is in, and a line of a file opens the file there.
-          </span>
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("universalSearch.enterTypesACommandAt")}</span>
           {/* Said rather than left to be inferred from a list that has not changed yet:
               between a keystroke and an answer, the rows on screen are the previous
               query's. */}
-          {(searching || running) && <span className="text-xs text-muted-foreground">Searching…</span>}
+          {(searching || running) && <span className="text-xs text-muted-foreground">{t("universalSearch.searching")}</span>}
           {running && (
             <Button
               data-testid="universal-search-stop"
@@ -1327,10 +1309,7 @@ function Filters({
         <div
           className="text-xs text-muted-foreground"
           data-testid="universal-search-agent-caveat"
-        >
-          Only what {state.agent}'s Threads ran. A command you typed in a plain pane has no
-          Thread, so it is not here even if it matches.
-        </div>
+        >{t("universalSearch.onlyWhatSThreadsRan", { agent: state.agent })}</div>
       )}
     </div>
   );
@@ -1468,11 +1447,7 @@ function Group({
           {/* The clause the host does not write, on the one kind of source that needs
               it. See `Section.permanent`. */}
           {section.permanent && (
-            <>
-              {" "}
-              There is no table behind these, so this is not the same answer as “nothing
-              matched”.
-            </>
+            <>{" "}{t("universalSearch.thereIsNoTableBehind")}</>
           )}
         </div>
       ) : section.rows.length > 0 ? (
@@ -1520,9 +1495,7 @@ function Group({
           data-slot="empty"
           className={SECTION_NOTE}
           data-testid={`universal-search-undrawn-${section.source}`}
-        >
-          This source reported {section.matches} match{section.matches === 1 ? "" : "es"}{" "}
-          and this build could not draw {section.matches === 1 ? "it" : "them"}.
+        >{t("universalSearch.thisSourceReportedMatches", { n: section.matches })}{section.matches === 1 ? "" : "es"}{" "}{t("universalSearch.andThisBuildCouldNot")}{" "}{section.matches === 1 ? "it" : "them"}.
         </div>
       ) : (
         <div
@@ -1559,10 +1532,10 @@ function Group({
  * prevent one layer down.
  */
 function countLabel(section: DrawnSection): string {
-  if (section.unavailable !== null) return "not searched";
-  const counted = `${section.matches} match${section.matches === 1 ? "" : "es"}`;
-  if (section.running) return `${counted} so far`;
-  return section.atLimit ? `${counted} · the most asked for` : counted;
+  if (section.unavailable !== null) return t("universalSearch.notSearched");
+  const counted = t("universalSearch.matches", { n: section.matches });
+  if (section.running) return t("universalSearch.soFar", { counted });
+  return section.atLimit ? t("universalSearch.theMostAskedFor", { counted }) : counted;
 }
 
 /**
@@ -1579,7 +1552,7 @@ function whereIs(paneId: string, s: ReturnType<typeof useWorkspace.getState>): s
   const pane = s.panes[paneId];
   // A pane with a terminal but no record is a pane closing while the box is open. Named
   // as gone rather than left blank, which would read as a row belonging nowhere.
-  if (!tab || !pane) return "a pane that has closed";
+  if (!tab || !pane) return t("universalSearch.aPaneThatHasClosed");
   return `${tabDisplayTitle(tab, s.panes)} · ${pane.oscTitle ?? pane.title}`;
 }
 
@@ -1601,7 +1574,7 @@ function cannotAnswer(sentence: "search.scrollback.filtered" | "search.text.filt
   if (f.tag !== null) set.push("tag");
   if (f.errors) set.push("errors");
   const last = set.pop();
-  const named = set.length > 0 ? `${set.join(", ")} and ${last}` : last;
+  const named = set.length > 0 ? t("universalSearch.and2", { set: set.join(", "), last: last ?? "" }) : last;
   // The plural counts the filters actually named: `set` has had the last one popped
   // off for the "a, b and c" join, so one filter is an empty `set` and `n` of 1.
   return t(sentence, { named: named ?? "", n: set.length + 1 });
@@ -1713,7 +1686,7 @@ function rowFor(
         mono: true,
         // The palette's own wording for the same two acts, so a path found in either
         // list promises the same thing.
-        hint: file.is_dir ? "cd" : "open",
+        hint: file.is_dir ? "cd" : t("universalSearch.open"),
         activate: () =>
           fill(file.is_dir ? `cd ${quoteForShell(file.path)}` : quoteForShell(file.path)),
       };

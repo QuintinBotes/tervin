@@ -25,6 +25,7 @@
  */
 
 import type { TerminalPalette, TerminalSurface } from "./themes";
+import { t } from "../lib/strings";
 
 /** `#RGB` or `#RRGGBB`. Anything else is not a colour this module can measure. */
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -180,15 +181,12 @@ export function requiredRatio(px: number, weight: number = 400): number {
   return large ? WCAG.aaLarge : WCAG.aa;
 }
 
-/** The band a measured ratio falls in. A name, deliberately not a pass/fail. */
-export type WcagLevel = "AAA" | "AA" | "AA large" | "below AA large";
-
-/** Name the band a ratio falls in, for a caller that has to print it. */
-export function wcagLevel(ratio: number): WcagLevel {
+/** Name the band a ratio falls in, for a caller that has to print it. Deliberately not a pass/fail. */
+export function wcagLevel(ratio: number): string {
   if (ratio >= WCAG.aaa) return "AAA";
   if (ratio >= WCAG.aa) return "AA";
-  if (ratio >= WCAG.aaLarge) return "AA large";
-  return "below AA large";
+  if (ratio >= WCAG.aaLarge) return t("contrast.aaLarge");
+  return t("contrast.belowAaLarge");
 }
 
 /** One measured foreground-on-background pair from a theme. */

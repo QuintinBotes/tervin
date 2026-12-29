@@ -1936,7 +1936,9 @@ because nothing else can be held. `specs/cold-start-1034/plan.md` has the reason
 - `Held::only_kept` refuses a launch whose agent would end with the command, or whose worktree was cut from another
   repository than the rules were asked about, before the agent is sent anything.
 - **`tervin agent stop` leaves the holder and the record**, by the holder's `End` message, because what the agent did is
-  nowhere else until Tervin reads it. The window's Stop ends both.
+  nowhere else until Tervin reads it. The window's Stop of an agent it has not taken back sends the same `End`, takes the
+  agent back to read what it printed, and then stops it as any Thread. Where this build cannot read that, it ends both, and
+  what is lost was said on the card and in the question before the press (#1049).
 
 ### Muse Code has a runtime, and nothing registers it
 
@@ -5146,7 +5148,8 @@ does this; quitting destroys windows without one, so every window's session surv
 (`window::session_id`, `sessionIdFor`). At launch `window::restore_others` opens every later
 window with a saved session, and each page restores its own. `scrollback_retain` keeps the union of
 every window's last list, seeded from each restored window's snapshot, so one window's save does not
-delete another's output. Switching off Reopen last session deletes every window's row.
+delete another's output. Switching off Reopen last session deletes every window's row. A window whose own row cannot
+be read, or cannot be used (damaged, or a newer version), sets `sessionUnread` and saves nothing until that row is deleted.
 
 **Shared state.** The project root is the process's: a window that moves it tells the others,
 which adopt it. The host reads "Reopen last session" itself (`window::restore_enabled`), so a window
@@ -5179,7 +5182,8 @@ its close back, and one whose pane came back stays open. Until the take, the rec
 provisional: taking it down ends no process, it is not saved, and typing at it is not broadcast. `pty_close`
 refuses a window that does not have the pane. Terminal bytes are in the raw part of the body. The JSON beside them is
 the tab, the pane records, the finished commands as they are already drawn, and line numbers.
-`ui/src/lib/windowmove.ts` is both windows' half.
+`ui/src/lib/windowmove.ts` is both windows' half. A window opened for a move that then failed closes again only if
+nothing was opened in it meanwhile: no terminal, and by what it told `window_files.rs`, no other pane and no unsaved text.
 
 Not moved: tmux tabs, whose panes belong to a control-mode connection; a pane its supervisor lost; one that has
 not started; the quick terminal's. Left behind on a move: images on the screen, a shifted-in line-drawing

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "@/lib/strings";
 
 const NOTE = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
@@ -55,8 +56,8 @@ export function IssuesSheet({
     setProblem(null);
     try {
       const sent = await api.speckitIssuesCreate(projectRoot, specId, { repo, drafts });
-      const filed = sent.created.length === 1 ? "Filed 1 issue" : `Filed ${sent.created.length} issues`;
-      pushNotice([`${filed} on ${repo}.`, sent.problem].filter(Boolean).join(" "));
+      const filed = sent.created.length === 1 ? t("issuesSheet.filed1") : t("issuesSheet.filedIssues", { n: sent.created.length });
+      pushNotice([t("issuesSheet.on", { filed, repo }), sent.problem].filter(Boolean).join(" "));
       onClose();
     } catch (e: unknown) {
       setProblem(describeError(e));
@@ -78,22 +79,22 @@ export function IssuesSheet({
         className="max-h-[85vh] w-[720px] max-w-[92vw] overflow-y-auto sm:max-w-[92vw]"
       >
         <DialogHeader>
-          <DialogTitle>File as GitHub issues</DialogTitle>
+          <DialogTitle>{t("issuesSheet.fileAsGithubIssues")}</DialogTitle>
           <DialogDescription>
             {view === null && problem === null
-              ? "Reading GitHub through gh."
+              ? t("issuesSheet.readingGithubThroughGh")
               : repo === null
-                ? "Nothing here can be sent."
-                : `Each issue below is sent to github.com/${repo} through your gh, as written here.`}
+                ? t("issuesSheet.nothingHereCanBeSent")
+                : t("issuesSheet.eachIssueBelowIsSent", { repo })}
           </DialogDescription>
         </DialogHeader>
         {why !== null && <p className={NOTE}>{why}</p>}
         {view !== null && view.repo !== null && (
           <div className="flex min-w-0 flex-col gap-3">
             <p className={NOTE}>
-              {`${view.linked.length} already filed, of ${view.issues_read} issues read on GitHub.`}
+              {t("issuesSheet.alreadyFiledOfIssuesRead", { n: view.linked.length, issuesRead: view.issues_read })}
               {view.labels_left_off.length > 0 &&
-                ` Not labels on ${view.repo}, so left off: ${view.labels_left_off.join(", ")}.`}
+                ` ${t("issuesSheet.notLabelsOnSoLeft", { repo: view.repo, labelsLeftOff: view.labels_left_off.join(", ") })}`}
             </p>
             {view.held_back.map((said) => (
               <p key={said} className={NOTE}>
@@ -123,14 +124,12 @@ export function IssuesSheet({
           </p>
         )}
         <DialogFooter>
-          <Button type="button" variant="ghost" disabled={sending} onClick={onClose}>
-            Cancel
-          </Button>
+          <Button type="button" variant="ghost" disabled={sending} onClick={onClose}>{t("issuesSheet.cancel")}</Button>
           {repo !== null && drafts.length > 0 && (
             <Button type="button" disabled={sending} onClick={() => void send()}>
               {sending
-                ? "Sending…"
-                : `Create ${drafts.length === 1 ? "1 issue" : `${drafts.length} issues`} on ${repo}`}
+                ? t("issuesSheet.sending")
+                : t("issuesSheet.createOn", { drafts: drafts.length === 1 ? "1 issue" : t("issuesSheet.issues", { n: drafts.length }), repo })}
             </Button>
           )}
         </DialogFooter>

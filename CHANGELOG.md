@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### The interface in Dutch
+
+- Settings › Appearance › Language: the language of this Mac, English or Dutch. It changes at once, and your terminals and what you
+  were typing stay. A Mac set to Dutch gets Dutch from the first launch (#1039).
+- A machine translated it. Where a sheet has a sentence about approvals, rules, secrets or what leaves this Mac that no Dutch
+  speaker has read yet, it says so and can show the English.
+- Errors and notices from Tervin's own engine, the reasons Tervin Rules gives, macOS notifications and the menu bar are still English.
+
 ### Start a Codex agent with Tervin closed
 
 - `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it
@@ -25,6 +33,17 @@ marked superseded. Each entry below says what a person who used one of them does
   who wrote it. Only you send it, and your own draft stays as it is.
 - In Agents you can make one running Thread the assistant. It sees which agents run and what each waits on, and can propose a
   message, a split or a stop. You answer every proposal. There is no assistant until you choose one.
+
+### Moments that could lose work
+
+- Stop, on a Codex agent that went on while Tervin was closed and that Tervin could not take back, now puts what the agent
+  printed meanwhile on its timeline. Where this Tervin cannot read that, the question says so before you press (#1049).
+- A terminal you open while Tervin still starts stays open, in front of the tabs that come back, and no longer keeps them
+  from coming back (#1050).
+- A last session that Tervin cannot read at the start is kept. It used to be written over by the new window. Tervin tries again
+  first, then opens a new terminal and says so (#1050).
+- A window opened for a tab that could not be moved there no longer closes over a file, a conversation or a page you opened in
+  it, or over unsaved text (#1050).
 
 ### A held prompt that was not sent is kept
 

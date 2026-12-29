@@ -58,7 +58,7 @@ function Mark({ now }: { now: Dictating }) {
         )}
         {phase !== "closing" && (
           <Button size="xs" variant="ghost" onClick={dropDictation}>
-            {t(on ? "dictation.mark.discard" : "dictation.mark.cancel")} <Kbd>esc</Kbd>
+            {t(on ? "dictation.mark.discard" : "dictation.mark.cancel")} <Kbd>{t("dictationMark.esc")}</Kbd>
           </Button>
         )}
       </div>

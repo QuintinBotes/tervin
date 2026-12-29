@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { BoardView } from "./useBoard";
+import { t } from "@/lib/strings";
 
 export function SendBack({ asked }: { asked: NonNullable<BoardView["pendingSendBack"]> }) {
   const id = useId();
@@ -32,15 +33,10 @@ export function SendBack({ asked }: { asked: NonNullable<BoardView["pendingSendB
         className="max-h-[85vh] w-[560px] max-w-[92vw] overflow-y-auto sm:max-w-[92vw]"
       >
         <DialogHeader>
-          <DialogTitle>{`Send ${asked.key} back`}</DialogTitle>
-          <DialogDescription>
-            Its agent is sent this note. Where the agent has gone, the Task waits for another, which
-            is sent it at launch.
-          </DialogDescription>
+          <DialogTitle>{t("sendBack.sendBack", { key: asked.key })}</DialogTitle>
+          <DialogDescription>{t("sendBack.itsAgentIsSentThis")}</DialogDescription>
         </DialogHeader>
-        <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
-          Note
-        </label>
+        <label htmlFor={id} className="text-xs font-medium text-muted-foreground">{t("sendBack.note")}</label>
         <textarea
           id={id}
           className="w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -50,9 +46,7 @@ export function SendBack({ asked }: { asked: NonNullable<BoardView["pendingSendB
           onChange={(event) => setNote(event.target.value)}
         />
         <DialogFooter>
-          <Button variant="ghost" disabled={sending} onClick={asked.cancel}>
-            Cancel
-          </Button>
+          <Button variant="ghost" disabled={sending} onClick={asked.cancel}>{t("sendBack.cancel")}</Button>
           <Button
             disabled={sending || note.trim() === ""}
             onClick={() => {
@@ -60,9 +54,7 @@ export function SendBack({ asked }: { asked: NonNullable<BoardView["pendingSendB
               void asked.send(note).finally(() => setSending(false));
             }}
             data-testid="board-send-back-confirm"
-          >
-            Send back
-          </Button>
+          >{t("sendBack.sendBack2")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

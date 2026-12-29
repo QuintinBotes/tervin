@@ -1173,7 +1173,20 @@ where
     let back = match one(state, &record).await {
         Ok(Some(back)) => back,
         Ok(None) => return gone(state, record).await,
-        Err((standing, why)) => return told(standing, why, standing != Standing::OtherTervin),
+        Err((standing, why)) => {
+            // Said before the press: Stop reads it if it can, and ends both either way.
+            let loses = match standing {
+                Standing::OtherTervin => return told(standing, why, false),
+                Standing::OtherBuild => {
+                    "Stopping it from here loses what it printed since Tervin closed."
+                }
+                _ => {
+                    "If you stop it from here and Tervin still cannot read what it printed since \
+                     Tervin closed, that is lost."
+                }
+            };
+            return told(standing, format!("{why} {loses}"), true);
+        }
     };
     let others = back.others;
     if let Err(e) = register(back).await {
@@ -1423,8 +1436,15 @@ async fn not_taken(
 
 /// Stop a held agent this window does not have, or cannot reach: any build's, but never one another
 /// Tervin has open, which its holder refuses. `Ok` where there is nothing held, or where Stop goes
-/// on as for any other Thread.
-pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
+/// on as for any other Thread: so too once what it printed was read, and `register` has it.
+pub async fn stop<F>(
+    state: &Arc<AppState>,
+    thread: &ThreadId,
+    register: impl Fn(Back) -> F,
+) -> Result<()>
+where
+    F: std::future::Future<Output = Result<()>>,
+{
     let refused = |said: String| CommandError::new("thread_stop", said);
     let id = thread.clone();
     let found = blocking(move || {
@@ -1440,13 +1460,23 @@ pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
         return Ok(());
     };
     match at {
-        At::Held if state.held.taking.lock().contains(thread) => {
-            return Err(refused(
-                "This agent is being taken back. Stop it once it is back.".into(),
-            ))
+        At::Held => {
+            // Nothing takes it back while this does.
+            if !state.held.taking.lock().insert(thread.clone()) {
+                return Err(refused(
+                    "This agent is being taken back. Stop it once it is back.".into(),
+                ));
+            }
+            let _taking = OnDrop(Some(|| {
+                state.held.taking.lock().remove(thread);
+            }));
+            if state.held.has(thread) {
+                return Ok(());
+            }
+            if let Some(back) = ended_and_read(state, &record).await.map_err(refused)? {
+                return register(back).await;
+            }
         }
-        At::Held if state.held.has(thread) => return Ok(()),
-        At::Held => end(&record, false).await.map_err(refused)?,
         At::Gone => {
             // Nothing is left to end, and its session here would answer that it lost it.
             state.threads.write().remove(thread);
@@ -1456,6 +1486,31 @@ pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
     state.held.drop_entry(thread);
     let id = thread.clone();
     blocking(move || remove(&id).map_err(|e| CommandError::new("thread_stop", e))).await
+}
+
+/// End an agent no Tervin has and take back what it printed (#1049). `None` where this build could
+/// not read that, which the person was told before the press: it is gone with the holder then.
+async fn ended_and_read(
+    state: &Arc<AppState>,
+    record: &Record,
+) -> std::result::Result<Option<Back>, String> {
+    if let Some(why) = record.elsewhere() {
+        return Err(why);
+    }
+    // A holder that speaks another protocol is told `Stop` and nothing else.
+    let speaks = hold::look(&record.hold()).await;
+    if speaks.is_ok_and(|(_, now)| now.out_of_reach().is_none()) {
+        // One from before `End` refuses it. Its agent is taken back running, and stopped as any is.
+        if let Err(why) = end(record, true).await {
+            tracing::warn!("a held agent is read before it was seen to end: {why}");
+        }
+        match one(state, record).await {
+            Ok(Some(back)) => return Ok(Some(back)),
+            Ok(None) => {}
+            Err((_, why)) => tracing::warn!("what a stopped agent printed was not read: {why}"),
+        }
+    }
+    end(record, false).await.map(|()| None)
 }
 
 /// End the agent of `record`, which no Tervin has open: its holder refuses one that has. With

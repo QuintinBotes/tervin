@@ -44,6 +44,7 @@
  */
 
 import { wordStart, wordEnd, type Keystroke } from "./editing";
+import { t } from "./strings";
 
 /** Where the cursor is, in absolute buffer coordinates. */
 export interface ScrollbackCursor {
@@ -351,13 +352,13 @@ export function selectionSpan(state: ScrollbackState, cols: number): ScrollbackS
 export function describeScrollback(state: ScrollbackState, view: BufferView): string {
   const line = state.row - view.top + 1;
   const total = view.bottom - view.top + 1;
-  const parts = ["Scrollback vi-mode", `line ${line} of ${total}`];
+  const parts = [t("scrollback.scrollbackViMode"), t("scrollback.lineOf", { line, total })];
   if (state.anchor) {
-    parts.push(state.anchor.kind === "line" ? "selecting lines" : "selecting");
+    parts.push(state.anchor.kind === "line" ? t("scrollback.selectingLines") : "selecting");
   }
   // A half-typed `gg` is on screen rather than being a moment in which the next key
   // means something else for no visible reason.
-  if (state.pending) parts.push(`${state.pending} pending`);
+  if (state.pending) parts.push(t("scrollback.pending", { pending: state.pending }));
   return parts.join(" · ");
 }
 

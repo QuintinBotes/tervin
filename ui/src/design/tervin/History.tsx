@@ -18,6 +18,7 @@ import type * as api from "@/lib/api";
 import type { useHistory } from "@/surfaces/history/useHistory";
 import { PageHeader } from "./PageHeader";
 import { StateGlyph, type GlyphState } from "./StateGlyph";
+import { t } from "@/lib/strings";
 
 type History = ReturnType<typeof useHistory>;
 
@@ -37,7 +38,7 @@ export function HistoryFrame({
 }) {
   return (
     <div className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
-      <PageHeader title="History">
+      <PageHeader title={t("history.history")}>
         <Tabs value={view} onValueChange={(next) => onView(String(next))}>
           <TabsList aria-label={label}>
             {views.map((v) => (
@@ -208,9 +209,7 @@ export function AboutCard({ history, nothing }: {
         onClick={history.toggleAbout}
         className="flex w-full items-center gap-1.5 px-3.5 py-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
       >
-        <Chevron aria-hidden className="size-3.5" />
-        About these results
-      </button>
+        <Chevron aria-hidden className="size-3.5" />{t("history.aboutTheseResults")}</button>
       <div id="history-about-body" hidden={history.aboutHidden} className="max-h-[33vh] overflow-auto border-t px-3.5 py-3 text-sm">
         {history.summaryEmpty ? (
           nothing
@@ -226,7 +225,7 @@ export function AboutCard({ history, nothing }: {
             </dl>
             {history.hasSlowest && (
               <div data-testid="history-slowest" className="flex flex-col gap-1">
-                <span className="text-xs font-medium text-muted-foreground">Slowest here</span>
+                <span className="text-xs font-medium text-muted-foreground">{t("history.slowestHere")}</span>
                 {history.slowest.map((block) => {
                   const glyph = BLOCK_GLYPH[block.status];
                   return (
@@ -241,11 +240,7 @@ export function AboutCard({ history, nothing }: {
                 })}
               </div>
             )}
-            <div className="text-xs text-muted-foreground text-pretty">
-              Search runs over command text <em>and</em> output. A shell&apos;s history holds
-              only what you typed, so the flag that fixed a build six months ago is findable
-              here and nowhere else.
-              <div className="mt-1">{history.notes}</div>
+            <div className="text-xs text-muted-foreground text-pretty">{t("history.searchRunsOverCommandText")}{" "}<em>{t("history.and")}</em>{" "}{t("history.outputAShellsHistoryHolds")}<div className="mt-1">{history.notes}</div>
             </div>
           </div>
         )}

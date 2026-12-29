@@ -9,6 +9,7 @@
 
 import { WCAG, composite, contrastRatio } from "./contrast";
 import type { TerminalPalette, TerminalSurface } from "./themes";
+import { t } from "../lib/strings";
 
 const WHITE = "rgb(255, 255, 255)";
 const BLACK = "rgb(0, 0, 0)";
@@ -69,7 +70,7 @@ export function paletteGround(p: TerminalPalette): Record<string, string> | null
 
 /** What a palette is measured and previewed on: its own background, or the terminal's. */
 export function surfaceFor(p: Pick<TerminalPalette, "background">, terminal: TerminalSurface): TerminalSurface {
-  return p.background ? { name: groundIsDark(p.background) ? "Dark" : "Light", background: p.background } : terminal;
+  return p.background ? { name: groundIsDark(p.background) ? t("ground.dark") : t("ground.light"), background: p.background } : terminal;
 }
 
 /**

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { ChoiceRow, Group, SwitchRow } from "./controls";
+import { t } from "../../lib/strings";
 
 const KEY = "quickTerminal";
 
@@ -68,26 +69,26 @@ export function QuickTerminalLook() {
 
   return (
     <Group
-      label={`Quick terminal window · ${Math.round(look.size * 100)}% of the screen's ${across}`}
-      hint="In force at the next press of its key. It covers neither the menu bar nor the Dock."
+      label={t("quickterminal.quickTerminalWindowOfThe", { round: Math.round(look.size * 100), across })}
+      hint={t("quickterminal.inForceAtTheNext")}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3" data-testid="quick-look">
         <ChoiceRow
-          label="Edge of the screen the quick terminal opens at"
+          label={t("quickterminal.edgeOfTheScreenThe")}
           options={[
-            { id: "top", label: "Top" },
-            { id: "bottom", label: "Bottom" },
-            { id: "left", label: "Left" },
-            { id: "right", label: "Right" },
+            { id: "top", label: t("quickterminal.top") },
+            { id: "bottom", label: t("quickterminal.bottom") },
+            { id: "left", label: t("quickterminal.left") },
+            { id: "right", label: t("quickterminal.right") },
           ]}
           value={look.edge}
           onChange={(edge) => change({ edge })}
         />
         <ChoiceRow
-          label="Screen the quick terminal opens on"
+          label={t("quickterminal.screenTheQuickTerminalOpens")}
           options={[
-            { id: "mouse", label: "Screen with the pointer" },
-            { id: "main", label: "Main screen" },
+            { id: "mouse", label: t("quickterminal.screenWithThePointer") },
+            { id: "main", label: t("quickterminal.mainScreen") },
           ]}
           value={look.screen}
           onChange={(screen) => change({ screen })}
@@ -101,19 +102,19 @@ export function QuickTerminalLook() {
         max={1}
         step={0.05}
         value={look.size}
-        aria-label="Quick terminal size"
+        aria-label={t("quickterminal.quickTerminalSize")}
         onChange={(e) => change({ size: Number(e.target.value) })}
       />
       <SwitchRow
         on={look.hideOnBlur}
         onChange={(hideOnBlur) => change({ hideOnBlur })}
-        label="Hide when you go to another window"
-        hint="It stays while a question of its own is open."
+        label={t("quickterminal.hideWhenYouGoTo")}
+        hint={t("quickterminal.itStaysWhileAQuestion")}
       />
       <SwitchRow
         on={look.keepOnTop}
         onChange={(keepOnTop) => change({ keepOnTop })}
-        label="Keep above other windows"
+        label={t("quickterminal.keepAboveOtherWindows")}
       />
     </Group>
   );

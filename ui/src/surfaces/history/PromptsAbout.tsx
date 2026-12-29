@@ -21,36 +21,22 @@ export function PromptsAbout() {
         onClick={() => setOpen((v) => !v)}
         className="justify-start self-start text-muted-foreground"
       >
-        <Chevron aria-hidden />
-        About prompt history
-      </Button>
+        <Chevron aria-hidden />{t("promptsAbout.aboutPromptHistory")}</Button>
       <div
         id="prompts-about-body"
         hidden={!open}
         className="max-h-[33vh] overflow-auto p-4 text-sm text-pretty"
       >
-        <p className="m-0">
-          A shell records what you typed. No agent records what you <em>asked</em> in a
-          form you can search.
-        </p>
-        <p className="mt-2 mb-0">
-          Every Thread&apos;s prompts and replies are kept here, searchable by their text,
-          whichever agent produced them. Reasoning passages are left out: they are long,
-          model-specific, and would bury what you wrote under a model&apos;s thinking about it.
-        </p>
+        <p className="m-0">{t("promptsAbout.aShellRecordsWhatYou")}{" "}<em>{t("promptsAbout.asked")}</em>{" "}{t("promptsAbout.inAFormYouCan")}</p>
+        <p className="mt-2 mb-0">{t("promptsAbout.everyThreadsPromptsAndReplies")}</p>
         <div className="mt-4 text-xs text-muted-foreground">
           {/* The label names the subject, and the two sentences under it carry the
               difference: one history is kept, the other expires. */}
-          <div className="mb-1 font-medium">Retention</div>
+          <div className="mb-1 font-medium">{t("promptsAbout.retention")}</div>
           <div>
-            <strong>Commands</strong>, and the output recorded in their blocks, are kept.
-            They are small and stay useful for years.
-          </div>
+            <strong>{t("promptsAbout.commands")}</strong>{t("promptsAbout.andTheOutputRecordedIn")}</div>
           <div className="mt-1">
-            <strong>Prompts</strong>, with the rest of the agent history, saved pane output
-            and the audit log expire after a window, thirty days by default, because a transcript is
-            large and stops being useful quickly. The control is at the bottom of the list.
-          </div>
+            <strong>{t("promptsAbout.prompts")}</strong>{t("promptsAbout.withTheRestOfThe")}</div>
         </div>
       </div>
     </div>

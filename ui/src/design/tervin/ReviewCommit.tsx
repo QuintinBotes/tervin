@@ -13,6 +13,7 @@ import { Picker } from "./Picker";
 import { CandidateDetail } from "./Review";
 import { EditBox } from "./ReviewGit";
 import { Said } from "./ReviewHistory";
+import { t } from "@/lib/strings";
 
 type Commit = ReturnType<typeof useCommit>;
 
@@ -25,7 +26,7 @@ function Answer({ answer }: { answer: Commit["answer"] }) {
       )}
       {answer.done && <p role="status" className="m-0 text-xs [overflow-wrap:anywhere]">{answer.done}</p>}
       {answer.output && (
-        <pre aria-label="What git printed" className="m-0 max-h-60 overflow-auto rounded-xl border bg-muted px-3.5 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <pre aria-label={t("reviewCommit.whatGitPrinted")} className="m-0 max-h-60 overflow-auto rounded-xl border bg-muted px-3.5 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
           {answer.output}
         </pre>
       )}
@@ -47,24 +48,24 @@ export function CommitRows({ view }: { view: Commit }) {
   return (
     <>
       <div className="w-72">
-        <Picker label="Copy of the repo" placeholder="Copy of the repo" value={view.root} onChange={view.onRoot}
-          groups={[{ label: "Copies of the repo", rows: view.checkouts }]} />
+        <Picker label={t("reviewCommit.copyOfTheRepo")} placeholder={t("reviewCommit.copyOfTheRepo")} value={view.root} onChange={view.onRoot}
+          groups={[{ label: t("reviewCommit.copiesOfTheRepo"), rows: view.checkouts }]} />
       </div>
-      <Part title="Commit">
+      <Part title={t("reviewCommit.commit")}>
         <Said problem={commit.problem} sentence={commit.sentence} />
         {commit.onPress && (
           <>
-            <EditBox label="Commit message" text={commit.message} onText={commit.onMessage} />
+            <EditBox label={t("reviewCommit.commitMessage")} text={commit.message} onText={commit.onMessage} />
             <div className="flex items-center gap-2.5">
               <Button disabled={busy || !commit.ready} onClick={commit.onPress}>{commit.label}</Button>
-              {!commit.ready && <span className="text-xs text-muted-foreground">Write a message first.</span>}
+              {!commit.ready && <span className="text-xs text-muted-foreground">{t("reviewCommit.writeAMessageFirst")}</span>}
               {commit.hooks && <span role="status" className="text-xs text-muted-foreground">{commit.hooks}</span>}
             </div>
           </>
         )}
         {answer.on === "commit" && <Answer answer={answer} />}
       </Part>
-      <Part title="Push">
+      <Part title={t("reviewCommit.push")}>
         <Said problem={push.problem} sentence={push.sentence} />
         {push.facts.length > 0 && (
           <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
@@ -77,7 +78,7 @@ export function CommitRows({ view }: { view: Commit }) {
           </dl>
         )}
         {push.commits.length > 0 && (
-          <ul aria-label="Commits that go" className="m-0 flex list-none flex-col gap-0.5 p-0 font-mono text-xs">
+          <ul aria-label={t("reviewCommit.commitsThatGo")} className="m-0 flex list-none flex-col gap-0.5 p-0 font-mono text-xs">
             {push.commits.map((line) => <li key={line} className="[overflow-wrap:anywhere]">{line}</li>)}
           </ul>
         )}
@@ -96,7 +97,7 @@ export function CommitRows({ view }: { view: Commit }) {
         )}
         {answer.on === "push" && <Answer answer={answer} />}
       </Part>
-      {commit.candidate && <CandidateDetail key={commit.candidate.key} candidate={commit.candidate} title="Staged" />}
+      {commit.candidate && <CandidateDetail key={commit.candidate.key} candidate={commit.candidate} title={t("reviewCommit.staged")} />}
     </>
   );
 }
@@ -106,21 +107,21 @@ export function CompareRows({ compare }: { compare: ReturnType<typeof useCompare
     <>
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-72">
-          <Picker label="Copy of the repo" placeholder="Copy of the repo" value={compare.root} onChange={compare.onRoot}
-            groups={[{ label: "Copies of the repo", rows: compare.checkouts }]} />
+          <Picker label={t("reviewCommit.copyOfTheRepo")} placeholder={t("reviewCommit.copyOfTheRepo")} value={compare.root} onChange={compare.onRoot}
+            groups={[{ label: t("reviewCommit.copiesOfTheRepo"), rows: compare.checkouts }]} />
         </div>
         <div className="w-72">
-          <Picker searchable label="Compare with a branch" placeholder="Compare with a branch" value={compare.typed} onChange={compare.onBranch}
-            groups={[{ label: "Branches", rows: compare.branches }]} />
+          <Picker searchable label={t("reviewCommit.compareWithABranch")} placeholder={t("reviewCommit.compareWithABranch")} value={compare.typed} onChange={compare.onBranch}
+            groups={[{ label: t("reviewCommit.branches"), rows: compare.branches }]} />
         </div>
         <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); compare.onRead(); }}>
-          <Input aria-label="Branch, tag or commit" className="w-72 font-mono text-xs" value={compare.typed}
+          <Input aria-label={t("reviewCommit.branchTagOrCommit")} className="w-72 font-mono text-xs" value={compare.typed}
             onChange={(event) => compare.onTyped(event.target.value)} />
-          <Button type="submit" variant="outline">Compare</Button>
+          <Button type="submit" variant="outline">{t("reviewCommit.compare")}</Button>
         </form>
       </div>
       <Said problem={compare.problem} sentence={compare.sentence} />
-      {compare.candidate && <CandidateDetail key={compare.candidate.key} candidate={compare.candidate} title="Committed here" />}
+      {compare.candidate && <CandidateDetail key={compare.candidate.key} candidate={compare.candidate} title={t("reviewCommit.committedHere")} />}
     </>
   );
 }

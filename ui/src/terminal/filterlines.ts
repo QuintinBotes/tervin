@@ -7,6 +7,7 @@
  */
 
 import { blockOutput, type BlockSummary } from "../lib/api";
+import { t } from "../lib/strings";
 import { historyCards, linesAbove, paneHistory, settles } from "./history";
 import type { CardRow } from "./wellc";
 
@@ -143,7 +144,7 @@ export function patternRunner(lines: readonly string[]) {
           asked = null;
           thread.terminate();
           worker = null;
-          reject(new Error(e.message || "the search thread did not start"));
+          reject(new Error(e.message || t("terminal.filterDidNotStart")));
         };
         thread.postMessage({ source: pattern.source, flags: pattern.flags });
       });

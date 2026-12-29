@@ -11,6 +11,7 @@ import { DiffView } from "./DiffView";
 import { Picker } from "./Picker";
 import { Asks, EditBox } from "./ReviewGit";
 import { Said } from "./ReviewHistory";
+import { t } from "@/lib/strings";
 
 export function StashRows({ stashes }: { stashes: ReturnType<typeof useStashes> }) {
   const { busy } = stashes;
@@ -20,8 +21,8 @@ export function StashRows({ stashes }: { stashes: ReturnType<typeof useStashes> 
       {stashes.done && <p role="status" className="m-0 text-xs">{stashes.done}</p>}
       {stashes.rows.length > 0 && (
         <div className="w-72">
-          <Picker label="Apply to" placeholder="Apply to" value={stashes.into} onChange={stashes.onInto}
-            groups={[{ label: "Apply to", rows: stashes.checkouts }]} />
+          <Picker label={t("reviewRewrite.applyTo")} placeholder={t("reviewRewrite.applyTo")} value={stashes.into} onChange={stashes.onInto}
+            groups={[{ label: t("reviewRewrite.applyTo"), rows: stashes.checkouts }]} />
         </div>
       )}
       {stashes.rows.map((row) => (
@@ -41,7 +42,7 @@ export function StashRows({ stashes }: { stashes: ReturnType<typeof useStashes> 
           {row.files.map((file) => (
             <div key={file.path} className="border-t">
               <div className="px-3.5 py-1.5 font-mono text-xs [overflow-wrap:anywhere]">{file.path}</div>
-              {file.binary ? <p className="m-0 px-3.5 pb-2 text-xs text-muted-foreground">Not text.</p> : <DiffView hunks={file.hunks} />}
+              {file.binary ? <p className="m-0 px-3.5 pb-2 text-xs text-muted-foreground">{t("reviewRewrite.notText")}</p> : <DiffView hunks={file.hunks} />}
             </div>
           ))}
         </article>
@@ -55,8 +56,8 @@ export function RebaseRows({ rebase }: { rebase: ReturnType<typeof useRebase> })
   return (
     <>
       <div className="w-72">
-        <Picker label="Copy of the repo" placeholder="Copy of the repo" value={rebase.root} onChange={rebase.onRoot}
-          groups={[{ label: "Copies of the repo", rows: rebase.checkouts }]} />
+        <Picker label={t("reviewRewrite.copyOfTheRepo")} placeholder={t("reviewRewrite.copyOfTheRepo")} value={rebase.root} onChange={rebase.onRoot}
+          groups={[{ label: t("reviewRewrite.copiesOfTheRepo"), rows: rebase.checkouts }]} />
       </div>
       <Said problem={rebase.problem} sentence={rebase.sentence} />
       {rebase.done && <p role="status" className="m-0 text-xs">{rebase.done}</p>}
@@ -67,7 +68,7 @@ export function RebaseRows({ rebase }: { rebase: ReturnType<typeof useRebase> })
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="font-mono text-xs text-muted-foreground">{row.short}</span>
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{row.subject}</span>
-                <div role="group" aria-label={`What becomes of ${row.subject}`} className="flex gap-1">
+                <div role="group" aria-label={t("reviewRewrite.whatBecomesOf", { subject: row.subject })} className="flex gap-1">
                   {row.verbs.map((verb) => (
                     <Button key={verb.label} size="sm" variant={verb.chosen ? "secondary" : "ghost"}
                       aria-pressed={verb.chosen} disabled={busy} onClick={verb.onPress}>
@@ -77,7 +78,7 @@ export function RebaseRows({ rebase }: { rebase: ReturnType<typeof useRebase> })
                 </div>
               </div>
               {row.message && (
-                <EditBox label={`New message for ${row.subject}`} text={row.message.text}
+                <EditBox label={t("reviewRewrite.newMessageFor", { subject: row.subject })} text={row.message.text}
                   onText={row.message.onText} onLeave={row.message.onLeave} />
               )}
             </li>
@@ -100,8 +101,8 @@ export function CheckpointRows({ checkpoints }: { checkpoints: ReturnType<typeof
   return (
     <>
       <div className="w-72">
-        <Picker label="Copy of the repo" placeholder="Copy of the repo" value={checkpoints.root} onChange={checkpoints.onRoot}
-          groups={[{ label: "Copies of the repo", rows: checkpoints.checkouts }]} />
+        <Picker label={t("reviewRewrite.copyOfTheRepo")} placeholder={t("reviewRewrite.copyOfTheRepo")} value={checkpoints.root} onChange={checkpoints.onRoot}
+          groups={[{ label: t("reviewRewrite.copiesOfTheRepo"), rows: checkpoints.checkouts }]} />
       </div>
       <Said problem={checkpoints.problem} sentence={checkpoints.sentence} />
       {checkpoints.done && <p role="status" className="m-0 text-xs">{checkpoints.done}</p>}

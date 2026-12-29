@@ -56,23 +56,23 @@ export function specsHeader(
   const placement = thread?.placement ?? null;
   const note = placementNote(placement, thread?.info?.metadata?.cwd);
   const provenance = [
-    thread ? proposedBy : "Specs are the files under .tervin/specs in this project, and spec-kit's under specs",
+    thread ? proposedBy : t("specs.specsAreTheFilesUnder"),
     !thread
-      ? "Tervin reads them and writes one only when you press Save"
+      ? t("specs.tervinReadsThemAndWrites")
       : note?.disagrees
         ? note.claim
         : placement?.kind === "isolated"
-          ? `${placement.worktree.branch} · its own copy of the repo; your uncommitted work is not in it`
+          ? t("specs.itsOwnCopyOfThe", { branch: placement.worktree.branch })
           : placement?.kind === "shared"
-            ? `${placement.path}; it edits the files there directly`
-            : "where its edits land was not recorded for this Thread",
+            ? t("specs.itEditsTheFilesThere", { path: placement.path })
+            : t("specs.whereItsEditsLandWas"),
   ].join(" · ");
-  return { title: thread?.title ?? "Specs", line: provenance };
+  return { title: thread?.title ?? t("specs.specs2"), line: provenance };
 }
 
 /** What the Traceability panel draws when no requirement carries an id (spec 023). */
 export const TRACE_EMPTY =
-  "No requirement in this file carries an id. Write `R1:` before a requirement and `(for: R1)` on the criterion that proves it.";
+  () => t("specs.noRequirementInThisFile");
 
 /**
  * One Traceability row as drawn: the hops, the tag and the sub (spec 023 US1).
@@ -86,11 +86,11 @@ export function traceLine(row: api.TraceRow): { line: string; tag: string; sub: 
   return {
     line: [
       `${row.requirement_id} ${row.text}`,
-      hop(row.criterion_ids, "no criterion"),
-      row.task_keys.length > 0 ? `Task ${row.task_keys.join(", ")}` : "no Task",
-      hop(row.test_keys, "not written"),
+      hop(row.criterion_ids, t("specs.noCriterion")),
+      row.task_keys.length > 0 ? t("specs.task", { taskKeys: row.task_keys.join(", ") }) : t("specs.noTask"),
+      hop(row.test_keys, t("specs.notWritten")),
     ].join("  ->  "),
-    tag: observed ? row.tag : "Open",
+    tag: observed ? row.tag : t("specs.open"),
     sub: row.sub,
     met: observed && row.tag === "Met",
   };
@@ -456,7 +456,7 @@ export function useSpecs(): SpecsView {
       .then((next) => {
         if (!currentProject()) return;
         adopt(next, submitted, mine);
-        pushNotice(`Saved ${next.summary.path}`);
+        pushNotice(t("specs.saved", { path: next.summary.path }));
       })
       .catch(failed)
       .finally(finished);
@@ -472,11 +472,11 @@ export function useSpecs(): SpecsView {
   const approvable = detail !== null && draft === null && reviewed !== null;
   const notApprovable =
     detail === null
-      ? "No Spec is selected."
+      ? t("specs.noSpecIsSelected")
       : draft !== null
-        ? "The box holds an edit nobody has saved. Approve names the text on disk, so save it first or put the box back."
+        ? t("specs.theBoxHoldsAnEdit")
         : reviewed === null
-          ? "This Spec's file could not be read, so there is no text to approve."
+          ? t("specs.thisSpecsFileCouldNot")
           : null;
 
   const approve = useCallback(() => {
@@ -498,8 +498,8 @@ export function useSpecs(): SpecsView {
         else if (answer.promoted > 0) {
           pushNotice(
             answer.promoted === 1
-              ? "Approved. One Task under this Spec is now ready for an agent."
-              : `Approved. ${answer.promoted} Tasks under this Spec are now ready for an agent.`,
+              ? t("specs.approvedOneTaskUnderThis")
+              : t("specs.approvedTasksUnderThisSpec", { promoted: answer.promoted }),
           );
         }
       })
@@ -524,18 +524,18 @@ export function useSpecs(): SpecsView {
           setFiled((current) => new Set(current).add(`${id}:${plan.id}`));
           const where =
             filed.status === "ready_for_agent"
-              ? "ready for an agent"
-              : "in Backlog until this Spec is approved";
+              ? t("specs.readyForAnAgent")
+              : t("specs.inBacklogUntilThisSpec");
           pushNotice(
             filed.replayed
               ? // A replay applies no Role (the host's answer is the cards as they stand), and
                 // only this window knows it sent any.
                 plan.tasks.some((task) => task.roleId)
-                ? "This plan was already filed. Its Tasks are on the Board. The Roles chosen on these rows were not applied; change Roles on the Board."
-                : "This plan was already filed. Its Tasks are on the Board."
+                ? t("specs.thisPlanWasAlreadyFiled")
+                : t("specs.thisPlanWasAlreadyFiled2")
               : filed.created.length === 1
-                ? `One Task filed under this Spec, ${where}.`
-                : `${filed.created.length} Tasks filed under this Spec, ${where}.`,
+                ? t("specs.oneTaskFiledUnderThis", { where })
+                : t("specs.tasksFiledUnderThisSpec", { n: filed.created.length, where }),
           );
           // The Spec is read again rather than the count being incremented here, because
           // the count is the host's answer about the board and this surface has just
@@ -723,13 +723,13 @@ export function useSpecs(): SpecsView {
       withFeature(async (project, id) => {
         const did = await api.speckitImport(project, id);
         return [
-          did.created === 1 ? "Filed 1 Task." : `Filed ${did.created} Tasks.`,
-          did.already > 0 && `${did.already} already on the Board.`,
+          did.created === 1 ? t("specs.filed1") : t("specs.filedTasks", { created: did.created }),
+          did.already > 0 && t("specs.alreadyOnTheBoard", { already: did.already }),
           did.changed > 0 &&
-            `${did.changed} of them changed in the file since, and left as imported.`,
-          did.done_in_file > 0 && `${did.done_in_file} already ticked in the file.`,
+            t("specs.ofThemChangedInThe", { changed: did.changed }),
+          did.done_in_file > 0 && t("specs.alreadyTickedInTheFile", { doneInFile: did.done_in_file }),
           did.not_imported > 0 &&
-            `${did.not_imported === 1 ? "1 line" : `${did.not_imported} lines`} not imported.`,
+            t("specs.notImported", { did: did.not_imported === 1 ? "1 line" : t("specs.lines", { notImported: did.not_imported }) }),
         ]
           .filter(Boolean)
           .join(" ");
@@ -741,7 +741,7 @@ export function useSpecs(): SpecsView {
     () =>
       withFeature(async (project, id) => {
         const ticked = await api.speckitSaveTicks(project, id);
-        return `Ticked ${ticked === 1 ? "1 line" : `${ticked} lines`} in tasks.md.`;
+        return t("specs.tickedInTasksMd", { ticked: ticked === 1 ? "1 line" : t("specs.lines2", { ticked }) });
       }),
     [withFeature],
   );
@@ -753,7 +753,7 @@ export function useSpecs(): SpecsView {
         const [mine, before] = [reading.current, landed.current];
         try {
           const saved = await api.clarificationsWrite(project, id, shownHash ?? "");
-          return `Saved ${saved === 1 ? "1 answer" : `${saved} answers`} into spec.md.`;
+          return t("specs.savedIntoSpecMd", { saved: saved === 1 ? "1 answer" : t("specs.answers", { saved }) });
         } catch (e) {
           // Beside the answers it left unsaved as well as in the notice, which goes away.
           // Not beside a file read since: the refusal was about the one before it.
@@ -822,12 +822,12 @@ export function resolvedNotice(
 ): string {
   const did =
     inFile(source)
-      ? "Answered here, and open until Save writes it into spec.md."
-      : "Question resolved.";
+      ? t("specs.answeredHereAndOpenUntil")
+      : t("specs.questionResolved");
   const why = spec?.read_problem ?? problem;
-  if (!spec || why) return `${did} The Spec could not be read again: ${why ?? "no reason was given"}`;
+  if (!spec || why) return t("specs.theSpecCouldNotBe", { did, why: why ?? t("specs.noReasonWasGiven") });
   const open = spec.summary.open_questions;
-  return open === 0 ? `${did} Nothing is open.` : `${did} ${open} still open.`;
+  return open === 0 ? t("specs.nothingIsOpen", { did }) : t("specs.stillOpen", { did, open });
 }
 
 /** Whether a source's answers are settled by `spec.md`, which Save writes them into. */
@@ -846,10 +846,10 @@ export const isDecided = (question: api.SpecQuestion): boolean =>
 export function decidedLine({ source, decision, task_key, asked }: api.DecidedRow): string {
   const at = new Date(decision.decided_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   return [
-    `Decided here at ${at}: ${decision.answer}`,
-    source === "orbit" && decision.foreign_id ? `recorded by orbit as ${decision.foreign_id}` : null,
-    task_key ? `on ${task_key}` : null,
-    decision.unblocks.length > 0 ? `unblocks ${decision.unblocks.join(", ")}` : null,
-    asked === false ? "the file no longer asks it" : null,
+    t("specs.decidedHereAt", { at, answer: decision.answer }),
+    source === "orbit" && decision.foreign_id ? t("specs.recordedByOrbitAs", { foreignId: decision.foreign_id }) : null,
+    task_key ? t("specs.on", { taskKey: task_key }) : null,
+    decision.unblocks.length > 0 ? t("specs.unblocks", { unblocks: decision.unblocks.join(", ") }) : null,
+    asked === false ? t("specs.theFileNoLongerAsks") : null,
   ].filter(Boolean).join(" · ");
 }

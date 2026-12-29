@@ -100,9 +100,7 @@ export function HostTmuxAttached() {
             .tmuxCcDetach(id)
             .catch((e: unknown) => useWorkspace.getState().pushNotice(describeError(e)))
         }
-      >
-        Detach
-      </Button>
+      >{t("tmuxSessions.detach")}</Button>
     </div>
   ));
 }
@@ -153,9 +151,7 @@ export function HostTmuxSessions({
         <Button size="xs" variant="outline" disabled={busy} onClick={() => void ask()}>
           {busy ? t("tmux.host.asking") : t("tmux.host.ask", { host: alias })}
         </Button>
-        <Button size="xs" variant="ghost" disabled={busy} onClick={onClose}>
-          Cancel
-        </Button>
+        <Button size="xs" variant="ghost" disabled={busy} onClick={onClose}>{t("tmuxSessions.cancel")}</Button>
       </div>
       {problem && (
         <p role="alert" className="text-pretty text-destructive [overflow-wrap:anywhere]">
@@ -178,9 +174,7 @@ export function HostTmuxSessions({
               title={t("connections.title.attachAsTabs")}
               disabled={busy}
               onClick={() => void attach(session.name)}
-            >
-              Attach as tabs
-            </Button>
+            >{t("tmuxSessions.attachAsTabs")}</Button>
           )}
         </div>
       ))}

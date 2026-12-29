@@ -183,9 +183,7 @@ export function HostCopySheet({
           </>
         )}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
+          <Button type="button" variant="outline" onClick={onClose}>{t("hostCopy.cancel")}</Button>
           <Button type="submit" variant="outline">
             {t("hostCopy.show")}
           </Button>

@@ -77,6 +77,7 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { readAsWritten } from "../lib/aswritten.testkit";
 import { dirname, join } from "node:path";
 
 /** The repository root, walked up from wherever the suite was started. */
@@ -94,7 +95,8 @@ function repoRoot(): string {
 const ROOT = repoRoot();
 
 function read(file: string): string {
-  return readFileSync(join(ROOT, ...file.split("/")), "utf8");
+  const path = join(ROOT, ...file.split("/"));
+  return /\.tsx?$/.test(file) ? readAsWritten(path) : readFileSync(path, "utf8");
 }
 
 function lines(file: string): string[] {

@@ -1,4 +1,4 @@
-import { t } from "./strings";
+import { readerLocale, t } from "./strings";
 
 // Host timestamps and measured durations arrive in milliseconds; the UI reads seconds.
 const MS_PER_SECOND = 1000;
@@ -63,7 +63,7 @@ export function formatWaited(ms: number): string {
  * The separate day label supplies the date so an older session still shows its time range.
  */
 export function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], {
+  return new Date(iso).toLocaleTimeString(readerLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -90,7 +90,7 @@ export function dayLabel(iso: string, now: number = Date.now()): string {
   yesterday.setDate(today.getDate() - PREVIOUS_DAY);
   if (when.toDateString() === today.toDateString()) return t("history.group.today");
   if (when.toDateString() === yesterday.toDateString()) return t("history.group.yesterday");
-  return when.toLocaleDateString([], {
+  return when.toLocaleDateString(readerLocale(), {
     month: "short",
     day: "numeric",
     year: when.getFullYear() === today.getFullYear() ? undefined : "numeric",

@@ -37,15 +37,13 @@ export function AboutSection() {
     <div className="tv flex min-w-0 flex-col gap-4">
       <div>
         <div className="text-[15px] font-semibold">Tervin</div>
-        <div className="text-xs text-muted-foreground">The agent-native terminal workspace.</div>
+        <div className="text-xs text-muted-foreground">{t("about.theAgentNativeTerminalWorkspace")}</div>
         {/* Which build this is. A tree built from source has no installer receipt to
             read it off, so this line and the one in the application menu are the whole
             of the answer, and the question is asked whenever somebody is about to
             report something. */}
         {s.environment?.version && (
-          <div className="text-xs text-muted-foreground" data-testid="about-version">
-            Version {s.environment.version}
-          </div>
+          <div className="text-xs text-muted-foreground" data-testid="about-version">{t("about.version", { version: s.environment.version })}</div>
         )}
       </div>
       <NewerVersion />
@@ -55,21 +53,15 @@ export function AboutSection() {
           is exactly the prompt and its attachments. */}
       <Group label={t("settings.label.localFirst")} hint={t("settings.localFirst.hint")}>
         <div className="flex flex-col text-xs text-muted-foreground">
-          <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
-          <span>No telemetry. No cloud sync. No account.</span>
+          <span>{t("about.workspaceDatabaseBlocksEventsAnd")}</span>
+          <span>{t("about.noTelemetryNoCloudSync")}</span>
           {/* The record, and not a count of it. An enumeration spelled out here is a
               second copy of the one in SECURITY.md, and two copies of one list is how the
               pair ends up disagreeing, which it already had; a number is the same defect
               in one word, and the one that stood here had been left behind by two specs
               that added a call site. What the Rust test above holds is the document's
               list and the document's own number, so the document is what this points at. */}
-          <span>
-            Tervin itself reaches the network only in the places SECURITY.md lists, each
-            with what it carries. An agent you run is a separate program and connects to
-            its own provider. For each HTTP MCP server you enable, Tervin gives a compatible
-            ACP agent the URL and headers, including any bearer token. The agent connects
-            to the server.
-          </span>
+          <span>{t("about.tervinItselfReachesTheNetwork")}</span>
           <span className="font-mono select-text">{s.environment?.home}/.local/share/tervin</span>
         </div>
       </Group>

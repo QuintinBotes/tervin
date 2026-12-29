@@ -43,6 +43,8 @@
  * an identical leading line in any alignment.
  */
 
+import { t } from "./strings";
+
 /**
  * The largest LCS table this will build, in cells.
  *
@@ -132,9 +134,7 @@ export function diffLines(mine: string, theirs: string): LineDiff {
       added: 0,
       removed: 0,
       refused:
-        `These two differ over ${midA.length} lines on one side and ${midB.length} on the ` +
-        `other, which is more than Tervin lines up. Both versions are below, unaligned. ` +
-        `Nothing has been written either way.`,
+        t("linediff.theseTwoDifferOverLines", { n: midA.length, n2: midB.length }),
     };
   }
 

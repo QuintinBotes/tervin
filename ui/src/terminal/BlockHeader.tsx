@@ -52,6 +52,8 @@ import { formatDuration } from "../lib/time";
 import { RoleIcon } from "../design/tervin/roles";
 import { StateGlyph } from "../design/tervin/StateGlyph";
 import type { BlockRole } from "./blockcards";
+import { useSpokenTag } from "../lib/language";
+import { t } from "../lib/strings";
 
 /**
  * The word each status reads as.
@@ -80,10 +82,10 @@ const STATE_WORD: Record<BlockStatus, string> = {
 function trimmedNote(rows: number): string {
   // Fewer than one: the card draws no rows at all, and a count of rows that are not under
   // the header would be a number for rows the reader cannot see.
-  if (rows < 1) return "began before the scrollback";
+  if (rows < 1) return t("blockHeader.beganBeforeTheScrollback");
   return rows === 1
-    ? "began before the scrollback; the last row is here"
-    : `began before the scrollback; the last ${rows} rows are here`;
+    ? t("blockHeader.beganBeforeTheScrollbackThe")
+    : t("blockHeader.beganBeforeTheScrollbackThe2", { rows });
 }
 
 /**
@@ -98,8 +100,8 @@ function trimmedNote(rows: number): string {
  * card, and the rows it has.
  */
 function fillNote(filled: number, rows: number): string {
-  if (filled < 1) return "row fill dropped at the window's limit";
-  return `row fill stops at ${filled} of ${rows} rows`;
+  if (filled < 1) return t("blockHeader.rowFillDroppedAtThe");
+  return t("blockHeader.rowFillStopsAtOf", { filled, rows });
 }
 
 export interface BlockHeaderProps {
@@ -158,6 +160,7 @@ export const BlockHeader = memo(function BlockHeader({
   rows,
   filledRows,
 }: BlockHeaderProps) {
+  useSpokenTag();
   const shown = useMasked()(command);
   const word = STATE_WORD[status];
   const note = beganBeforeScrollback ? trimmedNote(rows) : null;

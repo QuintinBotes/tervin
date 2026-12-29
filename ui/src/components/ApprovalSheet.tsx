@@ -32,6 +32,7 @@ import { answerStillReaches, deferralTarget, holdEndsIn, sheetRequest, useWorksp
 import { unseenIn } from "../lib/steprunner";
 import { t } from "../lib/strings";
 import { CommandStages } from "@/design/tervin/CommandStages";
+import { EnglishOriginals } from "@/design/tervin/EnglishOriginals";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 import { visibleRuns } from "../lib/layouts";
 import { Literal, Runs } from "@/design/tervin/Literal";
@@ -84,10 +85,10 @@ function Asker({ actor }: { actor: string }) {
  * need here is what happened to their decision. `commands.rs` logs the rest.
  */
 export const NOT_CONFIRMED: Record<string, string> = {
-  unconfirmed: t("approval.notConfirmed.unconfirmed"),
-  unavailable: t("approval.notConfirmed.unavailable"),
-  once_only: t("approval.notConfirmed.onceOnly"),
-  not_now: t("approval.notConfirmed.notNow"),
+  get unconfirmed() { return t("approval.notConfirmed.unconfirmed"); },
+  get unavailable() { return t("approval.notConfirmed.unavailable"); },
+  get once_only() { return t("approval.notConfirmed.onceOnly"); },
+  get not_now() { return t("approval.notConfirmed.notNow"); },
 };
 
 /**
@@ -108,8 +109,8 @@ const FACTS =
   "grid grid-cols-[118px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs [overflow-wrap:anywhere]";
 
 const WHERE: Record<"inspector" | "queue", string> = {
-  inspector: t("approval.where.inspector"),
-  queue: t("approval.where.queue"),
+  get inspector() { return t("approval.where.inspector"); },
+  get queue() { return t("approval.where.queue"); },
 };
 
 export function ApprovalSheet() {
@@ -297,6 +298,7 @@ export function ApprovalSheet() {
           )}
         </div>
 
+        <EnglishOriginals />
         <div className="flex min-h-0 flex-col gap-3 overflow-auto p-3.5">
           {/*
             The two words a reader takes in before the command: the risk level and the
@@ -385,10 +387,7 @@ export function ApprovalSheet() {
 
           {/* Characters that draw nothing make the line above read as another one (#530). */}
           {unseenIn(command).length > 0 && (
-            <Notice testId="approval-unseen" role="alert">
-              This line holds characters that draw nothing, so it is not exactly what it looks
-              like: {unseenIn(command).join(", ")}.
-            </Notice>
+            <Notice testId="approval-unseen" role="alert">{t("approvalSheet.thisLineHoldsCharactersThat", { unseenIn: unseenIn(command).join(", ") })}</Notice>
           )}
 
           {/*
@@ -398,7 +397,7 @@ export function ApprovalSheet() {
           */}
           <dl className={FACTS}>
             <div className="contents">
-              <dt className="text-muted-foreground">Who asked</dt>
+              <dt className="text-muted-foreground">{t("approvalSheet.whoAsked")}</dt>
               <dd className="select-text" data-testid="approval-who">
                 <Asker actor={request.actor} />
                 {externalName(request.actor) !== undefined && (
@@ -409,13 +408,13 @@ export function ApprovalSheet() {
               </dd>
             </div>
             <div className="contents">
-              <dt className="text-muted-foreground">It reaches</dt>
+              <dt className="text-muted-foreground">{t("approvalSheet.itReaches")}</dt>
               <dd className="select-text" data-testid="approval-reaches">
                 {reachSentence(request)}
               </dd>
             </div>
             <div className="contents">
-              <dt className="text-muted-foreground">Stoppable</dt>
+              <dt className="text-muted-foreground">{t("approvalSheet.stoppable")}</dt>
               <dd className={stops ? "text-success" : undefined}>
                 {stops ? "yes" : "no"}
               </dd>
@@ -429,11 +428,8 @@ export function ApprovalSheet() {
               </dd>
             </div>
             <div className="contents">
-              <dt className="text-muted-foreground">Afterwards</dt>
-              <dd>
-                Tervin cannot undo it. Your answer goes to the audit log, in Settings under
-                Rules.
-              </dd>
+              <dt className="text-muted-foreground">{t("approvalSheet.afterwards")}</dt>
+              <dd>{t("approvalSheet.tervinCannotUndoItYour")}</dd>
             </div>
           </dl>
 
@@ -447,11 +443,11 @@ export function ApprovalSheet() {
           */}
           <dl className={FACTS}>
             <div className="contents">
-              <dt className="text-muted-foreground">Working directory</dt>
+              <dt className="text-muted-foreground">{t("approvalSheet.workingDirectory")}</dt>
               <dd className="font-mono select-text">{request.cwd}</dd>
             </div>
             <div className="contents">
-              <dt className="text-muted-foreground">Host</dt>
+              <dt className="text-muted-foreground">{t("approvalSheet.host")}</dt>
               <dd className="font-mono select-text">{request.host || t("host.unknown")}</dd>
             </div>
           </dl>
@@ -763,10 +759,7 @@ export function ApprovalSheet() {
           alarming line anybody could imagine granting, because that is the fear the
           sentence is answering.
         */}
-        <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">
-          Whatever you choose goes to the audit log as your decision, and Settings lists any it
-          could not write. Allowing this allows this exact action and no other: a yes to{" "}
-          <code className="font-mono whitespace-nowrap">rm -rf ./build</code> is never a yes to <code className="font-mono whitespace-nowrap">rm -rf /</code>.
+        <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">{t("approvalSheet.whateverYouChooseGoesTo")}{" "}<code className="font-mono whitespace-nowrap">rm -rf ./build</code>{" "}{t("approvalSheet.isNeverAYesTo")}{" "}<code className="font-mono whitespace-nowrap">rm -rf /</code>.
         </p>
       </div>
     </div>
@@ -797,18 +790,18 @@ export function ApprovalSheet() {
  */
 export function reachSentence({ kind, blast }: Pick<ApprovalRequest, "kind" | "blast">): string {
   if (blast === undefined || kind !== "command") {
-    return "Tervin did not work this out: this request is not a command line.";
+    return t("approvalSheet.tervinDidNotWorkThis");
   }
   if (blast.named.length === 0) {
     return blast.widenings.length > 0
-      ? "Tervin could not tell. The line is made of substitutions, so where it points is decided when it runs."
-      : "Nothing this build could name in the line.";
+      ? t("approvalSheet.tervinCouldNotTellThe")
+      : t("approvalSheet.nothingThisBuildCouldName");
   }
   // No "they are listed below" on either arm: the section that lists them is the next
   // thing on the sheet, and a pointer at something already in view is furniture.
   return leavesTheWorktree(blast)
-    ? "Paths outside the copy of the repo this Thread was given."
-    : "Paths inside the copy of the repo this Thread was given.";
+    ? t("approvalSheet.pathsOutsideTheCopyOf")
+    : t("approvalSheet.pathsInsideTheCopyOf");
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

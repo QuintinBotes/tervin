@@ -82,14 +82,14 @@ function changedBy(attribution: api.PathAttribution[] | null, path: string): str
 
 function attributionLines(claim: api.PathAttribution | undefined) {
   if (!claim) return {
-    author: "No agent reported changing this file. Edits in an agent's own copy of the repo, or from a shell command, leave no record here. Tervin does not guess an author.",
+    author: t("changes.noAgentReportedChangingThis"),
     overlap: null,
     limit: null,
   };
   return {
-    author: `${t("review.scopeWord.uncommitted")}. Authored by ${claim.author.runtime_name} in thread ${claim.author.thread_id.slice(-4)}.`,
+    author: t("changes.authoredByInThread", { uncommitted: t("review.scopeWord.uncommitted"), runtimeName: claim.author.runtime_name, threadId: claim.author.thread_id.slice(-4) }),
     overlap: claim.also.length > 0
-      ? claim.also.map((other) => `Also changed by ${other.runtime_name} in thread ${other.thread_id.slice(-4)}.`).join(" ") + " " + t("review.attribution.noMerge")
+      ? claim.also.map((other) => t("changes.alsoChangedByInThread", { runtimeName: other.runtime_name, threadId: other.thread_id.slice(-4) })).join(" ") + " " + t("review.attribution.noMerge")
       : null,
     limit: claim.also.length > 0
       ? t("review.attribution.fileLevel.overlap")
@@ -346,10 +346,10 @@ export function useChanges() {
   };
   const thread = threadId ? threads[threadId] : undefined;
   const target: CommentTarget = selectedKey === PROJECT
-    ? { unavailable: "This is your project directory, not a copy of the repo an agent was handed, so no Thread wrote it to send to." }
-    : !threadId ? { unavailable: "No Thread is recorded for this change set, so there is nothing to send to." }
-    : !thread ? { unavailable: "The Thread that wrote this change set is not running in this window." }
-    : thread.paneId ? { unavailable: "Tervin observes this Thread in a pane and cannot send to it." }
+    ? { unavailable: t("changes.thisIsYourProjectDirectory") }
+    : !threadId ? { unavailable: t("changes.noThreadIsRecordedFor") }
+    : !thread ? { unavailable: t("changes.theThreadThatWroteThis") }
+    : thread.paneId ? { unavailable: t("changes.tervinObservesThisThreadIn") }
     : { threadId, name: name?.agent ?? thread.title };
   const comments = useComments({ here, tree: selectedKey, hunksOf, target });
   const findings = useFindings({ here, tree: selectedKey, filesOf: (key) => trees[key]?.whole ?? null,
@@ -454,7 +454,7 @@ export function useChanges() {
     if (generation !== request.current || !sameProject()) return;
     if (failed !== null) {
       // The box stays with what was typed in it: reading again would close it.
-      setReport({ text: null, failures: [`${named(run)} of ${drawnFile.path} ${run.first === run.last ? "was" : "were"} not saved. ${failed}`] });
+      setReport({ text: null, failures: [t("changes.ofWereNotSaved", { what: named(run), path: drawnFile.path, n: run.last - run.first + 1, failed })] });
       return;
     }
     await load();
@@ -466,15 +466,15 @@ export function useChanges() {
   const shown = allFiles ? others : others.slice(0, LISTED_FILES);
   // The project's failure is not drawn over a Task's change that was read: it is a notice then.
   const empty: EmptyProps | null = error && (chosen === PROJECT || !trees[chosen]) ? {
-    absent: "The diff could not be read.", children: error,
-    route: { kind: "control", label: "Try again", onPress: () => void load() },
+    absent: t("changes.theDiffCouldNotBe"), children: error,
+    route: { kind: "control", label: t("changes.tryAgain"), onPress: () => void load() },
   } : loading && keys.length === 0 ? {
-    absent: "Reading changes.",
-    route: { kind: "path", path: project ?? "Your project directory", because: "the diff has not answered yet" },
+    absent: t("changes.readingChanges"),
+    route: { kind: "path", path: project ?? t("changes.yourProjectDirectory"), because: t("changes.theDiffHasNotAnswered") },
   } : keys.length === 0 ? {
-    absent: "No uncommitted changes in your project directory.",
+    absent: t("changes.noUncommittedChangesInYour"),
     children: t("review.empty.project"),
-    route: { kind: "path", path: "Your project directory", because: "editing files fills this list; Tervin never commits on your behalf" },
+    route: { kind: "path", path: t("changes.yourProjectDirectory"), because: t("changes.editingFilesFillsThisList") },
   } : null;
 
   // Send back carries only the comments of the tray on screen, and says how many beside it.
@@ -484,7 +484,7 @@ export function useChanges() {
   useEffect(() => { carry.current = sendBack; });
   const chosenTask = verdict.chosen?.task ?? null;
   const carried = chosenTask ? sendBack(chosenTask.worktree, chosenTask.id) : null;
-  const facts = carried ? [...verdict.facts, `Send back carries ${carried.count} ${carried.count === 1 ? "comment" : "comments"} from the tray below with the note, each with its hunk.`]
+  const facts = carried ? [...verdict.facts, t("changes.sendBackCarriesCommentsFrom", { n: carried.count })]
     : verdict.facts;
 
   const read = chosenTask && change?.of === heldBy(chosenTask, taskBase) ? change.change : null;
@@ -508,12 +508,12 @@ export function useChanges() {
     // a Task waits, so this is the route back to it when none does.
     onRefresh: () => { void load(); verdict.reread(); void verdict.pullRequest?.read(); },
     leftovers: leftovers.length > 0 ? {
-      text: `${leftovers.length} ${leftovers.length === 1 ? "copy" : "copies"} of the repo from an earlier session ${leftovers.length === 1 ? "is" : "are"} still on disk, and Tervin does not read ${leftovers.length === 1 ? "it" : "them"} here. Remove one with git worktree remove.`,
-      rows: leftovers.slice(0, LISTED_LEFTOVERS).map((w) => ({ path: w.path, text: `${w.branch}${w.uncommitted === null ? "" : ` · ${w.uncommitted} changed`} · ${w.path}` })),
-      rest: leftovers.length > LISTED_LEFTOVERS ? `${leftovers.length - LISTED_LEFTOVERS} more; git worktree list prints all of them.` : null,
+      text: t("changes.copiesOfTheRepoFrom", { n: leftovers.length }),
+      rows: leftovers.slice(0, LISTED_LEFTOVERS).map((w) => ({ path: w.path, text: `${w.branch}${w.uncommitted === null ? "" : ` ${t("changes.changed", { uncommitted: w.uncommitted })}`} · ${w.path}` })),
+      rest: leftovers.length > LISTED_LEFTOVERS ? t("changes.moreGitWorktreeListPrints", { n: leftovers.length - LISTED_LEFTOVERS }) : null,
     } : null,
     paneElsewhere: paneCwd && project && paneCwd !== project && !paneCwd.startsWith(`${project}/`)
-      ? `Showing ${project}, the open project. The focused pane is at ${paneCwd}, outside it. Open that as a project to review it.` : null,
+      ? t("changes.showingTheOpenProjectThe", { project, paneCwd }) : null,
     sets: keys.map((key) => {
       const set = nameOf(key);
       const whole = trees[key]!.whole;
@@ -529,17 +529,17 @@ export function useChanges() {
       title: name.title,
       meta: [name.agent, name.where, t("review.filesChanged", { n: files.length }), lineCounts(files)].filter(Boolean).join(" · "),
       line: selectedKey === PROJECT
-        ? "All in your project directory, not in a copy of the repo an agent is editing."
-        : "All inside the agent's own copy of the repo.",
+        ? t("changes.allInYourProjectDirectory")
+        : t("changes.allInsideTheAgentsOwn"),
       // The git views, on this tree where the view is about one.
       views: [
-        { label: "Commit graph", onPress: () => showReview("graph") },
-        { label: "Stashes", onPress: () => showReview("stashes") },
-        { label: "Launchpad", onPress: () => showReview("launchpad") },
+        { label: t("changes.commitGraph"), onPress: () => showReview("graph") },
+        { label: t("changes.stashes"), onPress: () => showReview("stashes") },
+        { label: t("changes.launchpad"), onPress: () => showReview("launchpad") },
         // Tervin rebases an agent's copy of the repo, and not the project directory.
         ...(selectedKey ? [
-          { label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) },
-          { label: "Checkpoints", onPress: () => showReview("checkpoints", { root: selectedKey, path: null }) },
+          { label: t("changes.rebase"), onPress: () => showReview("rebase", { root: selectedKey, path: null }) },
+          { label: t("changes.checkpoints"), onPress: () => showReview("checkpoints", { root: selectedKey, path: null }) },
         ] : []),
         ...(partnerTask ? [{ label: t("partner.review"), onPress: () => setPartnerFor(partnerTask.id) }] : []),
       ],

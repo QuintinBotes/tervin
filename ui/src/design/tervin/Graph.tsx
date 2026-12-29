@@ -50,6 +50,7 @@ import {
   type LaidNode,
 } from "./graph-layout";
 import { ROLE_ICONS } from "./roles";
+import { t } from "@/lib/strings";
 
 export interface GraphProps {
   view: GraphView;
@@ -94,7 +95,7 @@ export const SVG_NODE_CEILING = 200;
  */
 const STATE_ROOM = 16;
 
-const STATE_WORD = { running: "Running", waiting: "Waiting" } as const;
+const STATE_WORD = { get running() { return t("graph.running"); }, get waiting() { return t("graph.waiting"); } } as const;
 
 /**
  * Each observed kind of edge by its dash (spec 010 T027). The theme has no cyan, amber or violet
@@ -325,7 +326,7 @@ export function Graph({
             data-slot="graph-empty"
             className="absolute inset-0 grid place-items-center text-sm text-muted-foreground"
           >
-            {code ? "No packages on this map" : "No agents running"}
+            {code ? t("graph.noPackagesOnThisMap") : t("graph.noAgentsRunning")}
           </div>
         ) : (
           <svg
@@ -348,12 +349,8 @@ export function Graph({
                 ? `${laid.nodes.length} ${laid.nodes.length === 1 ? "package" : "packages"}, ${laid.edges.length} ${
                     laid.edges.length === 1 ? "dependency" : "dependencies"
                   }`
-                : `${
-                    laid.nodes.filter((node) => (node.kind ?? "agent") === "agent" && (node.thread ?? node.id) === node.id)
-                      .length
-                  } ${
-                    view === "roles" ? "roles" : "Threads"
-                  }, ${laid.edges.filter((edge) => (edge.kind ?? "handoff") === "handoff").length} recorded handoffs`
+                : t("graph.recordedHandoffs", { laid: laid.nodes.filter((node) => (node.kind ?? "agent") === "agent" && (node.thread ?? node.id) === node.id)
+                      .length, view: view === "roles" ? "roles" : t("graph.threads"), laid2: laid.edges.filter((edge) => (edge.kind ?? "handoff") === "handoff").length })
             }
           >
             <defs>

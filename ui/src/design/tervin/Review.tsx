@@ -49,7 +49,7 @@ export function ReviewFrame({
         <div className="flex min-h-[480px] flex-1">
           {list}
           <section
-            aria-label="Change set"
+            aria-label={t("review.changeSet")}
             data-testid="review-detail"
             // A card clips its own corners, so as a flex item it may shrink to nothing: at 800px
             // high a diff was cut to its first line and there was nothing to scroll.
@@ -103,7 +103,7 @@ function HunkFindings({ findings }: { findings: ReturnType<NonNullable<Detail["f
     <div data-testid="hunk-findings" className="flex flex-col gap-0.5 px-3.5 py-1 font-sans text-xs text-terminal-muted [overflow-wrap:anywhere] whitespace-normal">
       {findings.map((f) => (
         <span key={f.key}>
-          {`Per ${f.reviewer}, ${f.where}${f.severity ? `, ${f.severity}` : ""}: ${f.text} ${f.cut ? `${f.cut} ` : ""}${f.state}.`}
+          {t("review.per", { reviewer: f.reviewer, where: f.where, severity: f.severity ? `, ${f.severity}` : "", text: f.text, cut: f.cut ? `${f.cut} ` : "", state: f.state })}
         </span>
       ))}
     </div>
@@ -124,7 +124,7 @@ function deletionSentence(commit: string, d: Deletion): string {
 export function ChangeSetList({ sets }: { sets: Review["sets"] }) {
   return (
     <nav
-      aria-label="Change sets"
+      aria-label={t("review.changeSets")}
       data-testid="review-sets"
       className="flex w-66 flex-none flex-col gap-1 overflow-auto border-r p-2"
     >
@@ -150,7 +150,7 @@ export function ChangeSetList({ sets }: { sets: Review["sets"] }) {
 /** A destructive answer's second step, with the sentence that says what it costs. */
 function ConfirmRow({ confirm }: { confirm: Confirm }) {
   return (
-    <div role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-2 text-sm">
+    <div role="group" aria-label={t("review.confirm")} className="flex flex-wrap items-center gap-2 text-sm">
       <span className="text-destructive">{confirm.text}</span>
       <Button variant="destructive" onClick={confirm.onConfirm}>
         {t("review.reject.do")}
@@ -234,7 +234,7 @@ export function ChangeSetDetail({
               </span>
             )}
             {file.accepted && <StateGlyph state="accepted" />}
-            {file.onBlame && <Button variant="ghost" onClick={file.onBlame}>Blame</Button>}
+            {file.onBlame && <Button variant="ghost" onClick={file.onBlame}>{t("review.blame")}</Button>}
             {file.onReject && (
               <Button variant="outline" disabled={busy} onClick={file.onReject}>
                 {t("review.rejectFile")}
@@ -408,9 +408,9 @@ export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
   const { offers, problem, sheet, runs } = findings;
   if (offers.length === 0 && !problem && !sheet && runs.length === 0) return null;
   return (
-    <section aria-label="From reviewers" data-testid="review-findings"
+    <section aria-label={t("review.fromReviewers")} data-testid="review-findings"
       className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-2.5 text-sm select-text">
-      <span className="text-xs font-medium text-muted-foreground">From reviewers</span>
+      <span className="text-xs font-medium text-muted-foreground">{t("review.fromReviewers")}</span>
       {problem && <p role="alert" className="m-0 text-xs text-destructive">{problem}</p>}
       {offers.length > 0 && !sheet && (
         <div className="flex flex-wrap gap-2">
@@ -423,21 +423,21 @@ export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
         <div role="group" aria-label={sheet.title} data-testid="reviewer-sheet" className="flex flex-col gap-1.5 rounded-lg border px-3 py-2">
           <span className="font-medium">{sheet.title}</span>
           <p className="m-0">{sheet.sentence}</p>
-          <div className="flex flex-wrap gap-1 text-xs" aria-label="Arguments">
+          <div className="flex flex-wrap gap-1 text-xs" aria-label={t("review.arguments")}>
             {sheet.command.map((arg, i) => (
               <code key={i} className="rounded border px-1 font-mono [overflow-wrap:anywhere]">{arg}</code>
             ))}
           </div>
-          <p className="m-0 text-xs text-muted-foreground">In {sheet.cwd}</p>
-          <ul className="m-0 pl-4 font-mono text-xs" aria-label="Files sent">
+          <p className="m-0 text-xs text-muted-foreground">{t("review.in", { cwd: sheet.cwd })}</p>
+          <ul className="m-0 pl-4 font-mono text-xs" aria-label={t("review.filesSent")}>
             {sheet.files.map((file) => <li key={file} className="[overflow-wrap:anywhere]">{file}</li>)}
           </ul>
           <p className="m-0 text-xs text-muted-foreground">{sheet.scope}</p>
           <pre data-testid="reviewer-payload" className="m-0 max-h-64 overflow-auto rounded border bg-muted px-2 py-1 font-mono text-xs whitespace-pre">{sheet.payload}</pre>
           <p className="m-0 text-xs text-muted-foreground">{sheet.handed}</p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={sheet.onRun}>Run</Button>
-            <Button variant="ghost" size="sm" onClick={sheet.onCancel}>Cancel</Button>
+            <Button size="sm" onClick={sheet.onRun}>{t("review.run")}</Button>
+            <Button variant="ghost" size="sm" onClick={sheet.onCancel}>{t("review.cancel")}</Button>
           </div>
         </div>
       )}
@@ -446,7 +446,7 @@ export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
           <div className="flex flex-wrap items-baseline gap-2">
             <span className="text-xs font-medium">{run.title}</span>
             {run.status && <span role="status" className="text-xs text-muted-foreground">{run.status}</span>}
-            {run.stop && <Button variant="outline" size="xs" onClick={run.stop}>Stop</Button>}
+            {run.stop && <Button variant="outline" size="xs" onClick={run.stop}>{t("review.stop")}</Button>}
           </div>
           {run.lines.map((line, i) => (
             <p key={i} className="m-0 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{line}</p>
@@ -460,16 +460,16 @@ export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
                 {f.severity && <span className="text-xs">{f.severity}</span>}
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{f.text}</span>
               </div>
-              {f.failingCase && <p className="m-0 font-mono text-xs [overflow-wrap:anywhere]">Failing case: {f.failingCase}</p>}
-              {f.evidence && <p className="m-0 text-xs [overflow-wrap:anywhere]">Evidence: {f.evidence}</p>}
+              {f.failingCase && <p className="m-0 font-mono text-xs [overflow-wrap:anywhere]">{t("review.failingCase", { failingCase: f.failingCase })}</p>}
+              {f.evidence && <p className="m-0 text-xs [overflow-wrap:anywhere]">{t("review.evidence", { evidence: f.evidence })}</p>}
               {f.cut && <p className="m-0 text-xs text-muted-foreground">{f.cut}</p>}
               {f.placement && <p className="m-0 text-xs text-muted-foreground">{f.placement}</p>}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground">{f.state}</span>
-                {f.verify && <Button variant="outline" size="xs" onClick={f.verify}>Verify</Button>}
-                {f.fill && <Button variant="outline" size="xs" onClick={f.fill}>Fill a pane with the failing case</Button>}
-                {f.propose && <Button variant="outline" size="xs" onClick={f.propose}>Comment with it</Button>}
-                <Button variant="ghost" size="xs" onClick={f.drop}>Drop</Button>
+                {f.verify && <Button variant="outline" size="xs" onClick={f.verify}>{t("review.verify")}</Button>}
+                {f.fill && <Button variant="outline" size="xs" onClick={f.fill}>{t("review.fillAPaneWithThe")}</Button>}
+                {f.propose && <Button variant="outline" size="xs" onClick={f.propose}>{t("review.commentWithIt")}</Button>}
+                <Button variant="ghost" size="xs" onClick={f.drop}>{t("review.drop")}</Button>
               </div>
             </div>
           ))}
@@ -502,22 +502,20 @@ export function CommentTray({ comments }: { comments: Detail["comments"] }) {
   const { draft, rows, send, held, sent, problem } = comments;
   if (!draft && rows.length === 0 && !sent && !problem) return null;
   return (
-    <section aria-label="Comments" data-testid="review-comments"
+    <section aria-label={t("review.comments")} data-testid="review-comments"
       className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-2.5 text-sm select-text">
       {draft && (
         <div className="flex flex-col gap-1">
           <label htmlFor={field} className="text-xs font-medium text-muted-foreground">{draft.label}</label>
           <Input id={field} value={draft.text} onChange={(event) => draft.onText(event.target.value)} />
           <div className="flex flex-wrap items-center gap-2">
-            <WithReason disabled={draft.add ? { disabled: false } : { disabled: true, disabledReason: "Write the comment first" }}>
+            <WithReason disabled={draft.add ? { disabled: false } : { disabled: true, disabledReason: t("review.writeTheCommentFirst") }}>
               {(describedBy) => (
                 <Button variant="outline" size="sm" disabled={!draft.add} aria-describedby={describedBy}
-                  onClick={() => draft.add?.()}>
-                  Add comment
-                </Button>
+                  onClick={() => draft.add?.()}>{t("review.addComment")}</Button>
               )}
             </WithReason>
-            <Button variant="ghost" size="sm" onClick={draft.cancel}>Cancel</Button>
+            <Button variant="ghost" size="sm" onClick={draft.cancel}>{t("review.cancel")}</Button>
           </div>
         </div>
       )}
@@ -526,15 +524,13 @@ export function CommentTray({ comments }: { comments: Detail["comments"] }) {
           <div className="flex flex-wrap items-baseline gap-2">
             <span className="font-mono text-xs text-muted-foreground">{row.address}</span>
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{row.text}</span>
-            <Button variant="ghost" size="sm" onClick={row.remove}>Remove</Button>
+            <Button variant="ghost" size="sm" onClick={row.remove}>{t("review.remove")}</Button>
           </div>
           {row.stale && <span className="text-xs text-muted-foreground">{row.stale}</span>}
           {row.include && (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <input type="checkbox" checked={row.include.checked}
-                onChange={(event) => row.include!.onChange(event.target.checked)} />
-              Include it when sending
-            </label>
+                onChange={(event) => row.include!.onChange(event.target.checked)} />{t("review.includeItWhenSending")}</label>
           )}
         </div>
       ))}

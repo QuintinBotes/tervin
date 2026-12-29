@@ -57,7 +57,7 @@ export function DiagnosticsFrame({ status, knowledge, search, requests, children
 }) {
   return (
     <div className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground" data-testid="debug-surface">
-      <PageHeader title="Diagnostics" />
+      <PageHeader title={t("diagnostics.diagnostics")} />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-5 py-4">
         <div className="grid flex-none grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-3">
           <StatusCard title={t("diagnostics.daemon")} testId="diagnostics-daemon">

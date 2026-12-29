@@ -87,7 +87,7 @@ export function SavedCommands() {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     const paneId = tab?.activePaneId;
     if (!paneId) {
-      s.pushNotice("There is no pane to send a command to.");
+      s.pushNotice(t("savedCommands.thereIsNoPaneTo"));
       return;
     }
     try {
@@ -108,7 +108,7 @@ export function SavedCommands() {
 
   if (mode.kind === "fill") {
     return (
-      <Overlay onClose={close} label={`Fill in ${mode.command.name}`}>
+      <Overlay onClose={close} label={t("savedCommands.fillIn", { name: mode.command.name })}>
         <FillForm
           command={mode.command}
           onCancel={() => setMode({ kind: "list" })}
@@ -120,7 +120,7 @@ export function SavedCommands() {
 
   if (mode.kind === "new") {
     return (
-      <Overlay onClose={close} label="Save a command">
+      <Overlay onClose={close} label={t("savedCommands.saveACommand")}>
         <NewForm
           onCancel={() => setMode({ kind: "list" })}
           onSaved={() => {
@@ -133,7 +133,7 @@ export function SavedCommands() {
   }
 
   return (
-    <Overlay onClose={close} label="Saved commands">
+    <Overlay onClose={close} label={t("savedCommands.savedCommands")}>
       <CommandInput
         ref={inputRef}
         data-testid="saved-commands-input"
@@ -155,8 +155,8 @@ export function SavedCommands() {
             close();
           }
         }}
-        placeholder="Search saved commands"
-        aria-label="Search saved commands"
+        placeholder={t("savedCommands.searchSavedCommands")}
+        aria-label={t("savedCommands.searchSavedCommands2")}
         spellCheck={false}
       />
 
@@ -164,17 +164,14 @@ export function SavedCommands() {
         {shown.length === 0 ? (
           <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">
             {query ? (
-              <>Nothing saved matches “{query}”.</>
+              <>{t("savedCommands.nothingSavedMatches", { query })}</>
             ) : (
-              <>
-                Nothing saved yet. <strong>Save a command</strong> below writes one, with
-                the parts that change named:{" "}
-                <code className="font-mono">{"deploy {{env:staging}}"}</code>.
+              <>{t("savedCommands.nothingSavedYet")}{" "}<strong>{t("savedCommands.saveACommand")}</strong>{" "}{t("savedCommands.belowWritesOneWithThe")}{" "}<code className="font-mono">{"deploy {{env:staging}}"}</code>.
               </>
             )}
           </div>
         ) : (
-          <div role="listbox" aria-label="Saved commands">
+          <div role="listbox" aria-label={t("savedCommands.savedCommands")}>
             {shown.map((view, i) => (
               // Not a `CommandItem`: that is a button, and this row holds one of its own.
               <div
@@ -199,15 +196,13 @@ export function SavedCommands() {
                     <Badge variant="outline">{t("extensions.from", { id: view.extension })}</Badge>
                   )}
                   {view.parameters.length > 0 && (
-                    <Badge variant="outline" title={view.parameters.map((p) => p.name).join(", ")}>
-                      {view.parameters.length} to fill
-                    </Badge>
+                    <Badge variant="outline" title={view.parameters.map((p) => p.name).join(", ")}>{t("savedCommands.toFill", { n: view.parameters.length })}</Badge>
                   )}
                   {/* An extension's goes when the extension is removed, not one at a time. */}
                   {view.extension === null && <Button
                     variant="ghost"
                     size="xs"
-                    title="Forget this command"
+                    title={t("savedCommands.forgetThisCommand")}
                     onClick={(e) => {
                       e.stopPropagation();
                       void api
@@ -215,9 +210,7 @@ export function SavedCommands() {
                         .then(load)
                         .catch((err) => s.pushNotice(describeError(err)));
                     }}
-                  >
-                    Forget
-                  </Button>}
+                  >{t("savedCommands.forget")}</Button>}
                 </div>
                 {view.description && (
                   <div className="text-xs text-muted-foreground">{view.description}</div>
@@ -229,16 +222,9 @@ export function SavedCommands() {
       </CommandList>
 
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Enter fills the prompt with the command as typed text. No Return is sent with it;
-          your shell&rsquo;s key bindings apply.
-        </span>
-        <Button variant="outline" size="sm" data-testid="saved-commands-new" onClick={() => setMode({ kind: "new" })}>
-          Save a command
-        </Button>
-        <Button variant="outline" size="sm" data-testid="saved-commands-close" onClick={close}>
-          Close
-        </Button>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("savedCommands.enterFillsThePromptWith")}</span>
+        <Button variant="outline" size="sm" data-testid="saved-commands-new" onClick={() => setMode({ kind: "new" })}>{t("savedCommands.saveACommand")}</Button>
+        <Button variant="outline" size="sm" data-testid="saved-commands-close" onClick={close}>{t("savedCommands.close")}</Button>
       </div>
     </Overlay>
   );
@@ -325,33 +311,24 @@ function FillForm({
         ))}
 
         <div className="mt-2 flex min-w-0 flex-col gap-1">
-          <span className="text-xs text-muted-foreground">This is what will be typed</span>
+          <span className="text-xs text-muted-foreground">{t("savedCommands.thisIsWhatWillBe")}</span>
           <pre className="m-0 rounded-md border bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap select-text">
             <Runs text={preview} />
           </pre>
           {unfilled.length > 0 && (
             // Stated rather than silently emptied. An unfilled hole is sent as its
             // default when it has one, and as the placeholder text as written when it has none.
-            <span className="text-xs text-foreground">
-              {unfilled.map((p) => p.name).join(", ")} not filled in. One with a default is
-              sent as that default; one without is sent as its placeholder, as written.
-            </span>
+            <span className="text-xs text-foreground">{t("savedCommands.notFilledInOneWith", { unfilled: unfilled.map((p) => p.name).join(", ") })}</span>
           )}
         </div>
       </div>
 
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          It is typed into the pane with no Return; your shell&rsquo;s key bindings apply.
-        </span>
-        <Button variant="outline" size="sm" onClick={onCancel}>
-          Back
-        </Button>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("savedCommands.itIsTypedIntoThe")}</span>
+        <Button variant="outline" size="sm" onClick={onCancel}>{t("savedCommands.back")}</Button>
         <Button variant="default" size="sm" data-testid="saved-command-fill" onClick={() => onSubmit(entries)}>
           {/* What the click does, in the verb that cannot be mistaken for running.
-              Spec 39.3 took the invariant's own word off every control that wore it. */}
-          Type into the pane
-        </Button>
+              Spec 39.3 took the invariant's own word off every control that wore it. */}{t("savedCommands.typeIntoThePane")}</Button>
       </div>
     </>
   );
@@ -384,11 +361,11 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
   return (
     <>
       <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
-        <span className="text-xs font-medium text-muted-foreground">Save a command</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("savedCommands.saveACommand")}</span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-xs text-muted-foreground">Name</span>
+          <span className="text-xs text-muted-foreground">{t("savedCommands.name")}</span>
           <Input
             ref={nameRef}
             data-testid="saved-command-name"
@@ -398,9 +375,7 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
           />
         </label>
         <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-xs text-muted-foreground">
-            Command. Name the parts that change: <code className="font-mono">{"{{like_this}}"}</code> or{" "}
-            <code className="font-mono">{"{{like_this:default}}"}</code>
+          <span className="text-xs text-muted-foreground">{t("savedCommands.commandNameThePartsThat")}{" "}<code className="font-mono">{"{{like_this}}"}</code>{" "}{t("savedCommands.or")}{" "}<code className="font-mono">{"{{like_this:default}}"}</code>
           </span>
           <textarea
             data-testid="saved-command-template"
@@ -412,29 +387,25 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
           />
         </label>
         <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-xs text-muted-foreground">What it does (optional)</span>
+          <span className="text-xs text-muted-foreground">{t("savedCommands.whatItDoesOptional")}</span>
           <Input value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
         <span className="text-xs text-muted-foreground">
           {unique.length === 0
-            ? "No parts to fill in; it goes straight into the pane."
-            : `You will be asked for: ${unique.join(", ")}`}
+            ? t("savedCommands.noPartsToFillIn")
+            : t("savedCommands.youWillBeAskedFor", { unique: unique.join(", ") })}
         </span>
       </div>
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
         <div className="min-w-0 flex-1" />
-        <Button variant="outline" size="sm" onClick={onCancel}>
-          Back
-        </Button>
+        <Button variant="outline" size="sm" onClick={onCancel}>{t("savedCommands.back")}</Button>
         <Button
           variant="default"
           size="sm"
           data-testid="saved-command-save"
           onClick={save}
           disabled={!name.trim() || !template.trim()}
-        >
-          Save
-        </Button>
+        >{t("savedCommands.save")}</Button>
       </div>
     </>
   );

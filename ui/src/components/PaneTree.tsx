@@ -300,7 +300,7 @@ function PaneLeaf({
         >
           {/* A remote pane is labelled: a destructive command here is not the
               same action as the same command locally. */}
-          <span className="text-xs font-medium text-muted-foreground">remote</span>
+          <span className="text-xs font-medium text-muted-foreground">{t("paneTree.remote")}</span>
         </div>
       )}
       {content?.kind === "file" ? (
@@ -320,7 +320,7 @@ function PaneLeaf({
         >
           <Square aria-hidden className="size-3 flex-none text-muted-foreground" />
           <span className="text-xs text-muted-foreground">
-            {closeChord ? `Process exited. ${closeChord} closes this pane.` : "Process exited."}
+            {closeChord ? t("paneTree.processExitedClosesThisPane", { closeChord }) : t("paneTree.processExited")}
           </span>
         </div>
       )}
@@ -452,7 +452,7 @@ export function Divider({
       onDoubleClick={onEven}
       role="separator"
       aria-orientation={direction === "row" ? "vertical" : "horizontal"}
-      aria-label="Resize panes"
+      aria-label={t("paneTree.resizePanes")}
       tabIndex={0}
       // Keyboard resizing, so the divider is not mouse-only.
       onKeyDown={(e) => {

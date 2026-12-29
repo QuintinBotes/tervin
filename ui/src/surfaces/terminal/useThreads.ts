@@ -61,11 +61,11 @@ export const SPARK_H = 16;
  * failure below both because it has already happened and will not move while it is read.
  */
 const GROUPS: { id: DeckGroup; heading: string }[] = [
-  { id: "waiting", heading: t("deck.group.waiting") },
-  { id: "working", heading: t("deck.group.working") },
-  { id: "failed", heading: t("deck.group.failed") },
-  { id: "done", heading: t("deck.group.done") },
-  { id: "idle", heading: t("deck.group.idle") },
+  { id: "waiting", get heading() { return t("deck.group.waiting"); } },
+  { id: "working", get heading() { return t("deck.group.working"); } },
+  { id: "failed", get heading() { return t("deck.group.failed"); } },
+  { id: "done", get heading() { return t("deck.group.done"); } },
+  { id: "idle", get heading() { return t("deck.group.idle"); } },
 ];
 
 /**
@@ -137,11 +137,9 @@ const STATE_COLOUR: Record<DeckGroup, string> = {
  * together.
  */
 const LINE_WHY_TIME =
-  "Tokens reported per turn, plotted against the time each report arrived. A runtime " +
-  "reports once a turn, so these are every reading there is rather than a sample.";
+  () => t("threads.tokensReportedPerTurnPlotted");
 const LINE_WHY_TURNS =
-  "Tokens reported per turn, one point per reading. The times they arrived could not be " +
-  "read, so the spacing is the readings rather than the clock.";
+  () => t("threads.tokensReportedPerTurnOne");
 
 /**
  * What this Thread has been observed costing, and null where nothing has said.
@@ -623,7 +621,7 @@ export function useThreads() {
           // The suffix is decided here and never at the call site, for the reason on the
           // field: it is the honesty rule's own marker, and a component that composes it is
           // a component that can leave it off.
-          label: status.enforceable ? status.label : `${status.label} · observed`,
+          label: status.enforceable ? status.label : t("threads.observed", { label: status.label }),
         },
         // Selection wins over activity, because the card's ring is answering "which one
         // am I reading" and the pill beside it already answers "what is it doing".
@@ -666,7 +664,7 @@ export function useThreads() {
         // The series exists at all, which is a different question from whether it is long
         // enough to draw. An absent key is *nothing was reported*; one point is a reading.
         tokensReported: (points?.length ?? 0) > 0,
-        lineWhy: line?.axis === "turns" ? LINE_WHY_TURNS : LINE_WHY_TIME,
+        lineWhy: line?.axis === "turns" ? LINE_WHY_TURNS() : LINE_WHY_TIME(),
         elapsed,
         rate,
         rateWhy: t("threads.rate.why"),
@@ -690,7 +688,8 @@ export function useThreads() {
         killing:
           killing === thread.id
             ? {
-                ask: t("thread.end.confirm"),
+                // What a Stop of a kept agent would lose is in the host's own words.
+                ask: [kept?.said, t("thread.end.confirm")].filter(Boolean).join(" "),
                 confirm: t("thread.end"),
                 cancel: t("thread.end.cancel"),
               }
@@ -702,6 +701,8 @@ export function useThreads() {
             .then((outcome) => {
               s.noteStopOutcome(thread.id, outcome);
               s.pushNotice(describeOutcome(outcome));
+              // It was read as it ended, and what it did before the quit is only on disk (#1049).
+              if (kept) void s.loadThreadEvents(thread.id).catch(() => {});
             })
             .catch((e) => s.pushNotice(describeError(e)))
             // Read on failure too: a stop can remove the session and then fail in its
@@ -833,8 +834,8 @@ export function useThreads() {
   const emptyRoute: EmptyRoute = {
     kind: "chord",
     action: "thread.new",
-    otherwise: "New Thread in the command palette",
-    does: "starts one.",
+    otherwise: t("threads.newThreadInTheCommand"),
+    does: t("threads.startsOne"),
   };
   const noMatchRoute: EmptyRoute = {
     kind: "control",
@@ -855,10 +856,10 @@ export function useThreads() {
     total: shown.length,
     totalWhy:
       query === ""
-        ? `${shown.length} Thread${shown.length === 1 ? "" : "s"} in this project`
+        ? t("threads.threadsInThisProject", { n: shown.length })
         : t("deck.filter.count", { shown: shown.length, total: threads.length }),
-    newThread: "New Thread",
-    newThreadWhy: "Clears the composer's selection so the next prompt starts a Thread.",
+    newThread: t("threads.newThread"),
+    newThreadWhy: t("threads.clearsTheComposersSelectionSo"),
     /**
      * Start a Thread, from the header rather than only from the empty state.
      *

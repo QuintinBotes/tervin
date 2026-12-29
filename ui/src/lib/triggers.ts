@@ -166,6 +166,7 @@ import {
 // it here: what a run does is reported through {@link TriggerRunPorts.say} rather than
 // written into the store, for the reason this file's header gives about `stepRun`.
 import { describeError } from "./store";
+import { t } from "./strings";
 
 /**
  * How long after a trigger's own run finishes before that trigger may run again.
@@ -399,18 +400,18 @@ const WITHHELD: Record<
 > = {
   unasked: {
     hold: "project_not_enabled",
-    because: "not enabled",
-    then: "Project directory shows what is in there and what enabling covers.",
+    get because() { return t("triggers.notEnabled"); },
+    get then() { return t("triggers.projectDirectoryShowsWhatIs"); },
   },
   stale: {
     hold: "project_changed",
-    because: "enabled for files that have changed since",
-    then: "Project directory shows what is in there and what enabling covers.",
+    get because() { return t("triggers.enabledForFilesThatHave"); },
+    get then() { return t("triggers.projectDirectoryShowsWhatIs"); },
   },
   other_files: {
     hold: "project_other_files",
-    because: "enabled, but for other files than the ones this trigger was read from",
-    then: "Tervin loads the enabled ones by itself within a few seconds.",
+    get because() { return t("triggers.enabledButForOtherFiles"); },
+    get then() { return t("triggers.tervinLoadsTheEnabledOnes"); },
   },
 };
 
@@ -460,11 +461,11 @@ export function runTriggerCommands(
     // matched command's output is not on this event and is not guessed at here: the
     // panel shows it per action, beside the pattern that fires it.
     const asked = [
-      run > 0 ? (run === 1 ? "run a command" : `run ${run} commands`) : null,
+      run > 0 ? (run === 1 ? t("triggers.runACommand2") : t("triggers.runCommands", { run })) : null,
       startThread > 0
         ? startThread === 1
-          ? "start a Thread"
-          : `start ${startThread} Threads`
+          ? t("triggers.startAThread")
+          : t("triggers.startThreads", { startThread })
         : null,
     ]
       .filter((part): part is string => part !== null)
@@ -475,11 +476,9 @@ export function runTriggerCommands(
     const kept = keepsPane && keepPane(fired, ports);
     sayOnce(
       hold,
-      `Trigger “${fired.triggerName}” matched, and it comes from this project's ` +
-        `.tervin/ directory, which is ${because}. It asked to ${asked}. Tervin did not.` +
+      t("triggers.triggerMatchedAndItComes", { triggerName: fired.triggerName, because, asked }) +
         (kept
-          ? ` No other trigger runs a command in that pane in its place until the ` +
-            `command it matched in finishes.`
+          ? ` ${t("triggers.noOtherTriggerRunsA")}`
           : "") +
         ` ${then}`,
     );
@@ -491,27 +490,21 @@ export function runTriggerCommands(
   if (state.busy === "waiting") {
     sayOnce(
       "waiting_for_prompt",
-      `Trigger “${fired.triggerName}” matched again while it was still waiting for the ` +
-        `command it matched in to finish, so \`${first}\` was not submitted twice. One ` +
-        `command is run for the command that matched, not one for each line of it.`,
+      t("triggers.triggerMatchedAgainWhileIt", { triggerName: fired.triggerName, first }),
     );
     return { kind: "held", reason: "waiting_for_prompt" };
   }
   if (state.busy === "running") {
     sayOnce(
       "running",
-      `Trigger “${fired.triggerName}” matched again while the command it ran last ` +
-        `time was still running, so \`${first}\` was not run a second time.`,
+      t("triggers.triggerMatchedAgainWhileThe", { triggerName: fired.triggerName, first }),
     );
     return { kind: "held", reason: "running" };
   }
   if (ports.now() < state.quietUntil) {
     sayOnce(
       "cooling",
-      `Trigger “${fired.triggerName}” matched again within ` +
-        `${Math.round(TRIGGER_RUN_COOLDOWN_MS / 1000)} seconds of its own run, so ` +
-        `\`${first}\` was not run again. This is what stops a trigger firing on the ` +
-        `output of the command it ran.`,
+      t("triggers.triggerMatchedAgainWithinSeconds", { triggerName: fired.triggerName, round: Math.round(TRIGGER_RUN_COOLDOWN_MS / 1000), first }),
     );
     return { kind: "held", reason: "cooling" };
   }
@@ -522,8 +515,7 @@ export function runTriggerCommands(
     // output matched, and there is no second pane that would be the same act.
     sayOnce(
       "no_pane",
-      `Trigger “${fired.triggerName}” matched in a pane that is no longer open, so ` +
-        `\`${first}\` was not run.`,
+      t("triggers.triggerMatchedInAPane", { triggerName: fired.triggerName, first }),
     );
     return { kind: "no_pane" };
   }
@@ -537,17 +529,14 @@ export function runTriggerCommands(
     }
     sayOnce(
       "pane_kept",
-      `Trigger “${fired.triggerName}” matched, and that pane is kept for a trigger of ` +
-        `this project's .tervin/ whose command was withheld, until the command it ` +
-        `matched in finishes, so \`${first}\` was not submitted in its place.`,
+      t("triggers.triggerMatchedAndThatPane", { triggerName: fired.triggerName, first }),
     );
     return { kind: "held", reason: "pane_kept" };
   }
   if (busyPanes.has(pane.paneId) || ports.busy(pane.paneId)) {
     sayOnce(
       "pane_busy",
-      `Trigger “${fired.triggerName}” matched, and Tervin is already running something ` +
-        `at that pane's prompt, so \`${first}\` was not submitted.`,
+      t("triggers.triggerMatchedAndTervinIs", { triggerName: fired.triggerName, first }),
     );
     return { kind: "held", reason: "pane_busy" };
   }
@@ -559,10 +548,7 @@ export function runTriggerCommands(
     // the text would go to whatever is reading that tty. See this file's header.
     sayOnce(
       "no_prompt",
-      `Trigger “${fired.triggerName}” matched, and the pane it matched in reported no ` +
-        `command boundary: a pane inside \`ssh\`, or one whose shell has no Tervin ` +
-        `integration. Tervin cannot tell whether that pane is at a prompt, so ` +
-        `\`${first}\` was not typed into it.`,
+      t("triggers.triggerMatchedAndThePane", { triggerName: fired.triggerName, first }),
     );
     return { kind: "held", reason: "no_prompt" };
   }
@@ -625,12 +611,8 @@ async function waitForPrompt(
     // one, and "it never finished" would be stating something this module cannot know.
     ports.say(
       waited.kind === "timeout"
-        ? `Trigger “${fired.triggerName}” waited ` +
-            `${Math.round(TRIGGER_BLOCK_WAIT_MS / 60000)} minutes and did not see the ` +
-            `command it matched in reach a prompt, so \`${first}\` was not submitted. ` +
-            `Tervin types a trigger's command at a prompt and nowhere else.`
-        : `Trigger “${fired.triggerName}” could not watch for the command it matched ` +
-            `in to finish, so \`${first}\` was not submitted: ${describeError(waited.error)}`,
+        ? t("triggers.triggerWaitedMinutesAndDid", { triggerName: fired.triggerName, round: Math.round(TRIGGER_BLOCK_WAIT_MS / 60000), first })
+        : t("triggers.triggerCouldNotWatchFor", { triggerName: fired.triggerName, first, reason: describeError(waited.error) }),
     );
     return null;
   }
@@ -640,17 +622,14 @@ async function waitForPrompt(
   if (ports.paneFor(fired.paneId) === null) {
     release();
     ports.say(
-      `Trigger “${fired.triggerName}” matched in a pane that was closed before the ` +
-        `command it matched in finished, so \`${first}\` was not run.`,
+      t("triggers.triggerMatchedInAPane2", { triggerName: fired.triggerName, first }),
     );
     return null;
   }
   if (ports.busy(pane.paneId)) {
     release();
     ports.say(
-      `Trigger “${fired.triggerName}” waited for the command it matched in to finish, ` +
-        `and by then Tervin was running something else at that pane's prompt, so ` +
-        `\`${first}\` was not submitted.`,
+      t("triggers.triggerWaitedForTheCommand", { triggerName: fired.triggerName, first }),
     );
     return null;
   }
@@ -666,7 +645,7 @@ async function waitForPrompt(
       // What every sentence about this run begins with. A trigger's name is written to
       // be read — `Trigger “Rust error” stopped before step 1 of 1, …` — which is why
       // `triggers_save` refuses a set with an unnamed trigger in it.
-      name: `Trigger “${fired.triggerName}”`,
+      name: t("triggers.named", { name: fired.triggerName }),
       paneId: pane.paneId,
       cwd: pane.cwd,
       // In the order they were written, and as one sequence rather than several runs:
@@ -702,8 +681,7 @@ async function waitForPrompt(
       // point of the guard is that it lets go.
       release();
       ports.say(
-        `Trigger “${fired.triggerName}” could not be run: ${describeError(e)} ` +
-          `Whether \`${first}\` reached the pane is not known.`,
+        t("triggers.triggerCouldNotBeRun", { triggerName: fired.triggerName, reason: describeError(e), first }),
       );
     },
   );
@@ -914,10 +892,7 @@ export function startTriggerThreads(
   if (attaching.length < fired.startThread.length) {
     sayOnce(
       "not_attached",
-      `Trigger “${fired.triggerName}” asks to start a Thread and does not ask to ` +
-        `attach the output it matched, so nothing was started and nothing left this ` +
-        `machine. That action attaches the output of the command it matched in, and ` +
-        `it does that only for a trigger that says so.`,
+      t("triggers.triggerAsksToStartA", { triggerName: fired.triggerName }),
     );
   }
   if (attaching.length === 0) return { kind: "refused", reason: "not_attached" };
@@ -929,10 +904,7 @@ export function startTriggerThreads(
     // words, and the Thread's context list would name a Block that does not exist.
     sayOnce(
       "no_block",
-      `Trigger “${fired.triggerName}” asks to start a Thread with the matched ` +
-        `command's output attached, and the pane it matched in reported no command ` +
-        `boundary: a pane inside \`ssh\`, or one whose shell has no Tervin ` +
-        `integration. There is no stored output to attach, so no Thread was started.`,
+      t("triggers.triggerAsksToStartA2", { triggerName: fired.triggerName }),
     );
     return { kind: "refused", reason: "no_block" };
   }
@@ -944,9 +916,7 @@ export function startTriggerThreads(
     // failing at the same time is a second task rather than a repeat of this one.
     sayOnce(
       "already_waiting",
-      `Trigger “${fired.triggerName}” matched again while it was already waiting for ` +
-        `the command it matched in to finish. One Thread is started for that command, ` +
-        `not one for each line that matched.`,
+      t("triggers.triggerMatchedAgainWhileIt2", { triggerName: fired.triggerName }),
     );
     return { kind: "refused", reason: "already_waiting" };
   }
@@ -954,10 +924,7 @@ export function startTriggerThreads(
   if (ports.now() < state.quietUntil) {
     sayOnce(
       "cooling",
-      `Trigger “${fired.triggerName}” started a Thread less than ` +
-        `${Math.round(TRIGGER_THREAD_COOLDOWN_MS / 1000)} seconds ago, so it did not ` +
-        `start another for this command. This is what stops a loop of failing commands ` +
-        `becoming an agent for each one.`,
+      t("triggers.triggerStartedAThreadLess", { triggerName: fired.triggerName, round: Math.round(TRIGGER_THREAD_COOLDOWN_MS / 1000) }),
     );
     return { kind: "refused", reason: "cooling" };
   }
@@ -1005,11 +972,8 @@ async function waitAndStart(
     // finished" would be stating something this module cannot know.
     const reason =
       waited.kind === "timeout"
-        ? `Trigger “${fired.triggerName}” waited ` +
-          `${Math.round(TRIGGER_BLOCK_WAIT_MS / 60000)} minutes and did not see the ` +
-          `command it matched in finish, so no Thread was started and nothing was sent.`
-        : `Trigger “${fired.triggerName}” could not watch for the command it matched ` +
-          `in to finish, so no Thread was started: ${describeError(waited.error)}`;
+        ? t("triggers.triggerWaitedMinutesAndDid2", { triggerName: fired.triggerName, round: Math.round(TRIGGER_BLOCK_WAIT_MS / 60000) })
+        : t("triggers.triggerCouldNotWatchFor2", { triggerName: fired.triggerName, reason: describeError(waited.error) });
     ports.say(reason);
     return [{ kind: "gave_up", reason }];
   }
@@ -1020,8 +984,7 @@ async function waitAndStart(
     output = await ports.blockOutput(blockId);
   } catch (e) {
     const reason =
-      `Trigger “${fired.triggerName}” could not read the output of ` +
-      `\`${block.command}\`, so no Thread was started: ${describeError(e)}`;
+      t("triggers.triggerCouldNotReadThe", { triggerName: fired.triggerName, command: block.command, reason: describeError(e) });
     ports.say(reason);
     return [{ kind: "gave_up", reason }];
   }
@@ -1123,8 +1086,7 @@ async function startOne(
     // is expecting, so the rail is where it becomes something that happened rather than
     // something discovered later in the Deck.
     ports.say(
-      `Trigger “${fired.triggerName}” started a Thread with the output of ` +
-        `\`${block.command}\` attached.`,
+      t("triggers.triggerStartedAThreadWith", { triggerName: fired.triggerName, command: block.command }),
     );
     // The host's own notices about attachments it could not place, forwarded rather than
     // dropped: nothing else on screen would say so for a Thread nobody was watching.
@@ -1132,8 +1094,7 @@ async function startOne(
     return { kind: "started", threadId: started.thread_id };
   } catch (e) {
     const reason =
-      `Trigger “${fired.triggerName}” could not start a Thread for ` +
-      `\`${block.command}\`: ${describeError(e)}`;
+      t("triggers.triggerCouldNotStartA", { triggerName: fired.triggerName, command: block.command, reason: describeError(e) });
     ports.say(reason);
     return { kind: "gave_up", reason };
   }
@@ -1428,8 +1389,8 @@ function writeNotice(state: NoticeState, ports: TriggerNoticePorts): void {
 function noticeSentence(state: NoticeState): string {
   const line = matchPreview(state.text);
   return state.count === 1
-    ? `Trigger “${state.name}” matched: ${line}`
-    : `Trigger “${state.name}” has matched ${state.count} lines. The most recent: ${line}`;
+    ? t("triggers.matched", { name: state.name, line })
+    : t("triggers.triggerHasMatchedLinesThe", { name: state.name, n: state.count, line });
 }
 
 /** The matched line, as one line of a notice. */
@@ -1452,11 +1413,11 @@ function matchPreview(text: string): string {
  * see {@link describeTriggerAction}, which is where two of the five are marked.
  */
 export const TRIGGER_ACTION_LABEL: Record<api.TriggerAction["action"], string> = {
-  highlight: "mark the matched line",
-  notify: "say so in the notice rail",
-  capture: "note the match on the Block",
-  run: "run a command",
-  start_thread: "start a Thread",
+  get highlight() { return t("triggers.markTheMatchedLine"); },
+  get notify() { return t("triggers.saySoInTheNotice2"); },
+  get capture() { return t("triggers.noteTheMatchOnThe2"); },
+  get run() { return t("triggers.runACommand3"); },
+  get start_thread() { return t("triggers.startAThread2"); },
 };
 
 /**
@@ -1477,19 +1438,19 @@ export const TRIGGER_ACTION_LABEL: Record<api.TriggerAction["action"], string> =
  */
 export function describeTriggerAction(action: api.TriggerAction): string {
   if (action.action === "highlight") {
-    return `${TRIGGER_ACTION_LABEL.highlight} (not performed)`;
+    return t("triggers.notPerformed", { highlight: TRIGGER_ACTION_LABEL.highlight });
   }
   if (action.action === "start_thread") {
     return action.attach_output
-      ? `${TRIGGER_ACTION_LABEL.start_thread} with the output attached`
-      : `${TRIGGER_ACTION_LABEL.start_thread} (not started: no output attached)`;
+      ? t("triggers.withTheOutputAttached", { startThread: TRIGGER_ACTION_LABEL.start_thread })
+      : t("triggers.notStartedNoOutputAttached", { startThread: TRIGGER_ACTION_LABEL.start_thread });
   }
   return TRIGGER_ACTION_LABEL[action.action];
 }
 
 /** What a trigger asks for, in one phrase, for a row that has one line. */
 export function describeTriggerActions(trigger: api.Trigger): string {
-  if (trigger.actions.length === 0) return "nothing: this trigger matches in silence";
+  if (trigger.actions.length === 0) return t("triggers.nothingThisTriggerMatchesIn");
   return trigger.actions.map(describeTriggerAction).join(" · ");
 }
 
@@ -1508,7 +1469,7 @@ export function describeTriggerActions(trigger: api.Trigger): string {
  * compiles and the one a reader has to be able to compare against what Settings shows.
  */
 export function triggerSentence(trigger: api.Trigger): string {
-  return `when output matches /${trigger.pattern}/ · ${describeTriggerActions(trigger)}`;
+  return t("triggers.whenOutputMatches", { pattern: trigger.pattern, trigger: describeTriggerActions(trigger) });
 }
 
 /**
@@ -1551,7 +1512,7 @@ export interface TriggerStanding {
    * the stored flag, and `in force` is what is left. Nothing here is a state this
    * module keeps.
    */
-  word: "waiting" | "off" | "not running" | "in force";
+  word: string;
   /** What the word is about, or null where the word says the whole of it. */
   note: string | null;
 }
@@ -1577,28 +1538,26 @@ export function triggerStanding(
   const actor = triggerActor(trigger.name);
   if (pending.some((request) => request.actor === actor)) {
     return {
-      word: "waiting",
+      word: t("triggers.waiting"),
       note:
-        `A command this trigger asked to run is waiting for a decision. Nothing is ` +
-        `submitted until it is answered, and answering it is not something a trigger ` +
-        `can do for itself.`,
+        t("triggers.aCommandThisTriggerAsked"),
     };
   }
   if (!trigger.enabled) {
     return {
-      word: "off",
+      word: t("triggers.off"),
       // Two different acts under one flag, and the row has to say which: a global
       // trigger is off because the user switched it off in Settings, and a committed
       // one is off because the file says so — and Tervin does not write `.tervin/`,
       // so nothing on this machine can switch that one back on.
       note:
         trigger.source === "project"
-          ? "The committed file switched this trigger off."
+          ? t("triggers.theCommittedFileSwitchedThis")
           : null,
     };
   }
-  if (problem !== null) return { word: "not running", note: problem };
-  return { word: "in force", note: projectHold(trigger, consent) };
+  if (problem !== null) return { word: t("triggers.notRunning"), note: problem };
+  return { word: t("triggers.inForce"), note: projectHold(trigger, consent) };
 }
 
 /**
@@ -1621,19 +1580,16 @@ export function projectHold(
   if (runs + threads === 0) return null;
 
   const held: string[] = [];
-  if (runs > 0) held.push(`${runs} command${runs === 1 ? "" : "s"} it runs`);
-  if (threads > 0) held.push(`${threads} Thread${threads === 1 ? "" : "s"} it starts`);
+  if (runs > 0) held.push(t("triggers.commandsItRuns", { n: runs }));
+  if (threads > 0) held.push(t("triggers.threadsItStarts", { n: threads }));
   if (consent.state === "other_files") {
     return (
-      `Withheld: ${held.join(" and ")}. This project's .tervin/ is approved, and this ` +
-      `trigger was read from other files than the approved ones, which Tervin loads by ` +
-      `itself within a few seconds. The pattern is matching now, which runs nothing.`
+      t("triggers.withheldThisProjectsTervinIs", { held: held.join(" and ") })
     );
   }
   const again = consent.state === "stale" ? " again" : "";
   return (
-    `Off until this project's .tervin/ is approved${again}: ${held.join(" and ")}. ` +
-    `The pattern is matching now, which runs nothing.`
+    t("triggers.offUntilThisProjectsTervin", { again, held: held.join(" and ") })
   );
 }
 

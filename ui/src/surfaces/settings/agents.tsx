@@ -35,11 +35,11 @@ function dotLabel(d: api.Discovery, runner: string | null): string {
 function dotTitle(d: api.Discovery, runner: string | null): string {
   if (d.presence.kind === "unproven") return `${t("settings.discovered.unproven")}: ${d.presence.reason}`;
   if (runner && d.presence.kind === "absent") return t("settings.discovered.runnerAbsent.why", { runner, name: d.display_name });
-  if (d.presence.kind === "absent") return `Tervin did not find ${d.display_name}. The note below says how to install it.`;
+  if (d.presence.kind === "absent") return t("agents.tervinDidNotFindThe", { displayName: d.display_name });
   if (runner && d.available) return t("settings.discovered.runnerFound.why", { runner, name: d.display_name });
   return d.available
-    ? `Tervin found ${d.display_name} ready to start. Discovery runs no turn, so that is not proof it works.`
-    : `Tervin found ${d.display_name}, and it is not ready. The note below says why.`;
+    ? t("agents.tervinFoundReadyToStart", { displayName: d.display_name })
+    : t("agents.tervinFoundAndItIs", { displayName: d.display_name });
 }
 
 /** `HH:MM` in this machine's time zone; the full stamp is the note's title. */
@@ -232,7 +232,7 @@ export function AgentsSection() {
                     ...Object.entries(p.env).map(([k, v]) => `${k}=${v}`),
                     // Named, never valued. There is no value to print: it is read from
                     // the environment at launch and is not written to agents.toml.
-                    ...(p.secrets_from_env ?? []).map((k) => `${k}=<from environment>`),
+                    ...(p.secrets_from_env ?? []).map((k) => `${k}=<${t("agents.fromEnvironment")}>`),
                     // An endpoint profile launches no process, so it has neither of the
                     // two above and its `binary` is empty. The address is what it has,
                     // and a row that read only the other two drew a blank line.
@@ -255,35 +255,21 @@ export function AgentsSection() {
                     scanning the list stops on, and the rest is what they need once they
                     have. Not a chip, because a config problem is not a state colour. */}
                 {shadowed && (
-                  <span className={`${NOTE} flex-none`} id={`shadowed-${key}`}>
-                    duplicate id: {shadowedProfileNote(p.id, agents?.profiles_path)}
-                  </span>
+                  <span className={`${NOTE} flex-none`} id={`shadowed-${key}`}>{t("agents.duplicateId", { shadowedProfileNote: shadowedProfileNote(p.id, agents?.profiles_path) })}</span>
                 )}
-                {p.sensitive && <Badge variant="outline">shared account</Badge>}
+                {p.sensitive && <Badge variant="outline">{t("agents.sharedAccount")}</Badge>}
               </div>
             ))}
           </div>
         )}
         {(agents?.profiles ?? []).some((p) => (p.secrets_from_env ?? []).length > 0) && (
-          <div className={`${NOTE} mt-2`}>
-            A variable shown as <code className="font-mono">&lt;from environment&gt;</code> is read
-            from the environment Tervin was launched in; Tervin does not store its value.
-            If it is not set there, the Thread does not start and says which is missing.
-          </div>
+          <div className={`${NOTE} mt-2`}>{t("agents.aVariableShownAs")}{" "}<code className="font-mono">&lt;{t("agents.fromEnvironment")}&gt;</code>{" "}{t("agents.isReadFromTheEnvironment")}</div>
         )}
         <div className={`${NOTE} mt-2`}>
           {/* The real path, from the backend: it differs by platform, and naming the
-              wrong one sends the user looking somewhere that does not exist. */}
-          Profiles live in <code className="font-mono">{agents?.profiles_path ?? "the Tervin config directory"}</code>,
-          and an edit that does not parse is reported with the loaded profiles left in use.
-          {" "}
-          {/* Said separately because the two files reload differently, and one sentence
+              wrong one sends the user looking somewhere that does not exist. */}{t("agents.profilesLiveIn")}{" "}<code className="font-mono">{agents?.profiles_path ?? t("agents.theTervinConfigDirectory")}</code>{t("agents.andAnEditThatDoes")}{" "}{/* Said separately because the two files reload differently, and one sentence
               covering both would claim for `mcp.json` something only `agents.toml` does.
-              Nothing holds `mcp.json` in memory: every ACP session reads it itself. */}
-          MCP servers for ACP agents live in{" "}
-          <code className="font-mono">{agents?.mcp_path ?? "mcp.json"}</code>, read by each
-          session as it starts.
-        </div>
+              Nothing holds `mcp.json` in memory: every ACP session reads it itself. */}{t("agents.mcpServersForAcpAgents")}{" "}<code className="font-mono">{agents?.mcp_path ?? "mcp.json"}</code>{t("agents.readByEachSessionAs")}</div>
       </Group>
 
       <McpServersGroup />
@@ -312,9 +298,7 @@ export function AgentsSection() {
                   size="sm"
                   disabled={!agents}
                   onClick={() => saveProfiles(agents!, [...agents!.profiles, c.profile], agents!.default_profile)}
-                >
-                  Add profile
-                </Button>
+                >{t("agents.addProfile")}</Button>
               </div>
             ))}
           </div>
@@ -330,9 +314,7 @@ export function AgentsSection() {
         {/* Said rather than shown as an empty list: "nothing installed" and "not
             finished looking" are different answers, and only one of them is news. */}
         {discovery === null && (
-          <div className={`${NOTE} p-2`}>
-            Looking for installed agents…
-          </div>
+          <div className={`${NOTE} p-2`}>{t("agents.lookingForInstalledAgents")}</div>
         )}
         {agentRows.length > 0 && (
           <div className={LIST}>
@@ -371,9 +353,7 @@ export function AgentsSection() {
                       here actually stops anything. Not on a runner's row: what was found
                       there is npx, or its absence, and nothing has seen the agent it would fetch. */}
                   {!runnerOf(d, profiles) && d.capabilities.native_permission_bridge.level === "supported" && (
-                    <Badge variant="outline" title={t("settings.title.tervinGates")}>
-                      Tervin gates
-                    </Badge>
+                    <Badge variant="outline" title={t("settings.title.tervinGates")}>{t("agents.tervinGates")}</Badge>
                   )}
                   <Badge variant="outline">{tierLabel(d.capabilities.tier)}</Badge>
                 </div>
@@ -483,18 +463,12 @@ export function BridgeSection() {
             something absent is exactly what the rest of this tab refuses to draw. */}
         <dl className="m-0 grid grid-cols-[118px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
           <div className="contents">
-            <dt className="text-muted-foreground">Observed</dt>
-            <dd className="m-0">
-              The lists below are things that happened, and a runtime with none of either
-              is absent rather than shown as zero.
-            </dd>
+            <dt className="text-muted-foreground">{t("agents.observed2")}</dt>
+            <dd className="m-0">{t("agents.theListsBelowAreThings")}</dd>
           </div>
           <div className="contents">
             <dt className="text-muted-foreground">MCP</dt>
-            <dd className="m-0">
-              Supported where a runtime supports it, and required nowhere: Tervin's own
-              permission gate, plan and tool events do not travel over MCP.
-            </dd>
+            <dd className="m-0">{t("agents.supportedWhereARuntimeSupports")}</dd>
           </div>
         </dl>
       </Group>
@@ -515,9 +489,7 @@ export function BridgeSection() {
         {/* Said rather than shown as an empty list, in the Agents section's own words:
             "nothing installed" and "not finished looking" are different answers. */}
         {discovery === null && (
-          <div className={`${NOTE} p-2`}>
-            Looking for installed agents…
-          </div>
+          <div className={`${NOTE} p-2`}>{t("agents.lookingForInstalledAgents")}</div>
         )}
         {(discovery?.discovered ?? []).length > 0 && (
           <div className={LIST}>
@@ -562,10 +534,7 @@ export function BridgeSection() {
                     the adapter's words (spec 030 US3.4). Drawn under the row as the MCP servers
                     list draws a server, and only where the adapter wrote a sentence. */}
                 {capabilityNote(d.capabilities.channel_relay) && (
-                  <div className={`${NOTE} mt-0.5 select-text pl-6`}>
-                    Channel relay {d.capabilities.channel_relay.level}:{" "}
-                    {capabilityNote(d.capabilities.channel_relay)}
-                  </div>
+                  <div className={`${NOTE} mt-0.5 select-text pl-6`}>{t("agents.channelRelay", { level: d.capabilities.channel_relay.level, channelRelay: capabilityNote(d.capabilities.channel_relay) })}</div>
                 )}
               </div>
             ))}
@@ -601,12 +570,12 @@ export function BridgeSection() {
                     {session.title}
                   </span>
                   <span className={`${NOTE} flex-none tabular-nums`}>
-                    {session.servers.length === 1 ? "1 server" : `${session.servers.length} servers`}
+                    {session.servers.length === 1 ? "1 server" : t("agents.servers", { n: session.servers.length })}
                     {" · "}
                     {/* The session's whole tool list, and named as such. A session does
                         not say which server provided which tool, so splitting the count
                         per server would be Tervin inventing an attribution. */}
-                    {session.tools === 1 ? "1 tool in the session" : `${session.tools} tools in the session`}
+                    {session.tools === 1 ? t("agents.n1ToolInTheSession") : t("agents.toolsInTheSession", { tools: session.tools })}
                   </span>
                   <span className={`${CLIP} ${NOTE} min-h-0 flex-1`} title={session.runtimeId}>
                     {session.runtimeId}
@@ -640,11 +609,7 @@ export function BridgeSection() {
           {/* Drawn whether or not the list above has anything in it: it is what this tab
               is for, not an apology for an empty list. The path is the backend's, because
               it differs by platform and naming the wrong one sends someone looking in a
-              directory that does not exist. */}
-          MCP servers for ACP agents are configured in{" "}
-          <code className="font-mono">{mcpPath ?? "mcp.json"}</code>, which each session reads
-          as it starts; a server appears above once a session has reported it.
-        </div>
+              directory that does not exist. */}{t("agents.mcpServersForAcpAgents2")}{" "}<code className="font-mono">{mcpPath ?? "mcp.json"}</code>{t("agents.whichEachSessionReadsAs")}</div>
       </Group>
 
       {/* The completion degradation, moved here from Shell integration by spec 21.8 and
@@ -668,7 +633,7 @@ export function BridgeSection() {
         >
           <div className={LIST}>
             <div data-testid="completion-support" className={`${ITEM} items-baseline`}>
-              <Mark on={false} yes="supported" no="not supported" />
+              <Mark on={false} yes="supported" no={t("agents.notSupported")} />
               {/* The same column the shell-integration rows put a shell name in, which is
                   what `UndrivableShell` in `api.ts` says this half is drawn in: the two
                   halves arrive apart because they are drawn apart. */}
@@ -743,13 +708,9 @@ function McpServer() {
       hint={t("settings.mcpServer.hint")}
       switchLabel={t("settings.label.serveTheLedgerOver")}
       testId="mcp-server"
-      asking="Asking the host whether the MCP server is on…"
+      asking={t("agents.askingTheHostWhetherThe")}
       how={
-        <>
-          Add <code>tervin mcp</code> as an MCP server in your agent's configuration.
-          Nothing listens until an agent starts it: no socket and no port, only that
-          process's stdin and stdout.
-        </>
+        <>{t("agents.add")}{" "}<code>tervin mcp</code>{" "}{t("agents.asAnMcpServerIn")}</>
       }
     />
   );
@@ -764,7 +725,7 @@ function KnowledgeServer() {
       hint={t("settings.knowledge.hint")}
       switchLabel={t("settings.label.serveKnowledge")}
       testId="mcp-knowledge"
-      asking="Asking the host whether project notes are served…"
+      asking={t("agents.askingTheHostWhetherProject")}
     />
   );
 }
@@ -778,7 +739,7 @@ function PassagesServer() {
       hint={t("settings.passages.hint")}
       switchLabel={t("settings.label.servePassages")}
       testId="mcp-passages"
-      asking="Asking the host whether passages of project files are served…"
+      asking={t("agents.askingTheHostWhetherPassages")}
     />
   );
 }
@@ -923,7 +884,7 @@ function ExternalControl() {
       ) : status === null ? (
         // No control yet: a checkbox drawn before the answer would claim a state
         // nobody has observed.
-        <div className={NOTE}>Asking the host whether external control is on…</div>
+        <div className={NOTE}>{t("agents.askingTheHostWhetherExternal")}</div>
       ) : (
         <div className="flex min-w-0 flex-col gap-1">
           <SwitchRow
@@ -942,11 +903,7 @@ function ExternalControl() {
             // because the reader's next question is what still answers: the verbs do,
             // and a line that named only the absent socket would read as "nothing can
             // reach Tervin" while a script opens tabs.
-            <div className="text-xs text-foreground" data-testid="ctl-no-socket">
-              No socket is bound, so tervin ctl has nothing to connect to. The two
-              AppleScript verbs still answer the programs the choice below admits. Switch
-              this off to close them, or off and on again to retry the socket.
-            </div>
+            <div className="text-xs text-foreground" data-testid="ctl-no-socket">{t("agents.noSocketIsBoundSo")}</div>
           )}
           <ChoiceRow
             label={t("settings.label.ctlMode")}
@@ -1072,24 +1029,22 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
           {row.runtime_name}
         </span>
         <span className={`${NOTE} flex-none tabular-nums`}>
-          {row.count === 1 ? "1 message" : `${row.count} messages`}
+          {row.count === 1 ? "1 message" : t("agents.messages", { n: row.count })}
         </span>
         <span
           className={`${CLIP} ${NOTE} min-h-0 flex-1`}
-          title={`Most recent, ${new Date(row.newest_ts).toLocaleString()}`}
+          title={t("agents.mostRecent", { row: new Date(row.newest_ts).toLocaleString() })}
         >
           {row.newest_summary}
         </span>
         {row.raw_pointer ? (
           <Button variant="ghost" size="sm" onClick={() => void toggle()}>
-            {shown ? "Hide message" : "Show message"}
+            {shown ? t("agents.hideMessage") : t("agents.showMessage")}
           </Button>
         ) : (
           // No control, because there is nothing behind one. A disabled button here
           // would be the silent dead end DESIGN.md rejects.
-          <span className={`${NOTE} flex-none`}>
-            No message body was kept
-          </span>
+          <span className={`${NOTE} flex-none`}>{t("agents.noMessageBodyWasKept")}</span>
         )}
       </div>
 
@@ -1099,18 +1054,12 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
               can say what it stripped, and a payload shown without the mark is claiming
               to be the runtime's message verbatim. */}
           {row.raw_redacted === true && (
-            <div className="text-xs text-foreground" data-testid="unclassified-redacted">
-              Parts of this message were removed before it was stored. What follows is
-              not what the runtime sent, in full.
-            </div>
+            <div className="text-xs text-foreground" data-testid="unclassified-redacted">{t("agents.partsOfThisMessageWere")}</div>
           )}
           {problem && <div className="select-text text-xs text-destructive">{problem}</div>}
-          {!problem && body === undefined && <div className={NOTE}>Reading…</div>}
+          {!problem && body === undefined && <div className={NOTE}>{t("agents.reading")}</div>}
           {!problem && body === null && (
-            <div className={NOTE}>
-              Nothing is stored under this event's pointer. Either the adapter kept no
-              body with it, or retention has already removed it.
-            </div>
+            <div className={NOTE}>{t("agents.nothingIsStoredUnderThis")}</div>
           )}
           {/* `.command-echo`: machine text shown back verbatim, drawn in the well's
               material (`bg-terminal`) so it reads the same under either theme.
@@ -1236,7 +1185,7 @@ export function AddLocalModel() {
           aria-describedby={canAdd ? undefined : "add-model-reason"}
           onClick={() => void add()}
         >
-          {busy ? "Checking…" : "Add"}
+          {busy ? t("agents.checking") : t("agents.add2")}
         </Button>
       </div>
       {/* The name and address are configuration and are written down; the key is a
@@ -1251,16 +1200,10 @@ export function AddLocalModel() {
           the reader to guess, which is what this now says instead of explaining. */}
       {!canAdd && (
         <div id="add-model-reason" className={`${NOTE} mt-2`}>
-          {busy ? "The endpoint is being checked." : "A name and an address are needed."}
+          {busy ? t("agents.theEndpointIsBeingChecked") : t("agents.aNameAndAnAddress")}
         </div>
       )}
-      <div className={`${NOTE} mt-2`}>
-        The name and address are written to agents.toml, with <code>/v1</code> added if
-        you leave it off, so the endpoint survives a restart. The third field is the name
-        of an environment variable, not a key: its value is read from the environment
-        Tervin was launched in and is never written to disk. If it is not set, the
-        Local row under Model providers says so and names it.
-      </div>
+      <div className={`${NOTE} mt-2`}>{t("agents.theNameAndAddressAre")}{" "}<code>/v1</code>{" "}{t("agents.addedIfYouLeaveIt")}</div>
       {result && (
         <div className={`${NOTE} mt-2`}>
           {result}
@@ -1330,13 +1273,13 @@ function AddAcpAgent() {
         discovery.available
           ? runner
             ? runnerResult(discovery, runner)
-            : `Added ${discovery.display_name}${discovery.version ? ` (${discovery.version})` : ""}.`
+            : t("agents.added", { displayName: discovery.display_name, discovery: discovery.version ? ` (${discovery.version})` : "" })
           : // Registered, and Tervin could not run it. Discovery already knows which of
             // the two reasons applies (the binary is absent, or the login shell would
             // not say) and only one of those is the user's to fix. Repeating a flat
             // "not found on PATH" here would state an absence Tervin has not
             // established, which is the case `Located::Unproven` exists to keep open.
-            `Added. ${discovery.notes[0] ?? t("settings.acp.unconfirmed")}`,
+            t("agents.addedNote", { note: discovery.notes[0] ?? t("settings.acp.unconfirmed") }),
       );
       setName("");
       setCommand("");
@@ -1384,7 +1327,7 @@ function AddAcpAgent() {
           aria-describedby={canAdd ? undefined : "add-acp-reason"}
           onClick={() => void add()}
         >
-          {busy ? "Adding…" : "Add"}
+          {busy ? t("agents.adding") : t("agents.add2")}
         </Button>
       </div>
       {replaced && (
@@ -1394,7 +1337,7 @@ function AddAcpAgent() {
       )}
       {!canAdd && (
         <div id="add-acp-reason" className={`${NOTE} mt-2`}>
-          {busy ? "The agent is being added." : "A name and a command are needed."}
+          {busy ? t("agents.theAgentIsBeingAdded") : t("agents.aNameAndACommand")}
         </div>
       )}
       {result && (

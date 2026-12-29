@@ -206,7 +206,7 @@ export function MarkdownView() {
       className="tv fixed inset-0 z-[160] grid place-items-start justify-center bg-scrim pt-[8vh]"
       role="dialog"
       aria-modal="true"
-      aria-label={`Viewing ${basename(path)}`}
+      aria-label={t("markdownView.viewing", { path: basename(path) })}
       data-testid="markdown-view"
       onClick={close}
     >
@@ -613,7 +613,7 @@ export function FileViewer({ path, openFiles, line, onOpen, panel }: FileViewerP
         setAutosaved(pressed ? null : { path, unformatted });
         if (shown()) language.saved(text);
         if (pressed) {
-          s.pushNotice(`Saved ${written.bytes.toLocaleString()} bytes to ${written.path}. ${unformatted}`.trimEnd());
+          s.pushNotice(t("markdownView.savedBytesTo", { bytes: written.bytes.toLocaleString(), path: written.path, unformatted }).trimEnd());
         }
       })
       .catch((e) => {
@@ -1179,17 +1179,13 @@ export function FileViewer({ path, openFiles, line, onOpen, panel }: FileViewerP
           ) : file === null ? (
             <div className="text-xs text-muted-foreground">{t("viewer.reading")}</div>
           ) : nothingToShow ? (
-            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
-              This file is empty.{" "}
-              {editable ? (
-                <>
-                  Switch to <strong>Edit</strong> to put the first line in it.
-                </>
+            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("markdownView.thisFileIsEmpty")}{" "}{editable ? (
+                <>{t("markdownView.switchTo")}{" "}<strong>{t("markdownView.edit")}</strong>{" "}{t("markdownView.toPutTheFirstLine")}</>
               ) : (
                 // No route, because there is none: the host said this file cannot be
                 // written, so an offer to add a line to it would be the empty state
                 // pointing at a control the panel is deliberately not drawing.
-                <>Nothing can be added to it here: {file.not_writable}</>
+                <>{t("markdownView.nothingCanBeAddedTo", { notWritable: file.not_writable ?? "" })}</>
               )}
             </div>
           ) : comparing && compared !== null && theirs !== null ? (
@@ -1581,8 +1577,7 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
       // Named, never loaded. The reason is in this file's header; the sentence here
       // is what a reader needs, which is that something is missing and what it was.
       return (
-        <span data-testid="markdown-image" className="text-xs text-muted-foreground" title={node.source}>
-          [image not loaded{node.alt ? `: ${node.alt}` : ""}, {node.source}]
+        <span data-testid="markdown-image" className="text-xs text-muted-foreground" title={node.source}>{t("markdownView.imageNotLoaded")}{node.alt ? `: ${node.alt}` : ""}, {node.source}]
         </span>
       );
 

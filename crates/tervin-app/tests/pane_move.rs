@@ -17,13 +17,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use block_engine::{BlockBuilder, BlockEvent};
+use serde_json::json;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use terminal_core::daemon::server::running_daemon_pid;
 use terminal_core::{PtyConfig, PtyEvent};
 use tervin_app::pane_move::{
-    all_left, begin, give_back, is_leaving, parcel, send, take, window_closed, Outcome, Route,
+    all_left, begin, closed_as_empty, give_back, is_leaving, parcel, send, take, window_closed,
+    Outcome, Route,
 };
 use tervin_app::state::{daemon_socket, AppState, PaneState};
+use tervin_app::window_files::WindowFiles;
 use tervin_core::{PaneId, SessionId};
 use throwaway_home::ThrowawayHome;
 
@@ -333,6 +336,33 @@ fn a_receiving_window_closed_midway_gives_the_pane_back() {
     assert_eq!(app.window_of(&id).as_deref(), Some("main"));
     app.write(&id, "still here\n");
     until("the pane answers", || main.text().contains("still here"));
+}
+
+#[test]
+fn a_window_whose_move_failed_stays_open_for_what_was_opened_or_typed_in_it_meanwhile() {
+    let app = App::new(false);
+    let (pane, _main) = app.pane("cat");
+    let shows =
+        |what: &str| json!({ "panes": [{ "id": "p", "cwd": "/p", what: "x" }], "unsaved": [] });
+    for said in [
+        shows("path"),
+        shows("thread"),
+        shows("page"),
+        // A file with an edit whose pane is closed is in the page's memory still.
+        json!({ "panes": [], "unsaved": ["/p/a.rs"] }),
+    ] {
+        let (id, mut outcome) = app.begin(&[&pane]);
+        let files: WindowFiles = serde_json::from_value(said.clone()).unwrap();
+        app.state.window_files.told("main-2", files);
+        give_back(&app.state, id, "The other window did not answer in time.");
+        assert!(matches!(&*outcome.borrow_and_update(), Some(Err(_))));
+        assert!(!closed_as_empty(&app.state, "main-2"), "closed over {said}");
+        assert!(!app.state.closed_windows.lock().contains("main-2"));
+    }
+    // One that says it has nothing goes, as before.
+    let nothing = WindowFiles::default();
+    app.state.window_files.told("main-2", nothing);
+    assert!(closed_as_empty(&app.state, "main-2"));
 }
 
 #[test]

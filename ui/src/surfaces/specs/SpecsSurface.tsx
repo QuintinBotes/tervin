@@ -160,16 +160,16 @@ interface Refusal {
  * nearest one — "not known" is an answer, and a guess here would attribute a decision.
  */
 function gateWords({ authority, role }: Refusal): string {
-  if (role !== undefined) return `the ${role} role's tools refused it`;
+  if (role !== undefined) return t("specs.theRolesToolsRefusedIt", { role });
   switch (authority) {
     case "tervin":
-      return "Tervin Rules stopped it";
+      return t("specs.tervinRulesStoppedIt");
     case "tervin_policy":
-      return "a standing Tervin rule stopped it, with nobody asked";
+      return t("specs.aStandingTervinRuleStopped");
     case "provider_native":
-      return "the runtime stopped it; Tervin only observed";
+      return t("specs.theRuntimeStoppedItTervin");
     case "unknown":
-      return "who stopped it was not recorded";
+      return t("specs.whoStoppedItWasNot");
   }
 }
 
@@ -642,7 +642,7 @@ export function SpecsSurface() {
     // The file first, where the plan came from one. It is the thing a new Thread can
     // open, re-read as it works, and write back to — a copy pasted into a prompt is
     // none of those. `ExitPlanMode` plans carry no file and this is simply absent.
-    if (proposed?.path) parts.push(`Plan file: ${proposed.path}`);
+    if (proposed?.path) parts.push(t("specs.planFile", { path: proposed.path }));
 
     // Then the document itself, which is what was missing. Handing over only the
     // extracted steps threw away everything a plan says that is not a numbered line —
@@ -715,7 +715,7 @@ export function SpecsSurface() {
   const head = (
     <>
       <header className="flex flex-none flex-col gap-1">
-        <span className="text-xs font-medium text-muted-foreground">specs</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("specs.specs")}</span>
         <h2 className="text-[15px] font-semibold">{header.title}</h2>
         <p
           data-surface-line=""
@@ -843,11 +843,7 @@ export function SpecsSurface() {
             follow — every step and the files it expects to touch, before anything is
             written — describes the surface a reader is already standing on and cannot
             act on until they have taken the route it interrupts. */}
-        <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
-          No Thread selected.{" "}
-          <Shortcut action="surface.agents" otherwise="The surface switcher above" /> opens
-          Agents, where a Thread starts and its plan appears here.
-        </div>
+        <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("specs.noThreadSelected")}{" "}<Shortcut action="surface.agents" otherwise={t("specs.theSurfaceSwitcherAbove")} />{" "}{t("specs.opensAgentsWhereAThread")}</div>
       </div>
         </section>
       </div>
@@ -863,18 +859,13 @@ export function SpecsSurface() {
         <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
         {/* Not "<title> has not proposed a plan": a title is derived from the first
             prompt, so it is arbitrary user text and reads as gibberish mid-sentence.
-            The Thread is already named in the header above this panel. */}
-        This Thread has not proposed a plan.
-        {thread.capabilities?.plan_mode.level === "supported" ? (
+            The Thread is already named in the header above this panel. */}{t("specs.thisThreadHasNotProposed")}{thread.capabilities?.plan_mode.level === "supported" ? (
           <>
             {" "}
             {/* The condition and the refusal. How the runtime produces one — a call to
                 `ExitPlanMode`, made only from a session that began in planning — is the
                 mechanism behind both halves and is a sentence a reader skips: what they
-                can act on is that starting a new Thread is the only route. */}
-            This runtime supports plan mode, but only a Thread <strong>started</strong> in
-            it proposes a plan.
-            {/* Offered only where the composer really draws the control — see
+                can act on is that starting a new Thread is the only route. */}{t("specs.thisRuntimeSupportsPlanMode")}{" "}<strong>{t("specs.started")}</strong>{" "}{t("specs.inItProposesAPlan")}{/* Offered only where the composer really draws the control — see
                 `planLaunchMode`. Written out here rather than shared with the arm
                 below, because `empty.dom.test.tsx` reads the routes an empty state
                 offers out of this block's own source: a `<Shortcut>` behind a
@@ -882,10 +873,7 @@ export function SpecsSurface() {
             {planLaunchMode && (
               <>
                 {" "}
-                <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
-                starts one; set <strong>Start mode: {planLaunchMode.label}</strong> in
-                the composer before sending it.
-              </>
+                <Shortcut action="thread.new" otherwise={t("specs.newThreadOnTheAgents")} />{" "}{t("specs.startsOneSet")}{" "}<strong>{t("specs.startMode", { label: planLaunchMode.label })}</strong>{" "}{t("specs.inTheComposerBeforeSending")}</>
             )}
           </>
         ) : thread.capabilities?.plan_mode.level === "partial" ? (
@@ -902,18 +890,11 @@ export function SpecsSurface() {
             {planLaunchMode && (
               <>
                 {" "}
-                <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
-                starts a Thread that can propose one directly; set{" "}
-                <strong>Start mode: {planLaunchMode.label}</strong> in the composer
-                before sending it.
-              </>
+                <Shortcut action="thread.new" otherwise={t("specs.newThreadOnTheAgents")} />{" "}{t("specs.startsAThreadThatCan")}{" "}<strong>{t("specs.startMode", { label: planLaunchMode.label })}</strong>{" "}{t("specs.inTheComposerBeforeSending")}</>
             )}
           </>
         ) : (
-          <>
-            {" "}
-            This runtime does not report plans
-            {thread.capabilities?.plan_mode.level === "unsupported" &&
+          <>{" "}{t("specs.thisRuntimeDoesNotReport")}{thread.capabilities?.plan_mode.level === "unsupported" &&
             "reason" in thread.capabilities.plan_mode
               ? `: ${thread.capabilities.plan_mode.reason}`
               : "."}
@@ -1496,7 +1477,7 @@ export function SpecsSurface() {
               {/* The region's name, and the qualification beside it rather than inside it:
                   a label names a region and a sentence qualifies it. */}
               <div className="flex items-baseline gap-2 px-3">
-                <span className="text-xs font-medium text-muted-foreground">refused</span>
+                <span className="text-xs font-medium text-muted-foreground">{t("specs.refused")}</span>
                 <span className="text-xs text-muted-foreground">{t("plan.refused.staysOnRecord")}</span>
               </div>
               {/* What follows from a refusal, said once for the group. Both halves are
@@ -1508,8 +1489,8 @@ export function SpecsSurface() {
                   before Tervin knows it was heard, so with one here "was told" is not said. */}
               <span className="max-w-[76ch] px-3 text-xs text-muted-foreground [text-wrap:pretty]">
                 {refusals.some((r) => r.role !== undefined)
-                  ? "A refusal travels in the briefing if this work moves to another runtime."
-                  : "The agent was told, and a refusal travels in the briefing if this work moves to another runtime."}
+                  ? t("specs.aRefusalTravelsInThe")
+                  : t("specs.theAgentWasToldAnd")}
               </span>
               {refusals.map((refusal) => (
                 <div

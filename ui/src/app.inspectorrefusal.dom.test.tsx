@@ -67,7 +67,7 @@ describe("pressing the inspector toggle where it cannot act", () => {
     // A sentence under an ordinary-looking button is furniture. The control is pressable on
     // purpose, and the answer belongs to the press.
     expect(refusal(container)).toBeNull();
-    expect(toggle(container).getAttribute("title")).toBe(TOO_NARROW_FOR_INSPECTOR);
+    expect(toggle(container).getAttribute("title")).toBe(TOO_NARROW_FOR_INSPECTOR());
   });
 
   it("answers at the control, in the words the store would have put in a notice", async () => {
@@ -80,10 +80,10 @@ describe("pressing the inspector toggle where it cannot act", () => {
       fireEvent.click(toggle(container));
     });
 
-    expect(refusal(container)).toBe(TOO_NARROW_FOR_INSPECTOR);
+    expect(refusal(container)).toBe(TOO_NARROW_FOR_INSPECTOR());
     // One sentence, two places, one source: the toast and the line at the control must not
     // be able to disagree about why.
-    expect(useWorkspace.getState().notices).toContain(TOO_NARROW_FOR_INSPECTOR);
+    expect(useWorkspace.getState().notices).toContain(TOO_NARROW_FOR_INSPECTOR());
   });
 
   it("is announced as the control's own description rather than as a row elsewhere", async () => {
@@ -97,7 +97,7 @@ describe("pressing the inspector toggle where it cannot act", () => {
 
     const described = toggle(container).getAttribute("aria-describedby");
     expect(described).toBe("bar-inspector-refusal");
-    expect(container.querySelector(`#${described}`)?.textContent).toBe(TOO_NARROW_FOR_INSPECTOR);
+    expect(container.querySelector(`#${described}`)?.textContent).toBe(TOO_NARROW_FOR_INSPECTOR());
   });
 
   it("takes the sentence back when the reason stops holding", async () => {
@@ -108,7 +108,7 @@ describe("pressing the inspector toggle where it cannot act", () => {
     act(() => {
       fireEvent.click(toggle(container));
     });
-    expect(refusal(container)).toBe(TOO_NARROW_FOR_INSPECTOR);
+    expect(refusal(container)).toBe(TOO_NARROW_FOR_INSPECTOR());
 
     // The reason can end without a second press, the window widening is how, and a
     // sentence outliving its reason is the same defect one level along.
@@ -163,9 +163,9 @@ describe("the Agents surface, where there is no control to press at all", () => 
     });
 
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
-    expect(useWorkspace.getState().notices).toContain(NO_INSPECTOR_ON_AGENTS);
+    expect(useWorkspace.getState().notices).toContain(NO_INSPECTOR_ON_AGENTS());
     expect(container.querySelector('[data-testid="toast-host"]')?.textContent).toContain(
-      NO_INSPECTOR_ON_AGENTS,
+      NO_INSPECTOR_ON_AGENTS(),
     );
   });
 });

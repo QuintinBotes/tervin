@@ -48,7 +48,7 @@ import {
 import type { SavedPane } from "../lib/session";
 import { asksFirst, byWindow, finished, otherWindows, questionsOf, type TemplateDraft } from "../lib/templates";
 import { describeError, useWorkspace } from "../lib/store";
-import { t } from "../lib/strings";
+import { t, t as say } from "../lib/strings";
 import { TemplateEditor } from "./TabTemplates";
 import { HostCopySheet } from "./HostCopy";
 import { KeptShells, KeptShellSheet } from "./KeptShells";
@@ -383,16 +383,13 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
     <div className="px-4 pt-2">
       <dl className="grid grid-cols-[118px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs" data-testid="hosts-division">
         <div className="col-span-2 grid grid-cols-subgrid">
-          <dt className="text-muted-foreground">Here</dt>
-          <dd>Add a connection, rename it, forget it. This is the editor.</dd>
+          <dt className="text-muted-foreground">{t("connectionsPanel.here")}</dt>
+          <dd>{t("connectionsPanel.addAConnectionRenameIt")}</dd>
         </div>
         <div className="col-span-2 grid grid-cols-subgrid">
-          <dt className="text-muted-foreground">While working</dt>
+          <dt className="text-muted-foreground">{t("connectionsPanel.whileWorking")}</dt>
           <dd>
-            <Shortcut action="connections.open" otherwise={t("connections.shortcut.palette")} />{" "}
-            opens the same lists to pick from. There is one of each list, so anything
-            changed here is there without a restart.
-          </dd>
+            <Shortcut action="connections.open" otherwise={t("connections.shortcut.palette")} />{" "}{t("connectionsPanel.opensTheSameListsTo")}</dd>
         </div>
       </dl>
     </div>
@@ -403,7 +400,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       <div className="flex min-h-0 min-w-0 flex-col">
         {division}
         {arrangements}
-        <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">Looking for shells, hosts, sessions and devices…</div>
+        <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("connectionsPanel.lookingForShellsHostsSessions")}</div>
       </div>
     );
   }
@@ -456,17 +453,13 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                   onClick={() =>
                     void startNaming(entry.profile.kind, entry.profile.label, entry.profile.id)
                   }
-                >
-                  Rename
-                </Button>
+                >{t("connectionsPanel.rename")}</Button>
                 <Button
                   size="xs" variant="ghost"
                   title={t("connections.title.forgetConnection")}
                   disabled={busy}
                   onClick={() => void forget(entry.profile.id)}
-                >
-                  Forget
-                </Button>
+                >{t("connectionsPanel.forget")}</Button>
               </>
             }
             // Through the store, so this row and the palette row for the same saved
@@ -480,10 +473,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
           />
         ))}
         {saved && saved.profiles.length === 0 && !naming && (
-          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-saved-empty">
-            None yet. <strong>name</strong> on any connection below saves it here under a
-            name of your own.
-          </div>
+          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-saved-empty">{t("connectionsPanel.noneYet")}{" "}<strong>{t("connectionsPanel.name")}</strong>{" "}{t("connectionsPanel.onAnyConnectionBelowSaves")}</div>
         )}
       </Group>
 
@@ -514,10 +504,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             same reason — which is a diagnosis of something happening elsewhere on screen
             rather than a thing to do about this list. */}
         {c.shells.length === 0 && (
-          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-shells-empty">
-            No shell was found on this machine. <strong>Rescan</strong> below looks again;
-            if it still finds none, Tervin has nothing to open a pane with.
-          </div>
+          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-shells-empty">{t("connectionsPanel.noShellWasFoundOn")}{" "}<strong>{t("connectionsPanel.rescan")}</strong>{" "}{t("connectionsPanel.belowLooksAgainIfIt")}</div>
         )}
       </Group>
 
@@ -531,9 +518,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         // words — a `CapabilityLevel::Partial` whose note cannot be dropped without the
         // type noticing — because the explorer showing no remote files is otherwise an
         // absence a reader has to guess about.
-        hint={`Read from ~/.ssh/config. Tervin launches your own ssh, so jump hosts and agent forwarding work as configured.${
-          sftp?.level === "partial" ? ` ${sftp.note}` : ""
-        }`}
+        hint={t("connectionsPanel.readFromSshConfigTervin", { sftp: sftp?.level === "partial" ? ` ${sftp.note}` : "" })}
       >
         {c.ssh_warnings.map((warning) => (
           <div key={warning} className={WARN}>
@@ -554,31 +539,25 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                 trailing={
                   <>
                     {host.proxy_jump && (
-                      <Badge variant="outline" title={`Jumps via ${host.proxy_jump}`}>
-                        via {host.proxy_jump}
-                      </Badge>
+                      <Badge variant="outline" title={t("connectionsPanel.jumpsVia", { proxyJump: host.proxy_jump })}>{t("connectionsPanel.via", { proxyJump: host.proxy_jump })}</Badge>
                     )}
                     {host.identity_file && (
-                      <Badge variant="outline" title={`Uses ${host.identity_file}`}>
-                        key
-                      </Badge>
+                      <Badge variant="outline" title={t("connectionsPanel.uses", { identityFile: host.identity_file })}>{t("connectionsPanel.key")}</Badge>
                     )}
                     <KeyChip state={keys[host.alias]} />
                     <ReachabilityChip alias={host.alias} state={reach[host.alias]} />
                     {recordedName && (
                       <Button
                         size="xs" variant="ghost"
-                        title={`Commands recorded on ${recordedName}, in History`}
+                        title={t("connectionsPanel.commandsRecordedOnInHistory", { recordedName })}
                         disabled={busy}
                         onClick={() => openHostHistory(recordedName)}
-                      >
-                        history
-                      </Button>
+                      >{t("connectionsPanel.history")}</Button>
                     )}
                     {c.mosh?.level === "partial" && !host.proxy_jump && !host.proxy_command && (
                       <Button
                         size="xs" variant="ghost"
-                        title={`Runs: mosh ${host.alias}`}
+                        title={t("connectionsPanel.runsMosh", { alias: host.alias })}
                         disabled={busy}
                         onClick={() => void open({ kind: "mosh", alias: host.alias }, host.alias)}
                       >
@@ -679,11 +658,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             sentence names the file and the shape of an entry, which is what a reader can
             act on, and Rescan at the foot of the panel picks it up. */}
         {c.ssh_hosts.length === 0 && (
-          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-ssh-empty">
-            No hosts in ~/.ssh/config. A <code>Host name</code> stanza with a{" "}
-            <code>HostName</code> under it appears here; Tervin reads that file and never
-            writes it, so add one there and <strong>Rescan</strong> below.
-          </div>
+          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-ssh-empty">{t("connectionsPanel.noHostsInSshConfig")}{" "}<code>Host name</code>{" "}{t("connectionsPanel.stanzaWithA")}{" "}<code>HostName</code>{" "}{t("connectionsPanel.underItAppearsHereTervin")}{" "}<strong>{t("connectionsPanel.rescan")}</strong>{" "}{t("connectionsPanel.below")}</div>
         )}
       </Group>
 
@@ -790,7 +765,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                 detail={`${session.program}${session.detail ? ` · ${session.detail}` : ""}`}
                 trailing={
                   <>
-                    {session.attached ? <Badge variant="outline">attached</Badge> : undefined}
+                    {session.attached ? <Badge variant="outline">{t("connectionsPanel.attached")}</Badge> : undefined}
                     {session.program === "tmux" &&
                       c.tmux_control_mode?.level === "partial" &&
                       !live && (
@@ -800,9 +775,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                           title={t("connections.title.attachAsTabs")}
                           disabled={busy}
                           onClick={() => void attachAsTabs(session.name)}
-                        >
-                          Attach as tabs
-                        </Button>
+                        >{t("connectionsPanel.attachAsTabs")}</Button>
                       )}
                     {session.program === "tmux" && live && (
                       <Button
@@ -815,9 +788,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                             .tmuxCcDetach(live[0])
                             .catch((err) => s.pushNotice(describeError(err)))
                         }
-                      >
-                        Detach
-                      </Button>
+                      >{t("connectionsPanel.detach")}</Button>
                     )}
                   </>
                 }
@@ -854,7 +825,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             <Row
               key={distro.name}
               title={distro.name}
-              detail={distro.is_default ? "default distribution" : ""}
+              detail={distro.is_default ? t("connectionsPanel.defaultDistribution") : ""}
               preview={preview[`wsl:${distro.name}`]}
               onHover={() =>
                 void showPreview(`wsl:${distro.name}`, {
@@ -871,13 +842,8 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       )}
 
       <div className="flex min-w-0 items-center gap-2 px-4 py-3">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Secrets are never shown. Tervin records which identity file a host names,
-          never its contents.
-        </span>
-        <Button variant="outline" onClick={() => void s.refreshConnections()}>
-          Rescan
-        </Button>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("connectionsPanel.secretsAreNeverShownTervin")}</span>
+        <Button variant="outline" onClick={() => void s.refreshConnections()}>{t("connectionsPanel.rescan")}</Button>
       </div>
     </div>
   );
@@ -1007,12 +973,9 @@ function LaunchConfigurations({
               An empty state pointing at a button that is not on screen is the dead end
               this rule exists to remove, so it asks the same question the row does. */}
           {draft.panes.length === 0 ? (
-            "None yet. An arrangement is the tabs and panes you are in, saved under a name, and nothing open here can be reopened."
+            t("connectionsPanel.noneYetAnArrangementIs")
           ) : (
-            <>
-              None yet. <strong>Save this arrangement</strong> below records the tabs and
-              panes you are in, and it opens the same way next time.
-            </>
+            <>{t("connectionsPanel.noneYet")}{" "}<strong>{t("connectionsPanel.saveThisArrangement")}</strong>{" "}{t("connectionsPanel.belowRecordsTheTabsAnd")}</>
           )}
         </div>
       )}
@@ -1023,18 +986,11 @@ function LaunchConfigurations({
       {!naming && (
         <div className="flex min-w-0 items-center gap-2 px-4 py-2">
           {draft.panes.length === 0 ? (
-            <span className="min-w-0 flex-1 text-xs text-pretty text-muted-foreground">
-              Nothing open here can be reopened, so there is nothing to save. A pane running
-              an agent is not restartable; its Thread is in History.
-            </span>
+            <span className="min-w-0 flex-1 text-xs text-pretty text-muted-foreground">{t("connectionsPanel.nothingOpenHereCanBe")}</span>
           ) : (
             <>
-              <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-                {describeArrangement(draft.tabs.length, draft.panes.length)} can be saved.
-              </span>
-              <Button variant="outline" onClick={() => setNaming({ name: "", commands: {}, template: { kinds: {}, everyWindow: false }, others: [] })}>
-                Save this arrangement
-              </Button>
+              <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("connectionsPanel.canBeSaved", { describeArrangement: describeArrangement(draft.tabs.length, draft.panes.length) })}</span>
+              <Button variant="outline" onClick={() => setNaming({ name: "", commands: {}, template: { kinds: {}, everyWindow: false }, others: [] })}>{t("connectionsPanel.saveThisArrangement")}</Button>
             </>
           )}
         </div>
@@ -1083,16 +1039,12 @@ function ArrangementRow({
     <div className="flex min-w-0 flex-col items-stretch gap-0.5 border-b px-4 py-1.5" data-testid="connection-row">
       <div className="flex min-w-0 items-center gap-2">
         <span className={cn(CLIP, "flex-1 text-sm")}>{config.name}</span>
-        <Button size="xs" variant="outline" title={t("connections.title.launchArrangement")} onClick={onOpen}>
-          Launch
-        </Button>
+        <Button size="xs" variant="outline" title={t("connections.title.launchArrangement")} onClick={onOpen}>{t("connectionsPanel.launch")}</Button>
         <Button
           size="xs" variant="ghost"
           title={t("connections.title.forgetArrangement")}
           onClick={onForget}
-        >
-          Forget
-        </Button>
+        >{t("connectionsPanel.forget")}</Button>
       </div>
       <span className={cn(CLIP, "text-left font-mono text-xs text-muted-foreground")}>
         {config.projectRoot && `${projectName(config.projectRoot)} · `}
@@ -1146,12 +1098,8 @@ function ArrangementEditor({
             if (e.key === "Escape") onCancel();
           }}
         />
-        <Button variant="default" onClick={onSave}>
-          Save
-        </Button>
-        <Button variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
+        <Button variant="default" onClick={onSave}>{t("connectionsPanel.save")}</Button>
+        <Button variant="outline" onClick={onCancel}>{t("connectionsPanel.cancel")}</Button>
       </div>
 
       {panes.map((pane) => (
@@ -1163,7 +1111,7 @@ function ArrangementEditor({
           </span>
           {!pane.content && (
             <Input
-              aria-label={`Command for ${pane.title}`}
+              aria-label={t("connectionsPanel.commandFor", { title: pane.title })}
               placeholder={t("connections.placeholder.commandToTypeHere")}
               value={naming.commands[pane.id] ?? ""}
               onChange={(e) =>
@@ -1184,10 +1132,7 @@ function ArrangementEditor({
         onChange={(template) => onChange({ ...naming, template })}
         onEveryWindow={onEveryWindow}
       >
-        <span className="text-xs text-pretty text-muted-foreground">
-          A command saved here is typed onto that pane's prompt when the arrangement opens,
-          with the cursor after it. Tervin does not send it.
-        </span>
+        <span className="text-xs text-pretty text-muted-foreground">{t("connectionsPanel.aCommandSavedHereIs")}</span>
       </TemplateEditor>
     </div>
   );
@@ -1197,7 +1142,7 @@ function ArrangementEditor({
 function describeArrangement(tabs: number, panes: number): string {
   const p = `${panes} ${panes === 1 ? "pane" : "panes"}`;
   const t = `${tabs} ${tabs === 1 ? "tab" : "tabs"}`;
-  return `${p} in ${t}`;
+  return say("connectionsPanel.in", { p, t });
 }
 
 function Group({
@@ -1270,7 +1215,7 @@ function Row({
         onClick={onOpen}
         disabled={disabled}
         // The command that will run, so nothing is a surprise.
-        title={preview ? `Runs: ${preview}` : undefined}
+        title={preview ? t("connectionsPanel.runs", { preview }) : undefined}
       >
         <span className={cn(CLIP, "text-sm")}>{title}</span>
         <span
@@ -1287,9 +1232,7 @@ function Row({
           title={t("connections.title.name")}
           disabled={disabled}
           onClick={onName}
-        >
-          name
-        </Button>
+        >{t("connectionsPanel.name")}</Button>
       )}
     </div>
   );
@@ -1332,17 +1275,13 @@ function NameEditor({
             if (e.key === "Escape") onCancel();
           }}
         />
-        <Button variant="default" onClick={onSave}>
-          Save
-        </Button>
-        <Button variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
+        <Button variant="default" onClick={onSave}>{t("connectionsPanel.save")}</Button>
+        <Button variant="outline" onClick={onCancel}>{t("connectionsPanel.cancel")}</Button>
       </div>
 
       {naming.honoursCwd ? (
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-xs text-muted-foreground">Starts in</span>
+          <span className="text-xs text-muted-foreground">{t("connectionsPanel.startsIn")}</span>
           <Input
             aria-label={t("connections.field.workingDirectory")}
             value={naming.cwd}
@@ -1350,15 +1289,10 @@ function NameEditor({
           />
         </div>
       ) : (
-        <span className="text-xs text-pretty text-muted-foreground">
-          This session starts wherever the other end puts you, so Tervin does not set a
-          directory for it.
-        </span>
+        <span className="text-xs text-pretty text-muted-foreground">{t("connectionsPanel.thisSessionStartsWhereverThe")}</span>
       )}
 
-      <span className={cn(CLIP, "font-mono text-xs text-muted-foreground")} title={`Runs: ${naming.preview}`}>
-        Runs: {naming.preview}
-      </span>
+      <span className={cn(CLIP, "font-mono text-xs text-muted-foreground")} title={t("connectionsPanel.runs", { preview: naming.preview })}>{t("connectionsPanel.runs", { preview: naming.preview })}</span>
     </div>
   );
 }
@@ -1455,27 +1389,23 @@ function HostForwards({
       <div className="flex min-w-0 items-center gap-2">
         <span className="min-w-0 flex-1 text-left text-xs text-pretty text-muted-foreground">
           {state?.state === "running"
-            ? `ssh is running (pid ${state.pid}). Stop kills that process; the forwards go with it.`
+            ? t("connectionsPanel.sshIsRunningPidStop", { pid: state.pid })
             : t("connections.forwards.idle")}
         </span>
         {state?.state === "running" ? (
           <Button
             size="xs" variant="outline"
-            title={`Stops the ssh process carrying ${alias}'s forwards`}
+            title={t("connectionsPanel.stopsTheSshProcessCarrying", { alias })}
             onClick={onStop}
             disabled={busy}
-          >
-            Stop
-          </Button>
+          >{t("connectionsPanel.stop")}</Button>
         ) : (
           <Button
             size="xs" variant="outline"
-            title={`Runs: ssh -N -o ExitOnForwardFailure=yes ${alias}`}
+            title={t("connectionsPanel.runsSshNOExitonforwardfailure", { alias })}
             onClick={onStart}
             disabled={busy}
-          >
-            Start forwards
-          </Button>
+          >{t("connectionsPanel.startForwards")}</Button>
         )}
       </div>
     </div>
@@ -1518,48 +1448,36 @@ function ReachabilityChip({
       // The only state Tervin knows rather than infers: `ssh -O check` asked the running
       // master. So it carries no number — one would imply a measurement that never happened.
       return (
-        <Badge variant="outline" className="text-success" title={`A multiplexed connection to ${alias} is already open`}>
-          connected
-        </Badge>
+        <Badge variant="outline" className="text-success" title={t("connectionsPanel.aMultiplexedConnectionToIs", { alias })}>{t("connectionsPanel.connected")}</Badge>
       );
     case "open":
       return (
         <Badge variant="outline"
           className="text-success tabular-nums"
           title={t("connections.title.connectTime")}
-        >
-          {state.connect_ms} ms to connect
-        </Badge>
+        >{t("connectionsPanel.msToConnect", { connectMs: state.connect_ms })}</Badge>
       );
     case "refused":
       // Meaningfully different from silence: something answered.
       return (
-        <Badge variant="outline"  title={t("connections.title.refused")}>
-          refused
-        </Badge>
+        <Badge variant="outline"  title={t("connections.title.refused")}>{t("connectionsPanel.refused")}</Badge>
       );
     case "timeout":
       return (
         <Badge variant="outline"
           title={t("connections.title.noAnswer")}
-        >
-          no answer
-        </Badge>
+        >{t("connectionsPanel.noAnswer")}</Badge>
       );
     case "unresolved":
       return (
-        <Badge variant="outline" className="text-destructive" title={t("connections.title.unresolved")}>
-          unknown name
-        </Badge>
+        <Badge variant="outline" className="text-destructive" title={t("connections.title.unresolved")}>{t("connectionsPanel.unknownName")}</Badge>
       );
     case "skipped":
       // The honest case, and the one a naive implementation gets wrong: a host behind a
       // jump may only be routable from the jump host, so a failed direct connection would
       // report "unreachable" about a host that works.
       return (
-        <Badge variant="outline"  title={state.reason}>
-          not checkable
-        </Badge>
+        <Badge variant="outline"  title={state.reason}>{t("connectionsPanel.notCheckable")}</Badge>
       );
   }
 }
@@ -1581,24 +1499,18 @@ function IntegrationChip({ integration }: { integration: api.ShellIntegration })
       return null;
     case "partial":
       return (
-        <Badge variant="outline"  title={integration.note}>
-          some Blocks
-        </Badge>
+        <Badge variant="outline"  title={integration.note}>{t("connectionsPanel.someBlocks")}</Badge>
       );
     // Deliberately not "some Blocks", and deliberately not silence. Tervin does
     // not know whether Blocks form in this shell — nothing has ever started it —
     // and a row that says nothing is a row that says everything is fine.
     case "unverified":
       return (
-        <Badge variant="outline"  title={integration.note}>
-          Blocks unverified
-        </Badge>
+        <Badge variant="outline"  title={integration.note}>{t("connectionsPanel.blocksUnverified")}</Badge>
       );
     case "no_integration":
       return (
-        <Badge variant="outline"  title={integration.note}>
-          no Blocks
-        </Badge>
+        <Badge variant="outline"  title={integration.note}>{t("connectionsPanel.noBlocks")}</Badge>
       );
   }
 }
@@ -1617,18 +1529,14 @@ function KeyChip({ state }: { state: api.KeyStatus | undefined }) {
       // The whole point of the feature: this connection is about to stop and ask.
       return (
         <Badge variant="outline"
-          title={`${state.path} is not in the agent, so connecting will ask for its passphrase. Add it with: ssh-add --apple-use-keychain ${state.path}`}
-        >
-          key not loaded
-        </Badge>
+          title={t("connectionsPanel.isNotInTheAgent", { path: state.path, path2: state.path })}
+        >{t("connectionsPanel.keyNotLoaded")}</Badge>
       );
     case "cannot_fingerprint":
       // Deliberately not "not loaded": the key may well be in the agent, and saying it is
       // not would send someone looking for a problem that is not there.
       return (
-        <Badge variant="outline"  title={`${state.path}: ${state.reason}`}>
-          key not checkable
-        </Badge>
+        <Badge variant="outline"  title={`${state.path}: ${state.reason}`}>{t("connectionsPanel.keyNotCheckable")}</Badge>
       );
     // A loaded key, a host that names none, and an agent that could not be reached are all
     // states where a chip would add nothing a person can act on.

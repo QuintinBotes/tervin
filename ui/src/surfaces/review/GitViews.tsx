@@ -28,11 +28,11 @@ function View({ title, onRefresh, children }: { title: string; onRefresh: () => 
     <GitPage
       header={
         <PageHeader title={title}>
-          <Button variant="ghost" onClick={() => showReview("changes")}>Back to changes</Button>
+          <Button variant="ghost" onClick={() => showReview("changes")}>{t("gitViews.backToChanges")}</Button>
           {(view === "compare" || view === "commit") && (
-            <Button variant="ghost" onClick={() => showReview("pull", { root, path: null })}>Pull request</Button>
+            <Button variant="ghost" onClick={() => showReview("pull", { root, path: null })}>{t("gitViews.pullRequest")}</Button>
           )}
-          <Button variant="ghost" onClick={onRefresh}>Refresh</Button>
+          <Button variant="ghost" onClick={onRefresh}>{t("gitViews.refresh")}</Button>
         </PageHeader>
       }
     >
@@ -44,17 +44,17 @@ function View({ title, onRefresh, children }: { title: string; onRefresh: () => 
 
 export function GraphView() {
   const graph = useGraph();
-  return <View title="Commit graph" onRefresh={graph.again}><GraphRows graph={graph} /></View>;
+  return <View title={t("gitViews.commitGraph")} onRefresh={graph.again}><GraphRows graph={graph} /></View>;
 }
 
 export function BlameView() {
   const blame = useBlame();
-  return <View title="Blame" onRefresh={blame.again}><BlameRows blame={blame} /></View>;
+  return <View title={t("gitViews.blame")} onRefresh={blame.again}><BlameRows blame={blame} /></View>;
 }
 
 export function StashesView() {
   const stashes = useStashes();
-  return <View title="Stashes" onRefresh={stashes.again}><StashRows stashes={stashes} /></View>;
+  return <View title={t("gitViews.stashes")} onRefresh={stashes.again}><StashRows stashes={stashes} /></View>;
 }
 
 export function LaunchpadView() {
@@ -64,7 +64,7 @@ export function LaunchpadView() {
 
 export function RebaseView() {
   const rebase = useRebase();
-  return <View title="Rebase" onRefresh={rebase.again}><RebaseRows rebase={rebase} /></View>;
+  return <View title={t("gitViews.rebase")} onRefresh={rebase.again}><RebaseRows rebase={rebase} /></View>;
 }
 
 /** One per project: a message typed in one, and what a press there came to, are not another's. */
@@ -74,12 +74,12 @@ export function CommitView() {
 
 function CommitPage() {
   const view = useCommit();
-  return <View title="Commit and push" onRefresh={view.again}><CommitRows view={view} /></View>;
+  return <View title={t("gitViews.commitAndPush")} onRefresh={view.again}><CommitRows view={view} /></View>;
 }
 
 export function CompareView() {
   const compare = useCompare();
-  return <View title="Compare" onRefresh={compare.again}><CompareRows compare={compare} /></View>;
+  return <View title={t("gitViews.compare")} onRefresh={compare.again}><CompareRows compare={compare} /></View>;
 }
 
 /** One per project, as {@link CommitView} is: a title and a text are for one repository. */
@@ -89,10 +89,10 @@ export function PullView() {
 
 function PullPage() {
   const pull = useBranchPull();
-  return <View title="Pull request" onRefresh={pull.again}><PullRows pull={pull} /></View>;
+  return <View title={t("gitViews.pullRequest")} onRefresh={pull.again}><PullRows pull={pull} /></View>;
 }
 
 export function CheckpointsView() {
   const checkpoints = useCheckpoints();
-  return <View title="Checkpoints" onRefresh={checkpoints.again}><CheckpointRows checkpoints={checkpoints} /></View>;
+  return <View title={t("gitViews.checkpoints")} onRefresh={checkpoints.again}><CheckpointRows checkpoints={checkpoints} /></View>;
 }

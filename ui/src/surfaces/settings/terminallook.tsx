@@ -22,13 +22,13 @@ const RANGE = "w-full max-w-xs accent-primary";
 /** The nine CSS weights, by the names fonts give them. */
 const WEIGHTS: Record<string, string> = {
   100: "Thin · 100",
-  200: "Extra light · 200",
+  get 200() { return t("terminallook.extraLight200"); },
   300: "Light · 300",
   400: "Regular · 400",
   500: "Medium · 500",
   600: "Semibold · 600",
   700: "Bold · 700",
-  800: "Extra bold · 800",
+  get 800() { return t("terminallook.extraBold800"); },
   900: "Black · 900",
 };
 
@@ -83,7 +83,7 @@ export function TerminalLook() {
             other={String(a.fontWeight)}
             onChange={(fontWeight) => s.setAppearance({ fontWeight })}
           />
-          <span className="text-xs text-muted-foreground">bold text</span>
+          <span className="text-xs text-muted-foreground">{t("terminallook.boldText")}</span>
           <NumberSelect
             label={t("settings.field.fontWeightBold")}
             value={a.fontWeightBold}
@@ -95,7 +95,7 @@ export function TerminalLook() {
         <FromGhostty field="fontWeight" />
         <FromGhostty field="fontWeightBold" />
       </Group>
-      <Group label={`Letter spacing · ${a.letterSpacing} screen px`}>
+      <Group label={t("terminallook.letterSpacingScreenPx", { letterSpacing: a.letterSpacing })}>
         <input
           type="range"
           className={RANGE}
@@ -107,7 +107,7 @@ export function TerminalLook() {
         />
       </Group>
       <Group
-        label={`Smallest contrast · ${a.minimumContrast === 1 ? "off" : `${a.minimumContrast}:1`}`}
+        label={t("terminallook.smallestContrast", { minimumContrast: a.minimumContrast === 1 ? "off" : `${a.minimumContrast}:1` })}
         hint={t("settings.minimumContrast.hint")}
       >
         <input
@@ -131,7 +131,7 @@ export function TerminalLook() {
           onChange={(interfaceZoom) => s.setAppearance({ interfaceZoom })}
         />
       </Group>
-      <Group label={`Space beside text · ${a.terminalPaddingX} px`}>
+      <Group label={t("terminallook.spaceBesideTextPx", { terminalPaddingX: a.terminalPaddingX })}>
         <input
           type="range"
           className={RANGE}
@@ -143,7 +143,7 @@ export function TerminalLook() {
         />
         <FromGhostty field="terminalPaddingX" />
       </Group>
-      <Group label={`Space above and below text · ${a.terminalPaddingY} px`} hint={t("settings.terminalPadding.hint")}>
+      <Group label={t("terminallook.spaceAboveAndBelowText", { terminalPaddingY: a.terminalPaddingY })} hint={t("settings.terminalPadding.hint")}>
         <input
           type="range"
           className={RANGE}
@@ -190,9 +190,9 @@ export function TerminalMouse() {
         <ChoiceRow
           label={t("settings.label.pasteOnClick")}
           options={[
-            { id: "off", label: "Off" },
-            { id: "middle", label: "Middle-click" },
-            { id: "right", label: "Right-click" },
+            { id: "off", label: t("terminallook.off") },
+            { id: "middle", label: t("terminallook.middleClick") },
+            { id: "right", label: t("terminallook.rightClick") },
           ]}
           value={a.pasteOnClick}
           onChange={(pasteOnClick) => s.setAppearance({ pasteOnClick })}

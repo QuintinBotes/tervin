@@ -1270,12 +1270,13 @@ describe("session restore", () => {
     expect(JSON.parse(written[0]!).panes.map((p: { id: string }) => p.id)).toEqual([pane.id]);
   });
 
-  it("does not restore over a workspace that already has tabs", async () => {
+  it("does not restore a second time into a window that has started", async () => {
     // The startup effect can run twice in development. Restoring on the second run
     // would duplicate every tab.
-    vi.spyOn(api, "workspaceLoad").mockResolvedValue(null);
+    const load = vi.spyOn(api, "workspaceLoad").mockResolvedValue(null);
     useWorkspace.setState({
       appearance: DEFAULT_APPEARANCE,
+      bootstrapped: true,
       tabs: [
         {
           id: "t1",
@@ -1288,6 +1289,9 @@ describe("session restore", () => {
       ],
     });
     expect(await useWorkspace.getState().restoreSession(() => stubPane())).toBe(false);
+    expect(load).not.toHaveBeenCalled();
+    // The tests after this one restore into a window that has not.
+    useWorkspace.setState({ bootstrapped: false });
   });
 
   it("reports false when there is nothing saved, so the caller opens a fresh pane", async () => {
@@ -1301,6 +1305,8 @@ describe("session restore", () => {
     vi.spyOn(api, "workspaceLoad").mockRejectedValue(new Error("database is locked"));
     useWorkspace.setState({ appearance: DEFAULT_APPEARANCE, tabs: [] });
     await expect(useWorkspace.getState().restoreSession(() => stubPane())).resolves.toBe(false);
+    // This file shares one store, and a session left unread stops every save after it.
+    useWorkspace.setState({ sessionUnread: false });
   });
 });
 

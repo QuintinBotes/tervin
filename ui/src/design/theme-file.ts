@@ -48,6 +48,7 @@ import {
 } from "./themes";
 import type { AnsiPalette, TerminalPalette } from "./themes";
 import { relativeLuminance } from "./contrast";
+import { t } from "../lib/strings";
 
 /**
  * A palette being written, with every colour held as typed.
@@ -77,7 +78,7 @@ type ForeignRead = { palette: TerminalPalette; carried?: string } | { problem: s
 /** What a foreign reader read and dropped, said beside the draft rather than left unsaid. */
 function withDropped(read: PaletteOrProblem, dropped: string[]): ForeignRead {
   if ("problem" in read || dropped.length === 0) return read;
-  return { ...read, carried: `Read and not kept, as a palette has no place for them: ${dropped.join(", ")}.` };
+  return { ...read, carried: t("themefile.readAndNotKeptAs", { dropped: dropped.join(", ") }) };
 }
 
 /**
@@ -172,9 +173,7 @@ export function paletteFromDraft(draft: PaletteDraft): PaletteOrProblem {
   if (!isThemeId(candidate.id)) {
     return {
       problem:
-        `An id may hold lowercase letters, digits, - and _, start with a letter or ` +
-        `digit, and run to ${MAX_THEME_ID} characters. ${JSON.stringify(candidate.id)} ` +
-        `cannot be a file name, and a palette is exported under its id.`,
+        t("themefile.anIdMayHoldLowercase", { mAXTHEMEID: MAX_THEME_ID, jSON: JSON.stringify(candidate.id) }),
     };
   }
   const problem = describePaletteProblem(candidate);
@@ -238,7 +237,7 @@ export function readPaletteFile(
   try {
     parsed = JSON.parse(text);
   } catch (e) {
-    return { problem: `That file is not JSON: ${e instanceof Error ? e.message : String(e)}` };
+    return { problem: t("themefile.thatFileIsNotJson", { reason: e instanceof Error ? e.message : String(e) }) };
   }
   const forward = bringForwardStoredTheme(parsed);
   const candidate = forward ? forward.value : parsed;
@@ -310,15 +309,14 @@ export function readGhosttyTheme(text: string, name: string): ForeignRead {
     const pair = /^([^=\s]+)\s*(?:=\s*(.*))?$/.exec(line);
     if (!pair) {
       return {
-        problem: `Line ${at + 1} of that file is not a key = value line, so it is not a Ghostty theme.`,
+        problem: t("themefile.lineOfThatFileIs", { what: at + 1 }),
       };
     }
     const [, key = "", value = ""] = pair;
     if (!GHOSTTY_COLOUR_KEYS.has(key)) {
       return {
         problem:
-          `That file sets ${key}, which Tervin does not read. Only a Ghostty theme holding nothing ` +
-          `but its colours is read, so a whole config is refused rather than half used.`,
+          t("themefile.thatFileSetsWhichTervin", { key }),
       };
     }
     let slot = key;
@@ -328,18 +326,18 @@ export function readGhosttyTheme(text: string, name: string): ForeignRead {
       const index = entry ? Number(entry[1]) : Number.NaN;
       if (!entry || !(index < ANSI_REQUIRED.length)) {
         return {
-          problem: `"palette = ${value}" is not one of palette 0 to 15 followed by a colour.`,
+          problem: t("themefile.paletteIsNotOneOf", { value }),
         };
       }
       slot = `palette ${index}`;
       colour = entry[2] ?? "";
     }
     if (seen.has(slot)) {
-      return { problem: `That file sets ${slot} twice, and there is no way to know which was meant.` };
+      return { problem: t("themefile.thatFileSetsTwiceAnd", { slot }) };
     }
     if (!GHOSTTY_COLOUR.test(colour)) {
       return {
-        problem: `That file gives ${slot} as ${JSON.stringify(colour)}, which is not a #rrggbb colour.`,
+        problem: t("themefile.thatFileGivesAsWhich", { slot, jSON: JSON.stringify(colour) }),
       };
     }
     seen.set(slot, colour);
@@ -354,7 +352,7 @@ export function readGhosttyTheme(text: string, name: string): ForeignRead {
   const missing = required.find((key) => !seen.has(key));
   // Nothing is invented for a missing colour, for the reason a fused theme missing its
   // foreground is refused: the value a terminal falls back to is not a value to make up.
-  if (missing) return { problem: `That Ghostty theme has no ${missing}.` };
+  if (missing) return { problem: t("themefile.thatGhosttyThemeHasNo", { missing }) };
 
   const background = seen.get("background")!;
   const ansi: Record<string, string> = {};
@@ -394,7 +392,7 @@ export function readItermColors(text: string, name: string): ForeignRead {
   const doc = new DOMParser().parseFromString(text, "application/xml");
   const top = doc.documentElement.tagName === "plist" ? doc.documentElement.firstElementChild : null;
   if (doc.getElementsByTagName("parsererror").length > 0 || top?.tagName !== "dict") {
-    return { problem: "That file is not a property list holding one dictionary, so it is not an iTerm2 colour scheme." };
+    return { problem: t("themefile.thatFileIsNotA") };
   }
   const colours = new Map<string, string>();
   const spaces = new Set<string>();
@@ -409,25 +407,24 @@ export function readItermColors(text: string, name: string): ForeignRead {
     if (key.tagName !== "key" || value?.tagName !== "dict" || !slot.endsWith(" Color")) {
       return {
         problem:
-          `That file holds ${JSON.stringify(slot)}, which is not a colour. Only an iTerm2 colour ` +
-          `scheme is read, so a whole preferences file is refused rather than half used.`,
+          t("themefile.thatFileHoldsWhichIs", { jSON: JSON.stringify(slot) }),
       };
     }
     if (colours.has(slot)) {
-      return { problem: `That file sets ${slot} twice, and there is no way to know which was meant.` };
+      return { problem: t("themefile.thatFileSetsTwiceAnd", { slot }) };
     }
     const parts = new Map<string, string>();
     const fields = [...value.children];
     for (let f = 0; f < fields.length; f += 2) {
       const field = fields[f]?.textContent ?? "";
       if (parts.has(field)) {
-        return { problem: `That file gives ${slot} its ${field} twice, and there is no way to know which was meant.` };
+        return { problem: t("themefile.thatFileGivesItsTwice", { slot, field }) };
       }
       parts.set(field, fields[f + 1]?.textContent ?? "");
     }
     const rgb = ["Red", "Green", "Blue"].map((c) => Number(parts.get(`${c} Component`) ?? Number.NaN));
     if (!rgb.every((c) => c >= 0 && c <= 1)) {
-      return { problem: `That file gives ${slot} without a red, green and blue component between 0 and 1.` };
+      return { problem: t("themefile.thatFileGivesWithoutA", { slot }) };
     }
     colours.set(slot, `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`);
     // iTerm2 reads a colour that names no space as Calibrated.
@@ -443,7 +440,7 @@ export function readItermColors(text: string, name: string): ForeignRead {
     "Cursor Color",
   ];
   const missing = required.find((key) => !colours.has(key));
-  if (missing) return { problem: `That iTerm2 colour scheme has no ${missing}.` };
+  if (missing) return { problem: t("themefile.thatIterm2ColourSchemeHas", { missing }) };
 
   const background = colours.get("Background Color")!;
   const ansi: Record<string, string> = {};

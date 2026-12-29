@@ -35,7 +35,7 @@ export function TabStripRows() {
         hint={t("settings.tabStripHidden.hint")}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+        <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>
           {t("settings.label.tabCloseSide")}
         </span>
         <ChoiceRow
@@ -120,7 +120,7 @@ function Row({
 }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+      <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>
         {t(label)}
       </span>
       <Select

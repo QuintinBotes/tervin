@@ -32,6 +32,7 @@ import { EditImpact } from "@/design/tervin/EditImpact";
 import { NOT_CONFIRMED, reachSentence } from "@/components/ApprovalSheet";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 import { CommandStages } from "./CommandStages";
+import { EnglishOriginals } from "./EnglishOriginals";
 import { NamedReaches } from "./UnknotReach";
 import { Literal } from "@/design/tervin/Literal";
 
@@ -277,6 +278,7 @@ export function ApprovalCard({
           </div>
         </div>
       </section>
+      <EnglishOriginals />
       <p className="font-mono text-xs text-terminal-muted" data-testid="approval-card-paused">
         {held ? `${t("approvalCard.paused", { agent })} ` : ""}
         {holdsKeys && t("approvalCard.keysHeld")}

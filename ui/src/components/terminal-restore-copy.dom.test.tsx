@@ -553,7 +553,7 @@ describe("A pane restored with a new shell after a restart", () => {
       activeTabIndex: 0,
     });
     vi.spyOn(api, "workspaceLoad").mockResolvedValue(saved);
-    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null });
+    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null, bootstrapped: false });
     const restored = await useWorkspace.getState().restoreSession((p) => ({
       ...restoredPane(`restored_${p.id}`, { cwd: p.cwd, title: p.title }),
       program: p.program,
@@ -758,7 +758,7 @@ describe("A saved program that can start an agent", () => {
         activeTabIndex: 0,
       }),
     );
-    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null });
+    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null, bootstrapped: false });
     await useWorkspace.getState().restoreSession((p) => ({
       ...restoredPane(`restored_${p.id}_${Math.random()}`, { cwd: p.cwd, title: p.title }),
       program: p.program,
@@ -885,7 +885,7 @@ describe("A saved program that can start an agent", () => {
         activeTabIndex: 0,
       }),
     );
-    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null });
+    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null, bootstrapped: false });
     await useWorkspace.getState().restoreSession((p) => ({
       ...restoredPane(`restored_${p.id}`, { cwd: p.cwd, title: p.title }),
       program: p.program,

@@ -253,7 +253,7 @@ export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigur
   };
 }
 
-const WORK = [
+const WORK = () => [
   ["tasks", t("usage.work.tasks")],
   ["branches", t("usage.work.branches")],
   ["pull_requests", t("usage.work.pullRequests")],
@@ -286,7 +286,7 @@ function workRow(row: api.WorkUsage, linked: boolean) {
 export function workUsage(usage: api.UsageByWork) {
   const said = (n: number, key: Parameters<typeof t>[0]) => (n > 0 ? [t(key, { n })] : []);
   return {
-    groups: WORK.map(([id, label]) => {
+    groups: WORK().map(([id, label]) => {
       const { linked, not_linked } = usage[id];
       return {
         id,
@@ -306,8 +306,8 @@ export function workUsage(usage: api.UsageByWork) {
 
 /** What Usage does not draw, and why no command could compute it from what is stored. */
 export const NOT_DRAWN: { what: string; why: string }[] = [
-  { what: t("usage.notDrawn.days"), why: t("usage.notDrawn.days.why") },
-  { what: t("usage.notDrawn.waits"), why: t("usage.notDrawn.waits.why") },
+  { get what() { return t("usage.notDrawn.days"); }, get why() { return t("usage.notDrawn.days.why"); } },
+  { get what() { return t("usage.notDrawn.waits"); }, get why() { return t("usage.notDrawn.waits.why"); } },
 ];
 
 type Ledger = { runs: api.SealedRun[] } | { problem: string } | null;

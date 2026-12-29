@@ -10,6 +10,7 @@
  * plain shapes below composes nothing rather than something quoted.
  */
 import type { Step } from "./steprunner";
+import { t } from "./strings";
 
 export type InstallHost = "claude" | "codex" | "muse";
 
@@ -67,13 +68,13 @@ export function installSequence(
         : `muse plugins marketplace add ${source.marketplace} ${source.url}`,
       `muse plugins install ${selector}`,
     ];
-    return { name: `Install ${plugin} on Muse`, steps: lines.map((command) => ({ name: null, command })) };
+    return { name: t("hostinstall.installOnMuse", { plugin }), steps: lines.map((command) => ({ name: null, command })) };
   }
   const add = `${host} plugin marketplace add ${source.url}`;
   const install =
     host === "claude" ? `claude plugin install ${selector} --scope user` : `codex plugin add ${selector}`;
   return {
-    name: `Install ${plugin} on ${HOST_NAME[host]}`,
+    name: t("hostinstall.installOn", { plugin, host: HOST_NAME[host] }),
     steps: [add, install].map((command) => ({ name: null, command })),
   };
 }
@@ -93,7 +94,7 @@ export function activateSequence(
   if (held.length === 0 || !PLAIN_NAME.test(plugin)) return null;
   if (!held.every(({ id, hash }) => HELD_ID.test(id) && HASH.test(hash))) return null;
   return {
-    name: `Activate ${plugin} on Muse`,
+    name: t("hostinstall.activateOnMuse", { plugin }),
     steps: held
       .flatMap(({ id, hash }) => [
         `muse plugins inspect ${plugin} --json | grep -F ${hash}`,

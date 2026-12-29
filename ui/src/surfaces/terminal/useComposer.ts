@@ -86,10 +86,10 @@ export type ComposerRoute = "agent" | "terminal";
  * gate. Guessing would put Tervin's name on another runtime's decision, or the reverse.
  */
 export const REFUSED_BY: Record<api.RefusedBy, string> = {
-  tervin_rules: t("thread.refusedBy.rules"),
-  role: t("thread.refusedBy.role"),
-  runtime: t("thread.refusedBy.runtime"),
-  unattributed: t("thread.refusedBy.unattributed"),
+  get tervin_rules() { return t("thread.refusedBy.rules"); },
+  get role() { return t("thread.refusedBy.role"); },
+  get runtime() { return t("thread.refusedBy.runtime"); },
+  get unattributed() { return t("thread.refusedBy.unattributed"); },
 };
 
 /**
@@ -1258,7 +1258,7 @@ export function useComposer() {
         : null,
     routeNote:
       route === "terminal"
-        ? "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply."
+        ? t("composer.typesThisAtTheFocused")
         : null,
     /**
      * The absence where a profile picker would be, and it is what is left of `profileLine`.
