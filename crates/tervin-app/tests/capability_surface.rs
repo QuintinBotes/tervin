@@ -956,7 +956,7 @@ fn no_runtime_declares_a_steer_before_a_session_has_observed_one() {
 #[test]
 fn fork_is_offered_with_what_was_not_observed_and_every_other_says_what_to_do_instead() {
     // #915, #1017. The menu's Fork follows `is_usable`, so this decides where it is offered.
-    // Codex's note says how far one was seen working. Claude Code's says none was, until this
+    // Codex's note says how far one was seen working. Claude Code's says none was checked here, until this
     // Tervin has watched one leave its original as it was (`agent-runtime/tests/claude_fork.rs`).
     for (runtime, caps) in declared_capability_sets() {
         match (runtime.as_str(), &caps.fork) {
@@ -964,7 +964,7 @@ fn fork_is_offered_with_what_was_not_observed_and_every_other_says_what_to_do_in
                 assert!(note.contains("has not been observed"), "{note}")
             }
             ("claude-code", CapabilityLevel::Partial { note }) => {
-                assert!(note.contains("has not seen"), "{note}")
+                assert!(note.contains("none has been checked here"), "{note}")
             }
             ("codex" | "claude-code", other) => panic!("{runtime} declares fork {other:?}"),
             (_, CapabilityLevel::Unsupported { reason }) => assert!(
@@ -985,11 +985,11 @@ fn fork_is_offered_with_what_was_not_observed_and_every_other_says_what_to_do_in
 
 #[test]
 fn no_runtime_claims_to_shorten_a_conversation_outright_and_each_without_a_way_says_so() {
-    // #1017. No real agent has been seen doing it for Tervin.
+    // #1017. Each was seen doing it once (2026-12-29), which its note says and no more.
     for (runtime, caps) in declared_capability_sets() {
         match (runtime.as_str(), &caps.compact) {
             ("claude-code" | "codex", CapabilityLevel::Partial { note }) => {
-                assert!(note.contains("yet"), "{runtime}: {note}")
+                assert!(note.contains("one conversation"), "{runtime}: {note}")
             }
             ("claude-code" | "codex", other) => panic!("{runtime} declares {other:?}"),
             (_, CapabilityLevel::Unsupported { reason }) => assert!(!reason.is_empty()),
