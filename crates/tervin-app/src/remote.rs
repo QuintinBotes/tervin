@@ -884,8 +884,13 @@ fn still_that_host(alias: &str, recorded: Option<&str>, then: &str, ssh: &Ssh) -
         ));
     };
     let now = host_key(alias, ssh)?;
-    let held: Vec<&str> = now.as_deref().unwrap_or_default().split(' ').collect();
-    if !recorded.split(' ').any(|key| held.contains(&key)) {
+    // Not `split`, whose answer for no key at all is one empty key, the same as another's.
+    let held: Vec<&str> = now
+        .as_deref()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    if !recorded.split_whitespace().any(|key| held.contains(&key)) {
         return Err(CommandError::new(
             "host_key_changed",
             format!(
@@ -2470,6 +2475,20 @@ mod tests {
         let prompt = "first\nTERVIN_PROMPT_END\nlast";
         let delim = delimiter(prompt);
         assert!(!prompt.lines().any(|line| line == delim), "{delim}");
+    }
+
+    #[test]
+    fn no_key_on_either_side_is_not_the_same_key() {
+        let place = tempfile::tempdir().unwrap();
+        let config = place.path().join("config");
+        let known = "UserKnownHostsFile /dev/null\nGlobalKnownHostsFile /dev/null\n";
+        std::fs::write(&config, format!("Host box\nHostName 127.0.0.1\n{known}")).unwrap();
+        let ssh = Ssh {
+            config: Some(config),
+            ..Ssh::default()
+        };
+        let refused = still_that_host("box", Some(""), "it opened", &ssh).unwrap_err();
+        assert_eq!(refused.code, "host_key_changed");
     }
 
     #[test]
