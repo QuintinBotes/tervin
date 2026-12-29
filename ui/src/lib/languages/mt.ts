@@ -2906,9 +2906,11 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Dan huwa Git fuq dan il-Mac. Il-pannell fil-fokus qiegħed fuq {host}.",
   "host.here.review":
     "Review jaqra l-checkout ta' dan il-Mac. Agħmel fetch ta' branch minn {host} biex tirrivedih hawn.",
+  "host.here.board": "Dan il-Board huwa tal-proġett fuq dan il-Mac. Il-pannell fil-fokus qiegħed fuq {host}.",
   "hostRead.open.files": "Aqra l-fajls fuq {host}",
   "hostRead.open.git": "Aqra Git fuq {host}",
   "hostRead.open.review": "Uri x'inbidel fuq {host}",
+  "hostRead.open.board": "Uri l-Board tal-fowlder fuq {host}",
   "hostRead.sheet": "Aqra fuq {host}",
   "hostRead.sheet.asking": "Qed tinqara l-konfigurazzjoni ta' ssh tiegħek…",
   "hostRead.folder": "Fowlder hemm",
@@ -6201,6 +6203,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} kmandi twal",
   "searchOverlay.searchedInPart": ", {result} imfittex parzjalment",
   "searchOverlay.noMatch": "l-ebda qbil{inPart}",
+  "searchOverlay.stopped": "imwaqqfa wara 2 sekondi",
   "searchOverlay.inCommands": "f'{commands} kmandi",
   "searchOverlay.andOnScreen": "{commands} u fuq l-iskrin",
   "searchOverlay.regularExpression": "Espressjoni regolari",
@@ -7776,6 +7779,28 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Il-proġett miftuħ għad ma ġiex moqri, għalhekk m'hemmx Board fejn tpoġġi dan.",
   "newTask.filed": "Imniżżel {key}.",
+  "hostBoard.title": "Board ta' fowlder fuq {host}",
+  "hostBoard.mac": "Uri l-Board ta' dan il-Mac",
+  "hostBoard.about":
+    "Dawn it-Tasks huma ta' dan il-fowlder fuq {host}. Il-lista tinżamm fuq dan il-Mac, u biex tintwera ma jiġi mistoqsi xejn lil {host}.",
+  "hostBoard.reconnected": "Reġa' tqabbad ma' {host}. It-tab tiegħu huwa miftuħ f'Terminal.",
+  "hostBoard.place": "Fowlder fuq {host}:",
+  "hostBoard.reading": "Qed jinqraw it-Tasks…",
+  "hostBoard.none": "Għad m'hemm l-ebda Task għal dan il-fowlder.",
+  "hostBoard.launch": "Niedi fuq {host}",
+  "hostBoard.look": "Qed jistaqsi lil {host} fuq liema commit qiegħed dan il-fowlder…",
+  "hostBoard.lookAgain": "Erġa' staqsi",
+  "hostBoard.close": "Agħlaq",
+  "hostBoard.review": "Mexxi għar-reviżjoni",
+  "hostBoard.done": "Immarka bħala lest",
+  "hostBoard.merges":
+    "Ix-xogħol qiegħed fuq il-branch {branch} fuq {host}. Tervin ma jġibux u ma jagħmilx merge tiegħu.",
+  "hostBoard.sendBack": "Ibgħat {key} lura",
+  "hostBoard.sendBack.why": "It-Task jistenna aġent ieħor, li jintbagħat din in-nota meta jitniedi.",
+  "hostBoard.reject": "Irrifjuta {key}",
+  "hostBoard.reject.why": "In-nota tinżamm mat-Task. Xejn fuq {host} ma jitneħħa.",
+  "newTask.there":
+    "It-Task jinżamm fuq dan il-Mac, għal dan il-fowlder fuq {host}. Aġent imniedi fuqu jintbagħat it-titlu u l-kriterji.",
   "newTask.newTask": "Task ġdid",
   "newTask.anAgentLaunchedOnIt":
     "Aġent imniedi fuqu jintbagħat it-titlu u l-kriterji. Taħt Spec li ħadd ma approva jistenna fil-backlog sakemm xi ħadd japprova.",
