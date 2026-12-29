@@ -136,8 +136,9 @@ Tervin ends Codex's process and the Thread says so, to be resumed. A Thread star
 `danger-full-access` is refused by name. Codex's own hooks are listed with the session as Codex
 reports them, and one that blocks is a refusal credited to that hook, never to Tervin. All of
 this paragraph is exercised against a test peer speaking the protocol over a real pipe
-(`crates/agent-runtime/tests/codex_app_server.rs`); none of it has been observed on a real Codex
-turn yet, and the capability strip says partial for each.
+(`crates/agent-runtime/tests/codex_app_server.rs`); on a real Codex turn, only a
+refused command has been observed (codex-cli 0.180.0: it did not run), and the capability strip says
+partial for the rest.
 
 A resumed Thread is held open the same way and with the same policy, so it is gated as a new one
 is. Tervin first reads where the thread ran (`thread/read`): in that directory it is a
@@ -183,8 +184,8 @@ endpoint and `codex exec` have none that Tervin knows, and the menu says so. It 
 cannot be undone, and it is off during a turn. The timeline here stays whole, and says **Conversation
 shortened** only when the agent reports it. Claude Code gives a token count from before, and one from
 after in some versions; Codex gives none; Tervin works out neither. An ACP agent has no report for it,
-so there you see its answer and nothing else. No real agent has been seen doing it for Tervin yet: the
-live checks are the Claude Code one above and, behind `TERVIN_LIVE_CODEX=1`,
+so there you see its answer and nothing else. Claude Code 2.1.358 and
+codex-cli 0.180.0 were each seen to do it once, on 2026-12-29, by the Claude Code check above and, behind `TERVIN_LIVE_CODEX=1`,
 `a_real_codex_shortens_its_conversation_and_says_so` (`crates/agent-runtime/tests/codex_app_server.rs`).
 
 `codex exec` is not steerable. It is one non-interactive turn: there is no channel to send
@@ -226,7 +227,9 @@ in `agents.toml`), off. A new Thread you start in the composer under such a prof
 own and over `codex app-server`, goes on when you quit Tervin. A Thread that is not kept although its
 profile asks says so when it starts if you resumed it, or started it in your own files or on `codex exec`;
 a fork's and a Task's end with Tervin and do not say so. A profile with a secret by a local address is refused, because that address closes with
-Tervin. No real Codex turn has been seen to go on this way, so the capability is Partial.
+Tervin. One real Codex turn was seen to go on this way for a minute and to have its waiting question answered by
+the next Tervin (codex-cli 0.180.0). Hours, and quitting the real window, were not tried, so the
+capability is Partial.
 
 - **While Tervin is closed nothing is answered.** The agent waits at its next question. After 24 hours
   with no Tervin it is ended.

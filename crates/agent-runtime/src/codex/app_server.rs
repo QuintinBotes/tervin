@@ -2443,16 +2443,16 @@ fn gate_capabilities(
     );
     // Codex's own schema (`codex app-server generate-json-schema`, codex-cli 0.180.0).
     caps.compact = CapabilityLevel::partial(
-        "Tervin asks Codex with its own `thread/compact/start`. Exercised against Tervin's test peer; \
-         no real Codex has been seen shortening a conversation for it yet. The timeline says so when \
+        "Tervin asks Codex with its own `thread/compact/start`. Codex 0.180.0 was seen \
+         to shorten one conversation for it. The timeline says so when \
          Codex reports it, and Codex gives no token count with that report.",
     );
     caps.hold = if crate::hold::SUPPORTED {
         CapabilityLevel::partial(
             "Codex goes on when Tervin closes if its profile says so, for a new Thread you start \
              in the composer in a worktree of its own. Nothing it asks is answered until you open \
-             Tervin again. Exercised against Tervin's test peer; no real Codex turn has been \
-             seen to go on this way.",
+             Tervin again. One real Codex turn was seen to go on this way, for one minute; \
+             hours have not been tried.",
         )
     } else {
         CapabilityLevel::unsupported(
