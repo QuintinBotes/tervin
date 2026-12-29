@@ -22,8 +22,9 @@ T012, T024 and T045 of spec 003 and closes T002 and T020.
    own command. That is unchanged. The drift that keeps it Partial now reads the version as well as the
    schema, because the profile was seen to ask on 1.5.5 only.
 4. **T023's button**, "Read Muse's models", on the Meta row in Settings, with FR-005's sentence beside
-   it. A Task launch needs a named model, so without it a Muse Task could only run on a model typed into
-   `agents.toml`. No new command: `runtime_read_models` exists.
+   it, so a Thread's launch has a model to offer. No new command: `runtime_read_models` exists. (This
+   point first said the button also makes a Muse Task launchable. It does not: the Board refuses a
+   runtime whose termination was not observed, and that refusal stays. See the review.)
 5. **T024.** `input_tokens` is `inputTokens` minus `cachedTokens`, only where the host's own
    `promptTokens` equals `inputTokens`, which is what R12 recorded, and no cache write is reported.
    Anything else stays absent.

@@ -20,6 +20,7 @@ pub const TESTED_FINGERPRINT: &str =
 /// The release the gate was seen to hold on, once (research R12). Another may keep the schema
 /// and change what its profile asks about.
 pub const TESTED_VERSION: &str = "1.5.5";
+const TESTED_SCHEMA_VERSION: &str = "1";
 
 /// `initialize`'s result, the members this adapter uses.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -58,7 +59,9 @@ impl InitializeResult {
         };
         let version = differs("version", &self.server_info.version, TESTED_VERSION);
         let schema = differs("schema", &self.schema.fingerprint, TESTED_FINGERPRINT);
-        let said: Vec<String> = version.into_iter().chain(schema).collect();
+        let numbered = self.schema.version.to_string();
+        let numbered = differs("schema version", &numbered, TESTED_SCHEMA_VERSION);
+        let said: Vec<String> = version.into_iter().chain(numbered).chain(schema).collect();
         (!said.is_empty()).then(|| said.join(" and "))
     }
 }
@@ -220,7 +223,7 @@ impl ApprovalRequest {
     ///
     /// Matched on the exact `decision` and `scope` words, never on a choice id, a prefix or
     /// a position: an allowance is `approved` for `once`, so no answer Tervin sends outlives
-    /// the request a person read, and a refusal is `denied`, preferring `once`, or else an
+    /// the request a person read, and a refusal is `denied` for `once`, or else an
     /// `abort` for `once`, which allows nothing either.
     /// `deniedPolicyAmendment` and every word Tervin does not know are never picked.
     pub fn decide(
@@ -229,19 +232,18 @@ impl ApprovalRequest {
         reason: Option<&str>,
         command_id: &str,
     ) -> Result<Value, String> {
-        let offered = |decision: &str, scope: Option<&str>| {
+        // A choice for longer than once would outlive the request a person read.
+        let offered = |decision: &str| {
             self.available_choices
                 .iter()
-                .find(|c| c.decision == decision && scope.is_none_or(|s| c.scope == s))
+                .find(|c| c.decision == decision && c.scope == "once")
         };
         let choice = if allow {
-            offered("approved", Some("once"))
-                .ok_or("Muse offered no choice that allows this once")?
+            offered("approved").ok_or("Muse offered no choice that allows this once")?
         } else {
-            offered("denied", Some("once"))
-                .or_else(|| offered("denied", None))
+            offered("denied")
                 // Muse 1.5.5 offers a shell command's "Reject" as `abort` and no `denied`.
-                .or_else(|| offered("abort", Some("once")))
+                .or_else(|| offered("abort"))
                 .ok_or("Muse offered no refusal")?
         };
         let mut params = serde_json::json!({
@@ -425,6 +427,18 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_for_the_session_is_passed_over_for_one_that_refuses_once() {
+        let session =
+            json!({"choiceId": "s", "decision": "denied", "scope": "session", "label": "Never"});
+        let once =
+            json!({"choiceId": "o", "decision": "abort", "scope": "once", "label": "Reject"});
+        let sent = shell_request(json!([session, once])).decide(false, None, "c");
+        assert_eq!(sent.unwrap()["choiceId"], "o");
+        let sent = shell_request(json!([session])).decide(false, None, "c");
+        assert_eq!(sent, Err("Muse offered no refusal".to_string()));
+    }
+
+    #[test]
     fn a_reject_offered_only_as_abort_is_sent_and_never_for_an_allowance() {
         // What Muse 1.5.5 offered for `touch` on `:ask-me`, seen live on 2026-12-29.
         let offered = json!([
@@ -551,6 +565,13 @@ mod tests {
         assert_eq!(
             init.drift().as_deref(),
             Some("version 1.5.6 differs from 1.5.5")
+        );
+        let mut answer = result(0);
+        answer["schema"]["version"] = json!(2);
+        let init: InitializeResult = serde_json::from_value(answer).unwrap();
+        assert_eq!(
+            init.drift().as_deref(),
+            Some("schema version 2 differs from 1")
         );
     }
 

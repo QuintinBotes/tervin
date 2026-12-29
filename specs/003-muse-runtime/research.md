@@ -586,8 +586,9 @@ Muse 1.5.5 (`1.5.5-R11585.1`), model `muse-spark-1.3`, by `live-run.md`'s comman
 - **The gate.** On `:ask-me`: `requests 1, the command itself Credited, the file exists false, bridge
   Supported`. `approval/request` came with `judgeEscalated false`, then `approval/resolved` with
   `resolvedBy "user" decision "abort"`, and the turn ended `completed`. No judge settled first.
-- **The judge (T045).** The answer to "who settled first" is the person, once: no `approval/reviewing` and no
-  `resolvedBy "llmJudge"` came before Tervin's refusal. One request on one profile does not show that the
+- **The judge (T045).** The answer to "who settled first" is Tervin, once, with the test's own refuse-everything
+  answer, which Muse records as `user`; no person was at the keyboard. No `approval/reviewing` and no
+  `resolvedBy "llmJudge"` came before it. One request on one profile does not show that the
   judge never settles one, so the Thread panel says both, and a judge's resolution is still drawn as Muse's.
 - **A first run hung, and that was Tervin's fault.** For a `shell` subject 1.5.5 offers `allow_once`,
   `allow_local_prefix` and `abort` (label "Reject", scope `once`, `acceptsFeedback`), and no `denied`.

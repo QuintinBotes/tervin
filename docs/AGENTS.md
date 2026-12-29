@@ -314,7 +314,9 @@ before its own rules, for every agent that asks Tervin.
 
 Tervin holds one `muse serve` per Thread over its stdio (`crates/agent-runtime/src/muse/`), on your
 own Muse sign-in, which it does not read. Settings, Agent tools offers a profile for it where
-`muse --version` answered as Muse Code.
+`muse --version` answered as Muse Code. The first run does not add one by itself. A profile's arguments
+may be options only, with a value joined as `--option=value`: a bare word before `serve` is another Muse
+command or a prompt, and is refused.
 
 **What has been seen is one refused shell command, on Muse Code 1.5.5** (2026-12-29,
 `specs/003-muse-runtime/research.md` R12): Muse asked, Tervin refused, Muse recorded the refusal as
@@ -326,7 +328,8 @@ default is not used: on 1.5.5 it is `:auto-review`, where an AI answers and not 
 **Not everything is asked.** Muse describes `:ask-me` as "Edits workspace and temporary files; requires
 approval for protected writes, new network targets, and other restricted actions", so an edit in the
 workspace can happen without a question. Your saved Muse rules settle what they allow, and Muse's approval
-judge can settle a request before you do. In the one request seen it settled nothing.
+judge can settle a request before you do; Tervin then takes its question back and says who settled it. In
+the one request seen the judge settled nothing.
 
 **A project's own Muse files are not loaded.** Muse loads a project's skills, rules and hooks, and starts
 its MCP servers, only when it is told to trust the workspace. Tervin never passes `--trust-workspace`,
@@ -357,7 +360,10 @@ are read when you press **Read Muse's models**, on the Meta row under Settings, 
 providers. That starts `muse serve --provider echo` with
 the update check off, asks it for its model list and closes it. Tervin has not observed whether
 `muse serve` makes network attempts or starts anything from your Muse configuration. The list is
-kept until Tervin closes. A Task's launch needs a named model, so read them first or name one in the profile.
+kept until Tervin closes, and a Thread's launch offers it.
+
+**Threads only.** A Task on the Board does not launch on Muse yet: nobody has seen Tervin confirm that a
+Muse session and what it started have ended, which Stop, Approve and Reject rest on. The Board says so.
 
 Muse's input tokens leave out the cached ones, which Muse counts inside its own figure. Where its total
 does not show that, the input count is left out.
@@ -2785,8 +2791,8 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/local/mod.rs:429` | model endpoint `model_selection` | pipe: `discovery_reports_the_models_the_server_actually_has` (`tests/local_model.rs`, a hand-written HTTP server) |
 | `crates/agent-runtime/src/local/mod.rs:434` | model endpoint `multi_turn` | pipe: `the_conversation_is_carried_because_the_server_keeps_nothing` |
 | `crates/agent-runtime/src/local/mod.rs:453` | model endpoint `interrupt` | pipe: `interrupting_mid_stream_is_not_reported_as_a_failure` |
-| `crates/agent-runtime/src/muse/mod.rs:1735` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`; live: `the_real_host_asks_and_a_denied_command_leaves_no_file`, Muse Code 1.5.5, 2026-12-29 (spec 003 R12) |
-| `crates/agent-runtime/src/muse/mod.rs:1744` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
+| `crates/agent-runtime/src/muse/mod.rs:1843` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`; live: `the_real_host_asks_and_a_denied_command_leaves_no_file`, Muse Code 1.5.5, 2026-12-29 (spec 003 R12) |
+| `crates/agent-runtime/src/muse/mod.rs:1852` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
 | `crates/agent-runtime/src/isolation.rs:1195` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
 
 ### Completions and the macOS section

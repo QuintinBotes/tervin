@@ -328,10 +328,12 @@ describe("Muse's models, on the Meta row (spec 003 T023)", () => {
     expect(read).not.toHaveBeenCalled();
     expect(muse.queryByText("unread")).toBeNull();
     const models = [{ value: "a", label: "a" }, { value: "b", label: "b" }] as api.LaunchChoice[];
-    vi.spyOn(api, "agentsOverview").mockResolvedValue(overview({ models }));
+    vi.spyOn(api, "agentsOverview").mockResolvedValue({ ...overview({ models }), default_profile: "claude" });
+    useWorkspace.setState({ activeProfileId: null });
     fireEvent.click(muse.getByTestId("muse-read-models"));
     await muse.findByText("2 models read since Tervin started. A launch offers them.");
     expect(read).toHaveBeenCalledExactlyOnceWith("muse");
+    expect(useWorkspace.getState().activeProfileId).toBeNull();
   });
 
   it("a_read_muse_refused_says_why_and_can_be_pressed_again", async () => {

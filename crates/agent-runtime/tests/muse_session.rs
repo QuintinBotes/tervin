@@ -10,8 +10,8 @@
 
 use agent_runtime::muse::MuseRuntime;
 use agent_runtime::runtime::{
-    AgentRuntime, ArbiterDecision, ArbiterRequest, Attachment, LaunchConfig, LaunchedSession,
-    PermissionArbiter, RuntimeError,
+    AgentRuntime, ArbiterDecision, ArbiterRequest, Attachment, Delivery, LaunchConfig,
+    LaunchedSession, PermissionArbiter, RuntimeError,
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -188,10 +188,33 @@ struct Arbiter {
     /// When present, the answer waits until this is notified: a test can then look at the
     /// session before anything has been decided, rather than racing the first decision.
     held: Option<tokio::sync::Notify>,
+    /// What the adapter reports of each answer.
+    delivered: Mutex<Vec<tokio::sync::oneshot::Receiver<Delivery>>>,
+    /// How many questions were taken back before they were answered.
+    withdrawn: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Arbiter {
+    /// What became of the one answer given.
+    async fn report(&self) -> Result<Delivery, tokio::sync::oneshot::error::RecvError> {
+        let one = self.delivered.lock().unwrap().remove(0);
+        tokio::time::timeout(TIMEOUT, one)
+            .await
+            .expect("nothing was reported")
+    }
 }
 
 #[async_trait]
 impl PermissionArbiter for Arbiter {
+    async fn decide_reporting(
+        &self,
+        request: ArbiterRequest<'_>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
+    ) -> ArbiterDecision {
+        self.delivered.lock().unwrap().push(delivered);
+        self.decide(request).await
+    }
+
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
         self.asked.lock().unwrap().push(json!({
             "runtime": request.runtime_id,
@@ -206,7 +229,16 @@ impl PermissionArbiter for Arbiter {
         match &self.answer {
             Some(answer) => answer.clone(),
             // Nobody answers: the request waits as long as the session does.
-            None => std::future::pending().await,
+            None => {
+                struct Withdrawn(Arc<std::sync::atomic::AtomicUsize>);
+                impl Drop for Withdrawn {
+                    fn drop(&mut self) {
+                        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                let _taken_back = Withdrawn(self.withdrawn.clone());
+                std::future::pending().await
+            }
         }
     }
 }
@@ -292,6 +324,10 @@ async fn the_spawn_never_passes_a_disable_listen_or_no_session_log_flag() {
         "--enable-attach",
         "--allow-session-posture",
         "--sandbox-network=on",
+        "--approval-judge=on",
+        // Before `serve`, a word is another command or a prompt.
+        "exec",
+        "--",
         "--config=approvals.mode=x",
         "-c",
         "-capprovals.mode=x",
@@ -1060,6 +1096,101 @@ async fn quitting_with_a_request_pending_decides_nothing_and_says_it_is_parked()
     );
 }
 
+/// The arbiter seals a refusal in the Ledger on this report, so it says no more than Muse did.
+#[tokio::test]
+async fn a_refusal_is_reported_as_stopped_only_once_muse_credits_it() {
+    let deny = || ArbiterDecision::Deny {
+        reason: "no".into(),
+        role: None,
+    };
+    let stale = json!([{"on": "approval/decide", "error": {"code": -32053, "message": "stale", "data": {"kind": "approvalRequirementStale"}}}]);
+    let no_refusal =
+        json!([{"choiceId": "a", "decision": "approved", "scope": "once", "label": "Allow"}]);
+    let drifted = ("PEER_FINGERPRINT", "another");
+    for (offered, answer, env, reported) in [
+        (
+            choices(),
+            json!([]),
+            vec![("PEER_RESOLVE", "1")],
+            Some(Delivery::Stopped),
+        ),
+        (
+            choices(),
+            json!([]),
+            vec![("PEER_RESOLVE", "1"), drifted],
+            Some(Delivery::PassedOn),
+        ),
+        (choices(), json!([]), vec![], Some(Delivery::PassedOn)),
+        (choices(), stale, vec![], None),
+        (no_refusal, json!([]), vec![], None),
+    ] {
+        let (_peer, mut config) = Peer::new(
+            json!([approval("srv-1", "a-1", 0, touch(), offered)]),
+            answer,
+        );
+        config
+            .env
+            .extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let gate = arbiter(deny());
+        let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+        events_until(&mut session, |e| {
+            matches!(e.payload, EventPayload::PermissionDenied { .. })
+                || e.summary.contains("changed nothing")
+                || e.summary.contains("nothing was sent")
+        })
+        .await;
+        if env.is_empty() {
+            // Muse never says who settled it, so the session's end is what settles the report.
+            session.session.shutdown_and_wait().await.unwrap();
+        }
+        assert_eq!(gate.report().await.ok(), reported, "{env:?}");
+        session.session.shutdown_and_wait().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_request_muses_judge_settles_is_taken_back_from_the_person() {
+    let resolved = json!({"send": {"jsonrpc": "2.0", "method": "approval/resolved", "params": {
+        "sessionId": "s-1", "approvalId": "a-1", "resolvedBy": "llmJudge", "policyResult": "allow",
+        "decision": "approved", "decidedByCommandId": null, "itemId": "i-1", "turnId": "t-1",
+        "stageEvidence": [], "sourceRange": source_range(), "viewCursor": "v9"}}});
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices()), {"sleep": 0.5}, resolved]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let gate = Arc::new(Arbiter::default());
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    assert!(events
+        .last()
+        .unwrap()
+        .summary
+        .contains("allowed by Muse's judge, not by Tervin"));
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while gate.withdrawn.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the person is still asked"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(gate.asked.lock().unwrap().len(), 1);
+    assert!(peer.calls("approval/decide").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+/// The app's own registry, whose profile is the one seen to ask.
+#[tokio::test]
+async fn the_registered_muse_starts_on_the_profile_seen_to_ask() {
+    let (peer, config) = Peer::new(json!([]), json!([]));
+    let registry = agent_runtime::RuntimeRegistry::new(Some(Arc::new(Arbiter::default())));
+    let session = registry.get("muse").unwrap().launch(config).await.unwrap();
+    let start = &peer.calls("session/start")[0]["params"];
+    assert_eq!(start["permissionProfile"], ":ask-me");
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
 #[tokio::test]
 async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide() {
     use tervin_core::CapabilityLevel;
@@ -1079,6 +1210,11 @@ async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins
         session.session.capabilities().native_permission_bridge,
         CapabilityLevel::Partial { .. }
     ));
+    let before = session.session.permissions();
+    assert!(!before.tervin_can_intercept, "a gate nobody has seen hold");
+    assert!(before
+        .explanation
+        .contains("not confirmed an answer in this session yet"));
     // A stored permit, so the release holds whether or not the request has arrived yet.
     gate.held.as_ref().unwrap().notify_one();
     events_until(&mut session, |e| {
@@ -1096,6 +1232,7 @@ async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert!(session.session.permissions().tervin_can_intercept);
     session.session.shutdown_and_wait().await.unwrap();
 
     // A resolution by a person through some other command is not Tervin's gate working.
@@ -1148,6 +1285,13 @@ async fn a_drifted_schema_keeps_the_bridge_partial_after_resolved_by_user() {
         CapabilityLevel::Partial { note } => assert!(note.contains("differs from"), "{note}"),
         other => panic!("{other:?}"),
     }
+    let shown = session.session.permissions();
+    assert!(!shown.tervin_can_intercept);
+    assert!(
+        shown.explanation.contains("differs from"),
+        "{}",
+        shown.explanation
+    );
     session.session.shutdown_and_wait().await.unwrap();
 }
 
@@ -2294,6 +2438,11 @@ async fn the_real_host_asks_and_a_denied_command_leaves_no_file() {
         }
     }
     let gates = gates.expect("no profile put this command to Tervin, so none may be registered");
+    assert_eq!(
+        gates,
+        agent_runtime::muse::GATING_PROFILE,
+        "the app starts another"
+    );
     eprintln!("RECORD {gates} put `{LIVE_COMMAND}` to Tervin and its refusal held");
 }
 

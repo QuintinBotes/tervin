@@ -10921,10 +10921,17 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     if state.profile(Some(&launch.profile_id)).is_none() {
         return Err(gone());
     }
+    // A list nobody has read since Tervin started refuses nothing: Muse's is read on a press, and
+    // the Thread ran on this model.
+    let listed = state
+        .agents
+        .read()
+        .get(&thread.agent.runtime_id)
+        .is_none_or(|runtime| !runtime.launch_options().models.is_empty());
     let resolved = resolve_launch_by_hand(
         state,
         Some(&launch.profile_id),
-        launch.model.as_deref(),
+        launch.model.as_deref().filter(|_| listed),
         launch.effort.as_deref(),
     )
     .map_err(|e| if e.code == "no_profile" { gone() } else { e })?;

@@ -18,7 +18,7 @@ marked superseded. Each entry below says what a person who used one of them does
   to hold, on Muse Code 1.5.5. Muse can still edit files in the workspace without asking, and your saved Muse rules settle what they allow (#98).
 - **Read Muse's models** is on the Meta row under Model providers. Nothing reads them before you press it.
 - A project's own Muse skills, rules, hooks and MCP servers are not loaded, because Tervin does not show them to you first yet.
-- It is not offered in a container or on another machine.
+- It runs in Threads. It is not offered for a Board Task, in a container or on another machine.
 
 ### An internet window that stays signed in
 

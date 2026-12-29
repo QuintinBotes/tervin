@@ -1209,8 +1209,8 @@ pub const MUSE_HELD_BACK: &str = "Container is not offered for Muse Code: Tervin
     a Muse container it started, and no Muse in a container has been observed asking for \
     permission through Tervin. Use a profile for another agent, or launch in a worktree.";
 
-/// `Some` with the hold's sentence for a Muse profile, or for a Claude profile: runtime `claude-code` (the native
-/// adapter's id) or `claude-code-acp` whatever the binary, or a binary whose file name is
+/// `Some` with the hold's sentence for a Muse profile ([`crate::muse::runs`]), or for a Claude
+/// profile: runtime `claude-code` (the native adapter's id) or `claude-code-acp` whatever the binary, or a binary whose file name is
 /// `claude` or `claude-code-acp` under any runtime. The narrower reading the decision took:
 /// a wrapper with another name that runs Claude under another runtime is not recognised.
 pub fn container_hold(runtime_id: &str, binary: &str) -> Option<&'static str> {
@@ -1219,7 +1219,7 @@ pub fn container_hold(runtime_id: &str, binary: &str) -> Option<&'static str> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(binary);
-    if runtime_id == crate::muse::RUNTIME_ID {
+    if crate::muse::runs(runtime_id, binary) {
         return Some(MUSE_HELD_BACK);
     }
     (held_runtime.contains(&runtime_id)
@@ -3112,5 +3112,9 @@ mod tests {
         for binary in ["muse", "/opt/agents/muse-work"] {
             assert_eq!(container_hold("muse", binary), Some(MUSE_HELD_BACK));
         }
+        assert_eq!(
+            container_hold("codex", "/opt/bin/muse"),
+            Some(MUSE_HELD_BACK)
+        );
     }
 }

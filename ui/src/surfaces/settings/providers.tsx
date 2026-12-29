@@ -147,7 +147,6 @@ function ProviderRowView({
  */
 function MuseModels() {
   const options = useWorkspace((s) => s.agents?.launch_options.muse);
-  const refresh = useWorkspace((s) => s.refreshAgentProfiles);
   const [busy, setBusy] = useState(false);
   const [read, setRead] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,7 +157,10 @@ function MuseModels() {
     setError(null);
     try {
       await api.runtimeReadModels("muse");
-      if (await refresh()) setRead(true);
+      const { launch_options } = await api.agentsOverview();
+      // Only the choices: a whole refresh would select a default agent discovery had cleared.
+      useWorkspace.setState((s) => (s.agents ? { agents: { ...s.agents, launch_options } } : {}));
+      setRead(true);
     } catch (e) {
       setError(describeError(e));
     } finally {

@@ -419,15 +419,15 @@ fn count(v: &Value, key: &str) -> Option<u64> {
 ///
 /// Whether `inputTokens` holds `cachedTokens` is the provider's convention. A real turn had it
 /// inside: 38067 with 37873 cached, and 38067 as `promptTokens`, which the host counts once
-/// (research R12). Where the total does not say the same, or a cache write is reported, whose
-/// place nobody has seen, the count stays absent rather than be counted twice.
+/// (research R12). Where the total does not say the same, Muse names two counts for the
+/// cache, or a cache write is reported, whose place nobody has seen, the count stays absent rather than be counted twice.
 fn uncached_input(usage: &Value, params: &Value) -> Option<u64> {
     let input = count(usage, "inputTokens")?;
+    let cached = count(usage, "cachedTokens")?;
     let inside = count(params, "promptTokens") == Some(input)
+        && count(usage, "cacheReadTokens").is_none_or(|read| read == cached)
         && count(usage, "cacheWriteTokens").unwrap_or(0) == 0;
-    inside
-        .then(|| input.checked_sub(count(usage, "cachedTokens")?))
-        .flatten()
+    inside.then(|| input.checked_sub(cached)).flatten()
 }
 
 /// What a subject asks for, as one line: the command for `shell`, else the kind and
@@ -753,6 +753,8 @@ mod tests {
         assert_eq!(input(recorded.clone(), json!(75940)).0, None);
         assert_eq!(input(recorded, Value::Null).0, None);
         assert_eq!(input(json!({"inputTokens": 9}), json!(9)).0, None);
+        let two = json!({"inputTokens": 100, "cachedTokens": 80, "cacheReadTokens": 90});
+        assert_eq!(input(two, json!(100)).0, None);
         let impossible = json!({"inputTokens": 9, "cachedTokens": 10});
         assert_eq!(input(impossible, json!(9)).0, None);
     }
