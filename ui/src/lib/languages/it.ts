@@ -2903,9 +2903,11 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Questo è Git su questo Mac. Il riquadro con il focus è su {host}.",
   "host.here.review":
     "La Review legge il checkout di questo Mac. Recupera un branch da {host} per rivederlo qui.",
+  "host.here.board": "Questa Board è del progetto su questo Mac. Il riquadro con il focus è su {host}.",
   "hostRead.open.files": "Leggi i file su {host}",
   "hostRead.open.git": "Leggi Git su {host}",
   "hostRead.open.review": "Mostra cosa è cambiato su {host}",
+  "hostRead.open.board": "Mostra la Board della cartella su {host}",
   "hostRead.sheet": "Lettura su {host}",
   "hostRead.sheet.asking": "Lettura della tua configurazione ssh…",
   "hostRead.folder": "Cartella lì",
@@ -6192,6 +6194,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} comandi lunghi",
   "searchOverlay.searchedInPart": ", {result} cercato in parte",
   "searchOverlay.noMatch": "nessuna corrispondenza{inPart}",
+  "searchOverlay.stopped": "fermata dopo 2 secondi",
   "searchOverlay.inCommands": "in {commands} comandi",
   "searchOverlay.andOnScreen": "{commands} e sullo schermo",
   "searchOverlay.regularExpression": "Espressione regolare",
@@ -7777,6 +7780,28 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Il progetto aperto non è ancora stato letto, quindi non c'è una Board su cui registrare.",
   "newTask.filed": "Registrato {key}.",
+  "hostBoard.title": "Board di una cartella su {host}",
+  "hostBoard.mac": "Mostra la Board di questo Mac",
+  "hostBoard.about":
+    "Questi Task appartengono a questa cartella su {host}. L'elenco è conservato su questo Mac, e per mostrarlo non si chiede nulla a {host}.",
+  "hostBoard.reconnected": "Riconnesso a {host}. La sua scheda è aperta nel Terminale.",
+  "hostBoard.place": "Cartella su {host}:",
+  "hostBoard.reading": "Lettura dei Task…",
+  "hostBoard.none": "Ancora nessun Task per questa cartella.",
+  "hostBoard.launch": "Avvia su {host}",
+  "hostBoard.look": "Chiedo a {host} su quale commit è questa cartella…",
+  "hostBoard.lookAgain": "Chiedi di nuovo",
+  "hostBoard.close": "Chiudi",
+  "hostBoard.review": "Sposta in revisione",
+  "hostBoard.done": "Segna come finito",
+  "hostBoard.merges":
+    "Il lavoro è sul branch {branch} su {host}. Tervin non lo recupera e non ne fa il merge.",
+  "hostBoard.sendBack": "Rimanda indietro {key}",
+  "hostBoard.sendBack.why": "Il Task attende un altro agente, a cui viene inviata questa nota all'avvio.",
+  "hostBoard.reject": "Rifiuta {key}",
+  "hostBoard.reject.why": "La nota è conservata con il Task. Su {host} non viene rimosso nulla.",
+  "newTask.there":
+    "Il Task è conservato su questo Mac, per questa cartella su {host}. A un agente avviato su di esso vengono inviati il titolo e i criteri.",
   "newTask.newTask": "Nuovo Task",
   "newTask.anAgentLaunchedOnIt":
     "A un agente avviato su di esso vengono inviati il titolo e i criteri. Sotto una Spec che nessuno ha approvato attende negli arretrati finché qualcuno non la approva.",
