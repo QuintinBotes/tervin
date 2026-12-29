@@ -125,7 +125,7 @@ fn the_real_claude_ignores_agents_md_beside_a_claude_md() {
         }
         let ran = Command::new(claude)
             // No tools: a nonce it went and read from the file is not one it was given.
-            .args(["--tools", "", "-p"])
+            .args(["--model", "haiku", "--tools", "", "-p"])
             .arg("Repeat every code word of the form NONCE- that your project instructions gave you, or say none.")
             .current_dir(project.path())
             .stdin(Stdio::null())

@@ -578,3 +578,18 @@ in R10, so the five rows the tests read are still 1.4.20's.
 
 Fixtures under `muse_1.5.5/` are the host's bytes with the temporary path written `/probe` and
 every UUID renumbered.
+
+## R12. The live run, 2026-12-29
+
+Muse 1.5.5 (`1.5.5-R11585.1`), model `muse-spark-1.3`, by `live-run.md`'s command.
+
+- **The gate.** On `:ask-me`: `requests 1, the command itself Credited, the file exists false, bridge
+  Supported`. `approval/request` came with `judgeEscalated false`, then `approval/resolved` with
+  `resolvedBy "user" decision "abort"`, and the turn ended `completed`. No judge settled first.
+- **A first run hung, and that was Tervin's fault.** For a `shell` subject 1.5.5 offers `allow_once`,
+  `allow_local_prefix` and `abort` (label "Reject", scope `once`, `acceptsFeedback`), and no `denied`.
+  Tervin sent only `denied`, so its refusal had nothing to send and the request stayed open. It now
+  sends `abort` for `once` where no `denied` is offered:
+  `a_reject_offered_only_as_abort_is_sent_and_never_for_an_allowance`.
+- **Tokens.** `inputTokens includes cachedTokens`: 38067 with 37873 cached, `promptTokens` 38067.
+- **Skills.** `tervin-probe` was absent on an untrusted host and present on a trusted one.

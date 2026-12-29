@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use tervin_core::CapabilityLevel;
 
 /// What the capability says until this Tervin has watched one.
-const UNSEEN: &str = "Tervin has not seen a real Claude Code copy a conversation yet. It asks for one \
+const UNSEEN: &str = "Claude Code 2.1.358 was seen to copy a conversation. Since Tervin started, none \
+    has been checked here. It asks for a copy \
     with `--resume` and `--fork-session`, checks that Claude Code answers in a new session and that \
     the original's file is unchanged when its first turn ends, and stops the copy if either is not \
     so. By then your prompt may be in the original. The copy is made with its first prompt: before \

@@ -798,8 +798,8 @@ fn turn_args(
     // the CLI reaches it, rather than a Tervin invention layered beside it.
     //
     // Unquoted, and quoting would not change what Codex reads: its override parser
-    // (`codex-rs/utils/cli/src/config_override.rs` upstream, read on 2026-11-16 and not
-    // executed) parses the value as TOML first and falls back to a bare string, so a
+    // (`codex-rs/utils/cli/src/config_override.rs` upstream, read on 2026-11-16; codex-cli
+    // 0.180.0 was seen to run at the effort given, 2026-12-29) parses the value as TOML first and falls back to a bare string, so a
     // quoted string loses its delimiters. What keeps the value the word that was chosen
     // is `is_effort_token`, which admits nothing TOML reads as anything but a bare word.
     if let Some(effort) = effort {
@@ -2005,10 +2005,10 @@ mod tests {
 
     /// What the installed Codex does with `-c model_reasoning_effort=<token>` (spec 007 T031).
     ///
-    /// Not run when it was written, so nothing is recorded here yet: whoever runs it writes
-    /// the `RECORD` line below this comment, and `turn_args` then stops citing the upstream
-    /// parser as read and not executed. A rollout naming no effort is a result too, and is
-    /// printed rather than failed; one naming another effort fails.
+    /// A rollout naming no effort is a result too, and is printed rather than failed; one
+    /// naming another effort fails.
+    ///
+    /// `RECORD codex "codex-cli 0.180.0" asked=low recorded={"low"}`, 2026-12-29.
     ///
     /// `low` on the cheapest model, and one turn: `TERVIN_LIVE_CODEX=1 cargo test -p
     /// agent-runtime --lib -- --nocapture

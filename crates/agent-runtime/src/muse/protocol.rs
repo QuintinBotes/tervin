@@ -212,7 +212,8 @@ impl ApprovalRequest {
     ///
     /// Matched on the exact `decision` and `scope` words, never on a choice id, a prefix or
     /// a position: an allowance is `approved` for `once`, so no answer Tervin sends outlives
-    /// the request a person read, and a refusal is `denied`, preferring `once`.
+    /// the request a person read, and a refusal is `denied`, preferring `once`, or else an
+    /// `abort` for `once`, which allows nothing either.
     /// `deniedPolicyAmendment` and every word Tervin does not know are never picked.
     pub fn decide(
         &self,
@@ -231,6 +232,8 @@ impl ApprovalRequest {
         } else {
             offered("denied", Some("once"))
                 .or_else(|| offered("denied", None))
+                // Muse 1.5.5 offers a shell command's "Reject" as `abort` and no `denied`.
+                .or_else(|| offered("abort", Some("once")))
                 .ok_or("Muse offered no refusal")?
         };
         let mut params = serde_json::json!({
@@ -411,6 +414,33 @@ mod tests {
             shell_request(no_refusal).decide(false, Some("no"), "cmd-3"),
             Err("Muse offered no refusal".to_string())
         );
+    }
+
+    #[test]
+    fn a_reject_offered_only_as_abort_is_sent_and_never_for_an_allowance() {
+        // What Muse 1.5.5 offered for `touch` on `:ask-me`, seen live on 2026-12-29.
+        let offered = json!([
+            {"choiceId": "allow_once", "decision": "approved", "scope": "once", "label": "Allow once"},
+            {"choiceId": "allow_local_prefix", "decision": "approvedPolicyAmendment", "scope": "localPersistent", "label": "Always allow"},
+            {"choiceId": "abort", "decision": "abort", "scope": "once", "label": "Reject", "acceptsFeedback": true},
+        ]);
+        let sent = shell_request(offered)
+            .decide(false, Some("no"), "c")
+            .unwrap();
+        assert_eq!(
+            (&sent["choiceId"], &sent["feedback"]),
+            (&json!("abort"), &json!("no"))
+        );
+
+        let both = json!([
+            {"choiceId": "abort", "decision": "abort", "scope": "once", "label": "Reject"},
+            {"choiceId": "x-deny", "decision": "denied", "scope": "once", "label": "Deny"},
+        ]);
+        let sent = shell_request(both).decide(false, None, "c").unwrap();
+        assert_eq!(sent["choiceId"], "x-deny");
+
+        let only = json!([{"choiceId": "abort", "decision": "abort", "scope": "once"}]);
+        assert!(shell_request(only).decide(true, None, "c").is_err());
     }
 
     #[test]

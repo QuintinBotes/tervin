@@ -162,17 +162,16 @@ A real codex-cli 0.169.0 took a fork of a real conversation and answered with a 
 (`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); no live run has read a copy back or
 sent it a prompt, so what a copy remembers is not observed and the capability is partial.
 
-**A Claude Code Thread has the same Fork, and Tervin has not seen a real one work yet.** Tervin starts
-Claude Code with `--resume` and `--fork-session`, which its documentation says copies the conversation
-and leaves the original as it was. The menu says that this was not seen, and Tervin checks each one
-itself. Before the copy starts it reads the original's transcript in Claude Code's folder; it is
+**A Claude Code Thread has the same Fork.** Tervin starts Claude Code with `--resume` and
+`--fork-session`. Claude Code 2.1.358 was seen to do it on 2026-12-29: the copy had a session of its
+own and remembered the original, whose file was unchanged. Tervin still checks each one itself. Before the copy starts it reads the original's transcript in Claude Code's folder; it is
 refused where there is none. Claude Code makes and names the copy with its first prompt, so until then
 a fork is a promise and cannot be resumed. If Claude Code then answers in the original session, or the
 copy has written in the original's file when its first turn ends, Tervin stops it and says that your
 prompt may be in the original. If the original is unchanged, the session's diagnostics say so and the
 menu's note changes until Tervin is closed. Where the original's file grew by something else, or could
 not be read, that is said instead. Permissions you granted for the session are not copied. This is
-exercised against a scripted `claude` (`crates/agent-runtime/tests/claude_fork.rs`), and
+also exercised against a scripted `claude` (`crates/agent-runtime/tests/claude_fork.rs`), and
 `a_real_conversation_is_copied_and_shortened_and_the_original_is_unchanged` there is the live check,
 behind `TERVIN_LIVE_CLAUDE=1`. For every other runtime Fork is off, and the menu says to use Copy
 context bundle.

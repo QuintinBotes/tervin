@@ -2179,7 +2179,7 @@ fn refusal_of(record: &[(String, Value)], command: &str) -> Refusal {
             method == "approval/resolved"
                 && params["approvalId"] == *id
                 && params["resolvedBy"] == "user"
-                && params["decision"] == "denied"
+                && matches!(params["decision"].as_str(), Some("denied" | "abort"))
         })
     };
     match asked.as_slice() {
@@ -2257,6 +2257,9 @@ async fn the_real_host_asks_and_a_denied_command_leaves_no_file() {
                 "approval/resolved",
             ],
         );
+        for (_, params) in wire(&dir, &["turn/completed"]) {
+            eprintln!("RECORD   turn ended: {}", params["terminal"]);
+        }
         let refusal = refusal_of(&record, LIVE_COMMAND);
         let asked = gate.asked.lock().unwrap().len();
         eprintln!(

@@ -1083,8 +1083,9 @@ fn version(binary: &str) -> String {
 ///
 /// The server gets the throwaway home and the client keeps the person's, which is what signs
 /// it in. The file is named on the command line too, because `-p` cannot ask whether a
-/// project's servers are trusted. Not run when it was written: whoever runs it writes the
-/// `RECORD` line below this comment.
+/// project's servers are trusted.
+///
+/// `RECORD claude "2.1.358 (Claude Code)" asked=1 got_the_passage=true`, 2026-12-29.
 ///
 /// One turn: `TERVIN_LIVE_CLAUDE=1 cargo test -p tervin-app --test mcp_wire -- --nocapture
 /// a_real_claude_session_with_tervin_mcp_in_mcp_json_gets_passages`.
@@ -1147,8 +1148,9 @@ fn a_real_claude_session_with_tervin_mcp_in_mcp_json_gets_passages() {
 /// The Codex half, through the project's own `.codex/config.toml` (spec 014 T022).
 ///
 /// Codex reads a project's file only where the person has trusted the project, so the trust
-/// is given for this one invocation and nothing is written to theirs. Not run when it was
-/// written: whoever runs it writes the `RECORD` line below this comment.
+/// is given for this one invocation and nothing is written to theirs.
+///
+/// `RECORD codex "codex-cli 0.180.0" asked=1 got_the_passage=true`, 2026-12-29.
 ///
 /// One turn: `TERVIN_LIVE_CODEX=1 cargo test -p tervin-app --test mcp_wire -- --nocapture
 /// a_real_codex_session_with_tervin_mcp_in_config_toml_gets_passages`.
