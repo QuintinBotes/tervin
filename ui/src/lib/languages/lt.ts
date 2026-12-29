@@ -7737,7 +7737,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostBoard.sendBack": "Grąžinti {key}",
   "hostBoard.sendBack.why": "Task užduotis laukia kito agento, kuriam ši pastaba nusiunčiama paleidžiant.",
   "hostBoard.reject": "Atmesti {key}",
-  "hostBoard.reject.why": "Pastaba saugoma kartu su Task užduotimi. Serveryje {host} niekas nepašalinama.",
+  "hostBoard.reject.why": "Pastaba saugoma kartu su Task užduotimi. Iš serverio {host} nieko nepašalinama.",
   "newTask.there":
     "Task užduotis saugoma šiame Mac, šiam aplankui serveryje {host}. Jai paleistam agentui siunčiama antraštė ir kriterijai.",
   "newTask.newTask": "Nauja Task užduotis",

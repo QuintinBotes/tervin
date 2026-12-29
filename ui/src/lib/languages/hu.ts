@@ -7718,7 +7718,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A megnyitott projekt még nincs beolvasva, ezért nincs board, ahová fel lehetne venni.",
   "newTask.filed": "{key} felvéve.",
   "hostBoard.title": "Egy mappa Boardja itt: {host}",
-  "hostBoard.mac": "Ennek a Macnek a Boardja",
+  "hostBoard.mac": "E Mac Boardjának mutatása",
   "hostBoard.about":
     "Ezek a Taskok ehhez a mappához tartoznak itt: {host}. A listát ez a Mac tárolja, és a megjelenítése semmit sem kérdez a másik géptől ({host}).",
   "hostBoard.reconnected": "Újracsatlakozva ide: {host}. A lapja nyitva van a Terminálban.",

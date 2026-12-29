@@ -7729,7 +7729,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostBoard.close": "Maak toe",
   "hostBoard.review": "Skuif na Review",
   "hostBoard.done": "Merk as klaar",
-  "hostBoard.merges": "Die werk is op branch {branch} op {host}. Tervin haal of merge dit nie.",
+  "hostBoard.merges": "Die werk is op branch {branch} op {host}. Tervin haal dit nie en merge dit nie.",
   "hostBoard.sendBack": "Stuur {key} terug",
   "hostBoard.sendBack.why": "Die Task wag vir 'n ander agent, wat hierdie nota by die begin gestuur word.",
   "hostBoard.reject": "Verwerp {key}",

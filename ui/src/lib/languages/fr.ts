@@ -7813,7 +7813,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostBoard.about":
     "Ces Tasks appartiennent à ce dossier sur {host}. La liste est gardée sur ce Mac, et rien n’est demandé à {host} pour l’afficher.",
   "hostBoard.reconnected": "Reconnecté à {host}. Son onglet est ouvert dans Terminal.",
-  "hostBoard.place": "Dossier sur {host} :",
+  "hostBoard.place": "Dossier sur {host} :",
   "hostBoard.reading": "Lecture des Tasks…",
   "hostBoard.none": "Pas encore de Task pour ce dossier.",
   "hostBoard.launch": "Lancer sur {host}",

@@ -7619,7 +7619,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostBoard.reading": "Læser Tasks…",
   "hostBoard.none": "Ingen Task for denne mappe endnu.",
   "hostBoard.launch": "Start på {host}",
-  "hostBoard.look": "Spørger {host}, hvilket commit denne mappe er på…",
+  "hostBoard.look": "Spørger {host}, hvilken commit denne mappe er på…",
   "hostBoard.lookAgain": "Spørg igen",
   "hostBoard.close": "Luk",
   "hostBoard.review": "Flyt til review",

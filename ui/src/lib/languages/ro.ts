@@ -7791,8 +7791,8 @@ export const LINES: LanguageFile["LINES"] = {
   "hostBoard.title": "Board-ul unui folder de pe {host}",
   "hostBoard.mac": "Arătați Board-ul acestui Mac",
   "hostBoard.about":
-    "Aceste Task-uri aparțin acestui folder de pe {host}. Lista este păstrată pe acest Mac, iar la afișarea ei nu se întreabă nimic pe {host}.",
-  "hostBoard.reconnected": "Reconectat la {host}. Tabul lui este deschis în Terminal.",
+    "Aceste Task-uri aparțin acestui folder de pe {host}. Lista este păstrată pe acest Mac, iar pentru afișarea ei nu i se cere nimic lui {host}.",
+  "hostBoard.reconnected": "Reconectat la {host}. Fila lui este deschisă în Terminal.",
   "hostBoard.place": "Folder pe {host}:",
   "hostBoard.reading": "Se citesc Task-urile…",
   "hostBoard.none": "Încă niciun Task pentru acest folder.",

@@ -7926,7 +7926,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostBoard.sendBack.why":
     "Fanann an Task le gníomhaire eile, a seoltar an nóta seo chuige ag an lainseáil.",
   "hostBoard.reject": "Diúltaigh {key}",
-  "hostBoard.reject.why": "Coinnítear an nóta leis an Task. Ní bhaintear aon rud ar {host}.",
+  "hostBoard.reject.why": "Coinnítear an nóta leis an Task. Ní scriostar aon rud ar {host}.",
   "newTask.there":
     "Coinnítear an Task ar an Mac seo, don fhillteán seo ar {host}. Seoltar an teideal agus na critéir chuig gníomhaire a lainseáiltear air.",
   "newTask.newTask": "Task nua",
