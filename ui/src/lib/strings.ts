@@ -6571,7 +6571,7 @@ export const STRINGS = {
     "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex reads AGENTS.md as its instruction file",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only after you trust the workspace in Muse (observed in 1.5.5)",
+    "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only once the workspace is trusted (observed in 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI reads GEMINI.md as its context file",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor reads .cursorrules and .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

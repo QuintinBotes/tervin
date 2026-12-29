@@ -9553,6 +9553,8 @@ fn every_event() -> Vec<Value> {
             "input_summary": "a.rs" }),
         json!({ "type": "tool.completed", "tool_use_id": "t", "tool_name": "Read",
             "is_error": false, "output_summary": "x", "duration_ms": 1 }),
+        json!({ "type": "tool.rewritten", "tool_use_id": "t", "tool_name": "Bash",
+            "hook": "PreToolUse:Bash", "shown": "ls", "rewritten": "rtk ls" }),
         json!({ "type": "subagent.progress", "tool_use_id": "t", "subagent_type": "Explore",
             "description": "x", "tool_uses": 1, "total_tokens": 1, "elapsed_ms": 1 }),
         json!({ "type": "subagent.finished", "tool_use_id": "t", "subagent_type": "Explore",

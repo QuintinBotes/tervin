@@ -823,6 +823,11 @@
     "tool": "string",
     "tool_use_id": "string"
   },
+  "ctl read-thread tool.rewritten": {
+    "rewrite_known": "boolean",
+    "tool": "string",
+    "tool_use_id": "string"
+  },
   "ctl read-thread user.prompted": {
     "attached_chars": "absent|number",
     "chars": "absent|number",

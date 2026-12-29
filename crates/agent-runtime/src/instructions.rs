@@ -236,7 +236,7 @@ const CC_AGENTS_BESIDE_CLAUDE_MD: &str = "Claude Code loads AGENTS.md on its own
      reads neither";
 const CODEX_AGENTS: &str = "Codex reads AGENTS.md as its instruction file";
 const MUSE_RULES: &str = "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, \
-     and only after you trust the workspace in Muse (observed in 1.5.5)";
+     and only once the workspace is trusted (observed in 1.5.5)";
 const MUSE_CLAUDE_MD_BESIDE_AGENTS: &str = "Muse reads one file per folder, and AGENTS.md comes \
      before CLAUDE.md (observed in 1.5.5)";
 const GEMINI_CONTEXT: &str = "Gemini CLI reads GEMINI.md as its context file";
