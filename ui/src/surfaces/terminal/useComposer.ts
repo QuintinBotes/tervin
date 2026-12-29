@@ -599,8 +599,9 @@ export function useComposer() {
    * What the send chord does while a turn runs, read off `steer` here and nowhere else
    * (spec 030 FR-003). `steers`: the host declared it can take a prompt into the running
    * turn, and `thread_send` routes it there. `joins`: a runtime that reports no turn while
-   * it works and declares no steer, so the prompt goes into the conversation as it always
-   * did; its sentence says that and not "steer" or "queued", neither of which was observed.
+   * it works and takes a prompt anyway, so it goes into the conversation. Claude Code: one was
+   * seen read in the running turn, and nothing says when the next is, so its sentence says
+   * neither "steer" nor "queued".
    */
   const steerLevel = caps?.steer?.level;
   const steers =
@@ -608,7 +609,9 @@ export function useComposer() {
   const joins =
     !turnActive &&
     continuesThread &&
-    steerLevel === "unsupported" &&
+    // `partial` beside one conversation is Claude Code; Codex's partial comes with a turn it names.
+    (steerLevel === "unsupported" ||
+      (steerLevel === "partial" && caps?.concurrent_turns?.level === "unsupported")) &&
     !!thread &&
     deckGroup(thread.state) === "working";
   /**

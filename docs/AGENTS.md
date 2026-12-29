@@ -1024,8 +1024,10 @@ Both are exercised against test peers over a real pipe and neither against a rea
 Nowhere else is the word drawn
 (`the_placeholder_names_what_the_send_chord_does_and_never_offers_a_steer_that_queues`).
 Claude Code's composer says the prompt goes into the same conversation without stopping the
-turn, because that is what is known: nothing has observed one redirect the turn, so `steer`
-is unsupported there with that reason, and interrupting is the way to redirect it. ACP
+turn. One was seen read in the running turn, on Claude Code 2.1.358
+(`a_mid_turn_prompt_to_claude_is_answered_and_when_is_recorded`), so `steer` is partial there. It
+stays so, because Claude Code does not say when it reads a prompt: Tervin cannot tell whether the
+next one changes the turn or follows it, and interrupting is the way to be sure. ACP
 version 1, `codex exec` and a model endpoint cannot take a prompt into a running turn at
 all, and Tervin holds it as above. Which of the two a prompt gets is decided in one place,
 `agent_runtime::runtime::dispatch_prompt`, so no host is sent a steer it did not declare

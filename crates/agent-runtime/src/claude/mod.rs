@@ -745,13 +745,14 @@ impl ClaudeCodeRuntime {
                  is written onto the same input stream, not run alongside it. Start a \
                  second Thread to work on two things at once.",
             ),
-            // What Claude Code does with a prompt read mid-turn is its own, and nothing
-            // here has watched it change a turn already running.
-            steer: CapabilityLevel::unsupported(
+            // One observation, `a_mid_turn_prompt_to_claude_is_answered_and_when_is_recorded`,
+            // and no receipt to read a second one from, so never more than partial.
+            steer: CapabilityLevel::partial(
                 "A prompt sent while Claude Code is working is written onto the same input \
-                 stream and joins the conversation when Claude Code reads it; Tervin has not \
-                 observed one redirect the running turn. To redirect it, interrupt the turn \
-                 and send the prompt.",
+                 stream. In the one run Tervin measured, on Claude Code 2.1.358, it was read in \
+                 the running turn. Claude Code does not say when it reads a prompt, so Tervin \
+                 cannot tell whether yours changes this turn or starts the next one. To be sure, \
+                 interrupt the turn and then send the prompt.",
             ),
             channel_relay: relay_from_help(None),
             skills: crate::skills::capability(RUNTIME_ID),
@@ -1622,6 +1623,12 @@ impl AgentSession for ClaudeSession {
 
         self.send(&content, &attachments, json!(blocks), false)
             .await
+    }
+
+    /// The write [`Self::send_input`] makes: Claude Code has one input stream, and reads a prompt
+    /// on it when it chooses.
+    async fn steer(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        self.send_input(content, attachments).await
     }
 
     /// `/compact` as the whole message and a plain string, which is the form documented.
