@@ -1303,6 +1303,10 @@ pub struct Trace {
     /// Absent for any other actor's Run, and where the board was not asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub findings: Option<Vec<tervin_work::KeptFinding>>,
+    /// What another hook did to the Run's command (#824), from the audit log and so outside the
+    /// seal, which covers only that one answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewritten: Option<String>,
 }
 
 // One history-sized page bounds assembly and rendering. This is a read ceiling, never
@@ -1428,6 +1432,7 @@ pub fn read_run_trace_in(
     Ok(Trace {
         reported: reported_timeline(&run.run, orbit_dir),
         findings: None,
+        rewritten: crate::ledger::rewrites_of(store, [&run.run]).remove(0),
         run,
         block,
         events,
@@ -1510,6 +1515,10 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
         text.push_str(&format!("Arena lane {lane} of {of}.\n"));
     }
     text.push_str("Tervin records no link from one Run to another, so none is followed here.\n");
+    // The commands themselves are only in the fence.
+    if let Some(said) = crate::ledger::rewrite_said(run) {
+        text.push_str(&format!("{said}\n"));
+    }
     if run.task_id.is_none() {
         text.push_str("No Task was recorded on this Run. A launch from the Board records one.\n");
     }

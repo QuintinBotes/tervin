@@ -656,6 +656,8 @@ impl ContextBundle {
         // Unkeyed commands by the call id their adapter gave them: two shell calls that overlap
         // each complete their own start, not whichever started last.
         let mut by_call: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        // Calls another hook answered on without its answer being known (#824).
+        let mut as_asked: BTreeSet<&str> = BTreeSet::new();
 
         // Read first: the host stores a receipt whenever its write lands, which can be before
         // the prompt it names. Keyed on the prompt's event id and nothing in its text.
@@ -684,7 +686,9 @@ impl ContextBundle {
             // means the next command is not that call's.
             if !matches!(
                 event.payload,
-                EventPayload::CommandProposed { .. } | EventPayload::CommandStarted { .. }
+                EventPayload::CommandProposed { .. }
+                    | EventPayload::CommandStarted { .. }
+                    | EventPayload::ToolRewritten { .. }
             ) {
                 requested = None;
             }
@@ -780,6 +784,30 @@ impl ContextBundle {
                     });
                     requested = Some(steps.len() - 1);
                 }
+                EventPayload::ToolRewritten {
+                    tool_use_id,
+                    tool_name,
+                    shown,
+                    rewritten,
+                    ..
+                } => {
+                    let said = match rewritten {
+                        Some(rewritten) => {
+                            as_asked.remove(tool_use_id.as_str());
+                            rewritten.clone()
+                        }
+                        None => {
+                            as_asked.insert(tool_use_id);
+                            format!("{shown}{AS_ASKED}")
+                        }
+                    };
+                    if let Some(step) = steps.iter_mut().find(|s| s.tool == Some(tool_use_id)) {
+                        step.label = format!("{tool_name} {said}");
+                    }
+                    if let Some(i) = by_call.get(tool_use_id.as_str()) {
+                        bundle.commands[*i].command = said;
+                    }
+                }
                 EventPayload::ToolCompleted { tool_use_id, .. } => {
                     if let Some(step) = steps
                         .iter_mut()
@@ -796,8 +824,9 @@ impl ContextBundle {
                     ..
                 } => {
                     last_completed = None;
+                    let unsure = call_id.as_deref().is_some_and(|c| as_asked.contains(c));
                     bundle.commands.push(CommandRecord {
-                        command: command.clone(),
+                        command: format!("{command}{}", if unsure { AS_ASKED } else { "" }),
                         exit_code: None,
                         exit_code_derived: false,
                         excerpt: None,
@@ -908,6 +937,9 @@ impl ContextBundle {
                         *exit_code_reported,
                         *exit_code_reported && *exit_observed,
                     ));
+                    if call_id.as_deref().is_some_and(|c| as_asked.contains(c)) {
+                        bundle.commands[index].command = format!("{command}{AS_ASKED}");
+                    }
                     if block_id.is_none() {
                         last_completed = Some((index, command.as_str()));
                     }
@@ -993,8 +1025,12 @@ impl ContextBundle {
                             },
                         ),
                     };
+                    // The words its command is recorded under, which say where a hook may have
+                    // rewritten it.
+                    let unsure =
+                        spoken_for.is_some_and(|i| bundle.commands[i].command.ends_with(AS_ASKED));
                     bundle.tests.push(TestLine {
-                        suite: suite.clone(),
+                        suite: format!("{suite}{}", if unsure { AS_ASKED } else { "" }),
                         passed: *passed,
                         failed: *failed,
                         skipped: *skipped,
@@ -2614,6 +2650,8 @@ fn one_line_name(name: &str) -> String {
 
 /// Said under the test lines whenever one of them is not Tervin's observation.
 /// The command line of a record made from output whose start the page does not hold.
+/// After a command another hook answered on, where what it did is not known (#824).
+const AS_ASKED: &str = " (as the agent asked for it; another hook may have rewritten it)";
 const NO_RECORDED_COMMAND: &str = "(output with no recorded command)";
 
 const REPORTED_SENTENCE: &str = "Reported lines are the agent's own account of its tool output \
@@ -6368,6 +6406,57 @@ mod tests {
             bundle.left_out,
             vec!["In-flight step unknown: make".to_string()]
         );
+    }
+
+    /// #824: the next agent is not told a command ran that another hook replaced.
+    #[test]
+    fn a_rewritten_command_is_handed_over_as_the_rewrite_and_a_doubtful_one_says_so() {
+        let rewritten = |to: Option<&str>| {
+            event(EventPayload::ToolRewritten {
+                tool_use_id: "t1".into(),
+                tool_name: "Bash".into(),
+                hook: "PreToolUse:Bash".into(),
+                shown: "cargo test".into(),
+                rewritten: to.map(String::from),
+            })
+        };
+        let started = |command: &str| {
+            event(EventPayload::CommandStarted {
+                command: command.into(),
+                block_id: None,
+                allowed: false,
+                call_id: Some("t1".into()),
+                by_person: false,
+            })
+        };
+        let named = |events: &[TervinEvent]| {
+            let bundle = ContextBundle::from_events(events);
+            (bundle.commands[0].command.clone(), bundle.left_out)
+        };
+        let ask = || tool_requested("t1", "Bash", "cargo test");
+        // Said before the start and after it.
+        for events in [
+            [
+                ask(),
+                rewritten(Some("rtk cargo test")),
+                started("rtk cargo test"),
+            ],
+            [
+                ask(),
+                started("cargo test"),
+                rewritten(Some("rtk cargo test")),
+            ],
+        ] {
+            let (command, left_out) = named(&events);
+            assert_eq!(command, "rtk cargo test");
+            assert_eq!(left_out, ["In-flight step unknown: rtk cargo test"]);
+        }
+        for events in [
+            [ask(), rewritten(None), started("cargo test")],
+            [ask(), started("cargo test"), rewritten(None)],
+        ] {
+            assert_eq!(named(&events).0, format!("cargo test{AS_ASKED}"));
+        }
     }
 
     #[test]

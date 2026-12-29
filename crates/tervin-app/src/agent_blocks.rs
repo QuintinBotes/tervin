@@ -187,6 +187,20 @@ impl AgentBlocks {
                 };
             }
 
+            // The start was said before another hook's answer was read (#824).
+            EventPayload::ToolRewritten {
+                tool_use_id,
+                shown,
+                rewritten,
+                ..
+            } => {
+                let call = (thread_id.clone(), tool_use_id.clone());
+                if let Some(flight) = open.by_call.get_mut(&call) {
+                    flight.block.command = rewritten.as_ref().unwrap_or(shown).clone();
+                    update.started = Some(flight.block.clone());
+                }
+            }
+
             EventPayload::CommandOutput {
                 excerpt,
                 block_id,
@@ -699,6 +713,80 @@ mod tests {
             }
         );
         assert_eq!(run.thread_id.as_ref(), Some(&thread_id));
+    }
+
+    /// #824: what Tervin allowed is not what ran, so the row names the rewrite and claims no gate,
+    /// and every reader of the row is told which of the two it holds.
+    #[test]
+    fn a_call_another_hook_answered_on_is_never_recorded_as_the_one_a_gate_allowed() {
+        use block_engine::run::Gate;
+        let (store, _dir, thread_id) = store_with_thread("claude-code");
+        let blocks = AgentBlocks::new();
+        for (call, to) in [("known", Some("rm -r build")), ("not-known", None)] {
+            decided(&store, &thread_id, call, "allowed");
+            let mut answered = event(EventPayload::ToolRewritten {
+                tool_use_id: call.into(),
+                tool_name: "Bash".into(),
+                hook: "PreToolUse:Bash".into(),
+                shown: "ls build".into(),
+                rewritten: to.map(String::from),
+            });
+            answered.summary = format!("sentence of {call}");
+            feed(
+                &store,
+                &blocks,
+                &thread_id,
+                &[call_started("ls build", call)],
+            );
+            let row = crate::ledger::rewrite_row(&thread_id, &answered).unwrap();
+            assert_eq!(
+                (row.phase.as_str(), row.action.as_str()),
+                ("observed", "ls build")
+            );
+            store
+                .append_call_audit(
+                    Some(&thread_id),
+                    &row.actor,
+                    &row.action,
+                    &row.phase,
+                    row.decision.as_deref(),
+                    row.authority.as_deref(),
+                    None,
+                    None,
+                    row.detail.as_deref(),
+                    row.call_id.as_deref(),
+                )
+                .unwrap();
+            // The start was said with the first command, so the Block is corrected and told again.
+            let update = blocks.observe(&thread_id, &answered);
+            assert_eq!(update.started.unwrap().command, to.unwrap_or("ls build"));
+            feed(
+                &store,
+                &blocks,
+                &thread_id,
+                &[call_completed(0, call, false)],
+            );
+        }
+
+        let drawn = crate::ledger::recent(&store, 5).unwrap();
+        let [unknown, known] = &drawn[..] else {
+            panic!("{drawn:?}");
+        };
+        assert_eq!(known.run.run.intent, "rm -r build");
+        assert_eq!(unknown.run.run.intent, "ls build");
+        for (row, call) in [(known, "known"), (unknown, "not-known")] {
+            assert_eq!(row.run.run.gate, Gate::Observed);
+            assert_eq!(row.rewritten, Some(format!("sentence of {call}")));
+            // Outside the window, that it happened and no second command.
+            let outside = crate::disclosure::run_row(&row.run);
+            assert_eq!(outside["was_enforceable"], false);
+            let said = outside["rewritten"].as_str().unwrap();
+            assert!(said.contains("nother hook"), "{said}");
+            let trace = crate::work::read_run_trace(&store, &row.run.run.id).unwrap();
+            assert_eq!(trace.rewritten, row.rewritten);
+            let markdown = crate::work::render_run_trace_markdown(&trace).unwrap();
+            assert!(markdown.split("```json").next().unwrap().contains(said));
+        }
     }
 
     #[test]

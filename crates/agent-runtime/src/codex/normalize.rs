@@ -786,6 +786,7 @@ impl CodexNormalizer {
             outcome: outcome.clone(),
             message: message.clone(),
             is_tervin: false,
+            updated_input: None,
         };
         let id = text("id");
         match self

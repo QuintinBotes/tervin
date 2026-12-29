@@ -90,6 +90,7 @@ export function RunsView({
                               {row.role !== null && <span data-slot="run-role" className="text-xs">{row.role}</span>}
                             </span>
                             <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">{row.intent}</span>
+                            {row.rewrite !== null && <span data-slot="run-rewrite" className="text-xs text-muted-foreground">{row.rewrite}</span>}
                             {beside && <span className="text-xs text-muted-foreground tabular-nums">{row.started} · {row.duration}</span>}
                             {row.task !== null && <span className="text-xs text-muted-foreground">{t("runs.task", { task: row.task })}</span>}
                           </button>
@@ -296,6 +297,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
     >
       <h2 className="m-0 text-[15px] font-semibold">{t("runs.run2", { id: run.id })}</h2>
       <p className={PRE}>{run.intent}</p>
+      {trace.rewritten && <p data-testid="trace-rewritten" className={cn(MUTED, "[overflow-wrap:anywhere]")}><CoveredText text={trace.rewritten} /></p>}
       <p className={MUTED}>{outcomeLabel(run)} · <span>{GATE_LABEL[run.gate]}</span></p>
       <p className={MUTED}>{gateWasEnforceable(run.gate) ? t("runs.tervinCouldStopThisAction") : run.gate === "observed" ? t("runs.tervinObservedThisActionAnd") : run.gate === "unreadable" ? t("runs.thisBuildCannotReadThe") : t("runs.noGateWasAsked")}</p>
       <dl className="m-0 flex flex-col gap-1 text-xs">
@@ -378,7 +380,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
                   <span className="text-muted-foreground">{event.ts}</span>
                 </div>
               )}
-              <p className="m-0 [overflow-wrap:anywhere]">{event.summary}</p>
+              <p className="m-0 [overflow-wrap:anywhere]"><CoveredText text={event.summary} /></p>
               {observed && (
                 <p className="m-0 inline-flex items-center gap-1.5 text-xs">
                   <Eye aria-hidden className="size-3.5 flex-none" />{t("runs.observedTervinCouldNotStop")}</p>

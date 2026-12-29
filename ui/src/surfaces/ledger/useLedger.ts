@@ -348,7 +348,7 @@ export function useLedger() {
       const typeable = run.intent.trim() !== "" && paneTextRefusal(run.intent) === null;
       return {
         id: run.id, who: { ...who, className: `truncate ${who.tone}` },
-        intent: run.intent, refusal: refusal(run),
+        intent: run.intent, refusal: refusal(run), rewritten: run.rewritten ?? null,
         seal: { short: run.hash.slice(0, 7), why: t("ledger.row.seal", { seq: run.seq, hash: run.hash }) },
         intentWhy: t("ledger.in", { intent: run.intent, cwd: run.cwd, run: run.worktree ? t("ledger.itsOwnCopyOfThe") : "" }),
         onSelect: typeable ? () => fill(run) : undefined,

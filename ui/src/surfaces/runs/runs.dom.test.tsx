@@ -243,6 +243,47 @@ describe("Runs and the observed trace", () => {
     expect(view.getByTestId("run-trace").textContent).not.toContain("Allowed by a gate");
   });
 
+  /** The trace of a Run whose call another hook answered on, as the host assembles it (#824). */
+  function answeredOn(prefix: string, intent: string, sentence: string, rewritten?: string) {
+    const selected = { ...trace("alpha", 2), rewritten: sentence };
+    selected.run = { ...selected.run, id: `${prefix}audit1`, intent };
+    selected.events = [
+      { ...event("alpha"), id: "asked", summary: "$ git status", payload: { type: "command.proposed", command: "git status", risk: { enforceable: true } } },
+      { ...event("alpha"), id: "answered", summary: sentence, payload: { type: "tool.rewritten", tool_use_id: "t1", tool_name: "Bash", hook: "PreToolUse:Bash", shown: "git status", rewritten } },
+    ];
+    traces[selected.run.id] = selected;
+    listing = () => [selected.run, run("beta", 1)];
+    return selected.run.id;
+  }
+
+  it("a_rewritten_call_draws_both_commands_and_never_the_rewrite_as_assessed", async () => {
+    const sentence = "Tervin's hook was shown `git status`; your `PreToolUse:Bash` hook rewrote it to `rtk git status`, which Tervin's hook did not assess";
+    answeredOn("rewritten-", "rtk git status", sentence, "rtk git status");
+    const view = render(<RunsSurface />);
+    const row = (await view.findByText("rtk git status")).closest("tr")!;
+    expect(row.textContent).toContain("Tervin's hook did not assess this command.");
+    fireEvent.click(view.getByText("rtk git status"));
+    expect((await view.findByTestId("trace-rewritten")).textContent).toBe(sentence);
+    const text = view.getByTestId("run-trace").textContent!;
+    expect(text).toContain("Observed");
+    expect(text).not.toContain("Allowed by a gate");
+    // The one command with a risk beside it is the one that was assessed.
+    const items = [...view.getByTestId("run-trace").querySelectorAll("li")];
+    expect(items.filter((li) => li.textContent!.includes("risk")).map((li) => li.textContent!.includes("rtk"))).toEqual([false]);
+  });
+
+  it("a_call_another_hook_answered_carries_the_as_shown_sentence", async () => {
+    const sentence = "`git status` is as shown to Tervin's hook; your `PreToolUse:Bash` hook answered on this call and may have rewritten it";
+    answeredOn("as-shown-", "git status", sentence);
+    const view = render(<RunsSurface />);
+    const row = (await view.findByText("git status")).closest("tr")!;
+    expect(row.textContent).toContain("may have rewritten it");
+    fireEvent.click(view.getByText("git status"));
+    expect((await view.findByTestId("trace-rewritten")).textContent).toBe(sentence);
+    // A Run no other hook answered on says neither.
+    expect(view.getByText("intent beta").closest("tr")!.querySelector('[data-slot="run-rewrite"]')).toBeNull();
+  });
+
   it("verifies_only_on_request_and_reports_the_measured_chain_result_with_its_limit", async () => {
     const view = await show();
     await select(view);

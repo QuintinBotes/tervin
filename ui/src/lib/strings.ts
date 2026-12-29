@@ -7396,6 +7396,8 @@ export const STRINGS = {
   "runs.exitCode": "Exit code",
   "runs.noExitCodeWasRecorded": "No exit code was recorded.",
   "runs.role": "Role",
+  "runs.rewritten": "Rewritten by another hook. Tervin's hook did not assess this command.",
+  "runs.asShown": "As shown to Tervin's hook. Another hook answered on this call and may have rewritten it.",
   "runs.noRoleWasRecordedOn": "No Role was recorded on this Run.",
   "runs.task2": "Task",
   "runs.noTaskWasRecordedOn": "No Task was recorded on this Run. A launch from the Board records one.",

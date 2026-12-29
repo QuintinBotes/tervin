@@ -46,6 +46,12 @@ function verificationLine(result: LedgerVerification): string {
   return t("runs.sealCannotDecideAtRow", { atSeq: result.at_seq, runId: result.run_id, checked: result.checked, detail: result.detail });
 }
 
+/** What the id says of a Run whose call another hook answered on (`ledger.rs`, #824). */
+function rewriteOf(run: SealedRun): string | null {
+  if (run.id.startsWith("rewritten-")) return t("runs.rewritten");
+  return run.id.startsWith("as-shown-") ? t("runs.asShown") : null;
+}
+
 export function useRuns() {
   const mounted = useRef(false);
   const listGeneration = useRef(0);
@@ -188,6 +194,7 @@ export function useRuns() {
       // Unknown, not "no", for a gate this build cannot read.
       enforceable: run.gate === "unreadable" ? null : gateWasEnforceable(run.gate),
       started: run.started_at, duration: duration(run), task: run.task_id, role: run.role_name,
+      rewrite: rewriteOf(run),
       selected: run.id === selectedId, select: () => { void select(run.id); },
     })),
     count: t("runs.rowsReadNewestFirst", { n: runs.length, runs: runs.length === PAGE_SIZE ? t("runs.thisPageReachedItsLimit") : "" }),

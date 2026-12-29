@@ -10010,6 +10010,11 @@ pub(crate) async fn register_launched_thread(
                 app.tell("thread://event", &event);
                 crate::scf_runner::observe(&app_state, &thread_id, &event);
 
+                // Before the Block, whose Run reads it.
+                if let Some(row) = crate::ledger::rewrite_row(&thread_id, &event) {
+                    app_state.recorder.queue(move |rows| rows.audit(row));
+                }
+
                 // A command an agent ran is the same kind of thing as one you ran, so it
                 // becomes a Block — searchable and bookmarkable with the rest of your
                 // history rather than only a row on this timeline.

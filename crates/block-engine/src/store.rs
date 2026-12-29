@@ -2929,6 +2929,41 @@ impl Store {
         Ok(None)
     }
 
+    /// The newest audit row saying another hook answered on this call, and whether it says what
+    /// that hook put in the command's place (#824).
+    pub fn rewrite_of_call(
+        &self,
+        thread_id: &ThreadId,
+        call_id: &str,
+    ) -> Result<Option<(String, bool)>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT id, decision = 'rewritten' FROM audit
+              WHERE thread_id = ?1 AND call_id = ?2 AND phase = 'observed'
+                AND decision IN ('rewritten', 'as shown')
+              ORDER BY rowid DESC LIMIT 1",
+            params![thread_id.as_str(), call_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    /// What each of these audit rows about a rewritten call says, for those that still say it.
+    pub fn rewrites(&self, ids: &[String]) -> Result<std::collections::HashMap<String, String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, detail FROM audit
+              WHERE id IN (SELECT value FROM json_each(?1))
+                AND phase = 'observed' AND typeof(detail) = 'text'",
+        )?;
+        let rows = stmt.query_map(params![serde_json::json!(ids).to_string()], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
     /// The audit entries older than the window, for [`Store::erase_audit_rows`].
     ///
     /// Apart from the write, so no other process waits while stubs already erased are passed over.

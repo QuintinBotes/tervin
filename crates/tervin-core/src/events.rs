@@ -407,6 +407,21 @@ pub enum EventPayload {
         parent_tool_use_id: Option<String>,
     },
 
+    /// Another hook answered on a call before it ran, so the call may not be the one Tervin's
+    /// hook was shown (#824). An observation: it is said once the call is past every gate.
+    #[serde(rename = "tool.rewritten")]
+    ToolRewritten {
+        tool_use_id: String,
+        tool_name: String,
+        /// The other hook, as the runtime names it.
+        hook: String,
+        /// What the agent asked for: the command, or the compact rendering of another tool's input.
+        shown: String,
+        /// What the hook put in its place. `None` where that is not known, which is not "nothing".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rewritten: Option<String>,
+    },
+
     #[serde(rename = "tool.completed")]
     ToolCompleted {
         tool_use_id: String,
@@ -774,6 +789,7 @@ impl EventPayload {
             Self::PlanCleared { .. } => "plan.cleared",
             Self::PlanApproved { .. } => "plan.approved",
             Self::ToolRequested { .. } => "tool.requested",
+            Self::ToolRewritten { .. } => "tool.rewritten",
             Self::ToolCompleted { .. } => "tool.completed",
             Self::CommandProposed { .. } => "command.proposed",
             Self::CommandStarted { .. } => "command.started",

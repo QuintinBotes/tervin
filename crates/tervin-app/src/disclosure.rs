@@ -433,6 +433,10 @@ pub fn run_row(sealed: &SealedRun) -> Value {
         "was_enforceable": (run.gate != block_engine::run::Gate::Unreadable)
             .then(|| run.gate.was_enforceable()),
     });
+    // Tervin's own fixed words: the other command is in the audit log and not here (#824).
+    if let Some(said) = crate::ledger::rewrite_said(run) {
+        row["rewritten"] = json!(said);
+    }
     if let Some(thread_id) = &run.thread_id {
         row["thread_id"] = json!(thread_id.as_str());
     }
@@ -717,6 +721,19 @@ fn payload_row(disclosure: &Disclosure, event: &TervinEvent, held: bool) -> Opti
             tool_name,
             ..
         } => json!({ "tool_use_id": tool_use_id, "tool": tool_name }),
+
+        // That a hook answered and whether what it did is known. Neither command, for the reason
+        // `tool.requested` carries no arguments.
+        EventPayload::ToolRewritten {
+            tool_use_id,
+            tool_name,
+            rewritten,
+            ..
+        } => json!({
+            "tool_use_id": tool_use_id,
+            "tool": tool_name,
+            "rewrite_known": rewritten.is_some(),
+        }),
 
         // `output_summary` is the adapter's own one-line rendering and is deliberately
         // absent: for a shell tool it is the head of what the command printed, which is

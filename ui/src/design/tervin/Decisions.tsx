@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { useLedger } from "@/surfaces/ledger/useLedger";
+import { CoveredText } from "./Covered";
 import { FilterChip } from "./History";
 
 type Ledger = ReturnType<typeof useLedger>;
@@ -193,6 +194,11 @@ function DecisionRow({ row, stop }: { row: Row; stop: Ledger["stopRowAction"] })
           {row.refusal && (
             <span data-slot="refusal" title={row.refusal.why} className="block max-w-[64ch] text-xs [overflow-wrap:anywhere] text-muted-foreground">
               {row.refusal.text}
+            </span>
+          )}
+          {row.rewritten !== null && (
+            <span data-slot="rewritten" className="block max-w-[64ch] text-xs [overflow-wrap:anywhere] text-muted-foreground">
+              <CoveredText text={row.rewritten} />
             </span>
           )}
           <span data-slot="seal" title={row.seal.why} className="font-mono text-xs text-muted-foreground">{row.seal.short}</span>

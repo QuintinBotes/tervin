@@ -135,6 +135,17 @@ describe("The Ledger surface", () => {
     ]);
   });
 
+  it("a_rewritten_command_says_what_tervins_hook_was_shown_and_is_not_drawn_as_allowed", async () => {
+    const said = "Tervin's hook was shown `ls`; your `PreToolUse:Bash` hook rewrote it to `ls -a`, which Tervin's hook did not assess";
+    const container = await show([
+      row({ id: "rewritten-a", intent: "ls -a", gate: "observed", rewritten: said }),
+      row({ id: "run_plain" }),
+    ]);
+    const drawn = rows(container).map((r) => r.querySelector('[data-slot="rewritten"]')?.textContent ?? null);
+    expect(drawn).toEqual([said, null]);
+    expect(cells(rows(container)[0])[RAN].textContent).toBe("ls -a");
+  });
+
   it("says the seal is tamper_evident_and_not_signed_before_anybody_has_checked", async () => {
     // The caveat is a fact about what the seal is, so it does not wait for a result. A
     // reader who saw "intact" first and the caveat afterwards has already formed the

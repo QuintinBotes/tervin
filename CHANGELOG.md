@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Another hook that changes a command
+
+- When another of your Claude Code hooks rewrites a command, the Thread, the Ledger and a Run's trace name both: what Tervin's hook
+  was shown and what the other hook put in its place, which Tervin did not assess. Where that is not known, they say so (#824).
+- Such a command is recorded as observed, also where you had approved the first one. Tervin reads this after the fact and cannot stop it.
+
 ### An internet window that stays signed in
 
 - **Open a web page and stay signed in**, in the command palette, opens a site in a window of your own that remembers you the next time. No agent can
