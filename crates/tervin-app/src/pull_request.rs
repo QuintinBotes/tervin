@@ -4,14 +4,15 @@
 //! are one run of `gh`, found by absolute path, with its prompts off so that a missing sign-in
 //! fails instead of waiting on a question nobody can see.
 //!
-//! **A create and a merge are a person's press.** The four commands over this module are in
+//! **A create and a merge are a person's press.** The four commands over a Task are in
 //! `work.rs`, only the window can call a command, and
 //! `tervins_own_create_and_merge_are_reached_only_from_the_window`
 //! holds that no trigger, routine, agent, MCP tool or control-socket verb names it. Each write
 //! carries what the person was shown and is refused where the host no longer finds the same.
 //!
 //! **Nothing runs on a timer.** The window reads when a Task is opened, when it regains focus and
-//! when Refresh is pressed.
+//! when Refresh is pressed. A side tab's read ([`tab_pull_request`], #974) is off until the person
+//! switches it on, and the host reads the switch itself.
 //!
 //! **What `gh` prints is somebody else's text.** Titles, checks, logs and review comments are
 //! drawn as GitHub's, and decide nothing but whether Merge is offered.
@@ -25,12 +26,16 @@ use std::time::Duration;
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::{binaries, RunId, Timestamp, Verdict};
 use tervin_work::{PullRequestState, Store as Board, Task, TaskId, TaskPullRequest, TaskStatus};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::commands::{blocking, CommandError, Result};
+use crate::commands::{blocking, status_of, CommandError, Result};
+use crate::state::{AppState, ThreadWorktree};
 use crate::work::{pr_destination, project_key, task_row, PrDestination};
+
+pub mod branch;
 
 /// The longest one read may take. A person is looking at the row it fills, and a `gh` that has
 /// not answered by then is waiting on a network that is not there.
@@ -144,6 +149,7 @@ impl Gh {
         let mut child = command
             .spawn()
             .map_err(|e| Unrun::NotStarted(e.to_string()))?;
+        asked(Feature::GitHub, "gh", To::Url("https://github.com"));
         let (Some(mut into), Some(out), Some(err)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -674,6 +680,15 @@ pub struct Created {
     pub problem: Option<String>,
 }
 
+impl Created {
+    fn unrecorded(mut self, unnoted: Option<CommandError>) -> Self {
+        if let Some(e) = unnoted {
+            self.problem = Some(format!("The board could not record it: {}", e.message));
+        }
+        self
+    }
+}
+
 /// Why Create is not offered.
 enum NotOffered {
     Unread(String),
@@ -704,6 +719,20 @@ pub struct CreateDraft {
     pub base: String,
 }
 
+impl CreateDraft {
+    /// The one command its Create runs, with the body on standard input.
+    fn command(&self) -> Result<Vec<String>> {
+        let title = self.title.trim();
+        if title.is_empty() || title.contains(char::is_control) {
+            return Err(CommandError::new(
+                "pull_request_title",
+                "A pull request needs a title of one line.",
+            ));
+        }
+        Ok(create_args(&self.repo, &self.base, &self.branch, title))
+    }
+}
+
 /// What [`PullRequests::merge`] did. `merged` is GitHub's word, read again afterwards: with a
 /// merge queue, `gh` succeeds and nothing is merged yet.
 #[derive(Debug, Clone, Serialize)]
@@ -732,15 +761,17 @@ impl PullRequests {
                     base: v.base,
                 });
             let repo_root = git.repo_root(&root).unwrap_or_else(|| root.clone());
-            let place = match (&task.branch, pr_destination(git.remote_url(&repo_root).as_deref())) {
-                (None, _) => Err("This Task has no branch, so there is nothing to open a pull request from.".to_string()),
-                (_, PrDestination::None) => Err("This repository has no `origin` remote, so there is nowhere to open a pull request.".into()),
-                (_, PrDestination::Local { .. } | PrDestination::Other { .. }) => Err("This repository's `origin` is not on github.com, so Tervin has nowhere to open a pull request.".into()),
-                (Some(branch), PrDestination::Github { repo }) if is_repository(&repo) => Ok((repo, branch.clone())),
-                (Some(_), PrDestination::Github { .. }) => Err("This repository's `origin` does not name a repository on github.com that Tervin can read.".into()),
+            let place = match &task.branch {
+                None => Err(
+                    "This Task has no branch, so there is nothing to open a pull request from."
+                        .to_string(),
+                ),
+                Some(branch) => on_github(git.remote_url(&repo_root).as_deref())
+                    .map(|repo| (repo, branch.clone())),
             };
             let pushed_head = task.branch.as_ref().and_then(|branch| {
-                git.resolve_commit(&repo_root, &format!("refs/remotes/origin/{branch}")).ok()
+                git.resolve_commit(&repo_root, &format!("refs/remotes/origin/{branch}"))
+                    .ok()
             });
             Ok(Facts {
                 local_head: branch_tip(&git, &root, &task),
@@ -762,26 +793,7 @@ impl PullRequests {
         repo: &str,
         branch: &str,
     ) -> std::result::Result<Option<Listed>, String> {
-        let at = format!("github.com/{repo}");
-        let found: Vec<Listed> = self
-            .gh()?
-            .json(&args(&[
-                "pr",
-                "list",
-                "--repo",
-                &at,
-                "--head",
-                branch,
-                "--state",
-                "all",
-                // Its own bound is 30, past which an open one could be missed.
-                "--limit",
-                "1000",
-                "--json",
-                "number,url,title,state,isDraft,headRefOid,baseRefName,isCrossRepository",
-            ]))
-            .await?;
-        Ok(the_one(found))
+        listed(self.gh()?, repo, branch).await
     }
 
     async fn checks(&self, repo: &str, number: u32) -> std::result::Result<Vec<Check>, String> {
@@ -1101,13 +1113,13 @@ impl PullRequests {
     }
 
     /// publish-guard's scan of the title and the body this would publish (spec 026 US1).
-    async fn scanned(&self, shown: &CreateDraft) -> Result<()> {
+    async fn scanned(&self, shown: &CreateDraft, at: &std::path::Path) -> Result<()> {
         let mut command = create_args(&shown.repo, &shown.base, &shown.branch, shown.title.trim());
         // Tervin sends the body on `gh`'s standard input, which a scan of the line cannot see.
         command.truncate(command.len() - 2);
         command.extend(["--body".to_string(), shown.body.clone()]);
         let input = serde_json::json!({ "command": line(&command) });
-        let (guard, cwd) = (self.publish_guard.clone(), self.root.display().to_string());
+        let (guard, cwd) = (self.publish_guard.clone(), at.display().to_string());
         let refused = blocking(move || {
             Ok(guard()
                 .and_then(|guard| guard.check("Bash", &input, &cwd, crate::publish_guard::BUDGET)))
@@ -1167,17 +1179,11 @@ impl PullRequests {
     ) -> Result<Created> {
         // Before any lock, because it can take a minute; what it read is what is sent, or the
         // comparison with what was shown below refuses.
-        self.scanned(shown).await?;
+        self.scanned(shown, &self.root).await?;
         let _serial = serial.lock().await;
         let _one = ONE.lock().await;
         let (_, repo, branch) = self.in_review(id).await?;
-        let title = shown.title.trim();
-        if title.is_empty() || title.contains('\n') {
-            return Err(CommandError::new(
-                "pull_request_title",
-                "A pull request needs a title of one line.",
-            ));
-        }
+        let command = shown.command()?;
         let gh = |why: String| CommandError::new("gh", why);
         let already = self.listed(&repo, &branch).await.map_err(gh)?;
         let offer = self
@@ -1189,44 +1195,65 @@ impl PullRequests {
         {
             return Err(CommandError::new("pull_request_moved", MOVED));
         }
-        let command = create_args(&repo, &shown.base, &branch, title);
         let gate = self.permitted(line(&command)).await?;
+        let (made, noted) = self.opened(shown, &command, gate).await;
+        let unnoted = match noted {
+            Some(noted) => self.note(id, Some(noted)).await.err(),
+            None => None,
+        };
+        made.map(|made| made.unrecorded(unnoted))
+    }
+
+    /// Run `command`, which is `shown`'s, once, and find which pull request is open afterwards:
+    /// the one `gh` names, or where it names none, the one GitHub lists. A `gh` that failed can
+    /// have opened it, and an Approve waiting on this would squash the same branch.
+    async fn opened(
+        &self,
+        shown: &CreateDraft,
+        command: &[String],
+        gate: Gate,
+    ) -> (Result<Created>, Option<TaskPullRequest>) {
+        let CreateDraft {
+            repo, branch, base, ..
+        } = shown;
         let intent = format!(
-            "Open a pull request on github.com/{repo} from {branch} into {}, through gh",
-            shown.base
+            "Open a pull request on github.com/{repo} from {branch} into {base}, through gh"
         );
-        let (printed, mut problem) = self
-            .write(&command, shown.body.as_bytes(), intent, &branch, gate)
-            .await?;
-        let printed = plain(&printed);
-        let url = printed
-            .lines()
-            .rev()
-            .map(str::trim)
-            .find(|l| l.starts_with("https://github.com/"));
-        let number = url.and_then(|url| url.rsplit_once("/pull/")?.1.parse().ok());
-        match (url, number) {
-            (Some(url), Some(number)) => {
-                let noted = TaskPullRequest {
-                    number,
-                    url: url.to_string(),
-                    state: PullRequestState::Open,
-                };
-                if let Err(e) = self.note(id, Some(noted)).await {
-                    problem = Some(format!("The board could not record it: {}", e.message));
-                }
+        let made = self
+            .write(command, shown.body.as_bytes(), intent, branch, gate)
+            .await;
+        let mut noted = None;
+        let made = made.map(|(printed, problem)| {
+            let printed = plain(&printed);
+            let url = printed
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|l| l.starts_with("https://github.com/"));
+            let number = url.and_then(|url| url.rsplit_once("/pull/")?.1.parse().ok());
+            noted = url.zip(number).map(|(url, number)| TaskPullRequest {
+                number,
+                url: url.to_string(),
+                state: PullRequestState::Open,
+            });
+            Created {
+                url: url.unwrap_or_default().to_string(),
+                problem: match noted {
+                    Some(_) => problem,
+                    None => Some(format!(
+                        "gh printed no pull request address Tervin could read: {}",
+                        printed.trim()
+                    )),
+                },
             }
-            _ => {
-                problem = Some(format!(
-                    "gh printed no pull request address Tervin could read: {}",
-                    printed.trim()
-                ))
-            }
+        });
+        if noted.is_none() {
+            let listed = self.listed(repo, branch).await.ok().flatten();
+            noted = listed
+                .and_then(|pr| pr.noted().ok())
+                .filter(|pr| pr.state == PullRequestState::Open);
         }
-        Ok(Created {
-            url: url.unwrap_or_default().to_string(),
-            problem,
-        })
+        (made, noted)
     }
 
     /// Merge the pull request the person was shown, at the commit they approved.
@@ -1358,6 +1385,145 @@ fn or_problem<T: Default>(read: std::result::Result<T, String>) -> (T, Option<St
     match read {
         Ok(value) => (value, None),
         Err(problem) => (T::default(), Some(problem)),
+    }
+}
+
+/// The pull request a branch of `repo` is the head of, as GitHub lists it now.
+async fn listed(gh: &Gh, repo: &str, branch: &str) -> std::result::Result<Option<Listed>, String> {
+    let at = format!("github.com/{repo}");
+    let found: Vec<Listed> = gh
+        .json(&args(&[
+            "pr",
+            "list",
+            "--repo",
+            &at,
+            "--head",
+            branch,
+            "--state",
+            "all",
+            // Its own bound is 30, past which an open one could be missed.
+            "--limit",
+            "1000",
+            "--json",
+            "number,url,title,state,isDraft,headRefOid,baseRefName,isCrossRepository",
+        ]))
+        .await?;
+    Ok(the_one(found))
+}
+
+// ------------------------------------------------------------- a side tab's (#974)
+
+/// The branch a side tab's folder is on and the pull request it is the head of. No title: a tab
+/// draws the number and the state, and nothing more of GitHub's is handed to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TabPullRequest {
+    /// The checkout read, so the window never files one repository's answer under another's.
+    pub root: Option<String>,
+    pub branch: Option<String>,
+    pub pull_request: Option<TabPull>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TabPull {
+    pub number: u32,
+    pub state: PullRequestState,
+    pub draft: bool,
+}
+
+/// The `kv` row that switches a side tab's read on. A row of its own, because a window writes the
+/// appearance record whole and would put back a yes another window had taken back.
+pub const TAB_PULLS_KEY: &str = "tabs.pullRequests";
+
+/// Whether the person has turned a side tab's read on. Read from the stored row and not taken from
+/// the caller, so a window drawing an old copy of the switch sends nothing. Anything but `true`
+/// is off.
+fn side_tabs_may_ask(store: &block_engine::Store) -> Result<()> {
+    if store.kv_get(TAB_PULLS_KEY).ok().flatten().as_deref() == Some("true") {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "switched_off",
+        "Pull requests in side tabs are switched off in Settings, Layout.",
+    ))
+}
+
+/// The number and the state of the pull request the branch in `path` is the head of.
+#[tauri::command]
+pub async fn tab_pull_request(
+    state: tauri::State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<TabPullRequest> {
+    let (store, git) = (state.store.clone(), state.git.clone());
+    let (root, worktrees) = (state.project_root(), state.thread_worktrees());
+    read_for_tab(store, git, path, root, worktrees, Gh::find).await
+}
+
+/// All of [`tab_pull_request`] but the state lookup, so a test drives it with a recording `gh`.
+/// `find` runs only once the switch is seen on: looking for `gh` may start a login shell.
+pub async fn read_for_tab(
+    store: Arc<block_engine::Store>,
+    git: git_service::GitService,
+    path: String,
+    root: PathBuf,
+    worktrees: Vec<ThreadWorktree>,
+    find: impl FnOnce() -> std::result::Result<Gh, String> + Send + 'static,
+) -> Result<TabPullRequest> {
+    let refused = |why: String| CommandError::new("tab_pull_request", why);
+    let (gh, repo, mut answer) = blocking(move || {
+        side_tabs_may_ask(&store)?;
+        // Tervin keeps the worktrees of every project it has cut one for, and a project that is
+        // not open is not asked about.
+        let ours: Vec<PathBuf> = worktrees
+            .into_iter()
+            .filter(|w| std::path::Path::new(&path).starts_with(&w.path))
+            .filter(|w| {
+                let shared = git.common_dir(&w.repo);
+                shared.is_some() && shared == git.common_dir(&root)
+            })
+            .map(|w| w.path)
+            .collect();
+        // Git's branch and not one the caller names, in a folder the caller may ask about.
+        let status = status_of(&git, Some(path), &root, &ours)?;
+        let mut answer = TabPullRequest {
+            root: None,
+            branch: None,
+            pull_request: None,
+        };
+        let Some((top, branch)) = status.and_then(|s| Some((s.root, s.branch?))) else {
+            return Ok((None, String::new(), answer));
+        };
+        let origin = git.remote_url(std::path::Path::new(&top));
+        (answer.root, answer.branch) = (Some(top), Some(branch));
+        match pr_destination(origin.as_deref()) {
+            PrDestination::Github { repo } if is_repository(&repo) => {
+                let gh = find().map_err(refused)?;
+                // Again, last: git and the search for `gh` take seconds a person can switch it off in.
+                side_tabs_may_ask(&store)?;
+                Ok((Some(gh), repo, answer))
+            }
+            _ => Ok((None, String::new(), answer)),
+        }
+    })
+    .await?;
+    if let (Some(gh), Some(branch)) = (&gh, &answer.branch) {
+        if let Some(pr) = listed(gh, &repo, branch).await.map_err(refused)? {
+            answer.pull_request = Some(TabPull {
+                number: pr.number,
+                state: pr.state().map_err(refused)?,
+                draft: pr.is_draft,
+            });
+        }
+    }
+    Ok(answer)
+}
+
+/// The `owner/name` on github.com that `origin`'s address names, or why there is none.
+fn on_github(origin: Option<&str>) -> std::result::Result<String, String> {
+    match pr_destination(origin) {
+        PrDestination::Github { repo } if is_repository(&repo) => Ok(repo),
+        PrDestination::Github { .. } => Err("This repository's `origin` does not name a repository on github.com that Tervin can read.".into()),
+        PrDestination::Local { .. } | PrDestination::Other { .. } => Err("This repository's `origin` is not on github.com, so Tervin has nowhere to open a pull request.".into()),
+        PrDestination::None => Err("This repository has no `origin` remote, so there is nowhere to open a pull request.".into()),
     }
 }
 

@@ -9,7 +9,8 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tervin_app::commands::{
-    held_worktrees, launched_thread, open_project, place_thread, read_project_text, ThreadPlacement,
+    evaluate_line, held_worktrees, launched_thread, open_project, place_thread, read_project_text,
+    Asker, ThreadPlacement,
 };
 use tervin_app::state::{AppState, ThreadWorktree};
 use tervin_core::ThreadId;
@@ -77,6 +78,29 @@ fn record(state: &AppState, id: &ThreadId, at: &ThreadWorktree) {
     state.store.upsert_thread(&thread).unwrap();
 }
 
+/// A Task of `project` in review, holding the checkout of the Thread `id`.
+fn in_review(state: &AppState, project: &Path, id: &ThreadId, at: &ThreadWorktree) {
+    let mut task = tervin_app::work::create_task(
+        &state.work,
+        project.to_str().unwrap(),
+        &tervin_app::work::TaskDraft {
+            spec_id: None,
+            title: "In review".into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        },
+    )
+    .unwrap()
+    .task;
+    task.status = tervin_work::TaskStatus::InReview;
+    task.thread_id = Some(id.clone());
+    task.worktree = Some(at.path.display().to_string());
+    task.branch = Some(at.branch.clone());
+    state.work.update_task(&task).unwrap();
+}
+
 /// What a relaunch is: a new state over the same files, with `project` open.
 ///
 /// The old state is left alive, as `thread_resume.rs` leaves it: dropped, a background thread
@@ -125,6 +149,39 @@ fn a_checkout_tervin_recorded_is_readable_again_after_a_restart() {
     assert!(listed[0].in_use, "Review would call it a leftover");
 }
 
+/// A Task's branch is not named as a Thread's is, so what lists its checkout is that Tervin
+/// holds it (#944). One of the same shape that Tervin does not hold is somebody else's.
+#[test]
+fn what_a_task_in_progress_has_not_committed_is_listed_for_review() {
+    let _serial = one_at_a_time();
+    let home = home();
+    let project = repo(home.path(), "project");
+    let state = restarted(&project);
+    let cut_for_task = |branch: &str| {
+        let id = ThreadId::new();
+        let at = tervin_core::paths::worktrees_dir().join(id.as_str());
+        let made = state.git.add_worktree_from(&project, &at, branch, "HEAD");
+        let path = PathBuf::from(made.unwrap().path);
+        std::fs::write(path.join("sub/file"), "the agent's\n").unwrap();
+        let at = ThreadWorktree {
+            cwd: path.clone(),
+            path,
+            repo: project.clone(),
+            branch: branch.into(),
+        };
+        (id, at)
+    };
+    let (id, at) = cut_for_task("task/t-1");
+    cut_for_task("task/somebody-elses");
+    state.worktrees.write().insert(id, at.clone());
+
+    let listed = held_worktrees(&state).unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(Path::new(&listed[0].path), at.path);
+    assert_eq!(listed[0].branch, "task/t-1");
+    assert_eq!((listed[0].in_use, listed[0].uncommitted), (true, Some(1)));
+}
+
 #[test]
 fn a_task_keeps_its_checkout_readable_after_the_agent_history_is_deleted() {
     let _serial = one_at_a_time();
@@ -133,30 +190,84 @@ fn a_task_keeps_its_checkout_readable_after_the_agent_history_is_deleted() {
     let state = restarted(&project);
     let (id, at) = cut(&state, &project);
     record(&state, &id, &at);
-    let mut task = tervin_app::work::create_task(
-        &state.work,
-        project.to_str().unwrap(),
-        &tervin_app::work::TaskDraft {
-            spec_id: None,
-            title: "In review".into(),
-            body: String::new(),
-            role_id: None,
-            execution_mode: None,
-            isolation: None,
-        },
-    )
-    .unwrap()
-    .task;
-    task.status = tervin_work::TaskStatus::InReview;
-    task.thread_id = Some(id.clone());
-    task.worktree = Some(at.path.display().to_string());
-    task.branch = Some(at.branch.clone());
-    state.work.update_task(&task).unwrap();
+    in_review(&state, &project, &id, &at);
     state.store.forget_all_threads().unwrap();
     assert!(state.store.get_thread(&id).unwrap().is_none());
 
     let state = restarted(&project);
     assert_eq!(read(&state, &at.path), Ok("the agent's\n".into()));
+}
+
+/// A line in a kept checkout meets the rules of the project it was cut from as soon as Tervin is
+/// back, before Review has asked for the checkouts, and whichever project is open (#922).
+#[test]
+fn a_line_in_a_recorded_checkout_meets_its_projects_rules_right_after_a_restart() {
+    let _serial = one_at_a_time();
+    let home = home();
+    let project = repo(home.path(), "project");
+    let another = repo(home.path(), "another");
+    let state = restarted(&project);
+    let (id, at) = cut(&state, &project);
+    let (_, unrecorded) = cut(&state, &project);
+    // Uncommitted, so only the project holds it.
+    std::fs::create_dir(project.join(".tervin")).unwrap();
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        "rules:\n  - name: No markers\n    match: exact\n    command: touch marker\n    effect: deny\n",
+    )
+    .unwrap();
+    let refused = |state: &AppState, checkout: &Path| {
+        let answer = evaluate_line(
+            state,
+            &shell_integration::ShellAliases::default(),
+            "touch marker",
+            Some(checkout.join("sub").display().to_string()),
+            None,
+            Asker::Step,
+        );
+        matches!(
+            answer.unwrap().decision,
+            rules_engine::Decision::Deny { .. }
+        )
+    };
+
+    record(&state, &id, &at);
+    for open in [&project, &another] {
+        let state = restarted(open);
+        assert!(refused(&state, &at.path), "{}", open.display());
+        // Held back by the record and given nothing by it: naming a worktree is what lets a
+        // project's allows speak in it, and a write there go unasked.
+        let ground = state.ground_at(&at.path.display().to_string());
+        assert_eq!((ground.worktree_root, ground.repository), (None, None));
+    }
+    // Nothing is read on the word of a directory Tervin did not record, and nothing is opened.
+    let state = restarted(&another);
+    assert!(!refused(&state, &unrecorded.path));
+    assert!(state.worktree_roots().is_empty());
+
+    // The Task's own record is what is left once the agent's history is deleted. Its project is a
+    // second worktree here, and only that one holds the deny.
+    let second = home.path().join("second");
+    git(
+        &project,
+        &["worktree", "add", "-q", second.to_str().unwrap()],
+    );
+    let second = second.canonicalize().unwrap();
+    std::fs::rename(project.join(".tervin"), second.join(".tervin")).unwrap();
+    let (id, at) = cut(&state, &second);
+    in_review(&state, &second, &id, &at);
+    // Another Task, of a build that knows more isolations than this one.
+    in_review(&state, &another, &ThreadId::new(), &unrecorded);
+    let changed = rusqlite::Connection::open(tervin_core::paths::board_db())
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET isolation = 'later' WHERE worktree = ?1",
+            [unrecorded.path.display().to_string()],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+    state.store.forget_all_threads().unwrap();
+    assert!(refused(&restarted(&another), &at.path));
 }
 
 #[test]

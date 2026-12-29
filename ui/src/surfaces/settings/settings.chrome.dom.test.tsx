@@ -29,9 +29,10 @@ const THEMES: readonly Theme[] = ["dark", "light"];
  * How many renderings the walk below compares: the one page, and each of its
  * groups it files opened in turn (Model providers and Isolation defaults joined Agent tools,
  * Board rules joined Advanced in spec 012, Checks in spec 001, Skills in spec 038, Sidecars
- * in spec 041, Integrations in spec 015, and Routines in spec 030).
+ * in spec 041, Integrations in spec 015, Routines in spec 030, Change history in #926, Variable sets in #984,
+ * and Settings from another terminal and Sets of settings in #1015).
  */
-const SECTION_COUNT = 22;
+const SECTION_COUNT = 29;
 
 /** The sections a page files under it, read off the page rather than written out here. */
 function groupsOn(dialog: HTMLElement): string[] {
@@ -78,6 +79,8 @@ beforeEach(() => {
     keybindings: {},
     recordingBinding: null,
     clipboardAllowedHosts: [],
+    clipboardReads: [],
+    clipboardReadHosts: [],
     agents: null,
     agentsDiscovery: null,
     agentsUnclassified: null,
@@ -148,11 +151,11 @@ describe("a choice among alternatives", () => {
         (g) => !["settings-theme", "settings-terminal-colours"].includes(g.getAttribute("data-testid") ?? ""),
       );
 
-    // Tab position, the `+` button, the composer's three modes and the renderers in
+    // Tab position, the close button's side, the `+` button, what Ctrl+Tab goes by, which click pastes, the composer's three modes and the renderers in
     // Appearance; the disclosure level and clipboard writes, inline in Approvals since
     // Settings became one page, and how a rule you add matches (spec 006). The explorer's
     // two sides appear only while it is shown.
-    expect(lists().length, "a choice row on the page lost its control").toBe(7);
+    expect(lists().length, "a choice row on the page lost its control").toBe(10);
     for (const list of lists()) {
       const options = [...list.querySelectorAll("[aria-pressed]")];
       expect(options.length, "a choice offers nothing to choose between").toBeGreaterThan(1);
@@ -167,7 +170,7 @@ describe("a choice among alternatives", () => {
         appearance: { ...useWorkspace.getState().appearance, explorerVisible: true },
       });
     });
-    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(8);
+    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(11);
 
     // The theme's three, the terminal colours' two, and the palette grid's previews.
     const pressed = [...dialog.querySelectorAll("[aria-pressed]")].filter(

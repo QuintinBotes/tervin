@@ -43,6 +43,35 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use tervin_core::Platform;
 
+/// Whom a launch tells what its agent does. The window hears it as events; a launch from the
+/// command line has none ([`Nobody`]), and stores the same rows (#1034).
+pub trait Tells: Clone + Send + Sync + 'static {
+    /// Dropped where nobody listens: what must last is in the store, never only here.
+    fn tell(&self, event: &str, payload: impl serde::Serialize + Clone);
+    /// The application, for what only it can go on with, such as a Task's checks.
+    fn window(&self) -> Option<&AppHandle>;
+}
+
+impl Tells for AppHandle {
+    fn tell(&self, event: &str, payload: impl serde::Serialize + Clone) {
+        let _ = self.emit(event, payload);
+    }
+    fn window(&self) -> Option<&AppHandle> {
+        Some(self)
+    }
+}
+
+/// No window is open.
+#[derive(Clone, Copy)]
+pub struct Nobody;
+
+impl Tells for Nobody {
+    fn tell(&self, _: &str, _: impl serde::Serialize + Clone) {}
+    fn window(&self) -> Option<&AppHandle> {
+        None
+    }
+}
+
 /// The label of the window the workspace runs in.
 ///
 /// One definition. `hotkey.rs` and `commands.rs` each carried their own copy of this
@@ -63,7 +92,7 @@ const SECOND_PREFIX: &str = "main-";
 /// `ui/src/lib/session.ts` spells the same rule in `sessionIdFor`.
 pub const SESSION_ID: &str = "last-session";
 
-/// Whether `label` is a workspace window: `main`, or one ⌘N opened.
+/// Whether `label` is a workspace window: `main`, or one ⇧⌘N opened.
 pub fn is_workspace(label: &str) -> bool {
     label == MAIN_WINDOW
         || label
@@ -101,6 +130,37 @@ pub fn next_label<'a>(taken: impl IntoIterator<Item = &'a str>) -> String {
     }
 }
 
+/// Held from the choice of a label until a window has it: two made at once that chose the same one
+/// would leave one unopened and the other without its tabs.
+pub fn making() -> parking_lot::MutexGuard<'static, ()> {
+    static MAKING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    MAKING.lock()
+}
+
+/// The label for a new workspace window. A closed window's is not reused in this run (#330):
+/// its close is still being carried out, and must not act on the window that took its name.
+pub fn free_label(app: &AppHandle) -> String {
+    let open = app.webview_windows();
+    let state = app.state::<std::sync::Arc<crate::state::AppState>>();
+    let closed = state.closed_windows.lock();
+    // One being opened for a tab on its way is in neither list until it is built.
+    let awaited = state.moves.awaited_labels();
+    next_label(
+        open.keys()
+            .chain(closed.iter())
+            .chain(awaited.iter())
+            .map(String::as_str),
+    )
+}
+
+/// How a workspace window is named in a list: 1 for `main`, 2 for `main-2`.
+pub fn number(label: &str) -> u32 {
+    label
+        .strip_prefix(SECOND_PREFIX)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1)
+}
+
 /// The workspace window the person is in, or `main` when none has focus.
 ///
 /// Where something with no pane of its own lands: a `tervin://` link, `ctl open-tab`, a
@@ -135,13 +195,50 @@ pub fn closed(app: &AppHandle, label: &str) {
     let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
     // At once, before the webview's last `pagehide` save can arrive: see `workspace_save`.
     state.closed_windows.lock().insert(label.to_string());
+    state.window_openings.lock().remove(label);
+    crate::command_file::window_closed(app, label);
+    crate::opened_links::window_closed(app, label);
     let label = label.to_string();
     // Off the main thread: a daemon-held pane's close is a round trip to the daemon.
-    tauri::async_runtime::spawn_blocking(move || forget_window(&state, &label));
+    tauri::async_runtime::spawn_blocking(move || {
+        // First, so what was on its way here is back in the window it came from.
+        crate::pane_move::window_closed(&state, &label);
+        forget_window(&state, &label);
+    });
+}
+
+/// A pane is on its way out of `window`, so the close waits for it: true, and the window closes
+/// by itself once all of them have left. One that comes back keeps it open (#980).
+pub fn waits_for_a_move(window: &tauri::Window) -> bool {
+    let app = window.app_handle().clone();
+    let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
+    if !crate::pane_move::is_leaving(&state, window.label()) {
+        return false;
+    }
+    let window = window.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::pane_move::all_left(&state, window.label()) {
+            // The page lets go of the text that went along a moment after the host does.
+            for _ in 0..20 {
+                if state.window_files.unsaved(Some(window.label())).is_empty() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            if crate::quit::asks_to_close(&window) {
+                return;
+            }
+            closed(&app, window.label());
+            let _ = window.destroy();
+        }
+    });
+    true
 }
 
 fn forget_window(state: &crate::state::AppState, label: &str) {
     state.pane_places.lock().remove(label);
+    state.color_scheme.lock().own.remove(label);
+    state.agent_pause.looked_at(label, None);
     state.retained_scrollback.lock().remove(label);
     // Held across the read and the delete below, so no save of this window lands between.
     let _closed = state.closed_windows.lock();
@@ -165,7 +262,7 @@ fn forget_window(state: &crate::state::AppState, label: &str) {
         .map(tervin_core::PaneId::from_external)
         .filter(|id| !state.panes.read().contains_key(id));
     for id in panes {
-        state.panes.write().remove(&id);
+        state.forget_pane(&id);
         if let Err(e) = state.pane_close(&id) {
             tracing::warn!("a closed window's pane would not close: {e}");
         }

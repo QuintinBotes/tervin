@@ -206,7 +206,9 @@ when it is not `providerCatalog`; after `session/modelChanged`, `SessionMetadata
    subscription window in percent, not money, and is not mapped. `session/contextUsage` fills
    `context_used` and, only when `windowTokens` is present, `context_window`.
 4. **Given** `SessionMetadata.resume_id = sessionId`, **When** resumed, **Then** `session/resume
-   {sessionId, history: "auto"}` replays history, re-issues pending requests, and
+   {sessionId, history: "auto"}` replays history, re-issues pending requests, is followed by
+   `session/setApprovalMode {mode: "promptUnmatched"}` and refused unless Muse answers that mode
+   (it has none of its own to name, research R11), and
    `lastTurn.reason` (`crash`, `crash_inferred`, `incomplete`) is drawn as the previous turn's
    ending, never as completed.
 
@@ -221,7 +223,8 @@ grows by one per `hookRun` item with `runStatus` as `outcome`.
 1. **Given** the three queries need a `sessionId`, **Then** Settings without a live Thread does
    not call them; the per-host inventory from `muse skills list --json` and `muse plugins list
    --json` is spec 004 US3's per-host rows in the Context panel.
-2. **Given** the workspace's `.agents/`, `.muse/hooks.json` and AGENTS.md, **Then**
+2. **Given** the workspace's `.agents/`, `.muse/hooks.json`, `.mcp.json` and AGENTS.md (`.mcp.json`
+   since 1.5.5, whose `--trust-workspace` also starts a project's MCP servers, research R11), **Then**
    `--trust-workspace` is passed only after the user consented to their bytes: a SHA-256 digest
    over those files, taken the way `.tervin/`'s is (`crates/block-engine/src/workspace_dir.rs:494`)
    and recorded the way `workspace_dir_consent` records it (`crates/tervin-app/src/commands.rs:8030`),
@@ -230,7 +233,7 @@ grows by one per `hookRun` item with `runStatus` as `outcome`.
    reads "workspace untrusted: project skills, rules and hooks not loaded", which is what Muse
    reports (`project-skills-untrusted`). Two limits, said on the trust sheet (round 1): trust is
    per host process, so a changed byte withdraws it for the next launch, and whether a running
-   trusted host re-reads those files is not observed; and the digest covers the three named paths,
+   trusted host re-reads those files is not observed; and the digest covers the four named paths,
    which Tervin has not shown are everything a trusted host loads.
 
 ### Edge Cases
@@ -238,6 +241,8 @@ grows by one per `hookRun` item with `runStatus` as `outcome`.
 - `muse serve` exits mid-turn: `thread.failed {reason}` names the exit code by Muse's table (0
   drain, 1 unhandled, 2 usage, 3 configuration, 4 session lease held elsewhere, 5 SDK surface,
   other or signal = crash); `session/closed` is never sent on a crash, so none is waited for.
+- **Superseded on engagement by `review-gate.md`'s correction**: it is the person's first press, key or
+  focus in a question, and never its display. What follows is kept as first written.
 - `userInput/request` is `question.asked`. When `autoResolutionMs` is set, Muse settles a prompt
   nobody engaged with as `timedOut` after that many milliseconds per question (research R8).
   Tervin sends `userInput/engaged` only when the window reports the question card drawn: mounted

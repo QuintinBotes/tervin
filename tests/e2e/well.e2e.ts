@@ -114,6 +114,7 @@ import {
   openScratchPane,
   openTerminalSurface,
   paneIds,
+  reattachNotice,
   runInNamedPane,
   typeInNamedPane,
   waitForBlock,
@@ -2786,6 +2787,9 @@ describe("The glass well, form C, measured", () => {
     const killedPid = appPid();
     await relaunchApp("SIGKILL");
     await waitForWorkspace();
+    // A reattach is said in the notice rail and not in the pane (#336). Read first, because a
+    // notice takes itself away; its absence is this row's finding rather than its failure.
+    const theWindowSays = await reattachNotice().catch(() => "");
     await installFrameQueue();
     await openTerminalSurface();
     await browser.pause(4_000);
@@ -2800,8 +2804,6 @@ describe("The glass well, form C, measured", () => {
       return {
         paneFound: host !== null,
         paneId: host?.dataset.pane ?? null,
-        saysTheSessionIsLive: text.includes("is still running"),
-        saysBlocksResume: text.includes("Blocks resume"),
         saysItWasReplayed: text.includes("replayed") || text.includes("saved"),
         // The pane's own words, rather than three guesses at them: a boolean that is false
         // because the sentence was worded differently reads exactly like a pane that said
@@ -2822,25 +2824,17 @@ describe("The glass well, form C, measured", () => {
             const term = w.__tervinWell.handles.get(paneId)?.term;
             if (!term) return { noTerminal: true };
             let carrying = 0;
-            // The pane's own restore sentence is drawn *into the grid*, so a WebGL pane
-            // draws it on a canvas and no DOM read can see it. The buffer can, and that is
-            // the difference between a row that establishes a reattach and one that reports
-            // a silence it caused itself.
-            let saysStillRunning = false;
-            let saysBlocksResume = false;
+            // The line under a pane that was *not* reattached is drawn into the grid, so a
+            // WebGL pane draws it on a canvas and no DOM read can see it. The buffer can.
             let saysReplayed = false;
             for (let line = 0; line < term.buffer.active.length; line++) {
               const text = term.buffer.active.getLine(line)?.translateToString(true) ?? "";
               if (text.length > 0) carrying += 1;
-              if (text.includes("is still running")) saysStillRunning = true;
-              if (text.includes("Blocks resume")) saysBlocksResume = true;
               if (text.includes("replayed") || text.includes("saved")) saysReplayed = true;
             }
             return {
               bufferLines: term.buffer.active.length,
               nonEmptyLines: carrying,
-              theGridSaysTheSessionIsStillRunning: saysStillRunning,
-              theGridSaysBlocksResume: saysBlocksResume,
               theGridSaysItWasReplayed: saysReplayed,
               formACards: w.__tervinWell.cardsOn(term).length,
               columnCards: document.querySelectorAll('[data-testid="wellc-card"]').length,
@@ -2878,6 +2872,7 @@ describe("The glass well, form C, measured", () => {
         the_clear_before_the_kill: cleared,
         the_pane_before_the_kill: beforeTheKill,
         killed_pid: killedPid,
+        what_the_window_says_was_reattached: theWindowSays,
         what_the_restored_pane_says: restored,
         what_came_back: afterTheKill,
         what_the_next_finished_Block_would_take_with_it: theNextBlockWouldTake,

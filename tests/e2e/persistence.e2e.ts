@@ -65,6 +65,7 @@ import {
   keepOnlyOnePane,
   openTerminalSurface,
   paneCount,
+  reattachNotice,
   runInNamedPane,
   runInPane,
   waitForBlock,
@@ -662,8 +663,14 @@ describe("A restart with the panes in a daemon", () => {
   const SLEEP_SECONDS = 908;
   const SLEEP_COMMAND = `sleep ${SLEEP_SECONDS}`;
 
-  /** The line a pane that took its session back draws instead of the replayed one. */
-  const REATTACHED_BANNER = "the session that wrote the output above is still running";
+  /**
+   * What a notice says of a pane that took its session back, where the replayed one has a
+   * line drawn in it. A notice since #336: words in the pane land wherever its program left
+   * the cursor.
+   */
+  const STILL_RUNNING = "its session is still running";
+  /** That notice, read as the window came back. */
+  let noticed = "";
 
   /** The process id of the build, so "still running" is a claim about the same process. */
   let buildPid = 0;
@@ -906,6 +913,7 @@ describe("A restart with the panes in a daemon", () => {
     const stopped = appPid();
     await relaunchApp();
     await waitForWorkspace();
+    noticed = await reattachNotice();
     expect(appPid()).not.toBe(stopped);
 
     // The claim, and it is about the operating system rather than about Tervin: the same
@@ -924,7 +932,7 @@ describe("A restart with the panes in a daemon", () => {
     // A layout change is what provokes a save, and `cd` is not available here: this
     // pane's shell is running a build. A new pane changes the layout without touching
     // it, and `saveSession` serialises every pane's visible buffer — which is how the
-    // lines drawn under a restored pane become readable from a test at all.
+    // lines drawn in a restored pane become readable from a test at all.
     const wasSavedAt = await savedAt();
     const before = await paneCount();
     await browser.keys([Key.Command, "t"]);
@@ -933,7 +941,7 @@ describe("A restart with the panes in a daemon", () => {
       timeoutMsg: "⌘T opened no pane, so no layout change provoked a session save",
     });
     // A *newer* save than the one the restore itself provoked: that one is written while
-    // the panes are still being drawn, so it holds the replay without the line under it.
+    // the panes are still being drawn, so it may hold neither replay yet.
     await browser.waitUntil(async () => (await savedAt()) !== wasSavedAt, {
       timeout: 60_000,
       timeoutMsg: "the layout change never reached disk, so there is nothing to read back",
@@ -947,15 +955,12 @@ describe("A restart with the panes in a daemon", () => {
     // screen until you typed into it.
     expect(build.pane.backendId).toBe(buildSession);
 
-    expect(build.body).toContain(flatten(REATTACHED_BANNER));
+    expect(noticed).toContain(STILL_RUNNING);
     // The line this slice is allowed to stop drawing, and only here: a pane holding a
     // running build while telling its user that nothing above it is running is the exact
     // failure the old line exists to prevent, reached from the other direction.
     expect(build.body).not.toContain(flatten(RESTORE_BANNER));
-    // And under, not over. A line above the replay would be describing the prompt.
-    expect(build.body.indexOf(flatten(BUILD))).toBeLessThan(
-      build.body.indexOf(flatten(REATTACHED_BANNER)),
-    );
+    expect(build.body).not.toContain(flatten(STILL_RUNNING));
   });
 
   it("still_says_nothing_is_running_in_the_pane_the_daemon_could_not_hand_back", async () => {
@@ -972,7 +977,7 @@ describe("A restart with the panes in a daemon", () => {
     expect(finished.pane.backendId).not.toBe(buildSession);
 
     expect(finished.body).toContain(flatten(RESTORE_BANNER));
-    expect(finished.body).not.toContain(flatten(REATTACHED_BANNER));
+    expect(finished.body).not.toContain(flatten(STILL_RUNNING));
     expect(finished.body.indexOf(flatten(FINISHED))).toBeLessThan(
       finished.body.indexOf(flatten(RESTORE_BANNER)),
     );

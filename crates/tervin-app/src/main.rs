@@ -23,6 +23,16 @@
 mod daemon;
 
 fn main() {
+    // Tervin's stand-in for tmux (#1027), before anything looks for a flag among the arguments: they
+    // are tmux's. Before the descriptors too, which the person's tmux is to be handed as they came.
+    #[cfg(unix)]
+    {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        if let Some(code) = tervin_app::ctl::stand_in::run_from_args(&args) {
+            std::process::exit(code);
+        }
+    }
+
     // First, so that no mode below hands one on. A descriptor this process inherited without
     // close-on-exec, one a launcher left open on fd 3 say, would otherwise reach every program
     // Tervin starts: agents, git, cargo, ssh. `std::process::Command` opens its own
@@ -42,6 +52,24 @@ fn main() {
         std::process::exit(agent_runtime::claude::hooks::run_hook_client(&socket));
     }
 
+    // The stand-in's `TMUX`, where a `claude` that was given it started this. Anything that opens
+    // panes must not hand one on (#1027).
+    #[cfg(unix)]
+    tervin_app::ctl::stand_in::not_inherited();
+
+    // The process that holds one agent's pipes while no window is open (#911). Here for the
+    // reason the daemon below is: it must never reach a window or a database.
+    #[cfg(unix)]
+    if let Some(code) = agent_runtime::holder::serve_from_args(&args) {
+        std::process::exit(code);
+    }
+
+    // The process that draws one page of a PDF for the file panel (#1014), kept from the app because
+    // what it reads is a stranger's file.
+    if let Some(code) = tervin_app::file_picture::serve_from_args(&args) {
+        std::process::exit(code);
+    }
+
     // Daemon mode, for the same reasons and in the same place. This process owns the
     // pseudo-terminals and outlives the app, so it must reach `serve` without opening a
     // window, a database or a Tauri context — each of which would be a second copy of
@@ -54,6 +82,11 @@ fn main() {
     // them wants a window, and answered here rather than fallen through because a
     // mistyped subcommand opening the workspace is not what was asked for.
     if let Some(code) = daemon::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
+    // `tervin attach [id]`, before the app for `ctl`'s reason: it shows a terminal in this one.
+    if let Some(code) = tervin_app::attach::run_subcommand(&args) {
         std::process::exit(code);
     }
 
@@ -83,6 +116,18 @@ fn main() {
     // `tervin route preview|run <task>`, before the app for `ctl`'s reason: it answers from
     // files and starts at most the agent it names, never a window.
     if let Some(code) = tervin_app::route_cli::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
+    // `tervin agent start|list|stop`, before the app for `ctl`'s reason: it is for when no Tervin
+    // is open, and starts one agent and no window (#1034).
+    if let Some(code) = tervin_app::agent_cli::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
+    // `tervin extension new|check|pack|catalogue <folder>`, before the app for `ctl`'s reason: it
+    // answers from the folder it is given.
+    if let Some(code) = tervin_app::extension_cli::run_subcommand(&args) {
         std::process::exit(code);
     }
 

@@ -130,7 +130,7 @@ export function StackSection({ paneId: given }: { paneId?: string | null } = {})
             const day = observed.get(name);
             return day
               ? <span key={name}>{name} {t("settings.stack.observedOn", { day })}</span>
-              : <span key={name} data-testid="stack-partner-partial"><Badge variant="outline">Partial</Badge> {name}: {t("settings.stack.partial")}</span>;
+              : <span key={name} data-testid="stack-partner-partial"><Badge variant="outline">{t("stack.partial")}</Badge> {name}: {t("settings.stack.partial")}</span>;
           })}
           {!observed.has("muse") && <span>{t("settings.stack.muse")}</span>}
           <span className="text-muted-foreground">{status.partners_from}</span>

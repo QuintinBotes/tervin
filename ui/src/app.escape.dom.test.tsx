@@ -32,6 +32,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace } from "./app.harness";
 import { overlayOpen, useWorkspace } from "./lib/store";
+import { WORKTREE_TAB } from "./lib/templates";
 
 /**
  * Where a keystroke in a pane actually lands.
@@ -66,16 +67,49 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "universalSearchOpen", open: () => useWorkspace.getState().setUniversalSearch(true) },
   { field: "connectionsOpen", open: () => useWorkspace.getState().setConnections(true) },
   { field: "savedCommandsOpen", open: () => useWorkspace.getState().setSavedCommands(true) },
+  { field: "savedPromptsOpen", open: () => useWorkspace.getState().setSavedPrompts(true) },
+  { field: "webPageOpen", open: () => useWorkspace.getState().setWebPage(true) },
+  { field: "keptSignIns", open: () => useWorkspace.setState({ keptSignIns: { address: "a.test", problem: null } }) },
+  {
+    field: "hostText",
+    open: () =>
+      useWorkspace.setState({
+        hostText: {
+          session: "tervin-0123456789ab",
+          host: "build-1", title: "a.txt", line: null,
+          answer: { found: { kind: "file", text: "a\n" }, notes: [], at: "2026-12-28T10:00:00Z" },
+        },
+      }),
+  },
   { field: "workspaceDirOpen", open: () => useWorkspace.getState().setWorkspaceDirOpen(true) },
   { field: "workflowsOpen", open: () => useWorkspace.getState().setWorkflowsOpen(true) },
   { field: "notebooksOpen", open: () => useWorkspace.getState().setNotebooksOpen(true) },
   { field: "commandHistoryOpen", open: () => useWorkspace.getState().setCommandHistory(true) },
   { field: "describeCommandOpen", open: () => useWorkspace.getState().setDescribeCommand(true) },
+  {
+    field: "commandFile",
+    open: () =>
+      useWorkspace.setState({
+        commandFile: {
+          id: 1, path: "/w/a.command", target: null, text: "true\n", refused: null,
+          from_internet: null, rules: null, line: "/w/a.command", cwd: "/w", seal: "s",
+        },
+      }),
+  },
+  { field: "tabTemplate", open: () => useWorkspace.getState().openLayout(WORKTREE_TAB) },
   { field: "directoryJumpOpen", open: () => useWorkspace.getState().setDirectoryJump(true) },
   { field: "pasteHistoryOpen", open: () => useWorkspace.getState().setPasteHistory(true) },
   { field: "referenceOpen", open: () => useWorkspace.getState().setReference(true) },
   { field: "welcomeOpen", open: () => useWorkspace.getState().setWelcome(true) },
   { field: "profileMenuOpen", open: () => useWorkspace.getState().setProfileMenu(true) },
+  {
+    // As `lib/cover` opens it: the answer takes the question away.
+    field: "pendingCopy",
+    open: () => {
+      const { setPendingCopy } = useWorkspace.getState();
+      setPendingCopy(() => setPendingCopy(null));
+    },
+  },
 ];
 
 /**

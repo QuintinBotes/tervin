@@ -22,6 +22,14 @@ pub const SOCKET_VAR: &str = "TERVIN_CTL_SOCKET";
 /// The page written for an agent, named in every `capabilities` answer.
 pub const GUIDE: &str = "docs/AGENT-GUIDE.md";
 
+/// The version of what `tervin ctl` and `tervin mcp` answer, for a script to check before it
+/// reads a field (#912).
+///
+/// It moves when an answer loses or retypes a field, and `docs/AGENT-GUIDE.md` lists what else
+/// moves it; a field, verb or tool that is added does not. `tests/fixtures/contract-<n>.json`
+/// records the fields of each version, and only the current one is served.
+pub const CONTRACT: u32 = 1;
+
 /// What every pane is started with, for an agent in it to find the surface.
 ///
 /// The binary is left out when this process cannot name its own executable, rather than
@@ -56,6 +64,11 @@ const LIMITS: &[(&str, &str)] = &[
          is put to the person, and only the window grants it.",
     ),
     (
+        "run-command",
+        "A word of the command line, not of the socket: it sends send-text with submit, then \
+         wait-block, and both of their limits hold. A program speaking the socket sends the two.",
+    ),
+    (
         "read-block",
         "What a command printed is never served, by the owner's decision of 2026-12-10.",
     ),
@@ -65,8 +78,16 @@ const LIMITS: &[(&str, &str)] = &[
     ),
     (
         "read-screen",
-        "Only after the person attaches the pane from its menu: one attach serves one read, \
+        "Only after the person attaches the pane from its menu: one attach serves one read or \
+         one wait-text, \
          within five minutes, and never the scrollback. Refused in a pane reading a password.",
+    ),
+    (
+        "wait-text",
+        "Spends the same attach as read-screen and answers only whether a line matched. At most \
+         300 seconds and never past five minutes from the attach; ended by the person taking the \
+         screen back, by a password prompt, and with the pane. A pattern is at most 256 \
+         characters. It shares wait-block's sixteen places.",
     ),
     (
         "try-command",
@@ -80,6 +101,14 @@ const LIMITS: &[(&str, &str)] = &[
     ),
     ("open-tab", "Only inside the open project or your home."),
     (
+        "split-pane",
+        "Only beside the pane you were started in, which Tervin reads from your process and not \
+         from an id; refused from tmux, from a sidecar and in the quick terminal. The folder \
+         meets open-tab's rule. At most four such panes open at once, counting those a pane you \
+         made made. The window refuses it in a tab that follows a tmux session, and says so to \
+         the person: the reply says it was handed over, never that it opened.",
+    ),
+    (
         "answer",
         "Only deny is taken: a grant from outside is off, by the owner's decision of \
          2026-11-07; the person grants in the window.",
@@ -87,6 +116,11 @@ const LIMITS: &[(&str, &str)] = &[
     (
         "wait-block",
         "Waits at most 600 seconds, and at most sixteen waits are answered at once.",
+    ),
+    (
+        "wait-thread",
+        "Waits at most 600 seconds, and shares wait-block's sixteen places. Only a Thread this \
+         run of Tervin launched or sees in a pane; not_reported names what its agent does not ordinarily say.",
     ),
     (
         "watch",
@@ -101,6 +135,23 @@ const LIMITS: &[(&str, &str)] = &[
         "send-key",
         "Only the named keys it lists, at most 32 at once. enter and ctrl-d are put to the \
          person; at a pane reading a password only ctrl-c and ctrl-z are sent.",
+    ),
+    (
+        "focus-window",
+        "Among Tervin's windows only: it never comes in front of another application. While the \
+         person is typing, which is any key in the last three seconds, it waits four seconds for \
+         them to stop and is then refused; ask again. Not the quick terminal's pane.",
+    ),
+    (
+        "list-settings",
+        "Only what settings.toml may hold. set: false says nothing is stored for it; what \
+         is in force then, a default or a Ghostty configuration's value, the window knows. The \
+         patterns that cover secrets are withheld.",
+    ),
+    (
+        "get-setting",
+        "Reads one of list-settings' names. What settings.toml refuses is refused here, with the \
+         reason. A chord with nothing stored answers set: false, and so does an action there is not.",
     ),
     (
         "close-pane",
@@ -147,6 +198,33 @@ const LIMITS: &[(&str, &str)] = &[
          the page wrote comes back labelled as the page's.",
     ),
     (
+        "message-agent",
+        "Only from a program in a pane or a Thread Tervin launched, and the person is shown which. It \
+         waits for the person's Send and is lost when Tervin closes. Only to a Thread Tervin runs: an \
+         agent started in a pane reads its terminal. At most 4,000 characters; four of yours, and \
+         eight for one Thread, may wait.",
+    ),
+    (
+        "list-agents",
+        "Only the Thread the person made the assistant, by its token, and not while the access mode \
+         is the wide one. A question's words are withheld unless the person widens agent replies. A form an MCP server asks the person to fill in is not listed.",
+    ),
+    (
+        "propose-split",
+        "Only the person's assistant. Always put to the person, whatever the rules allow; ask \
+         request-status what they said. The folder meets open-tab's rule.",
+    ),
+    (
+        "propose-stop",
+        "Only the person's assistant, about another Thread that Tervin runs and sees in a turn. Always put to the \
+         person. It interrupts a turn and never ends a Thread or answers what one asks.",
+    ),
+    (
+        "agent-team",
+        "For Claude Code's agent teams, and refused unless the person switched that on in \
+         Settings, Bridge.",
+    ),
+    (
         "launch-task",
         "Only where a rule the person wrote with match: control allows launch-task <task>, \
          in the open project; never put to the person. The launch is the Launch dialog's with \
@@ -191,6 +269,7 @@ pub fn report(serving: bool) -> Value {
     json!({
         "ok": serving,
         "serving": serving,
+        "contract": CONTRACT,
         "socket": super::socket_path().display().to_string(),
         "binary": std::env::current_exe().ok().map(|p| p.display().to_string()),
         "pane_env": { "pane": PANE_VAR, "binary": BIN_VAR, "socket": SOCKET_VAR },
@@ -266,7 +345,10 @@ mod tests {
             .find(|v| v["verb"] == "answer")
             .unwrap();
         assert!(answer["limits"][0].as_str().unwrap().contains("Only deny"));
-        assert_eq!(answer["usage"], "tervin ctl answer <request-id> <outcome>");
+        assert_eq!(
+            answer["usage"],
+            "tervin ctl answer [--key <key>] <request-id> <outcome>"
+        );
     }
 
     #[test]

@@ -90,6 +90,16 @@ describe("colouring a path in the well", () => {
     term.dispose();
   });
 
+  it("takes_the_colour_of_the_pane_it_is_in_where_a_palette_brought_a_background", async () => {
+    const { term, host } = terminal();
+    host.className = "terminal-surface";
+    host.style.setProperty("--path", "#004050");
+    await write(term, "./README.md\r\n");
+    refreshPaths(term);
+    expect(pathSpansOn(term)[0]!.foregroundColor).toBe("#004050");
+    term.dispose();
+  });
+
   it("colours_a_path_and_leaves_a_url_and_a_port_to_the_link_provider", async () => {
     const { term } = terminal();
     await write(term, "see https://example.com and :3000 and ./README.md\r\n");

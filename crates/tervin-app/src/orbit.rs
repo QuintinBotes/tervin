@@ -499,6 +499,7 @@ use std::time::Duration;
 
 use block_engine::run::{Actor, Gate, Run};
 use parking_lot::Mutex;
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::{binaries, paths, RunId, TaskId, Timestamp, Verdict};
 use tervin_work::{MoveActor, PullRequestState, Task, TaskStatus};
 
@@ -654,6 +655,10 @@ impl Host {
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| problem(format!("Orbit could not start: {e}")))?;
+        // The others read what Orbit keeps on this Mac.
+        if matches!(args[0].as_str(), "verify" | "doctor" | "init") {
+            asked(Feature::Orbit, "orbit", To::Unknown);
+        }
         if let Some(text) = stdin {
             let mut pipe = child.stdin.take().ok_or_else(no_pipes)?;
             pipe.write_all(text.as_bytes()).await?;
@@ -1831,6 +1836,7 @@ impl Process {
         let mut child = command
             .spawn()
             .map_err(|e| CommandError::new("orbit_start", e))?;
+        asked(Feature::Orbit, "orbit", To::Unknown);
         let (Some(err), Some(out)) = (child.stderr.take(), child.stdout.take()) else {
             let _ = child.kill();
             let _ = child.wait();

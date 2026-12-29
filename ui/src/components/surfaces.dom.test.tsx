@@ -16,7 +16,7 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import {
   DEFAULT_APPEARANCE,
@@ -1270,12 +1270,13 @@ describe("session restore", () => {
     expect(JSON.parse(written[0]!).panes.map((p: { id: string }) => p.id)).toEqual([pane.id]);
   });
 
-  it("does not restore over a workspace that already has tabs", async () => {
+  it("does not restore a second time into a window that has started", async () => {
     // The startup effect can run twice in development. Restoring on the second run
     // would duplicate every tab.
-    vi.spyOn(api, "workspaceLoad").mockResolvedValue(null);
+    const load = vi.spyOn(api, "workspaceLoad").mockResolvedValue(null);
     useWorkspace.setState({
       appearance: DEFAULT_APPEARANCE,
+      bootstrapped: true,
       tabs: [
         {
           id: "t1",
@@ -1288,6 +1289,9 @@ describe("session restore", () => {
       ],
     });
     expect(await useWorkspace.getState().restoreSession(() => stubPane())).toBe(false);
+    expect(load).not.toHaveBeenCalled();
+    // The tests after this one restore into a window that has not.
+    useWorkspace.setState({ bootstrapped: false });
   });
 
   it("reports false when there is nothing saved, so the caller opens a fresh pane", async () => {
@@ -1301,6 +1305,8 @@ describe("session restore", () => {
     vi.spyOn(api, "workspaceLoad").mockRejectedValue(new Error("database is locked"));
     useWorkspace.setState({ appearance: DEFAULT_APPEARANCE, tabs: [] });
     await expect(useWorkspace.getState().restoreSession(() => stubPane())).resolves.toBe(false);
+    // This file shares one store, and a session left unread stops every save after it.
+    useWorkspace.setState({ sessionUnread: false });
   });
 });
 
@@ -1443,6 +1449,7 @@ describe("SavedCommands", () => {
         { name: "env", default: "staging" },
         { name: "service", default: null },
       ],
+      extension: null,
       ...over,
     };
   }
@@ -1460,6 +1467,30 @@ describe("SavedCommands", () => {
     render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
     expect(document.body.textContent).toContain("2 to fill");
+  });
+
+  it("a_command_from_an_extension_names_it_and_is_not_forgotten_one_at_a_time", async () => {
+    vi.spyOn(api, "savedCommands").mockResolvedValue([
+      view(),
+      view({ id: "extension:dev.ops/0", name: "logs", extension: "dev.ops" }),
+    ]);
+    render(<SavedCommands />);
+    await waitFor(() => expect(document.body.textContent).toContain("from dev.ops"));
+    expect(document.querySelectorAll('[title="Forget this command"]')).toHaveLength(1);
+    // Still named on the screen that fills it in.
+    (document.querySelectorAll('[data-testid="saved-commands-result"]')[1] as HTMLElement).click();
+    await waitFor(() => expect(document.body.textContent).toContain("This is what will be typed"));
+    expect(document.body.textContent).toContain("from dev.ops");
+  });
+
+  it("the_preview_fills_a_hole_written_with_spaces_as_the_host_does", async () => {
+    vi.spyOn(api, "savedCommands").mockResolvedValue([
+      view({ template: "echo {{ env }} {{ env : dev }} ${HOME}", parameters: [{ name: "env", default: null }] }),
+    ]);
+    const { findByTestId } = render(<SavedCommands />);
+    fireEvent.click(await findByTestId("saved-commands-result"));
+    fireEvent.change(await findByTestId("saved-command-value-env"), { target: { value: "staging" } });
+    expect(document.querySelector("pre")!.textContent).toBe("echo staging staging ${HOME}");
   });
 
   it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
@@ -1508,6 +1539,19 @@ describe("CommandHistory", () => {
     ]);
     render(<CommandHistory />);
     await waitFor(() => expect(document.body.textContent).toContain("failed last time"));
+  });
+
+  it("draws_each_line_of_a_command_and_counts_the_ones_it_leaves_out", async () => {
+    vi.spyOn(api, "commandHistory").mockResolvedValue([
+      hit({ command: "git add .\ngit commit" }),
+      hit({ command: "a\nb\nc\nd" }),
+    ]);
+    render(<CommandHistory />);
+    await waitFor(() => expect(document.body.textContent).toContain("git add ."));
+    const lines = [...document.querySelectorAll('[data-testid="command-history-result"] > span:first-child')];
+    expect(lines.map((el) => el.textContent)).toEqual(["git add .\ngit commit", "a\nb\nc\n… 1 more line"]);
+    // `pre`, or the browser folds the line break back into a space.
+    expect(lines[0]!.className).toContain("whitespace-pre");
   });
 
   it("says nothing about a command that succeeded", async () => {
@@ -1618,6 +1662,24 @@ describe("GitPanel", () => {
     // A rebase in progress changes what committing means, so it has to be stated.
     expect(container.textContent).toContain("rebase");
     expect(container.textContent).toContain("src/auth.rs");
+  });
+
+  it("names_the_repository_its_rows_came_from_with_every_stage", () => {
+    const stage = vi.spyOn(api, "gitStage").mockResolvedValue();
+    const unstage = vi.spyOn(api, "gitUnstage").mockResolvedValue();
+    const file = { path: "src/main.rs", original_path: null, stage: "both", index_change: "modified", worktree_change: "modified" } as const;
+    const renamed = { path: "new.txt", original_path: "old.txt", stage: "staged", index_change: "renamed", worktree_change: null } as const;
+    useWorkspace.setState({
+      gitStatus: {
+        root: "/Users/dev/proj", branch: "main", head_sha: "abc1234", detached: false, upstream: null,
+        ahead: 0, behind: 0, dirty: true, operation_in_progress: null, files: [file, renamed],
+      },
+    });
+    render(<GitPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unstage all" }));
+    expect(stage).toHaveBeenCalledWith("/Users/dev/proj", ["src/main.rs"]);
+    expect(unstage).toHaveBeenCalledWith("/Users/dev/proj", ["src/main.rs", "old.txt", "new.txt"]);
   });
 
   it("renders a clean repo that has diverged from its upstream", () => {
@@ -2147,7 +2209,7 @@ describe("the completion menu's three ways of having nothing", () => {
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [],
       support: { level: "partial", note },
-      help_program: null,
+      help_program: null, options: [],
     });
 
     const { container } = menuFor({ paneId: "pane_1", line: "git checkout ", cwd: "/proj" });
@@ -2242,7 +2304,7 @@ describe("the completion menu's three ways of having nothing", () => {
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [],
       support: { level: "unsupported", reason },
-      help_program: null,
+      help_program: null, options: [],
     });
 
     const { container } = menuFor({ paneId: "pane_1", line: "git commit -", cwd: "/proj" });
@@ -2264,7 +2326,7 @@ describe("the completion menu's three ways of having nothing", () => {
       support: { level: "supported" },
       // Null is what an answer out of a shell always carries. See the `--help` test
       // below for the other value it can hold, and what changes when it does.
-      help_program: null,
+      help_program: null, options: [],
     });
 
     const { container } = menuFor({ paneId: "pane_1", line: "git checkout ", cwd: "/tmp" });
@@ -2285,7 +2347,7 @@ describe("the completion menu's three ways of having nothing", () => {
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [{ value: "--dry-run", description: "Print what would happen and stop" }],
       support: { level: "supported" },
-      help_program: "/usr/local/bin/mytool",
+      help_program: "/usr/local/bin/mytool", options: [],
     });
 
     const { container } = menuFor({ paneId: "pane_1", line: "mytool --d", cwd: "/proj" });

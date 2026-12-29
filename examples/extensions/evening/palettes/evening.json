@@ -1,0 +1,26 @@
+{
+  "id": "evening",
+  "name": "Evening",
+  "note": "Warm greys and low blue, for a dark room.",
+  "drawnFor": "dark",
+  "foreground": "#E6DCCB",
+  "cursor": "#F0A35E",
+  "ansi": {
+    "black": "#1C1815",
+    "red": "#E0705F",
+    "green": "#A3B56B",
+    "yellow": "#E3B25C",
+    "blue": "#8FA9B8",
+    "magenta": "#C98FA3",
+    "cyan": "#8DB8A4",
+    "white": "#E6DCCB",
+    "brightBlack": "#857A6E",
+    "brightRed": "#F28B78",
+    "brightGreen": "#BDCF85",
+    "brightYellow": "#F5C978",
+    "brightBlue": "#ABC4D2",
+    "brightMagenta": "#DDA9BB",
+    "brightCyan": "#A8D1BE",
+    "brightWhite": "#FBF4E8"
+  }
+}

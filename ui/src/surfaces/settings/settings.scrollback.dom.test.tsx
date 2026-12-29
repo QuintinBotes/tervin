@@ -16,8 +16,7 @@
  *   is printed into a real terminal, the slider is dragged to the floor, and enough
  *   rows follow to overrun the new bound but not the old one. The marker falling out of
  *   the buffer is something only the lowered bound explains — under the default ten
- *   thousand, twelve hundred rows back is well inside both the buffer and the
- *   2,000-row window `searchScrollback` reads.
+ *   thousand, twelve hundred rows back is well inside the buffer.
  *
  * Everything is real except the Tauri boundary, as in `terminal-currentline.dom.test.tsx`:
  * a real `Terminal` receiving bytes through the `onOutput` callback `ptySpawn` is
@@ -25,12 +24,18 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, appearanceFromStored, useWorkspace } from "../../lib/store";
 import { SettingsSurface } from "./SettingsSurface";
 import { SCROLLBACK_MAX, SCROLLBACK_MIN } from "./appearance";
-import { TerminalPane, paneObservability, searchScrollback } from "../../components/TerminalPane";
+import { TerminalPane, paneObservability } from "../../components/TerminalPane";
+import { searchTerminals } from "../../components/terminalsearch";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
+
+/** The lines the search across panes finds, which reads the whole buffer. */
+const find = async (query: string) =>
+  (await searchTerminals(query, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {})).hits;
 
 const PANE = "pane_scrollback";
 const BACKEND_PANE = "backend_scrollback";
@@ -82,6 +87,7 @@ beforeEach(() => {
   // No GPU and no 2D canvas here. Pinning the renderer keeps this about the buffer.
   window.localStorage.setItem("tervin.renderer.force", "dom");
 
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
   });
@@ -127,7 +133,7 @@ function output(text: string) {
 }
 
 describe("the scrollback control", () => {
-  it("shows_the_stored_value_and_a_change_round_trips_through_the_record", () => {
+  it("shows_the_stored_value_and_a_change_round_trips_through_the_record", async () => {
     const view = render(<SettingsSurface />);
     const slider = view.getByTestId("scrollback-lines") as HTMLInputElement;
 
@@ -150,6 +156,7 @@ describe("the scrollback control", () => {
 
     // And the next launch would read the same number back. "appearance" is the store's
     // own key for the record, private to it; mirrored here rather than imported.
+    await act(async () => {});
     const stored = saved.filter(([key]) => key === "appearance").at(-1)?.[1];
     expect(stored).toBeTruthy();
     expect(appearanceFromStored(JSON.parse(stored!)).scrollback).toBe(50_000);
@@ -168,7 +175,7 @@ describe("the scrollback control", () => {
 
     // The marker becomes the buffer's oldest row, and is findable before anything moves.
     output(`${NEEDLE}\r\n`);
-    await waitFor(() => expect(searchScrollback(NEEDLE)).toHaveLength(1));
+    await waitFor(async () => expect(await find(NEEDLE)).toHaveLength(1));
 
     fireEvent.change(view.getByTestId("scrollback-lines"), {
       target: { value: String(SCROLLBACK_MIN) },
@@ -185,13 +192,11 @@ describe("the scrollback control", () => {
     // Generous because xterm's write queue is asynchronous and seventeen kilobytes of
     // filler parse across several callbacks; the pass is normally immediate.
     await waitFor(
-      () => {
+      async () => {
         // The buffer is alive and being read — the youngest filler row answers…
-        expect(
-          searchScrollback(`filler-${String(OVERRUN - 1).padStart(5, "0")}`),
-        ).toHaveLength(1);
+        expect(await find(`filler-${String(OVERRUN - 1).padStart(5, "0")}`)).toHaveLength(1);
         // …and the marker fell off its far end, which only the lowered bound explains.
-        expect(searchScrollback(NEEDLE)).toHaveLength(0);
+        expect(await find(NEEDLE)).toHaveLength(0);
       },
       { timeout: 5000 },
     );

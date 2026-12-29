@@ -109,22 +109,16 @@ function HistoryCommands() {
             </SessionCard>
           ))}
           empty={history.filtered ? (
-            <Empty absent="No Blocks match this filter." route={{ kind: "control", label: "Clear filters", onPress: history.clearFilters }}>
-              Clear the search box above, or turn off the chips beside it; any one of them can be holding this list empty.
-            </Empty>
+            <Empty absent={t("history.noBlocksMatchThisFilter")} route={{ kind: "control", label: t("history.clearFilters"), onPress: history.clearFilters }}>{t("history.clearTheSearchBoxAbove")}</Empty>
           ) : (
-            <Empty absent="No Blocks yet." route={{ kind: "chord", action: "tab.new", otherwise: "New tab in the command palette", does: "opens a shell, and each command you run in it becomes a Block. That needs shell integration: Settings → Shell integration shows the one line it adds." }} />
+            <Empty absent={t("history.noBlocksYet")} route={{ kind: "chord", action: "tab.new", otherwise: t("history.newTabInTheCommand"), does: t("history.opensAShellAndEach") }} />
           )}
         />
       </div>
       <AboutCard
         history={history}
         nothing={
-          <div data-slot="empty" className="max-w-[62ch] p-0 text-sm text-muted-foreground" data-testid="history-summary-empty">
-            Nothing to summarise yet. Once commands have run this counts them, the failures
-            among them, how much output was kept, and the five slowest. They appear in the list
-            beside this, which says how to get the first one.
-          </div>
+          <div data-slot="empty" className="max-w-[62ch] p-0 text-sm text-muted-foreground" data-testid="history-summary-empty">{t("history.nothingToSummariseYetOnce")}</div>
         }
       />
     </>

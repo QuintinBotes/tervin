@@ -96,7 +96,8 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { readAsWritten } from "../lib/aswritten.testkit";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { ACTION_STATUS, keymapFor } from "../lib/keymap";
@@ -121,6 +122,7 @@ import { PasteHistory } from "./PasteHistory";
 import { SpecsSurface } from "../surfaces/specs/SpecsSurface";
 import { PromptHistory } from "./PromptHistory";
 import { SavedCommands } from "./SavedCommands";
+import { SavedPrompts } from "./SavedPrompts";
 import { ThreadPanel } from "./ThreadPanel";
 import { ReviewSurface } from "../surfaces/review/ReviewSurface";
 import { BoardSurface } from "../surfaces/board/BoardSurface";
@@ -167,7 +169,7 @@ function shippedFiles(match: RegExp): string[] {
 }
 
 function read(rel: string): string {
-  return readFileSync(resolve(uiSrc(), rel), "utf8");
+  return readAsWritten(resolve(uiSrc(), rel));
 }
 
 /**
@@ -538,6 +540,15 @@ const SITES: Site[] = [
       "are drawn under the sentence.",
   },
   {
+    file: "surfaces/board/HostBoard.tsx", says: "No Task for this folder yet",
+    testId: "host-board-empty", kind: "list", routes: [{ control: "New task" }],
+  },
+  {
+    file: "surfaces/board/HostBoard.tsx", says: "The board could not be read",
+    testId: "host-board-unreadable", kind: "unavailable", routes: [{ control: "Read the board again" }],
+    because: "The rows are this Mac's own, so a press reads them again. The host's own words stand under the sentence.",
+  },
+  {
     file: "surfaces/runs/RunsSurface.tsx", says: "The runs could not be read",
     testId: "runs-unreadable", kind: "unavailable",
     routes: [{ control: "Read runs again" }],
@@ -684,6 +695,13 @@ const SITES: Site[] = [
 
   {
     file: "components/CommandPalette.tsx",
+    // Limited to one kind (#985); `palette.limit.dom.test.tsx` reads the sentence.
+    says: "Only that kind is searched while its name and a colon begin the field.",
+    kind: "no-match",
+  },
+
+  {
+    file: "components/CommandPalette.tsx",
     says: null,
     kind: "prompt",
     because:
@@ -700,9 +718,9 @@ const SITES: Site[] = [
     says: null,
     kind: "unavailable",
     because:
-      "`EmptyReason` in the same file, which is five branches: no readable command line, " +
-      "an empty prompt, a shell still answering, a driver that failed, and a shell that " +
-      "answered with nothing. Each carries its own reason, which is what this kind owes.",
+      "`EmptyReason` in the same file, which is six branches: no readable command line, " +
+      "an empty prompt, a shell still answering, a driver that failed, a filter that matches " +
+      "no row, and a shell that answered with nothing. Each carries its own reason, which is what this kind owes.",
   },
 
   {
@@ -955,6 +973,13 @@ const SITES: Site[] = [
     routes: [{ control: "Save a command" }],
   },
 
+  {
+    file: "components/SavedPrompts.tsx",
+    says: "No prompt is kept yet.",
+    kind: "list",
+    routes: [{ control: "Keep a prompt" }],
+  },
+
   // Settings' three, in the Policy section of the surface composed from the Glow library
   // in phase 2c. `components/SettingsPanel.tsx` drew the same three and was deleted with
   // the rest of the v2 vocabulary in 2c's retirement task; these are the entries that
@@ -967,16 +992,25 @@ const SITES: Site[] = [
   },
   {
     file: "surfaces/settings/rules.tsx",
+    says: "No other host may ask.",
+    kind: "list",
+    routes: [{ path: "Let that host ask" }],
+    because:
+      "The host is a name the far shell reports, so it is let ask from the row of a request that " +
+      "was refused, where the name is on screen (#1025). There is nothing to press here.",
+  },
+  {
+    file: "surfaces/settings/rules.tsx",
     says: "Tervin could not read the audit log",
     kind: "unavailable",
   },
   {
     file: "surfaces/settings/rules.tsx",
-    says: "Nothing recorded yet.",
+    says: "No audit entry.",
     kind: "list",
     routes: [{ path: "the rules engine's own writes" }],
     because:
-      "An append-only log written by the rules engine when an agent asks to run " +
+      "A log written by the rules engine when an agent asks to run " +
       "something. It is not a list anything in Settings adds to, and it must not " +
       "read as one: the sentence says what writes an entry.",
   },
@@ -1068,7 +1102,7 @@ const SITES: Site[] = [
   },
   {
     file: "components/UniversalSearch.tsx",
-    says: "Blocks, prompts, files and commits were not searched.",
+    says: "Blocks, prompts, file names and commits were not searched.",
     kind: "unavailable",
   },
   {
@@ -1269,6 +1303,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "Orbit's consent sheet for one Task: the goal, the file and the command it shows, with a refusal in its own alert; no list that can be empty.",
   },
+  "components/CommandFileSheet.tsx": {
+    sites: false,
+    because: "One file, shown whole or with the reason it is not; its warnings are drawn only where there are any.",
+  },
+  "components/TabTemplates.tsx": {
+    sites: false,
+    because: "One layout, which has a question or it would not be on screen; a template with no command says that Open starts none.",
+  },
   "components/LaunchModal.tsx": {
     sites: false,
     because: "A launch consent for an existing Task, with host refusals beside the primary and placeholders for unchosen profile, model and role; no independent list empty state.",
@@ -1292,6 +1334,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One chip and its profile menu. With no profile it says so on the chip, which is a label and not a list.",
   },
+  "surfaces/terminal/SpaceNames.tsx": {
+    sites: false, because: "The names of the spaces, and nothing at all while there are fewer than two.",
+  },
+  "surfaces/terminal/DictateButton.tsx": { sites: false, because: "One button, absent while dictation is switched off." },
+  "surfaces/terminal/MutedMark.tsx": { sites: false, because: "One word on a tab, absent where nothing is muted." },
   "surfaces/terminal/Readouts.tsx": {
     sites: false, because: "A line of readouts and three controls, each absent when it has nothing to report.",
   },
@@ -1305,9 +1352,21 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "which is legible, and the two nothings that need a sentence are `MarkdownView`'s: " +
       "a file it refused to read, and a file with no characters that cannot be written.",
   },
+  "components/CodeBlock.tsx": {
+    sites: false,
+    because: "One block of a document. An empty one is the file's own, and a diagram that is not drawn is its text.",
+  },
+  "components/PictureFile.tsx": {
+    sites: false,
+    because: "One picture or one page. A file with nothing to draw is the host's refusal, which `MarkdownView` draws.",
+  },
   "components/FileCompare.tsx": { sites: true },
   "components/ConnectionsPanel.tsx": { sites: true },
   // Spec 041. Neither is a list a person fills, so neither draws an empty-state block.
+  "components/Contributed.tsx": {
+    sites: false,
+    because: "What a program put on one pane or one Task. Where none did, nothing is drawn, on purpose.",
+  },
   "components/ContributionsPanel.tsx": {
     sites: false,
     because:
@@ -1324,7 +1383,39 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/ContextInspector.tsx": { sites: true },
   "components/DirectoryJump.tsx": { sites: true },
+  "components/FileChange.tsx": {
+    sites: false,
+    because: "The explorer's bar for one entry: a name to type or a question to answer, and no list.",
+  },
   "components/FileExplorer.tsx": { sites: true },
+  "components/LanguageServer.tsx": {
+    sites: false,
+    because: "The bar under the editor. Its lists are drawn only with something in them, and its one sentence says why there is nothing.",
+  },
+  "components/HostNote.tsx": {
+    sites: false,
+    because: "One line above a surface that shows this Mac, and nothing where the focused pane is this Mac's.",
+  },
+  "components/HostProject.tsx": {
+    sites: false,
+    because: "What a host answered, under a line that says so; a folder, a status or a search with nothing in it has a sentence of its own.",
+  },
+  "components/HostText.tsx": {
+    sites: false,
+    because: "One file or one diff a host answered with; an empty one has a sentence of its own.",
+  },
+  "components/HostCopy.tsx": {
+    sites: false,
+    because: "a form for one copy to or from one host. A folder's names are drawn only where there are some, and a folder with none is a refusal in words",
+  },
+  "components/KeptShells.tsx": {
+    sites: false,
+    because: "The sheet for one host, and the shells kept on hosts: absent with none, because each host's own row above offers to open one.",
+  },
+  "components/TmuxSessions.tsx": {
+    sites: false,
+    because: "A name field, and one host's sessions once asked, whose none is a sentence of its own.",
+  },
   "components/FileView.tsx": {
     sites: false,
     because:
@@ -1349,6 +1440,22 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "One page of rows; a read that failed is a sentence in the row's own place.",
   },
   "surfaces/settings/rules.tsx": { sites: true },
+  "surfaces/settings/extensions.tsx": {
+    sites: false,
+    because: "With none installed it is one catalogue sentence above the Install button, which is the way out of it.",
+  },
+  "surfaces/settings/extension-catalogues.tsx": {
+    sites: false,
+    because: "With none added it is one sentence above the address field, which is the way out of it.",
+  },
+  "surfaces/settings/extension-update.tsx": {
+    sites: false,
+    because: "With no file that differs it says so in a sentence, and a check that finds nothing draws no sheet at all.",
+  },
+  "surfaces/settings/extension-program.tsx": {
+    sites: false,
+    because: "Drawn only under an extension that has a program, and a list that could not be read says why there.",
+  },
   "surfaces/settings/sidecars.tsx": {
     sites: false,
     because:
@@ -1367,12 +1474,28 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Reviewers are named in the person's `reviewers.toml`, which Tervin only reads, so a file " +
       "that names none reads as one plain line, with no control to offer.",
   },
+  "surfaces/settings/app.tsx": {
+    sites: false,
+    because: "Four settings. The editors not found are named in a note, one that could not be looked for in another, and with no rule for web addresses the row says where they open.",
+  },
   "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
   "surfaces/settings/integrations.tsx": {
     sites: false,
     because:
       "Spec 015: the connector rows are a fixed registry, never empty; no MCP server named " +
       "is one plain line saying which files were read, as a read that failed is.",
+  },
+  "surfaces/settings/newtabs.tsx": { sites: false, because: "Four selects whose fixed choices are always there; saved layouts only add to one." },
+  "surfaces/settings/notices.tsx": { sites: false, because: "A fixed set of switches, a length and two times." },
+  "surfaces/settings/noticesound.tsx": {
+    sites: false,
+    because: "One choice, a file button and a volume. The choice always holds macOS's default.",
+  },
+  "surfaces/settings/pastnotices.tsx": {
+    sites: false,
+    because:
+      "Two short lists (#1011), each one plain line when it is empty: no notice has been given, which " +
+      "has no route because a notice follows an event, and no project is muted, with Mute under it.",
   },
   "surfaces/settings/notifications.tsx": {
     sites: false,
@@ -1386,7 +1509,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
+  "surfaces/settings/quickterminal.tsx": { sites: false, because: "Choices, a slider and switches; it draws no list." },
+  "surfaces/settings/terminalimage.tsx": { sites: false, because: "A switch, two buttons and a slider; with no picture it says why." },
+  "surfaces/settings/terminallook.tsx": { sites: false, because: "Pickers, sliders and switches; it draws no list." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
+  "surfaces/settings/keptterminals.tsx": {
+    sites: false,
+    because: "The terminals that keep running: with none, a sentence beside the button that reads again says so.",
+  },
   "surfaces/settings/bodyparts.tsx": {
     sites: false,
     because: "The framed list, input, mark and picker three section files share; it draws no list of its own.",
@@ -1398,6 +1528,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "and the sentences above them already say what docker answered.",
   },
   "surfaces/settings/keyboard.tsx": { sites: false, because: "The bindings table is never empty: every action has a row." },
+  "surfaces/settings/language.tsx": { sites: false, because: "One row: the languages there are, and English is always one." },
   "surfaces/settings/ledger.tsx": { sites: false, because: "The seal's controls; the runs live on the Ledger surface." },
   "surfaces/settings/macos.tsx": { sites: false, because: "A fixed set of notification switches." },
   "surfaces/settings/providers.tsx": {
@@ -1410,6 +1541,18 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/boardrules.tsx": { sites: true },
   "surfaces/settings/routines.tsx": { sites: true },
   "surfaces/settings/skills.tsx": { sites: true },
+  "surfaces/settings/secretaddress.tsx": {
+    sites: false,
+    because: "One route at most, and the form that makes it where there is none; with no agent profile the group is not drawn.",
+  },
+  "surfaces/settings/mcpservers.tsx": {
+    sites: false,
+    because: "With no server it says so in a sentence that names the file, above Add a server and the list; an empty registry page says how many it has.",
+  },
+  "surfaces/settings/keeprunning.tsx": {
+    sites: false,
+    because: "One switch per agent profile that can be held; with none the group is not drawn.",
+  },
   "surfaces/settings/orbit.tsx": {
     sites: false,
     because: "Orbit's doctor rows appear only after a press, and a check that finds nothing says so in doctor's own problem sentence.",
@@ -1424,13 +1567,45 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "No empty list: a host that lists nothing says so in its own sentence (\"claude reports " +
       "no plugins.\"), one per host, from the catalogue.",
   },
+  "surfaces/settings/ghostty.tsx": {
+    sites: false,
+    because: "With no config found it says so in one sentence of its own; a list with no rows is not drawn.",
+  },
+  "surfaces/settings/dictation.tsx": {
+    sites: false,
+    because: "A switch and a choice that always holds this Mac's own language; languages left out are counted in a sentence.",
+  },
+  "surfaces/settings/browser.tsx": {
+    sites: false,
+    because: "One row that says Nothing is kept, and a line for the sites that says No site has anything kept yet.",
+  },
+  "components/KeptSignIns.tsx": { sites: false, because: "A question in sentences, or one reason and its buttons. It lists nothing." },
+  "surfaces/settings/hidesecrets.tsx": { sites: false, because: "A switch and a text field; with no pattern the field is empty." },
   "surfaces/settings/hostdisconnect.tsx": {
     sites: false,
     because:
       "One choice per host the connections editor above it lists; with no host that editor says " +
       "so, and this draws only the deny-only absence.",
   },
+  "surfaces/settings/otherterminals.tsx": {
+    sites: false,
+    because: "With no settings found it says so and names the way to choose a file; a list with no rows is not drawn.",
+  },
+  "surfaces/settings/settingssets.tsx": {
+    sites: false,
+    because: "With no set it is its one sentence under the field and the button that save one.",
+  },
+  "surfaces/settings/changes.tsx": {
+    sites: false,
+    because: "With no change recorded it says so in one sentence of its own, or that the list could not be read.",
+  },
+  "surfaces/settings/phone.tsx": { sites: false, because: "A switch and at most one phone; with none it offers to pair one." },
+  "surfaces/settings/newerversion.tsx": { sites: false, because: "A switch and one answer; it draws no list." },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
+  "surfaces/settings/variables.tsx": {
+    sites: false,
+    because: "With no set the list is absent, and New set stands under the sentence saying what one is.",
+  },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
     sites: false,
@@ -1465,6 +1640,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "says 'No agent Threads yet.', the Agents surface's own words, and offers no route: " +
       "the panel is a view beside the Terminal, and Start agent is on the surface it mirrors.",
   },
+  "components/AgentLetters.tsx": {
+    sites: false,
+    because: "What other agents wrote, above the message box. With nothing waiting it draws nothing: nobody goes there to look for one.",
+  },
+  "surfaces/agents/Assistant.tsx": {
+    sites: false,
+    because: "One row that is always drawn: which Thread is the assistant, or that none is, with the button that changes it.",
+  },
   "surfaces/agents/Previews.tsx": {
     sites: false,
     because: "The group disappears when the last preview closes. Its sheet explains when Start is unavailable.",
@@ -1473,9 +1656,30 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   // every other word on the surface, and these two stay literal in the markup because that
   // is what the scan above reads.
   "surfaces/board/BoardSurface.tsx": { sites: true },
+  "surfaces/board/HostBoard.tsx": { sites: true },
   "surfaces/board/ScfView.tsx": {
     sites: false,
     because: "One read's answer: no rows is said in one sentence under the line naming where and when SCF was read.",
+  },
+  "surfaces/board/ScfApproval.tsx": {
+    sites: false,
+    because: "One approval, opened from its row. A part SCF sent nothing for has no heading, and the raw disclosure has it.",
+  },
+  "surfaces/board/StartScf.tsx": {
+    sites: false,
+    because: "A sheet over one Task. SCF's board with no rows is said in ScfView's own sentence, where the person asked for it.",
+  },
+  "surfaces/board/MoveAgent.tsx": {
+    sites: false,
+    because: "A sheet over one Task. With no machine in the ssh settings one sentence says so, and a part with no names is not drawn.",
+  },
+  "surfaces/board/ScfRunner.tsx": {
+    sites: false,
+    because: "A form over one SCF run, named by its id. It lists nothing.",
+  },
+  "surfaces/board/ScfResult.tsx": {
+    sites: false,
+    because: "A sheet over one Task. With nothing committed the host's own sentence says so, where the diff would be.",
   },
   "surfaces/board/SendBack.tsx": { sites: false, because: "A form over one check that did not pass." },
   "surfaces/board/NewTask.tsx": {
@@ -1486,9 +1690,30 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/terminal/ThreadsColumn.tsx": { sites: true },
   "components/KeyReference.tsx": { sites: true },
   "components/Welcome.tsx": { sites: false, because: "One page of fixed text; it lists nothing." },
+  "components/LineHelp.tsx": {
+    sites: false,
+    because: "Two strips of the completion menu. With no alias or no option on the line they draw nothing, and an option with no help says so in its own row.",
+  },
   "components/Mark.tsx": { sites: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { sites: true },
   "components/Notebook.tsx": { sites: true },
+  "components/FilePane.tsx": {
+    sites: false,
+    because: "One file under a header. A file that is refused or empty is answered by `MarkdownView`'s viewer in it.",
+  },
+  "components/ThreadPane.tsx": {
+    sites: false,
+    because: "One Thread under a header. `ThreadPanel` answers an empty timeline; one that is not here or not read yet is a sentence of its own.",
+  },
+  "components/PagePane.tsx": {
+    sites: false,
+    because: "One browser page under a header. With no page there it says why in a sentence of its own.",
+  },
+  "components/panehead.tsx": { sites: false, because: "What one pane's header says. It lists nothing." },
+  "components/InnerTabs.tsx": {
+    sites: false,
+    because: "The tabs over one split and the row that scrolls. A split always has two children, so neither is ever empty.",
+  },
   "components/PaneTree.tsx": {
     sites: false,
     because:
@@ -1498,6 +1723,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/PasteHistory.tsx": { sites: true },
   "components/PathComplete.tsx": { sites: true },
+  "components/PromptMenus.tsx": {
+    sites: false,
+    because:
+      "Two menus over a text box, each drawn only while it has a row or a read that failed to " +
+      "name. With neither, `PathComplete` under it says what `@` can still complete.",
+  },
   "surfaces/specs/IssuesSheet.tsx": {
     sites: false,
     because:
@@ -1521,6 +1752,15 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "The verdict band keeps its refresh control and names the Board route when no Task awaits a verdict; it is not a replacement for the Review surface.",
   },
   "components/SavedCommands.tsx": { sites: true },
+  "components/SavedPrompts.tsx": { sites: true },
+  "components/WebPage.tsx": {
+    sites: false,
+    because: "One field and its button. Before a page is fetched it says what Fetch does; a page with no text says so in the quotation.",
+  },
+  "components/ArgumentField.tsx": {
+    sites: false,
+    because: "One field. With no choices it is a field that takes any text, and a command that printed nothing says 0 lines.",
+  },
   "components/SearchOverlay.tsx": {
     sites: false,
     because:
@@ -1544,6 +1784,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "Sixteen fixed ANSI slots and three chromes. Neither can be empty.",
   },
   "components/ThreadPanel.tsx": { sites: true },
+  "components/ThreadRecord.tsx": {
+    sites: false,
+    because:
+      "An agent that reported no task list has no line here, because nothing says it keeps one. " +
+      "The two export buttons are drawn either way.",
+  },
   "components/Triggers.tsx": { sites: true },
   "components/UniversalSearch.tsx": { sites: true },
   "components/Workflows.tsx": { sites: true },
@@ -1902,10 +2148,11 @@ describe("an empty state names one action and the route to it", () => {
       "components/ProjectInstructions.tsx: No instruction files here.",
       // Spec 038: the same arrangement for skill folders, which Tervin lists and never writes.
       "surfaces/settings/skills.tsx: No skill found.",
+      "surfaces/settings/rules.tsx: No other host may ask.",
       // The audit log, on the surface that draws it. The rules engine writes the log and
       // Settings reads it, so there is nothing here a reader could press that would put a
       // row in it, and the sentence names the writer instead.
-      "surfaces/settings/rules.tsx: Nothing recorded yet.",
+      "surfaces/settings/rules.tsx: No audit entry.",
       "components/Workflows.tsx: This project has no workflows.",
       "components/WorkspaceDirectory.tsx: This project has no .tervin/ directory.",
       "components/WorkspaceDirectory.tsx: and nothing in it yet.",
@@ -2284,6 +2531,15 @@ describe("a surface with no chord names a control that is on screen", () => {
     await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     expect(routeOf(container).text).toContain("Save a command");
     expect(buttons(container)).toContain("Save a command");
+  });
+
+  it("the_saved_prompts_picker_names_the_button_that_keeps_one", async () => {
+    vi.spyOn(api, "savedPrompts").mockResolvedValue([]);
+    render(<SavedPrompts />);
+    const container = document.body;
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
+    expect(routeOf(container).text).toContain("Keep a prompt");
+    expect(buttons(container)).toContain("Keep a prompt");
   });
 
   it("the_notebooks_panel_names_the_button_that_writes_one", async () => {

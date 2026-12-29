@@ -31,9 +31,10 @@
 //! was configured for the model API, and identification has no business spending it
 //! on a route whose semantics Tervin does not know.
 
-use futures_util::StreamExt;
+use crate::listed;
 use serde_json::Value;
 use std::time::Duration;
+use tervin_core::requests::Feature;
 
 /// Largest identification response Tervin will hold in memory.
 ///
@@ -161,7 +162,9 @@ pub async fn identify(
         // have, a body that is not JSON, a connection that went away mid-reply. None
         // of them says anything about which product this is, so none of them is worth
         // telling apart — the row simply stays unnamed.
-        let Ok(response) = client.get(&url).timeout(timeout).send().await else {
+        let ask = client.get(&url).timeout(timeout);
+        let Ok(response) = listed::send_as_the_environment_says(Feature::ModelIdentify, ask).await
+        else {
             continue;
         };
         if !response.status().is_success() {
@@ -184,11 +187,9 @@ pub async fn identify(
 }
 
 /// Read a response body, giving up rather than growing past [`MAX_IDENTITY_BYTES`].
-async fn read_capped(response: reqwest::Response) -> Option<Vec<u8>> {
-    let mut stream = response.bytes_stream();
+async fn read_capped(mut response: reqwest::Response) -> Option<Vec<u8>> {
     let mut body = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.ok()?;
+    while let Some(chunk) = listed::chunk(&mut response).await.ok()? {
         if body.len() + chunk.len() > MAX_IDENTITY_BYTES {
             return None;
         }

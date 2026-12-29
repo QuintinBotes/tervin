@@ -6,6 +6,8 @@
 
 use std::time::Duration;
 
+use tervin_core::requests::{start, By, Ended, Feature, To};
+
 /// What came back, or why nothing did.
 pub(crate) enum Reply {
     Answered { status: u16, body: Vec<u8> },
@@ -75,24 +77,50 @@ pub(crate) async fn post_json(url: &str, body: String, within: Duration) -> Repl
     send(request, within).await
 }
 
+/// Listed here and not by `agent_runtime::listed`, which this crate cannot see.
 async fn send(request: reqwest::RequestBuilder, within: Duration) -> Reply {
-    let sent = request.timeout(within).send().await;
+    let (client, request) = request.timeout(within).build_split();
+    let Ok(request) = request else {
+        return Reply::Unreached("the request could not be built".into());
+    };
+    let size = request.body().map_or(Some(0), |body| {
+        body.as_bytes().map(|bytes| bytes.len() as u64)
+    });
+    let listed = start(
+        Feature::Connectors,
+        By::Tervin,
+        To::Url(request.url().as_str()),
+        size,
+    );
+    let sent = client.execute(request).await;
     let mut response = match sent {
-        Ok(response) => response,
-        Err(e) if e.is_timeout() => return Reply::NoAnswer,
+        Ok(response) => {
+            listed.ended(Ended::Answered);
+            response
+        }
+        Err(e) if e.is_timeout() => {
+            listed.ended(Ended::TimedOut);
+            return Reply::NoAnswer;
+        }
         Err(e) if e.is_connect() => {
-            return Reply::Unreached("the connection was refused or could not be made".into())
+            listed.ended(Ended::NoConnection);
+            return Reply::Unreached("the connection was refused or could not be made".into());
         }
         Err(e) if e.is_builder() => {
-            return Reply::Unreached("the request could not be built".into())
+            listed.ended(Ended::NoConnection);
+            return Reply::Unreached("the request could not be built".into());
         }
-        Err(_) => return Reply::Unreached("the request failed before an answer".into()),
+        Err(_) => {
+            listed.ended(Ended::Failed);
+            return Reply::Unreached("the request failed before an answer".into());
+        }
     };
     let status = response.status().as_u16();
     let mut body = Vec::new();
     loop {
         match response.chunk().await {
             Ok(Some(chunk)) => {
+                listed.received(chunk.len());
                 let room = ANSWER_LIMIT.saturating_sub(body.len());
                 body.extend_from_slice(&chunk[..chunk.len().min(room)]);
                 if body.len() >= ANSWER_LIMIT {
@@ -100,9 +128,14 @@ async fn send(request: reqwest::RequestBuilder, within: Duration) -> Reply {
                 }
             }
             Ok(None) => break,
-            Err(e) if e.is_timeout() => return Reply::NoAnswer,
-            // A body that stopped short is not an answer, whatever its status said.
-            Err(_) => return Reply::Unreached("the answer was cut off".into()),
+            Err(e) => {
+                listed.ended(Ended::CutOff);
+                // A body that stopped short is not an answer, whatever its status said.
+                return match e.is_timeout() {
+                    true => Reply::NoAnswer,
+                    false => Reply::Unreached("the answer was cut off".into()),
+                };
+            }
         }
     }
     Reply::Answered { status, body }

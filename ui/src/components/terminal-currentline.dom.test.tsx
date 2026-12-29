@@ -23,6 +23,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { TerminalPane, currentLine, paneObservability, writeToPane } from "./TerminalPane";
+import { fromItsShell } from "../signedmarks.harness";
 
 const PANE = "pane_currentline";
 const BACKEND_PANE = "backend_currentline";
@@ -84,7 +85,7 @@ beforeEach(() => {
     return Promise.resolve(() => {});
   });
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    feed = onOutput;
+    feed = fromItsShell(onOutput);
     return {
       pane_id: BACKEND_PANE,
       shell: "zsh",

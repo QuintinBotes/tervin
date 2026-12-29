@@ -104,7 +104,7 @@ export function useAbout(): About {
       return;
     }
     try {
-      await mod.openUrl(url);
+      if (!(await api.webLinkOpen(url))) await mod.openUrl(url);
     } catch (e) {
       // Said rather than swallowed: a row that was pressed and did nothing is
       // indistinguishable from one that is merely slow.

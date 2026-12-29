@@ -88,7 +88,7 @@ const PATTERN_CHECK_MS = 120;
 const PROJECT_REREAD_MS = 2000;
 
 /** What a trigger is called when it is added and before it is named. */
-const NEW_TRIGGER_NAME = "New trigger";
+const NEW_TRIGGER_NAME = () => t("triggers.newTrigger");
 
 /**
  * The order actions are stored in, whichever order the boxes were ticked in.
@@ -113,8 +113,7 @@ const ACTION_ORDER: api.TriggerAction["action"][] = [
  * and nothing does.
  */
 const NOT_OFFERED: Record<"highlight", string> = {
-  highlight:
-    t("triggers.notOffered.highlight"),
+  get highlight() { return t("triggers.notOffered.highlight"); },
 };
 
 export function Triggers() {
@@ -167,13 +166,11 @@ export function Triggers() {
 
   if (unavailable) {
     return (
-      <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="trigger-unavailable">
-        Your triggers could not be read: {unavailable}
-      </div>
+      <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="trigger-unavailable">{t("triggers.yourTriggersCouldNotBe", { unavailable })}</div>
     );
   }
   if (!set) {
-    return <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]">Reading your triggers…</div>;
+    return <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]">{t("triggers.readingYourTriggers")}</div>;
   }
 
   // Bound once the answer is in hand, so the handlers below read the caps rather than
@@ -202,14 +199,13 @@ export function Triggers() {
   function add() {
     if (draft.length >= caps.max_stored) {
       setStatus(
-        `Tervin stores up to ${caps.max_stored} triggers and this list already has ` +
-          `${draft.length}. Nothing was added.`,
+        t("triggers.tervinStoresUpToTriggers", { maxStored: caps.max_stored, n: draft.length }),
       );
       return;
     }
     const trigger: api.Trigger = {
       id: crypto.randomUUID(),
-      name: NEW_TRIGGER_NAME,
+      name: NEW_TRIGGER_NAME(),
       pattern: "",
       enabled: true,
       // Saying so, and nothing else. The smallest action there is, and the one a person
@@ -230,7 +226,7 @@ export function Triggers() {
 
   async function save() {
     if (saving.current) {
-      setStatus("The last Save is still being stored. Press Save again once it is.");
+      setStatus(t("triggers.theLastSaveIsStill"));
       return;
     }
     saving.current = true;
@@ -257,20 +253,20 @@ export function Triggers() {
       const blank = halfWritten(trigger);
       if (blank) {
         setEditingId(trigger.id);
-        setStatus(`Nothing was saved. ${blank}`);
+        setStatus(t("triggers.nothingWasSaved", { blank }));
         return;
       }
       let problem: string | null;
       try {
         problem = (await api.triggersTest(trigger.pattern, "")).problem;
       } catch (e) {
-        setStatus(`Nothing was saved. ${describeError(e)}`);
+        setStatus(t("triggers.nothingWasSaved2", { reason: describeError(e) }));
         return;
       }
       if (problem) {
         // Opened, because the refusal is about text that has to be edited to clear it.
         setEditingId(trigger.id);
-        setStatus(`Nothing was saved. ${aboutTrigger(problem, trigger.name)}`);
+        setStatus(t("triggers.nothingWasSaved3", { aboutTrigger: aboutTrigger(problem, trigger.name) }));
         return;
       }
     }
@@ -283,7 +279,7 @@ export function Triggers() {
       // Edits made while it was on its way stay, over what was stored.
       setDraft((current) => layOver(submitted, current, next.triggers));
       setStatus(
-        `Saved. ${next.in_force} trigger${next.in_force === 1 ? "" : "s"} matching output now.`,
+        t("triggers.savedTriggersMatchingOutputNow", { n: next.in_force }),
       );
     } catch (e) {
       if (errorCode(e) === "triggers_changed") {
@@ -295,7 +291,7 @@ export function Triggers() {
           setStored(theirs.triggers);
           setDraft((current) => layOver(stored, current, theirs.triggers));
           setStatus(
-            `${describeError(e)} The list now shows theirs with your changes over it; check it, then Save.`,
+            t("triggers.theListNowShowsTheirs", { reason: describeError(e) }),
           );
         } catch (reread) {
           setStatus(`${describeError(e)} ${describeError(reread)}`);
@@ -327,17 +323,10 @@ export function Triggers() {
           </div>
         )}
 
-        <div className="text-xs text-muted-foreground text-pretty" data-testid="trigger-in-force">
-          {set.in_force} matching output now, of {set.triggers.length} stored here and{" "}
-          {set.project.length} in this project. Up to {set.max_enabled} switched-on triggers
-          compile at once; up to {set.max_stored} are stored.
-        </div>
+        <div className="text-xs text-muted-foreground text-pretty" data-testid="trigger-in-force">{t("triggers.matchingOutputNowOfStored", { inForce: set.in_force, n: set.triggers.length, n2: set.project.length, maxEnabled: set.max_enabled, maxStored: set.max_stored })}</div>
 
         {enabled > set.max_enabled && (
-          <div className="text-foreground text-pretty" data-testid="trigger-over-cap">
-            {enabled} of these are switched on and {set.max_enabled} compile at once. Saving
-            this list leaves the rest named and matching nothing.
-          </div>
+          <div className="text-foreground text-pretty" data-testid="trigger-over-cap">{t("triggers.ofTheseAreSwitchedOn", { enabled, maxEnabled: set.max_enabled })}</div>
         )}
 
         {/* `.field-list`, the same frame every other list in the Settings dialog takes:
@@ -346,11 +335,7 @@ export function Triggers() {
             longer carries one under it with nothing beneath. */}
         <div className="overflow-hidden rounded-lg border divide-y">
           {draft.length === 0 ? (
-            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="triggers-own-empty">
-              You have no triggers. <strong>Add a trigger</strong> below writes a pattern
-              and nothing else: nothing runs and nothing is sent until an action asks for
-              it.
-            </div>
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="triggers-own-empty">{t("triggers.youHaveNoTriggers")}{" "}<strong>{t("triggers.addATrigger")}</strong>{" "}{t("triggers.belowWritesAPatternAnd")}</div>
           ) : (
             draft.map((trigger) => (
               <TriggerRow
@@ -368,19 +353,13 @@ export function Triggers() {
         </div>
 
         <div className="flex min-w-0 items-center gap-1.5">
-          <Button variant="outline" data-testid="trigger-add" onClick={add}>
-            Add a trigger
-          </Button>
+          <Button variant="outline" data-testid="trigger-add" onClick={add}>{t("triggers.addATrigger")}</Button>
           {/* Never disabled. A control that greys out has to be guessed at, and the one
               thing worth knowing here is *why* a set will not save — which is a sentence,
               not a shade. */}
-          <Button variant="default" data-testid="trigger-save" onClick={() => void save()}>
-            Save
-          </Button>
+          <Button variant="default" data-testid="trigger-save" onClick={() => void save()}>{t("triggers.save")}</Button>
           {unsaved && (
-            <span className="text-xs text-muted-foreground" data-testid="trigger-unsaved">
-              Changes here are not saved, and are matching nothing until they are.
-            </span>
+            <span className="text-xs text-muted-foreground" data-testid="trigger-unsaved">{t("triggers.changesHereAreNotSaved")}</span>
           )}
         </div>
 
@@ -443,7 +422,7 @@ function TriggerRow({
         <input className="size-4 flex-none accent-primary"
           type="checkbox"
           checked={trigger.enabled}
-          aria-label={`${trigger.name} is switched on`}
+          aria-label={t("triggers.isSwitchedOn", { name: trigger.name })}
           data-testid={`trigger-enabled-${trigger.id}`}
           onChange={(e) => onToggle(e.target.checked)}
         />
@@ -457,11 +436,9 @@ function TriggerRow({
           {describeTriggerActions(trigger)}
         </span>
         <Button variant="outline" size="sm" data-testid={`trigger-edit-${trigger.id}`} onClick={onOpen}>
-          {open ? "Close" : "Edit"}
+          {open ? t("triggers.close") : t("triggers.edit")}
         </Button>
-        <Button variant="outline" size="sm" data-testid={`trigger-remove-${trigger.id}`} onClick={onRemove}>
-          Remove
-        </Button>
+        <Button variant="outline" size="sm" data-testid={`trigger-remove-${trigger.id}`} onClick={onRemove}>{t("triggers.remove")}</Button>
       </div>
 
       {/* The host's own sentence about a trigger that is stored and not running. Under
@@ -520,7 +497,7 @@ function TriggerEditor({
               result: {
                 // A bridge that refused is not a pattern that did not compile, and the
                 // field must not report the second when the first happened.
-                problem: `Tervin could not put this pattern to the engine: ${describeError(e)}`,
+                problem: t("triggers.tervinCouldNotPutThis", { reason: describeError(e) }),
                 matches: [],
                 suppressed: 0,
                 sample_truncated: false,
@@ -558,11 +535,11 @@ function TriggerEditor({
 
   return (
     <Field
-      label={`Editing “${trigger.name}”`}
+      label={t("triggers.editing", { name: trigger.name })}
       hint={t("triggers.editing.hint")}
     >
       <label className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-xs text-muted-foreground">Name</span>
+        <span className="text-xs text-muted-foreground">{t("triggers.name")}</span>
         <Input
           value={trigger.name}
           data-testid="trigger-name"
@@ -572,11 +549,7 @@ function TriggerEditor({
       </label>
 
       <label className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-xs text-muted-foreground">
-          Pattern. Matched one line at a time, escape sequences already stripped, so{" "}
-          <code className="font-mono">^</code> and <code className="font-mono">$</code> are the ends
-          of the line.
-        </span>
+        <span className="text-xs text-muted-foreground">{t("triggers.patternMatchedOneLineAt")}{" "}<code className="font-mono">^</code>{" "}{t("triggers.and")}{" "}<code className="font-mono">$</code>{" "}{t("triggers.areTheEndsOfThe")}</span>
         <Input
           className="font-mono"
           value={trigger.pattern}
@@ -597,10 +570,7 @@ function TriggerEditor({
       )}
 
       <label className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-xs text-muted-foreground">
-          Sample output. Paste what a pane printed: this text is scanned by the engine a
-          pane runs, with no pane, no file and no process behind it.
-        </span>
+        <span className="text-xs text-muted-foreground">{t("triggers.sampleOutputPasteWhatA")}</span>
         <textarea
           className="w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 font-mono"
           rows={5}
@@ -619,10 +589,7 @@ function TriggerEditor({
         {/* Silence is a legitimate thing to want and a confusing thing to arrive at by
             accident, which is why the state is stated rather than prevented — an
             argument for saying it, not a second sentence a reader needs. */}
-        <span className="text-xs text-muted-foreground">
-          What a match does, chosen here. A trigger that asks for none of it matches in
-          silence.
-        </span>
+        <span className="text-xs text-muted-foreground">{t("triggers.whatAMatchDoesChosen")}</span>
 
         <div className="flex min-w-0 flex-col gap-0.5">
           <label className="flex min-w-0 items-center gap-1.5 cursor-pointer">
@@ -632,15 +599,12 @@ function TriggerEditor({
               data-testid="trigger-action-notify"
               onChange={(e) => setAction("notify", e.target.checked ? { action: "notify" } : null)}
             />
-            <span>Say so in the notice rail</span>
+            <span>{t("triggers.saySoInTheNotice")}</span>
           </label>
           {/* The worked case went and the behaviour stayed: a pattern that fires on every
               warning of a build would otherwise leave a row per warning above the pane
               that printed them, which is why the rail counts on one line instead. */}
-          <span className="text-xs text-muted-foreground max-w-[68ch]">
-            One line naming this trigger and the line it matched, counted up rather than
-            repeated while it goes on matching.
-          </span>
+          <span className="text-xs text-muted-foreground max-w-[68ch]">{t("triggers.oneLineNamingThisTrigger")}</span>
         </div>
 
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -651,21 +615,15 @@ function TriggerEditor({
               data-testid="trigger-action-capture"
               onChange={(e) => setAction("capture", e.target.checked ? { action: "capture" } : null)}
             />
-            <span>Note the match on the Block</span>
+            <span>{t("triggers.noteTheMatchOnThe")}</span>
           </label>
           {/* The note is worded so that typing this trigger's name into History finds the
               run, which is a property of the note rather than of the box being ticked.
               What could not go is the limit: matching happens everywhere and this action
               does not, and a row that did not say so would claim it did. */}
-          <span className="text-xs text-muted-foreground max-w-[68ch]">
-            Writes the matched line onto the Block the command ran in. It needs a Block: a
-            pane with no shell integration, or one opened straight onto another machine, is
-            matched and has nothing to write a note on.
-          </span>
+          <span className="text-xs text-muted-foreground max-w-[68ch]">{t("triggers.writesTheMatchedLineOnto")}</span>
           {noBlocksAnywhere && (
-            <span className="text-xs text-foreground" data-testid="trigger-anchor-warning">
-              No open pane is forming Blocks right now, so a note has nothing to land on.
-            </span>
+            <span className="text-xs text-foreground" data-testid="trigger-anchor-warning">{t("triggers.noOpenPaneIsForming")}</span>
           )}
         </div>
 
@@ -679,18 +637,13 @@ function TriggerEditor({
                 setAction("run", e.target.checked ? { action: "run", command: "" } : null)
               }
             />
-            <span>Run a command</span>
+            <span>{t("triggers.runACommand")}</span>
           </label>
           {/* It waits because until the command finishes the pane belongs to that command
               and not to a prompt — the reason for the wait, which the wait itself is what
               a reader has to know. Every other clause here is a bound on what gets run
               and stays whole. */}
-          <span className="text-xs text-muted-foreground max-w-[68ch]">
-            Waits for the matched command to finish, then puts it to Tervin Rules as an
-            unattended actor: typed at the prompt only if a rule or a person allows it. A
-            trigger already running something does not start it again, and a match in a
-            pane with no command boundaries is refused by name.
-          </span>
+          <span className="text-xs text-muted-foreground max-w-[68ch]">{t("triggers.waitsForTheMatchedCommand")}</span>
           {runs?.action === "run" && (
             <Input
               className="font-mono"
@@ -719,14 +672,11 @@ function TriggerEditor({
                 )
               }
             />
-            <span>Start a Thread about the match</span>
+            <span>{t("triggers.startAThreadAboutThe")}</span>
           </label>
           {/* It waits because the output it attaches does not exist until the command
               ends. That is the reason for the wait rather than a fact about the Thread. */}
-          <span className="text-xs text-muted-foreground max-w-[68ch]">
-            Waits for the matched command to finish, then starts one Thread with your
-            prompt and that command's output attached.
-          </span>
+          <span className="text-xs text-muted-foreground max-w-[68ch]">{t("triggers.waitsForTheMatchedCommand2")}</span>
           {thread?.action === "start_thread" && (
             <>
               <textarea className="w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -748,25 +698,20 @@ function TriggerEditor({
                     setAction("start_thread", { ...thread, attach_output: e.target.checked })
                   }
                 />
-                <span>Attach the output of the command that matched</span>
+                <span>{t("triggers.attachTheOutputOfThe")}</span>
               </label>
               {/* Why the refusal is total rather than a smaller version of the same
                   action: a prompt with no failure in it is a different and much smaller
                   thing wearing the same name. The refusal is the half that has to be on
                   screen, beside the consent it belongs to. */}
-              <span className="text-xs text-muted-foreground max-w-[68ch]">
-                The only thing on this page that sends anything off this machine, and the
-                only consent there is for it. Without it no Thread is started at all.
-              </span>
+              <span className="text-xs text-muted-foreground max-w-[68ch]">{t("triggers.theOnlyThingOnThis")}</span>
             </>
           )}
         </div>
 
         {kept.length > 0 && (
           <div className="flex min-w-0 flex-col gap-0.5" data-testid="trigger-actions-not-offered">
-            <span className="text-xs text-muted-foreground">
-              This trigger also asks to {kept.map((a) => TRIGGER_ACTION_LABEL[a.action]).join(" and ")}.
-            </span>
+            <span className="text-xs text-muted-foreground">{t("triggers.thisTriggerAlsoAsksTo", { kept: kept.map((a) => TRIGGER_ACTION_LABEL[a.action]).join(" and ") })}</span>
             {kept.map((a) => (
               <span key={a.action} className="text-xs text-muted-foreground max-w-[68ch]">
                 {NOT_OFFERED[a.action]}
@@ -784,25 +729,17 @@ function TestResult({ probe, sample }: { probe: api.TriggerTest | null; sample: 
   if (!probe || probe.problem) return null;
   if (sample === "") {
     return (
-      <div className="text-xs text-muted-foreground" data-testid="trigger-test-result">
-        Paste output above to see which of its lines this pattern matches.
-      </div>
+      <div className="text-xs text-muted-foreground" data-testid="trigger-test-result">{t("triggers.pasteOutputAboveToSee")}</div>
     );
   }
   if (probe.matches.length === 0) {
     return (
-      <div className="text-xs text-muted-foreground" data-testid="trigger-test-result">
-        The pattern compiled and matched no line of this sample, which is a different
-        answer from a pattern that could not be compiled.
-      </div>
+      <div className="text-xs text-muted-foreground" data-testid="trigger-test-result">{t("triggers.thePatternCompiledAndMatched")}</div>
     );
   }
   return (
     <div className="flex min-w-0 flex-col gap-0.5" data-testid="trigger-test-result">
-      <div className="text-xs text-muted-foreground">
-        {probe.matches.length} matching line{probe.matches.length === 1 ? "" : "s"}. The
-        numbers are the ones a Block numbers, counting from the first line of output.
-      </div>
+      <div className="text-xs text-muted-foreground">{t("triggers.matchingLines", { n: probe.matches.length })}{probe.matches.length === 1 ? "" : "s"}{t("triggers.theNumbersAreTheOnes")}</div>
       {probe.matches.map((hit, i) => {
         const [before, matched, after] = splitMatch(hit);
         return (
@@ -821,21 +758,15 @@ function TestResult({ probe, sample }: { probe: api.TriggerTest | null; sample: 
               </span>
               {after}
             </code>
-            {hit.truncated && <span className="text-xs text-muted-foreground">line cut to what the scanner reads</span>}
+            {hit.truncated && <span className="text-xs text-muted-foreground">{t("triggers.lineCutToWhatThe")}</span>}
           </div>
         );
       })}
       {probe.suppressed > 0 && (
-        <div className="text-xs text-foreground" data-testid="trigger-suppressed">
-          {probe.suppressed} further matches were found and not listed. A pattern that
-          reaches that in a pasted sample reaches it against real output too.
-        </div>
+        <div className="text-xs text-foreground" data-testid="trigger-suppressed">{t("triggers.furtherMatchesWereFoundAnd", { suppressed: probe.suppressed })}</div>
       )}
       {probe.sample_truncated && (
-        <div className="text-xs text-foreground" data-testid="trigger-sample-truncated">
-          Only the head of this sample was scanned. The rest is longer than Tervin tests
-          in one go, so nothing is claimed about it either way.
-        </div>
+        <div className="text-xs text-foreground" data-testid="trigger-sample-truncated">{t("triggers.onlyTheHeadOfThis")}</div>
       )}
     </div>
   );
@@ -863,11 +794,7 @@ function ProjectTriggers({
     >
       <div className="overflow-hidden rounded-lg border divide-y">
         {triggers.length === 0 ? (
-          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="triggers-project-empty">
-            This project has no committed triggers. They are a{" "}
-            <code>.tervin/triggers.toml</code> in the repository, which Tervin reads and
-            never writes. <strong>Open the project directory</strong> shows where it goes.
-          </div>
+          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="triggers-project-empty">{t("triggers.thisProjectHasNoCommitted")}{" "}<code>.tervin/triggers.toml</code>{" "}{t("triggers.inTheRepositoryWhichTervin")}{" "}<strong>{t("triggers.openTheProjectDirectory")}</strong>{" "}{t("triggers.showsWhereItGoes")}</div>
         ) : (
           triggers.map((trigger) => (
             <ProjectTriggerRow
@@ -881,9 +808,7 @@ function ProjectTriggers({
       </div>
 
       <div className="flex min-w-0 items-center gap-1.5">
-        <Button variant="outline" data-testid="trigger-open-project-dir" onClick={onOpenDirectory}>
-          Open the project directory
-        </Button>
+        <Button variant="outline" data-testid="trigger-open-project-dir" onClick={onOpenDirectory}>{t("triggers.openTheProjectDirectory")}</Button>
         <span className="text-xs text-muted-foreground">{describeConsent(consent)}</span>
       </div>
     </Field>
@@ -917,9 +842,7 @@ function ProjectTriggerRow({
           {describeTriggerActions(trigger)}
         </span>
         {!trigger.enabled && (
-          <Badge variant="outline" title={t("triggers.title.offInFile")}>
-            off in the file
-          </Badge>
+          <Badge variant="outline" title={t("triggers.title.offInFile")}>{t("triggers.offInTheFile")}</Badge>
         )}
       </div>
 
@@ -928,18 +851,14 @@ function ProjectTriggerRow({
           saying "runs a command" would be half a decision. */}
       {trigger.actions.map((action, i) =>
         action.action === "run" ? (
-          <code key={i} className="font-mono text-xs text-muted-foreground select-text text-pretty">
-            Runs: {action.command}
-          </code>
+          <code key={i} className="font-mono text-xs text-muted-foreground select-text text-pretty">{t("triggers.runs", { command: action.command })}</code>
         ) : action.action === "start_thread" ? (
-          <code key={i} className="font-mono text-xs text-muted-foreground select-text text-pretty">
-            Starts a Thread: {action.prompt}
-            {/* Marked either way. Without the opt-in this action starts nothing at all —
+          <code key={i} className="font-mono text-xs text-muted-foreground select-text text-pretty">{t("triggers.startsAThread", { prompt: action.prompt })}{/* Marked either way. Without the opt-in this action starts nothing at all —
                 a refusal rather than a smaller version of the same thing — and a row
                 that simply left the clause off would read as the ordinary case. */}
             {action.attach_output
-              ? " (matched command's output attached)"
-              : " (no output attached, so nothing starts)"}
+              ? ` ${t("triggers.matchedCommandsOutputAttached")}`
+              : ` ${t("triggers.noOutputAttachedSoNothing")}`}
           </code>
         ) : null,
       )}
@@ -999,14 +918,12 @@ function halfWritten(trigger: api.Trigger): string | null {
   for (const action of trigger.actions) {
     if (action.action === "run" && action.command.trim() === "") {
       return (
-        `“${trigger.name}” asks to run a command and its command line is empty. An ` +
-        `empty command line presses Return at the prompt of whichever pane matched.`
+        t("triggers.asksToRunACommand", { name: trigger.name })
       );
     }
     if (action.action === "start_thread" && action.prompt.trim() === "") {
       return (
-        `“${trigger.name}” asks to start a Thread and its prompt is empty. The prompt ` +
-        `is the whole of what would be sent.`
+        t("triggers.asksToStartAThread", { name: trigger.name })
       );
     }
   }
@@ -1024,17 +941,16 @@ function halfWritten(trigger: api.Trigger): string | null {
  */
 function missingBlockNote(trigger: api.Trigger): string | null {
   const wants: string[] = [];
-  if (trigger.actions.some((a) => a.action === "capture")) wants.push("the note on the Block");
+  if (trigger.actions.some((a) => a.action === "capture")) wants.push(t("triggers.theNoteOnTheBlock"));
   if (trigger.actions.some((a) => a.action === "start_thread" && a.attach_output)) {
-    wants.push("the output it attaches to a Thread");
+    wants.push(t("triggers.theOutputItAttachesTo"));
   }
   if (trigger.actions.some((a) => a.action === "run")) {
-    wants.push("the prompt it would type its command at");
+    wants.push(t("triggers.thePromptItWouldType"));
   }
   if (wants.length === 0) return null;
   return (
-    `No open pane is forming Blocks, so ${wants.join(", ")} ` +
-    `${wants.length === 1 ? "has" : "have"} nothing to anchor to. A match is still reported.`
+    t("triggers.noOpenPaneIsForming2", { what: wants.join(", "), n: wants.length })
   );
 }
 

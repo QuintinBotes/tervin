@@ -19,7 +19,7 @@ use block_engine::{
 };
 use file_index::FileIndex;
 use git_service::GitService;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, MutexGuard, RwLock};
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine, Subject};
 use serde::Serialize;
 use session_manager::TerminalProfileConfig;
@@ -137,6 +137,17 @@ pub struct ColorSchemeState {
     /// Panes that enabled mode 2031. A report sent to a pane that never asked would
     /// appear as stray characters on its command line.
     pub subscribers: std::collections::HashSet<PaneId>,
+    /// The panes of each window drawn with a palette of their own, whose background can be the
+    /// other way round (#1025). Whole per window, as `pane_places` is.
+    pub own: HashMap<String, HashMap<PaneId, terminal_core::ColorScheme>>,
+}
+
+impl ColorSchemeState {
+    /// What a program in `pane` is told.
+    pub fn of(&self, pane: &PaneId) -> terminal_core::ColorScheme {
+        let own = self.own.values().find_map(|panes| panes.get(pane));
+        own.copied().unwrap_or(self.scheme)
+    }
 }
 
 impl Default for ColorSchemeState {
@@ -146,6 +157,7 @@ impl Default for ColorSchemeState {
             // default, and guessing light would misreport for one frame at startup.
             scheme: terminal_core::ColorScheme::Dark,
             subscribers: std::collections::HashSet::new(),
+            own: HashMap::new(),
         }
     }
 }
@@ -514,14 +526,12 @@ fn current_search_path() -> String {
 
 /// The socket the app looks for a daemon on.
 ///
-/// The same path `tervin daemon start|status|stop` serves and asks on, spelled a second
-/// time: those three subcommands are dispatched in the binary before this library is
-/// reached, and `crates/tervin-app/src/daemon.rs` is a module of the binary rather than
-/// of this crate. Two spellings of one path is exactly the sort of thing that diverges
-/// without anyone noticing — the app would look for a daemon on a socket nothing listens
-/// on and fall back for ever, with a reason that reads as if none were running — so
-/// `tests/supervisor_choice.rs` runs the real binary's `daemon status` under a throwaway
-/// home and asserts it names this and nothing else.
+/// The one `tervin daemon` serves on too, and `tests/supervisor_choice.rs` holds the two
+/// equal.
+///
+/// Short on purpose. `socket_dir` budgets twenty bytes for a socket's name because the
+/// hook socket needs nineteen, and a Unix socket path is capped near a hundred and four
+/// bytes in total.
 pub fn daemon_socket() -> PathBuf {
     tervin_core::paths::socket_dir().join("daemon.sock")
 }
@@ -592,6 +602,9 @@ pub enum Terminals {
         /// using it, which they can act on and would otherwise only find by opening
         /// Settings.
         notice: Option<String>,
+        /// Where a supervisor was looked for, or `None` where none was: a test's state must
+        /// never reach the one a person is using.
+        socket: Option<PathBuf>,
     },
 }
 
@@ -696,6 +709,18 @@ pub struct DaemonSupervisor {
     /// reaching a daemon rather than about one socket. Held so a reconnect does not
     /// silently stop reporting the next disconnection.
     watcher: RwLock<Option<DisconnectWatcher>>,
+    /// The program to start a supervisor with when a new pane finds the last one gone, or
+    /// `None` where Tervin may not start one (#992).
+    restart: Option<PathBuf>,
+    /// Whether a new pane is kept. False where the person switched that off and a supervisor
+    /// still holds panes from before: those are shown again, and new ones end with the window.
+    keeps_new: bool,
+    /// Held while a lost connection is replaced: two panes opening at once would otherwise
+    /// each make one, and the pane on the one that lost would never be heard from again.
+    reconnecting: Mutex<()>,
+    /// The panes this window holds itself: the quick terminal's, which nothing would pick up
+    /// again, and any opened while new ones are not kept or no supervisor could be started.
+    here: TerminalRegistry,
 }
 
 /// Told, once per connection, that this window can no longer reach the daemon.
@@ -723,13 +748,32 @@ impl DaemonSupervisor {
         if held.connection_ended().is_none() {
             return Ok(held);
         }
+        let one_at_a_time = self.reconnecting.lock();
+        let held = self.current();
+        if held.connection_ended().is_none() {
+            return Ok(held);
+        }
         let fresh = DaemonClient::connect(&self.socket)?;
-        self.watch_with(&fresh);
         // Swapped under the write lock, and the old client is dropped with it: its
         // socket is already shut and its sinks belong to panes this window has been
         // told it lost.
         *self.client.write() = Arc::clone(&fresh);
+        // Before the watcher, which may call back in here.
+        drop(one_at_a_time);
+        self.watch_with(&fresh);
         Ok(fresh)
+    }
+
+    /// A connection to a daemon started again, where `gone` says none is listening.
+    ///
+    /// For a new pane and not for an attach: a daemon started now has never heard of the pane
+    /// an attach asks for.
+    fn restarted(&self, gone: ClientError, exe: &Path) -> Result<Arc<DaemonClient>, String> {
+        if !matches!(gone, ClientError::Connect { .. }) {
+            return Err(gone.to_string());
+        }
+        crate::kept::start(exe, &self.socket, crate::kept::DEFAULT_IDLE_TIMEOUT)?;
+        self.reconnected().map_err(|e| e.to_string())
     }
 
     /// Be told whenever a connection to this daemon ends, including later ones.
@@ -818,7 +862,7 @@ const NOT_INHERITED_PREFIXES: [&str; 2] = ["npm_", "PNPM_"];
 /// is the set of variables the child would have inherited had the PTY been opened in
 /// this process, travelling over a socket in Tervin's own `0700` directory to reach the
 /// process that now opens it instead.
-fn app_environment() -> Vec<(String, String)> {
+pub(crate) fn app_environment() -> Vec<(String, String)> {
     std::env::vars_os()
         // A name or value that is not UTF-8 is left out rather than mangled. It crosses
         // as JSON, and a lossy conversion would hand the child a value this process does
@@ -835,6 +879,17 @@ fn app_environment() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Every live pane's child in a registry of this process's own.
+fn children_of(registry: &TerminalRegistry) -> Vec<crate::peer::PaneChild> {
+    registry
+        .pane_ids()
+        .into_iter()
+        .filter_map(|id| registry.get(&id).map(|session| (id, session)))
+        .filter(|(_, session)| session.is_alive())
+        .map(|(id, session)| (id.to_string(), session.child_process()))
+        .collect()
+}
+
 impl Terminals {
     /// Panes owned by this process, and the reason that is who owns them.
     pub fn in_process(reason: impl Into<String>) -> Self {
@@ -842,47 +897,99 @@ impl Terminals {
             registry: TerminalRegistry::new(),
             reason: reason.into(),
             notice: None,
+            socket: None,
+        }
+    }
+
+    /// Panes owned by this process because the supervisor on `socket` could not be had, which
+    /// is said once at startup and stays in Settings.
+    pub fn fallen_back(socket: &Path, why: String) -> Self {
+        Self::InProcess {
+            registry: TerminalRegistry::new(),
+            notice: Some(why.clone()),
+            reason: why,
+            socket: Some(socket.to_path_buf()),
+        }
+    }
+
+    /// Panes owned by the supervisor `client` is connected to.
+    pub fn over(socket: &Path, client: Arc<DaemonClient>) -> Self {
+        Self::Daemon(DaemonSupervisor {
+            socket: socket.to_path_buf(),
+            client: RwLock::new(client),
+            watcher: RwLock::new(None),
+            restart: None,
+            keeps_new: true,
+            reconnecting: Mutex::new(()),
+            here: TerminalRegistry::new(),
+        })
+    }
+
+    /// Hold new panes in this process, and go on showing what a supervisor already has.
+    pub fn keeping_no_more(mut self) -> Self {
+        if let Self::Daemon(daemon) = &mut self {
+            daemon.keeps_new = false;
+        }
+        self
+    }
+
+    /// Let a new pane start a supervisor again with `exe`, should this one end.
+    pub fn restarted_with(mut self, exe: &Path) -> Self {
+        if let Self::Daemon(daemon) = &mut self {
+            daemon.restart = Some(exe.to_path_buf());
+        }
+        self
+    }
+
+    /// The socket to ask what is kept running, or `None` where none was ever looked for.
+    pub fn kept_socket(&self) -> Option<PathBuf> {
+        match self {
+            Self::Daemon(daemon) => Some(daemon.socket.clone()),
+            Self::InProcess { socket, .. } => socket.clone(),
+        }
+    }
+
+    /// Whether this pane goes on when this process ends.
+    pub fn keeps(&self, pane_id: &PaneId) -> bool {
+        match self {
+            Self::Daemon(daemon) => daemon.here.get(pane_id).is_none(),
+            Self::InProcess { .. } => false,
         }
     }
 
     /// The daemon listening on `socket`, or this process and the reason it is not that.
     ///
-    /// Nothing here starts a daemon. `09-daemon.md` allows either answer to "daemon
-    /// absent at launch" — spawn one, or run in-process and say so — and this takes the
-    /// second, because a daemon Tervin started on its own would go on holding the user's
-    /// shells after the window closed while nothing in Tervin could yet show them again.
-    /// Starting one is `tervin daemon start`, which is a thing a person does knowing it.
+    /// Nothing here starts a daemon: that is [`crate::kept::open`], which a launch goes
+    /// through unless the person switched it off (#992).
     pub fn connect(socket: &Path) -> Self {
         match DaemonClient::connect(socket) {
-            Ok(client) => Self::Daemon(DaemonSupervisor {
-                socket: socket.to_path_buf(),
-                client: RwLock::new(client),
-                watcher: RwLock::new(None),
-            }),
+            Ok(client) => Self::over(socket, client),
             // Two wordings, because they are two different situations and the fallback
             // reads identically otherwise. Nothing listening is the ordinary case and
             // deserves no alarm; a daemon that answered and could not be used is the
             // version-skew case, whose own sentence names both versions and what stopping
             // it would cost — so it is quoted rather than summarised.
-            Err(ClientError::Connect { source, .. }) => Self::in_process(format!(
-                "No daemon is listening on {} ({source}); panes end when this window does.",
-                socket.display()
-            )),
-            Err(err) => {
-                let reason = format!(
-                    "The daemon on {} could not be used: {err}. Panes end when this window does.",
+            Err(ClientError::Connect { source, .. }) => Self::InProcess {
+                registry: TerminalRegistry::new(),
+                reason: format!(
+                    "No daemon is listening on {} ({source}); panes end when this window does.",
                     socket.display()
-                );
-                Self::InProcess {
-                    registry: TerminalRegistry::new(),
-                    // Said twice, on purpose, and this is the one the user reads without
-                    // going looking. A daemon that answered is one they started and is
-                    // holding processes for them; Tervin declining to use it is a
-                    // surprise, and a surprise only Settings knows about is one they
-                    // find out about by losing a build on quit.
-                    notice: Some(reason.clone()),
-                    reason,
-                }
+                ),
+                notice: None,
+                socket: Some(socket.to_path_buf()),
+            },
+            Err(err) => {
+                // Said at startup as well as in Settings. A daemon that answered is holding
+                // processes for the person, and one Tervin declines to use is a surprise they
+                // would otherwise find out about by losing a build on quit.
+                Self::fallen_back(
+                    socket,
+                    format!(
+                        "The daemon on {} could not be used: {err}. Panes end when this window \
+                         does.",
+                        socket.display()
+                    ),
+                )
             }
         }
     }
@@ -895,6 +1002,14 @@ impl Terminals {
         }
     }
 
+    /// The programs of the panes that end with this process.
+    pub fn children_here(&self) -> Vec<crate::peer::PaneChild> {
+        match self {
+            Self::InProcess { registry, .. } => children_of(registry),
+            Self::Daemon(daemon) => children_of(&daemon.here),
+        }
+    }
+
     /// Every live pane's child as it was recorded at spawn, or `None` where it could not be read:
     /// what the control socket's access check walks a caller's parent chain to.
     ///
@@ -902,24 +1017,29 @@ impl Terminals {
     /// leaves the one carrying the panes' bytes alone.
     pub fn pane_children(&self) -> Result<Vec<crate::peer::PaneChild>, String> {
         match self {
-            Self::InProcess { registry, .. } => Ok(registry
-                .pane_ids()
-                .into_iter()
-                .filter_map(|id| registry.get(&id).map(|session| (id, session)))
-                .filter(|(_, session)| session.is_alive())
-                .map(|(id, session)| (id.to_string(), session.child_process()))
-                .collect()),
-            Self::Daemon(daemon) => DaemonClient::connect(&daemon.socket)
-                .and_then(|client| client.list())
-                .map(|panes| {
-                    panes
+            Self::InProcess { registry, .. } => Ok(children_of(registry)),
+            Self::Daemon(daemon) => {
+                let here = children_of(&daemon.here);
+                let listed = DaemonClient::connect(&daemon.socket).and_then(|client| client.list());
+                match listed {
+                    Ok(panes) => Ok(panes
                         .into_iter()
                         .filter(|pane| pane.alive)
                         .map(|pane| (pane.pane_id.to_string(), pane.child))
-                        .collect()
-                })
-                .map_err(|e| format!("Tervin's daemon did not list its panes: {e}")),
+                        .chain(here)
+                        .collect()),
+                    // This window's own are known whether or not the daemon answers.
+                    Err(_) if !here.is_empty() => Ok(here),
+                    Err(e) => Err(format!("Tervin's daemon did not list its panes: {e}")),
+                }
+            }
         }
+    }
+
+    /// The process `pane` was started with, whoever holds the pane. It asks the daemon.
+    pub fn pane_child(&self, pane: &PaneId) -> Option<terminal_core::process::ChildProcess> {
+        let panes = self.pane_children().ok()?;
+        panes.into_iter().find(|(id, _)| id == pane.as_str())?.1
     }
 
     /// Be told whenever this window loses its connection to the daemon.
@@ -934,18 +1054,55 @@ impl Terminals {
         }
     }
 
+    /// Open a pane this process holds whatever is in force, so it ends with the window.
+    pub fn spawn_here(
+        &self,
+        config: PtyConfig,
+        sink: Arc<dyn Fn(PtyEvent) + Send + Sync>,
+    ) -> Result<(), TerminalError> {
+        match self {
+            Self::InProcess { registry, .. } => registry.spawn(config, sink)?,
+            Self::Daemon(daemon) => daemon.here.spawn(config, sink)?,
+        };
+        Ok(())
+    }
+
     /// Open a pane and route its events to `sink`.
+    ///
+    /// What comes back is a line to say, when the pane was meant to outlive this window and
+    /// will not.
     pub fn spawn(
         &self,
         mut config: PtyConfig,
         sink: Arc<dyn Fn(PtyEvent) + Send + Sync>,
-    ) -> Result<(), TerminalError> {
+    ) -> Result<Option<String>, TerminalError> {
         match self {
             Self::InProcess { registry, .. } => {
                 registry.spawn(config, sink)?;
-                Ok(())
+                Ok(None)
+            }
+            Self::Daemon(daemon) if !daemon.keeps_new => {
+                daemon.here.spawn(config, sink)?;
+                Ok(None)
             }
             Self::Daemon(daemon) => {
+                // A daemon that went away must not cost this window every pane it opens
+                // afterwards, so a new pane is what makes it look for one again.
+                let client = match (daemon.reconnected(), &daemon.restart) {
+                    (Ok(client), _) => client,
+                    (Err(gone), None) => return Err(gone.into()),
+                    (Err(gone), Some(exe)) => match daemon.restarted(gone, exe) {
+                        Ok(client) => client,
+                        Err(why) => {
+                            daemon.here.spawn(config, sink)?;
+                            return Ok(Some(format!(
+                                "New terminals end when Tervin quits, because the process that \
+                                 keeps them running could not be started again: {why}"
+                            )));
+                        }
+                    },
+                };
+
                 // The app's environment, stated rather than inherited.
                 //
                 // `CommandBuilder::new` snapshots the environment of whichever process
@@ -956,19 +1113,14 @@ impl Terminals {
                 //
                 // The pane's own pairs go on last so a caller that set one still wins.
                 //
-                // What this cannot do is *remove* a variable: `PtyConfig::env` is a list
-                // of additions on top of an inherited base, so a variable the daemon has
-                // and this process does not still reaches the child. Every variable this
-                // process holds wins, which covers the environment changing under a user;
-                // closing the rest needs a "start from nothing" flag on the wire, which
-                // belongs with the wire rather than here.
+                // `PtyConfig::env` adds to what the daemon has and cannot take away, which is
+                // why a daemon is started with next to nothing (`kept::OWN_ENVIRONMENT`). A
+                // value that is not UTF-8 is the one thing a pane loses by it.
                 let mut env = app_environment();
                 env.append(&mut config.env);
                 config.env = env;
-                // A daemon that went away must not cost this window every pane it opens
-                // afterwards, so a new pane is what makes it look for one again.
-                daemon.reconnected()?.spawn(config, sink)?;
-                Ok(())
+                client.spawn(config, sink)?;
+                Ok(None)
             }
         }
     }
@@ -981,7 +1133,8 @@ impl Terminals {
     /// in force. Nothing here starts a daemon to make the refusal go away — see
     /// [`Terminals::connect`].
     ///
-    /// `boundary` is told where the replay stopped and the live stream started. It runs
+    /// `size` is the columns and rows this window draws the pane at, which the replay is
+    /// laid out for. `boundary` is told where the replay stopped and the live stream started. It runs
     /// on the client's reader thread between two chunks, which is the only position the
     /// distinction is exact from; see `terminal_core::daemon::client`.
     ///
@@ -993,6 +1146,7 @@ impl Terminals {
     pub fn attach(
         &self,
         pane_id: &PaneId,
+        size: Option<(u16, u16)>,
         sink: Arc<dyn Fn(PtyEvent) + Send + Sync>,
         boundary: Box<dyn FnOnce(Replay) + Send>,
     ) -> Result<PaneStatus, TerminalError> {
@@ -1000,7 +1154,9 @@ impl Terminals {
             Self::InProcess { reason, .. } => Err(TerminalError::NothingToAttachTo(format!(
                 "pane {pane_id} was not opened by a process that is still running. {reason}"
             ))),
-            Self::Daemon(daemon) => Ok(daemon.reconnected()?.attach(pane_id, sink, boundary)?),
+            Self::Daemon(daemon) => Ok(daemon
+                .reconnected()?
+                .attach(pane_id, size, sink, boundary)?),
         }
     }
 
@@ -1012,6 +1168,9 @@ impl Terminals {
             // has never heard of it — so a reconnect here would turn "this window lost
             // sight of your pane" into "no such pane", which is a stronger claim than
             // anything was observed.
+            Self::Daemon(daemon) if daemon.here.get(pane_id).is_some() => {
+                Ok(daemon.here.write(pane_id, data)?)
+            }
             Self::Daemon(daemon) => Ok(daemon.current().write(pane_id, data)?),
         }
     }
@@ -1019,6 +1178,9 @@ impl Terminals {
     pub fn resize(&self, pane_id: &PaneId, cols: u16, rows: u16) -> Result<(), TerminalError> {
         match self {
             Self::InProcess { registry, .. } => Ok(registry.resize(pane_id, cols, rows)?),
+            Self::Daemon(daemon) if daemon.here.get(pane_id).is_some() => {
+                Ok(daemon.here.resize(pane_id, cols, rows)?)
+            }
             Self::Daemon(daemon) => Ok(daemon.current().resize(pane_id, cols, rows)?),
         }
     }
@@ -1026,11 +1188,13 @@ impl Terminals {
     pub fn close(&self, pane_id: &PaneId) -> Result<(), TerminalError> {
         match self {
             Self::InProcess { registry, .. } => Ok(registry.close(pane_id)?),
+            Self::Daemon(daemon) if daemon.here.get(pane_id).is_some() => {
+                Ok(daemon.here.close(pane_id)?)
+            }
             Self::Daemon(daemon) => Ok(daemon.current().close(pane_id)?),
         }
     }
 
-    /// Which supervisor is in force, as the Environment surface reports it.
     /// Ask the daemon now, rather than report what answered at launch (spec 016 E7).
     pub fn daemon_status(&self) -> DaemonStatus {
         match self {
@@ -1041,6 +1205,7 @@ impl Terminals {
         }
     }
 
+    /// Which supervisor is in force, as the Environment surface reports it.
     pub fn status(&self) -> SupervisorStatus {
         match self {
             Self::Daemon(daemon) => SupervisorStatus {
@@ -1069,6 +1234,9 @@ pub struct AppState {
     /// registry may not be here at all. See [`Terminals`].
     pub terminals: Terminals,
     pub panes: RwLock<HashMap<PaneId, PaneState>>,
+    /// What records the panes of the person's own tmux: see [`crate::tmux_cc::cards::Recording`]
+    /// for why they are not among [`Self::panes`].
+    pub tmux_panes: RwLock<HashMap<PaneId, crate::tmux_cc::cards::Recording>>,
     /// Panes reading input they do not echo — a `sudo` prompt, `ssh`, `read -s`.
     ///
     /// Reported by the pty's own termios watcher; see `terminal_core::PtyEvent`. A set
@@ -1080,7 +1248,11 @@ pub struct AppState {
     /// Not part of [`PaneState`] for one more reason worth stating: this outlives
     /// nothing. It is cleared when the pane exits, and a pane that has gone is reading
     /// nothing.
-    secure_input: RwLock<HashSet<PaneId>>,
+    ///
+    /// With when it began, which is what tells one question from the next in the same pane.
+    secure_input: RwLock<HashMap<PaneId, Instant>>,
+    /// See [`AppState::pane_order`].
+    pane_order: Mutex<()>,
     /// When each pane last had a program's notification raised as a banner.
     ///
     /// Read and written only by `commands::notify_program`, under one lock, so the
@@ -1098,6 +1270,9 @@ pub struct AppState {
     /// Workspace windows the person closed in this run (#330). Their webview's last save
     /// is dropped, so a closed window is not offered again at the next launch.
     pub closed_windows: Mutex<HashSet<String>>,
+    /// What a window that is being built is to open in place of its saved session (#982), by its
+    /// label: taken once by that window, so a reload restores what it holds by then.
+    pub window_openings: Mutex<HashMap<String, String>>,
     /// The pane keys each workspace window last asked `scrollback_retain` to keep (#330).
     /// Saved output is kept for the union, so one window's save cannot delete another's.
     pub retained_scrollback: Mutex<HashMap<String, Vec<String>>>,
@@ -1108,14 +1283,28 @@ pub struct AppState {
     pub program_notices: Mutex<HashMap<PaneId, crate::macos::menu_bar::ProgramNotice>>,
     /// Spec 050: the idle-sleep assertion, while Keep Mac Awake holds one.
     pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
+    /// Spec 058: what was read from a Git address, until it is installed.
+    pub fetched_extensions: crate::extension_git::Held,
+    /// The catalogues that were read to be added, until one is.
+    pub looked_catalogues: crate::extension_catalogue::Looked,
     /// The `proofmesh mcp` each project's questions go to (#341). Empty until one is asked.
     pub proofmesh: crate::proofmesh::Proofmesh,
     /// `proofmesh watch` for the open project, once the person starts it (#343).
     pub proofmesh_watch: crate::proofmesh_watch::Watch,
     /// The open project's sidecars (spec 041).
     pub sidecars: crate::sidecar::Sidecars,
+    /// The file panel's language servers (#989).
+    pub language_servers: crate::language_server::Servers,
+    /// The programs of the person's extensions (spec 058), which no project change touches.
+    pub programs: crate::sidecar::Sidecars,
     /// The previews the person opened from the window, and who is driving each (spec 044).
     pub previews: Arc<crate::drive::Previews>,
+    /// The one secret agents may use by a local address and never see (#916).
+    pub secret_address: Arc<crate::secret_address::Desk>,
+    /// The person's sign-ins to MCP servers (#1018).
+    pub mcp_sign_ins: Arc<crate::mcp_sign_in::SignIns>,
+    /// The person's own phone, which may refuse and not allow (#929).
+    pub phone: Arc<crate::phone::Phone>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1180,6 +1369,9 @@ pub struct AppState {
     /// [`crate::config_watch`] when the file changes under a running Tervin — but only
     /// ever by a file that parsed. A failed reload leaves this exactly as it was.
     pub profiles: RwLock<ProfileConfig>,
+    /// Set where a save found the file saying something else (#1042), so that the watcher reads it
+    /// again though its time and size are the ones it has read.
+    pub profiles_again: std::sync::atomic::AtomicBool,
     /// The terminal profiles in force.
     ///
     /// The same arrangement as `profiles` above and for the same reasons — loaded from
@@ -1225,7 +1417,14 @@ pub struct AppState {
     /// Deliberately narrow, and the narrowness is the decision: see
     /// [`crate::open_files`], which opens with why this is not the file watching the
     /// explorer refuses to do.
-    pub open_files: crate::open_files::OpenFiles,
+    ///
+    /// One set for each window, by label: the same file open in two is two baselines, and closing
+    /// it in one must not stop the other from hearing of a change.
+    pub open_files: Mutex<HashMap<String, Arc<crate::open_files::OpenFiles>>>,
+    /// What each window says it holds in files. See [`crate::window_files`].
+    pub window_files: crate::window_files::AllFiles,
+    /// The pages in panes. See [`crate::page_pane`].
+    pub pages: Arc<crate::page_pane::Pages>,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
@@ -1240,12 +1439,16 @@ pub struct AppState {
     /// Agents the user started themselves in a pane, which Tervin observes but
     /// cannot drive.
     pub pane_agents: crate::pane_agents::PaneAgents,
+    /// Agents in panes paused while nobody uses them (#1006).
+    pub agent_pause: crate::agent_pause::AgentPause,
     /// Whether the active theme's background is dark, and which panes asked to be told
     /// when that changes (DEC mode 2031).
     ///
     /// Held here because the answer comes from the UI's theme while the question arrives
     /// on the PTY pump, and the two never meet otherwise.
     pub color_scheme: Mutex<ColorSchemeState>,
+    /// Programs asking to read the clipboard (#1025).
+    pub clipboard_reads: crate::clipboard_read::Reads,
     /// Commands agents ran, being turned into Blocks.
     pub agent_blocks: crate::agent_blocks::AgentBlocks,
     /// Background work this session: index walks and retention prunes.
@@ -1337,13 +1540,25 @@ pub struct AppState {
     /// Blocks seen starting and finishing, without their output, so `ctl` can answer about a
     /// Block before its row is written. See [`crate::block_watch`].
     pub blocks: Arc<crate::block_watch::BlockWatch>,
+    /// What each Thread was last seen doing, for `ctl wait-thread` (#923).
+    pub thread_watch: Arc<crate::thread_watch::ThreadWatch>,
     /// The screens the person attached for `tervin ctl read-screen`, one read each.
     pub screens: Arc<crate::ctl::screen::Screens>,
+    /// The panes scripts made with `tervin ctl split-pane`, for the most one may have.
+    pub ctl_splits: Arc<crate::ctl::splits::Splits>,
+    /// Messages one agent wrote for another, waiting for the person's Send (#1034).
+    pub letters: Arc<crate::letters::Letters>,
+    /// The Thread the person let see every agent, if there is one (#1034).
+    pub assistant: Arc<crate::assistant::Assistant>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
     /// UI's ordinary write path. See [`crate::tmux_cc`].
     pub tmux_cc: crate::tmux_cc::TmuxCc,
+    /// Which window each pane's output goes to, and the panes on their way to another (#980).
+    pub moves: crate::pane_move::Moves,
+    /// The panes whose shell is being given a line the person wrote in a text field (#1032).
+    pub giving: crate::ctl::command_line::Giving,
     /// The external control socket's listener, while one is running.
     ///
     /// `None` is the shipped default and the whole of the off state: no listener, no
@@ -1352,6 +1567,8 @@ pub struct AppState {
     /// failed, a toggle mid-session — and "is the socket live" has to be answered
     /// from what is actually running. See [`crate::ctl`].
     pub ctl: Mutex<Option<crate::ctl::CtlServer>>,
+    /// The agents that go on when this window closes. See [`crate::holds`].
+    pub held: crate::holds::Held,
 }
 
 /// Refuse to start over a database a newer Tervin wrote, having written nothing: each file
@@ -1375,18 +1592,60 @@ impl AppState {
 
     /// Build application state, opening the local database, with a chosen supervisor.
     pub fn with_terminals(terminals: Terminals) -> anyhow::Result<Arc<Self>> {
+        Self::open(move |_| terminals)
+    }
+
+    /// The same, with the supervisor chosen once the settings can be read.
+    pub fn open(terminals: impl FnOnce(&Store) -> Terminals) -> anyhow::Result<Arc<Self>> {
+        Self::build(terminals, None)
+    }
+
+    /// What one launch in `project` needs, for `tervin agent start` (#1034): the rules, profiles,
+    /// adapters and stores of an opened Tervin, and none of what opening one does. Nothing is
+    /// migrated, pruned, indexed, settled, swept or followed, and no file is written to be edited:
+    /// all of that is the app's, which may be starting at this moment.
+    pub fn for_one_launch(project: PathBuf) -> anyhow::Result<Arc<Self>> {
+        let terminals = Terminals::in_process(NO_DAEMON_ASKED_FOR);
+        Self::build(move |_| terminals, Some(project))
+    }
+
+    fn build(
+        terminals: impl FnOnce(&Store) -> Terminals,
+        one_launch: Option<PathBuf>,
+    ) -> anyhow::Result<Arc<Self>> {
+        let opens = one_launch.is_none();
         // Before either store is opened and before any directory is made, so a refusal of
         // one writes nothing beside it (spec 046, T012). Each `open` below asks again,
         // under its write lock.
         refuse_newer_databases()?;
         tervin_core::paths::ensure_dirs()?;
 
-        let store = Arc::new(Store::open(&tervin_core::paths::workspace_db())?);
+        // Asked before `open` makes it: with a database there, somebody has used Tervin here, and
+        // the window asks them before it changes how their Tervin looks (#968).
+        let first_run = tervin_core::paths::workspace_db()
+            .symlink_metadata()
+            .is_err();
+        let workspace = tervin_core::paths::workspace_db();
+        let store = Arc::new(match opens {
+            true => Store::open(&workspace)?,
+            false => Store::open_current(&workspace)?,
+        });
+        if opens {
+            if let Err(e) = store.kv_set(FIRST_RUN_KEY, if first_run { "true" } else { "false" }) {
+                tracing::warn!("whether this is a first launch was not stored: {e}");
+            }
+        }
         // Opened here rather than lazily on the first Spec command, because the
         // migration is what `open` does and a migration that ran on a keystroke would
         // happen while somebody was waiting for a list.
-        let work = Arc::new(tervin_work::Store::open(&tervin_core::paths::board_db())?);
-        crate::connect::install(Arc::clone(&store), Arc::clone(&work));
+        let board = tervin_core::paths::board_db();
+        let work = Arc::new(match opens {
+            true => tervin_work::Store::open(&board)?,
+            false => tervin_work::Store::open_current(&board)?,
+        });
+        if opens {
+            crate::connect::install(Arc::clone(&store), Arc::clone(&work));
+        }
         let mut notices = Vec::new();
         let rules = Arc::new(RulesEngine::new());
         for rule in stored_rules(&store, &mut notices) {
@@ -1422,8 +1681,14 @@ impl AppState {
         // Tervin performs is the prune immediately below.
         let tasks = crate::tasks::Tasks::new();
         let handoff_snapshots = crate::handoff_snapshots::HandoffSnapshots::default();
-        if retention > 0 {
-            match crate::tasks::prune_history(&tasks, &store, &handoff_snapshots, retention) {
+        // An agent another Tervin left running comes back to its record, however old that is (#911).
+        let held = crate::holds::threads();
+        if let Err(e) = &held {
+            notices.push(format!("No old agent history was deleted: {e}"));
+        }
+        if let (true, Ok(held)) = (opens && retention > 0, held) {
+            match crate::tasks::prune_history(&tasks, &store, &handoff_snapshots, retention, &held)
+            {
                 Ok(0) => {}
                 Ok(removed) => {
                     tracing::info!("pruned {removed} agent events older than {retention} days")
@@ -1441,25 +1706,30 @@ impl AppState {
         }
 
         // After retention, so it never writes back what that removed.
-        match crate::commands::restore_handoff_receipts(&store) {
-            Ok(0) => {}
-            Ok(n) => tracing::info!("wrote {n} handoff receipts again from the ledger"),
-            Err(e) => tracing::warn!(
-                "handoff receipts could not be checked against the ledger: {}",
-                e.message
-            ),
+        if opens {
+            match crate::commands::restore_handoff_receipts(&store) {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("wrote {n} handoff receipts again from the ledger"),
+                Err(e) => tracing::warn!(
+                    "handoff receipts could not be checked against the ledger: {}",
+                    e.message
+                ),
+            }
         }
 
-        let (profiles, profile_error) = ProfileConfig::load();
+        let (mut profiles, profile_error) = ProfileConfig::load();
         if let Some(err) = profile_error {
+            // The window says it and shows what could be read. A launch may rest on the rest.
+            anyhow::ensure!(opens, "{err}");
             notices.push(err);
         }
         // Write the file on first run so there is something to edit. Only where nothing is
         // there, not even a link whose target is missing: that is the person's file on a
         // disk that is not mounted, and `load` has said it cannot be read (#532).
-        if ProfileConfig::path().symlink_metadata().is_err() {
-            if let Err(e) = profiles.save() {
-                notices.push(format!("Could not write the agent profile file: {e}"));
+        if opens && ProfileConfig::path().symlink_metadata().is_err() {
+            match profiles.save() {
+                Ok(_) => profiles = profiles.as_written(),
+                Err(e) => notices.push(format!("Could not write the agent profile file: {e}")),
             }
         }
 
@@ -1469,7 +1739,7 @@ impl AppState {
         if let Some(err) = terminal_error {
             notices.push(err);
         }
-        if TerminalProfileConfig::path().symlink_metadata().is_err() {
+        if opens && TerminalProfileConfig::path().symlink_metadata().is_err() {
             if let Err(e) = terminal_profiles.save() {
                 notices.push(format!("Could not write the terminal profile file: {e}"));
             }
@@ -1478,7 +1748,7 @@ impl AppState {
         // Same for MCP: an empty file that explains itself beats a feature nobody
         // discovers because it has no visible surface.
         let mcp_path = agent_runtime::McpConfig::path();
-        if mcp_path.symlink_metadata().is_err() {
+        if opens && mcp_path.symlink_metadata().is_err() {
             let _ = agent_runtime::McpConfig::write_example(&mcp_path);
         }
         if let (_, Some(error)) = agent_runtime::McpConfig::load() {
@@ -1487,8 +1757,9 @@ impl AppState {
 
         // `settings.toml` over the rows the window reads, before the window reads them, so a
         // file copied onto a fresh profile is what the first paint shows (#333).
-        if let Some(notice) = crate::settings_file::load(&store, &crate::settings_file::path()) {
-            notices.push(notice);
+        if opens {
+            let settings = crate::settings_file::path();
+            notices.extend(crate::settings_file::load(&store, &settings));
         }
 
         // Triggers, compiled once here rather than per pane or per read.
@@ -1519,20 +1790,19 @@ impl AppState {
         std::fs::create_dir_all(&spill_dir)?;
         // The files of commands a crash or a restart cut short, which nothing else removes
         // (#312). Off the start, and not at all when the names that keep a file are unknown.
-        if let Ok(named) = store.spill_paths() {
+        if let (true, Ok(named)) = (opens, store.spill_paths()) {
             let dir = spill_dir.clone();
             std::thread::spawn(move || block_engine::sweep_spills(&dir, &named, SPILL_SWEEP_AGE));
         }
 
         // A previously chosen project wins over any inferred default: reopening
         // Tervin should land where the user left off.
-        let project_root = store
-            .kv_get(LAST_PROJECT_KEY)
-            .ok()
-            .flatten()
-            .map(PathBuf::from)
-            .filter(|p| p.is_dir())
-            .unwrap_or_else(default_project_root);
+        let project_root = one_launch.unwrap_or_else(|| {
+            (store.kv_get(LAST_PROJECT_KEY).ok().flatten())
+                .map(PathBuf::from)
+                .filter(|p| p.is_dir())
+                .unwrap_or_else(default_project_root)
+        });
 
         // The project's own triggers are compiled alongside the user's, after them, so
         // one `RegexSet` answers "which of these matched" for both kinds in one pass and
@@ -1569,27 +1839,38 @@ impl AppState {
             work.clone(),
             GitService::new(),
         ));
-        crate::containers::start(containers.clone());
-        crate::work::arena::settle_abandoned(&work);
-        crate::remote::settle_cut_short(&work, &store);
+        if opens {
+            crate::containers::start(containers.clone());
+            crate::work::arena::settle_abandoned(&work);
+            crate::remote::settle_cut_short(&work, &store);
+            crate::remote::moving::settle_left(&work, &store);
+        }
         let state = Arc::new(Self {
+            held: crate::holds::Held::default(),
             holds: Arc::default(),
             thread_forms: Arc::default(),
             launch_terms: Arc::default(),
             token_limits: Mutex::default(),
             recorder: Arc::new(Recorder::new(Arc::clone(&store))?),
-            terminals,
+            terminals: terminals(&store),
             panes: RwLock::new(HashMap::new()),
-            secure_input: RwLock::new(HashSet::new()),
+            tmux_panes: RwLock::new(HashMap::new()),
+            secure_input: RwLock::new(HashMap::new()),
+            pane_order: Mutex::new(()),
             program_banners: Mutex::new(HashMap::new()),
             pane_places: Mutex::new(HashMap::new()),
             closed_windows: Mutex::new(HashSet::new()),
+            window_openings: Mutex::new(HashMap::new()),
             retained_scrollback: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
+            fetched_extensions: Default::default(),
+            looked_catalogues: Default::default(),
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             sidecars: crate::sidecar::Sidecars::default(),
+            language_servers: crate::language_server::Servers::default(),
+            programs: crate::sidecar::Sidecars::of_extensions(),
             // This binary, which answers `tervin preview` before it starts the app.
             previews: Arc::new(crate::drive::Previews::new(
                 std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tervin")),
@@ -1599,6 +1880,13 @@ impl AppState {
                         crate::drive::audit(&store, record)
                     })
                 },
+            )),
+            secret_address: Arc::new(crate::secret_address::Desk::new(Arc::clone(&store))),
+            phone: Arc::new(crate::phone::Phone::new(Arc::clone(&store))),
+            mcp_sign_ins: Arc::new(crate::mcp_sign_in::SignIns::new(
+                tervin_core::paths::config_dir().join("mcp-sign-ins.json"),
+                Arc::new(crate::variable_sets::Login("Tervin MCP sign-in")),
+                Arc::clone(&store),
             )),
             store,
             work,
@@ -1617,6 +1905,7 @@ impl AppState {
             discovery: crate::providers::DiscoveryCache::default(),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
+            profiles_again: std::sync::atomic::AtomicBool::new(false),
             terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
             handoff_snapshots,
@@ -1624,12 +1913,16 @@ impl AppState {
             placing: RwLock::new(HashMap::new()),
             starting: RwLock::default(),
             unseen: Mutex::default(),
-            open_files: crate::open_files::OpenFiles::new(),
+            open_files: Mutex::new(HashMap::new()),
+            window_files: crate::window_files::AllFiles::default(),
+            pages: Arc::default(),
             spill_dir,
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
             pane_agents: crate::pane_agents::PaneAgents::new(),
+            agent_pause: Default::default(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
+            clipboard_reads: Default::default(),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
             tasks,
             completions: Arc::new(CompletionCache::new()),
@@ -1649,8 +1942,14 @@ impl AppState {
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            thread_watch: Arc::default(),
             screens: Arc::default(),
+            ctl_splits: Arc::default(),
+            letters: Arc::default(),
+            assistant: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
+            moves: crate::pane_move::Moves::default(),
+            giving: Default::default(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test
             // building state must not open a socket another process could write to.
@@ -1663,7 +1962,7 @@ impl AppState {
         // As a task rather than only a log line, because this is the one piece of
         // startup work a user can notice — completion is empty until it finishes, and
         // on a large tree that is long enough to look broken.
-        {
+        if opens {
             let files = state.files.clone();
             let root = state.project_root();
             // Taken here, not on the thread: a project change asked for while the thread
@@ -1686,6 +1985,10 @@ impl AppState {
                     }
                 );
             });
+        }
+
+        if opens {
+            crate::tasks::prune_audit_in_background(&state);
         }
 
         // Wire Tervin Rules in as the permission arbiter. This only takes effect
@@ -1733,6 +2036,9 @@ impl AppState {
             Some(arbiter.clone()),
             Some(tasks),
             Some(state.thread_forms.clone()),
+            Some(Arc::new(crate::mcp_door::Doors(Arc::clone(
+                &state.mcp_sign_ins,
+            )))),
         );
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.
@@ -1764,10 +2070,20 @@ impl AppState {
         let saved_endpoints = state.profiles.read().endpoints.clone();
         state.agents.write().apply_saved_endpoints(&saved_endpoints);
         *state.arbiter.write() = Some(arbiter);
+        if !opens {
+            state.held.only_kept(read_root.clone());
+            // A question nobody can be shown stays open, which ends the launch, because the answer
+            // given without a window would be a no the person did not give.
+            state
+                .thread_forms
+                .show_with(Box::new(|_| Some(Box::new(|| {}))));
+        }
         // The project open at launch meets its own rules before anything runs in it (#101).
         crate::project_rules::reload(&state, &read_root);
 
-        follow_stored_triggers(Arc::downgrade(&state))?;
+        if opens {
+            follow_stored_triggers(Arc::downgrade(&state))?;
+        }
         Ok(state)
     }
 
@@ -1785,12 +2101,61 @@ impl AppState {
     /// matters on the daemon path — an attach is told the state of a pane already
     /// holding one, and that arrival is not a new edge.
     pub fn set_secure_input(&self, pane_id: &PaneId, active: bool) -> bool {
-        let mut held = self.secure_input.write();
         if active {
-            held.insert(pane_id.clone())
-        } else {
-            held.remove(pane_id)
+            let mut held = self.secure_input.write();
+            let began = !held.contains_key(pane_id);
+            held.entry(pane_id.clone()).or_insert_with(Instant::now);
+            drop(held);
+            // Here and not at the wait's next look, which a short prompt could begin and end
+            // between. Whatever it was asking about, the pane has read a password since.
+            self.screens
+                .watches
+                .end(pane_id.as_str(), crate::ctl::screen_wait::End::SecureInput);
+            crate::dictation::reads_password(pane_id);
+            return began;
         }
+        let ended = self.secure_input.write().remove(pane_id).is_some();
+        if ended {
+            // Here, where every way of ending comes through: a banner about a question that
+            // was answered would send the person to a pane that asks nothing (#976).
+            crate::macos::notify::withdraw(&crate::notices::password_id(pane_id));
+        }
+        ended
+    }
+
+    /// When the question this pane asks now began.
+    pub fn secure_input_since(&self, pane_id: &PaneId) -> Option<Instant> {
+        self.secure_input.read().get(pane_id).copied()
+    }
+
+    /// The command running in a pane, as its shell reported it.
+    pub fn running_command(&self, pane_id: &PaneId) -> Option<String> {
+        let block = self.panes.read().get(pane_id)?.builder.open_block_id()?;
+        Some(self.blocks.get(&block)?.command)
+    }
+
+    /// Where the window last said a pane sits.
+    pub fn pane_place(&self, pane_id: &PaneId) -> Option<crate::macos::notify::program::Place> {
+        let places = self.pane_places.lock();
+        let mut all = places.values().flatten();
+        all.find(|p| p.pane_id == pane_id.as_str()).cloned()
+    }
+
+    /// The terminals that go on without this process, with the tab each is shown in.
+    pub fn kept_terminals(&self) -> Result<Vec<crate::kept::Kept>, String> {
+        let Some(socket) = self.terminals.kept_socket() else {
+            return Ok(Vec::new());
+        };
+        let mut kept = crate::kept::list(&socket)?;
+        for terminal in &mut kept {
+            let id = PaneId::from_external(terminal.pane_id.clone());
+            if let Some(place) = self.pane_place(&id) {
+                terminal.tab = Some(place.tab);
+                terminal.at = place.at.is_some().then(|| place.words());
+            }
+        }
+        kept.sort_by_key(|terminal| terminal.tab.unwrap_or(u32::MAX));
+        Ok(kept)
     }
 
     /// Whether this pane is reading input it does not echo.
@@ -1798,7 +2163,7 @@ impl AppState {
     /// The question every gate in this crate asks before it persists a pane's screen or
     /// hands its keystrokes to anything else.
     pub fn is_secure_input(&self, pane_id: &PaneId) -> bool {
-        self.secure_input.read().contains(pane_id)
+        self.secure_input.read().contains_key(pane_id)
     }
 
     /// Close the recorder at quit, writing first what each approval still owes: nothing said its
@@ -2022,17 +2387,35 @@ impl AppState {
     /// rather than the project root. That distinction is the whole of what the
     /// `InsideProject` reach reports.
     pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
-        let worktree = thread_id.and_then(|id| {
+        self.ground_in(thread_id.and_then(|id| self.place_of(id)), None, cwd)
+    }
+
+    /// The worktree Thread `id` works in, with the repository it was cut from.
+    fn place_of(&self, id: &ThreadId) -> Option<(PathBuf, PathBuf)> {
+        let worktree = {
             // Both read under the one guard: registration moves an entry from `placing` to
             // `worktrees`, and two separate reads could miss it in both (#625 review).
             let registered = self.worktrees.read();
             let found = registered.get(id).cloned();
             found.or_else(|| self.placing.read().get(id).cloned())
-        });
+        }?;
+        Some((worktree.path, worktree.repo))
+    }
+
+    /// Where an action at `cwd` stands, in `worktree` and the repository it was cut from where it
+    /// stands in one, and `held_to` the denies and asks of another place as well.
+    pub fn ground_in(
+        &self,
+        worktree: Option<(PathBuf, PathBuf)>,
+        held_to: Option<PathBuf>,
+        cwd: &str,
+    ) -> rules_engine::Ground {
+        let (worktree, repository) = worktree.unzip();
         let ground = rules_engine::Ground {
             cwd: cwd.to_string(),
-            repository: worktree.as_ref().map(|w| w.repo.display().to_string()),
-            worktree_root: worktree.map(|w| w.path.display().to_string()),
+            repository: repository.map(|repo| repo.display().to_string()),
+            worktree_root: worktree.map(|path| path.display().to_string()),
+            held_to,
             project_root: Some(self.project_root().display().to_string()),
             // Read per call rather than cached at startup. It is one `getenv`, and a
             // cached value would be wrong in the one case it matters: a process whose
@@ -2041,7 +2424,7 @@ impl AppState {
             ..Default::default()
         };
         // Whoever stands here meets the project's own rules, opened in the window or not (#620).
-        crate::project_rules::meet(self, &ground);
+        crate::project_rules::meet(&self.rules, &self.recorder, &ground);
         ground
     }
 
@@ -2065,16 +2448,62 @@ impl AppState {
 
     /// [`Self::ground_for`] for a line with no Thread named, such as one `tervin ctl` submits:
     /// a `cwd` inside a Thread's worktree stands where that Thread does (#620).
+    ///
+    /// After a restart Review is what fills that registry. Until it has, a line in a checkout
+    /// Tervin recorded cutting is held to the denies and asks of the project it was cut from
+    /// (#922), and gains nothing by it: only Review proves the directory is still that checkout.
     pub fn ground_at(&self, cwd: &str) -> rules_engine::Ground {
-        let here = std::fs::canonicalize(cwd).ok();
-        let thread = here.and_then(|here| {
-            self.worktrees
-                .read()
-                .iter()
-                .find(|(_, w)| here.starts_with(&w.path))
-                .map(|(id, _)| id.clone())
+        let Ok(here) = std::fs::canonicalize(cwd) else {
+            return self.ground_in(None, None, cwd);
+        };
+        let registered = self
+            .worktrees
+            .read()
+            .values()
+            .find(|w| here.starts_with(&w.path))
+            .map(|w| (w.path.clone(), w.repo.clone()));
+        let held_to = match registered {
+            Some(_) => None,
+            None => self.cut_from(&here),
+        };
+        self.ground_in(registered, held_to, cwd)
+    }
+
+    /// The place `here`, canonical, was in the project whose checkout it is in, by the row Tervin
+    /// recorded for that checkout: the Thread's, or the Task's once agent history is deleted.
+    fn cut_from(&self, here: &Path) -> Option<PathBuf> {
+        let cut_into = tervin_core::paths::worktrees_dir().canonicalize().ok()?;
+        let name = here.strip_prefix(&cut_into).ok()?.components().next()?;
+        let path = cut_into.join(name);
+        let id = ThreadId::from_external(name.as_os_str().to_str()?);
+        let recorded = |at: Option<&str>| at.is_some_and(|at| Path::new(at) == path);
+        let thread = self.store.get_thread(&id).unwrap_or_else(|e| {
+            tracing::warn!("the record of {id} could not be read: {e}");
+            None
         });
-        self.ground_for(thread.as_ref(), cwd)
+        let repo = thread
+            .filter(|thread| recorded(thread.worktree.as_deref()))
+            .and_then(|thread| PathBuf::from(thread.launch?.repo?).canonicalize().ok());
+        let repo = repo.or_else(|| {
+            let every = tervin_work::TaskFilter {
+                include_archived: true,
+                ..Default::default()
+            };
+            // Another Task this build cannot read says nothing of this one.
+            let (tasks, _) = self
+                .work
+                .tasks_naming_unreadable(&every)
+                .inspect_err(|e| tracing::warn!("the board could not be read for {id}: {e}"))
+                .ok()?;
+            let task = tasks.into_iter().find(|task| {
+                task.thread_id.as_ref() == Some(&id) && recorded(task.worktree.as_deref())
+            })?;
+            Path::new(&task.project_root)
+                .ancestors()
+                .find(|dir| dir.join(".git").exists())
+                .map(Path::to_path_buf)
+        })?;
+        Some(repo.join(here.strip_prefix(&path).ok()?))
     }
 
     /// Whether a project index walk has been asked for and not yet finished.
@@ -2099,10 +2528,109 @@ impl AppState {
     /// method means one place the precedence is decided, instead of three commands
     /// each deciding it again.
     pub fn pane_write(&self, pane_id: &PaneId, data: &[u8]) -> anyhow::Result<()> {
+        self.pane_write_in(&self.pane_order(), pane_id, data)
+    }
+
+    /// Nothing else is written to a pane while this is held, so what was checked of a prompt is
+    /// still so when [`Self::pane_write_in`] writes to it (#994). One lock for every pane, as
+    /// `PendingOrigins` has: a write puts its bytes in a queue and does not wait for the program.
+    pub fn pane_order(&self) -> MutexGuard<'_, ()> {
+        self.pane_order.lock()
+    }
+
+    /// [`Self::pane_write_in`], for a line that was let through because of where the pane stands:
+    /// refused while the pane is on its way to another window, when that was read from output
+    /// older than what the pane has printed (#980).
+    pub fn pane_write_now(
+        &self,
+        order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        data: &[u8],
+    ) -> anyhow::Result<()> {
+        if self.moves.is_held(pane_id) {
+            anyhow::bail!("This pane is moving to another window. Nothing was sent; try again.");
+        }
+        if self.giving.holds(pane_id) {
+            anyhow::bail!(
+                "The person has just sent this pane a line. Nothing was sent; try again."
+            );
+        }
+        self.pane_write_in(order, pane_id, data)
+    }
+
+    /// [`Self::pane_write`], for a caller that holds the order.
+    pub fn pane_write_in(
+        &self,
+        order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        data: &[u8],
+    ) -> anyhow::Result<()> {
+        if self.giving.keep(pane_id, data) {
+            return Ok(());
+        }
+        self.pane_write_given(order, pane_id, data)
+    }
+
+    /// [`Self::pane_write_in`], for the one the pane is held for: see
+    /// [`crate::ctl::command_line::Giving`].
+    pub(crate) fn pane_write_given(
+        &self,
+        _order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        data: &[u8],
+    ) -> anyhow::Result<()> {
+        if self.moves.keep_typed(pane_id, data) {
+            return Ok(());
+        }
+        let runs = self.note_written(pane_id, data);
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);
         }
+        // It has to be running to read it (#1006).
+        self.agent_pause.go_on(pane_id);
+        if runs {
+            self.agent_pause.given_a_line(pane_id);
+        }
         Ok(self.terminals.write(pane_id, data)?)
+    }
+
+    /// Tell the pane's builder what is about to be written to it, and give back whether it runs a
+    /// line. Before the write, so that the prompt or command it brings is seen after it.
+    fn note_written(&self, pane_id: &PaneId, data: &[u8]) -> bool {
+        let runs =
+            data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
+        if let Some(pane) = self.panes.write().get_mut(pane_id) {
+            if runs {
+                pane.builder.return_written();
+            }
+            pane.builder.written(data);
+        }
+        if let Some(pane) = self.tmux_panes.write().get_mut(pane_id) {
+            if runs {
+                pane.builder.return_written();
+            }
+            pane.builder.written(data);
+        }
+        runs
+    }
+
+    /// [`Self::pane_write_now`], for a pane of the person's tmux, if it still stands as `front`
+    /// says. tmux checks that and types in one step, and what comes back says which it was.
+    pub fn tmux_write_if(
+        &self,
+        _order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        front: &crate::tmux_cc::cards::Front,
+        data: &[u8],
+    ) -> anyhow::Result<std::sync::mpsc::Receiver<bool>> {
+        if self.moves.is_held(pane_id) {
+            anyhow::bail!("This pane is moving to another window. Nothing was sent; try again.");
+        }
+        self.note_written(pane_id, data);
+        match self.tmux_cc.write_if(pane_id.as_str(), front, data) {
+            Some(result) => Ok(result?),
+            None => anyhow::bail!("This pane is not in a tmux session here any more."),
+        }
     }
 
     /// See [`AppState::pane_write`] for why the control-mode host is asked first.
@@ -2120,6 +2648,7 @@ impl AppState {
         if self.tmux_cc.close(pane_id.as_str()) {
             return Ok(());
         }
+        self.agent_pause.forget(pane_id);
         Ok(self.terminals.close(pane_id)?)
     }
 
@@ -2164,6 +2693,59 @@ impl AppState {
         None
     }
 
+    /// Whether the agent of a Thread waits for an answer of the person's.
+    pub(crate) fn waits_for_person(&self, thread: &ThreadId) -> bool {
+        self.thread_forms.asked_by(thread)
+            || self.rules.pending_requests().iter().any(|request| {
+                request.thread_id.as_ref() == Some(thread) && self.holds.is_waiting(&request.id)
+            })
+    }
+
+    /// What can be said now of the agent of a Thread, for `ctl wait-thread` (#923).
+    pub fn ctl_followed(&self, thread: &ThreadId) -> crate::thread_watch::Followed {
+        use crate::thread_watch::Followed;
+        // Before `threads`: a launch is put there and then taken out of here, so the other order
+        // could find it in neither.
+        if self.starting.read().contains_key(thread) {
+            return Followed::Starting;
+        }
+        // Taken out of the lock, which a launch waits on.
+        let session = self
+            .threads
+            .read()
+            .get(thread)
+            .map(|runtime| Arc::clone(&runtime.session));
+        if let Some(session) = session {
+            let capabilities = session.capabilities();
+            return Followed::Live {
+                here: session.is_running() || session.accepts_input(),
+                held: self.waits_for_person(thread),
+                not_reported: if capabilities.tier == tervin_core::Tier::Conversational {
+                    // It says "awaiting input" at the end of every turn.
+                    &["idle"]
+                } else if capabilities.native_permission_bridge.is_usable() {
+                    &[]
+                } else {
+                    &["needs_you"]
+                },
+            };
+        }
+        // Seen from its pane by its shell hooks, which say that a prompt was sent and that a
+        // turn ended. A pane whose supervisor was lost tells nothing more.
+        let Some(pane) = self.pane_agents.pane_for(thread) else {
+            return Followed::No;
+        };
+        match self.panes.read().get(&pane) {
+            None => Followed::No,
+            Some(pane) if pane.supervisor_lost.is_some() => Followed::Lost,
+            Some(pane) => Followed::Live {
+                here: !pane.exited,
+                held: false,
+                not_reported: &["needs_you", "ended"],
+            },
+        }
+    }
+
     /// The panes sharing a tab with `pane`, itself included, from what the window last said
     /// about where its panes sit (#557). `None` where no window has placed it.
     pub fn ctl_tab_of(&self, pane: &str) -> Option<Vec<String>> {
@@ -2178,6 +2760,12 @@ impl AppState {
                     .collect(),
             )
         })
+    }
+
+    /// The files `window` has open and is watching.
+    pub fn open_files_of(&self, window: &str) -> Arc<crate::open_files::OpenFiles> {
+        let mut all = self.open_files.lock();
+        Arc::clone(all.entry(window.to_string()).or_default())
     }
 
     pub fn ctl_pane_rows(&self) -> Vec<crate::ctl::PaneRow> {
@@ -2196,6 +2784,12 @@ impl AppState {
                 supervisor_lost: pane.supervisor_lost.clone(),
                 window: pane.window.clone(),
                 host: pane.builder.host().to_string(),
+                unplaced: crate::commands::Unplaced::of(&pane.builder),
+                shell: pane.builder.shell().map(str::to_string),
+                clear_key: pane.builder.line_clearing().0.map(str::to_string),
+                cleared: pane.builder.line_clearing().1,
+                taken: pane.builder.line_taken().map(str::to_string),
+                names: pane.builder.names(),
             })
             .collect()
     }
@@ -2323,18 +2917,6 @@ impl AppState {
         notification_prefs_in(&self.store)
     }
 
-    /// Record which notifications the user wants, replacing whatever was there.
-    pub fn set_notification_prefs(
-        &self,
-        prefs: crate::macos::notify::NotificationPrefs,
-    ) -> Result<(), String> {
-        let json = serde_json::to_string(&prefs)
-            .map_err(|e| format!("the notification settings could not be written: {e}"))?;
-        self.store
-            .kv_set(NOTIFICATIONS_KEY, &json)
-            .map_err(|e| format!("the notification settings could not be saved: {e}"))
-    }
-
     /// What the user's own shell offers for `line`, with the degradation said once.
     ///
     /// The body of [`crate::commands::shell_complete`], less the Tauri wrapper and the
@@ -2420,6 +3002,36 @@ impl AppState {
         pane.builder
             .set_triggers(Arc::clone(&self.triggers.read().compiled));
         panes.insert(pane_id, pane);
+    }
+
+    /// A pane's process ended. The record stays, because what it printed is still read, and what
+    /// programs put on it goes.
+    pub fn end_pane(
+        &self,
+        pane_id: &PaneId,
+        exit_code: Option<i32>,
+    ) -> Vec<block_engine::BlockEvent> {
+        let events = match self.panes.write().get_mut(pane_id) {
+            Some(pane) => {
+                pane.exited = true;
+                pane.builder.on_session_end(exit_code)
+            }
+            None => Vec::new(),
+        };
+        self.screens.pane_gone(pane_id.as_str());
+        crate::sidecar::target_gone(self, pane_id.as_str());
+        events
+    }
+
+    /// Drop a pane's record, and what programs put on it.
+    pub fn forget_pane(&self, pane_id: &PaneId) {
+        self.panes.write().remove(pane_id);
+        crate::past_notices::pane_gone(pane_id);
+        self.moves.forget(pane_id);
+        self.screens.pane_gone(pane_id.as_str());
+        crate::sidecar::target_gone(self, pane_id.as_str());
+        // A notice still held for quiet hours would open a pane that is not there.
+        crate::macos::notify::program::drop_held(pane_id);
     }
 
     /// Store a trigger set and put the compiled result in force.
@@ -2892,14 +3504,14 @@ impl AppState {
 /// Key controlling automatic shell-integration injection.
 pub const INJECTION_KEY: &str = "shell_injection";
 
-/// How long agent history is kept, in days.
+/// How long agent history and the audit log are kept, in days.
 ///
 /// A month: long enough to answer "what did I ask about this recently", short enough
 /// that a year of transcripts does not accumulate silently. Zero disables pruning.
 pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 
 /// The retention window a stored setting names: the default only where none is stored.
-fn stored_retention(stored: Option<String>) -> Result<u32, StoreError> {
+pub(crate) fn stored_retention(stored: Option<String>) -> Result<u32, StoreError> {
     let Some(days) = stored else {
         return Ok(DEFAULT_RETENTION_DAYS);
     };
@@ -2965,6 +3577,9 @@ pub const TRIGGERS_KEY: &str = "triggers.global";
 /// value from a later version this build cannot read — is also off, because the open
 /// state is the one that must never be reached by accident.
 pub const CTL_KEY: &str = "ctl.enabled";
+
+/// `kv` row: whether this launch is the first on this machine. `loadAppearance` reads it.
+const FIRST_RUN_KEY: &str = "firstRun";
 
 /// Who the external control surface answers (spec 040 Part A): `same-user` for any program
 /// running as this user, and anything else, an absent row included, for only programs started
@@ -3250,6 +3865,26 @@ fn stored_rules(store: &Store, notices: &mut Vec<String>) -> Vec<rules_engine::P
     rules
 }
 
+/// Read the rules saved in Settings again and put in force each deny and ask another Tervin saved
+/// since, or say which could not be read (#911).
+///
+/// Only ever adds. Taking a rule out, or an allow in, is for a person's press in this window, so
+/// what another Tervin removed or allowed is met at the next start and not before.
+pub fn read_rules_again(store: &Store, rules: &RulesEngine) -> Result<(), String> {
+    let mut problems = Vec::new();
+    let stored = stored_rules(store, &mut problems);
+    if !problems.is_empty() {
+        return Err(problems.join(" "));
+    }
+    let held = rules.rules();
+    for rule in stored {
+        if rule.enabled && rule.effect != rules_engine::Effect::Allow && !held.contains(&rule) {
+            rules.add_rule(rule);
+        }
+    }
+    Ok(())
+}
+
 /// What the user has said about this project's `.tervin/`, if anything.
 ///
 /// There is no `Declined` variant, and that is deliberate: a withdrawal deletes the
@@ -3357,6 +3992,12 @@ pub fn consent_at(store: &Store, key: &str, digest: &str) -> Consent {
     consent_in(stored_answer(store, key).as_deref(), digest)
 }
 
+/// The digest the answer under `key` was given for, current or not.
+pub(crate) fn consented_digest(store: &Store, key: &str) -> Option<String> {
+    let record: ConsentRecord = serde_json::from_str(&stored_answer(store, key)?).ok()?;
+    Some(record.digest)
+}
+
 /// The answer stored under `key` as it is written. `None` where there is none, or none that
 /// can be read.
 fn stored_answer(store: &Store, key: &str) -> Option<String> {
@@ -3390,9 +4031,31 @@ pub fn record_consent(
     project_root: &Path,
     digest: &str,
 ) -> Result<Consent, block_engine::StoreError> {
+    record_consent_at(store, &consent_key(project_root), digest)
+}
+
+/// [`record_consent`], for the answer stored under `key`.
+pub fn record_consent_at(
+    store: &Store,
+    key: &str,
+    digest: &str,
+) -> Result<Consent, block_engine::StoreError> {
     let (at, json) = consent_record(digest);
-    store.kv_set(&consent_key(project_root), &json)?;
+    store.kv_set(key, &json)?;
     Ok(Consent::Given { at })
+}
+
+/// Give the answer under `key` anew, for the files it is about already, and say whether it still
+/// stood: nothing is written where another Tervin replaced it or took it back since it was read.
+pub(crate) fn renew_consent(store: &Store, key: &str) -> Result<bool, block_engine::StoreError> {
+    let was = store.kv_get(key)?;
+    let read = was
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<ConsentRecord>(text).ok());
+    match read {
+        Some(record) => store.kv_swap(key, was.as_deref(), &consent_record(&record.digest).1),
+        None => Ok(false),
+    }
 }
 
 /// An answer given now, as it is stored, and when that is.
@@ -3718,6 +4381,12 @@ pub enum HeldAnswer {
     Denied {
         reason: String,
     },
+    /// The person approved it and a deny rule in force by then refused it (#918). `row` is the
+    /// audit row that says so, once it is written, which is before a job queued after this.
+    Refused {
+        reason: String,
+        row: Arc<std::sync::OnceLock<String>>,
+    },
     /// What held it has changed, so it is decided afresh.
     AskAgain,
 }
@@ -3748,6 +4417,32 @@ pub struct Holds {
     /// Tells the window to read the pending set. Set once at startup, and never where there is no
     /// window.
     tell: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Threads held past a quit whose answers are being counted, or refused (#911).
+    gates: Mutex<HashMap<ThreadId, AnswerGate>>,
+}
+
+/// Answers to one held Thread's requests on their way to its agent, and whether Tervin has begun
+/// to let go of it, from when none may start.
+#[derive(Default)]
+struct AnswerGate {
+    answering: usize,
+    leaving: bool,
+    /// What the record is owed of each request left waiting, if the agent is ended after all.
+    left: Vec<Box<dyn FnOnce() + Send>>,
+}
+
+/// One answer on its way, counted until it is dropped.
+pub struct Answering<'a> {
+    holds: &'a Holds,
+    thread: ThreadId,
+}
+
+impl Drop for Answering<'_> {
+    fn drop(&mut self) {
+        if let Some(gate) = self.holds.gates.lock().get_mut(&self.thread) {
+            gate.answering -= 1;
+        }
+    }
 }
 
 /// An approval's grant, put in force once its agent is known to have heard it, and the row that
@@ -3784,6 +4479,7 @@ impl Default for Holds {
             waiting: Mutex::default(),
             owed: Mutex::new(Some(HashMap::new())),
             tell: std::sync::OnceLock::new(),
+            gates: Mutex::default(),
         }
     }
 }
@@ -3795,6 +4491,47 @@ impl Waiter {
 }
 
 impl Holds {
+    /// Begin an answer to a request of `thread`, or `None` once Tervin is letting go of it: that
+    /// answer would be sent by a window that is closing, or never.
+    pub fn answering(&self, thread: &ThreadId) -> Option<Answering<'_>> {
+        let mut gates = self.gates.lock();
+        let gate = gates.entry(thread.clone()).or_default();
+        if gate.leaving {
+            return None;
+        }
+        gate.answering += 1;
+        Some(Answering {
+            holds: self,
+            thread: thread.clone(),
+        })
+    }
+
+    /// Take no more answers for `thread`, and wait for those that began to have been sent.
+    pub async fn leave(&self, thread: &ThreadId) {
+        self.gates.lock().entry(thread.clone()).or_default().leaving = true;
+        while (self.gates.lock().get(thread)).is_some_and(|gate| gate.answering > 0) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// The agent of `thread` was not let go after all: say of what it had asked what is said of
+    /// any agent that stopped waiting.
+    pub fn not_left(&self, thread: &ThreadId) {
+        let owed = match self.gates.lock().get_mut(thread) {
+            Some(gate) => std::mem::take(&mut gate.left),
+            None => return,
+        };
+        owed.into_iter().for_each(|say| say());
+    }
+
+    /// Whether Tervin has begun to let go of `thread`.
+    pub fn is_leaving(&self, thread: &ThreadId) -> bool {
+        self.gates
+            .lock()
+            .get(thread)
+            .is_some_and(|gate| gate.leaving)
+    }
+
     /// What tells the window that a request is held. The first one given is kept. It is called
     /// inside the decision, so it has to return at once.
     pub fn set_tell(&self, tell: impl Fn() + Send + Sync + 'static) {
@@ -3847,7 +4584,13 @@ impl Holds {
             .until
             .is_some_and(|until| tokio::time::Instant::now() >= until);
         match waiter.tx {
-            Some(tx) if !late || matches!(answer, HeldAnswer::Denied { .. }) => {
+            Some(tx)
+                if !late
+                    || matches!(
+                        answer,
+                        HeldAnswer::Denied { .. } | HeldAnswer::Refused { .. }
+                    ) =>
+            {
                 tx.send(answer).is_ok()
             }
             _ => false,
@@ -4191,6 +4934,7 @@ pub(crate) struct ThreadForms {
 }
 
 struct PendingForm {
+    thread_id: ThreadId,
     fields: Vec<FormField>,
     until: tokio::time::Instant,
     answer: tokio::sync::oneshot::Sender<FormReply>,
@@ -4215,6 +4959,12 @@ impl Drop for OpenForm<'_> {
 }
 
 impl ThreadForms {
+    /// Whether a form of this Thread's is open for the person.
+    fn asked_by(&self, thread: &ThreadId) -> bool {
+        let waiting = self.waiting.lock();
+        waiting.values().any(|form| &form.thread_id == thread)
+    }
+
     pub(crate) fn show_with(&self, show: ShowForm) {
         let _ = self.show.set(show);
     }
@@ -4248,6 +4998,7 @@ impl ThreadForms {
         self.waiting.lock().insert(
             request.form_id.clone(),
             PendingForm {
+                thread_id: request.thread_id.clone(),
                 fields: request.fields.clone(),
                 until,
                 answer,
@@ -4349,7 +5100,7 @@ type LimitReader = Arc<dyn Fn(&ThreadId) -> Option<rules_engine::LimitReached> +
     reason = "`ledger::record_refusal`'s, and whether the text is a command"
 )]
 fn record_refusal(
-    store: &Store,
+    rows: &crate::recorder::Rows,
     audit: Option<&str>,
     thread_id: &ThreadId,
     runtime_id: &str,
@@ -4359,7 +5110,7 @@ fn record_refusal(
     command_text: bool,
 ) {
     if let Err(e) = crate::ledger::record_refusal(
-        store,
+        &rows.store,
         crate::ledger::refused_id(audit),
         thread_id,
         runtime_id,
@@ -4369,6 +5120,7 @@ fn record_refusal(
         gate,
     ) {
         tracing::warn!("a refusal could not be recorded in the ledger: {e}");
+        rows.not_stored(thread_id);
     }
     // After the row, so a refusal that reaches no channel is still in the Ledger.
     if let Some(event) = crate::connect::gate_event(&gate) {
@@ -4406,6 +5158,11 @@ impl PermissionArbiter for TervinArbiter {
         self.decide_with(request, Some(delivered)).await
     }
 }
+
+/// What the audit log says of a request that was open when Tervin let go of a held agent (#911).
+pub const LEFT_WAITING: &str = "left_waiting";
+const LEFT_WAITING_DETAIL: &str = "Tervin closed before anyone answered, so nothing was decided. \
+     The agent was left waiting.";
 
 const DELIVERED_REFUSAL: &str = "This refusal was passed on to the agent's runtime, which does \
      not report what it did with it, so the Ledger does not record that it stopped anything.";
@@ -4694,7 +5451,7 @@ impl TervinArbiter {
                 let action = row.action.clone();
                 let audit = rows.record(row).ok();
                 record_refusal(
-                    &rows.store,
+                    rows,
                     audit.as_deref(),
                     &thread_id,
                     &runtime_id,
@@ -4730,7 +5487,7 @@ impl TervinArbiter {
                     };
                     match delivery {
                         Delivery::Stopped => record_refusal(
-                            &rows.store,
+                            rows,
                             denied.get().map(String::as_str),
                             &thread_id,
                             &runtime_id,
@@ -4745,6 +5502,20 @@ impl TervinArbiter {
                 });
             });
         };
+
+        // A rule's refusal of an approval, whose row its resolver wrote (#918): named as the
+        // refusal's row is, by a job behind the one that wrote it.
+        let refused_on_approval =
+            |row: Arc<std::sync::OnceLock<String>>,
+             delivered: tokio::sync::oneshot::Receiver<Delivery>| {
+                let denied = Arc::clone(&denied);
+                self.recorder.queue(move |_| {
+                    if let Some(id) = row.get() {
+                        let _ = denied.set(id.clone());
+                    }
+                });
+                refuse_once_delivered(delivered, Gate::EnforcedDeny);
+            };
 
         // An approval for an adapter that reports delivery is settled on its report: a grant
         // goes in force only once the agent heard it, and `undelivered` follows `approved`
@@ -4779,6 +5550,9 @@ impl TervinArbiter {
             if let Some(call) = call_id {
                 self.holds.note_call(&request.id, call);
                 request.call_id = Some(call.to_string());
+            }
+            if runtime_id == agent_runtime::muse::RUNTIME_ID {
+                request.stages = agent_runtime::muse::protocol::stages(input);
             }
             if reports {
                 self.holds.note_reports(&request.id);
@@ -5010,8 +5784,14 @@ impl TervinArbiter {
                 self.recorder.queue(move |rows| {
                     use crate::macos::notify;
                     let due = banner_due(&rules, &holds, &asked.id);
-                    if notify::should_notify_approval(notification_prefs_in(&rows.store)) && due {
-                        let _ = notify::post(&notify::approval::banner(&asked));
+                    let prefs = notification_prefs_in(&rows.store);
+                    if notify::should_notify_approval(prefs) && due {
+                        crate::notices::deliver(
+                            crate::notices::Kind::Approval,
+                            &prefs,
+                            &notify::approval::banner(&asked),
+                            &crate::past_notices::Source::request(&asked),
+                        );
                     }
                     // Slack has its own cell, read inside; a request answered already
                     // is not announced anywhere.
@@ -5047,6 +5827,7 @@ impl TervinArbiter {
                 // a denial was sent first: that is the person's, and its delivery is reported as
                 // one this read would have been (#650).
                 let refuse_late = &refuse_once_delivered;
+                let refused_late = &refused_on_approval;
                 let mut gone = Waiting {
                     woken,
                     delivered,
@@ -5073,15 +5854,26 @@ impl TervinArbiter {
                             )),
                             ..decided("unanswered")
                         };
+                        let left = AuditRecord {
+                            detail: Some(LEFT_WAITING_DETAIL.to_string()),
+                            ..decided(LEFT_WAITING)
+                        };
                         move |woken: Option<HeldReceiver>, delivered: Option<DeliveryReceiver>| {
                             // After this no answer is sent, so one sent before it is in `woken`.
                             holds.stop_waiting(&id);
                             rules.let_go(&id);
+                            withdraw_banner(&recorder, &id, crate::macos::notify::withdraw_held);
                             let answer = woken.and_then(|mut woken| woken.try_recv().ok());
                             match answer {
                                 Some(HeldAnswer::Denied { .. }) => {
                                     if let Some(delivered) = delivered {
                                         refuse_late(delivered, Gate::EnforcedDeny);
+                                    }
+                                    return;
+                                }
+                                Some(HeldAnswer::Refused { row, .. }) => {
+                                    if let Some(delivered) = delivered {
+                                        refused_late(row, delivered);
                                     }
                                     return;
                                 }
@@ -5100,6 +5892,32 @@ impl TervinArbiter {
                                 }
                                 _ => {}
                             }
+                            // Tervin is closing and the agent is not: it still waits, and is asked
+                            // about again. Nothing was refused, so no Run says so (#911).
+                            let mut gates = holds.gates.lock();
+                            if let Some(gate) = gates.get_mut(&thread).filter(|g| g.leaving) {
+                                recorder.queue(move |rows| rows.audit(left));
+                                let recorder = Arc::clone(&recorder);
+                                gate.left.push(Box::new(move || {
+                                    recorder.queue(move |rows| {
+                                        let action = row.action.clone();
+                                        rows.audit(row);
+                                        let gate = Gate::EnforcedUnanswered;
+                                        record_refusal(
+                                            rows,
+                                            None,
+                                            &thread,
+                                            &runtime,
+                                            &action,
+                                            &ground,
+                                            gate,
+                                            command_text,
+                                        );
+                                    });
+                                }));
+                                return;
+                            }
+                            drop(gates);
                             if limited {
                                 pause(&thread);
                             }
@@ -5113,7 +5931,7 @@ impl TervinArbiter {
                                 rows.audit(row);
                                 let gate = Gate::EnforcedUnanswered;
                                 record_refusal(
-                                    &rows.store,
+                                    rows,
                                     None,
                                     &thread,
                                     &runtime,
@@ -5160,6 +5978,30 @@ impl TervinArbiter {
                         }
                         ArbiterDecision::Deny { reason, role: None }
                     }
+                    // In the ledger as any rule's refusal is, whoever reports delivery.
+                    Some(HeldAnswer::Refused { reason, row }) => {
+                        match delivered {
+                            Some(delivered) => refused_on_approval(row, delivered),
+                            None => {
+                                let (thread_id, runtime_id) =
+                                    (thread_id.clone(), runtime_id.to_string());
+                                let (ground, action) = (ground.clone(), action.clone());
+                                self.recorder.queue(move |rows| {
+                                    record_refusal(
+                                        rows,
+                                        row.get().map(String::as_str),
+                                        &thread_id,
+                                        &runtime_id,
+                                        &action,
+                                        &ground,
+                                        Gate::EnforcedDeny,
+                                        command_text,
+                                    );
+                                });
+                            }
+                        }
+                        ArbiterDecision::Deny { reason, role: None }
+                    }
                     // From the top, so a raised limit answers nothing the rules would ask.
                     Some(HeldAnswer::AskAgain) => {
                         let left = until.map(|until| {
@@ -5184,6 +6026,12 @@ impl TervinArbiter {
                     None => {
                         // Stop waiting, so a later answer is told it went unheard.
                         self.holds.stop_waiting(&request.id);
+                        // Held for quiet hours, it would ask in the morning for nobody.
+                        withdraw_banner(
+                            &self.recorder,
+                            &request.id,
+                            crate::macos::notify::withdraw_held,
+                        );
                         if request.limit.is_some() {
                             (self.pause)(thread_id);
                         }
@@ -7278,6 +8126,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_muse_request_carries_its_stages_as_text_and_they_change_no_rating() {
+        let (arbiter, _dir) = arbiter();
+        let command = "cargo test && rm -rf /";
+        let plain = serde_json::json!({"kind": "shell", "command": command});
+        let (_, plain) = muse_asks(&arbiter, plain).await;
+        assert!(plain.stages.is_empty());
+
+        // A stage Muse calls safe, and a prefix it suggests, over a line that is not safe.
+        let (arbiter, _dir) = self::arbiter();
+        let subject = serde_json::json!({"kind": "shell", "command": command, "stages": [
+            {"argv": ["cargo", "test"], "argvComplete": true, "position": 1, "totalStages": 2,
+             "requirementId": {"approvalId": "a-1", "sourceIndex": 0},
+             "resolution": {"kind": "knownSafe"}},
+            {"argv": ["rm", "-rf", "/"], "argvComplete": false, "position": 2, "totalStages": 2,
+             "requirementId": {"approvalId": "a-1", "sourceIndex": 1},
+             "resolution": {"kind": "unresolved"},
+             "suggestedPrefix": {"argvPrefix": ["rm"], "label": "rm"}}]});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(
+            serde_json::to_value(&held.stages).unwrap(),
+            serde_json::json!([
+                {"argv": ["cargo", "test"], "complete": true, "position": 1, "resolution": "knownSafe"},
+                {"argv": ["rm", "-rf", "/"], "complete": false, "position": 2, "suggested_prefix": "rm"}])
+        );
+        assert_eq!(held.risk.level, plain.risk.level, "{:?}", held.risk);
+        assert_eq!(held.available_scopes, plain.available_scopes);
+        assert!(held.once_only);
+    }
+
+    #[tokio::test]
     async fn a_muse_shell_subject_without_a_command_is_high_and_never_read_as_text() {
         let (arbiter, _dir) = arbiter();
         // `command` is not in the schema's `required` (research R8).
@@ -7616,6 +8494,7 @@ mod tests {
                     .collect(),
                 support: tervin_core::CapabilityLevel::Supported,
                 help_program: None,
+                options: Vec::new(),
             }
         }
 

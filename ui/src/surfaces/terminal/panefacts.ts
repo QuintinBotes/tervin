@@ -31,7 +31,7 @@ export function isolationOf(
   const placed = placementNote(placement, thread?.info?.metadata?.cwd);
   if (!placement || !placed) return null;
   if (placement.kind === "shared") {
-    return { tier: "Project directory", note: placed, path: placement.path };
+    return { tier: t("panefacts.projectDirectory"), note: placed, path: placement.path };
   }
   return placed.marker === placement.worktree.branch
     ? { tier: t(`agents.isolation.${placement.tier}`), note: placed, path: placement.worktree.path }
@@ -51,7 +51,7 @@ export function modeOf(thread: ThreadView | null): { name: string; description: 
   const mode = meta?.modes?.find((m) => m.id === id);
   return mode
     ? { name: mode.name.toLowerCase(), description: mode.description ?? mode.name }
-    : { name: id, description: "The mode this session reports." };
+    : { name: id, description: t("panefacts.theModeThisSessionReports") };
 }
 
 /**
@@ -131,10 +131,10 @@ export function usePaneRepo(cwd: string, remote: boolean): api.RepoStatus | null
 /** What the branch is and how it stands, one fact per line, for the branch's tooltip. */
 export function gitRailTitle(git: api.RepoStatus): string {
   return [
-    git.detached ? "Detached HEAD." : `On branch ${git.branch ?? "no branch"}.`,
-    git.ahead > 0 ? `${git.ahead} ahead of the upstream.` : null,
-    git.behind > 0 ? `${git.behind} behind it.` : null,
-    git.operation_in_progress ? `A ${git.operation_in_progress} is in progress.` : null,
+    git.detached ? t("panefacts.detachedHead") : t("panefacts.onBranch", { branch: git.branch ?? t("panefacts.noBranch") }),
+    git.ahead > 0 ? t("panefacts.aheadOfTheUpstream", { ahead: git.ahead }) : null,
+    git.behind > 0 ? t("panefacts.behindIt", { behind: git.behind }) : null,
+    git.operation_in_progress ? t("panefacts.aIsInProgress", { operationInProgress: git.operation_in_progress }) : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -177,16 +177,16 @@ export function railDirectory(
   // A pane with no directory of its own falls back to the project root, which is the
   // only directory the window can honestly say the next command runs in.
   const where = cwd ?? root;
-  if (!where) return { text: "", title: "No directory" };
+  if (!where) return { text: "", title: t("panefacts.noDirectory") };
   if (remote || !root) return { text: shortenPath(where), title: where };
-  if (where === root) return { text: shortenPath(where), title: `${where}\nThe project root.` };
+  if (where === root) return { text: shortenPath(where), title: t("panefacts.theProjectRoot", { where }) };
   // The trailing separator is what makes this containment rather than a prefix match:
   // `/src/tervin-testbed` starts with `/src/tervin` and is a different repository.
   if (!where.startsWith(`${root}/`)) {
     // Ordinary rather than an error, and said without colour for that reason: the host
     // refuses to re-root the window at `/`, at the home directory, or inside a worktree
     // it cut for a Thread, and a pane in one of those keeps the project it came from.
-    return { text: shortenPath(where), title: `${where}\nOutside the project root ${root}.` };
+    return { text: shortenPath(where), title: t("panefacts.outsideTheProjectRoot", { where, root }) };
   }
   const inside = where
     .slice(root.length + 1)
@@ -196,6 +196,6 @@ export function railDirectory(
   const tail = inside.length > 2 ? ["…", ...inside.slice(-2)] : inside;
   return {
     text: [name, ...tail].join("/"),
-    title: `${where}\nInside the project root ${root}.`,
+    title: t("panefacts.insideTheProjectRoot", { where, root }),
   };
 }

@@ -244,7 +244,10 @@ impl Pane {
         );
         config.cols = cols;
         config.rows = rows;
+        Self::open_config(transport, config)
+    }
 
+    pub fn open_config(transport: &dyn Transport, config: PtyConfig) -> Self {
         let (tx, rx) = mpsc::channel::<PtyEvent>();
         let handle = transport.open(
             config,
@@ -472,50 +475,69 @@ pub mod claims {
     /// If this breaks, Blocks silently stop forming. Through the socket it is also
     /// the claim that a chunk's metadata — the signals and their offsets — survives
     /// being encoded, framed and decoded, which the byte stream alone would not say.
+    ///
+    /// A real bash reading the real hook, because a mark counts only if the shell signed it
+    /// with the secret the spawn left for it (#161).
     pub fn shell_integration_markers_survive_the_round_trip(transport: &dyn Transport) {
-        let script = format!(
-            concat!(
-                r#"printf '\033]7373;cmd=ZWNobyBoaQ==\007';"#,
-                r#"printf '\033]133;C\007';"#,
-                "echo hi;",
-                r#"printf '\033]133;D;0\007';"#,
-                "echo {}\n",
-            ),
-            only_in_output("MARKERS-DONE"),
+        if !have("/bin/bash") {
+            return;
+        }
+        let keys = tempfile::tempdir().expect("could not make a temporary directory");
+        let hook = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shell-integration/assets/tervin.bash"
         );
-        let pane = run(transport, "/bin/sh", &[], &[&script], |text| {
-            text.contains("MARKERS-DONE")
-        });
-
-        let has_executed = pane
-            .signals
-            .iter()
-            .any(|s| matches!(s, ShellSignal::CommandExecuted));
-        let finished_zero = pane
-            .signals
-            .iter()
-            .any(|s| matches!(s, ShellSignal::CommandFinished { exit_code: Some(0) }));
-        let command = pane.signals.iter().find_map(|s| match s {
-            ShellSignal::Meta { meta } => meta.command.clone(),
-            _ => None,
+        let mut config = PtyConfig::command(
+            PaneId::new(),
+            "/bin/bash",
+            ["--init-file", hook, "-i"].map(String::from).to_vec(),
+            Some(std::env::temp_dir().display().to_string()),
+        );
+        config.mark_key_dir = Some(keys.path().join("run"));
+        let mut pane = Pane::open_config(transport, config);
+        pane.wait_for(|pane| pane.signals.contains(&ShellSignal::PromptEnd));
+        pane.send(b"echo hi\n");
+        pane.wait_for(|pane| {
+            pane.signals
+                .contains(&ShellSignal::CommandFinished { exit_code: Some(0) })
         });
 
         assert!(
-            has_executed,
+            pane.signals.contains(&ShellSignal::CommandExecuted),
             "{}: no CommandExecuted signal: {:?}",
-            pane.transport, pane.signals
+            pane.transport,
+            pane.signals
         );
         assert!(
-            finished_zero,
+            pane.signals
+                .contains(&ShellSignal::CommandFinished { exit_code: Some(0) }),
             "{}: no CommandFinished(0): {:?}",
-            pane.transport, pane.signals
+            pane.transport,
+            pane.signals
         );
-        assert_eq!(
-            command.as_deref(),
-            Some("echo hi"),
-            "{}: the base64 command did not decode",
+        assert!(
+            pane.signals.iter().any(
+                |s| matches!(s, ShellSignal::Meta { meta } if meta.command.as_deref() == Some("echo hi"))
+            ),
+            "{}: the base64 command did not decode: {:?}",
+            pane.transport,
+            pane.signals
+        );
+        // What the window is told it may act on: these marks, as they were written.
+        let told: Vec<&String> = pane.chunks.iter().flat_map(|c| &c.signed_marks).collect();
+        assert!(
+            told.iter().any(|mark| mark.starts_with("D;0;sig=")),
+            "{}: the accepted marks were not passed on: {told:?}",
             pane.transport
         );
+        // zsh's list of aliases is on it too, whole.
+        for mark in told.into_iter().filter(|mark| !mark.starts_with("7373;")) {
+            assert!(
+                pane.text.contains(&format!("\x1b]133;{mark}\x07")),
+                "{}: {mark:?} is not in the bytes",
+                pane.transport
+            );
+        }
 
         // The offsets have to index the chunk they were reported on. A consumer
         // cutting output at `end` uses it against these bytes, and one rebased onto
@@ -645,9 +667,9 @@ pub mod claims {
     ///
     /// The write is surfaced as a request carrying the decoded bytes — the terminal
     /// does not touch the clipboard, which is a decision for someone who can see who
-    /// is asking. The read is surfaced as a refusal and answered with nothing at
+    /// is asking. The read is surfaced too, and this crate answers it with nothing at
     /// all: a reply would put this machine's clipboard into a program that may be
-    /// running on another one.
+    /// running on another one, so the app asks the person first.
     pub fn an_osc_52_write_becomes_a_request_and_an_osc_52_read_gets_no_answer(
         transport: &dyn Transport,
     ) {
@@ -684,15 +706,14 @@ pub mod claims {
                 s,
                 ShellSignal::ClipboardReadRequested { selection } if selection == "c"
             )),
-            "{}: the read was dropped rather than refused out loud: {:?}",
+            "{}: the read was dropped rather than reported: {:?}",
             pane.transport,
             pane.signals
         );
 
         // The claim the rest of this is in aid of. `queries` is the one list a
-        // consumer answers the program from; nothing else in Tervin writes to a pane
-        // on the program's behalf. An OSC 52 read leaves it empty, so there is no
-        // reply to send.
+        // consumer answers the program from; an OSC 52 read leaves it empty,
+        // so nobody can answer one without knowing it is a read.
         assert!(
             pane.queries.is_empty(),
             "{}: an OSC 52 read produced something for the terminal to answer: {:?}",

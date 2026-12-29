@@ -37,8 +37,10 @@
 //! adapters follow.
 
 use serde::Deserialize;
+use std::collections::HashMap;
 use tervin_core::events::{
-    FileChange, FileChangeKind, OutputStream, Severity, TestOutcome, TokenScope,
+    FileChange, FileChangeKind, OutputStream, PlanStep, Severity, StepStatus, TestOutcome,
+    TokenScope,
 };
 use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState};
 
@@ -89,9 +91,59 @@ pub struct CodexNormalizer {
     raw_seq: u64,
     /// The thread's running token count, where the app-server has reported one (#111).
     pub(crate) tokens: Option<u64>,
+    /// `command.started` events not said yet, by item id: nothing has shown the command to run
+    /// (#948). Each keeps when it began, which is not when it is said.
+    ///
+    /// shortcut: one whose item never completes stays for the session; drop them if Codex is
+    /// ever seen to leave more than a few.
+    unstarted: HashMap<String, TervinEvent>,
+    /// When the line being read was printed, for one read after the fact (#911). Every event
+    /// made meanwhile happened then, and one made earlier keeps its own time.
+    pub(super) printed: Option<tervin_core::Timestamp>,
+    /// The turn of the last shortening on the timeline, and whether an item reported it: Codex may
+    /// report one in both ways, and shorten twice in one turn.
+    compacted: Option<(Option<String>, bool)>,
+}
+
+/// What a later line depends on, for a Codex that outlives the window that read it (#911). Another
+/// build may read it: see [`crate::hold::STATE`] before changing it.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Saved {
+    codex_session: Option<String>,
+    cost_model: Option<String>,
+    unrecognised: usize,
+    hook_runs: Vec<(Option<String>, crate::runtime::HookRun)>,
+    raw_seq: u64,
+    tokens: Option<u64>,
+    unstarted: HashMap<String, TervinEvent>,
+    compacted: Option<(Option<String>, bool)>,
 }
 
 impl CodexNormalizer {
+    pub(super) fn saved(&self) -> Saved {
+        Saved {
+            codex_session: self.codex_session.clone(),
+            cost_model: self.app_server_cost_model.clone(),
+            unrecognised: self.unrecognised,
+            hook_runs: self.hook_runs.clone(),
+            raw_seq: self.raw_seq,
+            tokens: self.tokens,
+            unstarted: self.unstarted.clone(),
+            compacted: self.compacted.clone(),
+        }
+    }
+
+    pub(super) fn restore(&mut self, saved: Saved) {
+        self.codex_session = saved.codex_session;
+        self.app_server_cost_model = saved.cost_model;
+        self.unrecognised = saved.unrecognised;
+        self.hook_runs = saved.hook_runs;
+        self.raw_seq = saved.raw_seq;
+        self.tokens = saved.tokens;
+        self.unstarted = saved.unstarted;
+        self.compacted = saved.compacted;
+    }
+
     pub fn new(
         agent: AgentIdentity,
         tervin_thread: tervin_core::ThreadId,
@@ -111,6 +163,9 @@ impl CodexNormalizer {
             raws: None,
             raw_seq: 0,
             tokens: None,
+            unstarted: HashMap::new(),
+            printed: None,
+            compacted: None,
         }
     }
 
@@ -155,6 +210,7 @@ impl CodexNormalizer {
             .with_thread(self.tervin_thread.clone());
         event.project = self.project.clone();
         event.cwd = Some(self.cwd.clone());
+        event.ts = self.printed.unwrap_or(event.ts);
         event
     }
 
@@ -258,6 +314,14 @@ impl CodexNormalizer {
             )],
 
             Envelope::ItemStarted { item } => self.item(item, false),
+            // Codex ticks its to-do list off with these; no other kind is modelled mid-way.
+            Envelope::ItemUpdated { item } => match serde_json::from_value(item.clone()) {
+                Ok(plan @ Item::Plan { .. }) => self.item(plan, false),
+                _ => {
+                    self.unrecognised += 1;
+                    vec![self.unclassified("item.updated", &item.to_string())]
+                }
+            },
             Envelope::ItemCompleted { item } => self.item(item, true),
 
             Envelope::Unknown(value) => {
@@ -361,13 +425,39 @@ impl CodexNormalizer {
             {
                 Vec::new()
             }
+            // An item now, and `thread/compacted` before that; a Codex that sends both says one thing.
+            "item/started" | "item/completed" | "thread/compacted"
+                if method == "thread/compacted"
+                    || params.pointer("/item/type").and_then(|v| v.as_str())
+                        == Some("contextCompaction") =>
+            {
+                let text = |key: &str| params.get(key).and_then(|v| v.as_str());
+                if text("threadId").is_some()
+                    && self.codex_session.is_some()
+                    && text("threadId") != self.codex_session.as_deref()
+                {
+                    return vec![self.unclassified(&format!("{method} of another thread"), &raw())];
+                }
+                let turn = text("turnId").map(String::from);
+                let by_item = method != "thread/compacted";
+                let told = |(at, item): &(Option<String>, bool)| *at == turn && *item != by_item;
+                if method == "item/started" || self.compacted.as_ref().is_some_and(told) {
+                    return Vec::new();
+                }
+                self.compacted = Some((turn, by_item));
+                let (summary, payload) = tervin_core::events::compacted(None, None, None);
+                vec![self.event(summary, payload)]
+            }
             "item/started" | "item/completed" => {
                 match params
                     .get("item")
                     .cloned()
                     .map(serde_json::from_value::<Item>)
                 {
-                    Some(Ok(item)) => self.item(item, method == "item/completed"),
+                    Some(Ok(item)) => {
+                        let events = self.item(item, method == "item/completed");
+                        self.started_once_seen(method, params, events)
+                    }
                     _ => {
                         self.unrecognised += 1;
                         vec![self.unclassified(method, &raw())]
@@ -379,7 +469,9 @@ impl CodexNormalizer {
                 if delta.is_empty() {
                     return Vec::new();
                 }
-                vec![self.event(
+                let item = params.get("itemId").and_then(|v| v.as_str());
+                let started = item.and_then(|item| self.unstarted.remove(item));
+                let output = self.event(
                     first_line(delta, 120),
                     EventPayload::CommandOutput {
                         // The app-server streams the command's combined output and does
@@ -387,12 +479,10 @@ impl CodexNormalizer {
                         stream: OutputStream::Stdout,
                         excerpt: clamp(delta),
                         block_id: None,
-                        call_id: params
-                            .get("itemId")
-                            .and_then(|v| v.as_str())
-                            .map(String::from),
+                        call_id: item.map(String::from),
                     },
-                )]
+                );
+                started.into_iter().chain([output]).collect()
             }
             "thread/tokenUsage/updated" => {
                 // `total` keeps the same thread-wide baseline across reports.
@@ -420,28 +510,26 @@ impl CodexNormalizer {
                 vec![self.cost_event(input, cached, output, Some(TokenScope::RunningTotal), model)]
             }
             "turn/plan/updated" => {
-                let steps: Vec<tervin_core::events::PlanStep> = params
-                    .get("plan")
-                    .and_then(|p| p.as_array())
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|s| s.get("step").and_then(|v| v.as_str()))
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| tervin_core::events::PlanStep {
-                        description: s.trim().to_string(),
-                        touches: Vec::new(),
-                    })
-                    .collect();
-                if steps.is_empty() {
+                let Some(plan) = params.get("plan").and_then(|p| p.as_array()) else {
                     return Vec::new();
+                };
+                // A sub-agent's list is its own, as its token count is.
+                let thread = params.get("threadId").and_then(|v| v.as_str());
+                if thread.is_some()
+                    && self.codex_session.is_some()
+                    && thread != self.codex_session.as_deref()
+                {
+                    return vec![self
+                        .unclassified("turn/plan/updated of another thread", &params.to_string())];
                 }
-                vec![self.event(
-                    format!("Plan, {} steps", steps.len()),
-                    EventPayload::PlanProposed {
-                        steps,
-                        raw_text: None,
-                    },
-                )]
+                self.task_list(plan.iter().map(|s| {
+                    let status = s.get("status").and_then(|v| v.as_str());
+                    let step = s.get("step").and_then(|v| v.as_str());
+                    (
+                        step.unwrap_or_default(),
+                        status.and_then(StepStatus::reported),
+                    )
+                }))
             }
             // Reported from the `thread/start` answer instead, which every launch waits on.
             // The session reads the resolution notice itself: it knows which requests are open.
@@ -605,6 +693,65 @@ impl CodexNormalizer {
                 self.unrecognised += 1;
                 vec![self.unclassified(method, &raw())]
             }
+        }
+    }
+
+    /// What `item()` made of an app-server item, with a command said to have started only once
+    /// something shows it running (#948).
+    ///
+    /// Codex sends `item/started` before it asks about the command (0.163), and its status is
+    /// `inProgress` either way. What tells the two apart is `processId`, the process the
+    /// command runs in: an item announced for its approval has none. Without one, the start
+    /// waits for output or for a result that a command that ran leaves. A result that is
+    /// neither that nor a refusal is kept as Codex sent it.
+    fn started_once_seen(
+        &mut self,
+        method: &str,
+        params: &serde_json::Value,
+        mut events: Vec<TervinEvent>,
+    ) -> Vec<TervinEvent> {
+        let item = &params["item"];
+        let id = item["id"].as_str().unwrap_or_default();
+        let has_process = item["processId"].as_str().is_some_and(|p| !p.is_empty());
+        if method == "item/started" {
+            self.unstarted.remove(id);
+            let is_start =
+                |e: &TervinEvent| matches!(e.payload, EventPayload::CommandStarted { .. });
+            if !has_process && events.iter().any(is_start) {
+                self.unstarted
+                    .extend(events.pop().map(|start| (id.to_string(), start)));
+            }
+            return events;
+        }
+        let Some(start) = self.unstarted.remove(id) else {
+            return events;
+        };
+        let ended = events.iter().find_map(|e| match &e.payload {
+            EventPayload::CommandCompleted {
+                exit_code,
+                exit_code_reported,
+                ..
+            } => Some(*exit_code_reported || *exit_code == 0),
+            _ => None,
+        });
+        let Some(shown) = ended else {
+            // Declined, which `item()` has said.
+            return events;
+        };
+        let printed = |e: &TervinEvent| matches!(e.payload, EventPayload::CommandOutput { .. });
+        if shown || has_process || events.iter().any(printed) {
+            events.insert(0, start);
+            return events;
+        }
+        // `failed` and nothing else, which is also how Codex ends a command whose request broke.
+        self.unrecognised += 1;
+        vec![self.unclassified(method, &params.to_string())]
+    }
+
+    /// Codex is about to be told that `item` may run, so it did not begin before now.
+    pub(super) fn allowed(&mut self, item: &str) {
+        if let Some(start) = self.unstarted.get_mut(item) {
+            start.ts = tervin_core::now();
         }
     }
 
@@ -799,6 +946,16 @@ impl CodexNormalizer {
                 )]
             }
 
+            Item::Plan {
+                items: Some(items), ..
+            } => self.task_list(items.iter().map(|item| {
+                let status = item.completed.map(|done| match done {
+                    true => StepStatus::Completed,
+                    false => StepStatus::Pending,
+                });
+                (item.text.as_str(), status)
+            })),
+
             Item::Plan { text, .. } if completed && !text.trim().is_empty() => vec![self.event(
                 format!("Plan: {}", first_line(&text, 100)),
                 EventPayload::PlanProposed {
@@ -806,9 +963,10 @@ impl CodexNormalizer {
                         .lines()
                         .map(str::trim)
                         .filter(|l| !l.is_empty())
-                        .map(|l| tervin_core::events::PlanStep {
+                        .map(|l| PlanStep {
                             description: l.to_string(),
                             touches: Vec::new(),
+                            status: None,
                         })
                         .collect(),
                     // The plan as Codex wrote it, so nothing is lost to the line split.
@@ -857,24 +1015,9 @@ impl CodexNormalizer {
                     return out;
                 }
 
-                if let Some(output) = aggregated_output.as_deref() {
-                    if !output.trim().is_empty() {
-                        out.push(self.event(
-                            first_line(output, 120),
-                            EventPayload::CommandOutput {
-                                // Codex aggregates the two streams, so claiming stderr for
-                                // part of it would be a guess.
-                                stream: OutputStream::Stdout,
-                                excerpt: clamp(output),
-                                block_id: None,
-                                call_id: call_id.clone(),
-                            },
-                        ));
-                    }
-                }
-
                 // Codex declines a command the sandbox or the user refused. That is not a
-                // failure of the command — it never ran.
+                // failure of the command — it never ran, and the text with it is Codex's refusal
+                // and not output.
                 if status == CommandStatus::Declined {
                     out.push(self.event(
                         format!("$ {}: declined", first_line(&command, 100)),
@@ -890,6 +1033,22 @@ impl CodexNormalizer {
                         },
                     ));
                     return out;
+                }
+
+                if let Some(output) = aggregated_output.as_deref() {
+                    if !output.trim().is_empty() {
+                        out.push(self.event(
+                            first_line(output, 120),
+                            EventPayload::CommandOutput {
+                                // Codex aggregates the two streams, so claiming stderr for
+                                // part of it would be a guess.
+                                stream: OutputStream::Stdout,
+                                excerpt: clamp(output),
+                                block_id: None,
+                                call_id: call_id.clone(),
+                            },
+                        ));
+                    }
                 }
 
                 // `exitCode` is nullable in Codex's own schema, so a real status is
@@ -1051,6 +1210,36 @@ impl CodexNormalizer {
         }
     }
 
+    /// The agent's whole task list as it now stands, or that it emptied it.
+    fn task_list<'a>(
+        &mut self,
+        tasks: impl Iterator<Item = (&'a str, Option<StepStatus>)>,
+    ) -> Vec<TervinEvent> {
+        let mut listed = 0;
+        let steps: Vec<PlanStep> = tasks
+            .inspect(|_| listed += 1)
+            .filter(|(text, _)| !text.trim().is_empty())
+            .map(|(text, status)| PlanStep {
+                description: text.trim().to_string(),
+                touches: Vec::new(),
+                status,
+            })
+            .collect();
+        if steps.is_empty() && listed > 0 {
+            return vec![self.unclassified("a task list with no words", "")];
+        }
+        if steps.is_empty() {
+            return vec![self.event("Task list cleared", EventPayload::PlanCleared {})];
+        }
+        vec![self.event(
+            format!("Plan, {} steps", steps.len()),
+            EventPayload::PlanProposed {
+                steps,
+                raw_text: None,
+            },
+        )]
+    }
+
     /// Kept rather than dropped, and shown as unrecognised rather than guessed at.
     fn unclassified(&mut self, kind: &str, raw: &str) -> TervinEvent {
         let event = self.event(
@@ -1102,6 +1291,8 @@ enum Envelope {
     },
     #[serde(rename = "item.started")]
     ItemStarted { item: Item },
+    #[serde(rename = "item.updated")]
+    ItemUpdated { item: serde_json::Value },
     #[serde(rename = "item.completed")]
     ItemCompleted { item: Item },
     /// A bare error line. Codex emits several while reconnecting.
@@ -1131,6 +1322,15 @@ struct Usage {
     cached_input_tokens: Option<u64>,
 }
 
+#[derive(Debug, Deserialize)]
+struct TodoItem {
+    #[serde(default)]
+    text: String,
+    /// `None` where the item does not say, which is not that it is still to do.
+    #[serde(default)]
+    completed: Option<bool>,
+}
+
 /// A thread item.
 ///
 /// Field names come from `codex app-server generate-json-schema`. Every one carries an
@@ -1154,6 +1354,9 @@ enum Item {
     Plan {
         #[serde(default)]
         text: String,
+        /// `exec`'s `todo_list`: `{text, completed}` for each item, read from Codex's source.
+        #[serde(default)]
+        items: Option<Vec<TodoItem>>,
     },
     #[serde(rename = "commandExecution", alias = "command_execution")]
     CommandExecution {
@@ -1374,7 +1577,7 @@ mod tests {
         let mut n = normalizer();
         let item = |source: &str| {
             serde_json::json!({"item": {"id": "c1", "type": "commandExecution", "source": source,
-                "command": "git status", "cwd": "/proj", "status": "inProgress"}})
+                "command": "git status", "cwd": "/proj", "processId": "7", "status": "inProgress"}})
         };
         let person = n.app_server_notification("item/started", &item("userShell"));
         assert_eq!(started_call(&person), (Some("c1".to_string()), true));
@@ -1874,6 +2077,57 @@ mod tests {
             {"step":"Read the parser","status":"completed"},{"step":"Add a test","status":"pending"}]});
         let events = n.app_server_notification("turn/plan/updated", &params);
         assert_eq!(kinds(&events), vec!["plan.proposed"]);
+        assert_eq!(
+            statuses(&events[0]),
+            [Some(StepStatus::Completed), Some(StepStatus::Pending)]
+        );
+        let cleared = n.app_server_notification(
+            "turn/plan/updated",
+            &serde_json::json!({"threadId":"t","turnId":"u","plan":[]}),
+        );
+        assert_eq!(kinds(&cleared), vec!["plan.cleared"]);
+        let unreadable = n.app_server_notification(
+            "turn/plan/updated",
+            &serde_json::json!({"threadId":"t","turnId":"u","plan":[{"words":"?"}]}),
+        );
+        assert_eq!(kinds(&unreadable), vec!["runtime.unclassified"]);
+        n.app_server_thread("mine");
+        let of_another = n.app_server_notification(
+            "turn/plan/updated",
+            &serde_json::json!({"threadId":"sub","turnId":"u","plan":[]}),
+        );
+        assert_eq!(kinds(&of_another), vec!["runtime.unclassified"]);
+    }
+
+    fn statuses(event: &TervinEvent) -> Vec<Option<StepStatus>> {
+        match &event.payload {
+            EventPayload::PlanProposed { steps, .. } => steps.iter().map(|s| s.status).collect(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The shape is Codex's own source, not a recorded run.
+    #[test]
+    fn an_exec_todo_list_says_which_items_are_done_each_time_it_changes() {
+        let mut n = normalizer();
+        for (kind, done) in [("item.started", false), ("item.updated", true)] {
+            let events = n.line(&format!(
+                r#"{{"type":"{kind}","item":{{"id":"i","type":"todo_list","items":[{{"text":"Read","completed":{done}}},{{"text":"Test","completed":false}}]}}}}"#
+            ));
+            let first = if done {
+                StepStatus::Completed
+            } else {
+                StepStatus::Pending
+            };
+            assert_eq!(
+                statuses(&events[0]),
+                [Some(first), Some(StepStatus::Pending)]
+            );
+        }
+        let unsaid = n.line(
+            r#"{"type":"item.updated","item":{"id":"i","type":"todo_list","items":[{"text":"Read"}]}}"#,
+        );
+        assert_eq!(statuses(&unsaid[0]), [None]);
     }
 
     #[test]

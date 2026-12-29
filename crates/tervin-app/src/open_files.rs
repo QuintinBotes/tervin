@@ -109,6 +109,9 @@ pub enum OpenFileState {
 /// One watched file moved.
 #[derive(Debug, Clone, Serialize)]
 pub struct OpenFileChanged {
+    /// The window whose copy it is about, and the only one it is sent to.
+    #[serde(skip)]
+    pub window: String,
     /// The resolved path — the file the bytes are in, after symlinks, which is the same
     /// string `fs_read_text` reported.
     pub path: String,
@@ -585,7 +588,16 @@ pub fn spawn(
 ) {
     std::thread::spawn(move || loop {
         std::thread::sleep(interval);
-        let changes = state.open_files.poll();
+        let windows: Vec<_> = state
+            .open_files
+            .lock()
+            .iter()
+            .map(|(window, files)| (window.clone(), Arc::clone(files)))
+            .collect();
+        let changes: Vec<_> = windows
+            .into_iter()
+            .flat_map(|(window, files)| files.poll().into_iter().map(move |c| (window.clone(), c)))
+            .collect();
         if changes.is_empty() {
             continue;
         }
@@ -593,8 +605,9 @@ pub fn spawn(
         // takes two registry locks, and a tick with three changes in it is three files
         // moving at the same instant, which is one answer about where Threads are.
         let locations = state.thread_locations();
-        for change in changes {
+        for (window, change) in changes {
             emit(OpenFileChanged {
+                window,
                 attribution: attribute(&change.path, &locations),
                 path: change.path.display().to_string(),
                 state: change.state,

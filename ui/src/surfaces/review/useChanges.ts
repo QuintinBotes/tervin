@@ -9,6 +9,9 @@ import { short } from "./usePullRequest";
 import { useVerdict, type Drawn } from "./useVerdict";
 import { useCheck } from "./useCheck";
 import { useFindings } from "./useFindings";
+import { unsavedFiles } from "../../components/drafts";
+import { named, openedTo, type Run } from "./lineedit";
+import { keep, letGo, useTyped } from "./typed";
 import type { EmptyProps } from "../../design/tervin/Empty";
 
 // Six paths cover an ordinary visit; git worktree list remains the route to the rest.
@@ -79,14 +82,14 @@ function changedBy(attribution: api.PathAttribution[] | null, path: string): str
 
 function attributionLines(claim: api.PathAttribution | undefined) {
   if (!claim) return {
-    author: "No agent reported changing this file. Edits in an agent's own copy of the repo, or from a shell command, leave no record here. Tervin does not guess an author.",
+    author: t("changes.noAgentReportedChangingThis"),
     overlap: null,
     limit: null,
   };
   return {
-    author: `${t("review.scopeWord.uncommitted")}. Authored by ${claim.author.runtime_name} in thread ${claim.author.thread_id.slice(-4)}.`,
+    author: t("changes.authoredByInThread", { uncommitted: t("review.scopeWord.uncommitted"), runtimeName: claim.author.runtime_name, threadId: claim.author.thread_id.slice(-4) }),
     overlap: claim.also.length > 0
-      ? claim.also.map((other) => `Also changed by ${other.runtime_name} in thread ${other.thread_id.slice(-4)}.`).join(" ") + " " + t("review.attribution.noMerge")
+      ? claim.also.map((other) => t("changes.alsoChangedByInThread", { runtimeName: other.runtime_name, threadId: other.thread_id.slice(-4) })).join(" ") + " " + t("review.attribution.noMerge")
       : null,
     limit: claim.also.length > 0
       ? t("review.attribution.fileLevel.overlap")
@@ -94,6 +97,12 @@ function attributionLines(claim: api.PathAttribution | undefined) {
   };
 }
 
+
+/** The blob a drawn diff ends at, or null where it ends at no file: what an edit is held to (#988). */
+function endsAt(file: api.FileDiff): string | null {
+  const id = file.raw_header.map((line) => /^index [0-9a-f]+\.\.([0-9a-f]{40,64})\b/.exec(line)?.[1]).find(Boolean);
+  return id && !/^0+$/.test(id) ? id : null;
+}
 
 /** Review's visit state, store selectors, reads, mutations and all derived words. */
 export function useChanges() {
@@ -126,6 +135,7 @@ export function useChanges() {
   const [partnerFor, setPartnerFor] = useState<string | null>(null);
   const [report, setReport] = useState<ApplyReport | null>(null);
   const [allFiles, setAllFiles] = useState(false);
+  /** The line being edited, of the file as it was drawn: any other drawing closes it. */
   const [testBlock, setTestBlock] = useState<api.BlockSummary | null>(null);
   // A later read owns the surface. Late responses cannot restore a previous checkout.
   const request = useRef(0);
@@ -336,10 +346,10 @@ export function useChanges() {
   };
   const thread = threadId ? threads[threadId] : undefined;
   const target: CommentTarget = selectedKey === PROJECT
-    ? { unavailable: "This is your project directory, not a copy of the repo an agent was handed, so no Thread wrote it to send to." }
-    : !threadId ? { unavailable: "No Thread is recorded for this change set, so there is nothing to send to." }
-    : !thread ? { unavailable: "The Thread that wrote this change set is not running in this window." }
-    : thread.paneId ? { unavailable: "Tervin observes this Thread in a pane and cannot send to it." }
+    ? { unavailable: t("changes.thisIsYourProjectDirectory") }
+    : !threadId ? { unavailable: t("changes.noThreadIsRecordedFor") }
+    : !thread ? { unavailable: t("changes.theThreadThatWroteThis") }
+    : thread.paneId ? { unavailable: t("changes.tervinObservesThisThreadIn") }
     : { threadId, name: name?.agent ?? thread.title };
   const comments = useComments({ here, tree: selectedKey, hunksOf, target });
   const findings = useFindings({ here, tree: selectedKey, filesOf: (key) => trees[key]?.whole ?? null,
@@ -416,21 +426,55 @@ export function useChanges() {
     await load();
   }
 
+  const drawnFile = openPending && openPending.kind !== "unmerged" ? openPending : open;
+  const blob = drawnFile && !outside && !drawnFile.binary && !open?.binary && open?.kind !== "unmerged" ? endsAt(drawnFile) : null;
+  const place = [project ?? "", selectedKey ?? "", drawnFile?.path ?? ""].join("\u0000");
+  const typed = useTyped((s) => s.lines[place]) ?? null;
+  // Only while one hunk still draws all of it: an Accept can draw the same file with others.
+  const openRun = typed && typed.blob === blob && drawnFile?.hunks.some((hunk) => [typed.first, typed.last]
+    .every((n) => hunk.lines.some((line) => line.new_lineno === n))) ? typed : null;
+  /** What was typed for lines of this file that are not drawn as they were any more. */
+  const keptRun = openRun ? null : typed;
+
+  async function saveLines(run: Run, lines: string[]) {
+    if (applyingNow.current || loading || !sameProject() || !drawnFile || blob === null || project === null) return;
+    applyingNow.current = true;
+    setApplying(true);
+    setReport(null);
+    const generation = request.current;
+    let failed: string | null = null;
+    try {
+      await api.gitEditLines(drawnFile.path, blob, run.first, run.last - run.first + 1, lines, project, unsavedFiles(), root);
+      letGo("lines", place);
+    } catch (e) {
+      failed = describeError(e);
+    }
+    applyingNow.current = false;
+    setApplying(false);
+    if (generation !== request.current || !sameProject()) return;
+    if (failed !== null) {
+      // The box stays with what was typed in it: reading again would close it.
+      setReport({ text: null, failures: [t("changes.ofWereNotSaved", { what: named(run), path: drawnFile.path, n: run.last - run.first + 1, failed })] });
+      return;
+    }
+    await load();
+  }
+
   const busy = applying || loading;
   const tests = testsLine(testBlock);
   const others = files.filter((d) => d !== open);
   const shown = allFiles ? others : others.slice(0, LISTED_FILES);
   // The project's failure is not drawn over a Task's change that was read: it is a notice then.
   const empty: EmptyProps | null = error && (chosen === PROJECT || !trees[chosen]) ? {
-    absent: "The diff could not be read.", children: error,
-    route: { kind: "control", label: "Try again", onPress: () => void load() },
+    absent: t("changes.theDiffCouldNotBe"), children: error,
+    route: { kind: "control", label: t("changes.tryAgain"), onPress: () => void load() },
   } : loading && keys.length === 0 ? {
-    absent: "Reading changes.",
-    route: { kind: "path", path: project ?? "Your project directory", because: "the diff has not answered yet" },
+    absent: t("changes.readingChanges"),
+    route: { kind: "path", path: project ?? t("changes.yourProjectDirectory"), because: t("changes.theDiffHasNotAnswered") },
   } : keys.length === 0 ? {
-    absent: "No uncommitted changes in your project directory.",
+    absent: t("changes.noUncommittedChangesInYour"),
     children: t("review.empty.project"),
-    route: { kind: "path", path: "Your project directory", because: "editing files fills this list; Tervin never commits on your behalf" },
+    route: { kind: "path", path: t("changes.yourProjectDirectory"), because: t("changes.editingFilesFillsThisList") },
   } : null;
 
   // Send back carries only the comments of the tray on screen, and says how many beside it.
@@ -440,7 +484,7 @@ export function useChanges() {
   useEffect(() => { carry.current = sendBack; });
   const chosenTask = verdict.chosen?.task ?? null;
   const carried = chosenTask ? sendBack(chosenTask.worktree, chosenTask.id) : null;
-  const facts = carried ? [...verdict.facts, `Send back carries ${carried.count} ${carried.count === 1 ? "comment" : "comments"} from the tray below with the note, each with its hunk.`]
+  const facts = carried ? [...verdict.facts, t("changes.sendBackCarriesCommentsFrom", { n: carried.count })]
     : verdict.facts;
 
   const read = chosenTask && change?.of === heldBy(chosenTask, taskBase) ? change.change : null;
@@ -464,37 +508,38 @@ export function useChanges() {
     // a Task waits, so this is the route back to it when none does.
     onRefresh: () => { void load(); verdict.reread(); void verdict.pullRequest?.read(); },
     leftovers: leftovers.length > 0 ? {
-      text: `${leftovers.length} ${leftovers.length === 1 ? "copy" : "copies"} of the repo from an earlier session ${leftovers.length === 1 ? "is" : "are"} still on disk, and Tervin does not read ${leftovers.length === 1 ? "it" : "them"} here. Remove one with git worktree remove.`,
-      rows: leftovers.slice(0, LISTED_LEFTOVERS).map((w) => ({ path: w.path, text: `${w.branch}${w.uncommitted === null ? "" : ` · ${w.uncommitted} changed`} · ${w.path}` })),
-      rest: leftovers.length > LISTED_LEFTOVERS ? `${leftovers.length - LISTED_LEFTOVERS} more; git worktree list prints all of them.` : null,
+      text: t("changes.copiesOfTheRepoFrom", { n: leftovers.length }),
+      rows: leftovers.slice(0, LISTED_LEFTOVERS).map((w) => ({ path: w.path, text: `${w.branch}${w.uncommitted === null ? "" : ` ${t("changes.changed", { uncommitted: w.uncommitted })}`} · ${w.path}` })),
+      rest: leftovers.length > LISTED_LEFTOVERS ? t("changes.moreGitWorktreeListPrints", { n: leftovers.length - LISTED_LEFTOVERS }) : null,
     } : null,
     paneElsewhere: paneCwd && project && paneCwd !== project && !paneCwd.startsWith(`${project}/`)
-      ? `Showing ${project}, the open project. The focused pane is at ${paneCwd}, outside it. Open that as a project to review it.` : null,
+      ? t("changes.showingTheOpenProjectThe", { project, paneCwd }) : null,
     sets: keys.map((key) => {
       const set = nameOf(key);
       const whole = trees[key]!.whole;
       return {
         key, title: set.title, selected: key === selectedKey && !verdict.candidate,
         meta: [set.agent, t("review.files", { n: whole.length }), lineCounts(whole)].filter(Boolean).join(" · "),
-        // A verdict is about one Task's tree; choosing another tree lets go of that Task.
-        onSelect: () => { verdict.clearSelection(); select(key); },
+        // A verdict is about one Task's tree; choosing another tree lets go of that Task. Its own
+        // does too while Orbit's candidate is drawn in its place, or no press would show it.
+        onSelect: () => { if (key !== taskTree || verdict.candidate) verdict.clearSelection(); select(key); },
       };
     }),
     detail: name && tree ? {
       title: name.title,
       meta: [name.agent, name.where, t("review.filesChanged", { n: files.length }), lineCounts(files)].filter(Boolean).join(" · "),
       line: selectedKey === PROJECT
-        ? "All in your project directory, not in a copy of the repo an agent is editing."
-        : "All inside the agent's own copy of the repo.",
+        ? t("changes.allInYourProjectDirectory")
+        : t("changes.allInsideTheAgentsOwn"),
       // The git views, on this tree where the view is about one.
       views: [
-        { label: "Commit graph", onPress: () => showReview("graph") },
-        { label: "Stashes", onPress: () => showReview("stashes") },
-        { label: "Launchpad", onPress: () => showReview("launchpad") },
+        { label: t("changes.commitGraph"), onPress: () => showReview("graph") },
+        { label: t("changes.stashes"), onPress: () => showReview("stashes") },
+        { label: t("changes.launchpad"), onPress: () => showReview("launchpad") },
         // Tervin rebases an agent's copy of the repo, and not the project directory.
         ...(selectedKey ? [
-          { label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) },
-          { label: "Checkpoints", onPress: () => showReview("checkpoints", { root: selectedKey, path: null }) },
+          { label: t("changes.rebase"), onPress: () => showReview("rebase", { root: selectedKey, path: null }) },
+          { label: t("changes.checkpoints"), onPress: () => showReview("checkpoints", { root: selectedKey, path: null }) },
         ] : []),
         ...(partnerTask ? [{ label: t("partner.review"), onPress: () => setPartnerFor(partnerTask.id) }] : []),
       ],
@@ -530,6 +575,19 @@ export function useChanges() {
           : () => showReview("blame", { root: selectedKey || null, path: open.old_path ?? open.path }),
         findings: findings.onHunk(open),
         onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
+        edit: blob === null ? null : {
+          open: openRun && { ...openRun, name: named(openRun) },
+          kept: keptRun && { name: named(keptRun), text: keptRun.text },
+          busy,
+          onOpen: (line: number) => {
+            const run = openedTo(drawnFile!.hunks, openRun, line);
+            if (run && blob !== null) keep("lines", place, { ...run, blob });
+          },
+          onText: (text: string) => { if (openRun) keep("lines", place, { ...openRun, text }); },
+          onSave: () => { if (openRun) void saveLines(openRun, openRun.text.split("\n")); },
+          onRemove: () => { if (openRun) void saveLines(openRun, []); },
+          onCancel: () => letGo("lines", place),
+        },
         onAccept: openPending && !openCannot ? () => void apply([{ file: openPending }], true, false) : null,
         onReject: openPending && !openCannot ? () => { setReport(null); setConfirming(openPending.path); } : null,
         confirm: openPending && confirming === openPending.path ? {

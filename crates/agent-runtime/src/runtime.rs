@@ -303,6 +303,13 @@ pub enum Attachment {
     Selection {
         text: String,
     },
+    /// Text the person picked behind `@`: a finished command, a past conversation, a commit
+    /// or a workflow. Sent as it is, with nothing put around it, because the composer showed
+    /// these exact bytes and their size (#987).
+    Text {
+        label: String,
+        text: String,
+    },
     Image {
         media_type: String,
         /// Base64-encoded bytes.
@@ -320,6 +327,7 @@ impl Attachment {
             Self::Selection { text } => {
                 format!("selection ({} chars)", text.chars().count())
             }
+            Self::Text { label, .. } => label.clone(),
             Self::Image { media_type, .. } => format!("image ({media_type})"),
         }
     }
@@ -337,9 +345,42 @@ impl Attachment {
             Self::Selection { text } => {
                 Some(format!("Selected terminal output:\n```\n{text}\n```"))
             }
+            Self::Text { text, .. } => Some(text.clone()),
             Self::Image { .. } => None,
         }
     }
+}
+
+/// A turn as one text, and how many characters at its start were attached rather than typed: what
+/// its `user.prompted` records, so a reader outside is never served the attached part (#1001).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OneText {
+    pub text: String,
+    pub attached: usize,
+}
+
+impl OneText {
+    pub(crate) fn prompted(&self) -> tervin_core::EventPayload {
+        tervin_core::EventPayload::UserPrompted {
+            text: self.text.clone(),
+            attached: Some(self.attached),
+        }
+    }
+}
+
+/// A prompt with its attachments before it as their text, in the order they were attached, for a
+/// runtime whose turn is one text. `None` where one has no text: an image, which the caller
+/// refuses in its own words.
+pub(crate) fn with_attachments(content: String, attachments: &[Attachment]) -> Option<OneText> {
+    let mut parts = attachments
+        .iter()
+        .map(Attachment::to_prompt_text)
+        .collect::<Option<Vec<_>>>()?;
+    let typed = content.chars().count();
+    parts.push(content);
+    let text = parts.join("\n\n");
+    let attached = text.chars().count() - typed;
+    Some(OneText { text, attached })
 }
 
 /// Whether `value` may reach a runtime as an effort: `^[a-z][a-z0-9_-]{0,31}$`, other than
@@ -451,6 +492,10 @@ pub struct LaunchConfig {
     /// can hold one only through a gate refuses to launch without one (#111).
     #[serde(default)]
     pub token_limited: bool,
+    /// Where this launch's agent is held so it can outlive the window (#911); `None`, for every
+    /// person who has not switched that on, is a child of this process.
+    #[serde(skip)]
+    pub hold: Option<crate::hold::Hold>,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -508,6 +553,7 @@ impl LaunchConfig {
             permission_level: tervin_core::PermissionLevel::AsRules,
             role_tools: None,
             token_limited: false,
+            hold: None,
         }
     }
 
@@ -1100,6 +1146,40 @@ pub trait AgentRuntime: Send + Sync {
 
     /// Continue a previous session by its runtime-issued id.
     async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession>;
+
+    /// Copy a previous session into `config.cwd` under an id of its own, and leave the original
+    /// as it was. The default refuses: a runtime that cannot be told to copy must not be resumed
+    /// instead, which would go on with the original.
+    async fn fork(&self, _resume_id: &str, _config: LaunchConfig) -> Result<LaunchedSession> {
+        Err(RuntimeError::Unsupported {
+            runtime: self.identity().display_name,
+            feature: "a fork of a conversation".into(),
+        })
+    }
+
+    /// Go on with the agent `config.hold` names, which was handed over by
+    /// [`AgentSession::hand_over`], and return what the host left with it.
+    async fn take_back(
+        &self,
+        _config: LaunchConfig,
+    ) -> Result<(LaunchedSession, serde_json::Value)> {
+        Err(not_held(&self.identity().display_name))
+    }
+}
+
+/// A held agent's hand-over: how much of its output was handled, and the adapter's own state,
+/// in the form [`crate::hold::STATE`] numbers.
+#[derive(Debug)]
+pub struct HeldState {
+    pub through: u64,
+    pub state: serde_json::Value,
+}
+
+pub(crate) fn not_held(runtime: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: runtime.into(),
+        feature: "going on with an agent after Tervin quits: resume its Thread instead".into(),
+    }
 }
 
 /// One option in a launch control, as the adapter defines it.
@@ -1464,6 +1544,15 @@ pub trait AgentSession: Send + Sync {
         Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)))
     }
 
+    /// Ask the agent to replace the earlier part of its conversation with a summary of its own, by
+    /// the way its host has for that (#1017). `Ok` is that it was asked: that it happened is the
+    /// agent's to report. The default refuses in the words of the `compact` capability.
+    async fn compact(&self) -> Result<()> {
+        let reason = self.capabilities().compact.note().map(String::from);
+        let reason = reason.unwrap_or_else(|| "this runtime cannot shorten a conversation".into());
+        Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)))
+    }
+
     /// Ask the agent to stop what it is doing.
     async fn interrupt(&self) -> Result<()>;
 
@@ -1517,6 +1606,23 @@ pub trait AgentSession: Send + Sync {
         false
     }
 
+    /// True while the agent is at work on a turn, whether or not a second prompt would be refused
+    /// for it: what copying or shortening a conversation must not happen in (#1017).
+    fn mid_turn(&self) -> bool {
+        self.turn_active()
+    }
+
+    /// How many commands or subagents it said go on between turns; 0 where a runtime does not say.
+    fn background_tasks(&self) -> usize {
+        0
+    }
+
+    /// The agent's process on this machine, for a caller that must know what outlives it. `None`
+    /// where there is none, or the runtime does not name it.
+    fn process_id(&self) -> Option<u32> {
+        None
+    }
+
     /// The raw payloads behind this session's events, if the runtime keeps them.
     ///
     /// Handed out once, like the event stream, because there is one consumer. Events
@@ -1545,6 +1651,26 @@ pub trait AgentSession: Send + Sync {
         Err(no_questions("a report that a question was engaged"))
     }
 
+    /// The agent's own process, where it is held so it can outlive this one (#911). `None` is
+    /// every session that ends with the window, whatever its launch asked for.
+    fn held(&self) -> Option<crate::hold::Process> {
+        None
+    }
+
+    /// Stop reading and answering a held agent, and say what the next window needs. From here
+    /// nothing more is sent to it unless it is shut down, and [`Self::take_raw_stream`] and the events end. An error
+    /// leaves the agent to be shut down, as one that was never held is.
+    async fn detach(&self) -> Result<HeldState> {
+        Err(not_held("This runtime"))
+    }
+
+    /// Let go of a detached agent, with `host` kept beside its state for whoever takes it back.
+    /// `false` where its holder did not answer, which may still have taken it. An error is a
+    /// hand-over known not to have been taken, whose agent is to be shut down.
+    async fn hand_over(&self, _held: HeldState, _host: serde_json::Value) -> Result<bool> {
+        Err(not_held("This runtime"))
+    }
+
     /// Request that the session end. Completion need not mean the child was reaped.
     async fn shutdown(&self) -> Result<()>;
 
@@ -1563,6 +1689,28 @@ pub trait AgentSession: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn picked_text_reaches_the_agent_byte_for_byte() {
+        let picked: Attachment = serde_json::from_value(serde_json::json!({
+            "kind": "text", "label": "commit 3f2a91c", "text": "a\n```\nb", "name": "window only",
+        }))
+        .unwrap();
+        assert_eq!(picked.to_prompt_text().as_deref(), Some("a\n```\nb"));
+        assert_eq!(picked.describe(), "commit 3f2a91c");
+        let second = Attachment::Text {
+            label: "b".into(),
+            text: "sécond 🦀".into(),
+        };
+        let one = with_attachments("why?".into(), &[picked, second]).unwrap();
+        assert_eq!(one.text, "a\n```\nb\n\nsécond 🦀\n\nwhy?");
+        // In characters: a count of bytes or of UTF-16 units would end inside "why?".
+        assert_eq!(
+            one.text.chars().skip(one.attached).collect::<String>(),
+            "why?"
+        );
+        assert_eq!(with_attachments("why?".into(), &[]).unwrap().attached, 0);
+    }
+
     #[test]
     fn each_host_is_classified_by_its_own_words() {
         use tervin_core::ToolKind::*;

@@ -96,6 +96,14 @@ describe("buildSnapshot", () => {
     expect(listPanes(JSON.parse(work.tree))).toEqual(["p1"]);
   });
 
+  it("the_tab_in_front_is_counted_without_a_tab_that_is_left_out", () => {
+    const state = twoTabs();
+    state.tabs.unshift({ id: "t0", title: "tmux", titlePinned: false, root: leaf("p0"), activePaneId: "p0" });
+    state.panes.p0 = pane("p0", { tmuxCc: { connectionId: "c1" } });
+    state.activeTabId = "t1";
+    expect(buildSnapshot(state, WHEN).activeTabIndex).toBe(0);
+  });
+
   it("keeps a pane an agent was seen in, and names the session it saw", () => {
     // Spec 055, G2. `threadId` is written only by `observeThread`, for a pane somebody
     // typed `claude` into themselves, and nothing clears it when the agent exits. Leaving
@@ -215,6 +223,16 @@ describe("buildSnapshot", () => {
     expect(snap.activeTabIndex).toBe(0);
   });
 
+  it("keeps_the_tab_in_front_when_a_tmux_tab_before_it_is_left_out", () => {
+    const state = twoTabs();
+    const tmux = { ...state.tabs[0]!, id: "tmux", root: leaf("px"), activePaneId: "px" };
+    state.panes.px = pane("px", { tmuxCc: { connectionId: "c1" } });
+    state.tabs.unshift(tmux);
+    for (const [at, tab] of state.tabs.slice(1).entries()) {
+      expect(buildSnapshot({ ...state, activeTabId: tab.id }, WHEN).activeTabIndex).toBe(at);
+    }
+  });
+
   it("never references a pane it does not carry", () => {
     // The invariant that matters: a tree naming a pane with no entry restores as a gap.
     const state = twoTabs();
@@ -290,7 +308,7 @@ describe("parseSnapshot", () => {
 
   it("reads a pane saved with ssh as remote, and no other program", () => {
     // #486: a pane from a terminal profile that runs ssh was saved with no mark.
-    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["sshd", undefined], [7, undefined]]) {
+    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["mosh", true], ["sshd", undefined], [7, undefined]]) {
       const read = parseSnapshot(
         JSON.stringify({ version: SESSION_VERSION, tabs: [{ tree: "{}" }], panes: [{ id: "p", program }] }),
       )!;
@@ -497,6 +515,14 @@ describe("planRestore", () => {
     );
     // And a pane that was never given one carries none, so nothing is asked about it.
     expect(plan.panes.find((p) => p.restoreKey === "p3")!.backendId).toBeUndefined();
+  });
+
+  it("saves_the_session_of_a_pane_whose_tab_nobody_has_opened_since_the_launch", () => {
+    // It holds only the question, and a snapshot without it would lose a shell that runs (#992).
+    const state = twoTabs();
+    state.panes.p1 = pane("p1", { attachId: "pane_not_asked_for_yet" });
+    const plan = planRestore(snapshotOf(state), fresh);
+    expect(plan.panes.find((p) => p.restoreKey === "p1")!.backendId).toBe("pane_not_asked_for_yet");
   });
 
   it("reads a file written before supervisor ids existed as having nothing to reattach to", () => {

@@ -79,6 +79,17 @@ impl Rows {
         }
     }
 
+    /// Note that a row of `thread` (an event, a Block, a Run, an audit row) was not stored, so its
+    /// agent is not left to go on past a quit (#911).
+    pub fn not_stored(&self, thread: &ThreadId) {
+        self.store.not_stored(thread);
+    }
+
+    /// Whether anything of `thread` was not stored since launch.
+    pub fn has_unstored(&self, thread: &ThreadId) -> bool {
+        self.store.has_unstored(thread)
+    }
+
     /// The rows SQLite refused since launch, newest first.
     pub fn unrecorded(&self) -> Vec<AuditRecord> {
         self.unrecorded.lock().clone()

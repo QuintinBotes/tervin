@@ -160,6 +160,9 @@ describe("one sidebar, and nothing else", () => {
       expect(closed[0]!.getAttribute("aria-label") ?? closed[0]!.textContent).toContain(
         surface.primary ? surface.label : `More, on ${surface.label}`,
       );
+      // The attribute the row's colours are keyed on: `aria-current` draws nothing, and this
+      // test passed for as long as More carried that alone.
+      expect([...nav().querySelectorAll("[data-active]")], `${surface.id} is drawn as marked`).toEqual([closed[0]]);
 
       const menu = openMore();
       const open = [...nav().querySelectorAll("[aria-current]"), ...menu.querySelectorAll("[aria-current]")];
@@ -400,6 +403,21 @@ describe("what More holds besides places", () => {
     expect(useWorkspace.getState().referenceOpen).toBe(true);
   });
 
+  it("names_a_newer_release_beside_the_version_and_no_other_answer", async () => {
+    const read = (answer: api.NewerVersion["answer"]) =>
+      vi.spyOn(api, "newerVersionRead").mockResolvedValue({ on: true, build: "2.2.0", asked_at: null, answer });
+    read({ kind: "newer", latest: "2.3.0" });
+    mountShell();
+    openMore();
+    expect((await screen.findByTestId("more-newer")).textContent).toBe("Tervin 2.3.0 is published");
+    cleanup();
+    read({ kind: "could_not_check", reason: "GitHub answered 500." });
+    mountShell();
+    openMore();
+    await screen.findByText(/Quintin Botes/);
+    expect(screen.queryByTestId("more-newer")).toBeNull();
+  });
+
   it("offers_no_account_no_login_and_no_paid_tier", () => {
     mountShell();
     // There is no account, no paid tier and no hosted half, and a row implying one would
@@ -448,12 +466,7 @@ describe("what the shell mounts once", () => {
 
 describe("the readouts the sidebar draws", () => {
   it("are_off_for_a_workspace_that_has_never_been_asked", () => {
-    expect(DEFAULT_APPEARANCE.readouts).toEqual({
-      tokens: false,
-      cost: false,
-      load: false,
-      versions: false,
-    });
+    expect(Object.values(DEFAULT_APPEARANCE.readouts)).toEqual(Array(7).fill(false));
   });
 
   it("draws_token_use_only_while_its_switch_is_on_and_never_a_daemon_dot", () => {
@@ -467,7 +480,7 @@ describe("the readouts the sidebar draws", () => {
       useWorkspace.setState({
         appearance: {
           ...DEFAULT_APPEARANCE,
-          readouts: { tokens: true, cost: false, load: false, versions: false },
+          readouts: { ...DEFAULT_APPEARANCE.readouts, tokens: true },
         },
       }),
     );

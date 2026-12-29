@@ -102,6 +102,21 @@ def scenario_basic():
             "content": {"type": "text", "text": "fn main() {}"}})
     return "end_turn"
 
+def scenario_commands():
+    """Its own commands, what a sub-agent's session has, and then what is left of its own."""
+    def offer(names, session=SESSION):
+        notify("session/update", {"sessionId": session, "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [{"name": n, "description": "d"} for n in names]}})
+    offer(["review", "compact"])
+    offer(["not-yours"], "another-session")
+    update({"sessionUpdate": "plan", "entries": [{"content": "Mine", "status": "pending"}]})
+    notify("session/update", {"sessionId": "another-session",
+                              "update": {"sessionUpdate": "plan", "entries": []}})
+    if os.environ.get("FAKE_WITHDRAW"):
+        offer([])
+    return "end_turn"
+
 def ask_permission(command, kind="execute"):
     # `kind` is optional in ACP, and an agent that omits it is not malformed. Passing
     # None here is how a scenario reproduces that agent.
@@ -525,6 +540,8 @@ def scenario_report_mode():
 def run(name):
     if name == "basic":
         return scenario_basic()
+    if name == "commands":
+        return scenario_commands()
     if name == "deny":
         return ask_permission("rm -rf /")
     if name == "deny-unlabelled":
@@ -653,7 +670,7 @@ def main():
                 "protocolVersion": int(os.environ.get("FAKE_PROTOCOL", "1")),
                 "agentCapabilities": {
                     "loadSession": load_session,
-                    "promptCapabilities": {"image": True},
+                    "promptCapabilities": {"image": not os.environ.get("FAKE_NO_IMAGES")},
                 },
                 "authMethods": [],
             }})
@@ -938,6 +955,49 @@ async fn a_full_turn_produces_the_expected_event_stream() {
     assert!(started < prompted, "events arrived out of order: {seen:?}");
 
     let _ = session.session.shutdown().await;
+}
+
+/// The composer offers what this list holds, so a command the agent took back must leave it.
+#[tokio::test]
+async fn the_commands_and_the_plan_of_another_session_do_not_replace_this_ones() {
+    for (withdraw, expected) in [(false, vec!["review", "compact"]), (true, vec![])] {
+        let fixture = Fixture::new();
+        let env = withdraw
+            .then(|| ("FAKE_WITHDRAW".to_string(), "1".to_string()))
+            .into_iter()
+            .collect();
+        let Some((events, mut launched)) = run_scenario(&fixture, "commands", env, arbiter()).await
+        else {
+            return; // No Python; nothing to prove here.
+        };
+        assert_eq!(launched.session.session_metadata().slash_commands, expected);
+        // #1017: offered, and sent, only while the agent announces it.
+        let level = launched.session.capabilities().compact;
+        assert_eq!(
+            matches!(level, tervin_core::CapabilityLevel::Partial { .. }),
+            !withdraw,
+            "{level:?}"
+        );
+        if withdraw {
+            let refused = launched.session.compact().await.unwrap_err();
+            assert!(refused.to_string().contains("/compact"), "{refused}");
+        } else {
+            launched.session.compact().await.unwrap();
+            let sent = tokio::time::timeout(TIMEOUT, async {
+                while let Some(event) = launched.events.recv().await {
+                    if let EventPayload::UserPrompted { text, .. } = event.payload {
+                        return text;
+                    }
+                }
+                String::new()
+            });
+            assert_eq!(sent.await.unwrap(), "/compact");
+        }
+        let seen = kinds(&events);
+        assert!(seen.contains(&"plan.proposed"), "{seen:?}");
+        assert!(!seen.contains(&"plan.cleared"), "{seen:?}");
+        let _ = launched.session.shutdown().await;
+    }
 }
 
 #[tokio::test]
@@ -3201,6 +3261,46 @@ async fn the_session_reports_what_the_handshake_established() {
     assert!(caps.native_permission_bridge.is_usable());
 
     let _ = session.session.shutdown().await;
+}
+
+/// #979: an image goes only to an agent that said it takes images, and one that did not is sent
+/// nothing at all, where it used to be told in words that something was left out.
+#[tokio::test]
+async fn an_image_goes_to_an_agent_that_declared_images_and_no_other_is_prompted() {
+    let image = || agent_runtime::runtime::Attachment::Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    };
+    let fixture = Fixture::new();
+    let Some((_, mut takes)) = run_scenario(&fixture, "echo-prompt", Vec::new(), arbiter()).await
+    else {
+        return;
+    };
+    (takes.session.send_input("look".into(), vec![image()]))
+        .await
+        .expect("an agent that declared images is sent one");
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut takes))
+        .await
+        .expect("the turn never ended");
+    let said = format!("{events:?}");
+    assert!(said.contains("iVBORw0KGgo="), "{said}");
+    let _ = takes.session.shutdown().await;
+
+    let env = vec![("FAKE_NO_IMAGES".to_string(), "1".to_string())];
+    let (_, mut refuses) = run_scenario(&fixture, "echo-prompt", env, arbiter())
+        .await
+        .unwrap();
+    assert!(!refuses.session.capabilities().image_input.is_usable());
+    let error = (refuses.session.send_input("look".into(), vec![image()]))
+        .await
+        .expect_err("an agent that declared none is not sent one");
+    assert!(
+        error.to_string().contains("did not say it takes images"),
+        "{error}"
+    );
+    assert!(std::iter::from_fn(|| refuses.events.try_recv().ok())
+        .all(|e| !matches!(e.payload, EventPayload::UserPrompted { .. })));
+    let _ = refuses.session.shutdown().await;
 }
 
 #[tokio::test]

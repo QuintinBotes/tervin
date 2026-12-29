@@ -16,14 +16,16 @@
  * lives next to the results rather than buried in Settings, because a search that
  * silently cannot see beyond a month is worse than one that says where it stops.
  *
- * Blocks are never pruned, and the panel says so. A command and its output are small and
+ * The audit log goes with it (#162). Blocks are never pruned, and the panel says so. A command and its output are small and
  * stay useful for years; a transcript is large and stops being useful quickly. Treating
  * them the same would throw away the valuable half to save the expensive one.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, noteClipboardText, useWorkspace } from "../lib/store";
+import { copyText, useMasked } from "../lib/cover";
+import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { TriangleAlert } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -43,6 +45,7 @@ import { Shortcut } from "./Shortcut";
 const SPEAKER_COLUMN = 44;
 
 export function PromptHistory() {
+  const masked = useMasked();
   const s = useWorkspace();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<api.PromptHit[]>([]);
@@ -101,29 +104,31 @@ export function PromptHistory() {
       // kind of thing people discover much later and cannot undo.
       s.pushNotice(
         removed > 0
-          ? `Kept the last ${days} days of agent history and removed ${removed} older event(s). Blocks were not touched.`
+          ? t("promptHistory.keptTheLastDaysOf", { days, n: removed })
           : days === 0
-            ? "Agent history will be kept indefinitely."
-            : `Agent history is kept for ${days} days. Nothing was old enough to remove.`,
+            ? t("promptHistory.agentHistoryAndTheAudit")
+            : t("promptHistory.agentHistoryIsKeptFor", { days }),
       );
       search(query.trim());
     } catch (e) {
       s.pushNotice(describeError(e));
+      // The setting is saved before anything is deleted by it, so it may be in force.
+      void readRetention();
     }
   }
 
   return (
     <div className="tv flex h-full min-h-0 w-full flex-col">
       <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
-        <span className="text-xs font-medium text-muted-foreground">Prompts</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("promptHistory.prompts")}</span>
         <span className="min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
           {loading
-            ? "Searching…"
+            ? t("promptHistory.searching")
             : hits.length === 0
               ? query
-                ? "No matches"
-                : "Nothing recorded yet"
-              : `${hits.length} result${hits.length === 1 ? "" : "s"}`}
+                ? t("promptHistory.noMatches")
+                : t("promptHistory.nothingRecordedYet")
+              : t("promptHistory.results", { n: hits.length })}
         </span>
       </div>
 
@@ -131,8 +136,8 @@ export function PromptHistory() {
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search what you asked, and what agents answered"
-          aria-label="Search prompts"
+          placeholder={t("promptHistory.searchWhatYouAskedAnd")}
+          aria-label={t("promptHistory.searchPrompts")}
           spellCheck={false}
         />
       </div>
@@ -141,13 +146,9 @@ export function PromptHistory() {
         {hits.length === 0 && !loading ? (
           <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
             {query ? (
-              <>Nothing matches “{query}”. Search covers your prompts and what agents replied.</>
+              <>{t("promptHistory.nothingMatchesSearchCoversYour", { query })}</>
             ) : (
-              <>
-                No agent prompts recorded yet.{" "}
-                <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
-                starts a Thread; its prompts and replies are kept here and searchable.
-              </>
+              <>{t("promptHistory.noAgentPromptsRecordedYet")}{" "}<Shortcut action="thread.new" otherwise={t("promptHistory.newThreadOnTheAgents")} />{" "}{t("promptHistory.startsAThreadItsPrompts")}</>
             )}
           </div>
         ) : (
@@ -197,10 +198,10 @@ export function PromptHistory() {
                       whiteSpace: open ? "pre-wrap" : undefined,
                     }}
                   >
-                    {hit.text}
+                    {masked(hit.text)}
                   </span>
                   {hit.project && (
-                    <Badge variant="outline" title="Project this was asked in">
+                    <Badge variant="outline" title={t("promptHistory.projectThisWasAskedIn")}>
                       {hit.project}
                     </Badge>
                   )}
@@ -227,16 +228,15 @@ export function PromptHistory() {
                         // Recorded first, as every copy made inside Tervin is: the
                         // paste-history picker offers it back and the two sentences that
                         // say so do not distinguish between surfaces.
-                        noteClipboardText(hit.text);
-                        void navigator.clipboard.writeText(hit.text);
+                        void copyText(hit.text).then((wrote) => {
+                          if (wrote === false) s.pushNotice(t("pane.copy.refused"));
+                        });
                       }}
-                    >
-                      Copy
-                    </Button>
+                    >{t("promptHistory.copy")}</Button>
                     <Button
                       variant="outline"
                       size="sm"
-                      title="Load this prompt into the Agents composer. It is not sent."
+                      title={t("promptHistory.loadThisPromptIntoThe")}
                       onClick={(e) => {
                         e.stopPropagation();
                         // Loaded into the composer, not sent: a prompt written for a
@@ -244,9 +244,7 @@ export function PromptHistory() {
                         s.setHandoff(hit.text);
                         s.setSurface("agents");
                       }}
-                    >
-                      Reuse
-                    </Button>
+                    >{t("promptHistory.reuse")}</Button>
                     {hit.thread_id && (
                       <Button
                         variant="outline"
@@ -260,9 +258,7 @@ export function PromptHistory() {
                             .then(() => s.setSurface("agents"))
                             .catch((err) => s.pushNotice(describeError(err)));
                         }}
-                      >
-                        Open Thread
-                      </Button>
+                      >{t("promptHistory.openThread")}</Button>
                     )}
                   </div>
                 )}
@@ -277,17 +273,14 @@ export function PromptHistory() {
           {/* Nothing prunes by a setting it could not read (#482), and saying so is the
               whole of the difference between a worried user and an informed one. */}
           <span className="flex items-start gap-1.5 text-xs text-foreground text-pretty">
-            <TriangleAlert aria-hidden className="mt-0.5 size-3 flex-none" />
-            Tervin could not read how long agent history is kept, so no period is marked
-            below. Nothing is deleted by a setting it cannot read. {retentionUnread}
-          </span>
+            <TriangleAlert aria-hidden className="mt-0.5 size-3 flex-none" />{t("promptHistory.tervinCouldNotReadHow", { retentionUnread })}</span>
         </div>
       )}
 
       {(retention || retentionUnread) && (
         <div className="flex flex-none flex-col gap-1 border-t px-3 py-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex-none text-xs text-muted-foreground">Keep agent history for</span>
+            <span className="flex-none text-xs text-muted-foreground">{t("promptHistory.keepAgentHistoryFor")}</span>
             {[7, 30, 90, 365, 0].map((days) => (
               <Button
                 key={days}
@@ -297,8 +290,8 @@ export function PromptHistory() {
                 aria-pressed={retention?.days === days}
                 title={
                   days === 0
-                    ? "Never delete agent history"
-                    : `Delete agent events older than ${days} days`
+                    ? t("promptHistory.neverDeleteAgentHistoryOr")
+                    : t("promptHistory.deleteAgentEventsAndAudit", { days })
                 }
               >
                 {days === 0 ? "forever" : `${days}d`}
@@ -307,10 +300,7 @@ export function PromptHistory() {
           </div>
           <span className="text-xs text-muted-foreground text-pretty">
             {/* The asymmetry is deliberate and worth stating: people assume a retention
-                setting applies to everything. */}
-            This covers agent history and saved pane output. Commands, and the output
-            recorded in their blocks, are kept.
-          </span>
+                setting applies to everything. */}{t("promptHistory.thisCoversAgentHistorySaved")}</span>
         </div>
       )}
     </div>

@@ -36,6 +36,7 @@ import { join, resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import { SURFACES as DOCK_SURFACES, runAction } from "../App";
 import type * as api from "../lib/api";
+import { WORKTREE_TAB } from "../lib/templates";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 import { containTab } from "../lib/focustrap";
 import { PAGE_CSS } from "../design/pagesheets.testkit";
@@ -756,11 +757,42 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
   ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
   ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
+  ["SavedPrompts", "saved prompts", () => useWorkspace.setState({ savedPromptsOpen: true })],
+  ["WebPage", "a web page", () => useWorkspace.setState({ webPageOpen: true })],
+  ["KeptSignIns", "keeping sign-ins", () => useWorkspace.setState({ keptSignIns: { address: "a.test", problem: null } })],
+  [
+    "HostText",
+    "a file on a host",
+    () =>
+      useWorkspace.setState({
+        hostText: {
+          session: "tervin-0123456789ab",
+          host: "build-1", title: "a.txt", line: null,
+          answer: { found: { kind: "file", text: "a\n" }, notes: [], at: "2026-12-28T10:00:00Z" },
+        },
+      }),
+  ],
   ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
   ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
   ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
   ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],
   ["DescribeCommand", "describe a command", () => useWorkspace.setState({ describeCommandOpen: true })],
+  [
+    "CommandFileSheet",
+    "a .command file from Finder",
+    () =>
+      useWorkspace.setState({
+        commandFile: {
+          id: 1, path: "/w/a.command", target: null, text: "true\n", refused: null,
+          from_internet: null, rules: null, line: "/w/a.command", cwd: "/w", seal: "s",
+        },
+      }),
+  ],
+  [
+    "TabTemplates",
+    "a tab template's questions",
+    () => useWorkspace.setState({ tabTemplate: WORKTREE_TAB }),
+  ],
   ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
   ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
   ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
@@ -889,8 +921,9 @@ describe("what a screen reader can reach in an overlay", () => {
 
     // `&& <Foo` and `&& (<Foo`, which between them are every conditional render in these
     // two files: the palette is the one wrapped in parentheses, because it takes a prop.
+    // `OncePagesAway` draws nothing itself: it holds a dialog back until no page covers it.
     const rendered = [app!, well!].flatMap((text) =>
-      [...text.matchAll(/&&\s*\(?\s*<([A-Z]\w*)/g)].map((m) => m[1]!),
+      [...text.matchAll(/&&\s*\(?\s*(?:<OncePagesAway>\s*)?<([A-Z]\w*)/g)].map((m) => m[1]!),
     );
     expect(rendered.length).toBeGreaterThan(10);
 
@@ -1105,7 +1138,7 @@ describe("the keyboard inside an overlay", () => {
     const { container } = render(
       <div role="dialog" aria-modal="true">
         <button data-testid="before">Before</button>
-        <CodeEditor path="/tmp/x.ts" text="const a = 1;" label="x.ts" onChange={() => {}} />
+        <CodeEditor path="/tmp/x.ts" text="const a = 1;" label="x.ts" onChange={() => {}} vim={false} onSave={() => {}} onVimMissing={() => {}} />
         <button data-testid="after">After</button>
       </div>,
     );

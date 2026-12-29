@@ -23,47 +23,97 @@
 )]
 
 pub mod agent_blocks;
+pub mod agent_cli;
+pub mod agent_pause;
+pub mod argument_choices;
+pub mod assistant;
+pub mod attach;
 pub mod block_watch;
+pub mod browser_profile;
 pub mod checkpoints;
 pub mod circuit_breaker;
 pub mod clarify;
 pub mod cli;
+pub mod clipboard_read;
 pub mod code_map;
+pub mod command_file;
 pub mod commands;
 pub mod config_watch;
+pub mod confine;
 pub mod connect;
 pub mod connection_profiles;
 pub mod containers;
 pub mod crash;
 pub mod ctl;
 pub mod deletions;
+pub mod dictation;
 pub mod disclosure;
+pub mod dock_icon;
 pub mod drive;
+pub mod editor;
+pub mod extension_catalogue;
+pub mod extension_cli;
+pub mod extension_git;
+mod extension_listing;
+pub mod extension_program;
+pub mod extension_update;
+pub mod extensions;
+pub mod far_shell;
+pub mod file_ops;
+pub mod file_picture;
 pub mod gates;
+pub mod ghostty_config;
 pub mod grill;
+pub mod hand_over;
 pub mod handoff_snapshots;
+pub mod holds;
 pub mod host_plugins;
+pub mod hosts;
 pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
+pub mod kept;
 pub mod knowledge;
+mod known_programs;
 pub mod lane_findings;
+pub mod language_server;
 pub mod ledger;
+pub mod letters;
+pub mod login_item;
 pub mod macos;
+pub mod mcp_door;
+pub mod mcp_reach;
 pub mod mcp_server;
+pub mod mcp_servers;
+pub mod mcp_sign_in;
+pub mod newer_version;
+pub mod notice_sound;
+pub mod notices;
 pub mod open_files;
+pub mod opened_links;
 pub mod orbit;
 pub mod origin;
+pub mod other_terminals;
+pub mod page_pane;
 pub mod pane_agents;
+pub mod pane_move;
 pub mod partner;
+pub mod past_notices;
 pub mod peer;
+pub mod phone;
+pub mod phone_door;
+pub mod phone_passkey;
 pub mod ports;
 pub mod preview;
 pub mod preview_control;
 pub mod preview_guard;
 #[cfg(target_os = "macos")]
+mod preview_keeps;
+#[cfg(target_os = "macos")]
 mod preview_window;
+#[cfg(target_os = "macos")]
+mod profile_seal;
 pub mod project_rules;
 pub mod proofmesh;
 pub mod proofmesh_watch;
@@ -71,15 +121,21 @@ pub mod providers;
 pub mod publish_guard;
 pub mod pull_request;
 pub mod quick;
+pub mod quit;
 pub mod recorder;
 pub mod remote;
+pub mod review_commit;
 pub mod review_git;
 pub mod review_voice;
 pub mod review_voice_run;
 pub mod reviewers;
 pub mod route_cli;
 pub mod routines;
+pub mod runs_in;
+pub mod saved_prompts;
 pub mod scf;
+pub mod scf_runner;
+pub mod secret_address;
 pub mod settings_file;
 pub mod sidecar;
 mod sleepy_mode;
@@ -87,15 +143,25 @@ pub mod speckit;
 pub mod stack;
 pub mod state;
 pub mod system_load;
+pub mod tab_templates;
 pub mod tasks;
+pub mod terminal_image;
 pub mod terminfo;
+pub mod text_search;
+pub mod thread_export;
+pub mod thread_watch;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
 pub mod unknot;
+pub mod usage_by_work;
+pub mod variable_sets;
 pub mod verification;
 pub mod warden;
+pub mod web_links;
+mod web_page;
 pub mod window;
+pub mod window_files;
 pub mod work;
 
 use parking_lot::RwLock;
@@ -489,7 +555,8 @@ fn handle_menu_bar_item(
                     // The command the Deck's own Stop button calls, not a copy of it: it
                     // shuts the session down, drops the Thread's grants, and decides what
                     // happens to the worktree it was working in.
-                    let stopped = commands::thread_stop(app.state(), thread_id.clone()).await;
+                    let stopped =
+                        commands::thread_stop(app.state(), app.clone(), thread_id.clone()).await;
                     // Settled either way, so the window asks again what is still held (#358).
                     let _ = app.emit(
                         macos::menu_bar::THREAD_STOPPED_EVENT,
@@ -643,6 +710,11 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
     tracing::info!("the menu bar extra lists what is waiting");
 }
 
+/// Whether the menu bar item was created in this process.
+pub(crate) fn menu_bar_item_exists(app: &tauri::AppHandle) -> bool {
+    app.tray_by_id(MENU_BAR_EXTRA).is_some()
+}
+
 /// The urls in a run event, and nothing else the loop is told about.
 ///
 /// `RunEvent::Opened` is how a `tervin://` link reaches this process: macOS delivers it
@@ -732,7 +804,7 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
             }
         };
 
-        // Exhaustive on purpose. A third variant of `Navigation` would fail to compile
+        // Exhaustive on purpose. Another variant of `Navigation` would fail to compile
         // here, which is where a reader should be made to think about what a link is now
         // able to cause.
         let payload = match &navigation {
@@ -760,17 +832,28 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
                 );
                 serde_json::json!({ "kind": "thread", "threadId": id.as_str() })
             }
+            // Three more that are the window's, which has the tabs, the sheet that shows a
+            // layout's commands and asks, and the page (#1003).
+            commands::Navigation::Tab { path } => {
+                serde_json::json!({ "kind": "tab", "path": path })
+            }
+            commands::Navigation::Layout { id } => {
+                serde_json::json!({ "kind": "layout", "layoutId": id })
+            }
+            commands::Navigation::Settings { page } => {
+                serde_json::json!({ "kind": "settings", "page": page })
+            }
         };
 
         // Dropped rather than logged when there is no window: the only failure an emit
         // has is that there is nothing left to tell.
-        // A Thread opens in one window (#330), the one brought forward; a project is the
-        // process's root, so every window adopts it.
+        // Anything else opens in one window (#330), the one brought forward, and is held until
+        // that window asks; a project is the process's root, so every window adopts it.
         let front = window::front_workspace(&app);
         if payload["kind"] == "project" {
             let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
         } else {
-            let _ = app.emit_to(front.as_str(), commands::LINK_OPENED_EVENT, payload);
+            opened_links::hold(&app, &state, &front, payload);
         }
         // Last, so the window comes forward to a workspace that has already been told.
         hotkey::summon_window(&app, &front);
@@ -1067,6 +1150,25 @@ fn alert_before_quitting(message: &str) {
     let _ = message;
 }
 
+/// Whether to end a supervisor of another version, asked before there is a window.
+///
+/// Keeping it is the first button, so Return ends nothing.
+fn ask_to_replace(question: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        use objc2_foundation::NSString;
+        objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let alert = objc2_app_kit::NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str("Close the terminals that still run?"));
+        alert.setInformativeText(&NSString::from_str(question));
+        alert.addButtonWithTitle(&NSString::from_str("Keep Them Running"));
+        alert.addButtonWithTitle(&NSString::from_str("Close Them"));
+        return alert.runModal() == objc2_app_kit::NSAlertSecondButtonReturn;
+    }
+    let _ = question;
+    false
+}
+
 /// Build and run the desktop application.
 pub fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -1093,23 +1195,43 @@ pub fn run() -> anyhow::Result<()> {
 
     // Who owns the panes, decided here and nowhere else.
     //
-    // A daemon already listening is used; nothing else is. Tervin does not start one —
-    // `Terminals::connect` says why — and it does not fall back silently either: the
-    // reason it is this process instead reaches Settings on `ShellEnvironment`, so
-    // "panes end when this window does" is a sentence the user can read rather than a
-    // behaviour they discover on quitting.
-    let terminals = state::Terminals::connect(&state::daemon_socket());
-    tracing::info!("panes are supervised by {:?}", terminals.status().kind);
-    // Read before the state takes ownership. `Some` only when a daemon answered and
-    // could not be used, which is the case a person can act on — see
-    // `Terminals::connect`.
-    let supervisor_notice = terminals.startup_notice();
-    let state = state::AppState::with_terminals(terminals).map_err(refused)?;
-    if let Some(notice) = supervisor_notice {
+    // A supervisor already listening is used, and one is started where none is, unless the
+    // person switched that off (#992). Whatever could not be had is said: the reason panes
+    // are in this process instead reaches Settings on `ShellEnvironment`, and startup once.
+    let state = state::AppState::open(|store| {
+        let socket = state::daemon_socket();
+        if !kept::wanted(store) {
+            return state::Terminals::connect(&socket).keeping_no_more();
+        }
+        if !kept::MAY_START {
+            return state::Terminals::connect(&socket);
+        }
+        match std::env::current_exe() {
+            Ok(exe) => kept::open(&socket, &exe, &ask_to_replace),
+            Err(why) => state::Terminals::fallen_back(
+                &socket,
+                format!("Terminals end when Tervin quits, because it could not find its own program: {why}"),
+            ),
+        }
+    })
+    .map_err(refused)?;
+    tracing::info!(
+        "panes are supervised by {:?}",
+        state.terminals.status().kind
+    );
+    if let Some(notice) = state.terminals.startup_notice() {
         state.notice(notice);
     }
     if let Some(notice) = crash_notice {
         state.notice(notice);
+    }
+
+    // Before the window asks for the agents left running: one being started is waited for.
+    if let Err(e) = holds::opened(&state) {
+        state.notice(format!(
+            "Tervin could not write down that it is open: {e}. Do not use `tervin agent start` \
+             until Tervin was opened again."
+        ));
     }
 
     // Before any launch can be asked for: a question filed late is one a launch did not see.
@@ -1122,6 +1244,8 @@ pub fn run() -> anyhow::Result<()> {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             commands::drive_sweep(&state);
+            browser_profile::sweep(&state);
+            assistant::sweep(&state);
         });
     }
 
@@ -1149,6 +1273,7 @@ pub fn run() -> anyhow::Result<()> {
     // `AppState::new` because it needs somewhere to send what it finds, and the handle
     // that can reach the window only exists once Tauri has one.
     let watch_state = Arc::clone(&state);
+    let dock_state = Arc::clone(&state);
     let open_files_state = Arc::clone(&state);
     let hotkey_state = Arc::clone(&state);
     let banner_state = Arc::clone(&state);
@@ -1168,6 +1293,7 @@ pub fn run() -> anyhow::Result<()> {
         // its own. Which chord is taken, and what pressing it does, is decided entirely
         // in `hotkey.rs` — none of this plugin's commands are granted to the webview.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .on_page_load(|webview, _| dictation::left(webview.label()))
         // The red button. Registered on the builder rather than on the window, because
         // this has to be in force before the first frame — a close request answered by
         // the default is the process ending, and there is no second chance to intercept
@@ -1175,6 +1301,24 @@ pub fn run() -> anyhow::Result<()> {
         // the two lines that carry it out.
         .on_window_event(|window, event| {
             sleepy_mode::window_event(window, event);
+            hand_over::window_event(window.label(), event);
+            page_pane::window_event(window, event);
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
+                dictation::left(window.label());
+            }
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window
+                    .state::<Arc<state::AppState>>()
+                    .language_servers
+                    .left(window.label());
+                let state = window.state::<Arc<state::AppState>>();
+                state.open_files.lock().remove(window.label());
+                state.window_files.window_closed(window.label());
+                state.pages.window_closed(window.label());
+            }
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
@@ -1199,6 +1343,10 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 // A later workspace window the person closed: only its own panes end (#330).
                 window::CloseIntent::LetItClose if window::is_workspace(window.label()) => {
+                    if window::waits_for_a_move(window) || quit::asks_to_close(window) {
+                        api.prevent_close();
+                        return;
+                    }
                     window::closed(window.app_handle(), window.label());
                 }
                 window::CloseIntent::LetItClose => {}
@@ -1230,6 +1378,9 @@ pub fn run() -> anyhow::Result<()> {
             // can ask for permission before the webview has finished mounting.
             install_approval_banner(&handle, &banner_state);
 
+            // ⌘Q and every other Quit asks first when something runs (#976).
+            quit::install(&banner_state);
+
             // Keep Mac Awake is taken again before the menu is built, so the menu's first
             // checkmark is already the assertion actually held (spec 050).
             macos::keep_awake::restore(&menu_bar_state);
@@ -1238,6 +1389,8 @@ pub fn run() -> anyhow::Result<()> {
             // permission when the window is not on screen, so it has to be there before
             // the window has been anywhere.
             install_menu_bar_extra(&handle, &menu_bar_state);
+            // After it, because the Dock icon goes only where that item came.
+            dock_icon::apply(&handle, &menu_bar_state);
             sleepy_mode::install(&handle);
 
             // And beside those two: a service message can be the launch that started
@@ -1252,7 +1405,7 @@ pub fn run() -> anyhow::Result<()> {
             // than that answer the second script and lose the first.
             install_scripting(&handle, &scripting_state);
 
-            // Registered here rather than beside `Terminals::connect`, because there is
+            // Registered here rather than beside `kept::open`, because there is
             // nowhere to send the news until Tauri has a handle. A window that lost its
             // supervisor between those two points is still told: `on_disconnect` runs a
             // watcher registered after the fact immediately, so the gap costs the
@@ -1264,6 +1417,19 @@ pub fn run() -> anyhow::Result<()> {
                 .watch_disconnect(Arc::new(move |lost| {
                     commands::supervisor_lost(&lost_state, &lost_handle, lost);
                 }));
+
+            let pause_handle = handle.clone();
+            supervisor_state
+                .agent_pause
+                .announce_to(move |pane, paused| {
+                    let _ = pause_handle.emit(
+                        agent_pause::PAUSED_EVENT,
+                        serde_json::json!({ "paneId": pane.as_str(), "paused": paused }),
+                    );
+                });
+            if let Err(e) = agent_pause::start(Arc::clone(&supervisor_state)) {
+                tracing::warn!("idle agents will not be paused: {e}");
+            }
 
             // Background work becomes visible from here on. The startup prune has
             // already finished by now and the first index walk may still be running —
@@ -1279,6 +1445,8 @@ pub fn run() -> anyhow::Result<()> {
 
             // A follow of an SCF run the last window closed on gets its Ledger row (spec 042).
             scf::reconcile(&orbit_state.store);
+            // And a lease it held is said to be lost (#328).
+            scf_runner::reconcile(&orbit_state.store, &orbit_state.work);
             // So does a review-voice review whose end was missed (spec 020).
             review_voice_run::reconcile(&orbit_state.store);
 
@@ -1335,9 +1503,12 @@ pub fn run() -> anyhow::Result<()> {
             {
                 use tauri::Emitter;
                 let tell = handle.clone();
-                ctl_state.sidecars.set_tell(Arc::new(move |event, payload| {
+                let tell: sidecar::Tell = Arc::new(move |event, payload| {
                     let _ = tell.emit(event, payload);
-                }));
+                });
+                ctl_state.sidecars.set_tell(Arc::clone(&tell));
+                ctl_state.language_servers.set_tell(Arc::clone(&tell));
+                ctl_state.programs.set_tell(tell);
             }
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
@@ -1368,11 +1539,17 @@ pub fn run() -> anyhow::Result<()> {
                 // Dropped rather than logged when the window is gone, for the config
                 // watcher's reason: the only failure this can have is that there is
                 // nothing left to tell.
-                let _ = open_files_handle.emit(open_files::CHANGED_EVENT, event);
+                let _ = open_files_handle.emit_to(
+                    event.window.clone(),
+                    open_files::CHANGED_EVENT,
+                    event,
+                );
             });
 
             // After the project is known and the window is there: a fire's Threads are drawn in it.
             routines::watch(Arc::clone(&ctl_state), handle.clone());
+            newer_version::watch(Arc::clone(&ctl_state.store));
+            phone::start(&ctl_state, handle.clone());
 
             config_watch::spawn(
                 watch_state,
@@ -1383,9 +1560,14 @@ pub fn run() -> anyhow::Result<()> {
                 ),
                 config_watch::POLL_INTERVAL,
                 move |event| {
+                    if event.file == config_watch::ConfigFile::Settings && event.applied {
+                        dock_icon::apply(&handle, &dock_state);
+                    }
                     // Dropped rather than logged when the window is gone: the only
                     // failure this can have is that there is nothing left to tell.
-                    let _ = handle.emit(config_watch::RELOADED_EVENT, event);
+                    let recorder = config_watch::recorder(handle.webview_windows().into_keys());
+                    let heard = config_watch::Heard { event, recorder };
+                    let _ = handle.emit(config_watch::RELOADED_EVENT, heard);
                 },
             );
             Ok(())
@@ -1396,19 +1578,79 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_attach,
             commands::pty_write,
             commands::pty_write_not_run,
+            ctl::command_line::command_line,
+            far_shell::far_shell_offer,
+            far_shell::far_shell_set_up,
+            far_shell::far_shell_complete,
+            far_shell::far_shell_fill,
+            runs_in::pane_runs_in,
+            hand_over::dropped_image,
+            hand_over::pane_image_offer,
+            hand_over::pane_image_copy,
+            dictation::dictation_start,
+            dictation::dictation_open,
+            dictation::dictation_stop,
+            dictation::dictation_type,
+            dictation::dictation_languages,
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
+            clipboard_read::clipboard_read_answer,
+            past_notices::notices_past,
+            past_notices::notice_open,
+            past_notices::notice_mutes,
+            past_notices::notice_project_mute,
+            past_notices::notice_project_unmute,
+            past_notices::notice_muted_panes,
+            notice_sound::notice_sound,
+            notice_sound::notice_sound_save,
+            notice_sound::notice_sound_choose,
+            notice_sound::notice_sound_play,
+            commands::pane_looked_at,
             commands::window_new,
+            commands::window_opening_take,
+            commands::workspace_windows,
+            tab_templates::template_questions,
+            tab_templates::template_fill,
+            tab_templates::template_worktree_cut,
+            pane_move::pane_move_begin,
+            pane_move::pane_move_emptied,
+            pane_move::pane_move_give_up,
+            pane_move::pane_move_listening,
+            pane_move::pane_move_parcel,
+            pane_move::pane_move_send,
+            pane_move::pane_move_take,
+            pane_move::pane_move_windows,
             // tmux control mode
             commands::tmux_cc_attach,
+            commands::tmux_cc_run,
+            commands::tmux_host_sessions,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
+            // a shell kept on a host
+            commands::remote_shells,
+            commands::remote_shell_preview,
+            commands::remote_shell_open,
+            commands::remote_shell_reconnect,
+            commands::remote_shell_end,
+            commands::remote_shell_forget,
+            commands::remote_read_sheet,
+            commands::remote_read_agree,
+            commands::remote_read,
+            remote::board::remote_board,
+            remote::board::remote_board_file,
+            remote::board::remote_board_step,
+            remote::board::remote_board_look,
+            remote::board::remote_board_preview,
+            remote::board::remote_board_launch,
+            remote::board::remote_board_reconnect,
             // blocks
             commands::blocks_query,
             commands::block_get,
             commands::block_output,
+            commands::command_correction,
             commands::block_output_page,
+            commands::block_export,
             commands::block_set_bookmark,
             commands::block_set_tags,
             commands::block_set_note,
@@ -1446,6 +1688,30 @@ pub fn run() -> anyhow::Result<()> {
             commands::unknot_bundle,
             commands::warden_probe,
             commands::proofmesh_watch_start,
+            commands::extension_list,
+            commands::ghostty_config,
+            commands::other_terminal_settings,
+            commands::extension_inspect,
+            commands::extension_install,
+            commands::extension_fetch,
+            commands::extension_install_fetched,
+            commands::extension_check,
+            commands::extension_go_back,
+            commands::extension_remove,
+            commands::extension_programs,
+            commands::extension_start,
+            commands::extension_stop,
+            commands::extension_log,
+            commands::extension_ask,
+            commands::extension_form_answer,
+            commands::extension_contributions,
+            commands::extension_switch,
+            commands::catalogue_list,
+            commands::catalogue_look,
+            commands::catalogue_add,
+            commands::catalogue_read,
+            commands::catalogue_remove,
+            commands::catalogue_fetch,
             commands::sidecar_list,
             commands::sidecar_start,
             commands::sidecar_stop,
@@ -1473,6 +1739,14 @@ pub fn run() -> anyhow::Result<()> {
             commands::checkpoint_blocks,
             commands::git_rebase_plan,
             commands::git_rebase_run,
+            review_commit::git_commit_offer,
+            review_commit::git_commit,
+            review_commit::git_push_offer,
+            review_commit::git_push,
+            review_commit::git_compare,
+            review_commit::git_edit_lines,
+            pull_request::branch::git_pull_offer,
+            pull_request::branch::git_pull_create,
             commands::code_map_read,
             // universal search
             commands::search_all,
@@ -1504,13 +1778,31 @@ pub fn run() -> anyhow::Result<()> {
             commands::project_instructions,
             commands::skills_list,
             commands::acp_registry_read,
+            newer_version::newer_version_read,
+            newer_version::newer_version_switch,
+            newer_version::newer_version_check,
+            phone::phone_status,
+            phone::phone_switch,
+            phone::phone_pair,
+            phone::phone_pair_answer,
+            phone::phone_forget,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,
             commands::thread_start,
             commands::thread_send,
+            letters::agent_letters,
+            letters::agent_letter_send,
+            letters::agent_letter_discard,
+            assistant::assistant_status,
+            assistant::assistant_start,
+            assistant::assistant_stop,
             commands::thread_interrupt,
             commands::preview_open,
+            commands::internet_open,
+            browser_profile::browser_profile_status,
+            browser_profile::browser_profile_open,
+            browser_profile::browser_profile_forget,
             commands::drive_list,
             commands::drive_grant,
             commands::drive_stop,
@@ -1548,6 +1840,7 @@ pub fn run() -> anyhow::Result<()> {
             work::stack_doctor,
             work::pr_compose,
             work::pr_status,
+            pull_request::tab_pull_request,
             work::pr_create,
             work::pr_check_log,
             work::pr_merge,
@@ -1557,10 +1850,15 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_list,
             commands::thread_stop,
             commands::thread_resume,
+            commands::threads_take_back,
+            commands::thread_fork,
+            commands::thread_compact,
+            web_page::web_page_fetch,
             commands::thread_worktrees,
             commands::threads_recent,
             commands::plan_read,
             commands::plan_save,
+            thread_export::thread_export,
             commands::thread_rename,
             commands::thread_forget,
             commands::threads_forget_all,
@@ -1584,6 +1882,9 @@ pub fn run() -> anyhow::Result<()> {
             work::launch_preview,
             work::task_launch,
             work::remote_reconnect,
+            remote::moving::agent_move_check,
+            remote::moving::agent_move,
+            remote::moving::agent_move_give_up,
             work::remote_fetch,
             work::remote_resume,
             work::remote_disconnect_settings,
@@ -1621,6 +1922,9 @@ pub fn run() -> anyhow::Result<()> {
             work::gate_answer,
             work::merge_queue::merge_queue_list,
             work::merge_queue::merge_queue_next,
+            work::merge_queue::merge_set_look,
+            work::merge_queue::merge_set_make,
+            work::merge_queue::merge_set_break,
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             knowledge::memory_list,
@@ -1631,14 +1935,46 @@ pub fn run() -> anyhow::Result<()> {
             scf::scf_settings_get,
             scf::scf_settings_save,
             scf::scf_read,
+            scf::scf_deciding_hold,
+            scf::scf_deciding_forget,
+            scf::scf_deciding_held,
+            secret_address::secret_address_state,
+            secret_address::secret_address_set,
+            secret_address::secret_address_forget,
+            secret_address::secret_address_remove,
+            mcp_servers::mcp_servers,
+            mcp_servers::mcp_server_add,
+            mcp_servers::mcp_server_remove,
+            mcp_servers::mcp_server_older,
+            mcp_servers::mcp_look,
+            mcp_servers::mcp_sign_in,
+            mcp_servers::mcp_sign_in_cancel,
+            mcp_servers::mcp_sign_out,
+            mcp_servers::mcp_choices,
+            mcp_servers::mcp_choice_found,
+            mcp_servers::mcp_registry_read,
+            scf::scf_approval,
+            scf::scf_decide,
+            scf::scf_start_sheet,
+            scf::scf_start,
             scf::scf_follow,
             scf::scf_unfollow,
+            scf_runner::scf_runner_state,
+            scf_runner::scf_runner_register,
+            scf_runner::scf_lease_look,
+            scf_runner::scf_lease_take,
+            scf_runner::scf_result_sheet,
+            scf_runner::scf_result_send,
+            scf_runner::scf_lease_give_back,
+            scf_runner::scf_lease_ask,
             knowledge::memory_append,
             knowledge::memory_decide,
             knowledge::memory_promote,
             knowledge::knowledge_status,
             knowledge::knowledge_reindex,
             knowledge::knowledge_search,
+            text_search::text_search,
+            text_search::text_search_stop,
             knowledge::knowledge_settings_save,
             work::role_save,
             work::board_rule_list,
@@ -1667,6 +2003,7 @@ pub fn run() -> anyhow::Result<()> {
             reviewers::finding_judge,
             // Usage: verdict outcomes, board gate waits and Task times over a window (spec 011)
             work::insights_series,
+            usage_by_work::usage_by_work,
             // History's Decisions view: the open project's verdicts (spec 011 T005)
             work::verdict_recent,
             // environment and settings
@@ -1674,23 +2011,45 @@ pub fn run() -> anyhow::Result<()> {
             commands::shell_complete,
             commands::fs_list_dir,
             commands::fs_read_text,
+            commands::fs_read_picture,
+            commands::fs_pdf_page,
             commands::fs_write_text,
             commands::fs_watch_open,
             commands::fs_watch_close,
+            window_files::window_files,
+            page_pane::page_open,
+            page_pane::page_place,
+            page_pane::page_act,
+            page_pane::pages_away,
+            commands::fs_create,
+            commands::fs_rename,
+            commands::fs_trash,
+            commands::lsp_state,
+            commands::lsp_switch,
+            commands::lsp_sync,
+            commands::lsp_ask,
+            commands::lsp_format,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,
             commands::environment,
             commands::daemon_status,
+            commands::kept_terminals,
+            commands::kept_terminal_end,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
             commands::aliases_reload,
             commands::alias_expand,
+            commands::program_missing,
             commands::settings_get,
             commands::settings_set,
+            commands::settings_merge,
             commands::ctl_status,
             commands::ctl_set,
+            commands::agent_teams_set,
             commands::ctl_attach_screen,
+            commands::ctl_take_screen_back,
+            commands::ctl_watched_screen,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,
@@ -1699,6 +2058,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::hotkey_set,
             commands::quick_terminal_status,
             commands::quick_terminal_set_chord,
+            commands::quick_terminal_hold,
             commands::scrollback_save,
             commands::scrollback_load,
             commands::scrollback_retain,
@@ -1726,19 +2086,48 @@ pub fn run() -> anyhow::Result<()> {
             commands::notebook_export,
             commands::open_path,
             commands::reveal_path,
+            editor::editors_list,
+            editor::editor_choose,
+            editor::open_in_editor,
+            web_links::web_link_rules,
+            web_links::web_link_rule_choose,
+            web_links::web_link_rule_remove,
+            web_links::web_link_open,
+            opened_links::link_next,
+            login_item::login_item,
+            dock_icon::dock_icon,
+            dock_icon::app_icon,
+            command_file::command_file_next,
+            command_file::command_file_ask,
+            command_file::command_file_check,
+            command_file::command_file_close,
             commands::theme_export,
             commands::theme_import,
+            commands::terminal_image_choose,
+            commands::terminal_image_keep,
+            commands::terminal_image_remove,
+            commands::terminal_image_read,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,
             commands::saved_command_delete,
             commands::saved_command_render,
+            saved_prompts::saved_prompts,
+            saved_prompts::saved_prompt_save,
+            saved_prompts::saved_prompt_delete,
+            saved_prompts::saved_prompt_render,
+            argument_choices::argument_choices_offer,
+            argument_choices::argument_choices_run,
+            variable_sets::variable_sets,
+            variable_sets::variable_set_save,
+            variable_sets::variable_set_delete,
             commands::command_history,
             commands::propose_command_line,
             commands::recent_directories,
             commands::forget_directory,
             // connections
             commands::connections,
+            commands::requests_read,
             commands::connection_launch_spec,
             commands::connection_profiles,
             commands::connection_profile_save,
@@ -1747,6 +2136,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::terminal_profiles_save,
             commands::terminal_profile_launch_spec,
             commands::ssh_probe,
+            hosts::host_copy_plan,
+            hosts::host_copy_folder,
+            hosts::tailscale_machines,
             commands::ssh_key_status,
             commands::ssh_forward_start,
             commands::ssh_forward_stop,
@@ -1763,7 +2155,14 @@ pub fn run() -> anyhow::Result<()> {
 
     app.run(move |app, event| {
         for url in opened_urls(&event) {
+            if let Some(path) = command_file::path_in(&url) {
+                command_file::opened(app, &link_state, path);
+                continue;
+            }
             open_link(app, &link_state, url);
+        }
+        if matches!(event, tauri::RunEvent::Ready) {
+            dock_icon::draw(app, &link_state.store);
         }
         // The Dock icon, which is the route back that macOS provides itself and the only
         // one a person finds without being told. `RunEvent::Reopen` is
@@ -1779,6 +2178,19 @@ pub fn run() -> anyhow::Result<()> {
         // Here rather than in a `Drop` because the registry is process-global and the
         // run loop is the only thing that observes the process ending at all.
         if matches!(event, tauri::RunEvent::Exit) {
+            // A banner quiet hours still hold would come from a Tervin that is gone.
+            macos::notify::drop_waiting();
+            // First, while everything these agents' rows are written with is still there (#911).
+            let going_on =
+                tauri::async_runtime::block_on(holds::quit(&link_state, recorder::QUIT_WAIT));
+            if going_on > 0 {
+                tracing::info!("left {going_on} agent(s) running on the way out");
+            }
+            // Before anything is ended, so what is ended can clean up (#1006).
+            link_state.agent_pause.go_on_all();
+            // After the hand-over above and with every window's session saved (#992).
+            quit::end_terminals(&link_state);
+            link_state.pages.end_all();
             let ended = connection_profiles::forwards_stop_all();
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");
@@ -1788,6 +2200,8 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh.stop_all();
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
+            link_state.programs.stop_all("Stopped because Tervin quit.");
+            link_state.language_servers.stop_all();
             gates::stop_all();
             // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
             review_voice_run::stop_all(std::time::Duration::from_secs(8));

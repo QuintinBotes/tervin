@@ -43,6 +43,7 @@ use crate::process::ChildProcess;
 use crate::pty::{PositionedSignal, PtyChunk, PtyConfig};
 use crate::signals::ShellSignal;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use tervin_core::PaneId;
 
 /// The protocol this build speaks, stated in [`ControlMessage::Hello`].
@@ -73,7 +74,15 @@ use tervin_core::PaneId;
 /// Part B). An app at 6 reading a 5 daemon's panes would see no child in any of them,
 /// which is a fact about the daemon's build and not about the panes, so the skew is
 /// refused at hello instead.
-pub const PROTOCOL_VERSION: u32 = 6;
+/// 7 makes a replay a screen rather than a suffix of bytes (#336). [`ControlMessage::Attach`]
+/// says what size it will be drawn at, [`ControlMessage::Replayed`] says which size it was
+/// laid out for and whether it ends on the alternate screen, and [`PaneStatus`] says when
+/// the pane is reading a password. An app at 6 would draw its own lines over the screen it
+/// was sent, and would write to a password prompt it had not been told of yet.
+/// 8 has the daemon check the marks a pane's shell signed (#161): a spawn says where to leave
+/// the secret, and a chunk says which marks counted. A 7 daemon would call every mark a
+/// program prints the shell's own, and its panes would look checked.
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;
@@ -154,7 +163,16 @@ pub enum ControlMessage {
     /// Open a pane. The daemon owns the PTY; the client never sees the fd.
     Spawn { config: SpawnConfig },
     /// Subscribe to a pane that already exists, after a reload or a crash.
-    Attach { pane_id: PaneId },
+    ///
+    /// `size` is the columns and rows the replay will be drawn at, and the pane is resized
+    /// to it first. In the request rather than in a [`ControlMessage::Resize`] after it,
+    /// because a screen is laid out for one size: sent for another, the cursor lands on
+    /// the wrong row and the pane's next output is drawn over its history. `None` leaves
+    /// the pane at the size it has.
+    Attach {
+        pane_id: PaneId,
+        size: Option<(u16, u16)>,
+    },
     /// The window changed size. Carried as a control message rather than in-band,
     /// because it is an ioctl on the master and not part of the byte stream.
     Resize {
@@ -183,12 +201,18 @@ pub enum ControlMessage {
     /// a pane whose fd lives in the daemon process is one this side could not read
     /// for itself, which is why it travels here at all.
     ///
-    /// Sent to every subscriber on the transition, and again to a client that
-    /// attaches while a pane is holding one, because the state is what decides
-    /// whether that client may persist the pane's screen or fan its keystrokes out.
+    /// Sent to every subscriber on the transition. A client that attaches while a pane is
+    /// holding one learns it from the answer, as [`PaneStatus::secure_input`]: the state
+    /// decides whether that client may persist the pane's screen or fan its keystrokes
+    /// out, so it cannot arrive after the pane is writable.
     SecureInput { pane_id: PaneId, active: bool },
     /// Where a pane's replay ends: everything sent for that pane before this is
-    /// output the daemon buffered, and everything after it is live.
+    /// the pane as it was, and everything after it is live.
+    ///
+    /// The first bytes after it can be the start of an escape sequence, or of a character,
+    /// that the pane had half written at the attach. They were written before it, and are
+    /// sent after it because the rest of them is still to come, and a window that acts only
+    /// on live output has to be given both halves of it.
     ///
     /// Sent once per [`ControlMessage::Attach`] that subscribes to a live pane,
     /// after the answer and before any live frame, so a client never has to guess
@@ -203,15 +227,23 @@ pub enum ControlMessage {
     /// every frame either side of it.
     Replayed {
         pane_id: PaneId,
-        /// Output bytes replayed before this message.
+        /// Bytes sent for the replay before this message.
         bytes: u64,
         /// Why the replay is less than everything the pane has written, if it is.
         ///
-        /// `None` is a claim and not a default: it says the daemon still held all
-        /// of it. Anything shorter has to say what is missing and why, because
+        /// `None` is a claim and not a default: it says the daemon knows of nothing it
+        /// left out. Anything shorter has to say what is missing and why, because
         /// "some output is gone" with no reason leaves a reader unable to tell a
         /// bounded buffer from a defect.
         missing: Option<String>,
+        /// Whether the replay leaves the terminal on the alternate screen.
+        ///
+        /// Says which screen is on display and not who is drawing it: a program can end
+        /// without leaving the alternate one, and the daemon would not know.
+        alternate_screen: bool,
+        /// The columns and rows the replay is laid out for, which are the ones the pane had
+        /// as it was made. Not the ones asked for if the pane would not take those.
+        size: (u16, u16),
     },
     /// The daemon declined, and this is why.
     ///
@@ -256,7 +288,7 @@ impl Request {
             ControlMessage::Spawn { config } => Some(Self::Spawn {
                 pane_id: config.pane_id.clone(),
             }),
-            ControlMessage::Attach { pane_id } => Some(Self::Attach {
+            ControlMessage::Attach { pane_id, .. } => Some(Self::Attach {
                 pane_id: pane_id.clone(),
             }),
             ControlMessage::Resize { pane_id, .. } => Some(Self::Resize {
@@ -292,6 +324,14 @@ pub struct SpawnConfig {
     pub cols: u16,
     pub rows: u16,
     pub term: String,
+    /// Where the daemon leaves the secret the shell signs its marks with. The secret itself
+    /// is made there and never crosses the socket.
+    pub mark_key_dir: Option<PathBuf>,
+    /// [`PtyConfig::graphemes`]. Left off the wire when it is not asked for. A daemon from
+    /// before it existed ignores it, and then writes no mode for the window to follow, so the
+    /// two still measure alike and the protocol needs no step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub graphemes: bool,
 }
 
 impl From<&PtyConfig> for SpawnConfig {
@@ -305,6 +345,8 @@ impl From<&PtyConfig> for SpawnConfig {
             cols: config.cols,
             rows: config.rows,
             term: config.term.clone(),
+            mark_key_dir: config.mark_key_dir.clone(),
+            graphemes: config.graphemes,
         }
     }
 }
@@ -320,6 +362,8 @@ impl From<SpawnConfig> for PtyConfig {
             cols: config.cols,
             rows: config.rows,
             term: config.term,
+            mark_key_dir: config.mark_key_dir,
+            graphemes: config.graphemes,
         }
     }
 }
@@ -336,6 +380,18 @@ pub struct PaneStatus {
     /// The pane's child, read by the daemon from the kernel when it spawned it, or `None` for
     /// a pane it holds only the exit of, or whose child it could not read (protocol 6).
     pub child: Option<ChildProcess>,
+    /// Whether the pane is reading input it does not echo. Everything said about it
+    /// later, in [`ControlMessage::SecureInput`], follows this answer.
+    pub secure_input: bool,
+    /// The columns and rows the pane has, which are the ones whoever asked last gave it (#1031).
+    /// `None` for a finished pane, and from a daemon that does not say. An older client ignores
+    /// this and the next, and an absent one is read as "not known", so the protocol needs no step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u16, u16)>,
+    /// How many connections are being sent this pane's output, the one this answers included if
+    /// it is one of them. `None` as for `size`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watchers: Option<u32>,
 }
 
 /// The name of a control message, for a refusal or an error that has to say which
@@ -416,6 +472,8 @@ struct ChunkMeta {
     /// cleanly needs no metadata at all.
     #[serde(default, skip_serializing_if = "is_no_pending_marker")]
     pending_marker: PendingMarker,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    signed_marks: Vec<String>,
 }
 
 fn is_no_pending_marker(marker: &PendingMarker) -> bool {
@@ -429,6 +487,7 @@ impl ChunkMeta {
             && self.mode_changes.is_empty()
             && self.queries.is_empty()
             && is_no_pending_marker(&self.pending_marker)
+            && self.signed_marks.is_empty()
     }
 }
 
@@ -485,6 +544,7 @@ pub fn encode_chunk(chunk: &PtyChunk, out: &mut Vec<u8>) -> Result<(), ProtocolE
         mode_changes: chunk.mode_changes.clone(),
         queries: chunk.queries.clone(),
         pending_marker: chunk.pending_marker,
+        signed_marks: chunk.signed_marks.clone(),
     };
 
     let meta_bytes = if meta.is_empty() {
@@ -734,6 +794,7 @@ impl Decoder {
                 queries: meta.queries,
                 color_scheme_updates: flags & FLAG_COLOR_SCHEME_UPDATES != 0,
                 alternate_screen: flags & FLAG_ALTERNATE_SCREEN != 0,
+                signed_marks: meta.signed_marks,
             })
         };
 

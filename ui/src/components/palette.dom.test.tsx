@@ -15,7 +15,7 @@ import { act, cleanup, fireEvent, waitFor, within, type RenderResult } from "@te
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { leaf } from "../lib/panes";
-import { useWorkspace, type ThreadView } from "../lib/store";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { t } from "../lib/strings";
 import { paneObservability } from "./TerminalPane";
 
@@ -60,6 +60,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("a_named_set_of_settings_is_switched_to_from_the_palette_with_one_press", async () => {
+  const real = api.settingsGet;
+  vi.spyOn(api, "settingsGet").mockImplementation(async (key) =>
+    key === "settingsSets" ? JSON.stringify([{ name: "Evening", settings: { "appearance.fontSize": 21 } }]) : real(key),
+  );
+  const view = await mountApp();
+  const dialog = open(view, "Evening");
+  await waitFor(() => expect(labels(dialog)).toContain("Use the settings Evening"));
+  fireEvent.click(within(dialog).getByText("Use the settings Evening"));
+  expect(useWorkspace.getState().appearance.fontSize).toBe(21);
+  expect(useWorkspace.getState().notices.some((n) => n.includes("Switched to Evening."))).toBe(true);
+});
+
 describe("the palette's four groups", () => {
   it("the_groups_are_waiting_on_you_go_to_terminal_and_show_in_that_order", async () => {
     const view = await mountApp();
@@ -91,7 +104,7 @@ describe("the palette's four groups", () => {
 
   it("a_readout_called_from_the_palette_shows_once_without_changing_the_switch", async () => {
     const view = await mountApp();
-    const off = { tokens: false, cost: false, load: false, versions: false };
+    const off = DEFAULT_APPEARANCE.readouts;
     act(() =>
       useWorkspace.setState({
         appearance: { ...useWorkspace.getState().appearance, readouts: off },
@@ -128,6 +141,78 @@ describe("the palette's four groups", () => {
     expect(previewOpen).toHaveBeenCalledExactlyOnceWith(address);
     expect(useWorkspace.getState().paletteOpen).toBe(false);
     expect(await within(view.getByTestId("toast-host")).findByText(message)).toBeTruthy();
+  });
+
+  it("the_palette_opens_an_internet_page_only_on_return_and_says_who_can_use_it", async () => {
+    const view = await mountApp();
+    const dialog = open(view, "open internet page");
+    expect(labels(dialog)[0]).toBe("Open internet page");
+    const message = "`http://example.com` is not an https address of a public site.";
+    const internetOpen = vi.spyOn(api, "internetOpen").mockRejectedValue({ code: "preview", message });
+    const previewOpen = vi.spyOn(api, "previewOpen");
+    const input = view.getByTestId("palette-input");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(view.getByTestId("palette-ask").textContent).toContain("no agent open, read or drive it");
+    fireEvent.change(input, { target: { value: "http://example.com" } });
+    expect(internetOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(internetOpen).toHaveBeenCalledExactlyOnceWith("http://example.com");
+    expect(previewOpen).not.toHaveBeenCalled();
+    expect(await within(view.getByTestId("toast-host")).findByText(message)).toBeTruthy();
+  });
+
+  it("keeping_sign_ins_is_offered_where_it_can_be_and_nothing_is_made_before_the_person_said_so", async () => {
+    const status = { unavailable: "Needs macOS 26.", there: false, last_used_ms: null, open: false, sites: null };
+    const said = vi.spyOn(api, "browserProfileStatus").mockResolvedValue(status);
+    const opened = vi.spyOn(api, "browserProfileOpen").mockResolvedValue(undefined);
+    const forgot = vi.spyOn(api, "browserProfileForget").mockResolvedValue(undefined);
+    const view = await mountApp();
+    const row = "Open a web page and stay signed in";
+    const ask = async (address: string) => {
+      const dialog = open(view, "stay signed in");
+      await vi.waitFor(() => expect(labels(dialog)[0]).toBe(row));
+      const input = view.getByTestId("palette-input");
+      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.change(input, { target: { value: address } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    };
+    const dialog = open(view, "stay signed in");
+    await act(async () => {});
+    expect(labels(dialog)).not.toContain(row);
+    act(() => useWorkspace.setState({ paletteOpen: false }));
+
+    // Nothing kept yet: the sheet, whose first button makes nothing.
+    said.mockResolvedValue({ ...status, unavailable: null });
+    await ask("example.com");
+    const sheet = await view.findByTestId("kept-sign-ins");
+    expect(sheet.textContent).toContain("which is not a wall");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
+    expect(opened).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: "Make the profile" }));
+    expect(opened).toHaveBeenCalledExactlyOnceWith("example.com", true);
+    expect(view.queryByTestId("kept-sign-ins")).toBeNull();
+
+    // Something kept: straight to the window, which here does not open and says why.
+    said.mockResolvedValue({ ...status, unavailable: null, there: true });
+    opened.mockRejectedValue({ code: "browser_profile", message: "The file was changed. “Forget everything” deletes it." });
+    await ask("example.org");
+    expect((await view.findByTestId("kept-sign-ins")).textContent).toContain("The file was changed.");
+    expect(opened).toHaveBeenLastCalledWith("example.org", false);
+    expect(view.queryByRole("button", { name: "Make the profile" })).toBeNull();
+    expect(forgot).not.toHaveBeenCalled();
+    fireEvent.click(await view.findByRole("button", { name: "Forget everything" }));
+    expect(forgot).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: "Yes, forget everything" }));
+    expect(forgot).toHaveBeenCalledTimes(1);
+    expect(await view.findByRole("button", { name: "Make the profile" })).toBeTruthy();
+    act(() => useWorkspace.setState({ keptSignIns: null }));
+
+    // A window that is open already is no reason to offer it.
+    opened.mockRejectedValue({ code: "browser_profile", message: "The window is open already." });
+    await ask("example.org");
+    expect((await view.findByTestId("kept-sign-ins")).textContent).toContain("open already");
+    await act(async () => {});
+    expect(view.queryByRole("button", { name: "Forget everything" })).toBeNull();
   });
 
   it("draws_no_waiting_group_while_nothing_waits", async () => {
@@ -191,7 +276,11 @@ describe("what the palette may not do", () => {
     });
     vi.spyOn(api, "on").mockResolvedValue(() => {});
     useWorkspace.setState({
-      blocks: [{ id: "blk_1", command: "cargo test", status: "passed" }] as unknown as api.BlockSummary[],
+      blocks: [
+        { id: "blk_1", command: "cargo test", status: "passed", host: "local" },
+        // From a shell inside a pane (#994), which is no command of this machine's to run again.
+        { id: "blk_2", command: "cargo test --there", status: "passed", host: "ssh build" },
+      ] as unknown as api.BlockSummary[],
     });
     const view = await mountApp();
     // A write the pane refuses keeps the palette open over its notice, so the pane has to
@@ -199,6 +288,7 @@ describe("what the palette may not do", () => {
     const paneId = useWorkspace.getState().tabs[0]!.activePaneId!;
     await waitFor(() => expect(paneObservability(paneId)).toEqual({ kind: "observed" }));
     const dialog = open(view, "cargo test");
+    expect(labels(dialog)).not.toContain("cargo test --there");
     fireEvent.click(within(dialog).getAllByTestId("palette-result").find((row) => label(row) === "cargo test")!);
 
     // Whatever reached a pane carried no carriage return and no newline: `steprunner`

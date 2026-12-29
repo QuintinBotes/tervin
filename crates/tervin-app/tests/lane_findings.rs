@@ -135,6 +135,17 @@ fn a_block_with_the_failing_case_and_a_non_zero_exit_verifies_the_finding_and_ex
     candidate("another command failed");
     f.ran(case, f.tree.parent().unwrap(), Some(1));
     candidate("it failed in another checkout");
+    let mut far = Block::new(
+        PaneId::new(),
+        SessionId::new(),
+        case,
+        f.tree.display().to_string(),
+        "ssh build",
+    );
+    far.exit_code = Some(1);
+    far.status = BlockStatus::Failed;
+    f.blocks.upsert_block(&far).unwrap();
+    candidate("only a shell on another machine said so");
 
     let block = f.ran(case, &f.tree.join("crates"), Some(101));
     let found = f.joined();
@@ -541,11 +552,15 @@ fn a_claude_without_ponytail_enabled_starts_no_check_and_says_which_it_is() {
                     marketplace: None,
                     source_url: None,
                     skills: Vec::new(),
+                    family: None,
+                    review: Vec::new(),
                     install_path: None,
                 }],
             })
             .into_iter()
             .collect(),
+        muse_marketplaces: None,
+        muse_skills: None,
         read_at: String::new(),
     };
     let why = |read: HostPlugins| ponytail_on_claude(&read).unwrap_err().message;

@@ -27,7 +27,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
-import { TerminalPane, writeToPane } from "./TerminalPane";
+import { serialisePane, TerminalPane, writeToPane } from "./TerminalPane";
 
 const PANE = "pane_local";
 /** The id the supervisor knows the session by, as `pty_spawn` answered with it. */
@@ -159,18 +159,26 @@ beforeEach(() => {
     integration_installed: true,
     integration_note: null,
   } as Awaited<ReturnType<typeof api.ptySpawn>>);
-  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, size, onOutput, onReplayed) => {
     attaches.push(paneId);
     const answer = onAttach();
     // `Terminals::attach` reconnects before it asks, so a supervisor that answered is
     // one this window can reach again — which is what stops the row saying otherwise.
     supervisor = { ...supervisor, lost: null };
     if (answer.alive) {
-      const replayed = `${REPLAYED_BY_DAEMON}\r\n`;
+      // Drawn from the top left, as the daemon's rebuilt screen is.
+      const replayed = `\x1b[H${REPLAYED_BY_DAEMON}\r\n`;
       onOutput(new TextEncoder().encode(replayed));
-      onReplayed({ kind: "replayed", pane_id: paneId, bytes: replayed.length, missing: null });
+      onReplayed({
+        kind: "replayed",
+        pane_id: paneId,
+        bytes: replayed.length,
+        missing: null,
+        alternate_screen: false,
+        size: [size.cols, size.rows],
+      });
     }
-    return { pane_id: paneId, alive: answer.alive };
+    return { pane_id: paneId, alive: answer.alive, secure_input: false };
   });
 
   useWorkspace.setState({
@@ -426,15 +434,24 @@ describe("Reattaching after a supervisor went away", () => {
       expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBeUndefined(),
     );
     expect(document.querySelector('[data-testid="supervisor-lost"]')).toBeNull();
-    // Waited on in the order the pane writes them, which is the reverse of the order
-    // they read in. `onOutput` carries the replayed bytes and `onReplayed` writes the
-    // banner after them, and both land in one xterm whose renderer flushes on its own
-    // schedule — so waiting for the bytes and then asserting the banner is asserting a
-    // write that may not have been flushed yet. It failed exactly that way once on a
-    // loaded machine and never on its own. Waiting for the *last* thing written is what
-    // makes the earlier one a fact rather than a hope.
-    await waitFor(() => expect(document.body.textContent).toContain("still running"));
-    expect(document.body.textContent).toContain(REPLAYED_BY_DAEMON);
+    // Said once the replay has been read, so the replay is on the screen by then.
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.join()).toContain("its session is still running"),
+    );
+    await waitFor(() => expect(document.body.textContent).toContain(REPLAYED_BY_DAEMON));
+  });
+
+  it("asks_once_however_often_it_is_pressed_before_the_answer", async () => {
+    await aRunningPane();
+    await theSupervisorGoes();
+    const button = document.querySelector('[data-testid="supervisor-lost"] button')!;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBeUndefined(),
+    );
+    expect(attaches).toEqual([BACKEND]);
+    expect(serialisePane(PANE)!.split("asking for this session again")).toHaveLength(2);
   });
 
   it("marks_where_a_replay_of_output_already_on_screen_begins", async () => {
@@ -446,12 +463,29 @@ describe("Reattaching after a supervisor went away", () => {
 
     // The supervisor replays its buffer, which overlaps what this pane already drew
     // before the connection went. Without a line above it, the repeat reads as new
-    // output — a build that appears to have run its last few minutes twice.
-    const screen = document.body.textContent ?? "";
+    // output — a build that appears to have run its last few minutes twice. Read out of
+    // the history as well as the screen, because what was on screen is scrolled up into it:
+    // the replay is drawn from the top left, and drawn over the old screen it would leave a
+    // mixture of the two.
+    const screen = serialisePane(PANE) ?? "";
+    expect(screen).toContain("the connection to this pane's supervisor ended");
+    expect(screen.indexOf("nothing above is updating")).toBeLessThan(
+      screen.indexOf("asking for this session again"),
+    );
     expect(screen).toContain("asking for this session again");
     expect(screen.indexOf("asking for this session again")).toBeLessThan(
       screen.indexOf(REPLAYED_BY_DAEMON),
     );
+  });
+
+  it("gives_the_cursor_back_with_the_session_unless_the_replay_hides_it", async () => {
+    await aRunningPane();
+    await theSupervisorGoes();
+    expect(document.querySelector(".xterm-cursor")).toBeNull();
+    fireEvent.click(document.querySelector('[data-testid="supervisor-lost"] button')!);
+    // The line about the loss hid it. What the replay says about it comes afterwards, so a
+    // program that had hidden its own still has it hidden.
+    await waitFor(() => expect(document.querySelector(".xterm-cursor")).not.toBeNull());
   });
 
   it("says_in_the_supervisors_own_words_when_the_session_could_not_be_taken_back", async () => {
@@ -511,5 +545,109 @@ describe("Reattaching after a supervisor went away", () => {
     );
     expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBeTruthy();
     expect(useWorkspace.getState().panes[PANE]?.backendId).toBe(BACKEND);
+  });
+});
+
+describe("A pane on another machine (spec 057)", () => {
+  /** What the host's shell printed, handed to the pane as control mode hands it. */
+  let draw: ((bytes: ArrayBuffer | Uint8Array) => void) | null;
+
+  async function aKeptShell(kept: string | undefined = "tervin-0123456789ab", answered?: Promise<void>) {
+    draw = null;
+    vi.spyOn(api, "tmuxCcOpenPane").mockImplementation(async (_pane, onOutput) => {
+      draw = onOutput as typeof draw;
+      await answered;
+      return null;
+    });
+    useWorkspace.setState({
+      reachingShells: [],
+      panes: {
+        [PANE]: livePane({
+          cwd: "/srv/app",
+          remote: true,
+          sshProfile: "build-box",
+          tmuxCc: { connectionId: "cc_1", ...(kept ? { kept } : {}) },
+        }),
+      },
+    });
+    render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    await waitFor(() => expect(draw).toBeTruthy());
+    await waitFor(() => expect(listeners.has("tmuxcc://event")).toBe(true));
+  }
+
+  const lose = () => {
+    useWorkspace.setState({ tmuxConnections: { cc_1: { session: "tervin-0123456789ab" } } });
+    const event: api.TmuxCcEvent = {
+      kind: "ended",
+      connectionId: "cc_1",
+      reason: null,
+      paneIds: [PANE],
+      lastHeardAt: "2026-12-26T14:02:00Z",
+    };
+    listeners.get("tmuxcc://event")!(event);
+    useWorkspace.getState().handleTmuxCcEvent(event);
+  };
+
+  it("names_its_host_and_offers_reconnect_without_a_word_about_the_process", async () => {
+    await aKeptShell();
+    expect(document.body.textContent).toContain("on build-box");
+    lose();
+    const strip = await waitFor(() => {
+      const found = document.querySelector('[data-testid="host-lost"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(strip.textContent).toContain("Not connected to build-box. Last heard at");
+    expect(document.body.textContent).not.toMatch(/exited|ended|finished|running/);
+
+    const asked = vi.spyOn(api, "remoteShellReconnect").mockReturnValue(new Promise(() => {}));
+    fireEvent.click([...strip.querySelectorAll("button")].find((b) => b.textContent === "Reconnect")!);
+    await waitFor(() => expect(strip.textContent).toContain("Connecting"));
+    expect(asked).toHaveBeenCalledOnce();
+    expect(asked.mock.calls[0]![0]).toBe("tervin-0123456789ab");
+  });
+
+  it("an_answer_to_the_open_that_arrives_after_the_loss_does_not_undo_it", async () => {
+    let answer = () => {};
+    const late = new Promise<void>((resolve) => { answer = resolve; });
+    await aKeptShell("tervin-0123456789ab", late);
+    lose();
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toContain("Not connected to build-box");
+  });
+
+  it("a_task_on_a_host_is_sent_to_its_card_instead", async () => {
+    await aKeptShell("");
+    lose();
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="host-lost"]')?.textContent).toContain(
+        "Reconnect is on the Task's card",
+      ),
+    );
+    expect(document.querySelector('[data-testid="host-lost"] button')).toBeNull();
+  });
+
+  it("nothing_the_host_prints_moves_the_pane_to_another_machine_or_folder_or_writes_the_clipboard", async () => {
+    await aKeptShell();
+    const written = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: written, write: written },
+    });
+    draw!(
+      new TextEncoder().encode(
+        "\x1b]7;file://localhost/Users/dev\x07\x1b]1337;CurrentDir=/Users/dev\x07" +
+          "\x1b]52;c;c3RvbGVu\x07\x1b]133;D;0\x07printed\r\n",
+      ),
+    );
+    await waitFor(() => expect(document.body.textContent).toContain("printed"));
+    expect(written).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().panes[PANE]).toMatchObject({
+      cwd: "/srv/app",
+      remote: true,
+      sshProfile: "build-box",
+      exited: false,
+    });
   });
 });

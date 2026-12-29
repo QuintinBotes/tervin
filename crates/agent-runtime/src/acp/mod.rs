@@ -223,6 +223,7 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
 pub struct AcpRuntime {
     spec: AcpAgentSpec,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
+    doors: Option<Arc<dyn crate::mcp::McpDoors>>,
     /// [`crate::runtime::FIRST_PROMPT`], except in a test.
     prompt_limit: std::time::Duration,
 }
@@ -232,6 +233,7 @@ impl AcpRuntime {
         Self {
             spec,
             arbiter: None,
+            doors: None,
             prompt_limit: crate::runtime::FIRST_PROMPT,
         }
     }
@@ -255,6 +257,12 @@ impl AcpRuntime {
 
     pub fn with_arbiter(mut self, arbiter: Arc<dyn PermissionArbiter>) -> Self {
         self.arbiter = Some(arbiter);
+        self
+    }
+
+    /// For the servers in `mcp.json` an agent cannot be sent to directly.
+    pub fn with_doors(mut self, doors: Arc<dyn crate::mcp::McpDoors>) -> Self {
+        self.doors = Some(doors);
         self
     }
 
@@ -287,6 +295,19 @@ impl AcpRuntime {
             resume: CapabilityLevel::partial(
                 "Resuming works only with agents that declare `loadSession`; \
                  Tervin checks during the handshake.",
+            ),
+            fork: CapabilityLevel::unsupported(
+                "Tervin has not seen an ACP agent copy a conversation. \
+                 Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
+            ),
+            compact: CapabilityLevel::unsupported(
+                "This agent has announced no `/compact` command, which is how one over ACP is asked to \
+                 shorten a conversation. Use Copy context bundle in the Thread's menu and paste it into a \
+                 new Thread.",
+            ),
+            hold: CapabilityLevel::unsupported(
+                "Tervin keeps only Codex running when it closes, not an ACP agent yet. Resume the \
+                 Thread when you open Tervin again.",
             ),
             // Observed: `a_full_turn_produces_the_expected_event_stream`, the same pipe.
             tool_events: CapabilityLevel::Supported,
@@ -453,6 +474,7 @@ impl AcpRuntime {
             running: AtomicBool::new(true),
             permission_asks: AtomicU64::new(0),
             terminals: Mutex::new(HashMap::new()),
+            doors: Mutex::default(),
             held: Arc::new(tokio::sync::Semaphore::new(MAX_HELD_BYTES)),
             terminal_processes: Mutex::new(Vec::new()),
             stopping: tokio::sync::RwLock::new(false),
@@ -534,6 +556,7 @@ impl AcpRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
+                shared.doors.lock().clear();
                 let (published, detail) =
                     crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
                 let _ = reaped_tx.send(Some(published));
@@ -654,18 +677,45 @@ impl AcpRuntime {
 
             // --- session -----------------------------------------------------------
 
+            // Before the MCP servers are made ready: an agent that takes no session is handed none.
+            if load.is_some() && !init.agent_capabilities.load_session {
+                return Err(RuntimeError::Unsupported {
+                    runtime: self.spec.runtime_id.clone(),
+                    feature: "resuming a session (the agent does not declare `loadSession`)".into(),
+                });
+            }
+
             // Under ACP the client supplies MCP servers — the agent has no config of its
             // own to read — so without this an ACP agent would have no MCP at all.
             let (mcp, mcp_error) = crate::mcp::McpConfig::load();
             if let Some(error) = mcp_error {
                 shared.note(Severity::Warning, error);
             }
-            let http = init.agent_capabilities.mcp.http;
+            let takes = crate::mcp::Takes {
+                http: init.agent_capabilities.mcp.http,
+                sse: init.agent_capabilities.mcp.sse,
+                contained: shared.contained,
+            };
+            let doors = self.doors.clone();
             // Off the async worker: a login shell can take seconds to answer.
-            let (mut servers, left_out) =
-                tokio::task::spawn_blocking(move || mcp.to_acp(http, session_variables()))
-                    .await
-                    .unwrap_or_else(|_| (json!([]), vec!["MCP servers could not be read.".into()]));
+            let crate::mcp::Handed {
+                mut servers,
+                left_out,
+                doors,
+            } = tokio::task::spawn_blocking(move || {
+                mcp.to_acp(takes, session_variables(), doors.as_deref())
+            })
+            .await
+            .unwrap_or_else(|_| crate::mcp::Handed {
+                servers: json!([]),
+                left_out: vec!["MCP servers could not be read.".into()],
+                ..Default::default()
+            });
+            *shared.doors.lock() = doors;
+            // The agent may have ended meanwhile, and its reaper has already closed what was open.
+            if !shared.running.load(Ordering::SeqCst) {
+                shared.doors.lock().clear();
+            }
             for sentence in left_out {
                 shared.note(Severity::Warning, sentence);
             }
@@ -699,14 +749,6 @@ impl AcpRuntime {
 
             let result = match load {
                 Some(session_id) => {
-                    if !init.agent_capabilities.load_session {
-                        return Err(RuntimeError::Unsupported {
-                            runtime: self.spec.runtime_id.clone(),
-                            feature:
-                                "resuming a session (the agent does not declare `loadSession`)"
-                                    .into(),
-                        });
-                    }
                     let mut params = session_params.clone();
                     params["sessionId"] = json!(session_id);
                     // Known before it is asked, so a request for another session that comes ahead
@@ -1037,6 +1079,8 @@ struct Shared {
     /// that asks from one that never does.
     permission_asks: AtomicU64,
     terminals: Mutex<HashMap<String, Arc<Terminal>>>,
+    /// Open while the process runs: the addresses standing in for its MCP servers.
+    doors: Mutex<Vec<Box<dyn std::any::Any + Send + Sync>>>,
     /// What answering the agent's messages may still hold, in bytes: see [`MAX_HELD_BYTES`].
     held: Arc<tokio::sync::Semaphore>,
     /// Release removes a protocol handle before its process has necessarily exited.
@@ -1477,7 +1521,7 @@ impl AcpSession {
     }
 
     /// Render a prompt as ACP content blocks.
-    fn prompt_blocks(&self, content: &str, attachments: &[Attachment]) -> Vec<Value> {
+    fn prompt_blocks(&self, content: &str, attachments: &[Attachment]) -> Result<Vec<Value>> {
         let images = self.conn.shared.image_prompts.load(Ordering::SeqCst);
         let mut blocks = Vec::new();
 
@@ -1488,15 +1532,16 @@ impl AcpSession {
                     "mimeType": media_type,
                     "data": data,
                 })),
-                // An agent that did not declare image support is told in words
-                // rather than sent a block it will reject.
-                Attachment::Image { media_type, .. } => blocks.push(json!({
-                    "type": "text",
-                    "text": format!(
-                        "[An image ({media_type}) was attached, but this agent does not \
-                         accept images, so it was not sent.]"
-                    ),
-                })),
+                // Refused and not replaced by a sentence, which only the agent would read: the
+                // person would think it had been seen (#979).
+                Attachment::Image { .. } => {
+                    return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                        runtime: self.runtime_id.clone(),
+                        feature: "an image attachment: this agent did not say it takes images. \
+                                  Name the file's path in the prompt instead"
+                            .into(),
+                    }))
+                }
                 other => {
                     if let Some(text) = other.to_prompt_text() {
                         blocks.push(json!({ "type": "text", "text": text }));
@@ -1506,12 +1551,35 @@ impl AcpSession {
         }
 
         blocks.push(json!({ "type": "text", "text": content }));
-        blocks
+        Ok(blocks)
+    }
+}
+
+impl AcpSession {
+    /// Agents write the name with and without the slash.
+    fn announces_compact(&self) -> bool {
+        let metadata = self.conn.shared.metadata.lock();
+        (metadata.slash_commands.iter()).any(|name| name.trim_start_matches('/') == "compact")
     }
 }
 
 #[async_trait]
 impl AgentSession for AcpSession {
+    async fn compact(&self) -> Result<()> {
+        if !self.announces_compact() {
+            let reason = self
+                .capabilities()
+                .compact
+                .note()
+                .unwrap_or_default()
+                .into();
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)));
+        }
+        self.send_input("/compact".into(), Vec::new())
+            .await
+            .map(drop)
+    }
+
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
         let shared = self.conn.shared.clone();
         // An ended session is refused before anything is emitted or written.
@@ -1519,6 +1587,7 @@ impl AgentSession for AcpSession {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
         let session_id = shared.session_id().map_err(RuntimeError::not_sent)?;
+        let blocks = self.prompt_blocks(&content, &attachments)?;
 
         // ACP runs one turn at a time. Queuing silently would reorder the
         // conversation; saying so lets the user interrupt first.
@@ -1532,7 +1601,6 @@ impl AgentSession for AcpSession {
             )));
         }
 
-        let blocks = self.prompt_blocks(&content, &attachments);
         // Emitted before the write so a reply cannot precede it; from here a failure may
         // have sent something.
         let events = shared.normalizer.lock().user_prompt(&content, &attachments);
@@ -1751,11 +1819,18 @@ impl AgentSession for AcpSession {
                  resumed.",
             );
         }
+        if self.announces_compact() {
+            caps.compact = CapabilityLevel::partial(
+                "This agent announced a `/compact` command, and Tervin sends it as a prompt. What it \
+                 does is the agent's own: ACP has no report of it, so the timeline holds only what the \
+                 agent answers.",
+            );
+        }
         if self.conn.shared.image_prompts.load(Ordering::SeqCst) {
             // The agent's declaration is configuration, not an observation: no test sends one.
             caps.image_input = CapabilityLevel::partial(
                 "This agent declares image prompt support, and Tervin sends an attached image \
-                 as an image block. No agent has been seen receiving one, so what it makes of \
+                 as an image block. No live agent has been seen receiving one, so what it makes of \
                  the image is its own.",
             );
         } else {
@@ -2063,6 +2138,10 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
     // not something to put in the timeline.
     let body = params.get("update").unwrap_or(params);
     if body.get("sessionUpdate").and_then(Value::as_str) == Some("available_commands_update") {
+        // A sub-agent's commands are not ones this prompt can use.
+        if names_another_session(&conn.shared, params) {
+            return;
+        }
         let commands: Vec<String> = body
             .get("availableCommands")
             .and_then(Value::as_array)
@@ -2072,9 +2151,8 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
                     .collect()
             })
             .unwrap_or_default();
-        if !commands.is_empty() {
-            conn.shared.metadata.lock().slash_commands = commands;
-        }
+        // The whole list each time, so an empty one withdraws what was offered before.
+        conn.shared.metadata.lock().slash_commands = commands;
         return;
     }
 
@@ -2086,13 +2164,17 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
         return;
     };
 
-    // Another session's mode, as a sub-agent's, would stand for this one's on a resume.
-    if matches!(update, SessionUpdate::ModeUpdated { .. })
-        && names_another_session(&conn.shared, params)
-    {
+    // Another session's mode, as a sub-agent's, would stand for this one's on a resume, and
+    // its plan would replace this one's.
+    let what = match update {
+        SessionUpdate::ModeUpdated { .. } => Some("mode"),
+        SessionUpdate::Plan { .. } => Some("plan"),
+        _ => None,
+    };
+    if let Some(what) = what.filter(|_| names_another_session(&conn.shared, params)) {
         conn.shared.note(
             Severity::Info,
-            "The agent reported the mode of another session, which is not this one's.",
+            format!("The agent reported the {what} of another session, which is not this one's."),
         );
         return;
     }

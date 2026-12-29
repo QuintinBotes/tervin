@@ -141,7 +141,18 @@ mod url_scheme {
         ("tervin://run?cmd=rm%20-rf", "unknown_verb"),
         ("tervin://exec/id", "unknown_verb"),
         ("tervin://pty/write", "unknown_verb"),
-        ("tervin://settings/set", "unknown_verb"),
+        ("tervin://settings/set", "no_such_page"),
+        ("tervin://settings", "nothing_named"),
+        ("tervin://settings/keys?chord=x", "carries_a_query"),
+        ("tervin://settings/keys/x", "no_such_page"),
+        ("tervin://tab", "nothing_named"),
+        ("tervin://tab/tmp?command=id", "carries_a_query"),
+        ("tervin://tab/tmp#id", "carries_a_fragment"),
+        ("tervin://tab/tmp/%2e%2e/etc", "traversal"),
+        ("tervin://tab/tmp%0aid", "control_character"),
+        ("tervin://layout/", "nothing_named"),
+        ("tervin://layout/Work?run=1", "carries_a_query"),
+        ("tervin://layout/Work%0a", "control_character"),
         ("tervin://approve/req_1", "unknown_verb"),
         // The allowlist is not the only thing standing between a page and a parameter:
         // a query on a verb that *is* accepted is refused too, rather than opening the
@@ -169,7 +180,7 @@ mod url_scheme {
     ];
 
     #[test]
-    fn a_link_that_asks_for_anything_but_the_two_verbs_is_refused_by_name() {
+    fn a_link_that_asks_for_anything_but_the_verbs_is_refused_by_name() {
         for (url, expected) in REFUSED {
             let refusal = link_for(url)
                 .err()
@@ -213,25 +224,25 @@ mod url_scheme {
     }
 
     #[test]
-    fn the_allowlist_is_two_verbs_and_neither_of_them_is_a_thing_to_do() {
-        // As slices, so that a third verb fails this assertion and reads the sentence
+    fn the_allowlist_is_five_verbs_and_none_of_them_is_a_thing_to_do() {
+        // As slices, so that another verb fails this assertion and reads the sentence
         // below. Compared as arrays it would be a type error instead, which is a
-        // failure that says nothing about why the list is two long.
+        // failure that says nothing about why the list is this long.
         assert_eq!(
             commands::VERBS.as_slice(),
-            ["project", "thread"].as_slice(),
-            "the verb list changed. Both of these name something to look at; a third \
+            ["project", "thread", "tab", "layout", "settings"].as_slice(),
+            "the verb list changed. Each of these names something to look at; another \
              entry is a decision about what a web page can cause, not a feature."
         );
 
         for verb in [
             "run", "exec", "open", "write", "eval", "command", "shell", "sudo", "install",
-            "settings", "approve", "agent", "start", "send", "trigger", "workflow",
+            "approve", "agent", "start", "send", "trigger", "workflow",
         ] {
             let url = format!("tervin://{verb}/anything");
             let refusal = link_for(&url)
                 .err()
-                .unwrap_or_else(|| panic!("{url} was accepted. Only two verbs exist."));
+                .unwrap_or_else(|| panic!("{url} was accepted. It is not a verb."));
             assert_eq!(refusal.code, "unknown_verb", "{url}: {}", refusal.reason);
             assert!(
                 refusal.reason.contains(verb),
@@ -392,14 +403,12 @@ mod url_scheme {
         // the host makes it only on this branch.
         assert_eq!(w.state.project_root(), w.project);
 
-        // Exhaustive on purpose: a third `Navigation` variant fails to compile here,
-        // which is where somebody adding one has to argue that a link may cause it.
         match navigation {
             Navigation::Project { path } => {
                 assert_eq!(path, expected);
                 commands::open_project(&w.state, &path);
             }
-            Navigation::Thread { id } => panic!("a project link produced the Thread {id}"),
+            other => panic!("a project link produced {other:?}"),
         }
 
         assert_eq!(
@@ -438,9 +447,7 @@ mod url_scheme {
             .unwrap_or_else(|e| panic!("{url} was refused: {} — {}", e.code, e.reason));
         match navigation {
             Navigation::Thread { id } => assert_eq!(id, recorded),
-            Navigation::Project { path } => {
-                panic!("a thread link produced the project {}", path.display())
-            }
+            other => panic!("a thread link produced {other:?}"),
         }
 
         // A Thread the workspace does not hold is refused rather than created. This is
@@ -449,6 +456,93 @@ mod url_scheme {
             .expect_err("a Thread that was never recorded was accepted");
         assert_eq!(refusal.code, "no_such_thread", "{}", refusal.reason);
         w.holds_nothing_running("a thread link");
+    }
+
+    /// What each link may cause, exhaustively: another `Navigation` variant fails to compile here,
+    /// which is where somebody adding one has to argue that a link may cause it.
+    fn only_names_something(navigation: &Navigation) {
+        match navigation {
+            Navigation::Project { path } | Navigation::Tab { path } => assert!(path.is_dir()),
+            Navigation::Thread { id: _ } => {}
+            Navigation::Layout { id } => assert!(id.starts_with("layout:")),
+            Navigation::Settings { page } => assert!(commands::SETTINGS_PAGES.contains(page)),
+        }
+    }
+
+    #[test]
+    fn a_tab_link_names_a_folder_a_project_link_could_reach_and_the_home_folder() {
+        let _guard = one_at_a_time();
+        let w = Workspace::open();
+        let link = |path: &Path| format!("tervin://tab{}", path.display());
+
+        for folder in [w.project.as_path(), w.home.path()] {
+            let navigation = navigation_for(&w.state, &link(folder)).expect("refused");
+            only_names_something(&navigation);
+            assert_eq!(
+                navigation,
+                Navigation::Tab {
+                    path: folder.canonicalize().unwrap()
+                }
+            );
+        }
+        let file = w.project.join("README.md");
+        std::fs::write(&file, "").unwrap();
+        let out = w.project.join("out");
+        std::os::unix::fs::symlink(w.outside.path(), &out).unwrap();
+        // Through the resolved home, so that only the link itself leads outside.
+        let out = w.project.canonicalize().unwrap().join("out");
+        for (path, code) in [
+            (w.project.join("never-existed"), "no_such_path"),
+            (file, "not_a_dir"),
+            (w.outside.path().to_path_buf(), "outside_the_roots"),
+            (out, "outside_the_roots"),
+        ] {
+            let refusal = navigation_for(&w.state, &link(&path)).expect_err("accepted");
+            assert_eq!(refusal.code, code, "{}", path.display());
+        }
+        assert_eq!(w.state.project_root(), w.project);
+        w.holds_nothing_running("a tab link");
+    }
+
+    #[test]
+    fn a_layout_link_names_exactly_one_layout_the_person_saved() {
+        let _guard = one_at_a_time();
+        let w = Workspace::open();
+        let save = |id: &str, name: &str| w.state.store.save_workspace(id, name, "{}").unwrap();
+        save("layout:1", "Work day");
+        save("layout:2", "Twice");
+        save("layout:3", "Twice");
+        save("session", "Session");
+
+        let navigation = navigation_for(&w.state, "tervin://layout/Work%20day").expect("refused");
+        only_names_something(&navigation);
+        assert_eq!(
+            navigation,
+            Navigation::Layout {
+                id: "layout:1".into()
+            }
+        );
+        for (name, code) in [
+            ("Twice", "two_layouts"),
+            ("Session", "no_such_layout"),
+            ("layout:1", "no_such_layout"),
+            ("work%20day", "no_such_layout"),
+        ] {
+            let refusal =
+                navigation_for(&w.state, &format!("tervin://layout/{name}")).expect_err("accepted");
+            assert_eq!(refusal.code, code, "{name}");
+        }
+        w.holds_nothing_running("a layout link");
+    }
+
+    #[test]
+    fn a_settings_link_names_a_page_and_carries_no_value() {
+        let _guard = one_at_a_time();
+        let w = Workspace::open();
+        let navigation =
+            navigation_for(&w.state, "tervin://settings/boardrules/").expect("refused");
+        only_names_something(&navigation);
+        assert_eq!(navigation, Navigation::Settings { page: "boardRules" });
     }
 
     #[test]
@@ -491,6 +585,7 @@ mod url_scheme {
         ("thread_send", "put a prompt to an agent that is running"),
         ("resolve_request", "answer a permission that is waiting"),
         ("settings_set", "change a setting"),
+        ("settings_merge", "change part of a setting"),
         (
             "triggers_save",
             "save a trigger, which is a command that runs on a line of output",
@@ -571,7 +666,12 @@ mod url_scheme {
             );
         }
 
-        for (source_name, text) in [("commands.rs", section), ("lib.rs", handler)] {
+        let held = source("src/opened_links.rs");
+        for (source_name, text) in [
+            ("commands.rs", section),
+            ("lib.rs", handler),
+            ("opened_links.rs", held),
+        ] {
             let code = code_only(&text);
             for (needle, what_it_would_do) in CANNOT_REACH {
                 assert!(
@@ -658,6 +758,24 @@ mod url_scheme {
         );
     }
 
+    /// #985: under Open With, and never the application a `.command` file opens in by itself.
+    #[test]
+    fn a_command_file_can_be_opened_with_tervin_and_does_not_belong_to_it() {
+        let Some(parsed) = plist_as_json(&crate_file("Info.plist")) else {
+            return;
+        };
+        let types = parsed["CFBundleDocumentTypes"]
+            .as_array()
+            .expect("no document types");
+        assert_eq!(types.len(), 1, "each type is a way into this process");
+        assert_eq!(types[0]["LSHandlerRank"], "Alternate");
+        assert_eq!(types[0]["CFBundleTypeRole"], "Viewer");
+        assert_eq!(
+            types[0]["LSItemContentTypes"],
+            serde_json::json!(["com.apple.terminal.shell-script"])
+        );
+    }
+
     // ---------------------------------------------------------------------------
     // "Open in Tervin", which is the same grant reached with the mouse.
     // ---------------------------------------------------------------------------
@@ -711,7 +829,7 @@ mod url_scheme {
                 assert_eq!(path, expected);
                 commands::open_project(&w.state, &path);
             }
-            Navigation::Thread { id } => panic!("a folder produced the Thread {id}"),
+            other => panic!("a folder produced {other:?}"),
         }
         assert_eq!(
             w.state.project_root(),
@@ -785,7 +903,7 @@ mod url_scheme {
                     path, expected,
                     "a folder named {name} opened somewhere else"
                 ),
-                Navigation::Thread { id } => panic!("a folder named {name} produced {id}"),
+                other => panic!("a folder named {name} produced {other:?}"),
             }
         }
     }

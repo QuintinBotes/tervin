@@ -15,6 +15,7 @@ import { leaf } from "../../lib/panes";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { SettingsSurface } from "./SettingsSurface";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 /** Every write that reached the host, in order: a clear, or a pane's output. */
 let writes: string[];
@@ -54,6 +55,7 @@ const switchOn = () => act(() => void press("Starting with one empty pane"));
 
 beforeEach(() => {
   writes = [];
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
   vi.spyOn(api, "workspaceList").mockResolvedValue([]);

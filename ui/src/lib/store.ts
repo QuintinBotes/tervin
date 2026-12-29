@@ -9,26 +9,32 @@
 
 import { create } from "zustand";
 import * as api from "./api";
+import { historyFromStored, pressUnderWay, withChanges, type SettingChange } from "./settingshistory";
 import {
   DEFAULT_PALETTE_ID,
   RENAMED_PALETTES,
   findPalette,
   paletteExists,
   registerCustomPalettes,
+  registerExtensionPalettes,
+  EXTENSION_HANDLE,
   resolvePalette,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
+import { groundIsDark } from "../design/ground";
 import {
   arrange,
   closePane as closePaneNode,
   detachPane as detachPaneNode,
   evenSizes,
+  heir,
   leaf,
   listPanes,
   movePane,
   neighbour,
   nextPane as nextPaneOf,
   paneRects,
+  panesInSight,
   prevPane as prevPaneOf,
   resizeSplit,
   resizeToward,
@@ -36,6 +42,7 @@ import {
   splitPane,
   swapPanes,
   type ArrangePreset,
+  type ColumnView,
   type DropEdge,
   type PaneDirection,
   type PaneNode,
@@ -50,8 +57,24 @@ import {
   type DisclosureLevel,
 } from "./disclosure";
 import {
+  GHOSTTY_FIELDS,
+  GHOSTTY_OFF,
+  drawnWith,
+  ghosttyFromStored,
+  keptInTervin,
+  keymapInForce,
+  loadGhostty,
+  ownAppearance,
+  pick,
+  refreshGhostty,
+  storeUsed,
+  type GhosttyField,
+  type GhosttyHost,
+  type GhosttyState,
+} from "./ghostty";
+import { changeRow, listChange, readRow, rowMoved, writeRow } from "./settingsrows";
+import {
   KEY_CONTEXTS,
-  keymapFor,
   type BindingOverrides,
   type CustomBinding,
   type KeyContext,
@@ -59,18 +82,24 @@ import {
 } from "./keymap";
 import {
   buildSnapshot,
+  conversationOf,
+  fileOf,
+  holdsNoTab,
   parseSnapshot,
   planRestore,
   isWindowSessionId,
   sessionIdFor,
-  runsSsh,
+  reachesHost,
   startsAgent,
   type AgentSession,
   type HeldCommand,
+  type PaneContent,
   type SavedPane,
   type TabColour,
 } from "./session";
+import { movedTogether, pinnedFirst } from "./taborder";
 import type { SuggestionAcceptKey } from "./suggest";
+import { withinLook } from "./terminallook";
 import {
   closedPane,
   closedTab,
@@ -88,9 +117,12 @@ import {
   type LaunchConfiguration,
   type SavedLayouts,
 } from "./layouts";
+import { chosenFolder, START_FOLDERS, type NewPlace } from "./startfolder";
+import { asksFirst, byWindow, pinned, unsavable, withExtras, type LayoutExtras, type WindowOpening } from "./templates";
 // Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
 // `TerminalPane`; the set lives in a library module so the store imports no component.
 import { isOnAltScreen } from "./altscreen";
+import { joinBroadcast } from "./broadcasttabs";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup, threadStatus } from "./threadstate";
@@ -98,7 +130,22 @@ import { deckGroup, threadStatus } from "./threadstate";
 // here is a literal at its call site, which is where the tree still keeps its copy —
 // these two are in the catalogue because they are the reports the honesty rule requires
 // about events the window could not keep, and `UNSHORTENABLE` is where that is recorded.
+import { hostLost } from "./hostpane";
+import type { LanguageChoice } from "./language";
 import { t } from "./strings";
+import { routeToTmux, tmuxPane } from "./tmuxtabs";
+import { recordLayout } from "./layoutundo";
+import {
+  placedAgain,
+  paneWords,
+  placeWords,
+  settled,
+  shownTabs,
+  spaceHere,
+  stacked,
+  type Aside,
+  type Space,
+} from "./spaces";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
@@ -162,7 +209,7 @@ export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 const MAX_CHECKPOINTS = 2_000;
 
 /** What Review is showing: the change sets, or one of the git views inside it (spec 013). */
-export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase" | "checkpoints" | "launchpad";
+export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase" | "checkpoints" | "launchpad" | "commit" | "compare" | "pull";
 
 /** The checkout (null is the project's own) and file a git view was opened on. */
 export interface ReviewAt {
@@ -226,36 +273,36 @@ export interface LayoutMode {
 export const LAYOUT_MODES: LayoutMode[] = [
   {
     id: "terminal-first",
-    label: "Terminal First",
+    get label() { return t("store.terminalFirst"); },
     surface: "terminal",
     inspector: false,
     // Also what a fresh profile starts in, which is not a reason to leave the row out:
     // it is the way back from the other two.
-    hint: "Terminal, inspector closed",
+    get hint() { return t("store.terminalInspectorClosed"); },
   },
   {
     id: "mission-control",
-    label: "Mission Control",
+    get label() { return t("store.missionControl"); },
     surface: "agents",
     inspector: null,
-    hint: "Agents, no inspector beside it",
+    get hint() { return t("store.agentsNoInspectorBesideIt"); },
   },
   {
     id: "review-desk",
-    label: "Review Desk",
+    get label() { return t("store.reviewDesk"); },
     surface: "review",
     inspector: true,
-    hint: "Review, inspector open",
+    get hint() { return t("store.reviewInspectorOpen"); },
   },
   {
     id: "debug-bench",
-    label: "Debug Bench",
+    get label() { return t("store.debugBench"); },
     surface: "diagnostics",
     inspector: true,
     // The inspector is not decoration here: selecting a diagnostic moves zone 4's
     // subject to the Thread whose Block produced it, which is how spec 21.3 meets the
     // "selected Thread context" requirement without a sixth zone.
-    hint: "Diagnostics, inspector open",
+    get hint() { return t("store.diagnosticsInspectorOpen"); },
   },
 ];
 
@@ -267,9 +314,19 @@ export const LAYOUT_MODES: LayoutMode[] = [
  */
 export type PaneProgressShown = Exclude<api.PaneProgress, { state: "clear" }>;
 
+/** A line of a file to go to. A new object each time, so asking for the same one goes there again. */
+export interface OpenLine {
+  path: string;
+  line: number;
+}
+
 /** A pane in the terminal canvas. */
 export interface Pane {
   id: string;
+  /** What it shows where that is not a terminal (#1029). A pane without it has a shell or had one. */
+  content?: PaneContent;
+  /** The line its file was opened at. Never saved. */
+  fileLine?: OpenLine;
   /**
    * What this pane was opened as — "Shell", or the host of an SSH session.
    *
@@ -369,6 +426,8 @@ export interface Pane {
    * `SavedPane`, for the reasons `progress` is. See `applyProgramStatusChange`.
    */
   programStatus?: api.ProgramStatus;
+  /** Tervin paused the idle agent in this pane (#1006). Not saved: it goes on before a restart. */
+  agentPaused?: boolean;
   /**
    * A line an external tool put on this pane's header with `tervin ctl set-status`, under
    * that tool's name as the host recorded it. A claim like `programStatus`, so it changes
@@ -400,6 +459,8 @@ export interface Pane {
   program?: string;
   args?: string[];
   env?: [string, string][];
+  /** The set of variables its shell is started with, by id. The host reads the values (#984). */
+  variableSet?: string;
   /**
    * The terminal profile this pane was opened from, when it was opened from one.
    *
@@ -487,6 +548,8 @@ export interface Pane {
    * tab or a committed layout's pane has none, because the project is not what it asked for.
    */
   fallbackCwd?: string;
+  /** Set on a pane `tervin ctl split-pane` made; the host counts it for its caller by this. */
+  splitToken?: string;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -565,7 +628,17 @@ export interface Pane {
    * shell wearing a tmux pane's title. The session itself survives under tmux, and
    * Connections is where it is attached again.
    */
-  tmuxCc?: { connectionId: string };
+  tmuxCc?: {
+    connectionId: string;
+    /** The tmux session of a shell kept on a host (spec 057), which is what Reconnect names. */
+    kept?: string;
+    /** tmux's own name for it, set where its tab is kept in step with tmux (`tmuxtabs.ts`). */
+    tmuxId?: string;
+    /** The pane's size in tmux, and its window's, where that is not this window's to choose. */
+    held?: { cols: number; rows: number; window: string };
+    /** Another client shows it too, and is held to the size drawn here. */
+    shared?: boolean;
+  };
 }
 
 /**
@@ -601,6 +674,14 @@ export interface Tab {
   group?: string;
   /** Set on every tab of a collapsed group, so the strip shows the group's name in their place. */
   groupCollapsed?: boolean;
+  /** Kept at the front of the strip, and left by Close others (#975). Saved with the session. */
+  pinned?: boolean;
+  /** The space it is in (#930): absent until somebody makes one. */
+  space?: string;
+  /** Set on a floating or docked pane's tab, which the strip does not draw (#930; `spaces.ts`). */
+  aside?: Aside;
+  /** No macOS banner, sound or bounce from this tab (#1011). Saved with the session. */
+  muted?: boolean;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -706,8 +787,8 @@ function tabPaneTitles(
     const pane = panes[id];
     // `.` is `makePane`'s placeholder for "no directory known yet", not a name.
     const dir = pane?.cwd && pane.cwd !== "." ? pane.cwd : null;
-    const full = pane?.oscTitle ?? dir ?? tab.title;
-    const short = shortTabTitle(full);
+    const full = fileOf(pane?.content) ?? (pane?.content ? pane.title : pane?.oscTitle) ?? dir ?? tab.title;
+    const short = pane?.content ? pane.title : shortTabTitle(full);
     if (seen.has(short)) continue;
     seen.add(short);
     out.push({ full, short });
@@ -722,22 +803,20 @@ function tabPaneTitles(
  * pane that closes leaves the set; a pane opened afterwards does **not** join it, because a
  * pane joining a broadcast nobody re-confirmed is exactly the surprise this mode has to
  * avoid — you split a shell to watch a log and it starts receiving what you type at a
- * production prompt. It grows only by `addToBroadcast`, the palette's "Add this pane to the
- * broadcast" row, one pane of this tab at a time (spec 051, US9).
+ * production prompt. It grows only by a palette row that names what it adds: the pane in focus
+ * (spec 051, US9), or a pane or a tab's panes elsewhere (#1007, `lib/broadcasttabs.ts`).
  *
  * Switching it on leaves out a pane bound to a Thread and a pane on the alternate screen:
  * a broadcast `y` and Return answers an agent's own prompt in every member showing one,
  * and a full-screen program reads keys as commands. A member that starts an agent
  * afterwards stays a member (Q5's default).
  *
- * Scoped to one tab, which is also what makes the indicator possible: the members are on
- * screen together, so each of them can carry its own mark. A set spanning tabs would be
- * writing into shells with nothing on screen to say so, and there is no gate underneath
- * this to catch that — Tervin Rules classify commands a *shell* reports, not keystrokes.
- *
- * The one case where they are not all visible is a zoomed pane, which hides its siblings
- * without stopping them, and it is why each mark carries the *count* rather than being an
- * on/off dot: the one pane you can see says how many shells are receiving what you type.
+ * Switching it on takes one tab's panes, which are on screen together, so each of them can
+ * carry its own mark. There is no gate underneath this: Tervin Rules classify commands a
+ * *shell* reports, not keystrokes. So a member that is out of sight has to be said by what is
+ * in sight, and two things say it. Each mark carries the *count*, of panes and of tabs, rather
+ * than being an on/off dot, which also covers a zoomed pane's hidden siblings. And each tab
+ * that holds a member says so in the strip, or in the sidebar while the strip is hidden.
  *
  * Not persisted, and not in `SavedPane`'s neighbourhood for the reason `bell` is not: it
  * describes shells that will not exist after a restart, and a mode that writes to several
@@ -747,6 +826,8 @@ export interface Broadcast {
   tabId: string;
   /** Every member, including the pane focus happens to be in. */
   paneIds: string[];
+  /** The tab a member was added in, by pane id; `tabId` for one that is not here (#1007). */
+  others?: Record<string, string>;
   /**
    * The second sentence switching it on said, about the panes it left out or the one a
    * row added since, kept so it is taken back with {@link BROADCAST_NOTICE} by text.
@@ -777,25 +858,36 @@ export function describeBroadcast(
   exited: number,
   starting: number,
   lost = 0,
+  tabs = 1,
 ): string {
   const reachable = total - exited - starting - lost;
-  if (reachable === total) return `Broadcast · ${total} panes`;
+  const panes = tabs > 1 ? t("store.panesInTabs", { tabs }) : "panes";
+  if (reachable === total) return t("store.broadcast", { total, panes });
 
   const why: string[] = [];
   if (exited > 0) {
-    why.push(exited === 1 ? "one shell has exited" : `${exited} shells have exited`);
+    why.push(exited === 1 ? t("store.oneShellHasExited") : t("store.shellsHaveExited", { exited }));
   }
   if (starting > 0) {
-    why.push(starting === 1 ? "one has no session yet" : `${starting} have no session yet`);
+    why.push(starting === 1 ? t("store.oneHasNoSessionYet") : t("store.haveNoSessionYet", { starting }));
   }
   if (lost > 0) {
-    why.push(lost === 1 ? "one has lost its supervisor" : `${lost} have lost their supervisor`);
+    why.push(lost === 1 ? t("store.oneHasLostItsSupervisor") : t("store.haveLostTheirSupervisor", { lost }));
   }
-  return `Broadcast · ${reachable} of ${total} panes; ${why.join(", ")}`;
+  return t("store.broadcastOf", { reachable, total, panes, why: why.join(", ") });
 }
 
-/** The last write of the appearance that was asked for, until it has answered. */
-let appearanceWrite: Promise<void> | null = null;
+/** False while a change made in another window is taken over, which that window has recorded. */
+let recording = true;
+
+function takeOver(records: boolean, work: () => void): void {
+  recording = records;
+  try {
+    work();
+  } finally {
+    recording = true;
+  }
+}
 
 /** Saves of the session on their way, and the last delete of it. See {@link deleteSession}. */
 const sessionSaves = new Set<Promise<unknown>>();
@@ -854,6 +946,21 @@ async function deleteSavedSession(): Promise<void> {
   ]);
   const refused = answers.find((answer) => answer.status === "rejected");
   if (refused) throw refused.reason;
+  useWorkspace.setState({ sessionUnread: false });
+}
+
+/** Waits before each later read of the saved session: a database another write holds is soon free. */
+const READ_SESSION_AGAIN_MS = [250, 1000];
+
+async function readSavedSession(): Promise<string | null> {
+  for (const wait of READ_SESSION_AGAIN_MS) {
+    try {
+      return await api.workspaceLoad(sessionIdFor(api.windowLabel()));
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return api.workspaceLoad(sessionIdFor(api.windowLabel()));
 }
 
 /**
@@ -868,10 +975,8 @@ async function deleteSavedSession(): Promise<void> {
  * shell reports, and a keystroke is not a command yet — and that a paste answered once by
  * the focused pane's own confirmation is then sent to every member.
  */
-const BROADCAST_NOTICE =
-  "Broadcast is on: what you type in this tab goes to every pane it covers at once. " +
-  "Nothing gates it, and a paste you confirm once is sent to all of them. New panes do " +
-  "not join; switch it off and on again to include them.";
+export const BROADCAST_NOTICE =
+  () => t("store.broadcastIsOnWhatYou");
 
 /**
  * What the rail says while a broadcast is holding for a password prompt.
@@ -887,9 +992,7 @@ const BROADCAST_NOTICE =
  * mark, where it stays true as panes come and go.
  */
 export const BROADCAST_SECURE_INPUT_NOTICE =
-  "Broadcast is holding: a pane in this tab is reading input it does not echo (a " +
-  "password prompt), so nothing you type reaches the others. It resumes when that " +
-  "prompt is answered.";
+  () => t("store.broadcastIsHoldingAPane");
 
 /**
  * What switching broadcast on says about the panes it left out, or null when it left none.
@@ -899,27 +1002,39 @@ export const BROADCAST_SECURE_INPUT_NOTICE =
  * which it is. A pane that is both is counted once, as an agent's. A literal at its call
  * site, as {@link BROADCAST_NOTICE} is.
  */
-function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]): string | null {
+function leftOutSentence(
+  panes: Pane[],
+  agents: string[],
+  fullScreen: string[],
+  files: string[],
+  talks: string[],
+  pages: string[],
+  unseen: string[] = [],
+): string | null {
   const named = (ids: string[]) =>
     ids
       .map((id) => panes.find((p) => p.id === id))
-      .map((p) => `“${p?.name ?? p?.oscTitle ?? p?.title ?? "a shell"}”`)
+      .map((p) => `“${p?.name ?? p?.oscTitle ?? p?.title ?? t("store.aShell")}”`)
       .join(", ");
   const parts: string[] = [];
   if (agents.length > 0) {
     parts.push(
       agents.length === 1
-        ? `1 pane running an agent was left out: ${named(agents)}.`
-        : `${agents.length} panes running an agent were left out: ${named(agents)}.`,
+        ? t("store.n1PaneRunningAnAgent", { agents: named(agents) })
+        : t("store.panesRunningAnAgentWere", { n: agents.length, agents: named(agents) }),
     );
   }
   if (fullScreen.length > 0) {
     parts.push(
       fullScreen.length === 1
-        ? `1 pane on the alternate screen was left out: ${named(fullScreen)}.`
-        : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
+        ? t("store.n1PaneOnTheAlternate", { fullScreen: named(fullScreen) })
+        : t("store.panesOnTheAlternateScreen", { n: fullScreen.length, fullScreen: named(fullScreen) }),
     );
   }
+  if (unseen.length > 0) parts.push(t("broadcast.leftOut.unseen", { n: unseen.length, names: named(unseen) }));
+  if (files.length > 0) parts.push(t("broadcast.leftOut.files", { n: files.length, names: named(files) }));
+  if (talks.length > 0) parts.push(t("broadcast.leftOut.talks", { n: talks.length, names: named(talks) }));
+  if (pages.length > 0) parts.push(t("broadcast.leftOut.pages", { n: pages.length, names: named(pages) }));
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
@@ -927,14 +1042,18 @@ function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]):
  * Take back what switching broadcast on said, once `before`, the broadcast that said it,
  * has ended. Every route that can end one calls this after its `set`.
  */
-function withdrawBroadcastNotices(
+export function withdrawBroadcastNotices(
   state: { broadcast: Broadcast | null; clearNotice: (message: string) => void },
   before: Broadcast | null,
 ): void {
   if (state.broadcast) return;
-  state.clearNotice(BROADCAST_NOTICE);
+  state.clearNotice(BROADCAST_NOTICE());
   if (before?.leftOut) state.clearNotice(before.leftOut);
 }
+
+/** The tab a member has to be in to stay one. */
+export const broadcastTabOf = (broadcast: Broadcast, paneId: string): string =>
+  broadcast.others?.[paneId] ?? broadcast.tabId;
 
 /**
  * The broadcast that survives a change to the pane tree.
@@ -947,12 +1066,10 @@ function withdrawBroadcastNotices(
  * Null when one member is left, because a broadcast to one pane is ordinary typing with a
  * mark over it, and a mark that means nothing is worse than no mark.
  */
-function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
+export function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
   if (!broadcast) return null;
-  const tab = tabs.find((t) => t.id === broadcast.tabId);
-  if (!tab?.root) return null;
-  const live = new Set(listPanes(tab.root));
-  const paneIds = broadcast.paneIds.filter((id) => live.has(id));
+  const live = new Map(tabs.map((tab) => [tab.id, tab.root ? listPanes(tab.root) : []]));
+  const paneIds = broadcast.paneIds.filter((id) => live.get(broadcastTabOf(broadcast, id))?.includes(id));
   if (paneIds.length === broadcast.paneIds.length) return broadcast;
   return paneIds.length > 1 ? { ...broadcast, paneIds } : null;
 }
@@ -1060,6 +1177,18 @@ export interface ClipboardRequest {
   bytes: number;
 }
 
+/** A program that asks to read the clipboard, or one whose host is not allowed to ask (#1025). */
+export interface ClipboardRead {
+  id: string;
+  /** The *store's* pane id. */
+  paneId: string;
+  host: string;
+  /** The host's number for the question. */
+  question: number;
+  /** The size, or null where the row offers to let its host ask. */
+  bytes: number | null;
+}
+
 /**
  * Pending clipboard questions kept at once.
  *
@@ -1074,6 +1203,9 @@ const MAX_CLIPBOARD_REQUESTS = 8;
 /** Settings key holding the hosts whose clipboard writes were answered "always". */
 const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
 
+/** Settings key holding the hosts whose programs may ask to read it. `clipboard_read.rs` reads it. */
+const CLIPBOARD_READ_HOSTS_KEY = "clipboardReadHosts";
+
 /**
  * Settings key holding palettes the user authored or imported, as a JSON array.
  *
@@ -1085,17 +1217,18 @@ const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
  * and the split is not a reason to make them lose it — `registerCustomPalettes` brings a
  * stored fused theme forward and says what it dropped.
  */
-const CUSTOM_THEMES_KEY = "customThemes";
+export const CUSTOM_THEMES_KEY = "customThemes";
 
 /**
  * How to name a host in a sentence.
  *
  * The builder writes `local` when OSC 7 never said otherwise, and "always allow from
  * local" reads like the name of a machine somebody has. The rest are real hostnames and
- * are said as they arrived.
+ * are said as they arrived. Empty is a pane Tervin cannot place, which is no machine's name.
  */
 export function describeHost(host: string): string {
-  return host === "local" ? "this machine" : host;
+  if (host === "") return t("host.unknown");
+  return host === "local" ? t("store.thisMachine") : host;
 }
 
 /**
@@ -1121,6 +1254,8 @@ export interface PendingClose {
    */
   scope: "tab" | "pane";
   tabId: string;
+  /** Every tab one question is about, `tabId` the first, where it is about several (#975). */
+  tabIds?: string[];
   /** The pane the question is about when `scope` is `pane`, and null when it is a tab. */
   paneId: string | null;
   /** The tab's or pane's title as it read when the question was asked. */
@@ -1134,6 +1269,13 @@ export interface PendingClose {
    * once the tab has gone, and every shell in the tab by name, since all of them end.
    */
   replaceWith?: { config: LaunchConfiguration; shells: string[] };
+  /**
+   * The panes the question was about. A program can add one while it stands, and a yes to closing
+   * these is not a yes to closing that, so the question is then asked again.
+   */
+  panes?: string[];
+  /** What the close was a step of (undoing a split), run once it is confirmed and done. */
+  after?: () => void;
 }
 
 /**
@@ -1156,10 +1298,19 @@ export interface CompletionSubject {
   line: string | null;
   /** The pane's directory. Half the question: `git checkout ` answers about a repository. */
   cwd: string | null;
+  /** The shell's answer, where Tab opened the menu and had it already (#993). */
+  answer?: api.ShellCompletions;
+  /**
+   * The set-up shell inside the pane's own, which is asked instead (#1033): the host's id for the
+   * pane, and the command that led there. It says itself what its line is, so `line` is null.
+   */
+  far?: { backendId: string; command: string };
 }
 
 /** Typography and terminal behaviour, persisted to the workspace database. */
 export interface Appearance {
+  /** Use the person's Ghostty config where they set nothing here (#968); see `lib/ghostty`. */
+  ghosttyConfig: boolean;
   /**
    * The terminal palette: the sixteen ANSI colours, the foreground and the cursor.
    *
@@ -1172,6 +1323,26 @@ export interface Appearance {
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
+  /** How heavy the terminal's ordinary text and its bold text are drawn, as CSS weights. */
+  fontWeight: number;
+  fontWeightBold: number;
+  /** Whole screen pixels added between terminal characters, xterm's own unit. */
+  letterSpacing: number;
+  /** The least contrast terminal text has with what is behind it, 1 to 21. 1 changes nothing. */
+  minimumContrast: number;
+  /** Draw the picture in Tervin's folder behind the terminal (#995); see `lib/terminalimage`. */
+  terminalImage: boolean;
+  /** How strongly, in percent. What is drawn is held to the limit computed from the picture. */
+  terminalImageStrength: number;
+  /** Pixels between a pane's edge and its text, at the sides and above and below; `lib/terminallook`. */
+  terminalPaddingX: number;
+  terminalPaddingY: number;
+  /** Whether a full-screen program keeps that space. Off gives it the whole pane. */
+  fullScreenPadding: boolean;
+  /** Finished commands drawn closer together. */
+  compactCommands: boolean;
+  /** The whole window's size, 1 being its own. The terminal font's size is `fontSize`. */
+  interfaceZoom: number;
   ligatures: boolean;
   /** Ligatures drawn in the terminal grid itself (#564); see `lib/ligatures`. Off by default. */
   gridLigatures: boolean;
@@ -1181,13 +1352,53 @@ export interface Appearance {
    * starts guessing at every keystroke is one the person did not ask for.
    */
   inlineSuggestions: boolean;
+  /**
+   * Colour the command at the prompt as it is typed, and underline a program that does not
+   * exist (#971). Off by default: the prompt is the shell's own until the person asks.
+   */
+  commandColours: boolean;
+  /**
+   * Cover keys, tokens and passwords where they are drawn (#981); see `lib/cover`. Off by
+   * default: it changes nothing a program printed and nothing that is recorded.
+   */
+  hideSecrets: boolean;
+  /**
+   * Offer dictation (#1037); see `lib/dictation`. Off by default, and `settings.toml` cannot turn it
+   * on: it is what lets a press open the microphone.
+   */
+  dictation: boolean;
+  /** The language it listens for, as `nl-NL`; empty is the Mac's own. */
+  dictationLanguage: string;
+  /** The person's own patterns, each a regular expression, beside the shapes Tervin knows. */
+  hideSecretPatterns: string[];
+  /**
+   * Where no recorded command extends the line, suggest what the shell itself completes it
+   * with (#972); see `lib/shellsuggest`. A switch of its own, and off: it starts a shell at a
+   * pause in typing, and a completion script can run programs in the pane's folder.
+   */
+  shellSuggestions: boolean;
+  /**
+   * When the shell's completions are drawn (#993): on ⌘E and nothing else, on Tab as well
+   * (`terminal/heldtab`), or as well at a pause in typing (`terminal/typedmenu`). ⌘E alone by
+   * default: Tab is the shell's, and asking at a pause runs completion scripts nobody asked for.
+   */
+  completions: "key" | "tab" | "typing";
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
-  /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
+  /** Panes opened from now on measure emoji by grapheme cluster (#338); see `lib/graphemes`. Off by default. */
   graphemes: boolean;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
+  /** The pane the pointer moves into takes the keyboard. See `lib/focusfollows`. */
+  focusFollowsMouse: boolean;
+  /** tmux's default keys behind Ctrl-b, in a pane. Off by default; see `lib/tmuxkeys`. */
+  tmuxKeys: boolean;
+  /**
+   * The button that pastes in a pane, asking about several lines as ⌘V does. Off by default,
+   * and never while the program in the pane has the mouse.
+   */
+  pasteOnClick: "off" | "middle" | "right";
   /**
    * Show a program's bell: a pulse on the pane border, and a marker on the tab when
    * the pane that rang was not the focused one.
@@ -1233,6 +1444,16 @@ export interface Appearance {
    */
   scrollOnInput: boolean;
   /**
+   * Draw typed letters before a machine reached by `ssh` answers, where it answers slowly (#1009);
+   * see `terminal/guesses`. On: it draws nothing on a fast link, or before an echo was seen.
+   */
+  guessTyping: boolean;
+  /**
+   * Write commands in a text field at the pane's foot instead of on the shell's own line (#1032);
+   * see `terminal/commandfield`. Off: the shell's keys and widgets do not work in it.
+   */
+  commandField: boolean;
+  /**
    * Keep a list of what was copied or pasted through Tervin, for the ⇧⌘H picker.
    *
    * On by default, and the disclosure rather than the switch is what makes that
@@ -1269,6 +1490,12 @@ export interface Appearance {
    * their text box eating keystrokes.
    */
   composerMode: "native" | "emacs" | "vim";
+  /** Vim keys in the file panel's editor. Off, so that a box of text types. */
+  editorVim: boolean;
+  /** Save the file panel's edit after a pause. Off: a save is a press. */
+  fileAutosave: boolean;
+  /** Have a running language server format the file panel's text before a save. */
+  formatOnSave: boolean;
   /**
    * Where the tab strip lives.
    *
@@ -1278,6 +1505,19 @@ export interface Appearance {
    * tabs open.
    */
   tabBarPosition: "top" | "bottom" | "left" | "right";
+  /** Do not draw the strip (#1007). `shell/HiddenTabs.tsx` says what it said. */
+  tabStripHidden: boolean;
+  /** The interface's language: the Mac's, English, or one `lib/language` has a file for (#1039). */
+  language: LanguageChoice;
+  /** Which end of a tab its close button is at (#1007). */
+  tabCloseSide: "left" | "right";
+  /** What ⌃Tab goes through: the tabs in the order they were last used, or as they stand (#975). */
+  tabCycle: "recent" | "position";
+  /** What a tab in a strip at the side says under its name, each on its own switch (#974). */
+  sideTabFolder: boolean;
+  sideTabBranch: boolean;
+  sideTabChanges: boolean;
+  sideTabAgent: boolean;
   /** Whether the file explorer column is shown. */
   explorerVisible: boolean;
   explorerSide: "left" | "right";
@@ -1292,13 +1532,22 @@ export interface Appearance {
    */
   explorerShowIgnored: boolean;
   /**
-   * What the tab strip's `+` does.
+   * Where a new terminal opens, for the tab strip's `+` and ⌘N (`terminal.new`).
    *
    * It used to add a pane, which split the view and made the tab look renamed. Now it
    * makes a tab by default — but someone who mostly splits should be able to say so
    * rather than reaching for a different control every time.
    */
-  newButtonAction: "tab" | "pane";
+  newButtonAction: "tab" | "pane" | "window";
+  /**
+   * What ⌘T opens (#982): `terminal`, `worktree`, or the id of a saved layout. New terminal and the
+   * `+` button do not read it, so there is always a key that gives a plain terminal.
+   */
+  newTabOpens: string;
+  /** Where a new window, tab and pane start: see `lib/startfolder`. */
+  newWindowFolder: string;
+  newTabFolder: string;
+  newPaneFolder: string;
   /**
    * Name the bindings in force along the bottom of the window, above the status rail.
    *
@@ -1318,13 +1567,18 @@ export interface Appearance {
    * directory, one on a remote host — is the cost that keeps people running tmux under a
    * terminal that cannot do this.
    *
-   * The processes are not revived — unless a daemon is holding them, which is the
-   * user's own decision and never Tervin's — and each restored pane says which of the
-   * two happened to it, above its new prompt. Recent output is kept in the same local
+   * The processes are not revived, unless they went on in the background
+   * (`keepTerminals`), and each restored pane says which of the two happened to it, above its new prompt. Recent output is kept in the same local
    * database as Blocks, ages out on the history retention window (which never prunes a
    * Block), and is cleared the moment this is switched off.
    */
   restoreSession: boolean;
+  /** Whether a launch starts the process that keeps terminals running (`kept.rs`, #992). */
+  keepTerminals: boolean;
+  /** The prefix key of `tervin attach`, as `ctrl+a`. Empty is tmux.conf's, then Ctrl-b (`attach/keys.rs`, #1031). */
+  attachPrefix: string;
+  /** Minutes until an agent nobody uses is paused (`agent_pause.rs`, #1006). 0 is never. */
+  pauseAgentsAfter: number;
   /**
    * How far a pane without the keyboard fades toward the terminal background, as a
    * fraction from 0 to `MAX_INACTIVE_PANE_DIM`.
@@ -1350,11 +1604,11 @@ export interface Appearance {
    */
   terminalColours: "follow" | "dark";
   /**
-   * The four readouts the design hides until asked for, each with its own switch.
+   * The readouts the design hides until asked for, each with its own switch.
    *
    * They replace Quiet chrome, which hid all of them at once. Nothing that waits on the
    * person, no fault and no control is one of them: those are always drawn, which is why
-   * these four can be off by default.
+   * these can be off by default.
    */
   readouts: ReadoutSwitches;
 }
@@ -1362,21 +1616,36 @@ export interface Appearance {
 /** The three answers to Settings' Theme row. */
 export type Theme = "system" | "dark" | "light";
 
-/** Which readouts are drawn: token use, cost, machine load and tool versions. */
+/**
+ * Which readouts are drawn: token use, cost, machine load and tool versions in the focused pane,
+ * and what each pane runs in (#1010) beside that pane's own folder and branch.
+ */
 export interface ReadoutSwitches {
   tokens: boolean;
   cost: boolean;
   load: boolean;
   versions: boolean;
+  python: boolean;
+  node: boolean;
+  kube: boolean;
 }
 
-/** Whether any readout is switched on, so a pane header draws the row at all. */
+/** Whether any readout of the focused pane is switched on, so its header draws the row at all. */
 export function anyReadout(on: ReadoutSwitches): boolean {
   return on.tokens || on.cost || on.load || on.versions;
 }
 
-const READOUTS_OFF: ReadoutSwitches = { tokens: false, cost: false, load: false, versions: false };
-const READOUTS_ON: ReadoutSwitches = { tokens: true, cost: true, load: true, versions: true };
+const READOUTS_OFF: ReadoutSwitches = {
+  tokens: false,
+  cost: false,
+  load: false,
+  versions: false,
+  python: false,
+  node: false,
+  kube: false,
+};
+/** What Quiet chrome hid, which is not what a pane runs in: that came long after it. */
+const READOUTS_ON: ReadoutSwitches = { ...READOUTS_OFF, tokens: true, cost: true, load: true, versions: true };
 
 const THEMES: readonly Theme[] = ["system", "dark", "light"];
 
@@ -1409,7 +1678,7 @@ export function themeFromStored(stored: Record<string, unknown>): {
  * The readout switches a stored record asks for.
  *
  * Quiet chrome off meant every readout was drawn, so a person who had switched it off
- * starts with all four on; on, or never set, starts with all four off, which is the
+ * starts with those four on; on, or never set, starts with every one off, which is the
  * design's calm default.
  */
 function readoutsFromStored(stored: Record<string, unknown>): ReadoutSwitches {
@@ -1421,6 +1690,9 @@ function readoutsFromStored(stored: Record<string, unknown>): ReadoutSwitches {
       cost: o.cost === true,
       load: o.load === true,
       versions: o.versions === true,
+      python: o.python === true,
+      node: o.node === true,
+      kube: o.kube === true,
     };
   }
   return stored.quietChrome === false ? READOUTS_ON : READOUTS_OFF;
@@ -1545,6 +1817,7 @@ const PREVIOUS_DEFAULT_TERMINAL_FONT =
   '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace';
 
 export const DEFAULT_APPEARANCE: Appearance = {
+  ghosttyConfig: false,
   themeId: DEFAULT_PALETTE_ID,
   // JetBrains Mono is bundled (`design/fonts.css`), so it is the face on every machine. The
   // Nerd Fonts behind it still draw what it lacks: powerlevel10k and starship glyphs are
@@ -1552,33 +1825,73 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontFamily: DEFAULT_TERMINAL_FONT,
   fontSize: 13,
   lineHeight: 1.4,
+  // xterm's own: `normal` and `bold`.
+  fontWeight: 400,
+  fontWeightBold: 700,
+  letterSpacing: 0,
+  minimumContrast: 1,
+  terminalImage: false,
+  terminalImageStrength: 10,
+  terminalPaddingX: 16,
+  terminalPaddingY: 14,
+  fullScreenPadding: true,
+  compactCommands: false,
+  interfaceZoom: 1,
   ligatures: false,
   gridLigatures: false,
   inlineSuggestions: false,
+  commandColours: false,
+  hideSecrets: false,
+  hideSecretPatterns: [],
+  dictation: false,
+  dictationLanguage: "",
+  shellSuggestions: false,
+  completions: "key",
   suggestionAcceptKey: "right",
   graphemes: false,
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
+  focusFollowsMouse: false,
+  tmuxKeys: false,
+  pasteOnClick: "off",
   visualBell: true,
   audibleBell: false,
   clipboardWrites: "ask",
   blocksEnabled: true,
   scrollback: 10_000,
   scrollOnInput: true,
+  guessTyping: true,
+  commandField: false,
   pasteHistory: true,
   wordSeparators: " ()[]{}',\"`;<>",
   screenReaderMode: false,
   optionAsMeta: "both",
   composerMode: "native",
+  editorVim: false,
+  fileAutosave: false,
+  formatOnSave: false,
   tabBarPosition: "top",
+  tabStripHidden: false,
+  tabCloseSide: "right",
+  language: "system",
+  tabCycle: "recent",
+  sideTabFolder: true,
+  sideTabBranch: true,
+  sideTabChanges: true,
+  sideTabAgent: true,
   explorerVisible: false,
   explorerSide: "left",
   explorerShowHidden: false,
   explorerShowIgnored: false,
   newButtonAction: "tab",
+  newTabOpens: "terminal",
+  ...START_FOLDERS,
   keyHints: false,
   restoreSession: true,
+  keepTerminals: true,
+  attachPrefix: "",
+  pauseAgentsAfter: 0,
   inactivePaneDim: 0,
   theme: "dark",
   terminalColours: "follow",
@@ -1636,13 +1949,22 @@ export function appearanceFromStored(stored: unknown): Appearance {
   delete rest.themeSync;
   delete rest.quietChrome;
 
-  return {
-    ...DEFAULT_APPEARANCE,
-    ...(rest as Partial<Appearance>),
-    terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
-    readouts,
-    theme,
-  };
+  return withinLook(
+    {
+      ...DEFAULT_APPEARANCE,
+      ...(rest as Partial<Appearance>),
+      terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
+      tabCycle: rest.tabCycle === "position" ? "position" : "recent",
+      dictation: rest.dictation === true,
+      dictationLanguage: typeof rest.dictationLanguage === "string" ? rest.dictationLanguage : "",
+      hideSecretPatterns: Array.isArray(rest.hideSecretPatterns)
+        ? rest.hideSecretPatterns.filter((p): p is string => typeof p === "string")
+        : [],
+      readouts,
+      theme,
+    },
+    DEFAULT_APPEARANCE,
+  );
 }
 
 /**
@@ -1706,13 +2028,17 @@ function markReshape(root: PaneNode | null | undefined): void {
  */
 function visiblePanes(state: WorkspaceState): string[] {
   if (state.surface !== "terminal") return [];
-  const tab = state.tabs.find((t) => t.id === state.activeTabId);
   // A zoom hides this tab's other panes and is not subtracted here, so a marker for one
   // of them can be answered by a tab the user cannot actually see the pane in. Left that
   // way on purpose: `setActiveTab` clears a whole tab's markers for the same reason, and
   // splitting the two rules apart would mean a sibling's dot staying lit on the tab in
   // front of the user with no way to reach it except unzooming.
-  return tab?.root ? listPanes(tab.root) : [];
+  // One that a floating pane covers has not been looked at, nor one behind another in its split
+  // or in a column scrolled away: their waiting stays marked until they are.
+  const { under } = stacked(state);
+  return shownTabs(state)
+    .flatMap((tab) => (tab.root ? panesInSight(tab.root, state.columnViews) : []))
+    .filter((id) => !under.has(id));
 }
 
 /**
@@ -1955,11 +2281,15 @@ export function approvalsForThread(
   return threadId ? pending.filter((r) => r.thread_id === threadId) : [];
 }
 
-/** The pane whose Thread asked, or null when no open pane is running that Thread. */
-function paneForRequest(state: WorkspaceState, request: api.ApprovalRequest): string | null {
+/** The Thread whose requests this pane draws: the one it runs, or the one whose conversation it shows. */
+export const paneThread = (pane: Pane | undefined): string | null =>
+  pane?.threadId ?? conversationOf(pane?.content) ?? null;
+
+/** The pane that draws the request, or null when no open pane runs or shows the Thread that asked. */
+export function paneForRequest(state: WorkspaceState, request: api.ApprovalRequest): string | null {
   if (!request.thread_id) return null;
   for (const [id, pane] of Object.entries(state.panes)) {
-    if (pane.threadId === request.thread_id) return id;
+    if (paneThread(pane) === request.thread_id) return id;
   }
   return null;
 }
@@ -1996,8 +2326,7 @@ export function keyedApproval(
   if (!grid && (field || !target.closest("[data-approval-card]"))) return null;
   const paneId = target.closest("[data-pane]")?.getAttribute("data-pane");
   if (!paneId) return null;
-  const threadId = state.panes[paneId]?.threadId ?? null;
-  const request = approvalsForThread(state.pendingApprovals, threadId)[0];
+  const request = approvalsForThread(state.pendingApprovals, paneThread(state.panes[paneId]))[0];
   if (!request?.interceptable) return null;
   // Strictly before the deadline, and an unreadable one counts as passed: a refusal that may
   // not arrive is not offered on a key (`answerStillReaches` leans the other way on purpose).
@@ -2067,6 +2396,11 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // it is on and there is no layer for a keystroke to fall through.
     state.connectionsOpen ||
     state.savedCommandsOpen ||
+    state.savedPromptsOpen ||
+    state.webPageOpen ||
+    // Its Return makes or cancels a profile of sign-ins.
+    state.keptSignIns !== null ||
+    state.hostText !== null ||
     state.workspaceDirOpen ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
@@ -2081,6 +2415,9 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.commandHistoryOpen ||
     // A text box whose Return asks the model; it must not reach the shell under it.
     state.describeCommandOpen ||
+    // A Return meant for Cancel or Run must not reach the shell under it.
+    state.commandFile !== null ||
+    state.tabTemplate !== null ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
@@ -2088,6 +2425,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.welcomeOpen ||
     state.profileMenuOpen ||
     state.pendingClose !== null ||
+    state.pendingCopy !== null ||
     // The sheet, not the request. The guard exists because a dialog is holding the
     // keyboard; a request being answered in the inspector instead has no dialog, and
     // muting the terminal for it would leave someone unable to type with nothing on
@@ -2130,6 +2468,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
 export function keyContextFor(target: Element | null, state: WorkspaceState): KeyContext {
   if (overlayOpen(state)) return "overlay";
   if (keyedApproval(target, state)) return "approval";
+  // A command's box is no composer: Escape there interrupts no agent (#1032).
+  if (target?.hasAttribute("data-command-field")) return "global";
   const field = target?.tagName === "TEXTAREA" || target?.tagName === "INPUT";
   const grid = target?.classList.contains("xterm-helper-textarea") ?? false;
   if (target?.closest(".terminal-surface")) return field && !grid ? "composer" : "terminal";
@@ -2244,6 +2584,8 @@ interface WorkspaceState {
    * the Specs view, which then reads this once its list has answered and clears it.
    */
   wantedSpec: string | null;
+  /** The palette asked for the Requests group, which clears this once it is in view. */
+  wantedRequests: boolean;
   /** What New task opens filled with, or null: a Block's (spec 012 US5). Taken once it opens. */
   newTaskFrom: NewTaskFrom | null;
   /** The Block each trigger's notice is about, by the notice's sentence. */
@@ -2390,6 +2732,12 @@ interface WorkspaceState {
   connectionsOpen: boolean;
   /** The saved-commands overlay. */
   savedCommandsOpen: boolean;
+  savedPromptsOpen: boolean;
+  webPageOpen: boolean;
+  /** The question about the window that keeps sign-ins (#1038), or why it did not open. */
+  keptSignIns: { address: string; problem: string | null } | null;
+  /** A file or a diff read on a host (spec 057), over the window as a local file is. In memory only. */
+  hostText: { session: string; host: string; title: string; answer: api.HostReadAnswer; line: number | null } | null;
   /**
    * The panel listing this project's committed `.tervin/` directory.
    *
@@ -2448,6 +2796,8 @@ interface WorkspaceState {
    * `App`'s mount both read, and a non-null path is still the one file on screen.
    */
   markdownFile: string | null;
+  /** The line of that file it was opened at, from a search result, or null. */
+  markdownLine: OpenLine | null;
   /**
    * Every file the panel has open, in the order they were opened.
    *
@@ -2472,6 +2822,12 @@ interface WorkspaceState {
   commandHistoryOpen: boolean;
   /** The box that asks a model endpoint for one command line from a description (#566). */
   describeCommandOpen: boolean;
+  /** The `.command` file from Finder that is on screen, waiting for Run or Cancel (#985). */
+  commandFile: api.CommandFile | null;
+  /** The template whose questions are on screen; nothing of it is open yet (#982). */
+  tabTemplate: LaunchConfiguration | null;
+  /** The section or group of Settings a link asked for, until the page has shown it (#1003). */
+  settingsPage: string | null;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -2524,6 +2880,12 @@ interface WorkspaceState {
   tabs: Tab[];
   panes: Record<string, Pane>;
   activeTabId: string | null;
+  /** The spaces in order, one with no tab left included, so undoing that brings its name back (#930). */
+  spaces: Space[];
+  /** The tab last in front in each space; `spaces.ts` keeps it. */
+  fronts: Record<string, string>;
+  /** Where each split of columns was last scrolled to, written once a scroll has come to rest (#1030). */
+  columnViews: Record<string, ColumnView>;
   /**
    * A tab whose close is waiting on an answer, or null.
    *
@@ -2532,6 +2894,9 @@ interface WorkspaceState {
    * calls with nothing but the store.
    */
   pendingClose: PendingClose | null;
+  /** Answers whether a copy that holds a covered value is made (#981), while that is asked. */
+  pendingCopy: ((yes: boolean) => void) | null;
+  setPendingCopy: (answer: ((yes: boolean) => void) | null) => void;
   /** Tabs and panes closed in the last `REOPEN_WINDOW_MS`, newest first (#563). */
   recentlyClosed: ClosedArrangement[];
   /**
@@ -2541,12 +2906,15 @@ interface WorkspaceState {
   broadcast: Broadcast | null;
 
   // data
+  /** As drawn: the person's own record with Ghostty's values over it. `ownAppearance` is theirs. */
   appearance: Appearance;
+  /** What the person's Ghostty config gives, and what it is drawn over (#968). */
+  ghostty: GhosttyState;
   /**
    * How much Tervin explains, as spec 19.4 defines it.
    *
    * Held beside `appearance` rather than inside it, and stored under its own settings
-   * row for the same reason `customPalettes` is: the appearance record is rewritten whole
+   * row for the same reason `customPalettes` is: the appearance record is stored again
    * on every font-size nudge, and this one is set once in Settings and then rarely.
    * {@link DEFAULT_DISCLOSURE} until `loadAppearance` has read the row, so a component
    * mounted before startup finishes draws the default rather than nothing.
@@ -2565,6 +2933,10 @@ interface WorkspaceState {
    * third would be a product decision arriving through a settings row.
    */
   customPalettes: TerminalPalette[];
+  /** The extensions installed (spec 058), in use or not, as the host last read them. */
+  extensions: api.ExtensionRow[];
+  /** The palettes of the ones in use. Kept in step by `setExtensions`, its one writer. */
+  extensionPalettes: TerminalPalette[];
   /**
    * The terminal profiles in force, as `terminals.toml` says they are.
    *
@@ -2600,6 +2972,8 @@ interface WorkspaceState {
    * answered "dark".
    */
   systemAppearance: SystemAppearance | null;
+  /** The language in force, which a choice comes to once its file is here. `lib/language` sets it. */
+  spokenLanguage: string;
   environment: api.ShellEnvironment | null;
   /**
    * How many times a project switch has *begun* in this window.
@@ -2663,6 +3037,8 @@ interface WorkspaceState {
    */
   workspaceDir: api.WorkspaceDirectory | null;
   gitStatus: api.RepoStatus | null;
+  /** How often git was read again. `gitStatus` stays null, and says nothing, outside a repository. */
+  gitReads: number;
   blocks: api.BlockSummary[];
   blockFilter: api.BlockFilter;
   /**
@@ -2710,6 +3086,9 @@ interface WorkspaceState {
    * `build-server-07` is a decision someone made about `build-server-07`.
    */
   clipboardAllowedHosts: string[];
+  clipboardReads: ClipboardRead[];
+  /** Hosts whose programs may ask to read the clipboard. Each request is still asked about. */
+  clipboardReadHosts: string[];
   /**
    * The user's changes to the default keybindings, by action id. Persisted.
    *
@@ -2720,6 +3099,12 @@ interface WorkspaceState {
    */
   keybindings: BindingOverrides;
   /**
+   * The last changes to the ordinary settings, newest first (#926). Null until the stored
+   * row has been read, and while it is null nothing is recorded: what a launch reads is not
+   * a change, and a list started over an unread row would replace it.
+   */
+  settingsHistory: SettingChange[] | null;
+  /**
    * Bindings the user authored whole — parameterized actions, two-chord sequences,
    * per-binding fall-through. Persisted.
    *
@@ -2729,8 +3114,7 @@ interface WorkspaceState {
    */
   customKeybindings: CustomBinding[];
   /**
-   * The first chord of a two-chord sequence, pressed and waiting for its second, or
-   * null.
+   * The chords of a sequence pressed so far, waiting for the next, or null.
    *
    * In the store rather than in `App`'s handler state because the status rail has to
    * draw it: the prefix keystroke was consumed on the possibility of a sequence, and a
@@ -2995,6 +3379,8 @@ interface WorkspaceState {
    * the prompt is actually submitted.
    */
   stagedAttachments: Record<string, unknown>[];
+  /** The same for each conversation in a pane, by its Thread: two can be on screen at once (#1029). */
+  paneAttachments: Record<string, Record<string, unknown>[]>;
 
   connections: api.Connections | null;
 
@@ -3268,6 +3654,16 @@ export interface ThreadView {
    * why, in a sentence. Only on a row read back from disk; the host checks again on the press.
    */
   resumable?: { can: true } | { can: false; why: string };
+  /** What the host said of an agent kept past a quit that this window does not have (#911). */
+  kept?: api.HeldThread;
+  /** Announced as live over a stored row nobody had read, so its earlier events are on disk. */
+  olderUnread?: boolean;
+  /** The Thread this one was forked from, from the host's record (`Thread.lineage.parent`). */
+  parentId?: string | null;
+  /** Whether a Task holds it, with or without a Role. */
+  onTask?: boolean;
+  /** On a stored row: whether its record says its session can be copied. The host checks again. */
+  canFork?: boolean;
   interruptedByRestart?: {
     /** The state it was in when the window closed, recorded verbatim. */
     wasDoing: string;
@@ -3343,8 +3739,11 @@ export interface HandoffWindow {
    * window can still be closed, and the send's answer then arrives as a notice.
    */
   sending: boolean;
-  /** A failed rebuild leaves the packet intact, but a failed send can use it up. */
-  problem: { message: string; packetGone: boolean } | null;
+  /**
+   * A failed rebuild leaves the packet intact, but a failed send can use it up. `rebuild` marks
+   * the first kind: it is about the fields as they were asked with, so changing one clears it.
+   */
+  problem: { message: string; packetGone: boolean; rebuild?: boolean } | null;
 }
 
 /**
@@ -3391,6 +3790,11 @@ export interface QueuedPrompt {
    * another's text, which is the honesty rule failing in the direction that leaks.
    */
   attachments: Record<string, unknown>[];
+  /**
+   * Why it did not go, where it was tried or its session ended first. It then waits for the
+   * person, and so does everything held behind it: no poll sends it again (#1047).
+   */
+  unsent?: string;
 }
 
 /**
@@ -3432,6 +3836,9 @@ interface WorkspaceActions {
   showSpec: (specId: string) => void;
   /** Said by the Specs view once it has selected the Spec a card asked for. */
   specShown: () => void;
+  /** Show Diagnostics at its Requests group. */
+  showRequests: () => void;
+  requestsShown: () => void;
   /** Show the Board with New task open and filled in. Files nothing. */
   showNewTask: (from: NewTaskFrom) => void;
   newTaskShown: () => void;
@@ -3527,6 +3934,8 @@ interface WorkspaceActions {
   setUniversalSearch: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
+  setSavedPrompts: (open: boolean) => void;
+  setWebPage: (open: boolean) => void;
   setWorkspaceDirOpen: (open: boolean) => void;
   /**
    * Open or close the workflows panel, optionally on one named workflow.
@@ -3548,7 +3957,7 @@ interface WorkspaceActions {
    * the set. A path that is already open is selected rather than added twice, so
    * following a link back to a file leaves the tabs where they were.
    */
-  setMarkdownFile: (path: string | null) => void;
+  setMarkdownFile: (path: string | null, line?: number) => void;
   /**
    * Close one file, leaving the others open.
    *
@@ -3608,6 +4017,11 @@ interface WorkspaceActions {
    * state a person can reach by closing the last one, and it has to be saveable.
    */
   bootstrapped: boolean;
+  /**
+   * A last session is saved that this window could not read, so it saves none of its own over it
+   * (#1050). Until the saved one is deleted, which switching restore off does.
+   */
+  sessionUnread: boolean;
   /** Startup has decided the panes. Idempotent; nothing sets it back. */
   markBootstrapped: () => void;
   /**
@@ -3681,6 +4095,12 @@ interface WorkspaceActions {
    * which would move a tab the length of the strip on one keystroke.
    */
   moveTab: (tabId: string, toIndex: number) => void;
+  /** Move several tabs together to a gap in the strip, 0 being in front of the first (#975). */
+  moveTabs: (tabIds: string[], gap: number) => void;
+  /** Keep tabs at the front of the strip, or let them go. A pinned tab is in no group. */
+  setTabsPinned: (tabIds: string[], pinned: boolean) => void;
+  /** Hold back macOS's notices from these tabs, or let them through. What waits stays drawn. */
+  setTabsMuted: (tabIds: string[], muted: boolean) => void;
   /** Raise or dismiss the close question. Null dismisses; the tab stays. */
   setPendingClose: (pending: PendingClose | null) => void;
   /** Split the focused pane, returning the id the new pane should use. */
@@ -3760,9 +4180,9 @@ interface WorkspaceActions {
    */
   toggleBroadcast: () => void;
   /**
-   * Add one pane to the broadcast in force: only while one is on, only a pane in the
-   * broadcast's own tab as it is now, and nothing for a pane already a member. The
-   * palette's "Add this pane to the broadcast" row is its one caller.
+   * Add one pane to the broadcast in force, an agent's or a full-screen program's included:
+   * only while one is on, and nothing for a pane already a member. The palette's "Add this
+   * pane to the broadcast" row is its one caller, and passes the pane in focus.
    */
   addToBroadcast: (paneId: string) => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
@@ -3867,6 +4287,7 @@ interface WorkspaceActions {
    * until replaced, withdrawn, or the pane's process ends.
    */
   applyProgramStatusChange: (paneId: string, change: api.ProgramStatusChange) => void;
+  setPaneAgentPaused: (paneId: string, paused: boolean) => void;
   /**
    * Record, or withdraw, this pane's reason for recording no command boundaries.
    *
@@ -3902,7 +4323,7 @@ interface WorkspaceActions {
    */
   setTabGroup: (tabId: string, group: string) => void;
   /** Collapse or expand every tab of one group (#572). */
-  setGroupCollapsed: (group: string, collapsed: boolean) => void;
+  setGroupCollapsed: (group: string, collapsed: boolean, space?: string) => void;
   /**
    * Name a pane, or give it back its ordinal.
    *
@@ -3916,6 +4337,10 @@ interface WorkspaceActions {
   setExternalStatus: (paneId: string, actor: string, text: string) => void;
 
   setAppearance: (patch: Partial<Appearance>) => void;
+  /** Read the Ghostty config again, after it changed or its switch did. */
+  readGhostty: () => Promise<void>;
+  /** Stop holding a field as set in Tervin, so Ghostty's value is drawn. */
+  takeFromGhostty: (field: GhosttyField) => void;
   /**
    * Choose how much Tervin explains.
    *
@@ -3947,6 +4372,10 @@ interface WorkspaceActions {
    * using should not change what is on screen.
    */
   saveCustomPalette: (palette: TerminalPalette) => string | null;
+  /** Take the host's listing of the installed extensions, and register their palettes. */
+  setExtensions: (rows: api.ExtensionRow[]) => void;
+  /** Read them again, where what they add is about to be offered: a copy can change at any time. */
+  refreshExtensions: () => Promise<void>;
   /**
    * Forget a palette the user wrote.
    *
@@ -3969,18 +4398,14 @@ interface WorkspaceActions {
    * Apply several binding changes as one.
    *
    * Resolving a conflict is two changes that are one decision — the chord moves to the
-   * action that just took it, and the action that had it is unbound — and issuing them
-   * as two `setKeybinding` calls stored them as a race. Each call serialises the whole
-   * map and hands it to `settings_set`, which runs its body on a blocking task; two
-   * tasks submitted in the same tick reach `kv_set`'s mutex in whichever order the pool
-   * gives them. The first-issued map still has the loser bound, so landing last stores
-   * both actions on one chord — the state the dialog says is not stored until you
-   * answer, restored by the write that was meant to prevent it.
+   * action that just took it, and the action that had it is unbound — so they are one
+   * write, and one row with both actions on one chord is never stored between the two.
    *
    * A patch rather than a whole map, so a caller cannot silently drop a row it did not
-   * know about. `null` unbinds, exactly as in `setKeybinding`.
+   * know about. `null` unbinds, exactly as in `setKeybinding`, and `undefined` drops the
+   * override, exactly as in `resetKeybinding`.
    */
-  setKeybindings: (patch: BindingOverrides) => void;
+  setKeybindings: (patch: Record<string, string | null | undefined>) => void;
   /**
    * Drop the override for an action, so it follows `DEFAULT_BINDINGS` again.
    *
@@ -4018,11 +4443,15 @@ interface WorkspaceActions {
    * audit all happen where there is a screen to refuse on. Storage is this one's.
    */
   addCustomKeybinding: (binding: CustomBinding) => void;
-  /** Remove a user-authored binding. An unknown id writes the same list back. */
+  /** Remove a user-authored binding. An unknown id changes nothing. */
   removeCustomKeybinding: (id: string) => void;
   /** Hold or release a sequence's first chord. Transient; nothing is written. */
   setPendingKeyPrefix: (keys: string | null) => void;
-  loadAppearance: () => Promise<void>;
+  /**
+   * Read what is stored: at launch, after a saved `settings.toml`, and `only` one row after another
+   * window changed it. `records` is false where another window adds the change to the history.
+   */
+  loadAppearance: (how?: { records?: boolean; only?: string }) => Promise<void>;
 
   refreshEnvironment: () => Promise<void>;
   /**
@@ -4263,14 +4692,11 @@ interface WorkspaceActions {
   answerClipboardRequest: (id: string, allow: boolean, remember: boolean) => void;
   /** Drop a host's standing permission. The undo for "always allow", without which it is a grant with no exit. */
   forgetClipboardHost: (host: string) => void;
-  /**
-   * Say that a clipboard *read* was refused.
-   *
-   * Not a request, and never rendered as one: there is no answer to offer. Tervin does
-   * not reply to OSC 52 reads at all, and this exists so the program's silence has a
-   * stated reason instead of looking like a terminal that did not understand.
-   */
-  noteClipboardReadRefused: (host: string) => void;
+  noteClipboardReadAsked: (paneId: string, asked: api.ClipboardReadAsked) => void;
+  noteClipboardReadRefused: (paneId: string, refused: api.ClipboardReadRefusal) => void;
+  /** Hand the clipboard over or do not, or let the row's host ask from now on. */
+  answerClipboardRead: (id: string, yes: boolean) => void;
+  forgetClipboardReadHost: (host: string) => void;
 
   refreshAgents: () => Promise<void>;
   /**
@@ -4337,7 +4763,13 @@ interface WorkspaceActions {
    * Saved under the window's project root (spec 051, US7), and of one tab only when
    * `tabId` names it ("Save this tab as a layout").
    */
-  saveLayout: (name: string, commands: Record<string, string>, tabId?: string) => Promise<boolean>;
+  saveLayout: (
+    name: string,
+    commands: Record<string, string>,
+    tabId?: string,
+    /** Other windows' tabs, and the questions that make it a template (#982). */
+    extras?: LayoutExtras,
+  ) => Promise<boolean>;
   forgetLayout: (id: string) => Promise<void>;
   /**
    * Open a saved arrangement: its tabs are added beside the ones already open.
@@ -4347,7 +4779,8 @@ interface WorkspaceActions {
    * behind a button called Launch.
    *
    * Synchronous, unlike the other launch paths here: everything a pane needs was saved
-   * with the configuration, so there is nothing to ask the host for. What the panes run
+   * with the configuration, so there is nothing to ask the host for. A template is the
+   * exception (#982): it is handed to the panel that asks, and opens from there. What the panes run
    * comes from the document; how they are drawn is decided again from the terminal
    * profiles in force, which is the same split session restore makes and for the same
    * reason.
@@ -4430,6 +4863,10 @@ interface WorkspaceActions {
   /** Clear the selection so the composer starts a Thread instead of continuing one. */
   startNewThread: () => void;
 
+  /** Ask for the agents that went on while Tervin was closed (#911). After the history. */
+  takeBackThreads: () => Promise<void>;
+  /** Put what the host said of a kept agent on its row. */
+  noteKept: (kept: api.HeldThread) => void;
   upsertThread: (thread: ThreadView) => void;
   appendThreadEvent: (event: api.TervinEvent) => void;
   /** The host could not store this event, so it stays in memory whatever its age. */
@@ -4501,13 +4938,14 @@ interface WorkspaceActions {
   setThreadState: (threadId: string, state: api.ThreadState) => void;
   setActiveThread: (threadId: string | null) => void;
   /**
-   * Load a Thread that is not in memory, from the event store.
+   * Load a Thread that is not in memory, from the event store, and select it unless told not to.
+   * Told not to, an id with nothing recorded makes no row, so its absence can be said.
    *
    * Needed because a Thread can be reached from prompt history long after its session
    * ended — the events are persisted, but the in-memory view only holds Threads this run
    * has seen.
    */
-  openStoredThread: (threadId: string) => Promise<void>;
+  openStoredThread: (threadId: string, select?: boolean) => Promise<void>;
   /**
    * Read a stored row's events into it without making it the active Thread (spec 010 T046):
    * what the Graph surface's track draws a relaunched window's Threads from. A row whose
@@ -4543,6 +4981,8 @@ interface WorkspaceActions {
    * turn is its own trap. Safe in a way cancelling a sent prompt is not: the runtime
    * has never been told this exists.
    */
+  /** The person's Send again: what did not go is tried once more, in order. */
+  retryQueuedPrompts: (threadId: string) => Promise<void>;
   cancelQueuedPrompt: (threadId: string, id: string) => void;
   /**
    * Record what is typed in a Thread's composer, or in the composer that has no Thread
@@ -4559,7 +4999,10 @@ interface WorkspaceActions {
   /** Open, edit or close the handoff window; `null` closes it. */
   setHandoffWindow: (window: HandoffWindow | null) => void;
 
-  stageAttachment: (attachment: Record<string, unknown>) => void;
+  /** `paneThread` is the Thread whose pane it was attached in, and nothing elsewhere. */
+  stageAttachment: (attachment: Record<string, unknown>, paneThread?: string) => void;
+  /** Take these very ones off, wherever they are staged: what was sent, and not what came since. */
+  unstage: (sent: readonly Record<string, unknown>[]) => void;
   /**
    * Take one staged item back off, by its position in the list.
    *
@@ -4594,7 +5037,18 @@ interface WorkspaceActions {
    * stream's `ended` arrives — never before, because the stream is the one thing
    * that knows.
    */
-  tmuxConnections: Record<string, { session: string }>;
+  tmuxConnections: Record<string, { session: string; host?: string }>;
+  /** The kept shells being reached now, by session: one press is one connection. */
+  reachingShells: readonly string[];
+  /**
+   * Reconnect to a shell kept on `alias` (spec 057), in place of the panes that lost it. One
+   * already connected here is shown instead. `grid` is the size it will be drawn at.
+   */
+  reconnectShell: (
+    alias: string,
+    session: string,
+    grid: { cols: number; rows: number },
+  ) => Promise<void>;
   /**
    * Build the workspace half of a control-mode attach: a tab per tmux window, a
    * split per pane, in the shape `tmux_cc_attach` reported.
@@ -4604,16 +5058,19 @@ interface WorkspaceActions {
    * capability note beside the button says. Every pane record carries the backend
    * id the attach minted as its own id, so the ordinary write path reaches it with
    * no translation.
+   *
+   * `alias` is the host the session is on, and absent for a tmux on this machine. `kept` says
+   * it is a shell kept there rather than a Task's run.
    */
-  attachTmuxAsTabs: (attached: api.TmuxCcAttached) => void;
+  attachTmuxAsTabs: (attached: api.TmuxCcAttached, alias?: string, kept?: boolean) => void;
   /**
    * Apply one `tmuxcc://event` to the workspace.
    *
    * A rename follows the tmux window unless the user pinned a name; a close ends
    * the tab because tmux watched the window end; `ended` marks every mapped pane as
    * having lost its connection — the supervisor-lost claim, never an exit, because
-   * no exit was observed. A window added mid-session is a stated limit: stage one
-   * builds tabs at attach, and the notice says to detach and attach again.
+   * no exit was observed. `arranged` and the tabs it keeps in step are `tmuxtabs.ts`'s; in a
+   * tab that is not kept so, a window added mid-session is a notice.
    */
   handleTmuxCcEvent: (event: api.TmuxCcEvent) => void;
   /**
@@ -4733,6 +5190,7 @@ const APPEARANCE_KEY = "appearance";
 
 /** Settings key holding the user's changes to the default keybindings. */
 const KEYBINDINGS_KEY = "keybindings";
+const SETTINGS_HISTORY_KEY = "settingsHistory";
 
 /** Settings key holding the bindings the user authored whole; see `CustomBinding`. */
 const CUSTOM_KEYBINDINGS_KEY = "keybindings.custom";
@@ -4753,7 +5211,7 @@ function customBindingFromStored(row: unknown): CustomBinding[] {
     typeof r.id !== "string" ||
     typeof r.action !== "string" ||
     typeof r.keys !== "string" ||
-    !KEY_CONTEXTS.some(([context]) => context === r.when)
+    !KEY_CONTEXTS().some(([context]) => context === r.when)
   ) {
     return [];
   }
@@ -4825,9 +5283,7 @@ const MAX_WORKFLOW_RUN_RECORDS = 64;
  * toggle the user pressed off — and the only way of telling the two apart from outside.
  */
 export const TOO_NARROW_FOR_INSPECTOR =
-  "The window is too narrow to put the inspector beside the terminal without taking " +
-  "the terminal under 80 columns. Widen the window and the inspector comes back if it " +
-  "was open.";
+  () => t("store.theWindowIsTooNarrow");
 
 /**
  * The other refusal, for the same reason the one above is a constant.
@@ -4845,8 +5301,7 @@ export const TOO_NARROW_FOR_INSPECTOR =
  * now says what the derivation says.
  */
 export const NO_INSPECTOR_ON_AGENTS =
-  "The Agents surface is the Thread, so the inspector has nothing to add beside it. " +
-  "It opens on every other surface.";
+  () => t("store.theAgentsSurfaceIsThe");
 
 /**
  * Note text that crossed the clipboard here, if the user is keeping a list.
@@ -4927,8 +5382,37 @@ async function writeSystemClipboard(text: string): Promise<boolean> {
  *
  * Best-effort. A program that never asked is unaffected, and one that did will ask again.
  */
-function reportColorScheme(appearance: Appearance, system: SystemAppearance | null): void {
-  void api.colorSchemeSet(terminalIsDark(appearance, system)).catch(() => {});
+function reportColorScheme(): void {
+  const s = useWorkspace.getState();
+  reported = { dark: programsSeeDark(s), own: panesSeeDark(s) };
+  void api.colorSchemeSet(reported.dark, reported.own).catch(() => {});
+}
+
+/** What the host was last told. Compared with this and not with the store a moment ago: the palette
+ *  registry can have changed before the store does. */
+let reported: { dark: boolean; own: Record<string, boolean> } | null = null;
+
+function reportSchemeIfMoved(): void {
+  const s = useWorkspace.getState();
+  const now = { dark: programsSeeDark(s), own: panesSeeDark(s) };
+  if (JSON.stringify(now) !== JSON.stringify(reported)) reportColorScheme();
+}
+
+/** The panes whose terminal profile names a palette, which can bring a background the other way round. */
+function panesSeeDark(s: WorkspaceState): Record<string, boolean> {
+  const own: Record<string, boolean> = {};
+  for (const pane of Object.values(s.panes)) {
+    if (!pane.themeId || !pane.backendId) continue;
+    const { background } = findPalette(paneAppearance(s.appearance, s.systemAppearance, pane).paletteId);
+    own[pane.backendId] = background ? groundIsDark(background) : terminalIsDark(s.appearance, s.systemAppearance);
+  }
+  return own;
+}
+
+/** The workspace palette's own background where it brings one, else the theme's terminal. */
+function programsSeeDark({ appearance, systemAppearance }: WorkspaceState): boolean {
+  const { background } = findPalette(appearance.themeId);
+  return background ? groundIsDark(background) : terminalIsDark(appearance, systemAppearance);
 }
 
 /**
@@ -4994,10 +5478,12 @@ function paneFromSaved(
     // `pty_spawn` is asked for the user's login shell.
     ...(saved.program ? { program: saved.program, args: saved.args ?? [] } : {}),
     ...(saved.env?.length ? { env: saved.env } : {}),
+    ...(saved.variableSet ? { variableSet: saved.variableSet } : {}),
     ...(saved.profileId ? { profileId: saved.profileId } : {}),
     ...profileAppearance(profiles, saved.profileId),
     ...(saved.remote ? { remote: true } : {}),
     ...(saved.command ? { pendingCommand: saved.command } : {}),
+    ...(saved.content ? { content: saved.content } : {}),
   };
 }
 
@@ -5054,7 +5540,7 @@ export function defaultPaneFields(
     ...(launch.cwd ? { cwd: launch.cwd } : {}),
     ...(launch.program ? { program: launch.program, args: launch.args } : {}),
     ...(launch.env.length > 0 ? { env: launch.env } : {}),
-    ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
+    ...(reachesHost(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
     profileId: profile.id,
     ...paneOverrides(profile),
   };
@@ -5066,17 +5552,23 @@ export function defaultPaneFields(
  * Numbered as the window numbers them: a tab's place in the strip, which is what "Go to tab
  * 2" counts, and a pane's place in its tab, which is its header's "pane 1".
  */
-export function panePlaces(s: Pick<WorkspaceState, "tabs" | "panes">): api.PanePlace[] {
+export function panePlaces(
+  s: Pick<WorkspaceState, "tabs" | "panes" | "spaces">,
+): api.PanePlace[] {
   return s.tabs.flatMap((tab, t) =>
     (tab.root ? listPanes(tab.root) : []).flatMap((id, p) => {
       const pane = s.panes[id];
+      // Only where the two numbers do not say it: they count every tab of the window (#930).
+      const at = tab.aside || tab.space ? placeWords(s, tab, p + 1) : null;
       return pane?.backendId
         ? [
             {
               paneId: pane.backendId,
               tab: t + 1,
               pane: p + 1,
+              ...(at ? { at } : {}),
               ...(pane.sshProfile ? { sshProfile: pane.sshProfile } : {}),
+              ...(tab.muted ? { muted: true } : {}),
             },
           ]
         : [];
@@ -5127,13 +5619,27 @@ export async function heldIfAgent(pane: Pane): Promise<Pane> {
 export function newPaneCwd(
   state: Pick<
     WorkspaceState,
-    "terminalProfiles" | "defaultTerminalLaunch" | "tabs" | "activeTabId" | "panes" | "environment"
+    | "terminalProfiles"
+    | "defaultTerminalLaunch"
+    | "tabs"
+    | "activeTabId"
+    | "panes"
+    | "environment"
+    | "appearance"
   >,
+  /** What is being opened, whose own setting comes first when a person changed it (#982). */
+  place: NewPlace = "pane",
 ): string {
   const focusedId = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
   const focused = focusedId ? state.panes[focusedId] : undefined;
   const here = focused && !focused.remote && focused.cwd !== "." ? focused.cwd : undefined;
-  return defaultPaneFields(state).cwd ?? (here || state.environment?.project_root) ?? ".";
+  const project = state.environment?.project_root;
+  const chosen = chosenFolder(state.appearance, place, {
+    focused: here,
+    project,
+    home: state.environment?.home,
+  });
+  return chosen ?? defaultPaneFields(state).cwd ?? (here || project) ?? ".";
 }
 
 /**
@@ -5271,7 +5777,8 @@ const supervisorRead = { running: false, stale: false };
  */
 function storedDeckState(stored: api.ThreadState): api.ThreadState {
   const group = deckGroup(stored);
-  return group === "done" || group === "failed" ? stored : "idle";
+  // `unknown` is what is written of an agent that was lost (#911), and no later than what it was.
+  return group === "done" || group === "failed" || stored === "unknown" ? stored : "idle";
 }
 
 /**
@@ -5519,7 +6026,7 @@ function fromPage(page: api.ThreadPage, heard: api.TervinEvent[]) {
  * has set `eventsCut` (#395). The open path and the Graph's preload both ask this.
  */
 export function historyRead(thread: ThreadView): boolean {
-  return !thread.storedOnly || thread.eventsCut !== undefined;
+  return !(thread.storedOnly || thread.olderUnread) || thread.eventsCut !== undefined;
 }
 
 /**
@@ -5549,18 +6056,23 @@ function tokensInSnapshot(payload: Record<string, unknown>): number | null {
   return total;
 }
 
+/** Whether a snapshot counts one turn alone, as a local model's does, by its own word. */
+function countsOneTurn(payload: Record<string, unknown>): boolean {
+  return (payload as { snapshot?: { token_scope?: unknown } | null }).snapshot?.token_scope === "turn";
+}
+
 /**
- * The token total of the newest `cost.updated` already on a Thread, or null where it has
- * none.
+ * The token total of the newest cumulative `cost.updated` already on a Thread, or null where
+ * it has none.
  *
- * Backwards and stopping at the first one, because a snapshot is cumulative: what the next
- * one adds is the difference against the one before it, and the one before it is the last
- * event of this kind rather than the last event.
+ * Backwards and stopping at the first one: what the next one adds is the difference against
+ * the one before it, and the one before it is the last event of this kind rather than the
+ * last event.
  */
 function previousTokens(events: api.TervinEvent[]): number | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
-    if (event?.payload.type !== "cost.updated") continue;
+    if (event?.payload.type !== "cost.updated" || countsOneTurn(event.payload)) continue;
     return tokensInSnapshot(event.payload);
   }
   return null;
@@ -5570,9 +6082,10 @@ function previousTokens(events: api.TervinEvent[]): number | null {
  * The Thread's series with this snapshot's contribution on the end.
  *
  * Returns the map unchanged when the snapshot reported no tokens, which is what keeps an
- * absent key meaning *nothing was reported*. Clamped at zero: a runtime that reports the
- * turn's usage rather than the session's makes the difference negative, and a negative
- * point in a series drawn as a rate is a picture of tokens being given back.
+ * absent key meaning *nothing was reported*. A turn's own count is its contribution whole.
+ * Any other is a difference, clamped at zero: a runtime that counts turns and does not say so
+ * makes it negative, and a negative point in a series drawn as a rate is a picture of tokens
+ * being given back.
  */
 function withCostPoint(
   points: Record<string, CostPoint[]>,
@@ -5582,7 +6095,7 @@ function withCostPoint(
 ): { costPoints: Record<string, CostPoint[]> } | null {
   const total = tokensInSnapshot(event.payload);
   if (total === null) return null;
-  const before = previousTokens(events);
+  const before = countsOneTurn(event.payload) ? null : previousTokens(events);
   const delta = Math.max(0, total - (before ?? 0));
   // The event's own clock rather than the window's. A reading is timed by when the
   // runtime said it, and `Date.now()` here would time it by when this window happened to
@@ -5664,7 +6177,10 @@ export function planReadyNotice(): string {
   return t("app.notice.planReady");
 }
 
-export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
+/** Connections that ended before this window held them, by id: see `handleTmuxCcEvent`. */
+export const endedUnheld = new Map<string, Extract<api.TmuxCcEvent, { kind: "ended" }>>();
+
+export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>(settled((set, get) => ({
   // The toast list, its clock and the two pointer controls, spread in rather than written
   // out. `lib/toasts.ts` owns them, and it is deliberately not the same list as `notices`
   // below: a notice is a *condition* and de-duplicates on its text, a toast is an *event*
@@ -5703,6 +6219,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   agentsPanelForceClosed: false,
   boardView: "tasks",
   wantedSpec: null,
+  wantedRequests: false,
   newTaskFrom: null,
   noticeBlocks: {},
   historyView: "commands",
@@ -5733,15 +6250,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   connectionsOpen: false,
   tmuxConnections: {},
   savedCommandsOpen: false,
+  savedPromptsOpen: false,
+  webPageOpen: false,
+  keptSignIns: null,
+  hostText: null,
   workspaceDirOpen: false,
   workflowsOpen: false,
   workflowFocus: null,
   notebooksOpen: false,
   notebookFocus: null,
   markdownFile: null,
+  markdownLine: null,
   openFiles: [],
   commandHistoryOpen: false,
   describeCommandOpen: false,
+  commandFile: null,
+  tabTemplate: null,
+  settingsPage: null,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,
@@ -5749,17 +6274,26 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   welcomeOpen: false,
   profileMenuOpen: false,
   bootstrapped: false,
+  sessionUnread: false,
 
   tabs: [],
   panes: {},
   activeTabId: null,
+  spaces: [],
+  fronts: {},
+  columnViews: {},
   pendingClose: null,
+  pendingCopy: null,
   recentlyClosed: [],
   broadcast: null,
 
   appearance: DEFAULT_APPEARANCE,
+  spokenLanguage: "en",
+  ghostty: GHOSTTY_OFF,
   disclosure: DEFAULT_DISCLOSURE,
   customPalettes: [],
+  extensions: [],
+  extensionPalettes: [],
   terminalProfiles: null,
   defaultTerminalLaunch: null,
   layouts: null,
@@ -5770,6 +6304,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   rootMoveNotice: null,
   workspaceDir: null,
   gitStatus: null,
+  gitReads: 0,
   blocks: [],
   blockFilter: { limit: 200 },
   blockDiagnostics: {},
@@ -5778,7 +6313,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   finishedBlocks: {},
   clipboardRequests: [],
   clipboardAllowedHosts: [],
+  clipboardReads: [],
+  clipboardReadHosts: [],
   keybindings: {},
+  settingsHistory: null,
   customKeybindings: [],
   pendingKeyPrefix: null,
   recordingBinding: null,
@@ -5812,6 +6350,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   preparedHandoff: null,
   returnPlace: null,
   stagedAttachments: [],
+  paneAttachments: {},
   connections: null,
   notices: [],
   threadsLoaded: "pending",
@@ -5907,6 +6446,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   specShown: () => set({ wantedSpec: null }),
 
+  showRequests: () => {
+    get().setSurface("diagnostics");
+    set({ wantedRequests: true });
+  },
+  requestsShown: () => set({ wantedRequests: false }),
+
   showNewTask: (newTaskFrom) => {
     get().showBoard("tasks");
     set({ newTaskFrom });
@@ -5985,11 +6530,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // widening the window will not put an inspector beside the Agents surface, and the
     // reader is better served by the reason that survives the resize.
     if (state.surface === "agents") {
-      state.pushNotice(NO_INSPECTOR_ON_AGENTS);
+      state.pushNotice(NO_INSPECTOR_ON_AGENTS());
       return;
     }
     if (state.inspectorForceClosed) {
-      state.pushNotice(TOO_NARROW_FOR_INSPECTOR);
+      state.pushNotice(TOO_NARROW_FOR_INSPECTOR());
       return;
     }
     state.setInspectorOpen(!state.inspectorOpen);
@@ -6008,7 +6553,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // the column still arrives when the window grows — but half a mode arriving in
     // silence is the failure this spec exists to remove, so it says which half.
     if (mode.inspector === true && state.inspectorForceClosed) {
-      state.pushNotice(TOO_NARROW_FOR_INSPECTOR);
+      state.pushNotice(TOO_NARROW_FOR_INSPECTOR());
     }
     // `inspectorPin` is deliberately untouched. A mode is an arrangement of zones, not a
     // choice of subject, and clearing the pin would silently drop the Thread somebody
@@ -6039,6 +6584,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   setUniversalSearch: (universalSearchOpen) => set({ universalSearchOpen }),
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
+  setSavedPrompts: (savedPromptsOpen) => set({ savedPromptsOpen }),
+  setWebPage: (webPageOpen) => set({ webPageOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
 
   // The focus travels with the panel and is dropped when it closes, so a workflow named
@@ -6048,13 +6595,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ workflowsOpen, workflowFocus: workflowsOpen ? focus : null }),
   setNotebooksOpen: (notebooksOpen, focus = null) =>
     set({ notebooksOpen, notebookFocus: notebooksOpen ? focus : null }),
-  setMarkdownFile: (path) =>
+  setMarkdownFile: (path, line) =>
     set((state) => {
       // Closing takes the set with it, for the reason `openFiles` carries: an open file
       // nobody is looking at is a file the host would go on watching.
-      if (path === null) return { markdownFile: null, openFiles: [] };
+      if (path === null) return { markdownFile: null, markdownLine: null, openFiles: [] };
       return {
         markdownFile: path,
+        // A new object each time, so opening the same line again goes there again.
+        markdownLine: line === undefined ? null : { path, line },
         openFiles: state.openFiles.includes(path) ? state.openFiles : [...state.openFiles, path],
       };
     }),
@@ -6137,7 +6686,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     await saveAfterDelete(async () => {
       const state = get();
       // It may have been switched off while this waited.
-      if (!state.appearance.restoreSession) return;
+      if (!state.appearance.restoreSession || state.sessionUnread) return;
       const snapshot = buildSnapshot(state, new Date().toISOString());
       try {
         await api.workspaceSave(
@@ -6275,7 +6824,42 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const resumable = was.resumable
         ? { can: false as const, why: t("threads.resume.unrecorded") }
         : undefined;
-      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree, resumable } } };
+      const next = { ...was, keptWorktree, resumable, canFork: false, kept: undefined };
+      return { threads: { ...s.threads, [threadId]: next } };
+    }),
+
+  takeBackThreads: async () => {
+    let told: api.HeldThread[];
+    try {
+      told = await api.threadsTakeBack();
+    } catch (e) {
+      get().pushNotice(t("threads.kept.unread", { reason: describeError(e) }));
+      return;
+    }
+    // One that `tervin agent start` left while this window was opening is not in the list yet.
+    if (told.some((one) => !get().threads[one.thread_id])) await get().loadRecentThreads();
+    const back = told.filter((one) => one.standing === "back");
+    for (const one of told) if (one.standing !== "back") get().noteKept(one);
+    // Announced as each was taken back; what it did before the quit is only on disk.
+    for (const { thread_id: id } of back) {
+      await get().loadThreadEvents(id).catch((e) => get().pushNotice(describeError(e)));
+    }
+    for (const one of back.filter((each) => each.others)) {
+      const title = get().threads[one.thread_id]?.title ?? one.thread_id;
+      get().pushNotice(`${title}: ${one.said}`);
+    }
+    if (back.length > 0) get().pushNotice(t("threads.kept.back", { n: back.length }));
+  },
+
+  noteKept: (kept) =>
+    set((s) => {
+      const was = s.threads[kept.thread_id];
+      if (!was) return {};
+      const resumable = kept.can_resume
+        ? { can: true as const }
+        : { can: false as const, why: kept.said };
+      const next = { ...was, kept, resumable, canFork: was.canFork && kept.can_resume };
+      return { threads: { ...s.threads, [kept.thread_id]: next } };
     }),
 
   forgetAllThreads: async () => {
@@ -6358,7 +6942,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // finished. That is derived here rather than recorded at quit time, because
           // the database knows it whether or not a snapshot was written. A registry
           // answer that says otherwise takes both back (`refreshThreadInfo`).
-          ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed"
+          ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed" || row.state === "unknown"
             ? {}
             : { interruptedByRestart: { wasDoing: row.state, cwd: row.cwd } }),
           // Kept so the timeline can be fetched on demand. Loading every Thread's events
@@ -6367,6 +6951,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           storedOnly: true,
           hasPlan: row.has_plan,
           role: row.role ?? null,
+          parentId: row.lineage?.parent ?? null,
+          onTask: row.launch?.task_id != null,
+          canFork: row.launch?.can_fork === true && Boolean(row.resume_id),
           resumable: !row.launch
             ? { can: false, why: t("threads.resume.unrecorded") }
             : !row.resume_id
@@ -6391,15 +6978,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   restoreSession: async (freshPane) => {
     if (!get().appearance.restoreSession) return false;
-    if (get().tabs.length > 0) return false;
+    // Once a window, and not "while it has no tab": one opened before startup got here would
+    // keep the last session away, and the next save would write over it (#1050).
+    if (get().bootstrapped) return false;
 
-    let snapshot;
-    try {
-      snapshot = parseSnapshot(await api.workspaceLoad(sessionIdFor(api.windowLabel())));
-    } catch {
+    const unread = () => {
+      set({ sessionUnread: true });
+      get().pushNotice(t("session.unread"));
       return false;
+    };
+    let saved;
+    try {
+      saved = await readSavedSession();
+    } catch {
+      return unread();
     }
-    if (!snapshot) return false;
+    if (holdsNoTab(saved)) return false;
+    const snapshot = parseSnapshot(saved);
+    if (!snapshot) return unread();
 
     const mayStart = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
       ? await askWhichMayStart()
@@ -6415,7 +7011,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       mayStart,
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
-    if (plan.tabs.length === 0) return false;
+    if (plan.tabs.length === 0) return unread();
 
     // `restoreKey` is what lets each pane find the output saved against the pane it
     // replaces; the ids themselves cannot be reused, since they name dead processes.
@@ -6452,18 +7048,29 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ...(tab.colour ? { colour: tab.colour } : {}),
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true } : {}),
+      ...(tab.pinned ? { pinned: true } : {}),
+      ...(tab.muted ? { muted: true } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
     if (!active) return false;
-    // Every pane here is new, so any broadcast in force names panes that no longer exist.
+    const placed = placedAgain(plan.tabs, tabs, snapshot.spaces);
+    // Every pane brought back is new, so no broadcast in force was meant to reach one.
     // It is null at launch, which is when this runs; cleared rather than assumed, because
     // a set that survived a restore would be a mode nobody switched on.
     // Threads are not restored here. They come from `loadRecentThreads`, which reads
     // the database — the only place a Thread survives a window, and one that knows about
     // the Threads this project ran before this session as well as the ones it cut off.
     // Two writers of `threads` at launch would race; one that knows less would lose.
-    set({ tabs, panes, activeTabId: active.id, broadcast: null });
+    // The reads above take time, and a terminal opened meanwhile is running: it stays, in front
+    // of the person who opened it, after what came back (#1050).
+    set((s) => ({
+      ...placed,
+      tabs: [...placed.tabs, ...s.tabs],
+      panes: { ...panes, ...s.panes },
+      activeTabId: s.activeTabId ?? active.id,
+      broadcast: null,
+    }));
     return true;
   },
 
@@ -6549,17 +7156,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // look at to decide, so the question has stopped being answerable. Leaving it
       // would offer an Allow button for a program that has already gone.
       const clipboardRequests = s.clipboardRequests.filter((r) => r.paneId !== paneId);
+      const clipboardReads = s.clipboardReads.filter((r) => r.paneId !== paneId);
 
       const tabs = s.tabs
         .map((tab) => {
           if (!tab.root || !listPanes(tab.root).includes(paneId)) return tab;
           const root = closePaneNode(tab.root, paneId);
-          const remaining = root ? listPanes(root) : [];
           return {
             ...tab,
             root,
             activePaneId:
-              tab.activePaneId === paneId ? (remaining[0] ?? null) : tab.activePaneId,
+              tab.activePaneId === paneId ? heir(tab.root, paneId) : tab.activePaneId,
             // A zoom on a closed pane has nothing left to show.
             zoomedPaneId: tab.zoomedPaneId === paneId ? null : tab.zoomedPaneId,
           };
@@ -6573,6 +7180,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         runningBlocks,
         finishedBlocks,
         clipboardRequests,
+        clipboardReads,
         // A question about a tab that has just gone cannot be answered, and leaving it
         // set would keep `overlayOpen` true with nothing on screen — the terminal would
         // give up the keyboard to a dialog nobody can see.
@@ -6661,6 +7269,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         tabs,
         panes,
         runningBlocks,
+        // As `removePane` does, and for its reason.
+        clipboardRequests: s.clipboardRequests.filter((r) => !ids.includes(r.paneId)),
+        clipboardReads: s.clipboardReads.filter((r) => !ids.includes(r.paneId)),
         // Whatever raised the question, it has been answered by the tab going away.
         pendingClose: s.pendingClose?.tabId === tabId ? null : s.pendingClose,
         // Every member went with the tab, since a broadcast covers one tab.
@@ -6737,6 +7348,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           root: tab.root,
           activePaneId: tab.activePaneId,
           zoomedPaneId: tab.zoomedPaneId,
+          ...(tab.muted ? { muted: true } : {}),
         },
       ],
       panes: { ...s.panes, ...panes },
@@ -6756,12 +7368,40 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const tabs = [...s.tabs];
       const [moved] = tabs.splice(from, 1);
       tabs.splice(to, 0, moved!);
+      const ordered = pinnedFirst(tabs);
+      if (ordered.every((t, i) => t === s.tabs[i])) return {};
       // `activeTabId` is deliberately untouched: moving the tab you are working in must
       // not move you out of it, and moving a background tab must not pull you into it.
-      return { tabs };
+      return { tabs: ordered };
     }),
 
+  moveTabs: (tabIds, gap) => set((s) => ({ tabs: movedTogether(s.tabs, tabIds, gap) })),
+
+  setTabsPinned: (tabIds, pinned) =>
+    set((s) => ({
+      tabs: pinnedFirst(
+        s.tabs.map((tab) => {
+          if (!tabIds.includes(tab.id) || Boolean(tab.pinned) === pinned) return tab;
+          const { pinned: _was, ...rest } = tab;
+          if (!pinned) return rest;
+          // A group is one run in the strip, and a pin would leave a piece of it at the front.
+          const { group: _left, groupCollapsed: _with, ...alone } = rest;
+          return { ...alone, pinned: true };
+        }),
+      ),
+    })),
+
+  setTabsMuted: (tabIds, muted) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) => {
+        // What floats over a tab is part of it.
+        const on = tab.aside?.kind === "float" ? tab.aside.over : tab.id;
+        return tabIds.includes(tab.id) || tabIds.includes(on) ? { ...tab, muted } : tab;
+      }),
+    })),
+
   setPendingClose: (pendingClose) => set({ pendingClose }),
+  setPendingCopy: (pendingCopy) => set({ pendingCopy }),
 
   setActiveTab: (activeTabId) =>
     set((s) => {
@@ -6773,7 +7413,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // And only when selecting it puts those panes on screen. Clicking a tab while
       // History is up does not show its terminal, so answering the marker there would
       // throw away the one thing saying a program rang or a command ended.
-      const shown = s.surface === "terminal" && tab?.root ? listPanes(tab.root) : [];
+      // What floats over it and is docked beside it comes on screen with it.
+      const shown = tab ? visiblePanes({ ...s, activeTabId }) : [];
       return {
         activeTabId,
         panes: withoutBell(s.panes, shown),
@@ -6943,7 +7584,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // lands beside becomes one half of a split.
     markReshape(from.root);
     markReshape(to.root);
-    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
     const tabs = s.tabs.flatMap((t): Tab[] => {
       if (t.id === from.id) {
         // `closeTab` is not reused: it deletes the records of the panes it held.
@@ -6952,7 +7592,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           {
             ...t,
             root: moved.remaining,
-            activePaneId: t.activePaneId === paneId ? (remaining[0] ?? null) : t.activePaneId,
+            activePaneId: t.activePaneId === paneId ? heir(from.root!, paneId) : t.activePaneId,
             zoomedPaneId: t.zoomedPaneId === paneId ? null : t.zoomedPaneId,
           },
         ];
@@ -6994,8 +7634,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     } catch (e) {
       if (errorCode(e) === "no_such_path") {
         get().pushNotice(
-          `${title}'s worktree, ${worktree}, is not on disk any more, so no terminal was ` +
-            `opened there. ${describeError(e)}`,
+          t("store.sWorktreeIsNotOn", { title, worktree, reason: describeError(e) }),
         );
         return;
       }
@@ -7054,11 +7693,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const s = get();
     const from = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
     if (!from?.root) return false;
+    if (from.aside && listPanes(from.root).length < 2) {
+      // Floating or docked, it has a strip to go to, and nothing of it is drawn anew.
+      const { aside: _place, ...tab } = from;
+      set({ tabs: s.tabs.map((one) => (one.id === from.id ? tab : one)), activeTabId: from.id });
+      get().setSurface("terminal");
+      return true;
+    }
     if (listPanes(from.root).length < 2) {
       // Moving the only pane in a tab produces the same tab under a different id, having
       // thrown away its name and its position in the strip. Said rather than ignored: a
       // bound chord that does nothing at all reads as a broken feature.
-      get().pushNotice("Nothing to detach: this pane is the only one in its tab.");
+      get().pushNotice(t("store.nothingToDetachThisPane"));
       return false;
     }
 
@@ -7070,12 +7716,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const moved = detachPaneNode(from.root, paneId);
     // `from` was found by searching for this pane, so the tree does hold it.
     if (!moved) return false;
-    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
     const tabs = [...s.tabs];
     tabs[index] = {
       ...from,
       root: moved.remaining,
-      activePaneId: from.activePaneId === paneId ? (remaining[0] ?? null) : from.activePaneId,
+      activePaneId: from.activePaneId === paneId ? heir(from.root, paneId) : from.activePaneId,
       // A zoom on a pane that has left has nothing to show.
       zoomedPaneId: from.zoomedPaneId === paneId ? null : from.zoomedPaneId,
     };
@@ -7115,7 +7760,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // set is filtered against the tree rather than against the pane records, which is
     // what makes a move look the same as a close here even though the shell lives on.
     set({
-      tabs,
+      // A pane out of a pinned tab opens a tab that is not one.
+      tabs: pinnedFirst(tabs),
       activeTabId: tabs[index + 1]!.id,
       broadcast: survivingBroadcast(s.broadcast, tabs),
     });
@@ -7142,8 +7788,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const inTab = tab?.root ? listPanes(tab.root) : [];
     if (!tab || inTab.length < 2) {
       s.pushNotice(
-        "Broadcast needs a second pane in this tab: it covers the panes that are open " +
-          "when you switch it on, and panes opened afterwards do not join.",
+        `${t("store.broadcastNeedsASecondPane")} ` +
+          t("broadcast.otherTabs"),
       );
       return;
     }
@@ -7151,18 +7797,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Decided here, the one action the chord and the palette row both call with nothing
     // to pass, so neither entry point can let in what the other leaves out (spec 051
     // review round 1, run B).
+    const files = inTab.filter((id) => fileOf(s.panes[id]?.content));
+    const talks = inTab.filter((id) => conversationOf(s.panes[id]?.content));
+    const pages = inTab.filter((id) => s.panes[id]?.content?.kind === "page");
     const agents = inTab.filter((id) => s.panes[id]?.threadId);
     const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
-    const paneIds = inTab.filter((id) => !agents.includes(id) && !fullScreen.includes(id));
+    // Typing reaches no pane the person did not see when they switched it on, unless they name it.
+    const inSight = panesInSight(tab.root!, s.columnViews);
+    const unseen = inTab.filter((id) => ![...files, ...talks, ...pages, ...agents, ...fullScreen, ...inSight].includes(id));
+    const paneIds = inTab.filter((id) => ![...files, ...talks, ...pages, ...agents, ...fullScreen, ...unseen].includes(id));
     const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
-    const leftOut = leftOutSentence(named, agents, fullScreen);
+    const leftOut = leftOutSentence(named, agents, fullScreen, files, talks, pages, unseen);
     if (paneIds.length < 2) {
       // A broadcast of one member is ordinary typing with a mark over it, and of none a
       // mark over nothing. Whether the members it would have can be reached is a separate
       // fact, which each member's mark discloses (`describeBroadcast`).
       s.pushNotice(
-        "Broadcast was not switched on: it needs at least two panes it does not leave " +
-          `out, and this tab has ${paneIds.length}. ${leftOut}`,
+        t("store.broadcastWasNotSwitchedOn", { n: paneIds.length, leftOut: leftOut ?? "" }),
       );
       return;
     }
@@ -7170,30 +7821,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // `broadcastTargets` fans out only from a member, so a focused pane left out is the
     // one place typing does not go where the marks suggest.
     const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
+    // Files and conversations last and apart: the palette has no way to add one.
+    const canJoin = leftOutSentence(named, agents, fullScreen, [], [], [], unseen);
     const second =
-      leftOut === null
-        ? undefined
-        : `${leftOut}${focusedOut ? " What you type in this pane reaches only it." : ""} ` +
-          `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`;
+      [
+        canJoin,
+        focusedOut && t("store.whatYouTypeInThis"),
+        canJoin && t("store.focusOneAndChooseIn", { add: t("palette.broadcast.add") }),
+        leftOutSentence(named, [], [], files, talks, pages),
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined;
     set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
-    s.pushNotice(BROADCAST_NOTICE);
+    s.pushNotice(BROADCAST_NOTICE());
     if (second) s.pushNotice(second);
   },
 
   addToBroadcast: (paneId) => {
-    const s = get();
-    const before = s.broadcast;
-    // Only while one is on, only a pane of its own tab as that tab is now, and only once.
-    if (!before || before.paneIds.includes(paneId)) return;
-    const tab = s.tabs.find((t) => t.id === before.tabId);
-    if (!tab?.root || !listPanes(tab.root).includes(paneId)) return;
-    const pane = s.panes[paneId];
-    const name = pane?.name ?? pane?.oscTitle ?? pane?.title ?? "This pane";
-    // Replaces the left-out sentence rather than sitting beside it: that sentence named
-    // this pane as out, and a rail saying both would be saying something no longer true.
-    const sentence = `“${name}” was added to the broadcast: what you type in any member reaches it too.`;
-    set({ broadcast: { ...before, paneIds: [...before.paneIds, paneId], leftOut: sentence } });
-    s.replaceNotice(before.leftOut ?? null, sentence);
+    if (get().broadcast) joinBroadcast(useWorkspace, [paneId]);
   },
 
   toggleZoom: () =>
@@ -7233,7 +7878,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // and `error` outlive the program that said them, and leaves how long to the
       // terminal; here the process that ended is the pane's own, so nothing is left in it
       // for a result to be found beside.
-      const { secureInput: _ended, progress: _stated, programStatus: _claimed, ...rest } = pane;
+      const { secureInput: _ended, progress: _stated, programStatus: _claimed, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -7268,7 +7913,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // not written here.
       // The program's reported status goes for the same reason, and silently: a pane
       // that dropped "working" must not be read as one whose program finished.
-      const { progress: _unobservable, programStatus: _unseen, ...rest } = pane;
+      const { progress: _unobservable, programStatus: _unseen, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, supervisorLost: reason, connecting: false } },
       };
@@ -7309,7 +7954,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The restored key is consumed either way. It was a question — "is this one
       // still running?" — and by the time a session id arrives or is cleared, that
       // question has been answered by the supervisor rather than by this store.
-      const { backendId: _was, attachId: _tried, ...rest } = pane;
+      const { backendId: _was, attachId: _tried, agentPaused: _p, ...rest } = pane;
       const next: Pane = backendId ? { ...rest, backendId } : rest;
       return { panes: { ...s.panes, [paneId]: next } };
     }),
@@ -7419,6 +8064,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return { panes: { ...s.panes, [paneId]: without } };
     }),
 
+  setPaneAgentPaused: (paneId, agentPaused) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      return pane ? { panes: { ...s.panes, [paneId]: { ...pane, agentPaused } } } : {};
+    }),
+
   setPaneNoBlocks: (paneId, reason) =>
     set((s) => {
       const pane = s.panes[paneId];
@@ -7478,23 +8129,25 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const name = group.trim();
       // Its own group again: moving it or taking a lone tab's collapse away would be news.
       if (name === (tab.group ?? "")) return {};
-      const { group: left, groupCollapsed: _old, ...rest } = tab;
+      // Joining a group lets a pin go, for the reason `setTabsPinned` gives.
+      const { group: left, groupCollapsed: _old, pinned: _pin, ...rest } = tab;
       const others = s.tabs.filter((t) => t.id !== tabId);
-      const collapsed = others.some((t) => t.group === name && t.groupCollapsed);
+      const collapsed = others.some((t) => t.group === name && t.space === tab.space && t.groupCollapsed);
       const moved = name ? { ...rest, group: name, ...(collapsed ? { groupCollapsed: true } : {}) } : rest;
       // After the last tab of the group it joins, or of the one it left, so a group stays one
       // run in the strip; where there is none it stays where it was.
-      const groups = others.map((t) => t.group);
+      const groups = others.map((t) => (t.space === tab.space ? t.group : undefined));
       const joined = name ? groups.lastIndexOf(name) : -1;
       const after = joined === -1 && left ? groups.lastIndexOf(left) : joined;
       const at = after === -1 ? s.tabs.indexOf(tab) : after + 1;
-      return { tabs: [...others.slice(0, at), moved, ...others.slice(at)] };
+      return { tabs: pinnedFirst([...others.slice(0, at), moved, ...others.slice(at)]) };
     }),
 
-  setGroupCollapsed: (group, collapsed) =>
+  // A group is one space's (#930): the one named, else the one on screen.
+  setGroupCollapsed: (group, collapsed, space = spaceHere(get())) =>
     set((s) => ({
       tabs: s.tabs.map((tab) => {
-        if (tab.group !== group) return tab;
+        if (tab.group !== group || tab.space !== space) return tab;
         const { groupCollapsed: _old, ...rest } = tab;
         return collapsed ? { ...rest, groupCollapsed: true } : rest;
       }),
@@ -7528,9 +8181,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // ------------------------------------------------------------- appearance
 
   setAppearance: (patch) => {
-    const before = get().appearance;
-    const appearance = { ...before, ...patch };
-    set({ appearance });
+    const before = ownAppearance(get());
+    const unused = get().ghostty.kept === null;
+    const asked = { ...before, ...patch };
+    // `takeFromGhostty`: no longer set in Tervin, so the default is what is beneath. Before the
+    // bounds, which would put back what was set here for a number that is not there.
+    for (const field of GHOSTTY_FIELDS) {
+      if (asked[field] === undefined) Object.assign(asked, { [field]: DEFAULT_APPEARANCE[field] });
+    }
+    const appearance = withinLook(asked, before);
+    set(withGhostty(appearance, keptInTervin(get().ghostty, patch, before, DEFAULT_APPEARANCE)));
+    if (patch.ghosttyConfig !== undefined) void get().readGhostty();
     // Emptied here rather than in the control that switched it off, so every route to
     // that decision — Settings today, a restored record or a future control tomorrow —
     // arrives at the same erase. The list holds whatever was on the clipboard, which
@@ -7541,40 +8202,76 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // failure to save a font size is not worth an error dialog. Reopen last session is:
     // the next launch deletes saved output on the strength of it (#483).
     // In the order chosen: two answers to one switch, saved the other way round, are the
-    // wrong one at the next launch (#437).
-    const json = JSON.stringify(appearance);
-    const save = () =>
-      api.settingsSet(APPEARANCE_KEY, json).catch((e) => {
+    // wrong one at the next launch (#437). And only what was asked for, because this record can
+    // be older than one another window has changed (#1022).
+    const { kept } = get().ghostty;
+    const moved = pick(appearance, Object.keys(patch).filter((field) => patch[field as keyof Appearance] !== undefined));
+    if (patch.readouts) {
+      const was: Record<string, boolean> = { ...before.readouts };
+      moved.readouts = Object.fromEntries(Object.entries(appearance.readouts).filter(([key, on]) => was[key] !== on));
+    }
+    const drop = GHOSTTY_FIELDS.filter((field) => field in patch && patch[field] === undefined);
+    // The switch going on for the first time: a default nobody chose makes room for Ghostty's.
+    const drop_if = unused && kept ? pick(before, GHOSTTY_FIELDS.filter((field) => !kept.includes(field))) : {};
+    // Without these two a record is read as an old build's, which had the theme in its palette.
+    const absent = { theme: before.theme, readouts: before.readouts };
+    void changeRow(APPEARANCE_KEY, { fields: { set: moved, drop, drop_if, absent } })
+      .catch((e) => {
         if (appearance.restoreSession === before.restoreSession) return;
         get().pushNotice(t("settings.notice.reopenNotStored", { reason: describeError(e) }));
+      })
+      .then(() => {
+        if (unused && kept !== null) void storeUsed();
       });
-    const write = appearanceWrite ? appearanceWrite.then(save) : save();
-    appearanceWrite = write;
-    void write.then(() => {
-      if (appearanceWrite === write) appearanceWrite = null;
-    });
     // The theme in force, which under "system" is the observed one rather than a stored
     // choice: a program's DEC 2031 query is answered with what the person can see.
-    reportColorScheme(appearance, get().systemAppearance);
+    reportColorScheme();
   },
+
+  readGhostty: () => refreshGhostty(ghosttyHost),
+
+  takeFromGhostty: (field) => get().setAppearance({ [field]: undefined }),
 
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
-    const before = themeIsDark(appearance.theme, systemAppearance);
+    const before = [themeIsDark(appearance.theme, systemAppearance), programsSeeDark(get())];
     set({ systemAppearance: system });
+    // A Ghostty config can name one theme for light and another for dark.
+    set(withGhostty(ownAppearance(get()), get().ghostty));
 
-    const after = themeIsDark(appearance.theme, system);
-    // Nothing is persisted and nothing is reported when the theme did not move. The OS
+    const after = [themeIsDark(appearance.theme, system), programsSeeDark(get())];
+    // Nothing is persisted and nothing is reported when neither the theme nor the terminal moved. The OS
     // is observed at startup and on every appearance notification, and most of those
     // say what the last one said; a report per observation would be a settings write
     // and a redraw in every subscribed program for no change at all.
-    if (after !== before) reportColorScheme(appearance, system);
+    if (after.some((dark, i) => dark !== before[i])) reportColorScheme();
+  },
+
+  setExtensions: (rows) => {
+    const before = get().extensions;
+    set({ extensions: rows, extensionPalettes: registerExtensionPalettes(rows) });
+    // One that is gone cannot be what the workspace is drawn in, as with a deleted palette. One
+    // that is only not in use keeps the choice, which holds again once it is agreed to.
+    const { themeId } = get().appearance;
+    const gone = before.some(
+      (b) => themeId.startsWith(`${EXTENSION_HANDLE}${b.id}/`) && !rows.some((r) => r.id === b.id),
+    );
+    if (gone) get().setAppearance({ themeId: DEFAULT_PALETTE_ID });
+  },
+
+  refreshExtensions: async () => {
+    try {
+      get().setExtensions(await api.extensionList());
+    } catch {
+      // What was offered stays; the host checks again before anything of it is used.
+    }
   },
 
   saveCustomPalette: (palette) => {
     // Appended after the others with any earlier version of itself removed, so editing a
     // palette keeps its place in the picker rather than moving it to the end.
-    const next = get().customPalettes.map((p) => (p.id === palette.id ? palette : p));
+    const before = get().customPalettes;
+    const next = before.map((p) => (p.id === palette.id ? palette : p));
     if (!next.some((p) => p.id === palette.id)) next.push(palette);
 
     const { registered, rejected } = registerCustomPalettes(next);
@@ -7586,22 +8283,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
     // Best-effort for the same reason as appearance: a settings write must not block the
     // UI, and the palette is already in force in the registry either way.
-    void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+    void changeRow(CUSTOM_THEMES_KEY, listChange("id", before, registered)).catch(() => {});
 
-    // Nothing is reported to a program here, and the absence is the split's doing. A
-    // saved edit used to be able to flip the light/dark answer a DEC 2031 subscriber had
-    // been given, because a theme carried its own background. A palette cannot: the well
-    // is the chrome's under both themes, so no edit to these sixteen colours changes
-    // what a program should assume about the background it is drawing on.
+    // A palette that brings a background can go from dark to light in one edit, and a DEC 2031
+    // subscriber has been told which it is.
+    reportSchemeIfMoved();
     return null;
   },
 
   deleteCustomPalette: (id) => {
-    const { registered } = registerCustomPalettes(
-      get().customPalettes.filter((p) => p.id !== id),
-    );
+    const before = get().customPalettes;
+    const { registered } = registerCustomPalettes(before.filter((p) => p.id !== id));
     set({ customPalettes: registered });
-    void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+    void changeRow(CUSTOM_THEMES_KEY, listChange("id", before, registered)).catch(() => {});
 
     // One field can name a palette now rather than three. The light/dark pair is gone —
     // sync moves the chrome, and there are only ever two of those — so a deleted palette
@@ -7616,44 +8310,35 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // would make a row someone opens in `sqlite3` harder to read for no gain.
     // Best-effort for the same reason as appearance: a settings write must not block
     // the UI, and the level is already in force in the store either way.
-    void api.settingsSet(DISCLOSURE_KEY, disclosure).catch(() => {});
+    void writeRow(DISCLOSURE_KEY, () => api.settingsSet(DISCLOSURE_KEY, disclosure)).catch(() => {});
   },
 
   setKeybinding: (id, keys) => {
-    const keybindings = { ...get().keybindings, [id]: keys };
-    set({ keybindings });
-    // Best-effort for the same reason as appearance above: a settings write must not
-    // block the UI, and the chord is already in force in the store either way.
-    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+    get().setKeybindings({ [id]: keys });
   },
 
   setKeybindings: (patch) => {
-    const keybindings = { ...get().keybindings, ...patch };
+    const keybindings = Object.fromEntries(
+      Object.entries({ ...get().keybindings, ...patch }).filter(
+        (row): row is [string, string | null] => row[1] !== undefined,
+      ),
+    );
     set({ keybindings });
-    // One write for the whole decision, which is what keeps the order of two changes
-    // from being decided by a thread pool. Best-effort like the rest.
-    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+    // One write for the whole decision, and of these keys only: another window may have changed
+    // others. Best-effort for the same reason as appearance above: a settings write must not
+    // block the UI, and the chord is already in force in the store either way.
+    const drop = Object.keys(patch).filter((id) => patch[id] === undefined);
+    void changeRow(KEYBINDINGS_KEY, { fields: { set: patch, drop } }).catch(() => {});
   },
 
   resetKeybinding: (id) => {
-    const keybindings = { ...get().keybindings };
-    // `delete` rather than assigning the default chord. The whole set is rewritten
-    // below either way, and `JSON.stringify` drops an `undefined` value on its own —
-    // but the store would keep the key, and `id in keybindings` is what tells the
+    // Taken out rather than given the default chord: `id in keybindings` is what tells the
     // editor whether a row has anything to reset.
-    delete keybindings[id];
-    set({ keybindings });
-    // Best-effort for the same reason as the two above: a settings write must not
-    // block the UI, and the default is already back in force in the store.
-    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+    get().setKeybindings({ [id]: undefined });
   },
 
   resetAllKeybindings: () => {
-    set({ keybindings: {} });
-    // An empty object written rather than the row removed: `settings_set` is the only
-    // write the backend offers, and there is no delete. A stored `{}` and an absent
-    // key load identically, so the two states are the same state.
-    void api.settingsSet(KEYBINDINGS_KEY, "{}").catch(() => {});
+    get().setKeybindings(Object.fromEntries(Object.keys(get().keybindings).map((id) => [id, undefined])));
   },
 
   setRecordingBinding: (recordingBinding) => set({ recordingBinding }),
@@ -7663,35 +8348,52 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ customKeybindings });
     // Best-effort like `setKeybinding`: a settings write must not block a control, and
     // a failed one costs the binding after a restart rather than the binding now.
-    void api
-      .settingsSet(CUSTOM_KEYBINDINGS_KEY, JSON.stringify(customKeybindings))
-      .catch(() => {});
+    void changeRow(CUSTOM_KEYBINDINGS_KEY, { list: { by: "id", put: [binding] } }).catch(() => {});
   },
 
   removeCustomKeybinding: (id) => {
-    const customKeybindings = get().customKeybindings.filter((b) => b.id !== id);
-    set({ customKeybindings });
-    void api
-      .settingsSet(CUSTOM_KEYBINDINGS_KEY, JSON.stringify(customKeybindings))
-      .catch(() => {});
+    set({ customKeybindings: get().customKeybindings.filter((b) => b.id !== id) });
+    void changeRow(CUSTOM_KEYBINDINGS_KEY, { list: { by: "id", drop: [{ id }] } }).catch(() => {});
   },
 
   setPendingKeyPrefix: (pendingKeyPrefix) => set({ pendingKeyPrefix }),
 
-  loadAppearance: async () => {
-    // Before the appearance record for the same reason the theme registry below is:
-    // `reportColorScheme` runs the moment the record lands, and with the system still
-    // unobserved a workspace on sync would resolve to the manual theme and answer a
-    // program's DEC 2031 query with it — the wrong half of the pair, for one startup.
-    //
-    // Its own `try`, outside the one below, because a host that cannot answer this must
-    // not cost the user their font size. `null` is not assumed to mean dark: it is
-    // recorded as unreadable, and Settings says so rather than offering a switch that
-    // would never move.
-    try {
-      set({ systemAppearance: await api.systemAppearance() });
-    } catch {
-      set({ systemAppearance: "unreadable" });
+  loadAppearance: async ({ records = true, only } = {}) => {
+    // A row left out reads as one that is not there, which every reader below passes over.
+    const rowOf = async (key: string) => (only === undefined || only === key ? readRow(key) : null);
+    if (only === undefined) {
+      // Everything may have been written, so an older read still on its way does not land after.
+      rowMoved();
+      // Before the appearance record for the same reason the theme registry below is:
+      // `reportColorScheme` runs the moment the record lands, and with the system still
+      // unobserved a workspace on sync would resolve to the manual theme and answer a
+      // program's DEC 2031 query with it — the wrong half of the pair, for one startup.
+      //
+      // Its own `try`, outside the one below, because a host that cannot answer this must
+      // not cost the user their font size. `null` is not assumed to mean dark: it is
+      // recorded as unreadable, and Settings says so rather than offering a switch that
+      // would never move.
+      try {
+        set({ systemAppearance: await api.systemAppearance() });
+      } catch {
+        set({ systemAppearance: "unreadable" });
+      }
+
+      // Before the appearance record for the custom palettes' reason below, and in a `try` of its
+      // own: a listing that failed must not cost the rest. Settings reads it again and says why.
+      try {
+        const known = get().extensions;
+        const rows = await api.extensionList();
+        get().setExtensions(rows);
+        for (const { id, problem, off } of rows) {
+          // Once, not again each time `settings.toml` is reloaded, and not of one the person switched off.
+          if (problem !== null && !off && !known.some((k) => k.id === id && k.problem !== null)) {
+            get().pushNotice(t("extensions.notice", { id, why: problem }));
+          }
+        }
+      } catch {
+        // Nothing is registered, and a stored palette that resolves to nothing is said below.
+      }
     }
 
     try {
@@ -7699,7 +8401,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // stored `themeId` can name a custom palette, and the picker resolves it the
       // moment the record lands — with the registry still empty a workspace would show
       // the default palette's name against the user's own id for one paint.
-      const themes = await api.settingsGet(CUSTOM_THEMES_KEY);
+      const themes = await rowOf(CUSTOM_THEMES_KEY);
       if (themes) {
         const parsedThemes: unknown = JSON.parse(themes);
         // Checked entry by entry inside `registerCustomPalettes`, for the reason the
@@ -7712,16 +8414,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // what was stored: a palette that was refused must not appear in a list whose
           // whole purpose is to show what can be applied.
           set({ customPalettes: registered });
-          if (rejected.length > 0) {
+          if (rejected.length > 0 && !only) {
             // Said out loud rather than counted silently. A palette that vanishes from
             // the picker after an import, with nothing anywhere saying why, is the
             // failure the registration result exists to prevent. One sentence rather
             // than one per entry: a corrupt file can hold hundreds, and the rail is a
             // few rows before it stops being a rail.
             const more =
-              rejected.length > 1 ? ` ${rejected.length - 1} more were also refused.` : "";
+              rejected.length > 1 ? t("store.moreWereAlsoRefused", { n: rejected.length - 1 }) : "";
             get().pushNotice(
-              `${registered.length} custom palette${registered.length === 1 ? "" : "s"} loaded. Refused: ${rejected[0]}.${more}`,
+              t("store.customPalettesLoadedRefused", { n: registered.length, first: rejected[0]!, more }),
             );
           }
           if (migrated.length > 0) {
@@ -7730,7 +8432,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // would be a user opening Settings to find the terminal background they set
             // is not there and nothing anywhere saying where it went.
             const more =
-              migrated.length > 1 ? ` ${migrated.length - 1} more were also brought forward.` : "";
+              migrated.length > 1 ? t("store.moreWereAlsoBroughtForward", { n: migrated.length - 1 }) : "";
             get().pushNotice(`${migrated[0]}${more}`);
 
             // And the migration is written back, which is what makes the sentence above
@@ -7751,7 +8453,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               // Best-effort and unawaited, as everywhere else this list is written: the
               // registry is already correct in memory, and a slow settings write must
               // not hold up the first paint.
-              void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+              // Only those brought forward: another window may have changed one of the others.
+              void changeRow(CUSTOM_THEMES_KEY, listChange("id", parsedThemes, registered)).catch(() => {});
             }
           }
         }
@@ -7762,19 +8465,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // size meant a workspace on default appearance never got its column width or its
       // clipboard answers back — a remembered permission that quietly forgets itself on
       // some profiles and not others is worse than one that was never offered.
-      const raw = await api.settingsGet(APPEARANCE_KEY);
+      const raw = await rowOf(APPEARANCE_KEY);
+      const { ghosttyConfig } = ownAppearance(get());
       if (raw) {
         const appearance = appearanceFromStored(JSON.parse(raw));
-        set({ appearance });
+        takeOver(records, () =>
+          set(withGhostty(appearance, ghosttyFromStored(get().ghostty, JSON.parse(raw) as Record<string, unknown>))),
+        );
+        // Switched off in another window, which emptied only its own list.
+        if (!appearance.pasteHistory) clearPasteHistory();
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
-        reportColorScheme(appearance, get().systemAppearance);
+        if (!only) reportColorScheme();
         const { unknownChrome } = themeFromStored(JSON.parse(raw) as Record<string, unknown>);
-        if (unknownChrome !== null) {
+        if (unknownChrome !== null && !only) {
           get().pushNotice(
-            `The stored window theme ${JSON.stringify(unknownChrome)} is not one this build ` +
-              `has, so the window is dark. Choose a theme in Settings → Appearance.`,
+            t("store.theStoredWindowThemeIs", { jSON: JSON.stringify(unknownChrome) }),
           );
         }
 
@@ -7784,13 +8491,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // nothing selected against colours nobody chose. Two ways in: a custom palette
         // deleted while another machine's sync had it, and `paper`, which spec 20.4
         // renamed `parchment` because that word now names a chrome.
-        if (!resolvePalette(appearance.themeId).matched) {
+        const unused = get().extensions.some(
+          (x) => x.problem !== null && appearance.themeId.startsWith(`${EXTENSION_HANDLE}${x.id}/`),
+        );
+        // An extension's that is installed and not in use has had its own notice above.
+        // Nor after another window chose it: the palette can be on its way here as well.
+        if (!only && !unused && !resolvePalette(appearance.themeId).matched) {
           get().pushNotice(
-            `The stored terminal palette ${JSON.stringify(appearance.themeId)} is not ` +
-              `installed here, so panes are drawn in ${findPalette(DEFAULT_PALETTE_ID).name}. ` +
-              `Choose one in Settings → Appearance to replace it.`,
+            t("store.theStoredTerminalPaletteIs", { jSON: JSON.stringify(appearance.themeId), findPalette: findPalette(DEFAULT_PALETTE_ID).name }),
           );
         }
+      }
+
+      // Not waited for past this: a config on a disk that does not answer would hold the first pane
+      // back. Local files take milliseconds, and what arrives late is still used.
+      // After another window's change only where that moved the switch.
+      if (!only || (raw && ownAppearance(get()).ghosttyConfig !== ghosttyConfig)) {
+        await Promise.race([loadGhostty(ghosttyHost), new Promise((late) => setTimeout(late, 1_000))]);
       }
 
       // Refused rather than coerced, and said out loud when it is: a row holding
@@ -7798,12 +8515,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // and the value most likely to be in there by hand is one asking for a mode this
       // product does not have. `parseDisclosure` writes the sentence; the rail carries
       // it, because Settings is where it is fixed and nobody is there at startup.
-      const stored = await api.settingsGet(DISCLOSURE_KEY);
-      const { level, refused } = parseDisclosure(stored);
-      set({ disclosure: level });
-      if (refused) get().pushNotice(refused);
+      const stored = await rowOf(DISCLOSURE_KEY);
+      if (!only || stored !== null) {
+        const { level, refused } = parseDisclosure(stored);
+        takeOver(records, () => set({ disclosure: level }));
+        if (refused) get().pushNotice(refused);
+      }
 
-      const width = await api.settingsGet("listColumnWidth");
+      const width = await rowOf("listColumnWidth");
       const parsedWidth = width ? Number(width) : NaN;
       if (Number.isFinite(parsedWidth)) {
         set({ listColumnWidth: Math.max(220, Math.min(parsedWidth, 640)) });
@@ -7814,43 +8533,43 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // turn into a preference nobody expressed. The pin is
       // not read back: it names a Thread from a previous run, and restoring a frozen
       // subject that no longer exists would open the inspector onto nothing.
-      const inspector = await api.settingsGet(INSPECTOR_OPEN_KEY);
+      const inspector = await rowOf(INSPECTOR_OPEN_KEY);
       if (inspector === "true" || inspector === "false") {
         set({ inspectorOpen: inspector === "true" });
       }
 
       // Matched against the two values it writes, for the reason above it.
-      const pinned = await api.settingsGet(AGENTS_PANEL_PINNED_KEY);
+      const pinned = await rowOf(AGENTS_PANEL_PINNED_KEY);
       if (pinned === "true" || pinned === "false") {
         set({ agentsPanelPinned: pinned === "true" });
       }
 
       // Matched against the two values it writes, for the reason above it.
-      const rail = await api.settingsGet(RAIL_EXPANDED_KEY);
+      const rail = await rowOf(RAIL_EXPANDED_KEY);
       if (rail === "true" || rail === "false") {
         set({ railExpanded: rail === "true" });
       }
 
-      const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
-      if (hosts) {
-        const parsedHosts: unknown = JSON.parse(hosts);
-        // Checked element by element rather than cast. This list decides whether a
-        // program's clipboard write happens without asking, so a settings file that has
-        // been edited by hand — or written by an older build — must not be able to put
-        // something unrecognisable into it and have it compared against a hostname.
-        if (Array.isArray(parsedHosts)) {
-          set({ clipboardAllowedHosts: parsedHosts.filter((h) => typeof h === "string") });
-        }
-      }
+      // Checked element by element rather than cast. These lists decide what a program may do
+      // with the clipboard, so a row edited by hand, or written by an older build, must not put
+      // something unrecognisable into one and have it compared against a hostname.
+      const hostsIn = (json: string): string[] => {
+        const parsed: unknown = JSON.parse(json);
+        return Array.isArray(parsed) ? parsed.filter((h) => typeof h === "string" && h !== "") : [];
+      };
+      const hosts = await rowOf(CLIPBOARD_HOSTS_KEY);
+      if (hosts) set({ clipboardAllowedHosts: hostsIn(hosts) });
+      const readHosts = await rowOf(CLIPBOARD_READ_HOSTS_KEY);
+      if (readHosts) set({ clipboardReadHosts: hostsIn(readHosts) });
 
       // Row by row inside `runRecordsFromStored`, for the reason the host list above is
       // checked that way. A record that cannot be read is dropped rather than repaired,
       // which puts its workflow back to saying it has never been run from Tervin — the
       // one thing that is still true when the record is unreadable.
-      const runs = await api.settingsGet(WORKFLOW_RUNS_KEY);
+      const runs = await rowOf(WORKFLOW_RUNS_KEY);
       if (runs) set({ workflowRuns: runRecordsFromStored(JSON.parse(runs)) });
 
-      const bindings = await api.settingsGet(KEYBINDINGS_KEY);
+      const bindings = await rowOf(KEYBINDINGS_KEY);
       if (bindings) {
         const parsedBindings: unknown = JSON.parse(bindings);
         // Entry by entry rather than cast, for the same reason as the host list above.
@@ -7868,11 +8587,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           for (const [id, keys] of Object.entries(parsedBindings)) {
             if (typeof keys === "string" || keys === null) keybindings[id] = keys;
           }
-          set({ keybindings });
+          takeOver(records, () => set({ keybindings }));
         }
       }
 
-      const custom = await api.settingsGet(CUSTOM_KEYBINDINGS_KEY);
+      const custom = await rowOf(CUSTOM_KEYBINDINGS_KEY);
       if (custom) {
         const parsedCustom: unknown = JSON.parse(custom);
         // Anything that is not a list is a write this build does not read — the
@@ -7884,6 +8603,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
     } catch {
       // Corrupt settings fall back to defaults rather than failing startup.
+    }
+
+    // Last, so what was just read above is not recorded as a change, and once, until another
+    // window adds to it.
+    if (only ? only === SETTINGS_HISTORY_KEY && get().settingsHistory !== null : get().settingsHistory === null) {
+      try {
+        const history = await readRow(SETTINGS_HISTORY_KEY);
+        let stored: unknown = [];
+        try {
+          stored = history ? JSON.parse(history) : [];
+        } catch {
+          // A row that does not parse holds nothing to lose; the next change replaces it.
+        }
+        set({ settingsHistory: historyFromStored(stored, get()) });
+      } catch {
+        // Left null: Settings says the list could not be read, and nothing overwrites it.
+      }
     }
   },
 
@@ -8147,6 +8883,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Not every project is a repository; that is not an error worth showing.
       set({ gitStatus: null });
     }
+    set((s) => ({ gitReads: s.gitReads + 1 }));
   },
 
   refreshBlocks: async (filter) => {
@@ -8261,8 +8998,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // indistinguishable from a session that has done none — and the index walk this
       // hides is the one that decides whether `@path` completion finds anything.
       get().pushNotice(
-        `Tervin could not read what background work it has done this session, so the ` +
-          `Deck lists none of it. ${describeError(e)}`,
+        t("store.tervinCouldNotReadWhat", { reason: describeError(e) }),
       );
     }
   },
@@ -8286,7 +9022,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     if (state.appearance.clipboardWrites === "deny") {
       state.pushNotice(
-        `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. Clipboard writes are set to Deny, so nothing was written.`,
+        t("store.aProgramOnAskedTo", { where, bytes: request.bytes }),
       );
       return;
     }
@@ -8294,8 +9030,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (state.clipboardAllowedHosts.includes(request.host)) {
       // Read again first: another window may have revoked this host since this one read the
       // list (#330). Not allowed any more, or unreadable, is asked about.
-      void api
-        .settingsGet(CLIPBOARD_HOSTS_KEY)
+      void readRow(CLIPBOARD_HOSTS_KEY)
         .then((json) => {
           const hosts: unknown = json ? JSON.parse(json) : [];
           return Array.isArray(hosts) && hosts.includes(request.host);
@@ -8325,8 +9060,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       void writeSystemClipboard(request.text).then((written) => {
         get().pushNotice(
           written
-            ? `A program on ${where} wrote to the clipboard. You always allow this host; Settings → Tervin Rules undoes that.`
-            : `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. You allow this host, but the system refused the write, so the clipboard is unchanged. The window must be focused for a write to land.`,
+            ? t("store.aProgramOnWroteTo", { where })
+            : t("store.aProgramOnAskedTo2", { where, bytes: request.bytes }),
         );
       });
     }
@@ -8358,17 +9093,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     void writeSystemClipboard(request.text).then((written) => {
       if (written) return;
       get().pushNotice(
-        `The clipboard write from ${describeHost(request.host)} was allowed, but the system refused it, so the clipboard is unchanged. A webview cannot write to it while its window is not focused.`,
+        t("store.theClipboardWriteFromWas", { host: describeHost(request.host) }),
       );
     });
-    if (!remember) return;
+    // No standing answer for a host nobody could name: it would cover every such pane.
+    if (!remember || request.host === "") return;
 
     set((s) => {
       if (s.clipboardAllowedHosts.includes(request.host)) return {};
       const clipboardAllowedHosts = [...s.clipboardAllowedHosts, request.host];
-      void api
-        .settingsSet(CLIPBOARD_HOSTS_KEY, JSON.stringify(clipboardAllowedHosts))
-        .catch(() => {});
+      // This one only: the rest of an old list would allow again a host another window took out.
+      void changeRow(CLIPBOARD_HOSTS_KEY, { list: { by: null, put: [request.host] } }).catch(() => {});
       return { clipboardAllowedHosts };
     });
   },
@@ -8377,16 +9112,39 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       if (!s.clipboardAllowedHosts.includes(host)) return {};
       const clipboardAllowedHosts = s.clipboardAllowedHosts.filter((h) => h !== host);
-      void api
-        .settingsSet(CLIPBOARD_HOSTS_KEY, JSON.stringify(clipboardAllowedHosts))
-        .catch(() => {});
+      void changeRow(CLIPBOARD_HOSTS_KEY, { list: { by: null, drop: [host] } }).catch(() => {});
       return { clipboardAllowedHosts };
     }),
 
-  noteClipboardReadRefused: (host) =>
-    get().pushNotice(
-      `A program on ${describeHost(host)} asked to read the clipboard. Tervin never answers a clipboard read: the reply goes back to the program, which over SSH is another machine.`,
-    ),
+  noteClipboardReadAsked: (paneId, { id, host, bytes }) =>
+    set((s) => ({
+      clipboardReads: [...s.clipboardReads, { id: `read-${id}`, paneId, host, question: id, bytes }],
+    })),
+
+  noteClipboardReadRefused: (paneId, { reason }) => {
+    const at = paneWords(get(), paneId);
+    if (at) get().pushNotice(t("clipboardRead.refused", { at, why: t(`clipboardRead.why.${reason}`) }));
+  },
+
+  answerClipboardRead: (id, yes) => {
+    const read = get().clipboardReads.find((r) => r.id === id);
+    if (!read) return;
+    set((s) => ({ clipboardReads: s.clipboardReads.filter((r) => r.id !== id) }));
+    void api.clipboardReadAnswer(read.question, yes).catch((e) => get().pushNotice(describeError(e)));
+    if (!yes || read.bytes !== null) return;
+    // Shown once it is stored: the host asks the stored row, so a list ahead of it would be untrue.
+    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, put: [read.host] } }).then(
+      () => set((s) => ({ clipboardReadHosts: [...new Set([...s.clipboardReadHosts, read.host])] })),
+      (e) => get().pushNotice(describeError(e)),
+    );
+  },
+
+  forgetClipboardReadHost: (host) => {
+    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, drop: [host] } }).then(
+      () => set((s) => ({ clipboardReadHosts: s.clipboardReadHosts.filter((h) => h !== host) })),
+      (e) => get().pushNotice(describeError(e)),
+    );
+  },
 
   refreshTerminalProfiles: async () => {
     try {
@@ -8426,7 +9184,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   launchTerminalProfile: async (id, cwd) => {
     const profile = get().terminalProfiles?.profiles.find((p) => p.id === id);
     if (!profile) {
-      get().pushNotice(`There is no terminal profile called ${id}.`);
+      get().pushNotice(t("store.thereIsNoTerminalProfile", { id }));
       return;
     }
     let launch: api.TerminalLaunch;
@@ -8450,7 +9208,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // session is built from.
       ...(launch.program ? { program: launch.program, args: launch.args } : {}),
       ...(launch.env.length > 0 ? { env: launch.env } : {}),
-      ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
+      ...(reachesHost(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
       profileId: profile.id,
       ...paneOverrides(profile),
     });
@@ -8474,7 +9232,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       try {
         config = parseLayout(id, name, await api.workspaceLoad(id));
       } catch (e) {
-        unreadable.push(`${name || id} could not be read: ${describeError(e)}`);
+        unreadable.push(t("store.couldNotBeRead", { name: name || id, reason: describeError(e) }));
         continue;
       }
       if (config) configurations.push(config);
@@ -8482,21 +9240,26 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // will save again, and then wonder why there are two.
       else
         unreadable.push(
-          `${name || id} is stored as a launch configuration and is not one any more. ` +
-            `Forget it and save the arrangement again.`,
+          t("store.isStoredAsALaunch", { name: name || id }),
         );
     }
     set({ layouts: { configurations, unreadable } });
   },
 
-  saveLayout: async (name, commands, tabId) => {
+  saveLayout: async (name, commands, tabId, extras = {}) => {
     const trimmed = name.trim();
     if (!trimmed) {
-      get().pushNotice("A launch configuration needs a name.");
+      get().pushNotice(t("store.aLaunchConfigurationNeedsA"));
       return false;
     }
 
-    const config = fromWorkspace(get(), {
+    const refused = unsavable(extras);
+    if (refused) {
+      get().pushNotice(refused);
+      return false;
+    }
+
+    const here = fromWorkspace(get(), {
       id: newLayoutId(),
       name: trimmed,
       savedAt: new Date().toISOString(),
@@ -8504,13 +9267,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       projectRoot: get().environment?.project_root ?? null,
       tabId,
     });
+    const config = withExtras(here, commands, extras);
     // `buildSnapshot` keeps only the panes a fresh shell can be started in, so a
     // workspace of nothing but agent panes produces an empty document. Saving it would
     // put a row in the list that opens nothing.
     if (config.panes.length === 0) {
       get().pushNotice(
-        "There is nothing here that can be reopened, so there is nothing to save. A " +
-          "pane running an agent is not restartable; its Thread is in History.",
+        t("store.thereIsNothingHereThat"),
       );
       return false;
     }
@@ -8545,7 +9308,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }));
   },
 
-  openLayout: (config) => {
+  openLayout: (layout) => {
+    // The one door every caller uses, so none can open a template with its questions unasked.
+    if (asksFirst(layout)) {
+      set({ tabTemplate: layout });
+      return;
+    }
+    const [config, ...others] = byWindow(layout);
+    for (const other of others) {
+      // Said in full now: the project is the process's, and can be another one once that window reads.
+      const project = get().environment?.project_root ?? null;
+      const opening: WindowOpening = { layout: pinned(other, project), root: project };
+      void api.windowNew(JSON.stringify(opening)).catch((e: unknown) => get().pushNotice(describeError(e)));
+    }
     // `null` rather than `[]` when the set has not been read: an unread file is not an
     // empty one, and the difference is the difference between saying nothing and saying
     // every profile has been deleted.
@@ -8567,7 +9342,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     if (plan.tabs.length === 0) {
       get().pushNotice(
-        `“${config.name}” describes no pane that can be opened, so nothing was opened.`,
+        t("store.describesNoPaneThatCan", { name: config.name }),
       );
       return;
     }
@@ -8589,8 +9364,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       zoomedPaneId: null,
     }));
 
+    const placed = placedAgain(plan.tabs, opened).tabs;
     set((s) => ({
-      tabs: [...s.tabs, ...opened],
+      tabs: [...s.tabs, ...placed],
       panes: { ...s.panes, ...panes },
       // The tab the configuration was saved looking at, so opening one lands where it
       // was left rather than on whichever tab happens to be last.
@@ -8722,8 +9498,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // not turn the rail into a log.
       get().pushNotice(
         // Nothing here about what was decided: this read also follows an answer.
-        `Tervin could not read its pending permission requests, so one that is waiting may ` +
-          `not be on screen, and one answered elsewhere may still be. ${describeError(e)}`,
+        t("store.tervinCouldNotReadIts", { reason: describeError(e) }),
       );
     }
   },
@@ -8865,6 +9640,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         [thread.id]: {
           ...s.threads[thread.id],
           ...thread,
+          ...(s.threads[thread.id]
+            ? { kept: undefined, olderUnread: !historyRead(s.threads[thread.id]!) }
+            : {}),
           // A registry answer is newer than a second registration of the same launch (#397).
           ...(s.threads[thread.id]?.info
             ? {
@@ -8994,7 +9772,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Once, as `pushNotice` does: the rail keys its rows by their text and clears
       // them by it, so the same sentence twice is two rows React cannot tell apart and
       // one dismissal that takes both.
-      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice() : null;
+      // A list with something done is the agent keeping its place, not a plan to read (#987).
+      const proposes =
+        event.payload.type === "plan.proposed" &&
+        !(Array.isArray(event.payload.steps) && event.payload.steps.some((step: { status?: unknown }) => step?.status === "completed"));
+      const planNotice = proposes ? planReadyNotice() : null;
       const notices =
         planNotice !== null && !s.notices.includes(planNotice)
           ? [...s.notices, planNotice]
@@ -9134,7 +9916,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // The Thread by name, because that is what the reader is going back to and the
           // titles in this product are the first prompt: "Back to the Thread" would be
           // true of every one of them.
-          label: `Back to ${thread.title}`,
+          label: t("store.backTo", { title: thread.title }),
         },
       };
     });
@@ -9159,7 +9941,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // The pane by what it is called rather than by its id, which is a UUID nobody
         // has ever seen. `oscTitle` first: it is what the program in the pane calls
         // itself, and it is the name on the tab the user is going back to.
-        label: `Back to ${state.panes[paneId]?.oscTitle || state.panes[paneId]?.title || "the pane"}`,
+        label: t("store.backTo2", { panes: state.panes[paneId]?.oscTitle || state.panes[paneId]?.title || t("store.thePane") }),
       },
     }));
     return true;
@@ -9236,7 +10018,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     });
   },
 
-  openStoredThread: async (threadId) => {
+  openStoredThread: async (threadId, select = true) => {
     // A row with no answer from the registry asks for one: it may have been built before
     // the history read landed, by a link or a search, or that read may have failed, and a
     // session the host holds is ended only through the controls this answer turns on.
@@ -9245,16 +10027,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     };
     const existing = get().threads[threadId];
     if (existing && existing.events.length > 0) {
-      set({ activeThreadId: threadId });
+      if (select) set({ activeThreadId: threadId });
       ask();
       // A failed read leaves the live events on screen and says so; the next open asks again.
       if (!historyRead(existing))
-        await get().loadThreadEvents(threadId).catch((error) => get().pushNotice(describeError(error)));
+        await get().loadThreadEvents(threadId).catch((error) => {
+          // A pane says it itself, with a way to read again.
+          if (!select) throw error;
+          get().pushNotice(describeError(error));
+        });
       return;
     }
 
     const page = await api.threadEvents(threadId, STORED_THREAD_EVENTS, [...MAY_OMIT]);
     const recorded = page.events;
+    // Nothing of it anywhere: a row made here would be a Thread that does not exist (#1029).
+    if (!select && !get().threads[threadId] && !recorded.length && !page.unreadable) return;
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
@@ -9265,7 +10053,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // 80 characters cut mid-word produced titles like "Repo conventions and traps -
     // Comments explai", which is unreadable in a narrow list and worse in a
     // sentence. Shorter, and cut at a word boundary.
-    const title = promptText ? summarise(promptText, 48) : "Thread";
+    // What was attached stands before it, counted in characters as Rust counts them (#1001).
+    const attached = typeof prompt?.payload.attached === "number" ? prompt.payload.attached : 0;
+    const typed = promptText && Array.from(promptText).slice(attached).join("");
+    const title = typed ? summarise(typed, 48) : "Thread";
     const started = recorded.find((e) => e.payload.type === "thread.started");
 
     // Capabilities and permissions are left null on purpose: this Thread is not running,
@@ -9281,7 +10072,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const heard = withHeldFirst(s.heldThreadEvents[threadId] ?? null, now?.events ?? []);
       const held = fromPage(page, heard);
       return {
-        activeThreadId: threadId,
+        ...(select ? { activeThreadId: threadId } : {}),
         threads: {
           ...s.threads,
           [threadId]: {
@@ -9383,16 +10174,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const held = get().queuedPrompts[threadId] ?? [];
     if (held.length === 0) return;
 
-    // The same reasoning as dropping `info` above, carried through to the prompt. There
-    // is no session left to release into, and holding text for a Thread that is gone is
-    // a wait that would never end. Said out loud rather than dropped quietly: Tervin
-    // took responsibility for this text when it held it.
+    // One that did not go holds back what is behind it until the person says what to do.
+    if (held[0]!.unsent) return;
+
+    // There is no session left to release into. Kept and marked rather than dropped: Tervin
+    // took responsibility for this text when it held it, and it is nowhere else.
     if (!info) {
-      set((s) => ({ queuedPrompts: { ...s.queuedPrompts, [threadId]: [] } }));
+      set((s) => ({
+        queuedPrompts: {
+          ...s.queuedPrompts,
+          [threadId]: (s.queuedPrompts[threadId] ?? []).map((p) => ({ ...p, unsent: t("thread.held.ended") })),
+        },
+      }));
       get().pushNotice(
         held.length === 1
-          ? `The session ended before a held prompt could be sent: “${summarise(held[0]!.text, 60)}”`
-          : `The session ended before ${held.length} held prompts could be sent.`,
+          ? t("store.theSessionEndedBeforeA", { summarise: summarise(held[0]!.text, 60) })
+          : t("store.theSessionEndedBeforeHeld", { n: held.length }),
       );
       return;
     }
@@ -9405,8 +10202,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     // One prompt per release, in order. Taken out of the queue before the send is
     // awaited rather than after, so a poll landing in the meantime cannot find it and
-    // send it a second time; the cost is that a failed send is a sentence below rather
-    // than an entry that reappears, which is the trade the `catch` explains.
+    // send it a second time.
     const next = held[0]!;
     releaseGeneration.set(threadId, generation + 1);
     releasing.add(threadId);
@@ -9423,13 +10219,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         get().pushNotice(notice);
       }
     } catch (e) {
-      // Not put back. A send refused for a reason the runtime will keep giving would be
-      // retried on every poll for the rest of the session, and a prompt that reappears
-      // in the queue after failing is indistinguishable from one that never left. Said
-      // once, naming the text, so what was lost can be identified rather than guessed.
-      get().pushNotice(
-        `Held prompt not sent: ${describeError(e)} (“${summarise(next.text, 60)}”)`,
+      // Back at the front with the reason on it, which is what keeps the next poll from trying
+      // it again and tells it from one that never left.
+      const unsent = describeError(e);
+      set((s) =>
+        s.threads[threadId]
+          ? {
+              queuedPrompts: {
+                ...s.queuedPrompts,
+                [threadId]: [{ ...next, unsent }, ...(s.queuedPrompts[threadId] ?? [])],
+              },
+            }
+          : {},
       );
+      get().pushNotice(t("store.sendingAHeldPromptFailed", { unsent, summarise: summarise(next.text, 60) }));
     } finally {
       releasing.delete(threadId);
     }
@@ -9448,6 +10251,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         },
       };
     }),
+
+  retryQueuedPrompts: async (threadId) => {
+    set((s) => ({
+      queuedPrompts: {
+        ...s.queuedPrompts,
+        [threadId]: (s.queuedPrompts[threadId] ?? []).map((p) => ({ ...p, unsent: undefined })),
+      },
+    }));
+    await get().refreshThreadInfo(threadId);
+  },
 
   cancelQueuedPrompt: (threadId, id) =>
     set((s) => {
@@ -9476,8 +10289,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   // --------------------------------------------------------------- notices
 
-  stageAttachment: (attachment) =>
-    set((s) => ({ stagedAttachments: [...s.stagedAttachments, attachment] })),
+  stageAttachment: (attachment, paneThread) =>
+    set((s) =>
+      paneThread === undefined
+        ? { stagedAttachments: [...s.stagedAttachments, attachment] }
+        : { paneAttachments: { ...s.paneAttachments, [paneThread]: [...(s.paneAttachments[paneThread] ?? []), attachment] } },
+    ),
+
+  unstage: (sent) =>
+    set((s) => {
+      const kept = (staged: Record<string, unknown>[]) => staged.filter((one) => !sent.includes(one));
+      return {
+        stagedAttachments: kept(s.stagedAttachments),
+        paneAttachments: Object.fromEntries(Object.entries(s.paneAttachments).map(([id, staged]) => [id, kept(staged)])),
+      };
+    }),
 
   removeAttachment: (index) =>
     set((s) => ({ stagedAttachments: s.stagedAttachments.filter((_, at) => at !== index) })),
@@ -9506,7 +10332,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       connectionPane(
         spec,
         title,
-        kind.kind === "ssh",
+        kind.kind === "ssh" || kind.kind === "mosh",
         get().environment?.project_root ?? ".",
       ),
     );
@@ -9523,7 +10349,38 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     );
   },
 
-  attachTmuxAsTabs: (attached) => {
+  reachingShells: [],
+
+  reconnectShell: async (alias, session, grid) => {
+    if (get().reachingShells.includes(session)) return;
+    const keptIn = () =>
+      Object.values(get().panes).filter((pane) => pane.tmuxCc?.kept === session);
+    const drawn = keptIn().find((pane) => !pane.supervisorLost);
+    if (drawn) {
+      const tab = get().tabs.find((one) => one.root && listPanes(one.root).includes(drawn.id));
+      if (tab) set({ activeTabId: tab.id });
+      return;
+    }
+    set((s) => ({ reachingShells: [...s.reachingShells, session] }));
+    try {
+      const back = await api.remoteShellReconnect(session, grid.cols, grid.rows);
+      const lost = keptIn();
+      if (back.attached) {
+        get().attachTmuxAsTabs(back.attached, alias, true);
+        // After the new ones, so the tab that is shown is theirs.
+        for (const pane of lost) get().removePane(pane.id);
+      } else {
+        for (const pane of lost) get().markPaneSupervisorLost(pane.id, back.report);
+      }
+      if (back.heard !== "live") get().pushNotice(back.report);
+    } catch (e) {
+      get().pushNotice(describeError(e));
+    } finally {
+      set((s) => ({ reachingShells: s.reachingShells.filter((one) => one !== session) }));
+    }
+  },
+
+  attachTmuxAsTabs: (attached, alias, kept) => {
     const byWindow = new Map<string, api.TmuxCcPane[]>();
     for (const pane of attached.panes) {
       byWindow.set(pane.window, [...(byWindow.get(pane.window) ?? []), pane]);
@@ -9534,9 +10391,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     let activeTabId: string | null = null;
 
     for (const window of attached.windows) {
-      // Reading order: top to bottom, left to right. tmux's layout string could
-      // reconstruct the exact nesting; stage one deliberately does not parse it, and
-      // the capability note beside the attach button names that limit.
+      // Reading order: top to bottom, left to right. A session kept in step with tmux has the
+      // exact nesting and is drawn by `tmuxtabs.ts`; this is a Task's run or a kept shell, which
+      // is one pane unless somebody split it there.
       const members = [...(byWindow.get(window.id) ?? [])].sort(
         (a, b) => a.top - b.top || a.left - b.left,
       );
@@ -9552,22 +10409,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
 
       for (const member of members) {
-        panes[member.paneId] = {
-          id: member.paneId,
-          title: `${attached.session} · ${window.name}`,
-          cwd: member.path,
-          threadId: null,
-          exited: false,
-          exitCode: null,
-          bell: false,
-          tmuxCc: { connectionId: attached.connectionId },
-          // Said at creation because it will never be said by a signal: nothing
-          // local brackets commands in a pane whose bytes come through tmux, so no
-          // `pane://integration` event will ever arrive to explain the silence.
-          noBlocksReason:
-            "Commands here are not captured as Blocks: this pane's bytes arrive " +
-            "through tmux control mode, which stage one does not bracket.",
-        };
+        panes[member.paneId] = tmuxPane(attached, window.name, member, alias, kept);
       }
 
       const active = members.find((m) => m.active) ?? members[0]!;
@@ -9586,7 +10428,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     if (tabs.length === 0) {
       get().pushNotice(
-        `“${attached.session}” has no windows to attach, so nothing was opened.`,
+        t("store.hasNoWindowsToAttach", { session: attached.session }),
       );
       return;
     }
@@ -9600,11 +10442,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         [attached.connectionId]: { session: attached.session },
       },
     }));
+    const ended = endedUnheld.get(attached.connectionId);
+    if (ended) {
+      endedUnheld.delete(attached.connectionId);
+      get().handleTmuxCcEvent({ ...ended, paneIds: attached.panes.map((p) => p.paneId) });
+    }
   },
 
   handleTmuxCcEvent: (event) => {
-    const session = get().tmuxConnections[event.connectionId]?.session ?? "a tmux session";
+    const session = get().tmuxConnections[event.connectionId]?.session ?? t("store.aTmuxSession");
     switch (event.kind) {
+      case "arranged":
+        // `routeToTmux`'s, below: it never reaches here.
+        break;
       case "windowRenamed":
         set((s) => ({
           tabs: s.tabs.map((t) =>
@@ -9621,36 +10471,52 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       case "windowClose": {
         // An observation, not an inference: tmux watched the window's panes end and
         // said so, which is what makes closing the tab honest.
-        const tab = get().tabs.find(
-          (t) =>
-            t.tmuxCc?.connectionId === event.connectionId && t.tmuxCc.window === event.window,
-        );
-        if (tab) get().closeTab(tab.id);
+        // Its panes and not the tab: a shell of this Mac's can have been split in beside them.
+        for (const paneId of event.paneIds) if (get().panes[paneId]) get().removePane(paneId);
         break;
       }
       case "windowAdd":
-        // A stated limit rather than a silent one: stage one builds tabs at attach.
+        // A stated limit rather than a silent one: these tabs are built at attach.
         get().pushNotice(
-          `tmux added a window to ${session}, not shown here. Detach and attach again ` +
-            "to see it as a tab.",
+          t("store.tmuxAddedAWindowTo", { session }),
         );
         break;
+      case "notTyped":
+        // Every window hears this, and one of them draws the pane.
+        if (get().panes[event.paneId]) {
+          get().pushNotice(t("tmux.notTyped", { session, reason: event.reason }));
+        }
+        break;
       case "ended": {
+        // Every window hears this. One that holds no such connection drew none of it, or is still
+        // being handed it, so it keeps the event for `attachTmuxAsTabs` and says nothing.
+        if (!(event.connectionId in get().tmuxConnections)) {
+          endedUnheld.set(event.connectionId, event);
+          break;
+        }
         // Control mode ended; nothing about the processes was observed. Each pane
         // gets the supervisor-lost claim — the one that gates writes without
         // claiming an exit — and the strip on it says where to attach again.
         const reason =
-          "tmux control mode ended" + (event.reason ? ` (${event.reason})` : "") + ".";
+          t("store.tmuxControlModeEnded") + (event.reason ? ` (${event.reason})` : "") + ".";
+        const host = event.paneIds
+          .map((id) => get().panes[id])
+          .find((pane) => pane?.remote)?.sshProfile;
         for (const paneId of event.paneIds) {
-          get().markPaneSupervisorLost(paneId, reason);
+          get().markPaneSupervisorLost(paneId, host ? hostLost(host, event) : reason);
         }
         set((s) => {
           const { [event.connectionId]: _gone, ...rest } = s.tmuxConnections;
           return { tmuxConnections: rest };
         });
+        // Nothing here was drawing it: a pane closed by hand, or an attach that failed and said so.
+        if (event.paneIds.length === 0) break;
+        if (host) {
+          get().pushNotice(hostLost(host, event));
+          break;
+        }
         get().pushNotice(
-          `Control mode to ${session} ended. The session and everything in it keeps ` +
-            "running under tmux; attach again from Connections.",
+          t("store.controlModeToEnded", { session, ended: t("tmux.ended") }),
         );
         break;
       }
@@ -9711,7 +10577,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             : [...s.dismissedNotices, dismissed],
       };
     }),
-}));
+})));
+
+routeToTmux(useWorkspace);
+recordLayout(useWorkspace);
 
 /**
  * The pane with focus, or null when the window has no tab or the tab has no pane.
@@ -9766,6 +10635,82 @@ function followFocusChanges(
 
 useWorkspace.subscribe(followFocusChanges);
 
+// A pane with a palette of its own started, moved here or went.
+useWorkspace.subscribe((s, before) => {
+  if (s.panes === before.panes) return;
+  if (JSON.stringify(panesSeeDark(s)) !== JSON.stringify(reported?.own ?? {})) reportColorScheme();
+});
+
+/** The backend id of the pane the keyboard is in, for the host: null while no pane has it. */
+export function paneLookedAt(s: WorkspaceState): string | null {
+  return s.surface === "terminal" ? (focusedPane(s)?.backendId ?? null) : null;
+}
+
+/** One record and the Ghostty config, as they are drawn together. */
+function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceState, "appearance" | "ghostty"> {
+  const dark = terminalIsDark(own, useWorkspace.getState().systemAppearance);
+  return drawnWith(own, ghostty, DEFAULT_APPEARANCE, dark);
+}
+
+const ghosttyHost: GhosttyHost = {
+  get: () => useWorkspace.getState(),
+  set: (own, ghostty) => {
+    useWorkspace.setState(withGhostty(own, ghostty));
+    // A Ghostty theme brings a background, which can be light where the one before was dark.
+    reportSchemeIfMoved();
+  },
+  defaults: DEFAULT_APPEARANCE,
+  stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,
+  change: (set, drop_if) => changeRow(APPEARANCE_KEY, { fields: { set, drop_if } }),
+};
+
+/** The rows a window reads again after another one changed them. What is open or how wide is its own. */
+const FOLLOWED = [
+  APPEARANCE_KEY,
+  DISCLOSURE_KEY,
+  KEYBINDINGS_KEY,
+  CUSTOM_KEYBINDINGS_KEY,
+  CUSTOM_THEMES_KEY,
+  CLIPBOARD_HOSTS_KEY,
+  CLIPBOARD_READ_HOSTS_KEY,
+  SETTINGS_HISTORY_KEY,
+];
+
+/** Another window changed this row, and recorded that it did (#1022). */
+export async function rereadSetting(key: string, emptiesPasteHistory = false): Promise<void> {
+  if (emptiesPasteHistory) clearPasteHistory();
+  if (!FOLLOWED.includes(key)) return;
+  rowMoved(key);
+  await useWorkspace.getState().loadAppearance({ only: key, records: false });
+}
+
+/**
+ * Add what a change moved to the settings history (#926).
+ *
+ * On the store rather than in each setter, so a control, a chord, the palette and a saved
+ * `settings.toml` are all recorded by the one path, and a setter added later cannot forget. What
+ * another window changed is not: that one records it.
+ */
+function recordSettingChanges(s: WorkspaceState, previous: WorkspaceState): void {
+  if (
+    !recording ||
+    s.settingsHistory === null ||
+    previous.settingsHistory === null ||
+    (s.appearance === previous.appearance &&
+      s.disclosure === previous.disclosure &&
+      s.keybindings === previous.keybindings)
+  )
+    return;
+  const settingsHistory = withChanges(s.settingsHistory, previous, s, Date.now(), pressUnderWay());
+  if (settingsHistory === s.settingsHistory) return;
+  useWorkspace.setState({ settingsHistory });
+  // Best-effort like the settings themselves: the change is in force either way.
+  const change = listChange(null, s.settingsHistory, settingsHistory, true);
+  void changeRow(SETTINGS_HISTORY_KEY, change).catch(() => {});
+}
+
+useWorkspace.subscribe(recordSettingChanges);
+
 /** Render an IPC error as one readable sentence. */
 /**
  * The last state a stored Thread reached.
@@ -9803,9 +10748,9 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
   if (!dir.present || found === 0 || dir.consent.state === "given") return null;
   // Counted rather than described: "6 commands" is something a person can make a
   // decision about, and "some workflows" is not.
-  const files = `${found} file${found === 1 ? "" : "s"}`;
-  const commands = `${dir.command_count} command${dir.command_count === 1 ? "" : "s"}`;
-  const read = "Open “Project directory” in the command palette to read it.";
+  const files = t("store.files", { n: found });
+  const commands = t("store.commands", { n: dir.command_count });
+  const read = t("store.openProjectDirectoryInThe");
   // A `triggers.toml` is the one member that is already doing something. It is compiled
   // at project open and matches from then on, because marking a line, saying so and
   // noting a match on a Block run nothing and send nothing — so "nothing in it is
@@ -9814,9 +10759,7 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
   const matching =
     patterns === 0
       ? ""
-      : ` Its ${patterns} trigger${patterns === 1 ? " is" : "s are"} already matching ` +
-        `this project's output, which runs nothing; what enabling covers there is the ` +
-        `commands they run and the Threads they start.`;
+      : t("store.itsTriggersAreAlreadyMatching", { n: patterns });
   // `policy.yaml` is outside the answer too: a rule that denies or asks only holds more
   // back, so it waits for nobody. The listing reads the file and not what was put in force,
   // which can fail, so Settings is named for that. A rule that allows waits for its own
@@ -9824,20 +10767,20 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
   const restricting = dir.policy ? dir.policy.rules - dir.policy.allows : 0;
   const rules =
     restricting === 1
-      ? "Its policy.yaml has 1 rule that denies or asks, which does not wait for this directory to be enabled. Settings, Approvals says whether it is in force."
-      : `Its policy.yaml has ${restricting} rules that deny or ask, which do not wait for this directory to be enabled. Settings, Approvals says which are in force.`;
+      ? t("store.itsPolicyYamlHas1")
+      : t("store.itsPolicyYamlHasRules", { restricting });
   if (dir.consent.state === "stale") {
     const off =
       restricting > 0
-        ? `${rules} The rest of the directory is not enabled until it has been read again.`
-        : "Nothing from it is enabled until it has been read again.";
-    return `${dir.project_root} has a committed .tervin/ directory that has changed since you enabled it: ${files}, ${commands}. ${off}${matching} ${read}`;
+        ? t("store.theRestOfTheDirectory", { rules })
+        : t("store.nothingFromItIsEnabled");
+    return t("store.hasACommittedTervinDirectory", { projectRoot: dir.project_root, files, commands, off, matching, read });
   }
   const off =
     restricting > 0
-      ? `${rules} The rest of the directory is not enabled, and nothing has run.`
-      : "Nothing in it is enabled, and nothing has run.";
-  return `${dir.project_root} has a committed .tervin/ directory: ${files}, ${commands}. ${off}${matching} ${read}`;
+      ? t("store.theRestOfTheDirectory2", { rules })
+      : t("store.nothingInItIsEnabled");
+  return t("store.hasACommittedTervinDirectory2", { projectRoot: dir.project_root, files, commands, off, matching, read });
 }
 
 /**
@@ -9904,13 +10847,12 @@ function runningThreads(state: WorkspaceState): ThreadView[] {
  */
 function rootMovedNotice(root: string, running: ThreadView[]): string | null {
   if (running.length === 0) return null;
-  const one = running.length === 1;
   const first = running[0]?.info?.metadata?.cwd ?? null;
   const where = first && running.every((t) => t.info?.metadata?.cwd === first) ? first : null;
   const kept = where
-    ? `${one ? "a Thread" : "Threads"} already running in ${where} ${one ? "keeps" : "keep"} that directory`
-    : `${one ? "a Thread already running keeps the directory it" : "Threads already running keep the directories they"} started in`;
-  return `The project root is now ${root}; ${kept}, and the move applies to the next Thread started.`;
+    ? t("store.keptIn", { n: running.length, where })
+    : t("store.keptStartedIn", { n: running.length });
+  return t("store.theProjectRootIsNow", { root, kept });
 }
 
 /**
@@ -10014,8 +10956,16 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
 }
 
 /**
+ * Whether a command in this pane waits on a password where it cannot be seen (#976). A pane
+ * on screen has its own strip saying so, and the person may be typing it.
+ */
+export function passwordWaits(state: WorkspaceState, paneId: string): boolean {
+  return Boolean(state.panes[paneId]?.secureInput) && !visiblePanes(state).includes(paneId);
+}
+
+/**
  * A pane asking for someone: a bell or a program's notification not yet seen, a Thread
- * in that pane waiting on you, or a program in it reporting that it is blocked on input
+ * in that pane waiting on you, a password asked for out of sight, or a program in it reporting that it is blocked on input
  * (OSC 7501). The last is the program's claim and a state rather than an event, so no
  * visit clears it: it goes when the program says otherwise or stops being there to say it.
  *
@@ -10024,9 +10974,22 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
  */
 export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
   if (state.panes[paneId]?.bell) return true;
+  if (passwordWaits(state, paneId)) return true;
   if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
-  return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
+  return threadsNeedingUser(state).some((t) => drawsThread(state, paneId, t));
 }
+
+/** Whether this Thread runs in that pane, or that pane shows its conversation (#1029). */
+export const drawsThread = (state: WorkspaceState, paneId: string, thread: ThreadView): boolean =>
+  thread.windowPaneId === paneId || conversationOf(state.panes[paneId]?.content) === thread.id;
+
+/** Where a waiting Thread is answered in this window: its own pane, else one that shows its conversation. */
+const paneToAnswer = (state: WorkspaceState, thread: ThreadView): string | null =>
+  (thread.windowPaneId && state.panes[thread.windowPaneId]
+    ? undefined
+    : Object.values(state.panes).find((pane) => conversationOf(pane.content) === thread.id)?.id) ??
+  thread.windowPaneId ??
+  null;
 
 /**
  * What a zoom on this pane hides: how many other panes, and how many of those want you.
@@ -10148,7 +11111,7 @@ export function holdEndsIn(request: api.ApprovalRequest, now: number): number {
 export function holdSeconds(request: api.ApprovalRequest): string {
   const held =
     (Date.parse(request.holds_until ?? "") - Date.parse(request.created_at)) / 1000;
-  if (!Number.isFinite(held) || held <= 0) return "a few";
+  if (!Number.isFinite(held) || held <= 0) return t("store.aFew");
   return held < 10 ? String(Math.round(held * 2) / 2) : String(Math.round(held));
 }
 
@@ -10187,7 +11150,7 @@ export function waitingItems(state: WorkspaceState): WaitingItem[] {
   const planned = new Set(threadsAwaitingPlan(state).map((thread) => thread.id));
   const items: WaitingItem[] = waiting.map((thread) => {
     const request = state.pendingApprovals.find((r) => r.thread_id === thread.id);
-    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: thread.windowPaneId ?? null };
+    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: paneToAnswer(state, thread) };
     // A request first: a Thread that proposed a plan an hour ago and now holds a command
     // is waiting on the command, and its row has to name it.
     if (request) return { ...base, kind: "approval", needs: request.action };
@@ -10212,12 +11175,14 @@ export function waitingItems(state: WorkspaceState): WaitingItem[] {
     // beside an agent's own `git push` named the wrong author.
     const asker = request.thread_id === null ? undefined : state.threads[request.thread_id];
     if (asker) behind.add(asker.id);
+    // A pane can show a Thread this window has no row of, and its card is then the only one.
+    const pane = (asker && paneToAnswer(state, asker)) ?? paneForRequest(state, request);
     items.push({
       id: `approval:${request.id}`,
-      agent: asker?.title ?? null,
+      agent: asker?.title ?? (pane && state.panes[pane]?.title) ?? null,
       kind: "approval",
       needs: request.action,
-      paneId: asker?.windowPaneId ?? null,
+      paneId: pane,
     });
   }
   return items;
@@ -10306,8 +11271,13 @@ export function problems(state: WorkspaceState): Problem[] {
  * the hint then names a key that does something else.
  */
 export function useKeymap(): Keymap {
-  return keymapFor(
-    useWorkspace((s) => s.keybindings),
-    useWorkspace((s) => s.customKeybindings),
-  );
+  return keymapInForce({
+    keybindings: useWorkspace((s) => s.keybindings),
+    customKeybindings: useWorkspace((s) => s.customKeybindings),
+    ghostty: useWorkspace((s) => s.ghostty),
+    appearance: {
+      tmuxKeys: useWorkspace((s) => s.appearance.tmuxKeys),
+      commandField: useWorkspace((s) => s.appearance.commandField),
+    },
+  });
 }

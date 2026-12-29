@@ -3,7 +3,7 @@
 This document is about *why*. The code says what it does; this says which decisions were
 load-bearing and what the alternatives cost.
 
-> **Tervin v2.2.0 was the last published release.** The repository is private and built from
+> **Tervin v2.2.0 was the last published release.** The repository is public and built from
 > source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
 > on 2026-09-01. See [Local formats and their stability](#local-formats-and-their-stability)
 > for what the readers accept and what is not yet a compatibility promise. This document
@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 37 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 39 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -120,6 +120,10 @@ added names are not an agent's actions at all. `thread.state` lets the UI render
 re-deriving it from every event, and `runtime.unclassified` keeps an unmodelled message labelled
 rather than dropped or guessed at.
 
+A step of `plan.proposed` carries a `status` where the runtime states one, and none where it does not, so
+a plan is not drawn as a list of undone work. `plan.cleared` is the agent emptying its own list (#987): an empty
+`plan.proposed` would have become the Thread's newest plan, which the plan gate and Specs read.
+
 `reasoning.progress` is a meter rather than a message: an estimated token total and the delta that
 arrived with this report, and no text, because the runtime feeding it sends none. It is the one
 member of the vocabulary deliberately left out of `is_notable`, since hundreds arrive in an ordinary
@@ -150,6 +154,19 @@ but never consulted is indistinguishable from no gate.
 
 `RiskAssessment.enforceable` carries the same distinction per action. When it is false the UI says
 "observed", and the approval sheet says Tervin could not prevent this.
+
+**A Claude Code call is not started when it is announced.** Its line comes before the hook is asked,
+and `can_use_tool` can ask after the hook had no objection. `command.started` is said once the prompt
+was answered with allow, once no question has followed the hook's answer for `START_GRACE`, or by a
+result that shows the call ran. Until then the timeline has `tool.requested`, a `command.proposed`
+marked enforceable where Tervin was asked, and a Thread that waits for permission (#945).
+
+**Nor is a Codex item or a line in a transcript (#948).** Codex can send `item/started` before it asks,
+with the same status as for a command that runs, so the start is said at once only where the item
+names a `processId`, and else by its first output or a result that shows it ran, dated when it was
+announced or, after a yes, when Tervin gave it. A transcript is read after the fact and only its
+results say what ran, so a pane's commands start and finish there. Either reader of Claude Code takes
+an error for a command that ran only where it has output streams or begins with `Exit code N` (#950).
 
 ## Tier is not a ranking
 
@@ -441,11 +458,22 @@ each record a connection.
 `tervin-app/src/pull_request.rs` (spec 043 US3) is everything after the draft, through the person's
 own `gh`: `pr_status` reads the pull request, its checks and its review threads, `pr_check_log` reads
 the end of one failed job's log, `pr_create` opens what the draft showed and `pr_merge` merges.
-Tervin holds no token, pushes nothing and reads on a Task being chosen, on focus and on Refresh, with
+Tervin holds no token, pushes nothing here and reads on a Task being chosen, on focus and on Refresh, with
 no timer. Create and Merge are each a person's press in Review: the press goes to the Rules engine as
 the person's own command, each carries what was on screen and is refused when the host finds
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
+`pull_request/branch.rs` (#1016) opens one from any branch `origin` has: `git_pull_offer` reads it and
+`git_pull_create` is its one press, through the same argument list, scan, Rules, lock and Ledger row. What is
+pushed is what `git-service/src/pushed.rs` finds under `refs/remotes/origin/`, so a branch never pushed is not
+asked about on GitHub, and an `origin` pushed to another address than it is fetched from is refused. The
+pushed commit that was drawn is read again before Rules and after it. An unfinished Task whose branch it is
+has the pull request noted, in whichever folder of the repository its project is, or an Approve would squash
+what GitHub was just handed; a `gh` that failed is followed by one read of what GitHub lists.
+`tab_pull_request` (#974) reads the number and state for a side tab's folder, on the branch git reports
+there. The host refuses it unless the row `tabs.pullRequests` says `true`, which it reads again just before
+`gh` runs. It is a row of its own because a window writes the appearance record whole, and one with an old
+copy would put back a yes another had taken back; `settings.toml` does not hold it.
 
 `tervin-app/src/reviewers.rs` (spec 043 US2) runs an outside reviewer: a program the person names
 by absolute path in `reviewers.toml`, which Tervin reads on every call and never writes. `reviewer_run`
@@ -488,6 +516,11 @@ under its Spec, and the claim asks again in its own transaction; what resumes wo
 asked. A Grill that ended while Tervin was quitting is read at the next start (`grill::recover`). What was
 assumed and what was not a question are stored nowhere: `spec_grills` reads the message again, and
 `grill_overturn` files an assumed item by its id, never by text the window sent.
+
+`tervin-app/src/clipboard_read.rs` (#1025) decides an OSC 52 read. The text stays in the host: the page gets a
+size and a number, and answers the number. A slot is taken before a thread, so a program in a loop costs
+one lock, and a yes is checked again against the pane, its command, its host and the clipboard's change count,
+under the lock the pane's other writes take. The command is the innermost one open where the sequence stood in the output.
 
 `tervin-app/src/clarify.rs` (spec 032 US4) asks an agent what a spec-kit feature leaves open, and reads
 its last message with the Grill's reader. It has no Task (`clarify::TASK`, the one place that is chosen),
@@ -559,8 +592,89 @@ SCF ships later is added beside it with its fixture. The token is a variable's n
 read at use for one spawn or one connection, and never in an argument, row, Ledger entry or IPC
 payload. A follow reconnects from one second, doubling to a minute, sends `Last-Event-ID`, drops
 a repeated `seq`, says a gap and never fills it, calls 45 seconds without a keepalive silent, and
-never reconnects after the run's end. Each read and each follow is one Ledger Run by the person,
-`ungated`. Nothing there answers, starts or steers anything in SCF.
+never reconnects after the run's end. Each read, follow, answer and start is one Ledger Run by the
+person, `ungated`, with ids and the host in it and none of the text sent.
+
+A person's press also answers one SCF approval or starts one run from a Task. Every such request goes
+through `scf::request`, which sends it once: a success read in part, a server error or a cut
+connection is `Unseen` and never repeated, because the request may have been carried out. What was on
+the screen is named by a digest; the host reads the gate, or composes the Task's text, again at the
+press and sends nothing where the digest differs. A digest is good for one press, and nothing is sent
+for a gate or a Task that has a request on its way already. A success counts only where it names the
+approval, or carries a run's id. The deciding
+token is the one credential Tervin takes from a paste. It is in `Desk`, in memory, for one server: a
+variable would hand it to every agent in a pane, and an agent could then approve its own gate. The
+Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since
+nothing on the board reads it.
+
+`tervin-app/src/secret_address.rs` (#916) lets an agent use a secret it is never given. A route, three
+names, is on the `AgentProfile`, which may have several (#1028), one to a host; the value is in `Desk`, in memory, with the
+whole profile it was pasted for and that route alone, so any change to it asks for a new paste and a second
+secret beside it does not. Each route of a launch is a `Grant` of its own, with a listener and a stand-in, and `spend`
+reads the value pasted for the very route the address was built from. Whoever replaces the profiles does it through
+`put_in_force` under `Desk::changing`, so a paste, a Forget and a reload are each whole. `start_thread_agent` and
+`resume_thread_agent` call `Desk::issue` as the last thing before the adapter starts, and it either adds a
+stand-in and a loopback address to `LaunchConfig::env` or refuses the launch. `ThreadStartRequest::by_hand` is
+false unless `thread_start` set it, so a launch path that says nothing is refused, and `resolve_launch` refuses
+such a profile for the same reason. A `Grant` holds the session weakly: a Thread taken out of
+`AppState::threads` ends it with no call to make. The value is read under the same lock that ends a grant,
+after the audit row is written and with nothing awaited before the send. A request is parsed by `httparse`,
+one to a connection, and made again from its checked parts; the caller's bytes are never forwarded.
+
+MCP servers in `mcp.json` (#1018) are five files. `agent-runtime/src/mcp.rs` decides which server an ACP agent is
+handed directly and asks its one hook, `McpDoors`, for the rest: a server the person signed in to, and one of the
+older HTTP+SSE kind the agent does not speak. `tervin-app/src/mcp_door.rs` answers it with a listener on
+`127.0.0.1` for that server and that session, which speaks streamable HTTP to the agent and either transport to the
+server; `Shared` in the ACP adapter holds it, so it closes with the process. The token stays on Tervin's side because one in
+`session/new` runs out during the session. `mcp_sign_in.rs` does the sign-in and keeps it in the Keychain
+under the server's URL, with the addresses it may be sent to: a changed `mcp.json` cannot point it elsewhere. `look` and
+`sign_in` are two calls, and what was looked at stays in the host between them. `mcp_reach.rs` is the one
+place that decides which address an outsider's metadata may name, by `preview_guard.rs`'s rule for a public one.
+`mcp_servers.rs` is the commands, the list to choose from and the only writer of `mcp.json`, which keeps the person's order
+and refuses a file it cannot read.
+
+A phone may refuse a held request (#929, `specs/060-answer-from-phone`) through three files. `tervin-app/src/phone.rs` holds
+what it may do. `Act` is every act there is, and none of them allows: `Hands::refuse` makes the denial itself and is handed no
+outcome, so a mistake in the page or the door has nothing to carry a grant in. `Waiting` is the narrow row as a type, so a
+command or a title is left out by there being no field for it, and the ids it does hold are swapped for numbers. A
+challenge is filed with what it is for, and what is refused is read from that and never from the answer. The switch, the
+port and the phone are one `kv` row read again at every act, so another window or another Tervin that forgets the phone has
+forgotten it for a page already open. A refusal's last step waits 250 ms for that read and then goes by the last one, because
+an agent's hold can end while another process has the database. `tervin-app/src/phone_door.rs` is the listener on `127.0.0.1` and checks `Host` and `Origin`;
+who is calling is never read from the network. `tervin-app/src/phone_passkey.rs` is the WebAuthn check, for ES256 alone: the standard
+fixes that key's encoding to the byte, so it is compared and there is no CBOR reader. The port is kept between launches because
+the person's `tailscale serve` names it, and one that is taken is said and not replaced quietly.
+
+`tervin-app/src/variable_sets.rs` (#984) keeps named sets of variables for a terminal tab. `variables.toml` has the plain
+values, the secrets' names and the Keychain account each value is under. A value typed again gets a new account, and the file
+is written between putting the new one in and taking the old one out, so a failure at any step leaves a set that opens. An edit
+names the set it began from and is refused where that is no longer the one kept. A pane, the session and a saved layout hold the
+set's id alone; Settings is told the plain values and the secrets' names. `pty_spawn` asks `for_a_pane` for the values as the
+last thing before the pane opens, so no answer over IPC carries a secret. `Typed`, the values on their way in, has no `Debug`
+and no `Serialize`. The Keychain is behind the `Secrets` trait, whose test double is in memory: no test reaches the
+real one. A set or a secret that cannot be read refuses the spawn.
+
+`tervin-app/src/saved_prompts.rs` (#984) keeps prompts for agents in `prompts.toml`, with a workflow's `arguments:` and its
+parser's rules. Filling one answers with text, and the window puts it in the composer.
+
+`tervin-app/src/argument_choices.rs` (#984) runs the command that lists an argument's choices, for a workflow or a saved prompt.
+`argument_choices_offer` reads the file again and says the command, the folder and the verdict; `argument_choices_run` is
+handed the first two back and refuses where they are no longer what it would offer. Only `allow` runs. An `ask` is refused
+rather than put on the approval sheet, since a list is never worth a second place to approve in.
+
+`tervin-app/src/scf_runner.rs` (#328) is Tervin as SCF's local runner, over the same `request`. SCF
+leases a run once and fails it when the lease is lost, so a run is leased only by a press, by the id of
+the run that was shown, and only where SCF's board task for it names one repository that a remote of the
+open project is. The lease becomes a Task: SCF's text is its body, the launch sheet shows it, the
+worktree starts at SCF's commit, and only a person's launch carries it. The lease token is in `Runner`,
+in memory, and dies with the process; a `flock`ed file (`scf-lease`) allows one lease over every
+window and tells a lease whose window closed from one that is held. What is kept is a `scf.lease.` row
+in `kv` with the last words said of it, and a lease that ends any other way than by a result is "lease
+lost", never a failed Task. `Live::take` names every field of an event that is sent: a tool's name and
+kind, a decision, counts. An event is `gated` only for a decision Tervin's arbiter made or a call the
+audit says Rules or a person decided. The result is a press on a sheet with the whole diff; the bundle
+is made in a scratch repository so that it names the one branch and nothing else of the project's, and
+only commits are in it. Tervin says "sent"; "delivered" is SCF's to say.
 
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
@@ -610,7 +724,9 @@ an unanswered request and a person's denial draw no reason.
 own `stack-partner` script and nothing else: Tervin passes `STACK_PARTNERS` as the login shell has
 it, unchanged, writes no stack variable of its own for the child, never removes a partner's
 worktree or branch, and runs nothing until a person presses the sheet's Confirm, whose exact
-command goes to Tervin Rules as the person's own line. The child gets one sealed Ledger row on
+command goes to Tervin Rules as the person's own line. The press sends back a mark of the checkout,
+the commits and the brief the sheet was drawn from, looked at again once the rules have answered; one
+that moved starts nothing (#937). The child gets one sealed Ledger row on
 exit with the command as intent and the exit as observed. What the partner said is read from its
 state directory, checked against the stack's two schemas, and drawn as the partner's own report
 beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the stack's
@@ -791,7 +907,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. Schema 25 (#849) adds `source`, `detail` and `task_id` to `spec_questions`: a question a Grill raised is a row beside the file's own, with what its agent wrote and the Task it grilled; every older row reads `tervin-spec`, which is what it was. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. Schema 25 (#849) adds `source`, `detail` and `task_id` to `spec_questions`: a question a Grill raised is a row beside the file's own, with what its agent wrote and the Task it grilled; every older row reads `tervin-spec`, which is what it was. Schema 26 (#829) adds `merge_set_tasks`: the Tasks a person chose to merge together, with no foreign key, so a deleted Task still keeps its set from landing without it. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -807,7 +923,9 @@ user's name that the user did not take. An actor kind this build cannot classify
 Tervin *observes* escape sequences (OSC 7 cwd, OSC 133 prompt marks, OSC 8 hyperlinks, DEC private
 modes) while passing the byte stream through to xterm.js untouched. A VT parser crate would consume
 the stream and hand back a screen model: the wrong shape, and a second source of truth about what
-the terminal shows.
+the terminal shows. The pane supervisor does keep a model, for a window that was not there to see
+the stream, and nothing live is drawn from it
+([below](#a-reattached-pane-is-given-its-screen-and-its-bytes-when-there-is-none)).
 
 The scanner handles CSI, DCS, APC and PM specifically so that `]` (0x5D, a legal CSI final byte) is
 not mistaken for the start of an OSC sequence. Getting that wrong corrupts output in a way that only
@@ -824,6 +942,38 @@ across two reads of one chunk arrived with its head bytes inside `chunk.bytes` a
 them; the builder read that as "the head is in an earlier chunk" and silently discarded the output
 in front of the marker. The head is now carried across reads by `ChunkAssembler`, which is also what
 `block-engine`'s tests build chunks with, since they used to hand-write the same arithmetic.
+
+### A mark counts only if the pane's own shell signed it
+
+A Block is built from OSC 133, OSC 7373 and OSC 7, and anything that prints can write those bytes: a
+file, a server's reply, a directory name in a prompt. Until #161 all of them were believed.
+`crates/terminal-core/src/marks.rs` holds one secret per pane and decides, and it is asked in
+`ChunkAssembler`, the one place that turns sequences into signals, so nothing above it needs a check
+of its own. A mark with no good signature arrives as `ShellSignal::UnsignedMark`, which opens, closes
+and names nothing. There is no exception for a pane with no secret: an exception is a place where the
+fault still is.
+
+Each choice there has a reason that a refactor could lose. `PtySession::spawn` makes the secret, in
+the daemon or in the window, whichever owns the pty, so it crosses no socket. The environment names a
+file and never holds the secret, because the kernel keeps a process's first environment readable. The
+signature covers a count, so a copy of an old mark is refused; the end-of-prompt mark alone may repeat, and only
+while it is the newest (the hook's `clear=done` aside, which bash follows with its prompt), because a line editor redraws its prompt. A signed payload with a control byte in
+it is refused, since a program could open a sequence and let the shell's own mark finish it. The hash is
+HalfSipHash-2-4, because bash 3.2, zsh, fish, PowerShell and nushell can all compute it with
+builtins, and a process per prompt was not acceptable.
+
+**The window follows the host.** It reads OSC 133 a second time, in xterm.js, to place cards and find
+the prompt, and two readers that disagree is the defect again. So the host sends the payloads it
+accepted on the pane's output channel, before the bytes that hold them, and `TerminalPane`'s handler
+acts on a mark only if it is on that list
+(`a_prompt_mark_the_shell_did_not_write_offers_nothing_and_opens_no_prompt`). The window is never given
+the secret. A pane of a followed tmux on this machine has the list too; any other control-mode pane has none
+and so has no marks.
+
+The cost is every shell that was given no secret: nested, `exec`ed, in a container, or at the other end of
+`ssh` with a hook placed there by hand. The pane says so, and can offer to set up a bash or zsh there; what that
+shell then marks is kept apart from this one's (below, "A shell inside the pane's own"). [SECURITY.md](../SECURITY.md) lists what a
+program running as you can still do, and `specs/signed-marks-161/plan.md` has the rest of the reasoning.
 
 ### The alternate screen pauses capture
 
@@ -847,12 +997,48 @@ pointer inside a pane and reports the tracking mode to the UI directly.
 them over a Unix socket; `crates/tervin-app/src/daemon.rs` is the process around it, `tervin daemon
 start|status|stop`. A pane can now outlive the window that drew it.
 
-It is opt-in, and the shape of the subsystem follows from that. **Tervin never starts a daemon on
-your behalf.** A window that finds one listening opens its panes through it; a window that finds
-none owns them itself and says which in Settings, in every pane it restores, and in the sentence the
-restore setting states in advance (`ui/src/lib/session.ts`). Auto-spawn was declined rather than
-deferred: starting a process that keeps a user's shells alive changes what their machine does after
-they close a window.
+**Tervin starts it at launch, by default** (#992, the owner's decision of 2026-12-27; it was opt-in
+until then). `crates/tervin-app/src/kept.rs` starts it, stops it and lists what it holds, for the window
+and for `tervin daemon` alike. `keepTerminals` in the appearance record switches it off from the next
+launch, and so does "Reopen last session" being off, because no pane would come back to what was kept.
+Panes already kept are then still shown again, and new ones are the window's own
+(`switched_off_a_kept_terminal_is_still_shown_and_a_new_one_ends_with_the_window`). It is no login item. Where it cannot be started, the window
+owns the panes itself and one line says so, as Settings does
+(`without_a_supervisor_terminals_open_in_the_app_and_one_line_says_so`). A build driven by the e2e
+harness starts none.
+
+- **It is started with almost no environment** and in `/`. A pane is sent the window's, so a shell
+  starts as it does in the window whoever started Tervin
+  (`a_shell_starts_as_it_does_today_when_finder_started_tervin`), and a later window's pane carries
+  nothing left over from an earlier one. A value that is not UTF-8 is not sent.
+- **What is kept is said, and can be ended.** `quit.rs` names it and its third button ends what was
+  named, by id; `kept_terminals` and `kept_terminal_end` are the list in Settings, Shell, read from the
+  supervisor, so it is the same after a relaunch.
+- **An update asks.** A supervisor of another version is asked what it holds
+  (`terminal-core/src/daemon/inquiry.rs`, four JSON messages every version so far has), and an alert
+  before the window opens names it. One that holds nothing is replaced; one whose list cannot be read
+  never is.
+- **The quick terminal is not kept.** No saved session names it, so nothing could come back to it.
+- **A supervisor that goes while Tervin runs is started again by the next new pane**, never by a pane
+  asking for its old session, which a new one has not heard of.
+
+`tervin attach` (`crates/tervin-app/src/attach.rs`) shows a kept pane in any terminal: one more client,
+which writes the replay and then the pane's bytes to its own terminal, and sends what is typed.
+Ctrl-Backslash and then `d` leaves. The terminal's settings and the modes terminal programs switch
+on are put back when it leaves, when the pane or the supervisor goes, on a panic and on the signals that ask
+a process to end; `SIGKILL` cannot be. It records no Block and refuses to run in a pane of Tervin's, and a pane Tervin shows at the same
+time takes the size of whichever asked last.
+
+**Without an id it draws tabs and splits** (#1031, macOS, `attach/tabs.rs`). `attach/arrange.rs` reads the arrangement from
+the window's saved session, read-only, and what was made from attach from `attach-tabs.json` in the data directory, which
+the window does not read; a kept pane in neither is a tab, and a line says so. Each pane's bytes go through a
+terminal of its own (`terminal-core/src/daemon/view.rs`, the supervisor's `Screen` again) and what is written out is that terminal's cells,
+filtered to printable text, `CSI m` and spaces, so no sequence of a pane reaches the outer terminal.
+`attach/keys.rs` holds the prefix and passes everything else on unchanged, a paste whole. A supervisor's `PaneStatus` says the
+pane's `size` and how many `watchers` it has, both optional, so an older one that sends neither still works: on leaving, a
+pane gets back the size it had unless somebody else has set another since, and a program's question is answered only
+with one watcher known. When a connection goes, the supervisor itself gives a pane that has its size the one a remaining
+connection last asked for (`a_pane_goes_back_to_the_size_of_who_is_still_there_whichever_viewer_leaves_first`).
 
 ### The registry did not move; it gained a second implementation
 
@@ -896,20 +1082,108 @@ pane and its status before reaping, so a client attaching afterwards is told the
 rather than refused. A subscriber's queue is bounded, and a full one is not drained quietly: the
 backlog is discarded, a refusal *naming the loss* is queued in its place, and the connection ends.
 
-### The replay is bytes, and there is no screen model behind it
+### A reattached pane is given its screen, and its bytes when there is none
 
-The supervisor keeps each live pane's most recent 256 KiB of output and replays it before any live
-frame, closing it with a control message that is the boundary. Without it, a pane that is live and
-blank cannot be told from a build that has said nothing.
+On macOS the supervisor keeps a terminal for each live pane, `daemon/screen.rs` over
+`daemon/vt.rs`, and an attach is sent that pane's screen and history out of it before any live
+frame, closed by a control message that is the boundary. Until #336 it was sent the pane's most
+recent 256 KiB of output, and a pane showing a full-screen program was sent nothing.
 
-Three constraints make that safe, and they are one constraint three times. The buffer holds *whole
-chunks*, because every offset a `PtyChunk` carries indexes its own bytes. Eviction is from the
-front, because a suffix is the only shape that cannot paint a screen that never existed. And a chunk
-that changes the alternate screen is dropped whole and takes the buffer with it, because `1049h` and
-`1049l` are only meaningful as a pair and a ring that evicted the enter would hand a fresh terminal
-a sequence with nothing to take it out. `Replay.missing` is `Option<String>`: `None` claims the
-daemon held all of it, and anything else names the bytes and the cause as observed when each loss
-happened.
+The terminal is libghostty-vt 1.1.0, linked from upstream's prebuilt static library. It is beside
+the stream and not in it: what the pane writes is broadcast first and exactly as written, and read
+into the model afterwards, so the window's own xterm is still what decides what a live pane shows
+and the scanner above is still what finds every signal. Five things follow from that:
+
+- **It is written back as escape sequences**, so a replay travels as ordinary output frames and the
+  window has no second decoder. The shell's screen comes first and the program's over it, so quitting
+  `vim` uncovers the shell (`vim_and_the_shell_under_it_both_come_back_while_another_pane_is_busy`).
+- **It is laid out for one size.** `Attach` carries the grid the window draws at, and the pane is
+  resized to it and written back under one hold of its lock, because the cursor is placed by row and
+  column. The boundary names the size it was laid out for, the window keeps its grid until it has read
+  that far, and if the window was meanwhile resized the pane is told its new size then.
+- **It never answers a program.** The library replies to a query only through a callback, and none is
+  installed (`a_program_that_asks_the_terminal_a_question_is_never_answered_by_the_daemon`). Nor does
+  the window's xterm, to anything in a replay: the replies it generates are dropped until the boundary
+  has been read, and what a person types meanwhile is held and then sent
+  (`answers_no_question_the_replay_asked_and_loses_nothing_typed_meanwhile`).
+- **A sequence the attach cuts is finished.** The half already written is sent as the first live
+  bytes, after the boundary, and the window writes nothing of its own between the two.
+- **It is bounded.** At least the last 1,000 lines are kept, which is about 1.6 MiB for a full pane
+  120 columns wide, and everything sent for one attach is at most 3 MiB: past that the newest history
+  that fits is sent, and the count of lines left out. The pane's output waits while it is made, about
+  20 ms for the heaviest pane that can be sent
+  (`the_heaviest_pane_holds_its_output_up_for_less_than_a_tenth_of_a_second`).
+
+What it cannot give back, `Replay.missing` says: history past a bound, image or file data the pane
+wrote, terminal colours a program changed, and a cursor position a program saved (`ESC 7`), which the
+library does not expose. `None` claims that nothing known was left out.
+
+**The two measure text alike, one of two ways.** A character that takes one cell in the window and
+two in the library shifts the rest of its line, so `ui/src/lib/graphemes.ts` measures with what the
+library says of every code point, recorded in `terminal-widths.json`
+(`the_window_measures_every_character_as_the_library_does`), and both are held to one corpus
+(`the_columns_the_window_is_held_to_are_the_ones_a_held_pane_gives`, and `graphemes.dom.test.ts` over
+the same file). DEC mode 2027 chooses: off, each character has its own width; on, a flag, a ZWJ family
+or a letter with its marks is one character. The mode travels only in the pane's bytes. A pane opened
+with the setting on has `CSI ? 2027 h` ahead of the program's first byte, and a replay begins with how
+the pane was opened and then what it is in now, so a pane keeps its widths when the setting changes,
+the window is another one, or the daemon is from before the mode was followed.
+
+Some differences are left. With the mode off a flag takes two cells in the window, which is what
+programs count, and four in the library. With it on, U+FE0E after an emoji that is wide takes a cell
+back in the library, and xterm cannot. In either, a combining mark with nothing before it on its row
+takes a cell in xterm and none in the library. And a replay is laid out in one mode, so joined
+characters written before a program changed it are measured again, and an attach between the two
+halves of one leaves them two. A daemon from before #1013 switches the mode off again after every
+read, so a program that asked for it is measured without it in a pane that daemon gives back.
+
+**It is off by default because of zsh and bash.** Their line editors add up the characters of a
+cluster. On 2026-12-28 a line holding each of 41 texts was typed and edited four ways on a real
+pseudo-terminal, and what was drawn was compared with what the shell then ran. It was wrong this many
+times in 164:
+
+| | before #1013 | mode off | mode on |
+|---|---|---|---|
+| zsh 5.9 | 48 | 48 | 72 |
+| bash 3.2 | 11 | 9 | 38 |
+| fish 4.10 | 69 | 60 | 44 |
+
+**The bytes are still kept, for when the model fails.** The library can refuse a call, a pane over
+1,000 cells on a side is not modelled, and off macOS there is no library. Such a pane is replayed from
+its most recent 256 KiB, and where something failed the boundary says what. A crash inside the library
+is not such a failure: it is in the daemon's process and would end it.
+
+Three constraints make the byte replay safe, and they are one constraint three times. The buffer
+holds *whole chunks*, because every offset a `PtyChunk` carries indexes its own bytes. Eviction is
+from the front, because a suffix is the only shape that cannot paint a screen that never existed. And
+a chunk that changes the alternate screen is dropped whole and takes the buffer with it, because
+`1049h` and `1049l` are only meaningful as a pair and a ring that evicted the enter would hand a fresh
+terminal a sequence with nothing to take it out.
+
+The tests are in two halves. `crates/terminal-core/src/daemon/screen/tests.rs` compares two of
+`vt.rs`'s terminals, one fed what a window that never left was sent and one fed what a window
+attaching was. `ui/src/components/terminal-replay.dom.test.tsx` draws the same replays, recorded, in
+the real pane and compares its xterm with one that was given everything, and
+`the_replays_recorded_for_the_window_are_the_ones_sent_today` fails when the recording is not what the
+daemon sends.
+
+**An attach and an exit take turns.** The answer, the resize, the replay and the boundary are queued
+under the pane's lock, and so is an exit, so a pane that ends during an attach is either answered as
+ended or ends after the boundary (`an_exit_never_lands_inside_a_replay`). The answer also says whether
+the pane is reading a password, which the window knows before anything typed is sent. A second attach
+from one client while the first is unanswered is refused.
+
+**The window says a pane came back in a notice, never in the pane.** The cursor is where the program
+left it, which may be inside what it printed, so a line of Tervin's there would overwrite output, move
+the cursor or split a sequence. The notice is raised for each pane on that pane's own boundary; panes
+that would say the same words share one. A pane reattached after it lost its supervisor first scrolls
+what it was showing up into its history, with the lines that say it was lost, because a screen is
+drawn from the top left.
+
+**The library is fetched, not built.** `scripts/libghostty-vt.sh` downloads the pinned release and
+checks it by sha256, `pnpm app` and the other scripts that compile Rust run it, and `build.rs` only
+links what is there: a build reaches no network, and a missing library is an error that names the
+script. Its licences are in `THIRD-PARTY-NOTICES.md`.
 
 ### The daemon is the same binary
 
@@ -924,14 +1198,16 @@ another daemon running?" a question about a live process rather than about a fil
 the lock however the holder died, so a socket left by a `kill -9` no longer looks like an incumbent.
 Detachment is `setsid` between `fork` and `exec`, and a `setsid` that fails is an error rather than
 something to carry on past, since a daemon that only looks detached dies with the terminal that
-started it. **Nothing kills a daemon to make room for a newer one:** version skew is refused by both
+started it. **Nothing kills a daemon that holds a terminal to make room for a newer one unless the
+person was shown what would end and said so:** version skew is refused by both
 halves with a sentence naming both protocol versions, and the incumbent keeps running, because it
 holds the user's builds.
 
 **A new signal variant always costs a protocol version.** `ShellSignal` is tag-dispatched, so an
 app handed a frame carrying a variant it does not know fails to parse the whole chunk, every
 signal and offset in it, and the pane it feeds goes quiet mid-stream. Version 3 was taken for
-`ShellSignal::Progress` and version 4 for `ShellSignal::ProgramStatus`;
+`ShellSignal::Progress`, version 4 for `ShellSignal::ProgramStatus` and version 7 for the signed marks
+of #161;
 `an_app_from_the_release_before_program_status_is_refused_not_half_understood` holds the refusal at
 the handshake, before any pane exists to feed.
 
@@ -948,6 +1224,23 @@ app on a version 4 daemon would read every refusal as about the connection.
 `an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
 holds the refusal at the handshake.
 
+**An idle agent in a pane can be paused** (#1006), off by default (`pauseAgentsAfter`, minutes, 0 is never).
+`tervin-app/src/agent_pause.rs` decides and `terminal-core/src/job.rs` signals. It pauses only what
+was seen to be idle: the agent said its turn ended, nothing since, and nobody gave it a line; no output, input or focus for that long;
+the job in front is the one that spoke, by id and start time, and its leader has the agent's own name, which the `ssh` or `tmux` in
+front of a far agent has not; and everything else in the job is a server, started within 30 seconds of an agent Tervin saw start and
+before it was first asked anything. All of it together used under 1% of a core between two looks. A server that is waiting on the
+network cannot be told from an idle one.
+- **The shell is stopped first and goes on last.** A stopped foreground job alone makes zsh, bash and fish take
+  the prompt back. Tested on all three
+  (`an_idle_agent_is_paused_and_its_shell_notices_neither_that_nor_the_going_on`). A shell inside the pane's
+  shell is therefore left alone: the outer one would see it stop.
+- **It never needs Tervin to go on.** A `/bin/sh` holding a pipe from Tervin is started before anything is stopped, and
+  lets it go on when the pipe ends (`an_agent_paused_by_a_tervin_that_was_killed_goes_on`).
+- **What another process types or ends is seen at the terminal.** `tervin attach` writes to the daemon and not through the window,
+  so once a second the window asks a paused pane's terminal whether bytes wait there unread, and whether its job is still stopped
+  (`what_is_typed_from_elsewhere_reaches_a_paused_agent_and_the_pane_says_it_goes_on`). The daemon has no part in it, so an older one will do.
+
 **A pane's answer names its child.** `PaneStatus.child` is the pane's process id with the start time
 `terminal-core/src/process.rs` read from the kernel (`proc_pidinfo`, `PROC_PIDTBSDINFO`) once, at the
 spawn, so a reader can tell that process from a later one holding the same id: it compares two
@@ -958,6 +1251,12 @@ build and not the panes. Its consumer is spec 040's access mode (Part A): `tervi
 walks a control-socket caller's parent chain to one of these, asking the daemon on a connection of
 its own so a slow answer cannot end the one carrying the panes' bytes. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
 holds the refusal at the handshake.
+
+**A replay is a screen, and both halves have to know it.** Version 7 was taken for the size on
+`Attach`, the size and `alternate_screen` on `Replayed`, and `secure_input` on `PaneStatus` (#336). A
+version 6 app would write its lines over a full-screen program, and would be sent a screen for
+whatever size the pane was last given.
+`an_app_from_the_release_before_screen_replays_is_refused_not_half_understood` holds the refusal.
 
 ### A lost connection is not an exit
 
@@ -996,10 +1295,29 @@ again.
   anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
   changes neither. Where neither is on record, as for a session stored before Tervin kept the
   reported one, the session goes on and a notice says its mode was not checked (#782).
-- **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
-  `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
-  captured. The line under the replay states that.
-- **A pane belongs to the window that opened it, and cannot move to another.** Workspace windows
+- **A fork is a launch, not a resume.** `thread_fork` (#915) builds a composer launch from the parent's
+  `LaunchRecord` and takes the same path, so `stored_session` holds it to the parent's profile and mode;
+  a Thread of a Task or a Role is refused, because its hold is one agent's. `AgentRuntime::fork` refuses
+  by default and is never replaced by `resume`, which would write into the original conversation. The
+  worktree is cut at the parent's own HEAD, and its recorded repository is the parent's, where the deny
+  rules are read. It never shares a tree. The link is `Thread.lineage.parent` and nowhere else: a runtime
+  may count a fork's tokens on from its parent's, so a sum over Threads has to read it
+  (`crates/tervin-app/tests/thread_fork.rs`).
+- **A Claude Code fork is watched, because nothing answers before its first prompt.** Codex names the
+  copy in reply to `thread/fork`; Claude Code names it in `init`, with the first prompt already read
+  (#1017). So `agent-runtime/src/claude/fork.rs` hashes the original's transcript before the launch,
+  compares the session `init` names, and reads the file again at the first `result`. A copy that is the
+  original ends at once and says the prompt may be there. Its capability is `Partial` always, and its
+  note says "seen" only in a process whose own `ForkWatch` saw the whole sequence.
+- **Shortening is asked for, and reported by the agent or not at all.** `AgentSession::compact` (#1017)
+  refuses by default with the `compact` capability's own words. `context.compacted` is made only from an
+  agent's report (Claude Code's `compact_boundary`, Codex's `contextCompaction` item), and its counts
+  are that report's or absent. `mid_turn` is apart from `turn_active` because Claude Code takes a prompt
+  during a turn: the second says a prompt would be refused, and Claude's is always false.
+- **Blocks resume after the reattach, and the window says so.** Replayed bytes are never fed to a
+  fresh `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
+  captured. The notice states that.
+- **A pane belongs to one window at a time.** It can move to another (#980, below). Workspace windows
   (#330) are webviews of one process, so there is one `AppState::panes`, keyed on ids `pty_spawn`
   mints and no two windows share, and one `BlockBuilder` per pane. `PaneState::window` records the
   owner. `two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither` still
@@ -1018,7 +1336,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 25 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 26 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1050,6 +1368,8 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
 | Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
+| Extensions | manifest `api = 0` | not stable | `block-engine/src/extension.rs` parser tests |
+| Extension catalogues | index `format` 0 | not stable | `tervin-app/src/extension_catalogue.rs` parser tests |
 
 Both stores ask a file's stamp before opening it for writing, in
 `tervin-core/src/schema_stamp.rs`, because asking through an ordinary connection is a
@@ -1296,8 +1616,13 @@ it with its rule count or its problem (`project_rules::listed`, which puts nothi
 the files the directory's one answer covers. Each of its rules carries
 `within`, the project's canonical root, and the engine reads a rule with `within` only for an action
 whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repository` says was
-cut from it; an action that cannot be placed meets its denies and asks and
-never its allows. Its denies and asks are in force when it is read; its allows only while
+cut from it, a Task's check there included (#919), and a partner's review of it (#922). Until Review
+has filled the registry after a restart, `AppState::ground_at` reads the row Tervin recorded for a
+checkout of its own and puts the place it was cut from in `Ground::held_to`, whose denies and asks an
+action meets and whose allows it does not (#922); an action that cannot be placed meets its denies
+and asks and never its allows. `project_rules::meet` reads the file each time an action is placed and
+`RulesEngine::meet_rules` adds the denies and asks not in force yet (#938). It takes nothing out, so two
+requests that read the file at different moments cannot undo each other; its allows are in force only while
 `rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
 writes after reading the file again. An allow with `within` decides only when the engine's
 vouch hook (`RulesEngine::vouch_with`, installed in `AppState::with_terminals` as
@@ -1337,7 +1662,11 @@ things ask on every line: a builtin that sets shell state (`setopt`, `set -a`, `
 variable that names a program, and a line whose text names a way into a terminal session outside the
 gate (`tmux`, `nc`, `tervin ctl send-text`, the daemon's socket). What is not read, configuration files
 and the shell as it stood before the line among them, is written down in `SECURITY.md`; the floor at
-`c1a352a` still holds every line.
+`c1a352a` still holds every line, with two exceptions the owner made: a commit message body in one of
+Claude Code's two shapes (spec 054, FR-034), and `gh release view` and `gh release list`, which
+`classify.rs`'s `release_reads` has every reading take for `gh pr view` and `gh pr list` (#522). That
+second one needs the whole line to be read: a flag, a neighbouring command, a redirection or a word
+it does not know, `--web` and every other `gh release` command still ask.
 
 An agent's file write under `.claude/circuit-breaker/` always waits for a person, once each time: no
 allow rule and no grant answers for it, because that file is the session the agent is held to (spec 022
@@ -1522,7 +1851,20 @@ test inputs exercise both shapes, including an app-server example where `last` a
 differ. The checked-in captures do not establish the billing totals of a live multi-turn
 session. Legacy snapshots shared the same model-less shape across the two paths (issue #194).
 
-Only the app-server marks the scope. It attributes a complete total to a model selected
+Claude Code marks its counts a running total where `modelUsage` states them (#194's recorded session),
+the app-server marks a running total and a model endpoint marks one turn's. `codex exec` and Muse
+mark none. Money is always the conversation's so far.
+
+`tervin-app/src/usage_by_work.rs` adds stored reports up by Task, branch and pull request for the
+open project (#914). Its unit is the conversation: Threads under one session id, or that record in
+`launch.continues`, `lineage.parent` or `lineage.continued_from` the Thread they went on from. A running total counts by its
+largest report and only counts marked as a turn's are summed; reports with no scope count by the
+largest and are always marked incomplete. A conversation that also ran outside the project is in no
+total, because what it reported cannot be divided. A link is a record, the launch's Run,
+the branch Tervin cut, the pull request noted for a Task's branch, and never a matching name. A
+conversation with no such link, or with two, is "not linked".
+
+The app-server attributes a complete total to a model selected
 at fresh launch and loses that attribution on reroute. Resume and fork can inherit earlier
 work with an unknown model. Usage applies the Standard short-context rates in
 `crates/tervin-core/prices.toml` to the newest eligible snapshot and labels the amount with
@@ -1532,24 +1874,107 @@ carry no running-total or local execution proof, so Usage leaves those reports a
 The window's cost sum and terminal readout use runtime-reported money. The ledger continues
 to seal its stored cost JSON bytes.
 
+### A Codex Thread can go on when Tervin closes, and nothing is answered meanwhile
+
+Spec 056 (#911), for a Codex app-server Thread the person starts in the composer, in a worktree of its
+own, under a profile whose `keep_on_quit` is on. It is off by default, and the capability `hold` is
+`Partial` until a real Codex turn is seen to do it. The process that holds the agent is
+`agent-runtime/src/holder.rs`, its protocol and the window's end of it `hold.rs`, Codex's half
+`AgentSession::detach` and `hand_over` and `AgentRuntime::take_back`, and the app's half
+`tervin-app/src/holds.rs`.
+
+- `tervin --tervin-hold …` is one process per agent, in a session of its own, dispatched in `main.rs`
+  before a window or database exists. It is the agent's parent, so an exit status is read and never
+  guessed. It writes to the agent only what an owner sent, and holds no rules, so with no window
+  open nothing can answer a question.
+- **Only a `Detach` leaves an agent running.** An owner's connection that ends any other way, a crash
+  included, makes the holder end the agent. One nobody comes back to is ended after 24 hours. A line
+  still on its way to the agent holds a `Detach` up, and Codex's half refuses one while anything it was
+  sent has no answer or a turn that was told to stop still runs.
+- Output is numbered by byte. An owner says how far it handled it, and the next one is sent the rest,
+  with the time the holder read each piece. Past 64 MiB unhandled the holder stops reading and the agent
+  waits on its own pipe. A single line past 32 MiB is discarded, and said.
+- **A holder that goes is "lost", not an exit**: `End::Lost` becomes `ThreadState::Disconnected`. A
+  frozen one is lost after 10 s, and its agent may be running.
+- Ending an agent is a closed stdin, 3 s, then a kill of its process group. What is left in the group is
+  reported and `shutdown_and_wait` is then an error; a command that left the group is not seen. Output
+  something else still held open 1 s after the exit is reported as cut, not as complete.
+- Who may attach is read from the kernel for every message: the path of Tervin's own program file, not
+  now descended from the agent, and refused if that cannot be read, which is every platform but macOS. **It narrows
+  and is not a boundary.** A program running as the same person can get inside Tervin's own process.
+- The adapter's state and the output are in the holder's memory only. On disk there is a socket, an
+  empty lock file and one record, all `0600`. The record (`holds/<thread>.json` in the data folder) has
+  ids, paths and the two processes' ids with start times, and no title, prompt, output or environment.
+- **At a quit an agent is let go whole or ended** (`holds::quit`, five seconds in all, before anything
+  else ends). An answer already given is sent first and none is taken after; every event, Block, Run and
+  audit row must have been stored since the Thread began (`recorder::Rows::not_stored`); a request nobody
+  answered is recorded as `left_waiting`, which is no refusal. The launch record then leaves the Thread's
+  row, so a Tervin that knows nothing of this cannot resume it. If any step fails the agent is ended, as
+  every agent was before, and the next window says why.
+- **A newer build goes on with an older one's agent.** The holder is as old as the Tervin that started it. `Hello`,
+  `Stop` and what they answer are frozen, so every build can look at an agent and stop it. The rest is spoken in the
+  holder's own `hold::PROTOCOL`, and what was left with the agent is in the form `hold::STATE` numbers. `Welcome`
+  says both and `Left` says the state, so a build that cannot read it refuses before it takes anything. `hold::read_whole`
+  writes what it read out again and refuses a state with anything missing:
+  `Block`, `TervinEvent` and the adapter's state are in it, and `tests/fixtures/held_state_1.json` has to stay readable.
+- **Which process holds an agent is told by its id and start time once that is in the record**, not by its program's path: an
+  update moves or deletes the file a running holder came from, and macOS then names another path for it, or
+  none. The process, its socket and its agent go on. The holder's own check of who attaches is still the path.
+- **It is taken back once** (`threads_take_back`). The worktree is checked as a Resume
+  checks it, and the rules are read again strictly, from the store and from each project's file. One that
+  cannot be read leaves the agent where it is, unanswered. What was asked is then asked again under those
+  rules; no approval or grant from before the quit is carried. An approval of a held Thread's request
+  reads them again too, so a deny another Tervin saved is met.
+- **`holds::refuse` is asked by every path that could touch a held agent's session, worktree or record**:
+  start, resume, fork, forget, prune, checkpoint restore and worktree removal. A process is looked for by
+  its id and start time together, and none that Tervin no longer holds is signalled. "Could not check"
+  refuses as "still running" does.
+
+### An agent can be started with no window, and only where one could be left running
+
+`tervin-app/src/agent_cli.rs` is `tervin agent start|list|stop` (#1034), for Codex's app server alone,
+because nothing else can be held. `specs/cold-start-1034/plan.md` has the reasons.
+
+- **It is the composer's launch, told to nobody.** `launch_thread` and `register_launched_thread` take
+  `impl window::Tells`, which is the app's handle or `window::Nobody`. Then `holds::quit` lets the agent go as a
+  quit does, whole or ended.
+- **It never runs beside an open Tervin.** Each open one shares the lock `holds/open`, and the command takes it alone.
+  A Tervin that opens meanwhile opens at once, and `holds::take_back` waits for the command to end before it looks.
+- **The command does nothing that opening Tervin does.** `AppState::for_one_launch` migrates, prunes, settles and
+  indexes nothing, deletes no approval of a project's rules, and refuses a database that is not at this build's version. A new step in `AppState::build` that
+  writes or sweeps goes behind `opens`.
+- **Nobody can be asked, so only a rule of the person's starts one**: `match: control`, `request: start-agent <profile-id>`,
+  read as `launch-task`'s is, with its two audit rows written first.
+- `Held::only_kept` refuses a launch whose agent would end with the command, or whose worktree was cut from another
+  repository than the rules were asked about, before the agent is sent anything.
+- **`tervin agent stop` leaves the holder and the record**, by the holder's `End` message, because what the agent did is
+  nowhere else until Tervin reads it. The window's Stop of an agent it has not taken back sends the same `End`, takes the
+  agent back to read what it printed, and then stops it as any Thread. Where this build cannot read that, it ends both, and
+  what is lost was said on the card and in the question before the press (#1049).
+
 ### Muse Code has a runtime, and nothing registers it
 
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
 declarations, the parsers for what a host answers (`protocol.rs`), the view notifications as
 events (`normalize.rs`), and `MuseRuntime`, which holds one `muse serve` per Thread over its stdio.
-The parsers and the normaliser are tested against bytes Muse Code 1.4.20 wrote to a real pipe, and
+The parsers and the normaliser are tested against bytes Muse Code 1.5.5 wrote to a real pipe, what the adapter sends is held to that
+version's own schema, and
 `muse_echo.rs` runs a whole turn through the installed host with the echo provider. **Nothing
 registers it, and a launch is refused** until the gating permission profile is known: which of the
 host's profiles asks the client about a stage no saved rule allows shows only in a real model turn
-on the person's own configuration (spec 003 T002), and a session started on the host's default can
-start on `:unrestricted`. Every session is started in `promptUnmatched`; a profile or launch naming
+on the person's own configuration (spec 003 T002), and a session started on the host's default is
+`:auto-review` on 1.5.5 with an empty configuration, where an AI answers and not a person. Every session is started in `promptUnmatched`; a profile or launch naming
 another approval mode is refused with a sentence true of that mode, and so is a profile argument
-that removes the sandbox, the durable session or the single stdio client. `~/.local/bin/muse` is a
+that removes the sandbox, the durable session or the single stdio client. `session/resume` has no
+mode of its own and the host ignores one it is sent, so a resume is followed by
+`session/setApprovalMode` and refused unless the answer is `promptUnmatched`; nobody is asked for one of its requests before that, and
+a session Muse later moves to another mode is ended. `~/.local/bin/muse` is a
 launcher that runs an update check with `curl` on any invocation unless `MUSE_NO_AUTO_UPDATE=1`, so
 that variable is on every spawn, `--version` included. A binary is taken for Muse Code only when
 `--version` says so, and that is a test of the answer, not of the path: a wrapper that passes
-`--version` through answers the same. The tests never start an unrestricted host: each runs inside
-a seatbelt profile that denies the network, on an empty temporary configuration.
+`--version` through answers the same. The tests that run by default never start an unrestricted host: each runs inside
+a seatbelt profile that denies the network, on an empty temporary home and configuration, with none
+of the person's variables. The two under `TERVIN_LIVE_MUSE=1` that take a real turn use the person's own configuration.
 
 Its approvals take the arbiter the way Codex's do: `wait: None`, because Muse holds a request
 with no timer, and `Answering::HumanOnce`, because Tervin's answer is Muse's decision for every
@@ -1561,7 +1986,7 @@ a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: 
 stays parked in Muse's durable session, and its row says so without promising it comes back,
 because no session has shown the re-issue the schema describes. Muse is not beside Codex in
 `RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
-`.muse/hooks.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
+`.muse/hooks.json`, `.mcp.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
 
 A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
 belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse
@@ -1589,6 +2014,69 @@ redirect or retry, ten seconds and 4 MiB, sent on the press of the button that n
 written nowhere. Choosing an entry fills the Add form at most, and only where the form can hold the
 whole command. `npx` and `uvx` answer `--version` for themselves, so a profile started by one shows
 the runner's version as the runner's and no gate until something has seen the agent.
+
+### A web page is a quotation the person has read
+
+`tervin-app/src/web_page.rs` (#1017) fetches one page on a press and returns text. It reuses the
+preview's `on_the_internet` and `public_addresses`, once per hop, and hands the checked addresses to
+the client, so a name is not looked up again between the check and the connection. The HTML goes through
+a tokenizer and no tree: nothing in it runs, and what a page hides with CSS is kept, so that the person
+sees it. The quotation's two marker lines hold a value made after the page was read, so a page cannot
+close its own quotation. The command returns the packed text itself, and the window shows and attaches
+that one string.
+
+### A newer release is a notice, and off until somebody asks for it
+
+`tervin-app/src/newer_version.rs` (#928) asks GitHub for Tervin's latest published release and keeps
+three numbers of the answer. The switch, the time of the last request and what it found are one `kv`
+row that only its own commands write: `settings_set` refuses the key, because the switch is what lets
+a request leave. The row is claimed with `kv_swap` before anything is sent, so two processes on one
+database send one automatic request, and the answer is written only over that claim, so one that
+arrives after the switch went off is dropped. What is stored is the release's number and not the
+comparison, so a build updated since is not told to update to itself. A redirect, a tag that is not
+`v` and three numbers and a check that never finished are each "could not check", with the reason.
+
+### Every request Tervin sends is in a list, and the list is held by the test that finds the code
+
+`tervin-core/src/requests.rs` (#1019) keeps, in memory, one row for each request that leaves this Mac: a fixed feature word, the
+scheme, host and port, how it ended and body bytes where they were counted. `agent-runtime/src/listed.rs` is the one function
+that sends HTTP, so the address comes off the request that goes out and not off what a caller says of it. A program Tervin
+asked is a row that says it was asked. `every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing` fails when a new
+outbound file has neither a feature nor a reason, and when an HTTP request goes round `listed`.
+
+### The typed command is coloured by the window, and "does not exist" has to be proven
+
+`ui/src/terminal/promptcolours.ts` (#971) reads the typed line off the screen and draws xterm
+decorations over it: no byte goes to the shell and the hooks are not part of it. It stays out where
+a typed cell already has a colour. `tervin-app/src/known_programs.rs` answers whether a name is
+proven absent, and its `false` includes "cannot tell": a bash, a tool that changes PATH by folder, a
+startup file saved since the answer. Its evidence is one login zsh, started at the first question and
+asked for every name it knows; no question after that starts anything. The window stops asking for a
+pane once a line ran in it that could change what its shell knows.
+
+### A covered key is an element over the grid, and its text is untouched
+
+`ui/src/lib/secrets.ts` (#981) finds keys and passwords by shape, `ui/src/lib/cover.ts` adds the person's
+patterns, run in a worker that is ended after two seconds, and asks before a covered value is copied.
+`ui/src/terminal/gridcover.ts` draws buttons over the grid in xterm's `onRender`, because xterm draws no
+decoration on the alternate screen, and replaces the value in what xterm gives a screen reader. That last
+part reads two private objects of xterm's; `terminal-cover.dom.test.tsx` fails if an upgrade moves them.
+Every copy goes through `copyText`, so a new one that calls `writeClipboard` itself would not ask.
+
+### A typed letter is drawn before a far machine answers only once that machine was seen to echo
+
+`ui/src/terminal/guesses.ts` (#1009) decides which typed letters may be drawn ahead of their echo, and
+`ui/src/terminal/guesslayer.ts` draws them, underlined, as elements over the grid. Only in a pane whose
+shell is reached by `ssh`. No byte is written to the terminal, so search, copy, Blocks, the saved
+scrollback and an agent's screen read hold only what arrived, and the elements are hidden from a screen
+reader. Whether the far side echoes is learnt: after Return, a control key, output nobody typed, a wrong
+guess, a missing answer or a second's pause, nothing is drawn until a letter or a digit has come back as
+itself. That is what keeps a password off the screen where the far machine cannot say it asks for one.
+One case is not covered: a program that turns its echo off in the middle of a line, prints nothing, and
+is typed at within a second. Its letters are drawn until the echo is overdue, the slowest answer lately
+plus 250ms, and then taken back. The link is timed by the quickest of the last eight echoes: guesses are
+drawn above 60ms and go off again below 40ms. Nothing is drawn on the alternate screen, so not in a
+`tmux` attached there without control mode.
 
 ### A route names the rule that picked it, and picks only among the person's profiles
 
@@ -1828,6 +2316,21 @@ verified. No answer of `cb` skips a check. A step that rebased and then stopped,
 settled, leaves a new tree, whose session `cb` can call unverified until it is verified again or ended;
 an approval that merges without the queue, above, does not ask `cb` at all.
 
+**Tasks a person chose land together or not at all** (#829, `tervin-app/src/work/merge_queue/set.rs`).
+No plan and no coordinator makes a set, because nothing Tervin records shows that two Tasks are
+independent (spec 012 D11). Review's Look says what was seen: a dependency the Board records, files
+both changed, and whether the branches merge in turn in a trial that moves nothing
+(`GitService::merges_in_turn`). Every Approve of a member is a row, the set takes its turn when each
+has one, and one that waits holds up nobody. Its step asks of every member what a step asks of one
+Task, makes each one commit on the one before it in a detached scratch worktree under `board.sets`
+beside the board file, and runs the project's checks once on the last commit. No Task's branch is
+written, so a set that stops leaves nothing to put back. Every verdict is written in one board
+transaction with one fast-forward of the target inside it. The rows hold their commits before the
+checks start, so a crash after the fast-forward is recorded by the next step. Where the target was
+moved back into the middle of a set, the step says so and the set is taken apart. The commits before
+the last are not checked alone, and the scratch worktree has no installed packages, so a check that
+needs them has to install them.
+
 `crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 
 ### A Task's port is a recorded number, and archive keeps it
@@ -1959,15 +2462,18 @@ Tervin's own environment by name and presence. No field on the wire can hold a k
 
 ### A host's plugins are what the host says
 
-`tervin-app/src/host_plugins.rs` draws Settings' plugin rows from `claude plugin list --json` and
-`codex plugin list --json`, with `claude plugin marketplace list --json` for where a Claude
-marketplace came from (spec 004). A row exists because a host listed the plugin and each cell names
-the host it came from; Tervin infers nothing from a cache or a marketplace folder. Each list is
-bounded by `HOST_LIST_TIMEOUT` and the hosts are read side by side. A skill is a directory name
-under the `skills/` of the install path a host reports, and nothing under it is opened. Nothing in
-it writes: installing on a host is `ui/src/lib/hostinstall.ts` composing a sequence the person
-reads in full and runs through the steprunner, and `hostinstall.scan.test.ts` holds that no other
-file names a host's install verb. Muse's half waits until Muse is installed.
+`tervin-app/src/host_plugins.rs` draws Settings' plugin rows from the plugin list each of `claude`,
+`codex` and `muse` prints as JSON, with Claude's and Muse's marketplace lists for where a marketplace
+came from (spec 004). A row exists because a host listed the plugin and each cell names the host it
+came from; Tervin infers nothing from a cache or a marketplace folder. Each list is bounded by
+`HOST_LIST_TIMEOUT` and the hosts are read side by side. Codex is asked without its remote catalogue,
+which did not answer in two minutes, and the rows say what that leaves out. A skill is a name Muse
+gives, or a directory name under the `skills/` of the install path Claude reports, and nothing under
+it is opened. Muse's list does not say which hooks wait for the person's review, so a plugin that
+declares any is asked about once more with `plugins inspect`, for Settings only; where that gives no
+answer nothing is offered for approval. Nothing here writes: installing on a host, and approving on Muse, is
+`ui/src/lib/hostinstall.ts` composing a sequence the person reads in full and runs through the
+steprunner, and `hostinstall.scan.test.ts` holds that no other file names a host's install verb.
 
 ### The hook client is the same binary
 
@@ -2137,6 +2643,21 @@ finds; only a worktree Tervin holds is rebased, never with uncommitted changes, 
 agent says it is mid-turn (not every runtime says). What was replaced stays reachable by the id the
 answer carries.
 
+**Commit, push, compare and edited lines** (#988, #1016) are `git-service/src/publish.rs` and
+`tervin-app/src/review_commit.rs`. A commit takes the index and no path, held to the branch, the HEAD
+and the tree of the index that were drawn; the message goes on standard input. A push sends one commit
+by its full id to a branch of its own name on the remote that was drawn, with no `+` and no force in any
+form, so a branch that moved or a `remote.<name>.push` in the configuration sends nothing else. Both run
+with the person's hooks and signing in force, unlike every read around them, for ten minutes at most;
+both go past publish-guard and Rules as the person's own command, both are one Run, and only a workspace
+window reaches them. A hook may change what a commit holds, so the commit is read back and what differs
+from the drawing is named rather than undone. A push that ended with neither a success nor a rejection is
+`Unobserved`. A typed branch or commit reaches `rev-parse` alone, after `--end-of-options`. An edited run
+of neighbouring lines is written by Reject's own replacement, only over the blob the drawn diff ended at. It
+can come to more lines, fewer or none; a line typed back as it was keeps its own ending, and no line outside
+the run changes, but that a file with no newline after its last line stays so when that line is removed. The
+host refuses a file the file panel holds an unsaved edit of, by the file it is and not by its name.
+
 ### Who a commit here would be signed with, and why git is asked rather than read
 
 `git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the
@@ -2206,13 +2727,12 @@ command belongs to a shell Tervin did not launch; `ssh build-server uptime` and 
 are deliberately `None`, because the local shell keeps its prompt and the Block around them still
 forms.
 
-The three states are named for how much is known. `Entered` is a hypothesis about a command line and
+The states are named for how much is known. `Entered` is a hypothesis about a command line and
 is never rendered, since an `ssh` may land on a host that already has the hook. `Unreported` is
 confirmed, meaning bytes came back from inside that command with no mark attached, and it is the
-state the pane says out loud. A prompt start, or an exit status for the command that held the
+state the pane says out loud. `Unsigned` is a whole prompt marked by a shell that holds no secret of this
+pane's, and `SecretPrinted` is a shell that printed its own; both are said out loud too. A signed prompt start, or an exit status for the command that held the
 prompt, puts it back to `Reporting`. There is no timer and no threshold anywhere in it.
-
-The three states are named for how much is known. There is no timer and no threshold anywhere in it.
 
 **OSC 7 deliberately causes no transition, in either direction.** That is the line a refactor is most
 likely to delete, because a directory announcement looks like a signal of life. It is not a prompt
@@ -2220,6 +2740,65 @@ mark: plenty of shells that will never produce a Block emit OSC 7, so reading it
 would be a capability claimed from configuration. The host a pane reports *for* is refreshed by the
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
+
+### What a pane runs in is said by its shell and read off the prompt
+
+Each hook says at every prompt which Python environment, `node` file and kubeconfig its shell has (#1010), as names and
+paths in one signed mark and with no process. `BlockBuilder::runs_in` gives that back only while this pane's own shell
+has the prompt, so a container, a nested shell or another host has none. `tervin-app/src/runs_in.rs` turns it into labels when the window
+asks, and runs nothing: a `node` found on PATH can be a cloned project's, so its version is taken from the folder it is
+in or not said. The kubeconfig is opened only for a pane that draws its context, for that one field. They are labels
+and Tervin Rules are not given them. `ui/src/terminal/runsin.ts` draws each under its own switch in Settings, Readouts.
+
+### A shell inside the pane's own is set up for one press, and its cards are its own word
+
+A shell in `ssh`, a container or another shell can be made to mark its commands with one line (#994), which
+`shell-integration/src/set_up.rs` holds: it defines functions in the running bash (5.1 or later) or zsh and writes
+no file. `tervin-app/src/far_shell.rs` shows it, compares what comes back with what was shown, and sends it with
+one Return, holding `AppState::pane_order` so that no other write to a pane gets in between; `block-engine/src/far.rs` says whether a prompt is waiting and reads the marks. Three decisions hold it up.
+
+**A prompt is known to be waiting only from the line editor's own bracketed-paste sequence**, seen after the last
+Return, with nothing typed since. Nothing here can see the other machine's processes, and that is what does
+cross. A shell that never sends it (`sh`, dash, ash, bash 3.2) is refused rather than guessed at. `python` and `psql`
+send it as well, and so does a startup question, so a prompt also has to be marked as a shell's is: a `$`, `#` or `%` at
+its end, or a symbol such as `❯`. After the first prompt it has to carry the same mark and follow a Control-C, because
+a shell asking for the rest of a line can look just like one that waits for a new one.
+
+**A far mark carries the offer's token, which proves nothing.** That machine knows it. So `BlockEvent::FarStarted` and
+`FarFinished` are events of their own, and the host draws and stores the Block and does nothing else with it: no
+Run, dispatch, checkpoint, banner or `ctl` answer. `far::host_name` gives it a host with a space in it, which no machine
+has, and `command_history` and `pane_block_facts` leave those out. `host`, `cwd`, `standing` and
+`reports_commands` never read a far mark
+(`a_shell_that_was_set_up_says_what_it_ran_and_how_it_ended`). A new reader of Blocks that acts on one has to
+leave these out too.
+
+**The `ssh` Block waits underneath.** The window pairs the n-th start mark with the n-th Block, so one command is open
+at a time; the first far prompt sets the `ssh` Block aside without ending it, and this pane's own next mark ends it with
+its own status (`the_command_that_led_to_the_shell_ends_with_its_own_status`). Its card is out by then and says "Still
+running". `consume_with_marks` answers with the marks and the events of a chunk together, because a line given up between
+two calls would leave the window with a start and no card for it.
+
+**That shell answers for its own completions, to a key the line bound** (#1033). ⌘E there sends `far::ASK_KEY` and
+nothing else: a zsh widget or a bash `bind -x` command is no command, so there is no history entry and no card, and the
+shell says itself what its line is. The completions run in a child process that ends itself and all it started after
+three seconds, also after a Control-C, so what they load or set is not left in the shell; the child names its own process
+group and never group 0, which could be the person's shell. zsh gives it one only under `monitor`, which is set while it is asked. The answer is one mark. It is read only if it was asked for,
+at most 200 names, and it is dropped by anything written to the pane since or by a new prompt. `far_shell_fill` types
+the rest of a word only where it is, to the letter, one that was offered, under `pane_order`. A pane of
+tmux is refused both, because tmux can say where its cursor stands and not that its line is the same one
+(`a_set_up_shell_completes_its_own_line_and_nothing_is_run_drawn_or_left_behind`,
+`a_completion_that_does_not_end_is_stopped_and_control_c_gives_the_prompt_back`). A line holding a substitution
+gets no completions run for it, because compsys expands a path while it completes it. The key is not sent after a key that may have
+run the line (`stays_in_the_line`) until a new prompt, because the mark that says a command started comes later than the next key can.
+
+**`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
+(#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant
+read where a line would run, so they cannot disagree. Empty is taken from the command line by
+`nested::may_reach_another_host`, which is wider than `classify` on purpose: that one is shown to a person and
+refuses to guess, this one only takes allows away until the pane's own shell signs a mark. A Block still
+records the host its own command was typed on. A reader that allows compares with `local`; one that holds back
+uses `commands::may_be_here`, so a project's denies speak and its allows do not. An unsigned local directory
+that arrives meanwhile is not told to the window as one of this machine's.
 
 ### Completion is the user's own shell answering, and three shells need three drivers
 
@@ -2267,6 +2846,72 @@ prints `--help` for ever. `nothing_is_executed_while_the_setting_is_off`,
 `a_command_the_shell_answered_is_never_executed` and
 `a_program_that_writes_without_end_is_cut_off_rather_than_waited_out` are the three claims.
 
+**An inline suggestion may ask the same question, and it does so without a key press** (#972).
+`ui/src/lib/shellsuggest.ts` asks where no recorded command extends the line: behind a switch of its
+own that is off, 300ms after the last change, one question at a time, and never in a pane that reaches
+another machine. A shell inside this one is a command still running, so its prompt is not read at all.
+The request says `while_typing`, and then Tervin runs no program for its `--help` whatever the setting
+says, and starts the shell under `sandbox-exec` with every socket refused: zsh's own completion of
+`scp build:/reports/` runs `ssh build`, and no list says which other completion functions connect.
+`a_shell_asked_while_somebody_types_can_reach_no_network` drives that one. The functions can still run
+local programs, which is why the switch says so. Without `sandbox-exec` the shell is not asked. A
+candidate the shell would read as more than one plain word is not offered, because a file's name
+belongs to whoever wrote it. Commands a person stopped being suggested are in a `kv` row,
+`suggestions.ignored`, and not in `settings.toml`: they are command lines, and that file gets committed.
+
+**Completions open on ⌘E, and by a setting on Tab or while typing** (#993, `Appearance.completions`).
+Both ask with `while_typing`, so there is no network and no `--help`. `ui/src/terminal/heldtab.ts` holds
+one Tab for at most a second while the shell is asked, and sends it on unless at least two answers came
+that can all be typed as they stand. The next key, a paste or a fill sends the held Tab first, so the
+shell reads them in the order they were pressed, and an answer after that is dropped. A Tab right after
+one the shell got is the shell's too, and so is one in the open menu: the shell that is asked starts
+without the person's configuration, and theirs may know more. `ui/src/terminal/typedmenu.ts` draws
+`shellsuggest`'s answer under the line. It takes ↓ and Escape, and ↑, Return and Tab only once a row is
+marked; and no key at all until the echo of the last one is on the screen, because until then a row
+would be typed after another line than the one it was drawn for. `promptLine` in `TerminalPane.tsx`
+says where either may ask. `a_tab_sent_on_late_completes_the_word_in_a_real_zsh` holds the shell's half.
+
+**A command can be written in a text field at the pane's foot** (#1032, `Appearance.commandField`, off).
+`ui/src/terminal/commandfield.ts` holds when it is there and when it may take the keyboard, and holds the
+draft, which is in no store. `ctl/command_line.rs` is the host's half, the IPC command `command_line`: asked without
+text it says whether the pane's shell could take a line, by its signed prompt and by `terminal-core/src/job.rs`'s
+`line_editor`, which asks the kernel whether the shell itself is in front with its line editor reading. With
+text it empties the line and hands the text over with the key a submit uses, and answers ran, refused or unknown.
+It is in `ctl/` for those helpers; no verb of the socket reaches it (`no_agent_can_read_or_send_the_field`).
+While zsh reads, its terminal swaps Return and line break, so a line break is written as a Return, and a zsh whose
+terminal does not swap them is refused, and so is one that does not answer, for several lines, that its key is
+still there. Meanwhile `AppState::giving` holds the pane: what the window writes is kept and goes on after the
+answer, and what is sent only because of where the pane stands is refused. The field lies over the grid and moves the rows up, so no program
+is told of another size at each command.
+
+**What an option means is the program's own line or nothing** (#1008). `shell-integration/src/option_help.rs`
+reads the help text the rules above allowed, for the options already typed, and starts nothing itself.
+⌘E's menu asks about the line as far as its last option, so a program whose options the shell completes
+is not run for this either, and the menu says so. The reader stops being sure at the first word it cannot
+place: `docker --help` has a `-v`, and `docker run -v` is another. A line it cannot read leaves the
+flags on it unsettled, and a value in small letters is taken for the value itself (`--format=json`). `ui/src/components/LineHelp.tsx` draws it.
+
+**An alias is offered from what the pane's own shell said, and that shell expands it** (#1008). The zsh hook
+says its aliases, and its functions' names with nothing they stand for, in a signed `7373;aliases=` when they change, and `signed_marks` passes that to the window.
+`ctl::reading` reads a submitted line with the same list (#1043), for which the hook also names the global and suffix aliases in `other=`.
+The snapshot of `aliases.rs` is another shell's, taken at launch, and is not used. A press sends `ESC[7375~`,
+a key of the hook's, and no text: an erase is the line editor's to interpret. `ui/src/terminal/aliasoffer.ts`
+leaves out an alias whose text would not run the same once typed, `ls='ls -G'` among them. It is under
+the completions setting, not one of its own: in ⌘E's menu for everyone, and under the line only while typing.
+
+### A mistyped command is put right from names on this machine
+
+`shell-integration/src/correction.rs` answers one whole line or nothing (#973). After an exit of 127 it
+holds the line's first word against the programs `tervin_core::binaries` can find, the alias snapshot
+and seven builtins; after git's own refusal it takes a name from the list git printed. That list is a
+program's output and so anybody's text: all it can contribute is a plain subcommand name within three
+edits of the word that was typed. A word found among those names is never corrected, since a 127 then came from
+inside the command; a function defined since the snapshot is not among them. Between two names as close
+as each other, letters in the wrong order, having been run before and the first letter decide, in that
+order, and where they do not there is no answer.
+`command_correction` asks it only about a person's own command on this machine. The card draws the line
+whole beneath it and pressing fills it with no Return, at an empty prompt only.
+
 ## Configuration a person edits by hand is watched, and keeps the last good value
 
 Three files are read at startup and are meant to be opened in an editor: `agents.toml`,
@@ -2287,18 +2932,114 @@ the watch adds there is only *when* the user learns the file is broken.
 
 **`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
 `tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
-keybinding overrides and the disclosure level) into the `kv` rows the
+keybinding overrides, the disclosure level, where the quick terminal opens, and four things about notices: the
+length worth one, which kinds make a sound, that sound with its volume, and the Dock bounce) into the `kv` rows the
 window already reads, at launch before the window does and on every save after, and the window reads
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
 survive. The row and the file are changed under one lock the reload also takes, so neither
-overwrites the other; a missing file is written whole from the store, and one that does not parse is left alone.
+overwrites the other, and the file is read under it too, so a key just reset does not come back; a missing file is written whole from the store, and one that does not parse is left alone.
 The file reaches the store only through the two lists in that module, so the rules and their switches,
 Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
 writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
-or change what an agent may do and the notification switches cannot be set from it: a program or a cloned
+or change what an agent may do, quiet hours, a mute and the switches that turn a notice on or off cannot be set from it: a program or a cloned
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
+
+**A window sends the part of a row it changed, and the host merges it** (#1022). Every window has its own copy of
+the appearance record, the keys, the palettes, the settings history and the hosts a clipboard write is allowed
+from, and a copy can be old. So `settings_merge` takes a `settings_file::RowChange`, fields to set and drop or
+list entries to put and drop, and changes the stored row under the lock above; nothing sends one of these rows
+whole. A named set, and where the quick terminal opens, go the same way. So do the notification settings
+(#1024), through `notification_settings_save`, which owns that row and stores only a record of them. Into the file go
+the fields that moved, of a table only its switches that moved, and never a default the host filled in, because a
+line saved there can wait a second to be applied. The host then says the row's key to every other window on `settings://changed`, and
+`ui/src/lib/settingsrows.ts` reads it again once no write of its own is under way. That reread does what the
+control does beside the setting. That paste history went off is said in the event itself, because a reread
+after it went on again would not empty that window's list.
+
+**The app around the terminal** (#985) is five modules, each holding one decision and its commands.
+
+- `tervin-app/src/editor.rs` opens a file in an editor at its line and column. The editors are looked
+  for with `tervin_core::binaries`, then inside the application, and "not found" is said only of
+  `NotInstalled`. The file goes in as one argument of an argument vector, always as the absolute path
+  `open_path`'s own decision resolved, so its name is never an option or a second word. A person's own
+  command is split once, before a file is put in it; one that names a shell, or puts the file in a
+  word with a space, is refused, because the name would be parsed again. `settings.toml` may choose
+  among the known editors and cannot name a program.
+- `tervin-app/src/web_links.rs` (#1003) opens a web address in the application a rule of the person's names.
+  The address is parsed once, and that parsed text is both matched and handed over, as one argument. With no
+  rule it answers false and the window opens the default browser. An application that is gone is a macOS
+  alert and not a sheet, because the quick terminal's window has no overlays.
+- `tervin-app/src/login_item.rs` asks `SMAppService`. Nothing is stored: macOS's own status is the
+  setting, read again after every change, so a refusal is never drawn as on.
+- `tervin-app/src/dock_icon.rs` hides the Dock icon only while the menu bar item exists, because the
+  two together are the window's way back. Opening Tervin again brings the window back as well. It also
+  gives the running app's Dock icon the picture chosen in Settings (#1020), one of four compiled in
+  from `icons/`. The bundle is signed and is not written, so Finder keeps the built icon.
+- `tervin-app/src/command_file.rs` shows a `.command` file opened from Finder and starts nothing. On
+  Run, `ui/src/components/CommandFileSheet.tsx` opens a tab, waits for an empty prompt and hands
+  `lib/steprunner.ts` the one line, the file's quoted path. The step gate sees only that path, so
+  `command_file_ask` first raises what the rules ask about in the text, for the directory that tab's
+  shell stands in. The host reads the file again just before
+  that write and holds it to a digest of what was shown. A change between that read and the shell's
+  own is not seen: the shell opens the file by name, and a private copy would change `$0`. The
+  type is declared as an alternate viewer, so Tervin does not become its default application.
+
+The search in Settings has no list of rows. `useSettingsSearch.ts` mounts every group out of sight and
+reads the elements the shared row pieces mark, so a new row is found by being drawn.
+
+**The settings history covers three of those rows, the appearance, the keybindings and the notices, and not
+the quick terminal, the editor, the Dock icon or its picture** (#926). `ui/src/lib/settingshistory.ts`
+compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
+are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
+written by `settings_merge` like the rest. Only the window that made a change records it. A saved
+`settings.toml` is no window's change, so `config://reloaded` names one `recorder`. What the file refuses because it loosens a guard is not
+recorded either, which `keeps_what_it_refuses_out_of_the_settings_history` holds against the Rust
+list; a rule, a grant or a token is written by a command of its own and never passes there. Putting a
+change back calls the setter its control calls, and only while the setting still holds what the row
+says it became.
+
+**A named set of settings is a copy of what that history covers** (#1015), without the disclosure level,
+the Ghostty switch, `keepTerminals` and `pauseAgentsAfter`. `ui/src/lib/settingssets.ts` keeps the list in a `kv` row,
+`settingsSets`, and not in `settings.toml`, which is what is in force, merged field by field. A row read back is
+held to the history's own names and types. A switch calls the setters the controls call, inside `inOnePress`,
+which marks its changes as one press: the history then keeps the whole of a press its fiftieth row is part of,
+and Change history puts one back together, since two actions can have exchanged keys.
+
+**Another terminal's settings are read on a press and taken by the line** (#1015).
+`tervin-app/src/other_terminals.rs` answers one command, `other_terminal_settings`, for iTerm2, Terminal and Alacritty,
+in Tervin's own words: a field of the appearance record with a value `settings_file::offered` accepts, a chord with
+an action's id, a profile, or a name with the reason it is left out. A property list is read through a
+visitor with a budget, because a small binary one can name one array many times. The page chooses the
+application and never a path. `ui/src/surfaces/settings/fromotherterminals.ts` compares the answer with what is in force and takes
+the ticked lines. Unlike the Ghostty config nothing is read again later: what was taken is the person's own setting.
+
+**The person's Ghostty config is read and never written** (#968). `tervin-app/src/ghostty_config.rs`
+finds the files Ghostty reads, follows `config-file` and `theme`, and answers one command,
+`ghostty_config`, with their lines. A name is sent only when Ghostty documents it
+(`ghostty_options.txt`) and a value only for the options Tervin reads, because `config-file` can
+name any file. `ui/src/lib/ghostty.ts` decides what a line means. Its values are drawn over the
+appearance record and never stored in it: `store.ts` holds the drawn record in `appearance` and what
+is beneath it in `ghostty`, and `ownAppearance` is what is written, so anything that stores or
+compares settings reads that. Once the switch has been on, the record holds no such field
+nobody set in Tervin, so one that is in the record or in `settings.toml` is the person's, also at the
+default. Its keys are laid under the person's own by `keymapInForce`, which is
+what every caller resolves against. A sequence can be of any length: `App` holds its keys while a longer
+one is still possible, and `terminal/heldkeys.ts` gives them back to the program when none completes. A
+`chain` line adds an action to the row (`also`). Key tables are refused, because a table is a mode that
+stays on, with its own lookup and its own notice.
+
+**tmux's keys are a second set laid under in the same place** (#986). `ui/src/lib/tmuxkeys.ts` is a list of
+rows for the sequences the keymap already has, behind Ctrl-b, added by `keymapInForce` while
+`tmuxKeys` is on, and the keys of tmux's own table that no action answers, which Settings lists.
+
+**Undoing a layout change goes back to a tree, never to a process** (#986). `ui/src/lib/layoutundo.ts` wraps
+the store's own actions for a split, move, resize and close, keeps the tabs from before and after each,
+and steps between the two. A pane that would be drawn by neither is closed through the question a close
+asks, and a closed one is opened again by `tab.reopen`'s path, as a new shell. A step whose panes have
+since changed is dropped rather than fitted, and one in a tab that follows tmux is refused, because
+tmux owns that arrangement.
 
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
@@ -2328,10 +3069,10 @@ Nothing here is recursive or walks a directory, and the only thing it can make m
 line about the file you already have open.
 
 The gap it closes is real. `fs_write_text` compares the whole file against the bytes the panel read
-and refuses a write over somebody else's edit, but that check runs only when Save is pressed, so ten
+and refuses a write over somebody else's edit, but that check runs only at a save, so ten
 minutes of typing against a file an agent rewrote in the first thirty seconds ended in a refusal
 with all of that work behind it. Registration is explicit at both ends, `fs_watch_open` and
-`fs_watch_close`, so the watch set is exactly what is on screen, and a caller that stops closing
+`fs_watch_close`, so the watch set is exactly what is on screen, one set for each window, and a caller that stops closing
 files is refused with a sentence rather than silently unwatched. **A watch that could not be
 established is reported as not established:** `WatchedFile` carries `watching: false` and the
 operating system's own sentence, so the panel knows the only protection left is the check at Save.
@@ -2358,6 +3099,58 @@ real `git worktree add` and the real save path;
 `tervins_own_save_is_not_reported_as_somebody_elses_change` are the two halves that have to hold
 together, and `a_checkout_whose_thread_has_stopped_does_not_claim_that_thread_made_the_change` is
 the attribution the honesty rule is most likely to lose.
+
+### An entry is made, renamed or trashed by its folder, held open
+
+`tervin-app/src/file_ops.rs` is the row menu's three changes (#989). Each resolves the folder an entry is
+in with `confined_to_project`, holds it open and asks the kernel where it is, as `replace_beside` does,
+and never follows the entry's own name, so an act on a link is an act on the link. "Nothing is
+replaced" is the kernel's refusal (`O_EXCL`, `RENAME_EXCL`) and not a look beforehand. The Trash is
+`NSFileManager`'s one call, handed in as a parameter so that no test reaches a person's Trash; its error
+is the refusal and nothing unlinks instead. The unsaved edits are the window's (`components/drafts.ts`),
+so the window is where they are asked about.
+
+### A language server answers about one numbered text
+
+`tervin-app/src/language_server.rs` gives the file panel errors, hover and go to definition (#989). The
+programs are a closed table and a project can add nothing to it, because a server can run the project's
+code and the person's yes has to be about something the project did not choose. That is also why
+`rustup`'s stand-in for `rust-analyzer` is resolved outside the project: inside it, `rust-toolchain.toml`
+would pick the program.
+
+The host numbers every text it hands over, with one count for every window and every server, and keeps each
+report under its number. A report for another
+number is dropped, and the window draws one only on the very text it sent, so an edit takes the marks off
+until the server has answered again. That is stricter than most editors, which slide old marks along with
+the text, and it is why "nothing is marked" is never drawn as "nothing is wrong": the bar says which of
+"reported nothing", "has not answered", "is still loading" and "stopped" is true. Some servers do not
+repeat a set that did not change, so one that offers `textDocument/diagnostic` is asked for each text. A
+server that does not number its reports can be late by any number of edits; the bar says that instead of
+"about this text".
+
+One thread reads, one writes and one waits for the end. A text waits outside the queue while the server is
+behind, and only the newest is kept, so a server that stops reading costs one text and never a blocked
+command. cargo runs in a group of its own under `rust-analyzer`, so the processes under a server are
+remembered by id and start time while it lives and are ended with it.
+
+A format (#1014) is one more question about a numbered text. The host hands back the server's edits, all of
+them in order or none, and changes nothing: the window puts them in the editor, so the cursor moves with
+them and one undo takes them back, and only where the text is still the one that was asked about. The save
+that asked waits six seconds at most and goes on without it.
+
+### A picture is an `<img>` and a PDF is a picture of a page
+
+`tervin-app/src/file_picture.rs` (#1014) hands the window a picture's bytes, after reading its kind and its
+size from its header, and the window gives them to an `<img>` as a `blob:` address. The same `<img>` is the
+whole of what an SVG or a Mermaid diagram is given: there no script runs, no link works and nothing is
+fetched, whatever the file says. The library that draws a diagram needs no page, so nothing a file wrote is
+ever an element of this window.
+
+A PDF would need `object-src` or `frame-src` opened, or a PDF reader in the window's own JavaScript. Neither
+happens. The host draws one page with AppKit and sends a PNG. A PDF parser reads bytes from anybody, so it
+runs in a process of its own: this binary again, started with `--pdf-page`, under a sandbox profile with no
+network and no file writes, given the open file as its input, and ended after fifteen seconds. What that
+costs is a page whose text cannot be selected.
 
 ### The text cap is an editor's number now
 
@@ -2396,6 +3189,11 @@ a plain alias is accepted, so `ssh` resolves the host, user, port and keys from 
 adds no `-A`, and the child's environment is cleared to what ssh needs, so `SendEnv` sends nothing
 of Tervin's. Killing that `ssh` ends the stream the way a detach does, and the session on the host
 is untouched (spec 045).
+
+The stream is a host's, so what is held of it is bounded: `LINE_LIMIT`, `REPLY_LIMIT` and `STDERR_LIMIT`,
+each with the reason for its number. Past one of the first two the reader stops the client, fails every
+waiting command with that reason and reports the connection's end once (#934). A replay asks for
+`REPLAY_ROWS` of history, the most a pane here can keep, so a full one fits.
 
 `tervin-app/src/remote.rs` launches a Task on such a host (spec 045). The supervisor there is the
 host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
@@ -2437,6 +3235,12 @@ A resume that started writes `last_seen_at`, and a report of an end from before 
 drawn or acted on (`RemoteRun::seen_since`). A Reconnect's writes carry the run they are about and are
 refused where the board names another, or saw this one since (`set_task_last_seen`, `end_host_run`).
 
+A host can also be reached and never answer, because the program on it hangs. So each wait here has a
+limit, `HOST_LIMIT` for a question or a script and `FETCH_LIMIT` for the fetch, and past it Tervin ends
+its own `ssh` and lets the Task go. The answer says Tervin stopped waiting and nothing about the run: a
+question is one the host did not answer, and a launch or resume whose whole script was sent may have
+started. `ssh -G` and `ssh-keygen` ask this machine and have no limit.
+
 Nothing contacts that host again until the person presses Reconnect on the card, one press for one
 host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
 recorded at launch and refuses a different one before anything is sent, checks the worktree with
@@ -2447,7 +3251,7 @@ session tmux does not list is "no longer on the host; no exit was observed". Wha
 in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
 `TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
 `history_size` reached `history-limit`, and a marker where the replay ends and live bytes begin.
-Those bytes go to the pane's `ByteSink` only; a control-mode pane has no `BlockBuilder`. When the
+Those bytes go to the pane's `ByteSink` only; a pane of a tmux on a host has no `BlockBuilder`. When the
 stream ends, `CcEvent::Ended` carries this machine's time of the last byte received, which becomes
 the Task's `last_seen_at` if the run was heard live.
 
@@ -2479,6 +3283,86 @@ no longer lists it, in the same worktree, records one Run observed and not gated
 says only "started `<cli> --continue` on `<alias>`": Tervin held none of the conversation and
 does not say what the CLI resumed. A session made again gets this host's pause hooks.
 
+**An agent moves to a host as a Task does, and never runs in both places** (spec 063, #1035).
+`tervin-app/src/remote/moving.rs` holds it: a sheet the window hands back whole and the host composes again, one file
+a moved Thread under `data_dir()/moves/`, and the steps. The record is a file and not a column because `holds.rs`,
+which every start, resume, fork, prune and removal asks, has places with no store; a record that cannot be read
+refuses. The agent is stopped and seen gone before anything is sent. `remote/moving/pack.rs` copies each file first
+and takes its digest from the copy, then reads the originals again; `git-service/src/carry.rs` says what git has to
+name, and refuses what cannot go whole, such as a submodule with changes. Until the last step nothing on the host can
+start it, so any failure is taken back. The last step is one `mkdir <folder>/started`: a name exists once, so either
+the start made it or a later Reconnect did, and a Reconnect that made it is an answer no start can come after. A lost
+answer therefore starts neither side. A crash is read the same way: a record still `leaving` is taken back at the
+next start of Tervin, one `starting` never is. The Task then is what a launch on a host makes it, with a Thread and a
+branch of its own there, so Reconnect, Fetch and the verdict are 045's.
+
+`tervin-app/src/remote/shell.rs` keeps a plain shell on such a host (spec 057, slice 1), on the same
+script, handshake, host-key check and attach as a Task there. Open makes one tmux session and nothing
+else, from a sheet the window hands back whole: `open` composes it again and refuses where any part
+differs, so what was read is what is sent. The `kv` row `remote.shell:<session>` is written before the
+script goes, one press at a time per shell (`Busy`), and is taken back only where the host said that nothing was made, because a Tervin that dies in between has
+to leave the name of what it may have made. A row holds the times and host keys and no output.
+A host's listing draws at most 100 windows or panes, a Task's included, and a script's answer is read
+to 1 MiB. Its connection sets `Attach::own`: `OWN_CONNECTION` goes ahead of the person's config, where ssh takes the
+first value it reads, so nothing is forwarded, and it shares no control socket, since a shared
+connection keeps the forwarding it was opened with. That connection ends when its last pane closes, and the
+shell does not. Nothing connects on a timer. `ended` is a word only tmux may say: a stream that stops
+gives "Not connected to `<alias>`", and a session tmux does not list is "no longer on" it. A reconnected pane is
+resized one row short and back on its first resize, because a program draws again only when its size
+changes and the prompt would otherwise stay above the replay's marker. A typed `exit` looks like a lost
+connection until Reconnect asks, because tmux ends the stream without saying why.
+
+`tervin-app/src/remote/read.rs` reads that shell's folder on its host (spec 057, slice 2): a folder, a file, Git
+status, one file's diff, text, file names. Six scripts in that one file are all there is. What is not constant is an
+assignment above the script of one quoted word, so a name with a quote or a line break in it is only ever a name.
+The window names a session and never a host, and `read` refuses unless the sheet composed now is the one agreed to
+since Tervin started, by the name of that yes, which each read sends: another window that agrees to another machine
+does not move the rows this one shows. The answer lies between two lines with a random mark made for that read: without the second,
+and short of the limit, the connection was lost and none of it is shown. The limits are Tervin's, because a host may
+say anything for ever. `git diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, hence
+`diff.autoRefreshIndex=false`, and a longer `diff.submodule` starts a second `git diff` without the options that keep
+programs off, hence `--submodule=short`. A path from there is relative to that folder and is never joined to `project_root`.
+
+`tervin-app/src/remote/board.rs` is the Board of that shell's folder (spec 057, slice 3). Its Tasks are rows of the same
+board, and the column that names a project holds `host:` and a SHA-256 of the alias and the folder. That is not a path, so every
+command that compares it with the open project refuses such a Task as it stood. The seven commands here take a kept shell's
+session and look the alias and folder up; none takes either from the window. The commit a run starts from is `read.rs`'s
+status answer, asked on the press of Launch and held in this process under a ticket for that press, so another window's press moves nothing, and the launch itself is `remote.rs`'s, over the shell's kind of
+connection. The Run stores `HEAD` and the commit, because the branch's name is text read there.
+
+A session attached from Connections is followed (`Attach::follow`, #967): this Mac's, one started here with
+`Attach::create_in`, or one `tervin-app/src/remote/sessions.rs` listed on a host. tmux is the authority on how it
+stands. Each line that may have changed it makes `tmux_cc/follow.rs` ask again, one question at a time, and what
+differs goes to the window whole as `CcEvent::Arranged`, so a late or repeated event does no harm.
+`session-manager/src/tmux_layout.rs` reads and writes tmux's layout string. The window reports only the grid each pane is
+drawn at, through the ordinary resize; when every pane of a tmux window has one, `Follow::settle` states the window's size and the exact
+layout, so a divider dragged here is a resize there. **What Tervin told tmux is not reported back to the window**,
+or the two would answer each other for ever over a rounded cell. Where another client holds the window at its own
+size, only the size is stated. In control mode a stated size caps the window for every client, whatever `window-size` says, so
+`Follow::share` sets tmux's `ignore-size` on Tervin's own client while a terminal shows the session (#1005): that terminal keeps
+its size, `CcWindow::held` carries it, and `ui/src/terminal/heldgrid.ts` draws each pane at tmux's grid while the pane goes on
+telling the grid it has room for. The flag must go where the only other clients are in other sessions, because tmux then
+counts nobody for this one; a terminal that joins at that moment is shrunk until tmux has told Tervin of it. The flag is the client's and not a
+window's, so a terminal that shows one linked window of the session decides for all of them. Another control client is not given way to; both windows say they share. The tabs stand in tmux's order among the places
+they hold in the strip; tmux tells nobody of a swap, so a subscription to the list of windows asks for it. In the window `ui/src/lib/tmuxtabs.ts` draws the session and puts New tab, split,
+zoom, swap, close, moving a tab and moving a pane to another tab in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, the one for a tab ends the panes it was asked about and not one that came since, and
+only the close question's answer sends them: `pty_close`, which an unmounted pane sends, hides the pane on that
+connection and kills nothing. A Task's run and a kept shell are not followed and keep what is described above.
+
+**A followed pane on this machine records its commands** (`tmux_cc/cards.rs`, #991). A tab or split pressed for in Tervin is
+started with the shell hook and a secret of its own: tmux is told the path of the secret's file with `-e`, for that one shell,
+because its message log keeps every command it is sent and every other shell inherits the session's environment. A shell
+tmux already had is offered the line of `far_shell.rs` and nothing else. The recordings are in `AppState::tmux_panes`, **beside
+`panes` and not in it**: what writes into a pane, runs a step or a trigger, or answers `ctl` looks in `panes`, and a tmux
+pane that another client can type into must go on not being found there. What a pane is painted with is never read for marks.
+What reads a shell's marks outlives the connection, in memory, so attaching again records on, an old mark cannot count twice,
+and a gap in the count puts a note on the next Block. A Block open when its pane goes closes with no status and no duration.
+A respawned pane keeps tmux's name for it and holds another shell, so a pane is its name and its process. `new-session` cannot
+be given the secret without giving it to every later shell, so the first pane of a session started here waits, as a small
+script, for a private file that says which shell to become; nothing is ended to make room for it. The line for a shell tmux
+already had goes through `ControlMode::command_if_with`: tmux types it only if the pane, its cursor and who is attached are as
+they were when the line was let through.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.
@@ -2487,6 +3371,22 @@ lets a control-mode pane share the ordinary `pty_write` door, and the router liv
 because neither registry may know the other exists. When the stream ends, the panes are told control
 mode ended and nothing more, the `pane://supervisor-lost` pattern, because no process was observed
 exiting.
+
+**A write to tmux is queued, as a write to a PTY is** (#998). Every pane's input passes through locks they
+share, on the window's main thread, so a client that stopped reading would stop them all.
+`ControlMode` keeps commands and the replies they expect in one queue behind one lock, and one thread writes them, a batch
+at a time. Commands sent as one are queued whole or refused whole. Input past the bound is refused, and so is all input
+after it until what waits has gone, since a Return after a refused paste would run half a line. Sizes, questions and a
+detach have a bound of their own. A command whose time runs out while it still waits is taken back, so a window whose
+closing was reported as failed is not closed later. A detach nobody answers stops the client.
+
+**A line read without being shown is typed past tmux's message log** (`tmux_cc/unlogged.rs`, #1046), which keeps every `send-keys`.
+Each write to a pane of this Mac's tmux opens the pane's terminal, reads its settings and closes it: kept open, it would keep tmux from
+seeing the pane end. Where that says a password is read, the bytes go to a `tmux load-buffer - ; paste-buffer` of their own on standard
+input, from one thread per pane that lives while something waits. It first asks the control connection a question, whose answer
+comes after all that was typed there, and until it is done all typing in that pane goes behind it, so the order holds at both changes.
+A paste goes past copy mode, which a tab here does not draw, and into each synchronized pane. A failure drops what waits behind it, is
+said as `CcEvent::NotTyped`, and never falls back to `send-keys`.
 
 ### A saved connection is stored, and a row this version cannot read survives the write
 
@@ -2503,6 +3403,33 @@ write untouched.** That is "do not drop what you cannot classify" applied to sto
 kept, and `SavedConnections::unreadable` carries one sentence per row that did not parse, rendered
 verbatim.
 
+### Copying files is a line the person runs
+
+`session-manager/src/copy.rs` composes one `scp` command (#1012) and `tervin-app/src/hosts.rs` hands it to the window.
+Neither runs it: the press opens a new pane with the line waiting, offered as a saved layout's command is, and the Return
+is the person's, so `scp`'s questions and progress are where they are and a restart never copies again. It asks for the
+SFTP protocol by name, because under the old one a remote path is a line for the host's shell. A path it fetches is still
+a pattern to `scp`, so `a[1].txt` is escaped. `scp` cannot refuse a name
+that is taken, so a file from a host goes into a folder of its own that the same line makes first, and `mv -n` gives that folder
+the name asked for once the file is there. There is no `-r` on that way: names that differ only in capitals would become one file here.
+
+`session-manager/src/copy_folder.rs` brings a whole folder (#1026). It reads the names on a press, with one fixed `find` line
+whose folder comes in on standard input, and makes each of them, empty, in a hidden folder on the disk they will go to: that disk
+knows which names it calls one, and a table of its rules here would be a second answer. The line is then `sftp -b` with a `get`
+for each name and not `scp -r`, which reads the folder again: a name added in between could replace another, and what
+arrived would still be the very names that were read. It arrives under a name of its own and `mv -n` gives it the one asked for, because
+`get` writes over a file that is there. The list is bytes, not text, because `sftp` splits words at bytes that are
+inside a letter.
+
+`session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press, and reads this Mac's own name from the same answer for the phone's page. A
+name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
+not offered. Signed out, stopped and not installed are each a sentence and never an empty list.
+
+`mosh` is another road to the same machine, so `tervin-core/src/mosh.rs` reads its command line once for the two crates
+that ask: `block-engine`, which machine the pane is on, and `rules-engine`, what runs there. An option it does not know
+leaves a machine without a name and a line Tervin says it did not read. No set-up line is offered over `mosh`: it draws a
+screen of its own and passes no mark on, so no answer could arrive.
+
 ## The project's `.tervin/` is somebody else's text
 
 The three files above are ones the user wrote on their own machine. `.tervin/` is committed to the
@@ -2514,7 +3441,7 @@ any one surface that reads it.
 `block-engine/src/workspace_dir.rs` walks `.tervin/{workflows/*.yaml, notebooks/*.md, commands.toml,
 layouts/*.json}` from a root passed in and returns plain values; `workflow.rs` parses Warp's
 published format field for field, plus Tervin's own `steps:` for the multi-step case Warp's format
-cannot express; `notebook.rs` parses a markdown document in which a fence is a cell only when its
+cannot express, and `choices:` or `choices_command:` on an argument, of which it runs neither; `notebook.rs` parses a markdown document in which a fence is a cell only when its
 info string carries the token `tervin`, because a repository's markdown is full of fences that are
 examples. None of the three has a write path or a process route, and
 `no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the build if
@@ -2530,6 +3457,34 @@ pull that changes a byte makes it stale. The file is unusable whole when a row i
 `cwd` that is not lexically inside the project, an unknown `restart`, or a control or direction
 character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
 `tervin-app`'s.
+
+**An extension is the same kind of text, installed for the person** (spec 058, #952, #954, #955). A folder with
+an `extension.toml` carries terminal palettes, workflows, saved commands and at most one program.
+`block-engine/src/extension.rs` reads one whole, through `workspace_dir.rs`'s opener and parsers, and
+is in the route scan above; it refuses a link, a special file, a key it does not know and an ask
+outside its closed list, and its digest covers each file's path, length, executable bit and bytes. `tervin-app/src/extensions.rs`
+installs: it reads the picked folder, compares the digest with the one the person was shown, writes
+the bytes it hashed under Tervin's data directory, reads that copy back, records the consent under
+`extension.consent:<id>`, a key `settings_set` refuses, and only then gives the copy its place at
+`extensions/<id>/`. A folder there with no such record is somebody's own: listed, never used, replaced
+or deleted. Every
+later read hashes again, and a copy whose digest is not the recorded one is listed and not used.
+`tervin-app/src/extension_git.rs` reads one from a Git address and hands that installer the files in memory:
+`preview_guard.rs`'s lookup decides which addresses are public, the person's `git` is pinned to them
+and fetches one commit into a bare repository, and `ls-tree` and `cat-file` print it, so there is no
+checkout for a repository's own files to act in. The address and commit are kept under
+`extension.origin:<id>`, beside the digest they are about, with the branch or tag that was typed and
+GitHub's number for the repository, or the folder.
+`extensions.rs`'s `check` takes such a source and reads it again on a press (#958), and any sheet over a copy
+that is in use carries what `tervin-app/src/extension_update.rs` says differs: asks, command, publisher and
+files, through the same scrubbed `git` and `git-service`'s parser. A sheet sends back which install
+it was compared with, its digest and when it was agreed to, and one over any other is refused. What it
+replaces is written again, out of the bytes that were agreed to, to a folder that only the record under
+`extension.previous:<id>` names, and going back is an install of that folder through the same installer.
+Nothing on that path is given a project's directory, so a clone cannot install, answer for or
+configure one. What one adds is addressed as `extension:<id>/…`, which is how every list names its
+source; a workflow's steps take the one route `steprunner.ts` has. The AppleScript `run workflow`
+reads the project's directory only.
 
 `.tervin/routing.toml`, `Member::Routing` (spec 002), is read by `block-engine/src/routing_file.rs`
 into rules of `id`, `keywords`, `categories`, `agent` and `enabled` and nothing else, inside the
@@ -2554,6 +3509,57 @@ stops it and says which. It runs in a process group of its own with a fresh 32-b
 restart asks Rules with `preview` and holds nothing. Project close and quit end every group. A `finding`
 it contributes is the one kind kept past its exit: a row in the board's `findings`, written under the
 lock that retires the nonce, on the hunk its line is on in the Task's changes as Tervin reads them then.
+
+**A catalogue is a list, a pinned key and records of its own** (spec 058, #957). `tervin-app/src/extension_catalogue.rs`
+takes two files from `extension_git.rs`, has `/usr/bin/ssh-keygen` check one against the other, compares the
+fingerprint it prints with the pinned one, and only then parses. The signed text is kept under
+`extension.catalogue:<address>`, and a later read replaces the record it was compared with or none (`kv_swap`), because two Tervins can share the
+database. An entry's `sha256` is `extension::read`'s digest, the one consent is to, so
+nothing new is hashed. Every revocation of a list, installed or not, is copied to `extension.revoked:<digest>`, which every reader of an
+installed copy asks beside the consent: what is off depends on neither the catalogue nor the extension still being there.
+Turning one on again records the consent anew, which ends any start made under the old one. The person's own switch
+(#953) is `extension.off:<id>`, asked in the same two places, `extensions.rs`'s `copy` and `extension_program.rs`'s `listing`,
+and records the consent anew both ways.
+
+**An extension's program is a sidecar with another owner** (spec 058, #955). `sidecar.rs` runs both, and
+`Owner` is what differs: a program's runs are in `AppState::programs`, which no project change
+touches, and it is declared by the installed copy, started in `/` with a short environment, never
+restarted, and sealed as `Actor::Extension`. `tervin-app/src/extension_program.rs` holds what is an
+extension's own, and first of all `operation`, the whole list of what one can call. `ctl.rs` hands it
+each line before a verb is parsed, so a verb added to `tervin ctl` is out of an extension's reach until
+somebody writes it there, and a line from a program's process tree without its token is refused there
+too rather than judged as any other caller's. A call is checked for its process, the contract its
+connection agreed, the manifest's ask and the person's switch, which is read again under the lock the
+call acts in, and both audit rows are written before it acts.
+
+**A program is confined by the one function that can start it so** (#964). `tervin-app/src/confine.rs` is the only
+place that names `sandbox-exec`, with `extension.sb` compiled in, and its `command` gives no process until `check`
+has seen the profile hold on this Mac in this launch. `extension_program::command` goes to it for every program whose
+manifest does not say `unconfined`, so a failed check is a program that does not start and never one that starts
+without the profile. A program's private folder is made under the lock of the spawn, so a Remove finds it or prevents it.
+
+**What a program puts on a pane or a Task is sent, not polled** (#956). `Sidecars::publish` sends the whole
+list on `sidecar://contributions`, and for extensions their badges alone on `extension://contributions`, after
+each change and never the same list twice. Each has a number, and a window keeps the highest, because two
+sends can arrive the other way round; a window's own read is numbered with them.
+`AppState::end_pane`, `forget_pane` and `task_delete` take what was on a target
+with it, under the lock a contribution is written in. `ui/src/lib/contributions.ts` sorts both by target, and
+`ui/src/components/Contributed.tsx` reads one target each, so a change draws a badge again and no terminal.
+
+`tervin-app/src/extension_cli.rs` is `tervin extension new|check|pack` (#959), which needs no running
+Tervin. `check` reads a folder with `extension::read`, as the install sheet does, so both refuse in one
+sentence; `new` writes one of the two folders of `examples/extensions/` under another id, so the
+template is what the tests install and start; `pack` writes the files the digest covers as an
+uncompressed ustar archive, which nothing in Tervin reads yet. `docs/EXTENSION-API.md` is the contract,
+and `extension_program.rs`'s tests compare it with `OPERATIONS`, the refusal words, the asks, the
+manifest's keys and every bound, both ways. An install keeps its folder under `extension.folder:<id>`
+beside the digest agreed to, so the record holds only while those are the files in use.
+
+`tervin-app/src/extension_listing.rs` is `tervin extension catalogue` (#961), the check of a catalogue's own repository, of which
+`catalogue/` is the first. Entries are one file each and `index.json` is written from them, so what people read is always a list whose
+signature holds. The signed list is also the only record: `waiting` and `given`, two fields the reader ignores, hold when a version
+was first named and whose an id is, by GitHub's numbers for the account and the repository. So neither a pull request nor a commit's date can move them. Fetching, the digest, the
+manifest and the list's shape are the reader's own functions, and what is written goes through the reader's `parse` first.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
@@ -2610,7 +3616,7 @@ nobody having read them.
 token, an internal hostname and somebody's home directory. A run is recorded as a `tervin-run` fence
 holding a Block id, a time, an exit code, a status and the command, and the output resolves through
 the Blocks store, which keeps a Block for as long as this machine's database exists. The retention
-window (`history_set_retention`) prunes agent transcripts and saved pane output and never a Block,
+window (`history_set_retention`) prunes agent transcripts, saved pane output and the audit log and never a Block,
 for the reason `Store::prune_events` gives: a command and its output are small and are what people
 search for years later. So the store grows with every command, by policy. A reference the store
 cannot resolve is reported as unresolved and never as "aged out": no window ages a Block, and what
@@ -2618,6 +3624,14 @@ does leave one unresolved, a run recorded on another machine arriving with someb
 a database that was replaced, cannot be told apart from here. Export is where
 output may be written into a document, and the sentence saying so goes *in the exported file*,
 because the file outlives the window.
+`block_export` is the other route to a file: one command and its output, from a card's menu, composed
+by the host from the Block's id.
+
+**A Thread leaves as Markdown through one renderer** (#987). `thread_export` in `tervin-app/src/thread_export.rs`
+takes a Thread's id and, for Save, the file the person chose, and never the contents, so a file holds what Tervin
+recorded. The text opens with what it leaves out. Recorded text goes inside fences and code spans, with hidden characters
+written as `<U+XXXX>`, so none of it can read as another speaker. Copy and a conversation attached with `@`
+use the same route with no file.
 
 Two consequences elsewhere. `.tervin/` is invisible to the file index by construction, since
 `file-index` builds its walker with `.hidden(true)`, so the palette's workflow and notebook rows
@@ -2644,7 +3658,8 @@ past 32 pane definitions, 128 tree nodes or 16 levels, walked with a stack befor
 recurses, and for one id defined twice; it drops `program`, `args`, `env`, `profileId`, `remote`
 and `backendId` whatever their values and names each, by a table typed over `SavedPane`'s keys so
 a new field does not compile unclassified; it refuses a command holding a control character, a
-bidirectional formatting character, a line or paragraph separator or a lone surrogate; and it
+bidirectional formatting character, a line or paragraph separator or a lone surrogate; it drops a
+pane's `content` too, so a pane that showed a file opens as a terminal and the review says so; and it
 opens a directory only where the host resolved it, else at the root, said. Its configuration
 carries no project root and only absolute directories, so the window's project at Open cannot
 move one. The review draws every text from the file or the host through `visibleRuns`, with every
@@ -2657,6 +3672,27 @@ about a directory stops at that check**: `pty_spawn` changes directory by path, 
 afterwards is followed and a directory removed afterwards starts the shell in `$HOME`; closing that
 needs the spawn to consume a host-held handle, which is a follow-up spec of its own (SECURITY.md
 says the same).
+
+**A layout can ask before it opens, and hold several windows** (#982). A tab template is a layout with
+`questions` (`text`, `folder`, `branch` or `host`), `opensIn` (`folder` or `worktree`), or both, and a tab may
+carry the number of the `window` it opens in. There is no second model of a pane and no SQLite step: a layout
+without the fields reads and opens as it did, also one with `{{x}}` in a command. `ui/src/lib/templates.ts` reads the
+fields, all or nothing, and refuses a `choices_command`. `tervin-app/src/tab_templates.rs` decides what an answer
+may be and puts it into the commands: one plain line, no leading `-` or space for a branch or a host, and one word,
+single-quoted where it needs to be. An answer is a whole word or joined to plain text, as in `--branch=`: `${{x}}` would
+make it a variable's name. It refuses a value with a quote or a backslash, a place inside quotes, and a command with a
+backslash, a backtick, `((` or `[[`, because no one spelling of those is right in every shell. `template_fill` writes nothing;
+`template_worktree_cut` is the press, makes the worktree beside the repository only where it was shown and at the commit that was
+shown, and nothing removes it. Beside the repository, not under Tervin's own worktrees, because `project_root_for` does not follow a pane into those.
+
+`openLayout` is the one door: it hands a template to the panel that asks, and other windows' tabs to `window_new`,
+which holds the opening until that window takes it, once. The commands of an answered template go through
+`lib/steprunner.ts`, one run for each pane (`ui/src/components/templatestart.ts`), under the argument that module has
+already: every line was on screen before the press. A committed template does the same in the review above, which checks the file,
+the directories and the filled commands again at Open, watches the project until the panes open, and runs nothing where a
+directory leads to another place in the new worktree than the one that was drawn. A layout with no question still only offers its commands,
+and a pane on another machine, or a command with a character
+the review draws as an escape, keeps that offer in a template too.
 
 **A Spec's own file is a fifth thing under `.tervin/`, read by a fifth module under the same
 guard.** `.tervin/specs/<slug>.md` is board vocabulary (phase 3, spec section 8.2), not a
@@ -3283,7 +4319,8 @@ as described above, a pull request being opened or merged from Review, a project
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
 agent (spec 028), a connector test a person pressed (spec 015), the end of an Orbit run or
-resume child (spec 018), an SCF read or a followed SCF run ending (spec 042), a circuit-breaker
+resume child (spec 018), an SCF read, an answer, a start, a registration, a lease or a result sent to
+SCF, a lease ending (#328), or a followed SCF run ending (spec 042), a circuit-breaker
 command a person pressed (spec 022), a review-voice review ending (spec 020), and a merge queue step
 ending (spec 013). A refused, failed, possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected
@@ -3419,7 +4456,9 @@ it did then, blind spot included; taking the mark off a newer one changes its id
 
 The gate on a command Run is read back out of the `audit` table rather than kept in a second place
 that could disagree. With no audit row the Run says `Ungated`, "no rule asked", which is exactly
-true for a command a person typed and the weakest thing that can be said about anything else. A
+true for a command a person typed and the weakest thing that can be said about anything else. The
+audit ages on the history setting (#162) and a command can outlast it, so an old entry is erased to a
+stub, its ids, date and verdict, and the stub is never deleted (`Store::erase_audit_rows` says why). A
 ledger that understates its own involvement is recoverable; one that overstates it is the whole
 product broken.
 
@@ -3456,7 +4495,7 @@ had two answers where there are four actors. `tervin-app/src/origin.rs` is the m
 join, a sibling of `trigger_capture.rs`: a bounded in-memory queue written by the thing that
 dispatched and drained by the thread that writes the ledger row. **It is not a second copy of the
 audit trail.** The actor is in the `audit` table and cannot come from there, because a claim has to
-be consumed and that table is append-only by contract, and because what it stores is a rendered
+be consumed and nothing in that table changes but by age, and because what it stores is a rendered
 sentence (`trigger “Rust error”`) a structured `Actor` could only be *parsed* back out of.
 
 **The hazard is the join, not the queue.** A trigger dispatching `pnpm build` and a person typing it a
@@ -3477,6 +4516,17 @@ age, and only a write to a pane promotes it to **dispatched**: `ctl::send_text` 
 itself, and a trigger is promoted by `pty_write`. What tells that write apart from somebody typing,
 and from another trigger's write of the same line, is the id the gate's answer carried, which
 `steprunner` hands back with the bytes.
+
+**A step's dispatch is written only where it was decided (#920).** It keeps the host and directory
+the rules answered for, and `pty_write` compares them with `BlockBuilder::standing` under the
+dispatch order, immediately before the bytes go. `standing` is the pane's place only at a prompt
+whose shell reported its directory on the way there, with no command seen since; anything else is
+refused as not known. `rules_evaluate` waits up to fifteen seconds for that prompt, because a
+command's end reaches the runner before the directory its shell reports after it, and refuses at once
+where a command is running. A line `tervin ctl` submits, allowed at once or approved later, is held to
+the same `standing` in `ctl::ask::line_unfit`, under the same order (#922). Not covered: a person's own Return between the check and the write, a bash
+`PROMPT_COMMAND` that moves the shell after Tervin's hook has reported, and PowerShell, whose hook
+marks a command only once it has ended.
 
 A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
 pwd`) fits no Block, so `steprunner`, whose first Block to start after the write is then another
@@ -3579,7 +4629,24 @@ session record to search. `nothing_claims_a_session_source` and
 convenience: a pane's buffer lives inside its xterm instance and never crosses IPC, so the host
 cannot be asked about it. The search box scans the panes in this process and merges the group in,
 five lines per pane against the twenty a host source gets, because this group is divided between
-panes and the others are not.
+panes and the others are not. `ui/src/components/terminalsearch.ts` reads every row of the grid and
+every card, newest first, in slices of 8 ms so that a keystroke is not held up. A pane reading input
+it does not echo, or that comes to one during the scan, is left out and counted, and a regular expression is refused there, because
+JavaScript's engine can hang the window on one.
+
+**An ignore file is read by Tervin and matched by the `ignore` crate** (#996). `file-index/src/rules.rs` opens
+`.gitignore`, `.ignore` and `.git/info/exclude` itself, because the crate's walker follows a link there and reads
+to the end: one that named `/dev/zero` filled the memory as the folder was opened, and a FIFO never answered. One
+that is a link, not a regular file, or over 256 KiB is not read, and the rest of the project is still listed. The
+list of names, the search of text and the explorer all ask it, and its tests hold it to the crate's own listing.
+
+**The text of the project's files is read when it is asked for, and kept nowhere** (#983).
+`file-index/src/grep.rs` walks the tree the name index walks, through the same `walker`, and opens each
+file without following a link, so what git ignores, every hidden file (one an ignore file lets in included) and anything outside the project is
+left out. An index would be faster and would be a second copy of a project's text, which is what a person
+is asked about before `knowledge.sqlite3` is made. `tervin-app/src/text_search.rs` sends what is found over a
+channel as it comes and holds the flag that stops it. Every bound that was reached, on size, line length, number,
+depth or time, is a count in the `Report` and a sentence under the group.
 
 ## Tasks have a count, and no denominator
 
@@ -3620,8 +4687,8 @@ way to tell one from the other.
 
 **Two sets of processes are outside that subtree and both are said rather than absorbed.** Panes
 held by the pane supervisor are children of the *daemon*, and the daemon's other clients' panes
-cannot be told apart from this window's — counting them over-claims, ignoring them silently
-under-claims, so `Share::floor` is filled with `PANES_UNDER_A_SUPERVISOR` and the interface says
+cannot be told apart from this window's. Since #992 that is the ordinary case, so the daemon and what is
+under it are counted, and `Share::floor` is filled with `PANES_UNDER_A_SUPERVISOR` and the interface says
 "at least 8% of 34%" instead of "8% of 34%". The same field carries the other way a walk falls
 short: a line `ps` printed that could not be parsed might have been one of Tervin's, so
 `parse_row` takes all four fields or none and the count of what it refused is what turns a total
@@ -3774,8 +4841,8 @@ project a silent absence rather than a stated one.
 
 So the section exists, in `tervin-app/src/macos.rs`, and every row carries a `CapabilityLevel`
 instead of a toggle. The type makes that more than a convention: `Unsupported` cannot be constructed
-without a reason and `Partial` cannot be constructed without a note. Twenty-three rows against the
-mockup's nineteen, and five differences are deliberate: Shortcuts.app and the URL scheme are
+without a reason and `Partial` cannot be constructed without a note. Twenty-four rows against the
+mockup's nineteen, and six differences are deliberate: Shortcuts.app and the URL scheme are
 *split*, since one is blocked by code signing for ever and the other is a bundle declaration with a
 security constraint; "Screen Time and Sleep" is *renamed* to what the row describes, since Screen
 Time is parental controls and has no bearing on whether a build finishes; "AppleScript" answers no
@@ -3784,7 +4851,8 @@ be hiding a capability; and "Close, hide and quit" was added when the red button
 process and started putting the window away, a rule that lives in `tervin-app/src/window.rs` and is
 `Partial` because a close request reaches an application from the window server and no binary `cargo
 test` builds has a connection to one; and "A program asks to notify you" is spec 036's fourth
-notification switch, which needs a row to be turned on at all.
+notification switch, which needs a row to be turned on at all; and #976's switch for a password question is a row
+for the same reason.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the count.
 
 One row is not declarative: following the system light/dark setting is `Supported` only once this
@@ -3824,6 +4892,46 @@ and pane, and the SSH profile a pane was launched from: the window sends its who
 closes. No title is in it, because a title is the program's own words, and the session file does
 not keep the profile, because any program run as the person can write that file.
 
+**Every macOS notice leaves through `notices.rs`, and quitting is asked about in `quit.rs`** (#976).
+`notices::deliver` decides the sound, the Dock and quiet hours for a kind of notice, by comparing the
+wall clock at that moment, so midnight and a changed clock need no case of their own. A notice in quiet
+hours is given to macOS with a calendar trigger at their end; nothing in the window reads the setting.
+The banner for a password question is decided here too, from the terminal's `secure_input` edge and one
+second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate class, because that is where
+the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
+A log out, restart or shut down is asked about only while a file holds unsaved text (`window_files.rs`), and an
+`e2e` build never asks.
+It asks only when something runs or cannot be judged (#1025). Idle is what a shell on this machine said of
+itself, and for a kept terminal the supervisor must also see the shell in front, because a hook can be late. The
+unsaved files are each window's own list, with notebooks and specs in it (`components/drafts.ts`): paths, never text.
+
+**`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
+draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
+what programs said. A press sends the entry's number, and the host answers with the pane, the Thread, or that it is gone.
+A tab's mute comes with its panes in `pane_places`, is kept by pane because a pane that moves is in no window's list for a moment, and is saved with the session; a project's is a row of folders on this Mac,
+which covers the linked worktrees too, found by reading a worktree's `.git` file: no git command runs between a request and its notice. A muted notice is listed, marked, and gets no banner, sound or bounce. The waiting slot,
+the live regions and the marks on tabs never ask, so a mute cannot hide an agent that waits. A saved or
+committed layout, `settings.toml` and `.tervin/` cannot mute anything.
+
+`notice_sound.rs` plays a chosen sound with `NSSound`. A notification takes a volume only as a critical alert,
+which needs Apple's entitlement, so macOS's default sound stays on the notification with no volume offered. Any
+other is played after macOS took the notice, when its settings let Tervin make a sound; a Focus does not
+silence it, and Settings says so. A file of the person's own is copied into the data directory. Where a sound cannot be
+played, the Mac's alert sound is, and the window says why.
+
+**`dictation.rs` holds the one microphone, and the window decides only where the words go** (#1037). A session
+is a press: a window, a name the window made, and the pane it is for. A thread looks at it ten times a second and ends it at two
+minutes, at a password question in that pane, or when the pane ends, and `left` ends it with its window or its page; at the last
+three the words stay in the host. A password question ends it from `set_secure_input` too, because a short one fits between two looks.
+`dictation_start` asks macOS and opens nothing; the window puts its mark up and then calls `dictation_open`. The recogniser is a trait with one implementation, `dictation_mac.rs`, which declares the few classes of
+Speech and AVFAudio by hand and loads both frameworks at the first use. It refuses a process macOS would not ask about by Tervin's name,
+which is `pnpm app` and every test, and a language that `supportsOnDeviceRecognition` is false for. What may throw is Objective-C, `dictation_ears.m`, because the shipped build aborts on a panic and
+`objc2` cannot catch there. macOS's own Dictation was the
+smaller way and was not taken: an application cannot read whether its microphone is on, close it, or learn where the sound goes.
+In the window `lib/dictation.ts` puts the words down once, at the end: in the draft, or through `writeAtPrompt`,
+whose command `dictation_type` looks with `pane_order` held whether the shell is reading a line. That is what the shell last reported and not what it is doing:
+a program started in the instant before is not seen.
+
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest
 program notification in `AppState::program_notices`, cleaned by `program::clean`, before
@@ -3853,6 +4961,15 @@ confirmation asked after that point would already have destroyed the thing a ref
 standing. Putting it in the sheet would also make the banner and the menu bar extra two ways around
 it, so both inherit it instead; the prompt blocks on the thread that draws every window, so the menu
 handler hops off it before calling in.
+
+**An approval meets the deny rules in force when it is given** (#918). `RulesEngine::resolve_held`
+reads them with the function a new evaluation uses, `denying`, in the context the request was asked
+in, and holds the rules lock until it has taken the request out of the pending set, so a rule is in
+force either before the approval or after it. A match is a denial in Tervin's name that names the
+rule and leaves no grant; a rule that asks or allows changes nothing, so an approval never becomes a
+second question. `resolve_request` runs that step alone first, through `resolve_denied`, so nobody is
+asked for a fingerprint for an answer already sure to be refused. A rule that arrives after the approval
+does not take it back. The lock order is `rules`, then `pending` or `grants`.
 
 **A denial does not wait to be recorded; an approval waits for its row** (the owner's
 decision, 2026-12-10). A Claude Code hook older than 2.1.295 lets the tool run once its five seconds
@@ -3895,11 +5012,15 @@ writes no Run.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not
-say where it goes. That is true by construction: `Navigation` has two variants, a directory and a
-Thread already on record, and no variant carries a command, a prompt, a program, a setting or bytes
-for a pane. What the parser adds is that everything else is refused *by name*, so a link that did
+say where it goes. That is true by construction: every variant of `Navigation` names something already
+there, a directory for a project or a tab, a Thread on record, a layout the person saved or a page of
+Settings, and no variant carries a command, a prompt, a program, a setting's value or bytes
+for a pane. A saved layout holds commands, so `ui/src/components/openedlink.ts` only ever puts one in the
+sheet of #982, which shows them and asks. All but a project link are held in
+`tervin-app/src/opened_links.rs` until the window asks, because the link that launches Tervin
+arrives before the window listens. What the parser adds is that everything else is refused *by name*, so a link that did
 something surprising can be found in the log. `nothing_on_the_link_path_can_run_a_command` scans for
-the second half and `the_allowlist_is_two_verbs_and_neither_of_them_is_a_thing_to_do` for the first.
+the second half and `the_allowlist_is_five_verbs_and_none_of_them_is_a_thing_to_do` for the first.
 
 ### The global hotkey is registered by the host, never by the webview
 
@@ -3943,7 +5064,7 @@ defines `window.ipc` only for a view with a handler (`wry-0.57.4/src/wkwebview/m
 the preview registers none. `wry` lets every view fill the screen since 0.56, which would cover the
 preview's title and bar, so the preview turns that off again.
 
-Its menu bar is three menus of the system's own actions (034 T032): Hide and Quit; Undo, Redo, Cut,
+A local preview's menu bar is three menus of the system's own actions (034 T032): Hide and Quit; Undo, Redo, Cut,
 Copy, Paste and Select All; Minimise and Close. They reach this process and the page and nothing of
 Tervin's, so Quit ends the preview alone. macOS adds items of its own to an Edit and a Window menu,
 among them an AutoFill that offers the page the person's passwords, contacts and cards, so the menu is
@@ -3985,6 +5106,15 @@ are native `NSEvent`s handed to the web view, and what finds an element, focuses
 field's declared type runs in a `WKContentWorld` of Tervin's own, which page script cannot see;
 the console rows come from a page-world wrapper and are the page's word, as everything read is.
 
+**One agent and another** (#1034). `tervin ctl message-agent` keeps a message in
+`tervin-app/src/letters.rs`, in memory, and `agent_letter_send`, the person's press, is the one way on. The
+host writes the sentence that names the author, so no window can leave it out, and the text never enters a
+draft. `tervin-app/src/assistant.rs` holds the one Thread the person let see the others, bound to the
+token of that launch. `tervin-app/src/ctl/agents.rs` answers the four verbs: they are admitted by the
+launch token as `browser-act` is, `list-agents` is made of `disclosure.rs`'s rows and no others, and the two
+proposals go through `ctl/ask.rs` as `Answering::HumanOnce` under a session number no drive takes, which is
+how they are all withdrawn when the grant ends.
+
 **A read the person attaches goes outside every session** (spec 034 US3, `browse::read` and
 `browse::attach`). `tervin ctl browser-read` is admitted by the same token, and needs no session.
 `Previews::read` sends the read under session number 0, which no drive session takes and which the
@@ -4009,14 +5139,50 @@ not go up is no window, and a guard that stops ends the process from its own thr
 the event loop. Below macOS 14 a view takes no proxy, so the window is unguarded and its title says
 the page may load from the internet; from 14 on, a guard that cannot be put up is no window.
 
+**An internet window is the person's, and the app forgets it** (#940, step B of that design).
+`preview::Reach` is `Local` or `Internet`, chosen at opening. The palette's Open internet page calls
+`internet_open`, and `Previews::open_internet` starts `tervin preview internet --control-fd <n>`: the
+address goes over the channel, since `ps` shows arguments, and the process opens a window only if its
+parent holds the channel and runs the same binary. It says `ready` and closes the channel, having read the address and nothing after it, and
+`drive.rs` keeps a count and no row, so `browser-act`, `browser-read`, a grant and `drive_list` have
+nothing to name. The guard's `Lets::Internet` resolves, checks every answer and dials what it checked,
+for each connection. `carry_tls` holds a server's close back until the client's first TLS record of
+type 23, and `Delegate::sign_in` never answers for a certificate it does not accept: a handshake that
+fails has CFNetwork judge the certificate again with fetching on, and trustd then sends a plain `GET`
+to the issuer address in it. `spikes.md`, "S1, finished for internet windows", has the measurements.
+
+**A window that keeps sign-ins is that process holding a seal** (#1038, `specs/059-browser-profile/plan.md`). Its web view's store still keeps
+nothing; `preview_keeps.rs` puts cookies and local storage into it at the start and takes them out again, and `profile_seal.rs` is the
+encrypted file and its Keychain key. Both run in the window's process alone. `browser_profile.rs` is Tervin's side: whether something is there, opening
+the window, and deleting the key and then the file. It is asked for by a word before the address on the channel, so `ps` shows any internet window. The channel stays
+open, so that Tervin can end the window and the window seals when Tervin goes. If WebKit's network process was replaced, its cookies went with it and the
+window stops keeping: an empty store must not be sealed over a full one.
+
+**A page in a pane is that same process, with a window that follows the pane** (#1029, `tervin-app/src/page_pane.rs`,
+`specs/page-pane-1029/plan.md`). A second web view in Tervin's own process would give up "a process with
+no Tauri", so there is none: `--in-pane` puts the preview's view in a borderless panel that does not
+activate, `ui/src/lib/pagecover.ts` says each frame where the pane is seen, and `page_place` passes it on.
+Nothing Tervin draws can lie over another process's window, so the page is taken off the screen for
+whatever would. **Neither the page's word nor a look is enough alone**: the page answers `Away` once it has done every line before
+it, so no older place can still bring it back, and the host then reads macOS's list of windows on
+screen. One that does not do both in 250 ms has its process killed. `OncePagesAway` keeps the approval sheet and the other
+questions SECURITY.md names from being drawn until `pages_away` has answered, asks again where it fails, and lets no page be put
+back meanwhile. Each asking carries a turn, and a place from before the question's is refused. A page moving to another window stays
+the first one's until that lets the pane go, because a move can fail. A page is shown on a lease the window renews, so
+a window that hangs leaves none behind. An internet page's pane keeps its channel, which an internet window lets go of, and
+its process reads one kind of line from it, `pane`; `drive.rs` keeps that channel out of every list an agent's verb reads.
+
 ### Workspace windows are webviews of one process (#330)
 
-⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
+⇧⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
 (`window::build_workspace`). One process, so the store, the Rules engine and the Ledger stay
 single-writer; each webview has its own store, so tabs and panes are per window, and Threads, the
 Board and the waiting list are the process's and read the same in every window.
 `capabilities/default.json` binds `main` and `main-*` with one grant, so no workspace window holds a
-permission another lacks, and `window_new` refuses any other window.
+permission another lacks, and `window_new` refuses any other window. A window can be given what it opens
+(#982): `window_new` keeps it under the new label and `window_opening_take` answers it once. To save every window as one
+layout, the window with the form asks the others over `layout://ask`; one that does not answer in three seconds
+stops the save.
 
 **Events.** `api.on` listens with its own window as target, so `emit_to` reaches one window
 and `emit` still reaches all. What a window *acts on* goes to one window: a pane's notice and its
@@ -4026,7 +5192,7 @@ workspace window in front (`window::front_workspace`, `main` when none is). An a
 one window is sent to the others as `rules://resolved`, as a banner's answer is.
 
 **Closing and quitting.** Closing `main` hides it, as before. Closing a later window is
-`window::closed`: its panes end, its pane places and kept output are dropped, its session row is
+`window::closed`, after a question where it holds a file's unsaved text: its panes end, its pane places and kept output are dropped, its session row is
 deleted, and the webview's last `pagehide` save is dropped by `workspace_save`. Only a close request
 does this; quitting destroys windows without one, so every window's session survives a quit.
 
@@ -4034,26 +5200,76 @@ does this; quitting destroys windows without one, so every window's session surv
 (`window::session_id`, `sessionIdFor`). At launch `window::restore_others` opens every later
 window with a saved session, and each page restores its own. `scrollback_retain` keeps the union of
 every window's last list, seeded from each restored window's snapshot, so one window's save does not
-delete another's output. Switching off Reopen last session deletes every window's row.
+delete another's output. Switching off Reopen last session deletes every window's row. A window whose own row cannot
+be read, or cannot be used (damaged, or a newer version), sets `sessionUnread` and saves nothing until that row is deleted.
 
 **Shared state.** The project root is the process's: a window that moves it tells the others,
 which adopt it. The host reads "Reopen last session" itself (`window::restore_enabled`), so a window
 that has not heard the switch move cannot save a session back. An allowed clipboard host is read
 again from settings before a write.
 
-**Not built.** A pane or a tab does not move between windows: its output channel is bound to the
-webview that opened it. The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting
-changed in one window reaches another at its next launch.
+**Not built.** The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting changed in
+one window reaches another at its next launch.
+
+### A running pane moves by changing who reads its output (#980)
+
+`tervin-app/src/pane_move.rs` keeps one `Route` per pane, and the pseudo-terminal's sink writes to that
+and never to a window's channel, so the process and the reader thread are not touched by a move.
+The route sends to one channel, or it holds. It begins to hold only where a chunk ended between escape
+sequences and between UTF-8 characters, since a half-read sequence is in no screen that can be sent, and
+then says `held`, with the move's number, on the channel of the window that has the pane, which now knows it
+has every byte before.
+Exits, Blocks and notices are behind the held output, so each happens once and in order. A password prompt
+is the exception and is current throughout. What is typed meanwhile, in either window, is kept in one queue
+and written after. A line Tervin checked a prompt for is refused instead.
+
+The window giving the pane away reads its terminal (`ui/src/terminal/paneparcel.ts`), sends that as one raw
+body, and keeps the terminal. The other draws all of it, registers its listeners, and only then calls
+`pane_move_take`, which sets the pane's owner and its channel and sends what was held. **Setting a move's
+`ending` is the one decision**: the taking window, the 15-second limit, a closing window and a full hold (64
+MiB) all do it, and whoever is second finds it set. The entry stays until its panes are let go, so no second move
+or reattach begins on a pane that is still being read out. Anything but a take gives the pane back to the
+window that never put its terminal down. That window cannot close meanwhile: `window::waits_for_a_move` holds
+its close back, and one whose pane came back stays open. Until the take, the receiving window's copy is
+provisional: taking it down ends no process, it is not saved, and typing at it is not broadcast. `pty_close`
+refuses a window that does not have the pane. Terminal bytes are in the raw part of the body. The JSON beside them is
+the tab, the pane records, the finished commands as they are already drawn, and line numbers.
+`ui/src/lib/windowmove.ts` is both windows' half. A window opened for a move that then failed closes again only if
+nothing was opened in it meanwhile: no terminal, and by what it told `window_files.rs`, no other pane and no unsaved text.
+
+Not moved: tmux tabs, whose panes belong to a control-mode connection; a pane its supervisor lost; one that has
+not started; the quick terminal's. Left behind on a move: images on the screen, a shifted-in line-drawing
+character set, custom tab stops and a cursor saved with DECSC, which xterm's serialiser does not write.
+
+### The picture behind the terminal is a copy
+
+`tervin-app/src/terminal_image.rs` (#995). `terminal_image_choose` opens the dialog in the host, so no path crosses
+from the page, and answers the picked file's bytes if they are a PNG or a JPEG of at most 20 MB and 50
+megapixels. The page draws them, and only then does `terminal_image_keep` copy them to
+`data_dir()/terminal-image`, so a damaged file does not take the place of a sound one. `terminal_image_read`
+answers that file, checked again, as raw bytes; a change to it is told to the other windows. **It is a copy because a
+stored path would be one that `settings.toml`, or anything else that writes a setting, could point at another
+file, read at each launch.** The asset protocol stays off, so the web view still reads no local file by itself.
+`ui/src/lib/terminalimage.ts` draws the bytes once on a canvas, measures that canvas and shows it, so what was
+measured is what is behind the text. xterm's ground is clear only while a picture is drawn.
 
 ### The quick terminal is a second window with a page of its own
 
-Spec 035. `tervin-app/src/quick.rs` builds a borderless, always-on-top window labelled `quick` on
+Spec 035. `tervin-app/src/quick.rs` builds a borderless window labelled `quick` on
 the first press of its chord, never before and never from a webview: no capability grants
-`core:window:allow-create`. It spans the work area of the screen the pointer is on, at 40% of its
-height with a floor of ten rows (`quick::HEIGHT_FRACTION`, `quick::MIN_ROWS`), hides on the same
-chord or when it loses focus, and is never closed while the app runs, so its shell keeps running.
-Where the window server actually puts it, over a full-screen application or on which space, is
-unobserved; `frame_for` is the tested half.
+`core:window:allow-create`. It goes away on the same chord and, unless the person says otherwise, when it loses focus, and is never closed
+while the app runs, so its shell keeps running.
+
+**Where it opens is the person's** (#990): the edge, the share of the screen, the pointer's screen or
+the main one, whether losing focus hides it and whether it stays on top. They are one `kv` row,
+`quickTerminal`, and the `[quick_terminal]` table of `settings.toml`, read at each press, so a change needs
+nothing told to the host. With none stored it is the top 40% of the pointer's screen, hiding and on top.
+`screen_for` and `frame_for` are pure and in points: the screens share one space in points, while each
+one's pixels are multiplied by its own factor, so positions in pixels cannot be compared between a 2x
+laptop and a 1x display. The window keeps to the part the menu bar and the Dock leave free, with a floor
+of ten rows or forty columns. Losing focus does not hide it while its pane has a question on screen,
+which the page tells the host with `quick_terminal_hold`. Where the window server actually puts it, over
+a full-screen application or on which space, is unobserved; those two functions are the tested half.
 
 **The window model has two windows, and every decision that names one says which.** The close
 handler decides on the label and never on a count of windows: it used to let `main` close
@@ -4082,12 +5298,13 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
+start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|agent-team|list-threads|wait-thread|read-thread|
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify|message-agent|list-agents|propose-split|propose-stop`, `route preview|run`, `agent start|list|stop`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
-so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own
-constants and `tests/man_and_completions.rs` holds both directions.
+so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `agent_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
+constants and `tests/man_and_completions.rs` holds both directions. tmux's words are not in it:
+`ctl/tmux_words.rs` turns each into the words of a verb that is, before the dispatch reads them.
 
 `tervin-app/src/route_cli.rs` is spec 002's `tervin route`, which runs `routing::route` from files
 alone, so a shell needs no running Tervin to ask which agent a task goes to. `run` starts Claude Code
@@ -4103,23 +5320,80 @@ it, and the deliberate opening is off by default (off means no socket file, not 
 no), 0600 in the 0700 socket directory, `send-text` sending a fill with no Return (a
 payload carrying its own return, or any other control character, is refused whole), and `--submit`
 evaluated by the real `RulesEngine` as its own external actor, so the audit table can never
-attribute a script's command to the user or an agent. An allowed command is written after a
-kill-line, because the gate reads one line and the audit records that line: without it the shell
-runs the allowed command appended to whatever was already at the prompt, and the record names
-something that never ran. An approval it would need is resolved as a refusal rather than left
-pending, because the caller is a script that will not be there when a person answers.
+attribute a script's command to the user or an agent. An allowed command is written after
+the keys that clear the shell's line, at once or once approved (`clearing`, one function), because the gate reads one line and the audit records that line: without it the shell
+runs the allowed command joined to whatever was already at the prompt, and the record names
+something that never ran. The default keys clear nothing in vi mode or when they are rebound, so the zsh and bash hooks bind a key of
+Tervin's own in the Emacs and vi keymaps and say at each prompt, as `7373;clear=`, whether it is there; `clear_line` presses it, waits for
+the hook's signed `clear=done`, and only then writes the command, if the pane is at the same prompt still. A binding alone was not enough: a search left open, or a
+plugin that moves the keymap after the hook looked, would have taken the line. The zsh widget kills the buffer and does not assign it,
+because zsh 5.9 dies when a widget shortens the line under a vi operator. Those two are not sent the command as typing either (#942):
+a second key's hook reads it from the terminal, with its length and a token, accepts it, and answers `clear=ran.<token>` or `refused.<token>`,
+which `taken` waits for. zsh accepts through the person's `accept-line`, because plugins hang on it, and compares the line in a
+`zle-line-finish` of its own, the last place a widget can change it. bash 3.2 lets no bound command write the line, so there the command is
+made readline's `comment-begin` and `insert-comment` accepts it. The other shells
+get the Emacs keys, unasked. A half-typed line is lost to that rather than refused for, because no shell
+reports its edit buffer (#936). One that needs an approval is held for the person, once-only and with a
+deadline, and the caller is answered at once with a request id for `request-status` rather than kept
+waiting (`tervin-app/src/ctl/ask.rs`). On an approval Tervin checks the pane again before it sends.
 Who it answers is `tervin-app/src/peer.rs`: the caller's process from `LOCAL_PEERPID`, its parent
 chain walked to the process Tervin started in a pane, and both read again after the walk, so by
 default only a program started in a pane is answered (spec 040 Part A, `ctl.mode`).
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
-Nine more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `read-thread`, `read-plan`,
+Ten more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `wait-thread`, `read-thread`, `read-plan`,
 `list-runs`, `disclosure` and `list-approvals`, **answer and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
 process that can connect to a 0600 socket inside a 0700 directory can open the database file itself.
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.
 A Block reaches the database only when it ends, so `tervin-app/src/block_watch.rs` keeps the Blocks
 seen starting and ending, with their output cleared, for `read-block`, `wait-block`, `list-blocks`
-and for the Block id an allowed `send-text --submit` answers with (#552 to #554).
+and for the Block id an allowed `send-text --submit` answers with (#552 to #554). `run-command`
+(#913) is the client sending `send-text` with `submit` and then `wait-block`, so the socket has one
+way to submit; ctl's exit code stays its own and the command's is only in the answer.
+
+`tervin-app/src/thread_watch.rs` is the same kind of record for Threads, for `wait-thread` (#923). A row
+says only what a Thread was last recorded as, and a turn can end and the next begin between two reads
+of it, so every state told to the window is told here too, and the newest one that ends a wait is kept
+with its number. What no event says, that a process has gone or that a request or form is held, is asked
+again every quarter of a second (`AppState::ctl_followed`). `WaitingForPermission` alone ends no wait: an
+adapter announces it for requests the rules answer by themselves. A lost supervisor ends no wait as
+`ended`, for the reason `pane://supervisor-lost` is not an exit.
+
+`tervin-app/src/ctl/splits.rs` is `split-pane` (#924). `serve_connection` already walks the caller's
+parent chain to admit it, and the pane that walk found (`CtlDeps::caller_pane`) is the only pane the
+verb can name: the request has no field for one, and any field it does not know refuses the whole.
+The most panes one caller may have is kept here and not in the window, by a token the window hands
+back in `SpawnRequest::split_token` once the shell has started; a pane it made counts for the pane
+that asked first, or four could each make four. The place is taken when the act is carried out, so a
+request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is not
+`splitFocusedPane`, which splits the pane you are in and takes the keyboard.
+
+`tervin-app/src/ctl/stand_in.rs` is the `tmux` Claude Code finds when it opens an agent team from a pane
+(#1027), and `tervin-app/src/ctl/teams.rs` is what the host does for it. `TMUX` changes what editors,
+prompts and tmux do, so no shell is given it: with the setting on, the hook puts one folder in front of
+PATH holding one program, `claude`, which runs the person's own with `TMUX` set. Only a shell with the
+hook is handed that folder, in a variable the hook unsets, so ssh and a container get none. The panes
+are numbered from 9,100,000, which no real server reaches: a call that names one and is not understood
+is refused, as is a pane word naming none, which a real server would take for the pane last used,
+and every other call becomes the real `tmux` by `exec`, so its streams and status are its
+own. The host half has no power of its own. It runs `split-pane`, `close-pane` and `rename-pane`'s
+functions, and starts a member through `send-text --submit`'s, evaluated `HumanOnce`: a deny rule still
+denies, and nothing but the person approves. Which calls a team makes, and how that is known, is in
+`specs/agent-teams-1027/plan.md`.
+
+`tervin-app/src/ctl/windows.rs` is `list-windows`, `focus-window`, `list-settings` and `get-setting` (#1020).
+The first is made from `list-panes`' own rows. `focus-window` names a pane, as the tab verbs do, and
+is put to the rules in `acting.rs` as they are; the host carries it out and not the webview, because
+it moves windows. Two things are its own: it waits up to four seconds for the person
+to have pressed no key for three, on an approval as well, which macOS answers and Tervin never stores,
+and it does not activate the application. The settings verbs read the two lists in `settings_file.rs`, so what may be
+read from outside is what a file may set, and a setting kept out of the file is refused by name.
+Nothing in the module writes: `no_ctl_verb_changes_a_setting` holds it over the real socket.
+
+`tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
+after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,
+and the answer is kept before it is sent, since a lost one is what a key is for. It belongs to the listener,
+and goes with it. A new key is refused at the bound rather than an old one let go, whose repeat would act again.
 
 `tervin-app/src/ctl/acting.rs` holds the verbs that act on a pane other than by typing a line,
 starting with `send-key` (#556). Each is put to Tervin Rules as a `Subject::Control`, a new subject
@@ -4172,6 +5446,11 @@ What it serves is **structured state**: a Thread and the state it reached, a pla
 rows, gate decisions, refusals, and diffs Tervin had already computed. What it does not serve is
 contents. Every payload is projected onto its fields by a `match` rather than serialised, so a
 variant added to `EventPayload` fails to compile until somebody decides what of it may leave.
+A prompt's own row can hold attached text, for a runtime whose turn is one text (Codex, Muse):
+`UserPrompted.attached` is how many characters at its start were attached, set where the text is
+joined (`with_attachments`), and `event_rows` serves only what follows them (#1001). `None` on such
+a row is one that does not say, and is withheld unless it has no blank line, which the join always
+puts after an attachment. A handoff's packet is withheld whatever its row counted.
 
 Widening is a setting rather than a patch, and the table has three kinds of row. Three entries, prompt
 text, agent messages and the body of a plan document, have a stored key and are off. The other three
@@ -4179,7 +5458,8 @@ have no code path at all and report themselves as **not built** rather than as o
 CLAUDE.md refuses all three outright and a switch that appeared to enable one would claim a
 capability the product has declined. The seventh, a pane's screen, is **per attach**: no setting
 turns it on, and `read-screen` serves it only after the person attaches that pane from its menu, one
-read each time (spec 040 T028). It is the screen the person saw, never the scrollback, and unlike
+read each time (spec 040 T028); `wait-text` spends the same attach on a yes or no about the screens
+the window sends while it waits, in `ctl/screen_wait.rs` (#986). It is the screen the person saw, never the scrollback, and unlike
 the reads above it is rated and audited and a rule can deny it, because what leaves is contents.
 `tervin ctl disclosure` prints the whole table, which is what
 lets a script tell "there was none" from "you are not shown that".
@@ -4226,6 +5506,26 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
+**Tabs in one split, and columns that scroll, are two fields on a split** (#1030): `front`, the pane its children
+stand behind, and `columns`, how many pixels wide each child is. On the node and not on the tab, so whatever carries a
+tree carries them, and a Tervin that knows neither draws the same panes in a row and loses none. A pane behind another
+is hidden as one behind a zoom is and never unmounted. `fronted` in `spaces.ts` runs inside every write to the store
+and puts the pane with the keyboard in front, so no action has to. Where a row was scrolled to is in `columnViews`,
+written when a scroll comes to rest and not per frame; `panesInSight` reads it, so a bell in a column scrolled away
+stays marked. `ui/src/lib/innertabs.ts` has the acts.
+
+**A docked or floating pane is a tab record with a place of its own** (#930). `ui/src/lib/spaces.ts` keeps it in
+`tabs` with an `aside`, after the strip's tabs, and the strip does not draw it. So it holds a tree, and every rule
+that finds a pane by walking `tabs` finds it: closing, saving, the bell, undo, `ctl`. The other place it could
+have stood, a list beside the trees, would have had to be told to each of them. A space is an id on the tab, and
+which space is on screen is read from the active tab and stored nowhere, so whatever brings a pane forward brings
+its space with it. `settle` runs inside every write to the store and keeps what the two need true: a floating
+pane goes where its tab goes, and becomes a tab, with its shell, when that tab closes. With no space made and
+nothing docked or floating it gives back the state it was given. `TerminalSurface` draws its boxes in the order
+they were first shown and never in the order of `tabs`, because an element moved in the document loses its focus
+and its scroll. No verb of `tervin ctl` makes a space, moves a pane to one, floats or docks one, or changes the
+space on screen (`nothing_outside_changes_the_space_on_screen`).
+
 **There are nine surfaces and exactly one list of them.** Terminal, Board, Agents, Review,
 History, Graph, Usage, Diagnostics and Settings; `SURFACES` in `App.tsx` is
 exported and the sidebar, the More menu, the palette and the surface dispatch read it rather than a
@@ -4264,14 +5564,15 @@ nothing, because an answer is given where the request can be read. The problem r
 daemon the window can no longer reach, log errors nobody has seen, a remote session that ended.
 A lost daemon is said there as a lost connection and never as an exit. `shell/MoreMenu.tsx`
 holds the five surfaces that are not places, then Keyboard shortcuts, Documentation, Release
-notes, Report an issue, the version and the git identity, read through `useAbout` in
+notes, Report an issue, the version, a newer release where the check found one, and the git identity, read through `useAbout` in
 `shell/Identity.tsx`. The second live region, the sentence for a command that finished in a pane
 nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-icons.ts`, a
 `Record<Surface, LucideIcon>`, so a surface with no glyph fails to compile. The status bar under
 the terminal was removed in spec 048 phase 3, and `surfaces/terminal/Readouts.tsx` says where each
 of its fields went: a pane's own facts to its header, the faults to the problem row, the readouts
 to the focused pane's header under their switches, and background tasks, the way back from a
-reveal and the inspector toggle to the right end of the Terminal's tab band.
+reveal and the inspector toggle to the right end of the Terminal's tab band. With the tab strip hidden
+(`tabStripHidden`, #1007), `shell/HiddenTabs.tsx` stands under the four places and says what the strip's marks said.
 
 **What the frame is built from.** `ui/src/components/ui/` is shadcn/ui on Base UI, vendored, and
 `ui/src/design/tervin/` is Tervin's own components and the presentational half of each surface; a
@@ -4317,12 +5618,14 @@ event this argument would have to be revisited for. `docs/PERFORMANCE.md`'s "The
 load when opened" has the sizes either side and a last row whose method column says the
 launch reading was not taken.
 
-**The theme and the palette are two things, and the terminal's ground belongs to the theme.**
+**The theme and the palette are two things, and the terminal's ground belongs to the theme unless a palette brings one.**
 The theme is light or dark, and it is the workspace furniture: `theme.css` answers the root's
 `dark` class with its second block of tokens, and a component never asks which one is on. A
-`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. A
-palette carries **no background at all**, because the terminal's ground is the theme's
-`--terminal`, one per theme. In the dark theme it is the darkest colour the theme writes, which
+`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. **None
+that ships carries a background**, because the terminal's ground is the theme's
+`--terminal`, one per theme. One read from a Ghostty theme does (#1025), and a pane under it is drawn on that
+background with the theme's text and cursor: `design/ground.ts` works out the card, the hairlines, the quiet text and
+the marks, and `usePaneGround` writes them on the pane's own element, so nothing outside a pane changes. In the dark theme it is the darkest colour the theme writes, which
 `the_terminal_is_the_darkest_colour_the_dark_theme_writes` in `design/theme.test.ts` measures,
 compositing a translucent token over the page first. Settings' Terminal colours row can hold the
 terminal dark under a light window, which is the root's `terminal-dark` class and the dark theme's
@@ -4362,6 +5665,13 @@ loss costs a machine with a hostile driver one step instead of two and costs the
 A record written by an older build can still name that rung, and `lib/renderer.ts`'s `RETIRED_RUNGS`
 is where a marker naming it is read as the crash it was rather than as a word this build cannot
 spell.
+
+**A pane out of sight for a minute lets go of its WebGL context, and only of that** (#927).
+`ui/src/terminal/drawing.ts` disposes the addon and makes another when the layout shows the pane
+again, in a layout effect and drawn at once, so its first frame is the whole one. xterm stays: it
+parses, answers a program's questions and holds the scrollback, which is why nothing asks what is
+running first. Each new context is marked as an attempt like the first one was, and a context
+WebKit took is asked for again only when its pane is next shown.
 
 ### The command card is decorations, and what a decoration cannot do
 
@@ -4522,7 +5832,8 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
   callbacks. The terminal keeps every row the shell was told, so no card resizes the PTY. A
   running command that fills the pane, and every full-screen program, take the whole height.
 - **What it costs.** Selection cannot cross from a card into the grid (spec Q7); the two are made
-  exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`). ⌘↑ walks from the
+  exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`), a regular
+  expression in a thread that is ended after two seconds (`patternfind.ts`). ⌘↑ walks from the
   grid's first command into the cards. Vi-mode scrollback walks the grid only (spec Q3).
   `serialisePane` writes the cards before the grid, so a relaunch restores them as one card.
 - **The body is then the store's.** Once a card's record says the command finished, the last page
@@ -4547,7 +5858,8 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
 
 ### A Block's position comes from the shell's own marks, and the two channels that meet there
 
-**A Block's position comes from the shell's own marks and from nothing else.** `133;C` opens a
+**A Block's position comes from the shell's own marks and from nothing else**, and which marks are the
+shell's own is the host's answer, given ahead of the bytes. `133;C` opens a
 position on the row `133;B` recorded and `133;D` closes it, both read in `TerminalPane`'s OSC 133
 parser handler, where the sequence sits in the byte stream. The events on the `block://` channel say
 *what* a Block is, which is its id, its command, its status, its duration and its thread, and they
@@ -4844,9 +6156,32 @@ the card registry is a second reader of the same markers, keyed by Block id, kep
 change to how a Block is drawn does not take the chord's index with it, which is what let the losing
 prototype be deleted as a directory.
 
+### What a pane holds is on its record, not in the tree
+
+A pane holds a terminal unless its record carries `content`, a union told apart by `kind`: `file`, with a
+path, `thread`, with the id of the Thread whose conversation it shows, or `page`, a browser page (#1029). The tree orders ids and knows nothing of it, so a split, a move,
+a zoom, a dock and a space needed no change. **A file pane has no session, and that is what keeps bytes
+from it**: every write goes through `handlesByPane` in the window and the pane registry in the host, and
+it is in neither. It has no fallback either, so a verb or a chord that needs a terminal says that the
+pane shows a file and never picks the terminal beside it.
+
+One viewer, `FileViewer` in `components/MarkdownView.tsx`, is drawn by the file panel and by
+`components/FilePane.tsx`. What was read, what is unsaved and a save that is out are kept by path in
+`components/openfile.ts` and `components/drafts.ts`, outside both, so one file in two panes is one text
+and closing a pane does not end an edit. The session keeps the path and never the text.
+
+**A conversation is not the agent.** `components/ThreadPane.tsx` draws the Agents surface's `ThreadPanel` for
+one Thread, and closing it stops nothing. `Pane.threadId` is another thing, the agent seen running in that
+pane's own terminal, and stays null. One Thread can have a box in a pane, on Agents and under the
+terminals: they share a draft and one lock per box, in `lib/threadsend.ts`, so it is sent once.
+
+`tervin-app/src/window_files.rs` is the host's half: each window says which panes show a file, a Thread or a page
+and which files hold unsaved text. `list-panes` prints the first with `kind` `file`, `thread` or `page`, and `quit.rs` asks about the
+second before Tervin quits or a later window closes, since either ends the memory the text is in.
+
 ### Pane layouts are tree functions
 
-Spec 051 added directional focus, resize and move, four arrangement presets, a pane carried by
+Spec 051 added directional focus, resize and move, four arrangement presets (columns are a fifth, #1030), a pane carried by
 its header onto another pane or tab, and a zoom that says what it hides. Every one of them is a
 pure function over the pane tree in `ui/src/lib/panes.ts`, and the store applies its answer.
 
@@ -4904,11 +6239,14 @@ prompt with no newline, because the command was written at one time and read at 
 person at the keyboard gets the last word. The exception is not "some surfaces are trusted": it is
 that a picker's safeguard, reading the line at your prompt before you send it, is unavailable for a
 thing that cannot be read there, and then the consent moves earlier and covers the whole of what
-will be sent. There is one, and a second needs an argument this good. `ui/src/lib/steprunner.ts`
+will be sent. There are two, and a third needs an argument this good. The first is used by a workflow, a
+notebook and a `.command` file shown whole on its sheet. `ui/src/lib/steprunner.ts`
 runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
-Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
+Nothing else in `ui/src` does. The other is `tervin-app/src/far_shell.rs` (#994): one line of Tervin's own, about
+four thousand characters in somebody else's shell, where nobody can read it. The window shows it whole, one press
+sends it, and the host refuses any text but the one it showed and appends the Return itself. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
 `crates/terminal-core/tests/pty_roundtrip.rs`. It writes no key of its own either, DEL included,
@@ -4944,8 +6282,22 @@ writers that may send a carriage return go through `submitToPane`: this one, and
 through the pane's own paste rather than `writeToPane`, framed or not exactly as the platform's
 paste would be, and holds an entry to the same test of the text first (`paneTextRefusal`),
 because a paste's gate counts line feeds and nothing else.
-A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
-with the installer; judge a new surface by the argument above rather than by precedent.
+An earlier exception, the remote shell-integration installer, wrote files on the other machine and went on
+2026-09-02; `far_shell.rs` writes none; judge a new surface by the argument above rather than by precedent.
+
+**A picture pasted into a pane becomes a path** (#979). Tervin has no channel to an agent it did not start, and
+a terminal has none for a picture that every agent reads, so `tervin-app/src/hand_over.rs` makes the picture a file
+and the window types its path through `writeToPane`, with no Return. Where the file goes is decided by where the
+pane's program runs. On this machine it is a private file in the account's temporary folder. On a host that the
+pane's own `ssh` went to it is a copy, and a copy leaves this machine, so `remote/picture.rs` first composes a sheet
+with the host, its key, the new file, the size and the command line, connecting to nothing. One press sends what the
+sheet says: the host composes it again, the picture's digest included, and refuses where it differs, and `set -C` there
+refuses a file that exists. Where the config now leads is on the sheet; where the pane went when it connected was not kept.
+Only `ssh` and a name from the person's config is repeated. An option that changes where `ssh` goes or who it is
+there would have to be repeated too, and one missed is a file on a machine nobody named. A container is refused. What
+Tervin cannot see it says: a pane whose place is not known gets a path on this Mac and a notice. A picture for an
+agent Tervin runs takes the other way, `Attachment::Image` in `ui/src/lib/images.ts`, and only where that runtime
+says it takes images: an adapter that does not refuses it before a turn is recorded, and leaves nothing out in silence.
 
 One carriage return per step is also a claim about the *shell*. A Warp `command:` is frequently
 several lines, and a newline at a prompt is accept-line to both zsh's ZLE and readline, so the
@@ -5076,7 +6428,7 @@ The rule: **test against the real thing, or say plainly that you did not.**
 
 - Real PTYs with real `vim`, `less`, `zsh`, `/bin/sh`.
 - Real temporary Git repositories, not a mocked porcelain parser.
-- A real `sshd` for Blocks over SSH: `session-manager/src/sshd_fixture.rs` stands one up on loopback
+- A real `sshd` for what a remote shell's marks do, which is open no Block: `session-manager/src/sshd_fixture.rs` stands one up on loopback
   with throwaway keys in a `TempDir`, feature-gated and killed on `Drop`, and a machine that cannot run
   it skips rather than failing.
 - A real Python ACP agent over a real pipe: 15 scenarios including permission denial.

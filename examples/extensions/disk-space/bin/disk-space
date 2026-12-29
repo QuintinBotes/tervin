@@ -1,0 +1,49 @@
+#!/bin/sh
+# Shows how full the disk under your home folder is, once a minute.
+#
+# It is /bin/sh because that, df, awk and nc are on every Mac. python3 is not: /usr/bin/python3
+# only offers to install Apple's developer tools until somebody has.
+
+# One connection, held open by nc between two pipes, whose names are not needed once they are open.
+pipes=$(mktemp -d) || exit 1
+mkfifo "$pipes/to" "$pipes/from" || exit 1
+nc -U "$TERVIN_CTL_SOCKET" <"$pipes/to" >"$pipes/from" &
+exec 3>"$pipes/to" 4<"$pipes/from"
+rm -r "$pipes"
+
+# Send one request and read the one line that answers it. A refusal goes to the log and the program
+# goes on, because an ask the person switched off can be switched on again.
+ask() {
+  printf '{"nonce":"%s",%s}\n' "$TERVIN_EXTENSION_TOKEN" "$1" >&3
+  IFS= read -r answer <&4 || exit 1
+  case $answer in
+    *'"ok":true'*) return 0 ;;
+  esac
+  printf '%s\n' "$answer"
+  return 1
+}
+
+row() {
+  ask "\"verb\":\"contribute\",\"kind\":\"row\",\"list\":\"disk\",\"id\":\"$1\",\"main\":\"$1\",\"sub\":\"$2 GiB\""
+}
+
+# Nothing is answered before this is, so without it there is nothing to go on for.
+ask '"verb":"hello","api":0' || exit 1
+while :; do
+  # The columns before the percentage: the size, what is used and what is free, in KiB.
+  set -- $(df -Pk "$HOME" | awk 'NR == 2 {
+    for (i = 4; i <= NF; i++) if ($i ~ /^[0-9]+%$/) {
+      print $i, int($(i - 1) / 1048576), int($(i - 2) / 1048576), int($(i - 3) / 1048576)
+      exit
+    }
+  }')
+  if [ $# -eq 4 ]; then
+    ask "\"verb\":\"contribute\",\"kind\":\"status\",\"text\":\"Disk $1 full\",\"done\":$2,\"unit\":\"GiB free\""
+    row Free "$2"
+    row Used "$3"
+    row Size "$4"
+  else
+    echo "df said nothing this program can read"
+  fi
+  sleep 60
+done

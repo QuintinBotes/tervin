@@ -12,20 +12,30 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useWorkspace } from "../lib/store";
+import { describeError, useWorkspace } from "../lib/store";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { clearSearch, findInPane, findInStored, type FindResult, type SearchOptions } from "./TerminalPane";
+import {
+  clearSearch,
+  findInPane,
+  findInStored,
+  findPattern,
+  stepPattern,
+  type FindResult,
+  type PatternResult,
+  type SearchOptions,
+} from "./TerminalPane";
+import { t } from "../lib/strings";
 
 /** Where the matches are, in words: the finished commands and the grid are separate places. */
 export function findStatus(result: FindResult): string {
   // Said with a match and without one: "no match" over output nothing looked at is not true.
   const inPart =
-    result.inPart === 0 ? "" : `, ${result.inPart === 1 ? "1 long command" : `${result.inPart} long commands`} searched in part`;
-  if (!result.found) return `no match${inPart}`;
-  if (result.commands === 0) return `match${inPart}`;
-  const commands = result.commands === 1 ? "in 1 command" : `in ${result.commands} commands`;
-  return (result.onScreen ? `${commands} and on screen` : commands) + inPart;
+    result.inPart === 0 ? "" : t("searchOverlay.searchedInPart", { result: result.inPart === 1 ? t("searchOverlay.n1LongCommand") : t("searchOverlay.longCommands", { inPart: result.inPart }) });
+  if (!result.found) return t("searchOverlay.noMatch", { inPart });
+  if (result.commands === 0) return t("searchOverlay.match", { inPart });
+  const commands = result.commands === 1 ? t("searchOverlay.in1Command") : t("searchOverlay.inCommands", { commands: result.commands });
+  return (result.onScreen ? t("searchOverlay.andOnScreen", { commands }) : commands) + inPart;
 }
 
 export function SearchOverlay({ paneId }: { paneId: string | null }) {
@@ -38,6 +48,10 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
   });
   const [found, setFound] = useState<FindResult | null>(null);
   const [regexError, setRegexError] = useState(false);
+  /** What is said in place of an answer: the pattern is running, was stopped or did not start. */
+  const [instead, setInstead] = useState<string | null>(null);
+  /** Which query is being asked: an answer to an earlier one is not drawn. */
+  const asking = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -45,8 +59,26 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
     inputRef.current?.select();
   }, []);
 
+  function show(answer: Promise<PatternResult>) {
+    const mine = asking.current;
+    answer.then(
+      (result) => {
+        if (mine !== asking.current || result === null) return;
+        setFound(result === "stopped" ? null : result);
+        setInstead(result === "stopped" ? t("searchOverlay.stopped") : null);
+      },
+      (e: unknown) => {
+        if (mine !== asking.current) return;
+        setFound(null);
+        setInstead(t("card.filter.failed", { detail: describeError(e) }));
+      },
+    );
+  }
+
   // Incremental: search as the query changes, without moving focus.
   useEffect(() => {
+    asking.current++;
+    setInstead(null);
     if (!paneId) return;
     if (!query) {
       clearSearch(paneId);
@@ -65,16 +97,14 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         setFound(null);
         return;
       }
+      setFound(null);
+      setInstead(t("card.filter.searching"));
+      show(findPattern(paneId, query, options, true));
+    } else {
+      setRegexError(false);
+      setFound(findInPane(paneId, query, true, options, true));
     }
-
-    setFound(findInPane(paneId, query, true, options, true));
-    let current = true;
-    void findInStored(paneId, query, options).then((again) => {
-      if (current && again) setFound(again);
-    });
-    return () => {
-      current = false;
-    };
+    show(findInStored(paneId, query, options));
   }, [paneId, query, options]);
 
   // Leave no highlights behind when the overlay closes.
@@ -86,6 +116,12 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
 
   function step(forward: boolean) {
     if (!paneId || !query) return;
+    if (options.regex) {
+      if (regexError) return;
+      stepPattern(paneId, query, forward);
+      show(findPattern(paneId, query, options, false));
+      return;
+    }
     setFound(findInPane(paneId, query, forward, options, false));
   }
 
@@ -134,8 +170,8 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         ref={inputRef}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={options.regex ? "Regular expression" : "Find in scrollback"}
-        aria-label="Find in terminal"
+        placeholder={options.regex ? t("searchOverlay.regularExpression") : t("searchOverlay.findInScrollback")}
+        aria-label={t("searchOverlay.findInTerminal")}
         // Destructive only for a genuine miss, never while a regex is half-typed, and the
         // status word beside it says the same thing in words.
         className={
@@ -158,19 +194,17 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         aria-live="polite"
       >
         {paneId === null
-          ? "no pane"
+          ? t("searchOverlay.noPane")
           : regexError
             ? "…"
             : query === ""
               ? ""
-              : found === null
-                ? ""
-                : findStatus(found)}
+              : (instead ?? (found === null ? "" : findStatus(found)))}
       </span>
 
-      {toggle("caseSensitive", "Aa", "Match case")}
-      {toggle("wholeWord", "ab|", "Whole word")}
-      {toggle("regex", ".*", "Regular expression")}
+      {toggle("caseSensitive", "Aa", t("searchOverlay.matchCase"))}
+      {toggle("wholeWord", "ab|", t("searchOverlay.wholeWord"))}
+      {toggle("regex", ".*", t("searchOverlay.regularExpression"))}
 
       <span aria-hidden className="h-[18px] w-px flex-none bg-border" />
 
@@ -184,13 +218,13 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
           these three announced as the arrows' and the cross's own dictionary entries
           and identified nothing. The chord stays in the tooltip and out of the name:
           a name is what a control is called, and ⇧⏎ is how it is reached. */}
-      <Button variant="outline" size="xs" onClick={() => step(false)} aria-label="Previous match" title="Previous (⇧⏎)">
+      <Button variant="outline" size="xs" onClick={() => step(false)} aria-label={t("searchOverlay.previousMatch")} title={t("searchOverlay.previous")}>
         ↑
       </Button>
-      <Button variant="outline" size="xs" onClick={() => step(true)} aria-label="Next match" title="Next (⏎)">
+      <Button variant="outline" size="xs" onClick={() => step(true)} aria-label={t("searchOverlay.nextMatch")} title={t("searchOverlay.next")}>
         ↓
       </Button>
-      <Button variant="outline" size="xs" onClick={close} aria-label="Close find in terminal" title="Close (Esc)">
+      <Button variant="outline" size="xs" onClick={close} aria-label={t("searchOverlay.closeFindInTerminal")} title={t("searchOverlay.closeEsc")}>
         ✕
       </Button>
     </div>

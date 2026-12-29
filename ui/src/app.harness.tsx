@@ -21,8 +21,11 @@
 
 import { act, render, type RenderResult } from "@testing-library/react";
 import App from "./App";
+import { vi } from "vitest";
+import * as api from "./lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
 import { DEFAULT_DISCLOSURE } from "./lib/disclosure";
+import { GHOSTTY_OFF } from "./lib/ghostty";
 
 /**
  * One terminal cell, for a document that lays nothing out.
@@ -85,6 +88,9 @@ export function installBrowserGaps(): void {
     unobserve(): void {}
     disconnect(): void {}
   };
+
+  // CodeMirror measures text in a frame callback, so without this the throw lands in whichever test is running.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
   // xterm's CoreBrowserService watches the device pixel ratio through a media
   // query and registers with the deprecated `addListener`. jsdom has no
@@ -155,9 +161,12 @@ export function resetWorkspace(): void {
     agentsPanelForceClosed: false,
     graphDockOpen: false,
     handoffWindow: null,
+    sessionUnread: false,
     tabs: [],
     panes: {},
     activeTabId: null,
+    spaces: [],
+    fronts: {},
     pendingClose: null,
     blocks: [],
     // The diagnostics dock's cache. Left behind by one test it would draw rows in the
@@ -168,6 +177,8 @@ export function resetWorkspace(): void {
     finishedBlocks: {},
     clipboardRequests: [],
     clipboardAllowedHosts: [],
+    clipboardReads: [],
+    clipboardReadHosts: [],
     // An override left behind by one test would decide which chords the next one
     // resolves, and it would do it from a file the next test never mentions.
     keybindings: {},
@@ -186,6 +197,7 @@ export function resetWorkspace(): void {
     // Deck and a slot in its rail, from a host neither test spoke to.
     tasks: [],
     appearance: DEFAULT_APPEARANCE,
+    ghostty: GHOSTTY_OFF,
     // A level left behind by one test would name itself in the next one's status rail,
     // from a settings row that test never wrote.
     disclosure: DEFAULT_DISCLOSURE,
@@ -240,6 +252,10 @@ export function resetWorkspace(): void {
     universalSearchOpen: false,
     connectionsOpen: false,
     savedCommandsOpen: false,
+    savedPromptsOpen: false,
+    webPageOpen: false,
+    keptSignIns: null,
+    hostText: null,
     // A listing left behind by one test would describe the next test's project, and
     // the panel it opens into is the one that says what a repository may do.
     workspaceDir: null,
@@ -253,6 +269,9 @@ export function resetWorkspace(): void {
     notebookFocus: null,
     commandHistoryOpen: false,
     describeCommandOpen: false,
+    commandFile: null,
+    tabTemplate: null,
+    settingsPage: null,
     directoryJumpOpen: false,
     pasteHistoryOpen: false,
     // The file viewer, the one overlay this list did not close. It draws a modal
@@ -321,6 +340,22 @@ function releaseSheetsOfTornDownTerminals(): void {
   }
 }
 
+/** `api.textSearch` over a project whose files hold none of it: Search everywhere always asks. */
+export const noTextMatches: typeof api.textSearch = () => ({
+  done: Promise.resolve({
+    files: 0,
+    matches: 0,
+    stopped: null,
+    too_large: 0,
+    not_text: 0,
+    unreadable: 0,
+    long_lines: 0,
+    cut_files: 0,
+    too_deep: 0,
+  }),
+  stop: () => {},
+});
+
 /**
  * Mount `App` and wait for startup to finish.
  *
@@ -336,6 +371,12 @@ export async function mountApp(): Promise<RenderResult> {
   // A test sweeping its own workspace is then cascading over that workspace's sheets
   // and no others, whether it is the first mount in the file or the sixtieth.
   releaseSheetsOfTornDownTerminals();
+  // No host here has a saved session, and a read that fails is tried again and then said. A test
+  // about that read has its own.
+  if (!vi.isMockFunction(api.workspaceLoad)) {
+    const load = api.workspaceLoad;
+    vi.spyOn(api, "workspaceLoad").mockImplementation((id) => load(id).catch(() => null));
+  }
   const view = render(<App />);
   await act(async () => {
     // A 50ms ceiling, which is two orders of magnitude more than the handful of

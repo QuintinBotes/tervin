@@ -12,13 +12,15 @@
  */
 
 import { finishedElsewhere, OFF_SCREEN } from "@/App";
+import { useMasked } from "@/lib/cover";
 import { useWorkspace } from "@/lib/store";
 
 export function Announcements() {
   const finished = useWorkspace((s) => s.finishedBlocks);
+  const masked = useMasked();
   return (
     <span data-testid="finished-announcement" role="status" aria-live="polite" style={OFF_SCREEN}>
-      {finishedElsewhere(finished)}
+      {finishedElsewhere(finished, masked)}
     </span>
   );
 }

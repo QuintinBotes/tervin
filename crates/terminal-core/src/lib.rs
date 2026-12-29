@@ -25,6 +25,8 @@
 )]
 
 pub mod daemon;
+pub mod job;
+pub mod marks;
 pub mod osc;
 pub mod process;
 pub mod pty;
@@ -41,5 +43,5 @@ pub use pty::{
 pub use registry::TerminalRegistry;
 pub use signals::{
     program_status_changes, AgentActivity, AgentEvent, CommandMeta, ProgramStatus,
-    ProgramStatusChange, ProgressState, ShellSignal, AGENT_NOTIFY_TARGET,
+    ProgramStatusChange, ProgressState, RunsIn, ShellSignal, AGENT_NOTIFY_TARGET,
 };

@@ -84,19 +84,20 @@
 //!
 //! ## The picker rule, one layer down
 //!
-//! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends 0x15, the text, then 0x0D): a payload carrying
+//! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends what clears the line, the text, then 0x0D): a payload carrying
 //! `\r` or `\n` is refused whole, never trimmed, because a silently shortened send is the
 //! paste-truncation defect one layer up. That refusal holds for `submit: true` as
 //! well — the gate evaluates one command, so one command is what may be sent, and the
 //! trailing return is appended here after the rules have answered, the way
-//! `steprunner` appends it for a consented sequence. Every *other* control character
+//! `steprunner` appends it for a consented sequence (zsh and bash get none: Tervin's hook takes
+//! the command and runs it, see [`clearing`]). Every *other* control character
 //! is refused with them, because a return is not the only byte that runs a line: a
 //! prompt reads C0 as editing commands, and `0x0F` is accept-line in both bash and
 //! zsh.
 //!
 //! The other half of that promise is what a submit does to the line it lands on. The
 //! gate reads one command and the audit records that command as allowed, so the
-//! command has to be the whole line — [`CLEAR_LINE`] is written first, and it carries
+//! command has to be the whole line — [`clearing`] is written first, and it carries
 //! both the reason and the one case it does not cover.
 //!
 //! The rule's safeguard is that the text lands where the user reads it, so the one pane
@@ -115,6 +116,7 @@
 
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use terminal_core::process::ChildProcess;
@@ -127,17 +129,27 @@ use shell_integration::ShellAliases;
 use tervin_core::BlockId;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+use crate::commands::Unplaced;
 use crate::state::{AppState, CTL_KEY};
 
 mod acting;
+pub mod agents;
 mod ask;
 mod browse;
+pub mod command_line;
 pub use ask::{Asks, News, Notify, Withdraw};
 pub(crate) use browse::SHOWN_NOT_KEPT;
 pub mod discovery;
+mod keys;
 pub mod parity;
 pub mod screen;
+pub mod screen_wait;
+pub mod splits;
+pub mod stand_in;
+pub mod teams;
+mod tmux_words;
 pub mod watch;
+pub mod windows;
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
 /// its separator; this is 9.
@@ -164,7 +176,7 @@ pub const OPEN_TAB_EVENT: &str = "ctl://open-tab";
 /// running as this user can reach the socket, and an unterminated write must not be
 /// able to grow the buffer without limit — the same reason the hook socket bounds its
 /// reads.
-const MAX_LINE_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_LINE_BYTES: usize = 1024 * 1024;
 
 /// What clears whatever is already at the prompt, written before an allowed command.
 ///
@@ -175,19 +187,259 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// audit rows would then name a command that never ran and say nothing about the one
 /// that did, which is the record this whole module exists to be able to trust.
 ///
-/// `0x15` is the one byte that discards the line in the default keymap of every shell
-/// Tervin hooks: zsh's `kill-whole-line`, readline's `unix-line-discard` in bash under
-/// both emacs and vi-insert, fish's `backward-kill-line`, PSReadLine's
-/// `BackwardDeleteLine`. Nothing binds it to self-insert, so at a prompt that is
-/// already empty it is a no-op rather than a stray character.
+/// `0x15` alone leaves whatever was right of the cursor in bash, fish and PSReadLine, which is text
+/// the rules never read (#936), so end of line, `0x05`, comes first. In zsh both of those are about
+/// one line of what can be several, and end of line pressed at the end of one goes to the next, so
+/// kill-buffer, `0x18 0x0b`, comes before them. bash binds nothing to that and ignores it.
 ///
-/// What it does not close, said rather than left to be discovered: readline, fish and
-/// PSReadLine kill *backwards from the cursor*, so text the user typed and then moved
-/// the cursor back into survives after the command. zsh — the login shell on the only
-/// platform this ships on — kills the whole line whatever the cursor is doing. Bytes
-/// this module wrote are always fully covered, because writing them left the cursor at
-/// their end.
-const CLEAR_LINE: u8 = 0x15;
+/// Those are the default Emacs-style keys, and in vi mode or rebound they clear nothing. So zsh and
+/// bash bind a key of Tervin's own in every keymap, their hooks say at each prompt whether it is
+/// in place, and [`clear_line`] sends the command only once the shell has answered it. Where it is not
+/// in place the submit is refused. The Emacs keys are for the other shells, whose hooks bind
+/// nothing.
+///
+/// Those two do not get the command as typing either, which a binding such as `jj` would read
+/// (#942): a second key of Tervin's own takes it, and the hook runs it without a Return.
+///
+/// Not sent to a shell known to be fish, where `0x18` copies the line to the clipboard. Before a pane's
+/// first command its shell is not known, and it is sent: a line nobody decided on would be worse.
+///
+/// The person's unfinished line is lost, and Tervin does not refuse instead because it cannot
+/// know there is one: no shell reports its edit buffer, and what was written to the pty since the
+/// prompt says nothing (a typed line can be erased, and history or a completion puts one there).
+///
+/// shortcut: in fish, Nushell or PowerShell a line left at a prompt in vi mode, or with these keys
+/// rebound, is not cleared and runs with the one sent; their hooks need a key as the others have.
+fn clearing(pane: &PaneRow) -> Result<Clearing, String> {
+    type Keys = &'static [u8];
+    let (keys, asks, takes): (Keys, Keys, Option<(Keys, Keys)>) =
+        match (pane.clear_key.as_deref(), pane.shell.as_deref()) {
+            // Twice: a key waiting for the next one, such as `^V`, takes the first.
+            (Some("zsh-takes"), _) => (
+                b"\x1b[7373~\x1b[7373~",
+                b"\x1b[7373~\x1b[7373~",
+                Some((ZSH_TAKES, b"\x1e")),
+            ),
+            // Three times: that, and in vi command mode the next only goes back to inserting.
+            (Some("bash-takes"), _) => (
+                b"\x18\x1e\x18\x1e\x18\x1e",
+                b"\x18\x1e\x18\x1e\x18\x1e\x18\x1f",
+                // The end, and the key that runs what was taken. The hook binds that one only then.
+                Some((BASH_TAKES, b"\x1e\x18\x00")),
+            ),
+            (Some(_), _) | (None, Some("zsh" | "bash")) => {
+                return Err(format!(
+                "the shell in pane {} does not have the key Tervin empties its line with (another \
+                 key binding is in its place, line editing is off, or the shell started before \
+                 Tervin was updated), so what is typed there could run with the command",
+                pane.id
+            ))
+            }
+            (None, Some("fish")) => (b"\x05\x15", b"", None),
+            (None, _) => (b"\x18\x0b\x05\x15", b"", None),
+        };
+    Ok(Clearing { keys, asks, takes })
+}
+
+/// The key each hook takes a command with.
+const ZSH_TAKES: &[u8] = b"\x1b[7374~";
+const BASH_TAKES: &[u8] = b"\x18\x1d";
+
+/// Whether `data` has a command run with one of those keys, and so with no Return in it.
+pub(crate) fn runs_a_line(data: &[u8]) -> bool {
+    [ZSH_TAKES, BASH_TAKES]
+        .iter()
+        .any(|key| data.windows(key.len()).any(|at| at == *key))
+}
+
+/// What [`clearing`] answers.
+struct Clearing {
+    /// Written before the command, in the same write.
+    keys: &'static [u8],
+    /// Written first, for the shell to answer that its line is empty; empty where it cannot.
+    asks: &'static [u8],
+    /// Before and after the command, where the shell's hook takes it and runs it itself (#942).
+    takes: Option<(&'static [u8], &'static [u8])>,
+}
+
+/// The most zsh is sent as one line. It keeps where each word of a line starts in 16 bits, so with a
+/// word past 32,767 it reads its history from the wrong place and, now and then, dies of it: zsh 5.9
+/// was seen to, with nothing of Tervin's loaded. Under that by room for what it adds of its own.
+const ZSH_LINE_BYTES: usize = 32_000;
+
+/// Whether zsh would count `text` past that. It stores some bytes outside ASCII as two.
+fn too_long_for_zsh(text: &str) -> bool {
+    text.len() + text.bytes().filter(|b| !b.is_ascii()).count() > ZSH_LINE_BYTES
+}
+
+/// How long a shell is given to answer that its line is empty, and then that it took the command.
+/// [`REPLY_TIMEOUT`] has room for both.
+const CLEARED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Have the shell in `pane_id` empty its line for `text` and answer that it did, where it can, and
+/// give back what to write before the command. Written again there, because a key can be pressed in between.
+///
+/// An error is why not, as the end of a sentence, and the sentence that says what was written.
+fn clear_line(
+    deps: &CtlDeps,
+    pane_id: &str,
+    cwd: &str,
+    host: &str,
+    text: &str,
+) -> Result<Emptied, (String, &'static str)> {
+    const NOTHING: &str = "Nothing was sent";
+    // A key written to anything but a prompt is input to a program.
+    if let Some(why) = ask::line_unfit(deps, pane_id, cwd, host) {
+        return Err((why, NOTHING));
+    }
+    let row = || (deps.panes)().into_iter().find(|p| p.id == pane_id);
+    let Some(pane) = row() else {
+        return Err((format!("pane {pane_id} is no longer open"), NOTHING));
+    };
+    if pane.clear_key.as_deref() == Some("zsh-takes") && too_long_for_zsh(text) {
+        let why = "zsh can crash on a line this long, so it has to be shorter or in a script";
+        return Err((why.to_string(), NOTHING));
+    }
+    let clearing = clearing(&pane).map_err(|why| (why, NOTHING))?;
+    if clearing.asks.is_empty() {
+        return Ok(Emptied {
+            clearing,
+            answered: false,
+            sent: NOTHING,
+        });
+    }
+    (deps.pane_write)(pane_id, clearing.asks)
+        .map_err(|e| (format!("the pane could not be written: {e}"), NOTHING))?;
+    let until = std::time::Instant::now() + CLEARED_WITHIN;
+    while std::time::Instant::now() < until {
+        if row().is_some_and(|now| now.cleared > pane.cleared) {
+            return Ok(Emptied {
+                clearing,
+                answered: true,
+                sent: ONLY_KEYS,
+            });
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Err((
+        format!(
+            "the shell in pane {pane_id} did not answer that its line is empty (a search or another \
+             mode of its line editor may be open there)"
+        ),
+        ONLY_KEYS,
+    ))
+}
+
+const ONLY_KEYS: &str = "Only the keys that empty the line were sent, and not the command";
+
+/// A line [`clear_line`] had emptied.
+struct Emptied {
+    clearing: Clearing,
+    answered: bool,
+    /// What a refusal after this says was written.
+    sent: &'static str,
+}
+
+impl Emptied {
+    /// What runs `text` on that line, in one write, and the token its shell answers with where the
+    /// hook takes the command. No Return then: were the key gone, the command would only be typed.
+    fn running(&self, text: &str) -> (Vec<u8>, Option<String>) {
+        let mut bytes = self.clearing.keys.to_vec();
+        let Some((before, after)) = self.clearing.takes else {
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.push(b'\r');
+            return (bytes, None);
+        };
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        bytes.extend_from_slice(before);
+        bytes.extend_from_slice(format!("{token} {} {text}", text.len()).as_bytes());
+        bytes.extend_from_slice(after);
+        (bytes, Some(token))
+    }
+
+    /// Why the answer does not count any more: it was about a prompt that has been left, and at
+    /// the next one the key can be gone.
+    fn gone(&self, deps: &CtlDeps, pane_id: &str) -> Option<String> {
+        let answers = (deps.panes)()
+            .into_iter()
+            .find(|p| p.id == pane_id)
+            .map_or(0, |p| p.cleared);
+        (self.answered && answers == 0)
+            .then(|| format!("pane {pane_id} came to another prompt after its line was emptied"))
+    }
+}
+
+/// What the shell said of a command written with [`Emptied::running`].
+#[derive(PartialEq)]
+enum Taken {
+    /// It accepted that line and no other. Every shell that is not asked is here too.
+    Ran,
+    /// It did not, and ran nothing.
+    Refused,
+    /// It has not said, so it may still run it.
+    Unknown,
+}
+
+const NOT_TAKEN: &str = "the shell could not run exactly that line: it did not arrive whole, a \
+     widget of yours changed it or an alias, or a readonly variable of yours is in the way. Nothing ran";
+
+const UNKNOWN: &str = "the shell did not answer that it took the command, so Tervin cannot tell \
+     whether it ran. Read the pane before you send it again";
+
+/// What it has said by now.
+fn answered(deps: &CtlDeps, pane_id: &str, token: Option<&str>) -> Taken {
+    let Some(token) = token else {
+        return Taken::Ran;
+    };
+    let said = (deps.panes)()
+        .into_iter()
+        .find(|p| p.id == pane_id)
+        .and_then(|p| p.taken);
+    match said.as_deref().and_then(|said| said.split_once('.')) {
+        Some(("ran", of)) if of == token => Taken::Ran,
+        Some((_, of)) if of == token => Taken::Refused,
+        _ => Taken::Unknown,
+    }
+}
+
+/// What it has said once it says something, or by the end of `wait`.
+fn taken(deps: &CtlDeps, pane_id: &str, token: Option<&str>, wait: std::time::Duration) -> Taken {
+    let until = std::time::Instant::now() + wait;
+    loop {
+        let said = answered(deps, pane_id, token);
+        if said != Taken::Unknown || std::time::Instant::now() >= until {
+            return said;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Go on listening to a shell that has not said, for as long as the ledger could still take a Block
+/// for this submit's. One that says after all that it ran nothing gives up its claim to the next
+/// Block of the same line, which is whoever typed it.
+///
+/// shortcut: a line typed ahead of that answer can start before it is read here, milliseconds;
+/// settle it where the marks are read if somebody meets that.
+fn withdraw_if_refused_late(
+    deps: &CtlDeps,
+    pane_id: &str,
+    token: Option<String>,
+    dispatch: u64,
+    ticket: Option<u64>,
+) {
+    let (deps, pane_id) = (deps.clone(), pane_id.to_string());
+    std::thread::spawn(move || {
+        if taken(&deps, &pane_id, token.as_deref(), LISTENED_FOR) == Taken::Refused {
+            deps.origins.withdraw(dispatch);
+            if let Some(ticket) = ticket {
+                deps.blocks.withdraw(ticket);
+            }
+        }
+    });
+}
+
+/// Past the seconds a dispatch can be claimed for (`crate::origin`).
+const LISTENED_FOR: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
@@ -240,6 +492,86 @@ pub struct PaneRow {
     /// remote. Not listed: `list-panes` never named it.
     #[serde(skip)]
     pub host: String,
+    /// Why a line submitted now could not be said to run in `cwd`. Not listed, as `host` is not.
+    #[serde(skip)]
+    pub unplaced: Option<Unplaced>,
+    /// The shell its last command ran in, for [`clearing`]. Not listed either.
+    #[serde(skip)]
+    pub shell: Option<String>,
+    /// `block_engine::BlockBuilder::line_clearing`, for [`clearing`]. Not listed either.
+    #[serde(skip)]
+    pub clear_key: Option<String>,
+    #[serde(skip)]
+    pub cleared: u64,
+    /// `block_engine::BlockBuilder::line_taken`, for [`taken`]. Not listed either.
+    #[serde(skip)]
+    pub taken: Option<String>,
+    /// `block_engine::BlockBuilder::names`, for [`reading`]. Not listed either: what an alias
+    /// stands for is the person's.
+    #[serde(skip)]
+    pub names: Option<Arc<str>>,
+}
+
+/// What a shell with one function, `tidy`, says of its names.
+#[cfg(test)]
+const NAMES_SAID: &str = "7373;aliases=dGlkeQAA;other=;sig=1.2.3";
+
+const NAMES_UNKNOWN: &str =
+    "The shell in this pane has not told Tervin its aliases and functions, \
+     so what this line runs is not known: it is shown as it was sent.";
+
+/// A line as the rules read it.
+#[derive(Clone, PartialEq)]
+struct Reading {
+    /// With the aliases of the pane put in: the risk of `deploy` is entirely the risk of what
+    /// `deploy` is aliased to. As it was sent where that is not certainly what runs.
+    line: String,
+    /// Why it is not. Then no rule and no earlier approval says yes for the person, who reads this
+    /// beside the line, and a rule that denies still denies (#1043).
+    unread: Option<String>,
+    /// What the aliases Tervin does know make of an unread line, for a rule that denies that.
+    also: Option<String>,
+}
+
+/// `text` as the shell in `pane` would read it now.
+fn reading(deps: &CtlDeps, pane: &PaneRow, text: &str) -> Reading {
+    let (names, unread) = pane_names(deps, pane, text);
+    let line = names.expand_command_line(text).expanded;
+    if unread.is_none() {
+        return Reading {
+            line,
+            unread,
+            also: None,
+        };
+    }
+    Reading {
+        also: (line != text).then_some(line),
+        line: text.to_string(),
+        unread,
+    }
+}
+
+/// The names `pane` said it has, or else the ones Tervin read when it started, and [`Reading`]'s
+/// `unread` for `text`.
+fn pane_names(deps: &CtlDeps, pane: &PaneRow, text: &str) -> (ShellAliases, Option<String>) {
+    match pane.names.as_deref().and_then(ShellAliases::reported) {
+        Some(names) => {
+            let unread = names.unread_in(text);
+            (names, unread)
+        }
+        None => ((deps.aliases)(), Some(NAMES_UNKNOWN.to_string())),
+    }
+}
+
+/// Why a line read as `read` is not written to `pane_id` now, as the end of a sentence: its shell
+/// would read `text` as another.
+fn reads_otherwise(deps: &CtlDeps, pane_id: &str, text: &str, read: &Reading) -> Option<String> {
+    let pane = (deps.panes)().into_iter().find(|p| p.id == pane_id)?;
+    let now = reading(deps, &pane, text);
+    let known = now.unread.is_none() || read.unread.is_some();
+    (now.line != read.line || now.also != read.also || !known).then(|| {
+        format!("the aliases or functions of pane {pane_id} changed after Tervin read the line")
+    })
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -254,6 +586,8 @@ pub type OpenTab = Arc<dyn Fn(Option<&Path>) + Send + Sync>;
 pub enum WindowAct {
     FocusPane,
     FocusTab,
+    /// The window holding the pane, brought forward by the host (`windows`).
+    FocusWindow,
     /// `ending`: a rule the person wrote allowed ending what runs in it. Without one the
     /// window refuses the close if it sees a command running when the event arrives, since
     /// one may have started after Tervin looked.
@@ -280,6 +614,13 @@ pub enum WindowAct {
     /// A line on the pane's header, already cleaned and capped, drawn as the actor reported it;
     /// empty takes it away (spec 040 T017).
     SetStatus(String),
+    /// A pane beside this one (#924), its shell in `cwd`. `token` is the place held for it in
+    /// [`splits::Splits`], which the window hands back when the shell starts.
+    SplitPane {
+        down: bool,
+        cwd: PathBuf,
+        token: String,
+    },
 }
 
 /// Most characters a `set-status` line keeps: a header holds a name, a directory and a branch
@@ -292,6 +633,7 @@ impl WindowAct {
         match self {
             Self::FocusPane => crate::cli::VERB_FOCUS_PANE,
             Self::FocusTab => crate::cli::VERB_FOCUS_TAB,
+            Self::FocusWindow => crate::cli::VERB_FOCUS_WINDOW,
             Self::ClosePane { .. } => crate::cli::VERB_CLOSE_PANE,
             Self::CloseTab { .. } => crate::cli::VERB_CLOSE_TAB,
             Self::RenamePane(_) => crate::cli::VERB_RENAME_PANE,
@@ -301,6 +643,7 @@ impl WindowAct {
             Self::ExpandGroup => crate::cli::VERB_EXPAND_GROUP,
             Self::Notify(_) => crate::cli::VERB_NOTIFY,
             Self::SetStatus(_) => crate::cli::VERB_SET_STATUS,
+            Self::SplitPane { .. } => crate::cli::VERB_SPLIT_PANE,
         }
     }
 }
@@ -347,6 +690,9 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
                 text.clone(),
             );
         }
+        if matches!(act, WindowAct::FocusWindow) {
+            return windows::bring_forward(&app, crate::window::owner_of(&state, &pane));
+        }
         let name = match act {
             WindowAct::RenamePane(name)
             | WindowAct::RenameTab(name)
@@ -359,12 +705,19 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
             WindowAct::CloseTab { ending, panes } => (*ending, Some(panes)),
             _ => (false, None),
         };
+        let split = match act {
+            WindowAct::SplitPane { down, cwd, token } => Some(json!({
+                "direction": if *down { "down" } else { "right" },
+                "cwd": cwd, "token": token,
+            })),
+            _ => None,
+        };
         let _ = app.emit_to(
             crate::window::owner_of(&state, &pane),
             WINDOW_EVENT,
             json!({
                 "verb": act.verb(), "paneId": pane_id, "name": name, "actor": actor,
-                "ending": ending, "panes": panes,
+                "ending": ending, "panes": panes, "split": split,
             }),
         );
     })
@@ -393,10 +746,13 @@ pub type Driver = Arc<dyn Fn(&str, String) -> Option<ActionContext> + Send + Syn
 pub struct CtlDeps {
     pub store: Arc<Store>,
     pub rules: Arc<RulesEngine>,
-    /// The alias snapshot at the moment of the request — the risk of `deploy` is the
-    /// risk of what `deploy` expands to, so the gate reads the expansion.
+    /// The aliases Tervin read at launch, for a line that names no pane and for a pane whose
+    /// shell has not said its own ([`reading`]).
     pub aliases: Arc<dyn Fn() -> ShellAliases + Send + Sync>,
     pub panes: Arc<dyn Fn() -> Vec<PaneRow> + Send + Sync>,
+    /// The panes that show a file, as `list-panes` prints them. Apart from `panes`, so no verb
+    /// that sends to a pane or reads one can find them.
+    pub files: Arc<dyn Fn() -> Vec<Value> + Send + Sync>,
     pub pane_write: PaneDoor,
     /// Whether a pane is reading input its pty does not echo, from the host's own
     /// record — [`AppState::is_secure_input`], the same answer every other gate in the
@@ -412,6 +768,11 @@ pub struct CtlDeps {
     /// Blocks seen starting and finishing, so a submit can name the Block it started and
     /// `wait-block` can answer before the row is written. See [`crate::block_watch`].
     pub blocks: Arc<crate::block_watch::BlockWatch>,
+    /// What each Thread was last seen doing, and what can be said of its agent now, for
+    /// `wait-thread` (#923).
+    pub threads: Arc<crate::thread_watch::ThreadWatch>,
+    pub followed:
+        Arc<dyn Fn(&tervin_core::ThreadId) -> crate::thread_watch::Followed + Send + Sync>,
     /// `answer`'s one way to a request. See [`Deny`].
     pub deny: Deny,
     /// Called for a `denied` result and for nothing else: an `unknown` answer decided
@@ -426,6 +787,8 @@ pub struct CtlDeps {
     /// Where an allowed pane or tab verb goes. Silent until [`CtlDeps::windowed`] gives it a
     /// window.
     pub window: WindowDoor,
+    /// Whether the person is typing now, which `focus-window` waits out. See [`windows::typing`].
+    pub typing: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Why closing this pane would end something, or `None` where Tervin saw nothing running
     /// in it. See [`AppState::ctl_occupied`].
     pub occupied: Occupied,
@@ -437,6 +800,11 @@ pub struct CtlDeps {
     pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
     /// The screens the person attached, each waiting for one `read-screen`.
     pub screens: Arc<screen::Screens>,
+    /// The panes callers made with `split-pane`, for the most one caller may have (#924).
+    pub splits: Arc<splits::Splits>,
+    /// Set once the server these were handed to has stopped. A request already running then goes
+    /// on, because nothing can interrupt it, and asks this before it does anything.
+    pub stopped: Arc<AtomicBool>,
     /// Which sidecar a request's nonce names, and the one this request was found to be from.
     pub nonces: Nonces,
     /// Every live pane's child as recorded at spawn: what [`admit`] walks a caller's parent
@@ -445,6 +813,11 @@ pub struct CtlDeps {
     /// How the caller of the request being handled was judged, written into the `requested`
     /// audit row: set on each request's own copy of these deps, `None` before one is judged.
     pub origin: Option<String>,
+    /// The pane the caller's own process lineage was traced to, set the same way. The one answer
+    /// to "which pane is asking": an id a request states is never read as it.
+    pub caller_pane: Option<String>,
+    /// Whether this is an agent team's request (#1027), which its own switch ends as well.
+    pub team: bool,
     /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
     /// it the window's app, which a launched Thread is registered with.
     pub launch_task: TaskLauncher,
@@ -453,6 +826,8 @@ pub struct CtlDeps {
     pub previews: Arc<crate::drive::Previews>,
     /// How a Thread's `browser-act` is judged while it runs; `None` once it is not.
     pub driver: Driver,
+    /// What one agent leaves for another, and the person's assistant (#1034).
+    pub agents: agents::Agents,
 }
 
 /// Every live pane's child, or why they could not be listed.
@@ -461,6 +836,17 @@ pub type PaneChildren = Arc<dyn Fn() -> Result<Vec<crate::peer::PaneChild>, Stri
 /// Which running sidecar, by name, a nonce was handed to, with the process Tervin started for
 /// that launch if it could read it; `None` when the nonce is not live.
 pub type NonceLookup = Arc<dyn Fn(&str) -> Option<(String, Option<ChildProcess>)> + Send + Sync>;
+
+/// Answers a line an extension's program sent, and `None` for one no such program did
+/// ([`crate::extension_program::answer`]). The flag is whether the connection agreed a contract.
+type ProgramRequest =
+    Arc<dyn Fn(&Map<String, Value>, &mut bool, &Peer<'_>) -> Option<Value> + Send + Sync>;
+
+/// Why a caller that names no program's token is not answered, when it is one's.
+type Unnamed = Arc<dyn Fn(&Peer<'_>) -> Option<String> + Send + Sync>;
+
+/// Who is on the other end, asked each time it is called.
+type Peer<'a> = dyn Fn() -> Result<u32, String> + 'a;
 
 /// Keep the nonce with the name so a restart between lookup and handling cannot inherit a request.
 type SidecarRequest =
@@ -478,6 +864,9 @@ pub struct Nonces {
     /// The process the attributed launch was started as, which its caller must descend from.
     launched: Option<ChildProcess>,
     request: Option<SidecarRequest>,
+    /// The programs of the person's extensions (spec 058), which reach no verb of this file.
+    program: Option<ProgramRequest>,
+    unnamed: Option<Unnamed>,
 }
 
 impl Nonces {
@@ -514,9 +903,20 @@ impl Nonces {
 }
 
 /// The refusal for a nonce no running sidecar holds.
-pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a sidecar that is running      now, so Tervin did nothing. A sidecar's nonce stops working when its process exits.";
+pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a program that is running      now, so Tervin did nothing. A sidecar's nonce stops working when its process exits.";
 
 impl CtlDeps {
+    /// Why nothing may be done for a request now, as the end of a sentence: external control was
+    /// switched off while it was being answered, or, for an agent team's, its own switch was.
+    pub(crate) fn off(&self) -> Option<String> {
+        if self.team && !teams::is_enabled(&self.store) {
+            return Some("opening agent teams as splits was switched off".to_string());
+        }
+        self.stopped
+            .load(Ordering::Acquire)
+            .then(|| "external control was switched off".to_string())
+    }
+
     /// The production wiring: every closure closes over the one real `AppState`.
     ///
     /// `open_tab` and `resolved` stay parameters because they are the dependencies that
@@ -524,6 +924,7 @@ impl CtlDeps {
     /// `AppHandle`, and a test passes recorders instead.
     pub fn for_state(state: &Arc<AppState>, open_tab: OpenTab, resolved: Resolved) -> Self {
         let panes = Arc::clone(state);
+        let files = Arc::clone(state);
         let writer = Arc::clone(state);
         let secure = Arc::clone(state);
         let root = Arc::clone(state);
@@ -538,8 +939,10 @@ impl CtlDeps {
             rules: state.rules.clone(),
             aliases: Arc::new(crate::aliases_snapshot),
             panes: Arc::new(move || panes.ctl_pane_rows()),
+            files: Arc::new(move || files.window_files.rows()),
             pane_write: Arc::new(move |pane_id, bytes| {
-                writer.pane_write(&tervin_core::PaneId::from_external(pane_id), bytes)
+                let pane = tervin_core::PaneId::from_external(pane_id);
+                writer.pane_write_now(&writer.pane_order(), &pane, bytes)
             }),
             secure_input: Arc::new(move |pane_id| {
                 secure.is_secure_input(&tervin_core::PaneId::from_external(pane_id))
@@ -548,6 +951,11 @@ impl CtlDeps {
             open_tab,
             origins: Arc::clone(&state.origins),
             blocks: Arc::clone(&state.blocks),
+            threads: Arc::clone(&state.thread_watch),
+            followed: {
+                let state = Arc::clone(state);
+                Arc::new(move |thread| state.ctl_followed(thread))
+            },
             deny: Arc::new(move |request_id, actor| {
                 let reason = socket_denial_reason(actor);
                 crate::commands::resolve_request(
@@ -577,27 +985,40 @@ impl CtlDeps {
             )),
             notify: Arc::new(|_| {}),
             window: Arc::new(|_, _, _| {}),
+            typing: Arc::new(windows::typing),
             occupied: Arc::new(move |pane_id| {
                 occupied.ctl_occupied(&tervin_core::PaneId::from_external(pane_id))
             }),
             tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
             ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
             screens: Arc::clone(&state.screens),
+            splits: Arc::clone(&state.ctl_splits),
+            stopped: Arc::default(),
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
+            caller_pane: None,
+            team: false,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
             previews: Arc::clone(&state.previews),
             driver: {
                 let state = Arc::clone(state);
                 Arc::new(move |thread, actor| state.drive_context(thread, actor))
             },
+            agents: agents::Agents::for_state(state),
             nonces: {
                 let sidecars = Arc::clone(state);
                 let mut nonces =
                     Nonces::new(Arc::new(move |nonce| sidecars.sidecars.launch(nonce)));
-                let state = Arc::clone(state);
+                let (state, asked) = (Arc::clone(state), Arc::clone(state));
                 nonces.request = Some(Arc::new(move |name, nonce, verb, fields| {
                     crate::sidecar::request(&state, name, nonce, verb, fields)
+                }));
+                let programs = Arc::clone(&asked);
+                nonces.program = Some(Arc::new(move |fields, agreed, peer| {
+                    crate::extension_program::answer(&programs, fields, agreed, peer)
+                }));
+                nonces.unnamed = Some(Arc::new(move |peer| {
+                    crate::extension_program::unnamed(&asked, peer)
                 }));
                 nonces
             },
@@ -672,22 +1093,54 @@ impl CtlDeps {
 /// person or ends unanswered: `{ "notice": string | null }`.
 pub const REQUESTS_EVENT: &str = "ctl://requests";
 
+/// The event the window reads the messages agents left again on (#1034). It carries nothing.
+pub const LETTERS_EVENT: &str = "agent://letters";
+
+/// The event a `wait-text` beginning or ending on a pane reaches the window on (#986):
+/// `{ "paneId": string, "wait": number, "watching": boolean }`.
+pub const SCREEN_WATCH_EVENT: &str = "ctl://screen-watch";
+
 /// The `notify` closure production uses: the event, and the approval banner a held agent's
 /// request gets.
 pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
     use tauri::Emitter;
     Arc::new(move |news| {
         let notice = match news {
-            News::Asked(request) => {
+            News::Asked(request, pane) => {
                 let prefs = crate::state::notification_prefs_in(&store);
                 if crate::macos::notify::should_notify_approval(prefs) {
-                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
-                        request,
-                    ));
+                    crate::notices::deliver(
+                        crate::notices::Kind::Approval,
+                        &prefs,
+                        &crate::macos::notify::approval::banner(request),
+                        &crate::past_notices::Source {
+                            pane: (!pane.is_empty())
+                                .then(|| tervin_core::PaneId::from_external(pane)),
+                            ..crate::past_notices::Source::request(request)
+                        },
+                    );
                 }
                 None
             }
             News::Ended(sentence) => Some(sentence.to_string()),
+            News::Letter { from, to } => {
+                let _ = app.emit(LETTERS_EVENT, ());
+                Some(format!(
+                    "A message from {from} waits above the message box of {to}. It is sent only if \
+                     you send it."
+                ))
+            }
+            News::Watching {
+                pane_id,
+                wait,
+                watching,
+            } => {
+                let _ = app.emit(
+                    SCREEN_WATCH_EVENT,
+                    json!({ "paneId": pane_id, "wait": wait, "watching": watching }),
+                );
+                return;
+            }
         };
         let _ = app.emit(REQUESTS_EVENT, json!({ "notice": notice }));
     })
@@ -857,6 +1310,11 @@ enum Request {
         #[serde(default)]
         timeout_s: Option<u64>,
     },
+    WaitThread {
+        thread_id: String,
+        #[serde(default)]
+        timeout_s: Option<u64>,
+    },
     ListBlocks {
         pane_id: String,
     },
@@ -907,6 +1365,14 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    WaitText {
+        pane_id: String,
+        pattern: String,
+        #[serde(default)]
+        timeout_s: Option<u64>,
+        #[serde(default)]
+        tool: Option<String>,
+    },
     FocusPane {
         pane_id: String,
         #[serde(default)]
@@ -917,6 +1383,14 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    ListWindows(windows::Nothing),
+    FocusWindow {
+        pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    ListSettings(windows::Nothing),
+    GetSetting(windows::Named),
     ClosePane {
         pane_id: String,
         #[serde(default)]
@@ -1012,6 +1486,14 @@ enum Request {
     Watch,
     // Validate the entire object after attribution so even a malformed field is in its log.
     Contribute(Map<String, Value>),
+    // The same, so a text, a submit or a pane id in one is refused by name rather than ignored.
+    SplitPane(Map<String, Value>),
+    MessageAgent(Map<String, Value>),
+    ListAgents(Map<String, Value>),
+    ProposeSplit(Map<String, Value>),
+    ProposeStop(Map<String, Value>),
+    /// Tervin's stand-in for `tmux`, for an agent team (#1027).
+    AgentTeam(Map<String, Value>),
     ReadForm(Map<String, Value>),
 }
 
@@ -1026,6 +1508,8 @@ pub struct CtlServer {
     /// would be answered for a caller with no way to learn it (#555).
     asks: Arc<Asks>,
     notify: Notify,
+    /// See [`CtlDeps::stopped`].
+    stopped: Arc<AtomicBool>,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     /// Owned rather than borrowed from Tauri's runtime, so a test can run the server
     /// with no Tauri anywhere in the process, and so stopping the listener can never
@@ -1035,7 +1519,10 @@ pub struct CtlServer {
 
 impl CtlServer {
     /// Bind the socket and serve until dropped.
-    pub fn start(socket: PathBuf, deps: CtlDeps) -> std::io::Result<Self> {
+    pub fn start(socket: PathBuf, mut deps: CtlDeps) -> std::io::Result<Self> {
+        // This server's own, so one started later does not wake what this one left behind.
+        let stopped = Arc::new(AtomicBool::new(false));
+        deps.stopped = Arc::clone(&stopped);
         // Made here, not only at startup: under a deep home the temp fallback is left to
         // whoever binds in it (#407).
         if let Some(dir) = socket.parent() {
@@ -1056,6 +1543,16 @@ impl CtlServer {
             }
             Ok(())
         }));
+        // So does what the assistant proposed, when the person ends it (#1034).
+        let (asks, told) = (Arc::downgrade(&deps.asks), Arc::clone(&deps.notify));
+        deps.agents.assistant.watch(Arc::new(move |grant| {
+            if let Some(sentence) = asks
+                .upgrade()
+                .and_then(|asks| asks.end_session(agents::session(grant), "Tervin or the person"))
+            {
+                told(News::Ended(&sentence));
+            }
+        }));
 
         // One worker: this is a control surface for scripts, not a byte pump, and a
         // second thread would be capacity for a load that must never exist here.
@@ -1074,6 +1571,7 @@ impl CtlServer {
         set_owner_only(&socket)?;
 
         let (asks, notify) = (Arc::clone(&deps.asks), Arc::clone(&deps.notify));
+        let keys = Arc::new(keys::Keys::default());
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
         runtime.spawn(async move {
             loop {
@@ -1084,7 +1582,7 @@ impl CtlServer {
                 let Ok((stream, _)) = accepted else { break };
                 // One task per connection: a slow request must not delay the next
                 // caller's connect.
-                tokio::spawn(serve_connection(stream, deps.clone()));
+                tokio::spawn(serve_connection(stream, deps.clone(), Arc::clone(&keys)));
             }
         });
 
@@ -1092,6 +1590,7 @@ impl CtlServer {
             socket,
             asks,
             notify,
+            stopped,
             shutdown: Some(shutdown_tx),
             runtime: Some(runtime),
         })
@@ -1130,6 +1629,7 @@ impl tervin_core::platform::ControlSocket for CtlServer {
 
 impl Drop for CtlServer {
     fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
         if self.asks.withdraw_all() {
             (self.notify)(News::Ended(ask::WITHDRAWN));
         }
@@ -1171,6 +1671,8 @@ pub struct CtlStatus {
     pub socket: Option<String>,
     /// Who the surface answers, read back from the stored row: `spawned` or `same-user`.
     pub mode: &'static str,
+    /// Whether Claude Code may open its agent teams' members as splits, through this surface.
+    pub agent_teams: teams::TeamsStatus,
 }
 
 /// The status as the running process knows it.
@@ -1185,6 +1687,7 @@ pub fn status(state: &Arc<AppState>) -> CtlStatus {
         listening: socket.is_some(),
         socket,
         mode: Mode::read(&state.store).word(),
+        agent_teams: teams::status(&state.store),
     }
 }
 
@@ -1308,16 +1811,37 @@ fn descent(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> Result<Str
     Err(refusal)
 }
 
-pub(crate) fn admit(
+pub fn admit(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> Result<String, String> {
+    admitted(deps, peer).map(|(origin, _)| origin)
+}
+
+/// [`admit`], and the pane the caller was traced to if it was: one walk answers both, so a caller
+/// that hangs up in between is not one pane's when admitted and nobody's after (#925).
+fn admitted(
     deps: &CtlDeps,
     peer: &dyn Fn() -> Result<u32, String>,
-) -> Result<String, String> {
+) -> Result<(String, Option<String>), String> {
     use crate::peer::Origin;
+    // An Apple event has no line for the socket's own check to have read.
+    if let Some(refused) = deps.nonces.unnamed.as_ref().and_then(|of| of(peer)) {
+        return Err(refused);
+    }
     let origin = crate::peer::judge(
         peer,
         &terminal_core::process::read_lineage,
         &*deps.pane_children,
     );
+    let pane = match &origin {
+        Origin::Descended { pane_id } => Some(pane_id.clone()),
+        _ => None,
+    };
+    let said = answered_as(deps, origin)?;
+    Ok((said, pane))
+}
+
+/// Whether the access mode answers a caller found to be this, and what its audit row says of it.
+fn answered_as(deps: &CtlDeps, origin: crate::peer::Origin) -> Result<String, String> {
+    use crate::peer::Origin;
     let widened = "answered because the access mode admits any program running as you";
     match (Mode::read(&deps.store), origin) {
         (_, Origin::Descended { pane_id }) => Ok(format!(
@@ -1379,17 +1903,33 @@ pub fn is_enabled(store: &Store) -> bool {
 /// pressed the switch will see.
 pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Result<CtlStatus> {
     if enabled {
+        // Held over the write as well, so switching off cannot come between the two.
         let mut slot = state.ctl.lock();
-        if slot.is_none() {
+        let started = slot.is_none();
+        if started {
             *slot = Some(CtlServer::start(socket_path(), deps)?);
         }
+        if let Err(e) = state.store.kv_set(CTL_KEY, "on") {
+            // Left listening, it would answer programs while the switch reads as off.
+            if let Some(server) = slot.take_if(|_| started) {
+                server.stop();
+            }
+            return Err(e.into());
+        }
         drop(slot);
-        state.store.kv_set(CTL_KEY, "on")?;
     } else {
         if let Some(server) = state.ctl.lock().take() {
             server.stop();
         }
-        state.store.kv_set(CTL_KEY, "off").map_err(|e| {
+        state.screens.take_all_back();
+        crate::assistant::stop(state, None, "External control was switched off.");
+        let written = state.store.kv_set(CTL_KEY, "off");
+        // Here and not at a program's next check, which could find the switch on again.
+        state.programs.end_all(&format!(
+            "Stopped because external control was turned off. {}",
+            crate::extension_program::CONTROL_OFF
+        ));
+        written.map_err(|e| {
             anyhow::anyhow!(
                 "The socket is stopped, but the setting could not be written: {e}. External \
                  control still reads as on, so the two AppleScript verbs still answer the programs \
@@ -1415,9 +1955,11 @@ pub fn start_if_enabled(state: &Arc<AppState>, deps: CtlDeps) -> anyhow::Result<
 }
 
 /// Answer one connection: a line in, a line out, until the caller hangs up.
-async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
+async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: Arc<keys::Keys>) {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
+    // Whether an extension's program has said on this connection which contract it speaks.
+    let mut agreed = false;
     loop {
         let mut line: Vec<u8> = Vec::new();
         // Bounded per line, not per connection: `take` caps how much one request may
@@ -1454,6 +1996,36 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         // Read through `Once`, so a field given twice is refused here as the derived requests refuse
         // it, rather than the map keeping the last one.
         let mut line = serde_json::from_str::<Once>(text).map(|once| once.0);
+        // A program of an extension is answered here or not at all, whatever the line says: no verb
+        // below is one it can reach (spec 058).
+        if let (Ok(Value::Object(fields)), Some(program)) = (&line, &deps.nonces.program) {
+            let fd = reader.get_ref().as_ref().as_raw_fd();
+            let (fields, program, mut spoken) = (fields.clone(), Arc::clone(program), agreed);
+            let answered = tokio::task::spawn_blocking(move || {
+                let reply = program(&fields, &mut spoken, &move || crate::peer::peer_pid(fd));
+                (reply, spoken)
+            })
+            .await
+            .unwrap_or_else(|_| (Some(error("The request could not be handled.")), false));
+            agreed = answered.1;
+            if let Some(reply) = answered.0 {
+                if respond(&mut write, &reply).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+        }
+        // The key comes off first (#925), and what is left is read as it would be without one.
+        let key = match line.as_mut().map(keys::unwrap) {
+            Ok(Ok(key)) => key,
+            Ok(Err(why)) => {
+                if respond(&mut write, &error(why)).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            Err(_) => None,
+        };
         let nonce = line
             .as_mut()
             .ok()
@@ -1497,7 +2069,10 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
                 .filter(|token| !token.is_empty())?;
             match fields.get("verb").and_then(Value::as_str) {
                 Some(crate::cli::VERB_BROWSER_ACT | crate::cli::VERB_BROWSER_READ) => Some(token),
-                Some(crate::cli::VERB_REQUEST_STATUS) => {
+                // What one agent leaves for another, and the assistant's verbs, too (#1034).
+                Some(verb)
+                    if verb == crate::cli::VERB_REQUEST_STATUS || agents::VERBS.contains(&verb) =>
+                {
                     crate::drive::thread_holding(token).map(|_| token)
                 }
                 _ => None,
@@ -1505,7 +2080,8 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         });
         let origin = match &attributed {
             None if drive_token.is_some() => {
-                Ok("origin: a drive token, judged by `browser-act`".to_string())
+                let said = "origin: a drive token, judged by the verb it was sent with".to_string();
+                Ok((said, None))
             }
             Some(theirs) => {
                 let judging = theirs.clone();
@@ -1518,18 +2094,21 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
                     .to_string();
                 tokio::task::spawn_blocking(move || {
                     descends(&judging, &verb, &|| crate::peer::peer_pid(fd))
+                        .map(|origin| (origin, None))
                 })
                 .await
                 .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
             }
             None => {
                 let judging = deps.clone();
-                tokio::task::spawn_blocking(move || admit(&judging, &|| crate::peer::peer_pid(fd)))
-                    .await
-                    .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
+                tokio::task::spawn_blocking(move || {
+                    admitted(&judging, &|| crate::peer::peer_pid(fd))
+                })
+                .await
+                .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
             }
         };
-        let origin = match origin {
+        let (origin, from_pane) = match origin {
             Ok(admitted) => admitted,
             Err(refusal) => {
                 if respond(&mut write, &error(refusal)).await.is_err() {
@@ -1539,6 +2118,33 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             }
         };
         let deps = attributed.unwrap_or_else(|| deps.clone());
+
+        let key = match (key, line.as_ref().ok().and_then(Value::as_object)) {
+            (Some(key), Some(fields)) => Some((key, fields.clone())),
+            _ => None,
+        };
+        let ticket = match key {
+            None => None,
+            Some((key, fields)) => {
+                let (mut deps, keys) = (deps.clone(), Arc::clone(&keys));
+                deps.origin = Some(origin.clone());
+                let from_pane = from_pane.clone();
+                let admitted = tokio::task::spawn_blocking(move || {
+                    keys.admit(&deps, keys::caller(&deps, from_pane), &key, &fields)
+                })
+                .await
+                .unwrap_or_else(|_| Err(error("The request could not be handled.")));
+                match admitted {
+                    Ok(ticket) => Some(ticket),
+                    Err(answer) => {
+                        if respond(&mut write, &answer).await.is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                }
+            }
+        };
 
         let response = match line.and_then(serde_json::from_value::<Request>) {
             // A stream rather than an answer, so it keeps the connection (#559). One the mode
@@ -1562,6 +2168,7 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             Ok(request) => {
                 let mut deps = deps.clone();
                 deps.origin = Some(origin);
+                deps.caller_pane = from_pane;
                 // The handlers read SQLite and write to a pty, both blocking; off the
                 // accept loop's worker so a slow disk cannot back up the listener.
                 tokio::task::spawn_blocking(move || handle(request, &deps))
@@ -1596,6 +2203,9 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             }
         };
 
+        if let Some(ticket) = &ticket {
+            keys.answered(ticket, &response);
+        }
         if respond(&mut write, &response).await.is_err() {
             return;
         }
@@ -1623,12 +2233,16 @@ fn error(reason: impl Into<String>) -> Value {
 /// Decide and act on one request. Synchronous, tested directly and over the socket.
 fn handle(request: Request, deps: &CtlDeps) -> Value {
     match request {
-        Request::ListPanes => json!({ "ok": true, "panes": (deps.panes)() }),
+        Request::ListPanes => list_panes(deps),
         Request::ReadBlock { block_id } => read_block(deps, &block_id),
         Request::WaitBlock {
             block_id,
             timeout_s,
         } => wait_block(deps, &block_id, timeout_s),
+        Request::WaitThread {
+            thread_id,
+            timeout_s,
+        } => wait_thread(deps, &thread_id, timeout_s),
         Request::ListBlocks { pane_id } => list_blocks(deps, &pane_id),
         Request::TryCommand {
             command,
@@ -1649,6 +2263,18 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::OpenTab { cwd, tool } => {
             open_tab(deps, cwd.as_deref(), tool.as_deref().unwrap_or(""))
         }
+        Request::SplitPane(fields) => splits::split(deps, &fields),
+        Request::MessageAgent(fields) => {
+            agents::answer(deps, crate::cli::VERB_MESSAGE_AGENT, &fields)
+        }
+        Request::ListAgents(fields) => agents::answer(deps, crate::cli::VERB_LIST_AGENTS, &fields),
+        Request::ProposeSplit(fields) => {
+            agents::answer(deps, crate::cli::VERB_PROPOSE_SPLIT, &fields)
+        }
+        Request::ProposeStop(fields) => {
+            agents::answer(deps, crate::cli::VERB_PROPOSE_STOP, &fields)
+        }
+        Request::AgentTeam(fields) => teams::answer(deps, fields),
         Request::ListThreads => list_threads(deps),
         Request::ReadThread { thread_id } => read_thread(deps, &thread_id),
         Request::ReadPlan { thread_id } => read_plan(deps, &thread_id),
@@ -1683,12 +2309,30 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::ReadScreen { pane_id, tool } => {
             screen::read(deps, &pane_id, &clean(tool.as_deref().unwrap_or("")))
         }
+        Request::WaitText {
+            pane_id,
+            pattern,
+            timeout_s,
+            tool,
+        } => screen_wait::wait(
+            deps,
+            &pane_id,
+            &pattern,
+            timeout_s,
+            &clean(tool.as_deref().unwrap_or("")),
+        ),
         Request::FocusPane { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusPane, tool)
         }
         Request::FocusTab { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusTab, tool)
         }
+        Request::ListWindows(_) => windows::list(deps),
+        Request::FocusWindow { pane_id, tool } => {
+            window_verb(deps, &pane_id, WindowAct::FocusWindow, tool)
+        }
+        Request::ListSettings(_) => windows::settings(deps),
+        Request::GetSetting(asked) => windows::setting(deps, &asked),
         Request::ClosePane { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::ClosePane { ending: false }, tool)
         }
@@ -1795,7 +2439,7 @@ fn window_verb(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: Option<Strin
     acting::window(deps, pane_id, act, &clean(tool.as_deref().unwrap_or("")))
 }
 
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     crate::macos::notify::program::clean(text)
 }
 
@@ -1954,10 +2598,15 @@ fn read_thread(deps: &CtlDeps, thread_id: &str) -> Value {
     };
     let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
     let plans = crate::disclosure::plans_among(&deps.store, std::slice::from_ref(&thread));
-    let rows: Vec<Value> = events
-        .iter()
-        .map(|event| crate::disclosure::event_row(&disclosure, event))
-        .collect();
+    let packets = match deps.store.handed_over_prompts(&id) {
+        Ok(packets) => packets,
+        Err(e) => {
+            return error(format!(
+                "Thread {thread_id}'s handoffs could not be read: {e}."
+            ))
+        }
+    };
+    let rows = crate::disclosure::event_rows(&disclosure, &events, &packets);
     json!({
         "ok": true,
         "thread": crate::disclosure::thread_row(&thread, plans.contains(thread.id.as_str())),
@@ -2026,6 +2675,12 @@ fn list_runs(deps: &CtlDeps, thread_id: Option<&str>) -> Value {
     json!({ "ok": true, "runs": runs, "capped": rows_capped(scanned, read) })
 }
 
+/// How long a submit waits for its pane's prompt before it is refused: with [`SUBMIT_BLOCK_WAIT`],
+/// and the seconds SQLite can take over an audit row, inside the [`REPLY_TIMEOUT`] its client waits,
+/// which would otherwise not learn that nothing was sent. A prompt slower than this is refused, and
+/// asking again is safe.
+const PLACED_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// How long an allowed submit waits to be told which Block its command started.
 ///
 /// What has to fit is the shell echoing the line and its `preexec` hook announcing it:
@@ -2035,8 +2690,8 @@ const SUBMIT_BLOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2)
 
 /// What a submit says when no Block was seen for it, in place of an id.
 const NO_BLOCK_SEEN: &str = "The command was sent, and no Block was seen starting for it within \
-     two seconds: the pane may have no shell integration, its shell was not at a prompt, or \
-     it announces a command only at the next prompt (PowerShell). A Block that appears later \
+     two seconds: its shell may announce a command late, or only at the next prompt \
+     (PowerShell). A Block that appears later \
      is listed by list-blocks.";
 
 /// `wait-block`'s wait when none is asked for, in seconds.
@@ -2066,13 +2721,15 @@ fn read_block(deps: &CtlDeps, block_id: &str) -> Value {
 }
 
 /// A Block from the database, or from the watch while it has no row yet.
+///
+/// Not one a shell set up inside a pane's own reported (#994): an agent would read that machine's
+/// word for a command and its status as this one's.
 fn known_block(deps: &CtlDeps, block_id: &str) -> Result<block_engine::Block, Value> {
     let id = BlockId::from_external(block_id);
     match deps.store.get_block(&id) {
-        Ok(Some(block)) => Ok(block),
-        Ok(None) => deps
-            .blocks
-            .get(&id)
+        Ok(kept) => kept
+            .or_else(|| deps.blocks.get(&id))
+            .filter(|block| !block_engine::far::is_far(block))
             .ok_or_else(|| error(format!("No Block {block_id} in this workspace."))),
         Err(e) => Err(error(format!("Block {block_id} could not be read: {e}."))),
     }
@@ -2139,6 +2796,76 @@ fn wait_block(deps: &CtlDeps, block_id: &str, timeout_s: Option<u64>) -> Value {
     })
 }
 
+/// Wait for a Thread to finish its turn, need the person or end, and say which (#923).
+///
+/// A read, like `list-threads`, whose state words it uses: no title, message or command.
+fn wait_thread(deps: &CtlDeps, thread_id: &str, timeout_s: Option<u64>) -> Value {
+    use crate::thread_watch::{Outcome, Unwatched};
+    let timeout_s = timeout_s.unwrap_or(DEFAULT_WAIT_S);
+    if timeout_s > MOST_WAIT_S {
+        return error(format!(
+            "`{}` waits at most {MOST_WAIT_S} seconds; ask again to wait longer.",
+            crate::cli::VERB_WAIT_THREAD
+        ));
+    }
+    let id = tervin_core::ThreadId::from_external(thread_id);
+    // Before the row is read, so a turn that ends and is followed by another during it counts.
+    let began = deps.threads.order();
+    let stored = match deps.store.get_thread(&id) {
+        Ok(Some(thread)) => thread.state,
+        Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
+        Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
+    };
+    // With no place to wait in, a state already true is still answered.
+    let slot = deps.blocks.wait_slot();
+    let wait = std::time::Duration::from_secs(if slot.is_some() { timeout_s } else { 0 });
+    let waited = deps.threads.wait(&id, began, wait, || (deps.followed)(&id));
+    let waited = match waited {
+        Ok(waited) => waited,
+        Err(Unwatched::Lost) => {
+            return error(format!(
+                "Tervin lost sight of the pane Thread {thread_id} is in, and does not know \
+                 whether its agent runs."
+            ))
+        }
+        Err(Unwatched::Never) => {
+            // Over in an earlier run of Tervin. `disconnected` is a stream lost, which an SCF run
+            // still being read says too, so it is not an end.
+            if stored.is_terminal() && stored != tervin_core::ThreadState::Disconnected {
+                return json!({
+                    "ok": true,
+                    "thread_id": thread_id,
+                    "outcome": Outcome::Ended.word(),
+                    "state": stored,
+                    "not_reported": [],
+                });
+            }
+            return error(format!(
+                "Thread {thread_id} is recorded as `{}` and Tervin is not watching its agent, so \
+             nothing would say when that changes.",
+                stored.label()
+            ));
+        }
+    };
+    if waited.outcome == Outcome::TimedOut && slot.is_none() {
+        return error(format!(
+            "Tervin is already answering {} waits; ask again when one ends.",
+            crate::block_watch::MOST_WAITS
+        ));
+    }
+    let mut answer = json!({
+        "ok": true,
+        "thread_id": thread_id,
+        "outcome": waited.outcome.word(),
+        "state": waited.state.unwrap_or(stored),
+        "not_reported": waited.not_reported,
+    });
+    if waited.outcome == Outcome::TimedOut {
+        answer["timed_out_after_s"] = json!(timeout_s);
+    }
+    answer
+}
+
 /// A pane's newest Blocks: id, command, how each ended. Never what any of them printed.
 fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
     // Only the five columns served: no output column is read, so no output can fail the read.
@@ -2179,6 +2906,9 @@ fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
         }
     }
     if rows.is_empty() && !(deps.panes)().iter().any(|p| p.id == pane_id) {
+        if (deps.files)().iter().any(|row| row["id"] == pane_id) {
+            return error(no_terminal(deps, pane_id));
+        }
         // Refused rather than answered empty, so a mistyped id is not read as a quiet pane.
         return error(format!(
             "No pane {pane_id} in this window, and no Block recorded from one."
@@ -2227,9 +2957,28 @@ pub(crate) fn audit_pair(
     verdict: &str,
     reason: &str,
 ) -> Option<String> {
+    audit_rows(
+        &deps.store,
+        actor,
+        action,
+        verdict,
+        reason,
+        deps.origin.as_deref(),
+    )
+}
+
+/// [`audit_pair`] for a request that came over no socket (#1034).
+pub(crate) fn audit_rows(
+    store: &Store,
+    actor: &str,
+    action: &str,
+    verdict: &str,
+    reason: &str,
+    origin: Option<&str>,
+) -> Option<String> {
     // The `requested` row is the one that names the actor and how it was judged, so a pair
     // without it is not written and the act is not done.
-    deps.store
+    store
         .append_audit(
             None,
             actor,
@@ -2239,10 +2988,10 @@ pub(crate) fn audit_pair(
             Some("tervin"),
             None,
             None,
-            deps.origin.as_deref(),
+            origin,
         )
         .ok()?;
-    deps.store
+    store
         .append_audit(
             None,
             "tervin",
@@ -2275,7 +3024,7 @@ pub(crate) fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) 
     let mut ctx = deps.context(tool, cwd);
     // A project's allow speaks only on this machine (#101); a remote pane is not on it.
     ctx.host = host.to_string();
-    if host == "local" {
+    if crate::commands::may_be_here(host) {
         ctx.ground = (deps.ground)(cwd);
     }
     // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).
@@ -2287,14 +3036,18 @@ pub(crate) fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) 
 /// the open project, the same [`crate::commands::preview_line`] Settings answers with. A read:
 /// nothing is sent, held or recorded, so it is ungated like `read-block`.
 fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str) -> Value {
-    let (cwd, host) = match pane_id {
+    let (cwd, host, (names, unread)) = match pane_id {
         Some(pane_id) => match (deps.panes)().into_iter().find(|p| p.id == pane_id) {
-            Some(pane) => (pane.cwd, pane.host),
-            None => return error(format!("No pane {pane_id} in this window.")),
+            Some(pane) => {
+                let names = pane_names(deps, &pane, command);
+                (pane.cwd, pane.host, names)
+            }
+            None => return error(no_terminal(deps, pane_id)),
         },
         None => (
             (deps.project_root)().display().to_string(),
             "local".to_string(),
+            ((deps.aliases)(), None),
         ),
     };
     // What `send-text --submit` would refuse before the rules are asked, it answers here too.
@@ -2302,7 +3055,19 @@ fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str)
         return error(reason);
     }
     let ctx = submit_context(deps, tool, &cwd, &host);
-    let preview = crate::commands::preview_line(&deps.rules, &(deps.aliases)(), command, &ctx);
+    let mut preview = crate::commands::preview_line(&deps.rules, &names, command, &ctx);
+    // As the submit answers it: put to the person whatever a rule allows, and denied where either
+    // the line as sent or what is known of it is (#1043).
+    if let (Some(why), "allow" | "ask") = (unread, preview.decision) {
+        let sent = deps
+            .rules
+            .preview(command, &ctx, tervin_core::Answering::Policy);
+        if let Decision::Deny { reason, .. } = sent.decision {
+            (preview.decision, preview.reason, preview.rule) = ("deny", reason, sent.rule);
+        } else if preview.decision == "allow" {
+            (preview.decision, preview.reason, preview.rule) = ("ask", why, None);
+        }
+    }
     // An alias is the person's, and what it expands to can carry what they keep out of an
     // agent's sight; the answer is given, the expanded text and its reading are not.
     let alias = preview.expansion.is_some();
@@ -2376,58 +3141,192 @@ fn refusal(deps: &CtlDeps, pane_id: Option<&str>, text: &str, submit: bool) -> O
     })
 }
 
-fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            text,
-            format!("No pane {pane_id} in this window."),
+/// `pane` once its shell is at a prompt it has said the directory of, or as it is after
+/// [`PLACED_WITHIN`]: a command's end is reported before the prompt after it, so a caller that
+/// waited for one is here first. A running command is not waited for.
+fn placed(deps: &CtlDeps, mut pane: PaneRow) -> PaneRow {
+    let until = std::time::Instant::now() + PLACED_WITHIN;
+    while pane.unplaced == Some(Unplaced::Unknown)
+        && pane.alive == Some(true)
+        && std::time::Instant::now() < until
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        match (deps.panes)().into_iter().find(|p| p.id == pane.id) {
+            Some(now) => pane = now,
+            None => break,
+        }
+    }
+    pane
+}
+
+/// Why no place is known for a line at `pane_id`, as the end of a sentence.
+fn unplaced_because(pane_id: &str, why: Unplaced) -> String {
+    match why {
+        Unplaced::Busy => format!(
+            "a command is running in pane {pane_id}, so Tervin cannot tell which directory the \
+             line would run in"
+        ),
+        Unplaced::Unknown => format!(
+            "the shell in pane {pane_id} has not said which directory its prompt is in, or is \
+             waiting for the rest of a line somebody began, so Tervin cannot tell where or how the \
+             line would run"
+        ),
+    }
+}
+
+/// What a submit is told when its pane has no known place, and what to do instead: an agent's own
+/// pane is always the first of these, because it is running the agent.
+fn unplaced_refusal(pane_id: &str, why: Unplaced) -> String {
+    let because = unplaced_because(pane_id, why);
+    let instead = match why {
+        Unplaced::Busy => {
+            "Submit it once that command has ended, or in another pane at a prompt; `open-tab` \
+             asks for one. To answer a program that is reading input, send the text without \
+             `--submit`, then `send-key enter`, which the person is asked about unless a rule of \
+             theirs decides it."
+        }
+        Unplaced::Unknown => {
+            "Submit it in another pane, or once that line is finished. A shell without Tervin's \
+             integration never says: there, send it without `--submit` for the person to run."
+        }
+    };
+    let (first, rest) = because.split_at(1);
+    format!(
+        "{}{rest}. Nothing was sent. {instead}",
+        first.to_uppercase()
+    )
+}
+
+/// Every pane and what it holds. A terminal's row says so too, so a caller has one field to read.
+fn list_panes(deps: &CtlDeps) -> Value {
+    let mut rows: Vec<Value> = (deps.panes)()
+        .into_iter()
+        .map(|pane| {
+            let mut row = json!(pane);
+            row["kind"] = json!("terminal");
+            row
+        })
+        .collect();
+    rows.extend((deps.files)());
+    json!({ "ok": true, "panes": rows })
+}
+
+/// Why `pane_id` is no terminal here: none has that id, or the pane shows something else (#1029).
+pub(crate) fn no_terminal(deps: &CtlDeps, pane_id: &str) -> String {
+    if let Some(row) = (deps.files)().iter().find(|row| row["id"] == pane_id) {
+        let shows = match row["kind"].as_str() {
+            Some("thread") => "an agent's conversation",
+            Some("page") => "a web page",
+            _ => "a file",
+        };
+        return format!(
+            "Pane {pane_id} shows {shows} and not a terminal: there is no shell to send to and no \
+             screen to read."
         );
+    }
+    format!("No pane {pane_id} in this window.")
+}
+
+fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
+    if submit {
+        return submit_as(
+            deps,
+            pane_id,
+            text,
+            tool,
+            tervin_core::Answering::Policy,
+            "",
+        );
+    }
+    typed(deps, pane_id, text, tool, None)
+}
+
+/// `send-text --submit`, answered as `answering` says: under `HumanOnce` the person decides each
+/// one, whatever a rule allows, and a rule that denies still denies. `note` is added to what the
+/// approval says will happen.
+fn submit_as(
+    deps: &CtlDeps,
+    pane_id: &str,
+    text: &str,
+    tool: &str,
+    answering: tervin_core::Answering,
+    note: &str,
+) -> Value {
+    typed(deps, pane_id, text, tool, Some((answering, note)))
+}
+
+fn typed(
+    deps: &CtlDeps,
+    pane_id: &str,
+    text: &str,
+    tool: &str,
+    submit: Option<(tervin_core::Answering, &str)>,
+) -> Value {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return refused_unread(deps, tool, text, no_terminal(deps, pane_id));
     };
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
-    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
-    if let Some(reason) = refusal(deps, Some(pane_id), text, submit) {
+    let ctx = deps.context(tool, pane.cwd.as_str());
+    if let Some(reason) = refusal(deps, Some(pane_id), text, submit.is_some()) {
         audit(deps, &ctx.actor, text, "denied", &reason);
         return error(reason);
     }
 
-    if !submit {
+    let Some((answering, note)) = submit else {
         return fill(deps, &ctx, pane_id, text);
-    }
-
-    // The gate reads what would actually run: aliases expanded first, exactly as the
-    // trigger path expands them, because the risk of `deploy` is entirely the risk of
-    // what `deploy` is aliased to.
-    let aliases = (deps.aliases)();
-    let expansion = aliases.expand_command_line(text);
-    let effective = if expansion.changed() {
-        expansion.expanded.as_str()
-    } else {
-        text
     };
 
-    let (decision, held) = ask::evaluate(
+    // Before the rules, so nobody is asked about a line that could run anywhere (#922).
+    let pane = placed(deps, pane);
+    if let Some(why) = pane.unplaced {
+        let said = unplaced_refusal(pane_id, why);
+        audit(deps, &ctx.actor, text, "denied", &said);
+        return error(said);
+    }
+    if let Err(why) = clearing(&pane) {
+        let (first, rest) = why.split_at(1);
+        let said = format!(
+            "{}{rest}. Nothing was sent. Submit it in another pane, or send it without `--submit` \
+             for the person to run.",
+            first.to_uppercase()
+        );
+        audit(deps, &ctx.actor, text, "denied", &said);
+        return error(said);
+    }
+    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
+
+    let read = reading(deps, &pane, text);
+    let effective = read.line.as_str();
+    if let Some(also) = &read.also {
+        let answer = deps.rules.preview(also, &ctx, answering);
+        if let Decision::Deny { reason, .. } = answer.decision {
+            audit(deps, &ctx.actor, also, "denied", &reason);
+            return error(reason);
+        }
+    }
+    let (answering, said) = match &read.unread {
+        Some(why) => (tervin_core::Answering::HumanOnce, format!("{why} ")),
+        None => (answering, String::new()),
+    };
+
+    let (decision, held) = ask::evaluate_as(
         deps,
         &ctx,
         effective,
         rules_engine::ActionKind::Command,
         None,
-        Some(ask::where_it_runs(&pane)),
+        Some(format!("{said}{}{note}", ask::where_it_runs(&pane))),
+        answering,
     );
     match decision {
         Decision::Allow { reason, .. } => {
             // The pane gets the text as sent, not the expansion: the shell applies
             // its own aliases, and a prompt showing words nobody sent would be a
             // different line from the one the audit names having assessed. Preceded
-            // by the kill-line so what runs is this command and not this command
-            // concatenated onto whatever was already there — see [`CLEAR_LINE`].
-            let mut bytes = Vec::with_capacity(text.len() + 2);
-            bytes.push(CLEAR_LINE);
-            bytes.extend_from_slice(text.as_bytes());
-            bytes.push(b'\r');
+            // by the clearing so what runs is this command and not this command
+            // concatenated onto whatever was already there — see [`clearing`].
             // Audited, stamped and filed before the write, and settled after it: written, or
             // withdrawn when it fails. A Block cannot start before the bytes that cause it, and
             // one that ends at once is claimed by the ledger as it ends, which can be before the
@@ -2442,23 +3341,39 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 ask::decided(&deps.store, effective, "denied", SECURE_INPUT_REFUSAL);
                 return error(SECURE_INPUT_REFUSAL);
             }
-            // The rules answered for where the pane stood; somewhere else, another project's
-            // rules speak, and the dispatch filed below would name the wrong place (#630).
-            let stayed = (deps.panes)()
-                .into_iter()
-                .any(|p| p.id == pane_id && p.cwd == pane.cwd && p.host == pane.host);
-            if !stayed {
-                let said = "The pane moved while the command was recorded. Nothing was sent; \
-                            submit it again.";
-                ask::decided(&deps.store, effective, "denied", said);
-                return error(said);
-            }
+            // Before the order is taken, so a shell that does not answer holds up nobody else.
+            let emptied = match clear_line(deps, pane_id, &pane.cwd, &pane.host, text) {
+                Ok(emptied) => emptied,
+                Err((why, sent)) => {
+                    let said = format!(
+                        "Tervin Rules allowed the command, but {why}. {sent}; submit it again."
+                    );
+                    ask::decided(&deps.store, effective, "denied", &said);
+                    return error(said);
+                }
+            };
+            let (bytes, token) = emptied.running(text);
             // `text` rather than `effective`: the pane was sent the words as written, and
             // the shell reports the line it is running unexpanded.
             // Filed, written and settled in one step, so no other dispatch is filed between
             // and the oldest that fits a Block is the one its shell ran first (#306).
-            let (ticket, wrote, withdrawn) = {
-                let _order = deps.origins.in_order();
+            let (ticket, dispatch, wrote, withdrawn) = {
+                let order = deps.origins.in_order();
+                // The rules answered for where the pane stood; somewhere else, another project's
+                // rules speak, and the dispatch filed below would name the wrong place (#630).
+                // Asked in order, because another dispatch's write can move the shell (#922).
+                if let Some(why) = ask::line_unfit(deps, pane_id, &pane.cwd, &pane.host)
+                    .or_else(|| emptied.gone(deps, pane_id))
+                    .or_else(|| reads_otherwise(deps, pane_id, text, &read))
+                {
+                    drop(order);
+                    let said = format!(
+                        "Tervin Rules allowed the command, but {why}. {}; submit it again.",
+                        emptied.sent
+                    );
+                    ask::decided(&deps.store, effective, "denied", &said);
+                    return error(said);
+                }
                 // Stamped once in order, so a Block started while another write held it is not
                 // this submit's.
                 let at = tervin_core::now();
@@ -2475,22 +3390,53 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     }
                     Err(_) => deps.origins.withdraw(dispatch),
                 };
-                (ticket, wrote, withdrawn)
+                (ticket, dispatch, wrote, withdrawn)
             };
             match wrote {
-                Ok(()) => match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
-                    Some(block_id) => json!({
-                        "ok": true,
-                        "submitted": true,
-                        "block_id": block_id.as_str(),
-                    }),
-                    None => json!({
-                        "ok": true,
-                        "submitted": true,
-                        "block_id": Value::Null,
-                        "block": NO_BLOCK_SEEN,
-                    }),
-                },
+                Ok(()) => {
+                    let mut said = taken(deps, pane_id, token.as_deref(), CLEARED_WITHIN);
+                    if said == Taken::Unknown {
+                        let (token, ticket) = (token.clone(), Some(ticket));
+                        withdraw_if_refused_late(deps, pane_id, token, dispatch, ticket);
+                    }
+                    let block = match said {
+                        Taken::Refused => None,
+                        _ => deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT),
+                    };
+                    // Said meanwhile, and then the Block is somebody else's of the same line.
+                    if said == Taken::Unknown {
+                        said = answered(deps, pane_id, token.as_deref());
+                    }
+                    if said == Taken::Refused {
+                        deps.blocks.withdraw(ticket);
+                        deps.origins.withdraw(dispatch);
+                        let said = format!("Tervin Rules allowed the command, but {NOT_TAKEN}.");
+                        ask::decided(&deps.store, effective, "denied", &said);
+                        return error(said);
+                    }
+                    // A Block of it settles what the shell did not say.
+                    match block {
+                        Some(block_id) => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": block_id.as_str(),
+                        }),
+                        None if said == Taken::Unknown => {
+                            // `null`, as the client says of a submit nobody answered.
+                            json!({
+                                "ok": false,
+                                "submitted": Value::Null,
+                                "error": format!("Tervin Rules allowed the command, but {UNKNOWN}."),
+                            })
+                        }
+                        None => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": Value::Null,
+                            "block": NO_BLOCK_SEEN,
+                        }),
+                    }
+                }
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
                 Err(e) => {
@@ -2528,6 +3474,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     host: pane.host.clone(),
                     what: ask::What::Line {
                         text: text.to_string(),
+                        read: read.clone(),
                     },
                 },
             ),
@@ -2567,6 +3514,30 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
     }
 }
 
+/// `cwd` as the folder a new tab or pane may start in, or why it may not: there, a directory, and
+/// inside the open project or the home directory. One check for every verb that opens a shell.
+fn open_folder(deps: &CtlDeps, cwd: &str, what: &str) -> Result<PathBuf, String> {
+    let resolved = Path::new(cwd)
+        .canonicalize()
+        .map_err(|e| format!("{cwd} cannot be opened: {e}."))?;
+    if !resolved.is_dir() {
+        return Err(format!(
+            "{cwd} is not a directory, and a {what} opens in one."
+        ));
+    }
+    if !crate::commands::contained_by(
+        &resolved,
+        &(deps.project_root)(),
+        dirs::home_dir().as_deref(),
+    ) {
+        return Err(format!(
+            "{} is outside the open project and your home directory.",
+            resolved.display()
+        ));
+    }
+    Ok(resolved)
+}
+
 /// Ask the window for a new tab, in a directory the containment rule accepts.
 ///
 /// The same rule, from the same function, that a `tervin://project` link passes:
@@ -2578,54 +3549,18 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
 /// twice — which is how the two would come to disagree.
 pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
     let ctx = deps.context(tool, (deps.project_root)().display().to_string());
-    let validated = match cwd {
+    let validated = match cwd.map(|cwd| open_folder(deps, cwd, "tab").map_err(|why| (cwd, why))) {
         None => None,
-        Some(cwd) => {
-            let named = cwd.to_string();
-            let resolved = match Path::new(cwd).canonicalize() {
-                Ok(resolved) => resolved,
-                Err(e) => {
-                    let reason = format!("{named} cannot be opened: {e}.");
-                    audit(
-                        deps,
-                        &ctx.actor,
-                        &format!("open-tab {named}"),
-                        "denied",
-                        &reason,
-                    );
-                    return error(reason);
-                }
-            };
-            if !resolved.is_dir() {
-                let reason = format!("{named} is not a directory, and a tab opens in one.");
-                audit(
-                    deps,
-                    &ctx.actor,
-                    &format!("open-tab {named}"),
-                    "denied",
-                    &reason,
-                );
-                return error(reason);
-            }
-            if !crate::commands::contained_by(
-                &resolved,
-                &(deps.project_root)(),
-                dirs::home_dir().as_deref(),
-            ) {
-                let reason = format!(
-                    "{} is outside the open project and your home directory.",
-                    resolved.display()
-                );
-                audit(
-                    deps,
-                    &ctx.actor,
-                    &format!("open-tab {named}"),
-                    "denied",
-                    &reason,
-                );
-                return error(reason);
-            }
-            Some(resolved)
+        Some(Ok(resolved)) => Some(resolved),
+        Some(Err((named, reason))) => {
+            audit(
+                deps,
+                &ctx.actor,
+                &format!("open-tab {named}"),
+                "denied",
+                &reason,
+            );
+            return error(reason);
         }
     };
 
@@ -2701,10 +3636,11 @@ const CLI_TOOL: &str = "tervin ctl";
 /// How long the client waits to send the line and to read the one-line answer.
 ///
 /// Every verb is answered from memory or one SQLite read plus one rules evaluation —
-/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and
+/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and four more
+/// are a submit's, for the two answers it waits [`CLEARED_WITHIN`] for;
 /// reaching it means the server is wedged. A script blocked forever on a wedged
 /// server is strictly worse than one told so.
-const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(14);
 
 /// Handle `tervin ctl <verb>`, or hand the arguments back.
 ///
@@ -2718,6 +3654,15 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if first != crate::cli::WORD_CTL {
         return None;
     }
+    let (rest, key) = match keyed(rest) {
+        Ok(split) => split,
+        Err(problem) => return Some(refused(&problem)),
+    };
+    let rest = match tmux_words::translated(&rest) {
+        Ok(ours) => ours.unwrap_or(rest),
+        Err(problem) => return Some(refused(&problem)),
+    };
+    let rest = &rest[..];
     let request = match rest.first().map(String::as_str) {
         Some(crate::cli::VERB_LIST_PANES) if rest.len() == 1 => {
             json!({ "verb": crate::cli::VERB_LIST_PANES })
@@ -2754,7 +3699,15 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_READ_BLOCK
             )));
         }
-        Some(crate::cli::VERB_WAIT_BLOCK) => match wait_block_request(&rest[1..]) {
+        Some(crate::cli::VERB_WAIT_BLOCK) => match wait_request(&rest[1..], &WAIT_BLOCK) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_WAIT_THREAD) => match wait_request(&rest[1..], &WAIT_THREAD) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_WAIT_TEXT) => match wait_text_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
@@ -2770,6 +3723,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             verb @ (crate::cli::VERB_READ_SCREEN
             | crate::cli::VERB_FOCUS_PANE
             | crate::cli::VERB_FOCUS_TAB
+            | crate::cli::VERB_FOCUS_WINDOW
             | crate::cli::VERB_CLOSE_PANE
             | crate::cli::VERB_CLOSE_TAB
             | crate::cli::VERB_COLLAPSE_GROUP
@@ -2812,8 +3766,14 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
-        Some(crate::cli::VERB_SEND_TEXT) => match send_text_request(&rest[1..]) {
-            Ok(request) => request,
+        Some(crate::cli::VERB_SEND_TEXT) => {
+            match send_text_request(crate::cli::VERB_SEND_TEXT, &rest[1..]) {
+                Ok(request) => request,
+                Err(problem) => return Some(refused(&problem)),
+            }
+        }
+        Some(crate::cli::VERB_RUN_COMMAND) => match run_command_request(&rest[1..]) {
+            Ok((submit, timeout_s)) => return Some(run_command(submit, timeout_s, key)),
             Err(problem) => return Some(refused(&problem)),
         },
         Some(crate::cli::VERB_OPEN_TAB) if rest.len() <= 2 => {
@@ -2829,6 +3789,19 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_OPEN_TAB
             )));
         }
+        Some(crate::cli::VERB_SPLIT_PANE) => match split_pane_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(verb) if agents::VERBS.contains(&verb) => match agents::request(rest) {
+            Ok(mut request) => {
+                if let Ok(token) = std::env::var(crate::drive::TOKEN_VAR) {
+                    request["drive_token"] = json!(token);
+                }
+                request
+            }
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_LIST_THREADS) if rest.len() == 1 => {
             json!({ "verb": crate::cli::VERB_LIST_THREADS })
         }
@@ -2936,12 +3909,31 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             request["nonce"] = json!(nonce);
             request
         }
-        Some(verb @ (crate::cli::VERB_CAPABILITIES | crate::cli::VERB_WATCH))
-            if rest.len() == 1 =>
-        {
+        Some(crate::cli::VERB_GET_SETTING) if rest.len() == 2 => {
+            json!({ "verb": crate::cli::VERB_GET_SETTING, "name": rest[1] })
+        }
+        Some(crate::cli::VERB_GET_SETTING) => {
+            return Some(refused(&format!(
+                "`{}` takes one setting's name and nothing else, and changes none; the names \
+                 come from `{}`",
+                crate::cli::VERB_GET_SETTING,
+                crate::cli::VERB_LIST_SETTINGS
+            )));
+        }
+        Some(
+            verb @ (crate::cli::VERB_CAPABILITIES
+            | crate::cli::VERB_WATCH
+            | crate::cli::VERB_LIST_WINDOWS
+            | crate::cli::VERB_LIST_SETTINGS),
+        ) if rest.len() == 1 => {
             json!({ "verb": verb })
         }
-        Some(verb @ (crate::cli::VERB_CAPABILITIES | crate::cli::VERB_WATCH)) => {
+        Some(
+            verb @ (crate::cli::VERB_CAPABILITIES
+            | crate::cli::VERB_WATCH
+            | crate::cli::VERB_LIST_WINDOWS
+            | crate::cli::VERB_LIST_SETTINGS),
+        ) => {
             return Some(refused(&format!("`{verb}` takes nothing after it")));
         }
         _ => {
@@ -2953,7 +3945,33 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if request["verb"] == crate::cli::VERB_WATCH {
         return Some(watch::run_client(&request));
     }
-    Some(call(&request))
+    Some(call(&with_key(request, key)))
+}
+
+/// The words with `--key <key>` taken out, and the key. Read only straight after the verb, so a
+/// text that happens to say `--key` is still a text.
+fn keyed(rest: &[String]) -> Result<(Vec<String>, Option<String>), String> {
+    let mut words = rest.to_vec();
+    if words.get(1).map(String::as_str) != Some(crate::cli::KEY_FLAG) {
+        return Ok((words, None));
+    }
+    if !crate::cli::takes_a_key(&words[0]) {
+        return Err(format!("`{}` takes no {}", words[0], crate::cli::KEY_FLAG));
+    }
+    if words.len() < 3 {
+        return Err(format!("{} needs a key after it", crate::cli::KEY_FLAG));
+    }
+    words.remove(1);
+    let key = words.remove(1);
+    Ok((words, Some(key)))
+}
+
+/// `request` in the envelope [`keys::unwrap`] opens.
+fn with_key(request: Value, key: Option<String>) -> Value {
+    match key {
+        None => request,
+        Some(key) => json!({ "verb": keys::KEYED, "key": key, "request": request }),
+    }
 }
 
 /// Every request from inside a sidecar carries the nonce it was handed, so `tervin ctl send-text`
@@ -2971,12 +3989,13 @@ fn refused(problem: &str) -> i32 {
     crate::cli::EXIT_USAGE
 }
 
-/// What `ctl send-text`'s remaining words ask for.
+/// What `ctl send-text`'s remaining words ask for, and `ctl run-command`'s once its wait is
+/// taken off them: `verb` is the one a refusal names.
 ///
 /// Anything unaccounted for is refused by name rather than skipped, for the reason
 /// `daemon.rs` gives about its one option — doubled here, because a skipped word on
 /// this path would be text somebody meant to send or a flag somebody meant to gate.
-fn send_text_request(rest: &[String]) -> Result<Value, String> {
+fn send_text_request(verb: &str, rest: &[String]) -> Result<Value, String> {
     let mut pane: Option<&str> = None;
     let mut submit = false;
     let mut text: Option<&str> = None;
@@ -2990,37 +4009,31 @@ fn send_text_request(rest: &[String]) -> Result<Value, String> {
                     crate::cli::VERB_LIST_PANES
                 )
             })?);
-        } else if word == crate::cli::SUBMIT_FLAG {
+        } else if word == crate::cli::SUBMIT_FLAG && verb == crate::cli::VERB_SEND_TEXT {
             submit = true;
         } else if text.is_none() && word.starts_with('-') {
             // Refused rather than treated as the text: a word shaped like a flag is
             // far more likely a typo for one this build knows than a line meant for a
             // prompt, and a typo silently filled into a prompt is words nobody chose.
-            return Err(format!(
-                "`{word}` is not something `{}` takes",
-                crate::cli::VERB_SEND_TEXT
-            ));
+            return Err(format!("`{word}` is not something `{verb}` takes"));
         } else if text.is_none() {
             text = Some(word);
         } else {
             return Err(format!(
-                "`{}` takes one text; quote it so the shell hands it over whole",
-                crate::cli::VERB_SEND_TEXT
+                "`{verb}` takes one text; quote it so the shell hands it over whole"
             ));
         }
     }
     let Some(pane) = pane else {
         return Err(format!(
-            "`{}` needs {} <pane-id>; the ids come from `{}`",
-            crate::cli::VERB_SEND_TEXT,
+            "`{verb}` needs {} <pane-id>; the ids come from `{}`",
             crate::cli::PANE_FLAG,
             crate::cli::VERB_LIST_PANES
         ));
     };
     let Some(text) = text else {
         return Err(format!(
-            "`{}` needs the text, as one word; quote it if it has spaces",
-            crate::cli::VERB_SEND_TEXT
+            "`{verb}` needs the text, as one word; quote it if it has spaces"
         ));
     };
     Ok(json!({
@@ -3030,6 +4043,76 @@ fn send_text_request(rest: &[String]) -> Result<Value, String> {
         "submit": submit,
         "tool": CLI_TOOL,
     }))
+}
+
+/// What `ctl run-command`'s remaining words ask for: the request `send-text --submit` sends, and
+/// how long to wait for the Block it starts.
+fn run_command_request(rest: &[String]) -> Result<(Value, u64), String> {
+    let mut timeout_s = DEFAULT_WAIT_S;
+    let mut others = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::TIMEOUT_FLAG {
+            timeout_s = wait_seconds(words.next())?;
+        } else if word == crate::cli::PANE_FLAG {
+            // Its value goes with it whatever it is, or a `--timeout` standing where the pane id
+            // is missing would be taken out and the next word read as the pane.
+            others.push(word.clone());
+            others.extend(words.next().cloned());
+        } else {
+            others.push(word.clone());
+        }
+    }
+    let mut submit = send_text_request(crate::cli::VERB_RUN_COMMAND, &others)?;
+    submit["submit"] = json!(true);
+    Ok((submit, timeout_s))
+}
+
+/// Submit a command and wait for how it ended (#913): the two requests a script would send, so
+/// there is one way to submit, one decision and one set of audit rows.
+///
+/// The exit code is ctl's own and never the command's: a command that exits 3 would otherwise
+/// read as Tervin not running, and one that exits 1 as refused.
+fn run_command(submit: Value, timeout_s: u64, key: Option<String>) -> i32 {
+    let nonce = std::env::var("TERVIN_SIDECAR_TOKEN").ok();
+    let (line, mut answer) = match asked(&with_key(with_nonce(submit, nonce.clone()), key)) {
+        Ok(answered) => answered,
+        Err(NoAnswer {
+            code,
+            unknown: true,
+        }) => return submit_unknown(code),
+        Err(NoAnswer { code, .. }) => return code,
+    };
+    // Held for the person, or sent with no Block seen to wait for: the answer says which.
+    let Some(block_id) = answer["block_id"].as_str().map(str::to_string) else {
+        println!("{line}");
+        return crate::cli::EXIT_OK;
+    };
+    let wait = json!({
+        "verb": crate::cli::VERB_WAIT_BLOCK,
+        "block_id": block_id,
+        "timeout_s": timeout_s,
+    });
+    match exchange(&with_nonce(wait, nonce)) {
+        Ok((_, ended)) => {
+            for (field, value) in ended.as_object().into_iter().flatten() {
+                answer[field] = value.clone();
+            }
+            println!("{answer}");
+            crate::cli::EXIT_OK
+        }
+        // Printed still, and never the "not running" code: the command was sent, and a caller
+        // that read otherwise would send it again.
+        Err(_) => {
+            println!("{line}");
+            eprintln!(
+                "tervin: the command was submitted, and how it ended was not learned; ask `{}` \
+                 about Block {block_id} before submitting it again",
+                crate::cli::VERB_WAIT_BLOCK
+            );
+            crate::cli::EXIT_FAILED
+        }
+    }
 }
 
 /// What `ctl send-key`'s remaining words ask for: `--pane <id>` and the keys, in order. The
@@ -3367,51 +4450,119 @@ fn try_command_request(rest: &[String]) -> Result<Value, String> {
     Ok(request)
 }
 
-/// What `ctl wait-block`'s remaining words ask for. Anything else is refused by name.
-fn wait_block_request(rest: &[String]) -> Result<Value, String> {
-    let mut block: Option<&str> = None;
+/// The seconds after `--timeout`, or why they are not some the server would wait.
+fn wait_seconds(value: Option<&String>) -> Result<u64, String> {
+    let flag = crate::cli::TIMEOUT_FLAG;
+    let value = value.ok_or_else(|| format!("{flag} needs a number of seconds after it"))?;
+    value
+        .parse()
+        .ok()
+        .filter(|s| *s <= MOST_WAIT_S)
+        .ok_or_else(|| {
+            format!(
+                "{flag} takes a whole number of seconds up to {MOST_WAIT_S}, and `{value}` is \
+                 not one"
+            )
+        })
+}
+
+/// A waiting verb: its word, the field its one operand is sent as, and what to say without one.
+struct WaitVerb {
+    verb: &'static str,
+    field: &'static str,
+    needs: &'static str,
+}
+
+const WAIT_BLOCK: WaitVerb = WaitVerb {
+    verb: crate::cli::VERB_WAIT_BLOCK,
+    field: "block_id",
+    needs: "needs a Block id, as `send-text` --submit or `list-blocks` prints one",
+};
+
+const WAIT_THREAD: WaitVerb = WaitVerb {
+    verb: crate::cli::VERB_WAIT_THREAD,
+    field: "thread_id",
+    needs: "needs a Thread id, as `list-threads` prints one",
+};
+
+/// What a waiting verb's remaining words ask for. Anything else is refused by name.
+fn wait_request(rest: &[String], wait: &WaitVerb) -> Result<Value, String> {
+    let mut id: Option<&str> = None;
     let mut timeout_s = DEFAULT_WAIT_S;
     let mut words = rest.iter();
     while let Some(word) = words.next() {
         if word == crate::cli::TIMEOUT_FLAG {
-            let value = words.next().ok_or_else(|| {
-                format!(
-                    "{} needs a number of seconds after it",
-                    crate::cli::TIMEOUT_FLAG
-                )
-            })?;
-            timeout_s = value
-                .parse()
-                .ok()
-                .filter(|s| *s <= MOST_WAIT_S)
-                .ok_or_else(|| {
-                    format!(
-                        "{} takes a whole number of seconds up to {MOST_WAIT_S}, and `{value}` \
-                         is not one",
-                        crate::cli::TIMEOUT_FLAG
-                    )
-                })?;
-        } else if block.is_none() && !word.starts_with('-') {
-            block = Some(word);
+            timeout_s = wait_seconds(words.next())?;
+        } else if id.is_none() && !word.starts_with('-') {
+            id = Some(word);
+        } else {
+            return Err(format!("`{word}` is not something `{}` takes", wait.verb));
+        }
+    }
+    let Some(id) = id else {
+        return Err(format!("`{}` {}", wait.verb, wait.needs));
+    };
+    let mut request = json!({ "verb": wait.verb, "timeout_s": timeout_s });
+    request[wait.field] = json!(id);
+    Ok(request)
+}
+
+/// What `ctl wait-text`'s remaining words ask for: a pane, a pattern and how long to wait. The
+/// pattern is judged by the server, which is what matches it.
+fn wait_text_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_WAIT_TEXT;
+    let (mut pane, mut pattern, mut timeout_s) = (None, None, DEFAULT_WAIT_S);
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::TIMEOUT_FLAG {
+            timeout_s = wait_seconds(words.next())?;
+        } else if word == crate::cli::PANE_FLAG && pane.is_none() {
+            pane = words.next();
+        } else if pattern.is_none() && !word.starts_with('-') {
+            pattern = Some(word);
         } else {
             return Err(format!(
-                "`{word}` is not something `{}` takes",
-                crate::cli::VERB_WAIT_BLOCK
+                "`{word}` is not something `{verb}` takes; quote a pattern with spaces, and \
+                 write one that starts with a dash as [-]"
             ));
         }
     }
-    let Some(block) = block else {
+    let (Some(pane), Some(pattern)) = (pane, pattern) else {
         return Err(format!(
-            "`{}` needs a Block id, as `{}` --submit or `{}` prints one",
-            crate::cli::VERB_WAIT_BLOCK,
-            crate::cli::VERB_SEND_TEXT,
-            crate::cli::VERB_LIST_BLOCKS
+            "`{verb}` needs {} <pane-id> and a pattern; the ids come from `{}`",
+            crate::cli::PANE_FLAG,
+            crate::cli::VERB_LIST_PANES
         ));
     };
     Ok(json!({
-        "verb": crate::cli::VERB_WAIT_BLOCK,
-        "block_id": block,
-        "timeout_s": timeout_s,
+        "verb": verb, "pane_id": pane, "pattern": pattern, "timeout_s": timeout_s, "tool": CLI_TOOL,
+    }))
+}
+
+/// What `ctl split-pane`'s remaining words ask for. The folder is always sent, and whole: the
+/// rules, the audit and the window are all given the one the pane opens in, and a relative one
+/// means the caller's directory rather than Tervin's.
+fn split_pane_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_SPLIT_PANE;
+    let (direction, folder) = match rest {
+        [direction] => (direction, None),
+        [direction, folder] => (direction, Some(folder)),
+        _ => {
+            return Err(format!(
+                "`{verb}` takes a direction, right or down, and at most one directory"
+            ))
+        }
+    };
+    if !matches!(direction.as_str(), "right" | "down") {
+        return Err(format!(
+            "`{verb}` takes right or down first, and `{direction}` is neither"
+        ));
+    }
+    let here = std::env::current_dir()
+        .map_err(|e| format!("`{verb}` could not read the directory it was run in: {e}"))?;
+    let cwd = folder.map_or_else(|| here.clone(), |folder| here.join(folder));
+    Ok(json!({
+        "verb": verb, "direction": direction, "cwd": cwd, "tool": CLI_TOOL,
     }))
 }
 
@@ -3462,17 +4613,35 @@ fn connect() -> Result<std::os::unix::net::UnixStream, i32> {
 /// server said. `ok: false` puts the server's reason on stderr, so a pipe never
 /// mistakes a refusal for data.
 fn call(request: &Value) -> i32 {
-    match exchange(request) {
+    match asked(request) {
         Ok((line, _)) => {
             println!("{line}");
             crate::cli::EXIT_OK
         }
-        // Nothing serving is still an answer for this one: the table, every verb off (#560).
-        Err(crate::cli::EXIT_NOT_RUNNING) if request["verb"] == crate::cli::VERB_CAPABILITIES => {
-            discovery::not_serving()
+        Err(NoAnswer {
+            code,
+            unknown: true,
+        }) if request["submit"] == true || request["request"]["submit"] == true => {
+            submit_unknown(code)
         }
-        Err(code) => code,
+        // Nothing serving is still an answer for this one: the table, every verb off (#560).
+        Err(NoAnswer {
+            code: crate::cli::EXIT_NOT_RUNNING,
+            ..
+        }) if request["verb"] == crate::cli::VERB_CAPABILITIES => discovery::not_serving(),
+        Err(NoAnswer { code, .. }) => code,
     }
+}
+
+/// Say on stdout that a submit was never answered, so that nothing there keeps meaning the line
+/// has not run.
+fn submit_unknown(code: i32) -> i32 {
+    println!("{}", json!({ "ok": false, "submitted": Value::Null }));
+    eprintln!(
+        "tervin: whether the command was submitted is not known; look in the pane before \
+         submitting it again"
+    );
+    code
 }
 
 /// Why no answer was read. A wait that ran out is said in words, not as the system's "Resource
@@ -3493,10 +4662,31 @@ fn unanswered(e: &std::io::Error, waited: std::time::Duration) -> String {
 /// One request over the socket: the server's line and what it says when it said `ok: true`, or
 /// the exit code, with the reason already on stderr.
 fn exchange(request: &Value) -> Result<(String, Value), i32> {
+    asked(request).map_err(|no| no.code)
+}
+
+/// Why [`asked`] has no `ok: true` to give.
+struct NoAnswer {
+    code: i32,
+    /// The request may have reached Tervin and nothing readable came back, so whether it did what
+    /// was asked is not known.
+    unknown: bool,
+}
+
+/// [`exchange`], for a caller to whom "refused" and "never answered" are two things.
+fn asked(request: &Value) -> Result<(String, Value), NoAnswer> {
     use std::io::{BufRead, BufReader, Write};
 
     let socket = socket_path();
-    let mut stream = connect()?;
+    let refused = |code| NoAnswer {
+        code,
+        unknown: false,
+    };
+    let unanswered_request = || NoAnswer {
+        code: crate::cli::EXIT_FAILED,
+        unknown: true,
+    };
+    let mut stream = connect().map_err(refused)?;
     // A wait the server was asked for is added to the reply's own allowance.
     let waits = std::time::Duration::from_secs(
         request
@@ -3510,25 +4700,25 @@ fn exchange(request: &Value) -> Result<(String, Value), i32> {
         || stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_err()
     {
         eprintln!("tervin: could not bound the wait on {}", socket.display());
-        return Err(crate::cli::EXIT_FAILED);
+        return Err(refused(crate::cli::EXIT_FAILED));
     }
 
     let mut line = request.to_string();
     line.push('\n');
     if let Err(e) = stream.write_all(line.as_bytes()) {
         eprintln!("tervin: the request could not be sent: {e}");
-        return Err(crate::cli::EXIT_FAILED);
+        return Err(unanswered_request());
     }
 
     let mut answer = String::new();
     match BufReader::new(&stream).read_line(&mut answer) {
         Ok(0) => {
             eprintln!("tervin: the server hung up without answering");
-            Err(crate::cli::EXIT_FAILED)
+            Err(unanswered_request())
         }
         Err(e) => {
             eprintln!("tervin: {}", unanswered(&e, wait));
-            Err(crate::cli::EXIT_FAILED)
+            Err(unanswered_request())
         }
         Ok(_) => match serde_json::from_str::<Value>(answer.trim()) {
             Ok(response) if response.get("ok") == Some(&Value::Bool(true)) => {
@@ -3540,11 +4730,14 @@ fn exchange(request: &Value) -> Result<(String, Value), i32> {
                     .and_then(Value::as_str)
                     .unwrap_or("the server said no and gave no reason");
                 eprintln!("tervin: {reason}");
-                Err(crate::cli::EXIT_FAILED)
+                Err(NoAnswer {
+                    code: crate::cli::EXIT_FAILED,
+                    unknown: response.get("submitted") == Some(&Value::Null),
+                })
             }
             Err(e) => {
                 eprintln!("tervin: the answer was not readable: {e}");
-                Err(crate::cli::EXIT_FAILED)
+                Err(unanswered_request())
             }
         },
     }
@@ -3600,12 +4793,15 @@ mod tests {
             rules: Arc::new(RulesEngine::new()),
             aliases: Arc::new(ShellAliases::default),
             panes: Arc::new(Vec::new),
+            files: Arc::new(Vec::new),
             pane_write: Arc::new(|_, _| panic!("an answer wrote to a pane")),
             secure_input: Arc::new(|_| false),
             project_root: Arc::new(std::env::temp_dir),
             open_tab: Arc::new(|_| panic!("an answer opened a tab")),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            threads: Arc::default(),
+            followed: Arc::new(|_| crate::thread_watch::Followed::No),
             nonces: Nonces::default(),
             deny: Arc::new(move |id, actor| {
                 seen.lock()
@@ -3621,6 +4817,7 @@ mod tests {
             )),
             notify: Arc::new(|_| {}),
             window: Arc::new(|_, _, _| panic!("an answer acted on the window")),
+            typing: Arc::new(|| false),
             occupied: Arc::new(|_| None),
             tab_of: Arc::new(|_| None),
             ground: Arc::new(|cwd| rules_engine::Ground {
@@ -3628,14 +4825,19 @@ mod tests {
                 ..Default::default()
             }),
             screens: Arc::default(),
+            splits: Arc::default(),
+            stopped: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
+            agents: Default::default(),
             driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 PathBuf::new(),
                 Arc::new(|_: &crate::drive::Record| Ok(())),
             )),
             origin: None,
+            caller_pane: None,
+            team: false,
         };
         (deps, calls)
     }
@@ -3726,6 +4928,12 @@ mod tests {
             supervisor_lost: None,
             window: "main".to_string(),
             host: "local".to_string(),
+            unplaced: None,
+            shell: None,
+            clear_key: None,
+            cleared: 0,
+            taken: None,
+            names: Some(NAMES_SAID.into()),
         };
         deps.panes = Arc::new(move || vec![row.clone()]);
         let (wt, rp) = (at.clone(), repo.display().to_string());
@@ -3753,6 +4961,13 @@ mod tests {
                 supervisor_lost: None,
                 window: "main".to_string(),
                 host: "local".to_string(),
+                unplaced: None,
+                shell: None,
+                clear_key: None,
+                cleared: 0,
+                taken: None,
+                // It said none, so the ones of launch are read.
+                names: None,
             }]
         });
         deps.secure_input = Arc::new(|_| true);
@@ -3927,6 +5142,12 @@ mod tests {
                 supervisor_lost: None,
                 window: "main".to_string(),
                 host: "local".to_string(),
+                unplaced: None,
+                shell: None,
+                clear_key: None,
+                cleared: 0,
+                taken: None,
+                names: Some(NAMES_SAID.into()),
             }]
         });
         deps.origins = origins;
@@ -4040,6 +5261,12 @@ mod tests {
                 supervisor_lost: None,
                 window: "main".to_string(),
                 host: "local".to_string(),
+                unplaced: None,
+                shell: None,
+                clear_key: None,
+                cleared: 0,
+                taken: None,
+                names: Some(NAMES_SAID.into()),
             }]
         });
         let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
@@ -4051,6 +5278,39 @@ mod tests {
             "{:?}",
             last.detail
         );
+    }
+
+    #[test]
+    fn an_allowed_submit_is_not_sent_once_its_pane_is_busy_when_its_turn_comes() {
+        // #922: another dispatch's write, which this one waits for, can start a command there.
+        let mut deps = one_pane(Arc::default(), || panic!("sent to a busy pane"));
+        let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (panes, now) = (Arc::clone(&deps.panes), Arc::clone(&busy));
+        deps.panes = Arc::new(move || {
+            let mut rows = panes();
+            if now.load(std::sync::atomic::Ordering::SeqCst) {
+                rows[0].unplaced = Some(Unplaced::Busy);
+            }
+            rows
+        });
+        let deps = Arc::new(deps);
+        let other = deps.origins.in_order();
+        let submitting = Arc::clone(&deps);
+        let submit =
+            std::thread::spawn(move || send_text(&submitting, "p1", "pwd", true, "agent-x"));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let last = || deps.store.recent_audit(1).unwrap().pop();
+        while last().is_none_or(|row| row.decision.as_deref() != Some("allowed")) {
+            assert!(std::time::Instant::now() < until, "never allowed");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        busy.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(other);
+        let reply = submit.join().unwrap();
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        let row = last().unwrap();
+        assert_eq!(row.decision.as_deref(), Some("denied"), "{row:?}");
+        assert!(row.detail.unwrap().contains("a command is running"));
     }
 
     #[test]
@@ -4103,6 +5363,12 @@ mod tests {
             supervisor_lost: None,
             window: "main".to_string(),
             host: "local".to_string(),
+            unplaced: None,
+            shell: None,
+            clear_key: None,
+            cleared: 0,
+            taken: None,
+            names: Some(NAMES_SAID.into()),
         }
     }
 

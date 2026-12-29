@@ -22,6 +22,7 @@ import type { Screen } from "../terminal/screen";
 // that already imports `api` does not import the same union from two modules, and so
 // there is still only one list of the eight words.
 import type { TaskStatus } from "./board";
+import { t } from "./strings";
 
 export type { TaskStatus };
 
@@ -386,11 +387,11 @@ export type Reach =
 
 /** The phrase to put beside a path. The host's own words, so both surfaces agree. */
 export const REACH_LABEL: Record<Reach, string> = {
-  inside_worktree: "in this worktree",
-  inside_project: "in the project, outside this worktree",
-  inside_home: "in your home directory",
-  elsewhere: "outside the project",
-  system_root: "in a system directory",
+  get inside_worktree() { return t("api.inThisWorktree"); },
+  get inside_project() { return t("api.inTheProjectOutsideThis"); },
+  get inside_home() { return t("api.inYourHomeDirectory"); },
+  get elsewhere() { return t("api.outsideTheProject"); },
+  get system_root() { return t("api.inASystemDirectory"); },
 };
 
 /**
@@ -497,19 +498,34 @@ export interface ApprovalRequest {
   limit?: { task_id: string; used: number; limit: number } | null;
   /** The `tool_use_id` of the call this holds, where the runtime gave one (#851). */
   call_id?: string;
+  /** How the runtime split the command (spec 003). Text for the person: it decided nothing. */
+  stages?: CommandStage[];
+}
+
+/** Mirrors `CommandStage` in `crates/rules-engine/src/policy.rs`. */
+export interface CommandStage {
+  argv: string[];
+  /** False where the runtime said its words are not the whole stage. */
+  complete: boolean;
+  /** Its place in the command as the runtime counts them, from one. */
+  position?: number;
+  /** The runtime's own word for where a stage stands, absent where it plainly needs an answer. */
+  resolution?: string;
+  /** The always-allow rule the runtime suggests, by its label. Tervin never writes one. */
+  suggested_prefix?: string;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */
 export function wideningSentence(widening: Widening): string {
   switch (widening.kind) {
     case "unparsed":
-      return "Part of this line could not be read, because quotes do not balance, so any path in it is not in the list below.";
+      return t("api.partOfThisLineCould");
     case "glob":
-      return `\`${widening.text}\` is expanded by the shell, so what it names is decided after Tervin has looked.`;
+      return t("api.isExpandedByTheShell", { text: widening.text });
     case "substitution":
-      return `\`${widening.text}\` is a substitution, so what it names is decided by the shell and could be anywhere.`;
+      return t("api.isASubstitutionSoWhat", { text: widening.text });
     case "recursive":
-      return `\`${widening.program}\` was given a recursive flag, so it reaches everything beneath the paths below, not only the paths themselves.`;
+      return t("api.wasGivenARecursiveFlag", { program: widening.program });
   }
 }
 
@@ -649,6 +665,10 @@ export interface Capabilities {
   tier: "structured" | "enhanced_cli" | "generic_terminal" | "conversational";
   plan_mode: CapabilityLevel;
   resume: CapabilityLevel;
+  /** Whether a conversation can be copied into another worktree, leaving the original as it was. */
+  fork: CapabilityLevel;
+  /** Whether the agent has its own way to shorten a conversation, and Tervin knows it. */
+  compact: CapabilityLevel;
   tool_events: CapabilityLevel;
   file_edits: CapabilityLevel;
   native_permission_bridge: CapabilityLevel;
@@ -683,6 +703,8 @@ export interface Capabilities {
   /** Whether Tervin can say which Agent Skills this runtime loads (spec 038). `unsupported` everywhere until a surface lists them. */
   skills: CapabilityLevel;
   interrupt: CapabilityLevel;
+  /** Whether its agent can go on when Tervin closes (#911). */
+  hold: CapabilityLevel;
 }
 
 export interface AgentProfile {
@@ -709,6 +731,10 @@ export interface AgentProfile {
    * Absent on a profile that names none, which is why every read of it is guarded.
    */
   secrets_from_env?: string[];
+  /** Secrets its agent uses by a local address and is never given (#916, #1028). Names only. */
+  secret_addresses?: SecretAddress[];
+  /** Whether a new Thread under it goes on when Tervin closes (#911). Absent is off. */
+  keep_on_quit?: boolean;
   model?: string | null;
   permission_mode?: string | null;
   badge?: string | null;
@@ -902,6 +928,10 @@ export interface AgentsOverview {
    * refusal.
    */
   model_selection: Record<string, CapabilityLevel>;
+  /** Whether each runtime can fork a Thread, as {@link model_selection} is. Absent is "not known". */
+  forks?: Record<string, CapabilityLevel>;
+  /** Whether each runtime takes a picture with a prompt, as {@link model_selection} is. Absent is "not known". */
+  image_input?: Record<string, CapabilityLevel>;
   /**
    * The program names the host knows as agents, for telling a saved pane that can start one
    * (#434). Absent is "not known", never "none".
@@ -945,6 +975,8 @@ export interface ConfigReloaded {
   applied: boolean;
   /** A sentence for the notice rail, when there is something a person needs to know. */
   notice: string | null;
+  /** The one window that records in the settings history what a saved `settings.toml` changed. */
+  recorder: string | null;
 }
 
 /** What Tervin found installed. Arrives later than {@link AgentsOverview}, or not at all. */
@@ -1011,6 +1043,7 @@ export interface InstructionFile {
  */
 export type Readership =
   | { readership: "native"; evidence: string }
+  | { readership: "after_trust"; evidence: string }
   | { readership: "ignored"; evidence?: string }
   | { readership: "injectable" }
   | { readership: "unknown" };
@@ -1429,20 +1462,38 @@ export interface ClipboardWriteRequest {
   bytes: number;
 }
 
-/**
- * `clipboard://read-refused` — a program asked to *read* the system clipboard.
- *
- * Tervin never answers one, and this event is the entirety of what happens instead:
- * there is no field here that could become a reply.
- */
+/** `clipboard://read-asked`: a program asks to read the clipboard. The text stays in the host (#1025). */
+export interface ClipboardReadAsked {
+  id: number;
+  paneId: string;
+  host: string;
+  /** Null where the host may not ask yet, and the person may let it. */
+  bytes: number | null;
+}
+
+/** `clipboard://read-refused`: nothing was handed over, and why. `Refusal` in `clipboard_read.rs`. */
 export interface ClipboardReadRefusal {
   paneId: string;
   host: string;
-  selection: string;
+  reason:
+    | "not-in-front"
+    | "no-place-to-ask"
+    | "unknown-host"
+    | "no-command"
+    | "bad-request"
+    | "no-text"
+    | "too-large"
+    | "timed-out"
+    | "program-gone"
+    | "clipboard-changed";
 }
 
+/** Answer question `id`. A yes that hands nothing over fails, and says why. */
+export const clipboardReadAnswer = (id: number, allow: boolean) =>
+  invoke<void>("clipboard_read_answer", { id, allow });
+
 /** The kind of environment a command line handed a pane to — `NestedKind` in Rust. */
-export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevated";
+export type NestedKind = "ssh" | "mosh" | "container" | "cluster" | "subshell" | "elevated";
 
 /**
  * `pane://integration` — what a pane can currently see of the shell at its prompt.
@@ -1453,7 +1504,7 @@ export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevate
  * Four states and only one of them is a conclusion. `reporting` follows an OSC 133
  * mark that actually arrived — the builder starts in that state and never announces
  * it, so every one of these is evidence. `entered` is a hypothesis about a command
- * line: `ssh build-server` *may* reach a host that already loads the hook. `unreported`
+ * line, and nothing has come back from inside it yet. `unreported`
  * is the confirmation — bytes came back from inside that command with no mark attached,
  * so nothing in the pane is marking command boundaries any more.
  *
@@ -1461,12 +1512,16 @@ export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevate
  * somewhere else: the marks are still arriving and not all of them are. `missing` says
  * which half went, because the two cost different things — see `MissingMark`.
  *
+ * `unsigned` and `secret_printed` are about marks that do arrive and are not believed; see
+ * [`PaneUnbelievedEvent`].
+ *
  * `target` is the token a person typed and `configuredTarget` is what `~/.ssh/config`
  * says that token means. Neither is an observation of a machine, which is why neither
  * is ever called `host`: that name belongs to OSC 7, from a shell that is running.
  */
 export type PaneIntegrationEvent =
   | { paneId: string; state: "reporting"; host: string }
+  | PaneUnbelievedEvent
   | PanePartialEvent
   | PaneNestedEvent;
 
@@ -1494,10 +1549,23 @@ export interface PanePartialEvent {
   host: string;
 }
 
-/** The two states that describe a command line, carrying what it named. */
+/**
+ * The two states in which prompt marks arrive and Tervin records nothing from them (#161).
+ *
+ * - `unsigned`: whole prompts are marked and no mark carries this pane's signature, so any
+ *   program could have printed them. A shell on another host, or one started inside this one.
+ * - `secret_printed`: this pane's shell printed the secret it signs with.
+ */
+export interface PaneUnbelievedEvent {
+  paneId: string;
+  state: "unsigned" | "secret_printed";
+}
+
+/** The states that describe a command line, carrying what it named. */
 export interface PaneNestedEvent {
   paneId: string;
-  state: "entered" | "unreported";
+  /** `set_up`: the shell inside was sent the line that makes it report, and does (#994). */
+  state: "entered" | "unreported" | "set_up";
   kind: NestedKind;
   /** The host, container, image or user the command line named, as typed. */
   target: string | null;
@@ -1507,9 +1575,89 @@ export interface PaneNestedEvent {
   shell: string | null;
   /** The command line that took the prompt elsewhere, as the shell reported it. */
   command: string;
+  /** Whether {@link farShellOffer} may be asked about this shell. */
+  canSetUp: boolean;
 }
 
+/** One label in a pane's header, and what it was taken from (#1010). */
+export interface Seen {
+  text: string;
+  from: string;
+}
+
+/** What a pane's own shell said its programs run in. Null is "nothing to say", never "there is none". */
+export interface PaneRunsIn {
+  python: Seen | null;
+  node: Seen | null;
+  kube: Seen | null;
+}
+
+/** Ask that of one pane. The host opens a kubeconfig only where `kube` is true. */
+export const paneRunsIn = (paneId: string, kube: boolean) =>
+  invoke<PaneRunsIn>("pane_runs_in", { paneId, kube });
+
+/** The line that sets up the shell inside a pane's own, whole, for the person to read (#994). */
+export interface FarShellOffer {
+  line: string;
+  /** The command that led to that shell, and the shell it names if it names one. */
+  command: string;
+  shell: string | null;
+  waitSeconds: number;
+}
+
+/** Make the line for the shell inside this pane's own. Rejects where no prompt is seen waiting. */
+export const farShellOffer = (paneId: string) => invoke<FarShellOffer>("far_shell_offer", { paneId });
+
+/** Send the line that was shown, which the host compares, and wait for the shell to answer it. */
+export const farShellSetUp = (paneId: string, line: string) =>
+  invoke<void>("far_shell_set_up", { paneId, line });
+
+/** What a shell that was set up offers for the line at its prompt (#1033). That machine's text. */
+export interface FarShellOffers {
+  /** The line as far as the cursor, as that shell has it. */
+  line: string;
+  /** Whole words, each going on from the line's last one. */
+  names: string[];
+  /** There were more than the host reads. */
+  cut: boolean;
+}
+
+/** Ask it. Rejects where its prompt does not have the keys, or it did not answer. */
+export const farShellComplete = (paneId: string) => invoke<FarShellOffers>("far_shell_complete", { paneId });
+
+/** Type the rest of a word it offered, with no Return. Rejects where the line changed since. */
+export const farShellFill = (paneId: string, rest: string) =>
+  invoke<void>("far_shell_fill", { paneId, rest });
+
+/** Everything one press of Copy does with a picture pasted into a pane that `ssh` took to a host (#979). */
+export interface PictureSheet {
+  alias: string;
+  resolved: string;
+  hostKeys: string[];
+  path: string;
+  bytes: number;
+  sha256: string;
+  commandLine: string;
+  crosses: string[];
+}
+
+/** A PNG or JPEG the last drop on this window carried, in base64. Rejects for any other path. */
+export const droppedImage = (path: string) => invoke<{ media_type: string; data: string }>("dropped_image", { path });
+
+/** Make a pasted picture a file on this Mac, or say what copying it to the pane's host would do. */
+export const paneImageOffer = (paneId: string, data: string) =>
+  invoke<{ kind: "here"; path: string; unseen: boolean } | { kind: "host"; sheet: PictureSheet }>("pane_image_offer", {
+    paneId,
+    data,
+  });
+
+/** Copy the picture as the sheet said, which the host composes again. False where the pane has left that host since. */
+export const paneImageCopy = (paneId: string, sheet: PictureSheet, data: string) =>
+  invoke<boolean>("pane_image_copy", { paneId, sheet, data });
+
 export interface SpawnRequest {
+  /** A {@link VariableSet} to start it with, by id. */
+  variable_set?: string;
   cwd?: string | null;
   /** Where a shell starts instead when `cwd` has gone; absent, it is left to land in `$HOME`. */
   fallback_cwd?: string | null;
@@ -1519,6 +1667,10 @@ export interface SpawnRequest {
   args?: string[];
   env?: [string, string][];
   thread_id?: string | null;
+  /** The place `tervin ctl split-pane` holds for this pane; see {@link CtlWindowAct.split}. */
+  split_token?: string | null;
+  /** Measure emoji and joined characters by grapheme cluster; see `lib/graphemes`. */
+  graphemes?: boolean;
 }
 
 export interface SpawnResponse {
@@ -1529,15 +1681,66 @@ export interface SpawnResponse {
   /**
    * Why it did not, when it did not.
    *
-   * Two different sentences arrive here and they are different kinds of statement. A
-   * shell Tervin launched and could not inject into is a conclusion: no marks will
-   * come. A pane opened to run a command — `ssh`, tmux, an agent CLI — is only a
-   * statement of what Tervin did not do, because the far side may load a hook of its
-   * own. `pane://integration` is what settles the second.
+   * A shell Tervin launched and could not inject into, or a pane opened to run a command:
+   * `ssh`, tmux, an agent CLI. No Block forms in either, because only a shell Tervin gave
+   * the pane's secret to can sign a mark (#161).
    */
   integration_note: string | null;
   /** The shell was started in `fallback_cwd`, because `cwd` was not there. */
   fell_back?: boolean;
+}
+
+/**
+ * Which prompt marks in the output that comes next the pane's own shell signed, as they are
+ * written after `133;`. Sent before those bytes and only when there are any.
+ */
+interface SignedMarks {
+  kind: "marks";
+  marks: string[];
+}
+
+/**
+ * Terminal bytes, with the OSC 133 payloads in them that count (#161).
+ *
+ * The host checks the signatures and this window cannot, so a mark that is not named here is
+ * output, whatever it looks like.
+ */
+export type OnOutput = (bytes: Uint8Array, signedMarks?: string[]) => void;
+
+/** The last byte this window gets of a pane, unless the pane comes back: it is moving (#980). */
+interface Held {
+  kind: "held";
+  /** Which move: one said for a move that is over can be read during the next. */
+  move: number;
+}
+
+export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held>;
+
+/** One pane's output, told apart from the statements about it by shape: bytes are bytes. */
+export function outputChannel(
+  onOutput: OnOutput,
+  onReplayed?: (boundary: ReplayBoundary) => void,
+  onHeld?: (move: number) => void,
+): OutputChannel {
+  const channel: OutputChannel = new Channel();
+  let signed: string[] | undefined;
+  channel.onmessage = (message) => {
+    if (message instanceof ArrayBuffer || Array.isArray(message)) {
+      const marks = signed;
+      signed = undefined;
+      onOutput(
+        message instanceof ArrayBuffer ? new Uint8Array(message) : Uint8Array.from(message),
+        marks,
+      );
+    } else if (message.kind === "marks") {
+      signed = message.marks;
+    } else if (message.kind === "held") {
+      onHeld?.(message.move);
+    } else {
+      onReplayed?.(message);
+    }
+  };
+  return channel;
 }
 
 /**
@@ -1549,17 +1752,13 @@ export interface SpawnResponse {
  */
 export async function ptySpawn(
   request: SpawnRequest,
-  onOutput: (bytes: Uint8Array) => void,
+  onOutput: OnOutput,
+  onHeld?: (move: number) => void,
 ): Promise<SpawnResponse> {
-  const channel = new Channel<ArrayBuffer | number[]>();
-  channel.onmessage = (message) => {
-    onOutput(
-      message instanceof ArrayBuffer
-        ? new Uint8Array(message)
-        : Uint8Array.from(message as number[]),
-    );
-  };
-  return invoke<SpawnResponse>("pty_spawn", { request, onOutput: channel });
+  return invoke<SpawnResponse>("pty_spawn", {
+    request,
+    onOutput: outputChannel(onOutput, undefined, onHeld),
+  });
 }
 
 /**
@@ -1572,11 +1771,123 @@ export interface PanePlace {
   paneId: string;
   tab: number;
   pane: number;
+  /** Where it is in words, for a pane `tab` and `pane` do not place: floating, docked, in a space. */
+  at?: string;
   sshProfile?: string;
+  /** The person muted this pane's tab (#1011). */
+  muted?: boolean;
 }
 
 /** Every pane's place, replacing what the host last had. */
 export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
+
+/** One notice given since Tervin opened, in its own words. Mirrors `past_notices::Past`. */
+export interface PastNotice {
+  id: number;
+  kind: "approval" | "password" | "threadEnd" | "longCommand" | "program";
+  title: string;
+  body: string;
+  at: string;
+  /** Its tab or project was muted, so macOS was given nothing. */
+  muted: boolean;
+}
+
+/** Newest first. In the host's memory only, so it is empty at each launch. */
+export const noticesPast = () => invoke<PastNotice[]>("notices_past");
+
+/** Go to what a past notice was about. The host has moved to a pane; a Thread is this window's to open. */
+export const noticeOpen = (id: number) =>
+  invoke<{ to: "pane" | "gone" | "nowhere" } | { to: "thread"; id: string }>("notice_open", { id });
+
+/** The projects whose notices macOS is not given. Kept on this Mac, never in the project. */
+export interface NoticeMutes {
+  open: string;
+  openMuted: boolean;
+  muted: string[];
+}
+
+export const noticeMutes = () => invoke<NoticeMutes>("notice_mutes");
+/** Mutes the open project. Refused where `project`, the one that was drawn, is not the open one any more. */
+export const noticeProjectMute = (project: string) => invoke<NoticeMutes>("notice_project_mute", { project });
+export const noticeProjectUnmute = (project: string) =>
+  invoke<NoticeMutes>("notice_project_unmute", { project });
+/** The host's ids of the panes that are in a muted project. */
+export const noticeMutedPanes = () => invoke<string[]>("notice_muted_panes");
+export const NOTICE_MUTES_EVENT = "notice://mutes";
+export const NOTICE_LISTED_EVENT = "notice://listed";
+
+/** The sound a notice makes. Mirrors `notice_sound::SoundRow`. */
+export interface NoticeSound {
+  /** `default` is macOS's own notification sound, `own` the copy of the person's file. */
+  name: string;
+  /** 10 to 100. Not used for `default`, whose volume Tervin cannot set. */
+  volume: number;
+  system: string[];
+  own: boolean;
+  /** Why the chosen one cannot be played, and what is heard in its place. */
+  problem: string | null;
+}
+
+export const noticeSound = () => invoke<NoticeSound>("notice_sound");
+/** Changes only what is named. */
+export const noticeSoundSave = (change: { name?: string; volume?: number }) =>
+  invoke<NoticeSound>("notice_sound_save", change);
+/** The host opens the dialog and copies the file; no path crosses. */
+export const noticeSoundChoose = () => invoke<NoticeSound>("notice_sound_choose");
+export const noticeSoundPlay = () => invoke<void>("notice_sound_play");
+/** Dictation (#1037), `dictation.rs`. The window names the session, and `dictation://said` answers it. */
+export type DictationSaid = { session: string } & (
+  | { kind: "heard"; text: string }
+  | { kind: "closed" }
+  | { kind: "ended"; why: DictationWhy; text: string | null }
+);
+export type DictationWhy =
+  | { kind: "done" | "limit" | "password" | "paneGone" | "window" | "microphone" }
+  | { kind: "failed"; reason: string };
+export interface DictationLanguage {
+  tag: string;
+  onThisMac: boolean;
+}
+/** Asks macOS's own questions, and answers with the language it will listen for. Nothing is open yet. */
+export const dictationStart = (session: string, paneId: string | null, language: string) =>
+  invoke<string>("dictation_start", { session, paneId, language });
+export const dictationOpen = (session: string) => invoke<void>("dictation_open", { session });
+/** Answers whether the host still had that session. */
+export const dictationStop = (session: string, keep: boolean) => invoke<boolean>("dictation_stop", { session, keep });
+/** Types `text` at the pane's prompt with no Return, or is refused where it is not at one. */
+export const dictationType = (paneId: string, text: string) => invoke<void>("dictation_type", { paneId, text });
+
+export type CommandLineNever = "tmux" | "other_shell" | "key_taken";
+export type CommandLineRefused =
+  | "control"
+  | "lines"
+  | "line_breaks"
+  | "too_long"
+  | "not_now"
+  | "not_emptied"
+  | "changed";
+export type CommandLineAnswer =
+  | { said: "ready" | "not_now" | "ran" | "unknown" }
+  | { said: "never"; why: CommandLineNever }
+  | { said: "refused"; why: CommandLineRefused };
+/**
+ * Whether the pane's shell could take a line now, with `text` null; with text, have it run exactly
+ * that, once. `unknown` is "it may have run", and nothing sends it again.
+ */
+export const commandLine = (paneId: string, text: string | null) =>
+  invoke<CommandLineAnswer>("command_line", { paneId, text });
+export const dictationLanguages = () => invoke<DictationLanguage[]>("dictation_languages");
+
+export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";
+
+/** The backend id of the pane this window's keyboard is in, or null for none (#1006). */
+export const paneLookedAt = (paneId: string | null) => invoke<void>("pane_looked_at", { paneId });
+
+/** `pane://agent-paused`: Tervin paused the idle agent in a pane, or let it go on. */
+export interface PaneAgentPausedEvent {
+  paneId: string;
+  paused: boolean;
+}
 
 /**
  * Where a reattached pane's replay stopped and its live stream started.
@@ -1590,15 +1901,19 @@ export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places"
 export interface ReplayBoundary {
   kind: "replayed";
   pane_id: string;
-  /** Output bytes the daemon replayed, all delivered before this arrived. */
+  /** Bytes the daemon replayed, all delivered before this arrived. */
   bytes: number;
   /**
    * Why the replay is less than everything the pane wrote, if it is.
    *
    * The daemon's own sentence, shown as it was written. `null` is a claim — the
-   * daemon still held all of it — and the UI has nothing of its own to add either way.
+   * daemon left nothing out — and the UI has nothing of its own to add either way.
    */
   missing: string | null;
+  /** Whether the replay ended on the alternate screen. Not who is drawing it, or whether anyone is. */
+  alternate_screen: boolean;
+  /** The columns and rows the replay was laid out for. */
+  size: [number, number];
 }
 
 export interface AttachResponse {
@@ -1611,15 +1926,23 @@ export interface AttachResponse {
    * starts a shell instead.
    */
   alive: boolean;
+  /**
+   * Whether the pane is reading input it does not echo.
+   *
+   * Here as well as in `pane://secure-input`, because an event and this answer arrive in
+   * either order and the pane is written to on the strength of this one.
+   */
+  secure_input: boolean;
 }
 
 /**
  * Take over a pane a previous Tervin process opened.
  *
- * `onOutput` receives what the daemon buffered, then the boundary, then whatever the
- * pane says next — one channel, in that order. The two shapes are told apart by what
- * arrives: terminal output is bytes and a boundary is an object, so a message that is
- * neither an `ArrayBuffer` nor an array of numbers is the statement about the stream.
+ * `size` is the grid this window draws the pane at. The daemon resizes the pane to it
+ * and sends a screen laid out for it, so it has to be the terminal's own at the time.
+ *
+ * `onOutput` receives the pane as the daemon has it, then the boundary, then whatever the
+ * pane says next — one channel, in that order.
  *
  * Rejects when there is nothing to attach to — no daemon, or a pane it never had —
  * and the message is the supervisor's own reason.
@@ -1627,20 +1950,17 @@ export interface AttachResponse {
 export async function ptyAttach(
   paneId: string,
   cwd: string | null,
-  onOutput: (bytes: Uint8Array) => void,
+  size: { cols: number; rows: number },
+  onOutput: OnOutput,
   onReplayed: (boundary: ReplayBoundary) => void,
+  onHeld?: (move: number) => void,
 ): Promise<AttachResponse> {
-  const channel = new Channel<ArrayBuffer | number[] | ReplayBoundary>();
-  channel.onmessage = (message) => {
-    if (message instanceof ArrayBuffer) {
-      onOutput(new Uint8Array(message));
-    } else if (Array.isArray(message)) {
-      onOutput(Uint8Array.from(message));
-    } else {
-      onReplayed(message);
-    }
-  };
-  return invoke<AttachResponse>("pty_attach", { paneId, cwd, onOutput: channel });
+  return invoke<AttachResponse>("pty_attach", {
+    paneId,
+    cwd,
+    size: [size.cols, size.rows],
+    onOutput: outputChannel(onOutput, onReplayed, onHeld),
+  });
 }
 
 /**
@@ -1781,6 +2101,12 @@ export const blockGet = (blockId: string) => invoke<Block | null>("block_get", {
 /** Full output, already stripped of escape sequences by the same routine as the preview. */
 export const blockOutput = (blockId: string) => invoke<string>("block_output", { blockId });
 
+/**
+ * The line a mistyped command was probably meant to be (#973), or null: nothing was close, two
+ * names were, or the command ran on another machine. Worked out on this one; nothing is sent.
+ */
+export const commandCorrection = (blockId: string) => invoke<string | null>("command_correction", { blockId });
+
 /** A page of a Block's stored output, its escape sequences on (`block_output_page`). */
 export interface OutputPage {
   /** The byte the page starts at, which is the next call's `before`; 0 at the beginning. */
@@ -1804,6 +2130,10 @@ export async function blockOutputPage(blockId: string, before: number | null): P
     bytes: wire.subarray(24),
   };
 }
+
+/** Write one Block's command and whole output to a file. The host composes the text from the id. */
+export const blockExport = (blockId: string, destination: string) =>
+  invoke<Export>("block_export", { blockId, destination });
 
 export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
@@ -1959,8 +2289,15 @@ export interface SlackCells {
   includeCommand: boolean;
 }
 
+/** When macOS notices wait: times of day as a clock shows them, over midnight or not. */
+export interface QuietHours {
+  on: boolean;
+  from: string;
+  to: string;
+}
+
 /**
- * Which system notifications Tervin posts.
+ * Which system notifications Tervin posts, and how.
  *
  * Three switches rather than one, and the split is the point. The single "notifications
  * off" people reach for would take the approval banner with it — the one notification
@@ -1970,8 +2307,10 @@ export interface SlackCells {
  * question about a command about to run are not the same request.
  */
 export interface NotificationPrefs {
-  /** A command that ran over thirty seconds finishing while you were somewhere else. */
+  /** A command that ran `longCommandSecs` or longer finishing while you were somewhere else. */
   longCommand: boolean;
+  /** How long a command must run before it is worth a notice, on Slack too (#976). */
+  longCommandSecs: number;
   /** An agent asking for permission. */
   approval: boolean;
   /** A Thread reaching a state it will not leave. */
@@ -1981,6 +2320,13 @@ export interface NotificationPrefs {
    * notice rail shows every one either way.
    */
   program: boolean;
+  /** A command asking for a password in a pane you are away from. */
+  password: boolean;
+  /** Which kinds make a sound. All off until switched on. */
+  sounds: Record<"approval" | "password" | "threadEnd" | "longCommand" | "program", boolean>;
+  /** The Dock icon bounces once with a notice. */
+  dockBounce: boolean;
+  quietHours: QuietHours;
   /**
    * The Slack column (spec 015). Optional here only because a row stored before it existed
    * has none; the host always sends it, every cell off until switched on.
@@ -2029,6 +2375,8 @@ export type LedgerActor =
   | { kind: "external"; tool: string }
   /** A `.tervin/sidecars.toml` program Tervin started, named by the nonce it was handed (spec 041). */
   | { kind: "sidecar"; name: string }
+  /** The program of an extension the person installed, by the extension's id (spec 058). */
+  | { kind: "extension"; id: string }
   /** Run in a pane opened for a Thread, and matched to no dispatch (#307). Names nobody. */
   | { kind: "unresolved" }
   /** A kind this build cannot read (#304). Never drawn as a known actor. */
@@ -2250,35 +2598,36 @@ export function gateWasEnforceable(gate: LedgerGate): boolean {
  * what Tervin decided.
  */
 export const GATE_LABEL: Record<LedgerGate, string> = {
-  enforced_allow: "Allowed by a gate",
-  enforced_deny: "Refused by a gate",
-  enforced_unanswered: "Held, and nobody answered",
-  observed: "Observed, not gated",
-  ungated: "Nothing asked",
-  unreadable: "A gate this build cannot read",
+  get enforced_allow() { return t("api.allowedByAGate"); },
+  get enforced_deny() { return t("api.refusedByAGate"); },
+  get enforced_unanswered() { return t("api.heldAndNobodyAnswered"); },
+  get observed() { return t("api.observedNotGated"); },
+  get ungated() { return t("api.nothingAsked"); },
+  get unreadable() { return t("api.aGateThisBuildCannot"); },
 };
 
 export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
-  ok: "Succeeded",
-  failed: "Failed",
-  interrupted: "Interrupted",
-  unobserved: "Ended, unobserved",
-  refused: "Never ran",
-  unreadable: "An ending this build cannot read",
+  get ok() { return t("api.succeeded"); },
+  get failed() { return t("api.failed"); },
+  get interrupted() { return t("api.interrupted"); },
+  get unobserved() { return t("api.endedUnobserved"); },
+  get refused() { return t("api.neverRan"); },
+  get unreadable() { return t("api.anEndingThisBuildCannot"); },
 };
+
+/** A row's ending in words. `ok` with no exit status is a runtime's report, not a success seen. */
+export function outcomeLabel(run: Pick<SealedRun, "outcome" | "exit_code">): string {
+  return run.outcome === "ok" && run.exit_code === null ? t("api.endedNoExitStatus") : OUTCOME_LABEL[run.outcome];
+}
 
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
 
-/**
- * Record every switch together, desktop and Slack.
- *
- * All of them rather than one at a time, because the host stores them as one row: a
- * per-switch call would read, modify and write, and two of them racing would drop one of
- * the answers. Returns the settings as they now stand, so the caller renders what was
- * stored rather than what it sent.
- */
-export const notificationSettingsSave = (prefs: NotificationPrefs) =>
-  invoke<NotificationSettings>("notification_settings_save", { prefs });
+/** `state::NOTIFICATIONS_KEY`: the row {@link SETTING_CHANGED_EVENT} names. */
+export const NOTIFICATIONS_KEY = "notifications.enabled";
+
+/** Store what changed, desktop and Slack: the host merges it into the settings as they are now. */
+export const notificationSettingsSave = (change: RowChange) =>
+  invoke<void>("notification_settings_save", { change });
 
 /** Opening Settings must be able to show the last answer without sending a request. */
 export const integrationList = (kind: string | null = null) =>
@@ -2325,6 +2674,304 @@ export const scfSettingsSave = (url: string, tokenEnv: string) =>
 /** One press, one spawn of SCF's command line, one Ledger row. */
 export const scfRead = (command: ScfCommand, argument: string | null) =>
   invoke<ScfRead>("scf_read", { command, argument });
+
+/** What SCF takes as an answer, in its own words. */
+export type ScfAction = "approve" | "reject" | "request_changes" | "escalate";
+
+/** One SCF approval as it was read: SCF's request and context, whole, and what may be pressed. */
+export interface ScfApproval {
+  id: string;
+  server: string;
+  read_at: string;
+  approval: Record<string, unknown>;
+  context: Record<string, unknown>;
+  /** Why SCF would refuse this token's answer, in SCF's words. */
+  cannot_decide: string | null;
+  /** Whether a deciding token was held for the read. */
+  held: boolean;
+  actions: ScfAction[];
+  /** Handed back with a press: the host reads again and sends nothing where it differs. */
+  digest: string;
+}
+
+/** What one press came to. `unseen` is sent with no answer seen: neither of the other two. */
+export interface ScfSent {
+  state: "recorded" | "refused" | "unseen" | "not_sent";
+  words: string;
+}
+
+/** Whether the host holds a deciding token, and for which server. Never the token. */
+export interface ScfDeciding {
+  server: string;
+  held: boolean;
+  /** Handed back with a paste: the host keeps nothing where the server is another now. */
+  digest: string;
+}
+
+/** Hold a pasted deciding token in the host's memory. No command gives it back. */
+export const scfDecidingHold = (token: string, shown: string) =>
+  invoke<ScfDeciding>("scf_deciding_hold", { token, shown });
+
+export const scfDecidingForget = () => invoke<ScfDeciding>("scf_deciding_forget");
+
+export const scfDecidingHeld = () => invoke<ScfDeciding>("scf_deciding_held");
+
+// --------------------------------------------- a secret by a local address (#916)
+
+/** Where one secret goes, in names: never its value. */
+export interface SecretAddress {
+  name: string;
+  host: string;
+  address_env: string;
+}
+
+/** One secret that is held or was used: `profile`'s for `host`. Never the value, a path or a query. */
+export interface SecretAddressState {
+  profile: string;
+  host: string;
+  held: boolean;
+  threads: number;
+  last: { at: string; thread: string; method: string; outcome: string | null } | null;
+}
+
+export const secretAddressState = () => invoke<SecretAddressState[]>("secret_address_state");
+
+/**
+ * Put `route` on a profile and hold `value` in the host's memory. No command gives it back. `seen`
+ * is the profile as it was drawn, and one that has changed since is refused.
+ */
+export const secretAddressSet = (seen: AgentProfile, route: SecretAddress, value: string) =>
+  invoke<SecretAddressState[]>("secret_address_set", { seen, route, value });
+
+export const secretAddressForget = (profileId: string, host: string) =>
+  invoke<SecretAddressState[]>("secret_address_forget", { profileId, host });
+
+export const secretAddressRemove = (profileId: string, host: string) =>
+  invoke<SecretAddressState[]>("secret_address_remove", { profileId, host });
+
+// --------------------------------------------- the MCP servers in mcp.json (#1018)
+
+/** What the add form holds: names of variables, and never a value of one. */
+export interface McpForm {
+  name: string;
+  transport: "stdio" | "http" | "sse";
+  command: string;
+  args: string[];
+  env_from: string[];
+  url: string;
+  token_env: string;
+}
+
+export interface McpSignedIn {
+  id: string;
+  /** The server's address without its query. */
+  server: string;
+  issuer: string;
+  scopes: string[];
+  at: string;
+  /** It was refused since, and only the person can renew it. */
+  again: boolean;
+  /** Renewed, and the Keychain did not take it: gone when Tervin closes. */
+  unsaved: boolean;
+}
+
+export interface McpServerRow {
+  name: string;
+  /** Handed back with a press on the row, so that it is about what was drawn. */
+  rev: string;
+  transport: McpForm["transport"];
+  at: string;
+  disabled: boolean;
+  token_env: string | null;
+  sign_in: McpSignedIn | null;
+}
+
+export interface McpServersView {
+  path: string;
+  servers: McpServerRow[];
+  /** Sign-ins to an address no entry has any more. */
+  left: McpSignedIn[];
+  problem: string | null;
+}
+
+export interface McpSheet {
+  ticket: string;
+  server: string;
+  issuer: string;
+  opens: string;
+  exchanges: string;
+  registers: string | null;
+  scopes: string[];
+}
+
+export type McpFound =
+  | { kind: "answers"; older: boolean; signed_in: boolean }
+  | ({ kind: "sign_in" } & McpSheet);
+
+export type McpRevoked = "yes" | "not_offered" | "failed" | "nothing";
+
+export interface McpFilled {
+  form: McpForm;
+  notes: string[];
+}
+
+export interface McpElsewhere {
+  name: string;
+  source: string;
+}
+
+export interface McpChoices {
+  published: { title: string; publisher: string; page: string; reaches: string; note: string; form: McpForm }[];
+  elsewhere: McpElsewhere[];
+}
+
+export interface McpRegistryPage {
+  asked: string;
+  servers: { name: string; version: string; description: string; page: string | null; ways: McpFilled[] }[];
+  more: boolean;
+}
+
+export const mcpServers = () => invoke<McpServersView>("mcp_servers");
+export const mcpServerAdd = (form: McpForm) => invoke<McpServersView>("mcp_server_add", { form });
+export const mcpServerRemove = (name: string, rev: string) =>
+  invoke<McpRevoked | null>("mcp_server_remove", { name, rev });
+export const mcpServerOlder = (name: string, rev: string) =>
+  invoke<McpServersView>("mcp_server_older", { name, rev });
+/** Asks the server, and reads its sign-in where it wants one. Opens nothing. */
+export const mcpLook = (name: string, rev: string) => invoke<McpFound>("mcp_look", { name, rev });
+/** Opens the browser, and answers when the person is back, cancelled or took too long. */
+export const mcpSignIn = (ticket: string, clientId: string | null) =>
+  invoke<McpServersView>("mcp_sign_in", { ticket, clientId });
+export const mcpSignInCancel = () => invoke<void>("mcp_sign_in_cancel");
+export const mcpSignOut = (id: string) => invoke<McpRevoked>("mcp_sign_out", { id });
+export const mcpChoices = () => invoke<McpChoices>("mcp_choices");
+export const mcpChoiceFound = (name: string, source: string) =>
+  invoke<McpFilled>("mcp_choice_found", { name, source });
+/** One request to the address the person typed. */
+export const mcpRegistryRead = (address: string, words: string) =>
+  invoke<McpRegistryPage>("mcp_registry_read", { address, words });
+
+/** One press, two or three reads of SCF, one Ledger row. */
+export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
+
+/** One person's press: at most one decision sent. `shown` is the digest of the read on screen. */
+export const scfDecide = (id: string, action: ScfAction, note: string | null, shown: string) =>
+  invoke<ScfSent>("scf_decide", { id, action, note, shown });
+
+/** What Start in SCF would send for one Task, whole but for the SCF task the person names. */
+export interface ScfStartSheet {
+  server: string;
+  body: {
+    objective: string;
+    /** Absent where the Task has no text of its own. */
+    description?: string;
+    acceptance_criteria: Array<{ id: string; text: string }>;
+    repo_targets: Array<{ repo: string }>;
+  };
+  digest: string;
+}
+
+/** What SCF was last asked to run for one Task. */
+export interface ScfLink {
+  server: string;
+  scf_task_id: string;
+  /** The last run SCF said it accepted, and null where it has said so of none. */
+  run_id: string | null;
+  workflow_run_id: string | null;
+  at: string;
+  /** When a start was sent whose answer was not seen, if none was seen since. */
+  unseen_at: string | null;
+}
+
+/** Reads this machine only. */
+export const scfStartSheet = (taskId: string) =>
+  invoke<ScfStartSheet>("scf_start_sheet", { taskId });
+
+/** One person's press: one request, and only of the sheet whose digest is handed back. */
+export const scfStart = (taskId: string, scfTaskId: string, shown: string) =>
+  invoke<ScfSent>("scf_start", { taskId, scfTaskId, shown });
+
+/** Tervin as a runner of the saved SCF server (#328), before anything is pressed. */
+export interface ScfRunnerState {
+  server: string;
+  registered: { id: string; observed_by: string; at: string } | null;
+  /** The run this window holds a lease of. */
+  holding: string | null;
+  digest: string;
+}
+
+/** One run and the one repository it is on, read before it is leased. */
+export interface ScfLeaseSheet {
+  server: string;
+  run_id: string;
+  title: string;
+  repo: string;
+  status: string;
+  summary: string | null;
+  digest: string;
+}
+
+/** A leased run beside its Task. `lost` is the lease, never the work. */
+export interface ScfLease {
+  server: string;
+  run_id: string;
+  repo: string;
+  base_branch: string;
+  base_commit: string;
+  branch: string;
+  at: string;
+  state: "held" | "sending" | "sent" | "given_back" | "unseen" | "lost";
+  words: string;
+}
+
+/** What Send to SCF would send: the commits as a diff, and the rest of the body whole. */
+export interface ScfResultSheet {
+  server: string;
+  run_id: string;
+  repo: string;
+  branch: string;
+  base: string;
+  head: string | null;
+  /** Every commit that would go, newest first, each with its own change. */
+  commits: Array<{ id: string; author: string; committer: string; message: string; files: FileDiff[] }>;
+  files: FileDiff[];
+  /** Files no commit holds, which stop the sending. */
+  uncommitted: string[];
+  body: {
+    status: string;
+    summary: string;
+    /** Only what Tervin observed: a field it did not see is absent. */
+    attestation: { model?: string; tool_calls: string[]; isolation?: string };
+  };
+  blocked: string | null;
+  digest: string;
+}
+
+/** Sends nothing. */
+export const scfRunnerState = () => invoke<ScfRunnerState>("scf_runner_state");
+
+export const scfRunnerRegister = (shown: string) => invoke<ScfSent>("scf_runner_register", { shown });
+
+/** Reads one run and its board task. Nothing is leased. */
+export const scfLeaseLook = (runId: string) => invoke<ScfLeaseSheet>("scf_lease_look", { runId });
+
+/** One person's press: the run that was shown is leased, and filed as a Task. */
+export const scfLeaseTake = (runId: string, shown: string) =>
+  invoke<{ sent: ScfSent; task_id: string | null; task_key: string | null }>("scf_lease_take", { runId, shown });
+
+/** Reads this machine only. */
+export const scfResultSheet = (taskId: string) => invoke<ScfResultSheet>("scf_result_sheet", { taskId });
+
+/** One person's press: the commits that were shown, once. */
+export const scfResultSend = (taskId: string, shown: string) =>
+  invoke<ScfSent>("scf_result_send", { taskId, shown });
+
+/** One person's press: the run ends in SCF as failed, with no work sent. */
+export const scfLeaseGiveBack = (taskId: string, shown: string) =>
+  invoke<ScfSent>("scf_lease_give_back", { taskId, shown });
+
+/** What SCF says of the run now. */
+export const scfLeaseAsk = (taskId: string) => invoke<ScfSent>("scf_lease_ask", { taskId });
 
 /** Follow one run's events into a read-only Thread, drawn as SCF's. */
 export const scfFollow = (runId: string) => invoke<StoredThread>("scf_follow", { runId });
@@ -2396,6 +3043,12 @@ export interface TextFile {
  */
 export const fsReadText = (path: string) => invoke<TextFile>("fs_read_text", { path });
 
+/** The bytes of a PNG, JPEG, GIF or WebP in the project, or the host's sentence for why not (#1014). */
+export const fsReadPicture = (path: string) => invoke<ArrayBuffer>("fs_read_picture", { path });
+
+/** Page `page` of a PDF, counted from one: the number of pages in four bytes, and then a PNG. */
+export const fsPdfPage = (path: string, page: number) => invoke<ArrayBuffer>("fs_pdf_page", { path, page });
+
 /** What a save did: the file the bytes went into, and how many of them. */
 export interface WrittenFile {
   path: string;
@@ -2424,6 +3077,21 @@ export interface WrittenFile {
  */
 export const fsWriteText = (path: string, expected: string, text: string) =>
   invoke<WrittenFile>("fs_write_text", { path, expected, text });
+
+/**
+ * Make an empty file or folder in `dir`, and answer its path. Refused where the name is
+ * already taken: none of these three replaces anything, and each refusal is the host's own
+ * sentence.
+ */
+export const fsCreate = (dir: string, name: string, folder: boolean) =>
+  invoke<string>("fs_create", { dir, name, folder });
+
+/** Rename an entry in the folder it is in, and answer its new path. */
+export const fsRename = (path: string, name: string) =>
+  invoke<string>("fs_rename", { path, name });
+
+/** Move an entry to macOS's Trash. Refused where there is none, and never deleted instead. */
+export const fsTrash = (path: string) => invoke<void>("fs_trash", { path });
 
 /** What a file on disk is now, relative to what the panel opened. */
 export type OpenFileState = "as_opened" | "differs" | "gone";
@@ -2617,9 +3285,10 @@ export const gitLog = (limit: number) => invoke<Commit[]>("git_log", { limit });
 export const gitDiff = (mode: DiffMode, path?: string, root?: string) =>
   invoke<FileDiff[]>("git_diff", { mode, path: path ?? null, root: root ?? null });
 
-export const gitStage = (paths: string[]) => invoke<void>("git_stage", { paths });
+/** `drawn` is the `root` of the status the paths came from, and the host refuses any other. */
+export const gitStage = (drawn: string, paths: string[]) => invoke<void>("git_stage", { drawn, paths });
 
-export const gitUnstage = (paths: string[]) => invoke<void>("git_unstage", { paths });
+export const gitUnstage = (drawn: string, paths: string[]) => invoke<void>("git_unstage", { drawn, paths });
 
 /**
  * Stage or revert selected hunks, in the same tree the diff was read from. Each is named by
@@ -2956,6 +3625,80 @@ export const proofmeshWatchStart = (expected: string) =>
   invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
 export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
 
+/** A place in a text, counted from zero, in UTF-16 units. */
+export interface LanguagePosition {
+  line: number;
+  character: number;
+}
+export interface LanguageProblem {
+  from: LanguagePosition;
+  to: LanguagePosition;
+  severity: "error" | "warning" | "information" | "hint";
+  message: string;
+  source: string | null;
+}
+export interface LanguageReport {
+  problems: LanguageProblem[];
+  more: number;
+  /** The server did not say which text this is about. */
+  unnumbered: boolean;
+}
+/** Exactly what a start would run. */
+export interface LanguageOffer {
+  program: string;
+  real: string | null;
+  args: string[];
+  folder: string;
+  does: string;
+}
+/** Mirrors `language_server::Row`: the bar under the file panel's editor (#989). */
+export interface LanguageRow {
+  server: string | null;
+  state: "none" | "absent" | "unproven" | "off" | "idle" | "starting" | "running" | "stopped";
+  why: string | null;
+  offer: LanguageOffer | null;
+  on: boolean;
+  version: number | null;
+  report: LanguageReport | null;
+  busy: string | null;
+  said: string | null;
+  refused: string | null;
+  hover: boolean;
+  definition: boolean;
+  formatting: boolean;
+}
+/** Mirrors `language_server::Edit`: one replacement in the text that was asked about. */
+export interface LanguageEdit {
+  from: LanguagePosition;
+  to: LanguagePosition;
+  text: string;
+}
+export interface LanguagePart {
+  markdown: boolean;
+  text: string;
+}
+export interface LanguagePlace {
+  path: string;
+  at: LanguagePosition;
+  /** Why the panel does not open it. */
+  closed: string | null;
+}
+/** Starts no server. `look` is a press, and may start the login shell to find one. */
+export const lspState = (path: string, look: boolean) => invoke<LanguageRow>("lsp_state", { path, look });
+/** The person's yes to exactly what they were shown, or with null their no. */
+export const lspSwitch = (path: string, shown: Pick<LanguageOffer, "program" | "args" | "folder"> | null) =>
+  invoke<LanguageRow>("lsp_switch", { path, shown });
+/** Hand over the text on screen, or with null say the panel left the file. */
+export const lspSync = (path: string, text: string | null, saved: boolean) =>
+  invoke<LanguageRow>("lsp_sync", { path, text, saved });
+export const lspAsk = (path: string, version: number, what: "hover" | "definition", at: LanguagePosition) =>
+  invoke<{ parts: LanguagePart[]; places: LanguagePlace[] }>("lsp_ask", { path, version, what, at });
+/** What a running server would change to format the numbered text. It changes nothing itself. */
+export const lspFormat = (path: string, version: number, tabSize: number, insertSpaces: boolean) =>
+  invoke<LanguageEdit[]>("lsp_format", { path, version, tabSize, insertSpaces });
+export const onLanguageServerChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("lsp://changed", () => handler());
+
 /** Mirrors `sidecar::BoundFile`: a repository file a sidecar's command line names, and its hash. */
 export interface SidecarFile {
   path: string;
@@ -3018,7 +3761,15 @@ export interface SidecarGroup {
   sidecar: string;
   status: { text: string; done: number | null; unit: string | null } | null;
   badges: SidecarBadge[];
-  rows: { list: string; id: string; main: string; sub: string | null; tag: string | null }[];
+  rows: {
+    list: string;
+    id: string;
+    /** The Task it is about, by id, or null where it is drawn in Settings alone. */
+    target: string | null;
+    main: string;
+    sub: string | null;
+    tag: string | null;
+  }[];
   forms: SidecarForm[];
   ended: string | null;
 }
@@ -3028,7 +3779,12 @@ export type FormReply =
   | { state: "cancelled" };
 
 export const SIDECAR_CONTRIBUTIONS_EVENT = "sidecar://contributions";
-export const sidecarContributions = () => invoke<SidecarGroup[]>("sidecar_contributions");
+/** Mirrors `sidecar::Snapshot`. The higher number is the later one, however the two arrived. */
+export interface ContributionsSnapshot {
+  seq: number;
+  groups: SidecarGroup[];
+}
+export const sidecarContributions = () => invoke<ContributionsSnapshot>("sidecar_contributions");
 export const formAnswer = (sidecar: string, formId: string, answer: FormReply) =>
   invoke<void>("form_answer", { sidecar, formId, answer });
 
@@ -3285,6 +4041,109 @@ export const gitRebasePlan = (root: string, steps: RebaseStep[] | null) =>
 /** Run `steps`, refused unless they still come to the command line `shown`. */
 export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =>
   invoke<Rebased>("git_rebase_run", { root, steps, shown });
+
+/** What a commit is held to. Mirrors `StagedId` in `crates/git-service/src/publish.rs`. */
+export interface StagedId {
+  branch: string | null;
+  head: string | null;
+  tree: string;
+}
+
+export interface CommitView extends StagedId {
+  /** The checkout it was read in, which a press sends back. */
+  at: string;
+  files: FileDiff[];
+  identity: GitIdentity;
+}
+
+export interface Committed {
+  /** Null where git ran and what it made could not be read back. */
+  commit: string | null;
+  output: string;
+  note: string | null;
+}
+
+/** Mirrors `PushOffer`. `known` is null for a branch this clone has not seen on the remote. */
+export interface PushOffer {
+  branch: string;
+  head: string;
+  remote: string;
+  urls: string[];
+  address: string;
+  /** Fetched from another address than it is pushed to: `known` is not about where this goes. */
+  apart: boolean;
+  known: string | null;
+  upstream: string | null;
+  count: number;
+  commits: string[];
+  refused: string | null;
+}
+
+export interface PushView {
+  at: string;
+  offer: PushOffer;
+  command: string;
+}
+
+/** `landed` is false where the remote rejected it, and null where nobody saw which. */
+export interface Pushed {
+  landed: boolean | null;
+  output: string;
+  note: string | null;
+}
+
+export interface Compared {
+  with: string;
+  base: string;
+  head: string;
+  files: FileDiff[];
+}
+
+export const gitCommitOffer = (root: string | null) => invoke<CommitView>("git_commit_offer", { root });
+
+/** Commit what is staged, refused unless it is still what was `shown`. */
+export const gitCommit = (root: string | null, at: string, shown: StagedId, message: string) =>
+  invoke<Committed>("git_commit", { root, at, shown, message });
+
+/** Where the branch would be pushed. Asks no remote anything. */
+export const gitPushOffer = (root: string | null) => invoke<PushView>("git_push_offer", { root });
+
+/** Push what was `shown`, refused where it would be another push now. Never forces. */
+export const gitPush = (root: string | null, at: string, shown: PushOffer) => invoke<Pushed>("git_push", { root, at, shown });
+
+export const gitCompare = (root: string | null, name: string) =>
+  invoke<Compared>("git_compare", { root, with: name });
+
+/** Put `lines` where `count` lines are from `first`, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`, and none of the `unsaved` ones. */
+export const gitEditLines = (path: string, shown: string, first: number, count: number, lines: string[], drawnIn: string, unsaved: string[], root?: string) =>
+  invoke<void>("git_edit_lines", { path, shown, first, count, lines, drawnIn, unsaved, root: root ?? null });
+
+/** Mirrors `BranchPullView` in `crates/tervin-app/src/pull_request/branch.rs`. */
+export interface BranchPullView {
+  /** The checkout it was read in, which a press sends back. */
+  at: string;
+  read_at: string;
+  repo: string | null;
+  here: string | null;
+  pushed: string[];
+  branch: string | null;
+  base: string | null;
+  /** `count` is null where this clone has not seen the base on `origin`. */
+  bringing: { head: string; unpushed: number; count: number | null; commits: string[]; title: string; body: string } | null;
+  existing: { number: number; url: string; title: string; state: PullRequestState; draft: boolean; base: string } | null;
+  create: { base: string; command: string } | null;
+  cannot: string | null;
+  problem: string | null;
+}
+
+/** What a pull request from a pushed branch would hold. Asks GitHub through `gh`; opens nothing. */
+export const gitPullOffer = (root: string | null, branch: string | null, base: string | null) =>
+  invoke<BranchPullView>("git_pull_offer", { root, branch, base });
+
+/** Open the pull request that was shown. One press, one `gh pr create`. */
+export const gitPullCreate = (root: string | null, at: string,
+  draft: { title: string; body: string; repo: string; branch: string; base: string; head: string }) =>
+  invoke<{ url: string; problem: string | null }>("git_pull_create", { root, at, draft });
 
 // ------------------------------------------------------------------ code map
 
@@ -3614,8 +4473,8 @@ export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
-/** An agent host whose plugin list Tervin reads (spec 004). Muse waits until it is installed. */
-export type PluginHost = "claude" | "codex";
+/** An agent host whose plugin list Tervin reads (spec 004). */
+export type PluginHost = "claude" | "codex" | "muse";
 
 /** What one host answered as a whole, from `host_plugins::HostAnswer`. */
 export type HostAnswer =
@@ -3639,8 +4498,20 @@ export interface PluginCell {
   marketplace: string | null;
   /** The git URL the marketplace came from, when the host names one. */
   source_url: string | null;
-  /** Directory names under the install path's `skills/`. */
+  /** The names Muse gives, or the directory names under the install path's `skills/`. */
   skills: string[];
+  /** The manifest family Muse read the plugin as. */
+  family: string | null;
+  /** Hooks and MCP servers Muse holds until they are approved. */
+  review: HeldCapability[];
+}
+
+/** The id Muse approves by, and what approving it lets run. */
+export interface HeldCapability {
+  id: string;
+  /** The definition `runs` was read from. */
+  hash: string;
+  runs: string;
 }
 
 export interface HostPluginRow {
@@ -3651,6 +4522,10 @@ export interface HostPluginRow {
 export interface HostPlugins {
   hosts: HostReport[];
   rows: HostPluginRow[];
+  /** Null where Muse did not say which it has. */
+  muse_marketplaces: Array<{ name: string; url: string | null }> | null;
+  /** Muse's skills for the open project, and its own words where it skipped them. */
+  muse_skills: { names: string[]; said: string[] } | null;
   /** RFC 3339. */
   read_at: string;
 }
@@ -3693,6 +4568,8 @@ export interface PartnerSheet {
   refusal: string | null;
   ledger: string;
   requested: string[];
+  /** What the sheet was drawn from, in one value: sent back on the press, and drawn nowhere. */
+  mark: string;
 }
 
 export interface PartnerFinding {
@@ -3747,7 +4624,7 @@ export interface PartnerRun {
 
 export const partnerCheck = (taskId: string, draft: PartnerDraft) =>
   invoke<PartnerSheet>("partner_check", { taskId, draft });
-export const partnerLaunch = (taskId: string, shown: { draft: PartnerDraft; slug: string; line: string }) =>
+export const partnerLaunch = (taskId: string, shown: { draft: PartnerDraft; slug: string; line: string; mark: string }) =>
   invoke<void>("partner_launch", { taskId, shown });
 /** Stops the run `slug` names, and no newer run a stale window has not seen. */
 export const partnerStop = (taskId: string, slug: string) => invoke<void>("partner_stop", { taskId, slug });
@@ -3840,11 +4717,17 @@ export const skillsList = () => invoke<SkillsView>("skills_list");
 export const projectInstructions = () =>
   invoke<ProjectInstructions>("project_instructions");
 
+/** `was` is what the save was made from: refused where Tervin holds something else by now (#1042). */
 export const agentsSaveProfiles = (
+  was: Pick<AgentsOverview, "profiles" | "default_profile">,
   profiles: AgentProfile[],
   defaultProfile: string | null,
 ) =>
-  invoke<string>("agents_save_profiles", { profiles, defaultProfile });
+  invoke<string>("agents_save_profiles", {
+    was: { profiles: was.profiles, default_profile: was.default_profile },
+    profiles,
+    defaultProfile,
+  });
 
 /**
  * Register an agent that speaks the Agent Client Protocol.
@@ -4073,6 +4956,44 @@ export interface RegistryRead {
  */
 export const acpRegistryRead = () => invoke<RegistryRead>("acp_registry_read");
 
+/** Whether a newer Tervin is published (#928), as the last check left it. */
+export interface NewerVersion {
+  on: boolean;
+  build: string;
+  /** RFC 3339, when the request behind `answer` went; null where there was none. */
+  asked_at: string | null;
+  answer:
+    | { kind: "not_checked" }
+    | { kind: "newer"; latest: string }
+    | { kind: "none_newer"; latest: string; ahead: boolean }
+    | { kind: "could_not_check"; reason: string };
+}
+
+export const newerVersionRead = () => invoke<NewerVersion>("newer_version_read");
+export const newerVersionSwitch = (on: boolean) => invoke<NewerVersion>("newer_version_switch", { on });
+/** One request to GitHub, and none while the switch is off. */
+export const newerVersionCheck = () => invoke<NewerVersion>("newer_version_check");
+
+/** The person's own phone, which may refuse a waiting request and never allow one (#929). */
+export interface PhoneStatus {
+  on: boolean;
+  /** The port open on this Mac now, or null where none is. */
+  port: number | null;
+  problem: string | null;
+  address: string | null;
+  /** The `tailscale serve` line for the person to run. Tervin never runs it. */
+  line: string | null;
+  code: string | null;
+  asking: { id: string; name: string; login: string | null } | null;
+  phone: { name: string; paired_at: string; seen_at: string | null; ended: string | null } | null;
+}
+
+export const phoneStatus = () => invoke<PhoneStatus>("phone_status");
+export const phoneSwitch = (on: boolean) => invoke<PhoneStatus>("phone_switch", { on });
+export const phonePair = () => invoke<PhoneStatus>("phone_pair");
+export const phonePairAnswer = (id: string, yes: boolean) => invoke<PhoneStatus>("phone_pair_answer", { id, yes });
+export const phoneForget = () => invoke<PhoneStatus>("phone_forget");
+
 /**
  * Register a model endpoint, and write its address to `agents.toml`.
  *
@@ -4169,6 +5090,12 @@ export interface ThreadLaunched extends ThreadStartResponse {
   cwd: string;
   /** The Role a board launch started it under, as it was then; null from the composer. */
   role?: ThreadRole | null;
+  /** The Thread it was forked from; null or absent for every other. */
+  parent?: string | null;
+  /** `idle` for a fork, which is sent nothing; `starting` for every other. */
+  state?: ThreadState;
+  /** Whether a Task holds it, with or without a Role. */
+  on_task?: boolean;
 }
 
 let threadStarts = 0;
@@ -4240,6 +5167,47 @@ export const threadStop = (threadId: string) =>
 export const threadResume = (threadId: string) =>
   invoke<ThreadStartResponse>("thread_resume", { threadId });
 
+/** Where a Thread kept past a quit stands, in the host's words (#911). */
+export interface HeldThread {
+  thread_id: string;
+  /** `lost`: what held it is gone, and nobody saw the agent end. `kept`: left as it was. */
+  standing: "back" | "ended" | "lost" | "other_tervin" | "other_build" | "kept";
+  said: string;
+  can_stop: boolean;
+  can_resume: boolean;
+  /** Whether something else had the agent while Tervin was closed. */
+  others: boolean;
+}
+
+/** Take back the agents that went on while Tervin was closed, and say where the others stand. */
+export const threadsTakeBack = () => invoke<HeldThread[]>("threads_take_back");
+
+/**
+ * Copy a Thread's conversation into a new Thread with a worktree of its own, cut at the last
+ * commit where the original runs. Uncommitted changes are not carried over, no prompt is sent and
+ * the original is not touched. Only a confirmed press calls this. A refusal says why.
+ */
+export const threadFork = (threadId: string) =>
+  invoke<ThreadStartResponse>("thread_fork", { threadId });
+
+/**
+ * Ask a Thread's agent to shorten its own conversation. Only a confirmed press calls this. That it
+ * happened is the agent's to report, and is a `context.compacted` event then.
+ */
+export const threadCompact = (threadId: string) => invoke<void>("thread_compact", { threadId });
+
+/** One page as text. `text` is the whole of what an attachment of it is, marked as a quotation. */
+export interface WebPageText {
+  title: string | null;
+  address: string;
+  bytes: number;
+  cut: boolean;
+  text: string;
+}
+
+/** Fetch a public https page. Only the press of Fetch in the web page sheet calls this. */
+export const webPageFetch = (address: string) => invoke<WebPageText>("web_page_fetch", { address });
+
 /** A worktree Tervin cut for a Thread and has not removed. */
 export interface KeptWorktree {
   path: string;
@@ -4290,7 +5258,9 @@ export interface StoredThread {
    * How Tervin launched it, kept so it can be resumed after a restart. Absent for a Thread
    * Tervin did not launch, one run in a container, one stopped since, or one from before.
    */
-  launch?: { profile_id: string } | null;
+  launch?: { profile_id: string; task_id?: string | null; can_fork?: boolean } | null;
+  /** `parent` is the Thread it was forked from (#915), the one place that link is kept. */
+  lineage?: { parent: string | null };
   /**
    * Whether this Thread ever proposed a plan.
    *
@@ -4401,6 +5371,17 @@ export interface ThreadPage {
 export const threadEvents = (threadId: string, limit: number, mayOmit: string[] = [], before: string | null = null) =>
   invoke<ThreadPage>("thread_events", { threadId, limit, mayOmit, before });
 
+/** A Thread as Markdown: the text where no file was named, or the file it was written to. */
+export interface ThreadExport {
+  markdown: string | null;
+  path: string | null;
+  bytes: number;
+}
+
+/** `thread_export`: the host renders what it recorded; `destination` is a file the person chose. */
+export const threadExport = (threadId: string, destination: string | null) =>
+  invoke<ThreadExport>("thread_export", { threadId, destination });
+
 export interface PreviewRow {
   id: number;
   /** Scheme, host and port: what the grant may reach. */
@@ -4415,6 +5396,26 @@ export interface PreviewRow {
 export const previewOpen = (address: string) =>
   invoke<PreviewRow>("preview_open", { address });
 
+/** The person's own window on an internet site. It answers nothing to list, read or drive (#940). */
+export const internetOpen = (address: string) => invoke<void>("internet_open", { address });
+
+/** The window that keeps sign-ins (#1038), as `browser_profile.rs` answers. */
+export interface BrowserProfileStatus {
+  /** Why this Mac cannot keep sign-ins, or null where it can. */
+  unavailable: string | null;
+  /** Something is kept, whether or not it can be opened. */
+  there: boolean;
+  last_used_ms: number | null;
+  open: boolean;
+  /** Null while the window is closed, and until it has first said. */
+  sites: string[] | null;
+}
+export const browserProfileStatus = () => invoke<BrowserProfileStatus>("browser_profile_status");
+/** `make` is the person's Make the profile. Waits for Touch ID and the Keychain. */
+export const browserProfileOpen = (address: string, make: boolean) =>
+  invoke<void>("browser_profile_open", { address, make });
+export const browserProfileForget = () => invoke<void>("browser_profile_forget");
+
 export const driveList = () => invoke<PreviewRow[]>("drive_list");
 
 export const driveGrant = (previewId: number, threadId: string) =>
@@ -4422,6 +5423,42 @@ export const driveGrant = (previewId: number, threadId: string) =>
 
 export const driveStop = (previewId: number) =>
   invoke<void>("drive_stop", { previewId });
+
+/** A message one agent wrote for another, waiting for the person's Send (#1034). */
+export interface AgentLetter {
+  id: number;
+  thread_id: string;
+  /** The receiving agent in words, for a Thread this window does not list. */
+  to: string;
+  /** Who Tervin found wrote it, never what the caller called itself. */
+  author: string;
+  text: string;
+  at: string;
+  sending: boolean;
+  /** An earlier Send failed with nothing saying that it did not arrive. */
+  unsure: boolean;
+}
+
+/** The waiting messages changed. It carries nothing: read them again. */
+export const AGENT_LETTERS_EVENT = "agent://letters";
+
+export const agentLetters = () => invoke<AgentLetter[]>("agent_letters");
+
+/** The person's Send. The host frames it as another agent's words, and keeps one it could not send. */
+export const agentLetterSend = (id: number) => invoke<string[]>("agent_letter_send", { id });
+
+export const agentLetterDiscard = (id: number) => invoke<boolean>("agent_letter_discard", { id });
+
+/** The Thread that may read every agent and propose, or null. */
+export const assistantStatus = () => invoke<string | null>("assistant_status");
+
+export const assistantStart = (threadId: string) => invoke<void>("assistant_start", { threadId });
+
+/** Ends `threadId` and no other: another window can have chosen another since. */
+export const assistantStop = (threadId: string) => invoke<void>("assistant_stop", { threadId });
+
+/** Another Thread is the assistant, or none. It carries nothing: ask again. */
+export const ASSISTANT_EVENT = "agent://assistant";
 
 // ------------------------------------------------------ environment & settings
 
@@ -4443,6 +5480,23 @@ export type DaemonStatus =
 
 export const daemonStatus = () => invoke<DaemonStatus>("daemon_status");
 
+/** One terminal the background process holds: what its shell is doing, read now (#992). */
+export interface KeptTerminal {
+  pane_id: string;
+  program: string | null;
+  cwd: string | null;
+  /** The tab this window shows it in, counted from 1. */
+  tab: number | null;
+  /** Where it is in words, for a pane the number does not place: floating, docked, in a space. */
+  at?: string | null;
+  /** False where the process that holds it speaks another version. */
+  showable: boolean;
+}
+
+export const keptTerminals = () => invoke<KeptTerminal[]>("kept_terminals");
+
+export const keptTerminalEnd = (paneId: string) => invoke<void>("kept_terminal_end", { paneId });
+
 export const shellIntegrationInstall = (shell: string) =>
   invoke<Record<string, unknown>>("shell_integration_install", { shell });
 
@@ -4450,6 +5504,14 @@ export const shellIntegrationUninstall = (shell: string) =>
   invoke<boolean>("shell_integration_uninstall", { shell });
 
 export const aliasesReload = () => invoke<ShellAliases>("aliases_reload");
+
+/**
+ * Whether `name`, typed in a pane's `shell` in `cwd`, is proven to be no program, alias, function
+ * or builtin (#971). False is every other answer, "Tervin cannot tell" included. The first call
+ * starts one login zsh to ask it its names; no later one starts anything.
+ */
+export const programMissing = (name: string, shell: string, cwd: string) =>
+  invoke<boolean>("program_missing", { name, shell, cwd });
 
 /** One thing the shell offered, and whatever it said about it. */
 export interface ShellCompletion {
@@ -4478,6 +5540,8 @@ export interface ShellCompletions {
    * program's account of itself as something the user's completion system knew.
    */
   help_program: string | null;
+  /** The options on the line, each with its line of that program's help, or null for none (#1008). */
+  options: { option: string; help: string | null }[];
 }
 
 /**
@@ -4486,9 +5550,12 @@ export interface ShellCompletions {
  * `cwd` is not decoration: `git checkout ` completes to the branches of the
  * repository it was asked from and to nothing at all outside one, so the pane's
  * directory is half the question. Null falls back to the project root.
+ *
+ * `whileTyping` is for a question nobody pressed a key to ask (#972): the shell answers or
+ * nothing does, and no program is run for its `--help`, whatever Settings says.
  */
-export const shellComplete = (line: string, cwd: string | null) =>
-  invoke<ShellCompletions>("shell_complete", { line, cwd });
+export const shellComplete = (line: string, cwd: string | null, whileTyping = false) =>
+  invoke<ShellCompletions>("shell_complete", { line, cwd, whileTyping });
 
 /**
  * The `shell_complete` failure that means the shell it resolved was gone before it ran.
@@ -4530,6 +5597,25 @@ export const settingsGet = (key: string) =>
 export const settingsSet = (key: string, value: string) =>
   invoke<void>("settings_set", { key, value });
 
+type Fields = Record<string, unknown>;
+
+/** `settings_file::RowChange`: what one window changed of a row that every window has a copy of. */
+export type RowChange =
+  | { fields: { set?: Fields; drop?: string[]; drop_if?: Fields; absent?: Fields } }
+  | { list: { by: string | null; put?: unknown[]; drop?: unknown[]; front?: boolean } };
+
+/** Change part of a row; the host merges it into what is stored. See `settingsrows.ts`. */
+export const settingsMerge = (key: string, change: RowChange) =>
+  invoke<void>("settings_merge", { key, change });
+
+/** Said to every window but the one that wrote the row. */
+export const SETTING_CHANGED_EVENT = "settings://changed";
+/** `settings_file::Changed`. */
+export interface SettingChanged {
+  key: string;
+  emptiesPasteHistory: boolean;
+}
+
 /** One hole in a saved command. */
 export interface SavedParameter {
   name: string;
@@ -4544,6 +5630,329 @@ export interface SavedParameter {
  * eventually disagree about `${HOME}` or `awk '{print $1}'`, and the disagreement would
  * show up as a corrupted command.
  */
+/** One file of an extension (spec 058). Mirrors `extensions::FileView`. */
+export interface ExtensionFile {
+  path: string;
+  bytes: number;
+  sha256: string;
+  adds: "manifest" | "program" | "palette" | "workflow" | "commands" | "nothing";
+  /** Whether the installed copy of it can be run. */
+  executable: boolean;
+  /** What the palette or the workflow is called. */
+  name: string | null;
+  commands: WorkspaceCommand[];
+}
+
+/** One thing its program may ask Tervin for. Mirrors `extension_program::AskView`. */
+export interface ExtensionAsk {
+  ask: string;
+  /** What it lets the program do, in Tervin's words. */
+  means: string;
+  /** Why the author says it asks. */
+  reason: string;
+}
+
+/** What macOS keeps a program from. Mirrors `extension_program::ConfinementView`. */
+export interface ExtensionConfinement {
+  /** Why the author says it needs the network, or null where it is kept from it. */
+  network: string | null;
+  /** Why the author says it cannot be confined, or null where it is. */
+  unconfined: string | null;
+  /** Whether Tervin saw macOS do it since it was opened. Nothing says that macOS does before that. */
+  checked: boolean;
+  /** Why no confined program starts here, once that is known. */
+  failed: string | null;
+}
+
+/** Mirrors `extension_program::ProgramView`. */
+export interface ExtensionProgram {
+  command: string;
+  confinement: ExtensionConfinement;
+  asks: ExtensionAsk[];
+}
+
+/** An installed extension's program as it stands now. Mirrors `extension_program::ProgramRow`. */
+export interface ExtensionProgramRow {
+  id: string;
+  command: string;
+  /** Sent back with a Start, which refuses if the copy is no longer the one this was read from. */
+  digest: string;
+  running: boolean;
+  note: string;
+  unmet: string[];
+  /** Null only where nothing says it: a copy that cannot be read and was never started. */
+  confinement: ExtensionConfinement | null;
+  /** Read with the command and the digest, so a row is never two versions at once. */
+  asks: ExtensionAsk[];
+  /** The asks that are switched off. */
+  withdrawn: string[];
+  shown: SidecarGroup | null;
+}
+
+/** The Git address and the full commit an extension's files are from. Mirrors `extension_git::Origin`. */
+export interface ExtensionOrigin {
+  address: string;
+  commit: string;
+  /** What the person wrote for it. Null in a record from before Tervin kept that. */
+  revision: string | null;
+  /** GitHub's number for the repository. Null is "not known". */
+  repository: number | null;
+}
+
+/** Where an extension's files are read from. Mirrors `extensions::Source`. */
+export type ExtensionSource = ExtensionOrigin | { folder: string };
+
+/** One side of a changed file. Mirrors `extension_update::Side`. */
+export interface ExtensionFileSide {
+  bytes: number;
+  sha256: string;
+  executable: boolean;
+}
+
+/** A file an update changes. Mirrors `extension_update::FileChange`. */
+export interface ExtensionFileChange {
+  path: string;
+  /** Null for a file that is new. */
+  was: ExtensionFileSide | null;
+  /** Null for one that is gone. */
+  now: ExtensionFileSide | null;
+  /** Whether `hunks` is the whole difference, and why not. */
+  shown: "text" | "same_bytes" | "not_text" | "too_long" | "not_compared";
+  hunks: Hunk[];
+}
+
+/** What differs from the copy in use. Mirrors `extension_update::Changes`. */
+export interface ExtensionChanges {
+  /** The version in use. */
+  version: string;
+  publisher: "same_folder" | "same_repository" | "another_repository" | "elsewhere" | "not_known";
+  from: ExtensionSource | null;
+  /** `off` is one the person switched off before, which stays off. */
+  asks: (ExtensionAsk & { off: boolean })[];
+  dropped: string[];
+  command: { was: string | null; now: string | null } | null;
+  files: ExtensionFileChange[];
+  /** What it would reach that the version in use does not, or null. */
+  wider: ExtensionConfinement | null;
+  /** Why Git could not compare the text, or null. */
+  not_compared: string | null;
+}
+
+/** A folder read for the person to answer about. Mirrors `extensions::Sheet`. */
+export interface ExtensionSheet {
+  /** Empty where `origin` is given: the host holds those files itself. */
+  folder: string;
+  origin: ExtensionOrigin | null;
+  id: string;
+  version: string;
+  /** Null for data alone. */
+  program: ExtensionProgram | null;
+  files: ExtensionFile[];
+  digest: string;
+  /** Which install this replaces, as the host named it, or null for none. Sent back as it is. */
+  replaces: string | null;
+  /** Whether the person switched off the one it replaces, which an install leaves as it is. */
+  off: boolean;
+  /** Null where nothing is installed or that copy is not the one agreed to. */
+  update: ExtensionChanges | null;
+  /** The catalogue whose entry these files are, by their digest. Null where none was asked. */
+  listed: string | null;
+}
+
+/** That a catalogue revoked an installed extension's files. Mirrors `extension_catalogue::Revocation`. */
+export interface ExtensionRevocation {
+  sha256: string;
+  by: string;
+  /** The catalogue's words. */
+  reason: string;
+  at: string;
+  /** Whether the person turned the extension on again over this one. */
+  on: boolean;
+}
+
+/** One installed extension. Mirrors `extensions::Row`. */
+export interface ExtensionRow {
+  id: string;
+  folder: string;
+  version: string;
+  /** Whether Tervin has a record of installing it. One it has none for cannot be removed here. */
+  ours: boolean;
+  /** Why nothing of it is used, or null when it is in use. */
+  problem: string | null;
+  /** Whether that is because the person switched it off, and nothing else. */
+  off: boolean;
+  program: ExtensionProgram | null;
+  files: ExtensionFile[];
+  /** Only while it is in use. `registerExtensionPalettes` checks each one. */
+  palettes: unknown[];
+  /** Null where Tervin has no record of it, and for a copy that changed. `at` is when it was installed. */
+  origin: (ExtensionSource & { at: string }) | null;
+  /** The version the last update replaced, which Tervin keeps. */
+  previous: { version: string; digest: string; origin: (ExtensionSource & { at: string }) | null } | null;
+  revoked: ExtensionRevocation[];
+}
+
+/** The person's Ghostty config, as `ghostty_config.rs` reads it. Mirrors `ghostty_config::Config`. */
+export interface GhosttyConfig {
+  files: { path: string; problem: string | null }[];
+  lines: GhosttyLine[];
+  themes: {
+    name: string;
+    light: boolean;
+    dark: boolean;
+    lines: GhosttyLine[];
+    problem: string | null;
+  }[];
+}
+
+export interface GhosttyLine {
+  file: number;
+  line: number;
+  key: string | null;
+  value: string | null;
+  action: string | null;
+  problem: string | null;
+}
+
+export const ghosttyConfig = () => invoke<GhosttyConfig>("ghostty_config");
+
+export type OtherTerminal = "iterm2" | "terminal" | "alacritty";
+
+/** `#rrggbb`, or null where the file does not say. */
+export interface OtherTerminalColours {
+  ansi: (string | null)[];
+  foreground: string | null;
+  cursor: string | null;
+  background: string | null;
+  /** Whether one was given in another space than sRGB and is read as sRGB. */
+  other_space: boolean;
+}
+
+/** Another terminal's settings in Tervin's words (#1015): `Found` in `other_terminals.rs`. */
+export interface OtherTerminalFound {
+  files: { path: string; problem: string | null }[];
+  settings: { name: string; field: string; value: string | number | boolean; note: string }[];
+  keys: { name: string; keys: string; action: string; note: string }[];
+  profiles: {
+    name: string;
+    main: boolean;
+    opens: boolean;
+    font_family: string | null;
+    font_size: number | null;
+    cwd: string | null;
+    command: { shown: string; program: string | null; args: string[]; why: string | null } | null;
+    colours: OtherTerminalColours | null;
+  }[];
+  left: { at: string; names: string[]; why: string }[];
+}
+
+/** Null when the person chose no file. The host opens the dialog, so no path is given here. */
+export const otherTerminalSettings = (app: OtherTerminal, choose: boolean) =>
+  invoke<OtherTerminalFound | null>("other_terminal_settings", { app, choose });
+
+export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
+
+/** Read a folder: what is in it and a digest of all of it. Installs nothing. */
+export const extensionInspect = (folder: string) =>
+  invoke<ExtensionSheet>("extension_inspect", { folder });
+
+/** Read a Git address at one commit, for the same sheet. This connects; installing does not. */
+export const extensionFetch = (address: string, revision: string) =>
+  invoke<ExtensionSheet>("extension_fetch", { address, revision });
+
+/** Install what the sheet listed, if that is still what is there, and replace what it said. */
+export const extensionInstall = ({ folder, origin, digest, replaces }: ExtensionSheet) =>
+  origin
+    ? invoke<ExtensionRow[]>("extension_install_fetched", { origin, digest, replaces })
+    : invoke<ExtensionRow[]>("extension_install", { folder, digest, replaces });
+
+/** Read where an installed one came from again, once. This connects for a Git address. `at` is the
+ * row's, so a press never reads a source the row does not show. */
+export const extensionCheck = (id: string, at: string, revision: string | null) =>
+  invoke<ExtensionSheet>("extension_check", { id, at, revision });
+
+/** Put back the version an update replaced, if it is still the one with `digest`. */
+export const extensionGoBack = (id: string, digest: string) =>
+  invoke<ExtensionRow[]>("extension_go_back", { id, digest });
+
+export const extensionRemove = (id: string) => invoke<ExtensionRow[]>("extension_remove", { id });
+
+export const extensionPrograms = () => invoke<ExtensionProgramRow[]>("extension_programs");
+
+export const extensionStart = (id: string, digest: string) =>
+  invoke<SidecarStarted>("extension_start", { id, digest });
+
+export const extensionStop = (id: string) => invoke<void>("extension_stop", { id });
+
+export const extensionLog = (id: string) => invoke<string | null>("extension_log", { id });
+
+/** Switch one ask on or off. It holds from the program's next call. */
+export const extensionAsk = (id: string, ask: string, allowed: boolean) =>
+  invoke<void>("extension_ask", { id, ask, allowed });
+
+/** What extensions have on panes: groups with badges and nothing else. The event has the same. */
+export const EXTENSION_CONTRIBUTIONS_EVENT = "extension://contributions";
+export const extensionContributions = () => invoke<ContributionsSnapshot>("extension_contributions");
+
+export const extensionFormAnswer = (id: string, formId: string, answer: FormReply) =>
+  invoke<void>("extension_form_answer", { id, formId, answer });
+
+/** Switch one off, which stops its program, or on, over the revocations its row showed. Starts nothing. */
+export const extensionSwitch = (id: string, on: boolean, revoked: ExtensionRevocation[]) =>
+  invoke<ExtensionRow[]>("extension_switch", { id, on, revoked });
+
+/** One extension a catalogue lists. Mirrors `extension_catalogue::Entry`. */
+export interface CatalogueEntry {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  repository: string;
+  commit: string;
+  sha256: string;
+  licence: string;
+}
+
+/** A catalogue the person added, as it was last read. Mirrors `extension_catalogue::Catalogue`. */
+export interface Catalogue {
+  address: string;
+  /** The fingerprint that was agreed to. */
+  key: string;
+  number: number;
+  commit: string;
+  at: string;
+  entries: CatalogueEntry[];
+  /** Why a later read was stopped, or null where the last one was not. */
+  stopped: { at: string; why: string } | null;
+}
+
+/** What is shown before a catalogue is added. Mirrors `extension_catalogue::Sheet`. */
+export interface CatalogueSheet {
+  address: string;
+  commit: string;
+  key: string;
+  number: number;
+  entries: number;
+}
+
+/** What is kept. Connects to nothing. */
+export const catalogueList = () => invoke<Catalogue[]>("catalogue_list");
+
+/** Read an address, for its key to be shown. This connects, and adds nothing. */
+export const catalogueLook = (address: string) => invoke<CatalogueSheet>("catalogue_look", { address });
+
+export const catalogueAdd = (address: string, key: string, commit: string) =>
+  invoke<void>("catalogue_add", { address, key, commit });
+
+/** Read an added one again. This connects. A read that was stopped is on its row, not an error. */
+export const catalogueRead = (address: string) => invoke<void>("catalogue_read", { address });
+
+export const catalogueRemove = (address: string) => invoke<void>("catalogue_remove", { address });
+
+/** Read an entry's files for the sheet. This connects, and refuses files with another digest. */
+export const catalogueFetch = (address: string, id: string, sha256: string) =>
+  invoke<ExtensionSheet>("catalogue_fetch", { address, id, sha256 });
+
 export interface SavedCommandView {
   id: string;
   name: string;
@@ -4551,6 +5960,8 @@ export interface SavedCommandView {
   description: string | null;
   uses: number;
   parameters: SavedParameter[];
+  /** The extension it came from, or null for one the person saved. */
+  extension: string | null;
 }
 
 export const savedCommands = () => invoke<SavedCommandView[]>("saved_commands");
@@ -4613,9 +6024,10 @@ export const scrollbackLoad = (paneKey: string, program: string | null) =>
  *
  * Programs that enabled DEC mode 2031 are sent a report when this changes, and any
  * program asking `CSI ? 996 n` is answered with it. Returns how many panes were told.
+ * `own` is this window's panes with a palette of their own, by the backend's id.
  */
-export const colorSchemeSet = (dark: boolean) =>
-  invoke<number>("color_scheme_set", { dark });
+export const colorSchemeSet = (dark: boolean, own: Record<string, boolean>) =>
+  invoke<number>("color_scheme_set", { dark, own });
 
 /** What the operating system is set to. */
 export type SystemAppearance = "light" | "dark";
@@ -4732,6 +6144,9 @@ export const quickTerminalStatus = () => invoke<HotkeyStatus>("quick_terminal_st
 export const quickTerminalSetChord = (accelerator: string | null) =>
   invoke<HotkeyStatus>("quick_terminal_set_chord", { accelerator });
 
+/** The quick page has a question on screen, or no longer has one, so the host keeps it there. */
+export const quickTerminalHold = (open: boolean) => invoke<void>("quick_terminal_hold", { open });
+
 /** One command from your history, ranked and with its last outcome. */
 export interface CommandSuggestion {
   command: string;
@@ -4820,9 +6235,16 @@ export const followProjectRoot = (cwd: string) =>
  */
 export type LinkOpened =
   | { kind: "project"; path: string }
-  | { kind: "thread"; threadId: string };
+  | { kind: "thread"; threadId: string }
+  | { kind: "tab"; path: string }
+  | { kind: "layout"; layoutId: string }
+  | { kind: "settings"; page: string };
 
 export const LINK_OPENED_EVENT = "link://opened";
+
+/** Every link but a project's is held in the host until this window asks for it (#1003). */
+export const LINK_WAITING_EVENT = "link://waiting";
+export const linkNext = () => invoke<LinkOpened | null>("link_next");
 
 // --------------------------------------------------- the project's .tervin/
 
@@ -5363,7 +6785,91 @@ export interface WorkflowParameter {
   name: string;
   default: string | null;
   description: string | null;
+  /** Values the author offers, beside a field that takes any. */
+  choices?: string[];
+  /** A command whose lines are the choices. It runs only by {@link argumentChoicesRun}. */
+  choices_command?: string;
 }
+
+/** Where an argument is written: a workflow by its handle, or a saved prompt by its name. */
+export type ArgumentSource = { kind: "workflow"; path: string } | { kind: "prompt"; name: string };
+
+/** What a press would run to fill an argument's list, and what Tervin Rules says of it. */
+export interface ChoicesOffer {
+  command: string;
+  cwd: string;
+  allowed: boolean;
+  reason: string;
+}
+
+export interface ArgumentChoices {
+  choices: string[];
+  /** Lines with a character nobody would see in them, or too long. */
+  left_out: number;
+  truncated: boolean;
+}
+
+/** Runs nothing. */
+export const argumentChoicesOffer = (source: ArgumentSource, argument: string) =>
+  invoke<ChoicesOffer>("argument_choices_offer", { source, argument });
+
+/** The press: the host runs `command` in `cwd` only where they are still what it would offer. */
+export const argumentChoicesRun = (source: ArgumentSource, argument: string, command: string, cwd: string) =>
+  invoke<ArgumentChoices>("argument_choices_run", { source, argument, command, cwd });
+
+// ---------------------------------------------- saved prompts and sets of variables (#984)
+
+/** One `arguments:` entry as its file has it. */
+export interface PromptArgument {
+  name: string;
+  description?: string;
+  default_value?: string | number | boolean;
+  choices?: (string | number | boolean)[];
+  choices_command?: string;
+}
+
+export interface SavedPrompt {
+  name: string;
+  text: string;
+  description?: string;
+  arguments?: PromptArgument[];
+}
+
+export interface SavedPromptView extends SavedPrompt {
+  parameters: WorkflowParameter[];
+}
+
+export const savedPrompts = () => invoke<SavedPromptView[]>("saved_prompts");
+
+/** `replaces` is the name of the prompt being edited, or null for a new one. */
+export const savedPromptSave = (prompt: SavedPrompt, replaces: string | null) =>
+  invoke<void>("saved_prompt_save", { prompt, replaces });
+
+export const savedPromptDelete = (name: string) => invoke<void>("saved_prompt_delete", { name });
+
+/** The text with its holes filled. It is put in the composer and never sent from here. */
+export const savedPromptRender = (name: string, values: [string, string][]) =>
+  invoke<string>("saved_prompt_render", { name, values });
+
+/** A named set of variables. A secret is its name here: its value is never sent to the window. */
+export interface VariableSet {
+  id: string;
+  name: string;
+  variables?: Record<string, string>;
+  secrets?: string[];
+}
+
+export const variableSets = () => invoke<VariableSet[]>("variable_sets");
+
+/**
+ * `typed` holds the secrets typed now, by name, and no command gives one back. `was` is the set as
+ * its edit found it, or null for a new one. This and a delete answer with what they could not take
+ * out of the Keychain, or null.
+ */
+export const variableSetSave = (set: VariableSet, typed: Record<string, string>, was: VariableSet | null) =>
+  invoke<string | null>("variable_set_save", { set, typed, was });
+
+export const variableSetDelete = (id: string) => invoke<string | null>("variable_set_delete", { id });
 
 /** One workflow the project committed, as the surface that offers it needs it. */
 export interface WorkflowView {
@@ -5384,6 +6890,8 @@ export interface WorkflowView {
   /** Shells the author says these are valid for; empty means any. */
   shells: string[];
   bytes: number;
+  /** The extension it came from, whose installing was the consent; null for the project's. */
+  extension: string | null;
 }
 
 export interface WorkflowList {
@@ -5417,9 +6925,13 @@ export interface WorkflowPlan {
   /** Every hole still standing anywhere in the plan, each named once. */
   unfilled: string[];
   digest: string;
+  extension: string | null;
 }
 
-/** Every workflow in the open project's `.tervin/`, and the answer that stands for it. */
+/**
+ * Every workflow in the open project's `.tervin/`, and the answer that stands for it, then the
+ * ones the person's extensions add, which that answer is not about.
+ */
 export const workflows = () => invoke<WorkflowList>("workflows");
 
 /**
@@ -5634,7 +7146,8 @@ export const workflowExport = (path: string, destination: string) =>
  * Write a notebook's markdown to a file the user named, optionally with what its runs
  * printed.
  *
- * `includeOutput` is the one route by which command output is written into a document.
+ * `includeOutput` is the one route by which command output is written into a document;
+ * {@link blockExport} writes one command's output to a file of its own.
  * The committed notebook in `.tervin/` never carries any — it keeps a reference to each
  * run — so a surface offering this has to say what it is putting in the file before it is
  * written, and the file says it again afterwards.
@@ -5663,6 +7176,97 @@ export type OpenOutcome =
  */
 export const openPath = (path: string, confirmed = false) =>
   invoke<OpenOutcome>("open_path", { path, confirmed });
+
+/** An editor Tervin knows. No `path` and no `unproven` means it was looked for and is not there. */
+export interface EditorRow {
+  id: string;
+  name: string;
+  path: string | null;
+  /** Why it could not be looked for. */
+  unproven: string | null;
+}
+
+/** Mirrors `editor.rs`: `choice` is `tervin`, an editor's id, or `own` for `command`. */
+export interface Editors {
+  choice: string;
+  command: string;
+  editors: EditorRow[];
+}
+
+export const editorsList = () => invoke<Editors>("editors_list");
+export const editorChoose = (choice: string, command: string | null) =>
+  invoke<void>("editor_choose", { choice, command });
+
+/** Open a file in the chosen editor. Refused with `no_editor` while files open in Tervin. */
+export const openInEditor = (path: string, line: number | null, column: number | null, confirmed = false) =>
+  invoke<OpenOutcome>("open_in_editor", { path, line, column, confirmed });
+
+/** One rule for web addresses: `site` opens in the application at `app`, if it is still `found`. */
+export interface WebLinkRule {
+  site: string;
+  name: string;
+  app: string;
+  found: boolean;
+}
+
+export const webLinkRules = () => invoke<WebLinkRule[]>("web_link_rules");
+/** The host asks for the application and stores it. Null: the person chose none. */
+export const webLinkRuleChoose = (site: string) => invoke<WebLinkRule[] | null>("web_link_rule_choose", { site });
+export const webLinkRuleRemove = (site: string) => invoke<WebLinkRule[]>("web_link_rule_remove", { site });
+/**
+ * Open an address by its rule. False is the default browser's. The host says itself what went wrong,
+ * so nothing but a page with no host behind it is caught here.
+ */
+export const webLinkOpen = (url: string) => invoke<boolean>("web_link_open", { url }).catch(() => false);
+
+/** macOS's answer about starting Tervin at login, changed first when `on` is given. */
+export interface LoginItem {
+  on: boolean;
+  said: string | null;
+  available: boolean;
+}
+export const loginItem = (on: boolean | null = null) => invoke<LoginItem>("login_item", { on });
+
+/** Whether the Dock icon is hidden, and why it cannot be. */
+export interface DockIcon {
+  hidden: boolean;
+  /** What is stored, which the next start tries again. */
+  wanted: boolean;
+  refused: string | null;
+}
+export const dockIcon = (hidden: boolean | null = null) => invoke<DockIcon>("dock_icon", { hidden });
+
+/** `dock_icon.rs`'s `PICTURES`: the built icon, and the three `scripts/app-icons.mjs` draws. */
+export type AppIconName = "standard" | "light" | "grey" | "mono";
+/** Which picture the running app's Dock icon has, and each one as a `data:` address (#1020). */
+export interface AppIcon {
+  choice: AppIconName;
+  pictures: [AppIconName, string][];
+}
+export const appIcon = (choice: AppIconName | null = null) => invoke<AppIcon>("app_icon", { choice });
+
+/** A `.command` file opened from Finder. Mirrors `command_file::Shown`. */
+export interface CommandFile {
+  id: number;
+  path: string;
+  target: string | null;
+  text: string | null;
+  refused: string | null;
+  /** The program that brought it, or an empty string where macOS's mark names none. */
+  from_internet: string | null;
+  rules: string | null;
+  line: string;
+  cwd: string;
+  seal: string;
+}
+export const COMMAND_FILE_EVENT = "command-file://opened";
+export const commandFileNext = () => invoke<CommandFile | null>("command_file_next");
+/** Raise what Tervin Rules ask about in the file, for the shell in `pane`: the requests to wait for. */
+export const commandFileAsk = (id: number, seal: string, pane: string) =>
+  invoke<string[]>("command_file_ask", { id, seal, pane });
+export const commandFileCheck = (id: number, seal: string, pane: string) =>
+  invoke<void>("command_file_check", { id, seal, pane });
+export const commandFileClose = (id: number) => invoke<void>("command_file_close", { id });
 
 /**
  * Show a path in Finder, with the item selected.
@@ -5693,6 +7297,17 @@ export const themeExport = (theme: string) => invoke<string>("theme_export", { t
  * keeps this from being a way to read any file on the machine.
  */
 export const themeImport = (path: string) => invoke<string>("theme_import", { path });
+
+/** Ask the person for a picture to go behind the terminal (#995): its bytes, none if they chose none. */
+export const terminalImageChoose = () => invoke<ArrayBuffer>("terminal_image_choose");
+
+/** Store the picture last chosen, which this page has drawn, or let it go. */
+export const terminalImageKeep = (keep: boolean) => invoke<void>("terminal_image_keep", { keep });
+
+export const terminalImageRemove = () => invoke<void>("terminal_image_remove");
+
+/** The copy's bytes. It takes no path: what the page can read is that one file. */
+export const terminalImageRead = () => invoke<ArrayBuffer>("terminal_image_read");
 
 // ------------------------------------------------------------ connections
 
@@ -5827,6 +7442,45 @@ export const sshKeyStatus = () => invoke<[string, KeyStatus][]>("ssh_key_status"
 /** Probe one host, on demand. Never called for a whole config at once. */
 export const sshProbe = (alias: string) => invoke<Reachability>("ssh_probe", { alias });
 
+/** One copy between this Mac and a host. `name` is what it is called here, on the way from one. */
+export interface CopyRequest {
+  alias: string;
+  way: "to_host" | "from_host";
+  local: string;
+  remote: string;
+  name: string;
+}
+
+/** A copy as words, the folder to make first, and for a whole folder every name it brings and leaves. */
+export interface CopyPlan {
+  make: string | null;
+  argv: string[];
+  /** What gives a folder its own name once it is whole; empty for anything else. */
+  then: string[];
+  notes: string[];
+  names: string[];
+  left_out: string[];
+}
+
+/** The `scp` command that makes a copy. Runs nothing and reaches no host. */
+export const hostCopyPlan = (request: CopyRequest) => invoke<CopyPlan>("host_copy_plan", { request });
+
+/** The `sftp` command for a whole folder (#1026). Asks the host for its names, and copies nothing. */
+export const hostCopyFolder = (request: CopyRequest, leaveOut: boolean) =>
+  invoke<CopyPlan>("host_copy_folder", { request, leaveOut });
+
+/** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
+export interface TailscaleMachine {
+  address: string;
+  /** Its address, where `address` is a name that needs Tailscale's DNS. */
+  ip: string | null;
+  online: boolean | null;
+}
+
+/** Runs `tailscale status --json` once. Refused with the reason where there is no list. */
+export const tailscaleMachines = () =>
+  invoke<{ machines: TailscaleMachine[]; unreadable: number }>("tailscale_machines");
+
 export interface Connections {
   shells: ShellProfile[];
   ssh_hosts: SshHostInfo[];
@@ -5839,12 +7493,15 @@ export interface Connections {
    * button it gates — never summarised into a promise.
    */
   tmux_control_mode: CapabilityLevel;
+  /** Whether a host can be opened with `mosh`, and what was not seen of it. */
+  mosh?: CapabilityLevel;
 }
 
 /** What a pane can be attached to. Mirrors `session_manager::SessionKind`. */
 export type SessionKind =
   | { kind: "shell"; profile_id: string }
   | { kind: "ssh"; alias: string }
+  | { kind: "mosh"; alias: string }
   | { kind: "multiplexer"; program: "tmux"; session: string }
   | { kind: "wsl"; distribution: string }
   | { kind: "command"; program: string; args: string[] };
@@ -5866,7 +7523,20 @@ export interface TmuxCcWindow {
   id: string;
   name: string;
   active: boolean;
+  /** How its panes stand, where the tab is kept in step with tmux (#967). */
+  layout?: TmuxCcNode;
+  /** The size in cells tmux keeps the window at where that is not this window's to choose (#1005). */
+  held?: [cols: number, rows: number];
+  /** Another client shows it too, and tmux keeps it no larger than it is drawn here. */
+  shared?: boolean;
+  /** The pane that fills the window, where tmux has it so. */
+  zoomed?: string;
 }
+
+/** A tmux window's splits, with sizes in cells. */
+export type TmuxCcNode =
+  | { type: "leaf"; paneId: string }
+  | { type: "split"; direction: "row" | "column"; children: TmuxCcNode[]; sizes: number[] };
 
 /**
  * A tmux pane as an attach reports it — one Tervin split. `paneId` is the backend
@@ -5901,40 +7571,77 @@ export interface TmuxCcAttached {
  * running under the tmux server.
  */
 export type TmuxCcEvent =
+  /** The whole session as it stands now, where that is not what the window last heard. */
+  | ({ kind: "arranged" } & TmuxCcAttached)
   | { kind: "windowAdd"; connectionId: string; window: string }
   | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
   | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
-  | { kind: "ended"; connectionId: string; reason: string | null; paneIds: string[] };
+  /** What was typed at a prompt that shows nothing may not have reached it. `reason` holds none of it. */
+  | { kind: "notTyped"; connectionId: string; paneId: string; reason: string }
+  | {
+      kind: "ended";
+      connectionId: string;
+      reason: string | null;
+      paneIds: string[];
+      /** This machine's clock when the stream last carried anything. */
+      lastHeardAt?: string;
+    };
 
 /**
  * Attach a tmux session in control mode: a tab per window, a split per pane.
  *
- * `cols`/`rows` state this client's size to tmux, whose layout stays its own —
- * stage one honours the split structure, not the exact geometry, and the
- * capability note on {@link Connections.tmux_control_mode} says so.
+ * `cols`/`rows` state this client's size to tmux until its panes are drawn. `host` is an
+ * alias from the ssh config, and `createIn` a directory on this Mac to start the session in,
+ * where `session` may be empty for a name tmux picks.
  */
-export const tmuxCcAttach = (session: string, cols: number, rows: number) =>
-  invoke<TmuxCcAttached>("tmux_cc_attach", { session, cols, rows });
+export const tmuxCcAttach = (
+  session: string,
+  cols: number,
+  rows: number,
+  where: { host?: string; createIn?: string } = {},
+) =>
+  invoke<TmuxCcAttached>("tmux_cc_attach", {
+    session,
+    cols,
+    rows,
+    host: where.host ?? null,
+    createIn: where.createIn ?? null,
+  });
+
+/** What a tab drawn from tmux can ask of it. The two that end something say so in their name. */
+export type TmuxCcAct =
+  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" | "breakPane" }
+  | { do: "killWindow"; window: string; panes: string[] }
+  | { do: "swap" | "movePane"; withPane: string }
+  | { do: "moveWindow"; window: string; beside: string; after: boolean };
+
+/** Run what was pressed in a tmux tab in tmux. Answers tmux's name for a pane it made. */
+export const tmuxCcRun = (paneId: string, act: TmuxCcAct) =>
+  invoke<string | null>("tmux_cc_run", { paneId, act });
+
+/** A tmux session on a host in the ssh config. */
+export interface TmuxHostSession {
+  name: string;
+  windows: number;
+  attached: boolean;
+  /** Tervin gave it its name, for a Task's run or a kept shell. */
+  ours: boolean;
+}
+
+/** Ask one host which tmux sessions it has: one connection, made when this is called. */
+export const tmuxHostSessions = (alias: string) =>
+  invoke<TmuxHostSession[]>("tmux_host_sessions", { alias });
 
 /**
  * Bind where one control-mode pane's bytes go. The first thing the channel carries
- * is the pane's current screen, then the live stream — raw bytes both, exactly as
+ * is the pane's current screen, then the live stream: raw bytes both, exactly as
  * `ptySpawn`'s output channel is.
+ *
+ * Answers what is known of its shell (#991): null for one that has yet to speak, and for a pane
+ * that is not recorded, as one on a host is not.
  */
-export async function tmuxCcOpenPane(
-  paneId: string,
-  onOutput: (bytes: Uint8Array) => void,
-): Promise<void> {
-  const channel = new Channel<ArrayBuffer | number[]>();
-  channel.onmessage = (message) => {
-    onOutput(
-      message instanceof ArrayBuffer
-        ? new Uint8Array(message)
-        : Uint8Array.from(message as number[]),
-    );
-  };
-  return invoke<void>("tmux_cc_open_pane", { paneId, onOutput: channel });
-}
+export const tmuxCcOpenPane = (paneId: string, onOutput: OnOutput) =>
+  invoke<PaneIntegrationEvent | null>("tmux_cc_open_pane", { paneId, onOutput: outputChannel(onOutput) });
 
 /**
  * Detach one control-mode connection. The session keeps running under tmux; the
@@ -5943,6 +7650,137 @@ export async function tmuxCcOpenPane(
  */
 export const tmuxCcDetach = (connectionId: string) =>
   invoke<void>("tmux_cc_detach", { connectionId });
+
+// ---------------------------------------------------------------- a shell kept on a host
+
+/** Mirrors `remote::shell::Sheet`: every byte Open would send. Handed back unchanged at Open. */
+export interface RemoteShellSheet {
+  alias: string;
+  folder: string;
+  session: string;
+  resolved: string;
+  hostKeys: string[];
+  commandLine: string;
+  script: string;
+  attachLine: string;
+  options: string;
+  crosses: string[];
+}
+
+/** Mirrors `remote::shell::Kept`: what this machine keeps of one shell, and no output of it. */
+export interface RemoteShell {
+  alias: string;
+  folder: string;
+  session: string;
+  hostKey: string;
+  openedAt: string;
+  /** Null where Tervin could not confirm that the shell was made. */
+  lastHeardAt: string | null;
+  /** When tmux there last said it has no such session. */
+  missingAt: string | null;
+}
+
+/** The shells kept on hosts. Contacts none of them. */
+export const remoteShells = () => invoke<RemoteShell[]>("remote_shells");
+/** What Open would send, read from this machine's ssh config alone. */
+export const remoteShellPreview = (alias: string, folder: string) =>
+  invoke<RemoteShellSheet>("remote_shell_preview", { alias, folder });
+export const remoteShellOpen = (shown: RemoteShellSheet, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_shell_open", { shown, cols, rows });
+/** One press, one host. */
+export const remoteShellReconnect = (session: string, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_shell_reconnect", { session, cols, rows });
+/** End the shell and what runs in it; the answer is what tmux there said. */
+export const remoteShellEnd = (session: string) => invoke<string>("remote_shell_end", { session });
+/** Take it off the list. Ends nothing on the host. */
+export const remoteShellForget = (session: string) =>
+  invoke<void>("remote_shell_forget", { session });
+
+/** Mirrors `remote::read::ReadSheet`: everything a read of a kept shell's folder can send. */
+export interface HostReadSheet {
+  session: string;
+  alias: string;
+  folder: string;
+  resolved: string;
+  hostKeys: string[];
+  commandLine: string;
+  options: string;
+  start: string;
+  reads: { what: string; script: string }[];
+  crosses: string[];
+}
+
+/** One read there. A path is relative to the shell's folder, and a diff's to the repository's top. */
+export type HostAsk =
+  | { kind: "folder"; path: string }
+  | { kind: "file"; path: string }
+  | { kind: "status" }
+  | { kind: "diff"; path: string; from: string | null; staged: boolean }
+  | { kind: "text"; words: string }
+  | { kind: "names"; words: string };
+
+export interface HostEntry {
+  name: string;
+  is_dir: boolean;
+  symlink: boolean;
+  opens: boolean;
+}
+
+export interface HostHit {
+  path: string;
+  opens: boolean;
+  line: number | null;
+  text: string | null;
+}
+
+export type HostFound =
+  | { kind: "folder"; entries: HostEntry[] }
+  | { kind: "file"; text: string }
+  | { kind: "status"; status: RepoStatus; prefix: string }
+  | { kind: "diff"; files: FileDiff[] }
+  | { kind: "hits"; hits: HostHit[] };
+
+/** That machine's report. `notes` says what is missing from it. */
+export interface HostReadAnswer {
+  found: HostFound;
+  notes: string[];
+  at: string;
+}
+
+/** The sheet, and the name of the yes it was given since Tervin started, if any. Reaches no host. */
+export const remoteReadSheet = (session: string) =>
+  invoke<[HostReadSheet, string | null]>("remote_read_sheet", { session });
+/** The name of the yes, which each read sends back. */
+export const remoteReadAgree = (shown: HostReadSheet) => invoke<string>("remote_read_agree", { shown });
+/** One press, one connection. */
+export const remoteRead = (session: string, agreement: string, ask: HostAsk) =>
+  invoke<HostReadAnswer>("remote_read", { session, agreement, ask });
+
+/** The Tasks of a kept shell's folder, and which folder on which machine (spec 057, slice 3). */
+export interface HostBoard {
+  alias: string;
+  folder: string;
+  cards: TaskCard[];
+}
+export type HostStep = "review" | "send_back" | "reject" | "done" | "delete";
+
+/** Named by the shell and never by a machine or a path. Reaches no host. */
+export const remoteBoard = (session: string) => invoke<HostBoard>("remote_board", { session });
+export const remoteBoardFile = (session: string, title: string, criteria: string[]) =>
+  invoke<TaskCard>("remote_board_file", { session, title, criteria });
+/** `run` is the card's `thread_id`: refused where the Task was launched again since. Its answer is that a run was not stopped, or null. Reaches no host. */
+export const remoteBoardStep = (session: string, taskId: string, step: HostStep, run: string | null, note?: string) =>
+  invoke<string | null>("remote_board_step", { session, taskId, step, run, note });
+/** Asks the host which commit the folder is on: one press, one connection. Its answer is the ticket of that press. */
+export const remoteBoardLook = (session: string, agreement: string) =>
+  invoke<string>("remote_board_look", { session, agreement });
+/** Reaches no host: it is composed from what the look was told. */
+export const remoteBoardPreview = (session: string, ticket: string, draft: LaunchDraft) =>
+  invoke<LaunchPreview>("remote_board_preview", { session, ticket, draft });
+export const remoteBoardLaunch = (session: string, ticket: string, draft: LaunchDraft) =>
+  invoke<Task>("remote_board_launch", { session, ticket, draft });
+export const remoteBoardReconnect = (session: string, taskId: string, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_board_reconnect", { session, taskId, cols, rows });
 
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });
@@ -6232,6 +8070,60 @@ export interface SearchFilters {
  */
 export const searchAll = (query: string, limit = 20, filters: SearchFilters = {}) =>
   invoke<SearchResults>("search_all", { request: { query, limit, filters } });
+
+/** One line of one file that matched. Mirrors `file_index::grep::Hit`. */
+export interface TextHit {
+  /** Below the `root` it came with. */
+  path: string;
+  line: number;
+  text: string;
+}
+
+/** What was found since the last of these. Mirrors `text_search::Found`. */
+export interface TextFound {
+  root: string;
+  files: number;
+  hits: TextHit[];
+}
+
+/** What a search read, and what it did not. Mirrors `file_index::grep::Report`. */
+export interface TextReport {
+  files: number;
+  matches: number;
+  stopped: "asked" | "matches" | "time" | null;
+  too_large: number;
+  not_text: number;
+  unreadable: number;
+  long_lines: number;
+  cut_files: number;
+  too_deep: number;
+}
+
+/** Search the text of the open project's files, as they are now. `stop` ends it early. */
+export function textSearch(
+  query: string,
+  options: { regex: boolean; caseSensitive: boolean; limit: number },
+  onFound: (found: TextFound) => void,
+): { done: Promise<TextReport>; stop: () => void } {
+  const id = crypto.randomUUID();
+  const channel = new Channel<TextFound>();
+  channel.onmessage = onFound;
+  const { regex, caseSensitive, limit } = options;
+  let ended = false;
+  return {
+    done: invoke<TextReport>("text_search", {
+      request: { id, query, regex, case_sensitive: caseSensitive, limit },
+      onFound: channel,
+    }).finally(() => {
+      ended = true;
+    }),
+    // A stop that is not delivered costs the rest of a bounded search and nothing on screen.
+    // One for a search that has ended is not sent: the host would keep it for a start.
+    stop: () => {
+      if (!ended) void invoke("text_search_stop", { id }).catch(() => {});
+    },
+  };
+}
 
 // ------------------------------------------------------------------ tasks
 
@@ -7029,6 +8921,19 @@ export interface PullRequestView {
   finished: boolean;
 }
 
+/** Mirrors `TabPullRequest` in `crates/tervin-app/src/pull_request.rs`. */
+export interface TabPullRequest {
+  root: string | null;
+  branch: string | null;
+  pull_request: { number: number; state: PullRequestState; draft: boolean } | null;
+}
+
+/**
+ * The pull request of the branch checked out in one folder of the project, through `gh` (#974).
+ * The host refuses with `switched_off` unless the stored setting is on.
+ */
+export const tabPullRequest = (path: string) => invoke<TabPullRequest>("tab_pull_request", { path });
+
 /** Read a Task's pull request through `gh`. */
 export const prStatus = (taskId: string) => invoke<PullRequestView>("pr_status", { taskId });
 /** Open the pull request the person read. One press, one `gh pr create`. */
@@ -7237,10 +9142,39 @@ export interface MergeQueueRow {
   lane: string | null;
   /** Orbit's candidate, which an approval given again checks again. */
   candidate: boolean;
+  /** The set it merges with. */
+  set: string | null;
+  /** Another Task of that set is not approved yet. */
+  waits: boolean;
 }
+
+/** Tasks a person chose to merge together (#829). */
+export interface MergeSet {
+  id: string;
+  /** `status` is null where the Task was deleted since. */
+  tasks: { task_id: string; key: string; approved: boolean; status: TaskStatus | null }[];
+}
+
+/** What was seen of Tasks a person might merge together. None of it says they are independent. */
+export interface MergeSetLook {
+  target: string;
+  /** Direct dependencies the Board records between them. */
+  dependencies: { key: string; waits_on: string }[];
+  /** Files more than one of them changed, committed or not. */
+  shared: { path: string; keys: string[] }[];
+  /** The first that did not merge after the ones before it. */
+  conflict: { key: string; after: string[]; files: string[] } | null;
+  /** Those with changes no commit holds, which the trial did not see. */
+  uncommitted: string[];
+}
+
+export const mergeSetLook = (tasks: string[]) => invoke<MergeSetLook>("merge_set_look", { tasks });
+export const mergeSetMake = (tasks: string[]) => invoke<void>("merge_set_make", { tasks });
+export const mergeSetBreak = (set: string) => invoke<void>("merge_set_break", { set });
 
 export interface MergeQueue {
   rows: MergeQueueRow[];
+  sets: MergeSet[];
   /** How many checks this project has. */
   checks: number;
 }
@@ -7467,6 +9401,50 @@ export interface InsightsSeries {
  * instant) to the host's now. The host refuses a span over 31 days in one fixed sentence.
  */
 export const insightsSeries = (since: string) => invoke<InsightsSeries>("insights_series", { since });
+
+/** One total. `total` is null where nothing was reported, which is not zero. */
+export interface WorkFigure {
+  total: number | null;
+  /** How many of the row's conversations reported one. */
+  reported: number;
+  /** How many of those reported only part of theirs, as far as the host can tell. */
+  partial: number;
+}
+
+/** What the conversations of one Task, branch or pull request reported (#914). */
+export interface WorkUsage {
+  /** Empty on `not_linked`. */
+  name: string;
+  detail: string | null;
+  conversations: number;
+  tokens: WorkFigure;
+  cost_usd: WorkFigure;
+  /** Of a few of its newest Threads, on `not_linked` alone. */
+  titles: string[];
+}
+
+export interface WorkGrouping {
+  linked: WorkUsage[];
+  not_linked: WorkUsage | null;
+}
+
+export interface UsageByWork {
+  tasks: WorkGrouping;
+  branches: WorkGrouping;
+  pull_requests: WorkGrouping;
+  /** Threads whose project was not recorded. */
+  unplaced: number;
+  /** Conversations that also ran outside the project, so they are in no total. */
+  shared: number;
+  /** Conversations counted whose later totals may or may not include the earlier ones. */
+  forked: number;
+  unreadable: number;
+  /** Tasks and pull request records that could not be read. */
+  unreadable_links: number;
+}
+
+/** What the open project's agents reported, each conversation counted once, by recorded links only. */
+export const usageByWork = () => invoke<UsageByWork>("usage_by_work");
 
 /** One verdict as History lists it: the decision and the Task it was on (spec 011 T005). */
 export interface VerdictEntry {
@@ -7802,6 +9780,33 @@ export interface KnowledgeSettings {
   embedder?: KnowledgeEmbedder | null;
 }
 
+/** One request Tervin made (#1019). Never a path, a query, a header, a body or an error's words. */
+export interface RequestRow {
+  id: number;
+  /** RFC 3339. */
+  at: string;
+  feature: string;
+  /** Scheme, host and port, or a name from the ssh config; null where Tervin does not know. */
+  to: string | null;
+  by: { kind: "tervin" | "tervin_maybe_proxied" | "page" } | { kind: "program"; name: string };
+  ended: "open" | "answered" | "no_connection" | "timed_out" | "failed" | "cut_off" | "stopped" | "asked";
+  /** Body bytes; null is not counted. */
+  sent: number | null;
+  received: number | null;
+}
+
+export interface Requests {
+  /** Newest first. */
+  requests: RequestRow[];
+  /** Those that listed anything, with how many of their older rows are gone. */
+  features: { feature: string; label: string; gone: number }[];
+  /** How many of each feature are kept. */
+  kept: number;
+}
+
+/** What Tervin sent since it was opened. Sends nothing. */
+export const requestsRead = () => invoke<Requests>("requests_read");
+
 export const knowledgeStatus = () => invoke<KnowledgeStatus>("knowledge_status");
 /** Starts a run as a `knowledge_index` task; refused for a project not switched on. */
 export const knowledgeReindex = () => invoke<void>("knowledge_reindex");
@@ -7951,6 +9956,10 @@ export interface TaskCard {
   arena?: Arena | null;
   /** The handoff its Role's rule asks for, once what it waits for was recorded (spec 012 US4). */
   handoff?: HandoffReady | null;
+  /** The run SCF was asked for from it (spec 042 US4). SCF's; no state here follows it. */
+  scf?: ScfLink | null;
+  /** The SCF run this Task is the work of, leased to this machine (#328). */
+  lease?: ScfLease | null;
 }
 
 /** A handoff a person may launch, and what was recorded that makes it due. */
@@ -8008,7 +10017,63 @@ export interface RemoteCard {
   heard?: RemoteHeard | null;
   /** "Resume on <alias>", once tmux listed the run as ended or gone; working only where the CLI can. */
   resume?: ResumeOffer | null;
+  /** Where its agent was moved there from this Mac (spec 063); `unknown` until the machine says. */
+  moved?: { unknown: boolean; words: string } | null;
 }
+
+/** Mirrors `remote::moving::pack::Row`. */
+export interface MoveRow {
+  name: string;
+  bytes: number;
+}
+
+/** Mirrors `remote::moving::Sheet`: everything Move does. It is handed back whole. */
+export interface MoveSheet {
+  taskId: string;
+  alias: string;
+  repo: string;
+  threadThere: string;
+  resolved: string;
+  hostKeys: string[];
+  head: string;
+  commits: number;
+  changed: MoveRow[];
+  new: MoveRow[];
+  removed: string[];
+  workSha256: string;
+  conversation: { bytes: number; sha256: string; beside: number; besideBytes: number; besideSha256: string };
+  ignored: string[];
+  stays: string[];
+  checks: string[];
+  misses: string[];
+  crosses: string[];
+  command: string;
+  firstMessage: string;
+  left: string[];
+}
+
+/** Mirrors `remote::moving::Step`, said as a `move://step` event as each begins. */
+export type MoveStep = "stopping" | "packing" | "sending" | "checking" | "starting";
+export interface MoveStepSaid {
+  taskId: string;
+  step: MoveStep;
+}
+
+/** Mirrors `remote::moving::Went`: `known` false is that neither side starts it. */
+export interface MoveWent {
+  known: boolean;
+  words: string;
+}
+
+/** Ask a machine what it has, told the folder alone, and show what a move there would send. */
+export const agentMoveCheck = (taskId: string, alias: string, repo: string) =>
+  invoke<MoveSheet>("agent_move_check", { taskId, alias, repo });
+
+/** Stop the agent here and start it there, as `sheet` shows. A refusal is a move that did not happen. */
+export const agentMove = (sheet: MoveSheet) => invoke<MoveWent>("agent_move", { sheet });
+
+/** Carry on here without the machine's answer. If it is running there, it then runs twice. */
+export const agentMoveGiveUp = (taskId: string) => invoke<void>("agent_move_give_up", { taskId });
 
 /** Mirrors `remote::ResumeOffer`: `note` says why it is not offered as working. */
 export interface ResumeOffer {
@@ -8383,6 +10448,8 @@ export interface CtlStatus {
    * only programs started in a Tervin pane, or any program running as you.
    */
   mode: CtlMode;
+  /** Whether Claude Code may open its agent teams' members as splits (#1027), and how sure that is. */
+  agent_teams: { enabled: boolean; level: CapabilityLevel };
 }
 
 /** The two access modes; anything the host cannot read is `spawned`, the narrow one. */
@@ -8403,12 +10470,32 @@ export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
  */
 export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
 
+/** Let Claude Code open its agent teams' members as splits, or stop. Read by panes opened after. */
+export const agentTeamsSet = (enabled: boolean) =>
+  invoke<CtlStatus>("agent_teams_set", { enabled });
+
 /**
- * The person's permission covers only the screen they attached, for one
- * `tervin ctl read-screen` of this pane within five minutes.
+ * The person's permission covers one `tervin ctl read-screen` of this pane, of the screen they
+ * attached, or one `wait-text`, within five minutes.
  */
 export const ctlAttachScreen = (paneId: string, screen: Screen) =>
   invoke<void>("ctl_attach_screen", { paneId, screen });
+
+/** Take an attach back, and end the wait looking at the pane. False when neither was left. */
+export const ctlTakeScreenBack = (paneId: string) => invoke<boolean>("ctl_take_screen_back", { paneId });
+
+/** The pane's screen as it is now, for the wait `wait`. False once that one is not looking. */
+export const ctlWatchedScreen = (paneId: string, wait: number, screen: Screen) =>
+  invoke<boolean>("ctl_watched_screen", { paneId, wait, screen });
+
+/** Where the host says a `wait-text` began or ended on a pane, by the host's id for it. */
+export const CTL_SCREEN_WATCH_EVENT = "ctl://screen-watch";
+export interface CtlScreenWatch {
+  paneId: string;
+  /** Which wait, since the end of one can arrive after the next on the pane has begun. */
+  wait: number;
+  watching: boolean;
+}
 
 /**
  * Where a `tervin ctl open-tab` arrives, carrying `{ cwd: string | null }`.
@@ -8438,7 +10525,8 @@ export interface CtlWindowAct {
     | "group-tab"
     | "collapse-group"
     | "expand-group"
-    | "set-status";
+    | "set-status"
+    | "split-pane";
   paneId: string;
   name: string | null;
   /** Who asked, in the host's frame: `external tool “<name>”`. */
@@ -8448,6 +10536,8 @@ export interface CtlWindowAct {
   ending?: boolean;
   /** `close-tab` only: the tab's panes, by backend id, as the host checked them. */
   panes?: string[] | null;
+  /** `split-pane` only: a folder the host checked, and the place it holds for the new pane. */
+  split?: { direction: "right" | "down"; cwd: string; token: string } | null;
 }
 
 /**
@@ -8598,6 +10688,26 @@ export function onFileDrag(handler: (event: FileDragEvent) => void): Promise<Unl
     );
 }
 
+let interfaceZoom = 1;
+let zooming: Promise<void> = Promise.resolve();
+
+/**
+ * Draw this window's page at `zoom` times its size: WebKit's page zoom, so a pointer's position,
+ * a box and `devicePixelRatio` all move together, which CSS `zoom` does not do. Nothing is
+ * asked of the host while the size is the one already in force. One at a time, so what is in
+ * force is always known when the next is compared with it.
+ */
+export function setInterfaceZoom(zoom: number): Promise<void> {
+  const turn = zooming.then(async () => {
+    if (zoom === interfaceZoom) return;
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    await getCurrentWebview().setZoom(zoom);
+    interfaceZoom = zoom;
+  });
+  zooming = turn.catch(() => {});
+  return turn;
+}
+
 /** `onFailed` is how a caller whose window depends on the feed says so on screen (#396). */
 export function on<T>(
   event: string,
@@ -8636,8 +10746,152 @@ export function windowLabel(): string {
   return internals?.metadata?.currentWebview?.label ?? "main";
 }
 
-/** Open another workspace window, with its own tabs and panes (#330). */
-export const windowNew = () => invoke<void>("window_new");
+/** Open another workspace window, with its own tabs and panes (#330), or with `opening` (#982). */
+export const windowNew = (opening: string | null = null) => invoke<void>("window_new", { opening });
+
+/** What this window was built to open. Answered once, and null for every other window. */
+export const windowOpeningTake = () => invoke<string | null>("window_opening_take");
+
+/** The labels of the workspace windows on screen. */
+export const workspaceWindows = () => invoke<string[]>("workspace_windows");
+
+/** One window asks the others what they hold, to save a layout of them all (#982). */
+export const ARRANGEMENT_ASK_EVENT = "layout://ask";
+export const ARRANGEMENT_ANSWER_EVENT = "layout://answer";
+export interface ArrangementAnswer {
+  id: string;
+  window: string;
+  arrangement: unknown;
+}
+export const arrangementAsk = (id: string) => emit(ARRANGEMENT_ASK_EVENT, { id });
+export const arrangementAnswer = (answer: ArrangementAnswer) => emit(ARRANGEMENT_ANSWER_EVENT, answer);
+
+/** A person's answer to one of a template's questions (`tab_templates::Answer`). */
+export interface TemplateAnswer {
+  name: string;
+  kind: "text" | "folder" | "branch" | "host";
+  value: string;
+}
+
+/** Where a template opens, by the names of the questions that say so. */
+export type TemplateOpensIn =
+  | { kind: "folder"; question: string }
+  | { kind: "worktree"; branch: string; base: string | null };
+
+/** A worktree a press would cut, as the host would cut it. */
+export interface WorktreePlace {
+  repo: string;
+  path: string;
+  branch: string;
+  base: string | null;
+  /** The commit it starts from, in full. */
+  commit: string;
+}
+
+export interface TemplateFilled {
+  commands: string[];
+  folder: DirectoryAnswers | null;
+  worktree: WorktreePlace | null;
+}
+
+/** The names of the places for an answer in these commands, by the scanner that fills them. */
+export const templateQuestions = (commands: string[]) => invoke<string[]>("template_questions", { commands });
+
+/** Put answers into a template's commands. Rejects with the first answer that cannot be used. */
+export const templateFill = (
+  commands: string[],
+  answers: TemplateAnswer[],
+  opensIn: TemplateOpensIn | null,
+  dirs: string[],
+) => invoke<TemplateFilled>("template_fill", { commands, answers, opensIn, dirs });
+
+/** Cut the worktree that was shown, and say where `dirs` lead in it. */
+export const templateWorktreeCut = (place: WorktreePlace, dirs: string[]) =>
+  invoke<DirectoryAnswers>("template_worktree_cut", { place, dirs });
+
+/** Another workspace window on screen. Mirrors `pane_move::OtherWindow`. */
+export interface OtherWindow {
+  label: string;
+  number: number;
+  /** The folders its panes are in, at most three. */
+  folders: string[];
+  under_pointer: boolean;
+}
+
+/** The windows a tab or a pane can be moved to (#980). */
+export const paneMoveWindows = () => invoke<OtherWindow[]>("pane_move_windows");
+
+/** Hold these sessions on their way to the window `to`, or to a new one. Answers which. */
+export const paneMoveBegin = (panes: string[], to: string | null) =>
+  invoke<{ id: number; window: string }>("pane_move_begin", { panes, to });
+
+/** Send what the panes had drawn. Resolves once they are the other window's, or rejects. */
+export const paneMoveSend = (move: number, parcel: Uint8Array<ArrayBuffer>) =>
+  invoke<void>("pane_move_send", parcel, { headers: { "Tervin-Move": String(move) } });
+
+/** The panes go on in the window they came from. */
+export const paneMoveGiveUp = (id: number, why: string) => invoke<void>("pane_move_give_up", { id, why });
+
+/** This window takes parcels. Answers whether it was opened for one. */
+export const paneMoveListening = () => invoke<boolean>("pane_move_listening");
+
+export const paneMoveParcel = (id: number) => invoke<ArrayBuffer>("pane_move_parcel", { id });
+
+/** The panes are this window's from here on. Answers the ones reading a password. */
+export const paneMoveTake = (id: number, panes: [string, OutputChannel][]) =>
+  invoke<string[]>("pane_move_take", { id, panes });
+
+/** A pane that shows a file or a Thread's conversation, as `tervin ctl` lists it (#1029). */
+export type ContentPane = { id: string; cwd: string } & ({ path: string } | { thread: string } | { page: string });
+
+/** Every pane of this window that is no terminal, and every file it holds unsaved text for. */
+export const windowFiles = (panes: ContentPane[], unsaved: string[]) =>
+  invoke<void>("window_files", { panes, unsaved });
+
+/** Where a pane is in its window, each a part of the window's width or height. */
+export interface PaneRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** What the bar above a page in a pane shows (#1029). None of it is the page's own words. */
+export interface PageBar {
+  at: string;
+  note: string | null;
+  loading: boolean;
+  back: boolean;
+  forward: boolean;
+  /** The keyboard is in the page. */
+  keys: boolean;
+}
+
+export type PageAct = "back" | "forward" | "reload" | "stop" | "keys" | "close";
+
+/** What a page in a pane of this window said, or that it has gone. */
+export type PageSaid = { pane: string } & ({ bar: PageBar } | { gone: true } | { left: "back" | "close" });
+
+export const PAGE_STATE_EVENT = "page://state";
+
+/** Open the page of a pane, or find the one it has. Null while another drawing of the pane opens it. */
+export const pageOpen = (pane: string, address: string, internet: boolean) =>
+  invoke<PageBar | null>("page_open", { pane, address, internet });
+
+/**
+ * Where the page's pane is, or null to take the page off the screen. Answers whether it is there.
+ * `turn` counts what this window asks: a place with a lower one than the last `pagesAway` is refused.
+ */
+export const pagePlace = (pane: string, rect: PaneRect | null, turn: number) =>
+  invoke<boolean>("page_place", { pane, rect, turn });
+
+export const pageAct = (pane: string, act: PageAct) => invoke<void>("page_act", { pane, act });
+
+/** Every page off the screen, for a question. It answers once the host has seen them go, and fails where it has not. */
+export const pagesAway = (turn: number) => invoke<void>("pages_away", { turn });
+
+/** This window's last tab went to another one. */
+export const paneMoveEmptied = () => invoke<void>("pane_move_emptied");
 
 /** User choices only. The opaque preview id binds launch to the snapshot just drawn. */
 export interface LaunchDraft {

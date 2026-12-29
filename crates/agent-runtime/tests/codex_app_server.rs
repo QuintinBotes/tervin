@@ -7,7 +7,7 @@
 //! Thread that silently stops being asked about anything.
 
 use agent_runtime::codex::CodexRuntime;
-use agent_runtime::runtime::{AgentRuntime, LaunchConfig, LaunchedSession};
+use agent_runtime::runtime::{AgentRuntime, Attachment, LaunchConfig, LaunchedSession};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tervin_core::{EventPayload, TervinEvent, ThreadId};
@@ -125,263 +125,7 @@ fn the_codex_app_server_contract_tervin_depends_on_still_exists() {
 /// message the peer receives is appended to `PEER_LOG`, which is the peer's own evidence
 /// of what Tervin sent. Invoked as `exec ...` it is a one-turn `codex exec --json`, so
 /// the fallback has something to fall back to.
-const FAKE_PEER: &str = r#"
-import json, os, sys, time
-scenario = os.environ.get("PEER_SCENARIO", "basic")
-log_path = os.environ["PEER_LOG"]
-
-def log(text):
-    with open(log_path, "a") as f:
-        f.write(text + "\n")
-
-if len(sys.argv) > 1 and sys.argv[1] == "exec":
-    log("EXEC " + " ".join(sys.argv[1:]))
-    print(json.dumps({"type": "thread.started", "thread_id": "exec-thread"}), flush=True)
-    print(json.dumps({"type": "turn.completed"}), flush=True)
-    sys.exit(0)
-
-def send(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
-
-def read():
-    line = sys.stdin.readline()
-    if not line:
-        return None
-    msg = json.loads(line)
-    log(json.dumps(msg, sort_keys=True))
-    return msg
-
-def note(method, params):
-    send({"jsonrpc": "2.0", "method": method, "params": params})
-
-def turn():
-    note("turn/started", {"threadId": "thr_1", "turn": {"id": "turn_1", "status": "inProgress", "items": []}})
-    if scenario in ("hold", "slow-turn", "deaf-interrupt", "steer-refused"):
-        return
-    hook = {"id": "h1", "eventName": "PreToolUse", "status": "running", "sourcePath": "/home/u/.codex/hooks.json"}
-    if scenario == "hook-hold":
-        note("hook/started", {"threadId": "thr_1", "turnId": "turn_1", "run": dict(hook, eventName="PermissionRequest")})
-        return
-    note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "m1", "type": "agentMessage", "text": "Looking at the parser."}})
-    if scenario == "hook-block":
-        note("hook/started", {"threadId": "thr_1", "turnId": "turn_1", "run": hook})
-        note("hook/completed", {"threadId": "thr_1", "turnId": "turn_1", "run": dict(hook, status="blocked", statusMessage="no rm here")})
-    if scenario == "status-wait":
-        note("thread/status/changed", {"threadId": "thr_1", "status": {"type": "active", "activeFlags": ["waitingOnApproval"]}})
-        note("serverRequest/resolved", {"threadId": "thr_1", "requestId": 77})
-    if scenario == "native-decline":
-        note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {
-            "id": "c7", "type": "commandExecution", "command": "rm -rf build",
-            "cwd": "/", "status": "declined"}})
-    if scenario == "collab":
-        note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "a1", "type": "collabAgentToolCall", "tool": "spawnAgent"}})
-    if scenario == "auto-review":
-        # The shapes of codex-cli 0.169.0's schema (research R12).
-        done = {"threadId": "thr_1", "turnId": "turn_1", "startedAtMs": 1, "completedAtMs": 2, "decisionSource": "agent"}
-        note("item/autoApprovalReview/completed", dict(done, reviewId="r1", targetItemId="c3",
-             action={"type": "command", "command": "cargo build", "cwd": "/w", "source": "shell"},
-             review={"status": "approved", "riskLevel": "low"}))
-        note("item/autoApprovalReview/completed", dict(done, reviewId="r2", targetItemId="c4",
-             action={"type": "execve", "program": "/bin/rm", "argv": ["rm", "-rf", "/w/out dir"], "cwd": "/w", "source": "shell"},
-             review={"status": "denied", "riskLevel": "high", "rationale": "deletes outside the task"}))
-        note("item/autoApprovalReview/completed", dict(done, reviewId="r3", targetItemId=None,
-             action={"type": "networkAccess", "host": "example.com", "port": 443, "protocol": "https", "target": "example.com:443"},
-             review={"status": "timedOut"}))
-    if scenario == "cost-total":
-        note("thread/tokenUsage/updated", {"threadId": "thr_1", "turnId": "turn_1",
-             "tokenUsage": {
-                 "last": {"inputTokens": 10, "cachedInputTokens": 0, "outputTokens": 5},
-                 "total": {"inputTokens": 120, "cachedInputTokens": 100, "outputTokens": 30},
-             }})
-    if scenario == "reroute":
-        note("model/rerouted", {"threadId": "thr_1", "turnId": "turn_1", "fromModel": "gpt-big",
-                                "toModel": "gpt-small", "reason": "highRiskCyberActivity"})
-    # The inputs of spec 027's code review, round 1, as written there.
-    if scenario == "reroute-blank":
-        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-big","toModel":"gpt-small","reason":"highRiskCyberActivity"})
-        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-small","toModel":"","reason":"highRiskCyberActivity"})
-    if scenario == "reroute-no-from":
-        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","toModel":"gpt-small","reason":"highRiskCyberActivity"})
-    if scenario == "auto-review-execve":
-        note("item/autoApprovalReview/completed", {"threadId":"thr_1","turnId":"t1","reviewId":"r1","targetItemId":"c1","startedAtMs":1,"completedAtMs":2,"decisionSource":"agent","review":{"status":"approved"},"action":{"type":"execve","program":"/bin/rm","argv":["echo","-rf","/w/out"],"cwd":"/w","source":"shell"}})
-    ask = {
-        "ask-permissions": (700, "item/permissions/requestApproval", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "p1", "cwd": "/",
-                            "permissions": {"fileSystem": {"entries": [{"path": "/etc", "access": "write"}]}}}),
-        "ask-elicitation": (701, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
-                            "message": "Which branch?", "requestedSchema": {}}),
-        "ask-elicitation-flat": (703, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
-                            "message": "Which branch?", "requestedSchema": {"type": "object",
-                            "properties": {"branch": {"type": "string", "title": "Branch"}, "depth": {"type": "integer"},
-                                           "mode": {"type": "string", "enum": ["fast", "full"]}, "fresh": {"type": "boolean"}},
-                            "required": ["branch"]}}),
-        "ask-elicitation-nested": (704, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
-                            "message": "Where?", "requestedSchema": {"type": "object",
-                            "properties": {"place": {"type": "object", "properties": {"x": {"type": "string"}}}}}}),
-        "ask-elicitation-many": (705, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
-                            "message": "Everything?", "requestedSchema": {"type": "object",
-                            "properties": {("f%d" % i): {"type": "string"} for i in range(40)}}}),
-        "ask-input": (702, "item/tool/requestUserInput", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "q1",
-                      "questions": [{"id": "a", "question": "Which?"}]}),
-    }
-    if scenario in ask:
-        rid, method, params = ask[scenario]
-        send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
-        while True:
-            msg = read()
-            if msg is None or msg.get("id") == rid:
-                break
-    if scenario == "approval":
-        send({"jsonrpc": "2.0", "id": 500, "method": "item/commandExecution/requestApproval",
-              "params": {"threadId": "thr_1", "turnId": "turn_1", "itemId": "c1", "startedAtMs": 0,
-                         "command": "rm -rf build"}})
-        while True:
-            msg = read()
-            if msg is None or msg.get("id") == 500:
-                break
-    if scenario == "odd-id":
-        send({"jsonrpc": "2.0", "id": "not-a-number", "method": "item/commandExecution/requestApproval",
-              "params": {"threadId": "thr_1", "turnId": "turn_1", "itemId": "c1", "startedAtMs": 0, "command": "ls"}})
-        while True:
-            msg = read()
-            if msg is None or msg.get("id") == "not-a-number":
-                break
-    gate = {
-        "gate": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
-        "gate-dup": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
-        "gate-other-thread": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
-        "gate-declined-item": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
-        "gate-deaf": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
-        "gate-hold": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
-        "gate-unknot": ("item/commandExecution/requestApproval", {"command": "unknot graph hubs", "kind": "command"}),
-        "gate-file": ("item/fileChange/requestApproval", {"reason": "write outside"}),
-        "gate-run": ("item/commandExecution/requestApproval", {"command": "touch side-effect", "kind": "command",
-                     "reason": "needs to write here",
-                     "availableDecisions": ["accept", "acceptForSession",
-                                            {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": ["touch"]}},
-                                            "decline", "cancel"]}),
-        "gate-net": ("item/commandExecution/requestApproval", {"command": "curl x", "kind": "command",
-                                                               "networkApprovalContext": {"host": "x"}}),
-    }
-    if scenario in gate:
-        method, extra = gate[scenario]
-        params = {"threadId": "thr_1", "turnId": "turn_1", "itemId": "c9", "startedAtMs": 0}
-        params.update(extra)
-        send({"jsonrpc": "2.0", "id": 600, "method": method, "params": params})
-        if scenario == "gate-deaf":
-            # Stops reading: Tervin's answer has nowhere to go.
-            os.close(0)
-            import time
-            time.sleep(10)
-            sys.exit(0)
-        while True:
-            msg = read()
-            if msg is None:
-                sys.exit(0)
-            if msg.get("id") == 600 and "method" not in msg:
-                # The command runs only when Tervin said it may, as Codex's would.
-                if scenario == "gate-run" and msg.get("result", {}).get("decision") == "accept":
-                    open("side-effect", "w").close()
-                break
-            if "method" in msg and msg.get("id") is not None:
-                # An interrupt or anything else asked meanwhile: acknowledged.
-                send({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
-        if scenario == "gate-dup":
-            send({"jsonrpc": "2.0", "id": 600, "method": method, "params": params})
-            import time
-            time.sleep(0.5)
-        if scenario == "gate-declined-item":
-            note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {
-                "id": "c9", "type": "commandExecution", "command": "rm -rf build",
-                "cwd": "/", "status": "declined"}})
-        thread = "thr_other" if scenario == "gate-other-thread" else "thr_1"
-        note("serverRequest/resolved", {"threadId": thread, "requestId": 600})
-    if scenario == "cwd":
-        # Issue #243's input: each command names a directory of its own.
-        for cid, cwd in (("c5", "/elsewhere/one"), ("c6", "/elsewhere/two")):
-            item = {"id": cid, "type": "commandExecution", "command": "ls", "cwd": cwd}
-            note("item/started", {"threadId": "thr_1", "turnId": "turn_1", "item": dict(item, status="inProgress")})
-            note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": dict(item, status="completed", exitCode=0)})
-    if scenario == "die":
-        sys.stderr.write("error: You've hit your usage limit.\n")
-        sys.stderr.flush()
-        os._exit(3)
-    if scenario == "die-late":
-        # Issue #131: the exit was reported before the last stderr line was read. A helper
-        # holding the same stderr writes the line just after this process is gone, which is
-        # the order a loaded machine produced.
-        import subprocess
-        subprocess.Popen(["/bin/sh", "-c", "sleep 0.5; echo \"error: You've hit your usage limit.\" >&2"],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        os._exit(3)
-    note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "c2", "type": "commandExecution", "command": "cargo test", "cwd": "/", "status": "completed", "exitCode": 0, "durationMs": 5, "aggregatedOutput": "ok"}})
-    note("account/somethingNew", {"x": 1})
-    note("turn/completed", {"threadId": "thr_1", "turn": {"id": "turn_1", "status": "completed", "items": []}})
-
-while True:
-    msg = read()
-    if msg is None:
-        break
-    method, mid = msg.get("method"), msg.get("id")
-    if method == "initialize":
-        if scenario == "mute":
-            continue
-        send({"jsonrpc": "2.0", "id": mid, "result": {"userAgent": "fake"}})
-    elif method == "thread/read":
-        tid = msg["params"]["threadId"]
-        if scenario == "unreadable":
-            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32600, "message": "thread not loaded: " + tid}})
-            continue
-        # The directory the thread was recorded in: this one, as the OS spells it, unless
-        # the scenario is a Task relaunched somewhere else.
-        cwd = "/somewhere/else" if scenario == "fork-elsewhere" else os.getcwd()
-        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": tid, "cwd": cwd}}})
-    elif method == "thread/resume":
-        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": msg["params"]["threadId"]}}})
-    elif method == "thread/fork":
-        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_fork"}}})
-    elif method == "thread/start":
-        if scenario == "refuse-start":
-            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "model gpt-x is not available"}})
-            continue
-        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_1"}}})
-    elif method == "skills/list" and scenario.startswith("skills"):
-        # `SkillsListResponse` of codex-cli 0.179.0's schema.
-        def skill(name, enabled=True):
-            return {"name": name, "description": "d", "enabled": enabled, "path": "/s/" + name, "scope": "user"}
-        listed = os.path.join(os.getcwd(), "listed")
-        first = not os.path.exists(listed)
-        open(listed, "w").close()
-        if first:
-            found = [skill("pdf"), skill("docs:sheets"), skill("off", False), skill("pdf")]
-        elif scenario == "skills-lost":
-            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": "could not read"}})
-            continue
-        else:
-            found = [skill("notes")]
-        send({"jsonrpc": "2.0", "id": mid, "result": {"data": [{"cwd": msg["params"]["cwds"][0], "errors": [], "skills": found}]}})
-        if first and scenario != "skills":
-            note("skills/changed", {})
-    elif method == "turn/interrupt":
-        send({"jsonrpc": "2.0", "id": mid, "result": {}})
-        if scenario == "hold":
-            note("turn/completed", {"threadId": "thr_1", "turn": {"id": "turn_1", "status": "interrupted", "items": []}})
-    elif method == "turn/steer":
-        if scenario == "steer-refused":
-            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32600, "message": "cannot steer a review turn (activeTurnNotSteerable)"}})
-        else:
-            send({"jsonrpc": "2.0", "id": mid, "result": {"turnId": "turn_1"}})
-    elif method == "turn/start":
-        log("PID %d" % os.getpid())
-        if scenario == "mute-turn":
-            continue
-        if scenario == "slow-turn":
-            time.sleep(0.2)
-        send({"jsonrpc": "2.0", "id": mid, "result": {"turn": {"id": "turn_1", "status": "inProgress", "items": []}}})
-        turn()
-    elif mid is not None:
-        send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "no such method"}})
-"#;
+const FAKE_PEER: &str = include_str!("fixtures/fake_app_server.py");
 
 fn python() -> Option<&'static str> {
     [
@@ -654,6 +398,17 @@ async fn a_refused_thread_start_fails_the_launch_with_codexs_words_and_retries_n
 }
 
 #[tokio::test]
+async fn a_thread_codex_puts_in_a_wider_sandbox_than_asked_is_ended_and_sent_nothing() {
+    let Some(peer) = Peer::new() else { return };
+    let error = match launch(&peer, "wider").await {
+        Ok(_) => panic!("a wider sandbox was accepted"),
+        Err(e) => e.to_string(),
+    };
+    assert!(error.contains("dangerFullAccess"), "{error}");
+    assert!(!peer.received().iter().any(|m| m["method"] == "turn/start"));
+}
+
+#[tokio::test]
 async fn a_binary_that_never_answers_initialize_falls_back_to_exec_and_says_observed() {
     let Some(peer) = Peer::new() else { return };
     let mut launched = launch(&peer, "mute").await.expect("launch failed");
@@ -696,6 +451,69 @@ async fn a_thread_takes_its_second_prompt_in_the_same_child() {
         "a second turn must not be a second process"
     );
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+fn commit() -> Attachment {
+    Attachment::Text {
+        label: "commit 1".into(),
+        text: "A commit:\n```text\n+b\n```".into(),
+    }
+}
+
+fn image() -> Attachment {
+    Attachment::Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    }
+}
+
+#[tokio::test]
+async fn an_attachment_goes_ahead_of_the_prompt_as_its_exact_text_on_every_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.attachments = vec![commit()];
+    let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    drain(&mut launched).await;
+    launched
+        .session
+        .send_input("and the tests".into(), vec![commit()])
+        .await
+        .expect("second prompt");
+    drain(&mut launched).await;
+    let turns = || -> Vec<String> {
+        peer.received()
+            .iter()
+            .filter(|m| m["method"] == "turn/start")
+            .map(|m| m["params"]["input"][0]["text"].as_str().unwrap().into())
+            .collect()
+    };
+    assert_eq!(
+        turns(),
+        [
+            "A commit:\n```text\n+b\n```\n\nlook at the parser",
+            "A commit:\n```text\n+b\n```\n\nand the tests",
+        ]
+    );
+
+    let refused = launched
+        .session
+        .send_input("look".into(), vec![image()])
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("text only"), "{refused}");
+    assert_eq!(turns().len(), 2, "a refused image sends no turn without it");
+    let _ = launched.session.shutdown_and_wait().await;
+
+    // At a launch, before anything is spawned.
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.attachments = vec![image()];
+    let refused = CodexRuntime::new().launch(config).await.err().unwrap();
+    assert!(refused.to_string().contains("text only"), "{refused}");
+    assert!(peer.log_lines().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -940,6 +758,40 @@ async fn a_real_thread_resumes_where_it_ran_and_forks_anywhere_else() {
         "a resume into another directory must fork: {fork_id:?}"
     );
     let _ = forked.session.shutdown_and_wait().await;
+}
+
+/// #1017. Costs one one-word turn and one summary: `TERVIN_LIVE_CODEX=1 cargo test -p agent-runtime
+/// --test codex_app_server -- --nocapture a_real_codex_shortens`.
+#[tokio::test]
+async fn a_real_codex_shortens_its_conversation_and_says_so() {
+    if std::env::var("TERVIN_LIVE_CODEX").as_deref() != Ok("1") {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), project.path().display().to_string())
+        .with_prompt("Reply with the single word: one");
+    config.permission_mode = Some("read-only".into());
+    let mut launched = CodexRuntime::new().launch(config).await.unwrap();
+    // A turn and a summary, and still finite.
+    for shortened in [false, true] {
+        if shortened {
+            launched.session.compact().await.unwrap();
+        }
+        let mut seen = false;
+        tokio::time::timeout(Duration::from_secs(240), async {
+            while let Some(event) = launched.events.recv().await {
+                seen |= event.kind() == "context.compacted";
+                if matches!(event.kind(), "thread.completed" | "thread.failed") {
+                    eprintln!("RECORD {} compacted={seen}", event.kind());
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the turn did not end");
+        assert_eq!(seen, shortened);
+    }
+    let _ = launched.session.shutdown_and_wait().await;
 }
 
 #[tokio::test]
@@ -1490,6 +1342,29 @@ async fn resume_into_a_new_worktree_forks_and_rebinds_the_resume_id() {
         .diagnostics()
         .iter()
         .any(|d| d.message.contains("thr_old") && d.message.contains("thr_fork")));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+/// A person's Fork (#915) is a copy wherever it runs, where a resume in the same directory goes on
+/// with the original. With no prompt, no turn starts.
+#[tokio::test]
+async fn a_fork_never_resumes_the_original_and_starts_no_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.prompt = None;
+    let launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().fork("thr_old", config))
+        .await
+        .expect("fork timed out")
+        .expect("fork failed");
+    let got = peer.received();
+    let sent = methods(&got);
+    assert!(sent.contains(&"thread/fork"), "{sent:?}");
+    assert!(!sent.contains(&"thread/resume"), "{sent:?}");
+    assert!(!sent.contains(&"turn/start"), "{sent:?}");
+    assert_eq!(
+        launched.session.session_metadata().resume_id.as_deref(),
+        Some("thr_fork")
+    );
     let _ = launched.session.shutdown_and_wait().await;
 }
 
@@ -2226,7 +2101,7 @@ async fn a_prompt_during_a_turn_is_steered_with_the_active_turn_id() {
     let mut launched = launch(&peer, "hold").await.expect("launch failed");
     let sent = launched
         .session
-        .send_input("and the tests too".into(), Vec::new())
+        .send_input("and the tests too".into(), vec![commit()])
         .await
         .expect("a prompt during a turn is steered into it");
     let got = peer.received();
@@ -2236,7 +2111,10 @@ async fn a_prompt_during_a_turn_is_steered_with_the_active_turn_id() {
         .expect("no turn/steer was sent");
     assert_eq!(steer["params"]["threadId"], "thr_1");
     assert_eq!(steer["params"]["expectedTurnId"], "turn_1");
-    assert_eq!(steer["params"]["input"][0]["text"], "and the tests too");
+    assert_eq!(
+        steer["params"]["input"][0]["text"],
+        "A commit:\n```text\n+b\n```\n\nand the tests too"
+    );
     assert_eq!(
         got.iter().filter(|m| m["method"] == "turn/start").count(),
         1,
@@ -2245,7 +2123,7 @@ async fn a_prompt_during_a_turn_is_steered_with_the_active_turn_id() {
     let events = drain_until(&mut launched, |e| e.id == sent.prompt_event).await;
     assert!(events.iter().any(|e| matches!(
         &e.payload,
-        EventPayload::UserPrompted { text } if text == "and the tests too"
+        EventPayload::UserPrompted { text, attached: Some(26) } if text == "A commit:\n```text\n+b\n```\n\nand the tests too"
     )));
     let _ = launched.session.shutdown_and_wait().await;
 }
@@ -2326,7 +2204,7 @@ async fn a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_c
     let events = drain_until(&mut launched, |e| e.id == sent.prompt_event).await;
     assert!(events.iter().any(|e| matches!(
         &e.payload,
-        EventPayload::UserPrompted { text } if text == "and the tests too"
+        EventPayload::UserPrompted { text, .. } if text == "and the tests too"
     )));
     let _ = launched.session.shutdown_and_wait().await;
 }
@@ -2382,6 +2260,83 @@ async fn a_steer_with_no_turn_running_sends_nothing_and_starts_no_turn() {
         got.iter().filter(|m| m["method"] == "turn/start").count(),
         1
     );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+/// #1017: Codex's own request, one row for it though Codex reports it twice, and no token count,
+/// since Codex gives none.
+#[tokio::test]
+async fn shortening_asks_codex_and_the_timeline_says_so_once_without_a_made_up_number() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "collab").await.expect("launch failed");
+    drain(&mut launched).await;
+    launched.session.compact().await.expect("Codex took it");
+    let mut events = drain(&mut launched).await;
+    let asked: Vec<_> = (peer.received().into_iter())
+        .filter(|m| m["method"] == "thread/compact/start")
+        .collect();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0]["params"],
+        serde_json::json!({ "threadId": "thr_1" })
+    );
+    events.retain(|e| e.kind() == "context.compacted");
+    assert_eq!(events.len(), 1, "{:?}", kinds(&events));
+    assert!(matches!(
+        events[0].payload,
+        EventPayload::ContextCompacted {
+            automatic: None,
+            tokens_before: None,
+            tokens_after: None
+        }
+    ));
+    // The claim was let go of: the next prompt is a turn of its own.
+    launched
+        .session
+        .send_input("go on".into(), Vec::new())
+        .await
+        .expect("a prompt after a shortening");
+    let received = peer.received();
+    let turns = methods(&received)
+        .iter()
+        .filter(|m| **m == "turn/start")
+        .count();
+    assert_eq!(turns, 2, "it was steered into the summary");
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn no_prompt_starts_a_turn_between_codex_taking_a_shortening_and_beginning_it() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "compact-waits").await.expect("launch failed");
+    drain(&mut launched).await;
+    launched.session.compact().await.expect("Codex took it");
+    assert!(launched.session.turn_active());
+    let refused = launched
+        .session
+        .send_input("go on".into(), Vec::new())
+        .await;
+    let refused = refused
+        .expect_err("it went beside the shortening")
+        .to_string();
+    assert!(refused.contains("is shortening"), "{refused}");
+    assert!(launched.session.compact().await.is_err());
+    let received = peer.received();
+    let count = |name| methods(&received).iter().filter(|m| **m == name).count();
+    assert_eq!((count("turn/start"), count("thread/compact/start")), (1, 1));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_conversation_is_not_shortened_in_a_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let launched = launch(&peer, "hold").await.expect("launch failed");
+    let refused = launched.session.compact().await.expect_err("a turn runs");
+    assert!(
+        refused.to_string().contains("a turn is running"),
+        "{refused}"
+    );
+    assert!(!methods(&peer.received()).contains(&"thread/compact/start"));
     let _ = launched.session.shutdown_and_wait().await;
 }
 
@@ -2882,4 +2837,229 @@ async fn skills_codex_can_no_longer_list_are_not_kept_as_reported() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     reports_skills(&launched, &[]).await;
+}
+
+// ------------------------------------------- #948: an announced command is not a started one
+
+use serde_json::json;
+
+/// Answers when the test says, with what it says.
+struct WhenTold(tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<ArbiterDecision>>);
+
+#[async_trait::async_trait]
+impl PermissionArbiter for WhenTold {
+    async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.0.lock().await.recv().await.expect("an answer")
+    }
+}
+
+/// A scripted Codex, and how to answer what it asks.
+async fn scripted(
+    peer: &Peer,
+) -> (
+    LaunchedSession,
+    tokio::sync::mpsc::UnboundedSender<ArbiterDecision>,
+) {
+    let (answer, answers) = tokio::sync::mpsc::unbounded_channel();
+    let arbiter = Arc::new(WhenTold(tokio::sync::Mutex::new(answers)));
+    let runtime = CodexRuntime::new().with_arbiter(arbiter);
+    let launched = tokio::time::timeout(TIMEOUT, runtime.launch(peer.config("script")))
+        .await
+        .expect("launch timed out")
+        .expect("launch");
+    (launched, answer)
+}
+
+/// Have the scripted Codex print `lines` as its `n`th words.
+fn say(peer: &Peer, n: u32, lines: &[serde_json::Value]) {
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let next = peer.dir.path().join("next");
+    std::fs::write(&next, text).unwrap();
+    std::fs::rename(next, peer.dir.path().join(format!("say-{n}"))).unwrap();
+}
+
+/// An item notice for the command `c1`, with `more` in the item.
+fn shell(method: &str, status: &str, more: serde_json::Value) -> serde_json::Value {
+    let mut item = json!({ "id": "c1", "type": "commandExecution", "command": "rm -rf build",
+        "cwd": "/", "source": "agent", "processId": null, "status": status });
+    item.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    json!({ "method": method, "params": { "threadId": "thr_1", "turnId": "turn_1", "item": item } })
+}
+
+/// The request about `c1`, as Codex 0.163 sends it: right after the item's own start.
+fn announced_and_asked() -> [serde_json::Value; 2] {
+    [
+        shell("item/started", "inProgress", json!({})),
+        json!({ "id": 600, "method": "item/commandExecution/requestApproval", "params": {
+            "threadId": "thr_1", "turnId": "turn_1", "itemId": "c1", "startedAtMs": 0,
+            "command": "rm -rf build", "kind": "command" } }),
+    ]
+}
+
+fn turn_over() -> serde_json::Value {
+    json!({ "method": "turn/completed", "params": { "threadId": "thr_1",
+        "turn": { "id": "turn_1", "status": "completed", "items": [] } } })
+}
+
+fn waits(event: &TervinEvent) -> bool {
+    matches!(
+        event.payload,
+        EventPayload::ThreadState {
+            state: tervin_core::ThreadState::WaitingForPermission
+        }
+    )
+}
+
+/// Only what is said of a command itself.
+fn of_commands(events: &[TervinEvent]) -> Vec<&'static str> {
+    let mut kinds = kinds(events);
+    kinds.retain(|k| k.starts_with("command."));
+    kinds
+}
+
+#[tokio::test]
+async fn a_command_has_not_started_while_codex_waits_for_the_answer_about_it() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, answer) = scripted(&peer).await;
+    say(&peer, 1, &announced_and_asked());
+    let held = drain_until(&mut launched, waits).await;
+    assert!(held.iter().any(waits), "{held:?}");
+    assert!(of_commands(&held).is_empty(), "{held:?}");
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let answered = tervin_core::now();
+    answer.send(ArbiterDecision::Allow).unwrap();
+    let granted = |e: &TervinEvent| matches!(e.payload, EventPayload::PermissionGranted { .. });
+    let granted = drain_until(&mut launched, granted).await;
+    // A yes is Tervin's word and not Codex's that the command runs.
+    assert!(of_commands(&granted).is_empty(), "{granted:?}");
+    let told = tervin_core::now();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let done = json!({ "exitCode": 0, "durationMs": 5, "aggregatedOutput": "gone" });
+    say(
+        &peer,
+        2,
+        &[shell("item/completed", "completed", done), turn_over()],
+    );
+    let ran = drain(&mut launched).await;
+    assert_eq!(
+        of_commands(&ran),
+        ["command.started", "command.output", "command.completed"]
+    );
+    let start = ran.iter().find(|e| e.payload.kind() == "command.started");
+    let began = start.unwrap().ts;
+    assert!(
+        answered <= began && began <= told,
+        "it began at {began:?}, answered between {answered:?} and {told:?}"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_command_that_was_refused_is_never_said_to_have_started() {
+    // The end 0.180 gives a refused command has an exit code and a text; a request that broke
+    // ends the command as `failed` and has neither.
+    let refused = json!({ "exitCode": -1, "aggregatedOutput": "exec command rejected by user" });
+    for (status, more) in [
+        ("declined", json!({})),
+        ("declined", refused),
+        ("failed", json!({})),
+    ] {
+        let Some(peer) = Peer::new() else { return };
+        let (mut launched, answer) = scripted(&peer).await;
+        say(&peer, 1, &announced_and_asked());
+        let (reason, role) = ("no".to_string(), None);
+        answer.send(ArbiterDecision::Deny { reason, role }).unwrap();
+        let denied = |e: &TervinEvent| matches!(e.payload, EventPayload::PermissionDenied { .. });
+        let mut events = drain_until(&mut launched, denied).await;
+        assert!(events.iter().any(denied), "{events:?}");
+        let end = shell("item/completed", status, more);
+        say(&peer, 2, &[end, turn_over()]);
+        events.extend(drain(&mut launched).await);
+        assert!(of_commands(&events).is_empty(), "{status}: {events:?}");
+        // Neither a refusal nor a run by its own words, so it is kept and not guessed at.
+        let kept = kinds(&events).contains(&"runtime.unclassified");
+        assert_eq!(kept, status == "failed", "{events:?}");
+        let packet = agent_runtime::handoff::ContextBundle::from_events(&events);
+        assert!(packet.commands.is_empty(), "{:?}", packet.commands);
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn a_command_nobody_is_asked_about_starts_when_codex_shows_it_running() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, _answer) = scripted(&peer).await;
+    // Codex names the process, so there is one.
+    let process = json!({ "processId": "4242" });
+    say(&peer, 1, &[shell("item/started", "inProgress", process)]);
+    let start = |e: &TervinEvent| e.payload.kind() == "command.started";
+    let events = drain_until(&mut launched, start).await;
+    assert_eq!(of_commands(&events), ["command.started"]);
+
+    // It names none: the first output says that the command runs, and since when.
+    let mut other = shell("item/started", "inProgress", json!({ "id": "c2" }));
+    other["params"]["item"]["command"] = json!("make");
+    let message = json!({ "method": "item/completed", "params": { "threadId": "thr_1",
+        "turnId": "turn_1", "item": { "id": "m", "type": "agentMessage", "text": "on" } } });
+    say(&peer, 2, &[other, message]);
+    let spoke = |e: &TervinEvent| matches!(e.payload, EventPayload::AgentMessage { .. });
+    let events = drain_until(&mut launched, spoke).await;
+    assert!(of_commands(&events).is_empty(), "{events:?}");
+    let announced = events.last().unwrap().ts;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let delta = |text: &str| {
+        json!({ "method": "item/commandExecution/outputDelta", "params": {
+        "threadId": "thr_1", "turnId": "turn_1", "itemId": "c2", "delta": text } })
+    };
+    say(&peer, 3, &[delta("a"), delta("b"), turn_over()]);
+    let events = drain(&mut launched).await;
+    assert_eq!(
+        of_commands(&events),
+        ["command.started", "command.output", "command.output"]
+    );
+    let start = events.into_iter().find(start).unwrap();
+    assert!(start.ts <= announced, "{start:?}");
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_command_that_failed_with_a_process_or_a_status_did_run() {
+    for more in [json!({ "processId": "4242" }), json!({ "exit_code": 7 })] {
+        let Some(peer) = Peer::new() else { return };
+        let (mut launched, _answer) = scripted(&peer).await;
+        let start = shell("item/started", "inProgress", json!({}));
+        let end = shell("item/completed", "failed", more);
+        say(&peer, 1, &[start, end, turn_over()]);
+        let events = drain(&mut launched).await;
+        let ran = ["command.started", "command.completed"];
+        assert_eq!(of_commands(&events), ran, "{events:?}");
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn a_yes_to_something_a_running_command_does_is_not_when_the_command_began() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, answer) = scripted(&peer).await;
+    let [start, mut asks] = announced_and_asked();
+    asks["params"]["approvalId"] = json!("inner");
+    say(&peer, 1, &[start, asks]);
+    let events = drain_until(&mut launched, waits).await;
+    let announced = events.last().unwrap().ts;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    answer.send(ArbiterDecision::Allow).unwrap();
+    let granted = |e: &TervinEvent| matches!(e.payload, EventPayload::PermissionGranted { .. });
+    drain_until(&mut launched, granted).await;
+    let done = shell("item/completed", "completed", json!({ "exitCode": 0 }));
+    say(&peer, 2, &[done, turn_over()]);
+    let events = drain(&mut launched).await;
+    let start = events
+        .iter()
+        .find(|e| e.payload.kind() == "command.started");
+    assert!(start.unwrap().ts <= announced, "{start:?}");
+    let _ = launched.session.shutdown_and_wait().await;
 }

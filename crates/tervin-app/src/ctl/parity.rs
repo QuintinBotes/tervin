@@ -29,13 +29,14 @@ pub struct Row {
     pub agent: Agent,
 }
 
-/// The arrangement is the person's: splits and moves rearrange what they are reading.
-const LAYOUT: &str = "The arrangement of panes is the person's: an agent splitting or moving \
-     them would move what the person is reading. Splitting panes from scripts is not built, \
-     by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own.";
+/// The arrangement is the person's: a move rearranges what they are reading. `split-pane` is the
+/// one exception, beside the caller's own pane (owner, 2026-12-27).
+const LAYOUT: &str = "The arrangement of panes is the person's: an agent moving or resizing \
+     them would move what the person is reading. split-pane opens one pane beside the agent's \
+     own, and nothing else changes the arrangement.";
 
 /// The scrollback stays the person's: only the screen is served, and only on an attach.
-const SCROLLBACK: &str = "The scrollback is not served to an agent (spec 040 FR-008). read-screen \
+const SCROLLBACK: &str = "The scrollback is not served to an agent. read-screen \
      gives the screen once the person attaches the pane; list-blocks and read-block give each \
      command's facts.";
 
@@ -63,6 +64,11 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("send-text --submit"),
     },
     Row {
+        person: "Run a command and wait for how it ended",
+        actions: &[],
+        agent: Agent::Verb("run-command"),
+    },
+    Row {
         person: "Try a command against Tervin Rules without running it",
         actions: &[],
         agent: Agent::Verb("try-command"),
@@ -83,6 +89,11 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("wait-block"),
     },
     Row {
+        person: "See that an agent finished its turn, or is waiting for you",
+        actions: &[],
+        agent: Agent::Verb("wait-thread"),
+    },
+    Row {
         person: "Move between the commands of a pane",
         actions: &["block.prev", "block.next"],
         agent: Agent::Verb("list-blocks"),
@@ -97,13 +108,18 @@ pub static PARITY: &[Row] = &[
         actions: &[],
         agent: Agent::Refused(
             "What a command printed is withheld from every reader outside, by the owner's \
-             decision of 2026-12-10 (spec 040 T032).",
+             decision of 2026-12-10.",
         ),
     },
     Row {
         person: "Read the screen",
         actions: &["terminal.selectAll"],
         agent: Agent::Verb("read-screen (once the person attaches the pane)"),
+    },
+    Row {
+        person: "See some text come on the screen",
+        actions: &[],
+        agent: Agent::Verb("wait-text (once the person attaches the pane)"),
     },
     Row {
         person: "Search the scrollback",
@@ -115,8 +131,7 @@ pub static PARITY: &[Row] = &[
         actions: &["search.everywhere"],
         agent: Agent::Refused(
             "tervin ctl has no search verb. An agent running tervin mcp can search file and \
-             note text through its knowledge tool, which is off until the person turns it on \
-             (spec 014).",
+             note text through its knowledge tool, which is off until the person turns it on.",
         ),
     },
     Row {
@@ -129,8 +144,16 @@ pub static PARITY: &[Row] = &[
     },
     Row {
         person: "Open a tab",
-        actions: &["tab.new"],
+        actions: &["terminal.new", "tab.new"],
         agent: Agent::Verb("open-tab"),
+    },
+    Row {
+        person: "Open a tab in a new Git worktree",
+        actions: &["tab.worktree"],
+        agent: Agent::Refused(
+            "It makes a branch and a folder after the person has read both. An agent in a pane has \
+             git worktree add, which Tervin Rules sees.",
+        ),
     },
     Row {
         person: "Open a window",
@@ -148,10 +171,10 @@ pub static PARITY: &[Row] = &[
             "pane.split.down",
             "pane.duplicate",
         ],
-        agent: Agent::Refused(LAYOUT),
+        agent: Agent::Verb("split-pane (only beside its own pane)"),
     },
     Row {
-        person: "Resize, zoom, swap or move panes and tabs",
+        person: "Resize, zoom, swap, move, float or dock panes and tabs",
         actions: &[
             "pane.zoom",
             "pane.resize.left",
@@ -165,6 +188,15 @@ pub static PARITY: &[Row] = &[
             "pane.move.up",
             "pane.move.down",
             "pane.detach",
+            "pane.float",
+            "pane.dock.left",
+            "pane.dock.right",
+            "pane.dock.bottom",
+            "pane.tab.new",
+            "pane.tab.join",
+            "pane.tab.leave",
+            "pane.window",
+            "tab.window",
             "tab.move.prev",
             "tab.move.next",
         ],
@@ -180,13 +212,48 @@ pub static PARITY: &[Row] = &[
             "pane.focus.up",
             "pane.focus.down",
             "pane.focus.waiting",
+            "pane.focus.beside",
         ],
         agent: Agent::Verb("focus-pane"),
     },
     Row {
         person: "Focus a tab",
-        actions: &["tab.next", "tab.prev", "tab.goto"],
+        actions: &[
+            "tab.next",
+            "tab.prev",
+            "tab.goto",
+            "tab.cycle.next",
+            "tab.cycle.prev",
+        ],
         agent: Agent::Verb("focus-tab"),
+    },
+    Row {
+        person: "See the open windows, and which panes are in each",
+        actions: &[],
+        agent: Agent::Verb("list-windows"),
+    },
+    Row {
+        person: "Bring another window forward",
+        actions: &[],
+        agent: Agent::Verb("focus-window (not while the person is typing)"),
+    },
+    Row {
+        person: "Read a setting",
+        actions: &[],
+        agent: Agent::Verb("get-setting (only what settings.toml may hold)"),
+    },
+    Row {
+        person: "Change a setting",
+        actions: &[],
+        agent: Agent::Refused("Settings are the person's to change, in Settings or in settings.toml."),
+    },
+    Row {
+        person: "Make a space, or go to another one",
+        actions: &["space.new", "space.next", "space.prev"],
+        agent: Agent::Refused(
+            "Which space is on screen is the person's, so nothing outside makes one or changes \
+             it: focus-pane and focus-tab reach only the space on screen.",
+        ),
     },
     Row {
         person: "Close a pane",
@@ -249,6 +316,26 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("launch-task"),
     },
     Row {
+        person: "Write to an agent Tervin started",
+        actions: &[],
+        agent: Agent::Verb("message-agent (the person sends it)"),
+    },
+    Row {
+        person: "See every agent and what each waits on",
+        actions: &[],
+        agent: Agent::Verb("list-agents (only the person's assistant)"),
+    },
+    Row {
+        person: "Open a pane beside any other",
+        actions: &[],
+        agent: Agent::Verb("propose-split (only the person's assistant; the person decides)"),
+    },
+    Row {
+        person: "Stop an agent's turn",
+        actions: &[],
+        agent: Agent::Verb("propose-stop (only the person's assistant; the person decides)"),
+    },
+    Row {
         person: "Click, type and read in a preview",
         actions: &[],
         agent: Agent::Verb("browser-act"),
@@ -275,6 +362,14 @@ pub static PARITY: &[Row] = &[
         ),
     },
     Row {
+        person: "Undo or redo a split, a move, a resize or a close",
+        actions: &["pane.undo", "pane.redo"],
+        agent: Agent::Refused(
+            "The history is of what the person did to their panes, and stepping it moves what \
+             they are reading. An agent asks to close a pane it made with close-pane.",
+        ),
+    },
+    Row {
         person: "Reopen a closed tab or pane",
         actions: &["tab.reopen"],
         agent: Agent::Refused(
@@ -287,13 +382,42 @@ pub static PARITY: &[Row] = &[
         actions: &["terminal.hints"],
         agent: Agent::Refused(
             "Hints read what is on the screen, which is served only when the person attaches \
-             the pane (spec 040 T028). list-blocks and read-block give each command's facts.",
+             the pane. list-blocks and read-block give each command's facts.",
+        ),
+    },
+    Row {
+        person: "Write a command in the text field, or on the shell's line",
+        actions: &["terminal.commandField"],
+        agent: Agent::Refused(
+            "The field is the person's own line: nothing an agent has can read or fill it. \
+             send-text and run-command are the way to a pane.",
         ),
     },
     Row {
         person: "Change the font size",
         actions: &["terminal.zoomIn", "terminal.zoomOut", "terminal.zoomReset"],
         agent: Agent::Refused("The font size is the person's display setting."),
+    },
+    Row {
+        person: "Copy the selection with its lines joined",
+        actions: &["terminal.copyJoined"],
+        agent: Agent::Refused(
+            "The selection and the clipboard are the person's. read-screen gives the text of a \
+             pane the person attached.",
+        ),
+    },
+    Row {
+        person: "Show a covered value on screen",
+        actions: &["terminal.showCovered"],
+        agent: Agent::Refused(
+            "The cover is over what the person's screen draws. read-screen gives the text of a \
+             pane the person attached as the program printed it.",
+        ),
+    },
+    Row {
+        person: "Turn mouse reporting off for a pane",
+        actions: &["terminal.mouse"],
+        agent: Agent::Refused("Which program hears the person's mouse is the person's choice."),
     },
     Row {
         person: "Approve a held request",
@@ -314,8 +438,9 @@ pub static PARITY: &[Row] = &[
 /// The keymap actions that count as something a person does in a pane: every action under
 /// these prefixes, and the one approval chord.
 #[cfg(test)]
-const PANE_PREFIXES: [&str; 12] = [
+const PANE_PREFIXES: [&str; 13] = [
     "pane.",
+    "space.",
     "tab.",
     "window.",
     "terminal.",

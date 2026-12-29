@@ -1,5 +1,7 @@
 # Research: Muse Code 1.4.20, as installed
 
+**Superseded in part by R11**, which read 1.5.5 on 2026-12-26. R1 to R10 are what 1.4.20 answered.
+
 **Read**: 2026-11-16, on this machine, by running the installed binary. Written by T001.
 **Version**: `Muse Code 1.4.20 (1.4.20-R8619.1)`.
 
@@ -20,8 +22,8 @@ $ MUSE_NO_AUTO_UPDATE=1 ~/.local/bin/muse --version
 Muse Code 1.4.20 (1.4.20-R8619.1)
 ```
 
-The output is 34 bytes, one line ending in `\n`. Exit 0. Recorded byte for byte in
-`crates/agent-runtime/tests/fixtures/muse_1.4.20/version.stdout`.
+The output is 34 bytes, one line ending in `\n`. Exit 0. It was recorded byte for
+byte; 1.5.5's line replaced that fixture (R11).
 
 `~/.local/bin/muse` is a bash launcher (`file`: "Bourne-Again shell script text executable"),
 32,737 bytes. `muse-bin-1.4.20-R8619.1` beside it is 481,584,720 bytes and is dated 2026-11-14.
@@ -397,11 +399,11 @@ Each fact in the spec's Context, against 1.4.20:
 {"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}
 ```
 
-Received, 2,019 bytes, two lines, recorded byte for byte in
-`crates/agent-runtime/tests/fixtures/muse_1.4.20/serve_echo.recv.jsonl`:
+Received, 2,019 bytes, two lines. The first is replaced by 1.5.5's (R11); the second is kept in
+`crates/agent-runtime/tests/fixtures/muse_1.4.20/model_list.recv.jsonl`:
 
 ```
-{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"muse","version":"1.4.20"},"userAgent":"muse-build/1.4.20 (serve; macos-aarch64; build 44c2c7550706810d408d301d040ba5eeb5b9b850)","museHome":"/Users/quintinbotes/.local/share/muse","platformFamily":"unix","platformOs":"macos","schema":{"version":1,"fingerprint":"sha256:283b1b125dcc9172928fb5d6711a92a353796d030a7c186988ed527a13cf07f0","experimentalFingerprint":"sha256:c2f9255c3e027d8c167a64f638429655f2121d5b28d7b5f6b5da437a99dbe57a"},"grantedCapabilities":[],"experimentalApi":false,"sessionDurability":"durable","sandboxAvailability":"unavailable"}}
+{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"muse","version":"1.4.20"},"userAgent":"muse-build/1.4.20 (serve; macos-aarch64; build 44c2c7550706810d408d301d040ba5eeb5b9b850)","museHome":"<home>/.local/share/muse","platformFamily":"unix","platformOs":"macos","schema":{"version":1,"fingerprint":"sha256:283b1b125dcc9172928fb5d6711a92a353796d030a7c186988ed527a13cf07f0","experimentalFingerprint":"sha256:c2f9255c3e027d8c167a64f638429655f2121d5b28d7b5f6b5da437a99dbe57a"},"grantedCapabilities":[],"experimentalApi":false,"sessionDurability":"durable","sandboxAvailability":"unavailable"}}
 {"jsonrpc":"2.0","id":2,"result":{"providerId":"meta","profileId":"tbh","source":"providerCatalog","models":[{"modelId":"muse-wonder-1.0","displayLabel":"muse-wonder-1.0","providerId":"meta","profileId":"tbh","releaseDate":"2026-10-12","description":null,"contextLimit":1007997,"outputLimit":128000,"cost":null,"isActive":false,"isDefault":true,"variants":"unknown"}, … four more rows of the same shape …]}}
 ```
 
@@ -482,8 +484,7 @@ the configuration was Muse's built-in one, not the person's.
 Sent: `initialize` (with `requestedCapabilities: ["userShell"]`), `initialized`, `session/start
 {commandId, workspaceRoot, approvalMode: "promptUnmatched"}`, `turn/start` with one text part,
 then `skill/list`, `hook/list`, `plugin/list` and `approval/listPending`, then stdin closed.
-Received: 28 lines, recorded byte for byte in
-`crates/agent-runtime/tests/fixtures/muse_1.4.20/echo_turn.recv.jsonl`. Exit 0, stderr
+Received: 28 lines; the fixture is now 1.5.5's (R11). Exit 0, stderr
 `muse serve: exit reason recorded: stdin_closed`.
 
 What it settles:
@@ -520,3 +521,60 @@ the person's configuration, answered `providerCatalog` with five. So the catalog
 the person's configuration, and a test on an empty one can show that the read finishes, not
 what it reads; `launch_options_equal_model_list_by_model_id_with_efforts_from_variants` reads
 R6's recorded bytes for that.
+
+## R11. Muse Code 1.5.5
+
+**Read**: 2026-12-26. `muse --version`: `Muse Code 1.5.5 (1.5.5-R11585.1)`. Nobody signed in, no
+model turn ran, and the person's Muse configuration was not read. Each `muse serve` was
+`--provider echo` only, under R6's seatbelt, with an environment built from nothing: an empty
+temporary `HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`, `MUSE_NO_AUTO_UPDATE=1`, no other
+variable of the person's. The seatbelt was proven first: `curl` to a name, to `1.1.1.1` and to
+`127.0.0.1` each failed to connect under it, and reached `1.1.1.1` without it. It refuses
+connections to an IP address; a name lookup through the system's resolver is not one, so nothing
+here says the host made none.
+
+**The schema**, exported again (`muse schema generate-json-schema`): SHA-256
+`505923a36cdfbeff1c6c5eafd27f99ebbf94a91664408021bf927f2908d905f5`, 75 methods, 47 notifications,
+2 server requests, 427 definitions (422 before). The fingerprint a host reports is
+`sha256:3021e84b1e324a9e5b68e24ad3434460aaee7c2c767f0bfe8fc862901f4b54d1`. New is
+`compatibilityEpoch` (2), which the schema says is equal between versions that differ only by
+additions; Tervin still compares the fingerprint, which is the stricter test. The params of every
+method Tervin sends or answers are kept, resolved, in
+`crates/agent-runtime/tests/fixtures/muse_1.5.5/msp.extract.json`, and `muse_session.rs` holds to
+them every call it reads back from its peer. `initialized` and the bare receipts are not in it.
+
+| What was read | 1.5.5 | What it changed here |
+|---|---|---|
+| `session/resume` | **Has no `approvalMode`. The host accepts one, ignores it and says nothing**: a session left in `allowAll`, resumed with `approvalMode: "promptUnmatched"`, answered `allowAll` | A gap in the gate. The adapter now sets the mode with `session/setApprovalMode` after every resume and hands the session over only when Muse answers `promptUnmatched`. A start whose answer names another mode is refused, one that names none is set the same way, and a session Muse later moves to another mode is ended (`resume.recv.jsonl`) |
+| Unknown members in general | Not refused, on `session/start` either | Tests check what is sent against the extract, because the host will not |
+| Approval vocabulary: modes, subject kinds, decisions, scopes, `resolvedBy`, error codes | Unchanged | Nothing |
+| `ApprovalStage.resolution` | An object with `kind` (`unresolved`, `knownSafe`, `policyAllow`, `allowOnce`, `policyAmendment`; open) | The scripted requests carried a string; corrected |
+| `--trust-workspace` | **Now also starts MCP servers.** A project's are in `.mcp.json` | T030's digest covers `.mcp.json` as well (spec US4.2) |
+| Flags not refused before: `--per-session`, `--enable-attach`, `--allow-session-posture`, `--allow-workspace-trust`, `--sandbox-network`; `-c`/`--config` sets any one setting | Each can add a client, or loosen what the gate rests on | Refused on a spawn, with the eleven before them |
+| An echo turn | One `reminderChild` item, where 1.4.20 sent three | `echo_turn.recv.jsonl` |
+
+**The permission profiles**, from the experimental `permissionProfile/list`, which Tervin does not
+use. Who reviews is the host's word:
+
+| Profile | Host's description | Reviewer |
+|---|---|---|
+| `:ask-me` | Edits workspace and temporary files; requires approval for protected writes, new network targets, and other restricted actions. | human |
+| `:read-only` | Reads files only. | human |
+| `:auto-review` | Same access as Ask me; AI reviews eligible actions; trusted permission hooks may decide approval requests first. | autoReview |
+| `:unrestricted` | No filesystem sandbox or approval prompts | none |
+
+A session that names no profile starts on **`:auto-review`** on an empty configuration, so an AI
+answers there and not a person: Tervin must always name one. `:ask-me` is the candidate for T002
+and `:read-only` the second. **Neither is shown to gate**: "Edits workspace files" may mean a
+command that writes in the workspace runs unasked, and only a real model asks for one.
+`:ask`, `:default` and `:workspace-write` are refused (`-32030`).
+
+**Token counts (T024)**: the schema calls `cachedTokens` "inside or beside `inputTokens`,
+provider-convention-dependent", and `promptTokens` "counted exactly once". So `promptTokens` minus
+`cachedTokens` may be the disjoint figure whatever the convention. One real turn settles it.
+
+**Not read**: the model rows. An empty configuration answers `bundledCatalog` with no models, as
+in R10, so the five rows the tests read are still 1.4.20's.
+
+Fixtures under `muse_1.5.5/` are the host's bytes with the temporary path written `/probe` and
+every UUID renumbered.

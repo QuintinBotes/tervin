@@ -11,10 +11,11 @@ import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { ChoiceRow, SettingRow } from "./controls";
+import { t } from "../../lib/strings";
 
 const CHOICES: { id: "wait" | "pause"; label: string }[] = [
-  { id: "wait", label: "Wait" },
-  { id: "pause", label: "Pause the run" },
+  { id: "wait", get label() { return t("hostdisconnect.wait"); } },
+  { id: "pause", get label() { return t("hostdisconnect.pauseTheRun"); } },
 ];
 
 export function HostDisconnectSection() {
@@ -42,13 +43,13 @@ export function HostDisconnectSection() {
         const value = saved[alias] === "pause" ? "pause" : "wait";
         return (
           <div key={alias} data-testid={`host-disconnect-${alias}`}>
-            <SettingRow label={`While no one is attached to a run on ${alias}`} why={
+            <SettingRow label={t("hostdisconnect.whileNoOneIsAttached", { alias })} why={
                 value === "pause"
-                  ? "Stops the agent with SIGSTOP when the last client detaches and continues it on attach; a request in flight may be lost. A closed lid counts only once the host notices: hours, maybe."
-                  : "Tervin sets nothing there: where the agent's CLI asks, its prompt waits in its pane until you re-attach. Its own settings on the host, which Tervin does not read, can let it act without asking."
+                  ? t("hostdisconnect.stopsTheAgentWithSigstop")
+                  : t("hostdisconnect.tervinSetsNothingThereWhere")
               }>
               <ChoiceRow
-                label={`While no one is attached to a run on ${alias}`}
+                label={t("hostdisconnect.whileNoOneIsAttached", { alias })}
                 value={value}
                 options={CHOICES}
                 onChange={(next) => choose(alias, next)}
@@ -57,10 +58,7 @@ export function HostDisconnectSection() {
           </div>
         );
       })}
-      <p data-testid="host-disconnect-deny-only" className="text-xs text-muted-foreground">
-        A standing deny-only policy on the host is not built: needs a reviewed design. It would be a
-        second rule evaluator on a machine Tervin does not control.
-      </p>
+      <p data-testid="host-disconnect-deny-only" className="text-xs text-muted-foreground">{t("hostdisconnect.aStandingDenyOnlyPolicy")}</p>
       {problem && (
         <p role="alert" className="text-xs text-destructive">
           {problem}

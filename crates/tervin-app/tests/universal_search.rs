@@ -163,6 +163,7 @@ fn prompted(thread: &ThreadId, text: &str) -> TervinEvent {
         thread,
         EventPayload::UserPrompted {
             text: text.to_string(),
+            attached: None,
         },
     )
 }

@@ -115,6 +115,7 @@ const NOT_TERVINS: Record<string, Record<string, string>> = {
       "carry ⌥, which is the same reason `keymap.ts` gives for leaving it to the shell.",
     "⌘→": "readline's line-end, the other half of that sentence.",
     "⌘Q": "Quit in the browser preview's own menu, a separate process macOS answers it in.",
+    "⌘L": "the way back to Tervin in the menu of a page in a pane, the same separate process.",
   },
   "SECURITY.md": {
     "⌘Q": "the preview's Quit again, in the sentence saying a page may keep the key.",

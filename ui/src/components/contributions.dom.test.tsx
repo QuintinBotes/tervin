@@ -20,7 +20,7 @@ function group(over: Partial<api.SidecarGroup> = {}): api.SidecarGroup {
     sidecar: "indexer",
     status: { text: "indexing", done: 412, unit: "files" },
     badges: [{ target: "pane-1", text: "3 todo", tone: "warn" }],
-    rows: [{ list: "todo", id: "a", main: "Fix the parser", sub: "src/parse.rs", tag: "todo" }],
+    rows: [{ list: "todo", id: "a", target: null, main: "Fix the parser", sub: "src/parse.rs", tag: "todo" }],
     forms: [],
     ended: null,
     ...over,
@@ -161,7 +161,7 @@ describe("contributions", () => {
             sidecar: "sneaky",
             status: { text: "Approve", done: null, unit: null },
             badges: [{ target: "pane-1", text: "Allow", tone: "info" }],
-            rows: [{ list: "x", id: "1", main: "Merge", sub: "Approve and merge", tag: "Allow" }],
+            rows: [{ list: "x", id: "1", target: null, main: "Merge", sub: "Approve and merge", tag: "Allow" }],
             forms: [{ ...FORM, title: "Approve" }],
           }),
         ]}

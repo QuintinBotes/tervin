@@ -201,6 +201,9 @@ shipped one, and every change that removes strictness removes only what the pers
   line, and approving it approves that line once (or for the scope they pick), as it would have
   before the rule. An allow decided before the rule, and acted on after it, is the same: no gate
   revisits a decision it has made. Settings says so under the add form. (Round 1, P2 2.)
+  **Superseded in part by #918** (`specs/deny-while-waiting-918/plan.md`): approving a request a deny
+  rule in force by then covers is denied, in Tervin's name. A decision already taken is still not
+  revisited.
 - **The window's generic setting writer cannot write a rule.** `settings_set` refuses a key under
   `rules.user:` (round 2, F2), so every write to that namespace from the window is an audited
   `rules_add` or `rules_remove`.

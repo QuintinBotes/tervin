@@ -843,6 +843,7 @@ fn a_later_turn_that_was_stopped_adds_nothing_to_the_answer_before_it() {
             "You",
             EventPayload::UserPrompted {
                 text: "Go on".into(),
+                attached: None,
             },
         ),
         ("Said", say(more.to_string())),
@@ -885,6 +886,58 @@ fn a_work_threads_answer_is_never_read_as_a_grills() {
     assert!(grill::of_spec(&f.board, &f.store, &key, &f.spec)
         .unwrap()
         .is_empty());
+}
+
+/// 018 T011: with no pick of a person's, a Grill starts where the routing rules send the Task, and
+/// its sentence is that host's.
+#[test]
+fn a_grill_starts_on_the_host_the_routing_rules_pick() {
+    let Some(f) = Fixture::new() else { return };
+    let title = f.card().task.title;
+    let profiles: Vec<AgentProfile> = serde_json::from_value(serde_json::json!([
+        {"id": "first", "name": "First", "runtime_id": "claude-code", "binary": "/bin/sh", "model": "m"},
+        {"id": "routed", "name": "Routed", "runtime_id": "codex", "binary": "/bin/sh", "model": "m"},
+    ]))
+    .unwrap();
+    let grill = |rules| {
+        preview_launch(
+            &f.board,
+            &git_service::GitService::new(),
+            &f.root(),
+            &f.dir.path().canonicalize().unwrap().join("trees"),
+            &profiles,
+            &HashMap::from(["claude-code", "codex"].map(|id| (id.to_string(), options()))),
+            &LaunchDraft {
+                task_id: f.task.to_string(),
+                purpose: LaunchPurpose::Grill,
+                ..Default::default()
+            },
+            &work::LaunchIsolation {
+                routing: work::LaunchRouting {
+                    rules,
+                    default_profile: None,
+                    consented: None,
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .view
+    };
+    let rule = agent_runtime::routing::RoutingRule {
+        id: "asks".into(),
+        categories: Vec::new(),
+        keywords: vec![title.split_whitespace().next().unwrap().to_lowercase()],
+        agent: "codex".into(),
+        enabled: true,
+        source: Default::default(),
+    };
+    let routed = grill(vec![rule]);
+    assert_eq!(routed.profile_id.as_deref(), Some("routed"));
+    assert_eq!(routed.route.unwrap().rule, "rule:asks");
+    assert!(routed.purpose_note.unwrap().contains("Codex"));
+    // No rule, no pick: the first profile, as any launch.
+    assert_eq!(grill(Vec::new()).profile_id.as_deref(), Some("first"));
 }
 
 #[test]

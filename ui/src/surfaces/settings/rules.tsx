@@ -65,7 +65,7 @@ export function DisclosureField() {
         className="max-w-[68ch] text-xs text-pretty text-muted-foreground"
         data-testid="disclosure-reads-today"
       >
-        {DISCLOSURE_READS_TODAY}
+        {DISCLOSURE_READS_TODAY()}
       </div>
     </Group>
   );
@@ -111,7 +111,7 @@ function AuditRow({ row: r, answeredIn = null }: { row: api.AuditRecord; answere
         <span className="flex-none" data-testid="audit-touch-id" title={r.detail ?? undefined}>Touch ID</span>
       )}
       {answeredIn !== null && (
-        <span className="flex-none tabular-nums" data-testid="audit-answer-time">answered in {formatDuration(answeredIn)}</span>
+        <span className="flex-none tabular-nums" data-testid="audit-answer-time">{t("rules.answeredIn", { answeredIn: formatDuration(answeredIn) })}</span>
       )}
     </div>
   );
@@ -120,7 +120,7 @@ function AuditRow({ row: r, answeredIn = null }: { row: api.AuditRecord; answere
 export function RulesSection() {
   const s = useWorkspace();
   const [rules, setRules] = useState<api.PolicyRule[]>([]);
-  const [audit, setAudit] = useState<api.AuditRecord[]>([]);
+  const [audit, setAudit] = useState<api.AuditRecord[] | null>(null);
   const [unsaved, setUnsaved] = useState<api.AuditRecord[]>([]);
   /**
    * Why a list below is empty, when the reason is that it was never read.
@@ -128,7 +128,7 @@ export function RulesSection() {
    * Both reads used to end in `.catch(() => {})`, and an empty list is not a blank
    * here, it is a sentence. An empty policy list under a heading that says "Tervin
    * owns approvals" claims there are no rules; the audit log's own empty state says
-   * "Nothing recorded yet", which is a claim about an append-only record that a failed
+   * "No audit entry", which is a claim about a record that a failed
    * read is no evidence for. Kept per list, because one can fail while the other
    * answers.
    */
@@ -163,8 +163,8 @@ export function RulesSection() {
       >
         <ChoiceRow
           options={[
-            { id: "ask" as const, label: "Ask each time" },
-            { id: "deny" as const, label: "Deny, and say so" },
+            { id: "ask" as const, label: t("rules.askEachTime") },
+            { id: "deny" as const, label: t("rules.denyAndSaySo") },
           ]}
           value={s.appearance.clipboardWrites}
           onChange={(clipboardWrites) => s.setAppearance({ clipboardWrites })}
@@ -176,20 +176,33 @@ export function RulesSection() {
             what it would hold. */}
         <div className="overflow-hidden rounded-lg border divide-y">
           {s.clipboardAllowedHosts.length === 0 ? (
-            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="clipboard-hosts-empty">
-              No host is allowed without asking. Ticking <strong>Always allow</strong> on a
-              request adds one here.
-            </div>
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="clipboard-hosts-empty">{t("rules.noHostIsAllowedWithout")}{" "}<strong>{t("rules.alwaysAllow")}</strong>{" "}{t("rules.onARequestAddsOne")}</div>
           ) : (
             s.clipboardAllowedHosts.map((host) => (
               <div key={host} className="flex min-w-0 items-center gap-2 p-2">
                 <code className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap select-text">
                   {describeHost(host)}
                 </code>
-                <span className="text-xs text-muted-foreground">writes without asking</span>
-                <SettingsButton variant="ghost" size="band" onClick={() => s.forgetClipboardHost(host)}>
-                  Forget
-                </SettingsButton>
+                <span className="text-xs text-muted-foreground">{t("rules.writesWithoutAsking")}</span>
+                <SettingsButton variant="ghost" size="band" onClick={() => s.forgetClipboardHost(host)}>{t("rules.forget")}</SettingsButton>
+              </div>
+            ))
+          )}
+        </div>
+      </Group>
+
+      <Group label={t("settings.label.clipboardReadsFromPrograms")} hint={t("settings.clipboardReads.hint")}>
+        <div className="overflow-hidden rounded-lg border divide-y" data-testid="clipboard-read-hosts">
+          {s.clipboardReadHosts.length === 0 ? (
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground">{t("rules.noOtherHostMayAsk")}{" "}<strong>{t("rules.letThatHostAsk")}</strong>{t("rules.whichAddsOneHere")}</div>
+          ) : (
+            s.clipboardReadHosts.map((host) => (
+              <div key={host} className="flex min-w-0 items-center gap-2 p-2">
+                <code className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap select-text">
+                  {host}
+                </code>
+                <span className="text-xs text-muted-foreground">{t("settings.clipboardReads.asks")}</span>
+                <SettingsButton variant="ghost" size="band" onClick={() => s.forgetClipboardReadHost(host)}>{t("rules.forget")}</SettingsButton>
               </div>
             ))
           )}
@@ -201,11 +214,7 @@ export function RulesSection() {
         hint={t("settings.policyRules.hint")}
       >
         {unread.rules && (
-          <div className="text-xs text-foreground" data-testid="rules-unread">
-            Tervin could not read its policy rules, so none are listed. This says nothing
-            about which rules are in force: the engine has its own copy.{" "}
-            {unread.rules}
-          </div>
+          <div className="text-xs text-foreground" data-testid="rules-unread">{t("rules.tervinCouldNotReadIts", { rules: unread.rules })}</div>
         )}
         {rules.length > 0 && (
           <div className="overflow-hidden rounded-lg border divide-y">
@@ -237,29 +246,20 @@ export function RulesSection() {
         <div className="max-h-[260px] overflow-auto rounded-lg border">
           {unsaved.length > 0 && (
             <div className="border-b" data-testid="audit-unsaved">
-              <div className="px-4 py-1 text-xs text-foreground">
-                Tervin could not save these to the audit log, and this list goes when Tervin
-                quits. An approval a person gave still stood; an allow Tervin would have acted
-                on by itself was refused instead.{" "}
-                {[...new Set(unsaved.map((r) => r.unrecorded))].join(" ")}
-              </div>
+              <div className="px-4 py-1 text-xs text-foreground">{t("rules.tervinCouldNotSaveThese", { set: [...new Set(unsaved.map((r) => r.unrecorded))].join(" ") })}</div>
               {unsaved.map((r) => (
                 <AuditRow key={r.id} row={r} />
               ))}
             </div>
           )}
           {unread.audit ? (
-            // Deliberately not the empty state. "Nothing recorded yet" is a claim about
-            // an append-only log, and a read that failed is no evidence for it.
-            <div data-slot="empty-row" className="px-4 py-1 text-xs text-foreground" data-testid="audit-unread">
-              Tervin could not read the audit log, so this shows none of it. Entries are
-              written by the rules engine and are not lost by a failed read. {unread.audit}
-            </div>
+            // Deliberately not the empty state. "No audit entry" is a claim about
+            // a log, and a read that failed is no evidence for it.
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-foreground" data-testid="audit-unread">{t("rules.tervinCouldNotReadThe", { audit: unread.audit })}</div>
+          ) : audit === null ? (
+            <div className="px-4 py-1 text-xs text-muted-foreground">{t("rules.readingTheAuditLog")}</div>
           ) : audit.length === 0 ? (
-            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="audit-empty">
-              Nothing recorded yet. An entry is written when a Thread asks to run
-              something and when a rule decides about it.
-            </div>
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="audit-empty">{t("rules.noAuditEntryOneIs")}</div>
           ) : (
             audit.map((r) => <AuditRow key={r.id} row={r} answeredIn={api.answeredInMs(r)} />)
           )}

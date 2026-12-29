@@ -79,6 +79,15 @@ function readsOf(path: string | null): number {
 }
 
 describe("the explorer's lazy tree", () => {
+  it("never_lists_this_machines_folder_for_a_pane_on_another_host", async () => {
+    const pane = { id: "pane_1", title: "build-box", cwd: "/srv/app", threadId: null, exited: false, exitCode: null, bell: false };
+    useWorkspace.setState({ panes: { pane_1: { ...pane, remote: true } } });
+    render(<FileExplorer />);
+    await screen.findByText("src");
+    expect(readsOf("/srv/app")).toBe(0);
+    useWorkspace.setState({ panes: {} });
+  });
+
   it("expanding_a_directory_reads_that_directory_and_draws_its_children_indented", async () => {
     render(<FileExplorer />);
     await screen.findByText("src");

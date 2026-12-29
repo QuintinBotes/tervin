@@ -137,6 +137,7 @@ describe("where a pane is, as the host is told it", () => {
     vi.spyOn(api, "ptyAttach").mockImplementation(async (id) => ({
       pane_id: id,
       alive: true,
+      secure_input: false,
     }));
     await mountApp();
     await toldOf(1);

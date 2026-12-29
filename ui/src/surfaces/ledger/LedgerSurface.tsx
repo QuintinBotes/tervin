@@ -6,6 +6,7 @@
 import { Empty } from "../../design/tervin/Empty";
 import { DecisionsView } from "../../design/tervin/Decisions";
 import { useLedger } from "./useLedger";
+import { t } from "../../lib/strings";
 
 export function LedgerSurface() {
   const ledger = useLedger();
@@ -14,7 +15,7 @@ export function LedgerSurface() {
       ledger={ledger}
       empty={ledger.empty && (
         <div data-testid="ledger-empty">
-          <Empty absent="No rows in the ledger." route={ledger.emptyRoute} />
+          <Empty absent={t("ledger.noRowsInTheLedger")} route={ledger.emptyRoute} />
         </div>
       )}
       noMatch={ledger.noMatch && (

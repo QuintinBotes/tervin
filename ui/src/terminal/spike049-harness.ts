@@ -11,7 +11,7 @@
 
 import "@xterm/xterm/css/xterm.css";
 import { Terminal } from "@xterm/xterm";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { attachGraphemes } from "../lib/graphemes";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { attachHistory, historyCards, listenForMarks, subscribeHistory } from "./history";
 import { parseOutput } from "./outputparse";
@@ -71,8 +71,7 @@ function openGrid(scrollback: number): Terminal {
   term?.dispose();
   gridBox.replaceChildren();
   const t = new Terminal({ cols: 80, rows: 24, scrollback, allowProposedApi: true, fontSize: 13 });
-  t.loadAddon(new Unicode11Addon());
-  t.unicode.activeVersion = "11";
+  attachGraphemes(t);
   t.open(gridBox);
   rung = "dom";
   if (renderer === "webgl") {

@@ -31,6 +31,7 @@
 import { useEffect, useState } from "react";
 import { Toast } from "../design/tervin/Toast";
 import { ClipboardRequestRow } from "../App";
+import { ClipboardReadRow } from "./ClipboardReadRow";
 import { makeTaskFromBlock } from "../lib/blocktask";
 import { dwellFor } from "../lib/dwell";
 import { t } from "../lib/strings";
@@ -48,7 +49,7 @@ export function ToastHost() {
       data-testid="toast-host"
       role="log"
       aria-live="polite"
-      aria-label="Notices"
+      aria-label={t("toastHost.notices")}
     >
       {/* Above the sentences, because these are the only rows that ask something. */}
       {s.clipboardRequests.map((request) => (
@@ -58,6 +59,15 @@ export function ToastHost() {
           className="pointer-events-auto max-w-full overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-md"
         >
           <ClipboardRequestRow request={request} />
+        </div>
+      ))}
+      {s.clipboardReads.map((read) => (
+        <div
+          key={read.id}
+          data-slot="toast-question"
+          className="pointer-events-auto max-w-full overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-md"
+        >
+          <ClipboardReadRow read={read} />
         </div>
       ))}
       {s.notices.map((notice, i) => (
@@ -158,7 +168,7 @@ function NoticeToast({ notice, index }: { notice: string; index: number }) {
         wrap
         action={
           blockId === undefined
-            ? { label: "Dismiss", testId: "notice-dismiss", onSelect: dismiss }
+            ? { label: t("toastHost.dismiss"), testId: "notice-dismiss", onSelect: dismiss }
             : { label: t("maketask.notice"), onSelect: () => void makeTaskFromBlock(blockId) }
         }
         onDismiss={blockId === undefined ? undefined : dismiss}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Read only when a build is signed with an identity. The hardened runtime, which tauri.conf.json asks
+  for then, refuses the microphone without this one, and dictation (#1037) would say so for ever. The
+  builds made today carry the linker's ad-hoc signature and no entitlement, and do not need it.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

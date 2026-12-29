@@ -31,6 +31,7 @@ import {
   ACTION_STATUS,
   customBindingLabel,
   DEFAULT_BINDINGS,
+  isLaidUnder,
   KEY_CONTEXTS,
   type KeyBinding,
 } from "../lib/keymap";
@@ -166,6 +167,17 @@ export function KeyReference() {
           elsewhere: elsewhereFor(custom.action),
         };
       }),
+      // And the Ghostty config's and tmux's, which are in the keymap and in no list of the person's.
+      ...keymap
+        .all()
+        .filter((binding) => isLaidUnder(binding.id) && keymap.reaches(binding.id))
+        .map((binding) => ({
+          binding,
+          keys: binding.keys,
+          chord: keymap.keysFor(binding.id),
+          absent: null,
+          elsewhere: elsewhereFor(binding.action ?? binding.id),
+        })),
     ];
   }, [keymap, customs]);
 
@@ -216,12 +228,9 @@ export function KeyReference() {
 
       <div className="min-h-0 flex-1 overflow-auto px-6 pt-4 pb-6">
         {hits.length === 0 ? (
-          <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">
-            No action and no chord matches “{query.trim()}”. This lists Tervin's own
-            bindings; a key the shell answers is not one of them.
-          </div>
+          <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">{t("keyReference.noActionAndNoChord", { query: query.trim() })}</div>
         ) : (
-          KEY_CONTEXTS.map(([context, heading, hint]) => {
+          KEY_CONTEXTS().map(([context, heading, hint]) => {
             const group = hits.filter((row) => row.binding.when === context);
             // A scope with nothing left after filtering is dropped whole, heading and
             // all: an empty group under a search is a heading with no information in

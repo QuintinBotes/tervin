@@ -53,6 +53,8 @@ memchr = "2.8.3"
 
 [dev-dependencies]
 criterion = "0.8.2"
+# The line a shell inside a pane is set up with, typed at a real one in `tests/far_shell.rs`.
+shell-integration.workspace = true
 # A real file on disk, because the upgrade path is exactly what an in-memory
 # database cannot exercise.
 tempfile = "3.27.0"

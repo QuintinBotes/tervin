@@ -172,6 +172,11 @@ pub struct Ground {
     /// The repository a Thread's own worktree was cut from, which a project's rules speak for
     /// (spec 006 US3): the worktree is that project's work, wherever it is checked out.
     pub repository: Option<String>,
+    /// Another place whose denies and asks this action meets as well as its own, canonical where it
+    /// exists. Its allows do not speak here, and no path is placed against it, so naming one can
+    /// only hold more back (#922). Host state, not read from a stored or sent ground.
+    #[serde(skip)]
+    pub held_to: Option<std::path::PathBuf>,
     /// Where the asking agent keeps notes of its own, which [`crate::writes`] lets it write (#521):
     /// a folder, whose links are followed, and the path under it, whose links are not. Only the
     /// arbiter sets it, so it is not read from a stored or sent ground.

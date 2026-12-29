@@ -80,6 +80,11 @@ pub struct Host {
     pub asked: Box<dyn Fn(&ApprovalRequest) + Send>,
 }
 
+/// What the question before quitting calls each run of a Task's checks (#976).
+pub fn running_names() -> Vec<String> {
+    vec!["a Task's checks".to_string(); RUNNING.lock().len()]
+}
+
 /// Whether this process is running a Task's checks.
 pub fn is_running(id: &TaskId) -> bool {
     RUNNING.lock().contains_key(id)
@@ -190,9 +195,12 @@ pub(crate) fn host(state: &Arc<AppState>, changed: impl Fn() + Send + 'static) -
             move |request| {
                 let prefs = crate::state::notification_prefs_in(&store);
                 if crate::macos::notify::should_notify_approval(prefs) {
-                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
-                        request,
-                    ));
+                    crate::notices::deliver(
+                        crate::notices::Kind::Approval,
+                        &prefs,
+                        &crate::macos::notify::approval::banner(request),
+                        &crate::past_notices::Source::request(request),
+                    );
                 }
                 // A check's line is a shell command, so it is command text.
                 let (rules, holds, id) = (rules.clone(), holds.clone(), request.id.clone());
@@ -460,11 +468,12 @@ fn once(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<Option<String
 }
 
 /// Whether a Task is still in progress or in review with the Thread whose work this is, or where
-/// it is no Thread's, still approved and in the merge queue: any other answer takes its row out.
+/// it is no Thread's, still approved and in the merge queue with all of its set: any other answer
+/// takes its row out.
 fn still_on(host: &Host, task: &Task, work: Work<'_>) -> bool {
     let Some(thread) = work.thread else {
         let queue = host.board.merge_queue(&task.project_root);
-        return matches!(queue, Ok(rows) if rows.iter().any(|row| row.task_id == task.id));
+        return matches!(queue, Ok(rows) if rows.iter().any(|row| row.task_id == task.id && !row.waits));
     };
     let on = host.board.task_on_thread(thread);
     matches!(on, Ok(Some(on)) if on.id == task.id)
@@ -487,8 +496,8 @@ fn check(
         );
     }
     let project = Path::new(&task.project_root);
-    let cwd = match working_directory(work.worktree, project) {
-        Ok(cwd) => cwd,
+    let (cwd, repo) = match working_directory(work.worktree, project) {
+        Ok(place) => place,
         Err(why) => return unverified(format!("Not run. {why}")),
     };
     let record = |started, outcome, exit_code, held| {
@@ -497,7 +506,7 @@ fn check(
             tracing::warn!("a check could not be recorded in the ledger: {e}");
         }
     };
-    if let Err((held, why)) = allowed(host, task, gate, &cwd, work) {
+    if let Err((held, why)) = allowed(host, task, gate, &cwd, &repo, work) {
         record(tervin_core::now(), Outcome::Refused, None, held);
         if let Some(event) = crate::connect::gate_event(&held) {
             crate::connect::notify(
@@ -515,11 +524,15 @@ fn check(
     if !still_on(host, task, work) {
         return None;
     }
-    if working_directory(work.worktree, project).as_ref() != Ok(&cwd) {
-        return unverified(format!(
-            "Not run. {} changed while it waited.",
-            cwd.display()
-        ));
+    match working_directory(work.worktree, project) {
+        Ok(now) if now == (cwd.clone(), repo) => {}
+        Ok(_) => {
+            return unverified(format!(
+                "Not run. {} changed while it waited.",
+                cwd.display()
+            ))
+        }
+        Err(why) => return unverified(format!("Not run. {why}")),
     }
 
     let started = tervin_core::now();
@@ -556,11 +569,12 @@ fn allowed(
     task: &Task,
     gate: &ProjectGate,
     cwd: &Path,
+    repo: &Path,
     work: Work<'_>,
 ) -> Result<(), (Gate, String)> {
     let thread = work.thread;
     let cwd = cwd.display().to_string();
-    let ctx = ActionContext {
+    let mut ctx = ActionContext {
         // So the request is drawn as this Thread's, and its line cannot be edited into one
         // that would be approved and not run.
         thread_id: thread.cloned(),
@@ -571,6 +585,10 @@ fn allowed(
         Some(task.project_root.clone()),
         std::env::var("HOME").ok().filter(|home| !home.is_empty()),
     );
+    // The worktree is the repository's work, whose rules it meets as a Thread's command there
+    // does (`AppState::ground_for`), the merge queue's with no Thread included (#919).
+    ctx.ground.repository = Some(repo.display().to_string());
+    crate::project_rules::meet(&host.rules, &host.recorder, &ctx.ground);
     let decided = |verdict, why: String| AuditRecord {
         detail: Some(why),
         ..audit_row(thread, "tervin", &gate.command, "decided", Some(verdict))
@@ -652,7 +670,7 @@ fn allowed(
             match heard {
                 Some(HeldAnswer::Approved) => Ok(()),
                 // Not "a person": a tool on the control socket may answer too.
-                Some(HeldAnswer::Denied { reason }) => {
+                Some(HeldAnswer::Denied { reason } | HeldAnswer::Refused { reason, .. }) => {
                     Err((Gate::EnforcedDeny, format!("It was refused: {reason}")))
                 }
                 // Only a request a token limit held is asked again, and a check's is a trigger's,
@@ -667,15 +685,37 @@ fn allowed(
 }
 
 /// The directory in a worktree that is the project, which is below it where the project is
-/// below its repository. Its links are resolved, and one that leads out of the worktree is
-/// refused: an agent could have put it there, and a check is for this Task's work.
-fn working_directory(worktree: &Path, project: &Path) -> Result<PathBuf, String> {
-    let below = git_service::GitService::new()
+/// below its repository, and that repository. Its links are resolved, and one that leads out of
+/// the worktree is refused: an agent could have put it there, and a check is for this Task's work.
+///
+/// One answer for where a line runs and for whose rules it meets, so where the repository is not
+/// found neither is guessed (#922).
+fn working_directory(worktree: &Path, project: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let lost = || {
+        format!(
+            "Git did not find the repository {} is in, so Tervin cannot tell which rules hold \
+             there.",
+            project.display()
+        )
+    };
+    let repo = git_service::GitService::new()
         .repo_root(project)
         .and_then(|repo| repo.canonicalize().ok())
-        .and_then(|repo| project.strip_prefix(repo).ok().map(Path::to_path_buf))
-        .filter(|below| !below.as_os_str().is_empty());
-    let at = below.map_or(worktree.to_path_buf(), |below| worktree.join(below));
+        .ok_or_else(lost)?;
+    // As it was recorded first: a link put where the project was does not move its checks. Resolved
+    // for one that was opened through a link.
+    let below = match project.strip_prefix(&repo) {
+        Ok(below) => below.to_path_buf(),
+        Err(_) => project
+            .canonicalize()
+            .ok()
+            .and_then(|real| real.strip_prefix(&repo).ok().map(Path::to_path_buf))
+            .ok_or_else(lost)?,
+    };
+    let at = match below.as_os_str().is_empty() {
+        true => worktree.to_path_buf(),
+        false => worktree.join(&below),
+    };
     let gone = |_| format!("{} is not there.", at.display());
     let (top, resolved) = (
         worktree.canonicalize().map_err(gone)?,
@@ -687,8 +727,15 @@ fn working_directory(worktree: &Path, project: &Path) -> Result<PathBuf, String>
             at.display()
         ));
     }
+    // Elsewhere inside it, the rules of the project would not speak for the check (#919).
+    if at.strip_prefix(worktree).map(|below| top.join(below)) != Ok(resolved.clone()) {
+        return Err(format!(
+            "{} is a link to another directory of this Task's worktree.",
+            at.display()
+        ));
+    }
     match resolved.is_dir() {
-        true => Ok(resolved),
+        true => Ok((resolved, repo)),
         false => Err(format!("{} is not a directory.", at.display())),
     }
 }
@@ -846,7 +893,7 @@ mod tests {
         assert!(made.status.success(), "{made:?}");
         assert_eq!(
             working_directory(&worktree, &project),
-            Ok(worktree.join("ui"))
+            Ok((worktree.join("ui"), repo.clone()))
         );
         std::fs::remove_dir(worktree.join("ui")).unwrap();
         let gone = working_directory(&worktree, &project).unwrap_err();
@@ -854,6 +901,25 @@ mod tests {
         std::os::unix::fs::symlink(&project, worktree.join("ui")).unwrap();
         let out = working_directory(&worktree, &project).unwrap_err();
         assert!(out.contains("leads out"), "{out}");
+        // Nor to a directory inside it, whose rules are not the project's (#919).
+        std::fs::remove_file(worktree.join("ui")).unwrap();
+        std::fs::create_dir(worktree.join("other")).unwrap();
+        std::os::unix::fs::symlink("other", worktree.join("ui")).unwrap();
+        let aside = working_directory(&worktree, &project).unwrap_err();
+        assert!(aside.contains("is a link"), "{aside}");
+        // Nor is it another project's once a link stands where this one was (#922).
+        std::fs::remove_file(worktree.join("ui")).unwrap();
+        std::fs::create_dir(worktree.join("ui")).unwrap();
+        std::fs::create_dir(repo.join("other")).unwrap();
+        std::fs::remove_dir(&project).unwrap();
+        std::os::unix::fs::symlink("other", &project).unwrap();
+        let (cwd, _) = working_directory(&worktree, &project).unwrap();
+        assert_eq!(cwd, worktree.join("ui"));
+        // One opened through a link outside its repository is where that link leads.
+        let opened = repo.with_file_name("opened");
+        std::os::unix::fs::symlink(repo.join("other"), &opened).unwrap();
+        let (cwd, _) = working_directory(&worktree, &opened).unwrap();
+        assert_eq!(cwd, worktree.join("other"));
     }
 
     #[test]

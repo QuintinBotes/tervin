@@ -37,8 +37,9 @@
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tervin_core::{PermissionLevel, RequestId, RiskAssessment, ThreadId, Timestamp};
 
 /// How far an approval extends.
@@ -410,6 +411,17 @@ impl PolicyRule {
     }
 }
 
+/// Whether two rules say the same: a project rule's id is its position in the file, which a rule
+/// added above it moves.
+fn same_but_for_id(a: &PolicyRule, b: &PolicyRule) -> bool {
+    a.name == b.name
+        && *a
+            == PolicyRule {
+                id: a.id.clone(),
+                ..b.clone()
+            }
+}
+
 /// Where an action stands in the repository its Thread's worktree was cut from.
 enum Mapped {
     No,
@@ -433,6 +445,72 @@ fn canonical_cwd(cwd: &str) -> Option<PathBuf> {
 pub struct Preview {
     pub decision: Decision,
     pub rule: Option<String>,
+}
+
+/// Where an action stands for the rules that speak for a place, looked for once and only when
+/// one does.
+struct Stands<'a> {
+    ctx: &'a ActionContext,
+    at: std::cell::OnceCell<(Option<PathBuf>, Mapped)>,
+}
+
+impl<'a> Stands<'a> {
+    fn new(ctx: &'a ActionContext) -> Self {
+        Self {
+            ctx,
+            at: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn at(&self) -> &(Option<PathBuf>, Mapped) {
+        self.at.get_or_init(|| {
+            let ctx = self.ctx;
+            let at = canonical_cwd(&ctx.cwd);
+            // A Thread's worktree is its repository's work wherever it is checked out, at the
+            // same place in the tree, for an action standing inside that worktree.
+            let mapped = (|| {
+                let at = at.as_ref()?;
+                let named = ctx.ground.worktree_root.as_deref()?;
+                let worktree = canonical_cwd(named)?;
+                let inside = at.strip_prefix(&worktree).ok()?;
+                let repo = canonical_cwd(ctx.ground.repository.as_deref()?)?;
+                let there = repo.join(inside);
+                Some(if worktree == Path::new(named) {
+                    Mapped::Yes(there)
+                } else {
+                    Mapped::Linked(there)
+                })
+            })()
+            .unwrap_or(Mapped::No);
+            (at, mapped)
+        })
+    }
+
+    fn meets(&self, rule: &PolicyRule) -> bool {
+        rule.within.is_none() || {
+            let (at, mapped) = self.at();
+            let held = self.ctx.ground.held_to.as_deref();
+            rule.speaks_at(at.as_deref(), mapped)
+                || rule.effect != Effect::Allow
+                    && held
+                        .zip(rule.within.as_deref())
+                        .is_some_and(|(held, root)| held.starts_with(root))
+        }
+    }
+}
+
+/// The rule that refuses `action`, for a new request and for the approval of one that waited
+/// alike (#918).
+fn denying<'r>(
+    rules: &'r [PolicyRule],
+    action: &str,
+    control: bool,
+    stands: &Stands<'_>,
+) -> Option<&'r PolicyRule> {
+    rules
+        .iter()
+        .filter(|r| r.enabled && r.effect == Effect::Deny && stands.meets(r))
+        .find(|r| r.holds_back_in(action, control))
 }
 
 /// The context an action runs in.
@@ -740,6 +818,29 @@ pub struct ApprovalRequest {
     /// that call as waiting on a person (#851). It decides nothing and no grant is keyed on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    /// How the runtime split the command, where it said (spec 003), for the person to read.
+    /// It decides nothing: the whole of `action` is what was rated, and no rule is made from a
+    /// prefix the runtime suggests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<CommandStage>,
+}
+
+/// One stage of a command, in the runtime's own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandStage {
+    pub argv: Vec<String>,
+    /// False where the runtime said `argv` is not the whole stage, or did not say.
+    pub complete: bool,
+    /// Its place in the command as the runtime counts them, from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u64>,
+    /// The runtime's own word for where this stage stands, kept unread because the set of them
+    /// is open. `None` where it plainly still needs an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
+    /// The label of the always-allow rule the runtime suggests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_prefix: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -802,6 +903,9 @@ struct Pending {
     request: ApprovalRequest,
     place: Option<PathBuf>,
     file: File,
+    /// What it was asked in, for the deny rules in force when it is approved (#918).
+    ctx: ActionContext,
+    control: bool,
 }
 
 /// The check an agent's write outside the project asks under.
@@ -956,12 +1060,16 @@ fn place_of(ctx: &ActionContext) -> Option<PathBuf> {
 }
 
 /// Policy, approvals, and the in-flight request set.
+///
+/// `rules` is taken before `grants` and before `pending`, and never while either is held.
 pub struct RulesEngine {
     rules: RwLock<Vec<PolicyRule>>,
     /// Held for the length of a change to `rules`, and never by an evaluation: an edit's
     /// record is written under this rather than under `rules`, so a gate read waits for a
     /// swap and never for the record.
     editing: parking_lot::Mutex<()>,
+    /// Counted as each edit is swapped in, under the rules lock.
+    edits: AtomicU64,
     grants: RwLock<Vec<Grant>>,
     /// Counts clears of `grants`, so a grant given before one is not put in force after it.
     cleared: std::sync::atomic::AtomicU64,
@@ -987,6 +1095,7 @@ impl RulesEngine {
         Self {
             rules: RwLock::new(Vec::new()),
             editing: parking_lot::Mutex::new(()),
+            edits: AtomicU64::new(0),
             grants: RwLock::new(Vec::new()),
             cleared: std::sync::atomic::AtomicU64::new(0),
             pending: RwLock::new(HashMap::new()),
@@ -1011,19 +1120,52 @@ impl RulesEngine {
         self.rules.write().push(rule);
     }
 
+    /// How many edits have been put in force: read before a project's file is, and handed to
+    /// [`Self::meet_rules`] with what the file said.
+    pub fn edits(&self) -> u64 {
+        self.edits.load(Ordering::SeqCst)
+    }
+
     /// A request being placed must meet a project's rules without waiting on an edit
-    /// recording itself (#629). An edit in progress keeps the rules met here unless it
-    /// sets that project's rules itself.
-    pub fn meet_rules(&self, within: &str, next: Vec<PolicyRule>, record: impl FnOnce()) {
+    /// recording itself (#629). An edit in progress keeps the rules met here.
+    ///
+    /// Only ever adds, so a request that read an older file cannot take out what a later one
+    /// put in force (#938): what `within` already has stays, and `record` is handed all of it
+    /// when anything was added. `false`, with nothing added, when an edit was put in force since
+    /// `edits`: it can have taken out what the caller read before it, so the file is read again.
+    // shortcut: a file edited between every two lines grows the set, until `edit_rules` replaces
+    // it; cap it if a set is ever seen to slow a decision.
+    pub fn meet_rules(
+        &self,
+        within: &str,
+        next: Vec<PolicyRule>,
+        edits: u64,
+        record: impl FnOnce(&[&PolicyRule]),
+    ) -> bool {
+        let ours =
+            |r: &PolicyRule| r.source == RuleSource::Project && r.within.as_deref() == Some(within);
         let mut rules = self.rules.write();
-        if rules
-            .iter()
-            .any(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(within))
-        {
-            return;
+        if self.edits() != edits {
+            return false;
         }
-        record();
-        rules.extend(next);
+        let first = !rules.iter().any(ours);
+        let before = rules.len();
+        for mut rule in next {
+            if rules.iter().any(|r| same_but_for_id(r, &rule)) {
+                continue;
+            }
+            // Its position can be one a kept rule has, and an id of its own keeps the set from
+            // being taken for the file an approval names before that file is read whole.
+            if !first {
+                let held = rules.iter().filter(|r| ours(r)).count();
+                rule.id = format!("{}+{held}", rule.id);
+            }
+            rules.push(rule);
+        }
+        if rules.len() > before {
+            record(&rules.iter().filter(|r| ours(r)).collect::<Vec<_>>());
+        }
+        true
     }
 
     /// Change the rule set, putting the change in force only once `record` has returned.
@@ -1033,26 +1175,26 @@ impl RulesEngine {
     /// Edits are serialised on a mutex of their own, so the copy is still the set in force
     /// when it is swapped in, and the rules lock is taken only for the swap: no evaluation
     /// sees the change before its record exists, every evaluation after the swap sees it,
-    /// and none waits on the record. The one exception to "the copy is still the set": a
-    /// project [`Self::meet_rules`] put in force meanwhile, which the swap keeps.
+    /// and none waits on the record. The one exception to "the copy is still the set": a rule
+    /// [`Self::meet_rules`] put in force meanwhile, which the swap keeps, whichever project it
+    /// is of and whatever this edit is about (#938).
     pub fn edit_rules<T, E>(
         &self,
         record: impl FnOnce(&mut Vec<PolicyRule>) -> Result<T, E>,
     ) -> Result<T, E> {
         let _editing = self.editing.lock();
         let mut next = self.rules.read().clone();
-        let project_root =
-            |r: &PolicyRule| (r.source == RuleSource::Project).then(|| r.within.clone());
-        let mut roots: HashSet<_> = next.iter().filter_map(project_root).collect();
+        let of_projects = |r: &&PolicyRule| r.source == RuleSource::Project;
+        let before: Vec<PolicyRule> = next.iter().filter(of_projects).cloned().collect();
         let out = record(&mut next)?;
-        roots.extend(next.iter().filter_map(project_root));
         let mut rules = self.rules.write();
-        next.extend(
-            rules
-                .drain(..)
-                .filter(|r| r.source == RuleSource::Project && !roots.contains(&r.within)),
-        );
+        for met in rules.drain(..).filter(|r| of_projects(&r)) {
+            if !before.contains(&met) && !next.iter().any(|r| same_but_for_id(r, &met)) {
+                next.push(met);
+            }
+        }
         *rules = next;
+        self.edits.fetch_add(1, Ordering::SeqCst);
         Ok(out)
     }
 
@@ -1208,43 +1350,11 @@ impl RulesEngine {
             };
             Preview { decision, rule }
         };
-        // Placed once, and only when some rule speaks for a place.
-        let here = std::cell::OnceCell::new();
-        let place = || {
-            here.get_or_init(|| {
-                let at = canonical_cwd(&ctx.cwd);
-                // A Thread's worktree is its repository's work wherever it is checked out, at the
-                // same place in the tree, for an action standing inside that worktree.
-                let mapped = (|| {
-                    let at = at.as_ref()?;
-                    let named = ctx.ground.worktree_root.as_deref()?;
-                    let worktree = canonical_cwd(named)?;
-                    let inside = at.strip_prefix(&worktree).ok()?;
-                    let repo = canonical_cwd(ctx.ground.repository.as_deref()?)?;
-                    let there = repo.join(inside);
-                    Some(if worktree == Path::new(named) {
-                        Mapped::Yes(there)
-                    } else {
-                        Mapped::Linked(there)
-                    })
-                })()
-                .unwrap_or(Mapped::No);
-                (at, mapped)
-            })
-        };
-        let speaks = |r: &PolicyRule| {
-            r.within.is_none() || {
-                let (at, mapped) = place();
-                r.speaks_at(at.as_deref(), mapped)
-            }
-        };
+        let stands = Stands::new(ctx);
+        let speaks = |r: &PolicyRule| stands.meets(r);
         // 1. Denials win outright, before anything can grant an exception.
         let rules = self.rules.read();
-        if let Some(rule) = rules
-            .iter()
-            .filter(|r| r.enabled && r.effect == Effect::Deny && speaks(r))
-            .find(|r| r.holds_back_in(action, control))
-        {
+        if let Some(rule) = denying(&rules, action, control, &stands) {
             return decided(Decision::Deny {
                 reason: rule.reason.clone(),
                 matched_rule: Some(rule.name.clone()),
@@ -1414,8 +1524,9 @@ impl RulesEngine {
         if place.is_some() {
             available_scopes.push(ApprovalScope::Workspace);
         }
-        // A grant for a file that could not be told would answer nothing.
-        if human_once || file == Some(None) {
+        // A grant for a file that could not be told would answer nothing, nor would one for a
+        // host that could not be named.
+        if human_once || file == Some(None) || ctx.host.is_empty() {
             available_scopes.truncate(1);
         }
 
@@ -1458,6 +1569,15 @@ impl RulesEngine {
             // aimed. Only for a command, because `blast_radius` reads a command line and
             // a tool call's rendering is not one.
             blast: match kind {
+                // This machine's project and worktree say nothing of a path on a host that
+                // could not be named.
+                ActionKind::Command if ctx.host.is_empty() => crate::blast::blast_radius(
+                    action,
+                    &crate::blast::Ground {
+                        cwd: ctx.ground.cwd.clone(),
+                        ..Default::default()
+                    },
+                ),
                 ActionKind::Command => crate::blast::blast_radius(action, &ctx.ground),
                 _ => crate::blast::BlastRadius::default(),
             },
@@ -1475,6 +1595,7 @@ impl RulesEngine {
             limit: at_limit.cloned(),
             // The arbiter's to set, as `holds_until` is.
             call_id: None,
+            stages: Vec::new(),
         };
         // A preview holds nothing: no request waits on anyone for a line nobody ran (#101).
         if let Some(before_held) = before_held {
@@ -1485,6 +1606,8 @@ impl RulesEngine {
                     request: request.clone(),
                     place,
                     file,
+                    ctx: ctx.clone(),
+                    control,
                 },
             );
         }
@@ -1519,25 +1642,15 @@ impl RulesEngine {
     ) -> (ResolveResult, Option<Granted>) {
         // Read before the request is taken, so a clear from here on outranks this grant.
         let cleared = self.cleared.load(std::sync::atomic::Ordering::SeqCst);
-        // Checked and removed under one lock: a refused answer leaves the request exactly
-        // where it was, so a second answer arriving meanwhile never sees it gone.
-        let held = {
-            let mut pending = self.pending.write();
-            if let Some(refusal) = pending
-                .get(request_id)
-                .and_then(|p| refusal(&p.request, &outcome))
-            {
-                return (ResolveResult::Refused { reason: refusal }, None);
-            }
-            pending.remove(request_id)
-        };
-        let Some(Pending {
+        let Pending {
             request,
             place,
             file,
-        }) = held
-        else {
-            return (ResolveResult::Unknown, None);
+            ..
+        } = match self.take(request_id, &outcome, false) {
+            Ok(Some(held)) => held,
+            Ok(None) => return (ResolveResult::Unknown, None),
+            Err(answer) => return (*answer, None),
         };
 
         match outcome {
@@ -1545,6 +1658,7 @@ impl RulesEngine {
                 ResolveResult::Denied {
                     request,
                     reason: reason.unwrap_or_else(|| "Denied by the user.".to_string()),
+                    rule: None,
                 },
                 None,
             ),
@@ -1576,6 +1690,78 @@ impl RulesEngine {
             ApprovalOutcome::EditAndRun { command } => {
                 (ResolveResult::ReEvaluate { request, command }, None)
             }
+        }
+    }
+
+    /// [`Self::resolve_held`]'s refusal by a rule and nothing else of it: `Some` when `outcome`
+    /// approves what a rule in force denies, with the request taken, so the answer stands even
+    /// if that rule goes a moment later. `None` has decided nothing. For a caller with a question
+    /// of its own to ask before an approval, such as a fingerprint.
+    pub fn resolve_denied(
+        &self,
+        request_id: &RequestId,
+        outcome: &ApprovalOutcome,
+    ) -> Option<ResolveResult> {
+        self.take(request_id, outcome, true)
+            .err()
+            .filter(|answer| matches!(**answer, ResolveResult::Denied { .. }))
+            .map(|denied| *denied)
+    }
+
+    /// Take a request out for `outcome`, or say why it does not answer it.
+    ///
+    /// Everything is read and the request removed under one hold of the locks: a refused answer
+    /// leaves it exactly where it was, so a second answer never sees it gone, and an approval is
+    /// given against the rules in force as it is taken (#918). `only_denied` leaves it in place,
+    /// as `Ok(None)`, unless a rule denies it.
+    fn take(
+        &self,
+        request_id: &RequestId,
+        outcome: &ApprovalOutcome,
+        only_denied: bool,
+    ) -> Result<Option<Pending>, Box<ResolveResult>> {
+        let asked = if matches!(outcome, ApprovalOutcome::Approve { .. }) {
+            let pending = self.pending.read();
+            // One not held yet is not approved, even if it is held a moment later: nothing below
+            // would have read the rules for it.
+            let held = pending
+                .get(request_id)
+                .ok_or_else(|| Box::new(ResolveResult::Unknown))?;
+            Some((held.request.action.clone(), held.control, held.ctx.clone()))
+        } else {
+            None
+        };
+        let stands = asked.as_ref().map(|(_, _, ctx)| Stands::new(ctx));
+        // The disk is asked before any lock is held.
+        if let Some(stands) = &stands {
+            stands.at();
+        }
+        // Not for a denial, which no rule changes and nothing may hold up.
+        let rules = asked.is_some().then(|| self.rules.read());
+        let rule = match (&asked, &stands, &rules) {
+            (Some((action, control, _)), Some(stands), Some(rules)) => {
+                denying(rules, action, *control, stands)
+            }
+            _ => None,
+        };
+        let mut pending = self.pending.write();
+        if let Some(reason) = pending
+            .get(request_id)
+            .and_then(|p| refusal(&p.request, outcome))
+        {
+            return Err(Box::new(ResolveResult::Refused { reason }));
+        }
+        match rule {
+            Some(rule) => match pending.remove(request_id) {
+                Some(held) => Err(Box::new(ResolveResult::Denied {
+                    request: held.request,
+                    reason: rule.reason.clone(),
+                    rule: Some(rule.name.clone()),
+                })),
+                None => Ok(None),
+            },
+            None if only_denied => Ok(None),
+            None => Ok(pending.remove(request_id)),
         }
     }
 
@@ -1627,6 +1813,11 @@ impl RulesEngine {
         self.pending.read().contains_key(id)
     }
 
+    /// Where a held request stands, as it was given when it was asked.
+    pub fn ground_of(&self, id: &RequestId) -> Option<crate::blast::Ground> {
+        self.pending.read().get(id).map(|p| p.ctx.ground.clone())
+    }
+
     pub fn pending_count(&self) -> usize {
         self.pending.read().len()
     }
@@ -1654,6 +1845,10 @@ impl RulesEngine {
     /// grant with this text, actor, file and scope exists, so an evaluation with nothing to
     /// inherit costs no filesystem call.
     fn grant_candidates(&self, action: &str, ctx: &ActionContext, named: &File) -> Vec<Grant> {
+        // Nowhere Tervin can name, so no approval given somewhere covers it (#932).
+        if ctx.host.is_empty() {
+            return Vec::new();
+        }
         self.grants
             .read()
             .iter()
@@ -1745,6 +1940,8 @@ pub enum ResolveResult {
     Denied {
         request: ApprovalRequest,
         reason: String,
+        /// The rule that refused an approval, by name. `None` where the answer was a denial.
+        rule: Option<String>,
     },
     /// The action changed and must go back through `evaluate`.
     ReEvaluate {
@@ -2569,6 +2766,51 @@ mod tests {
         );
     }
 
+    /// #932: empty is a pane Tervin cannot place. It may be this machine or any other.
+    #[test]
+    fn an_action_on_a_host_nobody_could_name_inherits_no_approval_and_still_meets_a_deny() {
+        let x = tempfile::tempdir().unwrap();
+        let x = dir(x.path());
+        let e = engine();
+        let here = agent_in("claude-code", &x, &x);
+        let nowhere = ActionContext {
+            host: String::new(),
+            thread_id: Some(ThreadId::from_external("t1")),
+            ..agent_in("claude-code", &x, &x)
+        };
+        approve_for_the_workspace(&e, "rm -rf build", &here);
+        assert!(!asked(&e, "rm -rf build", &here));
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &nowhere));
+        assert_eq!(request.available_scopes, [ApprovalScope::Once]);
+
+        // The Thread's own approval, given where the machine was known, is one of those too.
+        let known = ActionContext {
+            host: "build-1".into(),
+            ..nowhere.clone()
+        };
+        let given = require(e.evaluate("rm -rf dist", ActionKind::Command, &known));
+        let scope = ApprovalScope::Task {
+            thread_id: ThreadId::from_external("t1"),
+        };
+        e.resolve(&given.id, ApprovalOutcome::Approve { scope });
+        assert!(!asked(&e, "rm -rf dist", &known));
+        assert!(asked(&e, "rm -rf dist", &nowhere));
+
+        let mut deny = PolicyRule::new(
+            "no make",
+            Pattern::Program {
+                program: "make".into(),
+            },
+            Effect::Deny,
+        );
+        deny.within = Some(dir(&std::fs::canonicalize(&x).unwrap()));
+        e.add_rule(deny);
+        assert!(matches!(
+            e.evaluate("make", ActionKind::Command, &nowhere),
+            Decision::Deny { .. }
+        ));
+    }
+
     #[test]
     fn a_request_standing_outside_the_project_the_window_names_inherits_nothing() {
         // Round 1, P2-1: the window's project is the ground whatever the request's `cwd`,
@@ -2908,6 +3150,160 @@ mod tests {
         assert_eq!(quiet.rule, None);
         assert_eq!(trial("git push").rule.as_deref(), Some("No push"));
         assert_eq!(e.pending_count(), 0);
+    }
+
+    /// #918: the rules that count are the ones in force when the answer is given.
+    #[test]
+    fn approving_a_request_a_rule_denies_by_now_is_denied_and_grants_nothing() {
+        let e = engine();
+        let approve = ApprovalOutcome::Approve {
+            scope: ApprovalScope::Task {
+                thread_id: ThreadId::from_external("thr_1"),
+            },
+        };
+        let mut agent = an_agent();
+        agent.thread_id = Some(ThreadId::from_external("thr_1"));
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &agent));
+        let mut rule = PolicyRule::new(
+            "No deletions",
+            Pattern::Program {
+                program: "rm".into(),
+            },
+            Effect::Deny,
+        );
+        rule.reason = "Nothing here is deleted.".into();
+        e.add_rule(rule);
+
+        let (result, granted) = e.resolve_held(&request.id, approve.clone());
+        assert!(granted.is_none(), "a refused approval leaves no grant");
+        let ResolveResult::Denied { reason, rule, .. } = result else {
+            panic!("approved over a rule in force: {result:?}");
+        };
+        assert_eq!(rule.as_deref(), Some("No deletions"));
+        assert_eq!(reason, "Nothing here is deleted.");
+        assert!(!e.is_pending(&request.id));
+
+        // One no rule denies is approved as before, and a person's own denial stays theirs.
+        let other = require(e.evaluate("git push --force", ActionKind::Command, &agent));
+        assert!(matches!(
+            e.resolve(&other.id, approve),
+            ResolveResult::Approved { .. }
+        ));
+        let e = engine();
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &agent));
+        e.add_rule(PolicyRule::new(
+            "No deletions",
+            Pattern::Program {
+                program: "rm".into(),
+            },
+            Effect::Deny,
+        ));
+        assert!(matches!(
+            e.resolve(&request.id, ApprovalOutcome::Deny { reason: None }),
+            ResolveResult::Denied { rule: None, .. }
+        ));
+    }
+
+    /// #918: a project's deny reaches a waiting request exactly where it would reach a new one,
+    /// a control rule its verb, and a rule that asks or allows changes no answer.
+    #[test]
+    fn an_approval_meets_the_deny_rules_a_new_request_would_and_no_others() {
+        let here = tempfile::tempdir().unwrap();
+        let there = tempfile::tempdir().unwrap();
+        let once = || ApprovalOutcome::Approve {
+            scope: ApprovalScope::Once,
+        };
+        let within = |root: &std::path::Path, effect| {
+            let mut rule = PolicyRule::new(
+                "project",
+                Pattern::Program {
+                    program: "rm".into(),
+                },
+                effect,
+            );
+            rule.source = RuleSource::Project;
+            rule.within = Some(root.canonicalize().unwrap().display().to_string());
+            rule
+        };
+        let ctx = in_project(here.path());
+        let denied_by = |rule: PolicyRule| {
+            let e = engine();
+            let request = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx));
+            e.add_rule(rule);
+            matches!(e.resolve(&request.id, once()), ResolveResult::Denied { .. })
+        };
+        assert!(denied_by(within(here.path(), Effect::Deny)));
+        assert!(!denied_by(within(there.path(), Effect::Deny)));
+        assert!(!denied_by(within(here.path(), Effect::RequireApproval)));
+        assert!(!denied_by(within(here.path(), Effect::Allow)));
+        let mut off = within(here.path(), Effect::Deny);
+        off.enabled = false;
+        assert!(!denied_by(off));
+
+        // In a Thread's worktree the repository's rules speak, as they do for a new request.
+        let mut threads = in_project(there.path());
+        threads.ground.worktree_root = Some(there.path().display().to_string());
+        threads.ground.repository = Some(here.path().display().to_string());
+        let e = engine();
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &threads));
+        e.add_rule(within(here.path(), Effect::Deny));
+        assert!(matches!(
+            e.resolve(&request.id, once()),
+            ResolveResult::Denied { .. }
+        ));
+
+        let e = engine();
+        let subject = crate::classify::Subject::Control {
+            kind: "open-tab",
+            effect: crate::classify::ControlEffect::Shows,
+        };
+        let request = require(e.evaluate_waiting(
+            "open-tab",
+            ActionKind::ToolCall,
+            Some(&subject),
+            &ctx,
+            tervin_core::Answering::HumanOnce,
+            |_| {},
+        ));
+        e.add_rule(control("open-tab", Effect::Deny));
+        assert!(matches!(
+            e.resolve(&request.id, once()),
+            ResolveResult::Denied { .. }
+        ));
+    }
+
+    /// #918: no rule comes into force between an approval's look at the rules and its request
+    /// being taken, and neither side waits on the other for good.
+    #[test]
+    fn no_rule_comes_into_force_while_an_approval_is_being_taken() {
+        let e = std::sync::Arc::new(engine());
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
+        // A reader keeps the approval between the two: it can look the request up, not take it.
+        let reading = e.pending.read();
+        let approving = {
+            let (e, id) = (std::sync::Arc::clone(&e), request.id.clone());
+            std::thread::spawn(move || {
+                e.resolve(
+                    &id,
+                    ApprovalOutcome::Approve {
+                        scope: ApprovalScope::Once,
+                    },
+                )
+            })
+        };
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while e.rules.try_write().is_some() {
+            assert!(
+                std::time::Instant::now() < until,
+                "a rule could be put in force after the approval had read them"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        drop(reading);
+        assert!(matches!(
+            approving.join().unwrap(),
+            ResolveResult::Approved { .. }
+        ));
     }
 
     #[test]
@@ -3853,38 +4249,6 @@ mod tests {
     }
 
     #[test]
-    fn a_request_waiting_when_a_deny_rule_arrives_is_still_the_persons_to_answer() {
-        // Spec 006, review round 2: a decision already taken, or waiting for a person, is not
-        // revisited by a rule added after it; the next evaluation is the rule's.
-        let e = engine();
-        let held = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
-        e.edit_rules(|rules| {
-            rules.push(PolicyRule::new(
-                "Never clean build",
-                Pattern::Exact {
-                    command: "rm -rf build".to_string(),
-                },
-                Effect::Deny,
-            ));
-            Ok::<(), ()>(())
-        })
-        .unwrap();
-        assert!(matches!(
-            e.resolve(
-                &held.id,
-                ApprovalOutcome::Approve {
-                    scope: ApprovalScope::Once
-                }
-            ),
-            ResolveResult::Approved { .. }
-        ));
-        assert!(matches!(
-            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
-            Decision::Deny { .. }
-        ));
-    }
-
-    #[test]
     fn the_classifiers_allow_does_not_call_a_moderate_line_low_risk() {
         let e = engine();
         // `pkill` is Moderate, which does not ask; it was described as "low risk".
@@ -4014,43 +4378,77 @@ mod tests {
         rule
     }
 
+    /// [`RulesEngine::meet_rules`] with the file read just now.
+    fn meet(e: &RulesEngine, next: Vec<PolicyRule>) {
+        assert!(e.meet_rules("/p", next, e.edits(), |_| {}));
+    }
+
+    fn names(e: &RulesEngine) -> Vec<String> {
+        e.rules().into_iter().map(|r| r.name).collect()
+    }
+
+    /// Of the project the edit sets, of one it says nothing of, and of one already in force.
     #[test]
-    fn a_project_met_while_an_edit_is_recorded_stays_in_force() {
-        let e = engine();
-        let user = no_shred();
-        let project = project_deny("met");
-        e.edit_rules(|rules| {
-            rules.push(user.clone());
-            e.meet_rules("/p", vec![project.clone()], || {});
-            Ok::<_, ()>(())
-        })
-        .unwrap();
-        assert_eq!(e.rules(), [user, project]);
+    fn a_project_rule_met_while_an_edit_is_recorded_stays_in_force() {
+        for already in [vec![], vec![project_deny("held")]] {
+            let e = engine();
+            meet(&e, already.clone());
+            e.edit_rules(|rules| {
+                rules.push(no_shred());
+                meet(&e, vec![project_deny("met")]);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            assert!(names(&e).contains(&"met".to_string()), "{:?}", names(&e));
+            assert_eq!(names(&e).len(), already.len() + 2);
+
+            e.edit_rules(|rules| {
+                rules.retain(|r| r.source != RuleSource::Project);
+                rules.push(project_deny("edited"));
+                meet(&e, vec![project_deny("edited"), project_deny("later")]);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            assert_eq!(names(&e), [no_shred().name.as_str(), "edited", "later"]);
+        }
     }
 
     #[test]
-    fn an_edit_that_sets_a_project_wins_over_one_met_meanwhile() {
-        let e = engine();
-        let edited = project_deny("edited");
-        e.edit_rules(|rules| {
-            rules.push(edited.clone());
-            e.meet_rules("/p", vec![project_deny("met")], || {});
-            Ok::<_, ()>(())
-        })
-        .unwrap();
-        assert_eq!(e.rules(), [edited]);
-    }
-
-    #[test]
-    fn meeting_a_project_already_in_force_records_nothing() {
+    fn meeting_a_project_again_adds_what_is_new_and_takes_nothing_out() {
         let e = engine();
         let first = project_deny("first");
-        let mut records = 0;
-        e.meet_rules("/p", vec![first.clone()], || records += 1);
-        assert_eq!(records, 1);
-        e.meet_rules("/p", vec![project_deny("second")], || records += 1);
-        assert_eq!(records, 1);
-        assert_eq!(e.rules(), [first]);
+        let mut recorded = Vec::new();
+        let mut meet = |next| {
+            assert!(e.meet_rules("/p", next, e.edits(), |all| {
+                recorded.push(all.iter().map(|r| r.name.clone()).collect::<Vec<_>>())
+            }))
+        };
+        meet(vec![first.clone()]);
+        // The same rule further down the file is the same rule.
+        let mut moved = first.clone();
+        moved.id = "project:policy.yaml#2@/p".into();
+        meet(vec![moved]);
+        // Above it now, at the position the first one was read at.
+        let second = project_deny("second");
+        meet(vec![second.clone(), first.clone()]);
+        assert_eq!(recorded, [vec!["first"], vec!["first", "second"]]);
+        let rules = e.rules();
+        assert_eq!(rules[0], first);
+        assert_ne!(rules[1].id, second.id);
+    }
+
+    #[test]
+    fn a_file_read_before_an_edit_puts_back_nothing_the_edit_took_out() {
+        let e = engine();
+        meet(&e, vec![project_deny("removed")]);
+        let read_at = e.edits();
+        e.edit_rules(|rules| {
+            rules.clear();
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert!(!e.meet_rules("/p", vec![project_deny("removed")], read_at, |_| {}));
+        assert_eq!(e.rules(), []);
     }
 
     // ------------------------------------------------ spec 006: switched off
@@ -4523,6 +4921,13 @@ mod tests {
         assert_ne!(decide(&elsewhere.path().display().to_string()), "deny");
         // Unplaced, a rule that holds back still holds back.
         assert_eq!(decide(""), "deny");
+        // Held to the project from elsewhere, it meets what holds back and never what allows (#922).
+        let mut held = at(&elsewhere.path().display().to_string());
+        held.ground.held_to = Some(std::fs::canonicalize(&inside).unwrap());
+        assert_eq!(
+            word(&e.evaluate("shred x", ActionKind::Command, &held)),
+            "deny"
+        );
 
         let e = engine();
         e.vouch_with(std::sync::Arc::new(|_, _, _| true));
@@ -4545,6 +4950,11 @@ mod tests {
         assert_eq!(
             allowed(&inside.display().to_string()).as_deref(),
             Some("make build")
+        );
+        assert_eq!(
+            e.preview("make build", &held, tervin_core::Answering::Policy)
+                .rule,
+            None
         );
         // A Thread's worktree cut from the project, checked out elsewhere, is the project's.
         // Canonical, as a worktree Tervin registers is: one reached through a link allows nothing.

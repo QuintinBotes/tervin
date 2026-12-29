@@ -43,7 +43,7 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
  * from the JSON rather than null or zero. That is what makes "reported no tokens" a shape
  * this test can state.
  */
-function costUpdated(threadId: string, snapshot: Record<string, number>): api.TervinEvent {
+function costUpdated(threadId: string, snapshot: Record<string, number | string>): api.TervinEvent {
   return {
     id: `evt_${Math.random().toString(36).slice(2)}`,
     thread_id: threadId,
@@ -196,6 +196,19 @@ describe("the token sparkline", () => {
 
     expect(useWorkspace.getState().threads.thr_1).toBeTruthy();
     expect(useWorkspace.getState().costPoints.thr_1).toHaveLength(2);
+  });
+
+  it("draws_each_turn_whole_where_the_runtime_counts_one_turn_at_a_time", () => {
+    // A local model reports what one turn read, so 100 then 80 is 180 tokens and not a total
+    // that fell.
+    useWorkspace.setState({ threads: { thr_1: thread() } });
+    for (const input_tokens of [100, 80]) {
+      act(() =>
+        useWorkspace.getState().appendThreadEvent(costUpdated("thr_1", { input_tokens, token_scope: "turn" })),
+      );
+    }
+
+    expect(useWorkspace.getState().costPoints.thr_1!.map((p) => p.delta)).toEqual([100, 80]);
   });
 
   it("keeps_deltas_rather_than_totals_and_bounds_them_at_sixty_points", () => {

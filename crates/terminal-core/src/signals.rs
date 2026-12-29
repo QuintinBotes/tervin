@@ -45,6 +45,15 @@ pub enum ShellSignal {
     CommandFinished { exit_code: Option<i32> },
     /// OSC 7 — current working directory, and the host that owns it.
     Cwd { host: Option<String>, path: String },
+    /// OSC 7 this pane's shell did not sign, in a pane whose shell signs: something in it
+    /// says the prompt is on another machine. Never a claim about this one (#161).
+    Away { host: String, path: String },
+    /// An OSC 133 or 7373 the pane's shell did not sign. It is output: it opens, closes and
+    /// names nothing. Kept as a signal so a pane whose marks all look like this can say so.
+    UnsignedMark { prompt_start: bool },
+    /// The shell printed the secret it signs with, which was forgotten when the command
+    /// that printed it ended. No later mark in this pane counts.
+    SecretPrinted,
     /// OSC 0 / OSC 2 — window or icon title.
     Title { title: String },
     /// OSC 8 — hyperlink open (`uri` non-empty) or close (`uri` empty).
@@ -56,11 +65,9 @@ pub enum ShellSignal {
     ClipboardWriteRequested { selection: String, bytes: Vec<u8> },
     /// OSC 52 with `?` — the program asked to *read* the system clipboard.
     ///
-    /// Recognised so the refusal can be said out loud. Tervin never answers one:
-    /// replying would hand the local clipboard to whatever asked, including a process
-    /// on a remote host. Nothing downstream can turn this into an answer — a reply to
-    /// the program is a `TerminalQuery`, and this is deliberately not one — so the
-    /// signal exists only to be reported, never to be honoured.
+    /// Only reported here. A reply hands the local clipboard to whatever asked, including a
+    /// process on a remote host, so it is no `TerminalQuery`, which the terminal answers by
+    /// itself: the app asks the person, each time (#1025).
     ClipboardReadRequested { selection: String },
     /// OSC 7373 — Tervin metadata for the current command.
     Meta { meta: CommandMeta },
@@ -144,7 +151,9 @@ pub fn program_status_changes<'a>(
                     None => ProgramStatusChange::Withdrawn,
                 });
             }
-            ShellSignal::PromptStart
+            // An unsigned one as well: the status it ends is itself only a program's claim,
+            // and an agent killed on a remote host would otherwise read as working for good.
+            ShellSignal::PromptStart | ShellSignal::UnsignedMark { prompt_start: true }
                 if changes.last() != Some(&ProgramStatusChange::PromptStarted) =>
             {
                 changes.push(ProgramStatusChange::PromptStarted);
@@ -273,6 +282,30 @@ pub struct CommandMeta {
     /// Duration the shell itself measured, in milliseconds.
     pub duration_ms: Option<u64>,
     pub exit_code: Option<i32>,
+    /// Which of Tervin's own keys this shell has (`zsh-takes`, `bash-takes`, `no`), said at each
+    /// prompt; `done` when one has emptied the line (#936); and `ran.` or `refused.` with the token of
+    /// the command one was given (#942).
+    pub clear: Option<String>,
+    /// What the shell's programs run in, said at each prompt (#1010). An older daemon sends none.
+    #[serde(default)]
+    pub runs_in: Option<RunsIn>,
+}
+
+/// What a shell's own variables and PATH say its programs run in, as its hook wrote it (#1010).
+///
+/// Text for a label and nothing more. Empty where the shell has none, or will not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunsIn {
+    /// `VIRTUAL_ENV`.
+    pub venv: String,
+    /// `CONDA_DEFAULT_ENV`: a name, or a path for an environment without one.
+    pub conda: String,
+    /// The `node` file a line would start. Empty behind a function or an alias of that name.
+    pub node: String,
+    /// The files `kubectl` would read, joined with `:`.
+    pub kube: String,
+    /// This shell names a command only once it has ended, as PowerShell does.
+    pub late: bool,
 }
 
 impl CommandMeta {
@@ -621,10 +654,8 @@ fn parse_osc52(rest: &[u8]) -> Option<ShellSignal> {
     }
     let selection = String::from_utf8_lossy(parts[0]).to_string();
     let b64 = std::str::from_utf8(parts[1]).ok()?;
-    // `?` is a read request, which Tervin never answers: replying would leak the
-    // local clipboard to whatever is running, including a remote host. Named rather
-    // than dropped — a refusal nobody is told about is indistinguishable from the
-    // sequence not being understood, and only one of those two is true here.
+    // `?` is a read request. A reply hands the local clipboard to whatever is running, also
+    // on another machine, so none is made here: the app asks the person first (#1025).
     if b64 == "?" {
         return Some(ShellSignal::ClipboardReadRequested { selection });
     }
@@ -876,6 +907,12 @@ fn parse_tervin(rest: &[u8]) -> Option<ShellSignal> {
             "shell" => meta.shell = Some(value.to_string()),
             "dur" => meta.duration_ms = value.parse().ok(),
             "exit" => meta.exit_code = value.parse().ok(),
+            "clear" => meta.clear = Some(value.to_string()),
+            "venv" => runs_in(&mut meta).venv = percent_decode(value),
+            "conda" => runs_in(&mut meta).conda = percent_decode(value),
+            "node" => runs_in(&mut meta).node = percent_decode(value),
+            "kube" => runs_in(&mut meta).kube = percent_decode(value),
+            "late" => runs_in(&mut meta).late = value == "1",
             _ => {}
         }
     }
@@ -884,6 +921,10 @@ fn parse_tervin(rest: &[u8]) -> Option<ShellSignal> {
         return None;
     }
     Some(ShellSignal::Meta { meta })
+}
+
+fn runs_in(meta: &mut CommandMeta) -> &mut RunsIn {
+    meta.runs_in.get_or_insert_default()
 }
 
 fn decode_b64_utf8(value: &str) -> Option<String> {
@@ -1047,13 +1088,10 @@ mod tests {
     }
 
     #[test]
-    fn a_clipboard_read_is_named_as_a_refusal_and_never_answered() {
+    fn a_clipboard_read_is_named_and_the_terminal_does_not_answer_it() {
         // Two claims, and the second is the one that matters.
         //
-        // The read is recognised, so the refusal can be stated. It used to parse to
-        // `None`, which made a request Tervin deliberately declines look exactly like a
-        // sequence it had not understood — and the program went on waiting for a reply
-        // nobody had told the user about.
+        // The read is recognised, so a person can be asked about it.
         assert_eq!(
             parse(b"52;c;?"),
             Some(ShellSignal::ClipboardReadRequested {
@@ -1065,10 +1103,10 @@ mod tests {
             Some(ShellSignal::ClipboardWriteRequested { .. })
         ));
 
-        // And nothing goes back down the pty. A reply to the program is a
+        // And nothing goes back down the pty by itself. A reply to the program is a
         // `TerminalQuery` — the only thing the scanner collects for a caller to answer —
-        // and an OSC 52 read leaves that list empty, so there is no answer for any
-        // consumer to send. The colour-scheme query is scanned beside it because an
+        // and an OSC 52 read leaves that list empty, so no
+        // consumer of it can answer without the person. The colour-scheme query is scanned beside it because an
         // assertion that a list is empty is worth nothing unless the list can fill.
         let mut refused = crate::osc::OscScanner::new();
         refused.feed(b"\x1b]52;c;?\x07");
@@ -1109,6 +1147,30 @@ mod tests {
             }
             other => panic!("expected Meta, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn what_a_pane_runs_in_is_read_and_an_empty_answer_is_still_one() {
+        let read = |payload: &[u8]| match parse(payload) {
+            Some(ShellSignal::Meta { meta }) => meta.runs_in,
+            other => panic!("expected Meta, got {other:?}"),
+        };
+        assert_eq!(
+            read(b"7373;venv=/w/a%3Bb/.venv;conda=;node=/n/bin/node;kube=/k/a%3A/k/b"),
+            Some(RunsIn {
+                venv: "/w/a;b/.venv".into(),
+                conda: String::new(),
+                node: "/n/bin/node".into(),
+                kube: "/k/a:/k/b".into(),
+                late: false,
+            })
+        );
+        // Which is how leaving an environment takes its name away.
+        assert_eq!(
+            read(b"7373;venv=;conda=;node=;kube="),
+            Some(RunsIn::default())
+        );
+        assert_eq!(read(b"7373;clear=no"), None);
     }
 
     #[test]

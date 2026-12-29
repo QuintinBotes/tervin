@@ -134,12 +134,23 @@ impl AgentIdentity {
     }
 }
 
-/// The relationship of a Thread to a parent task, where the runtime reports one.
+/// Where a Thread came from.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThreadLineage {
+    /// The Thread this one was forked from (#915): the one place that link is written, once,
+    /// when the fork is registered. `None` for every Thread that was not forked.
+    ///
+    /// The two are separate conversations from then on, but the runtime may report the fork's
+    /// tokens as a running total that starts from its parent's, so a sum over Threads that
+    /// ignores this can count the shared part twice.
     pub parent: Option<ThreadId>,
     #[serde(default)]
     pub children: Vec<ThreadId>,
+    /// The Thread whose session this one was started to go on with, which is not a fork of it. A
+    /// runtime may give the session a new id then, and nothing else says that its totals can
+    /// include that Thread's (#914). `None` on a row written before the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continued_from: Option<ThreadId>,
 }
 
 /// A Thread's durable record. Field-for-field what a Thread must store, kept
@@ -237,6 +248,12 @@ pub struct LaunchRecord {
     /// Task is held under. `None` for any other launch, and on a row written before the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues: Option<ThreadId>,
+    /// Whether the session this Thread ran in said it can be forked (#915). Kept because one
+    /// runtime can run over a connection that can and one that cannot, and a Thread that ran on
+    /// the second is on record in no sandbox a copy could be held to. `false` on a row written
+    /// before the field.
+    #[serde(default)]
+    pub can_fork: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -269,6 +286,7 @@ impl Thread {
             lineage: ThreadLineage {
                 parent: None,
                 children: Vec::new(),
+                continued_from: None,
             },
             pane_id: None,
             resume_id: None,

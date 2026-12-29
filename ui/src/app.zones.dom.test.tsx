@@ -552,7 +552,7 @@ describe("zone 3, the terminal canvas", () => {
   it("says_on_the_tab_that_a_name_was_typed_rather_than_only_in_its_tooltip", async () => {
     await mountApp();
     const before = tabRow().querySelector<HTMLElement>('[role="tab"]')!;
-    expect(before.textContent).not.toContain("pinned");
+    expect(before.textContent).not.toContain("named");
 
     // The rename is what pins it: from then on the tab keeps this name whatever the
     // program in its pane calls itself, which is a difference from every other tab in
@@ -564,12 +564,12 @@ describe("zone 3, the terminal canvas", () => {
     await waitFor(() => {
       const tab = tabRow().querySelector<HTMLElement>('[role="tab"]')!;
       expect(tab.textContent).toContain("deploy");
-      expect(tab.textContent).toContain("pinned");
+      expect(tab.textContent).toContain("named");
     });
     // The word is the mark and the sentence is the tooltip, which is the split this row
     // makes everywhere: there is no room in a tab for the reason.
     const mark = [...tabRow().querySelectorAll("span")].find(
-      (span) => span.textContent === "pinned",
+      (span) => span.textContent === "named",
     );
     expect(mark?.getAttribute("title")).toBe(
       "This name was typed, so no program in the tab may change it.",

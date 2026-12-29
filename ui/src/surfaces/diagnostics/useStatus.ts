@@ -44,7 +44,10 @@ type Read<T> = { value: T } | { problem: string } | null;
 export function useStatus() {
   const supervisor = useWorkspace((s) => s.environment?.supervisor ?? null);
   const panes = useWorkspace((s) => s.panes);
-  const [asked, setAsked] = useState<api.DaemonStatus | null>(null);
+  // What this window has lost of the daemon: an answer given before a loss says nothing about now.
+  const losses = `${supervisor?.lost ?? ""} ${Object.values(panes).filter((pane) => pane.supervisorLost).length}`;
+  const [answer, setAnswer] = useState<{ status: api.DaemonStatus; losses: string } | null>(null);
+  const asked = answer?.losses === losses ? answer.status : null;
   const [drawn, setDrawn] = useState(() => ({ ...readFrames(), renderers: attachedRenderers() }));
   const daemonKind = supervisor?.kind ?? null;
   const daemonSocket = supervisor?.socket ?? "";
@@ -71,6 +74,7 @@ export function useStatus() {
   useEffect(() => {
     if (daemonKind !== "daemon") return;
     let here = true;
+    const setAsked = (status: api.DaemonStatus) => setAnswer({ status, losses });
     const ask = () => void api.daemonStatus().then(
       (value) => here && setAsked(value),
       (error: unknown) => here && setAsked({ kind: "daemon", socket: daemonSocket, reachable: false, panes: [], error: describeError(error) }),
@@ -78,7 +82,7 @@ export function useStatus() {
     ask();
     const timer = setInterval(ask, 5000);
     return () => { here = false; clearInterval(timer); };
-  }, [daemonKind, daemonSocket]);
+  }, [daemonKind, daemonSocket, losses]);
 
   // The frame counts live outside React and are read here once a second.
   useEffect(() => {

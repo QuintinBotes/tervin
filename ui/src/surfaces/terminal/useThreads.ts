@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { writeClipboard } from "../../lib/clipboard";
+import { copyText } from "../../lib/cover";
 import {
   describeError,
   pendingDecisions,
@@ -34,6 +34,7 @@ import { roleLabel } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
 import { abbreviatePath, describeOutcome } from "./useComposer";
+import { openThreadInSplit } from "../../lib/filepane";
 import { tokenLine, type TokenLine } from "./tokenline";
 import type { EmptyRoute } from "../../design/tervin/Empty";
 import type { RowMenuItem } from "../../design/tervin/RowMenu";
@@ -60,11 +61,11 @@ export const SPARK_H = 16;
  * failure below both because it has already happened and will not move while it is read.
  */
 const GROUPS: { id: DeckGroup; heading: string }[] = [
-  { id: "waiting", heading: t("deck.group.waiting") },
-  { id: "working", heading: t("deck.group.working") },
-  { id: "failed", heading: t("deck.group.failed") },
-  { id: "done", heading: t("deck.group.done") },
-  { id: "idle", heading: t("deck.group.idle") },
+  { id: "waiting", get heading() { return t("deck.group.waiting"); } },
+  { id: "working", get heading() { return t("deck.group.working"); } },
+  { id: "failed", get heading() { return t("deck.group.failed"); } },
+  { id: "done", get heading() { return t("deck.group.done"); } },
+  { id: "idle", get heading() { return t("deck.group.idle"); } },
 ];
 
 /**
@@ -136,11 +137,9 @@ const STATE_COLOUR: Record<DeckGroup, string> = {
  * together.
  */
 const LINE_WHY_TIME =
-  "Tokens reported per turn, plotted against the time each report arrived. A runtime " +
-  "reports once a turn, so these are every reading there is rather than a sample.";
+  () => t("threads.tokensReportedPerTurnPlotted");
 const LINE_WHY_TURNS =
-  "Tokens reported per turn, one point per reading. The times they arrived could not be " +
-  "read, so the spacing is the readings rather than the clock.";
+  () => t("threads.tokensReportedPerTurnOne");
 
 /**
  * What this Thread has been observed costing, and null where nothing has said.
@@ -280,9 +279,19 @@ export interface ThreadCard {
   killing: { ask: string; confirm: string; cancel: string } | null;
   onKillConfirm: () => void;
   onKillCancel: () => void;
+  /** The Fork question, drawn as the Kill one is: it says what is left behind before the press. */
+  forking: { ask: string; confirm: string; cancel: string } | null;
+  onForkConfirm: () => void;
+  onForkCancel: () => void;
+  /** Asked before the agent is told to shorten the conversation, or `null`. */
+  shortening: { ask: string; confirm: string; cancel: string } | null;
+  onShortenConfirm: () => void;
+  onShortenCancel: () => void;
+  /** The Thread this one was forked from, in words, or null. */
+  forkedFrom: string | null;
   kebab: RowMenuItem[];
   kebabReason: string;
-  /** A partial interrupt's caveat, drawn at the menu's foot while Pause is offered. */
+  /** A partial capability's caveat, drawn at the menu's foot while Pause or Fork is offered. */
   kebabNote: string | null;
   onOpen: () => void;
   /** Middle click: opens the Thread's tab without taking the keyboard off this list. */
@@ -332,6 +341,9 @@ export function useThreads() {
    * open questions over one list is two answers to "which of these am I ending".
    */
   const [killing, setKilling] = useState<string | null>(null);
+  /** The card asking whether to fork it, held here for the same reason. */
+  const [forking, setForking] = useState<string | null>(null);
+  const [shortening, setShortening] = useState<string | null>(null);
   /**
    * The card to put the keyboard back on when a rename ends at the keyboard's own request.
    *
@@ -408,7 +420,10 @@ export function useThreads() {
         thread.info?.permissions != null && !thread.info.permissions.tervin_can_intercept
           ? thread.info.permissions.explanation
           : null;
-      const interrupted = thread.interruptedByRestart;
+      // An agent kept past a quit that this window does not have: the host's sentence says where
+      // it is, and "did not survive the restart" would be a guess about it (#911).
+      const kept = thread.kept;
+      const interrupted = kept ? undefined : thread.interruptedByRestart;
       // The runtime's own answer about whether a turn can be stopped, and never a guess
       // from which runtime it is. `supported` or `partial`, never silence: a capability
       // is upgraded by evidence rather than by an absence, so a runtime that has said
@@ -428,6 +443,34 @@ export function useThreads() {
       // nothing and said nothing.
       const pausable =
         stoppable && held && (turnInFlight(thread.state) || thread.info?.turn_active === true);
+
+      // A live session answers for itself; a row with none by what its adapter declares. Only a
+      // declared level offers it, and never a runtime's name.
+      const fork = thread.capabilities?.fork ?? s.agents?.forks?.[thread.runtimeId];
+      // The first reason Fork is off, in words. The host checks every one again at the press.
+      const forkOff =
+        fork?.level === "unsupported"
+          ? fork.reason
+          : fork?.level !== "supported" && fork?.level !== "partial"
+            ? t("threads.fork.unseen")
+            : thread.role || thread.onTask
+              ? t("threads.fork.task")
+              : thread.paneId || (!held && !thread.canFork)
+                ? t("threads.fork.unrecorded")
+                : held && (turnInFlight(thread.state) || thread.info?.turn_active === true)
+                  ? t("threads.fork.busy")
+                  : null;
+      const compact = thread.capabilities?.compact;
+      const compactOff = !held
+        ? t("threads.compact.none")
+        : compact?.level === "unsupported"
+          ? compact.reason
+          : compact?.level !== "supported" && compact?.level !== "partial"
+            ? t("threads.compact.unseen")
+            : turnInFlight(thread.state) || thread.info?.turn_active === true
+              ? t("threads.compact.busy")
+              : null;
+      const parent = thread.parentId ? s.threads[thread.parentId] : undefined;
 
       const kebab: RowMenuItem[] = [
         {
@@ -462,8 +505,12 @@ export function useThreads() {
           // and cannot be undone. The card draws the question; this row only opens it.
           label: t("threads.kebab.kill"),
           danger: true,
-          disabled: !held,
-          onSelect: () => setKilling(thread.id),
+          disabled: !held && !kept?.can_stop,
+          onSelect: () => {
+            setForking(null);
+            setShortening(null);
+            setKilling(thread.id);
+          },
         },
         // A row read back after a restart, which a person may start again with its runtime's
         // own resume. Only on the press; offered disabled where it cannot be, and the reason
@@ -504,6 +551,26 @@ export function useThreads() {
             ]
           : []),
         {
+          // Asked before it is done, because it starts an agent and leaves uncommitted work behind.
+          label: t("threads.kebab.fork"),
+          disabled: forkOff !== null,
+          onSelect: () => {
+            setKilling(null);
+            setShortening(null);
+            setForking(thread.id);
+          },
+        },
+        {
+          // Asked first, because what the summary leaves out is gone from the agent for good.
+          label: t("threads.kebab.compact"),
+          disabled: compactOff !== null,
+          onSelect: () => {
+            setKilling(null);
+            setForking(null);
+            setShortening(thread.id);
+          },
+        },
+        {
           label: t("deck.rename"),
           onSelect: () => setRenaming({ id: thread.id, value: thread.title }),
         },
@@ -516,12 +583,14 @@ export function useThreads() {
             void api
               .threadHandoff(thread.id)
               .then(async (handoff) => {
-                const copied = await writeClipboard(handoff.prompt);
+                const copied = await copyText(handoff.prompt);
+                if (copied === undefined) return;
                 s.pushNotice(copied ? t("threads.bundle.copied") : t("threads.bundle.refused"));
               })
               .catch((e) => s.pushNotice(describeError(e)));
           },
         },
+        { label: t("threads.kebab.split"), onSelect: () => openThreadInSplit(thread.id) },
         {
           // Disabled with a reason rather than absent. The design draws this row and
           // Tervin has no command that opens a second window on a Thread, so the honest
@@ -552,7 +621,7 @@ export function useThreads() {
           // The suffix is decided here and never at the call site, for the reason on the
           // field: it is the honesty rule's own marker, and a component that composes it is
           // a component that can leave it off.
-          label: status.enforceable ? status.label : `${status.label} · observed`,
+          label: status.enforceable ? status.label : t("threads.observed", { label: status.label }),
         },
         // Selection wins over activity, because the card's ring is answering "which one
         // am I reading" and the pill beside it already answers "what is it doing".
@@ -579,7 +648,7 @@ export function useThreads() {
         // Thread, and the events went with the process.
         action: interrupted
           ? t("deck.interrupted", { doing: interrupted.wasDoing.replace(/_/g, " ") })
-          : (last?.summary ?? null),
+          : (kept?.said ?? last?.summary ?? null),
         actionWhy: interrupted
           ? `${t("deck.interrupted.why", {
               doing: interrupted.wasDoing.replace(/_/g, " "),
@@ -589,13 +658,13 @@ export function useThreads() {
                 ? ` ${thread.resumable.can ? t("threads.resume.offer") : thread.resumable.why}`
                 : ""
             }`
-          : (last?.summary ?? null),
+          : (kept?.said ?? last?.summary ?? null),
         interrupted: interrupted != null,
         line,
         // The series exists at all, which is a different question from whether it is long
         // enough to draw. An absent key is *nothing was reported*; one point is a reading.
         tokensReported: (points?.length ?? 0) > 0,
-        lineWhy: line?.axis === "turns" ? LINE_WHY_TURNS : LINE_WHY_TIME,
+        lineWhy: line?.axis === "turns" ? LINE_WHY_TURNS() : LINE_WHY_TIME(),
         elapsed,
         rate,
         rateWhy: t("threads.rate.why"),
@@ -619,7 +688,8 @@ export function useThreads() {
         killing:
           killing === thread.id
             ? {
-                ask: t("thread.end.confirm"),
+                // What a Stop of a kept agent would lose is in the host's own words.
+                ask: [kept?.said, t("thread.end.confirm")].filter(Boolean).join(" "),
                 confirm: t("thread.end"),
                 cancel: t("thread.end.cancel"),
               }
@@ -631,6 +701,8 @@ export function useThreads() {
             .then((outcome) => {
               s.noteStopOutcome(thread.id, outcome);
               s.pushNotice(describeOutcome(outcome));
+              // It was read as it ended, and what it did before the quit is only on disk (#1049).
+              if (kept) void s.loadThreadEvents(thread.id).catch(() => {});
             })
             .catch((e) => s.pushNotice(describeError(e)))
             // Read on failure too: a stop can remove the session and then fail in its
@@ -638,21 +710,74 @@ export function useThreads() {
             .finally(() => void s.refreshThreadInfo(thread.id));
         },
         onKillCancel: () => setKilling(null),
+        forking:
+          forking === thread.id
+            ? {
+                ask: t("threads.fork.ask"),
+                confirm: t("threads.fork.confirm"),
+                cancel: t("thread.end.cancel"),
+              }
+            : null,
+        onForkConfirm: () => {
+          setForking(null);
+          void api
+            .threadFork(thread.id)
+            .then((made) => {
+              s.pushNotice(t("threads.fork.done", { title: thread.title }));
+              for (const notice of made.attachment_notices) s.pushNotice(notice);
+              s.setActiveThread(made.thread_id);
+            })
+            .catch((e) => s.pushNotice(describeError(e)));
+        },
+        onForkCancel: () => setForking(null),
+        shortening:
+          shortening === thread.id
+            ? {
+                ask: t("threads.compact.ask"),
+                confirm: t("threads.compact.confirm"),
+                cancel: t("thread.end.cancel"),
+              }
+            : null,
+        onShortenConfirm: () => {
+          setShortening(null);
+          void api.threadCompact(thread.id).catch((e) => s.pushNotice(describeError(e)));
+        },
+        onShortenCancel: () => setShortening(null),
+        forkedFrom: thread.parentId
+          ? parent
+            ? t("threads.fork.from", { title: parent.title })
+            : t("threads.fork.fromForgotten")
+          : null,
         kebab,
         // The menu states one reason at its foot, so the reason has to describe every row
         // that is off. A Thread with no session behind it has both Pause and Kill
         // disabled, and a reason that only mentioned interruption would leave the reader
         // looking at a dead Kill with nothing said about it.
-        kebabReason: !held
-          ? thread.resumable && !thread.resumable.can
-            ? `${t("threads.kebab.reason.record")} ${thread.resumable.why}`
-            : t("threads.kebab.reason.record")
-          : !stoppable
-            ? t("threads.kebab.reason.both")
-            : pausable
-              ? t("threads.kebab.reason.window")
-              : t("threads.kebab.reason.idle"),
-        kebabNote: pausable && interrupt?.level === "partial" ? interrupt.note : null,
+        kebabReason: [
+          !held && kept
+            ? kept.said
+            : !held
+            ? thread.resumable && !thread.resumable.can
+              ? `${t("threads.kebab.reason.record")} ${thread.resumable.why}`
+              : t("threads.kebab.reason.record")
+            : !stoppable
+              ? t("threads.kebab.reason.both")
+              : pausable
+                ? t("threads.kebab.reason.window")
+                : t("threads.kebab.reason.idle"),
+          forkOff && t("threads.fork.off", { why: forkOff }),
+          compactOff && t("threads.compact.off", { why: compactOff }),
+        ]
+          .filter(Boolean)
+          .join(" "),
+        kebabNote:
+          [
+            pausable && interrupt?.level === "partial" ? interrupt.note : null,
+            !forkOff && fork?.level === "partial" ? fork.note : null,
+            !compactOff && compact?.level === "partial" ? compact.note : null,
+          ]
+            .filter(Boolean)
+            .join(" ") || null,
         onOpen: () => open(thread, true),
         onOpenBackground: () => open(thread, false),
         onRenameStart: () => setRenaming({ id: thread.id, value: thread.title }),
@@ -678,7 +803,7 @@ export function useThreads() {
         renameLabel: t("deck.rename.label", { title: thread.title }),
       };
     },
-    [s, now, renaming, killing, open],
+    [s, now, renaming, killing, forking, shortening, open],
   );
 
   const groups = GROUPS.map((group) => ({
@@ -709,8 +834,8 @@ export function useThreads() {
   const emptyRoute: EmptyRoute = {
     kind: "chord",
     action: "thread.new",
-    otherwise: "New Thread in the command palette",
-    does: "starts one.",
+    otherwise: t("threads.newThreadInTheCommand"),
+    does: t("threads.startsOne"),
   };
   const noMatchRoute: EmptyRoute = {
     kind: "control",
@@ -731,10 +856,10 @@ export function useThreads() {
     total: shown.length,
     totalWhy:
       query === ""
-        ? `${shown.length} Thread${shown.length === 1 ? "" : "s"} in this project`
+        ? t("threads.threadsInThisProject", { n: shown.length })
         : t("deck.filter.count", { shown: shown.length, total: threads.length }),
-    newThread: "New Thread",
-    newThreadWhy: "Clears the composer's selection so the next prompt starts a Thread.",
+    newThread: t("threads.newThread"),
+    newThreadWhy: t("threads.clearsTheComposersSelectionSo"),
     /**
      * Start a Thread, from the header rather than only from the empty state.
      *

@@ -44,6 +44,7 @@
 
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readAsWritten } from "../lib/aswritten.testkit";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STRINGS } from "../lib/strings";
@@ -52,7 +53,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** One source file, by its path under `ui/src`. */
 function source(name: string): string {
-  return readFileSync(join(SRC, name), "utf8");
+  return readAsWritten(join(SRC, name));
 }
 
 /**
@@ -685,6 +686,12 @@ const LONG_ON_PURPOSE: {
     why: "A consent surface, and the one route file contents take out of Tervin. Every clause bounds what turning it on hands an agent: the two switches it depends on, which projects, how many passages and of what age, that it is file contents going to whichever agent runs the server, what off answers, and what the Ledger keeps.",
   },
   {
+    file: "surfaces/settings/hidesecrets.tsx",
+    label: "Keys and passwords on screen",
+    category: "caveat",
+    why: "What covering is not (#981): that the program printed the value, that it is still recorded and read as before, that a pattern can miss one, and the four places it is not drawn over. Somebody who switches this on before sharing a screen needs every one of them.",
+  },
+  {
     file: "surfaces/settings/terminal.tsx",
     label: "Pane supervisor",
     category: "caveat",
@@ -725,6 +732,8 @@ function rowKey(file: string, label: string): string {
  * otherwise land in this list and be read as one that never did.
  */
 const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
+  "surfaces/settings/language.tsx":
+    "One row in the design's own shape: its sentence is `SettingsRow`'s description, which wraps.",
   "surfaces/settings/SettingsSurface.tsx":
     "The page: six sections and the rows the design draws, whose sentences are catalogue " +
     "keys the section table names. The older sections' rows carry their own clauses.",
@@ -734,6 +743,10 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/bodyparts.tsx":
     "The pieces three section files share since spec 048 phase 7 (a framed list, a " +
     "labelled input, a mark, a picker); they render what their callers pass.",
+  "surfaces/settings/otherterminals.tsx":
+    "Buttons and tick lists under a catalogue sentence drawn as its own line; each line's note is `fromotherterminals.ts`'s.",
+  "surfaces/settings/settingssets.tsx":
+    "A name field and a list under a catalogue sentence drawn as its own line, not as a row's clause.",
   "surfaces/settings/hostplugins.tsx":
     "The plugin rows draw no literal clause: each row's lines are what a host listed, and each " +
     "absence is a catalogue sentence `settings.hostplugins.dom.test.tsx` holds one by one.",
@@ -746,10 +759,25 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/sidecars.tsx":
     "Sidecars draws no literal clause: each row's sentences (its note, why it stopped, each " +
     "unmet condition, the capability) are the host's `sidecar::list`, which `sidecars.rs` holds.",
+  "surfaces/settings/extensions.tsx":
+    "Extensions draws no literal clause: a row's line is a count of what the extension adds or the " +
+    "host's reason it is not in use, which `settings.extensions.dom.test.tsx` holds.",
+  "surfaces/settings/extension-update.tsx":
+    "An update draws no literal clause: every sentence is the catalogue's, and what differs is the host's " +
+    "`extension_update::changes`, which `extension_update.rs` holds.",
+  "surfaces/settings/extension-program.tsx":
+    "An extension's program draws no literal clause: where it stands and what is not met are the host's " +
+    "`extension_program::rows`, which `extension_programs.rs` holds, and the rest are catalogue sentences.",
+  "surfaces/settings/extension-catalogues.tsx":
+    "Catalogues draws no literal clause: why a read was stopped is the host's `extension_catalogue.rs`, " +
+    "whose tests hold each, and the rest are catalogue sentences `settings.catalogues.dom.test.tsx` holds.",
   "surfaces/settings/stack.tsx":
     "The stack section draws no literal clause: its lines are what stack-graph, stack-doctor " +
     "and stack-partner check printed, and its notes are catalogue sentences " +
     "`settings.stack.dom.test.tsx` holds.",
+  "surfaces/settings/changes.tsx":
+    "Change history draws no literal clause: each row is a setting's name, two values and a time, " +
+    "and what the list covers and leaves out are catalogue sentences.",
   "surfaces/settings/reviewers.tsx":
     "Reviewers draws no clause: each row is a name and an argv as reviewers.toml wrote them, " +
     "and the one sentence about the file is the panel's own.",
@@ -799,7 +827,7 @@ describe("what a settings row may say beside its control", () => {
     // catalogue is a `t()` that would throw at runtime, and TypeScript already refuses
     // it. What is checked here is that this file is reading the same catalogue.
     const keys = ROW_FILES.flatMap((file) =>
-      [...source(file).matchAll(/\b(?:hint|why|refused)=\{t\("([^"]+)"\)\}/g)].map((m) => m[1]!),
+      [...readFileSync(join(SRC, file), "utf8").matchAll(/\b(?:hint|why|refused)=\{t\("([^"]+)"\)\}/g)].map((m) => m[1]!),
     );
     const missing = keys.filter((key) => !(key in STRINGS));
 
@@ -896,7 +924,7 @@ const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
   },
   {
     file: "components/ApprovalSheet.tsx",
-    find: /the rule matched this\s+path, not the program\./,
+    find: /Allowing this allows this exact action and no other: a yes to/,
     why: "The footer's second half, and the thing people get wrong about a standing grant. Allowing does not widen to the program, and the sentence is answering a fear rather than describing a mechanism.",
   },
   {

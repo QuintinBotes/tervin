@@ -15,14 +15,15 @@
     width: 100% !important;
   }
 
-  /* Into the pane's own padding on both sides, as the box below it. */
+  /* Into the pane's own padding on both sides, as the box below it. At the right 14px of it is
+     the scrollbar's lane, so with no padding there the frame still ends inside the pane. */
   .block-card-header {
     display: flex;
     align-items: center;
     gap: 9px;
     height: 100%;
     margin-left: -3px;
-    width: calc(100% + 3px + 16px);
+    width: calc(100% + 3px + min(16px, 14px + var(--pane-space-x)));
     padding: 0 12px;
     overflow: hidden;
     background: var(--terminal-card);
@@ -33,6 +34,61 @@
     font-variant-ligatures: var(--mono-ligatures, none);
     white-space: nowrap;
     color: var(--terminal-foreground);
+  }
+
+  /* Over a key or a password (#981). Opaque: what is under it is still drawn. */
+  .secret-cover {
+    position: absolute;
+    z-index: 5;
+    padding: 0;
+    overflow: hidden;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .secret-cover,
+  .secret-cover-text {
+    cursor: pointer;
+    color: var(--terminal-muted);
+    background: var(--terminal-card);
+  }
+
+  /* On the chrome a run of dots reads as text, so it takes the colours of what it stands in. */
+  .secret-cover-text:not(.terminal-surface *) {
+    color: inherit;
+    background: none;
+  }
+
+  .secret-cover:hover,
+  .secret-cover-text:hover {
+    text-decoration: underline;
+  }
+
+  /* A letter the other machine has not answered yet (#1009). Underlined, so the mark is not a
+     colour. Opaque: the cursor and a grey suggestion are under it. */
+  .typing-guess,
+  .typing-guess-ground,
+  .typing-guess-cursor {
+    position: absolute;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+    white-space: pre;
+    color: var(--terminal-foreground);
+  }
+
+  .typing-guess,
+  .typing-guess-ground {
+    background: var(--terminal);
+  }
+
+  .typing-guess {
+    border-bottom: 1px dashed currentColor;
+  }
+
+  .typing-guess-cursor {
+    border-left: 2px solid currentColor;
   }
 
   .block-card-header[data-closed] {
@@ -88,19 +144,19 @@
     top: 3px;
     bottom: -2px;
     left: -3px;
-    width: calc(100% + 3px + 16px);
+    width: calc(100% + 3px + min(16px, 14px + var(--pane-space-x)));
     border: 1px solid var(--terminal-border);
     border-radius: 8px;
   }
 
   /* The card's ground past the grid's own cells: the row tints stop at the last column, and
-     the box ends 16px further, over the scrollbar's lane. */
+     the box ends up to 16px further, over the scrollbar's lane. */
   .block-card-box::after {
     content: "";
     position: absolute;
     inset: 0;
     border: solid var(--terminal-card);
-    border-width: 0 15px 2px 2px;
+    border-width: 0 calc(min(16px, 14px + var(--pane-space-x)) - 1px) 2px 2px;
     border-radius: 7px;
   }
 
@@ -146,15 +202,16 @@
  * The finished commands' column (spec 049, `terminal/HistoryColumn.tsx`): the rows above the
  * prompt that the grid is not using. Positioned over the grid's own box, from the top of the
  * well's padding, inset 12px each side as the design's well is (`Main.html`, `padding:12px`),
- * which is a little wider than the grid's own text. Its height is written by `anchorToBottom`
+ * which is a little wider than the grid's own text. Both move with the space a person sets
+ * (`terminalSpace` in `lib/terminallook.ts`), and under 4px of it the column stops at the edge. Its height is written by `anchorToBottom`
  * and starts at none, so a pane that has released nothing draws nothing here.
  */
 @layer components {
   .history-column {
     position: absolute;
-    top: 14px;
-    left: 12px;
-    right: 12px;
+    top: var(--pane-space-y);
+    left: max(0px, var(--pane-space-x) - 4px);
+    right: max(0px, var(--pane-space-x) - 4px);
     height: 0;
     box-sizing: border-box;
     display: flex;
@@ -170,6 +227,18 @@
     line-height: 1.55;
     font-variant-ligatures: var(--mono-ligatures, none);
     color: var(--terminal-foreground);
+  }
+
+  /* The terminal's text in a card, and not the card's own labels (`lib/terminallook`, #977). */
+  .history-column :is([data-line], [data-command]) {
+    font-weight: var(--terminal-weight, 400);
+    letter-spacing: var(--terminal-spacing, 0);
+  }
+
+  /* Settings, Compact finished commands (#977); the cards read the attribute for their own. */
+  .history-column[data-compact] {
+    gap: 4px;
+    padding-bottom: 4px;
   }
 
   /* Bottom-aligned while the cards are fewer than the column is tall. */

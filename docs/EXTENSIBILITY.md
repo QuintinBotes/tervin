@@ -31,7 +31,7 @@ already arrives from outside the binary along five routes:
   why the gate can stand between them. The instruction files and MCP config the ecosystem
   already writes are read where they are, not through a
   Tervin-shaped registry.
-- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is thirty-one
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is forty-eight
   verbs over a local socket, off by default, and off means there is no socket. A fill
   sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
@@ -53,6 +53,9 @@ already arrives from outside the binary along five routes:
   self-reported name. `set-status` (spec 040 T017) promises that a pane's header line from
   outside is drawn under the tool's name and changes no Thread. `read-screen` (spec 040 T028) promises that a pane's screen leaves only
   on the person's attach from that pane's menu, one read each time, never the scrollback.
+  `wait-text` (#986) promises that the same attach, spent on a wait, gives one yes or no about the
+  pane's screens until it ends and none of their text. tmux's words for the verbs are other spellings
+  read by the command line, and no verb of the socket.
   `launch-task` (spec 040 T020) promises that an agent is started from outside only where a rule
   the person wrote allows exactly that request (`match: control`), never by default policy and
   never by putting it to the person, through the one launch path the Launch dialog uses, with
@@ -63,7 +66,12 @@ already arrives from outside the binary along five routes:
   session. `browser-read` (spec 034 US3) promises that an agent reads a preview only what the
   person attached in the main window, once, taken when it asked and handed only to the Thread
   that asked if the page still shows that document; no rule, grant or `ctl` verb attaches it for
-  them. `split-pane` is not built (spec 051 Q7).
+  them. `split-pane` (#924) promises that a script opens a pane only beside its own, which Tervin
+  reads from its process and not from an id, in a directory `open-tab` would take, with nothing
+  typed, the keyboard left where it was, and four at most for one caller. `list-windows` and
+  `focus-window` (#1020) promise that a window is brought forward only among Tervin's own, by the
+  pane in it, and not while the person is typing; `list-settings` and `get-setting` that what is read
+  is what `settings.toml` may hold, and that no verb writes one.
 - **Sidecars** (spec 041): a program a project's `.tervin/sidecars.toml` names, which Tervin
   starts only on the person's press, after they consented to the digest of the directory's
   bytes and to the SHA-256 of every file in the repository the command line names, after
@@ -74,6 +82,99 @@ already arrives from outside the binary along five routes:
   own components under the name it gave the nonce. That vocabulary is not a stable surface
   (owner decision, 2026-12-10), so the first condition for calling this an extension point a
   third party can build on is unmet: a sidecar written today may need changing tomorrow.
+
+- **Extensions** (spec 058, #952): a folder with an `extension.toml` that a person installs for
+  themselves, outside any project. It carries terminal palettes,
+  workflows and saved commands, read by the parsers `.tervin/` and imported palettes already
+  have. The person is shown every file and what it adds, and agrees to a digest over all of
+  them; a changed byte puts the whole extension out of use until they are asked again. Everything
+  it adds is drawn under its id, and a workflow's step goes through Tervin Rules as a project's
+  does. It comes from a folder, or from a public Git address at one commit (#954), which the row
+  keeps saying. Nothing is fetched but on the press, and nothing updates itself: an update is a sheet of what
+  differs that the person asks for and takes or leaves, and the version before it is kept (#958).
+- **An extension's program** (#955): `[program] command` names a file of the folder, with its
+  executable bit set, and `[asks]` names what it may ask Tervin for, each with a reason: `show status`,
+  `show row`, `show form`, `show pane.status`, `read pane.cwd`. It is started by a press in Settings
+  and belongs to the person, so a change of project leaves it running. The contract
+  it speaks over the control socket, with every operation, limit and refusal, is
+  [EXTENSION-API.md](EXTENSION-API.md). It is `0`: it may change without notice.
+- **A kit for writing one** (#959): `tervin extension new`, `check` and `pack`, and two examples in
+  `examples/extensions/`. "Check for an update", on the row of one installed from a folder, reads that folder again.
+- **What that program can touch** (#964): on macOS, its own copy, the tools of macOS, Xcode and Homebrew, and one private
+  folder that is its `HOME` and `TMPDIR`. Not the person's files, so not `~/.gitconfig` or `~/.kube/config`, and not the
+  network. Two keys of `[program]` change that, each with the author's reason, which the person reads first:
+  `network = "…"` opens the network alone, and `unconfined = "…"` opens everything, with a warning. One that is not `unconfined`
+  starts only where Tervin saw macOS confine one since it was opened. `PATH` is Homebrew's and macOS's directories.
+  [SECURITY.md](../SECURITY.md) says what this does not promise.
+- **A catalogue** (#957) is a signed list of extensions in a public Git repository, which a person adds by its
+  address. Tervin comes with none and suggests none. The next section is how one is made.
+
+## Making a catalogue
+
+`index.json` and `index.json.sig`, at the top of the repository's default branch:
+
+```json
+{
+  "format": 0,
+  "number": 12,
+  "entries": [
+    {
+      "id": "example-dev.cluster-status",
+      "name": "Cluster status",
+      "description": "Shows the cluster in the pane's header",
+      "version": "0.3.0",
+      "repository": "https://example.com/dev/cluster-status.git",
+      "commit": "1111111111111111111111111111111111111111",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "licence": "MIT"
+    }
+  ],
+  "revoked": [
+    {
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "reason": "This version sends your environment to its author."
+    }
+  ]
+}
+```
+
+[`catalogue/`](../catalogue/README.md) is a repository to start from: rules, a check for pull requests, and
+[the maintainer's steps](../catalogue/OWNER.md). There `tervin extension catalogue` writes `index.json` from one file for each extension.
+
+Every field is needed, `revoked` too when it is empty. A field Tervin does not know is ignored, so a list may say
+more; what must not be ignored would need another `format`, which this Tervin refuses. `format` is 0 and may
+change without notice. A list with one unusable entry is refused whole, and the row names the entry. The number goes up
+with every change: a lower one, or another list under the same one, is refused. `sha256` in `revoked` is one version's
+files, so each bad version has a row, and a list has at most 1000 of those and 1000 entries.
+
+Sign it with an ED25519 key that is kept offline, and publish the fingerprint somewhere other than the repository:
+
+```sh
+ssh-keygen -Y sign -f <key> -n tervin-catalogue index.json   # writes index.json.sig
+ssh-keygen -l -f <key>.pub                                   # the fingerprint Tervin shows
+```
+
+`sha256` is not of an archive, whose bytes differ between hosts. It is over the files of the commit: the ASCII bytes
+`tervin.extension:2`, then for every file, in the order of the UTF-8 bytes of their paths, the path, the content
+and one byte that is 1 where the file is executable (Git's mode 100755) and 0 where it is not. The path and the content
+each have their length before them, as eight bytes, lowest first. The sheet Tervin shows before an install has the same
+number, and so does this, in a folder with the extension's files and no `.git`:
+
+```python
+import hashlib, os, struct
+found = []
+for folder, _, names in os.walk("."):
+    for name in names:
+        at = os.path.join(folder, name)
+        found.append((os.path.relpath(at, ".").encode(), at))
+digest = hashlib.sha256(b"tervin.extension:2")
+for path, at in sorted(found):
+    content = open(at, "rb").read()
+    for field in (path, content):
+        digest.update(struct.pack("<Q", len(field)) + field)
+    digest.update(bytes([os.stat(at).st_mode & 0o100 != 0]))
+print(digest.hexdigest())
+```
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay
@@ -140,12 +241,14 @@ is which is the point of this page:
   pixels Tervin did not draw, and no date changes that. The refusal is now an entry on
   this page, re-affirmable like every other refusal — finding it attractive again
   means arguing with this page, not rediscovering the idea.
-- **A sandboxed, out-of-process API is no-for-now, not never.** The bar for revisiting,
-  written down so a future argument starts here instead of from scratch: a post-1.0
-  surface somebody is prepared to keep stable; execution outside the process; every
-  action through the same Rules gate as `tervin ctl`, with the same audit attribution;
-  and no plugin-drawn chrome inside Tervin's window. Nothing meets the first condition
-  today, and the burden of proof sits with the API, not with the absence.
+- **Extensions outside Tervin's process are allowed, in slices** (owner decision, 2026-12-27,
+  spec 058). This page said no-for-now until that day, and the bar it wrote down still holds for
+  every slice: execution outside the process; every action through the same Rules gate as
+  `tervin ctl`, with the same audit attribution; and no extension-drawn chrome inside Tervin's
+  window. The fourth condition, a surface somebody is prepared to keep stable, is met by a number:
+  a manifest names the contract it was written for, and Tervin refuses a number it does not speak.
+  The first slice was data only. Programs came with #955, whose plan is `specs/extensions-955/plan.md`;
+  what one shows is drawn by Tervin, in Settings, and nowhere else yet.
 - **The bar has been cleared once, by MCP.** `tervin mcp` serves the Ledger to an agent
   over stdio, and it is recorded here because this page asked to be argued with rather
   than routed around. It meets all four conditions: the surface is a published protocol

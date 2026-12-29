@@ -82,16 +82,14 @@ export function RoutinesSection() {
         )}
         {list?.routines.length === 0 && !unread && (
           <div data-testid="routines-empty">
-            <Empty absent="No routines in this project" route={{ kind: "control", label: "Add routine", onPress: submit }}>
-              Fill in the form below; Add routine saves it switched off.
-            </Empty>
+            <Empty absent={t("routines.noRoutinesInThisProject")} route={{ kind: "control", label: t("routines.addRoutine"), onPress: submit }}>{t("routines.fillInTheFormBelow")}</Empty>
           </div>
         )}
         {list !== null && list.routines.length > 0 && (
           <div className="overflow-hidden rounded-lg border divide-y">
             {list.routines.map(({ id, name, schedule, enabled, unreadable, sub }) => (
               <div key={id} data-testid={`routine-${id}`} className="flex items-start gap-2 p-2">
-                <Badge variant="outline">schedule</Badge>
+                <Badge variant="outline">{t("routines.schedule")}</Badge>
                 {schedule ? (
                   <>
                     <SwitchRow
@@ -160,7 +158,7 @@ export function RoutinesSection() {
             )}
             {draft.id && <div className="text-muted-foreground">{t("routines.change.off")}</div>}
             <SettingsButton variant="ghost" size="band" testId="routine-save" onClick={submit}>
-              {draft.id ? "Save change" : "Add routine"}
+              {draft.id ? t("routines.saveChange") : t("routines.addRoutine")}
             </SettingsButton>
           </div>
         )}

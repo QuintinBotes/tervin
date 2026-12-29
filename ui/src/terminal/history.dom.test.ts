@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Terminal } from "@xterm/xterm";
 import type { BlockSummary } from "../lib/api";
-import { attachHistory, historyCards, listenForMarks, type HistoryCard, type PaneHistory } from "./history";
+import { attachHistory, clearGrid, historyCards, listenForMarks, type HistoryCard, type PaneHistory } from "./history";
 import { command, numbered, OSC, prompt, session } from "./fixtures/osc133";
 import type { CardRow } from "./wellc";
 
@@ -345,5 +345,54 @@ describe("spec 049: every transition keeps the history true", () => {
     // Its colour came back with it, and the grid holds the prompt alone: drawn once.
     expect(second.cards()[0]?.lines[0]?.[0]?.fg).toBe(first.cards()[0]?.lines[0]?.[0]?.fg);
     expect(grid(second.term)).toEqual(["% "]);
+  });
+});
+
+describe("the rows a clear leaves behind in xterm (#927)", () => {
+  /** Every line xterm still holds, the ones past the end of the buffer included. */
+  const held = (term: Terminal) =>
+    (
+      term as unknown as { _core: { buffer: { lines: { _array: unknown[] } } } }
+    )._core.buffer.lines._array.filter(Boolean).length;
+
+  it("a_finished_commands_rows_are_let_go_of_and_a_running_ones_are_all_kept", async () => {
+    const term = new Terminal({ cols: 80, rows: 24, scrollback: 1000, allowProposedApi: true });
+    const id = `pane-${panes++}`;
+    listenForMarks(term, attachHistory(id, term));
+    await write(term, prompt() + command("seq 3000", numbered(3000), null));
+    expect(held(term)).toBe(1024);
+    expect(term.buffer.active.length).toBe(1024);
+    await write(term, "\x1b]133;D;0\x07" + prompt());
+    expect(historyCards(id)).toHaveLength(1);
+    expect(held(term)).toBe(24);
+    // And the scrollback is still the size it was set to, for the next command.
+    expect(term.options.scrollback).toBe(1000);
+    await write(term, command("seq 3000", numbered(3000), null));
+    expect(term.buffer.active.length).toBe(1024);
+    expect(term.buffer.active.getLine(1022)?.translateToString(true)).toBe(numbered(3000).at(-1));
+  });
+
+  it("nothing_a_plain_clear_leaves_is_different_after_it", async () => {
+    const after = async (clear: (term: Terminal) => void) => {
+      const term = new Terminal({ cols: 80, rows: 24, scrollback: 50, allowProposedApi: true });
+      // A scroll region below a kept first row, as a program with a status line sets.
+      await write(term, numbered(200).join("\r\n") + "\x1b[2;20r\x1b[24;1Hat the prompt");
+      clear(term);
+      const marker = term.registerMarker(0)!;
+      const left = { cursor: [term.buffer.active.cursorX, term.buffer.active.cursorY], view: term.buffer.active.viewportY };
+      await write(term, "\x1b[20;1H" + ["a", "b", "c"].join("\r\n"));
+      const rows = bufferText(term, term.buffer.active.length);
+      return { ...left, rows, marked: marker.line, scrollback: term.options.scrollback };
+    };
+    expect(await after(clearGrid)).toEqual(await after((term) => term.clear()));
+  });
+
+  it("clearing_a_full_screen_programs_grid_does_not_touch_the_scrollback_under_it", async () => {
+    const term = new Terminal({ cols: 80, rows: 24, scrollback: 50, allowProposedApi: true });
+    await write(term, numbered(200).join("\r\n") + "\x1b[?1049h\x1b[5;1Hin vim");
+    clearGrid(term);
+    await write(term, "\x1b[?1049l");
+    expect(term.buffer.active.length).toBe(74);
+    expect(term.buffer.active.getLine(73)?.translateToString(true)).toBe(numbered(200).at(-1));
   });
 });

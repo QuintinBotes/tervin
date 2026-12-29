@@ -143,7 +143,7 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             // nothing, which is the whole of what they have in common here: no
             // argument to get wrong, so recognition is proven by reaching the connect.
             "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure"
-            | "list-approvals" => {
+            | "list-approvals" | "list-windows" | "list-settings" | "list-agents" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
                 assert!(ran.stderr.contains("not running"), "{}", ran.stderr);
@@ -158,17 +158,41 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
             }
+            "run-command" => {
+                let ran = run(home.path(), &["ctl", "run-command", "ls"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(
+                    ran.stderr.contains("`run-command` needs --pane"),
+                    "{}",
+                    ran.stderr
+                );
+            }
             "read-block" => {
                 let ran = run(home.path(), &["ctl", "read-block"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Block id"), "{}", ran.stderr);
             }
-            // The same shape one noun along: both take a Thread id, and both refuse
+            // The same shape one noun along: each takes a Thread id, and each refuses
             // by naming what is missing, so the words reached that verb's grammar.
-            "read-thread" | "read-plan" => {
+            "read-thread" | "read-plan" | "wait-thread" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
+            }
+            "split-pane" => {
+                let ran = run(home.path(), &["ctl", "split-pane", "left"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("right or down"), "{}", ran.stderr);
+            }
+            "message-agent" | "propose-stop" => {
+                let ran = run(home.path(), &["ctl", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
+            }
+            "propose-split" => {
+                let ran = run(home.path(), &["ctl", "propose-split", "right"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
             }
             "wait-block" => {
                 let ran = run(home.path(), &["ctl", "wait-block"]);
@@ -190,8 +214,14 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
             }
-            "focus-pane" | "focus-tab" | "close-pane" | "close-tab" | "rename-pane"
-            | "rename-tab" | "group-tab" | "collapse-group" | "expand-group" | "read-screen" => {
+            "get-setting" => {
+                let ran = run(home.path(), &["ctl", "get-setting"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("setting's name"), "{}", ran.stderr);
+            }
+            "focus-pane" | "focus-tab" | "focus-window" | "close-pane" | "close-tab"
+            | "rename-pane" | "rename-tab" | "group-tab" | "collapse-group" | "expand-group"
+            | "read-screen" | "wait-text" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
@@ -254,6 +284,12 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 };
                 assert!(ran.stderr.contains(missing), "{}", ran.stderr);
             }
+            // Every word after it is tmux's, and with no `TMUX` of Tervin's each is the real one's.
+            "agent-team" => {
+                let ran = run(home.path(), &["ctl", "agent-team", "-V"]);
+                let real = tervin_core::binaries::which("tmux").is_some();
+                assert_eq!(ran.code == Some(0), real, "{}", ran.stderr);
+            }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \
                  decide what proves the parser accepts it without side effects"
@@ -286,6 +322,33 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                  decide what proves the parser accepts it without side effects"
             ),
         }
+    }
+    for verb in cli::AGENT.verbs {
+        // Refused by the words alone, or an answer about a home that keeps none: nothing starts.
+        let (code, said) = match verb.verb {
+            "start" => (cli::EXIT_USAGE, "no prompt"),
+            "stop" => (cli::EXIT_USAGE, "no Thread to stop"),
+            "list" => (cli::EXIT_OK, "No agent is kept running."),
+            added => panic!("`agent {added}` is in the table and this test has no probe for it"),
+        };
+        let ran = run(home.path(), &["agent", verb.verb]);
+        assert_eq!(ran.code, Some(code), "{}", ran.stderr);
+        let all = ran.stdout + &ran.stderr;
+        assert!(all.contains(said), "{all}");
+    }
+    for verb in cli::EXTENSION.verbs {
+        // With no folder named, nothing is read or written.
+        let ran = run(home.path(), &["extension", verb.verb]);
+        assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+        let missing = match verb.verb {
+            "new" => "needs --id",
+            "check" | "pack" | "catalogue" => "needs one folder",
+            added => panic!(
+                "`extension {added}` is in the table and this test has no probe for it; \
+                 decide what proves the parser accepts it without side effects"
+            ),
+        };
+        assert!(ran.stderr.contains(missing), "{}", ran.stderr);
     }
     for shell in cli::COMPLETIONS.verbs {
         let ran = run(home.path(), &["completions", shell.verb]);
@@ -358,6 +421,12 @@ fn the_man_page_and_the_parser_cannot_disagree() {
         (
             "route_cli.rs",
             include_str!("../src/route_cli.rs"),
+            "pub fn run_subcommand",
+            "\" =>",
+        ),
+        (
+            "extension_cli.rs",
+            include_str!("../src/extension_cli.rs"),
             "pub fn run_subcommand",
             "\" =>",
         ),
@@ -541,7 +610,7 @@ fn the_fish_completion_is_a_file_a_real_fish_sources_and_registers() {
 /// added without the sentence moving is a document that has fallen a verb behind.
 #[test]
 fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
-    const WORDS: [&str; 36] = [
+    const WORDS: [&str; 49] = [
         "zero",
         "one",
         "two",
@@ -578,6 +647,19 @@ fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
         "thirty-three",
         "thirty-four",
         "thirty-five",
+        "thirty-six",
+        "thirty-seven",
+        "thirty-eight",
+        "thirty-nine",
+        "forty",
+        "forty-one",
+        "forty-two",
+        "forty-three",
+        "forty-four",
+        "forty-five",
+        "forty-six",
+        "forty-seven",
+        "forty-eight",
     ];
     let guide = include_str!("../../../docs/AGENTS.md");
     let stated = format!(

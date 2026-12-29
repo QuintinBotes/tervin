@@ -8,11 +8,24 @@
  * claim the footer makes: the shell's completion ran, and the command on the prompt did
  * not.
  *
- * ## Not on Tab, and the menu is not the reason
+ * ## On ⌘E, and on Tab only where the person chose it
  *
- * `keymap.ts` records the decision three times over: Tab belongs to the shell, whose
- * completion is better than anything Tervin would write for arbitrary commands. This
- * opens on ⌘E and Tab keeps working exactly as it did.
+ * Tab belongs to the shell, whose completion is better than anything Tervin would write for
+ * arbitrary commands, so this opens on ⌘E and Tab keeps working as it did. The setting of #993
+ * lets a Tab open it as well. `terminal/heldtab` then asks first, so the menu arrives with its
+ * answer, and Tab again closes it and goes to the shell: the shell asked here is started without
+ * the person's own configuration, and theirs may know more.
+ *
+ * ## In a shell Tervin set up inside the pane's, that shell answers
+ *
+ * One in `ssh` or a container, set up with the line of #994, is asked with a key that line bound
+ * (#1033). What it sends is that machine's text, line included, and the host types the choice.
+ *
+ * ## The field filters, and asks nothing
+ *
+ * What is typed here narrows the rows by the palette's own matching and never reaches the prompt
+ * or the shell. It can match inside a word because every row still continues what is at the
+ * prompt: the text there is not replaced, only added to.
  *
  * ## It types the completion with no Return
  *
@@ -39,11 +52,15 @@
  * that is open while a line is being finished.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace, type CompletionSubject } from "../lib/store";
 import { t } from "../lib/strings";
-import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { Runs } from "../design/tervin/Literal";
+import { askSetUpShell } from "../terminal/farshell";
+import { rank } from "./CommandPalette";
+import { AliasOffer, OptionLines } from "./LineHelp";
+import { giveTab, paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
@@ -94,31 +111,67 @@ type Answer =
   // rather than the attempt — see `api.COMPLETION_UNSUPPORTED` and `EmptyReason`.
   | { kind: "failed"; message: string; code: string | null };
 
+/** No rows, and no category in context, each one object so the ranking is not run per render. */
+const NONE: readonly api.ShellCompletion[] = [];
+const NO_BOOST: ReadonlySet<string> = new Set();
+
 export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   const setCompletionMenu = useWorkspace((s) => s.setCompletionMenu);
-  const [answer, setAnswer] = useState<Answer>({ kind: "asking" });
+  const [answer, setAnswer] = useState<Answer>(
+    subject.answer ? { kind: "answered", result: subject.answer } : { kind: "asking" },
+  );
+  // Another machine's programs are not this one's, so theirs are not explained by it (#1008).
+  const elsewhere = useWorkspace((s) => {
+    const pane = s.panes[subject.paneId];
+    return Boolean(pane?.remote || pane?.tmuxCc);
+  });
+  const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const filterRef = useRef<HTMLInputElement | null>(null);
   const selectedRef = useRef<HTMLButtonElement | null>(null);
 
-  const line = subject.line;
+  const { far } = subject;
+  // A set-up shell sends its line with the answer (#1033).
+  const [line, setLine] = useState(subject.line);
+  const [notes, setNotes] = useState("");
   // A line with nothing on it is not asked about. zsh answers it with every command on
   // `PATH`, which is several thousand rows and half a second spent producing them, and
   // "what commands exist" is not the question ⌘E was pressed to ask.
-  const askable = line !== null && line.trim() !== "";
+  const askable = far !== undefined || (line !== null && line.trim() !== "");
 
-  // The panel takes the keyboard rather than a filter box, because there is nothing to
-  // type into: the query is the command line the user already typed. Without this the
-  // arrows would reach whatever had focus before the overlay opened.
+  // The filter takes the keyboard, or the panel where there is no line to have rows for.
+  // Without this the arrows would reach whatever had focus before the overlay opened.
   useEffect(() => {
-    panelRef.current?.focus();
+    (filterRef.current ?? panelRef.current)?.focus();
   }, []);
+
+  useEffect(() => {
+    if (!far) return;
+    let cancelled = false;
+    // A task later, so the development build's second run of this presses no second key.
+    const press = setTimeout(() => {
+      askSetUpShell(far).then(
+        (said) => {
+          if (cancelled) return;
+          setLine(said.line);
+          setNotes(said.notes);
+          setAnswer({ kind: "answered", result: said.result });
+        },
+        (e) => !cancelled && setAnswer({ kind: "failed", message: describeError(e), code: errorCode(e) }),
+      );
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(press);
+    };
+  }, [far]);
 
   useEffect(() => {
     // The same condition `askable` names, written out so the compiler can see the
     // narrowing: `line` is `string | null` and a boolean computed elsewhere does not
     // carry that.
-    if (line === null || line.trim() === "") return;
+    if (far || line === null || line.trim() === "" || subject.answer) return;
     let cancelled = false;
     api
       .shellComplete(line, subject.cwd)
@@ -134,7 +187,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     return () => {
       cancelled = true;
     };
-  }, [line, subject.cwd]);
+  }, [far, line, subject.cwd, subject.answer]);
 
   // Keeps the highlighted row on screen when the list is longer than the panel. Guarded
   // for the one environment without it rather than for a browser: jsdom implements no
@@ -143,7 +196,21 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     selectedRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [selected]);
 
-  const candidates = answer.kind === "answered" ? answer.result.candidates : [];
+  const offered = answer.kind === "answered" ? answer.result.candidates : NONE;
+  const candidates = useMemo(
+    () =>
+      rank(
+        offered.map((candidate) => ({
+          label: candidate.value,
+          category: "",
+          ...(candidate.description ? { hint: candidate.description } : {}),
+          candidate,
+        })),
+        query,
+        NO_BOOST,
+      ).map((row) => row.candidate),
+    [offered, query],
+  );
   // The program that was executed to produce this answer, when one was. Null for every
   // answer a shell gave, which is every answer unless `--help` parsing is on.
   const ranHelp = answer.kind === "answered" ? answer.result.help_program : null;
@@ -165,6 +232,13 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
       useWorkspace.getState().pushNotice(t("app.notice.completionDoesNotExtend"));
       return;
     }
+    if (far) {
+      // The host types it, only at the prompt it was offered for.
+      api.farShellFill(far.backendId, text).then(close, (e) =>
+        useWorkspace.getState().pushNotice(describeError(e)),
+      );
+      return;
+    }
     const wrote = writeToPane(subject.paneId, text);
     if (wrote !== "written") {
       useWorkspace
@@ -176,7 +250,13 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
+    // Return and the arrows are the input method's while it is composing.
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Tab" && subject.answer && !e.shiftKey) {
+      e.preventDefault();
+      close();
+      giveTab(subject.paneId);
+    } else if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
       e.preventDefault();
       setSelected((i) => Math.min(i + 1, Math.max(0, candidates.length - 1)));
     } else if (e.key === "ArrowUp" || (e.key === "p" && e.ctrlKey)) {
@@ -221,7 +301,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
         // laid over the window, and it does not hold the keyboard away from everything
         // else the way `aria-modal` claims.
         role="group"
-        aria-label="Shell completions"
+        aria-label={t("completionMenu.shellCompletions")}
       >
         {/* The redesign's overlay header. The glyph is `❯` — the prompt the line beside
             it is sitting at — and it is `aria-hidden` because read aloud it is the name
@@ -234,17 +314,19 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
             className="min-w-0 flex-1 overflow-hidden font-mono text-[15px] text-ellipsis whitespace-nowrap text-foreground"
             data-testid="completion-line"
           >
-            {line ?? ""}
+            <Runs text={line ?? ""} />
           </span>
           {answer.kind === "asking" && askable && (
             // Said rather than left blank: the shell takes a fifth of a second at best
             // and two thirds of one for `git checkout `, which is long enough for an
             // empty panel to read as a broken one.
-            <span className="text-xs text-muted-foreground">Asking your shell…</span>
+            <span className="text-xs text-muted-foreground">
+              {far ? t("farshell.asking", { command: far.command }) : t("completionMenu.askingYourShell")}
+            </span>
           )}
-          {candidates.length > 0 && (
+          {offered.length > 0 && (
             <span className="text-xs text-muted-foreground tabular-nums" data-testid="completion-count">
-              {candidates.length}
+              {query.trim() ? t("completionMenu.of", { n: candidates.length, n2: offered.length }) : offered.length}
             </span>
           )}
           {/*
@@ -293,29 +375,56 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               ran. Either way the lookup writes nothing to the pane, which is all the
               last clause claims. */}
           <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty" data-testid="completion-source">
-            {ranHelp ? (
+            {far ? (
+              answer.kind === "answered" && (
+                <>
+                  <Runs text={t("farshell.completes", { command: far.command })} /> {notes}
+                </>
+              )
+            ) : ranHelp ? (
               // "Nothing came back from your shell", not "your shell had nothing": for a
               // shell Tervin has no driver for, the shell was never asked, and the two
               // are not the same fact about the user's setup.
-              <>
-                No completions came from your shell, so Tervin ran{" "}
-                <code className="font-mono">{ranHelp} --help</code> and read its flags. You
-                turned that on in Settings. Asking sent nothing to the prompt.
-              </>
+              <>{t("completionMenu.noCompletionsCameFromYour")}{" "}<code className="font-mono">{ranHelp} --help</code>{" "}{t("completionMenu.andReadItsFlagsYou")}</>
             ) : (
-              <>
-                Your own shell's completion answered, in this pane's directory; asking
-                sent nothing to the prompt. Tervin ships no completion specs.
-              </>
+              <>{t("completionMenu.yourOwnShellsCompletionAnswered")}</>
             )}
           </span>
         </div>
 
-        {askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
+        {askable && (
+          <input
+            ref={filterRef}
+            data-testid="completion-filter"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelected(0);
+            }}
+            placeholder={t("completionMenu.filter")}
+            aria-label={t("completionMenu.filter")}
+            spellCheck={false}
+            autoComplete="off"
+            className="flex-none border-b bg-transparent px-4 py-2 font-mono text-sm text-foreground outline-hidden placeholder:text-muted-foreground"
+          />
+        )}
+
+        {/* This Mac's aliases, Rules and help say nothing of a line on that machine. */}
+        {!far && askable && line !== null && <AliasOffer paneId={subject.paneId} line={line} onDone={close} />}
+        {!far && askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
+        {/* Not with a Tab's menu, whose question runs no program whatever Settings says. */}
+        {!far && askable && line !== null && !subject.answer && !elsewhere && (
+          <OptionLines
+            paneId={subject.paneId}
+            line={line}
+            cwd={subject.cwd}
+            answer={answer.kind === "answered" ? answer.result : null}
+          />
+        )}
 
         <div className="min-h-0 flex-1 overflow-auto p-1.5">
           {candidates.length > 0 ? (
-            <div role="listbox" aria-label="Shell completions">
+            <div role="listbox" aria-label={t("completionMenu.shellCompletions")}>
               {candidates.map((candidate, i) => (
                 <button
                   key={`${candidate.value}#${i}`}
@@ -341,7 +450,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
                       long flag, and fixed so the descriptions line up into a column that
                       can be read down. */}
                   <span className="min-w-[180px] flex-none font-mono text-sm text-foreground">
-                    {candidate.value}
+                    <Runs text={candidate.value} />
                   </span>
                   <span
                     className="min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground"
@@ -367,13 +476,9 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               second half is `writeToPane`'s rule: the characters are typed and nothing is
               sent with them, and what the person's own key bindings then do with typed
               text is theirs, which Tervin neither reads nor overrides. */}
-          <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">
-            ↑↓ to move, ↵ to insert. Accepting one types the missing characters at the
-            prompt. No Return is sent with them; your shell&rsquo;s key bindings apply.
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">{t("completionMenu.toMoveToInsertAccepting")}{subject.answer && ` ${t("completionMenu.tab")}`}
           </span>
-          <Button variant="outline" size="sm" data-testid="completion-close" onClick={close}>
-            Close
-          </Button>
+          <Button variant="outline" size="sm" data-testid="completion-close" onClick={close}>{t("completionMenu.close")}</Button>
         </div>
       </div>
     </div>
@@ -450,10 +555,10 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       className="flex max-h-[22vh] min-w-0 flex-none flex-col gap-1 overflow-auto border-b px-3 py-2"
     >
       <div className="flex min-w-0 items-baseline gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Tervin Rules</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("completionMenu.tervinRules")}</span>
         {parse && (
           <span className="min-w-0 flex-1 text-xs text-muted-foreground tabular-nums" data-testid="inspector-count">
-            {parse.commands.length === 1 ? "1 command" : `${parse.commands.length} commands`}
+            {parse.commands.length === 1 ? "1 command" : t("completionMenu.commands", { n: parse.commands.length })}
           </span>
         )}
         {parse && (parse.commands.length > 1 || (parse.commands[0]?.risk.level ?? "low") !== parse.line.level) && (
@@ -463,9 +568,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
           // With one command the two are mostly the same assessment, and repeating it
           // would be a second chip saying nothing new. `echo |` is one that differs (#366).
           <>
-            <span className="text-xs text-muted-foreground" data-testid="inspector-line-label">
-              whole line
-            </span>
+            <span className="text-xs text-muted-foreground" data-testid="inspector-line-label">{t("completionMenu.wholeLine")}</span>
             <Badge variant={tierVariant(parse.line.level)} data-testid="inspector-line-tier" className="flex-none">
               {parse.line.level}
             </Badge>
@@ -486,7 +589,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
         // not a result — so reaching this means the call itself did not arrive, and a
         // strip that silently disappeared would read as a line with nothing to say
         // about it.
-        <div className="text-xs text-muted-foreground">Tervin Rules could not read this line: {failed}</div>
+        <div className="text-xs text-muted-foreground">{t("completionMenu.tervinRulesCouldNotRead", { failed })}</div>
       )}
 
       {parse?.expansion && (
@@ -494,7 +597,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
         // expanded line, and a user comparing it against what is on their prompt has to
         // be told why the two differ — otherwise the strip looks like it misread them.
         <div className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-[11rem] flex-none text-xs text-muted-foreground">Alias expanded</span>
+          <span className="min-w-[11rem] flex-none text-xs text-muted-foreground">{t("completionMenu.aliasExpanded")}</span>
           <span
             className="min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap"
             data-testid="inspector-expansion"
@@ -518,7 +621,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       {parse?.commands.length === 0 && (
         // `FOO=bar` on its own: the split finds no command in it, which is not the same
         // as finding one and rating it low.
-        <div className="text-xs text-muted-foreground">Tervin Rules found no command to classify in this line.</div>
+        <div className="text-xs text-muted-foreground">{t("completionMenu.tervinRulesFoundNoCommand")}</div>
       )}
 
       {parse?.commands.map((command, i) => (
@@ -594,22 +697,13 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       ))}
 
       {parse && parse.commands.length > 0 && (
-        <div className="text-xs text-muted-foreground" data-testid="inspector-disclosure">
-          Tervin Rules gates what an agent asks to run. It does not gate this: pressing
-          Return sends the line to your shell. These tiers are what the classifier reads,
-          not a decision anyone has made about it.
-        </div>
+        <div className="text-xs text-muted-foreground" data-testid="inspector-disclosure">{t("completionMenu.tervinRulesGatesWhatAn")}</div>
       )}
 
       {parse?.commands.some((command) => command.program === "git" && command.risk.level === "low") && (
         // Spec 054 FR-027: what a low git command keeps is narrower than "safe", and SECURITY.md's
         // Known gaps says the rest.
-        <div className="text-xs text-muted-foreground" data-testid="inspector-git-low">
-          A low git command keeps remote history, your changes to tracked files and the commits its
-          reflog can recover, under your git configuration. It can still overwrite ignored or
-          untracked files, replace a version only staged, remove a stash entry it has applied, and
-          drop commits only an operation in progress holds.
-        </div>
+        <div className="text-xs text-muted-foreground" data-testid="inspector-git-low">{t("completionMenu.aLowGitCommandKeeps")}</div>
       )}
     </div>
   );
@@ -623,26 +717,32 @@ function tierVariant(level: api.RiskLevel): "destructive" | "outline" {
 /**
  * Why there is nothing to show, in the words that name a cause rather than an absence.
  *
- * Four different states arrive here and three of them are not "the shell had nothing":
- * Tervin could not read the line, there was no line to read, or the request failed. A
- * single "No completions" would report all four as the shell's answer, which is the
+ * Five different states arrive here and four of them are not "the shell had nothing":
+ * Tervin could not read the line, there was no line to read, the request failed, or the filter
+ * matches none of the rows. A
+ * single "No completions" would report all five as the shell's answer, which is the
  * quiet dishonesty this component's type exists to prevent.
  */
 function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: Answer }) {
+  const inTmux = useWorkspace((s) => Boolean(s.panes[subject.paneId]?.tmuxCc));
+  if (subject.far) {
+    const { command } = subject.far;
+    if (answer.kind === "asking") return <Runs text={t("farshell.asking", { command })} />;
+    if (answer.kind === "failed") return <>{answer.message}</>;
+    const { candidates, support } = answer.result;
+    if (candidates.length > 0) return <>{t("completionMenu.noMatch", { count: candidates.length })}</>;
+    return <Runs text={support.level === "partial" ? support.note : ""} />;
+  }
+  if (inTmux) return <>{t("completionMenu.tervinDoesNotCompleteIn")}</>;
   if (subject.line === null) {
     return (
-      <>
-        Tervin cannot read this pane's command line, so there is nothing to complete.
-        Shell integration is not loaded in it, which is usual for a pane opened on{" "}
-        <code className="font-mono">ssh</code> or on a shell Tervin was told not to inject. A command spanning
-        more than one row reads the same way.
-      </>
+      <>{t("completionMenu.tervinCannotReadThisPanes")}{" "}<code className="font-mono">ssh</code>{" "}{t("completionMenu.orOnAShellTervin")}</>
     );
   }
   if (subject.line.trim() === "") {
-    return <>Nothing is typed at the prompt. Type part of a command, then press again.</>;
+    return <>{t("completionMenu.nothingIsTypedAtThe")}</>;
   }
-  if (answer.kind === "asking") return <>Asking your shell…</>;
+  if (answer.kind === "asking") return <>{t("completionMenu.askingYourShell")}</>;
   if (answer.kind === "failed") {
     // The one failure that is not about this line. `completion_unsupported` means the
     // shell Tervin had already resolved was not there when the driver went to run it —
@@ -657,8 +757,12 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
     // asked, and the second is one that answered — telling a user their shell was never
     // consulted when it was would send them to fix the wrong thing. What the rest have
     // in common is that Tervin has no answer, so that is what the sentence claims.
-    return <>Tervin could not complete this line: {answer.message}</>;
+    return <>{t("completionMenu.tervinCouldNotCompleteThis", { reason: answer.message })}</>;
   }
+
+  // The shell answered, and the filter let none of it through.
+  const offered = answer.result.candidates.length;
+  if (offered > 0) return <>{t("completionMenu.noMatch", { count: offered })}</>;
 
   const support = answer.result.support;
   if (support.level === "partial" || support.level === "unsupported") {
@@ -667,5 +771,5 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
     // command rather than that the command has no flags.
     return <>{support.level === "partial" ? support.note : support.reason}</>;
   }
-  return <>Your shell was asked and offered nothing for this line.</>;
+  return <>{t("completionMenu.yourShellWasAskedAnd")}</>;
 }

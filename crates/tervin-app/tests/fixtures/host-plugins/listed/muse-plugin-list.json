@@ -1,0 +1,141 @@
+{
+  "plugins": [
+    {
+      "record": {
+        "id": "probe",
+        "display_name": null,
+        "version": "0.0.1",
+        "description": "probe",
+        "manifest_family": "claude-compatible",
+        "enabled": false,
+        "trust": "user-local",
+        "source": {
+          "provenance": "marketplace-user-added",
+          "path": "/Users/dev/.local/share/muse/plugins/marketplaces/team/source/plugins/probe"
+        },
+        "installed_at": "2026-12-26T16:02:23.443801Z",
+        "updated_at": null,
+        "manifest_sha256": "sha256:3cd504960ca1a442528ce3552db539617f44ccffb9cbdbf849d257c0a5867d4a",
+        "package_sha256": "sha256:7736fb7612464d863e1d8ceea7d86f9a975ff0acf007a24ad9f3bd5279f3f8b3",
+        "cache_path": "/Users/dev/.local/share/muse/plugins/cache/local/probe/7736fb7612464d863e1d8ceea7d86f9a975ff0acf007a24ad9f3bd5279f3f8b3/package"
+      },
+      "warning": "third-party plugin: hooks require review before activation; skills are active without review while the plugin is enabled",
+      "plugin": {
+        "id": "probe",
+        "display_name": null,
+        "version": "0.0.1",
+        "description": "probe",
+        "manifest_family": "claude-compatible",
+        "capabilities": {
+          "skills": [
+            {
+              "id": "hello",
+              "path": "skills/hello/SKILL.md",
+              "source_path": "/Users/dev/.local/share/muse/plugins/cache/local/probe/7736fb7612464d863e1d8ceea7d86f9a975ff0acf007a24ad9f3bd5279f3f8b3/package/skills/hello/SKILL.md",
+              "enabled_default": null
+            }
+          ],
+          "hooks": [
+            {
+              "id": "hook-cc43255130d3f498",
+              "event": "SessionStart",
+              "matcher": null,
+              "command": [
+                "echo \"${CLAUDE_PLUGIN_ROOT}\""
+              ],
+              "shell_command": "echo \"${CLAUDE_PLUGIN_ROOT}\"",
+              "source_path": null,
+              "source_relative_path": "hooks/hooks.json",
+              "timeout_ms": null,
+              "async": false,
+              "compatibility_name": null
+            }
+          ],
+          "mcp_servers": [],
+          "commands": [],
+          "reminders": [],
+          "session_providers": []
+        }
+      },
+      "valid": true,
+      "active": false,
+      "active_scope": "installed-plugin",
+      "diagnostics": []
+    },
+    {
+      "record": {
+        "id": "probe-two",
+        "display_name": null,
+        "version": "0.0.2",
+        "description": "probe",
+        "manifest_family": "claude-compatible",
+        "enabled": true,
+        "trust": "user-local",
+        "source": {
+          "provenance": "marketplace-user-added",
+          "path": "/Users/dev/.local/share/muse/plugins/marketplaces/team/source/plugins/probe-two"
+        },
+        "installed_at": "2026-12-26T16:02:23.65824Z",
+        "updated_at": null,
+        "manifest_sha256": "sha256:c80345e3d532057da8ff193789514bd1a1c6fdec19b6ac465df5b352fdea693a",
+        "package_sha256": "sha256:6e5ac77caf5e48c2a1cd2cda0581a2ab353623c998a355d69069afc42cf237d6",
+        "cache_path": "/Users/dev/.local/share/muse/plugins/cache/local/probe-two/6e5ac77caf5e48c2a1cd2cda0581a2ab353623c998a355d69069afc42cf237d6/package"
+      },
+      "warning": "third-party plugin: hooks and MCP servers require review before activation; skills are active without review while the plugin is enabled",
+      "plugin": {
+        "id": "probe-two",
+        "display_name": null,
+        "version": "0.0.2",
+        "description": "probe",
+        "manifest_family": "claude-compatible",
+        "capabilities": {
+          "skills": [
+            {
+              "id": "hello",
+              "path": "skills/hello/SKILL.md",
+              "source_path": "/Users/dev/.local/share/muse/plugins/cache/local/probe-two/6e5ac77caf5e48c2a1cd2cda0581a2ab353623c998a355d69069afc42cf237d6/package/skills/hello/SKILL.md",
+              "enabled_default": null
+            }
+          ],
+          "hooks": [
+            {
+              "id": "hook-cc43255130d3f498",
+              "event": "SessionStart",
+              "matcher": null,
+              "command": [
+                "echo \"${CLAUDE_PLUGIN_ROOT}\""
+              ],
+              "shell_command": "echo \"${CLAUDE_PLUGIN_ROOT}\"",
+              "source_path": null,
+              "source_relative_path": "hooks/hooks.json",
+              "timeout_ms": null,
+              "async": false,
+              "compatibility_name": null
+            }
+          ],
+          "mcp_servers": [
+            {
+              "id": "srv",
+              "transport": "stdio",
+              "command": [
+                "node",
+                "${CLAUDE_PLUGIN_ROOT}/x.mjs"
+              ],
+              "cwd": null,
+              "url": null,
+              "source_path": null,
+              "source_relative_path": null
+            }
+          ],
+          "commands": [],
+          "reminders": [],
+          "session_providers": []
+        }
+      },
+      "valid": true,
+      "active": true,
+      "active_scope": "installed-plugin",
+      "diagnostics": []
+    }
+  ]
+}

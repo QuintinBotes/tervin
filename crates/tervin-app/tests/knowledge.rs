@@ -766,7 +766,10 @@ mod text {
         let prompt = TervinEvent::new(
             agent(),
             "row",
-            EventPayload::UserPrompted { text: said.into() },
+            EventPayload::UserPrompted {
+                text: said.into(),
+                attached: None,
+            },
         )
         .with_thread(thread.id.clone());
         t.settings.append_event(&prompt, None).unwrap();

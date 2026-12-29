@@ -14,6 +14,8 @@
  * What the old sections held that the design draws no row for is filed under the section
  * whose question it answers, as a group that opens in place. One stands open at a time,
  * and a group's body is not mounted until it is opened: each reads from the host on mount.
+ * The search (#985) mounts them all, out of sight, while there is something in its field,
+ * because it reads the rows as they are drawn rather than a second list of them.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -24,6 +26,9 @@ import { Input } from "@/components/ui/input";
 import { ConnectionsPanel } from "../../components/ConnectionsPanel";
 import { Triggers } from "../../components/Triggers";
 import {
+  FOUND_LABEL,
+  FOUND_LINE,
+  FOUND_ROW,
   GoRow,
   GroupRow,
   Fold,
@@ -43,11 +48,20 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace, type ReadoutSwitches, type Theme } from "../../lib/store";
 import { runnerOf } from "../../lib/profiles";
 import { t, type StringKey } from "../../lib/strings";
+import { SettingsSearchField, SettingsSearchResults } from "../../design/tervin/SettingsSearch";
+import { useSettingsSearch } from "./useSettingsSearch";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
+import { AppRows } from "./app";
 import { SidecarsSection } from "./sidecars";
+import { ExtensionsSection } from "./extensions";
 import { AppearanceSection } from "./appearance";
+import { GhosttySection } from "./ghostty";
 import { BoardRulesSection } from "./boardrules";
+import { BrowserSection } from "./browser";
+import { ChangesSection } from "./changes";
+import { OtherTerminalsSection } from "./otherterminals";
+import { SettingsSetsSection } from "./settingssets";
 import { ChecksSection } from "./checks";
 import { ReviewersSection } from "./reviewers";
 import { ReviewVoiceSection } from "./reviewvoice";
@@ -55,9 +69,14 @@ import { RoutinesSection } from "./routines";
 import { IntegrationsPanel } from "./integrations";
 import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
+import { LanguageRow } from "./language";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
+import { NoticeOptions } from "./notices";
+import { NoticeSoundRows } from "./noticesound";
+import { MutedProjects, PastNotices } from "./pastnotices";
 import { NotificationContext, NotificationMatrix, useNotificationSettings } from "./notifications";
+import { PhoneSection } from "./phone";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { SkillsSection } from "./skills";
@@ -65,6 +84,7 @@ import { HostPluginRows } from "./hostplugins";
 import { OrbitDoctorRows } from "./orbit";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
+import { VariablesSection } from "./variables";
 import {
   RULE_CATEGORIES,
   RULE_KINDS,
@@ -109,8 +129,16 @@ function GroupBody({ id }: { id: string }) {
       return <ReviewVoiceSection />;
     case "terminals":
       return <TerminalProfilesSection />;
+    case "otherTerminals":
+      return <OtherTerminalsSection />;
+    case "settingsSets":
+      return <SettingsSetsSection />;
+    case "variables":
+      return <VariablesSection />;
     case "triggers":
       return <Triggers />;
+    case "phone":
+      return <PhoneSection />;
     case "keys":
       return <KeysSection />;
     case "shell":
@@ -134,14 +162,20 @@ function GroupBody({ id }: { id: string }) {
           <HostDisconnectSection />
         </>
       );
+    case "browser":
+      return <BrowserSection />;
     case "ledger":
       return <LedgerSection />;
     case "sidecars":
       return <SidecarsSection key={projectRoot} />;
+    case "extensions":
+      return <ExtensionsSection />;
     case "macos":
       // The capability rows. The Notification Center rows are under Notifications, so no
       // row is listed in two places.
       return <MacosSection only="capabilities" onOpenAppearance={showAppearance} />;
+    case "changes":
+      return <ChangesSection />;
     case "about":
       return <AboutSection />;
     default:
@@ -187,6 +221,7 @@ function ThemeRows() {
           onChange={(terminalColours) => s.setAppearance({ terminalColours })}
         />
       </SettingsRow>
+      <LanguageRow />
     </>
   );
 }
@@ -221,9 +256,9 @@ function TryCommand() {
   };
   const shown = answer !== null && answer.line === line ? answer.preview : null;
   return (
-    <div data-testid="settings-rules-try" className="flex flex-col gap-2 border-t py-3">
-      <span className="font-medium">{t("settings.rules.try.title")}</span>
-      <span className="text-xs text-muted-foreground">{t("settings.rules.try.line")}</span>
+    <div {...FOUND_ROW} data-testid="settings-rules-try" className="flex flex-col gap-2 border-t py-3">
+      <span {...FOUND_LABEL} className="font-medium">{t("settings.rules.try.title")}</span>
+      <span {...FOUND_LINE} className="text-xs text-muted-foreground">{t("settings.rules.try.line")}</span>
       <form
         className="flex flex-wrap items-center gap-3"
         onSubmit={(event) => {
@@ -239,7 +274,7 @@ function TryCommand() {
           onChange={(event) => setLine(event.target.value)}
         />
         <Button type="submit" variant="outline" size="sm" data-testid="settings-rules-try-go" disabled={!line.trim()}
-          title={line.trim() ? undefined : "Type a command line to try first."}>
+          title={line.trim() ? undefined : t("settings.typeACommandLineTo")}>
           {t("settings.rules.try.go")}
         </Button>
       </form>
@@ -497,6 +532,9 @@ const READOUTS: Array<{ key: keyof ReadoutSwitches; label: StringKey; line?: Str
   { key: "cost", label: "settings.readout.cost", line: "settings.readout.cost.line" },
   { key: "load", label: "settings.readout.load" },
   { key: "versions", label: "settings.readout.versions" },
+  { key: "python", label: "settings.readout.python", line: "settings.readout.python.line" },
+  { key: "node", label: "settings.readout.node", line: "settings.readout.node.line" },
+  { key: "kube", label: "settings.readout.kube", line: "settings.readout.kube.line" },
 ];
 
 function ReadoutRows() {
@@ -564,6 +602,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
       return (
         <>
           <ThemeRows />
+          <GhosttySection />
           <Fold
             id="terminal-look"
             name={t("settings.fold.terminal")}
@@ -591,7 +630,11 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
     case "notifications":
       return (
         <>
+          <PastNotices />
           <MacosSection only="notifications" onOpenAppearance={showAppearance} />
+          <NoticeOptions />
+          <NoticeSoundRows />
+          <MutedProjects />
           <NotificationMatrix onOpenIntegrations={onOpenIntegrations} />
         </>
       );
@@ -608,6 +651,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
     case "advanced":
       return (
         <>
+          <AppRows />
           <GoRow
             label={t("settings.diagnostics")}
             description={t("settings.diagnostics.line")}
@@ -691,10 +735,12 @@ function WardenRow() {
 function Groups({
   id,
   open,
+  searching,
   setOpen,
 }: {
   id: SettingsSectionId;
   open: string | null;
+  searching: boolean;
   setOpen: (id: string | null) => void;
 }): ReactNode {
   const rows = groupsOf(id).map((group) => (
@@ -704,6 +750,7 @@ function Groups({
       name={group.name}
       line={group.line}
       open={open === group.id}
+      searching={searching}
       onToggle={() => setOpen(open === group.id ? null : group.id)}
     >
       <GroupBody id={group.id} />
@@ -724,26 +771,43 @@ function Groups({
 
 export function SettingsSurface() {
   const [open, setOpen] = useState<string | null>(null);
+  const search = useSettingsSearch(setOpen);
   const notifications = useNotificationSettings();
-  function showIntegrations() {
-    const target = document.querySelector<HTMLElement>('[data-testid="settings-nav-integrations"]');
+  /** Bring a section, or a group of one with the group open, to the top of the page. */
+  function show(id: string) {
+    const section = SETTINGS_SECTIONS.some((each) => each.id === id);
+    const target = document.querySelector<HTMLElement>(
+      `[data-testid="settings-${section ? "section" : "nav"}-${CSS.escape(id)}"]`,
+    );
     const fold = target?.closest("details");
     if (fold) fold.open = true;
-    setOpen("integrations");
+    if (!section) setOpen(id);
     // After the group opens: opening it can move the row before the next paint.
     requestAnimationFrame(() => {
       target?.focus({ preventScroll: true });
       target?.scrollIntoView?.({ block: "start" });
     });
   }
+  const asked = useWorkspace((s) => s.settingsPage);
+  useEffect(() => {
+    if (asked === null) return;
+    useWorkspace.setState({ settingsPage: null });
+    // What is searched for hides the page.
+    search.setQuery("");
+    show(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
 
   return (
     <NotificationContext value={notifications}>
-      <SettingsPage>
+      <SettingsPage
+        search={<SettingsSearchField search={search} />}
+        results={search.searching && <SettingsSearchResults search={search} />}
+      >
         {SETTINGS_SECTIONS.map((section) => (
           <SettingsSection key={section.id} id={section.id} title={section.name} line={section.line}>
-            <SectionBody id={section.id} onOpenIntegrations={showIntegrations} />
-            <Groups id={section.id} open={open} setOpen={setOpen} />
+            <SectionBody id={section.id} onOpenIntegrations={() => show("integrations")} />
+            <Groups id={section.id} open={open} searching={search.searching} setOpen={setOpen} />
           </SettingsSection>
         ))}
       </SettingsPage>

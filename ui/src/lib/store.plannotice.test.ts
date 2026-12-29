@@ -120,7 +120,7 @@ describe("the notice a proposed plan writes", () => {
       permissions: null,
       info: null,
     });
-    const proposed = (id: string) =>
+    const proposed = (id: string, steps: unknown[] = []) =>
       useWorkspace.getState().appendThreadEvent({
         id,
         thread_id: "thr_plans",
@@ -131,8 +131,12 @@ describe("the notice a proposed plan writes", () => {
         summary: "Proposed a plan",
         raw: null,
         links: [],
-        payload: { type: "plan.proposed", steps: [] },
+        payload: { type: "plan.proposed", steps },
       });
+
+    // An item ticked off is the agent keeping its place, and asks for no reading.
+    proposed("ticked", [{ description: "Read", status: "completed" }]);
+    expect(useWorkspace.getState().notices).toEqual([]);
 
     proposed("plan-1");
     proposed("plan-2");
@@ -141,6 +145,6 @@ describe("the notice a proposed plan writes", () => {
     // rows it cannot tell apart, and one dismissal that removes both.
     const sentence = planReadyNotice();
     expect(useWorkspace.getState().notices.filter((n) => n === sentence)).toHaveLength(1);
-    expect(useWorkspace.getState().threads["thr_plans"]?.events).toHaveLength(2);
+    expect(useWorkspace.getState().threads["thr_plans"]?.events).toHaveLength(3);
   });
 });

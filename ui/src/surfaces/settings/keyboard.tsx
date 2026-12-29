@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { ghosttyLayer } from "../../lib/ghostty";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -36,15 +37,44 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { GroupedSelect, ITEM, LIST, LabelledInput, NOTE } from "./bodyparts";
 import { ACTION_COLUMN, ChoiceRow, Group, SwitchRow } from "./controls";
+import { FromGhostty } from "./ghostty";
+import { QuickTerminalLook } from "./quickterminal";
+import { loadIgnoredSuggestions, setSuggestionIgnored, useIgnoredSuggestions } from "../../lib/ignoredsuggestions";
 import type { OptionAsMeta } from "../../lib/optionmeta";
+import { TMUX_KEYS_ABSENT } from "../../lib/tmuxkeys";
 import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
+
+/** The commands the person said not to suggest again, each with the way back (#972). */
+function IgnoredSuggestions() {
+  const ignored = useIgnoredSuggestions();
+  useEffect(loadIgnoredSuggestions, []);
+  if (!ignored || ignored.size === 0) return null;
+  return (
+    <div>
+      <div className={NOTE}>{t("keyboard.commandsYouStoppedTervinSuggesting")}</div>
+      <ul className={LIST} aria-label={t("keyboard.commandsNotSuggested")} data-testid="ignored-suggestions">
+        {[...ignored].map((command) => (
+          <li key={command} className={ITEM}>
+            <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere]">{command}</code>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={t("keyboard.suggestAgain", { command })}
+              onClick={() => void setSuggestionIgnored(command, false)}
+            >{t("keyboard.suggestAgain2")}</Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** What each Option choice does, said under the row. */
 const OPTION_AS_META_WHY: Record<OptionAsMeta, string> = {
-  both: "Either Option key sends Meta, so ⌥B moves back a word in the shell.",
-  left: "Left Option sends Meta; right Option types the character your layout puts there.",
-  right: "Right Option sends Meta; left Option types the character your layout puts there.",
-  none: "Option types the character your layout puts there; no key sends Meta.",
+  get both() { return t("keyboard.eitherOptionKeySendsMeta"); },
+  get left() { return t("keyboard.leftOptionSendsMetaRight"); },
+  get right() { return t("keyboard.rightOptionSendsMetaLeft"); },
+  get none() { return t("keyboard.optionTypesTheCharacterYour"); },
 };
 
 /**
@@ -74,9 +104,9 @@ interface ChordSlot {
 const SUMMON_SLOT: ChordSlot = {
   recording: HOTKEY_RECORDING,
   testId: "hotkey",
-  label: t("settings.label.globalHotkey"),
-  hint: t("settings.hotkey.hint"),
-  prompt: "Press the chord for the global hotkey. Escape cancels.",
+  get label() { return t("settings.label.globalHotkey"); },
+  get hint() { return t("settings.hotkey.hint"); },
+  get prompt() { return t("keyboard.pressTheChordForThe"); },
   status: () => api.hotkeyStatus(),
   set: (accelerator) => api.hotkeySet(accelerator),
 };
@@ -90,9 +120,9 @@ const SUMMON_SLOT: ChordSlot = {
 const QUICK_SLOT: ChordSlot = {
   recording: "hotkey.quick",
   testId: "quick-hotkey",
-  label: t("settings.label.quickTerminalHotkey"),
-  hint: t("settings.quickHotkey.hint"),
-  prompt: "Press the chord for the quick terminal. Escape cancels.",
+  get label() { return t("settings.label.quickTerminalHotkey"); },
+  get hint() { return t("settings.quickHotkey.hint"); },
+  get prompt() { return t("keyboard.pressTheChordForThe2"); },
   status: () => api.quickTerminalStatus(),
   set: (accelerator) => api.quickTerminalSetChord(accelerator),
 };
@@ -199,9 +229,7 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
               : {
                   tone: "taken",
                   text:
-                    `${formatChord(chord)} is also ${shadowed.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ")} ` +
-                    `here. A chord the operating system holds is delivered to Tervin as the ` +
-                    `hotkey wherever it is pressed, so that binding stops answering it.`,
+                    t("keyboard.isAlsoHereAChord", { chord: formatChord(chord), shadowed: shadowed.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ") }),
                 },
           );
         })
@@ -232,26 +260,22 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span data-testid={`${slot.testId}-chord`} className="flex min-w-0 items-center gap-2">
           {unreadable !== null ? (
-            <span className="text-xs text-destructive">The host could not be asked: {unreadable}</span>
+            <span className="text-xs text-destructive">{t("keyboard.theHostCouldNotBe", { unreadable })}</span>
           ) : status === null ? (
-            <span className={NOTE}>Reading the setting…</span>
+            <span className={NOTE}>{t("keyboard.readingTheSetting")}</span>
           ) : accelerator === null ? (
-            <span className={NOTE}>Not set</span>
+            <span className={NOTE}>{t("keyboard.notSet")}</span>
           ) : chord === null ? (
             // A stored value this build cannot read. Named rather than drawn as a
             // blank: it is a chord somebody chose, and clearing it is a decision.
-            <span className="text-xs text-destructive">
-              {accelerator} is stored and this build cannot read it. Clear it, or record
-              another chord.
-            </span>
+            <span className="text-xs text-destructive">{t("keyboard.isStoredAndThisBuild", { accelerator })}</span>
           ) : (
             <>
               <Kbd>{formatChord(chord)}</Kbd>
               {status.registered ? (
-                <span className={NOTE}>registered with the system</span>
+                <span className={NOTE}>{t("keyboard.registeredWithTheSystem")}</span>
               ) : (
-                <span className="text-xs text-destructive">
-                  not registered{status.problem ? `: ${status.problem}` : ""}
+                <span className="text-xs text-destructive">{t("keyboard.notRegistered")}{status.problem ? `: ${status.problem}` : ""}
                 </span>
               )}
             </>
@@ -273,7 +297,7 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
               store.setRecordingBinding(slot.recording);
             }}
           >
-            {recording ? "Cancel" : "Record"}
+            {recording ? t("keyboard.cancel") : t("keyboard.record")}
           </Button>
         )}
 
@@ -291,9 +315,7 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
                 .then(setStatus)
                 .catch((e: unknown) => setNote({ tone: "refused", text: describeError(e) }));
             }}
-          >
-            Clear
-          </Button>
+          >{t("keyboard.clear")}</Button>
         )}
       </div>
 
@@ -318,10 +340,7 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
               mechanism: a combination the system keeps for itself can be accepted and
               then swallowed before any application sees it, and Tervin cannot observe
               that. It is why the second half of this is a sentence telling the reader to
-              go and press the thing, and the reader does not need it to press it. */}
-          Registered means the system took the registration; it is not proof the chord
-          arrives. Press it from another application once to know.
-        </div>
+              go and press the thing, and the reader does not need it to press it. */}{t("keyboard.registeredMeansTheSystemTook")}</div>
       )}
     </Group>
   );
@@ -498,12 +517,8 @@ function CustomBindingsField() {
       setNote({
         tone: "refused",
         text: prefixKind
-          ? `${formatChord(keys)} collides with ${rivals.join(" and ")}: a lone chord answers ` +
-            `before a sequence starting with it can begin, so one of the two would never ` +
-            `fire. Nothing was stored. Record different keys, or rebind the other action first.`
-          : `${formatChord(keys)} is already ${rivals.join(" and ")}. Two bindings on the ` +
-            `same keys in one scope resolve by list order, which is not something you can ` +
-            `see, so nothing was stored. Record different keys, or rebind that action first.`,
+          ? t("keyboard.collidesWithALoneChord", { keys: formatChord(keys), rivals: rivals.join(" and ") })
+          : t("keyboard.isAlreadyTwoBindingsOn", { keys: formatChord(keys), rivals: rivals.join(" and ") }),
       });
       return;
     }
@@ -542,19 +557,14 @@ function CustomBindingsField() {
                   {formatChord(binding.keys)}
                 </Kbd>
                 <span className={NOTE}>
-                  {KEY_CONTEXTS.find(([id]) => id === binding.when)?.[1] ?? binding.when}
+                  {KEY_CONTEXTS().find(([id]) => id === binding.when)?.[1] ?? binding.when}
                 </span>
               </div>
               {binding.performable && (
-                <div className={NOTE}>
-                  Falls through to the program when there is nothing for it to do.
-                </div>
+                <div className={NOTE}>{t("keyboard.fallsThroughToTheProgram")}</div>
               )}
               {ACTION_STATUS[binding.action]?.where !== "window" && (
-                <div className="text-xs text-foreground">
-                  {binding.action} is not an action this build dispatches, so these keys do
-                  nothing. Removing the row changes only what is stored.
-                </div>
+                <div className="text-xs text-foreground">{t("keyboard.isNotAnActionThis", { action: binding.action })}</div>
               )}
             </div>
             <Button
@@ -562,9 +572,7 @@ function CustomBindingsField() {
               size="sm"
               data-testid={`keybinding-custom-remove-${binding.id}`}
               onClick={() => useWorkspace.getState().removeCustomKeybinding(binding.id)}
-            >
-              Remove
-            </Button>
+            >{t("keyboard.remove")}</Button>
           </div>
         ))}
 
@@ -589,11 +597,11 @@ function CustomBindingsField() {
                 }}
                 groups={[
                   {
-                    label: "Takes an argument",
+                    label: t("keyboard.takesAnArgument"),
                     rows: PARAMETERIZED_ACTIONS.map((entry) => ({ id: entry.id, label: entry.name })),
                   },
                   {
-                    label: "Stock actions",
+                    label: t("keyboard.stockActions"),
                     rows: AUTHORABLE_STOCK.map((binding) => ({ id: binding.id, label: binding.label })),
                   },
                 ]}
@@ -619,8 +627,8 @@ function CustomBindingsField() {
                 }}
                 groups={[
                   {
-                    label: "Scope",
-                    rows: KEY_CONTEXTS.map(([id, name]) => ({ id, label: name })),
+                    label: t("keyboard.scope"),
+                    rows: KEY_CONTEXTS().map(([id, name]) => ({ id, label: name })),
                   },
                 ]}
               />
@@ -634,7 +642,7 @@ function CustomBindingsField() {
                 Glow's `Toggle` is, and the row beside it draws the name. */}
             <SwitchRow
               on={twoChord}
-              label="Two-chord sequence"
+              label={t("keyboard.twoChordSequence")}
               testId="keybinding-custom-two"
               onChange={(next) => {
                 setTwoChord(next);
@@ -647,7 +655,7 @@ function CustomBindingsField() {
             {canFallThrough && (
               <SwitchRow
                 on={performable}
-                label="Fall through when there is nothing to do"
+                label={t("keyboard.fallThroughWhenThereIs")}
                 testId="keybinding-custom-performable"
                 onChange={setPerformable}
               />
@@ -669,12 +677,10 @@ function CustomBindingsField() {
                 store.setRecordingBinding(CUSTOM_RECORDING);
               }}
             >
-              {recording ? "Cancel" : twoChord ? "Record sequence" : "Record chord"}
+              {recording ? t("keyboard.cancel") : twoChord ? t("keyboard.recordSequence") : t("keyboard.recordChord")}
             </Button>
             {keys !== null && <Kbd data-testid="keybinding-custom-keys">{formatChord(keys)}</Kbd>}
-            <Button data-testid="keybinding-custom-add" onClick={add}>
-              Add binding
-            </Button>
+            <Button data-testid="keybinding-custom-add" onClick={add}>{t("keyboard.addBinding")}</Button>
           </div>
 
           {recording && (
@@ -683,8 +689,7 @@ function CustomBindingsField() {
                 ? twoChord
                   ? t("settings.binding.pressFirst")
                   : t("settings.binding.pressChord")
-                : `${formatChord(firstChord)} pending. Press the second chord: it may be a ` +
-                  `bare key, read only while the first is held. Escape cancels.`}
+                : t("keyboard.pendingPressTheSecondChord", { firstChord: formatChord(firstChord) })}
             </div>
           )}
 
@@ -742,6 +747,7 @@ export function KeysSection() {
   // behalf, and one still sitting in the settings database with nothing on screen
   // about it is worse again.
   const orphans = mergeBindings(s.keybindings).orphans;
+  const { taken } = ghosttyLayer(s.ghostty.read?.keys ?? [], s.keybindings, s.customKeybindings);
 
   // A confirmation left standing over a set that has since emptied, the last row reset
   // on its own while the question was up, would come back unanswered the next time
@@ -836,47 +842,89 @@ export function KeysSection() {
           the keyboard, and the only one whose absence is the shipped default. */}
       <GlobalHotkeyField slot={SUMMON_SLOT} />
       <GlobalHotkeyField slot={QUICK_SLOT} />
+      <QuickTerminalLook />
 
-      <Group label="Option as Meta">
+      <Group label={t("keyboard.optionAsMeta")}>
         <ChoiceRow
-          label="Option as Meta"
+          label={t("keyboard.optionAsMeta")}
           options={[
-            { id: "both" as const, label: "Both" },
-            { id: "left" as const, label: "Left" },
-            { id: "right" as const, label: "Right" },
-            { id: "none" as const, label: "Neither" },
+            { id: "both" as const, label: t("keyboard.both") },
+            { id: "left" as const, label: t("keyboard.left") },
+            { id: "right" as const, label: t("keyboard.right") },
+            { id: "none" as const, label: t("keyboard.neither") },
           ]}
           value={s.appearance.optionAsMeta}
           onChange={(optionAsMeta) => s.setAppearance({ optionAsMeta })}
           why={OPTION_AS_META_WHY[s.appearance.optionAsMeta]}
         />
+        <FromGhostty field="optionAsMeta" />
+      </Group>
+
+      <Group label={t("keyboard.completions")} hint={t("settings.completions.where")}>
+        <ChoiceRow
+          label={t("keyboard.showCompletions")}
+          options={[
+            { id: "key" as const, label: t("keyboard.eOnly") },
+            { id: "tab" as const, label: t("keyboard.onTab") },
+            { id: "typing" as const, label: t("keyboard.whileTyping") },
+          ]}
+          value={s.appearance.completions}
+          onChange={(completions) => s.setAppearance({ completions })}
+          why={t(`settings.completions.${s.appearance.completions}`)}
+        />
+      </Group>
+
+      <Group label={t("settings.label.tmuxKeys")}>
+        <SwitchRow
+          on={s.appearance.tmuxKeys}
+          onChange={(tmuxKeys) => s.setAppearance({ tmuxKeys })}
+          label={t("settings.tmuxKeys.switch")}
+          hint={t("settings.tmuxKeys.hint")}
+          testId="tmux-keys"
+        />
+        {s.appearance.tmuxKeys && (
+          <p className={NOTE} data-testid="tmux-keys-absent">
+            {t("settings.tmuxKeys.absent", { keys: TMUX_KEYS_ABSENT.join("  ") })}
+          </p>
+        )}
       </Group>
 
       {/* #567. Here rather than in the tables below because the accept key is a bare key,
           which the binding editor refuses in a pane: it is taken only while a suggestion is
           drawn, at the end of the line, where it would otherwise move nothing. */}
-      <Group label="Inline suggestions">
+      <Group label={t("keyboard.inlineSuggestions")}>
         <SwitchRow
           on={s.appearance.inlineSuggestions}
           onChange={(inlineSuggestions) => s.setAppearance({ inlineSuggestions })}
-          label="Suggest from this project's history"
-          hint="Draws the rest of a command run in this project, dim after the cursor at a prompt the shell marked. Nothing is typed until you press the accept key, and nothing from another project is offered."
+          label={t("keyboard.suggestFromThisProjectsHistory")}
+          hint={t("keyboard.drawsTheRestOfA")}
           testId="inline-suggestions"
         />
         <ChoiceRow
-          label="Accept a suggestion with"
+          label={t("keyboard.acceptASuggestionWith")}
           options={[
             { id: "right" as const, label: "→" },
-            { id: "end" as const, label: "End" },
+            { id: "end" as const, label: t("keyboard.end") },
             { id: "ctrl+f" as const, label: "⌃F" },
           ]}
           value={s.appearance.suggestionAcceptKey}
           onChange={(suggestionAcceptKey) => s.setAppearance({ suggestionAcceptKey })}
-          why="The key types the suggestion only while one is drawn; otherwise it reaches the shell as always."
+          why={t("keyboard.theKeyTypesTheSuggestion")}
         />
+        <SwitchRow
+          on={s.appearance.shellSuggestions}
+          onChange={(shellSuggestions) => s.setAppearance({ shellSuggestions })}
+          label={t("keyboard.askYourShellWhenHistory")}
+          hint={t("keyboard.atAPauseTervinAsks")}
+          testId="shell-suggestions"
+          {...(s.appearance.inlineSuggestions
+            ? { disabled: false as const }
+            : { disabled: true as const, disabledReason: t("keyboard.needsTheSuggestionsAboveTo") })}
+        />
+        <IgnoredSuggestions />
       </Group>
 
-      {KEY_CONTEXTS.map(([context, label, hint]) => (
+      {KEY_CONTEXTS().map(([context, label, hint]) => (
         <Group key={context} label={label} hint={hint}>
           <div className={LIST}>
             {DEFAULT_BINDINGS.filter((b) => b.when === context).map((binding) => {
@@ -900,9 +948,7 @@ export function KeysSection() {
                       {/* Empty is a default with no chord of its own, which reads the same
                           as one unbound here: there is no key to draw. */}
                       {keys === null || keys === "" ? (
-                        <span className={NOTE} data-testid={`keybinding-chord-${binding.id}`}>
-                          Not bound
-                        </span>
+                        <span className={NOTE} data-testid={`keybinding-chord-${binding.id}`}>{t("keyboard.notBound")}</span>
                       ) : (
                         <Kbd data-testid={`keybinding-chord-${binding.id}`}>
                           {formatChord(keys)}
@@ -913,10 +959,16 @@ export function KeysSection() {
                           the only place the default is otherwise unreadable. */}
                       {keys !== binding.keys && (
                         <span className={NOTE}>
-                          {binding.keys === "" ? "No default" : `Default ${formatChord(binding.keys)}`}
+                          {binding.keys === "" ? t("keyboard.noDefault") : t("keyboard.default", { keys: formatChord(binding.keys) })}
                         </span>
                       )}
                     </div>
+
+                    {taken[binding.id] && (
+                      <div className={NOTE} data-testid={`keybinding-ghostty-${binding.id}`}>
+                        {t("settings.ghostty.keyTaken", { name: taken[binding.id]! })}
+                      </div>
+                    )}
 
                     {elsewhere && (
                       <div className={NOTE}>
@@ -925,9 +977,7 @@ export function KeysSection() {
                     )}
 
                     {recording === binding.id && (
-                      <div className={NOTE} data-testid="keybinding-recording">
-                        Press the chord for {binding.label}. Escape cancels.
-                      </div>
+                      <div className={NOTE} data-testid="keybinding-recording">{t("keyboard.pressTheChordForEscape", { label: binding.label })}</div>
                     )}
 
                     {note?.id === binding.id && (
@@ -943,12 +993,7 @@ export function KeysSection() {
 
                     {pending?.id === binding.id && (
                       <div data-testid="keybinding-conflict" className="mt-1 flex min-w-0 flex-col gap-2">
-                        <span>
-                          {formatChord(pending.keys)} is{" "}
-                          {pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ")}. Two actions on one
-                          chord in the same scope resolve by list order, which is not
-                          something you can see, so this is not stored until you answer.
-                        </span>
+                        <span>{t("keyboard.isTwoActionsOnOne", { keys: formatChord(pending.keys), rivals: pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ") })}</span>
                         <div className="flex min-w-0 items-center gap-2">
                           <Button
                             variant="outline"
@@ -958,9 +1003,7 @@ export function KeysSection() {
                               setPending(null);
                               useWorkspace.getState().setRecordingBinding(binding.id);
                             }}
-                          >
-                            Record a different chord
-                          </Button>
+                          >{t("keyboard.recordADifferentChord")}</Button>
                           <Button
                             size="sm"
                             data-testid="keybinding-conflict-take"
@@ -979,7 +1022,7 @@ export function KeysSection() {
                               for (const rival of pending.rivals) patch[rival] = null;
                               useWorkspace.getState().setKeybindings(patch);
                               const names = pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ");
-                              const lost = `${names} ${pending.rivals.length === 1 ? "is" : "are"} now unbound.`;
+                              const lost = t("keyboard.areNowUnbound", { names, n: pending.rivals.length });
                               setNote({
                                 id: pending.id,
                                 tone: "taken",
@@ -987,9 +1030,7 @@ export function KeysSection() {
                               });
                               setPending(null);
                             }}
-                          >
-                            Take it
-                          </Button>
+                          >{t("keyboard.takeIt")}</Button>
                         </div>
                       </div>
                     )}
@@ -1013,9 +1054,7 @@ export function KeysSection() {
                         if (pending?.id === binding.id) setPending(null);
                         useWorkspace.getState().resetKeybinding(binding.id);
                       }}
-                    >
-                      Reset
-                    </Button>
+                    >{t("keyboard.reset")}</Button>
                   )}
 
                   <Button
@@ -1033,7 +1072,7 @@ export function KeysSection() {
                       store.setRecordingBinding(binding.id);
                     }}
                   >
-                    {recording === binding.id ? "Cancel" : "Record"}
+                    {recording === binding.id ? t("keyboard.cancel") : t("keyboard.record")}
                   </Button>
                 </div>
               );
@@ -1060,15 +1099,13 @@ export function KeysSection() {
                   {/* The stored id, because there is no label to show: the table that
                       held one is the table this id has fallen out of. */}
                   <span className="min-h-0 min-w-0 flex-1 font-mono text-xs">{id}</span>
-                  {keys ? <Kbd>{formatChord(keys)}</Kbd> : <span className={NOTE}>Not bound</span>}
+                  {keys ? <Kbd>{formatChord(keys)}</Kbd> : <span className={NOTE}>{t("keyboard.notBound")}</span>}
                   <Button
                     variant="ghost"
                     size="sm"
                     data-testid={`keybinding-orphan-remove-${id}`}
                     onClick={() => useWorkspace.getState().resetKeybinding(id)}
-                  >
-                    Remove
-                  </Button>
+                  >{t("keyboard.remove")}</Button>
                 </div>
               );
             })}
@@ -1083,18 +1120,13 @@ export function KeysSection() {
           could act on. What stays is what is stored and what happens to a chord Tervin
           does not answer, the second of which is the invariant that keeps vim, emacs and
           readline usable and is not something the table itself shows. */}
-      <div className={`${NOTE} max-w-[68ch]`}>
-        Only the rows you change are stored; the rest follow Tervin's defaults. A chord
-        Tervin does not answer reaches the program in the pane untouched.
-      </div>
+      <div className={`${NOTE} max-w-[68ch]`}>{t("keyboard.onlyTheRowsYouChange")}</div>
 
       {stored.length > 0 &&
         (confirmingResetAll ? (
           <div className="flex min-w-0 max-w-[68ch] flex-col gap-2">
             <span>
-              Remove all {stored.length} stored{" "}
-              {stored.length === 1 ? "change" : "changes"} and go back to Tervin's
-              defaults? There is no undo.
+              {t("keyboard.removeAllStored", { n: stored.length })}
             </span>
             <div className="flex min-w-0 items-center gap-2">
               <Button
@@ -1107,17 +1139,13 @@ export function KeysSection() {
                   setConfirmingResetAll(false);
                   useWorkspace.getState().resetAllKeybindings();
                 }}
-              >
-                Reset everything
-              </Button>
+              >{t("keyboard.resetEverything")}</Button>
               <Button
                 variant="outline"
                 size="sm"
                 data-testid="keybindings-reset-all-cancel"
                 onClick={() => setConfirmingResetAll(false)}
-              >
-                Keep them
-              </Button>
+              >{t("keyboard.keepThem")}</Button>
             </div>
           </div>
         ) : (
@@ -1131,11 +1159,9 @@ export function KeysSection() {
               size="sm"
               data-testid="keybindings-reset-all"
               onClick={() => setConfirmingResetAll(true)}
-            >
-              Reset all keybindings
-            </Button>
+            >{t("keyboard.resetAllKeybindings")}</Button>
             <span className={NOTE}>
-              {stored.length} stored {stored.length === 1 ? "change" : "changes"}.
+              {t("keyboard.nStored", { n: stored.length })}
             </span>
           </div>
         ))}

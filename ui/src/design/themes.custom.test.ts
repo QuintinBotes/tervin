@@ -41,6 +41,7 @@ import {
   resolvePalette,
   type TerminalPalette,
 } from "./themes";
+import { mergeLikeTheHost } from "../settingsrows.harness";
 
 /**
  * A whole, valid custom palette.
@@ -418,6 +419,7 @@ describe("loading the stored list at startup", () => {
     // Writes land back in the same map reads come from, so a test can call
     // `loadAppearance` twice and the second call is a genuine second launch rather than
     // a repeat of the first against untouched storage.
+    mergeLikeTheHost();
     vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
       stored[key] = value;
     });

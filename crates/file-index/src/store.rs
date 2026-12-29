@@ -499,7 +499,7 @@ fn refuse_another_version(conn: &Connection) -> Result<()> {
 
 /// A regular file below `root`, with its size and modification time. No link is followed
 /// at any step, so a file outside the project is never read through one inside it.
-fn open(root: &Path, path: &str) -> Option<(std::fs::File, i64, String)> {
+pub(crate) fn open(root: &Path, path: &str) -> Option<(std::fs::File, i64, String)> {
     let full = root.join(path);
     let dir = CheckedDir::open(root, full.parent()?).ok()?;
     let file = dir.open_file(full.file_name()?).ok()?;

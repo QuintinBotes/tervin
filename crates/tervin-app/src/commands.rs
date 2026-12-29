@@ -36,20 +36,30 @@
 //!   two containments for one tree would be two answers to the same question. A
 //!   symlink resolving outside the project is refused with the destination named,
 //!   which is the case worth stating — `docs/notes.md` can point anywhere.
+//! - [`fs_read_picture`] and [`fs_pdf_page`] — the same panel, for a file that is not text. The same
+//!   helper, and what goes back is a picture (`crate::file_picture`).
 //! - [`fs_write_text`] — the same panel, saving. The same helper again and for a
 //!   sharper version of the same reason: the explorer, the viewer and the writer
 //!   answering to three boundaries would mean a file could be listed, read, and then
-//!   written somewhere none of them was talking about. It is the only write route in
-//!   this module that a path from the webview reaches, and it replaces a file that
-//!   already exists — `confined_to_project` canonicalises, so a path naming nothing is
+//!   written somewhere none of them was talking about. It
+//!   replaces a file that already exists — `confined_to_project` canonicalises, so a path naming nothing is
 //!   refused before the question of creating it arises.
-//! - [`fs_watch_open`] and [`fs_watch_close`] — the same panel again, saying which files
-//!   it has on screen. The same helper for a fourth and fifth time and for the reason
-//!   the three above give: a path that could be watched but not read, or read but not
-//!   watched, would be a fourth answer to a question that has one. Neither writes
-//!   anything; what `fs_watch_open` takes besides the path is the text the panel already
+//! - [`fs_watch_open`] — the same panel again, saying which files it has on screen. The same
+//!   helper and for the reason the three above give: a path that could be watched but not
+//!   read, or read but not watched, would be a fourth answer to a question that has one. It
+//!   writes nothing; what `fs_watch_open` takes besides the path is the text the panel already
 //!   holds, and what it grants is a `stat` and a read of a file the same caller could
 //!   have read anyway.
+//! - [`fs_watch_close`] is not confined: it only ends a watch the calling window made, and the
+//!   project may be another one by the time the file is closed. `crate::window_files` keeps paths
+//!   a window names, to print in `list-panes` and in the quit question, and opens none.
+//! - [`fs_create`], [`fs_rename`] and [`fs_trash`] — the explorer's row menu. The folder above
+//!   the entry goes through the same helper and is then held open; the entry's own name is one
+//!   plain name and never followed (`crate::file_ops`).
+//! - `crate::hand_over::dropped_image` reads a picture, and only of a path the system said was
+//!   dropped on that window.
+//! - [`lsp_state`], [`lsp_switch`], [`lsp_sync`], [`lsp_ask`] and [`lsp_format`] — the file panel's language server.
+//!   The same helper, and then under the project's own folder, so a Thread's checkout is refused.
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
 //!   another repository it reports that repository in full. Only the requested
@@ -68,6 +78,9 @@
 //!   `git_diff` and `review_attribution`, which only read, also take a checkout Tervin did
 //!   not cut where a Task and git's own worktree list both name it ([`review_read_root`]).
 //!   `git_apply_hunks` rebuilds the patch from that diff for the selected hunks.
+//! - [`program_missing`]: `cwd` is where a name typed at a prompt is looked for. The same helper,
+//!   and home itself, where a new pane often starts. Elsewhere the answer is "cannot tell", so
+//!   the question is not a way to ask what exists there.
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
 //!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
@@ -78,6 +91,12 @@
 //!   outside it.
 //! - [`circuit_breaker_session`] and [`circuit_breaker_verb`]: their `root` is one of those
 //!   checkouts too, or absent for the project, which must still be the `project` the window drew.
+//!
+//! [`remote_shell_preview`] and [`remote_shell_open`] take a `folder` that is the host's: it is
+//! written into the script the person reads and never opened here. The path in a [`remote_read`]'s
+//! `ask` is the host's too: one quoted word in a script `crate::remote::read` holds, relative to that
+//! shell's folder, with no `..`. The commands of `crate::remote::board` take that shell's session
+//! and no folder; the host and path in a launch's draft are replaced by that shell's own.
 //!
 //! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
 //! directory, and an id that is not plain letters, digits, `-` and `_` names none.
@@ -105,8 +124,9 @@
 //! duplication that later reads as the only protection:
 //!
 //! - [`git_stage`], [`git_unstage`] — every `path`
-//!   is a git pathspec run with the repository root as the working directory, and
-//!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike.
+//!   is one file's name to git, run with the repository root as the working directory, and
+//!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike. `drawn`
+//!   opens nothing: it is compared with the open project's repository.
 //! - [`path_complete`] — `relative_to` is a string prefix filter over an in-memory
 //!   snapshot whose entries are paths *relative to* the project root, produced by the
 //!   index walk. The command touches the filesystem not at all, so the index root is
@@ -115,7 +135,8 @@
 //!   produced, and nothing is ever joined onto it. A path naming a file that is not one
 //!   of the workflows found is refused by name, so `../../../etc/passwd` is not a
 //!   traversal to catch: it is simply not in the list. What the command then reads is a
-//!   file discovery already read.
+//!   file discovery already read. One that starts with `extension:` is matched the same way
+//!   against the extensions in use.
 //! - [`notebook_open`] and [`notebook_plan`] — the same rule and the same reason: `path`
 //!   is the handle discovery produced for one of the notebooks it found, matched against
 //!   that listing and never joined. A path it does not hold is refused; a file that *is*
@@ -253,19 +274,25 @@
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
+//! - [`extension_inspect`] and [`extension_install`] — `folder` is the one the person picked,
+//!   anywhere they keep files. It is read whole with no link followed below it, answered about
+//!   only when it holds an `extension.toml` Tervin can use, and never written to.
 //! - [`workflow_export`] and [`notebook_export`] — `destination` is where the user chose
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
 //!   one *writes*, so the bound is on the other side: the contents are never the
-//!   caller's. Both commands write a document `.tervin/` already holds, so the most this
+//!   caller's. Both commands write a document `.tervin/` already holds, and
+//!   `thread_export` writes a Thread this machine recorded, named by its id, so the most this
 //!   route can do is put a file the user can already read somewhere else on their own
 //!   disk. It creates no directories and refuses a relative path, a directory, and
 //!   anything the filesystem refused — see [`write_export`].
+//! - [`block_export`] — `destination` under the same rule and the same argument: the contents
+//!   are one Block's command and output, composed here from the store by its id.
 //!
 //! One path on this list comes from neither the webview nor the user, and it is the
 //! reason the list is a list rather than a rule:
 //!
-//! - [`navigation_for`] — the directory in a `tervin://project/…` link, handed to this
+//! - [`navigation_for`] — the directory in a `tervin://project/…` or `tervin://tab/…` link, handed to this
 //!   process by macOS on behalf of whatever produced the link. It is measured against
 //!   the same two roots as [`open_path`] and gets the opposite answer: outside them is a
 //!   *refusal*, because the confirmation [`decide_and_open`] offers assumes a person who
@@ -275,7 +302,7 @@
 //!   test can drive.
 
 use crate::recorder::audit_row;
-use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
+use crate::state::{AppState, PaneState, TerminalError, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
 use block_engine::{
@@ -357,6 +384,15 @@ pub struct SpawnRequest {
     pub env: Vec<(String, String)>,
     /// Attribute this pane's Blocks to a Thread.
     pub thread_id: Option<String>,
+    /// A set of variables to start it with, by id: its secrets never pass through the window.
+    #[serde(default)]
+    pub variable_set: Option<String>,
+    /// The place `tervin ctl split-pane` held for this pane, which its caller's count needs.
+    #[serde(default)]
+    pub split_token: Option<String>,
+    /// Measure emoji and joined characters by grapheme cluster ([`PtyConfig::graphemes`]).
+    #[serde(default)]
+    pub graphemes: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -397,6 +433,13 @@ pub async fn pty_spawn(
     config.cols = request.cols.max(1);
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
+    config.graphemes = request.graphemes;
+    // Refused before the pane exists, so one that lacks a variable never opens.
+    if let Some(id) = request.variable_set.clone() {
+        config
+            .env
+            .extend(crate::variable_sets::for_a_pane(id).await?);
+    }
     // After the request's own pairs, so a profile cannot point an agent at another binary (#560).
     config
         .env
@@ -429,6 +472,13 @@ pub async fn pty_spawn(
 
     if already_sourced {
         integration_active = true;
+        // The file their configuration sources is the one Tervin wrote, and one from an older
+        // Tervin signs nothing, so no mark it writes would count (#161).
+        if let Some(Err(e)) =
+            shell.map(|shell| shell_integration::refresh_installed(shell, &shell_dir))
+        {
+            tracing::warn!("could not bring the installed shell hook up to date: {e}");
+        }
     } else if let Some(shell) = shell.filter(|_| injectable_launch(&request.program, &launch_argv))
     {
         let injection = shell_integration::prepare_injection(
@@ -452,10 +502,7 @@ pub async fn pty_spawn(
     } else if let Some(program) = &request.program {
         // A managed command, `ssh` or tmux or an agent CLI, is not
         // Tervin's to reconfigure, so nothing was injected and no hook is claimed.
-        // What that costs is not knowable from here: `ssh` reaches a shell whose rc
-        // files Tervin has never seen, and the far side either loads a hook or does
-        // not. So this states what Tervin did, and leaves the outcome to
-        // `pane://integration`, which reports what the byte stream actually shows.
+        // No secret went into it either, so no mark that arrives from it counts (#161).
         //
         // Said at all because the alternative was silence: this branch used to leave
         // the note `None`, and the pane filled the gap with "Tervin has no shell hook
@@ -463,6 +510,16 @@ pub async fn pty_spawn(
         // the shell in question is on another machine.
         integration_note = Some(managed_command_note(program));
     }
+
+    // Only for a shell whose hook puts it in front of PATH and takes the variable away (#1027).
+    if integration_active && matches!(shell, Some(Shell::Zsh | Shell::Bash | Shell::Fish)) {
+        config
+            .env
+            .extend(crate::ctl::stand_in::for_a_pane(&state.store));
+    }
+
+    // Only for a shell that loads the hook, which is what takes the secret away again.
+    config.mark_key_dir = integration_active.then(tervin_core::paths::runtime_dir);
 
     // Per-pane Block assembly.
     let mut builder = BlockBuilder::new(
@@ -481,7 +538,12 @@ pub async fn pty_spawn(
     // for the moment before its first mark arrives.
     if !integration_active {
         builder.set_launch_command(&launch_argv);
+    } else {
+        // Its startup files can `ssh` before it first reports, so its first prompt places it.
+        builder.set_place_unseen();
     }
+    builder.set_launch_place(&launch_argv);
+    builder.set_expand(aliases_in_a_line());
     builder.set_project(
         std::path::Path::new(&cwd)
             .file_name()
@@ -503,19 +565,47 @@ pub async fn pty_spawn(
         },
     );
 
+    if let Some(token) = &request.split_token {
+        if let Err(why) = state.ctl_splits.opened(token, pane_id.as_str(), &cwd) {
+            state.forget_pane(&pane_id);
+            return Err(CommandError::new("pty_spawn", why));
+        }
+    }
+
     // Live from its first byte: everything this pane will ever say is said by a child
     // this process started, so there is no replay for the gate below to hold back.
-    let sink = pane_sink(
+    let route = pane_sink(
         state.inner().clone(),
         app.clone(),
         on_output,
         Arc::new(AtomicBool::new(true)),
     );
+    state.moves.route(pane_id.clone(), Arc::clone(&route));
+    let sink = Arc::new(move |event| route.event(event));
 
-    state
-        .terminals
-        .spawn(config, sink)
-        .map_err(|e| CommandError::new("pty_spawn", e))?;
+    // The quick terminal's one pane is in no saved session, so no later launch would show it
+    // again: it ends with Tervin, as it always has (#992).
+    let opened = if webview.label() == crate::window::QUICK_WINDOW {
+        state.terminals.spawn_here(config, sink).map(|()| None)
+    } else {
+        state.terminals.spawn(config, sink)
+    };
+    if let Some(token) = &request.split_token {
+        state.ctl_splits.started(token, opened.is_ok());
+    }
+    let not_kept = opened.map_err(|e| {
+        // Nothing runs in it, and quitting would ask about it (#976).
+        state.forget_pane(&pane_id);
+        CommandError::new("pty_spawn", e)
+    })?;
+    session_manager::list_pane(&launch_argv[0], &launch_argv[1..]);
+    if let Some(why) = not_kept {
+        state.notice(why.clone());
+        let _ = app.emit(
+            crate::ctl::REQUESTS_EVENT,
+            serde_json::json!({ "notice": why }),
+        );
+    }
 
     Ok(SpawnResponse {
         pane_id: pane_id.to_string(),
@@ -569,129 +659,161 @@ pub fn spawn_directory(request: &SpawnRequest, root: &Path) -> (String, bool) {
 /// of it would write a reply to a question asked before Tervin restarted. So until the
 /// boundary arrives the bytes are drawn and nothing else. `pty_spawn` passes a flag
 /// that starts true, which costs it one relaxed load per flush.
+///
+/// The channel is the route's and not this closure's, because the pane can go to another
+/// window while it runs: see [`crate::pane_move`].
 fn pane_sink(
     state: Arc<AppState>,
     app: AppHandle,
     on_output: Channel<InvokeResponseBody>,
     live: Arc<AtomicBool>,
-) -> Arc<dyn Fn(PtyEvent) + Send + Sync> {
-    Arc::new(move |event: PtyEvent| match event {
-        PtyEvent::Chunk(chunk) => {
-            // Bytes to the renderer first: nothing else may delay drawing. Replayed
-            // output goes here too — it is what the pane looked like, and the user is
-            // owed the screen they left behind.
-            let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
-
-            if !live.load(Ordering::Acquire) {
-                return;
-            }
-
-            // Colour-scheme handling before the Block engine, because it is not a Block
-            // concern: it is the terminal answering a question the program asked.
-            answer_color_scheme(&state, &chunk);
-
-            // A program stating its own progress, OSC 9;4. Read off the chunk here
-            // rather than routed through the Block engine, because the alternate
-            // screen pauses Block capture and a TUI installer at 42% is exactly who
-            // sends these. Live-only by position — replayed bytes returned above — so
-            // a number from a run that already ended is never re-announced. Only the
-            // last state in the chunk travels: the earlier ones were superseded
-            // within the same flush, and this is current state, not history. JSON is
-            // fine here — this is a parsed signal, not terminal bytes.
-            let last_progress = chunk.signals.iter().rev().find_map(|s| match &s.signal {
-                ShellSignal::Progress { progress } => Some(progress),
-                _ => None,
-            });
-            if let Some(progress) = last_progress {
-                let _ = app.emit(
-                    "pane://progress",
-                    serde_json::json!({
-                        "paneId": chunk.pane_id.as_str(),
-                        "progress": progress,
-                    }),
-                );
-            }
-
-            // A program stating its own status, OSC 7501, read here for the reasons
-            // progress is: before the Block engine because a full-screen agent is
-            // who reports one, live only by position, JSON because it is a parsed
-            // signal. At most the last report and a prompt that began after it.
-            for change in
-                terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
-            {
-                let _ = app.emit(
-                    "pane://program-status",
-                    serde_json::json!({
-                        "paneId": chunk.pane_id.as_str(),
-                        "change": change,
-                    }),
-                );
-            }
-
-            // `133;B` is deliberately *not* announced here. It says the shell has drawn
-            // a prompt and is reading, and what the UI wants from it is a column — which
-            // only means anything at the point in the byte stream where the marker sits.
-            // An event travels on a different transport from the bytes, so it cannot be
-            // ordered against them, and the pane component ended up waiting for xterm's
-            // whole write queue to drain instead: a column past any type-ahead the same
-            // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
-            // an OSC handler, which is why the bytes above go to the renderer verbatim.
-
-            let events = match state.panes.write().get_mut(&chunk.pane_id) {
-                Some(pane) => pane.builder.consume(&chunk),
-                None => Vec::new(),
-            };
-            handle_block_events(&state, &app, events);
-        }
-        PtyEvent::SecureInput { pane_id, active } => {
-            // Recorded before it is announced, and announced only on a change. The
-            // window's own gates read the store's answer, so a pane must never be able
-            // to be drawn as holding one before this crate would refuse a write for it.
-            //
-            // Deliberately outside the `live` check above. A pane replaying a daemon's
-            // buffer is not producing Blocks, but it is a live pty that can be at a
-            // password prompt right now — that is exactly what a reattach into a
-            // half-finished `sudo` looks like, and the gates have to be closed for it.
-            if state.set_secure_input(&pane_id, active) {
-                let _ = app.emit(
-                    SECURE_INPUT_EVENT,
-                    serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
-                );
-            }
-        }
-        PtyEvent::Exited { pane_id, exit_code } => {
-            let events = match state.panes.write().get_mut(&pane_id) {
-                Some(pane) => {
-                    // The record stays — the scrollback is still being read — so the
-                    // exit is written onto it. `list-panes` on the control socket is
-                    // what reads this back.
-                    pane.exited = true;
-                    pane.builder.on_session_end(exit_code)
+) -> Arc<crate::pane_move::Route> {
+    crate::pane_move::Route::new(
+        on_output,
+        Arc::clone(&live),
+        move |on_output, event| match event {
+            PtyEvent::Chunk(chunk) => {
+                // Which prompt marks in these bytes the pane's own shell signed. The window reads
+                // the marks out of the bytes itself and cannot check them, so it is told first, on
+                // the channel that keeps the order (#161). Replayed output too, for the same
+                // reason: its marks place things on the screen.
+                // With them, the ones a shell set up inside this pane's own signed (#994).
+                let mut marks = chunk.signed_marks.clone();
+                let mut read = None;
+                if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
+                    let mut panes = state.panes.write();
+                    let pane = panes.get_mut(&chunk.pane_id);
+                    if let Some(pane) = pane.filter(|pane| pane.builder.may_believe_far()) {
+                        let (far, events) = pane.builder.consume_with_marks(&chunk);
+                        marks.extend(far);
+                        read = Some(events);
+                    }
                 }
-                None => Vec::new(),
-            };
-            handle_block_events(&state, &app, events);
-            // A pane that has ended is reading nothing. Cleared without an event of its
-            // own, because an `active: false` racing this one would be a claim about a
-            // pane that has gone — `store.ts`'s `markPaneExited` drops the window's copy
-            // on the exit it is already handling, which is the same edge arriving once
-            // instead of twice.
-            state.set_secure_input(&pane_id, false);
-            // The Threads stay on disk — the conversation happened. Only the live
-            // session mapping goes, so a new agent in a reused pane id starts clean.
-            for thread_id in state.pane_agents.forget_pane(&pane_id) {
-                let update = state.agent_blocks.turn_ended(&thread_id);
-                if !update.abandoned.is_empty() {
-                    crate::agent_blocks::apply(&state.store, &state.blocks, &app, update);
+                if !marks.is_empty() {
+                    let marks = serde_json::json!({ "kind": "marks", "marks": marks });
+                    let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
+                }
+
+                // Bytes to the renderer next: nothing else may delay drawing. Replayed
+                // output goes here too — it is what the pane looked like, and the user is
+                // owed the screen they left behind.
+                let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
+
+                if !live.load(Ordering::Acquire) {
+                    return;
+                }
+
+                // Colour-scheme handling before the Block engine, because it is not a Block
+                // concern: it is the terminal answering a question the program asked.
+                answer_color_scheme(&state, &chunk);
+                state.agent_pause.printed(&chunk.pane_id);
+
+                // A program stating its own progress, OSC 9;4. Read off the chunk here
+                // rather than routed through the Block engine, because the alternate
+                // screen pauses Block capture and a TUI installer at 42% is exactly who
+                // sends these. Live-only by position — replayed bytes returned above — so
+                // a number from a run that already ended is never re-announced. Only the
+                // last state in the chunk travels: the earlier ones were superseded
+                // within the same flush, and this is current state, not history. JSON is
+                // fine here — this is a parsed signal, not terminal bytes.
+                let last_progress = chunk.signals.iter().rev().find_map(|s| match &s.signal {
+                    ShellSignal::Progress { progress } => Some(progress),
+                    _ => None,
+                });
+                if let Some(progress) = last_progress {
+                    let _ = app.emit(
+                        "pane://progress",
+                        serde_json::json!({
+                            "paneId": chunk.pane_id.as_str(),
+                            "progress": progress,
+                        }),
+                    );
+                }
+
+                // A program stating its own status, OSC 7501, read here for the reasons
+                // progress is: before the Block engine because a full-screen agent is
+                // who reports one, live only by position, JSON because it is a parsed
+                // signal. At most the last report and a prompt that began after it.
+                for change in
+                    terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
+                {
+                    state.agent_pause.claimed(&chunk.pane_id, &change);
+                    let _ = app.emit(
+                        "pane://program-status",
+                        serde_json::json!({
+                            "paneId": chunk.pane_id.as_str(),
+                            "change": change,
+                        }),
+                    );
+                }
+
+                // `133;B` is deliberately *not* announced here. It says the shell has drawn
+                // a prompt and is reading, and what the UI wants from it is a column — which
+                // only means anything at the point in the byte stream where the marker sits.
+                // An event travels on a different transport from the bytes, so it cannot be
+                // ordered against them, and the pane component ended up waiting for xterm's
+                // whole write queue to drain instead: a column past any type-ahead the same
+                // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
+                // an OSC handler, which is why the bytes above go to the renderer verbatim.
+
+                let events =
+                    read.unwrap_or_else(|| match state.panes.write().get_mut(&chunk.pane_id) {
+                        Some(pane) => pane.builder.consume(&chunk),
+                        None => Vec::new(),
+                    });
+                handle_block_events(&state, &app, events);
+            }
+            PtyEvent::SecureInput { pane_id, active } => {
+                // Recorded before it is announced, and announced only on a change. The
+                // window's own gates read the store's answer, so a pane must never be able
+                // to be drawn as holding one before this crate would refuse a write for it.
+                //
+                // Deliberately outside the `live` check above. A pane replaying a daemon's
+                // buffer is not producing Blocks, but it is a live pty that can be at a
+                // password prompt right now — that is exactly what a reattach into a
+                // half-finished `sudo` looks like, and the gates have to be closed for it.
+                if state.set_secure_input(&pane_id, active) {
+                    let _ = app.emit(
+                        SECURE_INPUT_EVENT,
+                        serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
+                    );
+                    if active {
+                        crate::notices::password_asked(&state, &app, &pane_id);
+                    }
                 }
             }
-            state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
-            let _ = app.emit(
-                "pane://exited",
-                serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
-            );
-        }
-    })
+            PtyEvent::Exited { pane_id, exit_code } => {
+                state.agent_pause.forget(&pane_id);
+                // Written onto the record, which `list-panes` on the control socket reads back.
+                let events = state.end_pane(&pane_id, exit_code);
+                handle_block_events(&state, &app, events);
+                // A pane that has ended is reading nothing. Cleared without an event of its
+                // own, because an `active: false` racing this one would be a claim about a
+                // pane that has gone — `store.ts`'s `markPaneExited` drops the window's copy
+                // on the exit it is already handling, which is the same edge arriving once
+                // instead of twice.
+                state.set_secure_input(&pane_id, false);
+                // The Threads stay on disk — the conversation happened. Only the live
+                // session mapping goes, so a new agent in a reused pane id starts clean.
+                for thread_id in state.pane_agents.forget_pane(&pane_id) {
+                    let update = state.agent_blocks.turn_ended(&thread_id);
+                    if !update.abandoned.is_empty() {
+                        crate::agent_blocks::apply(
+                            state.recorder.rows(),
+                            &state.blocks,
+                            &app,
+                            update,
+                        );
+                    }
+                }
+                state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
+                let _ = app.emit(
+                    "pane://exited",
+                    serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
+                );
+            }
+        },
+    )
 }
 
 /// What a reattaching pane is told about the output it was just sent.
@@ -709,14 +831,18 @@ pub struct ReplayBoundary {
     /// about the stream rather than more of it.
     pub kind: &'static str,
     pub pane_id: String,
-    /// Output bytes the daemon replayed, all of which were sent before this.
+    /// Bytes the daemon replayed, all of which were sent before this.
     pub bytes: u64,
     /// Why the replay is less than everything the pane has written, if it is.
     ///
-    /// The daemon's own words, carried across whole. `None` is a claim — it held all
-    /// of it — and this process observed none of the loss, so it has nothing of its
+    /// The daemon's own words, carried across whole. `None` is a claim — it left nothing
+    /// out — and this process observed none of the loss, so it has nothing of its
     /// own to add.
     pub missing: Option<String>,
+    /// Whether the replay ended on the alternate screen.
+    pub alternate_screen: bool,
+    /// The columns and rows it was laid out for, for a window that is another size.
+    pub size: (u16, u16),
 }
 
 /// What an attach found.
@@ -729,14 +855,20 @@ pub struct AttachResponse {
     /// still remembers it, which is a different fact from a pane it never had. Either
     /// way there is nothing to take over, and the caller opens a shell instead.
     pub alive: bool,
+    /// Whether the pane is reading input it does not echo.
+    ///
+    /// In the answer as well as in the event every change is announced by, because the
+    /// two travel separately and the window makes the pane writable on this one.
+    pub secure_input: bool,
 }
 
 /// Take over a pane a previous Tervin process opened, and stream it from where it is.
 ///
 /// The pane keeps the id the supervisor knows it by — that id is what a saved session
-/// carries, and asking for it is the whole of the request. What comes back on
-/// `on_output` is what the daemon buffered, then a [`ReplayBoundary`], then the pane
-/// speaking now.
+/// carries. `size` is the columns and rows this window draws it at, which the pane is
+/// resized to before its screen is sent; without it the pane keeps the size it has. What
+/// comes back on `on_output` is the pane as the daemon has it, then a [`ReplayBoundary`],
+/// then the pane speaking now.
 ///
 /// No shell integration is claimed here, and none can be: whether the hook is loaded is
 /// a fact about a shell that has been running since before this process started, and
@@ -749,6 +881,7 @@ pub async fn pty_attach(
     webview: tauri::Webview,
     pane_id: String,
     cwd: Option<String>,
+    size: Option<(u16, u16)>,
     on_output: Channel<InvokeResponseBody>,
 ) -> Result<AttachResponse> {
     let id = PaneId::from_external(pane_id);
@@ -766,38 +899,49 @@ pub async fn pty_attach(
         cwd.clone(),
         state.spill_dir.clone(),
     );
+    builder.set_place_unseen();
+    builder.set_expand(aliases_in_a_line());
     builder.set_project(
         std::path::Path::new(&cwd)
             .file_name()
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    state.open_pane(
-        id.clone(),
-        PaneState {
-            builder,
-            thread_id: None,
-            // No title and no exit: the shell has been running since before this
-            // process started, so neither has been observed by it yet. The next
-            // OSC 0/2 fills the title in.
-            title: None,
-            exited: false,
-            // A pane taken back is a pane this window can see again, so whatever was
-            // recorded about losing it is over. Written by replacing the record rather
-            // than by clearing a field, because everything else about the pane — the
-            // builder, its spill directory — is new here too.
-            supervisor_lost: None,
-            window: webview.label().to_string(),
-        },
-    );
+    let record = PaneState {
+        builder,
+        thread_id: None,
+        // No title and no exit: the shell has been running since before this
+        // process started, so neither has been observed by it yet. The next
+        // OSC 0/2 fills the title in.
+        title: None,
+        exited: false,
+        // A pane taken back is a pane this window can see again, so whatever was
+        // recorded about losing it is over. Written by replacing the record rather
+        // than by clearing a field, because everything else about the pane — the
+        // builder, its spill directory — is new here too.
+        supervisor_lost: None,
+        window: webview.label().to_string(),
+    };
+    // One on its way to another window is that move's until it ends (#980).
+    if (state.moves)
+        .unless_moving(&id, || state.open_pane(id.clone(), record))
+        .is_none()
+    {
+        return Err(CommandError::new(
+            "pty_attach",
+            "This pane is moving to another window.",
+        ));
+    }
 
     let live = Arc::new(AtomicBool::new(false));
-    let sink = pane_sink(
+    let route = pane_sink(
         state.inner().clone(),
         app.clone(),
         on_output.clone(),
         Arc::clone(&live),
     );
+    let routed = Arc::clone(&route);
+    let sink = Arc::new(move |event| routed.event(event));
 
     let boundary_live = Arc::clone(&live);
     let boundary = Box::new(move |replay: terminal_core::Replay| {
@@ -806,13 +950,14 @@ pub async fn pty_attach(
             pane_id: replay.pane_id.to_string(),
             bytes: replay.bytes,
             missing: replay.missing,
+            alternate_screen: replay.alternate_screen,
+            size: replay.size,
         });
         // Announced before the gate opens, so the two cannot be reordered even in
-        // principle: the line the user reads sits under the replay and above whatever
-        // the pane says next.
+        // principle: the window treats what is ahead of it as what was already there.
         //
         // A boundary that could not be serialised — which nothing here can produce,
-        // since every field is a string or a number — leaves the gate shut rather than
+        // since every field is a string, a number or a flag — leaves the gate shut rather than
         // opening it silently. A pane that is drawing and not recording is a pane the
         // rail can still be honest about; one recording from an unknown point is not.
         match announced {
@@ -824,24 +969,35 @@ pub async fn pty_attach(
         }
     });
 
-    let status = match state.terminals.attach(&id, sink, boundary) {
+    state.agent_pause.go_on(&id);
+    let status = match state.terminals.attach(&id, size, sink, boundary) {
         Ok(status) => status,
         Err(e) => {
             // Nothing will ever be delivered to it. Left behind, the builder would sit
             // in the map for the life of the window holding a spill directory for a
-            // pane that never opened.
-            state.panes.write().remove(&id);
+            // pane that never opened. Unless an earlier attach is still being answered,
+            // whose pane this is.
+            if !matches!(
+                &e,
+                TerminalError::Daemon(terminal_core::ClientError::AlreadyAttaching(_))
+            ) {
+                state.forget_pane(&id);
+            }
             return Err(CommandError::new("pty_attach", e));
         }
     };
 
-    if !status.alive {
-        state.panes.write().remove(&id);
+    if status.alive {
+        state.moves.route(id.clone(), route);
+    } else {
+        state.forget_pane(&id);
     }
 
     Ok(AttachResponse {
         pane_id: id.to_string(),
         alive: status.alive,
+        // As of now rather than as of the answer: the sink has had every change since.
+        secure_input: state.is_secure_input(&id),
     })
 }
 
@@ -898,6 +1054,8 @@ pub fn supervisor_lost(state: &Arc<AppState>, app: &AppHandle, lost: terminal_co
     // Recorded first, so nothing can reach this process asking about a pane between the
     // event going out and the record being written.
     for pane_id in state.note_supervisor_lost(&lost) {
+        // Its terminal may have gone with the supervisor, and a stopped program cannot see that.
+        state.agent_pause.forget(&pane_id);
         // Any secure-input claim about this pane stops being an observation the moment
         // the connection carrying it goes. The pane may well still be at a `sudo`
         // prompt — this process simply cannot see, and a gate held on a reading that
@@ -954,13 +1112,12 @@ fn injectable_launch(program: &Option<String>, launch_argv: &[String]) -> bool {
 
 /// What a pane opened to run a command is told about its shell hook.
 ///
-/// Deliberately a statement about Tervin's own action and nothing else. Whether
-/// Blocks form in a pane running `ssh` is a fact about a machine this process has
-/// never contacted, and a note that answered it here would be guessing; the answer
-/// arrives later, from bytes, on `pane://integration`.
+/// Whether the far side marks its prompts is a fact about a machine this process has never
+/// contacted, and it does not matter: a mark counts only if a shell Tervin gave the pane's
+/// secret to signed it (#161), and this pane has none.
 fn managed_command_note(program: &str) -> String {
     format!(
-        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. Blocks form here only if whatever that reaches reports prompt boundaries itself."
+        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. No Blocks form here by themselves: only a shell Tervin started can sign what it reports."
     )
 }
 
@@ -989,7 +1146,7 @@ pub fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChun
         } else {
             cs.subscribers.remove(&chunk.pane_id);
         }
-        cs.scheme
+        cs.of(&chunk.pane_id)
     };
 
     if has_query {
@@ -1007,8 +1164,27 @@ pub fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChun
 /// OS appearance reaches here by the same route as a click in Settings, so there is one
 /// path that reports to programs rather than two that could disagree.
 #[tauri::command]
-pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<usize> {
-    Ok(set_color_scheme(&state, dark))
+pub fn color_scheme_set(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    dark: bool,
+    own: std::collections::HashMap<String, bool>,
+) -> Result<usize> {
+    let own = own.into_iter();
+    let own = own.map(|(pane, dark)| (PaneId::from_external(pane), scheme_of(dark)));
+    let own = own.collect();
+    Ok(change_color_schemes(&state, |schemes| {
+        schemes.scheme = scheme_of(dark);
+        schemes.own.insert(window.label().to_string(), own);
+    }))
+}
+
+fn scheme_of(dark: bool) -> terminal_core::ColorScheme {
+    if dark {
+        terminal_core::ColorScheme::Dark
+    } else {
+        terminal_core::ColorScheme::Light
+    }
 }
 
 /// The body of [`color_scheme_set`], reachable without a Tauri `State`.
@@ -1021,27 +1197,32 @@ pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<u
 /// Returns how many panes were actually written to, which is the honest number: it
 /// counts writes that landed, not subscriptions on the books.
 pub fn set_color_scheme(state: &Arc<AppState>, dark: bool) -> usize {
-    let scheme = if dark {
-        terminal_core::ColorScheme::Dark
-    } else {
-        terminal_core::ColorScheme::Light
-    };
+    change_color_schemes(state, |schemes| schemes.scheme = scheme_of(dark))
+}
 
-    let subscribers = {
-        let mut cs = state.color_scheme.lock();
-        // Nothing to report when it has not actually changed. Programs redraw on this,
-        // so a spurious report is a visible flicker.
-        if cs.scheme == scheme {
-            return 0;
-        }
-        cs.scheme = scheme;
-        cs.subscribers.iter().cloned().collect::<Vec<_>>()
+/// Make `change`, and tell each subscribed pane it moved for. No other: programs redraw on this,
+/// so a spurious report is a visible flicker.
+pub fn change_color_schemes(
+    state: &Arc<AppState>,
+    change: impl FnOnce(&mut crate::state::ColorSchemeState),
+) -> usize {
+    let moved: Vec<_> = {
+        let mut schemes = state.color_scheme.lock();
+        let panes: Vec<_> = schemes.subscribers.iter().cloned().collect();
+        let before: Vec<_> = panes.iter().map(|pane| schemes.of(pane)).collect();
+        change(&mut schemes);
+        let now = panes.into_iter().zip(before).filter_map(|(pane, before)| {
+            let now = schemes.of(&pane);
+            (now != before).then_some((pane, now))
+        });
+        now.collect()
     };
 
     let mut told = 0;
-    for pane in subscribers {
+    for (pane, scheme) in moved {
         // A pane that has since exited simply fails to write; that is not an error worth
         // reporting, and the next chunk would have dropped it anyway.
+        state.agent_pause.go_on(&pane);
         if state.terminals.write(&pane, scheme.report()).is_ok() {
             told += 1;
         }
@@ -1127,6 +1308,7 @@ pub fn dock_badge_set(window: tauri::Window, count: usize) -> Result<()> {
 /// the same reason: a decision about whether the user is watching is a decision about a
 /// window, and there is exactly one to ask. It lives in `window.rs`, which is where the
 /// decision about what closing that window means also lives.
+use crate::past_notices::Source;
 use crate::window::MAIN_WINDOW;
 
 /// Tell the user a long command finished, when they were not there to watch it.
@@ -1197,7 +1379,7 @@ fn notify_long_command(
     // Present by construction: the rule above is false for a Block with no duration.
     let ran_for = crate::macos::notify::describe_duration(block.duration_ms.unwrap_or(0));
 
-    let _ = crate::macos::notify::post(&crate::macos::notify::Notification {
+    let banner = crate::macos::notify::Notification {
         title: format!("{outcome} after {ran_for}"),
         // The directory as well as the command, because the command alone does not say
         // which of several panes it was: `cargo test` is the same sentence in every
@@ -1212,7 +1394,13 @@ fn notify_long_command(
         // one another silently.
         category: None,
         id: None,
-    });
+    };
+    crate::notices::deliver(
+        crate::notices::Kind::LongCommand,
+        &prefs,
+        &banner,
+        &Source::block(block),
+    );
 }
 
 /// Say that a Thread has stopped, once, and only when it really has.
@@ -1239,11 +1427,16 @@ fn notify_thread_end(
     state: tervin_core::ThreadState,
     task_title: Option<&str>,
     prefs: crate::macos::notify::NotificationPrefs,
+    lost: bool,
 ) {
     // Slack's cells are read inside, and a state that is not an end raises nothing.
     if let Some(event) = crate::connect::thread_event(state) {
         crate::connect::notify(
-            event,
+            if lost {
+                crate::connect::Event::AgentLost
+            } else {
+                event
+            },
             crate::connect::Context {
                 thread_id: Some(thread_id.as_str().to_string()),
                 thread_title: task_title
@@ -1261,11 +1454,14 @@ fn notify_thread_end(
         return;
     }
 
-    let _ = crate::macos::notify::post(&crate::macos::notify::Notification {
+    let banner = crate::macos::notify::Notification {
         // "Thread completed", "Thread failed", "Thread interrupted", "Thread
         // disconnected" — the Deck's own words for the same four states, so a banner and
         // the surface behind it do not describe one event two ways.
-        title: format!("Thread {}", state.label().to_lowercase()),
+        title: match lost {
+            true => "Agent lost; Tervin did not see what became of it".into(),
+            false => format!("Thread {}", state.label().to_lowercase()),
+        },
         body: match task_title.map(str::trim).filter(|t| !t.is_empty()) {
             Some(title) => first_line(title),
             // A Thread Tervin observed in a pane rather than started has no title until
@@ -1278,24 +1474,51 @@ fn notify_thread_end(
         // Nothing to answer: a Thread that has stopped is a fact, not a question.
         category: None,
         id: None,
-    });
+    };
+    crate::notices::deliver(
+        crate::notices::Kind::ThreadEnd,
+        &prefs,
+        &banner,
+        &Source::thread(thread_id),
+    );
 }
 
 /// Where every open pane of the calling window sits, sent whenever that changes (#151).
 ///
 /// The whole list each time, so a closed pane leaves it and no attach path has to carry a
 /// place of its own. Kept per window (#330), so one window's list does not replace
-/// another's. Its one reader is [`notify_program`].
+/// another's. It also says which tabs are muted (#1011).
 #[tauri::command]
 pub fn pane_places(
     state: State<'_, Arc<AppState>>,
     window: tauri::Window,
     places: Vec<crate::macos::notify::program::Place>,
 ) {
+    let muted = crate::past_notices::tabs_told(&state, window.label(), &places);
     state
         .pane_places
         .lock()
         .insert(window.label().to_string(), places);
+    if muted {
+        let state = Arc::clone(&state);
+        // Off the main thread: it can ask git about a folder.
+        std::thread::spawn(move || crate::past_notices::take_back_muted(&state));
+    }
+}
+
+/// Which pane the calling window's keyboard is in, or none: an agent paused there goes on, and one
+/// there is not paused (#1006).
+#[tauri::command]
+pub fn pane_looked_at(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    pane_id: Option<String>,
+) {
+    // A pane that moved is the other window's to speak for.
+    let ours =
+        |id: &PaneId| (state.panes.read().get(id)).is_some_and(|p| p.window == window.label());
+    let pane = pane_id.map(PaneId::from_external).filter(ours);
+    state.agent_pause.looked_at(window.label(), pane);
 }
 
 /// Raise a program's notification as a banner, when the person switched that on.
@@ -1305,10 +1528,18 @@ pub fn pane_places(
 /// map is locked across the decision and the record so that two notifications from one
 /// pane arriving together cannot both pass the ten-second check.
 fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &str, body: &str) {
-    use crate::macos::notify::{self, program};
+    use crate::macos::notify::program;
+    let place = state.pane_place(pane_id);
+    let banner = program::banner(pane_id.as_str(), place.as_ref(), title, body);
+    // Listed where no banner is due as well: the window's rail showed it whatever is decided here.
+    let only_listed = || {
+        let about = Source::pane(pane_id);
+        crate::past_notices::note(Some(state), crate::notices::Kind::Program, &banner, &about);
+    };
     if app.get_webview_window(MAIN_WINDOW).is_none() {
         // No window means nothing a click could bring forward, and nothing to have been
         // looking away from: `notify_long_command`'s reason.
+        only_listed();
         return;
     }
     // Every window, as `notify_long_command` asks it: a program notifying from the
@@ -1320,25 +1551,20 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     );
     let mut last = state.program_banners.lock();
     let since = last.get(pane_id).map(|at| at.elapsed());
-    if !program::should_notify_program(state.notification_prefs(), focused, since) {
+    let prefs = state.notification_prefs();
+    if !program::should_notify_program(prefs, focused, since) {
+        drop(last);
+        only_listed();
         return;
     }
     last.insert(pane_id.clone(), std::time::Instant::now());
     drop(last);
-    let place = {
-        let places = state.pane_places.lock();
-        places
-            .values()
-            .flatten()
-            .find(|p| p.pane_id == pane_id.as_str())
-            .cloned()
-    };
-    let _ = notify::post(&program::banner(
-        pane_id.as_str(),
-        place.as_ref(),
-        title,
-        body,
-    ));
+    crate::notices::deliver(
+        crate::notices::Kind::Program,
+        &prefs,
+        &banner,
+        &Source::pane(pane_id),
+    );
 }
 
 /// A notice a pane asked for, by OSC 9, 99 or 777 or by `tervin ctl notify` (#558): one path,
@@ -1477,6 +1703,21 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     );
                 });
             }
+            // Drawn and kept, and nothing else: no Run, dispatch, checkpoint, banner or waiting
+            // `ctl` takes that shell's word for a command (#994).
+            BlockEvent::FarStarted(block) => {
+                let _ = app.emit("block://started", BlockSummary::from(&block));
+            }
+            BlockEvent::FarFinished(block) => {
+                let store = state.store.clone();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = store.upsert_block(&block) {
+                        tracing::warn!("could not persist block {}: {e}", block.id);
+                    }
+                    let _ = app.emit("block://finished", BlockSummary::from(&block));
+                });
+            }
             BlockEvent::CwdChanged { pane_id, cwd, host } => {
                 // Recorded before it is announced, so a `cd` is in the recent list even
                 // if the UI is not listening yet.
@@ -1503,7 +1744,15 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // thread it goes.
                 let state = state.clone();
                 let app = app.clone();
+                // Taken here, in the order the pane said them: two of these threads can finish
+                // in the other one.
+                let order = state.thread_watch.order();
+                let word = state.agent_pause.said(&pane_id, &activity);
                 std::thread::spawn(move || {
+                    if let Some(child) = state.terminals.pane_child(&pane_id) {
+                        let started = activity.event == terminal_core::AgentEvent::SessionStart;
+                        state.agent_pause.spoke(&pane_id, word, started, child);
+                    }
                     let observation = state.pane_agents.observe(&activity, &pane_id, &state.store);
 
                     if let Some(thread) = &observation.thread {
@@ -1544,7 +1793,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                                 || !update.abandoned.is_empty()
                             {
                                 let finished = crate::agent_blocks::apply(
-                                    &state.store,
+                                    state.recorder.rows(),
                                     &state.blocks,
                                     &app,
                                     update,
@@ -1560,10 +1809,16 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     if let Some((thread_id, tervin_core::ThreadState::Idle)) = &observation.state {
                         let update = state.agent_blocks.turn_ended(thread_id);
                         if !update.abandoned.is_empty() {
-                            crate::agent_blocks::apply(&state.store, &state.blocks, &app, update);
+                            crate::agent_blocks::apply(
+                                state.recorder.rows(),
+                                &state.blocks,
+                                &app,
+                                update,
+                            );
                         }
                     }
                     if let Some((thread_id, thread_state)) = &observation.state {
+                        state.thread_watch.told_in(order, thread_id, *thread_state);
                         let _ = app.emit(
                             "thread://state",
                             serde_json::json!({
@@ -1588,12 +1843,17 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                                 *thread_state,
                                 known.as_ref().map(|t| t.task_title.as_str()),
                                 state.notification_prefs(),
+                                false,
                             );
                         }
                     }
                 });
             }
 
+            BlockEvent::RunsIn { pane_id } => {
+                // Only that it was said. The window asks for the answer if it draws one.
+                let _ = app.emit("pane://runs-in", serde_json::json!({ "paneId": pane_id }));
+            }
             BlockEvent::TitleChanged { pane_id, title } => {
                 // Shaped like `pane://cwd` and for the same reason: the pane component
                 // is the only place that knows both this id — the one `pty_spawn` made
@@ -1662,22 +1922,19 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 let _ = app.emit("pane://integration", integration_payload(&pane_id, &state));
             }
 
-            BlockEvent::ClipboardReadRefused {
+            BlockEvent::ClipboardReadRequested {
                 pane_id,
                 host,
                 selection,
+                block_id,
             } => {
-                // The whole of Tervin's response to an OSC 52 read: say so. Nothing is
-                // written back to the pane, here or anywhere — answering would hand the
-                // local clipboard to whatever asked, which over SSH is another machine.
-                let _ = app.emit(
-                    "clipboard://read-refused",
-                    serde_json::json!({
-                        "paneId": pane_id.as_str(),
-                        "host": host,
-                        "selection": selection,
-                    }),
-                );
+                let request = crate::clipboard_read::Request {
+                    pane: pane_id,
+                    host,
+                    selection,
+                    block: block_id,
+                };
+                crate::clipboard_read::requested(state, app, request);
             }
 
             BlockEvent::TriggerFired {
@@ -1996,8 +2253,17 @@ fn integration_payload_with(
                 "host": host,
             });
         }
+        // Nothing but the pane: neither state is about a machine or names one, because an
+        // unsigned mark is not something to take a host's word from.
+        PaneIntegration::Unsigned | PaneIntegration::SecretPrinted => {
+            return serde_json::json!({
+                "paneId": pane_id.as_str(),
+                "state": if *state == PaneIntegration::Unsigned { "unsigned" } else { "secret_printed" },
+            });
+        }
         PaneIntegration::Entered { env, command } => ("entered", env, command),
         PaneIntegration::Unreported { env, command } => ("unreported", env, command),
+        PaneIntegration::SetUp { env, command } => ("set_up", env, command),
     };
 
     // Only for an alias the config actually names — an invented expansion would be
@@ -2005,7 +2271,8 @@ fn integration_payload_with(
     // per chunk, which is why it can sit on the pump thread the ordering above
     // depends on.
     let configured = match env.kind {
-        NestedKind::Ssh => env.target.as_deref().and_then(configured_target),
+        // mosh finds its host through the same `ssh` config.
+        NestedKind::Ssh | NestedKind::Mosh => env.target.as_deref().and_then(configured_target),
         _ => None,
     };
 
@@ -2017,6 +2284,7 @@ fn integration_payload_with(
         "configuredTarget": configured,
         "shell": env.shell,
         "command": command,
+        "canSetUp": label != "set_up" && block_engine::far::offered(env),
     })
 }
 
@@ -2076,13 +2344,170 @@ pub fn pty_write(
     trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
+    // What a trigger asked for is Tervin's line, whether or not it named a dispatch.
+    if trigger_match.is_some() && state.tmux_cc.holds(pane.as_str()) {
+        return Err(tmux_pane());
+    }
+    // Before the match is counted: a step refused for where its pane stands ran nothing.
+    if let Some(id) = origin {
+        still_there(&state, &pane, state.origins.decided_for(id))?;
+    }
     match_acts(&state, trigger_match, crate::state::MatchAct::Run)?;
+    write_to_pane(&state, &pane, &data, origin)
+}
+
+/// The body of [`pty_write`]: `data` to `pane`, and where it is dispatch `origin`, only while the
+/// pane stands where that was decided (#920).
+pub fn write_to_pane(
+    state: &AppState,
+    pane: &PaneId,
+    data: &[u8],
+    origin: Option<u64>,
+) -> Result<()> {
+    // Read first: from here on the dispatch is on its way to the pane.
+    let decided = origin.map(|id| state.origins.decided_for(id));
     // The dispatch reaches the pane before the bytes do, so a command that ends before the
     // write returns is still its own (#306).
-    state
-        .origins
-        .write_in_order(pane.as_str(), origin, || state.pane_write(&pane, &data))
-        .map_err(|e| CommandError::new("pty_write", e))
+    state.origins.write_in_order(pane.as_str(), origin, || {
+        let written = if let Some(decided) = decided {
+            // Taken before the look, so a pane that moves is held or let go on one side of both.
+            let order = state.pane_order();
+            still_there(state, pane, decided)?;
+            state.pane_write_now(&order, pane, data)
+        } else {
+            state.pane_write(pane, data)
+        };
+        written.map_err(|e| pane_refused("pty_write", e))
+    })
+}
+
+/// `code`, or the one the window says aloud wherever it is not caught: nothing else would show that
+/// what was typed did not go (#998).
+fn pane_refused(code: &str, e: anyhow::Error) -> CommandError {
+    use session_manager::tmux_control::ControlError::NotSent;
+    match e.downcast_ref() {
+        Some(NotSent) => CommandError::new("pane_not_sent", e),
+        _ => CommandError::new(code, e),
+    }
+}
+
+/// Refuse a step where `pane` does not stand at the host and directory it was `decided` for.
+fn still_there(state: &AppState, pane: &PaneId, decided: Option<(String, String)>) -> Result<()> {
+    let Some(decided) = decided else {
+        return Err(CommandError::new(
+            "step_moved",
+            "Tervin no longer knows which directory this step was decided for. Start it again.",
+        ));
+    };
+    let now = step_place(state, pane)?;
+    if decided == now {
+        return Ok(());
+    }
+    let named = |(host, cwd): &(String, String)| match host.as_str() {
+        LOCAL_HOST => cwd.clone(),
+        "" => format!("{cwd} on a machine Tervin cannot name"),
+        host => format!("{cwd} on {host}"),
+    };
+    Err(CommandError::new(
+        "step_moved",
+        format!(
+            "This step was decided for {}, and the pane is in {} now. Start it again to have it \
+             decided there.",
+            named(&decided),
+            named(&now)
+        ),
+    ))
+}
+
+/// Why a line written to a pane now cannot be said to run in a known place, for a step (#920) and
+/// for a line submitted from outside (#922) alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unplaced {
+    /// A command is running, which can move the shell before the line is read.
+    Busy,
+    /// Its shell has not said which directory the prompt it is at, or is drawing, is in, or it
+    /// was given a Return and is waiting for the rest of that line.
+    Unknown,
+}
+
+impl Unplaced {
+    pub fn of(builder: &block_engine::BlockBuilder) -> Option<Self> {
+        match (builder.standing(), builder.open_block_id()) {
+            (Some(_), _) => None,
+            (None, Some(_)) => Some(Self::Busy),
+            (None, None) => Some(Self::Unknown),
+        }
+    }
+}
+
+/// Why `pane`, which this process records no shell for, cannot have a line decided in it.
+fn no_shell_known(state: &AppState, pane: &PaneId) -> CommandError {
+    match state.tmux_cc.holds(pane.as_str()) {
+        true => tmux_pane(),
+        false => CommandError::new("no_pane", format!("No pane {pane} in this window.")),
+    }
+}
+
+/// Tervin puts no line of its own in a tmux pane (spec 057, FR-009): which machine and directory
+/// it would run in is not known, so no rule can be asked about it.
+fn tmux_pane() -> CommandError {
+    CommandError::new(
+        "step_tmux_pane",
+        "This pane draws a tmux session, where Tervin cannot tell which machine or directory a \
+         line would run in, so it runs none there itself. Nothing was sent.",
+    )
+}
+
+/// The host and directory a step written to `pane` now would run in, or why that is not known.
+fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
+    if state.tmux_cc.holds(pane.as_str()) {
+        return Err(tmux_pane());
+    }
+    let panes = state.panes.read();
+    let builder = &panes
+        .get(pane)
+        .ok_or_else(|| no_shell_known(state, pane))?
+        .builder;
+    Err(match Unplaced::of(builder) {
+        None => return Ok((builder.host().to_string(), builder.cwd().to_string())),
+        Some(Unplaced::Busy) => CommandError::new(
+            "step_pane_busy",
+            "A command is running in this pane, so Tervin cannot tell which directory the step \
+             would run in. Start it again once that command ends.",
+        ),
+        Some(Unplaced::Unknown) => CommandError::new(
+            STEP_PLACE_UNKNOWN,
+            "This pane's shell has not said which directory its prompt is in, or is waiting for \
+             the rest of a line, so Tervin cannot tell where the step would run. Finish that line \
+             or press Ctrl-C there, then start it again.",
+        ),
+    })
+}
+
+/// The code of the one refusal [`await_step_place`] waits out.
+const STEP_PLACE_UNKNOWN: &str = "step_place_unknown";
+
+/// How long a step waits for its pane's prompt. What the shell does between a command's end and
+/// that prompt is the person's own: a theme's `git` calls on a slow disk take seconds, and one
+/// past this is a shell that is not going to say.
+const PROMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Wait for `pane` to stand somewhere a step can be decided for (#920). A command's end reaches
+/// the step runner before its shell has reported the directory it left it in. A running command
+/// is refused at once: how long it takes is nothing to wait for.
+pub fn await_step_place(state: &AppState, pane: &PaneId) -> Result<()> {
+    let until = std::time::Instant::now() + PROMPT_WAIT;
+    loop {
+        match step_place(state, pane) {
+            Err(why) if why.code == STEP_PLACE_UNKNOWN => {
+                if std::time::Instant::now() >= until {
+                    return Err(why);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            known => return known.map(drop),
+        }
+    }
 }
 
 /// The step runner's write of dispatch `origin` was followed by a Block for another command
@@ -2102,23 +2527,43 @@ pub fn pty_resize(
 ) -> Result<()> {
     state
         .pane_resize(&PaneId::from_external(pane_id), cols, rows)
-        .map_err(|e| CommandError::new("pty_resize", e))
+        .map_err(|e| pane_refused("pty_resize", e))
 }
 
 #[tauri::command]
-pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
+pub fn pty_close(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
+    pane_id: String,
+) -> Result<()> {
     let id = PaneId::from_external(pane_id);
-    state.panes.write().remove(&id);
+    // A pane that moved is not ended by the copy the other window is taking down (#980).
+    let elsewhere = (state.panes.read().get(&id)).is_some_and(|p| p.window != window.label());
+    if elsewhere {
+        return Err(CommandError::new(
+            "pty_close",
+            "This pane is another window's.",
+        ));
+    }
+    state.forget_pane(&id);
     // The builder is gone, so no end will be reported for a command still running here.
     state.blocks.pane_closed(id.as_str());
-    state
-        .pane_close(&id)
-        .map_err(|e| CommandError::new("pty_close", e))
+    let closed = state.pane_close(&id);
+    handle_block_events(&state, &app, cards::let_go(&state));
+    closed.map_err(|e| CommandError::new("pty_close", e))
 }
 
 // ============================================================ tmux control mode
 
-/// Attach to a tmux session in control mode: a tab per window, a split per pane.
+use crate::tmux_cc::cards;
+
+/// Attach to a tmux session in control mode: a tab per window, a split per pane, kept in step
+/// with what happens in tmux (#967).
+///
+/// `host` is an alias from the person's ssh config, and absent for a session on this machine.
+/// `create_in` starts the session in that directory instead, here only; `session` may then be
+/// empty for a name tmux picks.
 ///
 /// Returns the whole mapping in one payload so the UI builds the layout from a
 /// single consistent read. On the blocking pool because an attach is a round trip
@@ -2130,22 +2575,61 @@ pub async fn tmux_cc_attach(
     session: String,
     cols: u16,
     rows: u16,
+    host: Option<String>,
+    create_in: Option<String>,
 ) -> Result<crate::tmux_cc::AttachedSession> {
     let state = state.inner().clone();
     blocking(move || {
-        // Everything the tmux side does on its own — a window renamed, a window
-        // closed, the stream ending — crosses to the window as one event whose
-        // payload names its kind. JSON is fine here: these are parsed protocol
-        // facts, never terminal bytes, which travel on the per-pane channel.
-        let events: crate::tmux_cc::CcEventSink = Arc::new(move |event| {
-            let _ = app.emit("tmuxcc://event", &event);
-        });
+        if host.is_some() {
+            crate::remote::sessions::followable(&session)?;
+        }
+        let spec = session_manager::tmux_control::Attach {
+            session,
+            via: host,
+            own: true,
+            follow: true,
+            create_in,
+            ..Default::default()
+        };
         state
             .tmux_cc
-            .attach(&session, cols, rows, events)
+            .attach_hooked(
+                spec,
+                cols,
+                rows,
+                tmux_cc_events(app),
+                Some(&cards::Hooks::of(&state)),
+            )
             .map_err(|e| CommandError::new("tmux_cc_attach", e))
     })
     .await
+}
+
+/// Run what was pressed in a tab drawn from tmux in tmux itself (#967). `act` is one of a closed
+/// list, and every pane and window in it is looked up before tmux is given it. The
+/// answer is tmux's name for the pane it made, where it made one.
+#[tauri::command]
+pub async fn tmux_cc_run(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    act: crate::tmux_cc::Act,
+) -> Result<Option<String>> {
+    let state = state.inner().clone();
+    blocking(move || {
+        state
+            .tmux_cc
+            .act_hooked(&pane_id, &act, Some(&cards::Hooks::of(&state)))
+            .map_err(|e| CommandError::new("tmux_cc_run", e))
+    })
+    .await
+}
+
+/// The tmux sessions on `alias`, a host in the person's ssh config: one press, one question.
+#[tauri::command]
+pub async fn tmux_host_sessions(
+    alias: String,
+) -> Result<Vec<crate::remote::sessions::HostSession>> {
+    blocking(move || crate::remote::sessions::list(&alias, &shell::ssh())).await
 }
 
 /// Bind where one control-mode pane's bytes go.
@@ -2154,25 +2638,33 @@ pub async fn tmux_cc_attach(
 /// `capture-pane` taken on the stream, so nothing between it and the live output is
 /// lost or doubled), then the live bytes. Raw on the channel, exactly as
 /// `pty_spawn`'s output is: terminal bytes never become JSON.
+///
+/// The answer is what is known of the pane's shell, as `pane://integration` says it (#991), or
+/// nothing: for one that has yet to speak, and for a pane that is not recorded.
 #[tauri::command]
 pub async fn tmux_cc_open_pane(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
     pane_id: String,
     on_output: Channel<InvokeResponseBody>,
-) -> Result<()> {
+) -> Result<Option<serde_json::Value>> {
     let state = state.inner().clone();
     blocking(move || {
-        let sink: crate::tmux_cc::ByteSink = Arc::new(move |bytes: &[u8]| {
-            let _ = on_output.send(InvokeResponseBody::Raw(bytes.to_vec()));
-        });
-        match state.tmux_cc.open_pane(&pane_id, sink) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(CommandError::new(
-                "tmux_cc_open_pane",
-                "this pane is not part of a live control-mode connection",
-            )),
-            Err(e) => Err(CommandError::new("tmux_cc_open_pane", e)),
-        }
+        let id = PaneId::from_external(pane_id);
+        let out = {
+            let (state, app) = (Arc::clone(&state), app.clone());
+            Arc::new(move |heard: cards::Heard| {
+                if !heard.marks.is_empty() {
+                    let marks = serde_json::json!({ "kind": "marks", "marks": heard.marks });
+                    let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
+                }
+                let _ = on_output.send(InvokeResponseBody::Raw(heard.bytes));
+                handle_block_events(&state, &app, heard.events);
+            })
+        };
+        let known =
+            cards::open(&state, &id, out).map_err(|e| CommandError::new("tmux_cc_open_pane", e))?;
+        Ok(known.map(|known| integration_payload(&id, &known)))
     })
     .await
 }
@@ -2190,6 +2682,139 @@ pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: Stri
             .map_err(|e| CommandError::new("tmux_cc_detach", e))
     })
     .await
+}
+
+// ============================================================ a shell kept on a host
+
+use crate::remote::read;
+use crate::remote::shell::{self, Kept, Sheet};
+
+/// Where a control-mode connection says what it did: a window renamed, a split made, the stream
+/// ending. JSON is fine here: these are parsed protocol facts, never terminal bytes, which travel
+/// on the per-pane channel.
+pub(crate) fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
+    Arc::new(move |event| {
+        let _ = app.emit("tmuxcc://event", &event);
+        // After it, so the window has let go of the pane's running command and does not announce it
+        // as finished.
+        let state = app.state::<Arc<AppState>>();
+        handle_block_events(&state, &app, cards::let_go(&state));
+    })
+}
+
+/// The shells kept on hosts (spec 057, `remote/shell.rs`). Contacts none of them.
+#[tauri::command]
+pub async fn remote_shells(state: State<'_, Arc<AppState>>) -> Result<Vec<Kept>> {
+    let state = state.inner().clone();
+    blocking(move || shell::list(&state.store)).await
+}
+
+/// The sheet for a shell on `alias` in `folder`: what Open would send. Connects to nothing.
+#[tauri::command]
+pub async fn remote_shell_preview(alias: String, folder: String) -> Result<Sheet> {
+    blocking(move || shell::sheet(&alias, &folder, &shell::ssh())).await
+}
+
+/// Make the shell a sheet showed, and connect to it.
+#[tauri::command]
+pub async fn remote_shell_open(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    shown: Sheet,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::remote::Reconnected> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (store, cc) = (&state.store, &state.tmux_cc);
+        shell::open(
+            store,
+            cc,
+            &shown,
+            &shell::ssh(),
+            cols,
+            rows,
+            tmux_cc_events(app),
+        )
+    })
+    .await
+}
+
+/// Reconnect to one kept shell: one press, one host.
+#[tauri::command]
+pub async fn remote_shell_reconnect(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    session: String,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::remote::Reconnected> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (store, cc) = (&state.store, &state.tmux_cc);
+        shell::reconnect(
+            store,
+            cc,
+            &session,
+            &shell::ssh(),
+            cols,
+            rows,
+            tmux_cc_events(app),
+        )
+    })
+    .await
+}
+
+/// End a kept shell on its host, and say what tmux there answered.
+#[tauri::command]
+pub async fn remote_shell_end(state: State<'_, Arc<AppState>>, session: String) -> Result<String> {
+    let state = state.inner().clone();
+    blocking(move || shell::end(&state.store, &session, &shell::ssh())).await
+}
+
+/// Take a kept shell off the list. Contacts no host and ends nothing there.
+#[tauri::command]
+pub async fn remote_shell_forget(state: State<'_, Arc<AppState>>, session: String) -> Result<()> {
+    let state = state.inner().clone();
+    blocking(move || shell::forget(&state.store, &session)).await
+}
+
+/// Everything a read of a kept shell's folder can send its host (spec 057, `remote/read.rs`), and
+/// the name of the yes it was given, where it was. Connects to nothing.
+#[tauri::command]
+pub async fn remote_read_sheet(
+    state: State<'_, Arc<AppState>>,
+    session: String,
+) -> Result<(read::ReadSheet, Option<String>)> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let sheet = read::sheet(&state.store, &session, &shell::ssh())?;
+        let agreed = read::agreed(&sheet);
+        Ok((sheet, agreed))
+    })
+    .await
+}
+
+/// The person agreed to the reads a sheet showed. Connects to nothing.
+#[tauri::command]
+pub async fn remote_read_agree(
+    state: State<'_, Arc<AppState>>,
+    shown: read::ReadSheet,
+) -> Result<String> {
+    let state = state.inner().clone();
+    blocking(move || read::agree(&state.store, shown, &shell::ssh())).await
+}
+
+/// One read from a kept shell's host: one press, one connection.
+#[tauri::command]
+pub async fn remote_read(
+    state: State<'_, Arc<AppState>>,
+    session: String,
+    agreement: String,
+    ask: read::Ask,
+) -> Result<read::Answer> {
+    let state = state.inner().clone();
+    blocking(move || read::read(&state.store, &session, &agreement, &ask, &shell::ssh())).await
 }
 
 // ============================================================ blocks
@@ -2233,6 +2858,72 @@ pub async fn block_output(state: State<'_, Arc<AppState>>, block_id: String) -> 
         )))
     })
     .await
+}
+
+/// The most of a command's output that is read for git's "did you mean", which is under 200 bytes:
+/// a command that printed more than this did something else.
+const CORRECTION_OUTPUT: u64 = 4 * 1024;
+
+/// The line a mistyped command was probably meant to be, or nothing (#973).
+///
+/// For a command a person ran on this machine that exited 127, or that git did not know. Worked
+/// out by [`shell_integration::correction`] from what is installed here; nothing is run, written
+/// or sent, and what comes back is only offered: the window fills it without a Return.
+#[tauri::command]
+pub async fn command_correction(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+) -> Result<Option<String>> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || {
+        correction_of(
+            &store,
+            &id,
+            &crate::aliases_snapshot(),
+            &tervin_core::binaries::search_dirs_without_probe(),
+        )
+    })
+    .await
+}
+
+/// [`command_correction`] over names given rather than discovered.
+fn correction_of(
+    store: &block_engine::Store,
+    id: &BlockId,
+    aliases: &ShellAliases,
+    dirs: &[PathBuf],
+) -> Result<Option<String>> {
+    let Some(block) = store.get_block(id).map_err(CommandError::from)? else {
+        return Ok(None);
+    };
+    // The names are this machine's, so they say nothing about a command that ran on another.
+    let (Some(exit_code), None, LOCAL_HOST) =
+        (block.exit_code, &block.thread_id, block.host.as_str())
+    else {
+        return Ok(None);
+    };
+    if block.output.total_bytes > CORRECTION_OUTPUT {
+        return Ok(None);
+    }
+    let output = store.read_full_output(id).map_err(CommandError::from)?;
+    let used = store
+        .command_history(None, 200)
+        .map_err(CommandError::from)?
+        .into_iter()
+        .filter(|hit| !hit.failed_last_time())
+        .filter_map(|hit| hit.command.split_whitespace().next().map(String::from))
+        .collect();
+    Ok(shell_integration::correction::correct(
+        &block.command,
+        exit_code,
+        &block_engine::parse::strip_ansi(&String::from_utf8_lossy(&output)),
+        &shell_integration::correction::Names {
+            dirs,
+            aliases,
+            used: &used,
+        },
+    ))
 }
 
 /// The most lines one page of stored output holds: as many as a pane's saved history does
@@ -2593,7 +3284,10 @@ pub fn review_read_root(
 }
 
 /// Review names files from the repository top even when the project starts below it.
-fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(PathBuf, String)>> {
+pub(crate) fn review_scope(
+    git: &git_service::GitService,
+    dir: &Path,
+) -> Result<Option<(PathBuf, String)>> {
     let Some(repo) = git.repo_root(dir) else {
         return Ok(None);
     };
@@ -2613,7 +3307,7 @@ fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(Pat
     Ok(Some((repo, within)))
 }
 
-fn within_scope(within: &str, path: &str) -> Result<()> {
+pub(crate) fn within_scope(within: &str, path: &str) -> Result<()> {
     let file = Path::new(path);
     // `components` skips an interior `.`, so check the spelling git will receive too.
     if path
@@ -2747,24 +3441,50 @@ pub async fn git_log(
     .await
 }
 
+/// A press on what was drawn of a project that is no longer the open one.
+pub(crate) fn another_project() -> CommandError {
+    CommandError::new(
+        "another_project",
+        "Another project was opened since this was shown, so nothing was done. Refresh and read it again.",
+    )
+}
+
+/// The open project's repository, where it is still the one whose status was drawn. The open project
+/// is the process's, and another window can have moved it to one with a file of the same name.
+fn drawn_repo(git: &git_service::GitService, project: &Path, drawn: &Path) -> Result<PathBuf> {
+    match git.repo_root(project) {
+        Some(repo) if repo == drawn => Ok(repo),
+        Some(_) => Err(another_project()),
+        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    }
+}
+
 #[tauri::command]
-pub async fn git_stage(state: State<'_, Arc<AppState>>, paths: Vec<String>) -> Result<()> {
+pub async fn git_stage(
+    state: State<'_, Arc<AppState>>,
+    drawn: PathBuf,
+    paths: Vec<String>,
+) -> Result<()> {
     let git = state.git.clone();
     let root = state.project_root();
-    blocking(move || match git.repo_root(&root) {
-        Some(repo) => git.stage(&repo, &paths).map_err(CommandError::from),
-        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    blocking(move || {
+        let repo = drawn_repo(&git, &root, &drawn)?;
+        git.stage(&repo, &paths).map_err(CommandError::from)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn git_unstage(state: State<'_, Arc<AppState>>, paths: Vec<String>) -> Result<()> {
+pub async fn git_unstage(
+    state: State<'_, Arc<AppState>>,
+    drawn: PathBuf,
+    paths: Vec<String>,
+) -> Result<()> {
     let git = state.git.clone();
     let root = state.project_root();
-    blocking(move || match git.repo_root(&root) {
-        Some(repo) => git.unstage(&repo, &paths).map_err(CommandError::from),
-        None => Err(CommandError::new("no_repo", "Not a git repository.")),
+    blocking(move || {
+        let repo = drawn_repo(&git, &root, &drawn)?;
+        git.unstage(&repo, &paths).map_err(CommandError::from)
     })
     .await
 }
@@ -3238,6 +3958,337 @@ pub async fn warden_probe(
     .await
 }
 
+/// What Ghostty would read on this machine, for the window. Writes nothing (#968).
+#[tauri::command]
+pub async fn ghostty_config() -> Result<crate::ghostty_config::Config> {
+    blocking(|| {
+        let places = crate::ghostty_config::Places::here();
+        Ok(places
+            .map(|p| crate::ghostty_config::read(&p))
+            .unwrap_or_default())
+    })
+    .await
+}
+
+/// What iTerm2, Terminal or Alacritty is set to (#1015), from its standard place or, with `choose`,
+/// from a file the person picks. The host opens that dialog, so the page names no path. None when
+/// they picked nothing. Writes nothing.
+#[tauri::command]
+pub async fn other_terminal_settings(
+    window: tauri::WebviewWindow,
+    app: crate::other_terminals::App,
+    choose: bool,
+) -> Result<Option<crate::other_terminals::Found>> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let chosen = if choose {
+            let picked = window
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("Choose a settings file")
+                .blocking_pick_file();
+            match picked {
+                Some(picked) => Some(picked.into_path()?),
+                None => return Ok(None),
+            }
+        } else {
+            None
+        };
+        Ok(crate::other_terminals::Places::here()
+            .map(|places| crate::other_terminals::read(app, chosen.as_deref(), &places)))
+    })
+    .await
+}
+
+/// The extensions the person installed, each hashed again as it is read (spec 058).
+#[tauri::command]
+pub async fn extension_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::extensions::Row>> {
+    let store = state.store.clone();
+    blocking(move || crate::extensions::list(&store, &crate::extensions::dir())).await
+}
+
+/// Read a folder the person picked: every file in it, what each adds, and a digest of them all.
+/// Installs nothing.
+#[tauri::command]
+pub async fn extension_inspect(
+    state: State<'_, Arc<AppState>>,
+    folder: String,
+) -> Result<crate::extensions::Sheet> {
+    let store = state.store.clone();
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extensions::inspect(&store, &root, Path::new(&folder), &Default::default())
+    })
+    .await
+}
+
+/// Copy the extension in `folder` into Tervin's own, if its files are still the ones `digest` was
+/// listed for. Starts nothing.
+#[tauri::command]
+pub async fn extension_install(
+    state: State<'_, Arc<AppState>>,
+    folder: String,
+    digest: String,
+    replaces: Option<String>,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        let replaces = replaces.as_deref();
+        crate::extension_program::install(&app, &root, Path::new(&folder), &digest, replaces)?;
+        crate::extensions::list(&app.store, &root)
+    })
+    .await
+}
+
+/// Read an extension from a Git address, at one commit, for the sheet. Connects, and installs
+/// nothing: what was read is held until [`extension_install_fetched`] is asked for it.
+#[tauri::command]
+pub async fn extension_fetch(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+    revision: String,
+) -> Result<crate::extensions::Sheet> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (root, way) = (crate::extensions::dir(), Default::default());
+        let fetched = crate::extension_git::fetch(&address, &revision, &way)?;
+        let sheet = crate::extensions::sheet_of_fetched(&state.store, &root, &fetched, &way)?;
+        state.fetched_extensions.keep(fetched);
+        Ok(sheet)
+    })
+    .await
+}
+
+/// Install what [`extension_fetch`] read, if it is still what the sheet showed. Does not connect.
+#[tauri::command]
+pub async fn extension_install_fetched(
+    state: State<'_, Arc<AppState>>,
+    origin: crate::extension_git::Origin,
+    digest: String,
+    replaces: Option<String>,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        let replaces = replaces.as_deref();
+        crate::extension_program::install_fetched(&app, &root, &origin, &digest, replaces)?;
+        crate::extensions::list(&app.store, &root)
+    })
+    .await
+}
+
+/// Read the source of an installed extension again, once, for the sheet that says what an update
+/// would change. The one check there is, and it runs on the person's press alone. Installs nothing.
+#[tauri::command]
+pub async fn extension_check(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    at: String,
+    revision: Option<String>,
+) -> Result<crate::extensions::Sheet> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        let source = crate::extensions::source_of(&app.store, &root, &id, &at, revision)?;
+        let held = &app.fetched_extensions;
+        crate::extensions::check(&app.store, &root, held, &id, &source, &Default::default())
+    })
+    .await
+}
+
+/// Put back the version an update replaced, if it is still the one with `digest`. Starts nothing.
+#[tauri::command]
+pub async fn extension_go_back(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    digest: String,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extension_program::go_back(&app, &root, &id, &digest)?;
+        crate::extensions::list(&app.store, &root)
+    })
+    .await
+}
+
+/// Stop an extension's program, then delete the installed copy and the answer about it.
+#[tauri::command]
+pub async fn extension_remove(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extension_program::remove(&app, &root, &id)?;
+        crate::extensions::list(&app.store, &root)
+    })
+    .await
+}
+
+/// The programs of the installed extensions, each with where it stands (spec 058). Starts none.
+#[tauri::command]
+pub async fn extension_programs(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::extension_program::ProgramRow>> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::rows(&app)).await
+}
+
+/// Start an extension's program on the person's press, for the copy whose `digest` the row
+/// showed. Returns at once; a hold waits on the approval sheet.
+#[tauri::command]
+pub async fn extension_start(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    digest: String,
+) -> Result<crate::sidecar::Started> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::start(&app, &id, &digest)).await
+}
+
+/// Stop an extension's program.
+#[tauri::command]
+pub async fn extension_stop(state: State<'_, Arc<AppState>>, id: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::extension_program::stop(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// What an extension's program printed, as its own words.
+#[tauri::command]
+pub async fn extension_log(state: State<'_, Arc<AppState>>, id: String) -> Result<Option<String>> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::extension_program::log(&app, &id))).await
+}
+
+/// Switch one thing an extension's program may ask Tervin for on or off, from its next call.
+#[tauri::command]
+pub async fn extension_ask(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    ask: String,
+    allowed: bool,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::set_ask(&app, &id, &ask, allowed)).await
+}
+
+/// The person's answer to a form an extension's program is showing.
+#[tauri::command]
+pub async fn extension_form_answer(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    form_id: String,
+    answer: crate::sidecar::FormAnswer,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::answer_form(&app, &id, &form_id, answer)).await
+}
+
+/// Switch an extension off, which stops its program, or on again, over the revocations its row
+/// showed where a catalogue turned it off. Starts nothing.
+#[tauri::command]
+pub async fn extension_switch(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    on: bool,
+    revoked: Vec<crate::extension_catalogue::Revocation>,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        if on {
+            crate::extension_catalogue::turn_on(&app, &id, &revoked)?;
+        } else {
+            crate::extension_program::switch_off(&app, &root, &id)?;
+        }
+        crate::extensions::list(&app.store, &root)
+    })
+    .await
+}
+
+/// The catalogues the person added, with what each listed when it was last read (spec 058).
+/// Connects to nothing.
+#[tauri::command]
+pub async fn catalogue_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::extension_catalogue::Catalogue>> {
+    let store = state.store.clone();
+    blocking(move || crate::extension_catalogue::list(&store)).await
+}
+
+/// Read a catalogue the person typed the address of, and show whose key signed it. Connects, and
+/// adds nothing: what was read is held until [`catalogue_add`] is asked for it.
+#[tauri::command]
+pub async fn catalogue_look(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+) -> Result<crate::extension_catalogue::Sheet> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_catalogue::look(&app, &address)).await
+}
+
+/// Add what [`catalogue_look`] read, and pin the key it showed. Does not connect.
+#[tauri::command]
+pub async fn catalogue_add(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+    key: String,
+    commit: String,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_catalogue::add(&app, &address, &key, &commit)).await
+}
+
+/// Read an added catalogue again, on the person's press, and turn off what it revokes. Connects.
+#[tauri::command]
+pub async fn catalogue_read(state: State<'_, Arc<AppState>>, address: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_catalogue::read(&app, &address)).await
+}
+
+/// Forget a catalogue. What it revoked stays off.
+#[tauri::command]
+pub async fn catalogue_remove(state: State<'_, Arc<AppState>>, address: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_catalogue::remove(&app, &address)).await
+}
+
+/// Read the files a catalogue lists for `id`, for the sheet, if their digest is the one listed.
+/// Connects to the entry's own address, and installs nothing.
+#[tauri::command]
+pub async fn catalogue_fetch(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+    id: String,
+    sha256: String,
+) -> Result<crate::extensions::Sheet> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let way = Default::default();
+        let fetched = crate::extension_catalogue::fetch(&app.store, &address, &id, &sha256, &way)?;
+        let mut sheet = crate::extensions::sheet_of_fetched(
+            &app.store,
+            &crate::extensions::dir(),
+            &fetched,
+            &way,
+        )?;
+        sheet.listed = Some(address);
+        app.fetched_extensions.keep(fetched);
+        Ok(sheet)
+    })
+    .await
+}
+
 /// The open project's sidecars, each with where it stands and what it waits on (spec 041).
 #[tauri::command]
 pub async fn sidecar_list(state: State<'_, Arc<AppState>>) -> Result<crate::sidecar::SidecarList> {
@@ -3284,9 +4335,18 @@ pub async fn sidecar_log(state: State<'_, Arc<AppState>>, name: String) -> Resul
 #[tauri::command]
 pub async fn sidecar_contributions(
     state: State<'_, Arc<AppState>>,
-) -> Result<Vec<crate::sidecar::Group>> {
+) -> Result<crate::sidecar::Snapshot> {
     let app = Arc::clone(&state);
     blocking(move || Ok(crate::sidecar::contributions(&app))).await
+}
+
+/// What the person's extensions have on panes, for a window that opened after it was sent.
+#[tauri::command]
+pub async fn extension_contributions(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::sidecar::Snapshot> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::sidecar::extension_contributions(&app))).await
 }
 
 /// A press answers only the form that was on the sheet, even if its sidecar restarted.
@@ -3420,7 +4480,7 @@ pub async fn proofmesh_watch_stop(
 /// Tervin's own runs in the middle of it. These are Tauri commands and nothing else: the
 /// control socket and the agents' tools have no way to them, so only a press in the window
 /// settles a conflict.
-async fn in_checkout<T: Send + 'static>(
+pub(crate) async fn in_checkout<T: Send + 'static>(
     state: &AppState,
     root: Option<String>,
     work: impl FnOnce(&git_service::GitService, &crate::review_git::Checkout) -> Result<T>
@@ -3428,6 +4488,17 @@ async fn in_checkout<T: Send + 'static>(
         + 'static,
 ) -> Result<T> {
     let _held = state.verdicts.lock().await;
+    at_checkout(state, root, work).await
+}
+
+/// [`in_checkout`] without the verdict lock, for what writes to no checkout.
+pub(crate) async fn at_checkout<T: Send + 'static>(
+    state: &AppState,
+    root: Option<String>,
+    work: impl FnOnce(&git_service::GitService, &crate::review_git::Checkout) -> Result<T>
+        + Send
+        + 'static,
+) -> Result<T> {
     let seen = crate::review_git::Seen::of(state);
     let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
     blocking(move || {
@@ -3612,6 +4683,7 @@ pub async fn checkpoint_restore(
                 .read()
                 .get(thread)
                 .is_some_and(|t| t.session.is_running() || t.session.turn_active())
+                || crate::holds::holding(thread).is_some()
         };
         crate::review_git::checkpoint_restore(git, checkout, &project, &sha, running)
     })
@@ -4260,6 +5332,9 @@ pub async fn rules_evaluate(
             (None, true) => Asker::Step,
             (None, false) => Asker::Person,
         };
+        if let (Asker::Step | Asker::Trigger(_), Some(pane)) = (asker, &pane) {
+            await_step_place(&app, &PaneId::from_external(pane))?;
+        }
         evaluate_line(
             &app,
             &crate::aliases_snapshot(),
@@ -4303,6 +5378,8 @@ pub fn evaluate_line(
 /// A named pane stands where its shell last said it was, on the host it said: the window's
 /// cwd for a pane that ssh'd away is its last local one, and this machine's project rules
 /// and grants do not speak for a line that runs elsewhere (#659), as in `ctl::submit_context`.
+/// Where Tervin cannot tell the host, this machine's denies still speak and its allows do not
+/// (#932).
 /// A line with no Thread named stands where a Thread's worktree does (#626).
 pub fn line_place(
     state: &AppState,
@@ -4315,13 +5392,13 @@ pub fn line_place(
             .read()
             .get(&PaneId::from_external(id))
             .map(|p| (p.builder.cwd().to_string(), p.builder.host().to_string()))
-            .ok_or_else(|| CommandError::new("no_pane", format!("No pane {id} in this window.")))?,
+            .ok_or_else(|| no_shell_known(state, &PaneId::from_external(id)))?,
         None => (
             cwd.unwrap_or_else(|| state.project_root().display().to_string()),
             LOCAL_HOST.to_string(),
         ),
     };
-    let ground = if host == LOCAL_HOST {
+    let ground = if may_be_here(&host) {
         state.ground_at(&cwd)
     } else {
         rules_engine::Ground {
@@ -4333,7 +5410,18 @@ pub fn line_place(
 }
 
 /// What a pane's shell reports for this machine, and what every local context carries.
-const LOCAL_HOST: &str = "local";
+pub(crate) const LOCAL_HOST: &str = "local";
+
+/// Whether a line on `host` may run on this machine: on it, or where `BlockBuilder::host` could
+/// not tell. For what holds a line back; an allow asks for [`LOCAL_HOST`] itself.
+pub(crate) fn may_be_here(host: &str) -> bool {
+    host == LOCAL_HOST || host.is_empty()
+}
+
+/// A typed line as the person's aliases make it, for a pane's builder.
+pub(crate) fn aliases_in_a_line() -> block_engine::ExpandAliases {
+    Arc::new(|line| crate::aliases_snapshot().expand_command_line(line).expanded)
+}
 
 /// What Tervin Rules would answer for a line nobody has run (spec 006 US2), the same for the
 /// person in Settings and for an agent through `tervin ctl try-command`.
@@ -4404,12 +5492,8 @@ pub fn rules_preview(
     pane: Option<String>,
 ) -> Result<RulePreview> {
     let (host, ground) = line_place(&state, cwd, pane.as_deref())?;
-    let mut ctx = ActionContext::user(ground.cwd.clone()).standing_in(
-        ground.worktree_root,
-        ground.project_root,
-        ground.home,
-    );
-    ctx.ground.repository = ground.repository;
+    let mut ctx = ActionContext::user(ground.cwd.clone());
+    ctx.ground = ground;
     ctx.host = host;
     Ok(preview_line(
         &state.rules,
@@ -4509,9 +5593,11 @@ fn evaluate_action_on(
     let mut ctx = match asker {
         Asker::Trigger(name) => ActionContext::trigger(name, cwd),
         Asker::Step | Asker::Person => ActionContext::user(cwd),
-    }
-    .standing_in(ground.worktree_root, ground.project_root, ground.home);
-    ctx.ground.repository = ground.repository;
+    };
+    ctx.ground = rules_engine::Ground {
+        cwd: ctx.cwd.clone(),
+        ..ground
+    };
     ctx.host = host.to_string();
     // Before the request can be held: a person may answer it at once, and the answer's row
     // has to come after this one (#502). Who writes it, and why, is said below.
@@ -4536,7 +5622,7 @@ fn evaluate_action_on(
     };
     // Spec 026 FR-002, as the arbiter does for an agent: before the rules, so a refusal holds
     // nothing. Only here, where the repository it reads is the one the line runs in.
-    let scanned = (host == LOCAL_HOST && crate::publish_guard::scans(effective))
+    let scanned = (may_be_here(host) && crate::publish_guard::scans(effective))
         .then(publish_guard)
         .flatten()
         .and_then(|guard| {
@@ -4559,7 +5645,7 @@ fn evaluate_action_on(
             &ctx,
             tervin_core::Answering::Policy,
             |request| {
-                origins.park(request.id.as_str(), trigger, command, cwd, |id| {
+                origins.park(request.id.as_str(), trigger, command, (host, cwd), |id| {
                     rules.is_pending(&tervin_core::RequestId::from_external(id))
                 })
             },
@@ -4670,6 +5756,9 @@ fn evaluate_action_on(
                 // has to answer this question too.
                 Asker::Person => None,
             };
+            if let Some(id) = origin {
+                origins.decided_on(id, host);
+            }
         }
     }
 
@@ -4966,6 +6055,9 @@ fn told_to_other_windows(result: &str) -> bool {
 /// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
 /// the menu bar extra cannot be two ways around it.
 ///
+/// An approval a deny rule in force by now covers is answered `denied`, by `tervin` and with the
+/// rule named in `notice`: every surface already shows that field (#918).
+///
 /// `actor` is who the two audit rows say decided: `"user"` from every surface in this
 /// window, and the `external tool “<name>”` frame from the control socket (spec 030), whose
 /// name is the caller's own claim. Written into the rows and nowhere else, so who answered
@@ -4979,6 +6071,19 @@ pub fn resolve_request(
     outcome: ApprovalOutcome,
     actor: &str,
 ) -> serde_json::Value {
+    resolve_told(state, request_id, outcome, actor, &mut true)
+}
+
+/// [`resolve_request`], and whether the agent heard a denial: `heard` is made false where it had
+/// stopped waiting before the denial was sent. For the phone, which tells a person who cannot look
+/// whether the agent was refused (#929).
+pub fn resolve_told(
+    state: &Arc<AppState>,
+    request_id: &str,
+    outcome: ApprovalOutcome,
+    actor: &str,
+    heard: &mut bool,
+) -> serde_json::Value {
     let id = tervin_core::RequestId::from_external(request_id);
 
     // Before `RulesEngine::resolve`, whose first act is to take the request out of the
@@ -4989,7 +6094,26 @@ pub fn resolve_request(
     // `None` is a request the engine is not holding, which the arm below already answers
     // as `unknown`: there is nothing to gate and nothing to run.
     let mut touch_id = false;
-    if let Some(request) = pending_request(state, &id) {
+    let mut refused = None;
+    let pending = pending_request(state, &id);
+    // An agent that goes on when Tervin closes is answered whole or not at all: from here until
+    // the answer is sent, a quit waits; once one has begun, the request is left to be asked again.
+    let kept = pending
+        .as_ref()
+        .and_then(|request| request.thread_id.clone())
+        .filter(|thread| state.held.has(thread));
+    let _answering = match kept.as_ref().map(|thread| state.holds.answering(thread)) {
+        Some(None) => return not_now(NOT_NOW_QUITTING),
+        answering => answering.flatten(),
+    };
+    // What another Tervin saved since is met too, and a rule nobody can read may be one (#911).
+    let rules_read = || match (&kept, &outcome) {
+        (Some(_), ApprovalOutcome::Approve { .. }) => {
+            crate::holds::rules_now(state, state.rules.ground_of(&id).as_ref())
+        }
+        _ => Ok(()),
+    };
+    if let Some(request) = pending {
         // An answer a once-only request does not take is refused before anyone is asked
         // for a fingerprint: confirming an answer that cannot be put through would ask
         // for a touch and then say no anyway. `resolve` checks again under its lock,
@@ -4999,15 +6123,45 @@ pub fn resolve_request(
                 return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
             }
         }
-        match confirm_high_risk(state, &request, &outcome) {
-            Ok(confirmed) => touch_id = confirmed,
-            Err(refusal) => return refusal,
+        // A deny rule in force by now refuses the approval as it would a new request, which
+        // meets its project's rules file first, and before a fingerprint is asked for (#918).
+        // Taken rather than looked at: a rule removed since must not leave an approval that
+        // skipped the prompt. `resolve_held` reads the rules again, for one added during it.
+        if let Err(why) = rules_read() {
+            return not_now(&rules_unread(&why));
         }
+        if matches!(outcome, ApprovalOutcome::Approve { .. }) {
+            // This machine's files say nothing of a line on another host, as in [`line_place`].
+            if let Some(ground) = state
+                .rules
+                .ground_of(&id)
+                .filter(|_| may_be_here(&request.host))
+            {
+                crate::project_rules::meet(&state.rules, &state.recorder, &ground);
+            }
+            refused = state.rules.resolve_denied(&id, &outcome);
+        }
+        if refused.is_none() {
+            match confirm_high_risk(state, &request, &outcome) {
+                Ok(confirmed) => touch_id = confirmed,
+                Err(refusal) => return refusal,
+            }
+            // A fingerprint takes as long as the person does.
+            if let (true, Err(why)) = (touch_id, rules_read()) {
+                return not_now(&rules_unread(&why));
+            }
+        }
+    } else if !matches!(outcome, ApprovalOutcome::Deny { .. }) {
+        // Held a moment later, it would be approved with nothing above having looked at it.
+        refused = Some(rules_engine::ResolveResult::Unknown);
     }
 
     // Before the hold is released: the call the answer is about, written on its rows (#303).
     let call = state.holds.call(&id);
-    let (result, granted) = state.rules.resolve_held(&id, outcome);
+    let (result, granted) = match refused {
+        Some(refused) => (refused, None),
+        None => state.rules.resolve_held(&id, outcome),
+    };
     // Settled by the one resolver that took the request from the engine, never by another
     // that found it gone (#306).
     let parked = match &result {
@@ -5171,7 +6325,17 @@ pub fn resolve_request(
             }
             answered
         }
-        rules_engine::ResolveResult::Denied { request, reason } => {
+        rules_engine::ResolveResult::Denied {
+            request,
+            reason,
+            rule,
+        } => {
+            // A rule's refusal is Tervin's row and not the person's, who approved (#918).
+            let notice = rule.as_ref().map(|name| {
+                format!("The rule “{name}” denies this now, so the approval was not put through: {reason}")
+            });
+            let actor = if notice.is_some() { "tervin" } else { actor };
+            let reason = notice.as_ref().unwrap_or(reason);
             let row = AuditRecord {
                 detail: Some(reason.clone()),
                 call_id: call.clone(),
@@ -5183,14 +6347,23 @@ pub fn resolve_request(
                     Some("denied"),
                 )
             };
-            let recorded = state.recorder.start(move |rows| rows.record(row).is_ok());
+            let written = Arc::new(std::sync::OnceLock::new());
+            let row_id = Arc::clone(&written);
+            let recorded = state
+                .recorder
+                .start(move |rows| rows.record(row).map(|id| row_id.set(id)).is_ok());
             // Woken without waiting for that. A denial may reach the agent before it is
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
-            state.holds.release(
+            let reason = reason.clone();
+            *heard = state.holds.release(
                 &id,
-                crate::state::HeldAnswer::Denied {
-                    reason: reason.clone(),
+                match notice {
+                    Some(_) => crate::state::HeldAnswer::Refused {
+                        reason,
+                        row: written,
+                    },
+                    None => crate::state::HeldAnswer::Denied { reason },
                 },
             );
             // Delivered already, so whether its row was written changes nothing here but
@@ -5202,12 +6375,18 @@ pub fn resolve_request(
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            return serde_json::json!({
+            let mut answer = serde_json::json!({
                 "result": "denied",
                 "command": null,
                 "origin": null,
                 "recorded": recorded,
             });
+            // Only where a rule refused: a denial over the control socket never has one.
+            if let Some(notice) = notice {
+                answer["reason"] = notice.as_str().into();
+                answer["notice"] = notice.into();
+            }
+            return answer;
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
             // The original ends denied, and on record before the edited text is handed to
@@ -5547,6 +6726,26 @@ pub const COULD_NOT_ASK_NOTICE: &str =
     "Tervin could not ask for a fingerprint, so nothing was decided. The action has not \
      run and the request is still waiting. Settings › macOS says what this Mac reported.";
 
+/// What [`resolve_request`] answers, and records nowhere, when an answer to an agent that is kept
+/// running cannot be given now. Its request is still waiting (#911).
+pub const NOT_NOW: &str = "not_now";
+const NOT_NOW_QUITTING: &str = "Tervin is closing, so nothing was decided. The agent goes on \
+     waiting, and this is asked again when Tervin opens.";
+/// What [`NOT_NOW`] is told to somebody who answered outside the window.
+pub const NOT_NOW_NOTICE: &str = "That could not be answered now, so nothing was decided. The \
+     agent is still waiting. Answer it in Tervin's window, which says why.";
+
+fn rules_unread(why: &str) -> String {
+    format!(
+        "A rule this would be held to could not be read, so nothing was decided and the agent is \
+         still waiting: {why}"
+    )
+}
+
+fn not_now(reason: &str) -> serde_json::Value {
+    serde_json::json!({ "result": NOT_NOW, "command": null, "notice": reason })
+}
+
 /// The sentence to say when a press decided nothing, or `None` when it decided something.
 ///
 /// Read off [`resolve_request`]'s own answer rather than re-derived, and shared by the
@@ -5561,6 +6760,7 @@ pub fn not_decided(answer: &serde_json::Value) -> Option<&'static str> {
         Some(UNCONFIRMED) => Some(NOT_CONFIRMED_NOTICE),
         Some(UNAVAILABLE) => Some(COULD_NOT_ASK_NOTICE),
         Some(ONCE_ONLY) => Some(ONCE_ONLY_NOTICE),
+        Some(NOT_NOW) => Some(NOT_NOW_NOTICE),
         _ => None,
     }
 }
@@ -5668,6 +6868,12 @@ pub struct AgentsOverview {
     /// A configured Claude profile before any Thread reads `Supported` here because the
     /// adapter says it can take a model, not because a launch showed it.
     pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// Whether each runtime can fork a Thread (#915), as `model_selection` is: a Thread read back
+    /// after a restart has no session to say so.
+    pub forks: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// Whether each runtime takes an image with a prompt (#979), as `model_selection` is: the
+    /// composer says so before a Thread has started.
+    pub image_input: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
     /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
     /// start one (#434).
     pub agent_programs: Vec<String>,
@@ -5775,6 +6981,14 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .map(|a| (a.runtime_id().to_string(), a.capabilities().tier))
         .collect();
     let model_selection = model_selection_by_runtime(&adapters);
+    let forks = adapters
+        .iter()
+        .map(|a| (a.runtime_id().to_string(), a.capabilities().fork))
+        .collect();
+    let image_input = adapters
+        .iter()
+        .map(|a| (a.runtime_id().to_string(), a.capabilities().image_input))
+        .collect();
 
     Ok(AgentsOverview {
         routing: routing_in_use(&profiles, &ProfileConfig::path()),
@@ -5784,6 +6998,8 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         launch_options,
         tiers,
         model_selection,
+        forks,
+        image_input,
         profiles_path: tervin_core::paths::abbreviate(&ProfileConfig::path()),
         mcp_path: tervin_core::paths::abbreviate(&agent_runtime::McpConfig::path()),
     })
@@ -5858,11 +7074,14 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
 
 /// Settings, Agent tools: what each agent host says it has installed (spec 004, US3).
 ///
-/// Writes nothing and reads no file contents: two `list --json` commands per host, each
-/// bounded by `host_plugins::HOST_LIST_TIMEOUT`, on the blocking pool because they wait.
+/// Writes nothing and reads no file contents: each host's own `--json` lists, each bounded by
+/// `host_plugins::HOST_LIST_TIMEOUT`, on the blocking pool because they wait.
 #[tauri::command]
-pub async fn host_plugins() -> Result<crate::host_plugins::HostPlugins> {
-    blocking(|| Ok(crate::host_plugins::read())).await
+pub async fn host_plugins(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::host_plugins::HostPlugins> {
+    let project = state.project_root();
+    blocking(move || Ok(crate::host_plugins::read_for(Some(&project)))).await
 }
 
 /// Settings, Model providers: one row per provider (spec 009).
@@ -6125,18 +7344,14 @@ pub fn add_acp_agent(
         ));
     }
 
-    {
-        let arbiter = state.arbiter();
-        state.agents.write().add_acp_agent(spec, arbiter);
-    }
-
+    let _changing = state.secret_address.changing();
     let mut config = state.profiles.read().clone();
     config.profiles.retain(|p| p.id != profile.id);
     config.profiles.push(profile);
-    config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = config;
+    // Before it is registered, so a refused save leaves no agent behind (#1042).
+    crate::secret_address::put_in_force(state, config)?;
+    let arbiter = state.arbiter();
+    state.agents.write().add_acp_agent(spec, arbiter);
     Ok(runtime_id)
 }
 
@@ -6186,6 +7401,8 @@ fn added_acp_agent(
         args,
         env: Default::default(),
         secrets_from_env: Vec::new(),
+        secret_addresses: Vec::new(),
+        keep_on_quit: false,
         model: None,
         permission_mode: None,
         badge: None,
@@ -6287,24 +7504,23 @@ pub async fn add_local_model(
     api_key: Option<String>,
     api_key_env: Option<String>,
 ) -> Result<agent_runtime::Discovery> {
-    let added = added_local_model(
-        &state.profiles.read(),
-        &display_name,
-        &base_url,
-        api_key,
-        api_key_env,
-    )?;
-    let runtime_id = added.saved.id.clone();
-
-    state
-        .agents
-        .write()
-        .add_saved_endpoint(&added.saved, added.api_key);
-    added
-        .config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = added.config;
+    let runtime_id = {
+        let _changing = state.secret_address.changing();
+        let added = added_local_model(
+            &state.profiles.read(),
+            &display_name,
+            &base_url,
+            api_key,
+            api_key_env,
+        )?;
+        // Before it is registered, so a refused save leaves no endpoint behind (#1042).
+        crate::secret_address::put_in_force(state, added.config)?;
+        state
+            .agents
+            .write()
+            .add_saved_endpoint(&added.saved, added.api_key);
+        added.saved.id
+    };
 
     let discovery = state
         .agents
@@ -6409,23 +7625,46 @@ fn slug(name: &str) -> String {
     }
 }
 
+/// What a window showed when the person changed it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShownProfiles {
+    pub profiles: Vec<AgentProfile>,
+    pub default_profile: Option<String>,
+}
+
 #[tauri::command]
 pub fn agents_save_profiles(
     state: State<'_, Arc<AppState>>,
+    was: ShownProfiles,
+    profiles: Vec<AgentProfile>,
+    default_profile: Option<String>,
+) -> Result<String> {
+    save_profiles(&state, &was, profiles, default_profile)
+}
+
+/// `agents_save_profiles`'s body. The window sends the whole list, so one that has not heard of a
+/// change yet is refused (#1042): its list would undo it.
+pub fn save_profiles(
+    state: &AppState,
+    was: &ShownProfiles,
     profiles: Vec<AgentProfile>,
     default_profile: Option<String>,
 ) -> Result<String> {
     // Saved endpoints share this file but not this panel, and the panel sends back
     // only what it edits. Asking the live config for a copy of itself with new
     // profiles is what stops a profile save from erasing everything else in the file.
-    let config = state
-        .profiles
-        .read()
-        .replacing_profiles(profiles, default_profile);
-    let path = config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = config;
+    for profile in &profiles {
+        crate::holds::refuse_profile(state, profile)?;
+    }
+    let _changing = state.secret_address.changing();
+    let config = {
+        let live = state.profiles.read();
+        if live.profiles != was.profiles || live.default_profile != was.default_profile {
+            return Err(crate::secret_address::profiles_changed());
+        }
+        live.replacing_profiles(profiles, default_profile)
+    };
+    let path = crate::secret_address::put_in_force(state, config)?;
     Ok(path.display().to_string())
 }
 
@@ -6615,7 +7854,9 @@ pub fn place_thread(
         Some(relative) if !relative.as_os_str().is_empty() => root.join(relative),
         _ => root.clone(),
     };
-    if !inner.is_dir() {
+    // A committed link can lead back out, to the very directory this is to be apart from.
+    let leads_out = inner.is_dir() && relative_within(&inner, &root).is_none();
+    if !inner.is_dir() || leads_out {
         // The directory exists in the main tree and not at HEAD — it is untracked, or
         // it only ever existed as a build output. Rather than start the agent
         // somewhere it did not ask for, undo the checkout and say so.
@@ -6634,6 +7875,14 @@ pub fn place_thread(
         );
         let _ = git.delete_branch(&repo, &branch);
 
+        if leads_out {
+            return shared(format!(
+                "{} is a link out of the repository in the last commit, so a worktree cut from {} \
+                 would not hold it apart. This Thread edits the directory directly.",
+                cwd.display(),
+                repo.display()
+            ));
+        }
         return shared(format!(
             "{} is not in the last commit, so a worktree cut from {} does not contain it. \
              This Thread edits the directory directly.",
@@ -6659,7 +7908,7 @@ pub fn place_thread(
 ///
 /// `None` when it is not inside, which includes the case where either has gone away
 /// between one git call and the next.
-fn relative_within(path: &Path, root: &Path) -> Option<PathBuf> {
+pub(crate) fn relative_within(path: &Path, root: &Path) -> Option<PathBuf> {
     let path = path.canonicalize().ok()?;
     let root = root.canonicalize().ok()?;
     path.strip_prefix(&root).ok().map(Path::to_path_buf)
@@ -7196,6 +8445,7 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
     let id = tervin_core::ThreadId::from(thread_id);
     // Through the snapshots, so a packet prepared from this Thread goes with it.
     blocking(move || {
+        let _turn = crate::holds::refuse_forget(&state, Some(&id))?;
         let forgotten = state.handoff_snapshots.forget_thread(&state.store, &id)?;
         state.launches.forget_packets(&state.store);
         state.arenas.forget_packets(&state.store);
@@ -7218,6 +8468,7 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
     let lock = state.clone();
     let _verdict = lock.verdicts.lock().await;
     blocking(move || {
+        let _turn = crate::holds::refuse_forget(&state, None)?;
         let forgotten = state.handoff_snapshots.forget_all(&state.store)?;
         state.launches.forget_packets(&state.store);
         state.arenas.forget_packets(&state.store);
@@ -7256,21 +8507,30 @@ pub async fn threads_recent(
     // Sixty is about two screens of Deck at the row height it draws, which is more than
     // anyone scrolls and far less than a long-lived project accumulates.
     let limit = limit.unwrap_or(60).min(500);
-    blocking(move || {
-        let threads = store.list_threads(limit)?;
-        let ids: Vec<_> = threads.iter().map(|t| t.id.clone()).collect();
-        // One question for the whole page rather than one per row: the Deck draws sixty
-        // and sixty round trips to answer "is there a plan" would be sixty for a link.
-        let with_plans = store.threads_with_plans(&ids)?;
-        Ok(threads
-            .into_iter()
-            .map(|thread| RecentThread {
-                has_plan: with_plans.contains(thread.id.as_str()),
-                thread,
-            })
-            .collect())
-    })
-    .await
+    blocking(move || recent_threads(&store, limit)).await
+}
+
+/// [`threads_recent`]'s read, apart from it for its test.
+pub fn recent_threads(store: &block_engine::Store, limit: usize) -> Result<Vec<RecentThread>> {
+    let mut threads = store.list_threads(limit)?;
+    // An agent kept past a quit is on the page however long it was quiet: what the window is
+    // told of it is put on its row (#911). A folder that cannot be read is said by the take-back.
+    for id in crate::holds::threads().unwrap_or_default() {
+        if !threads.iter().any(|t| t.id == id) {
+            threads.extend(store.get_thread(&id)?);
+        }
+    }
+    let ids: Vec<_> = threads.iter().map(|t| t.id.clone()).collect();
+    // One question for the whole page rather than one per row: the Deck draws sixty
+    // and sixty round trips to answer "is there a plan" would be sixty for a link.
+    let with_plans = store.threads_with_plans(&ids)?;
+    Ok(threads
+        .into_iter()
+        .map(|thread| RecentThread {
+            has_plan: with_plans.contains(thread.id.as_str()),
+            thread,
+        })
+        .collect())
 }
 
 /// A stored Thread, plus the one thing the Deck cannot tell from the row itself.
@@ -7291,7 +8551,8 @@ pub struct RecentThread {
 /// Accumulation is the cost of never forcing a removal, so it is made visible rather
 /// than left to be discovered.
 ///
-/// Only branches under [`git_service::THREAD_BRANCH_PREFIX`] are reported. A worktree
+/// Reported are the checkouts Tervin holds, a Task's among them whatever its branch is called
+/// (#944), and any other on a branch under [`git_service::THREAD_BRANCH_PREFIX`]. A worktree
 /// the user made themselves is theirs and is not Tervin's to list as leftovers.
 #[tauri::command]
 pub async fn thread_worktrees(state: State<'_, Arc<AppState>>) -> Result<Vec<KeptWorktree>> {
@@ -7414,7 +8675,8 @@ fn recorded_checkout(
     Some((place, task.branch?))
 }
 
-/// The Thread worktrees git lists, each marked with whether it is in `registered`.
+/// The worktrees git lists that are in `registered` or on a Thread's branch, each marked with
+/// whether it is in `registered`.
 pub fn kept_worktrees(
     git: &git_service::GitService,
     project_root: &Path,
@@ -7427,19 +8689,18 @@ pub fn kept_worktrees(
         .worktrees(&repo)
         .map_err(CommandError::from)?
         .into_iter()
-        .filter(|w| {
-            w.branch
-                .as_deref()
-                .is_some_and(|b| b.starts_with(git_service::THREAD_BRANCH_PREFIX))
-        })
-        .map(|w| {
+        .filter_map(|w| {
             let path = PathBuf::from(&w.path);
-            KeptWorktree {
-                in_use: registered.iter().any(|r| r == &path),
-                uncommitted: git.status(&path).map(|s| s.files.len()).ok(),
-                branch: w.branch.unwrap_or_default(),
-                path: w.path,
-            }
+            let in_use = registered.contains(&path);
+            let branch = w.branch.unwrap_or_default();
+            (in_use || branch.starts_with(git_service::THREAD_BRANCH_PREFIX)).then(|| {
+                KeptWorktree {
+                    in_use,
+                    uncommitted: git.status(&path).map(|s| s.files.len()).ok(),
+                    branch,
+                    path: w.path,
+                }
+            })
         })
         .collect())
 }
@@ -7538,6 +8799,22 @@ pub struct ThreadStartRequest {
     /// host does for a check of a Task's checkout (spec 026 US3). The window has no say in it.
     #[serde(skip)]
     pub read_only: bool,
+    /// The Thread this one is a fork of, whose session `resume_id` names (#915). Set by
+    /// [`fork_request`] and never by the window.
+    #[serde(skip)]
+    pub fork_of: Option<ForkOf>,
+    /// Whether the person started this from the composer, which alone lets a profile's secret be
+    /// used (#916). Set by [`thread_start`] and never by the window, so a caller that says nothing
+    /// is refused.
+    #[serde(skip)]
+    pub by_hand: bool,
+}
+
+/// What a fork takes from its parent's record.
+#[derive(Debug, Clone)]
+pub struct ForkOf {
+    pub parent: ThreadId,
+    pub launch: tervin_core::thread::LaunchRecord,
 }
 
 #[derive(Debug, Serialize)]
@@ -7560,9 +8837,15 @@ pub struct ThreadStartResponse {
 pub async fn thread_start(
     state: State<'_, Arc<AppState>>,
     app: AppHandle,
-    request: ThreadStartRequest,
+    mut request: ThreadStartRequest,
 ) -> Result<ThreadStartResponse> {
-    let resolved = resolve_launch(
+    // A trigger starts one with nobody at the keyboard.
+    request.by_hand = request.trigger_match.is_none();
+    let resolve = match request.by_hand {
+        true => resolve_launch_by_hand,
+        false => resolve_launch,
+    };
+    let resolved = resolve(
         &state,
         request.profile_id.as_deref(),
         request.model.as_deref(),
@@ -7583,7 +8866,22 @@ pub struct ResolvedLaunch {
 /// a blank model is the profile's own, a blank effort is none. A model or effort the runtime
 /// does not offer is refused here, by the rule the Board's launch reads, rather than reaching
 /// the runtime's argv. The window filters the same way; this is the check that holds.
+///
+/// A profile that uses a secret by a local address is refused: that is for a launch the person
+/// makes by hand, which is [`resolve_launch_by_hand`]'s (#916).
 pub fn resolve_launch(
+    state: &AppState,
+    profile_id: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<ResolvedLaunch> {
+    let resolved = resolve_launch_by_hand(state, profile_id, model, effort)?;
+    crate::secret_address::refuse_elsewhere(&resolved.profile)?;
+    Ok(resolved)
+}
+
+/// [`resolve_launch`] for the composer and for a Thread's own Resume.
+pub fn resolve_launch_by_hand(
     state: &AppState,
     profile_id: Option<&str>,
     model: Option<&str>,
@@ -7618,6 +8916,7 @@ pub fn resolve_launch(
         ));
     }
     refuse_another_program_on_a_built_in(&profile)?;
+    crate::holds::refuse_secret(&profile)?;
 
     let runtime = state
         .agents
@@ -7653,7 +8952,7 @@ pub fn resolve_launch(
 /// is how a handoff starts one, so that a launch failure always means nothing was sent.
 pub(crate) async fn launch_thread(
     state: &Arc<AppState>,
-    app: &AppHandle,
+    app: &impl crate::window::Tells,
     resolved: ResolvedLaunch,
     mut request: ThreadStartRequest,
     prompt: Option<String>,
@@ -7686,6 +8985,8 @@ pub(crate) async fn launch_thread(
         started.role,
     );
     thread.launch = Some(started.launch);
+    thread.lineage.parent = started.parent;
+    thread.lineage.continued_from = started.continued_from;
     let mut response = register_launched_thread(
         state,
         app,
@@ -7695,7 +8996,7 @@ pub(crate) async fn launch_thread(
         started.launched,
         started.task_hold,
         announce,
-        false,
+        Start::New,
     )
     .await?;
     response.attachment_notices = started.attachment_notices;
@@ -7710,6 +9011,11 @@ pub struct StartedThread {
     pub launch: tervin_core::thread::LaunchRecord,
     /// The Role of the session it continues, which it is held to; `None` for a new session.
     pub role: Option<tervin_core::ThreadRole>,
+    /// The Thread it is a fork of.
+    pub parent: Option<ThreadId>,
+    /// See [`tervin_core::thread::ThreadLineage::continued_from`]. `None` for a fork, which goes
+    /// on with a copy and names its original in `parent`.
+    pub continued_from: Option<ThreadId>,
     pub launched: agent_runtime::runtime::LaunchedSession,
     pub attachment_notices: Vec<String>,
     /// The Task's of the session it continues, for the registration to keep.
@@ -7732,6 +9038,32 @@ pub async fn start_thread_agent(
         request.trigger_match,
         crate::state::MatchAct::StartThread,
     )?;
+    if !request.by_hand {
+        crate::secret_address::refuse_elsewhere(profile)?;
+    }
+    // Before the checkpoint, whose commit is named after the prompt.
+    state.secret_address.refuse_copy_in(
+        profile,
+        &(
+            &prompt,
+            &request.prompt,
+            &request.attachments,
+            &request.task_title,
+        ),
+    )?;
+    let requested_cwd = request
+        .cwd
+        .take()
+        .unwrap_or_else(|| state.project_root().display().to_string());
+    // Before its record is read, which a held session's launch is not on.
+    crate::holds::refuse(
+        state,
+        "nothing else is started there",
+        None,
+        request.resume_id.as_deref(),
+        Some(Path::new(&requested_cwd)),
+    )?;
+    crate::remote::moving::refuse_profile(&profile.args, Path::new(&requested_cwd))?;
     let continued = match request.resume_id.clone() {
         None => None,
         Some(resume_id) => {
@@ -7743,14 +9075,18 @@ pub async fn start_thread_agent(
                 .await?
         }
     };
+    // Its own record, and that of any other Thread its session ran as.
+    if request.fork_of.is_some() {
+        match &continued {
+            None => return Err(fork_unrecorded()),
+            Some(c) if c.hold.is_some() || c.thread.role.is_some() => return Err(fork_of_a_task()),
+            Some(_) => {}
+        }
+    }
     if let Some((stored, hold)) = continued.as_ref().and_then(|c| Some((c, c.hold.as_ref()?))) {
         crate::work::refuse_beside(state, &hold.task, &stored.ran_as).await?;
     }
     let thread_id = ThreadId::new();
-    let requested_cwd = request
-        .cwd
-        .take()
-        .unwrap_or_else(|| state.project_root().display().to_string());
 
     // A checkout and up to three git subprocesses, so it does not run on the async
     // runtime. It happens before `LaunchConfig` is built because `cwd` is the thing
@@ -7771,6 +9107,30 @@ pub async fn start_thread_agent(
             ))
         })
         .await?
+    };
+    let cut_from = placement.worktree().map(|w| w.repo.clone());
+    let placement = match (placement, &request.fork_of) {
+        (ThreadPlacement::Shared { path, reason }, Some(_)) => {
+            tracing::warn!("no worktree for a fork: {reason}");
+            return Err(CommandError::new(
+                "fork_no_worktree",
+                format!(
+                    "Tervin could not cut a new worktree from {}, so the Thread is not forked: two \
+                     Threads would edit the same files. It needs a Git repository whose last commit \
+                     holds that directory.",
+                    path.display()
+                ),
+            ));
+        }
+        // Cut at the parent's own HEAD, which is a worktree that can go. The repository's rules are
+        // read where the parent's are, and where its worktree is retired from outlives the parent's.
+        (ThreadPlacement::Isolated { mut worktree, tier }, Some(fork)) => {
+            if let Some(repo) = &fork.launch.repo {
+                worktree.repo = PathBuf::from(repo);
+            }
+            ThreadPlacement::Isolated { worktree, tier }
+        }
+        (placement, None) => placement,
     };
     let placement = match placement {
         ThreadPlacement::Shared { path, .. } if request.read_only => ThreadPlacement::Shared {
@@ -7808,7 +9168,17 @@ pub async fn start_thread_agent(
         prompt,
         attachments,
     );
+    if let Some(fork) = &request.fork_of {
+        // The record's, `None` included, and neither the profile's now nor the worktree's name.
+        config.project = fork.launch.project.clone();
+        config.model = fork.launch.model.clone();
+        config.effort = fork.launch.effort.clone();
+    }
     let hold = continued.as_ref().and_then(|c| c.hold.clone());
+    if hold.is_some() {
+        // A Task's session, gone on with from the composer.
+        crate::secret_address::refuse_elsewhere(profile)?;
+    }
     if let Some(continued) = &continued {
         config.permission_mode = continued.permission_mode.clone();
     }
@@ -7829,16 +9199,76 @@ pub async fn start_thread_agent(
     }
     let starts = placement.cwd().to_path_buf();
     state.starting.write().insert(thread_id.clone(), starts);
+    let fork_holds = match (&request.fork_of, &cut_from) {
+        (Some(fork), Some(theirs)) => {
+            // One that shared a tree is read in it as the repository, as the fork's is.
+            let own = fork.launch.repo.is_some();
+            let (theirs, cwd) = (theirs.clone(), PathBuf::from(&requested_cwd));
+            let ours = placement.worktree().map(|w| w.path.clone());
+            let same = blocking(move || {
+                Ok(!own
+                    || ours
+                        .is_some_and(|ours| crate::project_rules::same_files(&theirs, &cwd, &ours)))
+            })
+            .await
+            .unwrap_or(false);
+            if same {
+                refuse_fork_in_a_turn(state, &fork.parent)
+            } else {
+                Err(CommandError::new(
+                    "fork_rules",
+                    "The rules in this Thread's worktree (.tervin/policy.yaml) are not the committed \
+                     ones, and a fork would run without the change, so it is not forked. Commit the \
+                     file there, then fork the Thread.",
+                ))
+            }
+        }
+        _ => Ok(()),
+    };
     // Asked again, because cutting a worktree takes a while.
-    let launched = match match_acts(
-        state,
-        request.trigger_match,
-        crate::state::MatchAct::StartThread,
-    ) {
+    let may = fork_holds.and_then(|()| {
+        match_acts(
+            state,
+            request.trigger_match,
+            crate::state::MatchAct::StartThread,
+        )
+    });
+    let may = match may {
+        Ok(()) => {
+            state.secret_address.expect(&thread_id);
+            state.secret_address.issue(profile, &mut config).await
+        }
+        refused => refused,
+    };
+    let kept = crate::holds::wanted(state, profile, runtime, request, &placement, &thread_id);
+    let may = match (&kept, may) {
+        (Err(why), Ok(())) if state.held.is_only_kept() => Err(not_kept(why.as_deref())),
+        (Ok(_), Ok(())) => match state.held.misplaced(&placement) {
+            Some(why) => Err(not_kept(Some(why))),
+            None => Ok(()),
+        },
+        (_, may) => may,
+    };
+    // Sent once what holds the agent is written down: one nobody could find again must not have
+    // been told to do anything.
+    let mut first = None;
+    match kept {
+        Ok(hold) => {
+            config.hold = Some(hold);
+            first = Some((
+                config.prompt.take(),
+                std::mem::take(&mut config.attachments),
+            ));
+        }
+        Err(why) => attachment_notices.extend(why),
+    }
+    let hold_as = config.hold.clone();
+    let launched = match may {
         Err(refused) => Err(refused),
         Ok(()) => match (&request.resume_id, &continued) {
             (Some(id), Some(continued)) => {
-                continue_session(state, runtime, id, config, continued).await
+                let fork = request.fork_of.is_some();
+                continue_session(state, runtime, id, config, continued, fork).await
             }
             (Some(id), None) => runtime
                 .resume(id, config)
@@ -7852,6 +9282,28 @@ pub async fn start_thread_agent(
                 .map_err(crate::work::launch_error),
         },
     };
+    let launched = match (launched, hold_as, first, placement.worktree()) {
+        (Ok((launched, _)), Some(hold), Some((prompt, attachments)), Some(worktree)) => {
+            let begun = begin_held(state, profile, worktree, &thread_id, &launched, hold);
+            match begun.await {
+                Ok(Some(why)) if state.held.is_only_kept() => {
+                    let why = not_kept(Some(&why));
+                    Err(end_unsent(state, &thread_id, &launched, why).await)
+                }
+                Ok(why) => {
+                    attachment_notices.extend(why);
+                    send_first(state, &thread_id, launched, prompt, attachments)
+                        .await
+                        .map(|launched| (launched, None))
+                }
+                Err(why) => Err(end_unsent(state, &thread_id, &launched, why).await),
+            }
+        }
+        (launched, ..) => launched,
+    };
+    if launched.is_err() {
+        state.secret_address.end(&thread_id);
+    }
     let (launched, unchecked) = match launched {
         Ok(launched) => launched,
         Err(mut e) if e.code == crate::work::PROCESS_UNCONFIRMED => {
@@ -7867,7 +9319,7 @@ pub async fn start_thread_agent(
             }
             return Err(e);
         }
-        Err(e) => {
+        Err(mut e) => {
             state.starting.write().remove(&thread_id);
             state.release_hold(&thread_id);
             state.placing.write().remove(&thread_id);
@@ -7876,13 +9328,22 @@ pub async fn start_thread_agent(
             // removal that cannot destroy work.
             if let Some(worktree) = placement.worktree() {
                 let git = state.git.clone();
-                let worktree = worktree.clone();
-                let _ = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
+                let mut worktree = worktree.clone();
+                // Asked where it was cut: a fork's branch is merged there and may not be in
+                // the project, and git keeps a branch it finds unmerged.
+                worktree.repo = cut_from.unwrap_or(worktree.repo);
+                let retired = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
+                // One that was sent its prompt can have worked there.
+                if let Ok(WorktreeOutcome::Kept { path, .. }) = retired {
+                    e.message
+                        .push_str(&format!(" Its worktree {path} is kept."));
+                }
             }
             return Err(e);
         }
     };
     attachment_notices.extend(unchecked);
+    launch.can_fork = launched.session.capabilities().fork.is_usable();
     // A continued session's own, which it was just put back in, and not the one it was loaded in.
     launch.continues = continued.as_ref().and_then(|c| c.continues.clone());
     launch.reported_mode = continued
@@ -7894,10 +9355,88 @@ pub async fn start_thread_agent(
         placement,
         launch,
         role: continued.as_ref().and_then(|c| c.thread.role.clone()),
+        continued_from: continued
+            .as_ref()
+            .filter(|_| request.fork_of.is_none())
+            .map(|c| c.thread.id.clone()),
+        parent: request.fork_of.take().map(|fork| fork.parent),
         task_hold: continued.and_then(|c| c.task_hold),
         launched,
         attachment_notices,
     })
+}
+
+/// [`crate::holds::begin`], refusing the launch where the agent cannot be found again.
+async fn begin_held(
+    state: &AppState,
+    profile: &AgentProfile,
+    worktree: &ThreadWorktree,
+    id: &ThreadId,
+    launched: &agent_runtime::runtime::LaunchedSession,
+    hold: agent_runtime::hold::Hold,
+) -> Result<Option<String>> {
+    let session = launched.session.as_ref();
+    crate::holds::begin(state, profile, worktree, id, session, hold)
+        .await
+        .map_err(|why| {
+            CommandError::new(
+                "hold",
+                format!("This agent was to be kept running when Tervin closes, and {why}. It was not started."),
+            )
+        })
+}
+
+/// The refusal of a launch with no window whose agent would end with it (#1034).
+fn not_kept(why: Option<&str>) -> CommandError {
+    CommandError::new(
+        "not_kept",
+        why.unwrap_or("This agent cannot be left running."),
+    )
+}
+
+/// The code of a launch whose agent was sent its first prompt and then ended.
+pub(crate) const FIRST_PROMPT: &str = "first_prompt";
+
+/// Give a held agent the prompt it was started for.
+async fn send_first(
+    state: &AppState,
+    id: &ThreadId,
+    launched: agent_runtime::runtime::LaunchedSession,
+    prompt: Option<String>,
+    attachments: Vec<Attachment>,
+) -> Result<agent_runtime::runtime::LaunchedSession> {
+    let prompt = prompt.unwrap_or_default();
+    if prompt.trim().is_empty() && attachments.is_empty() {
+        return Ok(launched);
+    }
+    let sent =
+        agent_runtime::runtime::dispatch_prompt(launched.session.as_ref(), prompt, attachments);
+    let why = match tokio::time::timeout(agent_runtime::runtime::FIRST_PROMPT, sent).await {
+        Ok(Ok(_)) => return Ok(launched),
+        Ok(Err(e)) => e.to_string(),
+        Err(_) => format!(
+            "The agent did not take the first prompt within {}s, so it was stopped. It may have \
+             read some of it.",
+            agent_runtime::runtime::FIRST_PROMPT.as_secs()
+        ),
+    };
+    Err(end_unsent(state, id, &launched, CommandError::new(FIRST_PROMPT, why)).await)
+}
+
+/// End a held agent whose launch failed, and say so where that was not seen.
+async fn end_unsent(
+    state: &AppState,
+    id: &ThreadId,
+    launched: &agent_runtime::runtime::LaunchedSession,
+    mut why: CommandError,
+) -> CommandError {
+    if let Err(e) = launched.session.shutdown_and_wait().await {
+        why.code = crate::work::PROCESS_UNCONFIRMED.into();
+        why.message
+            .push_str(&format!(" Its process could not be confirmed ended: {e}"));
+    }
+    crate::holds::abandon(state, id);
+    why
 }
 
 /// A session Tervin launched, about to be continued under a new Thread.
@@ -8090,6 +9629,7 @@ async fn continue_session(
     resume_id: &str,
     mut config: LaunchConfig,
     continued: &StoredSession,
+    fork: bool,
 ) -> Result<(agent_runtime::runtime::LaunchedSession, Option<String>)> {
     if let Some(hold) = &continued.hold {
         state
@@ -8103,10 +9643,22 @@ async fn continue_session(
     }
     let prompt = config.prompt.take();
     let attachments = std::mem::take(&mut config.attachments);
-    let launched = runtime
-        .resume(resume_id, config)
-        .await
-        .map_err(crate::work::launch_error)?;
+    let launched = if fork {
+        runtime.fork(resume_id, config).await.map_err(|e| {
+            let failed = crate::work::launch_error(e);
+            let why = format!(
+                "{} did not fork this Thread: {}. The original is unchanged. A Thread that has had \
+                 no turn has no conversation to copy.",
+                continued.thread.agent.display_name, failed.message
+            );
+            CommandError::new(&failed.code, why)
+        })?
+    } else {
+        runtime
+            .resume(resume_id, config)
+            .await
+            .map_err(crate::work::launch_error)?
+    };
     let ready = async {
         let unchecked = resumed_as_launched(&continued.thread, launched.session.as_ref())
             .await
@@ -8251,6 +9803,7 @@ pub fn launch_record(
         task_id,
         port,
         continues: None,
+        can_fork: false,
     }
 }
 
@@ -8299,6 +9852,16 @@ fn thread_launch_config(
     config.with_agent_marker(&profile.runtime_id)
 }
 
+/// How a session came to be registered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Start {
+    New,
+    /// A stored Thread's session, started again.
+    Resumed,
+    /// An agent that went on while Tervin was closed (#911).
+    TakenBack,
+}
+
 /// The common owner of a launched session: confinement, persistence, raw bodies,
 /// Block bridging and UI events must stay identical for composer and Board launches, and for a
 /// resume of either.
@@ -8308,15 +9871,16 @@ fn thread_launch_config(
 )]
 pub(crate) async fn register_launched_thread(
     state: &Arc<AppState>,
-    app: &AppHandle,
+    app: &impl crate::window::Tells,
     profile: agent_runtime::profile::AgentProfile,
     mut thread: tervin_core::thread::Thread,
     placement: ThreadPlacement,
     launched: agent_runtime::runtime::LaunchedSession,
     task_hold: Option<crate::work::TaskHold>,
     announce: bool,
-    resumed: bool,
+    start: Start,
 ) -> Result<ThreadStartResponse> {
+    let resumed = start == Start::Resumed;
     let identity = thread.agent.clone();
     let thread_id = thread.id.clone();
     let title = thread.task_title.clone();
@@ -8335,7 +9899,14 @@ pub(crate) async fn register_launched_thread(
     // Persist the Thread so it survives a restart. A resumed Thread's row is its stored one,
     // so its title, history and counts are kept.
     thread.cwd.clone_from(&cwd);
-    thread.state = tervin_core::ThreadState::Starting;
+    // A fork is sent nothing, so no event would ever take it out of `starting`.
+    let forked = start == Start::New && thread.lineage.parent.is_some();
+    thread.state = match start {
+        _ if forked => tervin_core::ThreadState::Idle,
+        // It never stopped: a Thread that waited for an answer waits for it still (#911).
+        Start::TakenBack => thread.state,
+        Start::New | Start::Resumed => tervin_core::ThreadState::Starting,
+    };
     thread.updated_at = tervin_core::now();
     // Recorded on the Thread itself, so a restart can still say where a kept
     // worktree came from. Both fields already existed and were never filled.
@@ -8364,14 +9935,21 @@ pub(crate) async fn register_launched_thread(
             task_hold,
         },
     );
+    if let Some(registered) = state.threads.read().get(&thread_id) {
+        state.secret_address.attach(&thread_id, &registered.session);
+    }
+    // Before `starting` goes, so a wait never reads the state of the agent before a resume.
+    state.thread_watch.told(&thread_id, thread.state);
     state.starting.write().remove(&thread_id);
 
     let persistence_problem = {
         let store = state.store.clone();
         let saved = thread.clone();
         blocking(move || {
-            if !resumed {
-                return store.upsert_thread(&saved).map_err(CommandError::from);
+            match start {
+                Start::New => return store.upsert_thread(&saved).map_err(CommandError::from),
+                Start::TakenBack => return Ok(()),
+                Start::Resumed => {}
             }
             // In place, not the row read before the resume, so a rename since stands.
             if !store.thread_exists(&saved.id)? {
@@ -8391,12 +9969,14 @@ pub(crate) async fn register_launched_thread(
         // error: otherwise the running session would have no control in the UI.
         // Registration reaches every window before events. The payload is the same
         // observed runtime metadata a normal thread_start response carries.
-        let _ = app.emit(
+        app.tell(
             "thread://launched",
             serde_json::json!({
                 "thread_id":thread_id, "profile_id":profile.id, "runtime_id":profile.runtime_id,
                 "capabilities":capabilities, "permissions":permissions, "placement":placement,
                 "attachment_notices":[], "task_title":title, "cwd":cwd, "role":thread.role,
+                "parent":thread.lineage.parent, "state":thread.state,
+                "on_task":thread.launch.as_ref().is_some_and(|l| l.task_id.is_some()),
             }),
         );
     }
@@ -8427,7 +10007,8 @@ pub(crate) async fn register_launched_thread(
                 if let (Some(nonce), Some(raw)) = (&resumed_as, event.raw.as_mut()) {
                     raw.pointer = format!("{}@{nonce}", raw.pointer);
                 }
-                let _ = app.emit("thread://event", &event);
+                app.tell("thread://event", &event);
+                crate::scf_runner::observe(&app_state, &thread_id, &event);
 
                 // A command an agent ran is the same kind of thing as one you ran, so it
                 // becomes a Block — searchable and bookmarkable with the rest of your
@@ -8437,7 +10018,7 @@ pub(crate) async fn register_launched_thread(
                     || update.finished.is_some()
                     || !update.abandoned.is_empty()
                 {
-                    let (store, app) = (store.clone(), app.clone());
+                    let app = app.clone();
                     let watch = app_state.blocks.clone();
                     let host = app_state.clone();
                     let recorder = Arc::clone(&app_state.recorder);
@@ -8457,11 +10038,12 @@ pub(crate) async fn register_launched_thread(
                                     "an agent's command was not recorded in the ledger: the \
                                      decision made for it is not in the audit log"
                                 );
+                                recorder.rows().not_stored(&thread);
                                 update.finished_call = None;
                             }
                         }
                         if let Some(block) =
-                            crate::agent_blocks::apply(&store, &watch, &app, update)
+                            crate::agent_blocks::apply(recorder.rows(), &watch, &app, update)
                         {
                             crate::checkpoints::after_block(&host, &app, &block, restores);
                             tell_the_card(&host, &app, &thread);
@@ -8477,11 +10059,12 @@ pub(crate) async fn register_launched_thread(
                         ..
                     }
                 ) {
-                    let (store, thread_id, event) =
-                        (store.clone(), thread_id.clone(), event.clone());
+                    let (host, thread_id, event) =
+                        (app_state.clone(), thread_id.clone(), event.clone());
                     let _ = tokio::task::spawn_blocking(move || {
-                        if let Err(e) = keep_session_id(&store, &thread_id, &event) {
+                        if let Err(e) = keep_session_id(&host.store, &thread_id, &event) {
                             tracing::warn!("could not keep a Thread's session id: {e}");
+                            host.recorder.rows().not_stored(&thread_id);
                         }
                     })
                     .await;
@@ -8493,6 +10076,14 @@ pub(crate) async fn register_launched_thread(
                 // heard was the working state before it. The Deck then showed a finished
                 // agent as still running, and no completion ever reached a notification.
                 if let Some(state) = event.payload.announces_state() {
+                    app_state.thread_watch.told(&thread_id, state);
+                    let lost = event.summary == agent_runtime::hold::LOST;
+                    // Kept as what Tervin knows: the Deck files `Disconnected` with what failed.
+                    let shown = if lost {
+                        tervin_core::ThreadState::Unknown
+                    } else {
+                        state
+                    };
                     let (store, app, app_state) = (store.clone(), app.clone(), app_state.clone());
                     let (thread_id, task_title) = (thread_id.clone(), task_title.clone());
                     // Off the worker: a write that waits on another process's lock would
@@ -8502,29 +10093,41 @@ pub(crate) async fn register_launched_thread(
                         // never written again, so every Thread on disk said `starting`
                         // however far it got — and the window that reads them back listed
                         // nine finished agents as working. One answer, two destinations.
-                        if let Err(e) = store.set_thread_state(&thread_id, state) {
+                        if let Err(e) = store.set_thread_state(&thread_id, shown) {
                             tracing::warn!("could not persist thread state: {e}");
+                            app_state.recorder.rows().not_stored(&thread_id);
                         }
-                        let _ = app.emit(
+                        app.tell(
                             "thread://state",
                             serde_json::json!({
                                 "threadId": thread_id.as_str(),
-                                "state": state,
-                                "label": state.label(),
+                                "state": shown,
+                                "label": shown.label(),
                             }),
                         );
                         // The agent has stopped, and the person who started it may be in
                         // another application. `notify_thread_end` returns immediately for
                         // every state that is not terminal, so this is one comparison on the
                         // path every state change takes.
-                        notify_thread_end(
-                            &thread_id,
-                            state,
-                            Some(&task_title),
-                            app_state.notification_prefs(),
-                        );
+                        // A command line that starts an agent says itself how that went.
+                        if app.window().is_some() {
+                            notify_thread_end(
+                                &thread_id,
+                                state,
+                                Some(&task_title),
+                                app_state.notification_prefs(),
+                                lost,
+                            );
+                        }
+                        if lost {
+                            if let Some(told) = crate::holds::lost(&app_state, &thread_id) {
+                                app.tell("thread://held", told);
+                            }
+                        }
                         if state == tervin_core::ThreadState::Completed {
-                            crate::gates::thread_finished(&app_state, &app, &thread_id);
+                            if let Some(app) = app.window() {
+                                crate::gates::thread_finished(&app_state, app, &thread_id);
+                            }
                         }
                     })
                     .await;
@@ -8552,7 +10155,7 @@ pub(crate) async fn register_launched_thread(
                         },
                     )
                     .with_thread(thread_id.clone());
-                    let _ = app.emit("thread://event", &said);
+                    app.tell("thread://event", &said);
                     let store = store.clone();
                     let app = app.clone();
                     let _ = tokio::task::spawn_blocking(move || {
@@ -8586,6 +10189,8 @@ pub(crate) async fn register_launched_thread(
                     // An ending that was not kept would have the one before it read again.
                     if kept.is_ok() {
                         read_a_grill(&host, &app, &planner, &event.payload);
+                    } else {
+                        host.recorder.rows().not_stored(&planner);
                     }
                     if matches!(
                         event.payload,
@@ -8610,6 +10215,12 @@ pub(crate) async fn register_launched_thread(
                 })
                 .await;
             }
+            // Everything it said is stored, or noted as not. A quit waits for this to let go (#911).
+            let (host, id) = (app_state.clone(), thread_id.clone());
+            off_the_loop("settling a held agent", move || {
+                crate::holds::drained(&host, &id)
+            })
+            .await;
             // Its agent can go without a last event, and the Task would say a check is running.
             if let Some(ended) = crate::lane_findings::check_unanswered(&thread_id) {
                 retire_check(&app_state, &app, &thread_id, "check://ended", &ended);
@@ -8628,7 +10239,17 @@ pub(crate) async fn register_launched_thread(
     }
 
     if let Some(error) = persistence_problem {
-        return Err(CommandError::new("launch_persistence", format!("Agent started and is tracked in this window, but its Thread record could not be saved: {}", error.message)));
+        let started = match app.window() {
+            Some(_) => "Agent started and is tracked in this window, but its",
+            None => "The agent was started, but its",
+        };
+        return Err(CommandError::new(
+            "launch_persistence",
+            format!(
+                "{started} Thread record could not be saved: {}",
+                error.message
+            ),
+        ));
     }
     Ok(ThreadStartResponse {
         thread_id: thread_id.to_string(),
@@ -8645,12 +10266,12 @@ pub(crate) async fn register_launched_thread(
 /// process, its hook socket and its registration go, as a Stop takes them.
 fn retire_check(
     host: &AppState,
-    app: &AppHandle,
+    app: &impl crate::window::Tells,
     thread: &ThreadId,
     said_as: &str,
     ended: &impl serde::Serialize,
 ) {
-    let _ = app.emit(said_as, ended);
+    app.tell(said_as, ended);
     host.rules.clear_task_grants(thread);
     let ran = host.threads.write().remove(thread);
     if let Some(ran) = ran {
@@ -8676,6 +10297,18 @@ pub fn execution_identity(profile: &AgentProfile) -> String {
         profile.env,
         secrets,
     ]);
+    // Added only where there is one, so a Thread recorded before #916 still resumes, and one after
+    // the other, so one recorded with a single route before #1028 does.
+    let facts = match profile.secret_addresses.is_empty() {
+        true => facts,
+        false => {
+            let routes = profile
+                .secret_addresses
+                .iter()
+                .map(|r| serde_json::json!(r));
+            std::iter::once(facts).chain(routes).collect()
+        }
+    };
     Sha256::digest(facts.to_string().as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -8708,8 +10341,11 @@ pub async fn thread_resume(
 ) -> Result<ThreadStartResponse> {
     let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
+    // Before the wait, so a Stop pressed during it or during the resume is the later of the two.
+    state.secret_address.expect(&id);
     let _verdict = state.verdicts.lock().await;
     let resumed = resume_thread_agent(&state, &id).await?;
+    let keeps = resumed.profile.keep_on_quit;
     let mut response = register_launched_thread(
         &state,
         &app,
@@ -8719,15 +10355,21 @@ pub async fn thread_resume(
         resumed.launched,
         resumed.task_hold,
         true,
-        true,
+        Start::Resumed,
     )
     .await?;
     response.attachment_notices.extend(resumed.notice);
+    if keeps {
+        response
+            .attachment_notices
+            .push(crate::holds::NOT_RESUMED.into());
+    }
     Ok(response)
 }
 
 /// [`thread_resume`] up to registration, for the reason [`start_thread_agent`] is apart.
-/// The caller holds `state.verdicts`.
+/// The caller holds `state.verdicts`, and told [`crate::secret_address::Desk::expect`] of it when
+/// the person asked: without that a profile's secret is refused.
 pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result<ResumedThread> {
     if state.threads.read().contains_key(id) {
         return Err(CommandError::new(
@@ -8752,12 +10394,15 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         thread,
         resolved,
         placement,
-        config,
+        mut config,
         resume_id,
         hold,
         task_hold,
     } = prepared;
     let held = hold.is_some();
+    if held {
+        crate::secret_address::refuse_elsewhere(&resolved.profile)?;
+    }
     if let Some(hold) = &hold {
         crate::work::refuse_beside(state, &hold.task, std::slice::from_ref(id)).await?;
     }
@@ -8773,6 +10418,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     let starts = placement.cwd().to_path_buf();
     state.starting.write().insert(id.clone(), starts);
     let refused = |e: CommandError| {
+        state.secret_address.end(id);
         state.starting.write().remove(id);
         state.placing.write().remove(id);
         if held {
@@ -8782,10 +10428,16 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     };
     // Still held to its Role, and its Task to nobody else: it may yet act.
     let unseen = |said: String| {
+        state.secret_address.end(id);
         state.starting.write().remove(id);
         state.placing.write().remove(id);
         CommandError::new(crate::work::PROCESS_UNCONFIRMED, said)
     };
+    // A new stand-in: one a program kept from the earlier launch is worth nothing.
+    let profile = &resolved.profile;
+    if let Err(e) = state.secret_address.issue(profile, &mut config).await {
+        return Err(refused(e));
+    }
     let launched = resolved
         .runtime
         .resume(&resume_id, config)
@@ -8830,6 +10482,219 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         notice,
         task_hold,
     })
+}
+
+/// Take back the agents that went on while Tervin was closed, and say where each other one stands
+/// (#911). The window asks once it has listed the stored Threads.
+#[tauri::command]
+pub async fn threads_take_back(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+) -> Result<Vec<crate::holds::Told>> {
+    let state = state.inner().clone();
+    let host = state.clone();
+    let register = move |back: crate::holds::Back| {
+        let (state, app) = (host.clone(), app.clone());
+        async move {
+            // As a resume is ordered against a forget and a quit, and no longer than that.
+            let _verdict = state.verdicts.lock().await;
+            register_taken_back(&state, &app, back).await
+        }
+    };
+    crate::holds::take_back(&state, register).await
+}
+
+async fn register_taken_back(
+    state: &Arc<AppState>,
+    app: &AppHandle,
+    back: crate::holds::Back,
+) -> Result<()> {
+    register_launched_thread(
+        state,
+        app,
+        back.profile,
+        back.thread,
+        back.placement,
+        back.launched,
+        None,
+        true,
+        Start::TakenBack,
+    )
+    .await
+    .map(drop)
+}
+
+/// Copy a Thread's conversation into a new Thread with a worktree of its own (#915), on the
+/// person's press.
+///
+/// A launch like the composer's from there on ([`launch_thread`]), under the parent's profile,
+/// model, effort and mode. No prompt is sent, and nothing writes the parent's row, conversation
+/// or worktree. The fork names its parent in [`tervin_core::thread::ThreadLineage::parent`].
+#[tauri::command]
+pub async fn thread_fork(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    thread_id: String,
+) -> Result<ThreadStartResponse> {
+    let id = ThreadId::from_external(thread_id);
+    let (resolved, request) = fork_request(state.inner(), &id).await?;
+    launch_thread(state.inner(), &app, resolved, request, None, true).await
+}
+
+fn fork_unrecorded() -> CommandError {
+    CommandError::new(
+        "fork_unrecorded",
+        "Tervin has no record of how this Thread was launched and what it was restricted to, so it \
+         does not copy it: it was started before Tervin kept one, seen in a pane, run in a \
+         container, or stopped. Use Copy context bundle in its menu and paste it into a new Thread.",
+    )
+}
+
+/// Its Role and token limit are held on the one agent at work on the Task. A copy held to neither
+/// would be wider than its parent, and one held to both would be a second agent on the Task.
+fn fork_of_a_task() -> CommandError {
+    CommandError::new(
+        "fork_task",
+        "This Thread works on a Task, and one agent holds a Task at a time, so it is not forked. Use \
+         Copy context bundle in its menu and paste it into a new Thread.",
+    )
+}
+
+/// Asked before the worktree is cut and again when the agent is about to start.
+fn refuse_fork_in_a_turn(state: &AppState, parent: &ThreadId) -> Result<()> {
+    let in_a_turn = |t: &ThreadRuntime| t.session.mid_turn();
+    if !state.threads.read().get(parent).is_some_and(in_a_turn) {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "fork_busy",
+        "This Thread is in a turn, and Tervin does not copy half of one. Fork it when the turn ends, \
+         or pause it first.",
+    ))
+}
+
+/// The launch [`thread_fork`] makes, from the parent's record. What a session of it was held to
+/// is checked in [`stored_session`], as for any session continued under a new Thread.
+pub async fn fork_request(
+    state: &Arc<AppState>,
+    id: &ThreadId,
+) -> Result<(ResolvedLaunch, ThreadStartRequest)> {
+    let refuse = |code: &str, why: String| CommandError::new(code, why);
+    crate::work::judge::refuse_more(id)?;
+    crate::clarify::refuse_more(id)?;
+    refuse_fork_in_a_turn(state, id)?;
+    let thread = {
+        let (store, id) = (state.store.clone(), id.clone());
+        blocking(move || Ok(store.get_thread(&id)?)).await?
+    }
+    .ok_or_else(|| {
+        refuse(
+            "no_such_thread",
+            "That Thread is not in this workspace's record.".into(),
+        )
+    })?;
+    let runtime_name = &thread.agent.display_name;
+    let launch = thread.launch.clone().ok_or_else(fork_unrecorded)?;
+    if thread.role.is_some() || launch.task_id.is_some() {
+        return Err(fork_of_a_task());
+    }
+    if launch.tier != tervin_core::Isolation::Worktree {
+        return Err(fork_unrecorded());
+    }
+    let Some(resume_id) = thread.resume_id.clone() else {
+        return Err(refuse(
+            "fork_no_session",
+            format!(
+                "{runtime_name} reported no session id for this Thread, so there is no conversation \
+                 to copy."
+            ),
+        ));
+    };
+    // By id and never the default, as a resume takes it.
+    if state.profile(Some(&launch.profile_id)).is_none() {
+        return Err(refuse(
+            "fork_profile_gone",
+            format!(
+                "Profile `{}`, which this Thread ran under, is no longer configured, so it is not \
+                 forked under another.",
+                launch.profile_id
+            ),
+        ));
+    }
+    let resolved = resolve_launch(
+        state,
+        Some(&launch.profile_id),
+        launch.model.as_deref(),
+        launch.effort.as_deref(),
+    )?;
+    // Partial is offered with its note; anything not known to work is not.
+    let fork = resolved.runtime.capabilities().fork;
+    if !fork.is_usable() {
+        let why = fork.note().unwrap_or("Tervin has not seen it do so.");
+        return Err(refuse(
+            "fork_unsupported",
+            format!("{runtime_name} cannot fork a Thread in Tervin. {why}"),
+        ));
+    }
+    if !launch.can_fork {
+        return Err(refuse(
+            "fork_unsupported",
+            format!(
+                "Tervin has no record that this Thread ran where {runtime_name} can copy a \
+                 conversation: it ran on `codex exec`, or is older than the record. Use Copy \
+                 context bundle in its menu and paste it into a new Thread."
+            ),
+        ));
+    }
+    // Its own record's, where a session continued since is checked against the last of its Threads.
+    if execution_identity(&resolved.profile) != launch.identity {
+        return Err(refuse(
+            "fork_profile_changed",
+            format!(
+                "Profile `{}` has changed since this Thread ran under it (its program, arguments, \
+                 environment or secrets), so it is not forked as someone else.",
+                resolved.profile.name
+            ),
+        ));
+    }
+    {
+        let (git, thread, launch) = (state.git.clone(), thread.clone(), launch.clone());
+        // Another checkout put at the same path is not the one this conversation is about.
+        blocking(move || {
+            resume_placement(&git, &thread, &launch).map_err(|e| {
+                tracing::warn!("a fork's parent is not where it ran: {}", e.message);
+                CommandError::new(
+                    "fork_placement",
+                    format!(
+                        "{} is no longer the checkout this Thread ran in, so there is nothing to cut \
+                         a fork's worktree from.",
+                        thread.cwd
+                    ),
+                )
+            })
+        })
+        .await?;
+    }
+    let request = ThreadStartRequest {
+        profile_id: Some(launch.profile_id.clone()),
+        cwd: Some(thread.cwd.clone()),
+        prompt: String::new(),
+        attachments: Vec::new(),
+        model: launch.model.clone(),
+        effort: launch.effort.clone(),
+        permission_mode: None,
+        task_title: Some(format!("Fork of {}", thread.task_title)),
+        resume_id: Some(resume_id),
+        share_worktree: false,
+        trigger_match: None,
+        read_only: false,
+        fork_of: Some(ForkOf {
+            parent: thread.id,
+            launch,
+        }),
+        by_hand: false,
+    };
+    Ok((resolved, request))
 }
 
 /// The mode a session is held to when it goes on: the one asked for, or else the one its agent
@@ -8955,6 +10820,18 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
             "That Thread is not in this workspace's record.".into(),
         )
     })?;
+    crate::holds::refuse(
+        state,
+        "it is not resumed",
+        Some(id),
+        thread.resume_id.as_deref(),
+        // Where it would run, which for one that shared another's worktree is that one.
+        Some(Path::new(thread.worktree.as_deref().unwrap_or(&thread.cwd))),
+    )?;
+    // Read again: what a held agent left behind was just put back on the row.
+    if thread.launch.is_none() {
+        thread.launch = state.store.get_thread(id)?.and_then(|t| t.launch);
+    }
     let runtime_name = thread.agent.display_name.clone();
     let Some(launch) = thread.launch.clone() else {
         return Err(refuse(
@@ -9032,7 +10909,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     if state.profile(Some(&launch.profile_id)).is_none() {
         return Err(gone());
     }
-    let resolved = resolve_launch(
+    let resolved = resolve_launch_by_hand(
         state,
         Some(&launch.profile_id),
         launch.model.as_deref(),
@@ -9155,7 +11032,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
 /// Where a resumed Thread runs: the checkout it was launched in, if git still lists it on its
 /// branch in its repository and its directory is still inside it (055 review I5), or the
 /// directory it shared.
-fn resume_placement(
+pub(crate) fn resume_placement(
     git: &git_service::GitService,
     thread: &tervin_core::thread::Thread,
     launch: &tervin_core::thread::LaunchRecord,
@@ -9312,7 +11189,32 @@ pub async fn thread_send(
     content: String,
     attachments: Vec<Attachment>,
 ) -> Result<Vec<String>> {
-    let session = session_for(&state, &thread_id)?;
+    send_prompt(state.inner(), thread_id, content, attachments).await
+}
+
+/// The code of a send that failed with nothing saying that the prompt did not arrive.
+pub(crate) const POSSIBLY_SENT: &str = "possibly_sent";
+
+/// `"send"` only where the runtime says that nothing was sent.
+fn send_code(e: &agent_runtime::RuntimeError) -> &'static str {
+    use agent_runtime::runtime::{Reached, RuntimeError};
+    match e {
+        RuntimeError::Dispatch {
+            reached: Reached::NotSent,
+            ..
+        } => "send",
+        _ => POSSIBLY_SENT,
+    }
+}
+
+/// [`thread_send`]'s body, which the person's Send on another agent's message runs too (#1034).
+pub(crate) async fn send_prompt(
+    state: &Arc<AppState>,
+    thread_id: String,
+    content: String,
+    attachments: Vec<Attachment>,
+) -> Result<Vec<String>> {
+    let session = session_for(state, &thread_id)?;
     let id = ThreadId::from_external(thread_id);
     crate::work::judge::refuse_more(&id)?;
     crate::clarify::refuse_more(&id)?;
@@ -9329,9 +11231,39 @@ pub async fn thread_send(
     notices.extend(said);
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
-        .map_err(|e| CommandError::new("send", e))?;
-    crate::gates::thread_sent(&state, &id);
+        .map_err(|e| CommandError::new(send_code(&e), e))?;
+    crate::gates::thread_sent(state, &id);
     Ok(notices)
+}
+
+/// Ask a Thread's agent to shorten its own conversation (#1017), on the person's press. That it did
+/// is the agent's to report, and is then on the timeline.
+#[tauri::command]
+pub async fn thread_compact(state: State<'_, Arc<AppState>>, thread_id: String) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    let id = ThreadId::from_external(thread_id);
+    compact_session(&*session, &id).await?;
+    crate::gates::thread_sent(&state, &id);
+    Ok(())
+}
+
+/// [`thread_compact`] on a session already found, apart from it for its test.
+pub async fn compact_session(
+    session: &dyn agent_runtime::AgentSession,
+    id: &ThreadId,
+) -> Result<()> {
+    crate::work::judge::refuse_more(id)?;
+    crate::clarify::refuse_more(id)?;
+    if session.mid_turn() {
+        return Err(CommandError::new(
+            "compact_busy",
+            "This Thread is in a turn. Shorten its conversation when the turn ends.",
+        ));
+    }
+    session
+        .compact()
+        .await
+        .map_err(|e| CommandError::new("compact", e))
 }
 
 #[tauri::command]
@@ -9350,13 +11282,12 @@ pub async fn thread_set_permission_mode(
     mode: String,
 ) -> Result<()> {
     let session = session_for(&state, &thread_id)?;
-    set_thread_mode(
-        state.store.clone(),
-        session,
-        ThreadId::from_external(thread_id),
-        mode,
-    )
-    .await
+    let id = ThreadId::from_external(thread_id);
+    // Counted as an answer is: a held agent is not let go between the mode it took and the record
+    // of it (#911).
+    let _changing = (state.holds.answering(&id))
+        .ok_or_else(|| CommandError::new("permission_mode", "Tervin is closing."))?;
+    set_thread_mode(state.store.clone(), session, id.clone(), mode).await
 }
 
 /// [`thread_set_permission_mode`] on a session already found, apart from it for its test.
@@ -9456,6 +11387,32 @@ pub async fn preview_open(
     .await
 }
 
+/// The person opens an internet window from the palette (#940, 044's security design step B).
+/// The one route to one: a workspace window asks, and no `ctl` verb, MCP tool, trigger or other
+/// command does, which `preview_drive.rs` holds by reading the source.
+#[tauri::command]
+pub async fn internet_open(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    address: String,
+) -> Result<()> {
+    if !crate::window::is_workspace(window.label()) {
+        return Err(CommandError::new(
+            "not_a_workspace_window",
+            "An internet window is opened from a Tervin workspace window.",
+        ));
+    }
+    let state = Arc::clone(&state);
+    blocking(move || {
+        state
+            .previews
+            .open_internet(&address)
+            .map(drop)
+            .map_err(|e| CommandError::new("preview", e))
+    })
+    .await
+}
+
 /// The previews this app opened, and who is driving each.
 #[tauri::command]
 pub fn drive_list(state: State<'_, Arc<AppState>>) -> Vec<crate::drive::PreviewRow> {
@@ -9482,24 +11439,42 @@ pub fn drive_sweep(state: &AppState) {
     );
 }
 
+/// The Threads observed in a pane that Tervin still hears from: a pane whose supervisor was lost
+/// tells nothing more, so nobody can say its agent runs.
+pub(crate) fn heard_in_panes(state: &AppState) -> Vec<ThreadId> {
+    let mut ids = state.pane_agents.threads();
+    ids.retain(|id| {
+        state.pane_agents.pane_for(id).is_some_and(|pane| {
+            (state.panes.read().get(&pane))
+                .is_some_and(|p| p.supervisor_lost.is_none() && !p.exited)
+        })
+    });
+    ids
+}
+
 /// The person lets one running Thread drive a new window on a preview's address (044 FR-003,
 /// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
 /// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
 /// records it before it takes effect, and refuses it if it cannot (D10).
 /// Why an approved preview action was not done: its approval could not be written down.
-/// Whether an approval is of a held `browser-act`, or a `browser-read` the person attaches, which
-/// is not done unrecorded (044 D10, 034 FR-008). The socket puts each as a tool call; a shell line
+/// Whether an approval is of a held `browser-act`, a `browser-read` the person attaches or what
+/// their assistant proposed (#1034), which is not done unrecorded (044 D10, 034 FR-008). The socket puts each as a tool call; a shell line
 /// that starts with the same word is a shell line, whose approval stands unrecorded as any
 /// other's (#587).
 fn browse_approval(action: &str, kind: rules_engine::ActionKind) -> bool {
     kind == rules_engine::ActionKind::ToolCall
-        && [crate::cli::VERB_BROWSER_ACT, crate::cli::VERB_BROWSER_READ]
-            .iter()
-            .any(|verb| action.starts_with(&format!("{verb} ")))
+        && [
+            crate::cli::VERB_BROWSER_ACT,
+            crate::cli::VERB_BROWSER_READ,
+            crate::cli::VERB_PROPOSE_SPLIT,
+            crate::cli::VERB_PROPOSE_STOP,
+        ]
+        .iter()
+        .any(|verb| action.starts_with(&format!("{verb} ")))
 }
 
 pub const BROWSE_NOT_RECORDED: &str =
-    "Tervin could not write your approval to the audit log, so the preview was not told.";
+    "Tervin could not write your approval to the audit log, so nothing was done.";
 
 #[tauri::command]
 pub async fn drive_grant(
@@ -9590,7 +11565,7 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
 /// or Tervin starts.
 fn read_a_grill(
     state: &AppState,
-    app: &tauri::AppHandle,
+    app: &impl crate::window::Tells,
     thread: &ThreadId,
     payload: &tervin_core::EventPayload,
 ) {
@@ -9618,17 +11593,17 @@ fn read_a_grill(
 
 /// Say that what a Task's card proposes from may have changed, once it is written: the card is read
 /// from the record, and `thread://event` goes out before there is one.
-fn tell_the_card(state: &AppState, app: &tauri::AppHandle, thread: &ThreadId) {
+fn tell_the_card(state: &AppState, app: &impl crate::window::Tells, thread: &ThreadId) {
     let on_a_task = (state.threads.read().get(thread)).is_some_and(|t| t.task_hold.is_some());
     if on_a_task {
-        let _ = app.emit("board://handoff", ());
+        app.tell("board://handoff", ());
     }
 }
 
 /// Tells the windows that an event they were sent is not in the store, so the copy each holds is
 /// the only one and must not be left out of memory as something that can be read back.
-pub(crate) fn tell_unstored(app: &tauri::AppHandle, event: &tervin_core::TervinEvent) {
-    let _ = app.emit(
+pub(crate) fn tell_unstored(app: &impl crate::window::Tells, event: &tervin_core::TervinEvent) {
+    app.tell(
         "thread://unstored",
         serde_json::json!({ "threadId": event.thread_id, "eventId": event.id }),
     );
@@ -10062,7 +12037,7 @@ where
 {
     // Refusals that touch nothing come first; the packet is not taken for them.
     enum Ready {
-        Launch(ResolvedLaunch, Box<ThreadStartRequest>),
+        Launch(Box<ResolvedLaunch>, Box<ThreadStartRequest>),
         Running(
             ThreadId,
             Arc<dyn agent_runtime::AgentSession>,
@@ -10085,7 +12060,7 @@ where
                 effort.as_deref(),
             )?;
             Ready::Launch(
-                resolved,
+                Box::new(resolved),
                 Box::new(ThreadStartRequest {
                     profile_id,
                     cwd,
@@ -10099,6 +12074,8 @@ where
                     share_worktree,
                     trigger_match: None,
                     read_only: false,
+                    fork_of: None,
+                    by_hand: false,
                 }),
             )
         }
@@ -10142,7 +12119,7 @@ where
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| "an earlier Thread".to_string());
             request.task_title = Some(format!("Handoff from {source}"));
-            let started = match launch(resolved, *request).await {
+            let started = match launch(*resolved, *request).await {
                 Ok(started) => started,
                 Err(e) => {
                     let kept = taken.put_back();
@@ -10493,7 +12470,8 @@ pub fn history_retention(state: State<'_, Arc<AppState>>) -> Result<RetentionInf
     })
 }
 
-/// Change how long agent history is kept, pruning immediately if it shrank.
+/// Change how long agent history is kept, pruning immediately if it shrank. The audit log is
+/// aged behind the answer, as a task of its own (#162).
 ///
 /// Pruning now rather than at the next launch, because a user who just reduced the
 /// window expects the data to be gone — not to be told it will go eventually.
@@ -10585,20 +12563,63 @@ pub async fn notification_settings(
     })
 }
 
-/// Record which notifications the user wants.
+/// Record what the person changed about notifications, and tell the other windows.
 ///
-/// Takes all four together rather than one switch at a time, because they are stored as
-/// one row: a per-switch command would read, modify and write, and two of them racing
-/// would lose one of the answers.
+/// A change and never the whole record (#1024): a window with an old copy would switch back on
+/// what another one had switched off, the command text sent to Slack among it.
 #[tauri::command]
 pub async fn notification_settings_save(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
-    prefs: crate::macos::notify::NotificationPrefs,
-) -> Result<NotificationSettings> {
-    state
-        .set_notification_prefs(prefs)
-        .map_err(CommandError::from)?;
-    notification_settings(state).await
+    change: crate::settings_file::RowChange,
+) -> Result<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        // Only then: giving held notices their end again could bring back one just withdrawn.
+        let hours = matches!(&change, crate::settings_file::RowChange::Fields { set, .. }
+            if set.contains_key("quietHours"));
+        if merge_notifications(&store, &crate::settings_file::path(), change)? {
+            if hours {
+                // As stored now and under the lock, so of two windows' hours the last ones hold.
+                let _guard = crate::settings_file::lock();
+                let now = crate::state::notification_prefs_in(&store);
+                crate::notices::quiet_hours_changed(&now.quiet_hours);
+            }
+            setting_changed(&window, crate::state::NOTIFICATIONS_KEY, false);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// What [`notification_settings_save`] does with the row and with `settings.toml`: true when the
+/// row moved. A change that does not leave a record of these settings stores nothing.
+pub fn merge_notifications(
+    store: &block_engine::Store,
+    path: &Path,
+    change: crate::settings_file::RowChange,
+) -> Result<bool> {
+    use crate::macos::notify::NotificationPrefs;
+    let refused = |why: String| {
+        CommandError::new(
+            "bad_notification_settings",
+            format!("the notification settings could not be saved: {why}"),
+        )
+    };
+    // An empty list would be read as every setting at its default.
+    if matches!(change, crate::settings_file::RowChange::List { .. }) {
+        return Err(refused("they are not a list".into()));
+    }
+    let bad = |e: serde_json::Error| refused(e.to_string());
+    crate::settings_file::change_row(store, path, crate::state::NOTIFICATIONS_KEY, |stored| {
+        let held: NotificationPrefs = stored
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_default();
+        let before = serde_json::to_string(&held).map_err(bad)?;
+        let after: NotificationPrefs =
+            serde_json::from_str(&change.onto(Some(&before))).map_err(bad)?;
+        Ok((Some(before), serde_json::to_string(&after).map_err(bad)?))
+    })
 }
 
 #[tauri::command]
@@ -10621,14 +12642,17 @@ pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<us
         if days == 0 {
             return Ok(0);
         }
+        // So does an agent another Tervin left running (#911).
+        let held = crate::holds::threads().map_err(|why| CommandError::new("thread_held", why))?;
         // A held session keeps its record however quiet it has been: the window draws and
         // ends it from its row (#355).
         let pruned = state
             .handoff_snapshots
-            .prune(&state.store, days, &state.threads)
+            .prune(&state.store, days, &state.threads, &held)
             .map_err(CommandError::from);
         state.launches.forget_packets(&state.store);
         state.arenas.forget_packets(&state.store);
+        crate::tasks::prune_audit_in_background(&state);
         pruned
     })
     .await
@@ -10664,10 +12688,20 @@ pub async fn threads_list(
 #[tauri::command]
 pub async fn thread_stop(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
     thread_id: String,
 ) -> Result<WorktreeOutcome> {
     let id = ThreadId::from_external(thread_id);
+    // Before anything is waited for: the process can take seconds to go.
+    state.secret_address.end(&id);
     let _verdict = state.verdicts.lock().await;
+    // Before the record is touched: one another Tervin has open is not this one's to stop (#911).
+    // The verdict is already this call's, so an agent it reads on the way is registered as it is.
+    let register = |back: crate::holds::Back| {
+        let (state, app) = (state.inner().clone(), app.clone());
+        async move { register_taken_back(&state, &app, back).await }
+    };
+    crate::holds::stop(state.inner(), &id, register).await?;
     // A Thread the person stopped is not offered back after a restart. Cleared first, and a
     // failure only logged, so a busy database never leaves a Stop half done.
     {
@@ -10681,6 +12715,7 @@ pub async fn thread_stop(
         }
     }
     crate::work::stop_before_retirement(crate::work::verdict_host(&state), &id).await?;
+    crate::holds::stopped(&state, &id);
     state.rules.clear_task_grants(&id);
 
     // After the shutdown, not before: git counts what is on disk, and a process still
@@ -10746,6 +12781,33 @@ pub struct ShellEnvironment {
 pub async fn daemon_status(state: State<'_, Arc<AppState>>) -> Result<crate::state::DaemonStatus> {
     let shared = state.inner().clone();
     blocking(move || Ok(shared.terminals.daemon_status())).await
+}
+
+/// The terminals that go on without Tervin, whichever version's supervisor holds them (#992).
+#[tauri::command]
+pub async fn kept_terminals(state: State<'_, Arc<AppState>>) -> Result<Vec<crate::kept::Kept>> {
+    let app = state.inner().clone();
+    blocking(move || {
+        app.kept_terminals()
+            .map_err(|e| CommandError::new("kept_terminals", e))
+    })
+    .await
+}
+
+/// End one of them, and answer once it has ended.
+#[tauri::command]
+pub async fn kept_terminal_end(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
+    let app = state.inner().clone();
+    blocking(move || {
+        let Some(socket) = app.terminals.kept_socket() else {
+            return Ok(());
+        };
+        let pane = PaneId::from_external(pane_id);
+        // It is told to end by a hangup, which a paused one would not hear.
+        app.agent_pause.go_on(&pane);
+        crate::kept::end(&socket, &pane).map_err(|e| CommandError::new("kept_terminal_end", e))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -10827,6 +12889,12 @@ pub async fn ssh_key_status() -> Result<Vec<(String, session_manager::KeyStatus)
             .collect())
     })
     .await
+}
+
+/// The requests Tervin made since it was opened (#1019), as `tervin_core::requests` keeps them.
+#[tauri::command]
+pub fn requests_read() -> tervin_core::requests::Requests {
+    tervin_core::requests::read()
 }
 
 /// Everything Tervin can attach a pane to.
@@ -11048,6 +13116,33 @@ pub fn alias_expand(command: String) -> shell_integration::Expansion {
     crate::aliases_snapshot().expand_command_line(&command)
 }
 
+/// Whether a name typed at a pane's prompt is proven to be nothing the shell knows (#971).
+/// `false` is also "cannot tell"; see `known_programs`.
+#[tauri::command]
+pub async fn program_missing(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+    shell: String,
+    cwd: String,
+) -> Result<bool> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || {
+        // The folders the explorer may list, and home, where a new pane often starts.
+        let reachable = move |cwd: &Path| {
+            std::env::var_os("HOME").is_some_and(|home| cwd == Path::new(&home))
+                || confined_to_project(Some(cwd.display().to_string()), &root, &worktrees).is_ok()
+        };
+        Ok(crate::known_programs::missing(
+            name,
+            &shell,
+            PathBuf::from(cwd),
+            reachable,
+        ))
+    })
+    .await
+}
+
 // ========================================================== path completion
 
 /// Complete a path against the project index.
@@ -11101,11 +13196,16 @@ pub async fn path_complete(
 /// `help_program` naming what was run. The setting is read here, on every request,
 /// rather than cached in memory: it decides whether Tervin starts processes, so turning
 /// it off has to take effect on the next keystroke rather than on the next launch.
+///
+/// **Never while somebody is only typing.** `while_typing` is the inline suggestion asking at
+/// a pause (#972), and completions on Tab or while typing (#993): that setting was turned on for a menu opened by a key, so it is not read, and
+/// the shell itself is started where it can reach no network.
 #[tauri::command]
 pub async fn shell_complete(
     state: State<'_, Arc<AppState>>,
     line: String,
     cwd: Option<String>,
+    while_typing: bool,
 ) -> Result<shell_integration::ShellCompletions> {
     let app = state.inner().clone();
     let project = state.project_root();
@@ -11121,7 +13221,7 @@ pub async fn shell_complete(
         // failure mode of guessing the other way is that a database error starts
         // running the user's binaries.
         let stored = app.store.kv_get(HELP_PARSING_KEY).ok().flatten();
-        let help = HelpParsing::from_setting(stored.as_deref());
+        let help = help_parsing_for(while_typing, stored.as_deref());
         app.shell_completions(
             // The user's own shell, read here rather than inside the state so the value
             // that decided the answer is the one this request was made under. Everything
@@ -11132,9 +13232,40 @@ pub async fn shell_complete(
             help,
             shell_integration::completion::DEFAULT_TIMEOUT,
         )
+        .map(|answer| only_the_programs_own(answer, &line, &crate::aliases_snapshot()))
         .map_err(completion_error)
     })
     .await
+}
+
+/// Take back what a program's help said of the options where the line's first word is another thing
+/// to the shell (#1008): under `alias ls=eza`, `ls --help` explains options `eza` does not have.
+/// With no list of the shell's names to look in, that cannot be told, so nothing is said either.
+fn only_the_programs_own(
+    mut answer: shell_integration::ShellCompletions,
+    line: &str,
+    names: &ShellAliases,
+) -> shell_integration::ShellCompletions {
+    let name = line.split_whitespace().next().unwrap_or_default();
+    let another = names.aliases.contains_key(name)
+        || names.global_aliases.contains_key(name)
+        || names.is_function(name);
+    if another || !names.enumerated {
+        for option in &mut answer.options {
+            option.help = None;
+        }
+    }
+    answer
+}
+
+/// What this request may start: the setting's answer about `--help`, and for a question no key
+/// was pressed to ask, no program of Tervin's and a shell kept off the network.
+fn help_parsing_for(while_typing: bool, stored: Option<&str>) -> HelpParsing {
+    if while_typing {
+        HelpParsing::WhileTyping
+    } else {
+        HelpParsing::from_setting(stored)
+    }
 }
 
 /// Where the user's answer about `--help` parsing is kept.
@@ -11190,8 +13321,11 @@ pub struct SavedCommandView {
     /// implementation in TypeScript would eventually disagree with this one, and the
     /// disagreement would show up as a corrupted command.
     pub parameters: Vec<block_engine::Parameter>,
+    /// The extension it came from. `None` for one the person saved.
+    pub extension: Option<String>,
 }
 
+/// The commands the person saved, then the ones their extensions add.
 #[tauri::command]
 pub async fn saved_commands(state: State<'_, Arc<AppState>>) -> Result<Vec<SavedCommandView>> {
     let store = state.store.clone();
@@ -11203,7 +13337,12 @@ pub async fn saved_commands(state: State<'_, Arc<AppState>>) -> Result<Vec<Saved
             .map(|command| SavedCommandView {
                 parameters: block_engine::saved::parameters(&command.template),
                 command,
+                extension: None,
             })
+            .chain(crate::extensions::saved_commands(
+                &store,
+                &crate::extensions::dir(),
+            ))
             .collect())
     })
     .await
@@ -11324,54 +13463,63 @@ pub async fn recent_directories(
 ) -> Result<Vec<DirSuggestion>> {
     let store = state.store.clone();
     blocking(move || {
-        let mut dirs = store
+        let dirs = store
             .recent_directories()
             .map_err(|e| CommandError::new("recent_dirs", e))?;
-
-        let query = query.trim().to_string();
-        let mut scored: Vec<(f64, block_engine::RecentDir)> = Vec::new();
-        let mut matcher = file_index::fuzzy::Matcher::default();
-
-        for dir in dirs.drain(..) {
-            let score = if query.is_empty() {
-                dir.frecency()
-            } else {
-                // Matched against the whole path, not just the last component: people
-                // type `app/src` as readily as `src`.
-                match matcher.score(&query, &dir.path) {
-                    Some(m) => f64::from(m.score) + dir.frecency(),
-                    None => continue,
-                }
-            };
-            scored.push((score, dir));
-        }
-
-        scored.sort_by(|a, b| {
-            b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                // A stable tiebreak, so the list does not reshuffle between keystrokes.
-                .then_with(|| a.1.path.cmp(&b.1.path))
-        });
-        scored.truncate(limit.clamp(1, 200));
-
-        Ok(scored
-            .into_iter()
-            .map(|(_, dir)| DirSuggestion {
-                name: std::path::Path::new(&dir.path)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&dir.path)
-                    .to_string(),
-                // Checked at query time rather than on record: a directory is deleted
-                // long after it was visited, and a stale flag is worse than none.
-                missing: !std::path::Path::new(&dir.path).is_dir(),
-                age_hours: dir.age_hours.min(f64::from(u32::MAX)) as u32,
-                visits: dir.visits,
-                path: dir.path,
-            })
-            .collect())
+        Ok(ranked_directories(dirs, query.trim(), limit))
     })
     .await
+}
+
+fn ranked_directories(
+    dirs: Vec<block_engine::RecentDir>,
+    query: &str,
+    limit: usize,
+) -> Vec<DirSuggestion> {
+    let mut scored: Vec<(f64, block_engine::RecentDir)> = Vec::new();
+    let mut matcher = file_index::fuzzy::Matcher::default();
+
+    for dir in dirs {
+        let score = if query.is_empty() {
+            dir.frecency()
+        } else {
+            // Matched against the whole path, not just the last component: people
+            // type `app/src` as readily as `src`.
+            match matcher.score(query, &dir.path) {
+                Some(m) => f64::from(m.score) + dir.frecency(),
+                None => continue,
+            }
+        };
+        scored.push((score, dir));
+    }
+
+    scored.sort_by(|a, b| {
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            // A stable tiebreak, so the list does not reshuffle between keystrokes.
+            .then_with(|| a.1.path.cmp(&b.1.path))
+    });
+    scored.truncate(limit.clamp(1, 200));
+
+    let mut found: Vec<DirSuggestion> = scored
+        .into_iter()
+        .map(|(_, dir)| DirSuggestion {
+            name: std::path::Path::new(&dir.path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&dir.path)
+                .to_string(),
+            // Checked at query time rather than on record: a directory is deleted
+            // long after it was visited, and a stale flag is worse than none.
+            missing: !std::path::Path::new(&dir.path).is_dir(),
+            age_hours: dir.age_hours.min(f64::from(u32::MAX)) as u32,
+            visits: dir.visits,
+            path: dir.path,
+        })
+        .collect();
+    // The first row is what Return takes, and there is no going to one that is gone.
+    found.sort_by_key(|dir| dir.missing);
+    found
 }
 
 #[tauri::command]
@@ -11417,6 +13565,9 @@ pub async fn saved_command_render(
 ) -> Result<String> {
     let store = state.store.clone();
     blocking(move || {
+        if id.starts_with(crate::extensions::HANDLE) {
+            crate::extensions::still_offers(&store, &crate::extensions::dir(), &id, &template)?;
+        }
         // Recorded even if the user never sends the line: they reached for it, which is
         // what the ranking is trying to measure.
         let _ = store.record_saved_command_use(&id);
@@ -11500,7 +13651,7 @@ pub fn list_project_directory(
     // the flag is a claim about something observed rather than about a name missing
     // from a second listing. Outside a repository nothing is claimed and every entry
     // reads unignored.
-    let mut ignores = file_index::GitIgnores::for_directory(&target);
+    let ignores = file_index::GitIgnores::for_directory(&target);
 
     let mut entries: Vec<DirEntry> = Vec::new();
     for item in read.flatten() {
@@ -11613,7 +13764,7 @@ pub struct TextFile {
 /// may not have. A file that is not UTF-8 is refused by name for the same reason: a
 /// lossy decode round-trips wrongly, and a wrong round trip through Save is data loss
 /// with a green tick on it.
-const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
 
 /// Read one text file out of the open project, for the markdown viewer.
 ///
@@ -11692,6 +13843,54 @@ pub fn read_project_text(
     })
 }
 
+/// A picture in the project, or one page of a PDF there, as a picture. `own` is this program, which
+/// draws the page.
+pub fn project_picture(
+    path: String,
+    page: Option<u32>,
+    root: &std::path::Path,
+    worktrees: &[std::path::PathBuf],
+    own: &std::path::Path,
+) -> Result<Vec<u8>> {
+    let target = confined_to_project(Some(path), root, worktrees)?;
+    match page {
+        Some(page) => crate::file_picture::pdf_page(own, &target, page),
+        None => crate::file_picture::picture(&target),
+    }
+    .map_err(|why| CommandError::new("not_shown", format!("{} {why}", target.display())))
+}
+
+async fn show_picture(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    page: Option<u32>,
+) -> Result<tauri::ipc::Response> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || project_picture(path, page, &root, &worktrees, &std::env::current_exe()?))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
+/// The bytes of one picture in the project, for the file panel to draw (#1014).
+#[tauri::command]
+pub async fn fs_read_picture(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<tauri::ipc::Response> {
+    show_picture(state, path, None).await
+}
+
+/// One page of a PDF in the project, counted from one, drawn as a picture (#1014).
+#[tauri::command]
+pub async fn fs_pdf_page(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    page: u32,
+) -> Result<tauri::ipc::Response> {
+    show_picture(state, path, Some(page)).await
+}
+
 /// Whether this process can write to a file, found out by trying it.
 ///
 /// `None` is "a write handle opened", which is an observation. `Some` is the operating
@@ -11752,17 +13951,15 @@ pub struct WrittenFile {
 #[tauri::command]
 pub async fn fs_write_text(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     path: String,
     expected: String,
     text: String,
 ) -> Result<WrittenFile> {
     let root = state.project_root();
     let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || {
-        save_project_text(&files.open_files, path, &expected, &text, &root, &worktrees)
-    })
-    .await
+    let files = state.open_files_of(window.label());
+    blocking(move || save_project_text(&files, path, &expected, &text, &root, &worktrees)).await
 }
 
 /// All of [`fs_write_text`] but the state lookup: the write, and the watch baseline that
@@ -11783,9 +13980,144 @@ pub fn save_project_text(
     project_root: &Path,
     thread_worktrees: &[PathBuf],
 ) -> Result<WrittenFile> {
+    // Two windows can have one file open. Without this both could compare with the same version
+    // before either wrote, and the second would replace the first unseen.
+    // shortcut: one lock for every file, until saves are frequent enough to wait for each other.
+    static SAVING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let saving = SAVING.lock();
     let written = write_project_text(requested, expected, text, project_root, thread_worktrees)?;
+    drop(saving);
     files.note_written(Path::new(&written.path), text);
     Ok(written)
+}
+
+/// Make an empty file or folder in a folder of the open project. Refused where the name is taken.
+///
+/// These three are a person's press on a row of the explorer, so Tervin Rules does not read them,
+/// for the reason [`fs_write_text`] gives.
+#[tauri::command]
+pub async fn fs_create(
+    state: State<'_, Arc<AppState>>,
+    dir: String,
+    name: String,
+    folder: bool,
+) -> Result<String> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || crate::file_ops::create(&dir, &name, folder, &root, &worktrees)).await
+}
+
+/// Give an entry of the open project another name in the folder it is in. Replaces nothing.
+#[tauri::command]
+pub async fn fs_rename(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    name: String,
+) -> Result<String> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || crate::file_ops::rename(&path, &name, &root, &worktrees)).await
+}
+
+/// Move an entry of the open project to macOS's Trash, or refuse. Never an unlink.
+#[tauri::command]
+pub async fn fs_trash(state: State<'_, Arc<AppState>>, path: String) -> Result<()> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let to_trash = crate::file_ops::to_the_trash;
+    blocking(move || crate::file_ops::trash(&path, &root, &worktrees, to_trash)).await
+}
+
+/// The language server bar for one file of the project (#989). Starts no server; `look` is the
+/// person's press on Look again, which may start the login shell to find one.
+#[tauri::command]
+pub async fn lsp_state(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    look: bool,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::language_server::state(&app, &path, look).map_err(lsp_refused)).await
+}
+
+/// Exactly what the bar showed the person when they said yes: compared with what is found now,
+/// and never used in its place.
+#[derive(Debug, Deserialize)]
+pub struct ShownServer {
+    pub program: String,
+    pub args: Vec<String>,
+    pub folder: String,
+}
+
+/// The person's yes to the server `shown`, for this project, or with none their no (#989).
+#[tauri::command]
+pub async fn lsp_switch(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    shown: Option<ShownServer>,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    let shown = shown.map(|s| (s.program, s.args, s.folder));
+    blocking(move || crate::language_server::switch(&app, &path, shown).map_err(lsp_refused)).await
+}
+
+/// Hand the text on screen to the server the person agreed to, starting it, or with none say the
+/// panel left the file (#989).
+#[tauri::command]
+pub async fn lsp_sync(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    text: Option<String>,
+    saved: bool,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::sync(&app, &owner, &path, text, saved).map_err(lsp_refused)
+    })
+    .await
+}
+
+/// What a running language server says about one place in the text numbered `version` (#989).
+#[tauri::command]
+pub async fn lsp_ask(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    version: i64,
+    what: crate::language_server::Ask,
+    at: crate::language_server::Position,
+) -> Result<crate::language_server::Answer> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::ask(&app, &owner, &path, version, what, at).map_err(lsp_refused)
+    })
+    .await
+}
+
+/// What a running language server would change to format the text numbered `version` (#1014).
+#[tauri::command]
+pub async fn lsp_format(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    version: i64,
+    tab_size: u32,
+    insert_spaces: bool,
+) -> Result<Vec<crate::language_server::Edit>> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::format(&app, &owner, &path, version, tab_size, insert_spaces)
+            .map_err(lsp_refused)
+    })
+    .await
+}
+
+fn lsp_refused(why: String) -> CommandError {
+    CommandError::new("language_server", why)
 }
 
 /// Watch one open file, so a change to it is noticed while it is open rather than at Save.
@@ -11817,14 +14149,14 @@ pub fn save_project_text(
 #[tauri::command]
 pub async fn fs_watch_open(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     path: String,
     expected: String,
 ) -> Result<crate::open_files::WatchedFile> {
     let root = state.project_root();
     let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || watch_project_file(&files.open_files, path, &expected, &root, &worktrees))
-        .await
+    let files = state.open_files_of(window.label());
+    blocking(move || watch_project_file(&files, path, &expected, &root, &worktrees)).await
 }
 
 /// All of [`fs_watch_open`] but the state lookup, so a test drives what the command runs
@@ -11847,23 +14179,26 @@ pub fn watch_project_file(
 /// same way as one whose watch was established — and a caller that believed otherwise
 /// should be able to find out rather than be told nothing.
 #[tauri::command]
-pub async fn fs_watch_close(state: State<'_, Arc<AppState>>, path: String) -> Result<bool> {
-    let root = state.project_root();
-    let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || forget_project_file(&files.open_files, path, &root, &worktrees)).await
+pub async fn fs_watch_close(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+) -> Result<bool> {
+    let files = state.open_files_of(window.label());
+    blocking(move || Ok(forget_file(&files, &path))).await
 }
 
 /// All of [`fs_watch_close`] but the state lookup, so a test drives what the command runs
 /// rather than a second copy of it.
-pub fn forget_project_file(
-    files: &crate::open_files::OpenFiles,
-    requested: String,
-    project_root: &Path,
-    thread_worktrees: &[PathBuf],
-) -> Result<bool> {
-    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
-    Ok(files.forget(&target))
+///
+/// Not confined to the open project, which can be another one by now: refusing would leave the
+/// watch standing for good. It reads nothing and answers only about a watch this window made.
+pub fn forget_file(files: &crate::open_files::OpenFiles, requested: &str) -> bool {
+    let requested = Path::new(requested);
+    files.forget(requested)
+        || requested
+            .canonicalize()
+            .is_ok_and(|target| files.forget(&target))
 }
 
 /// All of [`fs_write_text`] but the state lookup, so a test drives what the command
@@ -11925,6 +14260,15 @@ pub fn write_project_text(
                 target.display(),
                 how
             ),
+        ));
+    }
+
+    // Asked again here, because the rename below needs only the directory: a file made read-only
+    // after the panel opened it would be replaced.
+    if let Some(why) = observe_writability(&target) {
+        return Err(CommandError::new(
+            "not_writable",
+            format!("{why}. Nothing was written."),
         ));
     }
 
@@ -12364,7 +14708,7 @@ fn write_beside_after(
 ///
 /// Up to [`MAX_INTERRUPTIONS`] times, and then the interruption is the answer.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn retrying(mut call: impl FnMut() -> libc::c_int) -> std::io::Result<libc::c_int> {
+pub(crate) fn retrying(mut call: impl FnMut() -> libc::c_int) -> std::io::Result<libc::c_int> {
     let mut interrupted = 0;
     loop {
         let answer = call();
@@ -12391,7 +14735,7 @@ const MAX_INTERRUPTIONS: u32 = 100;
 /// Open the directory `name`, below `parent` when there is one and by path when there
 /// is not, refusing a last name that is a link.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn open_directory(
+pub(crate) fn open_directory(
     parent: Option<&std::os::fd::OwnedFd>,
     name: &std::ffi::CStr,
 ) -> std::io::Result<std::os::fd::OwnedFd> {
@@ -12414,7 +14758,7 @@ fn open_directory(
 /// Where an open directory is, from the kernel rather than from the name it was opened
 /// by.
 #[cfg(target_os = "macos")]
-fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
+pub(crate) fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
 
@@ -12430,7 +14774,7 @@ fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
+pub(crate) fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
     use std::os::fd::AsRawFd;
     std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))
 }
@@ -12530,9 +14874,9 @@ pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Tas
 /// What this machine is doing, and how much of it Tervin started.
 ///
 /// The measurement is [`crate::system_load`]; what this adds is the one thing that
-/// module cannot know for itself. Panes held by a daemon are not children of this
-/// window, so under a supervisor the attribution is a floor and the module is told why
-/// rather than left to report a total it cannot support.
+/// module cannot know for itself: which processes are Tervin's. Panes held by a daemon are not
+/// children of this window, so the daemon is named beside it, and where it cannot be named the
+/// module is told why the figure is a floor.
 ///
 /// Off the async runtime, because the reading is two subprocesses and the module header
 /// above says nothing blocking runs there. Measured at 27ms a reading on a ten-core
@@ -12541,16 +14885,23 @@ pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Tas
 pub async fn system_load(
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::system_load::SystemLoad> {
-    let unattributable = match state.terminals.status().kind {
-        crate::state::SupervisorKind::Daemon => {
-            Some(crate::system_load::PANES_UNDER_A_SUPERVISOR.to_string())
-        }
-        crate::state::SupervisorKind::Window => None,
-    };
     // This process, because every pane this window opens and every agent an adapter
     // launches is spawned from here: its descendants are exactly what Tervin started.
-    let tervin = std::process::id();
-    blocking(move || Ok(crate::system_load::read(tervin, unattributable))).await
+    // And the process that holds the terminals, whose panes are no child of this one.
+    let (supervised, socket) = match state.terminals.status().kind {
+        crate::state::SupervisorKind::Daemon => (true, state.terminals.kept_socket()),
+        crate::state::SupervisorKind::Window => (false, None),
+    };
+    blocking(move || {
+        let holder = socket
+            .as_deref()
+            .and_then(terminal_core::daemon::server::running_daemon_pid);
+        let unattributable = (supervised && holder.is_none())
+            .then(|| crate::system_load::PANES_UNDER_A_SUPERVISOR.to_string());
+        let roots: Vec<u32> = std::iter::once(std::process::id()).chain(holder).collect();
+        Ok(crate::system_load::read(&roots, unattributable))
+    })
+    .await
 }
 
 // ============================================================ the toolchain
@@ -12602,6 +14953,7 @@ pub async fn settings_get(state: State<'_, Arc<AppState>>, key: String) -> Resul
 
 #[tauri::command]
 pub async fn settings_set(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     key: String,
     value: String,
@@ -12609,7 +14961,9 @@ pub async fn settings_set(
     let store = state.store.clone();
     blocking(move || {
         if !crate::settings_file::mirrors(&key) {
-            return write_setting(&store, &key, &value);
+            write_setting(&store, &key, &value)?;
+            setting_changed(&window, &key, false);
+            return Ok(());
         }
         // Into `settings.toml` as well (#333), under the lock its reload takes, so the row
         // and the file change in one order. An unreadable old row only means every field
@@ -12619,9 +14973,59 @@ pub async fn settings_set(
         write_setting(&store, &key, &value)?;
         let path = crate::settings_file::path();
         crate::settings_file::write_back(&store, &path, &key, before.as_deref(), &value);
+        setting_changed(&window, &key, false);
         Ok(())
     })
     .await
+}
+
+/// Change part of a row that every window keeps a copy of (#1022), and tell the other windows.
+#[tauri::command]
+pub async fn settings_merge(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    key: String,
+    change: crate::settings_file::RowChange,
+) -> Result<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        let empties = change.empties_paste_history(&key);
+        if merge_setting(&store, &crate::settings_file::path(), &key, change)? {
+            setting_changed(&window, &key, empties);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// What [`settings_merge`] does with the row and with `settings.toml`: true when the row moved.
+///
+/// Read, changed and stored under one lock, so a window with an old copy, or two windows at the
+/// same moment, put back nothing that the other changed.
+pub fn merge_setting(
+    store: &block_engine::Store,
+    path: &Path,
+    key: &str,
+    change: crate::settings_file::RowChange,
+) -> Result<bool> {
+    refuse_owned(key)?;
+    crate::settings_file::change_row(store, path, key, |stored| {
+        let before = change.filled(stored);
+        Ok((before, change.onto(stored)))
+    })
+}
+
+/// Every window but the one that did it, which knows, reads the row again.
+fn setting_changed(window: &tauri::WebviewWindow, key: &str, empties_paste_history: bool) {
+    let changed = crate::settings_file::Changed {
+        key: key.to_string(),
+        empties_paste_history,
+    };
+    for (label, other) in window.app_handle().webview_windows() {
+        if label != window.label() {
+            let _ = other.emit_to(&label, crate::settings_file::CHANGED_EVENT, &changed);
+        }
+    }
 }
 
 /// Keys [`settings_set`] refuses, each with the writer that owns it (#261).
@@ -12636,6 +15040,7 @@ pub async fn settings_set(
 /// is not here: anything that can call this is the window already.
 const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::state::CTL_KEY, "ctl_set"),
+    (crate::ctl::teams::KEY, "agent_teams_set"),
     (crate::state::TRIGGERS_KEY, "triggers_save"),
     (crate::state::RETENTION_KEY, "history_set_retention"),
     (crate::hotkey::HOTKEY_KEY, "hotkey_set"),
@@ -12654,6 +15059,18 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     ),
     (crate::state::LAST_PROJECT_KEY, "opening a project"),
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
+    (crate::newer_version::KEY, "newer_version_switch"),
+    (crate::phone::KEY, "phone_switch"),
+    (crate::editor::KEY, "editor_choose"),
+    (crate::editor::COMMAND_KEY, "editor_choose"),
+    (crate::web_links::KEY, "web_link_rule_choose"),
+    (crate::dock_icon::KEY, "dock_icon"),
+    (
+        crate::past_notices::MUTED_PROJECTS_KEY,
+        "notice_project_mute",
+    ),
+    (crate::notice_sound::KEY, "notice_sound_save"),
+    (crate::dock_icon::PICTURE_KEY, "app_icon"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.
@@ -12666,6 +15083,17 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
         "workspace_dir_consent",
     ),
+    (crate::extensions::CONSENT_PREFIX, "extension_install"),
+    (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
+    (crate::extensions::ORIGIN_PREFIX, "extension_install"),
+    (
+        crate::extension_catalogue::CATALOGUE_PREFIX,
+        "catalogue_add",
+    ),
+    (crate::extension_catalogue::REVOKED_PREFIX, "catalogue_read"),
+    (crate::extensions::PREVIOUS_PREFIX, "extension_install"),
+    (crate::extensions::OFF_PREFIX, "extension_switch"),
+    (crate::language_server::AGREED_PREFIX, "lsp_switch"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -12674,6 +15102,8 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "rules_project_answer",
     ),
     (crate::scf::KEY_PREFIX, "scf_settings_save"),
+    (crate::remote::shell::KEPT_KEY, "remote_shell_open"),
+    (crate::remote::moving::LEFT_KEY, "agent_move"),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
     (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
     (
@@ -12686,6 +15116,12 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
 /// before anything is written, and stores any other.
 pub fn write_setting(store: &block_engine::Store, key: &str, value: &str) -> Result<()> {
+    refuse_owned(key)?;
+    store.kv_set(key, value).map_err(CommandError::from)
+}
+
+/// Refuse a key another command writes.
+fn refuse_owned(key: &str) -> Result<()> {
     let owner = OWNED_KEYS
         .iter()
         .find(|(owned, _)| *owned == key)
@@ -12700,7 +15136,7 @@ pub fn write_setting(store: &block_engine::Store, key: &str, value: &str) -> Res
             format!("{key} is written by {owner}, not by settings_set. Nothing was changed."),
         ));
     }
-    store.kv_set(key, value).map_err(CommandError::from)
+    Ok(())
 }
 
 /// External control as it stands: whether the switch is on, and whether a socket is
@@ -12745,8 +15181,28 @@ pub async fn ctl_set(
     .await
 }
 
+/// Let Claude Code open its agent teams' members as splits, or stop (#1027).
+///
+/// On writes the two programs before the row says so, and off takes the stand-in away first: a
+/// pane opened meanwhile runs `claude` as if the setting were off.
+#[tauri::command]
+pub async fn agent_teams_set(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<crate::ctl::CtlStatus> {
+    let state = Arc::clone(&state);
+    blocking(move || set_agent_teams(&state, enabled)).await
+}
+
+/// [`agent_teams_set`] without a window, for the tests.
+pub fn set_agent_teams(state: &Arc<AppState>, enabled: bool) -> Result<crate::ctl::CtlStatus> {
+    crate::ctl::stand_in::switch(&state.store, enabled)
+        .map_err(|e| CommandError::new("agent_teams", e))?;
+    Ok(crate::ctl::status(state))
+}
+
 /// The person attaching a pane's screen from its menu, for one `tervin ctl read-screen`
-/// (spec 040 T028). The screen is what the window draws for that pane; the host keeps it for
+/// (spec 040 T028) or one `wait-text` (#986). The screen is what the window draws for that pane; the host keeps it for
 /// one read within five minutes.
 #[tauri::command]
 pub fn ctl_attach_screen(
@@ -12789,6 +15245,43 @@ pub fn attach_screen(
     }
     state.screens.attach(pane_id, screen);
     Ok(())
+}
+
+/// The person taking back a screen they attached, from the same menu: the attach goes, and so
+/// does a wait looking at the pane. False when an agent had used it or it had lapsed.
+#[tauri::command]
+pub fn ctl_take_screen_back(state: State<'_, Arc<AppState>>, pane_id: String) -> bool {
+    state.screens.take_back(&pane_id)
+}
+
+/// The window sending a pane's screen as it is now to the `wait-text` looking at it. False when
+/// none is, and then the window sends no more.
+#[tauri::command]
+pub fn ctl_watched_screen(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    wait: u64,
+    screen: crate::ctl::screen::Screen,
+) -> bool {
+    watched_screen(&state, &pane_id, wait, screen)
+}
+
+/// [`ctl_watched_screen`] without a window, for the tests.
+pub fn watched_screen(
+    state: &Arc<AppState>,
+    pane_id: &str,
+    wait: u64,
+    screen: crate::ctl::screen::Screen,
+) -> bool {
+    if crate::ctl::screen::unfit(&screen).is_some() {
+        // Dropped, a screen that could have had the text would read as one that did not.
+        state
+            .screens
+            .watches
+            .end(pane_id, crate::ctl::screen_wait::End::NoScreen);
+        return false;
+    }
+    state.screens.watches.show(pane_id, wait, screen)
 }
 
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.
@@ -12839,6 +15332,15 @@ pub async fn quick_terminal_set_chord(
     accelerator: Option<String>,
 ) -> Result<crate::hotkey::HotkeyStatus> {
     set_chord(app, &state, crate::hotkey::Slot::Quick, accelerator).await
+}
+
+/// The quick page has a question of its own on screen, or no longer has one (#990), so losing
+/// focus does not put it away. Only that page: another window has nothing to say about it.
+#[tauri::command]
+pub fn quick_terminal_hold(app: AppHandle, window: tauri::Window, open: bool) {
+    if window.label() == crate::window::QUICK_WINDOW {
+        crate::quick::hold(&app, open);
+    }
 }
 
 async fn set_chord(
@@ -13064,27 +15566,70 @@ pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(Stri
 
 /// Open another workspace window, with its own tabs and panes (#330).
 ///
-/// Only a workspace window may ask: the quick terminal has no ⌘N. `async` because a window
+/// Only a workspace window may ask: the quick terminal has no New window. `async` because a window
 /// built from a synchronous command waits on the thread that has to build it.
+///
+/// `opening` is the window's own JSON, what the new one starts with (#982). It is kept for that
+/// window alone and not read here.
 #[tauri::command]
-pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
+pub async fn window_new(
+    app: AppHandle,
+    window: tauri::Window,
+    opening: Option<String>,
+) -> Result<()> {
     if !crate::window::is_workspace(window.label()) {
         return Err(CommandError::new(
             "not_a_workspace_window",
             "A new window is opened from a Tervin workspace window.",
         ));
     }
-    let open = app.webview_windows();
-    // A closed window's label is not reused in this run (#330): its close is still being
-    // carried out, and must not act on the window that took its name.
-    let closed = app.state::<Arc<AppState>>().closed_windows.lock().clone();
-    let label = crate::window::next_label(
-        open.keys()
-            .map(String::as_str)
-            .chain(closed.iter().map(String::as_str)),
-    );
-    crate::window::build_workspace(&app, &label)
-        .map_err(|e| CommandError::new("window_new", e.to_string()))
+    // From the choice of a label until a window has it: a layout asks for several at once (#982), and
+    // two that chose the same one would leave one unopened and the other without its tabs.
+    let _making = crate::window::making();
+    let label = crate::window::free_label(&app);
+    let state = app.state::<Arc<AppState>>();
+    // Before the window is built: its page may ask as soon as it loads.
+    if let Some(opening) = opening {
+        if opening.len() > MAX_WINDOW_OPENING {
+            return Err(CommandError::new(
+                "opening_too_long",
+                "That layout is too large to open in a new window.",
+            ));
+        }
+        state.window_openings.lock().insert(label.clone(), opening);
+    }
+    crate::window::build_workspace(&app, &label).map_err(|e| {
+        state.window_openings.lock().remove(&label);
+        CommandError::new("window_new", e.to_string())
+    })
+}
+
+/// Most bytes one window may hand the next: a layout of a few hundred panes, environments
+/// included, is well inside it.
+const MAX_WINDOW_OPENING: usize = 1024 * 1024;
+
+/// What this window was built to open, once (#982). `None` for a window that restores its session.
+#[tauri::command]
+pub fn window_opening_take(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+) -> Option<String> {
+    state.window_openings.lock().remove(window.label())
+}
+
+/// The workspace windows on screen, which saving a layout of every window has to hear from (#982).
+#[tauri::command]
+pub fn workspace_windows(app: AppHandle) -> Vec<String> {
+    let mut labels: Vec<String> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, window)| {
+            crate::window::is_workspace(label) && window.is_visible().unwrap_or(false)
+        })
+        .map(|(label, _)| label)
+        .collect();
+    labels.sort();
+    labels
 }
 
 #[tauri::command]
@@ -13203,7 +15748,9 @@ pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
 /// produced the link — see [`navigation_for`].
 pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     let moved = *state.project_root.lock() != path;
-    *state.project_root.lock() = path.to_path_buf();
+    state
+        .language_servers
+        .between_starts(|| *state.project_root.lock() = path.to_path_buf());
     // A preview was let to a Thread for the work of the project that was open (spec 044 D9).
     if moved {
         state
@@ -13214,6 +15761,7 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     state.proofmesh_watch.keep_only(path);
     // And so do sidecars (spec 041).
     state.sidecars.keep_only(path);
+    state.language_servers.keep_only(path);
     // Remembered so the next launch opens here rather than re-inferring.
     let _ = state
         .store
@@ -13295,13 +15843,14 @@ fn reindex_project(state: &Arc<AppState>, root: &Path) {
 // where it goes. One sentence covers the whole surface: **a link may say what to look
 // at, and may not say what to do.**
 //
-// That is true by construction rather than by review. `Navigation` has two variants,
-// each naming something that is already on this machine: a directory, and a Thread
-// already on record. There is no variant carrying a command, a prompt, a program, a
-// setting, or bytes for a pane, so nothing downstream of the parser has anything to run
-// even if the parser is wrong. What the parser adds is that everything which is not one
-// of those two is refused *by name*, so a link that did something surprising can be
-// found in the log rather than reasoned about afterwards.
+// That is true by construction rather than by review. Every variant of `Navigation` names
+// something that is already on this machine: a directory, a Thread already on record, a
+// layout the person saved, a page of Settings. There is no variant carrying a command, a
+// prompt, a program, a setting's value, or bytes for a pane, so nothing downstream of the
+// parser has anything to run even if the parser is wrong. A saved layout does hold commands,
+// so the window only ever puts one in the sheet that shows them and asks (#1003). What the
+// parser adds is that everything else is refused *by name*, so a link that did something
+// surprising can be found in the log rather than reasoned about afterwards.
 //
 // `tests/url_scheme.rs` holds both halves: a table of hostile links, each refused with
 // the reason named, and a scan of this section and of the handler in `lib.rs` for any
@@ -13318,11 +15867,54 @@ pub const URL_SCHEME: &str = "tervin";
 
 /// The whole of what a link may ask for.
 ///
-/// Two, and both of them nouns. The allowlist is the security argument — everything not
+/// Every one a noun. The allowlist is the security argument — everything not
 /// on it is refused before its path or its parameters are looked at — so it is written
-/// out here rather than assembled from a match, and the test that a third entry is a
+/// out here rather than assembled from a match, and the test that another entry is a
 /// deliberate act reads this constant.
-pub const VERBS: [&str; 2] = ["project", "thread"];
+pub const VERBS: [&str; 5] = ["project", "thread", "tab", "layout", "settings"];
+
+/// The pages of Settings a link may show: every section and group `useSettings.ts` arranges,
+/// which `app.link.dom.test.tsx` holds this list to.
+pub const SETTINGS_PAGES: &[&str] = &[
+    "appearance",
+    "approvals",
+    "notifications",
+    "readouts",
+    "agentTools",
+    "advanced",
+    "terminals",
+    "otherTerminals",
+    "settingsSets",
+    "triggers",
+    "phone",
+    "agents",
+    "agentSkills",
+    "providers",
+    "isolation",
+    "bridge",
+    "integrations",
+    "roles",
+    "boardRules",
+    "routines",
+    "checks",
+    "reviewers",
+    "reviewVoice",
+    "keys",
+    "shell",
+    "variables",
+    "hosts",
+    "sidecars",
+    "extensions",
+    "browser",
+    "ledger",
+    "macos",
+    "changes",
+    "about",
+];
+
+/// What a saved layout's row id begins with, as `LAYOUT_PREFIX` in `ui/src/lib/layouts.ts`
+/// writes it. The saved session is a row of the same table and is no layout.
+const LAYOUT_PREFIX: &str = "layout:";
 
 /// The longest link that will be looked at.
 ///
@@ -13343,10 +15935,8 @@ const MAX_THREAD_ID: usize = 128;
 
 /// What a link asked Tervin to show.
 ///
-/// Two variants, and the absence of a third is the feature. Each names something that
-/// already exists: a directory on this disk, and a Thread already in the workspace
-/// database. Neither carries anything that could be run, and adding a variant that did
-/// would fail `tests/url_scheme.rs`, which matches on this exhaustively.
+/// Each variant names something that already exists, and none carries anything that could
+/// be run. Adding one fails `tests/url_scheme.rs`, which matches on this exhaustively.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Navigation {
     /// Open a project. The path has been resolved and found inside the roots
@@ -13354,6 +15944,12 @@ pub enum Navigation {
     Project { path: PathBuf },
     /// Bring a Thread into view. The id belongs to a Thread the store holds.
     Thread { id: ThreadId },
+    /// Open a new tab in a directory, resolved and contained as a project's is.
+    Tab { path: PathBuf },
+    /// Show a saved layout and ask. The id is its row's, and not one the link wrote.
+    Layout { id: String },
+    /// Show a page of Settings, one of [`SETTINGS_PAGES`].
+    Settings { page: &'static str },
 }
 
 /// Why a link was not acted on.
@@ -13391,6 +15987,9 @@ impl Refusal {
 pub enum LinkTarget {
     Project { path: PathBuf },
     Thread { id: String },
+    Tab { path: PathBuf },
+    Layout { name: String },
+    Settings { page: &'static str },
 }
 
 /// Which verb a link named.
@@ -13402,25 +16001,33 @@ pub enum LinkTarget {
 enum Verb {
     Project,
     Thread,
+    Tab,
+    Layout,
+    Settings,
 }
 
 impl Verb {
     fn named(text: &str) -> Option<Self> {
         // Case-insensitively, because the authority component of a url is
         // case-insensitive and macOS may hand this over already folded.
-        if text.eq_ignore_ascii_case(VERBS[0]) {
-            Some(Verb::Project)
-        } else if text.eq_ignore_ascii_case(VERBS[1]) {
-            Some(Verb::Thread)
-        } else {
-            None
-        }
+        [
+            Verb::Project,
+            Verb::Thread,
+            Verb::Tab,
+            Verb::Layout,
+            Verb::Settings,
+        ]
+        .into_iter()
+        .find(|verb| text.eq_ignore_ascii_case(verb.as_str()))
     }
 
     fn as_str(self) -> &'static str {
         match self {
             Verb::Project => VERBS[0],
             Verb::Thread => VERBS[1],
+            Verb::Tab => VERBS[2],
+            Verb::Layout => VERBS[3],
+            Verb::Settings => VERBS[4],
         }
     }
 }
@@ -13493,9 +16100,10 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
         return Err(Refusal::new(
             "no_verb",
             format!(
-                "{} names no verb. A link is {URL_SCHEME}://project/<path> or \
-                 {URL_SCHEME}://thread/<id>, and nothing else.",
-                quoted(url)
+                "{} names no verb. A link is {URL_SCHEME}:// and one of {}, then what to \
+                 show.",
+                quoted(url),
+                VERBS.join(", ")
             ),
         ));
     };
@@ -13509,9 +16117,10 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
             "unknown_verb",
             format!(
                 "{} is not something a link may ask for. A {URL_SCHEME}:// link may name \
-                 a project or a thread; anything else is a request to *do* something, \
-                 which a link does not get to make.",
-                quoted(verb)
+                 one of {}; anything else is a request to *do* something, which a link \
+                 does not get to make.",
+                quoted(verb),
+                VERBS.join(", ")
             ),
         ));
     };
@@ -13564,22 +16173,55 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
     }
 
     match verb {
-        Verb::Project => {
+        Verb::Project | Verb::Tab => {
             if decoded.is_empty() {
                 return Err(Refusal::new(
                     "nothing_named",
                     format!(
-                        "A {URL_SCHEME}://project link named no directory. The path is the \
-                         rest of the link: {URL_SCHEME}://project/Users/you/code/thing."
+                        "A {URL_SCHEME}://{verb_name} link named no directory. The path is the \
+                         rest of the link: {URL_SCHEME}://{verb_name}/Users/you/code/thing."
                     ),
                 ));
             }
             // The separator the authority was split on is the path's leading slash, so
-            // what a project link can name is an absolute path and only that. A relative
+            // what such a link can name is an absolute path and only that. A relative
             // one is not a case to catch here: there is no way to write it.
-            Ok(LinkTarget::Project {
-                path: PathBuf::from(format!("/{decoded}")),
+            let path = PathBuf::from(format!("/{decoded}"));
+            Ok(match verb {
+                Verb::Tab => LinkTarget::Tab { path },
+                _ => LinkTarget::Project { path },
             })
+        }
+        Verb::Layout => {
+            let name = decoded.trim();
+            if name.is_empty() {
+                return Err(Refusal::new(
+                    "nothing_named",
+                    format!("A {URL_SCHEME}://layout link named no saved layout."),
+                ));
+            }
+            Ok(LinkTarget::Layout {
+                name: name.to_string(),
+            })
+        }
+        Verb::Settings => {
+            let named = decoded.strip_suffix('/').unwrap_or(&decoded);
+            if named.is_empty() {
+                return Err(Refusal::new(
+                    "nothing_named",
+                    format!("A {URL_SCHEME}://settings link named no page of Settings."),
+                ));
+            }
+            SETTINGS_PAGES
+                .iter()
+                .find(|page| page.eq_ignore_ascii_case(named))
+                .map(|page| LinkTarget::Settings { page })
+                .ok_or_else(|| {
+                    Refusal::new(
+                        "no_such_page",
+                        format!("{} is not a page of Settings.", quoted(named)),
+                    )
+                })
         }
         Verb::Thread => {
             // One trailing slash is how a browser and the Finder both spell "no more
@@ -13693,8 +16335,8 @@ fn percent_decoded(text: &str) -> std::result::Result<String, Refusal> {
 
 /// Decide what a link names on *this* machine, or refuse it.
 ///
-/// The second half of the parse, and the one that needs the workspace: a project has to
-/// be a directory that is there, and a Thread has to be one the store holds. Both are
+/// The second half of the parse, and the one that needs the workspace: a directory has to
+/// be there, and a Thread or a layout has to be one the store holds. These are
 /// refusals rather than questions, which is the difference between this and
 /// [`open_path`]. That command asks the user about a path outside the project, because a
 /// path printed by a command they ran is theirs and clicking it is a decision they took.
@@ -13710,42 +16352,36 @@ pub fn navigation_for(
     url: &str,
 ) -> std::result::Result<Navigation, Refusal> {
     match link_for(url)? {
-        LinkTarget::Project { path } => {
-            let named = path.display().to_string();
-            // Canonicalised before the comparison, so a symlink inside the home
-            // directory pointing at a volume outside it is one case with the rest rather
-            // than the one that gets through. Same rule as `decide_and_open` and as ACP
-            // filesystem access; three answers to one question would eventually be three
-            // different answers.
-            let resolved = path.canonicalize().map_err(|e| {
+        LinkTarget::Settings { page } => Ok(Navigation::Settings { page }),
+        // The home directory itself is allowed here: a tab in it makes nothing the project.
+        LinkTarget::Tab { path } => Ok(Navigation::Tab {
+            path: directory_named(state, &path)?,
+        }),
+        LinkTarget::Layout { name } => {
+            let rows = state.store.list_workspaces().map_err(|e| {
                 Refusal::new(
-                    "no_such_path",
-                    format!("{} cannot be opened: {e}.", quoted(&named)),
+                    "unreadable",
+                    format!("{} could not be looked up: {e}.", quoted(&name)),
                 )
             })?;
-            if !resolved.is_dir() {
-                return Err(Refusal::new(
-                    "not_a_dir",
-                    format!(
-                        "{} is not a directory, and a project is one.",
-                        quoted(&named)
-                    ),
-                ));
+            let mut named = rows
+                .into_iter()
+                .filter(|(id, called)| id.starts_with(LAYOUT_PREFIX) && called.trim() == name);
+            match (named.next(), named.next()) {
+                (Some((id, _)), None) => Ok(Navigation::Layout { id }),
+                (None, _) => Err(Refusal::new(
+                    "no_such_layout",
+                    format!("{} is not a layout you saved.", quoted(&name)),
+                )),
+                // Which one was meant is not Tervin's to pick.
+                (Some(_), Some(_)) => Err(Refusal::new(
+                    "two_layouts",
+                    format!("Two layouts are called {}.", quoted(&name)),
+                )),
             }
-            if !contained_by(
-                &resolved,
-                &state.project_root(),
-                dirs::home_dir().as_deref(),
-            ) {
-                return Err(Refusal::new(
-                    "outside_the_roots",
-                    format!(
-                        "{} is outside the open project and your home directory. Open it \
-                         from the palette, where the choice is yours.",
-                        quoted(&resolved.display().to_string())
-                    ),
-                ));
-            }
+        }
+        LinkTarget::Project { path } => {
+            let resolved = directory_named(state, &path)?;
             // Contained, and still no project: rooted at the home directory, every file
             // the user owns is in a Thread's reach. `carries_no_intent` refuses it on
             // every other route to a project root, and a link is the route with nobody
@@ -13787,6 +16423,43 @@ pub fn navigation_for(
             }
         }
     }
+}
+
+/// The directory a link names, resolved, or why no link may name it.
+fn directory_named(state: &Arc<AppState>, path: &Path) -> std::result::Result<PathBuf, Refusal> {
+    let named = path.display().to_string();
+    // Canonicalised before the comparison, so a symlink inside the home
+    // directory pointing at a volume outside it is one case with the rest rather
+    // than the one that gets through. Same rule as `decide_and_open` and as ACP
+    // filesystem access; three answers to one question would eventually be three
+    // different answers.
+    let resolved = path.canonicalize().map_err(|e| {
+        Refusal::new(
+            "no_such_path",
+            format!("{} cannot be opened: {e}.", quoted(&named)),
+        )
+    })?;
+    if !resolved.is_dir() {
+        return Err(Refusal::new(
+            "not_a_dir",
+            format!("{} is not a directory.", quoted(&named)),
+        ));
+    }
+    if !contained_by(
+        &resolved,
+        &state.project_root(),
+        dirs::home_dir().as_deref(),
+    ) {
+        return Err(Refusal::new(
+            "outside_the_roots",
+            format!(
+                "{} is outside the open project and your home directory. Open it \
+                 from the palette, where the choice is yours.",
+                quoted(&resolved.display().to_string())
+            ),
+        ));
+    }
+    Ok(resolved)
 }
 
 /// Whether `dir` is `inner` or a directory above it, asked of the filesystem.
@@ -14217,7 +16890,7 @@ pub fn triggers_test(pattern: String, sample: String) -> TriggerTest {
 /// Carried to the UI in full, unrendered and unquoted. Consent to a committed directory
 /// is consent to command lines, and a listing that summarised them — "3 steps" — would
 /// be asking the user to approve a number.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct WorkspaceCommand {
     /// A workflow step's title, or a saved command's name. Absent where the file gives
     /// none, which is common and not a defect.
@@ -14388,6 +17061,12 @@ fn workspace_view(
                                 name: s.name.clone(),
                                 command: s.command.clone(),
                             })
+                            .chain(w.choice_commands().map(|(argument, command)| {
+                                WorkspaceCommand {
+                                    name: Some(format!("Lists choices for {argument}")),
+                                    command: command.to_string(),
+                                }
+                            }))
                             .collect(),
                         None,
                     ),
@@ -14656,6 +17335,8 @@ pub struct WorkflowView {
     /// what Warp's format means by an empty list.
     pub shells: Vec<String>,
     pub bytes: u64,
+    /// The extension it came from, whose installing was the consent. `None` for a project's.
+    pub extension: Option<String>,
 }
 
 /// Every workflow in the open project's `.tervin/`, with the answer that stands for it.
@@ -14688,17 +17369,53 @@ pub struct WorkflowPlan {
     /// fails at the prompt rather than running with an argument missing, and this is
     /// what lets the surface say so before rather than after.
     pub unfilled: Vec<String>,
-    /// The fingerprint `.tervin/` had when these lines were produced.
+    /// The fingerprint `.tervin/`, or the extension, had when these lines were produced.
     pub digest: String,
+    /// The extension it came from. `None` for a project's.
+    pub extension: Option<String>,
 }
 
-/// List the workflows this project committed.
+/// List the workflows this project committed, then the ones the person's extensions add.
 #[tauri::command]
 pub async fn workflows(state: State<'_, Arc<AppState>>) -> Result<WorkflowList> {
     let root = state.project_root();
     let store = state.store.clone();
     // A directory walk and a database read, so off the UI thread.
-    blocking(move || Ok(workflow_list(&store, &root))).await
+    blocking(move || {
+        let mut list = workflow_list(&store, &root);
+        list.workflows.extend(crate::extensions::workflows(
+            &store,
+            &crate::extensions::dir(),
+        ));
+        Ok(list)
+    })
+    .await
+}
+
+/// One workflow as a listing shows it.
+pub(crate) fn workflow_view(path: String, w: &block_engine::Workflow, bytes: u64) -> WorkflowView {
+    WorkflowView {
+        path,
+        name: w.name.clone(),
+        description: w.description.clone(),
+        tags: w.tags.clone(),
+        format: w.format,
+        steps: w
+            .steps
+            .iter()
+            .map(|s| WorkspaceCommand {
+                name: s.name.clone(),
+                command: s.command.clone(),
+            })
+            .collect(),
+        parameters: w.parameters.clone(),
+        unused_arguments: w.unused_arguments.clone(),
+        unrecognised: w.unrecognised.clone(),
+        source_url: w.source_url.clone(),
+        shells: w.shells.clone(),
+        bytes,
+        extension: None,
+    }
 }
 
 /// Read `.tervin/` and describe the workflows in it.
@@ -14722,27 +17439,7 @@ fn workflow_list(store: &block_engine::Store, root: &Path) -> WorkflowList {
                 let block_engine::Document::Workflow(w) = &e.document else {
                     return None;
                 };
-                Some(WorkflowView {
-                    path: relative(&e.path),
-                    name: w.name.clone(),
-                    description: w.description.clone(),
-                    tags: w.tags.clone(),
-                    format: w.format,
-                    steps: w
-                        .steps
-                        .iter()
-                        .map(|s| WorkspaceCommand {
-                            name: s.name.clone(),
-                            command: s.command.clone(),
-                        })
-                        .collect(),
-                    parameters: w.parameters.clone(),
-                    unused_arguments: w.unused_arguments.clone(),
-                    unrecognised: w.unrecognised.clone(),
-                    source_url: w.source_url.clone(),
-                    shells: w.shells.clone(),
-                    bytes: e.bytes,
-                })
+                Some(workflow_view(relative(&e.path), w, e.bytes))
             })
             .collect(),
         problems: found
@@ -14766,7 +17463,11 @@ fn workflow_list(store: &block_engine::Store, root: &Path) -> WorkflowList {
 /// Shared by [`plan_workflow`] and [`committed_layout`], so the two routes by which a
 /// committed file's text reaches something that acts on it ask the same question in the
 /// same words. A stale answer is refused exactly like none, and worded differently.
-fn require_enabled(store: &block_engine::Store, root: &Path, digest: &str) -> Result<()> {
+pub(crate) fn require_enabled(
+    store: &block_engine::Store,
+    root: &Path,
+    digest: &str,
+) -> Result<()> {
     match crate::state::read_consent(store, root, digest) {
         crate::state::Consent::Given { .. } => Ok(()),
         crate::state::Consent::Stale { .. } => Err(CommandError::new(
@@ -14806,7 +17507,13 @@ pub async fn workflow_plan(
 ) -> Result<WorkflowPlan> {
     let root = state.project_root();
     let store = state.store.clone();
-    blocking(move || plan_workflow(&store, &root, &path, &values)).await
+    blocking(move || {
+        if path.starts_with(crate::extensions::HANDLE) {
+            return crate::extensions::plan(&store, &crate::extensions::dir(), &path, &values);
+        }
+        plan_workflow(&store, &root, &path, &values)
+    })
+    .await
 }
 
 /// [`workflow_plan`] without the Tauri wrapper, so tests drive real files and a real
@@ -14836,6 +17543,16 @@ fn plan_workflow(
         ));
     };
 
+    Ok(plan_of(path, workflow, values, found.digest.clone()))
+}
+
+/// Fill `workflow`'s holes, and name the ones still standing.
+pub(crate) fn plan_of(
+    path: &str,
+    workflow: &block_engine::Workflow,
+    values: &[(String, String)],
+    digest: String,
+) -> WorkflowPlan {
     let steps = block_engine::workflow::fill(workflow, values);
     let mut unfilled: Vec<String> = Vec::new();
     for step in &steps {
@@ -14845,15 +17562,15 @@ fn plan_workflow(
             }
         }
     }
-
-    Ok(WorkflowPlan {
+    WorkflowPlan {
         path: path.to_string(),
         name: workflow.name.clone(),
         format: workflow.format,
         steps,
         unfilled,
-        digest: found.digest,
-    })
+        digest,
+        extension: None,
+    }
 }
 
 // ============================================================ notebooks
@@ -16025,7 +18742,7 @@ fn export_workflow(root: &Path, path: &str, destination: &str) -> Result<Export>
 
 /// Write a notebook to a file the user named, optionally with what its runs printed.
 ///
-/// This is the one place in the product where command output is written into a document.
+/// This and [`block_export`] are where command output is written to a file the user named.
 /// The committed notebook never holds any — `notebook_save` writes a reference and
 /// nothing else, because `.tervin/` is committed and output routinely carries a token, an
 /// internal hostname or a home directory. An export is a file the user asked for, at a
@@ -16044,6 +18761,72 @@ pub async fn notebook_export(
     let root = state.project_root();
     let store = state.store.clone();
     blocking(move || export_notebook(&store, &root, &path, &destination, include_output)).await
+}
+
+/// Write one recorded command and what it printed to a file the user named (#969).
+///
+/// The window names a Block and a place; the text is composed here from the store, so this
+/// route cannot be used to write anything else.
+#[tauri::command]
+pub async fn block_export(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+    destination: String,
+) -> Result<Export> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || export_block(&store, &id, &destination)).await
+}
+
+/// [`block_export`] without the Tauri wrapper, so a test drives a real store and real files.
+fn export_block(store: &block_engine::Store, id: &BlockId, destination: &str) -> Result<Export> {
+    let block = store
+        .get_block(id)
+        .map_err(CommandError::from)?
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_such_block",
+                "This command is no longer in this machine's history, so nothing was written.",
+            )
+        })?;
+    if block.status == BlockStatus::Running {
+        return Err(CommandError::new(
+            "block_running",
+            "The command has not finished, so its output is not stored yet. Nothing was written.",
+        ));
+    }
+    // `read_full_output` answers with the inline head when the spill file is gone, and a file
+    // holding the first lines alone would read as all of them.
+    let output = match &block.output.spill_path {
+        Some(path) => std::fs::read(path).map_err(|e| {
+            CommandError::new(
+                "output_unreadable",
+                format!("The stored output could not be read, so nothing was written: {e}"),
+            )
+        })?,
+        None => block.output.inline,
+    };
+    let mut text = format!(
+        "$ {}\n{}",
+        block.command,
+        block_engine::parse::strip_ansi(&String::from_utf8_lossy(&output))
+    );
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    // Cut at the capture limit, an agent's excerpt, or a disk that filled while it was captured,
+    // which leaves the flag unset and the count short.
+    if block.output.truncated || (output.len() as u64) < block.output.total_bytes {
+        // In the file and not only in the window, because the file outlives the window.
+        text.push_str("[Tervin: this is what was recorded. The command may have printed more.]\n");
+    }
+    let (written, bytes) = write_export(destination, text.as_bytes())?;
+    Ok(Export {
+        path: written.display().to_string(),
+        bytes,
+        runs_written: 1,
+        runs_unresolved: 0,
+    })
 }
 
 /// [`notebook_export`] without the Tauri wrapper, so a test drives real files and a real
@@ -16103,7 +18886,7 @@ fn export_notebook(
 /// filesystem, which is why `../../../etc/passwd` is not a traversal to catch here: it is
 /// simply not in the list. Shared by [`plan_workflow`] and [`export_workflow`] so there
 /// is one answer to "which file is this handle", rather than two that can drift.
-fn workflow_in<'a>(
+pub(crate) fn workflow_in<'a>(
     found: &'a block_engine::workspace_dir::Workspace,
     path: &str,
 ) -> Result<&'a block_engine::Found> {
@@ -16549,9 +19332,10 @@ fn export_run(
 ///
 /// The destination is deliberately unconfined — it is the point of the feature, and the
 /// audit at the top of this file carries the argument. What bounds this is the other
-/// argument: the *contents* are never the caller's. Both commands above write a document
-/// `.tervin/` already holds, so the worst this route can do is put a file the user can
-/// already read somewhere else on their own disk.
+/// argument: the *contents* are never the caller's. Two callers write a document `.tervin/`
+/// already holds, [`export_block`] writes a recorded Block and `thread_export` a recorded
+/// Thread, so the worst this route can do is put something the user can already read somewhere
+/// else on their own disk.
 ///
 /// Three refusals rather than a best effort, each naming what a reader can act on:
 ///
@@ -16564,9 +19348,10 @@ fn export_run(
 /// No directory is created. The save dialog hands back a path inside a directory that
 /// exists, so a missing parent means something else is wrong, and quietly making
 /// directories on somebody's disk is more than an export was asked to do.
-fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
-    let expanded = shellexpand_tilde(destination.trim());
-    if expanded.is_empty() {
+pub(crate) fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
+    // Not trimmed: a name may end in a space, and without it the path is another file.
+    let expanded = shellexpand_tilde(destination);
+    if expanded.trim().is_empty() {
         return Err(CommandError::new(
             "bad_destination",
             "No file was named, so nothing was written.",
@@ -16699,7 +19484,7 @@ fn reveal_in_file_manager(path: &Path) -> Result<()> {
 }
 
 /// Resolve `requested`, decide whether it may be opened without asking, and open it.
-fn decide_and_open(
+pub(crate) fn decide_and_open(
     requested: &str,
     project_root: &Path,
     home: Option<&Path>,
@@ -16778,7 +19563,11 @@ fn inside_a_thread_worktree(path: &Path, worktrees: &[PathBuf]) -> bool {
 /// The one answer [`confined_to_project`] gives about a path somebody named and
 /// [`replace_beside`] gives about the directory it is holding, so the check before a
 /// write and the check at it cannot come to disagree.
-fn inside_project(path: &Path, project_root: &Path, thread_worktrees: &[PathBuf]) -> bool {
+pub(crate) fn inside_project(
+    path: &Path,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> bool {
     contained_by(path, project_root, None) || inside_a_thread_worktree(path, thread_worktrees)
 }
 
@@ -16842,7 +19631,7 @@ pub(crate) fn confined_to_project(
     Ok(resolved)
 }
 
-fn shellexpand_tilde(path: &str) -> String {
+pub(crate) fn shellexpand_tilde(path: &str) -> String {
     match path.strip_prefix("~/") {
         Some(rest) => dirs::home_dir()
             .map(|h| h.join(rest).display().to_string())
@@ -17333,6 +20122,76 @@ pub async fn theme_export(theme: String) -> Result<String> {
 #[tauri::command]
 pub async fn theme_import(path: String) -> Result<String> {
     blocking(move || read_theme_file(Path::new(&path))).await
+}
+
+/// Ask the person for the picture to go behind the terminal, and answer its bytes, or none if
+/// they chose nothing. The host opens the dialog, so the page names no path and can be given
+/// only what a person picked. Nothing is stored until [`terminal_image_keep`].
+#[tauri::command]
+pub async fn terminal_image_choose(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let picked = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Choose a PNG or JPEG picture")
+            .blocking_pick_file();
+        let Some(picked) = picked else {
+            return Ok(tauri::ipc::Response::new(Vec::new()));
+        };
+        let path = picked.into_path()?;
+        crate::terminal_image::offer(&path)
+            .map(tauri::ipc::Response::new)
+            .map_err(|why| CommandError::new("terminal_image", why))
+    })
+    .await
+}
+
+/// Store the picture last chosen, once the page has drawn it, or with `false` let it go.
+#[tauri::command]
+pub async fn terminal_image_keep(window: tauri::WebviewWindow, keep: bool) -> Result<()> {
+    blocking(move || {
+        crate::terminal_image::settle(keep, &crate::terminal_image::stored())
+            .map_err(|why| CommandError::new("terminal_image", why))?;
+        if keep {
+            terminal_image_changed(&window);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Delete the copy.
+#[tauri::command]
+pub async fn terminal_image_remove(window: tauri::WebviewWindow) -> Result<()> {
+    blocking(move || {
+        crate::terminal_image::clear(&crate::terminal_image::stored())
+            .map_err(|why| CommandError::new("terminal_image", why))?;
+        terminal_image_changed(&window);
+        Ok(())
+    })
+    .await
+}
+
+/// Every window but the one that did it, which knows, reads the copy again.
+fn terminal_image_changed(window: &tauri::WebviewWindow) {
+    for (label, other) in window.app_handle().webview_windows() {
+        if label != window.label() {
+            let _ = other.emit_to(&label, "terminal-image://changed", ());
+        }
+    }
+}
+
+/// The copy's own bytes, never JSON.
+#[tauri::command]
+pub async fn terminal_image_read() -> Result<tauri::ipc::Response> {
+    blocking(|| {
+        crate::terminal_image::read(&crate::terminal_image::stored())
+            .map(tauri::ipc::Response::new)
+            .map_err(|why| CommandError::new("terminal_image", why))
+    })
+    .await
 }
 
 // ======================================================== universal search
@@ -18019,12 +20878,36 @@ mod tests {
     /// `Block` has its size at `output.total_bytes`, so every listener that read `output_total`
     /// got nothing, and no finished card was ever drawn from the store.
     #[test]
+    fn a_stage_drawn_from_one_project_is_refused_once_another_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = git_service::GitService::new();
+        let [here, there] = ["here", "there"].map(|name| {
+            let at = dir.path().join(name);
+            std::fs::create_dir_all(at.join("sub")).unwrap();
+            let made = std::process::Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(&at)
+                .status();
+            made.is_ok_and(|made| made.success()).then_some(at)
+        });
+        // No Git on this machine.
+        let (Some(here), Some(there)) = (here, there) else {
+            return;
+        };
+        let drawn = PathBuf::from(git.status(&git.repo_root(&here).unwrap()).unwrap().root);
+
+        assert_eq!(drawn_repo(&git, &here.join("sub"), &drawn).unwrap(), drawn);
+        let refused = drawn_repo(&git, &there, &drawn).unwrap_err();
+        assert_eq!(refused.code, "another_project");
+    }
+
+    #[test]
     fn a_block_event_carries_the_summary_the_window_reads() {
         let mut emits = 0;
         for source in [include_str!("commands.rs"), include_str!("agent_blocks.rs")] {
             let host = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
             for name in ["started", "finished"] {
-                for call in host.split(&format!("emit(\"block://{name}\", ")).skip(1) {
+                for call in host.split(&format!("(\"block://{name}\", ")).skip(1) {
                     emits += 1;
                     assert!(
                         call.starts_with("BlockSummary::from("),
@@ -18034,7 +20917,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(emits, 5, "an emit this test does not know how to read");
+        assert_eq!(emits, 7, "an emit this test does not know how to read");
     }
 
     #[test]
@@ -18058,6 +20941,16 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_send_is_called_unsent_only_where_the_runtime_said_so() {
+        use agent_runtime::RuntimeError;
+        let not_sent = RuntimeError::not_sent(RuntimeError::SessionEnded);
+        assert_eq!(send_code(&not_sent), "send");
+        let maybe = RuntimeError::possibly_sent(RuntimeError::SessionEnded);
+        assert_eq!(send_code(&maybe), POSSIBLY_SENT);
+        assert_eq!(send_code(&RuntimeError::SessionEnded), POSSIBLY_SENT);
+    }
+
+    #[test]
     fn only_a_browser_act_or_read_request_is_held_to_its_approval_row() {
         use rules_engine::ActionKind;
         assert!(browse_approval(
@@ -18067,6 +20960,11 @@ mod tests {
         // An attach is not handed over on an approval the audit does not hold (034 FR-008).
         assert!(browse_approval(
             "browser-read screenshot at http://localhost:5173",
+            ActionKind::ToolCall
+        ));
+        assert!(browse_approval("propose-stop thr_1", ActionKind::ToolCall));
+        assert!(browse_approval(
+            "propose-split down --pane p /proj",
             ActionKind::ToolCall
         ));
         assert!(!browse_approval("browser-read --help", ActionKind::Command));
@@ -18243,6 +21141,7 @@ mod tests {
                 task_id: None,
                 port: None,
                 continues: None,
+                can_fork: false,
             });
             thread
         };
@@ -18826,6 +21725,29 @@ mod tests {
             let seen = inspect_line("git checkout topic", dir, &no_aliases(), None);
             assert!(seen.parse.line.level >= tervin_core::RiskLevel::High);
             let _ = std::fs::remove_dir_all(&repo);
+        }
+
+        #[test]
+        fn an_option_is_not_explained_where_its_program_is_an_alias_or_a_function() {
+            let answer = shell_integration::ShellCompletions {
+                candidates: Vec::new(),
+                support: tervin_core::CapabilityLevel::Supported,
+                help_program: Some("/bin/ls".to_string()),
+                options: vec![shell_integration::option_help::OptionHelp {
+                    option: "-l".to_string(),
+                    help: Some("Long".to_string()),
+                }],
+            };
+            let said = |line: &str, names: &ShellAliases| {
+                let answer = only_the_programs_own(answer.clone(), line, names);
+                answer.options[0].help.is_some()
+            };
+            let mut names = no_aliases();
+            assert!(said("ls -l", &names));
+            names.aliases.insert("ls".into(), "eza".into());
+            names.functions.insert("ll".into());
+            assert!(!said("ls -l", &names) && !said("ll -l", &names) && said("lsd -l", &names));
+            assert!(!said("lsd -l", &ShellAliases::default()));
         }
 
         #[test]
@@ -20237,6 +23159,17 @@ mod tests {
     }
 
     #[test]
+    fn a_question_asked_while_typing_runs_no_program_whatever_the_setting_says() {
+        // #972: the setting is an answer about a menu a key opens.
+        assert_eq!(
+            help_parsing_for(true, Some("true")),
+            HelpParsing::WhileTyping
+        );
+        assert_eq!(help_parsing_for(false, Some("true")), HelpParsing::On);
+        assert_eq!(help_parsing_for(false, None), HelpParsing::Off);
+    }
+
+    #[test]
     fn the_help_parsing_setting_is_off_until_it_is_stored() {
         // Against a real store rather than a map: the claim is about what a fresh
         // profile's database answers, and the thing that would break it — a default row
@@ -20283,6 +23216,11 @@ mod tests {
             crate::state::consent_key(root),
             format!("{}2f746d70", crate::state::WORKSPACE_CONSENT_BYTES_PREFIX),
             format!("{}an-id", crate::state::USER_RULE_PREFIX),
+            format!("{}a.b", crate::extension_program::WITHDRAWN_PREFIX),
+            format!("{}a.b", crate::extensions::PREVIOUS_PREFIX),
+            format!("{}a.b", crate::extensions::OFF_PREFIX),
+            format!("{}ab12", crate::extension_catalogue::REVOKED_PREFIX),
+            format!("{}https://x", crate::extension_catalogue::CATALOGUE_PREFIX),
             format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),
             crate::state::CTL_KEY.to_string(),
             crate::state::TRIGGERS_KEY.to_string(),
@@ -20294,6 +23232,10 @@ mod tests {
             crate::connection_profiles::STORE_KEY.to_string(),
             crate::state::LAST_PROJECT_KEY.to_string(),
             crate::mcp_server::SEEN_KEY.to_string(),
+            crate::newer_version::KEY.to_string(),
+            crate::phone::KEY.to_string(),
+            crate::past_notices::MUTED_PROJECTS_KEY.to_string(),
+            crate::notice_sound::KEY.to_string(),
         ]
     }
 
@@ -20337,8 +23279,181 @@ mod tests {
                 "{key}: {}",
                 refused.message
             );
+            let part = change(serde_json::json!({"fields": {"set": {"on": true}}}));
+            let refused = merge_setting(&store, Path::new("/dev/null"), &key, part)
+                .expect_err(&format!("settings_merge wrote {key}"));
+            assert_eq!(refused.code, "reserved_setting", "{key}");
             assert_eq!(store.kv_get(&key).expect("reading it back"), None, "{key}");
         }
+    }
+
+    fn change(json: serde_json::Value) -> crate::settings_file::RowChange {
+        serde_json::from_value(json).expect("a change as a window sends it")
+    }
+
+    #[test]
+    fn a_window_with_an_old_copy_never_turns_back_on_what_another_window_switched_off() {
+        // #1022's own report. Both windows read the row while paste history was on.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        let row = r#"{"pasteHistory":true,"hideSecrets":false,"fontSize":13,"theme":"dark"}"#;
+        store.kv_set("appearance", row).unwrap();
+        let set = |fields| {
+            merge_setting(
+                &store,
+                &file,
+                "appearance",
+                change(serde_json::json!({"fields": {"set": fields}})),
+            )
+            .expect("storing it")
+        };
+        assert!(set(
+            serde_json::json!({"pasteHistory": false, "hideSecrets": true})
+        ));
+        assert!(set(serde_json::json!({"fontSize": 16})));
+        assert!(
+            !set(serde_json::json!({"fontSize": 16})),
+            "nothing moved, so nobody is told"
+        );
+        let stored: serde_json::Value =
+            serde_json::from_str(&store.kv_get("appearance").unwrap().unwrap()).unwrap();
+        assert_eq!(
+            stored,
+            serde_json::json!({"pasteHistory": false, "hideSecrets": true, "fontSize": 16, "theme": "dark"})
+        );
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("hideSecrets = true") && text.contains("fontSize = 16"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("pasteHistory"),
+            "the file never holds it: {text}"
+        );
+    }
+
+    /// A store, and the `settings.toml` beside it.
+    fn a_store_and_a_file(text: &str) -> (block_engine::Store, tempfile::TempDir, PathBuf) {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        std::fs::write(&file, text).unwrap();
+        (store, dir, file)
+    }
+
+    #[test]
+    fn command_text_for_slack_switched_off_never_comes_back_through_another_windows_notice() {
+        // #1024. Both windows read the settings while command text was on.
+        let (store, _dir, file) = a_store_and_a_file("");
+        let save = |set: serde_json::Value| {
+            let part = change(serde_json::json!({"fields": {"set": set}}));
+            merge_notifications(&store, &file, part)
+        };
+        save(serde_json::json!({"slack": {"approval": true, "includeCommand": true}})).unwrap();
+        assert!(
+            crate::state::notification_prefs_in(&store)
+                .slack
+                .include_command
+        );
+
+        assert!(save(serde_json::json!({"slack": {"includeCommand": false}})).unwrap());
+        assert!(save(serde_json::json!({"slack": {"runFailed": true}})).unwrap());
+        assert!(
+            save(serde_json::json!({"dockBounce": true, "sounds": {"approval": true}})).unwrap()
+        );
+        let now = crate::state::notification_prefs_in(&store);
+        assert!(!now.slack.include_command, "{now:?}");
+        assert!(now.slack.approval && now.slack.run_failed, "{now:?}");
+        assert!(now.dock_bounce && now.sounds.approval, "{now:?}");
+        assert!(
+            !save(serde_json::json!({"dockBounce": true})).unwrap(),
+            "nothing moved"
+        );
+
+        // And what is no record of these settings changes nothing.
+        let row = store.kv_get(crate::state::NOTIFICATIONS_KEY).unwrap();
+        for bad in [
+            serde_json::json!({"fields": {"set": {"slack": {"includeCommand": "yes"}}}}),
+            serde_json::json!({"list": {"by": null, "put": []}}),
+        ] {
+            merge_notifications(&store, &file, change(bad)).expect_err("a bad change was stored");
+        }
+        assert_eq!(store.kv_get(crate::state::NOTIFICATIONS_KEY).unwrap(), row);
+    }
+
+    #[test]
+    fn what_was_saved_in_settings_toml_is_not_undone_by_a_window_before_it_is_applied() {
+        // On a new profile too, whose rows have none of these yet.
+        for row in [
+            None,
+            Some(r#"{"theme":"dark","readouts":{"cost":false,"load":false}}"#),
+        ] {
+            let (store, _dir, file) = a_store_and_a_file(
+                "[appearance]\ntheme = \"light\"\nreadouts = { cost = true }\n\
+                 [notifications]\nlongCommandSecs = 45\nsounds = { password = true }\n",
+            );
+            if let Some(row) = row {
+                store.kv_set("appearance", row).unwrap();
+            }
+            let part = change(serde_json::json!({"fields": {
+                "set": {"readouts": {"load": true}},
+                "absent": {"theme": "dark", "readouts": {"cost": false, "load": false}}
+            }}));
+            merge_setting(&store, &file, "appearance", part).unwrap();
+            let part =
+                change(serde_json::json!({"fields": {"set": {"sounds": {"program": true}}}}));
+            merge_notifications(&store, &file, part).unwrap();
+
+            assert_eq!(crate::settings_file::reload(&store, &file), Ok(true));
+            let look: serde_json::Value =
+                serde_json::from_str(&store.kv_get("appearance").unwrap().unwrap()).unwrap();
+            assert_eq!(look["theme"], "light");
+            assert_eq!(
+                look["readouts"],
+                serde_json::json!({"cost": true, "load": true})
+            );
+            let notices = crate::state::notification_prefs_in(&store);
+            assert_eq!(notices.long_command_secs, 45);
+            assert!(notices.sounds.password && notices.sounds.program);
+        }
+    }
+
+    #[test]
+    fn changes_from_two_windows_at_the_same_moment_are_all_kept() {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        std::thread::scope(|windows| {
+            for window in 0..2 {
+                let (store, file) = (&store, &file);
+                windows.spawn(move || {
+                    for n in 0..20 {
+                        let id = format!("{window}.{n}");
+                        for (key, part) in [
+                            (
+                                "keybindings",
+                                serde_json::json!({"fields": {"set": {&id: "mod+k"}}}),
+                            ),
+                            (
+                                "settingsHistory",
+                                serde_json::json!({"list": {"by": null, "front": true,
+                                    "put": [{"at": n, "setting": format!("s{window}")}]}}),
+                            ),
+                        ] {
+                            merge_setting(store, file, key, change(part)).expect("storing it");
+                        }
+                    }
+                });
+            }
+        });
+        let read = |key: &str| -> serde_json::Value {
+            serde_json::from_str(&store.kv_get(key).unwrap().unwrap()).unwrap()
+        };
+        assert_eq!(read("keybindings").as_object().unwrap().len(), 40);
+        assert_eq!(read("settingsHistory").as_array().unwrap().len(), 40);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text.matches("mod+k").count(), 40, "{text}");
     }
 
     #[test]
@@ -20377,6 +23492,7 @@ mod tests {
             "terminalDockOpen",
             "workflowRuns",
             "clipboardAllowedHosts",
+            "clipboardReadHosts",
             "disclosure.prompt_text",
         ] {
             write_setting(&store, key, "true").unwrap_or_else(|e| panic!("{key}: {e:?}"));
@@ -20488,6 +23604,28 @@ mod tests {
             }
         );
         assert_eq!(*opened.borrow(), vec![file]);
+    }
+
+    #[test]
+    fn a_directory_that_is_gone_is_offered_after_every_one_that_is_there() {
+        let here = tempfile::tempdir().unwrap();
+        let docs = here.path().join("docs");
+        std::fs::create_dir(&docs).unwrap();
+        let dir = |path: PathBuf, visits| block_engine::RecentDir {
+            path: path.display().to_string(),
+            visits,
+            age_hours: 0.0,
+        };
+        let gone = here.path().join("docs/docs");
+        for query in ["", "docs"] {
+            let found = ranked_directories(
+                vec![dir(gone.clone(), 900), dir(docs.clone(), 1)],
+                query,
+                40,
+            );
+            let missing: Vec<bool> = found.iter().map(|d| d.missing).collect();
+            assert_eq!(missing, [false, true], "{query:?}");
+        }
     }
 
     #[test]
@@ -21016,6 +24154,26 @@ mod tests {
         assert_eq!(written.bytes, edited.len() as u64);
         assert_eq!(written.bytes, 38);
         assert_eq!(edited.chars().count(), 36);
+    }
+
+    #[test]
+    fn a_file_made_read_only_after_it_was_opened_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let file = project.join("main.rs");
+        std::fs::write(&file, "one\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let error = write_project_text(
+            file.display().to_string(),
+            "one\n",
+            "two\n",
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("a read-only file was replaced through its directory");
+        assert_eq!(error.code, "not_writable");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n");
     }
 
     #[test]
@@ -22694,10 +25852,9 @@ mod tests {
 
         // Without this the rest is vacuous: five other markers have to have gone
         // through the same scanner for its non-destructiveness to mean anything.
+        // Unsigned, because this script holds no secret; the bytes are passed on either way.
         for expected in [
-            ShellSignal::PromptStart,
-            ShellSignal::CommandExecuted,
-            ShellSignal::CommandFinished { exit_code: Some(0) },
+            ShellSignal::UnsignedMark { prompt_start: true },
             ShellSignal::Title {
                 title: "a title".to_string(),
             },
@@ -22711,9 +25868,12 @@ mod tests {
             seen.iter().any(|s| matches!(s, ShellSignal::Cwd { .. })),
             "the shell never produced an OSC 7; seen: {seen:?}"
         );
-        assert!(
-            seen.contains(&ShellSignal::PromptEnd),
-            "the shell never produced OSC 133;B; seen: {seen:?}"
+        assert_eq!(
+            seen.iter()
+                .filter(|s| matches!(s, ShellSignal::UnsignedMark { .. }))
+                .count(),
+            4,
+            "the shell did not produce all four marks; seen: {seen:?}"
         );
 
         // The claim. `TerminalPane.tsx` finds the prompt column by registering an OSC
@@ -22763,11 +25923,11 @@ mod tests {
             !note.contains("no shell hook"),
             "a pane running a command is still being told Tervin has no hook: {note}"
         );
-        // And it stops short of the claim it is not in a position to make. Whether
-        // Blocks form on the far side is settled by a mark arriving, not here.
+        // Whatever the far side marks, no Block can come of it: this pane has no secret for
+        // a shell to sign with (#161).
         assert!(
-            !note.contains("will not be captured"),
-            "the note decides an outcome it cannot observe: {note}"
+            note.contains("No Blocks form here"),
+            "the note leaves a person waiting for Blocks: {note}"
         );
     }
 
@@ -22857,6 +26017,18 @@ mod tests {
             // again, and what it can see is all it says.
             assert!(event.get("target").is_none(), "{event}");
             assert!(event.get("command").is_none(), "{event}");
+        }
+
+        #[test]
+        fn a_pane_whose_marks_are_not_believed_names_no_machine() {
+            for (state, label) in [
+                (PaneIntegration::Unsigned, "unsigned"),
+                (PaneIntegration::SecretPrinted, "secret_printed"),
+            ] {
+                let event = payload(&state);
+                assert_eq!(event["state"], label);
+                assert_eq!(event.as_object().map(|o| o.len()), Some(2), "{event}");
+            }
         }
 
         #[test]
@@ -23850,6 +27022,58 @@ mod tests {
     }
 
     #[test]
+    fn a_mistyped_command_is_corrected_from_its_block_and_only_one_that_ran_here() {
+        use std::os::unix::fs::PermissionsExt;
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let path = tempfile::tempdir().expect("a PATH directory");
+        let program = path.path().join("docker");
+        std::fs::write(&program, "#!/bin/sh\n").expect("a program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let dirs = [path.path().to_path_buf()];
+        let ask = |id: String| {
+            correction_of(
+                &store,
+                &BlockId::from_external(id),
+                &ShellAliases::default(),
+                &dirs,
+            )
+            .expect("an answer")
+        };
+
+        let missing = "zsh: command not found: dokcer\r\n";
+        assert_eq!(
+            ask(record_a_block(&store, "dokcer ps -a", 127, missing)).as_deref(),
+            Some("docker ps -a")
+        );
+        // As a pane records it: colour on, and each line ended by the terminal's CR LF.
+        let git = "git: 'comit' is not a git command. See 'git --help'.\r\n\r\n\
+                   The most similar command is\r\n\t\u{1b}[1mcommit\u{1b}[m\r\n";
+        assert_eq!(
+            ask(record_a_block(&store, "git comit -m x", 1, git)).as_deref(),
+            Some("git commit -m x")
+        );
+        assert_eq!(ask(record_a_block(&store, "dokcer ps", 0, "")), None);
+        assert_eq!(ask("blk_gone".to_string()), None);
+
+        // The same failure on another machine, and one of an agent's.
+        let id = record_a_block(&store, "dokcer ps", 127, missing);
+        let mut block = store
+            .get_block(&BlockId::from_external(id))
+            .expect("reading it")
+            .expect("the Block");
+        // A new id, because a Block's host is not changed once it is written.
+        block.id = BlockId::new();
+        block.host = "build-server".into();
+        store.upsert_block(&block).expect("one from elsewhere");
+        assert_eq!(ask(block.id.as_str().to_string()), None);
+        block.id = BlockId::new();
+        block.host = LOCAL_HOST.into();
+        block.thread_id = Some(ThreadId::from_external("thr_1".to_string()));
+        store.upsert_block(&block).expect("an agent's");
+        assert_eq!(ask(block.id.as_str().to_string()), None);
+    }
+
+    #[test]
     fn a_notebooks_cells_are_among_the_command_lines_the_directory_asks_about() {
         // Consent to `.tervin/` is consent to command lines. A notebook listed as a
         // title and a byte count would be asking someone to enable two commands they
@@ -24610,6 +27834,71 @@ mod tests {
                 "{landed}"
             );
             assert_eq!((written.runs_written, written.runs_unresolved), (0, 1));
+        }
+
+        #[test]
+        fn a_saved_command_is_the_line_and_its_whole_output_with_no_escape_sequences() {
+            let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+            let id = record_a_block(
+                &store,
+                "npm test",
+                1,
+                "\u{1b}[31mFAIL\u{1b}[0m a.ts\n1 failed",
+            );
+            let out = tempfile::TempDir::new().expect("a temporary directory");
+            let to = destination(&out, "npm-test.txt");
+
+            let written = export_block(&store, &BlockId::from_external(id), &to).expect("saved");
+            let landed = std::fs::read_to_string(&to).expect("the saved file");
+            assert_eq!(landed, "$ npm test\nFAIL a.ts\n1 failed\n");
+            assert_eq!((written.path, written.bytes), (to, landed.len()));
+        }
+
+        #[test]
+        fn output_the_store_holds_in_part_is_said_in_the_file_or_refused_and_never_passed_off() {
+            let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+            let out = tempfile::TempDir::new().expect("a temporary directory");
+            let mut block = block_engine::Block::new(
+                tervin_core::PaneId::new(),
+                tervin_core::SessionId::new(),
+                "yes",
+                "/fixture",
+                "local",
+            );
+            block.output.inline = b"y\n".to_vec();
+            let save = |block: &block_engine::Block, name: &str| {
+                store.upsert_block(block).expect("record the Block");
+                export_block(&store, &block.id, &destination(&out, name))
+            };
+
+            let running = save(&block, "running.txt").expect_err("saved a running command");
+            assert_eq!(running.code, "block_running");
+
+            block.status = block_engine::BlockStatus::Interrupted;
+            block.output.truncated = true;
+            save(&block, "cut.txt").expect("saved");
+            let landed = std::fs::read_to_string(destination(&out, "cut.txt")).unwrap();
+            assert!(landed.starts_with("$ yes\ny\n[Tervin: "), "{landed}");
+
+            // The disk filled while it was captured: the count is the only thing that says so.
+            block.output.truncated = false;
+            block.output.total_bytes = 900_000;
+            save(&block, "part.txt ").expect("saved");
+            let landed = std::fs::read_to_string(destination(&out, "part.txt ")).unwrap();
+            assert!(
+                landed.contains("The command may have printed more."),
+                "{landed}"
+            );
+            // Under the name the dialog gave, and not under a neighbour's.
+            assert!(!std::path::Path::new(&destination(&out, "part.txt")).exists());
+
+            // The spill file went: the inline head is not the output.
+            block.output.spill_path = Some(scratch(&out).join("gone"));
+            let gone = save(&block, "gone.txt").expect_err("saved the head as the whole");
+            assert_eq!(gone.code, "output_unreadable");
+            for name in ["running.txt", "gone.txt"] {
+                assert!(!std::path::Path::new(&destination(&out, name)).exists());
+            }
         }
 
         #[test]

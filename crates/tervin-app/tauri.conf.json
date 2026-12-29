@@ -53,6 +53,7 @@
     ],
     "macOS": {
       "hardenedRuntime": true,
+      "entitlements": "Entitlements.plist",
       "dmg": {
         "windowSize": { "width": 660, "height": 400 },
         "appPosition": { "x": 180, "y": 170 },

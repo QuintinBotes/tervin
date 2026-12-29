@@ -165,4 +165,32 @@ describe("a pane under a theme that follows the system", () => {
     // live terminal rather than by rebuilding one.
     expect(view.container.querySelector(".xterm-scrollable-element")).toBe(viewport);
   });
+
+  it("a_palette_with_a_background_colours_the_pane_alone_under_either_theme", async () => {
+    // A light Ghostty theme in a dark window (#1025).
+    const light = { ...findPalette("ember"), id: "latte", background: "#eff1f5", foreground: "#4c4f69", cursor: "#dc8a78" };
+    act(() => void useWorkspace.getState().saveCustomPalette(light));
+    act(() => useWorkspace.setState((s) => ({ appearance: { ...s.appearance, themeId: "latte" } })));
+    const view = render(<UnderTheTheme />);
+    await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
+
+    const viewport = view.container.querySelector(".xterm-scrollable-element") as HTMLElement;
+    const pane = view.getByTestId("pane-well");
+    const success = () => pane.style.getPropertyValue("--success");
+    expect(viewport.style.backgroundColor).toBe("rgb(239, 241, 245)");
+    expect(pane.style.getPropertyValue("--terminal-foreground").toLowerCase()).toBe("#4c4f69");
+    // The window is still Tervin's dark one.
+    expect(terminalPainted()).toBe(DARK);
+
+    // The theme moving under it leaves the terminal, and its marks follow the theme.
+    const dark = success();
+    act(() => useWorkspace.getState().observeSystemAppearance("light"));
+    await waitFor(() => expect(success()).not.toBe(dark));
+    expect(viewport.style.backgroundColor).toBe("rgb(239, 241, 245)");
+
+    // And back on a palette of Tervin's, nothing is left on the pane.
+    act(() => useWorkspace.setState((s) => ({ appearance: { ...s.appearance, themeId: "ember" } })));
+    await waitFor(() => expect(viewport.style.backgroundColor).toBe(terminalPainted()));
+    expect(pane.style.getPropertyValue("--terminal")).toBe("");
+  });
 });

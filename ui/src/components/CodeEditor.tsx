@@ -100,14 +100,15 @@
  *
  * ## What this component does not do
  *
- * No autocompletion, no linting, no formatting, no language server, no multiple cursors.
- * Each of those is a claim about the file — that this is the right completion, that this
- * line is wrong — and Tervin has checked none of them. The editor edits; the diagnostics
- * a Block already carries are real because a compiler produced them.
+ * Vim keys are `vimkeys.ts`'s: off by default, and loaded only when they are on.
+ *
+ * No autocompletion, no formatting, no multiple cursors, and no checking of its own. What is
+ * wrong with a line, what a name is and where it is defined come from a language server the
+ * person turned on, through `LanguageServer.tsx`, and are drawn as that server's words.
  */
 
 import { useEffect, useRef } from "react";
-import { Annotation, EditorState, type Extension } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
   EditorView,
   highlightActiveLine,
@@ -140,6 +141,7 @@ import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
+import { saveWith, vimKeys } from "./vimkeys";
 
 /** One language this editor can parse, and what it is called on screen. */
 export interface EditorMode {
@@ -546,6 +548,9 @@ const TAB_STOP = 8;
  */
 const APPLIED_BY_THE_PANEL = Annotation.define<boolean>();
 
+/** Where Vim's keys go: ahead of every other keymap, and empty while the switch is off. */
+const VIM = new Compartment();
+
 export interface CodeEditorProps {
   /** Decides the mode, and identifies the buffer: a new path is a new editor. */
   path: string;
@@ -557,7 +562,19 @@ export interface CodeEditorProps {
   text: string;
   /** The accessible name of the box, which is the file's name and its state. */
   label: string;
+  /** The line to go to, counted from one. A new object goes there again. */
+  at?: { line: number } | null;
   onChange: (next: string) => void;
+  /** Vim keys, from Settings. */
+  vim: boolean;
+  /** The panel's Save, for Vim's `:w`. */
+  onSave: () => void;
+  /** Vim keys are on in Settings and could not be loaded, so this editor has none. */
+  onVimMissing: () => void;
+  /** What a language server draws here, read once when the editor is made. */
+  extension?: Extension;
+  /** The editor while it exists, and null once it does not. */
+  onView?: (view: EditorView | null) => void;
 }
 
 /**
@@ -571,7 +588,18 @@ export interface CodeEditorProps {
  * text the editor just produced back into it would move the cursor to the end of the
  * file on every character typed.
  */
-export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
+export function CodeEditor({
+  path,
+  text,
+  label,
+  at = null,
+  onChange,
+  vim,
+  onSave,
+  onVimMissing,
+  extension = [],
+  onView,
+}: CodeEditorProps) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   // The callback the update listener reaches, refreshed on every render. Without it the
@@ -579,6 +607,10 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
   // calling it after the panel had moved to another file.
   const notify = useRef(onChange);
   notify.current = onChange;
+  const save = useRef(onSave);
+  save.current = onSave;
+  const vimMissing = useRef(onVimMissing);
+  vimMissing.current = onVimMissing;
   // What the panel last handed down, so the effect below can tell an edit that came out
   // of this editor from one that came from somewhere else.
   const mirrored = useRef(text);
@@ -590,6 +622,7 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
     const state = EditorState.create({
       doc: text,
       extensions: [
+        VIM.of([]),
         lineNumbers(),
         highlightActiveLineGutter(),
         highlightActiveLine(),
@@ -628,12 +661,16 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
           spellcheck: "false",
         }),
         ...(mode ? [mode.extension()] : []),
+        extension,
       ],
     });
     const created = new EditorView({ state, parent });
     view.current = created;
+    saveWith(created, () => save.current());
     mirrored.current = text;
+    onView?.(created);
     return () => {
+      onView?.(null);
       created.destroy();
       view.current = null;
     };
@@ -642,6 +679,23 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
     // undo history and the cursor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
+
+  // Turned on and off in place, so the switch costs neither the cursor nor the undo history.
+  useEffect(() => {
+    const current = view.current;
+    if (!current || !vim) return;
+    let wanted = true;
+    void vimKeys().then((keys) => {
+      if (!wanted) return;
+      if (keys === null) vimMissing.current();
+      else current.dispatch({ effects: VIM.reconfigure(keys) });
+    });
+    return () => {
+      wanted = false;
+      // An editor on its way out is destroyed whole; this is for the switch.
+      if (view.current === current) current.dispatch({ effects: VIM.reconfigure([]) });
+    };
+  }, [vim, path]);
 
   /**
    * An outside edit replaces the document, and the reader stays where they were.
@@ -685,6 +739,16 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
     });
     current.scrollDOM.scrollTop = top;
   }, [text]);
+
+  // After the effect that makes the editor, so a file opened at a line has one to move. The
+  // cursor goes there too, which is what marks the line; clamped, because the file may be
+  // shorter than when it was searched.
+  useEffect(() => {
+    const current = view.current;
+    if (!current || !at) return;
+    const { from } = current.state.doc.line(Math.min(at.line, current.state.doc.lines));
+    current.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
+  }, [at, path]);
 
   // The accessible name, set on the element rather than through the facet it was
   // configured with. A facet is fixed for the life of a configuration and would need a

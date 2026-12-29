@@ -50,6 +50,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("a pane and what a program puts on it", () => {
+  it("a_badge_from_an_extension_is_in_its_header_and_renders_no_pane", async () => {
+    const send = new Map<string, (now: api.ContributionsSnapshot) => void>();
+    vi.spyOn(api, "on").mockImplementation(((event: string, handler: never) => {
+      send.set(event, handler);
+      return Promise.resolve(() => {});
+    }) as typeof api.on);
+    const { container } = await mountApp();
+    const [id] = Object.keys(useWorkspace.getState().panes);
+    act(() => useWorkspace.setState((s) => ({ panes: { ...s.panes, [id!]: { ...s.panes[id!]!, backendId: "host-1" } } })));
+    renders.clear();
+    const badge = { target: "host-1", text: "dev", tone: "neutral" as const };
+    act(() =>
+      send.get(api.EXTENSION_CONTRIBUTIONS_EVENT)!({
+        seq: 1,
+        groups: [{ sidecar: "dev.cluster", status: null, badges: [badge], rows: [], forms: [], ended: null }],
+      }),
+    );
+    const head = container.querySelector(`[data-pane="${id}"] [data-testid="pane-head"]`);
+    expect(head!.textContent).toContain("From the extension dev.cluster: dev");
+    expect([...renders.values()]).toEqual([]);
+  });
+});
+
 describe("a pane and an agent's event", () => {
   it("one_agent_event_renders_no_pane", async () => {
     await mountApp();

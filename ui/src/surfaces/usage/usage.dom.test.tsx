@@ -16,6 +16,10 @@ import { UsageSurface } from "./UsageSurface";
 let sent: string[];
 let ledger: () => Promise<unknown>;
 let board: (since: string) => Promise<unknown>;
+let work: () => Promise<unknown>;
+
+const NONE: api.WorkGrouping = { linked: [], not_linked: null };
+const NO_WORK: api.UsageByWork = { tasks: NONE, branches: NONE, pull_requests: NONE, unplaced: 0, shared: 0, forked: 0, unreadable: 0, unreadable_links: 0 };
 
 const ANSWER: api.InsightsSeries = {
   verdicts: { ok: { approve: 16, send_back: 7, reject: 2, unreadable: 0, unscoped: 0 } },
@@ -28,10 +32,12 @@ beforeEach(() => {
   sent = [];
   ledger = () => Promise.resolve([run("observed"), run("observed"), run("enforced_deny")]);
   board = () => Promise.resolve(ANSWER);
+  work = () => Promise.resolve(NO_WORK);
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (command: string, args: { limit?: number; since?: string }) => {
       sent.push(command);
       if (command === "unknot_architecture") return Promise.resolve({ map, hubs: [], cycles: [], edge_type: "IMPORTS" });
+      if (command === "usage_by_work") return work();
       if (command === "insights_series") return board(args.since!);
       return command === "ledger_recent" ? ledger() : Promise.reject(new Error(`unstubbed command: ${command}`));
     },
@@ -118,7 +124,7 @@ describe("Usage", () => {
     expect(gates).toContain("Observed, not gated");
     expect(gates).toContain("Refused by a gate");
     // The agents are the window's own and a diagnosis would record a run.
-    expect([...sent].sort()).toEqual(["insights_series", "ledger_recent", "unknot_architecture"]);
+    expect([...sent].sort()).toEqual(["insights_series", "ledger_recent", "unknot_architecture", "usage_by_work"]);
   });
 
   it("draws_the_boards_verdict_outcomes_and_gate_waits_with_their_scope", async () => {
@@ -142,6 +148,54 @@ describe("Usage", () => {
     // The window asked from a local midnight, which is the start of a local day.
     const start = new Date(asked);
     expect([start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds()]).toEqual([0, 0, 0, 0]);
+  });
+
+  it("a_total_says_who_reported_it_and_when_it_is_incomplete_and_a_missing_one_is_no_zero", async () => {
+    const figure = (total: number | null, reported: number, partial = 0): api.WorkFigure => ({ total, reported, partial });
+    const row = (over: Partial<api.WorkUsage>): api.WorkUsage => ({
+      name: "", detail: null, conversations: 1, tokens: figure(null, 0), cost_usd: figure(null, 0), titles: [], ...over,
+    });
+    work = () => Promise.resolve({
+      ...NO_WORK,
+      tasks: {
+        linked: [
+          row({ name: "TERV-1", detail: "Fix the parser", conversations: 3, tokens: figure(1500, 2), cost_usd: figure(0.25, 3, 1) }),
+          row({ name: "TERV-2", tokens: figure(10, 1) }),
+        ],
+        not_linked: row({ conversations: 7, titles: ["A loose Thread", "Another"], tokens: figure(5, 6, 2) }),
+      },
+      unplaced: 2,
+      shared: 1,
+      forked: 1,
+      unreadable_links: 1,
+    });
+    render(<UsageSurface />);
+    const table = within(await screen.findByRole("table", { name: "Task" }));
+    const [, one, two, loose] = table.getAllByRole("row").map((r) => r.textContent ?? "");
+    expect(one).toContain("Fix the parser");
+    expect(one).toContain("1,500incomplete: 2 of 3 conversations reported");
+    expect(one).toContain("$0.25incomplete: 1 conversation may have used more than reported");
+    expect(two).toContain("10reported by the agent");
+    expect(two).toContain("no cost reported");
+    expect(two).not.toContain("$");
+    expect(loose).toContain("Not linkedA loose Thread, Another and 5 more");
+    expect(loose).toContain("incomplete: 6 of 7 conversations reported, and 2 of those may have used more");
+    const section = screen.getByTestId("usage-work").textContent;
+    expect(section).toContain("2 Threads are not counted here, because their project was not recorded.");
+    expect(section).toContain("1 conversation also ran outside this project");
+    expect(section).toContain("1 conversation counted here was forked");
+    expect(section).toContain("Whether the later running total includes the earlier one is not known, so the two are not added");
+    expect(section).toContain("1 Task or pull request record could not be read, so nothing is linked to it here.");
+    expect(screen.queryByRole("table", { name: "Branch" })).toBeNull();
+  });
+
+  it("a_failed_read_of_what_agents_reported_says_why_and_leaves_the_board_drawn", async () => {
+    work = () => Promise.reject(new Error("database is locked"));
+    render(<UsageSurface />);
+    await waitFor(() => expect(screen.getByTestId("usage-work").textContent).toContain(
+      "What agents reported could not be read: database is locked",
+    ));
+    expect(screen.getByTestId("usage-board").textContent).toContain("16 of 25");
   });
 
   it("a_failed_member_draws_its_sentence_and_leaves_the_other_drawn", async () => {

@@ -17,15 +17,27 @@
 
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use session_manager::tmux_control::{host_command, sh_quote, ssh_env};
+use tervin_core::binaries::{self, RunFailure};
+use tervin_core::requests::{asked, Ended, Feature, To};
 use tervin_core::ThreadId;
 use tervin_work::{RemoteRun, Store as Board, Task};
 
 use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
+
+pub mod board;
+pub mod moving;
+pub mod picture;
+pub mod read;
+pub mod sessions;
+pub mod shell;
 
 /// What every remote run is drawn and recorded as, until a gate on the host is built.
 pub const NOT_GATED: &str = "not gated by Tervin";
@@ -182,6 +194,8 @@ pub struct RemoteCard {
     pub heard: Option<Heard>,
     /// "Resume on `<alias>`", once tmux has listed the run as ended or its session as gone.
     pub resume: Option<ResumeOffer>,
+    /// Where its agent was moved there from this Mac (spec 063).
+    pub moved: Option<moving::MovedCard>,
 }
 
 /// A resume as the card draws it: working only where the runtime's `resume` is `Supported`
@@ -390,10 +404,8 @@ fn refuse_going_on(run: &RemoteRun, ssh: &Ssh, so: &str) -> Result<()> {
         "#{pane_dead}",
     ];
     let panes = ssh
-        .command(&run.alias, &words)?
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| CommandError::new("host_unreached", e))?;
+        .output(&run.alias, &words)
+        .map_err(|e| not_said(run, &e.message, so))?;
     let said = String::from_utf8_lossy(&panes.stderr);
     if !panes.status.success() {
         return match session_gone(&said) {
@@ -481,6 +493,7 @@ pub fn card(
         },
     };
     Ok(Some(RemoteCard {
+        moved: moving::card(&task.id, &run.session),
         alias: run.alias,
         worktree: run.worktree,
         session: run.session,
@@ -554,11 +567,14 @@ fn named(status: &str) -> String {
     }
 }
 
-/// What tmux says of a session it does not have, which is an answer; anything else is not one.
+/// What tmux says of a session it does not have, which is an answer; anything else is not one. By
+/// line and by tmux's whole sentence, because a host's banner arrives on the same stream.
 fn session_gone(said: &str) -> bool {
-    ["can't find session", "no server running", "no sessions"]
-        .iter()
-        .any(|m| said.contains(m))
+    said.lines().map(str::trim).any(|line| {
+        line.contains("can't find session: ")
+            || line.contains("no server running on ")
+            || line.ends_with("no sessions")
+    })
 }
 
 /// Fetch a run's branch from its host into this repository, in a worktree of its own, so
@@ -633,12 +649,20 @@ pub fn fetch(
             unhear(task, report);
         }
     })?;
+    let limit = ssh.wait.unwrap_or(FETCH_LIMIT);
     let sha = git
-        .fetch_from_host(&repo, alias, &run.worktree, &branch, &env)
+        .fetch_from_host(&repo, alias, &run.worktree, &branch, &env, limit)
         .map_err(|e| {
+            let why = match e {
+                // The fetch, and not the `rev-parse` on this machine that follows it.
+                git_service::GitError::TimedOut { limit: ran, .. } if ran == limit => {
+                    stopped_waiting(alias, limit)
+                }
+                e => e.to_string(),
+            };
             CommandError::new(
                 "host_fetch",
-                format!("The branch {branch} could not be fetched from {alias}: {e}"),
+                format!("The branch {branch} could not be fetched from {alias}: {why}"),
             )
         })?;
     let thread = current
@@ -653,13 +677,10 @@ pub fn fetch(
     let task = board.set_fetched_worktree(task, &thread, &checkout.path, tervin_core::now())?;
     // What is left is only a sentence for the person, and no verdict waits on the host for it.
     drop(held);
-    let status = ssh
-        .command(
-            alias,
-            &["git", "-C", &run.worktree, "status", "--porcelain"],
-        )?
-        .stdin(Stdio::null())
-        .output();
+    let status = ssh.output(
+        alias,
+        &["git", "-C", &run.worktree, "status", "--porcelain"],
+    );
     let left = match status {
         Ok(out) if out.status.success() => {
             let dirty = String::from_utf8_lossy(&out.stdout);
@@ -676,7 +697,7 @@ pub fn fetch(
             run.worktree,
             match other {
                 Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
-                Err(e) => e.to_string(),
+                Err(e) => e.message,
             }
         )),
     };
@@ -754,11 +775,10 @@ pub fn remove_after_merge(
             ),
         ));
     }
-    let ask = |words: &[&str]| -> Result<std::process::Output> {
-        ssh.command(alias, words)?
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| CommandError::new("host_unreached", e))
+    let left = format!("The worktree {} is left on {alias}", run.worktree);
+    let ask = |words: &[&str]| {
+        ssh.output(alias, words)
+            .map_err(|e| CommandError::new(&e.code, format!("{left}: {}", e.message)))
     };
     // A pane still running there, a resumed agent say, is working in that worktree.
     refuse_going_on(
@@ -816,7 +836,21 @@ pub fn remove_after_merge(
             ),
         ));
     }
-    let removed = ask(&["git", "-C", &run.repo, "worktree", "remove", &run.worktree])?;
+    // Asked to go, so an answer that never came does not say it is left.
+    let removed = ssh
+        .output(
+            alias,
+            &["git", "-C", &run.repo, "worktree", "remove", &run.worktree],
+        )
+        .map_err(|e| {
+            CommandError::new(
+                &e.code,
+                format!(
+                    "Tervin does not know whether the worktree {} was removed: {}",
+                    run.worktree, e.message
+                ),
+            )
+        })?;
     if !removed.status.success() {
         return Err(CommandError::new(
             "host_worktree",
@@ -834,24 +868,34 @@ pub fn remove_after_merge(
 /// alias, one of the keys recorded at launch. One and not all: `ssh` learns a host's other keys as
 /// it goes (`UpdateHostKeys`), and drops one the host retired.
 fn check_host_key(run: &RemoteRun, ssh: &Ssh) -> Result<()> {
-    let alias = &run.alias;
-    let Some(recorded) = &run.host_key_fingerprint else {
+    let recorded = run.host_key_fingerprint.as_deref();
+    still_that_host(&run.alias, recorded, "this Task launched", ssh)
+}
+
+/// Refuse unless this machine holds for `alias` one of the keys `recorded` when `then`.
+fn still_that_host(alias: &str, recorded: Option<&str>, then: &str, ssh: &Ssh) -> Result<()> {
+    let Some(recorded) = recorded else {
         return Err(CommandError::new(
             "host_key_unrecorded",
             format!(
-                "No host key for {alias} was recorded when this Task launched, so Tervin cannot \
+                "No host key for {alias} was recorded when {then}, so Tervin cannot \
                  check that {alias} is still that machine, and did not connect."
             ),
         ));
     };
-    let now = host_key(alias, ssh);
-    let held: Vec<&str> = now.as_deref().unwrap_or_default().split(' ').collect();
-    if !recorded.split(' ').any(|key| held.contains(&key)) {
+    let now = host_key(alias, ssh)?;
+    // Not `split`, whose answer for no key at all is one empty key, the same as another's.
+    let held: Vec<&str> = now
+        .as_deref()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    if !recorded.split_whitespace().any(|key| held.contains(&key)) {
         return Err(CommandError::new(
             "host_key_changed",
             format!(
                 "The host key this machine holds for {alias} ({}) is not one recorded when \
-                 this Task launched there ({recorded}). Tervin did not connect. If {alias} was \
+                 {then} there ({recorded}). Tervin did not connect. If {alias} was \
                  rebuilt or now names another machine, check it before trusting it.",
                 now.as_deref().unwrap_or("none")
             ),
@@ -892,11 +936,7 @@ pub fn reconnect(
     let asked = tervin_core::now();
     check_host_key(&run, ssh)?;
     // The worktree first: a session can outlive it, and nothing here recreates it.
-    let out = ssh
-        .command(&alias, &["test", "-d", &run.worktree])?
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| CommandError::new("host_unreached", e))?;
+    let out = ssh.output(&alias, &["test", "-d", &run.worktree])?;
     let worktree_gone = match out.status.code() {
         Some(0) => false,
         Some(1) => true,
@@ -945,6 +985,7 @@ pub fn reconnect(
         session: run.session.clone(),
         via: Some(alias.clone()),
         ssh_config: ssh.config.clone(),
+        own: ssh.own,
         ..Default::default()
     };
     let attached = match cc.attach_with(attach, cols, rows, wrapped) {
@@ -992,86 +1033,10 @@ pub fn reconnect(
             });
         }
     };
-    let listed = cc.command(
-        &attached.connection_id,
-        &format!(
-            // Separated, because tmux leaves the status and the signal empty where they do not apply.
-            // Every window's: a resume runs in one of its own, and the person can look at another.
-            "list-panes -s -t ={}: -F \"#{{pane_dead}}|#{{history_size}}|#{{history_limit}}|#{{pane_dead_status}}|#{{pane_dead_signal}}|#{{window_active}}\"",
-            run.session
-        ),
-    );
-    let listed = match listed {
-        Ok(reply) => reply.text().to_string(),
-        Err(e) => {
-            let _ = cc.detach(&attached.connection_id);
-            return Err(CommandError::new(
-                "host_unreached",
-                format!("tmux on {alias} did not list the session: {e}"),
-            ));
-        }
-    };
-    let panes: Vec<Vec<&str>> = listed
-        .trim()
-        .lines()
-        .map(|line| line.trim().split('|').collect())
-        .collect();
-    // A pane with a process is the run going on; with none, the newest window's is how it ended.
-    let fields = panes
-        .iter()
-        .find(|pane| pane.first() == Some(&"0"))
-        .or(panes.last())
-        .cloned()
-        .unwrap_or_default();
-    let number = |of: &[&str], i: usize| of.get(i).and_then(|f| f.parse::<u64>().ok());
-    let now = tervin_core::now();
-    // tmux's own word for the signal, a number or a name by version.
-    let signal = fields.get(4).copied().filter(|f| !f.is_empty());
-    let (heard, mut sentence) = match (fields.first(), number(&fields, 3), signal) {
-        (Some(&"1"), Some(status), _) => (
-            Heard::Ended,
-            format!("ended on {alias} with status {status}, as tmux recorded it"),
-        ),
-        (Some(&"1"), None, Some(signal)) => (
-            Heard::Ended,
-            format!("ended on {alias} by signal {signal}, as tmux recorded it"),
-        ),
-        // Dated, because the card keeps it for as long as the connection stays open.
-        (Some(&"0"), _, _) => (
-            Heard::Live,
-            format!(
-                "live on {alias} when Tervin asked at {} (this machine's clock)",
-                now.as_jiff().strftime("%Y-%m-%d %H:%M UTC")
-            ),
-        ),
-        _ => {
-            let _ = cc.detach(&attached.connection_id);
-            return Err(CommandError::new(
-                "host_unreached",
-                format!("tmux on {alias} answered the listing with {listed:?}"),
-            ));
-        }
-    };
+    let (heard, mut sentence, now) = listed(cc, &attached, &alias, &run.session)?;
     if let Some(tree) = missing_tree {
         sentence = format!("{sentence}; {tree}");
     }
-    // What is replayed is the window on show.
-    let drawn = panes.iter().find(|pane| pane.get(5) == Some(&"1"));
-    let drawn = drawn.map_or(&[][..], Vec::as_slice);
-    let gap = match (number(drawn, 1), number(drawn, 2)) {
-        (Some(size), Some(limit)) if limit > 0 && size >= limit => Some(format!(
-            "[earlier output went past tmux's history of {limit} lines on {alias} and is not \
-             shown]"
-        )),
-        _ => None,
-    };
-    cc.set_replay(
-        &attached.connection_id,
-        crate::tmux_cc::Replay {
-            gap,
-            marker: format!("[replayed from tmux's history on {alias}; live from here]"),
-        },
-    );
     let report = Report {
         session: run.session.clone(),
         heard,
@@ -1107,17 +1072,176 @@ pub fn reconnect(
     })
 }
 
+/// What the host's tmux says of `session` on a connection just made to it, in a sentence, with the
+/// connection set to replay tmux's history from there. An answer that cannot be read ends the
+/// connection. Also the time it was asked.
+fn listed(
+    cc: &crate::tmux_cc::TmuxCc,
+    attached: &crate::tmux_cc::AttachedSession,
+    alias: &str,
+    session: &str,
+) -> Result<(Heard, String, tervin_core::Timestamp)> {
+    let listed = cc.command(
+        &attached.connection_id,
+        &format!(
+            // Separated, because tmux leaves the status and the signal empty where they do not apply.
+            // Every window's: a resume runs in one of its own, and the person can look at another.
+            "list-panes -s -t ={}: -F \"#{{pane_dead}}|#{{history_size}}|#{{history_limit}}|#{{pane_dead_status}}|#{{pane_dead_signal}}|#{{window_active}}\"",
+            session
+        ),
+    );
+    let listed = match listed {
+        Ok(reply) => reply.text().to_string(),
+        Err(e) => {
+            let _ = cc.detach(&attached.connection_id);
+            return Err(CommandError::new(
+                "host_unreached",
+                format!("tmux on {alias} did not list the session: {e}"),
+            ));
+        }
+    };
+    // A row that is not the six fields asked for is not tmux's answer. One over the most drawn is
+    // enough to refuse a listing by.
+    let panes: Option<Vec<Vec<&str>>> = listed
+        .trim()
+        .lines()
+        .take(crate::tmux_cc::HOST_PANES + 1)
+        .map(|line| {
+            let fields: Vec<&str> = line.trim().splitn(7, '|').collect();
+            (fields.len() == 6).then_some(fields)
+        })
+        .collect();
+    let panes = panes
+        .filter(|panes| panes.len() <= crate::tmux_cc::HOST_PANES)
+        .unwrap_or_default();
+    // A pane with a process is the run going on; with none, the newest window's is how it ended.
+    let fields = panes
+        .iter()
+        .find(|pane| pane.first() == Some(&"0"))
+        .or(panes.last())
+        .cloned()
+        .unwrap_or_default();
+    let number = |of: &[&str], i: usize| of.get(i).and_then(|f| f.parse::<u64>().ok());
+    let now = tervin_core::now();
+    // tmux's own word for the signal, a number or a name by version.
+    let signal = fields.get(4).copied().filter(|f| !f.is_empty());
+    let (heard, sentence) = match (fields.first(), number(&fields, 3), signal) {
+        (Some(&"1"), Some(status), _) => (
+            Heard::Ended,
+            format!("ended on {alias} with status {status}, as tmux recorded it"),
+        ),
+        (Some(&"1"), None, Some(signal)) => (
+            Heard::Ended,
+            format!("ended on {alias} by signal {signal}, as tmux recorded it"),
+        ),
+        // Dated, because the card keeps it for as long as the connection stays open.
+        (Some(&"0"), _, _) => (
+            Heard::Live,
+            format!(
+                "live on {alias} when Tervin asked at {} (this machine's clock)",
+                now.as_jiff().strftime("%Y-%m-%d %H:%M UTC")
+            ),
+        ),
+        _ => {
+            let _ = cc.detach(&attached.connection_id);
+            return Err(CommandError::new(
+                "host_unreached",
+                format!(
+                    "tmux on {alias} answered the listing with {:?}",
+                    listed.chars().take(200).collect::<String>()
+                ),
+            ));
+        }
+    };
+    // What is replayed is the window on show.
+    let drawn = panes.iter().find(|pane| pane.get(5) == Some(&"1"));
+    let drawn = drawn.map_or(&[][..], Vec::as_slice);
+    let gap = match (number(drawn, 1), number(drawn, 2)) {
+        (Some(size), Some(limit)) if limit > 0 && size >= limit => Some(format!(
+            "[earlier output went past tmux's history of {limit} lines on {alias} and is not \
+             shown]"
+        )),
+        _ => None,
+    };
+    cc.set_replay(
+        &attached.connection_id,
+        crate::tmux_cc::Replay {
+            gap,
+            marker: format!("[replayed from tmux's history on {alias}; live from here]"),
+        },
+    );
+    Ok((heard, sentence, now))
+}
+
 /// How to reach a host. Tests point `config` at the sshd fixture's; the product leaves it
 /// `None`, so `ssh` reads the person's own config.
 #[derive(Debug, Clone, Default)]
 pub struct Ssh {
     pub config: Option<PathBuf>,
+    /// How long to wait for the host in place of [`HOST_LIMIT`] and [`FETCH_LIMIT`]: tests, and [`sessions`].
+    pub wait: Option<Duration>,
+    /// A connection of its own that forwards nothing, as a kept shell's is ([`shell`]).
+    pub own: bool,
+}
+
+/// How long a program on a host may take to answer, a launch included, before Tervin stops waiting
+/// and lets the Task go (#884). `ssh` itself gives up on a host that is gone within a minute; this
+/// is for one that is there while its `git` or `tmux` hangs. As long as `git-service` gives a `git`
+/// on this machine, because a checkout of a large repository is slow and is not stalled.
+const HOST_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// The same for a `git fetch`, which moves what the agent committed: half an hour is about 3 GB at
+/// 2 MB/s. A fetch that is stopped starts from nothing the next time, so this errs long.
+const FETCH_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// How long a read on this Mac of how a host is reached may take. It opens no connection, so what is
+/// slow in it is a `Match exec` of the person's, which may ask a network whether it is there.
+const CONFIG_LIMIT: Duration = Duration::from_secs(30);
+
+/// What a wait that ran out says: what Tervin did, and nothing about what the host did.
+fn stopped_waiting(alias: &str, limit: Duration) -> String {
+    let after = match limit.as_secs() {
+        seconds if seconds < 60 => format!("{seconds} seconds"),
+        seconds => format!("{} minutes", seconds / 60),
+    };
+    format!(
+        "Tervin stopped waiting for {alias} after {after} without an answer; what it asked for may \
+         still be going on there"
+    )
 }
 
 impl Ssh {
     fn command(&self, alias: &str, words: &[&str]) -> Result<Command> {
-        host_command(alias, self.config.as_deref(), words)
+        host_command(alias, self.config.as_deref(), words, self.own)
             .map_err(|e| CommandError::new("host_refused", e))
+    }
+
+    /// What `words` answered on the host, waited for no longer than [`HOST_LIMIT`].
+    fn output(&self, alias: &str, words: &[&str]) -> Result<Output> {
+        self.output_from(alias, words, Stdio::null())
+    }
+
+    /// [`Ssh::output`], with `stdin` for the program on the host to read.
+    fn output_from(&self, alias: &str, words: &[&str], stdin: Stdio) -> Result<Output> {
+        let mut command = self.command(alias, words)?;
+        command.stdin(stdin);
+        let limit = self.wait.unwrap_or(HOST_LIMIT);
+        let listed = asked(Feature::HostWork, "ssh", To::Alias(alias));
+        match binaries::run_bounded_whole(&mut command, limit) {
+            Ok((status, stdout, stderr)) => Ok(Output {
+                status,
+                stdout,
+                stderr,
+            }),
+            Err(RunFailure::NotStarted(why)) => {
+                listed.ended(Ended::NoConnection);
+                Err(CommandError::new("host_unreached", why))
+            }
+            Err(RunFailure::TimedOut | RunFailure::Overflow { .. }) => Err(CommandError::new(
+                "host_unreached",
+                stopped_waiting(alias, limit),
+            )),
+        }
     }
 }
 
@@ -1388,6 +1512,12 @@ pub fn resume(
     .into_iter()
     .chain(words.iter().copied())
     .collect();
+    // One that was moved there goes on in its own conversation and not in the folder's latest.
+    let again = moving::again(task, &run.session);
+    let argv = match &again {
+        Some(again) => again.iter().map(String::as_str).collect(),
+        None => argv,
+    };
     let quoted = |quote: fn(&str) -> String| {
         let words: Vec<String> = argv.iter().map(|word| quote(word)).collect();
         words.join(" ")
@@ -1687,32 +1817,63 @@ pub fn preview(
     })
 }
 
-/// The host key `ssh` would check for `alias`, as this machine's known-hosts files hold it:
-/// `ssh -G` and `ssh-keygen -F`, both local reads. `None` where neither answers.
-pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
-    let program = tervin_core::binaries::locate("ssh").path()?.to_path_buf();
-    let mut resolve = Command::new(&program);
-    resolve
+/// What a program on this Mac printed about how `alias` is reached: a read of the person's ssh
+/// config or of a known-hosts file. Empty where it could not start. One that has not ended by
+/// [`CONFIG_LIMIT`] is a refusal, because what it would have said is not known.
+fn read_here(alias: &str, command: &mut Command, ssh: &Ssh) -> Result<String> {
+    let limit = ssh.wait.map_or(CONFIG_LIMIT, |wait| wait.min(CONFIG_LIMIT));
+    let program = Path::new(command.get_program()).file_name();
+    let program = program.unwrap_or_default().to_string_lossy().into_owned();
+    match binaries::run_bounded_whole(command.stdin(Stdio::null()), limit) {
+        Ok((_, stdout, _)) => Ok(String::from_utf8_lossy(&stdout).into_owned()),
+        Err(RunFailure::NotStarted(_)) => Ok(String::new()),
+        Err(RunFailure::TimedOut | RunFailure::Overflow { .. }) => Err(CommandError::new(
+            "host_config_slow",
+            format!(
+                "Tervin asked {program} on this Mac how {alias} is reached and had no answer \
+                 after {} seconds, so it did not connect. A Match exec line in your ssh config \
+                 that does not end can cause this.",
+                limit.as_secs()
+            ),
+        )),
+    }
+}
+
+/// What `ssh -G` says it would use for `alias`: a read of the person's config that opens no
+/// connection. Asked with the options and a command, as a real connection has them, because a
+/// `Match sessiontype exec` can name another machine for those.
+fn resolve(alias: &str, ssh: &Ssh) -> Result<String> {
+    let real = ssh.command(alias, &["sh", "-s"])?;
+    let mut command = Command::new(real.get_program());
+    command
         .env_clear()
         .envs(ssh_env(std::env::vars_os()))
-        .arg("-G");
-    if let Some(config) = &ssh.config {
-        resolve.arg("-F").arg(config);
-    }
-    let resolved = resolve.arg(alias).output().ok()?;
-    let resolved = String::from_utf8_lossy(&resolved.stdout);
-    let value = |key: &str| {
-        resolved.lines().find_map(|line| {
-            line.strip_prefix(key)
-                .and_then(|rest| rest.strip_prefix(' '))
-                .map(str::to_string)
-        })
-    };
+        .arg("-G")
+        .args(real.get_args());
+    read_here(alias, &mut command, ssh)
+}
+
+/// The first value `ssh -G` printed for `key`.
+fn setting(resolved: &str, key: &str) -> Option<String> {
+    resolved.lines().find_map(|line| {
+        line.strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .map(str::to_string)
+    })
+}
+
+/// The host key `ssh` would check for `alias`, as this machine's known-hosts files hold it:
+/// `ssh -G` and `ssh-keygen -F`, both local reads. `None` where they name none.
+pub fn host_key(alias: &str, ssh: &Ssh) -> Result<Option<String>> {
+    let resolved = resolve(alias, ssh)?;
+    let value = |key: &str| setting(&resolved, key);
     // `HostKeyAlias` is the name ssh looks the key up under, where the config sets one.
     let name = match value("hostkeyalias").filter(|a| a != "none") {
         Some(alias) => alias,
         None => {
-            let name = value("hostname")?;
+            let Some(name) = value("hostname") else {
+                return Ok(None);
+            };
             match value("port").as_deref() {
                 Some("22") | None => name,
                 Some(port) => format!("[{name}]:{port}"),
@@ -1720,7 +1881,10 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
         }
     };
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let keygen = program.with_file_name("ssh-keygen");
+    let ssh_at = tervin_core::binaries::locate("ssh");
+    let Some(keygen) = ssh_at.path().map(|at| at.with_file_name("ssh-keygen")) else {
+        return Ok(None);
+    };
     let mut keys = Vec::new();
     let files = [value("userknownhostsfile"), value("globalknownhostsfile")];
     for file in files.iter().flatten().flat_map(|f| f.split_whitespace()) {
@@ -1728,15 +1892,10 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
             (Some(rest), Some(home)) => home.join(rest),
             _ => PathBuf::from(file),
         };
-        let Ok(out) = Command::new(&keygen)
-            .args(["-l", "-F", &name, "-f"])
-            .arg(&file)
-            .output()
-        else {
-            continue;
-        };
+        let mut command = Command::new(&keygen);
+        command.args(["-l", "-F", &name, "-f"]).arg(&file);
         keys.extend(
-            String::from_utf8_lossy(&out.stdout)
+            read_here(alias, &mut command, ssh)?
                 .lines()
                 .filter(|line| !line.starts_with('#'))
                 .filter_map(|line| line.split_whitespace().nth(2).map(str::to_string)),
@@ -1744,7 +1903,7 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
     }
     keys.sort();
     keys.dedup();
-    (!keys.is_empty()).then(|| keys.join(" "))
+    Ok((!keys.is_empty()).then(|| keys.join(" ")))
 }
 
 /// The status line the launch script printed last, if it printed one.
@@ -1780,7 +1939,7 @@ pub fn launch(
     crate::work::routing_still_consented(ledger, prepared)?;
     // Every later connection compares with this key, so a launch that cannot read one is
     // refused before anything is sent.
-    let key = host_key(alias, ssh).ok_or_else(|| {
+    let key = host_key(alias, ssh)?.ok_or_else(|| {
         CommandError::new(
             "host_key_unread",
             format!(
@@ -1904,12 +2063,18 @@ pub fn launch(
         send(alias, shown, ssh)
     })();
     run.ended_at = tervin_core::now();
+    // What the host said is shown and not stored for a folder that has no project here (057, Q7).
+    let not_kept = self::board::is_id(&prepared.task.project_root);
     let unsure = match sent {
         Ok(()) => None,
         Err(Unsent::Unsure(why)) => Some(why),
         Err(Unsent::Refused(error)) => {
             let mut message = error.message;
-            run.intent = intent(Some(&message));
+            let code = &error.code;
+            run.intent = match not_kept {
+                true => intent(Some(&format!("The launch was refused: {code}."))),
+                false => intent(Some(&message)),
+            };
             if let Err(e) = ledger.append_run(&run) {
                 message.push_str(&format!(" Launch ledger row could not be written: {e}"));
             }
@@ -1936,7 +2101,13 @@ pub fn launch(
             run.outcome = Outcome::Ok;
             recorded.last_seen_at = Some(run.ended_at);
         }
-        Some(why) => run.intent = intent(Some(why)),
+        Some(why) => {
+            run.intent = intent(Some(match not_kept {
+                true => UNSURE_THERE,
+                false => why,
+            }));
+            run.outcome = Outcome::Unobserved;
+        }
     }
     if let Err(e) = ledger.append_run(&run) {
         problems.push(format!("the launch ledger row could not be written: {e}"));
@@ -1955,9 +2126,11 @@ pub fn launch(
         view.role_id.as_ref(),
         &sending.mover,
         &recorded,
-        unsure
-            .as_deref()
-            .unwrap_or("Agent launch returned successfully."),
+        match &unsure {
+            None => "Agent launch returned successfully.",
+            Some(_) if not_kept => UNSURE_THERE,
+            Some(why) => why,
+        },
     );
     if finished.is_ok() {
         forget_sending(ledger, &sending_key);
@@ -2012,6 +2185,9 @@ struct Sending {
 }
 
 const SENDING_KEY: &str = "remote.sending:";
+
+/// What is stored of a launch nobody heard the end of, where the host's own words are not.
+const UNSURE_THERE: &str = "Tervin did not hear whether the agent started there.";
 
 /// A row that stays is read again, and changes nothing once the Task has moved on.
 fn forget_sending(ledger: &block_engine::Store, key: &str) {
@@ -2107,69 +2283,132 @@ enum Unsent {
     Unsure(String),
 }
 
-/// One `ssh <alias> sh -s` carrying the preview's script, and what the host said.
+/// What a script a host was sent said.
+struct Said {
+    /// It reached [`READY`], so the part after that was sent.
+    ready: bool,
+    heard: String,
+    /// What `ssh` or the host said beside it, or why Tervin stopped listening.
+    stderr: String,
+}
+
+/// The most a script's answer may say. Its own lines are a few hundred bytes; the rest is room for
+/// what the account's shell startup prints. A host could otherwise fill this machine's memory.
+const SAID_LIMIT: u64 = 1024 * 1024;
+
+/// One `ssh <alias> sh -s` carrying `script`, and what the host said: at most [`SAID_LIMIT`], and
+/// within `limit`, past which the connection is a lost one. An error is one that was never made.
+fn talk(alias: &str, script: &str, ssh: &Ssh, limit: Duration) -> Result<Said> {
+    let mut command = ssh.command(alias, &["sh", "-s"])?;
+    let deadline = std::time::Instant::now() + limit;
+    let unreached = |why: String| {
+        CommandError::new(
+            "host_unreached",
+            format!("Tervin could not check {alias}: {why}"),
+        )
+    };
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = binaries::spawn_whole(&mut command, limit)
+        .ok_or_else(|| unreached(stopped_waiting(alias, limit)))?
+        .map_err(|e| unreached(format!("ssh did not start: {e}")))?;
+    asked(Feature::HostWork, "ssh", To::Alias(alias));
+    let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let (Some(mut stdin), Some(stdout), Some(mut stderr)) = pipes else {
+        // All three were asked for above. Nothing was sent, so nothing started there.
+        binaries::end_whole(&mut child);
+        return Err(unreached("ssh gave no pipe to speak through".to_string()));
+    };
+    let (asked, rest) = match script.find(READY) {
+        Some(at) => script.split_at(at + READY.len()),
+        None => ("", script),
+    };
+    let (asked, rest) = (asked.to_string(), rest.to_string());
+    let started = Arc::new(AtomicBool::new(false));
+    let starting = Arc::clone(&started);
+    let (answer, answered) = std::sync::mpsc::channel();
+    // On threads of their own, because a pipe can outlive the `ssh` that is ended: whatever else
+    // holds its other end keeps a read here waiting.
+    std::thread::spawn(move || {
+        let mut stdout = std::io::BufReader::new(stdout.take(SAID_LIMIT));
+        // Read beside stdout, so neither pipe fills while the other is waited for.
+        let errors = std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = (&mut stderr).take(SAID_LIMIT).read_to_end(&mut said);
+            // Read on and dropped, so an ssh that says more is not blocked on a full pipe.
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+            said
+        });
+        // A write that fails is a connection that ended; what was read below says so.
+        let _ = stdin.write_all(asked.as_bytes());
+        let mut heard = String::new();
+        let mut line = Vec::new();
+        let mut ready = asked.is_empty();
+        while !ready && matches!(stdout.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+            let text = String::from_utf8_lossy(&line).into_owned();
+            ready = text.trim_end() == "tervin: ready";
+            heard.push_str(&text);
+            line.clear();
+        }
+        if ready {
+            // Before the write, so a script that was sent is never one that reads as unsent.
+            starting.store(true, Ordering::SeqCst);
+            let _ = stdin.write_all(rest.as_bytes());
+        }
+        drop(stdin);
+        let mut left = Vec::new();
+        let _ = stdout.read_to_end(&mut left);
+        heard.push_str(&String::from_utf8_lossy(&left));
+        // Still talking, and nothing more of it is read: its errors would be waited for in vain.
+        let errors = match stdout.get_ref().limit() {
+            0 => None,
+            _ => Some(errors.join().unwrap_or_default()),
+        };
+        let _ = answer.send((heard, errors));
+    });
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    let said = answered.recv_timeout(left);
+    if matches!(said, Ok((_, Some(_)))) {
+        // Reaped whenever it goes and waited for by nobody: with `ControlMaster` in the person's
+        // config it can stay to carry their other sessions, which ending it would cut.
+        std::thread::spawn(move || child.wait());
+    } else {
+        binaries::end_whole(&mut child);
+    }
+    let (heard, stderr) = match said {
+        Ok((heard, Some(errors))) => (heard, String::from_utf8_lossy(&errors).into_owned()),
+        Ok((heard, None)) => (
+            heard,
+            format!("it said more than {SAID_LIMIT} bytes, so Tervin stopped reading"),
+        ),
+        // Whatever it said until then may be half a line, so none of it settles anything.
+        Err(_) => (String::new(), stopped_waiting(alias, limit)),
+    };
+    Ok(Said {
+        // Read once `ssh` is gone or has answered, after which nothing more can reach the host.
+        ready: started.load(Ordering::SeqCst),
+        heard,
+        stderr,
+    })
+}
+
+/// [`talk`] with the preview's script, and what came of it.
 ///
 /// The script goes in two parts, the second only once the host has answered [`READY`] to the
 /// first, which makes nothing there. So a connection lost before that is known to have started
-/// nothing, and one lost after it is not.
+/// nothing, and one lost after it is not. The whole exchange has [`HOST_LIMIT`], and one that is
+/// not over by then is a lost one.
 fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), Unsent> {
     if let Some(why) = unsendable(shown) {
         return Err(Unsent::Refused(CommandError::new("launch_unmet", why)));
     }
-    let mut command = ssh.command(alias, &["sh", "-s"]).map_err(Unsent::Refused)?;
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            Unsent::Refused(CommandError::new(
-                "host_unreached",
-                format!("Tervin could not check {alias}: ssh did not start: {e}"),
-            ))
-        })?;
-    let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    let (Some(mut stdin), Some(stdout), Some(mut stderr)) = pipes else {
-        // All three were asked for above. Nothing was sent, so nothing started there.
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(Unsent::Refused(CommandError::new(
-            "host_unreached",
-            format!("Tervin could not check {alias}: ssh gave no pipe to speak through"),
-        )));
-    };
-    let mut stdout = std::io::BufReader::new(stdout);
-    // Read beside stdout, so neither pipe fills while the other is waited for.
-    let errors = std::thread::spawn(move || {
-        let mut said = Vec::new();
-        let _ = stderr.read_to_end(&mut said);
-        said
-    });
-    let (asked, rest) = match shown.stdin.find(READY) {
-        Some(at) => shown.stdin.split_at(at + READY.len()),
-        None => ("", shown.stdin.as_str()),
-    };
-    // A write that fails is a connection that ended; what was read below says so.
-    let _ = stdin.write_all(asked.as_bytes());
-    let mut heard = String::new();
-    let mut line = Vec::new();
-    let mut ready = asked.is_empty();
-    while !ready && matches!(stdout.read_until(b'\n', &mut line), Ok(n) if n > 0) {
-        let text = String::from_utf8_lossy(&line).into_owned();
-        ready = text.trim_end() == "tervin: ready";
-        heard.push_str(&text);
-        line.clear();
-    }
-    if ready {
-        let _ = stdin.write_all(rest.as_bytes());
-    }
-    drop(stdin);
-    let mut left = Vec::new();
-    let _ = stdout.read_to_end(&mut left);
-    heard.push_str(&String::from_utf8_lossy(&left));
-    let stderr = errors.join().unwrap_or_default();
-    let _ = child.wait();
-    let stderr = String::from_utf8_lossy(&stderr);
+    let Said {
+        ready,
+        heard,
+        stderr,
+    } = talk(alias, &shown.stdin, ssh, ssh.wait.unwrap_or(HOST_LIMIT)).map_err(Unsent::Refused)?;
     let stderr = stderr.trim();
     let refused =
         |code: &str, message: String| Err(Unsent::Refused(CommandError::new(code, message)));
@@ -2236,6 +2475,34 @@ mod tests {
         let prompt = "first\nTERVIN_PROMPT_END\nlast";
         let delim = delimiter(prompt);
         assert!(!prompt.lines().any(|line| line == delim), "{delim}");
+    }
+
+    #[test]
+    fn no_key_on_either_side_is_not_the_same_key() {
+        let place = tempfile::tempdir().unwrap();
+        let config = place.path().join("config");
+        let known = "UserKnownHostsFile /dev/null\nGlobalKnownHostsFile /dev/null\n";
+        std::fs::write(&config, format!("Host box\nHostName 127.0.0.1\n{known}")).unwrap();
+        let ssh = Ssh {
+            config: Some(config),
+            ..Ssh::default()
+        };
+        let refused = still_that_host("box", Some(""), "it opened", &ssh).unwrap_err();
+        assert_eq!(refused.code, "host_key_changed");
+    }
+
+    #[test]
+    fn a_banner_about_sessions_is_not_tmux_saying_that_one_is_gone() {
+        assert!(!session_gone(
+            "Welcome. There are no sessions available today.\nPermission denied (publickey)."
+        ));
+        for said in [
+            "banner\ncan't find session: tervin-0123456789ab",
+            "no server running on /tmp/tmux-501/default\n",
+            "tmux control mode ended: no sessions",
+        ] {
+            assert!(session_gone(said), "{said}");
+        }
     }
 
     #[test]

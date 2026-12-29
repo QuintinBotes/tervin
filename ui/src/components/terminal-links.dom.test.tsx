@@ -67,6 +67,16 @@ describe("Opening a relative path from a pane", () => {
     expect(useWorkspace.getState().markdownFile).toBe(first);
   });
 
+  it("opens_no_file_of_this_machine_for_a_pane_on_a_host", async () => {
+    // #933: `/srv/app` may be here too, holding another project.
+    const pane = useWorkspace.getState().panes[PANE]!;
+    useWorkspace.setState({ panes: { [PANE]: { ...pane, remote: true } }, notices: [], markdownFile: null });
+    await activateLink(widgetLink(), PANE);
+
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+    expect(useWorkspace.getState().notices.join()).toContain("on the pane's host");
+  });
+
   it("leaves_an_absolute_path_alone", async () => {
     const absolute = findLinks("see /etc/hosts for details").find((l) => l.kind === "file");
 
@@ -90,6 +100,35 @@ describe("Opening a relative path from a pane", () => {
     expect(openPath).not.toHaveBeenCalled();
   });
 
+  it("goes_to_the_chosen_editor_at_its_line_and_asks_first_where_the_host_does", async () => {
+    const link = findLinks("src/a.ts:12:5").find((l) => l.path)!;
+    const actions = { confirm: vi.fn(), notice: vi.fn() };
+    const open = vi.spyOn(api, "openInEditor").mockResolvedValue({ kind: "opened", path: "/x" });
+    useWorkspace.setState({ markdownFile: null });
+    await activateLink(link, PANE, actions);
+    expect(open).toHaveBeenCalledWith("/fixture/widget-service/src/a.ts", 12, 5);
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+
+    open.mockResolvedValue({ kind: "needs_confirmation", path: "/etc/x", reason: "outside" });
+    await activateLink(link, PANE, actions);
+    expect(actions.confirm).toHaveBeenCalledWith({ path: "/etc/x", reason: "outside", at: { line: 12, column: 5 } });
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+  });
+
+  it("stays_in_tervin_without_a_chosen_editor_and_when_the_editor_would_not_start", async () => {
+    const actions = { confirm: vi.fn(), notice: vi.fn() };
+    const open = vi.spyOn(api, "openInEditor").mockRejectedValue({ code: "no_editor", message: "none" });
+    useWorkspace.setState({ markdownFile: null });
+    await activateLink(widgetLink(), PANE, actions);
+    expect(useWorkspace.getState().markdownFile).toBe("/fixture/widget-service/widget.py");
+    expect(actions.notice).not.toHaveBeenCalled();
+
+    open.mockRejectedValue({ code: "editor_failed", message: "Zed was not found." });
+    await activateLink(widgetLink(), PANE, actions);
+    expect(actions.notice).toHaveBeenCalledWith(expect.stringContaining("Zed was not found."));
+    expect(useWorkspace.getState().markdownFile).toBe("/fixture/widget-service/widget.py");
+  });
+
   it("puts_the_file_in_the_panel_s_own_tab_set_so_it_can_be_closed", async () => {
     // `setMarkdownFile` is the file explorer's opener and carries `openFiles` with it.
     // A link that set the selection without the tab would put a file on screen that the
@@ -99,5 +138,54 @@ describe("Opening a relative path from a pane", () => {
     expect(useWorkspace.getState().openFiles).toContain(
       "/fixture/widget-service/widget.py",
     );
+  });
+});
+
+describe("an address on another machine (spec 057)", () => {
+  it("localhost_printed_by_a_shell_on_a_host_opens_nothing_on_this_mac", async () => {
+    const opener = vi.fn();
+    vi.doMock("@tauri-apps/plugin-opener", () => ({ openUrl: opener }));
+    const s = useWorkspace.getState();
+    useWorkspace.setState({
+      notices: [],
+      panes: {
+        [PANE]: {
+          ...s.panes[PANE]!,
+          remote: true,
+          sshProfile: "build-box",
+          tmuxCc: { connectionId: "cc_1", kept: "tervin-0123456789ab" },
+        },
+      },
+    });
+    const link = (text: string) => ({ ...widgetLink(), kind: "url" as const, text });
+    for (const own of ["http://localhost:5173/", "http://127.0.0.1:80/", "http://[::1]:3000/", "http://localhost.:5173/", "http://[::ffff:127.0.0.1]:8080/"]) {
+      await activateLink(link(own), PANE);
+    }
+    expect(opener).not.toHaveBeenCalled();
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("localhost is build-box");
+    await activateLink(link("https://example.com/"), PANE);
+    expect(opener).toHaveBeenCalledExactlyOnceWith("https://example.com/");
+    vi.doUnmock("@tauri-apps/plugin-opener");
+  });
+});
+
+describe("an address with a rule of its own (#1003)", () => {
+  it("is_opened_once_by_the_rule_and_by_the_default_browser_only_without_one", async () => {
+    const opener = vi.fn();
+    vi.doMock("@tauri-apps/plugin-opener", () => ({ openUrl: opener }));
+    const byRule = vi.spyOn(api, "webLinkOpen").mockResolvedValue(true);
+    const web = (over: object) => ({ ...widgetLink(), ...over });
+    await activateLink(web({ kind: "url", text: "https://github.com/acme" }), PANE);
+    await activateLink(web({ kind: "port", port: 5173 }), PANE);
+    expect(byRule.mock.calls).toEqual([["https://github.com/acme"], ["http://localhost:5173"]]);
+    expect(opener).not.toHaveBeenCalled();
+    byRule.mockResolvedValue(false);
+    await activateLink(web({ kind: "url", text: "https://example.com/" }), PANE);
+    expect(opener).toHaveBeenCalledExactlyOnceWith("https://example.com/");
+    // An address of a person is no web address, and no rule is asked about it.
+    byRule.mockClear();
+    await activateLink(web({ kind: "email", text: "a@example.com" }), PANE);
+    expect(byRule).not.toHaveBeenCalled();
+    vi.doUnmock("@tauri-apps/plugin-opener");
   });
 });

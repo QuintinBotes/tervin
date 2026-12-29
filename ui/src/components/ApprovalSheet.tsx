@@ -28,9 +28,11 @@ import {
   wideningSentence,
 } from "../lib/api";
 import { EditImpact } from "@/design/tervin/EditImpact";
-import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
+import { answerStillReaches, deferralTarget, holdEndsIn, sheetRequest, useWorkspace } from "../lib/store";
 import { unseenIn } from "../lib/steprunner";
 import { t } from "../lib/strings";
+import { CommandStages } from "@/design/tervin/CommandStages";
+import { EnglishOriginals } from "@/design/tervin/EnglishOriginals";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 import { visibleRuns } from "../lib/layouts";
 import { Literal, Runs } from "@/design/tervin/Literal";
@@ -83,9 +85,10 @@ function Asker({ actor }: { actor: string }) {
  * need here is what happened to their decision. `commands.rs` logs the rest.
  */
 export const NOT_CONFIRMED: Record<string, string> = {
-  unconfirmed: t("approval.notConfirmed.unconfirmed"),
-  unavailable: t("approval.notConfirmed.unavailable"),
-  once_only: t("approval.notConfirmed.onceOnly"),
+  get unconfirmed() { return t("approval.notConfirmed.unconfirmed"); },
+  get unavailable() { return t("approval.notConfirmed.unavailable"); },
+  get once_only() { return t("approval.notConfirmed.onceOnly"); },
+  get not_now() { return t("approval.notConfirmed.notNow"); },
 };
 
 /**
@@ -106,8 +109,8 @@ const FACTS =
   "grid grid-cols-[118px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs [overflow-wrap:anywhere]";
 
 const WHERE: Record<"inspector" | "queue", string> = {
-  inspector: t("approval.where.inspector"),
-  queue: t("approval.where.queue"),
+  get inspector() { return t("approval.where.inspector"); },
+  get queue() { return t("approval.where.queue"); },
 };
 
 export function ApprovalSheet() {
@@ -166,6 +169,17 @@ export function ApprovalSheet() {
     };
   }, [request?.id]);
 
+  // Drawn again the moment the hold runs out, as the card in the pane is: nothing in the store
+  // changes then, and the sheet would go on saying it is held.
+  const [, redraw] = useState(0);
+  const endsAt = request ? holdEndsIn(request, 0) : NaN;
+  useEffect(() => {
+    const left = endsAt - Date.now();
+    if (!(left > 0)) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), left + 1);
+    return () => clearTimeout(timer);
+  }, [endsAt]);
+
   if (!request) return null;
 
   const risk = request.risk;
@@ -181,13 +195,15 @@ export function ApprovalSheet() {
   /**
    * Whether answering can still reach the thing that asked.
    *
-   * Read once per render rather than on a ticker. A deadline here is Claude Code's hook
+   * Read per render, and once more at the deadline, rather than on a ticker. A deadline here is Claude Code's hook
    * and is a few seconds wide: a countdown at one-second resolution would be a number
    * that is wrong as often as it is right, and a bar would be worse — `TaskProgress`
    * carries no total for exactly this reason. What a reader needs is the fact, not a
    * clock.
    */
   const reaches = answerStillReaches(request, Date.now());
+  /** Whether a refusal pressed now stops the action: never past the deadline (`tooLate`, below). */
+  const stops = request.interceptable && reaches;
   /**
    * Where the request goes if the user moves it out of here, when anywhere will take it.
    *
@@ -282,6 +298,7 @@ export function ApprovalSheet() {
           )}
         </div>
 
+        <EnglishOriginals />
         <div className="flex min-h-0 flex-col gap-3 overflow-auto p-3.5">
           {/*
             The two words a reader takes in before the command: the risk level and the
@@ -295,17 +312,21 @@ export function ApprovalSheet() {
             </Badge>
             <Badge
               variant="outline"
-              className={request.interceptable ? "text-success" : undefined}
+              className={stops ? "text-success" : undefined}
               data-testid="approval-gate"
             >
-              {request.interceptable ? t("gate.stoppable") : t("gate.unstoppable")}
+              {stops ? t("gate.stoppable") : t("gate.unstoppable")}
             </Badge>
           </div>
           {/* One sentence, and which one is the whole difference the sheet exists to show.
               Neither is a hedge: a stoppable request really is held, and an
               observation really cannot be taken back. */}
           <p className="text-xs text-muted-foreground [text-wrap:pretty]">
-            {request.interceptable ? t("approval.held") : t("approval.observed")}
+            {stops
+              ? t("approval.held")
+              : request.interceptable
+                ? t("approval.heldPast")
+                : t("approval.observed")}
           </p>
 
           {/*
@@ -333,18 +354,25 @@ export function ApprovalSheet() {
                 {t("approval.action.claim")}
               </span>
             </div>
-            <textarea
-              id="approval-action"
-              data-testid="approval-action"
-              className="w-full resize-y rounded-md border border-terminal-border bg-terminal px-3 py-2.5 font-mono text-sm text-terminal-foreground outline-none select-text [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/50"
-              value={command}
-              // An agent runs its own command, so an edited one could not be sent back:
-              // read-only for every agent's request (one with a Thread), as the host
-              // refuses the edit (#153). A step's line stays editable.
-              readOnly={lineIsFixed}
-              onChange={(e) => setEdited(e.target.value)}
-              rows={Math.min(6, command.split("\n").length + 1)}
-            />
+            {/* A textarea does not grow with what it holds, so a hidden copy in the same grid
+                cell gives it the height of every wrapped row, at any width. The sheet scrolls. */}
+            <div
+              data-line={command}
+              className="grid font-mono text-sm after:invisible after:border after:px-3 after:py-2.5 after:whitespace-pre-wrap after:content-[attr(data-line)_'_'] after:[grid-area:1/1] after:[overflow-wrap:anywhere]"
+            >
+              <textarea
+                id="approval-action"
+                data-testid="approval-action"
+                className="w-full resize-none rounded-md border border-terminal-border bg-terminal px-3 py-2.5 font-mono text-sm text-terminal-foreground outline-none select-text [grid-area:1/1] [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/50"
+                value={command}
+                // An agent runs its own command, so an edited one could not be sent back:
+                // read-only for every agent's request (one with a Thread), as the host
+                // refuses the edit (#153). A step's line stays editable.
+                readOnly={lineIsFixed}
+                onChange={(e) => setEdited(e.target.value)}
+                rows={2}
+              />
+            </div>
             {/* A box draws a zero-width or reordering character as nothing, so a line with
                 one is written out again with each such character named. */}
             {visibleRuns(command, true).some((run) => typeof run !== "string") && (
@@ -355,12 +383,11 @@ export function ApprovalSheet() {
             )}
           </div>
 
+          <CommandStages stages={request.stages} agent={request.actor} />
+
           {/* Characters that draw nothing make the line above read as another one (#530). */}
           {unseenIn(command).length > 0 && (
-            <Notice testId="approval-unseen" role="alert">
-              This line holds characters that draw nothing, so it is not exactly what it looks
-              like: {unseenIn(command).join(", ")}.
-            </Notice>
+            <Notice testId="approval-unseen" role="alert">{t("approvalSheet.thisLineHoldsCharactersThat", { unseenIn: unseenIn(command).join(", ") })}</Notice>
           )}
 
           {/*
@@ -370,7 +397,7 @@ export function ApprovalSheet() {
           */}
           <dl className={FACTS}>
             <div className="contents">
-              <dt className="text-muted-foreground">Who asked</dt>
+              <dt className="text-muted-foreground">{t("approvalSheet.whoAsked")}</dt>
               <dd className="select-text" data-testid="approval-who">
                 <Asker actor={request.actor} />
                 {externalName(request.actor) !== undefined && (
@@ -381,15 +408,15 @@ export function ApprovalSheet() {
               </dd>
             </div>
             <div className="contents">
-              <dt className="text-muted-foreground">It reaches</dt>
+              <dt className="text-muted-foreground">{t("approvalSheet.itReaches")}</dt>
               <dd className="select-text" data-testid="approval-reaches">
                 {reachSentence(request)}
               </dd>
             </div>
             <div className="contents">
-              <dt className="text-muted-foreground">Stoppable</dt>
-              <dd className={request.interceptable ? "text-success" : undefined}>
-                {request.interceptable ? "yes" : "no"}
+              <dt className="text-muted-foreground">{t("approvalSheet.stoppable")}</dt>
+              <dd className={stops ? "text-success" : undefined}>
+                {stops ? "yes" : "no"}
               </dd>
             </div>
             <div className="contents">
@@ -401,11 +428,8 @@ export function ApprovalSheet() {
               </dd>
             </div>
             <div className="contents">
-              <dt className="text-muted-foreground">Afterwards</dt>
-              <dd>
-                Tervin cannot undo it. Your answer goes to the audit log, in Settings under
-                Rules.
-              </dd>
+              <dt className="text-muted-foreground">{t("approvalSheet.afterwards")}</dt>
+              <dd>{t("approvalSheet.tervinCannotUndoItYour")}</dd>
             </div>
           </dl>
 
@@ -419,12 +443,12 @@ export function ApprovalSheet() {
           */}
           <dl className={FACTS}>
             <div className="contents">
-              <dt className="text-muted-foreground">Working directory</dt>
+              <dt className="text-muted-foreground">{t("approvalSheet.workingDirectory")}</dt>
               <dd className="font-mono select-text">{request.cwd}</dd>
             </div>
             <div className="contents">
-              <dt className="text-muted-foreground">Host</dt>
-              <dd className="font-mono select-text">{request.host}</dd>
+              <dt className="text-muted-foreground">{t("approvalSheet.host")}</dt>
+              <dd className="font-mono select-text">{request.host || t("host.unknown")}</dd>
             </div>
           </dl>
 
@@ -730,15 +754,12 @@ export function ApprovalSheet() {
 
         {/*
           The last line on the sheet. Both halves are load-bearing: a decision here is a row
-          somebody can read afterwards with a name on it, and a rule matched this path, so
-          allowing it does not widen to the program. The `rm -rf /` is deliberately the most
+          somebody can read afterwards with a name on it, and a grant covers the identical
+          action only, so allowing it does not widen to the program. The `rm -rf /` is deliberately the most
           alarming line anybody could imagine granting, because that is the fear the
           sentence is answering.
         */}
-        <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">
-          Whatever you choose goes to the audit log as your decision, and Settings lists any it
-          could not write. Allowing this never allows <code className="font-mono">rm -rf /</code>: the rule matched this
-          path, not the program.
+        <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">{t("approvalSheet.whateverYouChooseGoesTo")}{" "}<code className="font-mono whitespace-nowrap">rm -rf ./build</code>{" "}{t("approvalSheet.isNeverAYesTo")}{" "}<code className="font-mono whitespace-nowrap">rm -rf /</code>.
         </p>
       </div>
     </div>
@@ -769,18 +790,18 @@ export function ApprovalSheet() {
  */
 export function reachSentence({ kind, blast }: Pick<ApprovalRequest, "kind" | "blast">): string {
   if (blast === undefined || kind !== "command") {
-    return "Tervin did not work this out: this request is not a command line.";
+    return t("approvalSheet.tervinDidNotWorkThis");
   }
   if (blast.named.length === 0) {
     return blast.widenings.length > 0
-      ? "Tervin could not tell. The line is made of substitutions, so where it points is decided when it runs."
-      : "Nothing this build could name in the line.";
+      ? t("approvalSheet.tervinCouldNotTellThe")
+      : t("approvalSheet.nothingThisBuildCouldName");
   }
   // No "they are listed below" on either arm: the section that lists them is the next
   // thing on the sheet, and a pointer at something already in view is furniture.
   return leavesTheWorktree(blast)
-    ? "Paths outside the copy of the repo this Thread was given."
-    : "Paths inside the copy of the repo this Thread was given.";
+    ? t("approvalSheet.pathsOutsideTheCopyOf")
+    : t("approvalSheet.pathsInsideTheCopyOf");
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

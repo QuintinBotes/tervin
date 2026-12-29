@@ -104,12 +104,17 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HostNote } from "./HostNote";
 import * as api from "../lib/api";
+import { handOver } from "../lib/attach";
+import { openFileInSplit } from "../lib/filepane";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Shortcut } from "./Shortcut";
+import { FileChangeBar, type FileChange } from "./FileChange";
+import { isUnder } from "./drafts";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 
@@ -124,7 +129,7 @@ interface Node {
  * border reserved in `transparent` so selecting a row moves no text; the call site owns
  * `paddingLeft`, because it is the indent and changes per row.
  */
-const TREE_ROW =
+export const TREE_ROW =
   "flex w-full min-w-0 cursor-pointer items-center gap-1 border-l-2 border-transparent py-0.5 pr-4 text-left outline-none hover:bg-accent focus-visible:bg-accent aria-selected:border-primary aria-selected:bg-accent";
 
 /** The one-line-of-mono face every name in the tree is drawn in. */
@@ -219,6 +224,8 @@ interface RowMenuState {
   path: string;
   name: string;
   isDir: boolean;
+  /** The directory the tree lists, which can be made in and not renamed from here. */
+  isRoot?: boolean;
 }
 
 /**
@@ -282,7 +289,9 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
   // it. The project root, and with it where a Thread may write, is untouched here.
   const activePaneCwd =
     s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
-  const paneCwd = activePaneCwd ? (s.panes[activePaneCwd]?.cwd ?? null) : null;
+  const activePane = activePaneCwd ? s.panes[activePaneCwd] : undefined;
+  // A remote pane's directory is on the other machine; what is listed here is this one's.
+  const paneCwd = activePane && !activePane.remote ? activePane.cwd : null;
   const root = paneCwd ?? s.environment?.project_root ?? null;
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -338,12 +347,17 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
     window.addEventListener("blur", close);
     // Capture, so a click that lands on another control closes this before that control
     // runs, which is the ordering every platform menu has.
-    window.addEventListener("mousedown", close, true);
+    const away = (e: MouseEvent) => {
+      // The menu's own rows are pressed with the same event, and closing first takes the row
+      // away before its click.
+      if (!(e.target as Element | null)?.closest?.('[data-testid="explorer-menu"]')) close();
+    };
+    window.addEventListener("mousedown", away, true);
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("resize", close);
       window.removeEventListener("blur", close);
-      window.removeEventListener("mousedown", close, true);
+      window.removeEventListener("mousedown", away, true);
       window.removeEventListener("keydown", onKey, true);
     };
   }, [menu]);
@@ -419,14 +433,24 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
     const handle = setTimeout(() => {
       void (async () => {
         try {
-          const paths = await api.pathComplete(trimmed, "any", root, PATH_RESULT_LIMIT);
-          if (!live) return;
-          setPathHits(paths);
           // Asked per search rather than cached: a rebuild can land between two
           // keystrokes, and a stale count is exactly the kind of number this panel is
           // not allowed to print beside a result list.
           const status = await api.pathIndexStatus();
           if (!live) return;
+          // The index keeps paths relative to its own root, and is asked in them. A row here
+          // opens, renames or trashes a file, so what comes back is made whole.
+          const base = `${status.root}/`;
+          const within = root === status.root ? null : root?.startsWith(base) ? root.slice(base.length) : root;
+          const paths = await api.pathComplete(trimmed, "any", within, PATH_RESULT_LIMIT);
+          if (!live) return;
+          setPathHits(
+            paths.map((hit) =>
+              hit.path.startsWith("/")
+                ? hit
+                : { ...hit, path: base + hit.path, positions: hit.positions.map((p) => p + base.length) },
+            ),
+          );
           setIndex(status);
 
           // The open files, read in parallel. Each is already inside the project and
@@ -558,10 +582,41 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
    * left alone. `load` never cached, so this was only ever about which directories were
    * asked about.
    */
-  const refreshTree = useCallback(() => {
-    void load(root, ROOT);
-    for (const path of expanded) void load(path, path);
-  }, [root, expanded, load]);
+  const reread = useCallback(
+    (open: Set<string>) => {
+      void load(root, ROOT);
+      for (const path of open) void load(path, path);
+    },
+    [root, load],
+  );
+  const refreshTree = useCallback(() => reread(expanded), [reread, expanded]);
+
+  /** The bar that makes, renames or trashes one entry, or `null`. */
+  const [change, setChange] = useState<FileChange | null>(null);
+  const list = useRef<HTMLDivElement | null>(null);
+
+  /** Draw the tree as a finished change left it, with every other folder still open. */
+  function changed(done: FileChange, to: string | null) {
+    setChange(null);
+    const open = new Set<string>();
+    if (done.kind === "file" || done.kind === "folder") {
+      for (const path of expanded) open.add(path);
+      // Opened, or the new row is behind a closed folder.
+      if (done.at !== root) open.add(done.at);
+    } else {
+      for (const path of expanded) {
+        if (!isUnder(path, done.at)) open.add(path);
+        else if (to !== null) open.add(to + path.slice(done.at.length));
+      }
+      // What was read under the old name. Kept, a later folder of that name would open on it.
+      setChildren((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([path]) => !isUnder(path, done.at))),
+      );
+    }
+    setExpanded(open);
+    setSelected(to);
+    reread(open);
+  }
 
   /**
    * Re-read the tree when the window comes back.
@@ -598,6 +653,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
     // and a tree that came back still claiming a row is selected would be claiming it
     // about a file this panel is no longer showing.
     setSelected(null);
+    setChange(null);
     // `root` rather than `null`. `null` means "the project root" to `fs_list_dir`, which
     // was the same directory until this panel started following the focused pane, and is
     // the whole of the bug if it is left: the header would name where the pane is while
@@ -653,6 +709,22 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
         <span className={`${NOTE} min-h-0 min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap`} data-testid="explorer-root" title={root ?? undefined}>
           {displayRoot(root, s.environment?.home ?? null)}
         </span>
+        {root !== null && (
+          <Button
+            variant="ghost"
+            size="xs"
+            data-testid={`explorer-new-${where}`}
+            title={t("explorer.new.why", { name: displayRoot(root, s.environment?.home ?? null) })}
+            aria-haspopup="menu"
+            onClick={(e) => {
+              const box = e.currentTarget.getBoundingClientRect();
+              const name = displayRoot(root, s.environment?.home ?? null);
+              setMenu({ x: box.left, y: box.bottom, path: root, name, isDir: true, isRoot: true });
+            }}
+          >
+            {t("explorer.new")}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="xs"
@@ -692,6 +764,8 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
         </Button>
       </div>
 
+      <HostNote of="files" />
+
       {/* Its own row rather than a control in the header. The header is already five
           items wide at a column that floors at 180px, and a field that shares a line with
           four buttons is a field nobody can type a path into. */}
@@ -730,7 +804,20 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
         )}
       </div>
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+      {change && (
+        <FileChangeBar
+          key={`${change.kind}:${change.at}`}
+          change={change}
+          onDone={(to) => changed(change, to)}
+          onCancel={() => {
+            setChange(null);
+            // Back to the row it was about, or the keyboard is left nowhere.
+            list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+          }}
+        />
+      )}
+
+      <div ref={list} className="min-h-0 min-w-0 flex-1 overflow-auto">
         {isSearch ? (
           <SearchResults
             failure={failure}
@@ -756,28 +843,19 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                 every way out that applies. The clauses are what shortened — "This
                 directory may hold only dot-files, and Dotfiles above lists them" was a
                 sentence about the directory in front of a sentence about the control,
-                and only the second was actionable. None of the routes went. */}
-            Nothing here.{" "}
-            {!showHidden && (
+                and only the second was actionable. None of the routes went. */}{t("fileExplorer.nothingHere")}{" "}{!showHidden && (
               <>
                 {/* "are hidden", flatly, and it is the one of the two that may be flat:
                     the toggle beside it is off, so they are being withheld whether or
-                    not this directory has any. */}
-                Dotfiles are hidden. <strong>Dotfiles</strong> above lists them.{" "}
-              </>
+                    not this directory has any. */}{t("fileExplorer.dotfilesAreHidden")}{" "}<strong>{t("fileExplorer.dotfiles")}</strong>{" "}{t("fileExplorer.aboveListsThem")}{" "}</>
             )}
             {!showIgnored && (
               <>
                 {/* "may be" rather than "are": outside a repository the host marks
                     nothing ignored, and this hedge is exactly where an empty non-repo
-                    directory would otherwise promise a reveal that cannot happen. */}
-                Ignored entries may be withheld. <strong>Ignored</strong> above lists
-                them.{" "}
-              </>
+                    directory would otherwise promise a reveal that cannot happen. */}{t("fileExplorer.ignoredEntriesMayBeWithheld")}{" "}<strong>{t("fileExplorer.ignored")}</strong>{" "}{t("fileExplorer.aboveListsThem")}{" "}</>
             )}
-            <Shortcut action="tab.new" otherwise="New tab in the command palette" />{" "}
-            opens a shell here.
-          </div>
+            <Shortcut action="tab.new" otherwise={t("fileExplorer.newTabInTheCommand")} />{" "}{t("fileExplorer.opensAShellHere")}</div>
         ) : (
           rows.map(({ entry, depth }) => (
             <div
@@ -878,6 +956,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             s.setMarkdownFile(path);
           }}
           onReveal={(path) => void reveal(path)}
+          onChange={setChange}
           onClose={() => setMenu(null)}
           where={where}
         />
@@ -990,18 +1069,28 @@ function RowMenu({
   state,
   onOpen,
   onReveal,
+  onChange,
   onClose,
   where,
 }: {
   state: RowMenuState;
   onOpen: (path: string) => void;
   onReveal: (path: string) => void;
+  onChange: (change: FileChange) => void;
   onClose: () => void;
   where: ExplorerSurface;
 }) {
   const s = useWorkspace();
   // `false` from `run` is a refusal it has already said, and the menu stays up for it.
   const items: { label: string; testid: string; run: () => boolean | void }[] = [];
+  const { path, name, isDir } = state;
+  // A folder's row makes things in it, and a file's row makes them beside it.
+  const at = isDir ? path : path.slice(0, path.lastIndexOf("/"));
+  const make = (["file", "folder"] as const).map((kind) => ({
+    label: t(`explorer.menu.${kind}`),
+    testid: `explorer-menu-${kind}`,
+    run: () => onChange({ kind, at, name: isDir ? name : basename(at), isDir: true }),
+  }));
 
   // Directories are not opened in the panel, since there is nothing to render, so the row
   // that would do nothing is absent rather than present and dim. Expanding one is what
@@ -1011,6 +1100,11 @@ function RowMenu({
       label: t("explorer.menu.open"),
       testid: "explorer-menu-open",
       run: () => onOpen(state.path),
+    });
+    items.push({
+      label: t("viewer.split"),
+      testid: "explorer-menu-split",
+      run: () => openFileInSplit(state.path),
     });
   }
   items.push(
@@ -1045,12 +1139,24 @@ function RowMenu({
         if (where === "agents") s.setSurface("terminal");
       },
     },
+    // A runtime is told a file's path and opens it itself, and a folder's is nothing it can open.
+    ...(isDir
+      ? []
+      : [{ label: t("explorer.menu.agent"), testid: "explorer-menu-agent", run: () => handOver({ kind: "file", path }) }]),
     {
       label: t("explorer.reveal"),
       testid: "explorer-menu-reveal",
       run: () => onReveal(state.path),
     },
+    ...make,
+    ...(["rename", "trash"] as const).map((kind) => ({
+      label: t(`explorer.menu.${kind}`),
+      testid: `explorer-menu-${kind}`,
+      run: () => onChange({ kind, at: path, name, isDir }),
+    })),
   );
+  // The folder the tree lists has no row, so what a row would act on is not offered for it.
+  const rows = state.isRoot ? make : items;
 
   return (
     <div
@@ -1058,17 +1164,14 @@ function RowMenu({
       role="menu"
       aria-label={t("explorer.menu.label", { name: state.name })}
       data-testid="explorer-menu"
-      // The window-level listener that closes this is on `mousedown` in capture, so a
-      // press inside the menu would close it before the button's own click ran.
-      onMouseDown={(e) => e.stopPropagation()}
       style={{
         // Nudged inside the viewport so a menu summoned near an edge stays reachable.
-        // Same arithmetic as the terminal's menu, against this one's own width and rows.
+        // Same arithmetic as the terminal's menu, against this one's own width and its 32px rows.
         left: Math.min(state.x, window.innerWidth - 220),
-        top: Math.min(state.y, window.innerHeight - items.length * 26 - 16),
+        top: Math.min(state.y, window.innerHeight - rows.length * 32 - 16),
       }}
     >
-      {items.map((item) => (
+      {rows.map((item) => (
         <button
           key={item.testid}
           role="menuitem"
@@ -1352,7 +1455,7 @@ function SearchResults({
   );
 }
 
-function Chevron({ open }: { open: boolean }) {
+export function Chevron({ open }: { open: boolean }) {
   return (
     <svg
       className="m-auto block size-2.5 flex-none text-muted-foreground"
@@ -1374,7 +1477,7 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
-function TreeMark({ isDir, open }: { isDir: boolean; open: boolean }) {
+export function TreeMark({ isDir, open }: { isDir: boolean; open: boolean }) {
   // 13px box, 1.25px strokes, drawn on a 16-unit grid and scaled — the same weight as
   // the hairlines around it, so the marks sit in the panel rather than on top of it.
   const path = isDir

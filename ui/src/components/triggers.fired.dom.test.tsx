@@ -151,6 +151,7 @@ function unknownCapabilities(): api.Capabilities {
     tier: "structured",
     plan_mode: unknown,
     resume: unknown,
+    fork: { level: "unknown" }, hold: { level: "unknown" }, compact: { level: "unknown" },
     tool_events: unknown,
     file_edits: unknown,
     native_permission_bridge: unknown,
@@ -252,6 +253,7 @@ beforeEach(() => {
         return {
           decision: { decision: "allow" as const, reason: "No rule matched." },
           expansion: null,
+          origin: 1,
         };
       }
       // The engine inserts into its pending set as it decides, not when a sheet draws
@@ -263,7 +265,7 @@ beforeEach(() => {
   vi.spyOn(api, "rulesPending").mockImplementation(async () => [...pending]);
   vi.spyOn(api, "rulesResolve").mockImplementation(async (requestId, outcome) => {
     pending = pending.filter((request) => request.id !== requestId);
-    if (outcome.outcome === "approve") return { result: "approved", command: null };
+    if (outcome.outcome === "approve") return { result: "approved", command: null, origin: 1 };
     return { result: "denied", command: null };
   });
 

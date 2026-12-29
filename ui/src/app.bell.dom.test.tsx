@@ -381,7 +381,7 @@ describe("the audible bell", () => {
     vi.stubGlobal("AudioContext", RecordingContext);
 
     backend();
-    await mountApp();
+    const { container } = await mountApp();
     await panesReady(1);
 
     // Default settings. The bell is seen, not heard.
@@ -396,6 +396,13 @@ describe("the audible bell", () => {
 
     await ring(FIRST_PANE);
     expect(started).toHaveLength(2);
+
+    // #1011: a muted tab makes no sound of Tervin's own either, and the bell is still seen.
+    const s = useWorkspace.getState();
+    await act(async () => s.setTabsMuted([s.tabs[0]!.id], true));
+    await ring(FIRST_PANE);
+    expect(started).toHaveLength(2);
+    expect(markedSurfaces(container)).toHaveLength(1);
 
     vi.unstubAllGlobals();
   });

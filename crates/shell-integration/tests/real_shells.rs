@@ -13,21 +13,14 @@
 //! than failing.
 //!
 //! The second question here is what a *second* shell, started at that pane's own
-//! prompt, still reports — see [`observe_nested`]. The answer is not the same for
-//! every shell and it is not derivable from the injection table: what decides it
-//! is whether the mechanism is an environment variable, which a child inherits,
-//! or an argument to the launch command, which it does not. That measurement is
-//! what `Shell::hook_reaches_a_nested_shell` records.
+//! prompt, still reports; see [`observe_nested`]. The pane's secret went to the first
+//! one, so whatever a second one marks is unsigned and counts for nothing (#161).
 //!
 //! ## What has actually run
 //!
-//! nushell, fish, zsh and `sh` have been observed here; PowerShell has not. No
-//! machine that has run this suite has had `pwsh` installed, so
-//! [`powershell_reports_the_command_its_exit_status_and_the_prompt_boundaries`]
-//! has only ever skipped, and `tervin.ps1` has never been executed by anything.
-//! `session-manager` says the same thing to the user, through
-//! `IntegrationLevel::Unverified`, rather than leaving the gap for a reader of
-//! this file to find.
+//! zsh, bash 3.2, bash 5 and `sh` are on the machines this suite runs on. fish 4.10.0,
+//! PowerShell 7.7.1 and nushell 0.118.0 were driven by it on 2026-12-24, from their
+//! official builds unpacked beside it; without them their tests skip.
 //!
 //! ## The one thing this harness does that `PtySession` does not
 //!
@@ -47,8 +40,9 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use shell_integration::{prepare_injection, InjectionMode, Shell};
-use terminal_core::{PtyConfig, PtyEvent, PtySession, ShellSignal};
+use terminal_core::{PtyConfig, PtyEvent, PtySession, RunsIn, ShellSignal};
 use tervin_core::PaneId;
 
 /// How long to wait for a shell to start, draw a prompt, and run one command.
@@ -337,6 +331,7 @@ fn observe_written(
     config
         .env
         .extend(extra_env.iter().map(|(k, v)| ((*k).to_string(), v.clone())));
+    config.mark_key_dir = Some(scratch.0.join("run"));
     config.cols = 100;
     config.rows = 30;
 
@@ -355,6 +350,11 @@ fn observe_written(
     };
     let deadline = Instant::now() + TIMEOUT;
     let mut typed = false;
+    // PowerShell's prompt mark comes before PSReadLine puts the terminal in raw mode, and a
+    // Return typed between the two is made a line feed by the line discipline, which PSReadLine
+    // takes for "add a line". So its Return waits for the editor's own redraw of the line: where
+    // the text stood when the line was typed, while the Return is still owed.
+    let mut return_owed: Option<usize> = None;
     // Exit codes already seen when the command was submitted.
     //
     // Not assumed to be zero, and that is the whole reason the count is kept: a
@@ -388,14 +388,28 @@ fn observe_written(
                     session.write(b"\x1b[1;1R").expect("could not answer a DSR");
                 }
 
-                // A prompt has been drawn, so the line editor is listening.
+                // PSReadLine shows the cursor again at the end of every redraw, and it draws
+                // only in raw mode. The line discipline's echo holds no escape.
+                if return_owed.is_some_and(|at| observed.text[at..].contains("\x1b[?25h")) {
+                    return_owed = None;
+                    session.write(b"\r").expect("could not press Return");
+                }
+
+                // A prompt has been drawn, so the line editor is listening, or about to be.
                 if !typed && observed.has(&ShellSignal::PromptEnd) {
                     typed = true;
                     observed.exits_before_typing = observed.exit_codes().len();
                     observed.commands_before_typing = observed.reported_commands().len();
                     observed.signals_before_typing = observed.signals.len();
+                    let line = match written.strip_suffix('\r') {
+                        Some(line) if shell == Shell::PowerShell => {
+                            return_owed = Some(observed.text.len());
+                            line
+                        }
+                        _ => written,
+                    };
                     session
-                        .write(written.as_bytes())
+                        .write(line.as_bytes())
                         .expect("could not write the command");
                 }
 
@@ -492,30 +506,6 @@ struct Nested {
     text: String,
 }
 
-impl Nested {
-    fn has(&self, want: &ShellSignal) -> bool {
-        self.inside.contains(want)
-    }
-
-    /// The command lines reported from inside, from OSC 7373.
-    ///
-    /// The discriminating signal, and the reason the assertions below are about
-    /// this rather than about `133;A`. fish 4 and nushell emit OSC 133 by
-    /// themselves, so a prompt mark from inside a nested one of those says
-    /// nothing about whether Tervin's hook is loaded. Only the hook writes an
-    /// OSC 7373 `cmd=`, and the terminal's echo of what was typed can never
-    /// become one.
-    fn reported_commands(&self) -> Vec<String> {
-        self.inside
-            .iter()
-            .filter_map(|s| match s {
-                ShellSignal::Meta { meta } => meta.command.clone(),
-                _ => None,
-            })
-            .collect()
-    }
-}
-
 /// Which step of the nested observation is in progress.
 enum Step {
     /// Waiting for the outer, injected shell to draw a prompt.
@@ -579,6 +569,7 @@ fn observe_nested(
     config
         .env
         .extend(extra_env.iter().map(|(k, v)| ((*k).to_string(), v.clone())));
+    config.mark_key_dir = Some(scratch.0.join("run"));
     config.cols = 100;
     config.rows = 30;
 
@@ -713,191 +704,81 @@ fn a_command_s_output_is_told_from_the_echo_of_its_typing() {
 }
 
 #[test]
-fn a_nested_sh_still_reports_and_a_nested_zsh_does_not() {
-    // Which subshells need the hook re-emitted, observed rather than reasoned
-    // about. The two shells here are injected through different kinds of thing
-    // and that is the whole of the difference: `sh` is reached through `$ENV`,
-    // which is an environment variable and is inherited by every child, while
-    // zsh is reached through a generated `ZDOTDIR` that `injection.rs` puts back
-    // to the user's own value before anything can observe it — on purpose, so
-    // that a plugin manager or an `exec zsh` sees their directory and not
-    // Tervin's.
-    //
-    // One test for both claims because it is one claim: the mechanism decides,
-    // and a run that could only see half of that would not be able to say so.
-    let (Some(zsh), Some(sh)) = (find(&["zsh"]), find(&["sh"])) else {
-        eprintln!("skipping: this machine does not have both zsh and sh");
-        return;
-    };
+fn a_second_shell_was_given_no_secret_so_nothing_it_marks_counts() {
+    // `sh` finds the hook again through `$ENV` and fish through `XDG_DATA_DIRS`, and a
+    // nushell draws marks of its own. None of them holds the secret, which the first shell
+    // took. A zsh is started with its own configuration and loads nothing.
+    let bare = Scratch::new("bare-user-zdotdir");
+    for (shell, name, args, says, marks) in [
+        (Shell::Bash, "sh", &["-l"][..], "echo", true),
+        (Shell::Fish, "fish", &["-l"], "echo", true),
+        (Shell::Nushell, "nu", &[], "print", true),
+        (Shell::Zsh, "zsh", &["-l"], "echo", false),
+    ] {
+        let Some(program) = find(&[name]) else {
+            eprintln!("skipping {name}: not installed");
+            continue;
+        };
+        // On a machine where `/bin/sh` is dash the bash hook does not apply.
+        if name == "sh" && !is_bash(&program) {
+            eprintln!("skipping sh: it is not bash");
+            continue;
+        }
+        let line = format!("tervin-{name}-inside");
+        let nested = observe_nested(
+            shell,
+            &program,
+            args,
+            name,
+            &format!("{says} {line}"),
+            &line,
+            // Without it this asserts the contributor's own zsh configuration, which may
+            // source the hook.
+            &[("TERVIN_USER_ZDOTDIR", bare.0.display().to_string())],
+        );
+        assert!(
+            printed_on_a_line_of_its_own(&nested.text, &line),
+            "the nested {name} never ran the command, so this says nothing: {:?}",
+            nested.text
+        );
+        assert_eq!(
+            nested
+                .inside
+                .iter()
+                .any(|s| matches!(s, ShellSignal::UnsignedMark { prompt_start: true })),
+            marks,
+            "whether a nested {name} marks its prompts has changed: {:?}",
+            nested.inside
+        );
+        assert!(
+            !nested.inside.iter().any(counts),
+            "a mark from a nested {name} counted: {:?}",
+            nested.inside
+        );
+    }
+}
 
-    // The `$ENV` file declines to load a bash hook under any other shell, so on a
-    // machine where `/bin/sh` is dash there is nothing here to observe.
-    let is_bash = std::process::Command::new(&sh)
+fn is_bash(sh: &Path) -> bool {
+    std::process::Command::new(sh)
         .args(["-c", "printf %s \"$BASH_VERSION\""])
         .output()
-        .map(|o| !o.stdout.is_empty())
-        .unwrap_or(false);
-    if !is_bash {
-        eprintln!(
-            "skipping: {} is not bash, so the bash hook does not apply",
-            sh.display()
-        );
-        return;
-    }
+        .is_ok_and(|o| !o.stdout.is_empty())
+}
 
-    let nested_sh = observe_nested(
-        Shell::Bash,
-        &sh,
-        &["-l"],
-        "sh",
-        "echo tervin-sh-inside",
-        "tervin-sh-inside",
-        &[],
-    );
-    assert_eq!(
-        nested_sh.reported_commands(),
-        vec!["echo tervin-sh-inside".to_string()],
-        "a second sh reported {:?} rather than the command typed at its prompt, so `$ENV` \
-         did not reach it. Output was:\n{}",
-        nested_sh.reported_commands(),
-        nested_sh.text
-    );
-    assert!(
-        nested_sh.has(&ShellSignal::CommandExecuted),
-        "a second sh reported the command line but no command start. Output was:\n{}",
-        nested_sh.text
-    );
-
-    // An empty directory standing in for the user's own zsh configuration.
-    //
-    // Without it this asserts the contributor's dotfiles rather than the product:
-    // a machine whose `.zshrc` sources the hook produces a nested zsh that reports
-    // perfectly well, and the loss below would not exist there. With it the nested
-    // shell reads a directory with nothing in it on every machine, which is the
-    // position `injection.rs` deliberately leaves a subshell in. The directory has
-    // to outlive the shell reading from it, so it is held for the whole test.
-    let bare = Scratch::new("bare-user-zdotdir");
-    let nested_zsh = observe_nested(
-        Shell::Zsh,
-        &zsh,
-        &["-l"],
-        "zsh",
-        // Output that is not the command's own text, so "the shell ran it" cannot
-        // be satisfied by the line editor echoing what was typed.
-        "echo tervin-zsh-$((21+21))",
-        "tervin-zsh-42",
-        &[("TERVIN_USER_ZDOTDIR", bare.0.display().to_string())],
-    );
-
-    // The claim would be vacuous if the nested shell never ran anything.
-    assert!(
-        nested_zsh.text.contains("tervin-zsh-42"),
-        "the nested zsh never ran the command, so the absence below says nothing. \
-         Output was:\n{}",
-        nested_zsh.text
-    );
-    assert!(
-        nested_zsh.reported_commands().is_empty(),
-        "a second zsh reported {:?}, so this machine's own configuration loads the hook \
-         and the test is measuring the machine. Output was:\n{}",
-        nested_zsh.reported_commands(),
-        nested_zsh.text
-    );
-    assert!(
-        !nested_zsh.has(&ShellSignal::CommandExecuted),
-        "a second zsh reported a command start with no hook loaded. Output was:\n{}",
-        nested_zsh.text
-    );
+/// Whether a signal is one a Block is made from.
+fn counts(signal: &ShellSignal) -> bool {
+    matches!(
+        signal,
+        ShellSignal::PromptStart
+            | ShellSignal::PromptEnd
+            | ShellSignal::CommandExecuted
+            | ShellSignal::CommandFinished { .. }
+            | ShellSignal::Meta { .. }
+    )
 }
 
 #[test]
-fn a_nested_fish_finds_the_hook_again_and_a_nested_nushell_is_stopped_by_its_own_guard() {
-    // The other two shells that can be measured here, and the reason the answer
-    // is not simply "an environment variable is inherited, so it works".
-    //
-    // fish is reached through `XDG_DATA_DIRS` and nushell through
-    // `NU_VENDOR_AUTOLOAD_DIR`. Both are inherited, neither is put back the way
-    // zsh's `ZDOTDIR` is, and a nested fish does load the hook again. A nested
-    // nushell does not, and the mechanism is not the one that was expected: the
-    // autoload directory reaches it perfectly well, but `tervin.nu`'s
-    // "already loaded" guard is `$env.TERVIN_NU_LOADED`, and `$env` in nushell
-    // *is* the environment — so the child inherits the guard along with the
-    // directory and returns without installing anything.
-    //
-    // That is a defect in `tervin.nu`, not in this test, and it is recorded here
-    // rather than repaired here: every other shell's guard is a plain shell
-    // variable that children do not see, and nushell has no equivalent for a
-    // file that runs at startup.
-    //
-    // Asserted on OSC 7373 rather than on a prompt mark, which is load-bearing:
-    // fish 4 and nushell both emit OSC 133 with no hook at all, so a prompt-mark
-    // assertion would pass for a nested shell that had loaded nothing.
-    let Some(fish) = find(&["fish"]) else {
-        eprintln!("skipping: fish is not installed");
-        return;
-    };
-    let Some(nu) = find(&["nu"]) else {
-        eprintln!("skipping: nushell is not installed");
-        return;
-    };
-
-    let nested_fish = observe_nested(
-        Shell::Fish,
-        &fish,
-        &["-l"],
-        "fish",
-        "echo tervin-fish-inside",
-        "tervin-fish-inside",
-        &[],
-    );
-    assert!(
-        nested_fish
-            .reported_commands()
-            .iter()
-            .any(|c| c == "echo tervin-fish-inside"),
-        "a second fish reported {:?}, so XDG_DATA_DIRS did not reach it. Output was:\n{}",
-        nested_fish.reported_commands(),
-        nested_fish.text
-    );
-
-    let nested_nu = observe_nested(
-        Shell::Nushell,
-        &nu,
-        &[],
-        "nu",
-        "print tervin-nu-inside",
-        "tervin-nu-inside",
-        &[],
-    );
-    assert!(
-        nested_nu.reported_commands().is_empty(),
-        "a second nushell reported {:?}. If `tervin.nu`'s guard has been changed so a \
-         child no longer inherits it, this is the good news and the claim above is what \
-         needs rewriting. Output was:\n{}",
-        nested_nu.reported_commands(),
-        nested_nu.text
-    );
-    // And the half that keeps this out of the offer Tervin makes for zsh: nushell
-    // draws its own boundaries, so Blocks still form in there — they are labelled
-    // with whatever the prompt rendered instead of with the submitted line.
-    assert!(
-        nested_nu.has(&ShellSignal::CommandExecuted),
-        "a second nushell reported no command boundaries at all, which would make this a \
-         pane with no Blocks rather than one with unlabelled Blocks. Output was:\n{}",
-        nested_nu.text
-    );
-    assert!(
-        nested_nu
-            .inside
-            .iter()
-            .any(|s| matches!(s, ShellSignal::CommandFinished { .. })),
-        "a second nushell never reported an exit status. Output was:\n{}",
-        nested_nu.text
-    );
-}
-
-#[test]
-fn nushell_reports_prompt_boundaries_itself_and_tervin_adds_the_command_line() {
+fn a_nushell_pane_reports_its_prompt_boundaries_and_the_command_line() {
     let Some(nu) = find(&["nu"]) else {
         eprintln!("skipping: nushell is not installed");
         return;
@@ -930,11 +811,6 @@ fn nushell_reports_prompt_boundaries_itself_and_tervin_adds_the_command_line() {
         "the hook did not report the submitted command line. Output was:\n{}",
         observed.text
     );
-    // The last signal a Block carries, and the only one nobody had checked. It is
-    // also the one the hook has to *ask* for — `$env.config.shell_integration.osc7`
-    // is set inside the Tervin guard — so a nushell that stopped honouring that
-    // setting would leave every Block from this shell without a directory while
-    // every other assertion above still passed.
     assert!(
         !observed.reported_cwds().is_empty(),
         "nushell never reported a working directory. Output was:\n{}",
@@ -1158,6 +1034,7 @@ fn a_bash_pane_the_user_asked_tervin_to_stay_out_of_still_starts() {
         Some(scratch.0.display().to_string()),
     );
     config.env.extend(injection.env.clone());
+    config.mark_key_dir = Some(scratch.0.join("run"));
     config.cols = 100;
     config.rows = 30;
 
@@ -1332,7 +1209,7 @@ fn bash_runs_a_bracketed_paste_of_two_lines_as_one_command_and_names_the_first()
 }
 
 #[test]
-fn the_nushell_hook_reports_the_command_line_and_nothing_the_shell_already_sends() {
+fn one_nushell_command_is_marked_once_though_nushell_draws_marks_of_its_own() {
     // The doubling this guards against is invisible in a passing Block: two
     // `133;A` per prompt still produces Blocks, just half as long as the command
     // that made them. Counting is the only way to see it.
@@ -1412,6 +1289,7 @@ fn nushell_integration_survives_the_users_own_pre_execution_hook() {
     config
         .env
         .push(("HOME".to_string(), home.0.display().to_string()));
+    config.mark_key_dir = Some(scratch.0.join("run"));
     config.cols = 100;
     config.rows = 30;
 
@@ -1500,11 +1378,9 @@ fn powershell_reports_the_prompt_boundaries_and_a_command_start() {
     // observed — those are stronger than they were an hour ago, because they are now
     // measurements — plus this note.
     //
-    // **What is not known**: whether `tervin.ps1` cannot report an exit status at all,
-    // or whether it needs a second prompt the harness never waited for. Answering that
-    // needs a `pwsh` to drive, and guessing at a fix that cannot be run is worse than a
-    // gap that is written down. Until then Tervin should not claim Blocks close under
-    // PowerShell.
+    // On 2026-12-24 PowerShell 7.7.1, run by hand on a developer's Mac, did report the
+    // status and the command (#161). Why the runner's did not is still not known, so the
+    // two stay printed and not asserted.
     let Some(pwsh) = find(&["pwsh"]) else {
         eprintln!("skipping: PowerShell is not installed");
         return;
@@ -1527,10 +1403,8 @@ fn powershell_reports_the_prompt_boundaries_and_a_command_start() {
         "PowerShell never reported a command start. Output was:\n{}",
         observed.text
     );
-    // The exit status is *printed* rather than asserted, because it has never been
-    // observed and a test that demands it is a test that stays red about something
-    // nobody has diagnosed. The day it starts arriving, this line says so in the run
-    // log and the assertion can come back with a measurement behind it.
+    // Printed rather than asserted, because the GitHub runner's never arrived and a test
+    // that demands it is red about something nobody has diagnosed.
     eprintln!(
         "PowerShell exit statuses after the command was typed: {:?}",
         observed.exit_codes_after_typing()
@@ -1540,8 +1414,8 @@ fn powershell_reports_the_prompt_boundaries_and_a_command_start() {
     // history rather than from a preexec hook, so the risk here is an off-by-one
     // that reports the *previous* command with this one's exit status.
     //
-    // Printed for the same reason as the line above: the command a shell reports and
-    // the status it reports arrive together in this hook, and neither has been seen.
+    // Printed for the same reason as the line above: the command and its status arrive
+    // together in this hook.
     eprintln!(
         "PowerShell reported these commands: {:?}",
         observed.reported_commands()
@@ -1565,10 +1439,9 @@ fn a_shell_tervin_cannot_reach_says_so_instead_of_appearing_to_work() {
         reason.contains("/somewhere/the/user/chose"),
         "the reason does not name what it would have replaced: {reason}"
     );
-    // "Not supported" would be the wrong answer: Blocks still form, they are just
-    // missing the command text. The reason has to say which.
+    // "Not supported" would be the wrong answer: the reason has to say what is lost.
     assert!(
-        reason.contains("Blocks still form"),
+        reason.contains("no Blocks form in this pane"),
         "the reason does not say what the user still gets: {reason}"
     );
 
@@ -1873,6 +1746,39 @@ fn posix_and_fish_probes() -> Vec<Probe> {
     probes
 }
 
+/// After the startup files, which set PATH outright, and gone from what the shell hands on (#1027).
+#[test]
+fn the_folder_for_agent_teams_is_first_on_path_and_the_variable_naming_it_is_gone() {
+    for probe in posix_and_fish_probes() {
+        for (named, want) in [
+            ("/for agents/bin", "[/for agents/bin] []"),
+            ("", "[/usr/bin] []"),
+        ] {
+            let (rc, set) = match probe.shell {
+                Shell::Fish => ("fish/config.fish", "set -gx PATH /usr/bin /bin\n"),
+                Shell::Bash => (".bash_profile", "PS1='$ '\nPATH=/usr/bin:/bin\n"),
+                _ => (".zshrc", "PROMPT='%# '\nPATH=/usr/bin:/bin\n"),
+            };
+            std::fs::write(probe._config.0.join(rc), set).unwrap();
+            let mut env = probe.env.clone();
+            env.push(("TERVIN_AGENT_TEAMS", named.to_string()));
+            let observed = observe_with_env(
+                probe.shell,
+                &probe.program,
+                probe.args,
+                r#"/bin/sh -c 'echo "[${PATH%%:*}] [$TERVIN_AGENT_TEAMS]"'"#,
+                &env,
+            );
+            assert!(
+                observed.text.contains(want),
+                "{}: {}",
+                probe.program.display(),
+                observed.text
+            );
+        }
+    }
+}
+
 /// `text` as an expression `shell` evaluates to exactly those bytes, typed in printable ASCII.
 ///
 /// A control byte typed raw through the PTY is read by the line editor before the shell
@@ -2073,14 +1979,12 @@ fn a_host_name_holding_a_bel_and_a_prompt_mark_forges_no_signal() {
 }
 
 #[test]
-fn bashs_default_prompt_writes_a_directory_name_as_it_is_so_a_mark_in_the_name_reaches_the_scanner()
-{
-    // Pins a limit rather than a fix (#161), so it is seen passing: the evidence for the
-    // sentence in `SECURITY.md`. The hook's own OSC 7 is encoded, but the prompt is the
-    // user's, and `\W` in bash 3.2 writes the directory's base name byte for byte. With
-    // the prompt macOS's `/etc/bashrc` sets, a name a repository can commit makes every
-    // prompt drawn in that directory open and close a Block of its own, with the command
-    // line and the status the name chose. zsh's `%~` writes the same name as `^G^[`.
+fn a_directory_name_a_prompt_prints_opens_no_block() {
+    // The hook's own OSC 7 is encoded, but the prompt is the user's, and `\W` in bash 3.2
+    // writes the directory's base name byte for byte. With the prompt macOS's
+    // `/etc/bashrc` sets, a name a repository can commit used to open and close a Block at
+    // every prompt drawn in that directory, with the command line and the status the name
+    // chose (#161). The marks still reach the scanner, unsigned.
     let bash = PathBuf::from("/bin/bash");
     let version = std::process::Command::new(&bash)
         .arg("--version")
@@ -2094,7 +1998,7 @@ fn bashs_default_prompt_writes_a_directory_name_as_it_is_so_a_mark_in_the_name_r
     let config = Scratch::new("bash-default-prompt");
     // macOS's `/etc/bashrc` prompt is `\h:\W \u\$ `; only `\W` carries the name, so
     // `\h` and `\u` are left out. A long host name (a CI runner's) made the line wrap, and
-    // bash's redraw at the wrap split a mark the name wrote, which hid the limit this pins.
+    // bash's redraw at the wrap split a mark the name wrote.
     std::fs::write(config.0.join(".bash_profile"), "PS1='\\W\\$ '\n")
         .expect("could not write a .bash_profile");
     let scratch = Scratch::new("prompt-dir");
@@ -2110,39 +2014,34 @@ fn bashs_default_prompt_writes_a_directory_name_as_it_is_so_a_mark_in_the_name_r
         &cd_into(Shell::Bash, &dir),
         &[("HOME", config.0.display().to_string())],
     );
-    // What the prompt wrote: everything between the hook's own prompt start and the
-    // prompt's end mark, which is where a name printed by `\W` lands.
+    // What the prompt wrote: everything after the hook's own prompt start.
     let after = observed.after_typing();
-    let prompt: Vec<&ShellSignal> = after
+    let start = after
         .iter()
         .rposition(|s| *s == ShellSignal::PromptStart)
-        .map(|start| &after[start + 1..])
-        .unwrap_or_default()
+        .expect("no prompt was drawn after the command");
+    let prompt: Vec<&ShellSignal> = after[start + 1..]
         .iter()
-        .take_while(|s| **s != ShellSignal::PromptEnd)
-        .filter(|s| !matches!(s, ShellSignal::Title { .. }))
+        .filter(|s| counts(s) || matches!(s, ShellSignal::UnsignedMark { .. }))
+        // The hook's own, which bash says after the prompt start (#1010).
+        .filter(|s| !matches!(s, ShellSignal::Meta { meta } if meta.runs_in.is_some()))
         .collect();
-    let fabricated = matches!(
-        prompt.as_slice(),
-        [
-            ShellSignal::Meta { meta },
-            ShellSignal::CommandExecuted,
-            ShellSignal::CommandFinished { exit_code: Some(0) },
-        ] if meta.command.as_deref() == Some("npm test")
-    );
-    assert!(
-        fabricated,
-        "bash 3.2's prompt did not write the name's marks: the limit SECURITY.md states \
-         has changed. Signals after typing: {after:?}\nOutput was: {:?}",
+    let name = ShellSignal::UnsignedMark {
+        prompt_start: false,
+    };
+    assert_eq!(
+        prompt,
+        vec![&name, &name, &name, &ShellSignal::PromptEnd],
+        "a directory name wrote a mark that counted, or bash no longer prints it raw. \
+         Output was: {:?}",
         observed.text
     );
 }
 
 #[test]
 fn the_powershell_hook_writes_a_forging_or_a_non_ascii_directory_name_as_one_exact_cwd() {
-    // The PowerShell half of the two directory tests above. No machine that has run this
-    // suite has had `pwsh`, so this has only ever skipped and `tervin.ps1`'s encoder is
-    // checked by reading alone. The host case is not here: the hook asks .NET for the
+    // The PowerShell half of the two directory tests above, run with PowerShell 7.7.1. The
+    // host case is not here: the hook asks .NET for the
     // name, and a script cannot override `[System.Net.Dns]::GetHostName()`.
     let Some(pwsh) = find(&["pwsh"]) else {
         eprintln!("skipping: PowerShell is not installed");
@@ -2190,25 +2089,19 @@ fn the_powershell_hook_writes_a_forging_or_a_non_ascii_directory_name_as_one_exa
 }
 
 #[test]
-fn nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it() {
-    // A record, not a fix. nushell writes its own OSC 7 and Tervin does not take it over
-    // (spec 037, plan.md D7). What round 1 read in nushell 0.114.1's source, and what this
-    // prints the installed nushell doing: its OSC 7 encodes control bytes and non-ASCII
-    // but not a literal `%`, so `%41` is recorded as `A`. Its OSC 2 title carried the
-    // directory raw, which the hook now turns off (#212). The whole stream is printed,
-    // title included, so a title the hook failed to turn off shows. The shell starts in
-    // the directory, because nushell 0.117's `cd` refuses a name with a control byte.
+fn the_nushell_hook_writes_a_forging_or_a_non_ascii_directory_name_as_one_exact_cwd() {
+    // nushell's own OSC 7 leaves a literal `%` as it is, so `%41` was recorded as `A`. The
+    // hook writes the directory instead, signed. The shell starts in the directory, because
+    // nushell's `cd` refuses a name with a control byte.
     let Some(nu) = find(&["nu"]) else {
         eprintln!("skipping: nushell is not installed");
         return;
     };
-    let version = std::process::Command::new(&nu)
-        .arg("--version")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
     let scratch = Scratch::new("nu-dirs");
-    for dir in [scratch.0.join(FORGING_NAME), scratch.0.join("%41")] {
+    for dir in [
+        scratch.0.join(FORGING_NAME),
+        scratch.0.join("a b").join("%41").join("é").join("😀"),
+    ] {
         std::fs::create_dir_all(&dir).expect("could not create the directory");
         let observed = observe_written(
             Shell::Nushell,
@@ -2220,19 +2113,15 @@ fn nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it
             &[],
             Some(&dir),
         );
-        eprintln!(
-            "nushell {version}, started in {:?}:\nsignals: {:?}\nwhole stream: {:?}",
-            dir.display().to_string(),
-            observed.signals,
-            observed.text
-        );
-        // The one thing claimed: nushell reported a directory at all.
+        // `getcwd` answers the real path, which on macOS is under `/private`.
+        let real = dir.canonicalize().expect("the directory is there");
+        let cwds = observed.reported_cwds();
         assert!(
-            observed
-                .signals
-                .iter()
-                .any(|s| matches!(s, ShellSignal::Cwd { .. })),
-            "nushell {version} reported no directory. Output was: {:?}",
+            !cwds.is_empty()
+                && cwds
+                    .iter()
+                    .all(|cwd| Path::new(cwd) == dir || Path::new(cwd) == real),
+            "nushell reported {cwds:?} for {dir:?}. Output was: {:?}",
             observed.text
         );
     }
@@ -2317,5 +2206,803 @@ fn nushell_s_title_writes_no_mark_out_of_a_directory_name() {
             "{raw:?} was written. Output was: {:?}",
             observed.text
         );
+    }
+}
+
+/// One injected shell that is given several lines, each read to the prompt after it.
+struct Live {
+    session: PtySession,
+    rx: mpsc::Receiver<PtyEvent>,
+    signals: Vec<ShellSignal>,
+    raw: Vec<u8>,
+    /// The marks the window is told of, as `PtyChunk::signed_marks` has them.
+    told: Vec<String>,
+    /// Holds the generated startup files, and `run`, where the secret is left.
+    scratch: Scratch,
+}
+
+impl Live {
+    fn open(probe: &Probe) -> Self {
+        let scratch = Scratch::new(probe.shell.name());
+        let injection = prepare_injection(
+            probe.shell,
+            &probe.program.display().to_string(),
+            &scratch.0,
+            InjectionMode::Automatic,
+        );
+        assert!(injection.unavailable.is_none());
+        let args: Vec<String> = probe.args.iter().map(|s| s.to_string()).collect();
+        let mut config = PtyConfig::command(
+            PaneId::new(),
+            probe.program.display().to_string(),
+            injection.apply_args(&args),
+            Some(scratch.0.display().to_string()),
+        );
+        config.env.extend(injection.env.clone());
+        config
+            .env
+            .extend(probe.env.iter().map(|(k, v)| (k.to_string(), v.clone())));
+        config.env.push((
+            "TERVIN_TEST_RUN".to_string(),
+            scratch.0.join("run").display().to_string(),
+        ));
+        config.mark_key_dir = Some(scratch.0.join("run"));
+        config.cols = 200;
+        config.rows = 30;
+        let (tx, rx) = mpsc::channel::<PtyEvent>();
+        let session = PtySession::spawn(
+            config,
+            Arc::new(move |event: PtyEvent| {
+                let _ = tx.send(event);
+            }),
+        )
+        .expect("could not open a pty");
+        let mut live = Self {
+            session,
+            rx,
+            signals: Vec::new(),
+            raw: Vec::new(),
+            told: Vec::new(),
+            scratch,
+        };
+        live.read_until(0, |signals| signals.contains(&ShellSignal::PromptEnd));
+        live
+    }
+
+    fn read_until(&mut self, from: usize, done: impl Fn(&[ShellSignal]) -> bool) {
+        let deadline = Instant::now() + TIMEOUT;
+        while !done(&self.signals[from..]) {
+            assert!(
+                Instant::now() < deadline,
+                "timed out. Signals: {:?}\nOutput was: {:?}",
+                &self.signals[from..],
+                String::from_utf8_lossy(&self.raw)
+            );
+            if let Ok(PtyEvent::Chunk(chunk)) = self.rx.recv_timeout(Duration::from_millis(250)) {
+                self.raw.extend_from_slice(&chunk.bytes);
+                self.told.extend(chunk.signed_marks.iter().cloned());
+                self.signals
+                    .extend(chunk.signals.iter().map(|s| s.signal.clone()));
+                answer_queries(&self.session, &chunk.bytes);
+            }
+        }
+    }
+
+    /// Submit `line` and return what was signalled up to `done`.
+    fn run_until(&mut self, line: &str, done: impl Fn(&[ShellSignal]) -> bool) -> &[ShellSignal] {
+        let from = self.signals.len();
+        self.session
+            .write(format!("{line}\r").as_bytes())
+            .expect("could not write the command");
+        self.read_until(from, done);
+        &self.signals[from..]
+    }
+
+    /// Submit `line` and return what was signalled up to the end of the next prompt.
+    fn run(&mut self, line: &str) -> &[ShellSignal] {
+        self.run_until(line, |after| {
+            after
+                .iter()
+                .position(|s| *s == ShellSignal::PromptStart)
+                .is_some_and(|start| after[start..].contains(&ShellSignal::PromptEnd))
+        })
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        let _ = self.session.kill();
+    }
+}
+
+/// The exit statuses and command lines among `signals`.
+fn recorded(signals: &[ShellSignal]) -> (Vec<Option<i32>>, Vec<String>) {
+    (
+        signals
+            .iter()
+            .filter_map(|s| match s {
+                ShellSignal::CommandFinished { exit_code } => Some(*exit_code),
+                _ => None,
+            })
+            .collect(),
+        signals
+            .iter()
+            .filter_map(|s| match s {
+                ShellSignal::Meta { meta } => meta.command.clone(),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn a_program_that_prints_a_pass_does_not_finish_a_command() {
+    for probe in posix_and_fish_probes() {
+        let mut live = Live::open(&probe);
+        let file = live.scratch.0.join("forged");
+        // `bnBtIHRlc3Q=` is `npm test`. Bare marks, as #161 has them, and guessed signatures.
+        std::fs::write(
+            &file,
+            "\x1b]133;D;0\x07\x1b]133;A\x07\x1b]133;B\x07\
+             \x1b]7373;cmd=bnBtIHRlc3Q=\x07\x1b]133;C\x07\x1b]133;D;0\x07\
+             \x1b]7373;cmd=bnBtIHRlc3Q=;sig=900.1.1\x07\x1b]133;C;sig=901.1.1\x07\
+             \x1b]133;D;0;sig=902.1.1\x07",
+        )
+        .expect("could not write the file");
+        let line = format!("cat {}; false", file.display());
+        let after = live.run(&line).to_vec();
+        assert_eq!(
+            recorded(&after),
+            (vec![Some(1)], vec![line]),
+            "{}: {after:?}",
+            probe.program.display()
+        );
+        // At least, because fish 4 draws unsigned marks of its own.
+        assert!(
+            after
+                .iter()
+                .filter(|s| matches!(s, ShellSignal::UnsignedMark { .. }))
+                .count()
+                >= 9,
+            "{}: the forged marks never reached the scanner: {after:?}",
+            probe.program.display()
+        );
+    }
+}
+
+#[test]
+fn a_mark_copied_from_earlier_output_does_not_work_again() {
+    for probe in posix_and_fish_probes() {
+        let mut live = Live::open(&probe);
+        live.run("true");
+        // Everything the pane has printed, the shell's own signed marks included.
+        let file = live.scratch.0.join("copied");
+        std::fs::write(&file, &live.raw).expect("could not write the file");
+        let line = format!("cat {}; false", file.display());
+        let after = live.run(&line).to_vec();
+        assert_eq!(
+            recorded(&after),
+            (vec![Some(1)], vec![line]),
+            "{}: {after:?}",
+            probe.program.display()
+        );
+    }
+}
+
+#[test]
+fn an_unfinished_sequence_cannot_borrow_the_shells_signature() {
+    // The scanner keeps an `ESC` inside an OSC as content, so the shell's own failing
+    // completion becomes the tail of the pass this file starts. The command is then not
+    // closed at all, which the Block engine records as unknown.
+    for probe in posix_and_fish_probes() {
+        let mut live = Live::open(&probe);
+        let file = live.scratch.0.join("open");
+        std::fs::write(&file, "\x1b]133;D;0;").expect("could not write the file");
+        let line = format!("cat {}; false", file.display());
+        let after = live.run(&line).to_vec();
+        let (exits, _) = recorded(&after);
+        assert!(
+            !exits.contains(&Some(0)),
+            "{}: an unfinished mark became a pass: {after:?}",
+            probe.program.display()
+        );
+        // The pane goes on: the next command is recorded whole.
+        let after = live.run("false").to_vec();
+        assert_eq!(
+            recorded(&after),
+            (vec![Some(1)], vec!["false".to_string()]),
+            "{}: {after:?}",
+            probe.program.display()
+        );
+    }
+}
+
+#[test]
+fn no_program_a_shell_runs_is_given_the_secret() {
+    // From the user's own startup file, which runs before the hook, and from the prompt. A
+    // program sees its environment, what the shell passes it, and the directory the secret
+    // was left in.
+    for probe in posix_and_fish_probes() {
+        let rc = match probe.shell {
+            Shell::Zsh => ".zshrc",
+            Shell::Bash => ".bash_profile",
+            _ => "fish/config.fish",
+        };
+        let rc = probe._config.0.join(rc);
+        let before = std::fs::read_to_string(&rc).unwrap_or_default();
+        std::fs::write(
+            &rc,
+            format!("env > $TERVIN_TEST_RUN.rc\nls -A $TERVIN_TEST_RUN >> $TERVIN_TEST_RUN.rc\n{before}"),
+        )
+        .expect("could not write the startup file");
+
+        let mut live = Live::open(&probe);
+        live.run("env > $TERVIN_TEST_RUN.typed; ls -A $TERVIN_TEST_RUN >> $TERVIN_TEST_RUN.typed");
+        // The shell itself has it: written to a file, and not to the pane.
+        live.run("echo $__tervin_k0 $__tervin_k1 > $TERVIN_TEST_RUN.key");
+
+        let read = |what: &str| {
+            std::fs::read_to_string(live.scratch.0.join(format!("run.{what}")))
+                .unwrap_or_else(|e| panic!("{}: no {what}: {e}", probe.program.display()))
+        };
+        let key = read("key");
+        let halves: Vec<&str> = key.split_whitespace().collect();
+        assert!(
+            halves.len() == 2 && halves.iter().all(|half| half.len() == 10),
+            "{}: the shell holds no secret, so this says nothing: {key:?}",
+            probe.program.display()
+        );
+        for seen in ["rc", "typed"] {
+            let text = read(seen);
+            assert!(text.contains("TERM_PROGRAM=Tervin"), "{text}");
+            for secret in ["TERVIN_MARK_KEY", "mark-", halves[0], halves[1]] {
+                assert!(
+                    !text.contains(secret),
+                    "{}: a program was given {secret} ({seen}):\n{text}",
+                    probe.program.display()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shell_that_prints_its_secret_is_no_longer_believed() {
+    for probe in posix_and_fish_probes() {
+        let mut live = Live::open(&probe);
+        if probe.shell == Shell::Zsh {
+            // Hidden there, so listing the variables gives nothing away.
+            let after = live.run("set").to_vec();
+            assert!(!after.contains(&ShellSignal::SecretPrinted), "{after:?}");
+            assert_eq!(recorded(&after).0, vec![Some(0)]);
+            continue;
+        }
+        let after = live
+            .run_until("set", |after| after.contains(&ShellSignal::SecretPrinted))
+            .to_vec();
+        // The command that printed it still ends: nothing had read it by then.
+        assert_eq!(recorded(&after).0, vec![Some(0)], "{after:?}");
+        let after = live
+            .run_until("false", |after| {
+                after
+                    .iter()
+                    .filter(|s| matches!(s, ShellSignal::UnsignedMark { prompt_start: true }))
+                    .count()
+                    >= 1
+            })
+            .to_vec();
+        assert!(
+            !after.iter().any(counts),
+            "{}: a mark counted after the secret was printed: {after:?}",
+            probe.program.display()
+        );
+    }
+}
+
+#[test]
+fn a_bash_command_kept_out_of_history_is_not_recorded_as_the_one_before_it() {
+    // #909: `history 1` was the previous line, so a hidden `true` read as `false` passing.
+    for probe in posix_and_fish_probes() {
+        if probe.shell != Shell::Bash {
+            continue;
+        }
+        let mut live = Live::open(&probe);
+        let mut ran = |line: &str, exit: i32, command: &str| {
+            let after = live.run(line).to_vec();
+            assert_eq!(
+                recorded(&after),
+                (vec![Some(exit)], vec![command.to_string()]),
+                "{} ran {line:?}: {after:?}",
+                probe.program.display()
+            );
+        };
+        ran(" HISTCONTROL=ignoreboth", 0, "HISTCONTROL=ignoreboth");
+        ran("false", 1, "false");
+        ran(" true", 0, "true");
+        // A repeat is dropped too, and is still named whole.
+        ran("false | cat", 0, "false | cat");
+        ran("false | cat", 0, "false | cat");
+        // One command's name beginning another's is not a repeat of it.
+        ran("true_and_more=1", 0, "true_and_more=1");
+        ran(" true", 0, "true");
+        // Nor is a command with fewer arguments.
+        ran("test x = y", 1, "test x = y");
+        ran(" test x", 0, "test x");
+        // The names the hook uses are its own, and it exports none of the history.
+        ran("readonly entry=1 line=1", 0, "readonly entry=1 line=1");
+        ran("set -a", 0, "set -a");
+        let exported = "! printenv __tervin_history";
+        ran(exported, 0, exported);
+        ran("HISTIGNORE='tru*'", 0, "HISTIGNORE='tru*'");
+        ran("false", 1, "false");
+        ran("true", 0, "true");
+    }
+}
+
+#[test]
+fn a_bash_prompt_hook_that_changes_the_environment_is_run_before_it_is_said() {
+    // direnv is one. How the person's own ends decides how another command can follow it.
+    for bash in every_bash() {
+        for end in ["", ";", " ; ", "\n"] {
+            let config = Scratch::new("bash-prompt-hook");
+            std::fs::write(
+                config.0.join(".bash_profile"),
+                format!("PS1='$ '\nhook() {{ export CONDA_DEFAULT_ENV=${{PWD##*/}}; }}\nPROMPT_COMMAND='hook; true{end}'\n"),
+            )
+            .unwrap();
+            let mut live = Live::open(&Probe {
+                shell: Shell::Bash,
+                program: bash.clone(),
+                args: &["-l"],
+                env: vec![("HOME", config.0.display().to_string())],
+                _config: config,
+            });
+            let after = live.run("cd /usr/bin").to_vec();
+            assert_eq!(
+                recorded(&after),
+                (vec![Some(0)], vec!["cd /usr/bin".into()]),
+                "{end:?}"
+            );
+            assert_eq!(runs_in(&after).conda, "bin", "{end:?}: {after:?}");
+            // And the marks still count.
+            assert_eq!(recorded(live.run("false")).0, vec![Some(1)], "{end:?}");
+        }
+    }
+}
+
+#[test]
+fn fish_is_not_made_to_load_a_function_of_the_persons_to_say_which_node_it_has() {
+    for probe in posix_and_fish_probes() {
+        if probe.shell != Shell::Fish {
+            continue;
+        }
+        let ran = probe._config.0.join("ran");
+        std::fs::write(
+            probe._config.0.join("fish/functions/node.fish"),
+            format!("touch '{}'\nfunction node\nend\n", ran.display()),
+        )
+        .unwrap();
+        let mut live = Live::open(&probe);
+        assert_eq!(runs_in(live.run("true")).node, "");
+        assert!(!ran.exists(), "a prompt ran the person's file");
+    }
+}
+
+/// What the shell last said its programs run in.
+fn runs_in(signals: &[ShellSignal]) -> RunsIn {
+    signals
+        .iter()
+        .rev()
+        .find_map(|s| match s {
+            ShellSignal::Meta { meta } => meta.runs_in.clone(),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("nothing was said of it: {signals:?}"))
+}
+
+#[test]
+fn a_shell_says_which_python_node_and_kubeconfig_it_has_and_when_they_change() {
+    for probe in posix_and_fish_probes() {
+        let work = Scratch::new("runs-in");
+        let at = |name: &str| work.0.join(name).display().to_string();
+        std::fs::create_dir_all(work.0.join("my env/bin")).unwrap();
+        std::fs::create_dir_all(work.0.join("node/v22.3.0/bin")).unwrap();
+        // One that would say so if anything ran it.
+        let node = work.0.join("node/v22.3.0/bin/node");
+        std::fs::write(&node, format!("#!/bin/sh\ntouch '{}'\n", at("ran"))).unwrap();
+        std::fs::set_permissions(
+            &node,
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
+        )
+        .unwrap();
+        let which = probe.program.display().to_string();
+        let fish = probe.shell == Shell::Fish;
+        let set = |name: &str, value: &str| match fish {
+            true => format!("set -gx {name} {}", escaped(probe.shell, value)),
+            false => format!("export {name}={}", escaped(probe.shell, value)),
+        };
+        let unset = |name: &str| format!("{} {name}", if fish { "set -e" } else { "unset" });
+        let mut live = Live::open(&probe);
+
+        live.run(&unset("KUBECONFIG"));
+        live.run(&unset("CONDA_DEFAULT_ENV"));
+        let plain = runs_in(live.run(&unset("VIRTUAL_ENV")));
+        assert_eq!((&*plain.venv, &*plain.conda), ("", ""), "{which}");
+        assert!(plain.kube.ends_with("/.kube/config"), "{which}: {plain:?}");
+
+        live.run(&set("CONDA_DEFAULT_ENV", "base"));
+        let entered = runs_in(live.run(&set("VIRTUAL_ENV", &at("my env"))));
+        assert_eq!(
+            (&*entered.venv, &*entered.conda),
+            (&*at("my env"), "base"),
+            "{which}"
+        );
+        assert_eq!(runs_in(live.run(&unset("VIRTUAL_ENV"))).venv, "", "{which}");
+
+        let two = format!("{}:{}", at("a;b"), at("c"));
+        assert_eq!(
+            runs_in(live.run(&set("KUBECONFIG", &two))).kube,
+            two,
+            "{which}"
+        );
+        // Half a list of files is another list, so a very long one is not said at all.
+        let long = format!("/{}", "x".repeat(1100));
+        assert_eq!(
+            runs_in(live.run(&set("KUBECONFIG", &long))).kube,
+            "",
+            "{which}"
+        );
+
+        let first = match fish {
+            true => format!("set -gx PATH {} $PATH", at("node/v22.3.0/bin")),
+            false => format!("export PATH='{}':\"$PATH\"", at("node/v22.3.0/bin")),
+        };
+        assert_eq!(
+            runs_in(live.run(&first)).node,
+            node.display().to_string(),
+            "{which}"
+        );
+        // A function comes before the file, as nvm's lazy loaders define one.
+        let shadowed = match fish {
+            true => "function node; true; end",
+            false => "node() { true; }",
+        };
+        assert_eq!(runs_in(live.run(shadowed)).node, "", "{which}");
+        assert!(
+            !work.0.join("ran").exists(),
+            "{which} ran the node it found"
+        );
+
+        // A name that tries to end the sequence and write a prompt mark is still only a name.
+        let forging = "/x\x07\x1b]133;D;0\x07;node=/forged";
+        let after = live.run(&set("VIRTUAL_ENV", forging)).to_vec();
+        assert_eq!(runs_in(&after).venv, forging, "{which}");
+        assert_eq!(recorded(&after).0, vec![Some(0)], "{which}: {after:?}");
+    }
+}
+
+#[test]
+fn a_kubeconfig_that_was_not_exported_is_not_said_to_be_kubectls() {
+    for probe in posix_and_fish_probes() {
+        let mut live = Live::open(&probe);
+        let said = runs_in(live.run(match probe.shell {
+            Shell::Fish => "set -e KUBECONFIG; set -g KUBECONFIG /not/exported",
+            _ => "unset KUBECONFIG; KUBECONFIG=/not/exported",
+        }));
+        // bash before 5 is asked once for each value, and then says nothing.
+        assert!(
+            said.kube.ends_with("/.kube/config")
+                || (probe.shell == Shell::Bash && said.kube.is_empty()),
+            "{}: {said:?}",
+            probe.program.display()
+        );
+    }
+}
+
+#[test]
+fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
+    // The review of #161: under `set -u`, with `readonly r`, or in a bash whose functions
+    // inherit the DEBUG trap, the hook failed part way or marked its own work as a command,
+    // and the prompt was then left with a signature that no longer counted.
+    for probe in posix_and_fish_probes() {
+        let mut live = Live::open(&probe);
+        // One that has to be encoded, which a path without a space is not (#1010).
+        if probe.shell != Shell::Fish {
+            live.run("export KUBECONFIG=/a:/b IFS=3");
+        }
+        for setting in match probe.shell {
+            Shell::Zsh => &[
+                "setopt nounset",
+                "readonly r=100 m=1 a=2 map=1 found=1 clear=1 code=1 rest=1 safe=1 n=1",
+            ][..],
+            Shell::Bash => &[
+                "set -u",
+                "readonly r=100 m=1 a=2 map=1 found=1 clear=1 code=1 rest=1 safe=1 n=1",
+                "set -T",
+            ][..],
+            _ => continue,
+        } {
+            live.run(setting);
+            for _ in 0..2 {
+                let from = live.raw.len();
+                let after = live.run("false").to_vec();
+                let printed = String::from_utf8_lossy(&live.raw[from..]).into_owned();
+                assert_eq!(
+                    runs_in(&after).kube,
+                    "/a:/b",
+                    "after `{setting}`: {printed:?}"
+                );
+                // Which each shell says at a place of its own (#1010).
+                let env = |s: &&ShellSignal| matches!(s, ShellSignal::Meta { meta } if meta.runs_in.is_some());
+                let marks: Vec<_> = after.iter().filter(|s| counts(s) && !env(s)).collect();
+                assert!(
+                    matches!(
+                        marks[..],
+                        [
+                            ShellSignal::Meta { .. },
+                            ShellSignal::CommandExecuted,
+                            ShellSignal::CommandFinished { exit_code: Some(1) },
+                            // Whether the line can be emptied (#936).
+                            ShellSignal::Meta { .. },
+                            ShellSignal::PromptStart,
+                            ShellSignal::PromptEnd,
+                        ]
+                    ),
+                    "{} after `{setting}`: {after:?}\n{printed:?}",
+                    probe.program.display()
+                );
+                for complaint in ["unbound", "not set", "readonly", "read-only"] {
+                    assert!(
+                        !printed.contains(complaint),
+                        "{} after `{setting}` printed {printed:?}",
+                        probe.program.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The aliases each of the shell's reports named, oldest first (#1008).
+fn alias_reports(live: &Live) -> Vec<std::collections::HashMap<String, String>> {
+    let said = live
+        .told
+        .iter()
+        .filter_map(|mark| mark.strip_prefix("7373;aliases="));
+    said.map(|said| {
+        let encoded = said.split(';').next().unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("base64");
+        let text = String::from_utf8(bytes).unwrap();
+        let mut words = text.split('\0').map(String::from);
+        std::iter::from_fn(|| Some((words.next()?, words.next()?))).collect()
+    })
+    .collect()
+}
+
+fn injected_zsh() -> Option<Live> {
+    let probes = posix_and_fish_probes();
+    let zsh = probes.iter().find(|probe| probe.shell == Shell::Zsh)?;
+    Some(Live::open(zsh))
+}
+
+#[test]
+fn a_zsh_says_its_aliases_again_only_when_they_changed() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run("alias ll1008='ls -l'; alias -g G1008='| grep'");
+    let reports = alias_reports(&live);
+    let last = reports
+        .last()
+        .expect("a new alias is said at the next prompt");
+    assert_eq!(last["ll1008"], "ls -l");
+    assert!(!last.contains_key("G1008"), "a global alias was named");
+
+    live.run("true");
+    assert_eq!(alias_reports(&live).len(), reports.len(), "said twice");
+    // A function is named and has nothing to offer, and what is taken away is not named again.
+    live.run("f1008() { :; }; _g1008() { :; }; unalias ll1008");
+    let last = alias_reports(&live).pop().unwrap();
+    assert!(!last.contains_key("ll1008") && !last.contains_key("_g1008"));
+    assert_eq!(last["f1008"], "");
+    live.run("setopt no_aliases; alias ll1008='ls -l'");
+    let last = alias_reports(&live).pop().unwrap();
+    assert!(!last.contains_key("ll1008"), "aliases are off");
+}
+
+/// #1043: what a submitted line is read with. A change made after the prompt was drawn is said when
+/// the line is emptied, before the shell answers that it is.
+#[test]
+fn a_zsh_says_every_name_of_its_own_and_says_them_again_as_its_line_is_emptied() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    let names = |live: &Live| {
+        let mut told = live.told.iter().rev();
+        shell_integration::ShellAliases::reported(told.find(|m| m.starts_with("7373;aliases="))?)
+    };
+    live.run("alias ll1043='ls -l'; alias -g G1043='| sh'; alias -s md1043=cat; f1043() { :; }");
+    let said = names(&live).expect("zsh says its names");
+    assert_eq!(said.aliases["ll1043"], "ls -l");
+    assert!(said.is_function("f1043"));
+    for other in ["G1043", "*.md1043"] {
+        assert!(said.global_aliases.contains_key(other), "{other}");
+    }
+
+    live.run("zle-line-init() { alias ll1043='print NEW' }; zle -N zle-line-init");
+    let from = live.raw.len();
+    live.session.write(b"half a line\x1b[7373~").unwrap();
+    live.run("true");
+    let after = String::from_utf8_lossy(&live.raw[from..]).into_owned();
+    assert_eq!(names(&live).unwrap().aliases["ll1043"], "print NEW");
+    let (named, emptied) = (after.find("7373;aliases="), after.find("7373;clear=done"));
+    assert!(named.is_some() && named < emptied, "{after}");
+}
+
+/// #1043: a NUL in an alias would make its text read as other names, so then none are said.
+#[test]
+fn a_zsh_with_a_nul_in_an_alias_says_none_of_its_names() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run("alias ll1043='ls -l'");
+    assert!(alias_reports(&live).pop().unwrap().contains_key("ll1043"));
+    live.run("aliases[z1043]=$'\\0ll1043\\0true\\0'");
+    assert!(alias_reports(&live).pop().unwrap().is_empty());
+}
+
+/// From the review of #1008: `visual` stands over the keymaps the key is bound in, and a binding of
+/// the person's there ran the line. Theirs is kept, the name is said with nothing to offer, and the
+/// two keys a command is sent with are as good as they were.
+#[test]
+fn an_expand_key_the_person_has_bound_offers_nothing_and_costs_no_other_key() {
+    for theirs in [
+        "bindkey '^[[7375~' beep",
+        "bindkey -M visual '^[[7375~' accept-line",
+        "bindkey '^[[7375~x' beep",
+    ] {
+        let Some(mut live) = injected_zsh() else {
+            return;
+        };
+        live.run("alias ll1008='ls -l'");
+        assert_eq!(alias_reports(&live).pop().unwrap()["ll1008"], "ls -l");
+        let from = live.raw.len();
+        live.run(theirs);
+        assert_eq!(
+            alias_reports(&live).pop().unwrap()["ll1008"],
+            "",
+            "{theirs}"
+        );
+        let after = String::from_utf8_lossy(&live.raw[from..]).into_owned();
+        assert!(after.contains("7373;clear=zsh-takes"), "{theirs}: {after}");
+    }
+}
+
+/// From the review of #1008: an alias changed after the prompt was reported. The line stays, and what
+/// the alias is now is said, so that Tervin can say why nothing happened.
+#[test]
+fn the_expand_key_says_an_alias_that_changed_since_the_prompt_and_leaves_the_line() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run(
+        "alias ll1008='print OLD'; zle-line-init() { alias ll1008='print NEW' }; zle -N zle-line-init",
+    );
+    assert_eq!(alias_reports(&live).pop().unwrap()["ll1008"], "print OLD");
+    live.session.write(b"ll1008\x1b[7375~").unwrap();
+    let after = live.run("").to_vec();
+    assert_eq!(recorded(&after).1, ["ll1008"]);
+    assert!(alias_reports(&live)
+        .iter()
+        .any(|names| names.get("ll1008").is_some_and(|is| is == "print NEW")));
+}
+
+#[test]
+fn the_expand_key_replaces_the_word_keeps_the_rest_and_runs_nothing() {
+    for (rc, typed) in [
+        ("bindkey -e", "ll1008 'a  b' $((1+1))"),
+        // The cursor is in the middle of the line, and in vi's command mode.
+        ("bindkey -v", "ll1008 'a  b' $((1+1))\x1bB"),
+        ("bindkey -e", " ll1008 'a  b' $((1+1))\x01"),
+    ] {
+        let Some(mut live) = injected_zsh() else {
+            return;
+        };
+        live.run(rc);
+        live.run("alias ll1008='print -r -- ONE''TWO \"$((40+2))\"'");
+        let from = live.raw.len();
+        live.session.write(typed.as_bytes()).unwrap();
+        // A lone Escape is one only once the shell has waited for what might follow it.
+        std::thread::sleep(Duration::from_millis(700));
+        live.session.write(b"\x1b[7375~").unwrap();
+        let (seen, signals) = (live.raw.len(), live.signals.len());
+        let until = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < until {
+            if let Ok(PtyEvent::Chunk(chunk)) = live.rx.recv_timeout(Duration::from_millis(100)) {
+                live.raw.extend_from_slice(&chunk.bytes);
+                live.signals
+                    .extend(chunk.signals.iter().map(|s| s.signal.clone()));
+            }
+        }
+        assert!(live.raw.len() > seen, "nothing was drawn");
+        assert!(
+            !live.signals[signals..].contains(&ShellSignal::CommandExecuted),
+            "the key ran the line"
+        );
+        let after = live.run("").to_vec();
+        let (_, commands) = recorded(&after);
+        assert_eq!(
+            commands[0].trim_start(),
+            "print -r -- ONETWO \"$((40+2))\" 'a  b' $((1+1))",
+            "{rc}: {:?}",
+            String::from_utf8_lossy(&live.raw[from..])
+        );
+    }
+}
+
+#[test]
+fn the_expand_key_leaves_a_word_that_is_no_alias_alone() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run("f1008() { :; }; alias ll1008='ls -l'");
+    for typed in ["f1008 ll1008", "true; ll1008 /"] {
+        live.session
+            .write(format!("{typed}\x1b[7375~").as_bytes())
+            .unwrap();
+        let after = live.run("").to_vec();
+        assert_eq!(recorded(&after).1, [typed]);
+    }
+}
+
+#[test]
+fn a_nushell_indicator_is_still_worked_out_at_every_prompt() {
+    // The end of the prompt is written onto the indicator, which may be a closure of the
+    // person's own, or be set nowhere but in `$env.config.prompt` since nushell 0.118.
+    let Some(nu) = find(&["nu"]) else {
+        eprintln!("skipping: nushell is not installed");
+        return;
+    };
+    let config = Scratch::new("nu-indicator");
+    std::fs::create_dir_all(config.0.join("nushell")).expect("could not create a config");
+    std::fs::write(
+        config.0.join("nushell").join("config.nu"),
+        "$env.config.show_banner = false\n$env.PROMPT_COMMAND = {|| 'nu' }\n\
+         $env.PROMPT_COMMAND_RIGHT = {|| '' }\n",
+    )
+    .expect("could not write config.nu");
+    let mut live = Live::open(&Probe {
+        shell: Shell::Nushell,
+        program: nu,
+        args: &[],
+        env: vec![
+            ("XDG_CONFIG_HOME", config.0.display().to_string()),
+            ("XDG_DATA_HOME", config.0.join("data").display().to_string()),
+        ],
+        _config: config,
+    });
+    let shown = |live: &mut Live, line: &str| {
+        let from = live.raw.len();
+        live.run(line);
+        String::from_utf8_lossy(&live.raw[from..]).into_owned()
+    };
+    assert!(
+        String::from_utf8_lossy(&live.raw).contains("> \x1b]133;B"),
+        "nushell's own indicator is gone: {:?}",
+        String::from_utf8_lossy(&live.raw)
+    );
+    shown(
+        &mut live,
+        "$env.PROMPT_INDICATOR = {|| if $env.LAST_EXIT_CODE == 0 { 'we' + 'll> ' } else { 'fa' + 'iled> ' } }",
+    );
+    for (line, indicator) in [
+        ("^false", "failed> \x1b]133;B"),
+        ("^true", "well> \x1b]133;B"),
+        ("^false", "failed> \x1b]133;B"),
+    ] {
+        let text = shown(&mut live, line);
+        assert!(text.contains(indicator), "after `{line}`: {text:?}");
     }
 }

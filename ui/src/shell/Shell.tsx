@@ -26,6 +26,7 @@ import type { Keymap } from "@/lib/keymap";
 import { t } from "@/lib/strings";
 import { useWorkspace } from "@/lib/store";
 import { Announcements } from "./Announcements";
+import { DictationMark } from "./DictationMark";
 import { Sidebar } from "./Sidebar";
 import { ToastHost } from "./ToastHost";
 
@@ -68,6 +69,7 @@ export function Shell({ keymap, children }: ShellProps) {
         <Announcements />
         {/* Mounted once, empty until there is something to say, and out of flow. */}
         <ToastHost />
+        <DictationMark />
       </div>
     </TooltipProvider>
   );

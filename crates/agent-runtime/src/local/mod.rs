@@ -26,19 +26,20 @@
 pub mod embeddings;
 pub mod identify;
 
+use crate::listed;
 use crate::runtime::{
     AgentRuntime, AgentSession, Attachment, Discovery, LaunchChoice, LaunchConfig, LaunchOptions,
     LaunchedSession, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
     SessionMetadata, SessionMode,
 };
 use async_trait::async_trait;
-use futures_util::StreamExt;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tervin_core::events::CostSnapshot;
+use tervin_core::events::{CostSnapshot, TokenScope};
+use tervin_core::requests::Feature;
 use tervin_core::{
     AgentIdentity, Capabilities, CapabilityLevel, EventPayload, TervinEvent, ThreadId, ThreadState,
     Tier,
@@ -403,6 +404,18 @@ impl LocalModelRuntime {
                 "The conversation lives in Tervin, not on the server, so there is no \
                  session to resume; reopening the Thread keeps its history.",
             ),
+            fork: CapabilityLevel::unsupported(
+                "This is a model endpoint, not an agent: it edits no files, so there is nothing \
+                 for a second worktree to hold. Start another Thread.",
+            ),
+            compact: CapabilityLevel::unsupported(
+                "A model endpoint has no command that shortens a conversation, and Tervin does not write a \
+                summary for it. Start another Thread.",
+            ),
+            hold: CapabilityLevel::unsupported(
+                "This is a model endpoint: an answer it is giving ends when Tervin closes. Ask \
+                 again when you open Tervin.",
+            ),
             tool_events: cannot_act(),
             file_edits: cannot_act(),
             native_permission_bridge: CapabilityLevel::unsupported(
@@ -417,8 +430,8 @@ impl LocalModelRuntime {
             reasoning_text: CapabilityLevel::unsupported(
                 "This endpoint returns an answer and no account of how it was reached.",
             ),
-            image_input: CapabilityLevel::partial(
-                "Images are sent when the endpoint accepts them; most local models do not.",
+            image_input: CapabilityLevel::unsupported(
+                "Tervin sends this endpoint text only. Name the file's path in the prompt instead.",
             ),
             cost_reporting: CapabilityLevel::partial(
                 "Token counts are reported when the endpoint returns them. There is no \
@@ -505,12 +518,11 @@ impl LocalModelRuntime {
     }
 
     async fn ask_for_models(&self) -> ProbeOutcome {
-        let response = match self
+        let ask = self
             .authorized(self.client.get(self.url("models")))
-            .timeout(PROBE_TIMEOUT)
-            .send()
-            .await
-        {
+            .timeout(PROBE_TIMEOUT);
+        let sent = listed::send_as_the_environment_says(Feature::ModelEndpoint, ask).await;
+        let mut response = match sent {
             Ok(response) => response,
             Err(e) if is_refusal(&e) => return ProbeOutcome::Refused,
             Err(e) if e.is_redirect() => return self.undecided(REDIRECTED.to_string()),
@@ -529,9 +541,14 @@ impl LocalModelRuntime {
             return self.undecided(format!("{} returned {}", self.shown(), response.status()));
         }
 
-        match response.json::<Value>().await {
+        let body = match listed::body(&mut response).await {
+            Ok(body) => body,
+            Err(e) => return self.undecided(e.without_url().to_string()),
+        };
+        match serde_json::from_slice::<Value>(&body) {
             Ok(body) => ProbeOutcome::Answered(parse_model_list(&body)),
-            Err(e) => self.undecided(e.without_url().to_string()),
+            // What `Response::json` said of it, before the body was counted here.
+            Err(_) => self.undecided("error decoding response body".to_string()),
         }
     }
 
@@ -1040,6 +1057,14 @@ impl AgentSession for LocalSession {
         if !self.shared.running.load(Ordering::SeqCst) {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
+        if (attachments.iter()).any(|a| matches!(a, Attachment::Image { .. })) {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                runtime: "a local endpoint".into(),
+                feature: "an image attachment: Tervin sends it text only. Name the file's path in \
+                          the prompt instead"
+                    .into(),
+            }));
+        }
         if self
             .shared
             .turn_active
@@ -1052,7 +1077,11 @@ impl AgentSession for LocalSession {
         }
         self.shared.cancelled.store(false, Ordering::SeqCst);
         // A new turn may be routed differently; only its answer can name its model.
-        self.shared.cost.lock().model = None;
+        // Nor may the last turn's counts stand for a turn whose server reports none (#914).
+        *self.shared.cost.lock() = CostSnapshot {
+            token_scope: Some(TokenScope::Turn),
+            ..CostSnapshot::default()
+        };
 
         // Attachments become visible prompt text. Nothing implicit is sent: a local
         // endpoint feels safe enough that including scrollback would be tempting,
@@ -1080,7 +1109,10 @@ impl AgentSession for LocalSession {
         }
         events.push(self.shared.event(
             first_line(&content, 120),
-            EventPayload::UserPrompted { text: content },
+            EventPayload::UserPrompted {
+                text: content,
+                attached: None,
+            },
         ));
         let prompt_event = crate::runtime::prompted(&events).ok_or_else(|| {
             RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
@@ -1244,16 +1276,21 @@ async fn stream_turn(
         request = request.bearer_auth(key);
     }
 
-    let response = request
-        .send()
+    // By its origin and without `reqwest`'s own URL: a configured address can hold a key.
+    let shown = identify::display_origin(url);
+    let failed = |e: reqwest::Error| {
+        RuntimeError::Protocol(describe_transport_error(&e.without_url(), &shown))
+    };
+    let mut response = listed::send_as_the_environment_says(Feature::ModelEndpoint, request)
         .await
-        .map_err(|e| RuntimeError::Protocol(describe_transport_error(&e, url)))?;
+        .map_err(failed)?;
 
     if !response.status().is_success() {
         let status = response.status();
         // The body usually says what was actually wrong — a missing model, an
         // unsupported field — and a bare status code would waste that.
-        let detail = response.text().await.unwrap_or_default();
+        let detail = listed::body(&mut response).await.unwrap_or_default();
+        let detail = String::from_utf8_lossy(&detail);
         return Err(RuntimeError::Protocol(format!(
             "{status}{}",
             first_line(&detail, 300)
@@ -1265,24 +1302,24 @@ async fn stream_turn(
 
     shared.transition(ThreadState::Understanding);
 
-    let mut stream = response.bytes_stream();
-    let mut buffer = String::new();
+    // Bytes and not text: a chunk can end inside a letter.
+    let mut buffer: Vec<u8> = Vec::new();
     let mut reply = String::new();
     let mut truncated = false;
 
-    while let Some(chunk) = stream.next().await {
+    'answer: while let Some(chunk) = listed::chunk(&mut response).await.transpose() {
         if shared.cancelled.load(Ordering::SeqCst) {
             return Err(RuntimeError::Protocol("cancelled".into()));
         }
-        let chunk = chunk.map_err(|e| RuntimeError::Protocol(e.to_string()))?;
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        buffer.extend_from_slice(&chunk.map_err(failed)?);
 
         // Server-sent events: one event per blank-line-terminated block, but every
         // implementation here emits exactly one `data:` line per event, so splitting
         // on newlines is enough and avoids buffering a whole event.
-        while let Some(newline) = buffer.find('\n') {
-            let line = buffer[..newline].trim().to_string();
-            buffer.drain(..=newline);
+        while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = buffer.drain(..=newline).collect();
+            let line = String::from_utf8_lossy(&line);
+            let line = line.trim();
             if line.is_empty() {
                 continue;
             }
@@ -1290,8 +1327,9 @@ async fn stream_turn(
                 continue;
             };
             let payload = payload.trim();
+            // The answer is whole, and a server may keep the connection open after it.
             if payload == "[DONE]" {
-                continue;
+                break 'answer;
             }
             let Ok(value) = serde_json::from_str::<Value>(payload) else {
                 continue;

@@ -77,6 +77,10 @@ pub enum Actor {
     /// is drawn: any process running as this user that read the sidecar's environment holds the
     /// same nonce. A build before spec 041 reads the word as [`Actor::Unreadable`].
     Sidecar { name: String },
+    /// The program of an extension the person installed, which Tervin started (spec 058). `id` is
+    /// the one in the manifest they agreed to. A build before it reads the word as
+    /// [`Actor::Unreadable`].
+    Extension { id: String },
     /// A line run in a pane opened for a Thread that no dispatch claimed (#307): the person at
     /// that prompt, the Thread's agent, or a dispatch the claim missed, and nothing recorded
     /// says which, so no one is named.
@@ -98,6 +102,7 @@ impl Actor {
             Self::Trigger { .. } => "trigger",
             Self::External { .. } => "external",
             Self::Sidecar { .. } => "sidecar",
+            Self::Extension { .. } => "extension",
             Self::Unresolved => "unresolved",
             Self::Unreadable => "unreadable",
         }
@@ -115,6 +120,7 @@ impl Actor {
             Self::Trigger { name } => name,
             Self::External { tool } => tool,
             Self::Sidecar { name } => name,
+            Self::Extension { id } => id,
             Self::Unresolved | Self::Unreadable => "",
         }
     }
@@ -138,6 +144,9 @@ impl Actor {
             },
             "sidecar" => Self::Sidecar {
                 name: name.to_string(),
+            },
+            "extension" => Self::Extension {
+                id: name.to_string(),
             },
             "unresolved" => Self::Unresolved,
             _ => Self::Unreadable,
@@ -1639,6 +1648,9 @@ mod tests {
             serde_json::to_value(&actor).unwrap(),
             serde_json::json!({ "kind": "sidecar", "name": "indexer" })
         );
+        let actor = Actor::Extension { id: "a.b".into() };
+        assert_eq!(Actor::from_columns("extension", "a.b"), actor);
+        assert_eq!((actor.kind(), actor.name()), ("extension", "a.b"));
     }
 
     #[test]

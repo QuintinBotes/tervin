@@ -233,13 +233,13 @@ mod macos_capabilities {
         let rows = rows(&status);
         assert_eq!(
             rows.len(),
-            SWITCHES_IN_THE_MOCKUP + 4,
+            SWITCHES_IN_THE_MOCKUP + 5,
             "the section is {} rows against the mockup's {SWITCHES_IN_THE_MOCKUP}. The \
-             four extras are the Shortcuts/URL-scheme split, the AppleScript row the \
+             five extras are the Shortcuts/URL-scheme split, the AppleScript row the \
              mockup never drew (slice 32.2 — a scriptable surface the table did not \
              state would be a hidden capability), \"Close, hide and quit\", which \
              states what the red button does now that it puts Tervin away instead of \
-             ending it, and spec 036's switch for a program's notifications; a further extra needs its own sentence in the module header and \
+             ending it, spec 036's switch for a program's notifications and #976's for a password question; a further extra needs its own sentence in the module header and \
              in ARCHITECTURE.md before it lands, and a missing one is a designed switch \
              this build stopped answering: {:?}",
             rows.len(),
@@ -257,6 +257,7 @@ mod macos_capabilities {
             "hold_sleep",
             "applescript",
             "notify_program",
+            "notify_password",
         ] {
             assert!(
                 rows.iter().any(|r| r.id == id),
@@ -531,13 +532,16 @@ mod macos_capabilities {
     fn no_notification_row_claims_a_delivery_that_could_not_be_observed() {
         // Asked of the delivery path itself rather than of a manifest: what did it do
         // when it was actually called, in this process, a moment ago?
-        let delivered = notify::post(&notify::Notification {
-            title: "Thread completed".to_string(),
-            body: "the Thread this test invented".to_string(),
-            group: "tervin.macos-capabilities-test".to_string(),
-            category: None,
-            id: None,
-        });
+        let delivered = notify::post(
+            &notify::Notification {
+                title: "Thread completed".to_string(),
+                body: "the Thread this test invented".to_string(),
+                group: "tervin.macos-capabilities-test".to_string(),
+                category: None,
+                id: None,
+            },
+            Default::default(),
+        );
 
         let status = status_on(Platform::Macos, Some("dark"));
         for row in notification_rows(&status) {

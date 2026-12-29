@@ -49,6 +49,27 @@ export function paneIsMoving(paneId: string): boolean {
   return moving.has(paneId);
 }
 
+/** What had the keyboard when a program's change to the layout began; null when none is under way. */
+let held: Element | null = null;
+
+/**
+ * Change the layout for a program, leaving the keyboard where the person has it (#924).
+ *
+ * A pane drawn in a new place is a new component, and one that is the focused pane takes the
+ * keyboard as it mounts. `change` has to draw before it returns, so that is over when this is.
+ */
+export function holdingKeyboard(change: () => void): void {
+  held = document.activeElement;
+  try {
+    change();
+  } finally {
+    held = null;
+  }
+}
+
+/** Whether a mounting pane must leave the keyboard be. Not where the element that had it has gone. */
+export const keyboardIsHeld = (): boolean => held !== null && document.activeElement === held;
+
 /** The pane is gone for good, so the mark has nothing left to protect. */
 export function endPaneMove(paneId: string): void {
   moving.delete(paneId);

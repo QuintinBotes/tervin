@@ -237,6 +237,22 @@ fn a_full_thread_event_page_reports_its_bound_instead_of_claiming_a_complete_tra
 }
 
 #[test]
+fn an_ok_run_with_no_exit_status_says_the_success_was_not_seen() {
+    let f = Fixture::new();
+    let markdown = |exit_code| {
+        let mut run = f.selected.run.clone();
+        run.id = RunId::new();
+        run.outcome = block_engine::run::Outcome::Ok;
+        run.exit_code = exit_code;
+        let sealed = f.store.append_run(&run).unwrap();
+        let trace = read_run_trace(&f.store, &sealed.run.id).unwrap();
+        render_run_trace_markdown(&trace).unwrap()
+    };
+    assert!(markdown(None).contains("No exit status was recorded"));
+    assert!(!markdown(Some(0)).contains("No exit status was recorded"));
+}
+
+#[test]
 fn absent_links_do_not_borrow_a_block_or_events_from_another_record() {
     let f = Fixture::new();
     let mut run = f.selected.run.clone();
@@ -254,9 +270,14 @@ fn absent_links_do_not_borrow_a_block_or_events_from_another_record() {
     let markdown = render_run_trace_markdown(&trace).unwrap();
     assert!(markdown.contains("No Block was recorded for this Run"));
     assert!(markdown.contains("No Thread was recorded for this Run"));
-    assert!(markdown.contains("phase 3"));
-    assert!(markdown.contains("phase 4"));
-    assert!(markdown.contains("phase 5"));
+    assert!(markdown.contains("No Task was recorded on this Run."));
+    assert!(markdown.contains("No Spec was recorded on this Run."));
+    assert!(markdown.contains("No cost was recorded on this Run."));
+    assert!(markdown.contains("Tervin records no link from one Run to another"));
+    assert!(
+        !markdown.contains("phase "),
+        "a build plan's words are not the reader's"
+    );
     for excluded in [
         f.block.id.as_str(),
         f.other_block.id.as_str(),

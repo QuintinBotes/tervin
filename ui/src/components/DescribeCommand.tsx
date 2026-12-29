@@ -8,16 +8,20 @@
  * same words could run something on its own.
  *
  * The line comes back to be read here, and "Fill the prompt" types it through
- * `writeToPane`: no Return, so it is never run.
+ * `writeToPane`: no Return, so it is never run. Only at a prompt the shell says it is at (#1008): a
+ * pager reads every letter as a key of its own, one that keeps the ordinary screen too, and a question
+ * for a password can look like no question at all. Anywhere else the line is here to copy.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
+import { copyText, useMasked } from "../lib/cover";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandInput } from "./ui/command";
 import { Shortcut } from "./Shortcut";
-import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { paneAtItsPrompt, paneWriteRefusal, useAltScreen, writeToPane } from "./TerminalPane";
 
 type Answer =
   | { kind: "idle" }
@@ -36,6 +40,26 @@ export function DescribeCommand() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   // An answer to an earlier question is dropped rather than shown under a later one.
   const asked = useRef(0);
+
+  const masked = useMasked();
+  const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
+  const fullScreen = useAltScreen(paneId);
+  const secret = Boolean(paneId && s.panes[paneId]?.secureInput);
+  // Looked at again and again, because a prompt is not state React has.
+  const [ready, setReady] = useState(true);
+  useEffect(() => {
+    const look = () => setReady(paneId === null || paneAtItsPrompt(paneId));
+    look();
+    const timer = setInterval(look, 250);
+    return () => clearInterval(timer);
+  }, [paneId]);
+  const held = secret
+    ? t("describe.password")
+    : fullScreen
+      ? t("describe.fullScreen")
+      : ready
+        ? null
+        : t("describe.noPrompt");
 
   const close = useCallback(() => s.setDescribeCommand(false), [s]);
   // The endpoints that answered discovery: a model endpoint is the conversational tier.
@@ -74,18 +98,21 @@ export function DescribeCommand() {
   }
 
   function fill(line: string) {
-    const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    const paneId = tab?.activePaneId;
+    // Asked again now: a program can have taken the screen, or asked, since this was drawn.
+    if (held || (paneId && (!paneAtItsPrompt(paneId) || useWorkspace.getState().panes[paneId]?.secureInput))) {
+      s.pushNotice(held ?? t("describe.taken"));
+      return;
+    }
     // The same rule as every picker: typed with no Return, and the box stays open when
     // nothing was typed so it does not look as if something was.
     const wrote = paneId ? writeToPane(paneId, line) : null;
     if (wrote !== "written") {
       s.pushNotice(
         wrote === null
-          ? "There is no pane to send a command to."
+          ? t("describeCommand.thereIsNoPaneTo")
           : paneWriteRefusal(
               wrote,
-              "The focused pane has no shell this window can reach, so nothing was typed.",
+              t("describeCommand.theFocusedPaneHasNo"),
             ),
       );
       return;
@@ -94,8 +121,13 @@ export function DescribeCommand() {
     close();
   }
 
+  async function copy(line: string) {
+    const copied = await copyText(line);
+    if (copied !== undefined) s.pushNotice(t(copied ? "describe.copied" : "describe.notCopied"));
+  }
+
   return (
-    <CommandDialog label="Describe a command" onClose={close} className="w-[760px]">
+    <CommandDialog label={t("describeCommand.describeACommand")} onClose={close} className="w-[760px]">
       <CommandInput
         ref={inputRef}
         data-testid="describe-command-input"
@@ -120,35 +152,26 @@ export function DescribeCommand() {
             close();
           }
         }}
-        placeholder="Describe what the command should do"
-        aria-label="Describe a command"
+        placeholder={t("describeCommand.describeWhatTheCommandShould")}
+        aria-label={t("describeCommand.describeACommand")}
         spellCheck={false}
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 text-sm">
         {looked === "looking" && s.agentsDiscovery === null ? (
-          <div data-testid="describe-command-pending" className="text-muted-foreground">
-            Looking for model endpoints.
-          </div>
+          <div data-testid="describe-command-pending" className="text-muted-foreground">{t("describeCommand.lookingForModelEndpoints")}</div>
         ) : s.agentsDiscovery === null ? (
-          <div data-testid="describe-command-unread" role="alert">
-            Tervin could not find out which endpoints are running, so nothing can be asked yet.{" "}
-            <Button variant="outline" size="sm" onClick={lookAgain}>
-              Look again
-            </Button>
+          <div data-testid="describe-command-unread" role="alert">{t("describeCommand.tervinCouldNotFindOut")}{" "}<Button variant="outline" size="sm" onClick={lookAgain}>{t("describeCommand.lookAgain")}</Button>
           </div>
         ) : endpoint === null ? (
           <div data-testid="describe-command-none">
-            <div data-slot="empty" className="max-w-[62ch] text-muted-foreground">
-              No model endpoint is answering, so there is nothing to ask and nothing is sent.
-              Start a local server such as LM Studio or Ollama, or add an endpoint in
-              Settings, Agents: <Shortcut action="settings.open" otherwise="Settings in the command palette" />.
+            <div data-slot="empty" className="max-w-[62ch] text-muted-foreground">{t("describeCommand.noModelEndpointIsAnswering")}{" "}<Shortcut action="settings.open" otherwise={t("describeCommand.settingsInTheCommandPalette")} />.
             </div>
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Answered by">
-              <span className="text-muted-foreground">Answered by</span>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("describeCommand.answeredBy")}>
+              <span className="text-muted-foreground">{t("describeCommand.answeredBy")}</span>
               {endpoints.map((e) => (
                 <Button
                   key={e.runtime_id}
@@ -164,65 +187,61 @@ export function DescribeCommand() {
                 </Button>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground" data-testid="describe-command-sends">
-              Sends only what you typed above, with an instruction asking for one line, to{" "}
-              {endpoint.display_name}, using the first model it lists. Agents that can act are
-              not offered here. The list was read when this box opened.
-            </p>
+            <p className="text-xs text-muted-foreground" data-testid="describe-command-sends">{t("describeCommand.sendsOnlyWhatYouTyped", { displayName: endpoint.display_name })}</p>
             {answer.kind === "asking" && (
-              <div className="text-muted-foreground">Asking {endpoint.display_name}.</div>
+              <div className="text-muted-foreground">{t("describeCommand.asking", { displayName: endpoint.display_name })}</div>
             )}
             {answer.kind === "failed" && (
-              <div role="alert" data-testid="describe-command-failed">
-                {endpoint.display_name} did not give a line: {answer.reason}
-              </div>
+              <div role="alert" data-testid="describe-command-failed">{t("describeCommand.didNotGiveALine", { displayName: endpoint.display_name, reason: answer.reason })}</div>
             )}
             {answer.kind === "line" && (
-              <code
-                data-testid="describe-command-line"
-                className="block overflow-x-auto rounded border px-2 py-1 font-mono whitespace-pre"
-              >
-                {answer.line}
-              </code>
+              <div className="flex items-start gap-2">
+                <code
+                  data-testid="describe-command-line"
+                  className="block min-w-0 flex-1 overflow-x-auto rounded border px-2 py-1 font-mono whitespace-pre"
+                >
+                  {masked(answer.line)}
+                </code>
+                <Button variant="outline" size="sm" onClick={() => void copy(answer.line)}>
+                  {t("describe.copy")}
+                </Button>
+              </div>
+            )}
+            {held && (
+              <p role="status" data-testid="describe-command-held" id="describe-command-held">
+                {held}
+              </p>
             )}
           </>
         )}
       </div>
 
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Enter asks; ⌘Enter fills the prompt with the line as typed text. No Return is sent
-          with it; your shell&rsquo;s key bindings apply.
-        </span>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("describeCommand.enterAsksEnterFillsThe")}</span>
         <Button
           variant="outline"
           size="sm"
           disabled={!endpoint || text.trim() === "" || answer.kind === "asking"}
           title={
             !endpoint
-              ? "No model endpoint answered, so there is nobody to ask."
+              ? t("describeCommand.noModelEndpointAnsweredSo")
               : text.trim() === ""
-                ? "Type what the command should do first."
+                ? t("describeCommand.typeWhatTheCommandShould")
                 : answer.kind === "asking"
-                  ? `Already asking ${endpoint.display_name}.`
+                  ? t("describeCommand.alreadyAsking", { displayName: endpoint.display_name })
                   : undefined
           }
           onClick={ask}
-        >
-          Ask
-        </Button>
+        >{t("describeCommand.ask")}</Button>
         <Button
           size="sm"
           data-testid="describe-command-fill"
-          disabled={answer.kind !== "line"}
-          title={answer.kind !== "line" ? "There is no line to fill yet: ask first." : undefined}
+          disabled={answer.kind !== "line" || held !== null}
+          aria-describedby={held ? "describe-command-held" : undefined}
+          title={held ?? (answer.kind !== "line" ? t("describeCommand.thereIsNoLineTo") : undefined)}
           onClick={() => answer.kind === "line" && fill(answer.line)}
-        >
-          Fill the prompt
-        </Button>
-        <Button variant="outline" size="sm" onClick={close}>
-          Close
-        </Button>
+        >{t("describeCommand.fillThePrompt")}</Button>
+        <Button variant="outline" size="sm" onClick={close}>{t("describeCommand.close")}</Button>
       </div>
     </CommandDialog>
   );

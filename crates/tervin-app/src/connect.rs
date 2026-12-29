@@ -358,6 +358,8 @@ pub enum Event {
     RunFailed,
     GateRefused,
     ThreadEnd,
+    /// What held an agent is gone: under Thread ended's switch, and never in its words (#911).
+    AgentLost,
     LongCommand,
 }
 
@@ -368,7 +370,7 @@ impl Event {
             Event::Approval => "approval",
             Event::RunFailed => "run_failed",
             Event::GateRefused => "gate_refused",
-            Event::ThreadEnd => "thread_end",
+            Event::ThreadEnd | Event::AgentLost => "thread_end",
             Event::LongCommand => "long_command",
         }
     }
@@ -379,6 +381,7 @@ impl Event {
             Event::RunFailed => "Run failed",
             Event::GateRefused => "Gate refused a command",
             Event::ThreadEnd => "Thread ended",
+            Event::AgentLost => "Agent lost; Tervin did not see what became of it",
             Event::LongCommand => "Long command finished",
         }
     }
@@ -388,7 +391,7 @@ impl Event {
             Event::Approval => cells.approval,
             Event::RunFailed => cells.run_failed,
             Event::GateRefused => cells.gate_refused,
-            Event::ThreadEnd => cells.thread_end,
+            Event::ThreadEnd | Event::AgentLost => cells.thread_end,
             Event::LongCommand => cells.long_command,
         }
     }
@@ -524,6 +527,11 @@ pub const DELIVERY_EVENT: &str = "notification://delivery";
 
 pub fn attach(app: tauri::AppHandle) {
     let _ = WINDOW.set(app);
+}
+
+/// The application, once it is up: `None` in every test binary.
+pub(crate) fn window() -> Option<&'static tauri::AppHandle> {
+    WINDOW.get()
 }
 
 /// Raise `event` on every channel other than the desktop whose cell is on. Returns at once;

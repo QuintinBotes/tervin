@@ -43,7 +43,7 @@ function Line({ children }: { children: string | null }) {
 function PullRequestPanel({ panel }: { panel: NonNullable<ReturnType<typeof useVerdict>["pullRequest"]> }) {
   const { draft, create, merge, send } = panel;
   return (
-    <div className="flex max-w-3xl flex-col gap-2" aria-label="Pull request" role="group">
+    <div className="flex max-w-3xl flex-col gap-2" aria-label={t("verdictBar.pullRequest")} role="group">
       <Action onClick={panel.refresh.onClick} disabled={panel.refresh.disabled}>{panel.refresh.label}</Action>
       <Line>{panel.readLine}</Line>
       <Line>{panel.absent}</Line>
@@ -53,7 +53,7 @@ function PullRequestPanel({ panel }: { panel: NonNullable<ReturnType<typeof useV
       <Line>{panel.meta}</Line>
       <Line>{panel.unpushed}</Line>
       <Line>{panel.checksLine}</Line>
-      {panel.checks.length > 0 && <ul aria-label="Checks" className="m-0 flex list-none flex-col gap-1 p-0">
+      {panel.checks.length > 0 && <ul aria-label={t("verdictBar.checks")} className="m-0 flex list-none flex-col gap-1 p-0">
         {panel.checks.map((check) => (
           <li key={check.id} className="flex flex-col gap-1 text-xs">
             <span className="flex flex-wrap items-baseline gap-2">
@@ -68,7 +68,7 @@ function PullRequestPanel({ panel }: { panel: NonNullable<ReturnType<typeof useV
         ))}
       </ul>}
       <Line>{panel.threadsLine}</Line>
-      {panel.threads.length > 0 && <ul aria-label="Review threads" className="m-0 flex list-none flex-col gap-2 p-0">
+      {panel.threads.length > 0 && <ul aria-label={t("verdictBar.reviewThreads")} className="m-0 flex list-none flex-col gap-2 p-0">
         {panel.threads.map((thread) => (
           <li key={thread.id} className="flex flex-col gap-1 text-xs">
             <span className="flex flex-wrap items-baseline gap-2">
@@ -84,7 +84,7 @@ function PullRequestPanel({ panel }: { panel: NonNullable<ReturnType<typeof useV
         ))}
       </ul>}
       {send && <Action onClick={send.onClick} disabled={send.disabled}>{send.label}</Action>}
-      <Action onClick={draft.onClick} disabled={draft.disabled}>Draft pull request</Action>
+      <Action onClick={draft.onClick} disabled={draft.disabled}>{t("verdictBar.draftPullRequest")}</Action>
       {draft.shown && <>
         <p className="text-xs font-medium">{draft.shown.title}</p>
         <p className="text-xs">{draft.shown.destination}</p>
@@ -94,13 +94,13 @@ function PullRequestPanel({ panel }: { panel: NonNullable<ReturnType<typeof useV
       {create && <>
         <p className="text-xs">{create.line}</p>
         <pre className={PRE}>{create.command}</pre>
-        <Action onClick={create.onClick} disabled={create.disabled}>Create pull request</Action>
+        <Action onClick={create.onClick} disabled={create.disabled}>{t("verdictBar.createPullRequest")}</Action>
       </>}
       <Line>{panel.mergeLine}</Line>
       {merge && <>
-        <p className="text-xs">Merge runs this, and Tervin cannot undo it:</p>
+        <p className="text-xs">{t("verdictBar.mergeRunsThisAndTervin")}</p>
         <pre className={PRE}>{merge.command}</pre>
-        <Action onClick={merge.onClick} disabled={merge.disabled}>Merge pull request</Action>
+        <Action onClick={merge.onClick} disabled={merge.disabled}>{t("verdictBar.mergePullRequest")}</Action>
       </>}
       {panel.said && <p className="text-xs" role="status">{panel.said}</p>}
       {panel.failure && <p className="text-xs [overflow-wrap:anywhere] text-destructive" role="alert">{panel.failure}</p>}
@@ -236,14 +236,14 @@ function LaneDiff({ title, range }: { title: string; range: { base: string; cand
   return (
     <div className="flex flex-col items-start gap-1">
       <Button variant="ghost" size="sm" disabled={busy} aria-expanded={files !== null} onClick={() => void toggle()}>
-        {`${busy ? "Reading" : files ? "Hide" : "Show"} what ${title} committed`}
+        {t("verdictBar.whatCommitted", { busy: busy ? t("verdictBar.reading") : files ? t("verdictBar.hide") : t("verdictBar.show"), title })}
       </Button>
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
-      {files?.length === 0 && <p className="text-muted-foreground">Nothing is committed on this lane.</p>}
+      {files?.length === 0 && <p className="text-muted-foreground">{t("verdictBar.nothingIsCommittedOnThis")}</p>}
       {files?.map((file) => (
         <div key={file.path} className="w-full border-t">
           <div className="py-1.5 font-mono [overflow-wrap:anywhere]">{file.path}</div>
-          {file.binary ? <p className="text-muted-foreground">Not text.</p> : <DiffView hunks={file.hunks} />}
+          {file.binary ? <p className="text-muted-foreground">{t("verdictBar.notText")}</p> : <DiffView hunks={file.hunks} />}
         </div>
       ))}
     </div>
@@ -261,7 +261,7 @@ function ArenaPanel({ arena }: { arena: NonNullable<ReturnType<typeof useVerdict
           return <>
             {lane.facts.map((fact) => <span key={fact} className="[overflow-wrap:anywhere]">{fact}</span>)}
             <span className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
-              {lane.pick && <Action onClick={lane.pick.onClick} disabled={lane.pick.disabled}>{`Pick ${title}`}</Action>}
+              {lane.pick && <Action onClick={lane.pick.onClick} disabled={lane.pick.disabled}>{t("verdictBar.pick", { title })}</Action>}
             </span>
             {lane.range && <LaneDiff key={lane.range.candidate} title={title} range={lane.range} />}
           </>;
@@ -287,20 +287,18 @@ export function VerdictBar({ verdict, status, breaker = null }: {
   return (
     <section
       className={quiet ? "sr-only" : "tv flex max-h-[60vh] flex-none flex-col gap-2 overflow-y-auto border-b px-3 py-2 select-text"}
-      aria-label="Task verdict"
+      aria-label={t("verdictBar.taskVerdict")}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Task verdict</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("verdictBar.taskVerdict")}</span>
         {!quiet && (
           <Action onClick={verdict.refresh}
-            disabled={verdict.loading || verdict.busy ? { disabled: true, disabledReason: verdict.busy ? "Recording the verdict" : "Reading pending verdicts" } : { disabled: false }}>
-            Refresh verdicts
-          </Action>
+            disabled={verdict.loading || verdict.busy ? { disabled: true, disabledReason: verdict.busy ? t("verdictBar.recordingTheVerdict") : t("verdictBar.readingPendingVerdicts") } : { disabled: false }}>{t("verdictBar.refreshVerdicts")}</Action>
         )}
       </div>
-      {verdict.loading && <p className="text-xs text-muted-foreground">Reading pending verdicts.</p>}
+      {verdict.loading && <p className="text-xs text-muted-foreground">{t("verdictBar.readingPendingVerdicts2")}</p>}
       {verdict.problem && <p className="text-xs text-destructive" role="alert">{verdict.problem}</p>}
-      {verdict.empty && <p className="text-xs text-muted-foreground">No Task is awaiting a verdict. Move an In progress card to Review and approval on the Board.</p>}
+      {verdict.empty && <p className="text-xs text-muted-foreground">{t("verdictBar.noTaskIsAwaitingA")}</p>}
       {verdict.picker && <div className="max-w-md"><Picker {...verdict.picker} /></div>}
       {verdict.chosen && <>
         {verdict.sub && <p className="text-xs" data-testid="verdict-sub">{verdict.sub}</p>}
@@ -309,10 +307,10 @@ export function VerdictBar({ verdict, status, breaker = null }: {
         {breaker && <p className="text-xs" data-testid="verdict-breaker">{breaker}</p>}
         {verdict.facts.map((fact) => <p key={fact} className="text-xs text-muted-foreground">{fact}</p>)}
         <div className="flex max-w-xl flex-col gap-1">
-          <label htmlFor={noteId} className="text-xs font-medium text-muted-foreground">Verdict note</label>
+          <label htmlFor={noteId} className="text-xs font-medium text-muted-foreground">{t("verdictBar.verdictNote")}</label>
           <Input id={noteId} value={verdict.note} onChange={(event) => verdict.onNote(event.target.value)}
             aria-describedby={noteHint} />
-          <span id={noteHint} className="text-xs text-muted-foreground">Required for Send back and Reject. Send back sends this note, with the comments on its change set, as the next prompt.</span>
+          <span id={noteHint} className="text-xs text-muted-foreground">{t("verdictBar.requiredForSendBackAnd")}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {verdict.actions.map((action) => <Action key={action.verdict}

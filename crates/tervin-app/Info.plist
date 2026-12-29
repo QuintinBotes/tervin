@@ -7,7 +7,7 @@
   version and an entitlements file, and nothing that becomes CFBundleURLTypes.
 
   One scheme and one verb list. What `tervin://` may ask for is decided in
-  crates/tervin-app/src/commands.rs — two verbs, both of them nouns, everything else
+  crates/tervin-app/src/commands.rs — five verbs, all of them nouns, everything else
   refused by name — and this file is only how macOS learns which application to hand one
   to. crates/tervin-app/tests/url_scheme.rs holds the two against each other, so a scheme
   claimed here and refused there, or accepted there and unclaimed here, fails the suite.
@@ -38,6 +38,26 @@
 			     the thing it states is the whole of this slice. -->
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
+		</dict>
+	</array>
+
+	<!--
+	  `.command` files (#985). `Alternate` puts Tervin under Open With and leaves the file's
+	  default application as it is. Opening one starts nothing: `src/command_file.rs` shows it.
+	-->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Terminal shell script</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.apple.terminal.shell-script</string>
+			</array>
 		</dict>
 	</array>
 
@@ -75,6 +95,17 @@
 	<true/>
 	<key>OSAScriptingDefinition</key>
 	<string>Tervin.sdef</string>
+
+	<!--
+	  Dictation (#1037). macOS shows each sentence once, in its own question, and ends a program that
+	  asks without one. `src/dictation_mac.rs` reads both before it asks. They also let a program in a
+	  pane have the question put in Tervin's name, as every terminal that has them does: SECURITY.md,
+	  "The microphone".
+	-->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Tervin listens when you press Dictate, and stops when you press again. Programs you run in a pane use this permission too.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Tervin turns what you dictate into text on this Mac. The sound is not sent to Apple.</string>
 
 	<key>NSServices</key>
 	<array>

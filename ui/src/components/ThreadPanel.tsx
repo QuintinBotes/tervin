@@ -12,7 +12,8 @@
  * panel must not conclude Tervin is gating actions when it is only observing.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { create } from "zustand";
 import { CircleAlert, Eye, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,14 +44,20 @@ import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { overlapLines } from "../lib/overlap";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
+import { dropImages, imageLevel, imageRefusal, pasteImage } from "../lib/images";
 // The profile list is `lib/profiles.ts` now: four places draw it, and three of them were
 // importing a component module to reach a pure function.
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
+import { AgentLetters } from "./AgentLetters";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
+import { StagedAttachment, StagedNotes, usePromptMenus } from "./PromptMenus";
+import { ThreadRecord } from "./ThreadRecord";
 import { Shortcut } from "./Shortcut";
 import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { beginSend, draftSent, useIsSending } from "../lib/threadsend";
+import { addressedThread, liveHandles } from "../surfaces/terminal/useComposer";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -217,16 +224,22 @@ function useEarlierEvents(thread: ThreadView | null | undefined): { events: api.
  * **Exactly one of these is mounted at a time on the surface**, which is what keeps the
  * poll below to one interval and the handoff effect to one landing place. `"all"` is the
  * default and is what every other caller and every test gets: the panel as it was.
+ *
+ * `paneThread` is the Thread of the pane this is drawn in (`ThreadPane.tsx`), where the panel is
+ * about that Thread whatever is selected elsewhere (#1029). Its box sends to it and does nothing
+ * else: no new Thread is started, no pane is typed at and no prepared handoff lands there.
  */
 export type ThreadZone = "all" | "timeline" | "composer";
 
-export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
+export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; paneThread?: string }) {
+  const inPane = paneThread !== undefined;
   // Read once and named, because both halves of the return consult them and a bare
   // `zone !== "composer"` inside the markup reads as a negation of a negation.
   const showTimeline = zone !== "composer";
   const showComposer = zone !== "timeline";
   const s = useWorkspace();
-  const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
+  const shownId = paneThread ?? s.activeThreadId;
+  const thread = shownId ? s.threads[shownId] : null;
   const threadId = thread?.id ?? null;
   /**
    * The composer's text, kept in the store rather than in this component.
@@ -249,7 +262,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     // nothing else — it does not churn on every store write.
     [setComposerDraft, threadId],
   );
-  const [busy, setBusy] = useState(false);
+  const busy = useIsSending(threadId);
   const [showReasoning, setShowReasoning] = useState(false);
   /**
    * Whether the next Thread edits the project's tree instead of a worktree of its own.
@@ -279,7 +292,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   const focusedCwd = useWorkspace((st) => {
     const tab = st.tabs.find((candidate) => candidate.id === st.activeTabId);
     const paneId = tab?.activePaneId;
-    return paneId ? (st.panes[paneId]?.cwd ?? null) : null;
+    const pane = paneId ? st.panes[paneId] : undefined;
+    // A Thread starts on this machine, and a remote pane's directory is on the other one.
+    return pane && !pane.remote ? pane.cwd : null;
   });
   const [vimMode, setVimMode] = useState<VimMode>("insert");
   // Refs rather than state: neither should cause a re-render, and both must be current
@@ -294,6 +309,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     pendingOp.current = "";
   }, [editMode]);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const atEnd = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   // `@path` completion state.
@@ -303,6 +320,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   const [pathQuery, setPathQuery] = useState<{ at: number; query: string } | null>(null);
   const [pathSelected, setPathSelected] = useState(0);
   const [pathCount, setPathCount] = useState(0);
+  /** Why the agent this prompt goes to is sent no picture, for a drop, which outlives a render. */
+  const noImagesNow = useRef<string | null>(null);
+  /** Reads the draft for the slash menu; the hook that owns it is below, with the Thread's facts. */
+  const syncSlash = useRef<(value: string, cursor: number, on: boolean) => void>(() => {});
 
   /**
    * Re-evaluate whether the caret sits inside an `@path` reference.
@@ -316,6 +337,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     (value: string, cursor: number) => {
       const found = route === "agent" ? api.atPathQuery(value, cursor) : null;
       setPathQuery(found);
+      syncSlash.current(value, cursor, route === "agent");
       setPathSelected(0);
     },
     [route],
@@ -330,6 +352,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   const chooseRoute = useCallback((next: ComposerRoute) => {
     setRoute(next);
     setPathQuery(null);
+    syncSlash.current("", 0, false);
   }, []);
 
   /**
@@ -343,7 +366,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   useEffect(() => {
     const field = inputRef.current;
     if (!field) return;
-    return registerFileDropTarget(field, (paths) => {
+    const insertPaths = (paths: string[]) => {
       // Quoted on the terminal route, because that draft becomes a shell line and
       // `/Users/q/My Notes.md` written bare there is two arguments. Bare on the agent
       // route, because that draft is prose a runtime reads, where a shell's quotes are not
@@ -375,10 +398,14 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         field.focus();
         field.setSelectionRange(cursor, cursor);
       });
+    };
+    return registerFileDropTarget(field, (paths) => {
+      if (route === "agent") void dropImages(paths, noImagesNow.current, insertPaths, paneThread);
+      else insertPaths(paths);
     });
     // `showComposer` because the element this registers does not exist without it, and a
     // ref populating is not something an effect is re-run for.
-  }, [route, showComposer, setPrompt, syncPathQuery]);
+  }, [route, showComposer, setPrompt, syncPathQuery, paneThread]);
 
   /** Replace the `@…` span with the chosen path. */
   const acceptPath = useCallback(
@@ -410,7 +437,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // nothing installed selects nothing and this composer names nothing, while a profile
   // you pick yourself still starts and still reports the binary it could not run.
   const profiles = s.agents?.profiles ?? [];
-  const profile = profiles.find((p) => p.id === s.activeProfileId) ?? profiles[0];
+  const profile = inPane
+    ? profiles.find((p) => p.id === thread?.profileId)
+    : (profiles.find((p) => p.id === s.activeProfileId) ?? profiles[0]);
 
   // What was asked for and what is actually running. They differ whenever an alias
   // was used, which is most of the time, and the difference is what it costs.
@@ -418,7 +447,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // arrived, and reaching through a missing one takes the whole panel with it.
   const resolvedModel = thread?.info?.metadata?.model ?? null;
   const protocol = protocolLine(thread?.info?.metadata?.protocol);
-  const requestedModel = s.activeModel;
+  // What is picked for the next Thread says nothing about one a pane shows.
+  const requestedModel = inPane ? "" : s.activeModel;
   const modelLine =
     resolvedModel && requestedModel && resolvedModel !== requestedModel
       ? `${requestedModel} → ${resolvedModel}`
@@ -485,7 +515,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // running again, so coming back to the Agents surface does not take the caret from
   // wherever it now is, and does not put the original briefing over an edited one.
   useEffect(() => {
-    if (!s.pendingHandoff) return;
+    if (!s.pendingHandoff || inPane) return;
     // Only where there is a box for it to land in. A timeline-only mount has no composer
     // and would consume the briefing — clearing the slot the composer beside it is about
     // to read, which is the "prepared handoff lost with nothing said" failure this effect
@@ -500,7 +530,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
       inputRef.current?.setSelectionRange(0, 0);
       inputRef.current?.scrollTo({ top: 0 });
     });
-  }, [s.pendingHandoff, s, setPrompt, showComposer]);
+  }, [s.pendingHandoff, s, setPrompt, showComposer, inPane]);
 
   /**
    * The subagents reporting work right now, one line each.
@@ -672,8 +702,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // and grows when earlier ones are asked for.
   const newestShown = shownEvents[shownEvents.length - 1]?.id;
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [newestShown]);
+    const box = timelineRef.current;
+    // In a pane only the timeline itself: `scrollIntoView` scrolls every box around it as well,
+    // and a row of columns is one. And not away from what is being read further up.
+    if (!inPane) endRef.current?.scrollIntoView({ block: "end" });
+    else if (box && atEnd.current) box.scrollTop = box.scrollHeight;
+  }, [newestShown, inPane]);
 
   /**
    * Collapse runs of identical consecutive events into one row with a count.
@@ -711,6 +745,39 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * work arrived in the Deck as a row of unrelated one-turn Threads.
    */
   const continuesThread = thread?.info?.accepts_input === true;
+  /** In a pane there is no other Thread to start, so one that takes no input is sent nothing. */
+  const deaf = inPane && !continuesThread;
+  /**
+   * Another Thread this pane's draft is addressed to. The composer under the terminals shows the
+   * same draft and sends it there; from here it would go to this Thread, so it does not go.
+   */
+  const handles = new Map(inPane ? liveHandles(s.threads).map(({ thread: at, handle }) => [handle, at] as const) : []);
+  const addressed = addressedThread(prompt, handles)?.thread;
+  const astray = addressed !== undefined && addressed.id !== threadId ? addressed : null;
+  /** What goes with this box's next prompt. */
+  const staged = paneThread === undefined ? s.stagedAttachments : (s.paneAttachments[paneThread] ?? []);
+
+  /** What the agent this prompt goes to says of pictures (#979): the Thread's own answer, or the launch's. */
+  const takesImages = imageLevel(continuesThread ? thread : null, profile?.runtime_id);
+  const noImages = imageRefusal(takesImages);
+  noImagesNow.current = noImages;
+
+  const menus = usePromptMenus({
+    prompt,
+    setPrompt,
+    inputRef,
+    commands: route === "agent" && continuesThread ? (thread?.info?.metadata?.slash_commands ?? null) : null,
+    agent: profiles.find((p) => p.id === thread?.info?.profile_id)?.name ?? thread?.info?.runtime_id ?? "",
+    current: continuesThread ? (thread?.id ?? null) : null,
+    at: pathQuery,
+    closeAt: () => setPathQuery(null),
+    before: 0,
+    files: pathCount,
+    selected: pathSelected,
+    setSelected: setPathSelected,
+    paneThread,
+  });
+  syncSlash.current = menus.sync;
 
   /**
    * Everything this prompt carries out of the machine.
@@ -722,8 +789,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * before it.
    */
   function attachmentsFor(text: string): Record<string, unknown>[] {
-    const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!);
-    return [...s.stagedAttachments, ...referenced.map((path) => ({ kind: "file", path }))];
+    const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!)
+      // This Thread's own handle is an address and no file.
+      .filter((reference) => !handles.has(reference.toLowerCase()));
+    return [...staged, ...referenced.map((path) => ({ kind: "file", path }))];
   }
 
   /**
@@ -790,23 +859,33 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
 
     if (busy) return;
 
+    // The host refuses it as well, but after a new Thread's agent has been started for it.
+    if (noImages !== null && staged.some((one) => one.kind === "image")) {
+      s.pushNotice(noImages);
+      return;
+    }
+
+    if (astray) return;
+
     // A turn in flight, on a runtime that says it would refuse a second one. The prompt
     // is held here — by Tervin, where both the holding and the release can be seen —
     // rather than offered to a `compare_exchange` that answers with a protocol error.
     if (holdsPrompt && thread) {
-      s.queuePrompt(thread.id, text, attachmentsFor(text));
+      const attachments = attachmentsFor(text);
+      s.queuePrompt(thread.id, text, attachments);
       // Cleared with the prompt, not left staged: the attachments belong to the text
       // that is now waiting, and staging something else during the turn must not change
       // what that text carries.
-      s.clearAttachments();
+      s.unstage(attachments);
       setPrompt("");
       return;
     }
     // Still refused, for the runtimes that report a turn in flight without saying they
     // refuse a second one. ⌘⏎ reaches here without the button's disabled state.
-    if (turnActive) return;
+    if (turnActive || deaf) return;
 
-    setBusy(true);
+    const sent = beginSend(threadId);
+    if (!sent) return;
     try {
       const attachments = attachmentsFor(text);
 
@@ -816,7 +895,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         // agent will not mention it.
         const notices = await api.threadSend(thread.id, text, attachments);
         for (const notice of notices) s.pushNotice(notice);
-        s.clearAttachments();
+        s.unstage(attachments);
       } else {
         const started = await api.threadStart({
           profile_id: profile?.id ?? null,
@@ -842,7 +921,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           // Thread's own, which is what keeps a second agent out of these files.
           share_worktree: shareWorktree,
         });
-        s.clearAttachments();
+        s.unstage(attachments);
         s.upsertThread({
           id: started.thread_id,
           profileId: started.profile_id,
@@ -864,11 +943,11 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         s.setActiveThread(started.thread_id);
         void s.refreshThreadInfo(started.thread_id);
       }
-      setPrompt("");
+      draftSent(threadId, prompt);
     } catch (e) {
       s.pushNotice(describeError(e));
     } finally {
-      setBusy(false);
+      sent();
     }
   }
 
@@ -1014,7 +1093,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             so this is on screen only for the crossing that put them here. The rail draws
             the same offer on the terminal side and a jump lands on exactly one of the
             two, so the two are never both up. */}
-        {s.returnPlace && (
+        {s.returnPlace && !inPane && (
           <Button
             variant="outline"
             size="xs"
@@ -1133,10 +1212,17 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         <RouteLine key={`route:${thread.id}`} threadId={thread.id} ended={!thread.info?.accepts_input} />
       )}
 
+      {thread && <ThreadRecord key={`record:${thread.id}`} thread={thread} />}
+
       {/* Timeline. */}
       <div
         className="min-h-0 min-w-0 flex-1 overflow-auto p-2"
         data-testid="thread-timeline"
+        ref={timelineRef}
+        onScroll={({ currentTarget: box }) => {
+          // Within a line or two of the end is at the end: the newest row may still be growing.
+          atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        }}
         // A named region so the rotor can reach the transcript, and deliberately **not**
         // a live region. A working agent emits events several times a second, and a
         // polite log here would queue an announcement for each of them — the same
@@ -1158,9 +1244,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           // the first sentence used to be the way out alone, which reads as an
           // instruction with no subject, and `says_something_rather_than_apologising`
           // counts the two halves for exactly this reason.
-          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
-            No Thread open. Describe a task in the composer below and send it with{" "}
-            <Shortcut action="composer.send" otherwise="the Send button" />.
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("threadPanel.noThreadOpenDescribeA")}{" "}<Shortcut action="composer.send" otherwise={t("threadPanel.theSendButton")} />.
           </div>
         ) : grouped.length === 0 && !earlier.line ? (
           // Reachable on every launch: `upsertThread` inserts with `events: []`, and
@@ -1170,7 +1254,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           // `openStoredThread` is fetching, and for a Thread that never emits. The
           // inspector answers the same case one column over in the same words, and the
           // two must not come apart.
-          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">Nothing has happened on this Thread yet.</div>
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("threadPanel.nothingHasHappenedOnThis")}</div>
         ) : (
           <>
             {earlier.line}
@@ -1243,6 +1327,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         </>
       )}
 
+      {/* What other agents wrote waits above the box, whichever of the three is drawn. */}
+      {showComposer && <AgentLetters threadId={threadId} />}
+
       {/* Composer — replaced by an explanation when the session is not ours to drive. */}
       {showComposer && (thread?.runtimeId === "scf" ? (
         <ScfNotice threadId={thread.id} />
@@ -1269,6 +1356,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         )}
 
         <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+          {!inPane && (
+          <>
           {/* Where the next send goes, always on screen and moved only by the user.
               A pressed pair rather than one cycling button, so both destinations are
               readable before either is chosen; the pressed one wears the selected
@@ -1342,6 +1431,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               could not reach the model picker was while watching a Thread use the
               wrong model. */}
           <LaunchPickers profile={profile} appliesToNext={!!thread?.info?.running} />
+          </>
+          )}
 
           {/* Modes as the running session reported them. Never a hard-coded list:
               Claude Code offers four, an ACP agent offers whatever it defines, and
@@ -1352,6 +1443,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               mode. Beside the pickers because it is a launch flag like they are, and
               always reachable for the reason they are: the moment you want it is
               usually the moment you are watching a Thread that needed it. */}
+          {!inPane && (
           <label className={cn(META, "flex cursor-pointer items-center gap-1")}>
             <input
               type="checkbox"
@@ -1364,6 +1456,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             />
             <span>{t("thread.share")}</span>
           </label>
+          )}
 
           {/* Only shown in vim mode, and only because the mode changes what every
               keystroke means — an unseen modal state is the one thing worse than
@@ -1443,15 +1536,20 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
 
         <div className="relative">
           {/* The picker sits above the composer so it never covers what is typed. */}
+          {menus.slashMenu && (
+            <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40">{menus.slashMenu}</div>
+          )}
           {pathQuery && (
-            <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40">
+            <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40 flex flex-col gap-2">
+              {menus.atSources}
               <PathComplete
                 query={pathQuery.query}
                 // Scoped to the focused pane's directory, so `@src/…` in a split means
                 // that pane's `src` rather than the project root's. Falls back to the
                 // whole index when no pane is focused.
-                relativeTo={focusedCwd}
-                selected={pathSelected}
+                // In a pane it is the Thread's own directory, where the agent will look for it.
+                relativeTo={inPane ? threadCwd : focusedCwd}
+                selected={pathSelected - menus.sources}
                 onCount={setPathCount}
                 onAccept={acceptPath}
               />
@@ -1471,14 +1569,21 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 e.currentTarget.selectionStart ?? 0,
               )
             }
-            onBlur={() => setPathQuery(null)}
+            onPaste={(e) => {
+              if (pasteImage(e.clipboardData, route === "agent" ? noImages : t("picture.terminal"), paneThread)) e.preventDefault();
+            }}
+            onBlur={() => {
+              setPathQuery(null);
+              menus.closeSlash();
+            }}
             onKeyDown={(e) => {
               // While the picker is open it owns the arrows, Tab, and Enter — but
               // only Enter, so Shift-Enter still inserts a newline.
-              if (pathQuery && pathCount > 0) {
+              const rows = pathQuery ? menus.sources + pathCount : menus.slashRows;
+              if (rows > 0) {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
-                  setPathSelected((i) => Math.min(i + 1, pathCount - 1));
+                  setPathSelected((i) => Math.min(i + 1, rows - 1));
                   return;
                 }
                 if (e.key === "ArrowUp") {
@@ -1489,12 +1594,16 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 if (e.key === "Escape") {
                   e.preventDefault();
                   setPathQuery(null);
+                  menus.closeSlash();
                   return;
                 }
-                if (e.key === "Enter" && !e.shiftKey) {
+                // A slash command typed whole is sent by the send chord, as any prompt is.
+                const sends = !pathQuery && (e.metaKey || e.ctrlKey);
+                if (e.key === "Enter" && !e.shiftKey && !sends) {
                   // Accepting a completion, not sending the prompt.
                   e.preventDefault();
-                  const list = document.querySelectorAll<HTMLElement>(
+                  // Only this box's own rows: another list can be open elsewhere in the window.
+                  const list = e.currentTarget.parentElement!.querySelectorAll<HTMLElement>(
                     '[role="option"]',
                   );
                   list[pathSelected]?.dispatchEvent(
@@ -1529,6 +1638,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               // the editing modes below, so vim's bare `i` (no modifier) is untouched
               // and emacs never sees the chord.
               if (
+                !inPane &&
                 (stroke.key === "i" || stroke.key === "I") &&
                 (stroke.meta || stroke.ctrl) &&
                 !stroke.alt &&
@@ -1599,7 +1709,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             placeholder={
               route === "terminal"
                 ? t("thread.composer.terminal")
-                : continuesThread
+                : continuesThread || inPane
                   ? t("thread.composer.reply")
                   : t("thread.composer.start")
             }
@@ -1624,19 +1734,18 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           />
         </div>
 
-        {s.stagedAttachments.length > 0 && (
+        {staged.length > 0 && (
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1">
             {/* Shown before sending, because this is what will leave the machine. */}
-            {s.stagedAttachments.map((attachment, i) => (
-              <Badge key={i} variant="secondary">
-                {describeAttachment(attachment)}
-              </Badge>
+            {staged.map((attachment, i) => (
+              <StagedAttachment key={i} attachment={attachment} />
             ))}
-            <Button variant="outline" size="xs" onClick={s.clearAttachments}>
+            <Button variant="outline" size="xs" onClick={() => s.unstage(staged)}>
               {t("thread.attachments.clear")}
             </Button>
           </div>
         )}
+        {route === "agent" && <StagedNotes image={takesImages} paneThread={paneThread} />}
 
         {/* The refusal is shown next to the control it applies to, before the control is
             reached. A disabled button on its own is a silent no, and so is a Send button
@@ -1655,32 +1764,51 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           <div className="mt-2" data-testid="thread-queue">
             {/* Not "queued by the agent". The runtime has never been told these exist,
                 which is exactly why each one can still be cancelled. */}
-            <div className={META}>{t("thread.held", { n: held.length })}</div>
-            {held.map((entry) => (
+            <div className={META}>
+              {held[0]!.unsent ? t("thread.held.stopped") : t("thread.held", { n: held.length })}
+            </div>
+            {held.map((entry, at) => (
               <div key={entry.id} className="mt-1 flex min-w-0 items-center gap-1">
+                <div className="flex min-w-0 flex-1 flex-col">
                 <span
                   // Body size, not the secondary line: this is the user's own words, and
                   // it is what they read to decide whether to cancel. The label above it
                   // is the annotation and wears the smaller rung.
-                  className={cn(CLIP, "flex-1")}
+                  // One that was not sent is drawn whole, so it can be read and copied.
+                  className={
+                    entry.unsent
+                      ? "max-h-40 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere]"
+                      : CLIP
+                  }
                   data-testid="thread-queued-prompt"
                   // The runtime's own words for why this is waiting, on the thing that
                   // is waiting. The sentence above says who is holding it; this says why.
-                  title={turnLimit ?? undefined}
+                  title={entry.unsent ? undefined : (turnLimit ?? undefined)}
                 >
                   {entry.text}
                 </span>
+                {entry.unsent && (
+                  <span className="text-xs text-destructive [overflow-wrap:anywhere]">
+                    {t("thread.held.unsent", { reason: entry.unsent })}
+                  </span>
+                )}
+                </div>
                 {entry.attachments.length > 0 && (
                   <Badge variant="secondary" data-testid="thread-queued-attachments">
                     {t("thread.held.attachments", { n: entry.attachments.length })}
                   </Badge>
+                )}
+                {at === 0 && entry.unsent && (
+                  <Button variant="outline" size="xs" onClick={() => void s.retryQueuedPrompts(thread.id)}>
+                    {t("thread.held.again")}
+                  </Button>
                 )}
                 <Button
                   variant="outline"
                   size="xs"
                   data-testid="thread-queued-cancel"
                   onClick={() => s.cancelQueuedPrompt(thread.id, entry.id)}
-                  title={t("thread.held.cancel.why")}
+                  title={t(entry.unsent ? "thread.held.drop.why" : "thread.held.cancel.why")}
                 >
                   {t("thread.held.cancel")}
                 </Button>
@@ -1702,7 +1830,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             it. */}
         {route === "agent" && (
           <div className={cn(META, "mt-2 [overflow-wrap:anywhere] select-text")} data-testid="thread-destination">
-            {destination}
+            {deaf ? t("threadPane.deaf") : astray ? t("threadPane.astray", { title: astray.title }) : destination}
           </div>
         )}
 
@@ -1712,13 +1840,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             // in for the profile line because the profile is not what a fill uses:
             // naming an agent beside a button that sends to none would be the fake
             // parity DESIGN.md rejects.
-            <span className={cn(META, CLIP, "flex-1")} data-testid="thread-route-note">
-              Types this at the focused pane&rsquo;s prompt. No Return is sent with it;
-              your shell&rsquo;s key bindings apply.
-            </span>
+            <span className={cn(META, CLIP, "flex-1")} data-testid="thread-route-note">{t("threadPanel.typesThisAtTheFocused")}</span>
           ) : (
             <span className={cn(META, CLIP, "flex-1")} data-testid="thread-profile-line">
-              {profile ? `${profile.name} · ${profile.runtime_id}` : t("thread.profile.none")}
+              {profile ? `${profile.name} · ${profile.runtime_id}` : inPane ? thread?.runtimeId : t("thread.profile.none")}
               {/* An alias is not what runs. `opus` resolves to whichever model is
                   current, and which one that is decides what the Thread costs, so
                   once the session says what it actually got, that is shown too. */}
@@ -1737,7 +1862,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             disabled={
               route === "terminal"
                 ? !prompt.trim()
-                : busy || (turnActive && !holdsPrompt) || !prompt.trim()
+                : busy || deaf || astray !== null || (turnActive && !holdsPrompt) || !prompt.trim()
             }
           >
             {route === "terminal"
@@ -1760,7 +1885,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                     // is waiting; a button still reading "Send" would be the third
                     // account and the only wrong one.
                     t("thread.send.hold")
-                  : continuesThread
+                  : continuesThread || inPane
                     ? t("thread.send.send")
                     : t("thread.send.start")}
           </Button>
@@ -2443,9 +2568,9 @@ function OverlapLine({ threadId, turnActive }: { threadId: string; turnActive: b
 
 /** The three answers a person can give a route, in the order they are offered. */
 const ROUTE_RATINGS: { value: api.RouteRating; label: string }[] = [
-  { value: "good", label: t("thread.route.good") },
-  { value: "wrong-agent", label: t("thread.route.wrongAgent") },
-  { value: "failed", label: t("thread.route.failed") },
+  { value: "good", get label() { return t("thread.route.good"); } },
+  { value: "wrong-agent", get label() { return t("thread.route.wrongAgent"); } },
+  { value: "failed", get label() { return t("thread.route.failed"); } },
 ];
 
 /**
@@ -2565,10 +2690,10 @@ function describeCarried(bundle: api.ContextBundle): string | null {
  * a gate. Guessing would put Tervin's name on another runtime's decision, or the reverse.
  */
 export const REFUSED_BY: Record<api.RefusedBy, string> = {
-  tervin_rules: t("thread.refusedBy.rules"),
-  role: t("thread.refusedBy.role"),
-  runtime: t("thread.refusedBy.runtime"),
-  unattributed: t("thread.refusedBy.unattributed"),
+  get tervin_rules() { return t("thread.refusedBy.rules"); },
+  get role() { return t("thread.refusedBy.role"); },
+  get runtime() { return t("thread.refusedBy.runtime"); },
+  get unattributed() { return t("thread.refusedBy.unattributed"); },
 };
 
 /**
@@ -2728,7 +2853,21 @@ function PreparedBriefing({
   );
 }
 
+/**
+ * The Hand off buttons on screen, in the order they came. Two conversations can be side by side
+ * (#1029) and the window has one packet, so the first of them draws it, and only that one.
+ */
+const useHandoffButtons = create<{ ids: string[] }>()(() => ({ ids: [] }));
+/** The one last pressed, which gets the keyboard back. */
+let pressedHandoff: HTMLElement | null = null;
+
 function HandoffButton({ thread }: { thread: ThreadView }) {
+  const me = useId();
+  const draws = useHandoffButtons((all) => all.ids[0] === me);
+  useLayoutEffect(() => {
+    useHandoffButtons.setState(({ ids }) => ({ ids: [...ids, me] }));
+    return () => useHandoffButtons.setState(({ ids }) => ({ ids: ids.filter((id) => id !== me) }));
+  }, [me]);
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -2750,6 +2889,7 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
         disabled={busy}
         title={t("thread.handoff.why")}
         onClick={() => {
+          pressedHandoff = button.current;
           setBusy(true);
           // The window open when this was pressed. A prepare that resolves after a different
           // window has opened must not replace it and lose its edits.
@@ -2784,11 +2924,11 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
       >
         {busy ? t("thread.handoff.preparing") : t("thread.handoff")}
       </Button>
-      {shown.current && (
+      {draws && shown.current && (
         <HandoffModal
           window={mine ?? shown.current}
           open={mine !== null}
-          returnFocusTo={button.current}
+          returnFocusTo={pressedHandoff?.isConnected ? pressedHandoff : button.current}
         />
       )}
     </>
@@ -2831,6 +2971,9 @@ function HandoffModal({
   const edited = text !== handoff.prompt;
   const askBlank = !edited && ask.trim() === "";
   const needsRebuild = !edited && (ask !== builtWith.ask || leftOut !== builtWith.leftOut);
+  // Nothing is running after a failure, and nothing asks again until a press or a changed field.
+  const rebuildFailed = needsRebuild && problem?.rebuild === true;
+  const packetBox = useRef<HTMLTextAreaElement>(null);
 
   // Every write goes to the window it came from and no other: an answer that arrives after
   // this window was replaced by a newer packet must not touch the newer one.
@@ -2843,7 +2986,10 @@ function HandoffModal({
   );
 
   useEffect(() => {
-    if (!open || sending || askBlank || !needsRebuild) return;
+    if (!open || sending || askBlank || !needsRebuild || rebuildFailed) return;
+    // Fields changed away and back match an older request too, and its failure must not be
+    // said of the newer one still running.
+    let superseded = false;
     const handle = setTimeout(() => {
       const lines = leftOut.split("\n").map((line) => line.trim()).filter(Boolean);
       // An answer is this request's only while nothing moved since it left: the fields are
@@ -2875,11 +3021,34 @@ function HandoffModal({
           });
         })
         .catch((e: unknown) => {
-          if (stillAsked()) update({ problem: { message: describeError(e), packetGone: false } });
+          if (superseded || !stillAsked()) return;
+          update({ problem: { message: describeError(e), packetGone: false, rebuild: true } });
         });
     }, 300);
-    return () => clearTimeout(handle);
-  }, [open, sending, askBlank, needsRebuild, from.id, ask, askOwn, leftOut, snapshot, update]);
+    return () => {
+      superseded = true;
+      clearTimeout(handle);
+    };
+  }, [
+    open,
+    sending,
+    askBlank,
+    needsRebuild,
+    rebuildFailed,
+    from.id,
+    ask,
+    askOwn,
+    leftOut,
+    snapshot,
+    update,
+  ]);
+
+  const prepareAgain = () => {
+    // The press takes its own button away, and the keyboard must stay in the window. The box
+    // is where the answer lands, and a second Return there does nothing while it is locked.
+    packetBox.current?.focus();
+    update({ problem: null });
+  };
 
   // Whether this is still the open window: false once it has been closed, or replaced by a
   // newer packet, including during the closing animation, when it is still drawn.
@@ -2953,7 +3122,7 @@ function HandoffModal({
       : askBlank
         ? t("handoff.askBlank")
         : needsRebuild
-          ? t("handoff.preparing")
+          ? t(rebuildFailed ? "handoff.rebuildFailed" : "handoff.preparing")
           : problem?.packetGone
             ? t("handoff.usedUp")
             : chosenGone
@@ -3091,7 +3260,13 @@ function HandoffModal({
               value={ask}
               maxLength={400}
               readOnly={sending || edited}
-              onChange={(e) => update({ ask: e.target.value, askOwn: true })}
+              onChange={(e) =>
+                update({
+                  ask: e.target.value,
+                  askOwn: true,
+                  ...(problem?.rebuild && { problem: null }),
+                })
+              }
             />
           </label>
           <label className={cn(META, "flex flex-col gap-1")}>
@@ -3102,11 +3277,14 @@ function HandoffModal({
               rows={3}
               value={leftOut}
               readOnly={sending || edited}
-              onChange={(e) => update({ leftOut: e.target.value })}
+              onChange={(e) =>
+                update({ leftOut: e.target.value, ...(problem?.rebuild && { problem: null }) })
+              }
             />
           </label>
           {edited && <p className={META}>{t("handoff.lockedByEdit")}</p>}
           <textarea
+            ref={packetBox}
             data-testid="handoff-text"
             className={cn(HANDOFF_FIELD, "resize-y")}
             aria-label={t("handoff.text")}
@@ -3151,6 +3329,11 @@ function HandoffModal({
           <Button variant="ghost" onClick={close}>
             {sending ? t("handoff.close") : t("handoff.cancel")}
           </Button>
+          {rebuildFailed && (
+            <Button variant="outline" onClick={prepareAgain}>
+              {t("handoff.prepareAgain")}
+            </Button>
+          )}
           <Button onClick={send} disabled={unmet !== null} aria-describedby={unmet !== null ? unmetId : undefined}>
             {primary}
           </Button>
@@ -3447,13 +3630,13 @@ function RuntimeDiagnostics({
 
 function CapabilityStrip({ caps }: { caps: api.Capabilities }) {
   const entries: [string, api.CapabilityLevel][] = [
-    ["Plan", caps.plan_mode],
-    ["Resume", caps.resume],
-    ["Tools", caps.tool_events],
-    ["Edits", caps.file_edits],
-    ["Gate", caps.native_permission_bridge],
+    [t("threadPanel.plan"), caps.plan_mode],
+    [t("threadPanel.resume"), caps.resume],
+    [t("threadPanel.tools"), caps.tool_events],
+    [t("threadPanel.edits"), caps.file_edits],
+    [t("threadPanel.gate"), caps.native_permission_bridge],
     ["MCP", caps.mcp],
-    ["Cost", caps.cost_reporting],
+    [t("threadPanel.cost"), caps.cost_reporting],
   ];
   return (
     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
@@ -3711,19 +3894,6 @@ function TimelineRow({
       )}
     </div>
   );
-}
-
-/** A one-line label for a staged attachment. */
-function describeAttachment(attachment: Record<string, unknown>): string {
-  const kind = String(attachment.kind ?? "context");
-  if (kind === "file" || kind === "diff") return String(attachment.path ?? kind);
-  if (kind === "selection") {
-    const text = String(attachment.text ?? "");
-    return t("thread.attachment.selection", { n: text.length });
-  }
-  if (kind === "block")
-    return t("thread.attachment.block", { command: String(attachment.command ?? "") });
-  return kind;
 }
 
 /**

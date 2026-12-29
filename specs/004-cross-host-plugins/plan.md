@@ -162,9 +162,35 @@ Not checked out: `circuit-breaker`, `unknot`, `claude-plugins` (publish-guard). 
 
 ## Muse precedence (SC-003)
 
-Not yet recorded. T004 writes here what `muse plugins validate <probe> --json` reports for a package
-holding both a root `$schema` `plugin.json` and `.claude-plugin/plugin.json`. Until it is written, no
-root manifest lands on a hook-bearing plugin.
+Recorded 2026-12-26 (T004), `muse` 1.5.5, `muse plugins validate <probe> --json` under an empty home.
+The probe held one skill, `.claude-plugin/plugin.json` and a `hooks/hooks.json` with one shell-form
+`SessionStart` handler.
+
+| Package | `valid` | `manifest_family` | `capabilities.hooks` | Said |
+|---|---|---|---|---|
+| with a root `plugin.json` carrying the 1.0.0 `$schema` | true | `agent-plugins` | none | `agent-overlay-inactive`: the `.claude-plugin` declaration "is inactive beside the authoritative Agent root" |
+| without it | true | `claude-compatible` | 1 | nothing |
+| without it, the handler in exec form | false | none | none | `unsupported-field`: "foreign hook handler field `args` is unsupported" |
+
+So Muse selects the root manifest and drops the hooks without saying that it dropped hooks. FR-002's
+root manifest is withheld from every hook-bearing plugin, review-voice included, which leaves no
+plugin that gets one. T009 is closed on that answer.
+
+## Read on 2026-12-26, against what this plan says above
+
+- `codex plugin list --json` (0.180.0) asks chatgpt.com for its remote catalogue and did not answer in
+  120 s in three tries, so Tervin's Codex half would have read "did not answer in 10 s". With
+  `--disable remote_plugin` it answered in about a second. It still asks chatgpt.com which of its
+  plugins the account has, and with no network it answers without them. Tervin asks that way and says
+  what the list leaves out.
+- Codex's list and its `--help` say nothing of hook trust. Muse's list prints the same text before and
+  after a hook is approved; `muse plugins inspect <id> --json` is what carries `review_needed` and
+  `trusted_enabled`, so Tervin asks it for a plugin that declares a hook or an MCP server. That is one
+  read-only verb more than FR-006 names.
+- `muse plugins marketplace add` takes a name and a source, and exits 1 on a name it has. Where
+  Muse has that name from the same URL the first line of the install looks for it there instead.
+- Muse's rule files were observed offline with `muse exec --provider echo`, no network and an empty home
+  (`crates/agent-runtime/tests/instructions_live.rs`).
 
 ## Open questions
 

@@ -757,7 +757,7 @@ describe("The Ledger surface", () => {
     expect(button.disabled).toBe(true);
     const reason = container.querySelector(`[id="${button.getAttribute("aria-describedby")}"]`)!;
     expect(reason.textContent).toBe(
-      "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
+      "No route exports the ledger as a whole; one trace can be copied in Runs, as Markdown or an unsigned in-toto statement.",
     );
     expect(button.getAttribute("title")).toBeNull();
     // And it does not call what it would write "proof": the seal is tamper-evident, and
@@ -843,6 +843,11 @@ describe("The Ledger surface", () => {
       }),
     ]);
     const [first, second] = rows(container);
+    // All of it, on its own lines: a cut one had only a tooltip for the rest.
+    const drawn = cells(second!)[RAN]!;
+    expect(drawn.textContent).toContain("Refactor the reflow path\nand keep the tests green");
+    expect(drawn.className).toContain("whitespace-pre-wrap");
+    expect(drawn.className).not.toContain("text-ellipsis");
     expect(first!.tagName).toBe("TR");
     expect(first!.tabIndex).toBe(0);
     // What the press writes, rather than what the control is.

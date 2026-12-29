@@ -62,6 +62,15 @@ it("a_cb_gate_is_reported_unless_a_block_with_its_command_and_exit_sits_inside_t
   expect(rows()).toContain("unit: pass; cargo test -p rules-enginereported by the agent");
 });
 
+it("an_acknowledged_hypothesis_says_who_reported_the_claim_and_who_recorded_the_acknowledgement", async () => {
+  const status = { ...OPEN.status, hypotheses: [{ ...OPEN.status.hypotheses![1]!, acknowledged: { at: "2026-12-26T10:00:00Z" } }] };
+  await show({ ...OPEN, status });
+  expect(rows()).toContain(
+    "H2: sqlite is at fault; blames external; undocumented: the docs; open; acknowledged"
+      + "claim reported by the agent; acknowledgement recorded by circuit-breaker",
+  );
+});
+
 it("an_unknown_gate_is_a_row_and_never_a_blank", async () => {
   await show(OPEN);
   expect(rows()).toContain("reproduction: unknown; never reproducedreported by the agent");

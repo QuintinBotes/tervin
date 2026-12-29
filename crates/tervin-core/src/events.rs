@@ -228,6 +228,8 @@ pub struct CostSnapshot {
     /// Tokens written into a prompt cache for a later turn to read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_write_tokens: Option<u64>,
+    /// What the conversation has cost so far, never one turn's: whatever `token_scope` says
+    /// of the counts, a reader takes the largest and adds none up (#914).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_cost_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -255,6 +257,31 @@ pub struct PlanStep {
     pub description: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<String>,
+    /// How far the agent says this step is. Absent where it gave no state, or one this
+    /// build does not know: a step nobody reported on is not one still to do (#987).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<StepStatus>,
+}
+
+/// The state an agent gives an item of its own task list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+impl StepStatus {
+    /// Claude and ACP write `in_progress`, Codex's app-server `inProgress`.
+    pub fn reported(word: &str) -> Option<Self> {
+        match word {
+            "pending" => Some(Self::Pending),
+            "in_progress" | "inProgress" => Some(Self::InProgress),
+            "completed" => Some(Self::Completed),
+            _ => None,
+        }
+    }
 }
 
 /// The window draws the same flat fields for a sidecar and a question relayed by a host.
@@ -294,13 +321,34 @@ pub enum EventPayload {
     },
 
     #[serde(rename = "user.prompted")]
-    UserPrompted { text: String },
+    UserPrompted {
+        text: String,
+        /// How many characters at the start of `text` were attached rather than typed, the blank
+        /// line after them included, for a runtime whose turn is one text (#1001). Counted as
+        /// `str::chars` does, not in bytes or UTF-16 units. Absent where this row does not say:
+        /// one stored before it was recorded, or a runtime that keeps attachments out of `text`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attached: Option<usize>,
+    },
 
     #[serde(rename = "context.attached")]
     ContextAttached {
         /// What was attached, described plainly: "3 blocks", "diff of src/x.rs".
         description: String,
         kinds: Vec<String>,
+    },
+
+    /// The agent replaced the earlier part of its conversation with a summary, by its own report
+    /// and never by what was asked of it (#1017). Each count is the runtime's, or absent.
+    #[serde(rename = "context.compacted")]
+    ContextCompacted {
+        /// Whether the agent did it by itself, where it says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        automatic: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_after: Option<u64>,
     },
 
     #[serde(rename = "agent.message")]
@@ -339,6 +387,12 @@ pub enum EventPayload {
         #[serde(skip_serializing_if = "Option::is_none")]
         raw_text: Option<String>,
     },
+
+    /// The agent replaced its task list with an empty one, so the list before it is no
+    /// longer one it keeps. Its own kind, because an empty `plan.proposed` would become
+    /// the Thread's newest plan.
+    #[serde(rename = "plan.cleared")]
+    PlanCleared {},
 
     #[serde(rename = "plan.approved")]
     PlanApproved { authority: DecisionAuthority },
@@ -444,8 +498,8 @@ pub enum EventPayload {
         /// from a success flag.
         ///
         /// The distinction matters once these become Blocks. An ACP terminal reports a
-        /// real status; Claude Code reports only success or failure, and the 0/1/130 in
-        /// `exit_code` is then Tervin's inference. A Block showing "exit 1" that no
+        /// real status, and Claude Code states one only for a command that failed. For any other
+        /// the 0/1/130 in `exit_code` is Tervin's inference. A Block showing "exit 1" that no
         /// runtime ever said is worse than one showing no exit code at all, so a Block
         /// built from a derived value carries none.
         ///
@@ -676,15 +730,48 @@ pub enum EventPayload {
     },
 }
 
+/// What a timeline row says of a conversation its agent shortened, with the counts the agent gave.
+pub fn compacted(
+    automatic: Option<bool>,
+    tokens_before: Option<u64>,
+    tokens_after: Option<u64>,
+) -> (String, EventPayload) {
+    let counts = match (tokens_before, tokens_after) {
+        (Some(before), Some(after)) => format!("{before} tokens before, {after} after"),
+        (Some(before), None) => {
+            format!("{before} tokens before; the agent did not say how many after")
+        }
+        (None, Some(after)) => {
+            format!("{after} tokens after; the agent did not say how many before")
+        }
+        (None, None) => "the agent gave no token count with it".into(),
+    };
+    let by = if automatic == Some(true) {
+        "The agent shortened the conversation by itself"
+    } else {
+        "Conversation shortened"
+    };
+    (
+        format!("{by} · {counts}"),
+        EventPayload::ContextCompacted {
+            automatic,
+            tokens_before,
+            tokens_after,
+        },
+    )
+}
+
 impl EventPayload {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::ThreadStarted { .. } => "thread.started",
             Self::UserPrompted { .. } => "user.prompted",
             Self::ContextAttached { .. } => "context.attached",
+            Self::ContextCompacted { .. } => "context.compacted",
             Self::AgentMessage { .. } => "agent.message",
             Self::ReasoningProgress { .. } => "reasoning.progress",
             Self::PlanProposed { .. } => "plan.proposed",
+            Self::PlanCleared { .. } => "plan.cleared",
             Self::PlanApproved { .. } => "plan.approved",
             Self::ToolRequested { .. } => "tool.requested",
             Self::ToolCompleted { .. } => "tool.completed",

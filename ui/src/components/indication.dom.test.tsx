@@ -441,11 +441,24 @@ describe("Tervin Rules in Settings", () => {
     const view = await rulesSection();
 
     await waitFor(() => expect(view.getByTestId("audit-unread")).not.toBeNull());
-    // The exact sentence that must not appear. "Nothing recorded yet" about an
-    // append-only record is a statement of fact, and a read that failed is no evidence
+    // The exact sentence that must not appear. "No audit entry" about a
+    // record is a statement of fact, and a read that failed is no evidence
     // for it — this is the honesty rule at the smallest scale it operates at.
-    expect(view.container.textContent).not.toContain("Nothing recorded yet");
+    expect(view.container.textContent).not.toContain("No audit entry");
     expect(view.getByTestId("audit-unread").textContent).toContain("could not read the audit log");
+  });
+
+  it("an_audit_log_not_read_yet_never_claims_nothing_was_recorded", async () => {
+    vi.spyOn(api, "rulesList").mockResolvedValue([]);
+    let answer!: (rows: api.AuditRecord[]) => void;
+    vi.spyOn(api, "auditRecent").mockReturnValue(new Promise((done) => { answer = done; }));
+
+    const view = await rulesSection();
+
+    expect(view.container.textContent).not.toContain("No audit entry");
+    expect(view.container.textContent).toContain("Reading the audit log");
+    answer([]);
+    await waitFor(() => expect(view.container.textContent).toContain("No audit entry"));
   });
 
   it("a_decision_that_could_not_be_saved_is_said_even_when_the_log_cannot_be_read", async () => {
@@ -490,7 +503,7 @@ describe("Tervin Rules in Settings", () => {
     expect(view.queryByTestId("rules-unread")).toBeNull();
     expect(view.queryByTestId("audit-unread")).toBeNull();
     expect(view.queryByTestId("audit-unsaved")).toBeNull();
-    expect(view.container.textContent).toContain("Nothing recorded yet");
+    await waitFor(() => expect(view.container.textContent).toContain("No audit entry"));
   });
 });
 
@@ -581,8 +594,8 @@ describe("agent history retention", () => {
 
     const history = render(<PromptHistory />);
     await history.findByText(
-      "This covers agent history and saved pane output. Commands, and the output recorded in " +
-        "their blocks, are kept.",
+      "This covers agent history, saved pane output and the audit log. Commands, and the output " +
+        "recorded in their blocks, are kept.",
     );
     history.unmount();
 
@@ -592,7 +605,23 @@ describe("agent history retention", () => {
     expect(text).toContain(
       "Commands, and the output recorded in their blocks, are kept.",
     );
-    expect(text).toContain("the rest of the agent history, and saved pane output expire");
+    expect(text).toContain("the rest of the agent history, saved pane output and the audit log expire");
+  });
+
+  it("a_change_that_was_saved_and_then_failed_to_prune_shows_the_setting_in_force", async () => {
+    vi.spyOn(api, "promptsSearch").mockResolvedValue([]);
+    const read = vi.spyOn(api, "historyRetention").mockResolvedValue({ days: 0, default_days: 30 });
+    vi.spyOn(api, "historySetRetention").mockImplementation(async () => {
+      read.mockResolvedValue({ days: 7, default_days: 30 });
+      throw new Error("database is locked");
+    });
+
+    const view = render(<PromptHistory />);
+    const week = await view.findByRole("button", { name: "7d" });
+    expect(week.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(week);
+
+    await waitFor(() => expect(week.getAttribute("aria-pressed")).toBe("true"));
   });
 
   it("an_unreadable_retention_setting_says_so_rather_than_removing_the_control", async () => {

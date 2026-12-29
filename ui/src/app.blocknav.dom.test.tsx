@@ -26,7 +26,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import * as api from "./lib/api";
 import {
   installBrowserGaps,
@@ -36,6 +36,7 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import { useWorkspace } from "./lib/store";
+import { fromItsShell } from "./signedmarks.harness";
 
 /** The id `pty_spawn` hands back, which is not the id the UI made for the pane. */
 const BACKEND_PANE = "backend-pane-1";
@@ -67,7 +68,7 @@ function backend(integration: Partial<api.SpawnResponse> = {}): void {
   );
 
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    toTerminal = onOutput;
+    toTerminal = fromItsShell(onOutput);
     spawned = true;
     return {
       pane_id: BACKEND_PANE,
@@ -368,5 +369,75 @@ describe("moving between commands in a pane that has none", () => {
       "No command boundaries have been recorded in this pane yet, so there is nothing to move between.",
     ]);
     expect(header(container)).toBeNull();
+  });
+});
+
+describe("a finished command's own menu and bookmarks, in a real pane (#969)", () => {
+  /** Two commands and a prompt after them, each finished. */
+  async function twoCards() {
+    backend();
+    vi.spyOn(api, "blockSetBookmark").mockResolvedValue(undefined);
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+    const written = vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
+    const { container } = await mountApp();
+    await paneReady();
+    await run("cargo build");
+    await run("cargo test");
+    return { container, written };
+  }
+  const choose = async (command: string, item: string) => {
+    // A card is drawn in a frame of its own, which a loaded machine can be slow to run.
+    const actions = await screen.findByRole("button", { name: `Actions for ${command}` });
+    await act(async () => actions.click());
+    const row = await screen.findByRole("menuitem", { name: item });
+    await act(async () => row.click());
+    await settle();
+  };
+  const typed = (written: { mock: { calls: unknown[][] } }) =>
+    written.mock.calls.map(([, bytes]) => new TextDecoder().decode(bytes as Uint8Array)).join("");
+
+  it("putting_a_command_back_types_it_with_no_return_and_gives_the_grid_the_keyboard", async () => {
+    const { container, written } = await twoCards();
+    await output(PROMPT_START + "$ " + PROMPT_END);
+    written.mockClear();
+    await choose("cargo build", "Put back at the prompt");
+    expect(typed(written)).toBe("cargo build");
+    expect(document.activeElement).toBe(paneInput(container));
+  });
+
+  it("nothing_is_typed_into_a_program_that_is_still_running", async () => {
+    const { written } = await twoCards();
+    // Short, so the cards above it are still in view while it runs.
+    await output(`${PROMPT_START}$ ${PROMPT_END}sleep 9\r\n${COMMAND_START}`);
+    // The mark alone: the record is an event that arrives after it, and need not be waited for.
+    written.mockClear();
+    await clearNotices();
+    await choose("cargo build", "Put back at the prompt");
+    expect(typed(written)).toBe("");
+    expect(useWorkspace.getState().notices.join()).toContain("A command is running in this pane");
+  });
+
+  it("the_bookmark_keys_walk_the_bookmarked_cards_and_skip_the_rest", async () => {
+    const { container } = await twoCards();
+    await run("cargo clippy");
+    await output(PROMPT_START + "$ " + PROMPT_END);
+    await choose("cargo build", "Bookmark");
+    await choose("cargo clippy", "Bookmark");
+    const on = () => document.activeElement?.getAttribute("aria-label")?.split(",")[0];
+    const key = async (from: Element, name: string) => {
+      (from as HTMLElement).focus();
+      pressKey(from, name, { meta: true, shift: true });
+      await settle();
+    };
+    await key(paneInput(container), "ArrowUp");
+    expect(on()).toBe("cargo clippy");
+    await key(document.activeElement!, "ArrowUp");
+    expect(on()).toBe("cargo build");
+    await key(document.activeElement!, "ArrowDown");
+    expect(on()).toBe("cargo clippy");
+    await clearNotices();
+    await key(document.activeElement!, "ArrowDown");
+    expect(on()).toBe("cargo clippy");
+    expect(useWorkspace.getState().notices).toEqual(["No later bookmarked command in this pane."]);
   });
 });

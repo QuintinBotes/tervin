@@ -25,6 +25,7 @@ import type { CardState, StateWord } from "../../design/tervin/shapes";
 import { Sparkline } from "../../design/tervin/Sparkline";
 import { cn } from "@/lib/utils";
 import { SPARK_H, SPARK_W, useThreads } from "./useThreads";
+import { t } from "@/lib/strings";
 
 /**
  * A card's edge per state. A running card blooms under the live selector and nothing else
@@ -152,9 +153,7 @@ export function ThreadsColumn() {
                   data-testid="threads-filter-clear"
                   title={threads.clearWhy}
                   onClick={threads.onClear}
-                >
-                  Clear
-                </Button>
+                >{t("threadsColumn.clear")}</Button>
               )}
             </>
           ) : (
@@ -196,25 +195,25 @@ export function ThreadsColumn() {
           geometry. */}
       {threads.emptyKind === "pending" && (
         <div data-testid="threads-empty" className="flex justify-center py-6">
-          <Empty absent="Reading the Threads this project has run." route={threads.emptyRoute} />
+          <Empty absent={t("threadsColumn.readingTheThreadsThisProject")} route={threads.emptyRoute} />
         </div>
       )}
       {threads.emptyKind === "failed" && (
         <div data-testid="threads-empty" className="flex justify-center py-6">
           <Empty
-            absent="The Threads this project has run could not be read, so this empty list is no count of them."
+            absent={t("threadsColumn.theThreadsThisProjectHas")}
             route={threads.emptyRoute}
           />
         </div>
       )}
       {threads.emptyKind === "loaded" && (
         <div data-testid="threads-empty" className="flex justify-center py-6">
-          <Empty absent="No agent Threads yet." route={threads.emptyRoute} />
+          <Empty absent={t("threadsColumn.noAgentThreadsYet")} route={threads.emptyRoute} />
         </div>
       )}
       {threads.noMatchQuery !== null && (
         <div data-testid="threads-nomatch" className="flex justify-center py-6">
-          <Empty absent={`No Thread matches ${threads.noMatchQuery}.`} route={threads.noMatchRoute} />
+          <Empty absent={t("threadsColumn.noThreadMatches", { noMatchQuery: threads.noMatchQuery })} route={threads.noMatchRoute} />
         </div>
       )}
 
@@ -397,9 +396,7 @@ export function ThreadsColumn() {
                       </span>
                     )}
                     {card.providerGated && (
-                      <Badge variant="outline" title={card.providerGated}>
-                        provider-gated
-                      </Badge>
+                      <Badge variant="outline" title={card.providerGated}>{t("threadsColumn.providerGated")}</Badge>
                     )}
                   </div>
 
@@ -410,6 +407,12 @@ export function ThreadsColumn() {
                       title={card.actionWhy ?? undefined}
                     >
                       {card.action}
+                    </span>
+                  )}
+
+                  {card.forkedFrom && (
+                    <span className="min-w-0 truncate text-xs text-muted-foreground" data-testid="threads-forked-from">
+                      {card.forkedFrom}
                     </span>
                   )}
 
@@ -486,20 +489,28 @@ export function ThreadsColumn() {
                   </div>
 
                   {card.killing && (
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="min-h-0 min-w-0 flex-1 text-xs text-foreground">{card.killing.ask}</span>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        data-testid="threads-kill-confirm"
-                        onClick={card.onKillConfirm}
-                      >
-                        {card.killing.confirm}
-                      </Button>
-                      <Button variant="ghost" size="xs" onClick={card.onKillCancel}>
-                        {card.killing.cancel}
-                      </Button>
-                    </div>
+                    <CardQuestion
+                      {...card.killing}
+                      testId="threads-kill-confirm"
+                      onConfirm={card.onKillConfirm}
+                      onCancel={card.onKillCancel}
+                    />
+                  )}
+                  {card.forking && (
+                    <CardQuestion
+                      {...card.forking}
+                      testId="threads-fork-confirm"
+                      onConfirm={card.onForkConfirm}
+                      onCancel={card.onForkCancel}
+                    />
+                  )}
+                  {card.shortening && (
+                    <CardQuestion
+                      {...card.shortening}
+                      testId="threads-shorten-confirm"
+                      onConfirm={card.onShortenConfirm}
+                      onCancel={card.onShortenCancel}
+                    />
                   )}
                 </Card>
               </div>
@@ -507,6 +518,33 @@ export function ThreadsColumn() {
           </section>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** A question a menu row opened on its card, answered there: ending a Thread, forking it, or shortening it. */
+function CardQuestion(props: {
+  ask: string;
+  confirm: string;
+  cancel: string;
+  testId: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    // The card is pressable and this is inside it, so an answer must not also open the Thread.
+    <div
+      className="flex min-w-0 items-center gap-2"
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <span className="min-h-0 min-w-0 flex-1 text-xs text-foreground">{props.ask}</span>
+      <Button variant="ghost" size="xs" data-testid={props.testId} onClick={props.onConfirm}>
+        {props.confirm}
+      </Button>
+      <Button variant="ghost" size="xs" onClick={props.onCancel}>
+        {props.cancel}
+      </Button>
     </div>
   );
 }

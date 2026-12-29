@@ -58,16 +58,18 @@
 
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
+import { readAsWritten } from "./aswritten.testkit";
 import { extname, join } from "node:path";
 
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 
-const read = (path: string): string => readFileSync(join(REPO, path), "utf8");
+const read = (path: string): string => (/\.tsx?$/.test(path) ? readAsWritten(join(REPO, path)) : readFileSync(join(REPO, path), "utf8"));
 
 const SECURITY = read("SECURITY.md");
 const WORKSPACE_DIR = read("crates/block-engine/src/workspace_dir.rs");
 const DAEMON_SERVER = read("crates/terminal-core/src/daemon/server.rs");
 const DAEMON_PROCESS = read("crates/tervin-app/src/daemon.rs");
+const KEPT = read("crates/tervin-app/src/kept.rs");
 const CTL = read("crates/tervin-app/src/ctl.rs");
 const SCRIPTING = read("crates/tervin-app/src/macos.rs");
 const SDEF = read("crates/tervin-app/Tervin.sdef");
@@ -289,7 +291,7 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     where: "## Local attack surface",
     claim: "the daemon log is 0600 however old it is",
     test: "a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited",
-    source: "crates/tervin-app/src/daemon.rs",
+    source: "crates/tervin-app/src/kept.rs",
   },
   {
     where: "## Local attack surface",
@@ -414,6 +416,18 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     test: "an_escape_in_an_unclassified_control_line_is_quoted_rather_than_written_out",
     source: "crates/tervin-app/src/tmux_cc.rs",
   },
+  {
+    where: "## Local attack surface",
+    claim: "a password typed in a tmux tab on this Mac is not in tmux's message log",
+    test: "a_password_typed_at_a_prompt_that_shows_nothing_is_not_in_tmuxs_log",
+    source: "crates/tervin-app/tests/tmux_hidden_typing.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "one tmux did not take is said, and is not sent the logged way instead",
+    test: "what_tmux_did_not_take_is_said_and_is_neither_logged_nor_typed_again",
+    source: "crates/tervin-app/tests/tmux_hidden_typing.rs",
+  },
 ];
 
 describe("SECURITY.md against the code it describes", () => {
@@ -460,7 +474,7 @@ describe("SECURITY.md against the code it describes", () => {
     expect(LOCAL_SURFACE).toContain("`0700`");
 
     const detached = constant(DAEMON_PROCESS, "MAX_DETACHED") / (24 * 60 * 60);
-    const idle = constant(DAEMON_PROCESS, "DEFAULT_IDLE_TIMEOUT") / 60;
+    const idle = constant(KEPT, "DEFAULT_IDLE_TIMEOUT") / 60;
     expect(LOCAL_SURFACE).toContain(`${NUMERAL[detached]} days`);
     expect(LOCAL_SURFACE).toContain(`${NUMERAL[idle]} minutes`);
 
@@ -468,11 +482,13 @@ describe("SECURITY.md against the code it describes", () => {
     expect(LOCAL_SURFACE).toContain(`${replay / 1024} KiB`);
   });
 
-  it("the_document_and_the_daemon_agree_that_nothing_starts_one_on_the_users_behalf", () => {
-    // The opt-in is the reason a second process holding your shells is acceptable at
-    // all. Both halves say it, and this is what stops one of them saying it alone.
-    expect(DAEMON_PROCESS).toContain("It does not start itself.");
-    expect(LOCAL_SURFACE).toContain("Nothing starts one on your behalf.");
+  it("the_document_and_the_code_agree_that_a_launch_starts_the_daemon_and_a_login_never_does", () => {
+    // That it is said, can be switched off and is no login item is why a second process
+    // holding your shells is acceptable at all (#992).
+    expect(KEPT).toContain("Tervin starts it at launch, by default.");
+    expect(LOCAL_SURFACE).toContain("The pane daemon, which Tervin starts itself.");
+    expect(LOCAL_SURFACE).toContain("It is not a login item");
+    expect(read("crates/tervin-app/Cargo.toml")).not.toContain("autostart");
     // And the single-instance answer is a live lock rather than a written-down pid.
     expect(DAEMON_SERVER).toContain("flock");
     expect(LOCAL_SURFACE).toContain("`<socket>.lock`");
@@ -558,6 +574,8 @@ describe("SECURITY.md against the code it describes", () => {
     // asserted on both sides, because a gap that says "unlike everywhere else" is only
     // a gap while everywhere else is still the other way.
     expect(read("ui/src/components/SearchOverlay.tsx")).toContain("new RegExp(");
+    expect(read("ui/src/components/SearchOverlay.tsx")).toContain("findPattern(");
+    expect(read("ui/src/components/TerminalPane.tsx")).toContain("searchInPane(paneId, query, forward, { regex: true })");
     expect(read("crates/block-engine/src/trigger.rs")).toContain(".size_limit(");
     expect(KNOWN_GAPS).toContain("SearchOverlay.tsx");
     expect(KNOWN_GAPS).toContain("`new RegExp`");
@@ -654,8 +672,10 @@ describe("SECURITY.md against the code it describes", () => {
     // in `ctl.rs` either way and a file-wide search cannot tell them apart.
     // `known_block` is where `read_block` reads, the store first and then the running Blocks.
     const readBlock = rustFn(CTL, "read_block") + rustFn(CTL, "known_block");
-    const openTab = rustFn(CTL, "open_tab");
-    const sendText = rustFn(CTL, "send_text");
+    // `open_folder` is the containment `open_tab` shares with `split-pane` (#924).
+    const openTab = rustFn(CTL, "open_tab") + rustFn(CTL, "open_folder");
+    // `typed` is the body `send_text` shares with an agent team's start (#1027).
+    const sendText = rustFn(CTL, "send_text") + rustFn(CTL, "typed");
 
     expect(readBlock).toContain("deps.store.get_block(");
     expect(readBlock).not.toContain(".evaluate(");
@@ -668,8 +688,8 @@ describe("SECURITY.md against the code it describes", () => {
         `now understating what the verb does, which is the good direction to move in ` +
         `and the wrong document to leave behind.`,
     ).not.toContain(".evaluate(");
-    // Through `ask::evaluate`, which holds a command that needs approval for the person (#555).
-    expect(sendText).toContain("ask::evaluate(");
+    // Through `ask::evaluate_as`, which holds a command that needs approval for the person (#555).
+    expect(sendText).toContain("ask::evaluate_as(");
 
     const ungated = passage(
       LOCAL_SURFACE,
@@ -690,11 +710,11 @@ describe("SECURITY.md against the code it describes", () => {
   });
 
   it("the_refusal_at_an_unechoed_prompt_is_stated_for_both_forms_and_asked_first", () => {
-    const sendText = rustFn(CTL, "send_text");
+    const sendText = rustFn(CTL, "typed");
     // The refusals `send-text` and `try-command` share live in `ctl::refusal` (#101).
     expect(rustFn(CTL, "refusal")).toContain("(deps.secure_input)(");
     const asked = sendText.indexOf("refusal(deps, Some(pane_id)");
-    const gated = sendText.indexOf("ask::evaluate(");
+    const gated = sendText.indexOf("ask::evaluate_as(");
     expect(asked, "ctl::send_text no longer asks whether the pane is echoing").toBeGreaterThan(-1);
     expect(
       asked,
@@ -814,11 +834,11 @@ describe("SECURITY.md against the code it describes", () => {
     expect(tmux).toContain("OSC 2");
     expect(tmux).toContain("pinned");
 
-    // No Block forms there, which is the capability note's own words rather than this
-    // document's: a claim about a limit is worth nothing if the product does not make it
-    // where the user is choosing.
-    expect(TMUX_PROTOCOL).toContain("Block capture in");
-    expect(tmux).toContain("No Block forms in a control-mode pane");
+    // Which panes form Blocks is the capability note's to say, rather than this document's:
+    // a claim about a limit is worth nothing if the product does not make it where the user
+    // is choosing.
+    expect(TMUX_PROTOCOL).toContain("Command cards: for a zsh or bash");
+    expect(tmux).toContain("In a session on a host none does");
     expect(tmux).toContain("`BlockBuilder`");
 
     const unclassified = passage(

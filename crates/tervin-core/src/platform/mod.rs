@@ -395,7 +395,7 @@ pub fn support_on(platform: Platform) -> Support {
                     "zsh, bash, fish and PowerShell hooks, injected automatically, with OSC \
                      133 marks and Tervin's own command metadata. The zsh and bash hooks are \
                      observed on a real pseudo-terminal; the fish and PowerShell hooks were \
-                     checked by reading only, so a pane running either may not form Blocks.",
+                     each seen reporting a command once, by hand, and no regular test run does.",
                 ),
                 other => observed(
                     other,

@@ -1,9 +1,9 @@
 //! Muse's view notifications as Tervin events.
 //!
-//! Read against bytes `muse serve --provider echo` wrote on 2026-11-16, on an empty
-//! temporary configuration with the network denied (`tests/fixtures/muse_1.4.20/
-//! echo_turn.recv.jsonl`, research R9): an agent message streamed by `item/delta`, three
-//! `reminderChild` items, token usage and `turn/completed`. The echo provider calls no
+//! Read against bytes `muse serve --provider echo` wrote on 2026-12-26, on an empty
+//! temporary configuration with the network denied (`tests/fixtures/muse_1.5.5/
+//! echo_turn.recv.jsonl`, research R11): an agent message streamed by `item/delta`, one
+//! `reminderChild` item, token usage and `turn/completed`. The echo provider calls no
 //! tool, so the `toolCall`, `userShell` and `subagent` shapes below are the schema's
 //! (`Item`, research R5), not observed, and their tests say so.
 //!
@@ -446,8 +446,8 @@ mod tests {
     use serde_json::json;
     use tervin_core::Tier;
 
-    /// `muse serve --provider echo` answering one turn on 2026-11-16 (research R9).
-    const RECORDED: &str = include_str!("../../tests/fixtures/muse_1.4.20/echo_turn.recv.jsonl");
+    /// `muse serve --provider echo` answering one turn on 2026-12-26 (research R11).
+    const RECORDED: &str = include_str!("../../tests/fixtures/muse_1.5.5/echo_turn.recv.jsonl");
 
     fn normalizer() -> MuseNormalizer {
         MuseNormalizer::new(
@@ -627,14 +627,14 @@ mod tests {
     fn an_unmapped_kind_method_or_notification_is_runtime_unclassified_with_raw() {
         let mut n = normalizer();
         let events = replay(&mut n);
-        // The three `reminderChild` items the echo turn sent, each when it started and again
+        // The `reminderChild` item the echo turn sent, when it started and again
         // when it completed, which says what the start did not (`revision` 2, `completed`).
         let reminders: Vec<Value> = RECORDED
             .lines()
             .map(|l| serde_json::from_str::<Value>(l).unwrap())
             .filter(|m| m.pointer("/params/item/kind") == Some(&json!("reminderChild")))
             .collect();
-        assert_eq!(reminders.len(), 6);
+        assert_eq!(reminders.len(), 2);
         let unclassified: Vec<&TervinEvent> = events
             .iter()
             .filter(|e| matches!(e.payload, EventPayload::RuntimeUnclassified { .. }))
@@ -646,7 +646,7 @@ mod tests {
                 _ => unreachable!(),
             })
             .collect();
-        assert_eq!(sources, ["muse/reminderChild"; 6], "{sources:?}");
+        assert_eq!(sources, ["muse/reminderChild"; 2], "{sources:?}");
         let raws = n.take_raws();
         let pointers: Vec<&str> = unclassified
             .iter()

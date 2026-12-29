@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { HostPlace } from "@/components/HostNote";
 import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
@@ -27,6 +28,8 @@ interface LaunchModalProps {
    * agent, sent the packet drawn here, or several, which is an arena. Absent is a work launch.
    */
   purpose?: "grill" | "arena" | "handoff";
+  /** The kept shell whose folder the Task belongs to, on another machine (spec 057): where it runs is not a choice. */
+  there?: { session: string; ticket: string; host: string; folder: string };
   returnFocusTo: HTMLElement | null;
   onClose: () => void;
   /**
@@ -104,35 +107,38 @@ function AgentChoices({ preview, draft, lane = "", onChange }: {
   // sentence to say; a runtime with no levels anywhere draws no row at all.
   const perModelEfforts = models.some((entry) => (entry.efforts?.length ?? 0) > 0);
   return <>
-    <Choice caption="Agent profile">
-      <Picker label={`Agent profile${lane}`} placeholder="Select an agent profile" value={draft.profileId ?? preview.profile_id}
-        groups={[{ label: "Profiles", rows: preview.profiles.map((entry) => ({
+    <Choice caption={t("launchModal.agentProfile")}>
+      <Picker label={t("launchModal.agentProfile2", { lane })} placeholder={t("launchModal.selectAnAgentProfile")} value={draft.profileId ?? preview.profile_id}
+        groups={[{ label: t("launchModal.profiles"), rows: preview.profiles.map((entry) => ({
           ...row(entry.id, entry.name),
           note: entry.note ?? entry.runtime_id,
           ...(entry.lifecycle_unmet !== null ? { unavailable: entry.lifecycle_unmet } :
-            (entry.located?.kind === "not_installed" || entry.located?.kind === "unproven") && entry.note !== null
+            // What this Mac has is no answer about a host, which says itself what it lacks.
+            !preview.host && (entry.located?.kind === "not_installed" || entry.located?.kind === "unproven") && entry.note !== null
               ? { unavailable: entry.note } : {}),
         })) }]}
         onChange={(profileId) => onChange({ profileId, model: undefined, effort: undefined })} />
     </Choice>
-    <Choice caption="Model">
+    <Choice caption={t("launchModal.model")}>
       {models.length === 0 ? (
         // An empty picker is a silent disabled control: it opens onto nothing and
         // says nothing. Where a runtime publishes no list, its own sentence goes where
         // the picker would be; the profile's note is a PATH or lifecycle sentence and
         // stays on its line.
-        <p className="text-xs text-muted-foreground">{profile?.models_absent ?? "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default."}</p>
+        <p className="text-xs text-muted-foreground">{profile?.models_absent ?? t("launchModal.thisRuntimePublishesNoModel")}</p>
       ) : (
-        <Picker label={`Model${lane}`} placeholder="Select a model" value={model} searchable
-          groups={[{ label: profile?.name ?? "Models", rows: models.map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
+        <Picker label={t("launchModal.model2", { lane })} placeholder={t("launchModal.selectAModel")} value={model} searchable
+          groups={[{ label: profile?.name ?? t("launchModal.models"), rows: models.map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
           onChange={(next) => onChange(draft.effort && !effortsFor(profile, next).some((entry) => entry.value === draft.effort)
             ? { model: next, effort: undefined } : { model: next })} />
       )}
+      {/* The profile's own model is a row the host adds, so the runtime's missing list is still said. */}
+      {models.length > 0 && profile?.models_absent && <p className="text-xs text-muted-foreground">{profile.models_absent}</p>}
     </Choice>
     {efforts.length > 0 ? (
       <Choice caption={t("thread.effort.label")}>
-        <Picker label={`Effort${lane}`} placeholder="Select an effort" value={draft.effort ?? preview.effort ?? ""}
-          groups={[{ label: profile?.name ?? "Efforts", rows: efforts.map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
+        <Picker label={t("launchModal.effort", { lane })} placeholder={t("launchModal.selectAnEffort")} value={draft.effort ?? preview.effort ?? ""}
+          groups={[{ label: profile?.name ?? t("launchModal.efforts"), rows: efforts.map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
           onChange={(effort) => onChange({ effort })} />
       </Choice>
     ) : perModelEfforts && !model ? (
@@ -146,13 +152,20 @@ function AgentChoices({ preview, draft, lane = "", onChange }: {
 /** What the host found of one launch's agent: where its program is, which route, which tools. */
 function AgentFacts({ preview, draft, current }: { preview: api.LaunchPreview; draft: api.LaneDraft; current: boolean }) {
   const profile = preview.profiles.find((entry) => entry.id === (draft.profileId ?? preview.profile_id));
+  const path = profile?.located?.kind === "on_path" || profile?.located?.kind === "on_login_path" ? profile.located.value : null;
+  // The version is discovery's, and only of this very program on this machine: another install,
+  // a host's or an image's own, answers for itself.
+  const here = preview.isolation === "worktree" && !preview.host;
+  const found = useWorkspace((s) => s.agentsDiscovery)?.discovered
+    .find((one) => one.runtime_id === profile?.runtime_id && one.path === path && one.version !== null);
   return <>
-    {profile?.conversational && <p className="text-xs text-muted-foreground">Conversational: this runtime writes no files.</p>}
+    {profile?.conversational && <p className="text-xs text-muted-foreground">{t("launchModal.conversationalThisRuntimeWritesNo")}</p>}
     {profile && <p className="text-xs text-muted-foreground" data-located={profile.located?.kind}>
-      {profile.runtime_id}
-      {(profile.located?.kind === "on_path" || profile.located?.kind === "on_login_path") && ` · ${profile.located.value}`}
+      {here && found && path !== null
+        ? t("launch.runsOn", { runtime: found.display_name, version: found.version!, path })
+        : `${profile.runtime_id}${path !== null ? ` · ${path}` : ""}`}
       {profile.note && ` · ${profile.note}`}
-      {profile.permission_mode && ` · permission mode ${profile.permission_mode}`}
+      {profile.permission_mode && ` ${t("launchModal.permissionMode", { permissionMode: profile.permission_mode })}`}
     </p>}
     {/* Which agent and why (spec 002), as the host wrote it, and only while the preview
         answers the draft on screen: a pick the host has not answered yet shows none. */}
@@ -169,17 +182,17 @@ function AgentFacts({ preview, draft, current }: { preview: api.LaunchPreview; d
  */
 function detailRows(d: api.IsolationDetail): [string, string][] {
   const level = d.evidence
-    ? `${d.level.level === "supported" ? "every check held" : d.level.level === "partial" ? d.level.note : d.level.level}, observed at ${new Date(d.evidence.observed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} through ${d.evidence.destination}`
-    : d.level.level === "partial" ? `configured, not yet observed: ${d.level.note}` : "configured, not yet observed";
+    ? t("launchModal.observedAtThrough", { level: d.level.level === "supported" ? t("launchModal.everyCheckHeld") : d.level.level === "partial" ? d.level.note : d.level.level, evidence: new Date(d.evidence.observed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), destination: d.evidence.destination })
+    : d.level.level === "partial" ? t("launchModal.configuredNotYetObserved", { note: d.level.note }) : t("launchModal.configuredNotYetObserved2");
   return [
-    ["Image", `${d.image} (${d.digest})`],
-    ["Docker", d.destination],
-    ["Network", d.network],
-    ["Agent in the image", `${d.agent}${d.agent_in_image ? `, which printed: ${d.agent_in_image}` : ""}`],
-    ["Git", d.git],
-    ...(d.gate_note ? [["Gate", d.gate_note] as [string, string]] : []),
-    ...d.widened.map((w): [string, string] => ["Widens reach", w]),
-    ["Isolation level", level],
+    [t("launchModal.image"), `${d.image} (${d.digest})`],
+    [t("launchModal.docker"), d.destination],
+    [t("launchModal.network"), d.network],
+    [t("launchModal.agentInTheImage"), `${d.agent}${d.agent_in_image ? t("launchModal.whichPrinted", { agentInImage: d.agent_in_image }) : ""}`],
+    [t("launchModal.git"), d.git],
+    ...(d.gate_note ? [[t("launchModal.gate"), d.gate_note] as [string, string]] : []),
+    ...d.widened.map((w): [string, string] => [t("launchModal.widensReach"), w]),
+    [t("launchModal.isolationLevel"), level],
   ];
 }
 
@@ -191,8 +204,8 @@ const chosenRole = (preview: api.LaunchPreview, draft: api.LaunchDraft) =>
 function termsSentence(preview: api.LaunchPreview, draft: api.LaunchDraft): string {
   const role = chosenRole(preview, draft);
   const tier = preview.isolation_options.find((entry) => entry.value === preview.isolation)?.label ?? preview.isolation;
-  const held = role ? `${role.name} now runs ${levelWord(role.permission) ?? "as the rules say"}, in ${tier}` : `no Role, in ${tier}`;
-  return `The permission level, permission mode, mounts or isolation changed after this preview was drawn: ${held}. Read them again before launching.`;
+  const held = role ? t("launchModal.nowRunsIn", { name: role.name, levelWord: levelWord(role.permission) ?? t("launchModal.asTheRulesSay"), tier }) : t("launchModal.noRoleIn", { tier });
+  return t("launchModal.thePermissionLevelPermissionMode", { held });
 }
 
 function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[] {
@@ -203,7 +216,7 @@ function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[]
   return [...byReason].map(([reason, labels]) => `${labels.join(" and ")}: ${reason}`);
 }
 
-export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
+export function LaunchModal({ taskId, purpose, there, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
   const opened = (id: string | null): api.LaunchDraft => ({ taskId: id ?? "", ...(purpose === "grill" || purpose === "handoff" ? { purpose } : {}) });
   // A handoff is to one agent until the person adds another.
   const seated = (): api.LaneDraft[] => (purpose === "handoff" ? [] : [{}]);
@@ -212,7 +225,10 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   const sshHosts = useWorkspace((s) => s.connections?.ssh_hosts);
   const hostAliases = (sshHosts ?? []).filter((entry) => !entry.is_pattern).map((entry) => entry.alias);
   const switches = useWorkspace((s) => s.projectSwitches);
-  const scope = `${switches}\u0000${project ?? ""}`;
+  // A folder on another machine is not this window's project, and does not close with it.
+  const session = there?.session;
+  const ticket = there?.ticket;
+  const scope = session ?? `${switches}\u0000${project ?? ""}`;
   const [openedAt, setOpenedAt] = useState({ taskId, purpose, scope });
   const [draft, setDraft] = useState<api.LaunchDraft>(() => opened(taskId));
   /** Lanes B on, an arena's: lane A is the draft's own agent, so every other field is one field. */
@@ -266,6 +282,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   const key = JSON.stringify(arena ? asked : draft);
   const current = active && previewKey === key && preview !== null;
   const sameProject = () => {
+    if (session) return true;
     const now = useWorkspace.getState();
     return now.projectSwitches === switches && (now.environment?.project_root ?? null) === project;
   };
@@ -280,7 +297,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
             answers: lanes.map((lane) => lane.preview), max: max_lanes,
             answer: { ...lanes[0]!.preview, preview_id, prompt, launch_unmet },
           }))
-        : api.launchPreview(draft).then((answer) => ({ answers: [answer], max: 1, answer }));
+        : (session && ticket ? api.remoteBoardPreview(session, ticket, draft) : api.launchPreview(draft)).then((answer) => ({ answers: [answer], max: 1, answer }));
       void read.then(({ answers, max, answer }) => {
         if (mine !== generation.current) return;
         const tools = answers.map((one) => one.tools.line).join("\n");
@@ -305,7 +322,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
       });
     }, PREVIEW_DELAY_MS);
     return () => { clearTimeout(timer); generation.current += 1; };
-  }, [active, arena, asked, draft, key, retry, scope]);
+  }, [active, arena, asked, draft, key, retry, scope, session, ticket]);
 
   useEffect(() => {
     if (active && !useWorkspace.getState().connections) void useWorkspace.getState().refreshConnections();
@@ -316,12 +333,12 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   // that follows reads that answer; a read that fails leaves the host's own sentence.
   useEffect(() => {
     const mine = ++probe.current;
-    if (!active) return;
+    if (!active || session) return;
     void api.isolationProbe({ kind: "read" }).catch(() => undefined).then(() => {
       if (mine === probe.current) setRetry((n) => n + 1);
     });
     return () => { probe.current += 1; };
-  }, [active, openedAt.taskId]);
+  }, [active, openedAt.taskId, session]);
 
   // Every field, including selectors, shares this invalidation. It runs before the next
   // effect, so even an answer resolved in the input event's own tick is already stale.
@@ -359,7 +376,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
     probe.current += 1;
     try {
       const previewId = preview.preview_id;
-      const answer = arena ? await api.arenaLaunch({ ...asked, previewId }) : { task: await api.taskLaunch({ ...draft, previewId }) };
+      const answer = arena ? await api.arenaLaunch({ ...asked, previewId }) : { task: await (there ? api.remoteBoardLaunch(there.session, there.ticket, { ...draft, previewId }) : api.taskLaunch({ ...draft, previewId })) };
       if (mine !== generation.current || !sameProject()) return;
       if ("lanes" in answer) onLaunched(answer.task, answer.lanes);
       else onLaunched(answer.task);
@@ -379,29 +396,30 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
     }
   };
   const roleId = draft.roleId ?? preview?.role_id ?? "";
-  const unmet = launching ? "The launch attempt is still returning." :
-    problem ?? (!current ? "Waiting for the launch preview." : preview?.launch_unmet ??
-      (promptChanged ? "The prompt changed after this preview was drawn. Read it again before launching." :
-        toolsChanged ? "The Role's tools changed after this preview was drawn. Read them again before launching." :
+  const unmet = launching ? t("launchModal.theLaunchAttemptIsStill") :
+    problem ?? (!current ? t("launchModal.waitingForTheLaunchPreview") : preview?.launch_unmet ??
+      (promptChanged ? t("launchModal.thePromptChangedAfterThis") :
+        toolsChanged ? t("launchModal.theRolesToolsChangedAfter") :
           termsChanged && preview ? termsSentence(preview, draft) : null));
 
   return <Dialog open={active} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent aria-modal="true" finalFocus={returnFocusTo ? () => returnFocusTo : undefined}
       className="max-h-[85vh] w-[640px] max-w-[92vw] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-[92vw]">
     <DialogHeader className="border-b px-4 py-3 pr-10">
-      <DialogTitle className="text-[15px] font-semibold">{purpose === "grill" ? t("grill.row") : purpose === "handoff" ? t("launch.handoff.title") : arena ? "Start arena run" : "Start agent run"}</DialogTitle>
+      <DialogTitle className="text-[15px] font-semibold">{purpose === "grill" ? t("grill.row") : purpose === "handoff" ? t("launch.handoff.title") : arena ? t("launchModal.startArenaRun") : t("launchModal.startAgentRun")}</DialogTitle>
       {preview && <DialogDescription>{`${preview.task_key} · ${preview.task_title}`}</DialogDescription>}
+      {there && <HostPlace host={there.host} folder={there.folder} />}
     </DialogHeader>
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
     {problem && <p className="[overflow-wrap:anywhere] text-destructive" role="alert">{problem}</p>}
-    {problem && !launching && <div><Button variant="outline" onClick={() => { shown.current = null; setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>Read preview again</Button></div>}
-    {launching ? <p role="status">Starting the reviewed launch attempt…</p> : <>
-      {!current && !problem && <p role="status">Reading the launch preview…</p>}
-      {!preview && <TextField label="Base branch" value={draft.baseBranch ?? ""}
-        onChange={(baseBranch) => change({ baseBranch })} placeholder="main or another local branch" />}
+    {problem && !launching && <div><Button variant="outline" onClick={() => { shown.current = null; setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>{t("launchModal.readPreviewAgain")}</Button></div>}
+    {launching ? <p role="status">{t("launchModal.startingTheReviewedLaunchAttempt")}</p> : <>
+      {!current && !problem && <p role="status">{t("launchModal.readingTheLaunchPreview")}</p>}
+      {!preview && !there && <TextField label={t("launchModal.baseBranch")} value={draft.baseBranch ?? ""}
+        onChange={(baseBranch) => change({ baseBranch })} placeholder={t("launchModal.mainOrAnotherLocalBranch")} />}
       {preview && <>
-        {(arena || purpose === "handoff") && <Choice caption="Lanes">
-          <ToggleGroup aria-label="Lanes" value={[String(others.length + 1)]} spacing={0} className="rounded-lg border bg-muted p-0.5"
+        {(arena || purpose === "handoff") && <Choice caption={t("launchModal.lanes")}>
+          <ToggleGroup aria-label={t("launchModal.lanes")} value={[String(others.length + 1)]} spacing={0} className="rounded-lg border bg-muted p-0.5"
             onValueChange={(next) => { if (next[0] !== undefined) seat(Number(next[0])); }}>
             {Array.from({ length: seats.max }, (_, i) => String(i + 1)).slice(purpose === "handoff" ? 0 : 1).map((count) => (
               <ToggleGroupItem key={count} value={count} size="sm"
@@ -409,17 +427,17 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
             ))}
           </ToggleGroup>
           {purpose === "handoff" && <p className="text-xs text-muted-foreground">{t("launch.handoff.lanes")}</p>}
-          {arena && <p className="text-xs text-muted-foreground">Each lane is a separate agent using its own quota, in its own checkout, sent the same prompt. You pick one in Review; the others are kept until your verdict.</p>}
+          {arena && <p className="text-xs text-muted-foreground">{t("launchModal.eachLaneIsASeparate")}</p>}
         </Choice>}
         <div ref={termsView} className="flex flex-col gap-4">
         {arena && asked.lanes.map((lane, at) => {
           const letter = String.fromCharCode(65 + at);
           // A lane added since the last answer is drawn from lane A's until the host answers for it.
           const one = seats.lanes[at] ?? preview;
-          return <section key={letter} aria-label={`Lane ${letter}`} className="flex flex-col gap-2 rounded-lg border p-3">
-            <h3 className="m-0 text-xs font-semibold">{`Lane ${letter}`}</h3>
+          return <section key={letter} aria-label={t("launchModal.lane", { letter })} className="flex flex-col gap-2 rounded-lg border p-3">
+            <h3 className="m-0 text-xs font-semibold">{t("launchModal.lane", { letter })}</h3>
             <div className="grid grid-cols-2 gap-4">
-              <AgentChoices preview={one} draft={lane} lane={`, lane ${letter}`} onChange={(patch) => changeLane(at, patch)} />
+              <AgentChoices preview={one} draft={lane} lane={t("launchModal.lane2", { letter })} onChange={(patch) => changeLane(at, patch)} />
             </div>
             {current && <>
               <AgentFacts preview={one} draft={lane} current={current} />
@@ -433,14 +451,15 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
         })}
         <div className="grid grid-cols-2 gap-4">
           {!arena && <AgentChoices preview={preview} draft={draft} onChange={change} />}
-          <Choice caption="Role recorded on the Task">
+          {!there && <>
+          <Choice caption={t("launchModal.roleRecordedOnTheTask")}>
             {preview.roles.length === 0 ? (
               // No rows means a sentence naming the way out, never an empty panel. The
               // preview reads `Store::roles(project_root)`, and Settings → Advanced → Roles
               // is the route that fills it.
-              <p className="text-xs text-muted-foreground">No roles are defined in this project, so this launch records none. Settings → Advanced → Roles defines one.</p>
+              <p className="text-xs text-muted-foreground">{t("launchModal.noRolesAreDefinedIn")}</p>
             ) : (
-              <ToggleGroup aria-label="Role" data-slot="role-tiles" value={roleId ? [roleId] : []}
+              <ToggleGroup aria-label={t("launchModal.role")} data-slot="role-tiles" value={roleId ? [roleId] : []}
                 className="flex flex-wrap gap-2 w-full"
                 onValueChange={(next) => {
                   // "" and not undefined: the host reads an absent id as the Task's own Role, "" as none, which the launch records on the Task.
@@ -481,28 +500,29 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
               </ul>
             )}
           </Choice>
-          <Choice caption="Base branch">
-            <Picker label="Base branch" placeholder="Select a base branch" value={draft.baseBranch ?? preview.base_branch}
-              groups={[{ label: "Local branches", rows: preview.base_choices.map((name) => row(name, name)) }]}
+          <Choice caption={t("launchModal.baseBranch")}>
+            <Picker label={t("launchModal.baseBranch")} placeholder={t("launchModal.selectABaseBranch")} value={draft.baseBranch ?? preview.base_branch}
+              groups={[{ label: t("launchModal.localBranches"), rows: preview.base_choices.map((name) => row(name, name)) }]}
               onChange={(baseBranch) => change({ baseBranch })} />
           </Choice>
+          </>}
         </div>
         </div>
         {!arena && <>
-        <TextField label="Branch" value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} />
+        <TextField label={t("launchModal.branch")} value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} />
         {/* A Grill and a handoff are this Mac's only, so neither offers a host to be refused. */}
-        {!purpose && <Choice caption="Where it runs">
-          <Picker label="Where it runs" placeholder="This machine" value={draft.host?.alias ?? HERE}
-            groups={[{ label: "This machine", rows: [row(HERE, "This machine")] },
-              { label: "Hosts in your ssh config", rows: hostAliases.map((alias) => row(alias, alias)) }]}
+        {!purpose && !there && <Choice caption={t("launchModal.whereItRuns")}>
+          <Picker label={t("launchModal.whereItRuns")} placeholder={t("launchModal.thisMachine2")} value={draft.host?.alias ?? HERE}
+            groups={[{ label: t("launchModal.thisMachine2"), rows: [row(HERE, t("launchModal.thisMachine2"))] },
+              { label: t("launchModal.hostsInYourSshConfig"), rows: hostAliases.map((alias) => row(alias, alias)) }]}
             onChange={(alias) => change({ host: alias === HERE ? undefined : { alias, repo: draft.host?.repo ?? "" } })} />
-          {draft.host && <TextField label={`Repository path on ${draft.host.alias}`} value={draft.host.repo}
+          {draft.host && <TextField label={t("launchModal.repositoryPathOn", { alias: draft.host.alias })} value={draft.host.repo}
             placeholder="/home/you/project" onChange={(repo) => change({ host: { alias: draft.host!.alias, repo } })} />}
-          {draft.host && <p className="text-xs text-muted-foreground">Nothing is sent to {draft.host.alias} until you press Launch agent.</p>}
+          {draft.host && <p className="text-xs text-muted-foreground">{t("launchModal.nothingIsSentToUntil", { alias: draft.host.alias })}</p>}
         </Choice>}
         </>}
-        <Choice caption="Isolation">
-          <ToggleGroup aria-label="Isolation" value={[draft.isolation ?? preview.isolation]} spacing={0}
+        {!there && <Choice caption={t("launchModal.isolation")}>
+          <ToggleGroup aria-label={t("launchModal.isolation")} value={[draft.isolation ?? preview.isolation]} spacing={0}
             className="rounded-lg border bg-muted p-0.5"
             onValueChange={(next) => {
               // A press on the chosen one would empty the group; a choice of one stays chosen.
@@ -515,7 +535,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
               <ToggleGroupItem key={entry.value} value={entry.value} size="sm" disabled={Boolean(entry.unmet)}
                 aria-label={entry.unmet ? `${entry.label}: ${entry.unmet}` : undefined}
                 className="rounded-md px-3 text-xs data-[pressed]:bg-background data-[pressed]:text-foreground">
-                {entry.unmet ? "Unavailable" : entry.label}
+                {entry.unmet ? t("launchModal.unavailable") : entry.label}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
@@ -526,32 +546,28 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
           ))}
           {preview.isolation_note && <p className="text-xs text-muted-foreground">{preview.isolation_note}</p>}
           {!arena && current && preview.isolation !== "worktree" && preview.mounts.length > 0 && (
-            <p data-testid="launch-mounts" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-              Mounts: {preview.mounts.join("; ")}
-            </p>
+            <p data-testid="launch-mounts" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{t("launchModal.mounts", { mounts: preview.mounts.join("; ") })}</p>
           )}
-        </Choice>
-        {!arena && <>
-        <Choice caption="Code graph">
+        </Choice>}
+        {!arena && !there && <>
+        <Choice caption={t("launchModal.codeGraph")}>
           <label className="flex items-center gap-2 text-xs">
             <Switch checked={Boolean(draft.proofmesh) && preview.proofmesh.available} disabled={!preview.proofmesh.available}
               onCheckedChange={(on) => change({ proofmesh: on })}
-              aria-label="Give this agent Proofmesh's code-graph tools (read-only, local)" />
-            <span>Give this agent Proofmesh&apos;s code-graph tools (read-only, local)</span>
+              aria-label={t("launchModal.giveThisAgentProofmeshsCode")} />
+            <span>{t("launchModal.giveThisAgentProofmeshsCode")}</span>
           </label>
           <p className="text-xs text-muted-foreground">{preview.proofmesh.note}</p>
           {preview.proofmesh.available && <ProofmeshFresh />}
           {preview.proofmesh.adds && (
-            <p data-testid="launch-proofmesh-adds" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
-              Adds: {preview.proofmesh.adds}
-            </p>
+            <p data-testid="launch-proofmesh-adds" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{t("launchModal.adds", { adds: preview.proofmesh.adds })}</p>
           )}
         </Choice>
         </>}
         {!arena && <AgentFacts preview={preview} draft={draft} current={current} />}
         {/* The coordinator's sentence and its warnings, under the runtime line (D:433's
             style): read here, chosen nowhere. */}
-        {!arena && <div data-testid="launch-pattern" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {!arena && !there && <div data-testid="launch-pattern" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
           <p>{preview.pattern.sentence}</p>
           {preview.pattern.warnings.map((warning) => <p key={warning}>{warning}</p>)}
         </div>}
@@ -561,32 +577,32 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
         {current && <div className="flex flex-col gap-2 text-xs">
           <p className="text-muted-foreground">{preview.fetch_note}</p>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:whitespace-pre-wrap [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
-            <dt>Base commit</dt><dd>{preview.base_sha}</dd>
-            {!arena && <><dt>Worktree</dt><dd>{preview.worktree}</dd></>}
+            <dt>{t("launchModal.baseCommit")}</dt><dd>{preview.base_sha}</dd>
+            {!arena && <><dt>{t("launchModal.worktree")}</dt><dd>{preview.worktree}</dd></>}
             {/* A container's are said above, beside the choice that decides them; an arena's, per lane. */}
             {!arena && (preview.isolation === "worktree" || preview.mounts.length === 0) && <>
-              <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
+              <dt>{t("launchModal.mounts2")}</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : t("launchModal.none")}</dd>
             </>}
-            {preview.writes.length > 0 && <><dt>Writes in the worktree</dt><dd>{preview.writes.join("\n")}</dd></>}
+            {preview.writes.length > 0 && <><dt>{t("launchModal.writesInTheWorktree")}</dt><dd>{preview.writes.join("\n")}</dd></>}
             {!arena && preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}
-            <dt>Cost basis</dt><dd>{preview.cost_basis}</dd><dt>Merge approval</dt><dd>{preview.approval_note}</dd></dl>
+            <dt>{t("launchModal.costBasis")}</dt><dd>{preview.cost_basis}</dd><dt>{t("launchModal.mergeApproval")}</dt><dd>{preview.approval_note}</dd></dl>
           {preview.host && <div data-testid="launch-host" className="flex flex-col gap-2">
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
-              <dt>Host</dt><dd>{preview.host.alias}</dd><dt>Repository there</dt><dd>{preview.host.repo}</dd>
-              <dt>tmux session</dt><dd>{preview.host.session}</dd><dt>Command line</dt><dd className="font-mono">{preview.host.command_line}</dd>
+              <dt>{t("launchModal.host")}</dt><dd>{preview.host.alias}</dd><dt>{t("launchModal.repositoryThere")}</dt><dd>{preview.host.repo}</dd>
+              <dt>{t("launchModal.tmuxSession")}</dt><dd>{preview.host.session}</dd><dt>{t("launchModal.commandLine")}</dt><dd className="font-mono">{preview.host.command_line}</dd>
             </dl>
             <ul className="flex flex-col gap-1 text-muted-foreground">
               {preview.host.crosses.map((line) => <li key={line}>{line}</li>)}
             </ul>
-            {preview.host.capability.level === "partial" && <p className="text-muted-foreground">Launch on a host: {preview.host.capability.note}</p>}
+            {preview.host.capability.level === "partial" && <p className="text-muted-foreground">{t("launchModal.launchOnAHost", { note: preview.host.capability.note })}</p>}
             {/* Never collapsible: these are the bytes Launch sends, the prompt among them. */}
-            <p className="text-muted-foreground">Script sent to sh on {preview.host.alias}</p>
+            <p className="text-muted-foreground">{t("launchModal.scriptSentToShOn", { alias: preview.host.alias })}</p>
             <pre className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.host.stdin}</pre>
           </div>}
           {/* Never collapsible: the text Launch sends is the text on screen. */}
-          <p className="text-muted-foreground">{arena ? "Prompt sent to every lane" : "Prompt sent to the agent"}</p>
+          <p className="text-muted-foreground">{arena ? t("launchModal.promptSentToEveryLane") : t("launchModal.promptSentToTheAgent")}</p>
           <pre ref={promptView} className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.prompt}</pre>
         </div>}
       </>}
@@ -596,20 +612,20 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
       {promptChanged && current && <Button variant="outline" onClick={() => {
         promptView.current?.scrollIntoView?.({ block: "nearest" });
         setPromptChanged(false);
-      }}>Read the new prompt</Button>}
+      }}>{t("launchModal.readTheNewPrompt")}</Button>}
       {!promptChanged && toolsChanged && current && <Button variant="outline" onClick={() => {
         (toolsView.current ?? termsView.current)?.scrollIntoView?.({ block: "nearest" });
         setToolsChanged(false);
-      }}>Read the new tools</Button>}
+      }}>{t("launchModal.readTheNewTools")}</Button>}
       {!promptChanged && !toolsChanged && termsChanged && current && <Button variant="outline" onClick={() => {
         termsView.current?.scrollIntoView?.({ block: "nearest" });
         setTermsChanged(false);
-      }}>Read the new restrictions</Button>}
-      <Action variant="ghost" onClick={close} reason={launching ? "The launch attempt is still returning." : null}>Cancel</Action>
+      }}>{t("launchModal.readTheNewRestrictions")}</Button>}
+      <Action variant="ghost" onClick={close} reason={launching ? t("launchModal.theLaunchAttemptIsStill") : null}>{t("launchModal.cancel")}</Action>
       {/* Launch creates an isolated attempt after this explicit review; it is not the
           Board's irreversible delete. The primary therefore marks the requested action,
           while Cancel remains the reversible exit. */}
-      <Action onClick={() => { void launch(); }} reason={unmet}>{arena ? `Launch ${others.length + 1} agents` : "Launch agent"}</Action>
+      <Action onClick={() => { void launch(); }} reason={unmet}>{arena ? t("launchModal.launchAgents", { others: others.length + 1 }) : t("launchModal.launchAgent")}</Action>
     </div>
     </DialogContent>
   </Dialog>;

@@ -147,9 +147,39 @@ tokens and nothing else, so a light window can hold a dark terminal.
 way a program's output is read. `ui/src/design/tervin/DiffView.tsx` draws its container in
 `bg-terminal`.
 
-There is one terminal surface, and the alternate screen does not change it. The old system had a
+There is one terminal surface in a pane, and the alternate screen does not change it. The old system had a
 second, darker ground for a program that took the alternate screen. Spec 048 has one `--terminal`
 per theme.
+
+### The one picture
+
+**A person may put one picture behind the terminal, and it is the only one in the interface** (#995, the
+owner's exception of 2026-12-27). It is off until somebody chooses a PNG or a JPEG from their Mac in
+Settings, Appearance. Its limits are the exception:
+
+- **Behind the terminal's grid only.** The pane's header, the command cards, the strips over the grid and every
+  other surface keep their own opaque ground.
+  `a_picture_is_drawn_behind_the_terminal_and_on_no_other_surface` in `design/tailwind-usage.test.ts` fails on
+  any file but `lib/terminalimage.ts` that writes a background picture, and on any but the terminal's pane that
+  asks for it.
+- **No blur**, of the picture or of anything else: `nothing_is_blurred`, in the same file.
+- **Dimmed, with a limit that is computed.** The picture is drawn over `--terminal` at a strength in percent. Of
+  the pixels drawn, the least and the most of red, green and blue are measured, and the slider stops at the last
+  percent where, over both ends, the terminal's two inks keep 4.5:1 and each palette colour that clears 3:1 on
+  the plain ground still clears it. The brightest part decides under the dark theme and the darkest under the
+  light one. A picture holding both black and white stops at 14% on the dark terminal and at 11% on the light
+  one, with the default palette; no picture goes past 35%. What is drawn is held to the limit again in each
+  pane, so a number in `settings.toml` cannot pass it.
+  `text_keeps_its_contrast_over_every_part_of_the_picture_at_the_limit` walks every shipped palette.
+- **A palette may leave no room.** Tervin Light on the light terminal has a colour at the edge already, so a
+  picture with black in it is not drawn there, and Settings says so.
+- **What the limit does not hold**: a palette colour under 3:1 on the plain ground, which loses a little more;
+  `--path`; dim text; and the 256 and 24-bit colours a program picks itself.
+- **WebGL draws the plain ground behind italic and faint text**, a few cells of it, because its addon fills every
+  cell that has such an attribute. The text there has its full contrast.
+- **A picture that is gone or cannot be read is no picture.** The terminal has its plain colour and Settings says
+  why. The copy is read when a window opens, when the switch goes on and when another window changes it, so one
+  deleted behind Tervin's back is seen at the next of those.
 
 ## The attention colour means "waiting on you"
 
@@ -196,8 +226,13 @@ command runs.
 
 **A theme is the furniture, and a terminal palette is what a program draws in.** What a user
 chooses is the **terminal palette**: the sixteen ANSI colours, the foreground and the cursor. Fifteen
-ship, and a user can author more. A palette carries no background of any kind, so no palette,
-shipped or authored, can move the terminal's ground. `ui/src/design/themes.ts` holds the palettes,
+ship, and a user can author more. None of the fifteen carries a background, so Tervin's own look stays on
+the theme's ground. **A Ghostty theme a person picks brings its own** (#1025, the owner's decision of
+2026-12-28): the terminal takes its background, text and cursor, in panes only. `design/ground.ts`
+works out what the theme does not give (the card, the hairlines, the quiet text, the diff's tints) and moves
+text, and Tervin's own marks for done, failed and waiting, toward black or white until they reach 4.5:1 on it.
+The sixteen colours stay as the theme has them; Settings, Smallest contrast moves those.
+`everything_a_pane_writes_can_be_read_on_it_under_either_theme` holds it. `ui/src/design/themes.ts` holds the palettes,
 `TERMINAL_SURFACES` (the two grounds a palette is measured on, the two themes' `--terminal`) and
 `SEARCH_MATCH`.
 
@@ -284,6 +319,10 @@ the window's only navigation, from `ui/src/shell/Sidebar.tsx`.
 - The tab strip is **40** tall, the `.terminal-band` rule in `ui/src/design/tervin/terminal.css`.
 - Every pane opens with a pane header **34** tall, from `design/tervin/PaneHeader.tsx`, on a single
   pane as well as in a split, because the folder and the branch moved into it from the top bar.
+  What sidecars and extensions put on a pane shares it with the folder and the branch and gives way
+  with them: two are drawn, a name is cut at 16 characters, and a claim is cut before the name.
+- A docked or floating pane has a bar **28** tall over it, `design/tervin/AsideBar.tsx`. A floating one is the one
+  thing in the well drawn over a terminal: a border, the radius and a plain shadow, never a blur (#930).
 - A surface other than the Terminal opens with a page header **56** tall, `PageHeader.tsx`.
 - The pinned Agents panel beside the Terminal is **340** wide, the `w-85` class in
   `design/tervin/Agents.tsx`, as the brief's Wide screen draws it. It is drawn only while the well
@@ -355,9 +394,13 @@ Keyboard first:
 | `⌘B` | Pin the Agents panel |
 | `⇧⌘E` | Toggle file explorer |
 | `⇧⌘P` | Agent profile |
+| `⌘N` | New terminal |
 | `⌘T` | New tab |
+| `⇧⌘N` | New window |
 | `⇧⌘]` | Next tab |
 | `⇧⌘[` | Previous tab |
+| `⌃⇥` | Cycle tabs |
+| `⌃⇧⇥` | Cycle tabs backwards |
 | `⌘D` | Split right |
 | `⌃⌘=` | Even out panes |
 | `⌘.` | Interrupt the current turn |
@@ -368,10 +411,11 @@ screen, so a pane hidden by a zoom is still somewhere and moving to it ends the 
 ⌃⌘↓ move the nearest divider that way by `RESIZE_STEP`, 2% of its split, the step a focused
 divider's own arrow keys take, and ⌥⇧⌘← ⌥⇧⌘→ ⌥⇧⌘↑ ⌥⇧⌘↓ move the focused pane that way, trading
 places with its neighbour so the layout keeps its shape. At the edge of the tab each is consumed and
-moves nothing. The palette's "Arrange panes" rows put a tab's panes side by side, stacked, in a grid
-or as a main pane and a stack, and every shell in them keeps running. Move tab
+moves nothing. The palette's "Arrange panes" rows put a tab's panes side by side, stacked, in a grid,
+in columns that scroll or as a main pane and a stack, and every shell in them keeps running. Move tab
 earlier and later are ⌃⇧⌘← and ⌃⇧⌘→: spec 051 gave ⌥⌘ and the arrows to focus, the more frequent act.
-The same spec made ⌘T New tab, where it had been New pane, the same tree change as ⌘D; New pane and
+In a pane ⌘Z undoes the last split, move, resize or close and ⇧⌘Z does it again (#986); in a text
+field both stay the field's own. The same spec made ⌘T New tab, where it had been New pane, the same tree change as ⌘D; New pane and
 Swap pane with next keep their rows in the palette and in Settings with no default chord.
 
 `⌘.` interrupts the turn the active Thread is taking; the Thread is still there afterwards with its
@@ -483,6 +527,7 @@ Emoji first, and the rest of the brief's list, in its words:
 
 - No emoji, no chat bubbles, no icons in coloured circles.
 - No glass and no decorative gradients. Glow is only for something running.
+- No picture behind anything but the terminal, and none there until a person chooses it.
 - Never show state by colour alone; pair it with a glyph, shape, or word.
 - No looping animation unless something is running. Respect prefers-reduced-motion.
 - No progress bars with a made-up end point. Show a count instead.
@@ -577,6 +622,12 @@ PY
 pnpm tauri icon /tmp/tervin-icon/tervin-icon.png
 ```
 
+**The three other icons are drawn by a script.** Settings offers a light one, a grey one and a black
+and white one beside the built icon (#1020). `node scripts/app-icons.mjs` draws them into
+`crates/tervin-app/icons/choices/` from the rectangles and the blend's line in the logo file, without
+its glow, and only the colours differ. `every_icon_to_choose_is_the_logo_as_it_is_drawn_now` in
+`design/appicons.test.ts` runs it again and compares the pixels, so run it when the logo changes.
+
 **macOS only**, and that is a fact about the tooling rather than about the product: `qlmanage` and
 `sips` ship with the system and exist nowhere else, and step 2 wants Pillow, which is not a
 dependency of the tree. The wrapper SVG and the 1024px PNG are build inputs; what is committed is
@@ -602,6 +653,17 @@ drawn by a Nerd Font when one is installed. An absent family is skipped for the 
 measures its cell when a pane opens, which can be before the bundled face has loaded, so
 [`ui/src/lib/terminalfont.ts`](../ui/src/lib/terminalfont.ts) waits for the face and has the pane
 measured again.
+
+Weight, bold weight, letter spacing and the smallest contrast are settings as well (#977), off or at
+xterm.js's own values until somebody changes one. `lib/terminallook.ts` sets them on the grid and on
+the finished commands' cards together.
+
+So is the space around the text (#991): `terminalPaddingX`, 16 until changed, and `terminalPaddingY`, 14,
+each 0 to 40. The left has 3px more, where a running command's frame is drawn, and the foot 2px more.
+`terminalSpace` in the same file writes it on the box the grid is fitted in, and the frames and the
+finished commands in `tervin/cards.css` place themselves by it. A finished command's text stands 6px
+right of the grid's at every setting from 4 up; under that its card stops at the pane's edge. The
+full-screen switch is separate: off, a full-screen program has the whole pane whatever is set.
 
 ## What that does not cover
 

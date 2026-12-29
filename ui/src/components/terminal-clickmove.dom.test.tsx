@@ -15,6 +15,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { TerminalPane, currentLine, paneObservability } from "./TerminalPane";
+import { fromItsShell } from "../signedmarks.harness";
 
 const PANE = "pane_clickmove";
 const PROMPT = "$ ";
@@ -58,7 +59,7 @@ beforeEach(() => {
   vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
   vi.spyOn(api, "on").mockImplementation(() => Promise.resolve(() => {}));
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    feed = onOutput;
+    feed = fromItsShell(onOutput);
     return {
       pane_id: "backend_clickmove",
       shell: "zsh",

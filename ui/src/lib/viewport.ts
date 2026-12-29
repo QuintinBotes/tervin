@@ -17,6 +17,8 @@
  * about.
  */
 
+import { t } from "./strings";
+
 /**
  * Lines below the bottom of the viewport: 0 when the pane is at the live end.
  *
@@ -46,7 +48,7 @@ export function linesBehind(viewportY: number, baseY: number): number {
  * their column as the number climbs.
  */
 export function describeBehind(behind: number): string {
-  return `${behind} ${behind === 1 ? "line" : "lines"} below`;
+  return t("viewport.linesBelow", { n: behind });
 }
 
 /**

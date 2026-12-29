@@ -21,8 +21,13 @@ import "./design/fonts.css";
 import "./design/tailwind.css";
 import "./design/app.css";
 import { TerminalPane } from "./components/TerminalPane";
-import { applyTheme, useWorkspace, type Pane } from "./lib/store";
+import { CopyCovered } from "./design/tervin/CopyCovered";
+import { applyTheme, rereadSetting, useWorkspace, type Pane } from "./lib/store";
+import { followLanguage, speakFirst, useSpokenTag } from "./lib/language";
 import * as api from "./lib/api";
+
+/** Best-effort: without the host's answer the window hides, and the question is there on its return. */
+const keepWhileAsking = (asking: boolean) => void api.quickTerminalHold(asking).catch(() => {});
 
 /**
  * The quick terminal's one pane.
@@ -32,9 +37,14 @@ import * as api from "./lib/api";
  * project open in the other window is not evidence of what that was.
  */
 export function QuickTerminal() {
+  useSpokenTag();
+  useEffect(followLanguage, []);
   const appearance = useWorkspace((s) => s.appearance);
   const systemAppearance = useWorkspace((s) => s.systemAppearance);
   const [paneId, setPaneId] = useState<string | null>(null);
+  const [paneAsks, setPaneAsks] = useState(false);
+  const copyAsks = useWorkspace((s) => s.pendingCopy != null);
+  useEffect(() => keepWhileAsking(paneAsks || copyAsks), [paneAsks, copyAsks]);
 
   // The same tokens `App` writes, so the pane is drawn in the chrome the workspace is in.
   // A layout effect for `App`'s reason: the pane reads the `dark` class in its own effects.
@@ -45,6 +55,18 @@ export function QuickTerminal() {
     root.style.setProperty("--font-mono-size", `${appearance.fontSize}px`);
     root.style.setProperty("--font-mono-line-height", String(appearance.lineHeight));
   }, [appearance, systemAppearance]);
+
+  // What Settings, in another window, or a saved `settings.toml` changed.
+  useEffect(() => {
+    const heard = [
+      api.on<api.SettingChanged>(api.SETTING_CHANGED_EVENT, (p) => void rereadSetting(p.key, p.emptiesPasteHistory)),
+      api.on<api.ConfigReloaded>("config://reloaded", (p) => {
+        if (p.file !== "settings" || !p.applied) return;
+        void useWorkspace.getState().loadAppearance({ records: p.recorder === api.windowLabel() });
+      }),
+    ];
+    return () => heard.forEach((listening) => void listening.then((stop) => stop(), () => {}));
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -85,16 +107,19 @@ export function QuickTerminal() {
       className="bg-terminal text-terminal-foreground"
       style={{ position: "fixed", inset: 0, display: "flex" }}
     >
-      <TerminalPane paneId={paneId} active onFocus={() => {}} />
+      <TerminalPane paneId={paneId} active onFocus={() => {}} onAsking={setPaneAsks} />
+      <CopyCovered />
     </div>
   );
 }
 
 const root = document.getElementById("quick-root");
 if (root) {
-  ReactDOM.createRoot(root).render(
-    <React.StrictMode>
-      <QuickTerminal />
-    </React.StrictMode>,
+  void speakFirst().finally(() =>
+    ReactDOM.createRoot(root).render(
+      <React.StrictMode>
+        <QuickTerminal />
+      </React.StrictMode>,
+    ),
   );
 }

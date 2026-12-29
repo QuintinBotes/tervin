@@ -73,12 +73,12 @@ export function ChecksSection() {
               >
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
                   <TextField
-                    label={`Check ${n}, name`}
+                    label={t("checks.checkName", { n })}
                     value={row.name}
                     onChange={(name) => put({ name })}
                   />
                   <TextField
-                    label={`Check ${n}, command`}
+                    label={t("checks.checkCommand", { n })}
                     value={row.command}
                     spellCheck={false}
                     // About the command as it was saved, so not once it is being changed.
@@ -91,20 +91,16 @@ export function ChecksSection() {
                     <SettingsButton
                       variant="ghost"
                       size="inline"
-                      label={`Run check ${n} earlier`}
+                      label={t("checks.runCheckEarlier", { n })}
                       onClick={() => edit([...rows.slice(0, at - 1), row, rows[at - 1]!, ...rows.slice(n)])}
-                    >
-                      Run earlier
-                    </SettingsButton>
+                    >{t("checks.runEarlier")}</SettingsButton>
                   )}
                   <SettingsButton
                     variant="ghost"
                     size="inline"
-                    label={`Remove check ${n}`}
+                    label={t("checks.removeCheck", { n })}
                     onClick={() => edit(rows.filter((other) => other !== row))}
-                  >
-                    Remove
-                  </SettingsButton>
+                  >{t("checks.remove")}</SettingsButton>
                 </div>
               </div>
             );
@@ -116,18 +112,14 @@ export function ChecksSection() {
                 size="band"
                 testId="check-add"
                 onClick={() => edit([...rows, { name: "", command: "", note: null }])}
-              >
-                Add check
-              </SettingsButton>
+              >{t("checks.addCheck")}</SettingsButton>
               {changed && (
                 <SettingsButton
                   variant="primary"
                   size="band"
                   testId="checks-save"
                   onClick={() => void save()}
-                >
-                  Save checks
-                </SettingsButton>
+                >{t("checks.saveChecks")}</SettingsButton>
               )}
             </div>
           )}

@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::preview_control::{Message, Reply, Said, Told, ATTACHED, LONGEST_WAIT};
+use crate::preview_control::{Message, PageBar, Reply, Said, Told, ATTACHED, LONGEST_WAIT};
 
 /// Four previews at once. Each is a process of its own with WebKit's page, network and GPU
 /// processes behind it: for a one-line page on macOS 27.2.1 (2026-12-16) the preview held
@@ -49,6 +49,10 @@ const ANSWER_WAIT: Duration = Duration::from_secs(LONGEST_WAIT.as_secs() + 5);
 /// How long a preview may take to say it opened: WebKit compiles the window's rules first,
 /// which `preview_window.rs` allows ten seconds.
 const READY_WAIT: Duration = Duration::from_secs(30);
+
+/// The same for the window that keeps sign-ins (#1038), which waits for a person first: Touch ID,
+/// and the Keychain's question after a rebuild. One that ends is heard at once all the same.
+const PERSON_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// Why sessions ended, kept for the next action on each preview to be told. The newest
 /// this many, so a long day of previews does not grow it without end.
@@ -87,6 +91,13 @@ pub fn issue(thread_id: &str) -> Option<String> {
         .unwrap_or_else(|e| e.into_inner())
         .insert(thread_id.to_string(), token.clone());
     Some(token)
+}
+
+/// The token `thread_id` was launched with, by this Tervin: never a new one, which its agent would
+/// not hold.
+pub fn token_held(thread_id: &str) -> Option<String> {
+    let tokens = TOKENS.lock().unwrap_or_else(|e| e.into_inner());
+    tokens.get(thread_id).cloned()
 }
 
 /// What a Thread Tervin launches is started with, so its agent can find `tervin ctl` and hold
@@ -298,6 +309,7 @@ fn act_word(message: &Message) -> &'static str {
         Message::Document => "document",
         Message::Stop => "stop",
         Message::Driving { .. } => "driving",
+        Message::Pane { .. } => "pane",
     }
 }
 
@@ -310,6 +322,9 @@ struct Shared {
     next_session: u64,
     /// Previews started and not yet heard from, counted against [`MOST_PREVIEWS`].
     starting: usize,
+    /// Internet windows open now, counted against the same four and known by nothing else
+    /// (#940): what is not listed cannot be read, driven or granted.
+    internet: usize,
     open: BTreeMap<u64, Open>,
     /// Why each preview's last session ended, so the next action is told who ended it.
     ended: BTreeMap<u64, String>,
@@ -334,10 +349,39 @@ impl Shared {
     }
 }
 
+/// The window that keeps sign-ins (#1038). In no list, and in [`Shared::internet`]'s count.
+#[derive(Default)]
+enum Profile {
+    #[default]
+    Closed,
+    /// Started, and waiting for the person or for WebKit.
+    Opening,
+    Open {
+        child: Child,
+        /// The window lives as long as this end does. Nothing is written to it.
+        channel: UnixStream,
+        /// For Settings, which is the person's alone. Here and nowhere else. `None` until the
+        /// window has first said.
+        sites: Option<Vec<String>>,
+    },
+}
+
+/// What the window that keeps sign-ins says that Tervin has to act on.
+pub enum ProfileSaid {
+    /// The person pressed Forget everything in it.
+    ForgetAll,
+    /// It closed, and what was new in it is not kept, for this reason.
+    NotKept(String),
+}
+
+/// Called on a thread of its own, because an answer may end the window and wait for that.
+pub type ProfileHeard = Arc<dyn Fn(ProfileSaid) + Send + Sync>;
+
 /// Every preview this app opened and has not seen close.
 pub struct Previews {
     exe: PathBuf,
     shared: Arc<Mutex<Shared>>,
+    profile: Arc<Mutex<Profile>>,
     /// The recorder the app gave, then each watcher, for every record.
     record: Recorder,
     watchers: Arc<Mutex<Vec<Recorder>>>,
@@ -347,6 +391,10 @@ pub struct Previews {
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn slot(profile: &Mutex<Profile>) -> MutexGuard<'_, Profile> {
+    profile.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn send(channel: &mut UnixStream, told: &Told) -> std::io::Result<()> {
@@ -361,6 +409,58 @@ fn note(record: &Recorder, ended: Option<Record>) {
         if let Err(e) = record(&ended) {
             eprintln!("tervin: the end of a browser session could not be recorded: {e}");
         }
+    }
+}
+
+/// What a page in a pane says about itself (#1029), for the window its pane is in and nobody else.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageSaid {
+    Bar(PageBar),
+    /// The person gave the keyboard back from inside the page, or closed the pane from there.
+    Left {
+        close: bool,
+    },
+    /// It was taken off the screen, as it was asked with this mark.
+    Off {
+        mark: u64,
+    },
+    /// Its process has ended and was reaped.
+    Gone,
+}
+
+/// Hears [`PageSaid`], on a thread of the page's own.
+pub type PageHeard = Arc<dyn Fn(PageSaid) + Send + Sync>;
+
+/// A page's process, started for a pane.
+pub struct PageProcess {
+    pub pid: u32,
+    /// Where the pane's own messages go, `Message::Pane` and nothing else.
+    pub channel: UnixStream,
+}
+
+/// Hand on what is about the pane, and say whether it was.
+fn heard_page(heard: Option<&PageHeard>, said: &Said) -> bool {
+    let said = match said {
+        Said::Page(bar) => PageSaid::Bar(bar.clone()),
+        Said::Left { close } => PageSaid::Left { close: *close },
+        Said::Off { mark } => PageSaid::Off { mark: *mark },
+        _ => return false,
+    };
+    if let Some(heard) = heard {
+        heard(said);
+    }
+    true
+}
+
+/// Wait for a preview whose channel has closed. A page in a pane is ended: nothing could take it
+/// off the screen any more.
+fn reap(heard: Option<&PageHeard>, child: &mut Child) {
+    if heard.is_some() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    if let Some(heard) = heard {
+        heard(PageSaid::Gone);
     }
 }
 
@@ -379,6 +479,7 @@ impl Previews {
         Previews {
             exe,
             shared: Arc::default(),
+            profile: Arc::default(),
             record: Arc::new(move |r: &Record| {
                 let kept = record(r);
                 // A watcher that answers `Err` has gone, and is let go.
@@ -426,18 +527,39 @@ impl Previews {
 
     /// [`Self::open`], with the preview's stderr sent where the caller says.
     pub fn open_with(&self, typed: &str, stderr: Stdio) -> Result<PreviewRow, String> {
-        let url = crate::preview::address(typed)?;
-        let site = crate::preview::Site::of(&url).ok_or("that address is not on this machine")?;
-        {
-            let mut shared = lock(&self.shared);
-            if shared.open.len() + shared.starting >= MOST_PREVIEWS {
-                return Err(format!(
-                    "{MOST_PREVIEWS} previews are open, the most Tervin keeps at once. Close one first."
-                ));
-            }
-            shared.starting += 1;
+        self.open_local(typed, stderr, None).map(|(row, _)| row)
+    }
+
+    /// Open a page for a pane (#1029). The person's act alone, called by the `page_open` command
+    /// and nothing else. A page on this machine is a preview as any other, listed and readable
+    /// once attached; an internet one is known to its pane alone, as its window is to nobody.
+    pub fn open_page(
+        &self,
+        typed: &str,
+        internet: bool,
+        heard: PageHeard,
+    ) -> Result<PageProcess, String> {
+        if internet {
+            return self.internet_page(typed, heard);
         }
-        let started = self.start(&url, stderr);
+        self.open_local(typed, Stdio::null(), Some(heard))
+            .map(|(row, channel)| PageProcess {
+                pid: row.pid,
+                channel,
+            })
+    }
+
+    /// [`Self::open_internet`] for a pane: its channel stays, for its place and its bar. The
+    /// page's process reads nothing else from it, and it is kept by `page_pane.rs`, which no
+    /// verb, tool or grant asks.
+    fn internet_page(&self, typed: &str, heard: PageHeard) -> Result<PageProcess, String> {
+        let url = crate::preview::internet_address(typed)?;
+        self.room_for_one()?;
+        let started = self.start(
+            &[crate::cli::VERB_PREVIEW_INTERNET, crate::cli::IN_PANE_FLAG],
+            Some(url.as_str()),
+            Stdio::null(),
+        );
         let mut shared = lock(&self.shared);
         shared.starting -= 1;
         let Started {
@@ -445,6 +567,54 @@ impl Previews {
             channel,
             reading,
         } = started?;
+        // `start` leaves the wait for "ready" on a channel nothing more is read from.
+        if channel.set_read_timeout(None).is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("The preview could not open: it closed as it opened.".to_string());
+        }
+        shared.internet += 1;
+        drop(shared);
+        let (pid, shared) = (child.id(), Arc::clone(&self.shared));
+        std::thread::spawn(move || {
+            for line in reading.lines().map_while(Result::ok) {
+                if let Ok(said) = serde_json::from_str::<Said>(&line) {
+                    heard_page(Some(&heard), &said);
+                }
+            }
+            reap(Some(&heard), &mut child);
+            lock(&shared).internet -= 1;
+        });
+        Ok(PageProcess { pid, channel })
+    }
+
+    fn open_local(
+        &self,
+        typed: &str,
+        stderr: Stdio,
+        heard: Option<PageHeard>,
+    ) -> Result<(PreviewRow, UnixStream), String> {
+        let url = crate::preview::address(typed)?;
+        let site = crate::preview::Site::of(&url).ok_or("that address is not on this machine")?;
+        self.room_for_one()?;
+        let mut page = vec![crate::cli::VERB_PREVIEW_OPEN, url.as_str()];
+        page.extend(heard.is_some().then_some(crate::cli::IN_PANE_FLAG));
+        let started = self.start(&page, None, stderr);
+        let mut shared = lock(&self.shared);
+        shared.starting -= 1;
+        let Started {
+            mut child,
+            channel,
+            reading,
+        } = started?;
+        let second = match channel.try_clone() {
+            Ok(second) => second,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("could not use the channel: {e}"));
+            }
+        };
 
         let id = shared.next_preview;
         shared.next_preview += 1;
@@ -472,6 +642,9 @@ impl Previews {
                     eprintln!("tervin: preview {id} said something unreadable");
                     continue;
                 };
+                if heard_page(heard.as_ref(), &said) {
+                    continue;
+                }
                 let mut held = lock(&shared);
                 let Some(open) = held.open.get_mut(&id) else {
                     break;
@@ -533,29 +706,192 @@ impl Previews {
             held.open.remove(&id);
             drop(held);
             note(&record, ended);
-            let _ = child.wait();
+            reap(heard.as_ref(), &mut child);
         });
-        Ok(listed)
+        Ok((listed, second))
+    }
+
+    /// Count one more window as starting, if there is room for it.
+    fn room_for_one(&self) -> Result<(), String> {
+        let mut shared = lock(&self.shared);
+        if shared.open.len() + shared.internet + shared.starting >= MOST_PREVIEWS {
+            return Err(format!(
+                "{MOST_PREVIEWS} previews are open, the most Tervin keeps at once. Close one first."
+            ));
+        }
+        shared.starting += 1;
+        Ok(())
+    }
+
+    /// Open an internet window on what the person typed, and forget it (#940).
+    ///
+    /// The person's act alone, called by the `internet_open` command and nothing else. The
+    /// window is not among [`Self::list`]'s and its channel is let go here, so there is no
+    /// number an agent could name and nowhere to send what it asked. Nothing is recorded: a
+    /// record of where the person went is one an agent can read. Answers with the process's
+    /// id, for the tests that close it as a person would.
+    pub fn open_internet(&self, typed: &str) -> Result<u32, String> {
+        let url = crate::preview::internet_address(typed)?;
+        self.room_for_one()?;
+        // Its stderr would be this app's own, and so perhaps a terminal an agent reads.
+        let started = self.start(
+            &[crate::cli::VERB_PREVIEW_INTERNET],
+            Some(url.as_str()),
+            Stdio::null(),
+        );
+        let mut shared = lock(&self.shared);
+        shared.starting -= 1;
+        let Started { mut child, .. } = started?;
+        shared.internet += 1;
+        drop(shared);
+        let (pid, shared) = (child.id(), Arc::clone(&self.shared));
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            lock(&shared).internet -= 1;
+        });
+        Ok(pid)
+    }
+
+    /// [`Self::open_internet`] for the window that keeps sign-ins (#1038), of which there is one.
+    /// `make` is the person's Make the profile, and `heard` is told what [`ProfileSaid`] lists.
+    ///
+    /// The profile is asked for on the channel, so the arguments are any internet window's. It is
+    /// kept in a place of its own that no list, read, action or grant looks in, and it is told
+    /// nothing.
+    pub fn open_profile(
+        &self,
+        typed: &str,
+        make: bool,
+        heard: ProfileHeard,
+    ) -> Result<u32, String> {
+        let url = crate::preview::internet_address(typed)?;
+        {
+            let mut profile = slot(&self.profile);
+            if !matches!(*profile, Profile::Closed) {
+                return Err(crate::browser_profile::IN_USE.to_string());
+            }
+            self.room_for_one()?;
+            *profile = Profile::Opening;
+        }
+        let word = match make {
+            true => crate::preview::MAKE,
+            false => crate::preview::KEEP,
+        };
+        let started = self.start_within(
+            PERSON_WAIT,
+            &[crate::cli::VERB_PREVIEW_INTERNET],
+            Some(&format!("{word} {url}")),
+            Stdio::null(),
+        );
+        let mut profile = slot(&self.profile);
+        let mut shared = lock(&self.shared);
+        shared.starting -= 1;
+        *profile = Profile::Closed;
+        let Started {
+            mut child,
+            channel,
+            reading,
+        } = started?;
+        // `start` leaves the wait for "ready" on the channel, which would end a quiet window.
+        if channel.set_read_timeout(None).is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("The window could not open: it closed as it opened.".to_string());
+        }
+        shared.internet += 1;
+        drop(shared);
+        let pid = child.id();
+        *profile = Profile::Open {
+            child,
+            channel,
+            sites: None,
+        };
+        drop(profile);
+        let (profile, shared) = (Arc::clone(&self.profile), Arc::clone(&self.shared));
+        std::thread::spawn(move || {
+            let tell = |said| {
+                let heard = Arc::clone(&heard);
+                std::thread::spawn(move || heard(said));
+            };
+            for line in reading.lines().map_while(Result::ok) {
+                match serde_json::from_str::<Said>(&line) {
+                    Ok(Said::Sites { sites: now }) => {
+                        if let Profile::Open { sites, .. } = &mut *slot(&profile) {
+                            *sites = Some(now);
+                        }
+                    }
+                    Ok(Said::ForgetAll) => tell(ProfileSaid::ForgetAll),
+                    Ok(Said::NotKept { why }) => tell(ProfileSaid::NotKept(why)),
+                    _ => {}
+                }
+            }
+            let mut profile = slot(&profile);
+            if let Profile::Open { child, .. } = &mut *profile {
+                reap(None, child);
+            }
+            *profile = Profile::Closed;
+            lock(&shared).internet -= 1;
+        });
+        Ok(pid)
+    }
+
+    /// `None` where the window is not open; then the sites with something in the profile, once
+    /// it has said them.
+    pub fn profile_sites(&self) -> Option<Option<Vec<String>>> {
+        match &*slot(&self.profile) {
+            Profile::Open { sites, .. } => Some(sites.clone()),
+            Profile::Closed | Profile::Opening => None,
+        }
+    }
+
+    /// End the window that keeps sign-ins, if this Tervin has one open, and answer once it has
+    /// gone. Ended and not asked: what it holds is about to be forgotten, so it seals nothing more.
+    pub fn end_profile(&self) -> Result<(), String> {
+        match &mut *slot(&self.profile) {
+            Profile::Closed => Ok(()),
+            Profile::Opening => Err(
+                "The window that keeps sign-ins is opening. Answer or cancel what it asks first."
+                    .to_string(),
+            ),
+            Profile::Open { child, .. } => {
+                let _ = child.kill();
+                child
+                    .wait()
+                    .map(drop)
+                    .map_err(|e| format!("The window that keeps sign-ins could not be ended: {e}"))
+            }
+        }
     }
 
     /// Start the preview and wait for it to say it opened, or why it could not.
-    fn start(&self, url: &tauri::Url, stderr: Stdio) -> Result<Started, String> {
-        let (ours, theirs) =
+    /// `first` is a line it reads before anything else, for what must not be in its arguments.
+    fn start(&self, words: &[&str], first: Option<&str>, stderr: Stdio) -> Result<Started, String> {
+        self.start_within(READY_WAIT, words, first, stderr)
+    }
+
+    fn start_within(
+        &self,
+        ready_wait: Duration,
+        words: &[&str],
+        first: Option<&str>,
+        stderr: Stdio,
+    ) -> Result<Started, String> {
+        let (mut ours, theirs) =
             UnixStream::pair().map_err(|e| format!("could not make the channel: {e}"))?;
         // Set while the host still holds the child's end: macOS refuses `setsockopt` with
         // EINVAL once the other end has closed, which a preview that fails at once has.
-        ours.set_read_timeout(Some(READY_WAIT))
+        ours.set_read_timeout(Some(ready_wait))
             .map_err(|e| format!("could not make the channel: {e}"))?;
+        if let Some(first) = first {
+            // Far below what the socket holds, so this does not wait for the child.
+            writeln!(ours, "{first}").map_err(|e| format!("could not use the channel: {e}"))?;
+        }
         let fd = theirs.as_raw_fd();
         let mut command = Command::new(&self.exe);
         command
-            .args([
-                crate::cli::WORD_PREVIEW,
-                crate::cli::VERB_PREVIEW_OPEN,
-                url.as_str(),
-                crate::cli::CONTROL_FD_FLAG,
-                &fd.to_string(),
-            ])
+            .arg(crate::cli::WORD_PREVIEW)
+            .args(words)
+            .args([crate::cli::CONTROL_FD_FLAG, &fd.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(stderr);
@@ -565,16 +901,11 @@ impl Previews {
             command.pre_exec(move || {
                 // The child's end is the one descriptor it inherits on purpose. Any other a
                 // library left inheritable is closed, so the preview holds nothing of the
-                // app's; std's own are close-on-exec and are left for exec to close.
+                // app's.
                 if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
-                for other in 3..libc::getdtablesize() {
-                    let flags = libc::fcntl(other, libc::F_GETFD);
-                    if other != fd && flags != -1 && flags & libc::FD_CLOEXEC == 0 {
-                        libc::close(other);
-                    }
-                }
+                crate::confine::close_inheritable(Some(fd));
                 Ok(())
             });
         }
@@ -583,7 +914,7 @@ impl Previews {
             .map_err(|e| format!("could not start the preview: {e}"))?;
         drop(theirs);
 
-        match hear(&ours) {
+        match hear(&ours, first.is_none()) {
             Ok(reading) => Ok(Started {
                 child,
                 channel: ours,
@@ -592,7 +923,10 @@ impl Previews {
             Err(why) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                Err(format!("The preview could not open: {why}."))
+                Err(format!(
+                    "The preview could not open: {}.",
+                    why.trim_end_matches('.')
+                ))
             }
         }
     }
@@ -1030,6 +1364,9 @@ impl Drop for Previews {
         for open in lock(&self.shared).open.values() {
             let _ = open.channel.shutdown(std::net::Shutdown::Both);
         }
+        if let Profile::Open { channel, .. } = &*slot(&self.profile) {
+            let _ = channel.shutdown(std::net::Shutdown::Both);
+        }
     }
 }
 
@@ -1059,12 +1396,14 @@ fn row(id: u64, open: &Open) -> PreviewRow {
     }
 }
 
-/// The preview's first word on `ours`: ready, or why it could not open.
-fn hear(ours: &UnixStream) -> Result<BufReader<UnixStream>, String> {
+/// The preview's first word on `ours`: ready, or why it could not open. An internet window lets
+/// the channel go once it has said so, and is not `kept`.
+fn hear(ours: &UnixStream, kept: bool) -> Result<BufReader<UnixStream>, String> {
     let mut reading = BufReader::new(ours.try_clone().map_err(|e| e.to_string())?);
     let mut first = String::new();
     let read = reading.read_line(&mut first);
     match (read, serde_json::from_str::<Said>(&first)) {
+        (Ok(_), Ok(Said::Ready)) if !kept => Ok(reading),
         // Cleared only for a preview still there: on one that has gone it fails (EINVAL),
         // and would hide the reason it gave.
         (Ok(_), Ok(Said::Ready)) => match ours.set_read_timeout(None) {
@@ -1168,7 +1507,7 @@ mod tests {
         // Gone before the host reads: what a preview that fails at once looks like.
         drop(theirs);
         assert_eq!(
-            hear(&ours).err().as_deref(),
+            hear(&ours, true).err().as_deref(),
             Some("WebKit would not take the rules")
         );
     }

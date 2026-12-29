@@ -108,11 +108,20 @@ fn drive(
     );
     builder.set_triggers(compiled);
 
+    // The script writes a shell's marks by hand and holds no secret to sign them with, so
+    // they are read again as if it had. What a real shell signs is `blocks_end_to_end.rs`'s.
+    let mut marks = terminal_core::ChunkAssembler::believing_every_mark();
     let mut seen = Seen::default();
     let deadline = Instant::now() + TIMEOUT;
     while Instant::now() < deadline && !seen.exited {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(PtyEvent::Chunk(chunk)) => {
+                marks.push(&chunk.bytes);
+                let chunk = marks.take(
+                    chunk.pane_id,
+                    chunk.color_scheme_updates,
+                    chunk.alternate_screen,
+                );
                 let text = String::from_utf8_lossy(&chunk.bytes);
                 seen.text.push_str(&text);
                 if chunk.alternate_screen {

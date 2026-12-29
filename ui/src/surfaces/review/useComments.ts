@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { hunkHeader, type DiffSide } from "../../design/tervin/DiffView";
+import { t } from "../../lib/strings";
 
 export interface LineComment {
   id: string;
@@ -144,8 +145,7 @@ export function useComments({ here, tree, hunksOf, target }: {
       }
     }
     if (failed.length > 0 && at === generation.current) {
-      setProblem(`Sent, but ${failed.length === 1 ? "one comment" : `${failed.length} comments`} could not be `
-        + `removed from the Task and will be listed again: ${failed.join("; ")}`);
+      setProblem(t("comments.sentButCouldNotBe", { what: t("comments.failed", { n: failed.length }), list: failed.join("; ") }));
     }
   }
 
@@ -169,12 +169,12 @@ export function useComments({ here, tree, hunksOf, target }: {
         hunks.map(({ path, patch }) => ({ kind: "diff", path, patch })));
       if (at !== generation.current) return;
       for (const notice of notices) pushNotice(notice);
-      setSent(`Sent ${chosen.length} ${chosen.length === 1 ? "comment" : "comments"} to ${target.name} at ${clock(new Date())}.`);
+      setSent(t("comments.sentCommentsToAt", { n: chosen.length, to: target.name, at: clock(new Date()) }));
       await forget(chosen, at);
     } catch (e) {
       if (at !== generation.current) return;
       // Not "nothing was sent": a failure after the write began can follow a delivery.
-      setProblem(`The send failed: ${describeError(e)} The comments are kept here.`);
+      setProblem(t("comments.theSendFailedTheComments", { reason: describeError(e) }));
     } finally {
       if (at === generation.current) setSending(false);
     }
@@ -202,7 +202,7 @@ export function useComments({ here, tree, hunksOf, target }: {
         setDraft((d) => (d && d.tree === where && d.path === path && d.side === side && d.line === line ? null : d));
       },
       (e: unknown) => {
-        if (at === generation.current) setProblem(`The comment was not kept: ${describeError(e)}`);
+        if (at === generation.current) setProblem(t("comments.theCommentWasNotKept", { reason: describeError(e) }));
       },
     ).finally(() => { if (at === generation.current) setSaving(false); });
   }
@@ -216,21 +216,20 @@ export function useComments({ here, tree, hunksOf, target }: {
     setRemoving((ids) => [...ids, c.id]);
     api.commentDelete(c.tree, c.id).then(
       () => { if (at === generation.current) setComments((all) => all.filter((x) => x.id !== c.id)); },
-      (e: unknown) => { if (at === generation.current) setProblem(`The comment was not removed: ${describeError(e)}`); },
+      (e: unknown) => { if (at === generation.current) setProblem(t("comments.theCommentWasNotRemoved", { reason: describeError(e) })); },
     ).finally(() => { if (at === generation.current) setRemoving((ids) => ids.filter((id) => id !== c.id)); });
   }
 
   const sendReason = !("threadId" in target) ? target.unavailable
-    : sending ? "Sending"
-    : chosen.length === 0 ? "Every comment here was written against an earlier diff. Include one to send it."
+    : sending ? t("comments.sending")
+    : chosen.length === 0 ? t("comments.everyCommentHereWasWritten")
     : null;
 
   const held = mine.length === 0 && draft === null ? null
-    : kept === undefined ? "Reading the comments kept on this Task."
+    : kept === undefined ? t("comments.readingTheCommentsKeptOn")
     : typeof kept === "object" && "task" in kept
-      ? `Comments are kept on the Task until they are sent.${"threadId" in target ? "" : " Send back carries them with its note."}`
-      : `${typeof kept === "object" && "unread" in kept ? `The comments kept on this Task could not be read: ${kept.unread} ` : ""}`
-        + "Comments are held in this window until you leave Review or switch projects. They are not saved on the Task.";
+      ? t("comments.commentsAreKeptOnThe", { threadId: "threadId" in target ? "" : ` ${t("comments.sendBackCarriesThemWith")}` })
+      : t("comments.commentsAreHeldInThis", { typeof: typeof kept === "object" && "unread" in kept ? `${t("comments.theCommentsKeptOnThis", { unread: kept.unread })} ` : "" });
 
   return {
     /** The line handler `DiffView` takes, for `path` open in the change set `open`. */
@@ -244,7 +243,7 @@ export function useComments({ here, tree, hunksOf, target }: {
       setDraft({ tree: open, path, side, line, patch: hunkPatch(hunk), text });
     },
     draft: draft && draft.tree === tree ? {
-      label: `Comment on ${address(draft)}`,
+      label: t("comments.commentOn", { draft: address(draft) }),
       text: draft.text,
       onText: (text: string) => setDraft((d) => d && { ...d, text }),
       add: draft.text.trim() && !saving && keeper[draft.tree] !== undefined ? add : null,
@@ -256,7 +255,7 @@ export function useComments({ here, tree, hunksOf, target }: {
         key: c.id,
         address: address(c),
         text: c.text,
-        stale: old ? "Written against an earlier diff: the hunk it was on has changed or gone. Not sent unless included." : null,
+        stale: old ? t("comments.writtenAgainstAnEarlierDiff") : null,
         include: old ? {
           checked: c.include,
           onChange: (include: boolean) => setComments((all) => all.map((x) => (x.id === c.id ? { ...x, include } : x))),
@@ -266,8 +265,8 @@ export function useComments({ here, tree, hunksOf, target }: {
     }),
     send: mine.length > 0 ? {
       label: "threadId" in target
-        ? `Send ${chosen.length} ${chosen.length === 1 ? "comment" : "comments"} to ${target.name}`
-        : "Send comments",
+        ? t("comments.sendCommentsTo", { n: chosen.length, to: target.name })
+        : t("comments.sendComments"),
       disabled: sendReason ? { disabled: true as const, disabledReason: sendReason } : { disabled: false as const },
       onPress: () => void send(),
     } : null,

@@ -43,6 +43,7 @@ import {
 import {
   installBrowserGaps,
   mountApp,
+  noTextMatches,
   pressKey,
   resetWorkspace,
   setWindowWidth,
@@ -236,6 +237,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   resetWorkspace();
+  vi.spyOn(api, "textSearch").mockImplementation(noTextMatches);
   vi.spyOn(api, "searchAll").mockResolvedValue(results());
   vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
   vi.spyOn(api, "ptySpawn").mockResolvedValue({
@@ -310,6 +312,7 @@ describe("universal search", () => {
       "universal-search-group-blocks",
       "universal-search-group-prompts",
       "universal-search-group-files",
+      "universal-search-group-text",
       "universal-search-group-commits",
       "universal-search-group-scrollback",
       "universal-search-group-sessions",
@@ -367,6 +370,7 @@ describe("universal search", () => {
       "universal-search-group-blocks",
       "universal-search-group-prompts",
       "universal-search-group-files",
+      "universal-search-group-text",
       "universal-search-group-commits",
       "universal-search-group-scrollback",
       "universal-search-group-sessions",

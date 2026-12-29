@@ -224,7 +224,8 @@ impl Workspace {
         self.entries
             .iter()
             .map(|e| match &e.document {
-                Document::Workflow(w) => w.steps.len(),
+                // A command that fills a list runs too, though never without a press of its own.
+                Document::Workflow(w) => w.steps.len() + w.choice_commands().count(),
                 Document::Commands(c) => c.len(),
                 Document::Notebook(n) => n.cell_count(),
                 Document::Layout(_) => 0,
@@ -846,21 +847,8 @@ fn read_member(
             (parsed.title().unwrap_or(stem), Document::Notebook(parsed))
         }
         Member::SavedCommands => {
-            let file: CommandsFile = toml::from_str(&text).map_err(|e| {
-                trouble(Trouble::Malformed {
-                    detail: e.to_string(),
-                })
-            })?;
-            let commands: Vec<FileCommand> = file
-                .command
-                .into_iter()
-                .map(|mut c| {
-                    c.name = c.name.trim().to_string();
-                    c.parameters = saved::parameters(&c.template);
-                    c
-                })
-                .filter(|c| !c.name.is_empty() && !c.template.trim().is_empty())
-                .collect();
+            let commands =
+                parse_commands(&text).map_err(|detail| trouble(Trouble::Malformed { detail }))?;
             (stem, Document::Commands(commands))
         }
         Member::Triggers => {
@@ -1031,14 +1019,14 @@ fn admit(
 
 /// Whether [`open_read_only`] opens a directory or a file.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Directory,
     File,
 }
 
 /// Whether [`open_read_only`] follows a link at the component it opens.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Link {
+pub(crate) enum Link {
     Refuse,
     Follow,
 }
@@ -1055,7 +1043,7 @@ enum Link {
 /// every flag set in the shipped part of this file has to sit inside this function's body,
 /// so a second opener with flags of its own fails the build rather than relying on the
 /// needle list catching how it was spelled (spec 051 review round 2, question b).
-fn open_read_only(
+pub(crate) fn open_read_only(
     at: Option<BorrowedFd<'_>>,
     name: &Path,
     kind: Kind,
@@ -1185,7 +1173,12 @@ fn open_without_links(
 /// The type is read from the handle, not the path, so it is the type of what was opened.
 /// The bound is on the read itself: a file that grew after `fstat` is refused rather than
 /// read to its end (spec 051 review round 1, finding 5).
-fn read_bounded(handle: OwnedFd) -> Result<Vec<u8>, Trouble> {
+pub(crate) fn read_bounded(handle: OwnedFd) -> Result<Vec<u8>, Trouble> {
+    read_up_to(handle, MAX_MEMBER_BYTES)
+}
+
+/// [`read_bounded`], with the caller's own bound in place of [`MAX_MEMBER_BYTES`].
+pub(crate) fn read_up_to(handle: OwnedFd, limit: u64) -> Result<Vec<u8>, Trouble> {
     use std::io::Read;
     let unreadable = |detail: String| Trouble::Unreadable { detail };
     let stat =
@@ -1196,20 +1189,17 @@ fn read_bounded(handle: OwnedFd) -> Result<Vec<u8>, Trouble> {
         ));
     }
     let size = u64::try_from(stat.st_size).unwrap_or(u64::MAX);
-    if size > MAX_MEMBER_BYTES {
-        return Err(Trouble::TooLarge {
-            bytes: size,
-            limit: MAX_MEMBER_BYTES,
-        });
+    if size > limit {
+        return Err(Trouble::TooLarge { bytes: size, limit });
     }
     let mut bytes = Vec::new();
     std::fs::File::from(handle)
-        .take(MAX_MEMBER_BYTES + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| unreadable(e.to_string()))?;
-    if bytes.len() as u64 > MAX_MEMBER_BYTES {
+    if bytes.len() as u64 > limit {
         return Err(unreadable(format!(
-            "it grew past {MAX_MEMBER_BYTES} bytes while it was being read, so it was not used"
+            "it grew past {limit} bytes while it was being read, so it was not used"
         )));
     }
     Ok(bytes)
@@ -1250,7 +1240,12 @@ fn whole(project_root: &Path, member: Member) -> Option<Result<Dockerfile, Probl
     let path = root.join(member.location());
     // A dangling link is a file that is there and cannot be read, which is what it
     // is, and not an absence.
-    if !path.exists() && !path.is_symlink() {
+    // A folder that may not be looked in is no absence either: what it holds is not known (#911).
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    if path
+        .symlink_metadata()
+        .is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
+    {
         return None;
     }
     Some(admit(&path, member, &root, project_root).and_then(|bytes| {
@@ -1319,6 +1314,21 @@ fn resolves_inside(
 struct CommandsFile {
     #[serde(default)]
     command: Vec<FileCommand>,
+}
+
+/// Read `text` as a `commands.toml`, a project's or an extension's.
+pub(crate) fn parse_commands(text: &str) -> Result<Vec<FileCommand>, String> {
+    let file: CommandsFile = toml::from_str(text).map_err(|e| e.to_string())?;
+    Ok(file
+        .command
+        .into_iter()
+        .map(|mut c| {
+            c.name = c.name.trim().to_string();
+            c.parameters = saved::parameters(&c.template);
+            c
+        })
+        .filter(|c| !c.name.is_empty() && !c.template.trim().is_empty())
+        .collect())
 }
 
 /// `triggers.toml` as written, for [`CommandsFile`]'s reason: a list of tables reads as
@@ -2566,6 +2576,9 @@ highlight = true
             ("sidecar_file.rs", include_str!("sidecar_file.rs")),
             // `.tervin/routing.toml` proposes an agent (spec 002); its reader returns rules.
             ("routing_file.rs", include_str!("routing_file.rs")),
+            // An extension's folder is a stranger's too (spec 058); `tervin-app`'s
+            // `extensions.rs` is what copies one.
+            ("extension.rs", include_str!("extension.rs")),
         ];
         let forbidden = [
             "fs::write",
@@ -2640,6 +2653,17 @@ highlight = true
                 "workspace_dir.rs names `{needle}` outside `open_read_only` (byte offsets \
                  {outside:?}); every open goes through that function, whose flags are fixed \
                  read-only, so a second opener cannot choose flags of its own"
+            );
+        }
+        // `extension.rs` opens files too, and only through that opener.
+        let extension = include_str!("extension.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("split always yields a first part");
+        for needle in ["openat", "OFlags", "File::open", "fs::read"] {
+            assert!(
+                !extension.contains(needle),
+                "extension.rs names `{needle}`; it opens files through `open_read_only`"
             );
         }
         let body = &shipped[start..end];

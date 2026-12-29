@@ -179,6 +179,10 @@ pub struct ShellCompletions {
     /// user's completion system already knew, the other is what a program said about
     /// itself when Tervin ran it.
     pub help_program: Option<String>,
+    /// The options typed so far, each with its line of that program's help (#1008). Empty where no
+    /// program was run.
+    #[serde(default)]
+    pub options: Vec<crate::option_help::OptionHelp>,
 }
 
 impl ShellCompletions {
@@ -190,6 +194,7 @@ impl ShellCompletions {
             // `bash_offers_the_branch_when_a_completion_for_git_is_registered`.
             support: CapabilityLevel::Supported,
             help_program: None,
+            options: Vec::new(),
         }
     }
 
@@ -199,6 +204,7 @@ impl ShellCompletions {
             candidates: Vec::new(),
             support: CapabilityLevel::partial(note),
             help_program: None,
+            options: Vec::new(),
         }
     }
 
@@ -215,6 +221,7 @@ impl ShellCompletions {
             candidates: Vec::new(),
             support: CapabilityLevel::unsupported(shell.reason.clone()),
             help_program: None,
+            options: Vec::new(),
         }
     }
 }
@@ -503,12 +510,12 @@ pub fn completions_from_within(
     timeout: Duration,
     help_timeout: Duration,
 ) -> Result<ShellCompletions, CompletionError> {
+    let confined = help == HelpParsing::WhileTyping;
     let answer = match shell {
-        CompletionShell::Zsh(_) => {
-            zsh_completions(line, cwd, search_path, timeout).map(ShellCompletions::observed)
-        }
-        CompletionShell::Bash(_) => bash_completions(line, cwd, search_path, timeout),
-        CompletionShell::Fish(_) => fish_completions(line, cwd, search_path, timeout),
+        CompletionShell::Zsh(_) => zsh_completions(line, cwd, search_path, confined, timeout)
+            .map(ShellCompletions::observed),
+        CompletionShell::Bash(_) => bash_completions(line, cwd, search_path, confined, timeout),
+        CompletionShell::Fish(_) => fish_completions(line, cwd, search_path, confined, timeout),
     }?;
     Ok(fall_back_to_help_within(
         answer,
@@ -695,6 +702,38 @@ fn first_existing(paths: &[&str]) -> Option<PathBuf> {
         .find(|candidate| candidate.exists())
 }
 
+/// macOS's own way to start a process under a rule. By its full path: a `sandbox-exec` found on
+/// `PATH` would be a program choosing its own rule.
+const SANDBOX: &str = "/usr/bin/sandbox-exec";
+
+/// Everything a shell does, less any socket: `network*` covers Unix ones, so an `ssh` that is
+/// already connected and a Docker daemon are out of reach as well.
+const NO_NETWORK: &str = "(version 1)(allow default)(deny network*)";
+
+/// The program and first arguments that start `shell`.
+///
+/// `confined` is a completion nobody pressed a key for (#972). A completion function is anybody's
+/// code: zsh's own lists `scp build:/reports/` by running `ssh build`, which at a pause in typing
+/// would be Tervin contacting a machine unasked. No list of commands says which of them do that,
+/// so the kernel refuses all of them, and where it cannot be asked to the shell is not started.
+fn launch(shell: &Path, confined: bool) -> Result<Vec<std::ffi::OsString>, CompletionError> {
+    if !confined {
+        return Ok(vec![shell.into()]);
+    }
+    if !Path::new(SANDBOX).exists() {
+        return Err(CompletionError::unsupported(
+            "a shell is asked for a suggestion only where it can be kept off the network, which \
+             needs macOS. ⌘E still asks it.",
+        ));
+    }
+    Ok(vec![
+        SANDBOX.into(),
+        "-p".into(),
+        NO_NETWORK.into(),
+        shell.into(),
+    ])
+}
+
 // ==================================================== zsh
 
 /// Ask zsh what completes `line`, as if it had been typed in `cwd`.
@@ -713,6 +752,7 @@ pub fn zsh_completions(
     line: &str,
     cwd: &Path,
     search_path: &str,
+    confined: bool,
     timeout: Duration,
 ) -> Result<Vec<ShellCompletion>, CompletionError> {
     let zsh = zsh_program(search_path).ok_or_else(|| {
@@ -732,7 +772,9 @@ pub fn zsh_completions(
         })
         .map_err(|e| CompletionError::Io(e.to_string()))?;
 
-    let mut cmd = portable_pty::CommandBuilder::new(&zsh);
+    let mut argv = launch(&zsh, confined)?.into_iter();
+    let mut cmd = portable_pty::CommandBuilder::new(argv.next().unwrap_or_default());
+    cmd.args(argv);
     cmd.arg("-f");
     cmd.arg("-i");
     cmd.cwd(cwd);
@@ -774,6 +816,10 @@ pub fn zsh_completions(
         // says nothing, `^G` says so and completes nothing. See the module comment
         // for why a single widget that does both cannot work.
         //
+        // `list-choices` and not `expand-or-complete`: that one lists nothing where it can add to
+        // the line, so a word with one completion, or one shared beginning, came back as its
+        // missing letters, `ut` for `git checko` (#972).
+        //
         // `bindkey -e` because the user's `$EDITOR` decides which keymap is `main`,
         // and `bindkey` writes into whichever that is. Pinning it removes a source
         // of difference between two machines running the same code.
@@ -783,7 +829,7 @@ pub fn zsh_completions(
              autoload -Uz compinit && compinit -u -D; \
              zstyle ':completion:*' menu no; \
              bindkey -e; \
-             _tervin_go() {{ print -n '\\r\\n{START_LITERAL}'; zle expand-or-complete; }}; \
+             _tervin_go() {{ print -n '\\r\\n{START_LITERAL}'; zle list-choices; }}; \
              _tervin_end() {{ print -n '{END_LITERAL}'; }}; \
              zle -N _tervin_go; zle -N _tervin_end; \
              bindkey '^T' _tervin_go; bindkey '^G' _tervin_end\n"
@@ -1004,7 +1050,9 @@ fn parse_listing(raw: &str, line: &str) -> Result<Vec<ShellCompletion>, Completi
     let mut out = Vec::new();
     let mut seen: Vec<String> = Vec::new();
 
-    for raw_line in body.lines() {
+    // The listing starts on a row of its own. What is on the marker's row is what zsh added to the
+    // line, the letters every candidate shares: `k` for `git chec`, which completes nothing.
+    for raw_line in body.lines().skip(1) {
         // Cut the redrawn prompt off the row it landed on. Nothing after a prompt
         // on the same line is a candidate.
         let text = match raw_line.find(MARKER) {
@@ -1115,6 +1163,7 @@ pub fn fish_completions(
     line: &str,
     cwd: &Path,
     search_path: &str,
+    confined: bool,
     timeout: Duration,
 ) -> Result<ShellCompletions, CompletionError> {
     let fish = fish_program(search_path).ok_or_else(|| {
@@ -1124,7 +1173,9 @@ pub fn fish_completions(
         )
     })?;
 
-    let mut cmd = Command::new(fish);
+    let mut argv = launch(&fish, confined)?.into_iter();
+    let mut cmd = Command::new(argv.next().unwrap_or_default());
+    cmd.args(argv);
     cmd.arg("--no-config")
         .arg("-c")
         .arg(format!(
@@ -1266,6 +1317,7 @@ pub fn bash_completions(
     line: &str,
     cwd: &Path,
     search_path: &str,
+    confined: bool,
     timeout: Duration,
 ) -> Result<ShellCompletions, CompletionError> {
     let bash = bash_program(search_path).ok_or_else(|| {
@@ -1286,7 +1338,9 @@ pub fn bash_completions(
     };
 
     let entry = bash_completion_entry_point(search_path);
-    let mut cmd = Command::new(bash);
+    let mut argv = launch(&bash, confined)?.into_iter();
+    let mut cmd = Command::new(argv.next().unwrap_or_default());
+    cmd.args(argv);
     cmd.arg("--norc")
         .arg("--noprofile")
         .arg("-c")

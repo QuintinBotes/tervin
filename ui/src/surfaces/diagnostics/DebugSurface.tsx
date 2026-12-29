@@ -10,6 +10,7 @@ import { DiagnosticsFrame } from "../../design/tervin/Diagnostics";
 import { FilterChip } from "../../design/tervin/History";
 import { useDebug } from "./useDebug";
 import { useKnowledge } from "./useKnowledge";
+import { useRequests } from "./useRequests";
 import { useTextSearch } from "./useTextSearch";
 import { useStatus } from "./useStatus";
 
@@ -73,8 +74,9 @@ export function DebugSurface() {
   const status = useStatus();
   const knowledge = useKnowledge();
   const search = useTextSearch();
+  const requests = useRequests();
   return (
-    <DiagnosticsFrame status={status} knowledge={knowledge} search={search}>
+    <DiagnosticsFrame status={status} knowledge={knowledge} search={search} requests={requests}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
         <div className="flex flex-none flex-wrap items-end gap-3">
           <header className="min-w-0 flex-1" data-testid="debug-header">

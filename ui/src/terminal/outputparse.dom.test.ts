@@ -13,7 +13,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Terminal } from "@xterm/xterm";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { attachGraphemes } from "../lib/graphemes";
 import { parseOutput } from "./outputparse";
 import { logicalLines, type CardRow } from "./wellc";
 
@@ -59,8 +59,7 @@ function indexOf(hay: Uint8Array, needle: Uint8Array, from: number): number {
  */
 async function blocks(): Promise<Captured[]> {
   const grid = new Terminal({ cols: 80, rows: 24, scrollback: 1000, allowProposedApi: true });
-  grid.loadAddon(new Unicode11Addon());
-  grid.unicode.activeVersion = "11";
+  attachGraphemes(grid);
   const out: Captured[] = [];
   let start: number | null = null;
   const line = () => grid.buffer.active.baseY + grid.buffer.active.cursorY;
@@ -140,6 +139,13 @@ describe("spike 049: stored bytes through an unopened terminal", () => {
   it("a_wide_character_is_one_glyph_and_keeps_its_line", async () => {
     const b = await block("echo '漢字");
     expect(text(await parseOutput(b.stored, 80))).toEqual(["漢字テスト wide 字"]);
+  });
+
+  it("a_joined_emoji_takes_the_cells_its_pane_gives_it", async () => {
+    // Column three is after it in one pane and halfway along it in the other.
+    const bytes = new TextEncoder().encode("👩‍💻\x1b[3Gx");
+    expect(text(await parseOutput(bytes, 20, undefined, true))).toEqual(["👩‍💻x"]);
+    expect(text(await parseOutput(bytes, 20))).not.toEqual(["👩‍💻x"]);
   });
 
   it("invalid_utf8_is_dropped_in_the_card_as_the_grid_drops_it", async () => {

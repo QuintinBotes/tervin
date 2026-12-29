@@ -157,10 +157,10 @@ export function SpecFiles({
   return (
     <section data-testid="specs-files" className="flex min-w-0 flex-none flex-col gap-2">
       <div className="flex items-baseline gap-2">
-        <span className={LABEL}>spec files</span>
+        <span className={LABEL}>{t("specFiles.specFiles")}</span>
         {specs.loaded && specs.problem === null && (
           <span className="text-xs text-muted-foreground">
-            {specs.specs.length === 1 ? "1 file" : `${specs.specs.length} files`}
+            {specs.specs.length === 1 ? "1 file" : t("specFiles.files", { n: specs.specs.length })}
           </span>
         )}
       </div>
@@ -169,41 +169,32 @@ export function SpecFiles({
           that failed would say this project has no Specs, which is a different fact from
           not knowing. */}
       {specs.problem !== null && (
-        <span className="text-xs [text-wrap:pretty]" data-testid="specs-problem">
-          The spec files could not be read: {specs.problem}
-        </span>
+        <span className="text-xs [text-wrap:pretty]" data-testid="specs-problem">{t("specFiles.theSpecFilesCouldNot", { problem: specs.problem })}</span>
       )}
 
       {/* The bound, said once for the list rather than per row. A list cut short that did
           not say so would be a set of files that are simply not there. */}
       {specs.truncated && (
-        <span className={NOTE} data-testid="specs-truncated">
-          This directory holds more spec files than Tervin lists, so what is above is part
-          of it.
-        </span>
+        <span className={NOTE} data-testid="specs-truncated">{t("specFiles.thisDirectoryHoldsMoreSpec")}</span>
       )}
 
       <Campaign specs={specs} />
       {specs.loaded && specs.problem === null && specs.specs.length === 0 && (
         <div data-testid="specs-empty">
           <Empty
-            absent="No Specs in this project yet."
+            absent={t("specFiles.noSpecsInThisProject")}
             route={{
               kind: "path",
               path: ".tervin/specs/",
               because:
-                "a Spec is a committed file, so it is written where the rest of the " +
-                "repository is written and arrives here with the next read",
+                t("specFiles.aSpecIsACommitted"),
             }}
-          >
-            A Spec is a markdown file with frontmatter over five sections: Requirements,
-            Acceptance criteria, Open questions, Constraints and Decisions.
-          </Empty>
+          >{t("specFiles.aSpecIsAMarkdown")}</Empty>
         </div>
       )}
 
       {specs.specs.length > 0 && (
-        <div role="list" aria-label="Specs in this project" className="flex min-w-0 flex-col gap-2">
+        <div role="list" aria-label={t("specFiles.specsInThisProject")} className="flex min-w-0 flex-col gap-2">
           {specs.specs.map((spec) => (
             <SpecRow
               key={spec.id}
@@ -281,24 +272,22 @@ function SpecRow({
             // The one fraction on this surface, and it is a real one: the criteria a
             // person wrote are the denominator. No bar is drawn from it.
             spec.criteria_total > 0 && (
-              <span key="criteria" className="tabular-nums">
-                {spec.criteria_met} of {spec.criteria_total} criteria met
-              </span>
+              <span key="criteria" className="tabular-nums">{t("specFiles.ofCriteriaMet", { criteriaMet: spec.criteria_met, criteriaTotal: spec.criteria_total })}</span>
             ),
             spec.open_questions > 0 && (
               <span key="questions">
                 {spec.open_questions === 1
-                  ? "1 open question"
-                  : `${spec.open_questions} open questions`}
+                  ? t("specFiles.n1OpenQuestion")
+                  : t("specFiles.openQuestions", { openQuestions: spec.open_questions })}
               </span>
             ),
-            spec.speckit && !spec.speckit.plan && <span key="plan">no plan yet</span>,
-            spec.speckit && !spec.speckit.tasks && <span key="tasks">no tasks yet</span>,
+            spec.speckit && !spec.speckit.plan && <span key="plan">{t("specFiles.noPlanYet")}</span>,
+            spec.speckit && !spec.speckit.tasks && <span key="tasks">{t("specFiles.noTasksYet")}</span>,
             spec.unparsed_lines > 0 && (
               <span key="raw">
                 {spec.unparsed_lines === 1
-                  ? "1 line shown raw"
-                  : `${spec.unparsed_lines} lines shown raw`}
+                  ? t("specFiles.n1LineShownRaw")
+                  : t("specFiles.linesShownRaw", { unparsedLines: spec.unparsed_lines })}
               </span>
             ),
           ]}
@@ -320,8 +309,8 @@ function SpecRow({
 function TracePanel({ trace }: { trace: api.TraceRow[] }) {
   return (
     <div data-testid="spec-trace" className="flex min-w-0 flex-col gap-2">
-      <div className={`${LABEL} ${LINE_INSET}`}>Traceability</div>
-      {trace.length === 0 && <p className={`${NOTE} ${LINE_INSET}`}>{TRACE_EMPTY}</p>}
+      <div className={`${LABEL} ${LINE_INSET}`}>{t("specFiles.traceability")}</div>
+      {trace.length === 0 && <p className={`${NOTE} ${LINE_INSET}`}>{TRACE_EMPTY()}</p>}
       {trace.map((row) => {
         const drawn = traceLine(row);
         return (
@@ -359,7 +348,7 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
       ))}
       {open.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
-          <div className={`${LABEL} ${LINE_INSET}`}>questions</div>
+          <div className={`${LABEL} ${LINE_INSET}`}>{t("specFiles.questions")}</div>
           {open.map((question) => (
             <Question
               key={question.id}
@@ -375,9 +364,9 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
                 data-testid="feature-save-answers"
                 disabled={specs.busy}
                 onClick={() => specs.saveAnswers()}
-                title="Adds each answer under Clarifications in spec.md, and changes nothing else in it."
+                title={t("specFiles.addsEachAnswerUnderClarifications")}
               >
-                {unsaved === 1 ? "Save 1 answer to spec.md" : `Save ${unsaved} answers to spec.md`}
+                {unsaved === 1 ? t("specFiles.save1AnswerToSpec") : t("specFiles.saveAnswersToSpecMd", { unsaved })}
               </Button>
             </div>
           )}
@@ -402,15 +391,13 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
         <span className={`${LINE_INSET} ${NOTE}`}>{detail.read_problem}</span>
       )}
       <div className="flex min-w-0 flex-col gap-2">
-        <div className={`${LABEL} ${LINE_INSET}`}>the file as it is on disk</div>
+        <div className={`${LABEL} ${LINE_INSET}`}>{t("specFiles.theFileAsItIs")}</div>
         <pre data-testid="feature-document" className={DOCUMENT}>
           {detail.text}
         </pre>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={() => specs.revalidate()}>
-          Check the file again
-        </Button>
+        <Button variant="outline" onClick={() => specs.revalidate()}>{t("specFiles.checkTheFileAgain")}</Button>
       </div>
     </div>
   );
@@ -426,9 +413,9 @@ function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
     <div data-testid="feature-tasks" className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}>
       <div className={LABEL}>tasks.md</div>
       <span className={NOTE}>
-        {`${file.lines === 1 ? "1 task" : `${file.lines} tasks`}, ${file.imported} on the Board.`}
+        {t("specFiles.onTheBoard", { file: file.lines === 1 ? "1 task" : t("specFiles.tasks", { lines: file.lines }), imported: file.imported })}
         {file.unreadable > 0 &&
-          ` ${file.unreadable === 1 ? "1 line" : `${file.unreadable} lines`} not imported: it starts like a task and could not be read.`}
+          ` ${t("specFiles.notImportedItStartsLike", { file: file.unreadable === 1 ? "1 line" : t("specFiles.lines", { unreadable: file.unreadable }) })}`}
       </span>
       {file.differences.map((said) => (
         <span key={said} className="max-w-[76ch] text-xs select-text [text-wrap:pretty]">
@@ -439,18 +426,14 @@ function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
         <Button
           disabled={specs.busy}
           onClick={() => specs.importTasks()}
-          title="Files a Task for each line the Board holds none for. A ticked line files nothing, and nothing is started."
-        >
-          Import tasks.md
-        </Button>
+          title={t("specFiles.filesATaskForEach")}
+        >{t("specFiles.importTasksMd")}</Button>
         {file.to_tick > 0 && (
           <Button
             disabled={specs.busy}
             onClick={() => specs.saveTicks()}
-            title="Writes [x] on the lines of tasks.md whose Tasks are done on the Board, and changes nothing else in it."
-          >
-            Tick what is done in tasks.md
-          </Button>
+            title={t("specFiles.writesXOnTheLines")}
+          >{t("specFiles.tickWhatIsDoneIn")}</Button>
         )}
         {file.imported > 0 && id !== null && project !== null && (
           <Button
@@ -458,10 +441,8 @@ function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
             disabled={specs.busy}
             data-testid="feature-issues"
             onClick={() => setIssues(true)}
-            title="Reads GitHub through your gh and shows every issue it would file before anything is sent."
-          >
-            File as GitHub issues…
-          </Button>
+            title={t("specFiles.readsGithubThroughYourGh")}
+          >{t("specFiles.fileAsGithubIssues")}</Button>
         )}
       </div>
       {issues && id !== null && project !== null && (
@@ -514,14 +495,14 @@ function SpecDetailPanel({
           claims about one document, so it is one list and each row says which it is. */}
       {detail.findings.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
-          <div className={`${LABEL} ${LINE_INSET}`}>validation</div>
+          <div className={`${LABEL} ${LINE_INSET}`}>{t("specFiles.validation")}</div>
           {detail.findings.map((finding, i) => (
             <div
               key={`${finding.kind}-${i}`}
               className={`flex min-w-0 items-start gap-2 ${LINE_INSET}`}
             >
               <Badge variant={finding.blocks_approval ? "secondary" : "outline"}>
-                {finding.blocks_approval ? "stops approval" : "worth knowing"}
+                {finding.blocks_approval ? t("specFiles.stopsApproval") : t("specFiles.worthKnowing")}
               </Badge>
               <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
                 {finding.message}
@@ -535,7 +516,7 @@ function SpecDetailPanel({
 
       {open.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
-          <div className={`${LABEL} ${LINE_INSET}`}>open questions</div>
+          <div className={`${LABEL} ${LINE_INSET}`}>{t("specFiles.openQuestions2")}</div>
           {open.map((question, i) => (
             <Question
               // The second of two bullets with one text has the first one's id.
@@ -561,11 +542,8 @@ function SpecDetailPanel({
       {detail.raw.length > 0 && (
         <div data-testid="spec-raw" className="flex min-w-0 flex-col gap-2">
           <div className={`flex items-baseline gap-2 ${LINE_INSET}`}>
-            <span className={LABEL}>shown raw</span>
-            <span className="text-xs text-muted-foreground">
-              Tervin could not say which part of the Spec these lines are, so it is showing
-              them as written rather than leaving them out.
-            </span>
+            <span className={LABEL}>{t("specFiles.shownRaw")}</span>
+            <span className="text-xs text-muted-foreground">{t("specFiles.tervinCouldNotSayWhich")}</span>
           </div>
           <pre className={DOCUMENT}>{detail.raw.join("\n")}</pre>
         </div>
@@ -576,7 +554,7 @@ function SpecDetailPanel({
           about when a Spec's file changes. */}
       <div className="flex min-w-0 flex-col gap-2">
         <div className={`${LABEL} ${LINE_INSET}`}>
-          {unchanged ? "the file as it is on disk" : "the file as it stands here"}
+          {unchanged ? t("specFiles.theFileAsItIs") : t("specFiles.theFileAsItStands")}
         </div>
         <textarea
           data-testid="spec-document"
@@ -592,13 +570,13 @@ function SpecDetailPanel({
         <Guarded
           variant="outline"
           disabledReason={
-            unchanged ? "Nothing has been changed, so the file already holds what is above." : null
+            unchanged ? t("specFiles.nothingHasBeenChangedSo") : null
           }
           onClick={() => specs.save()}
-          title={unchanged ? undefined : `Writes ${detail.summary.path}`}
+          title={unchanged ? undefined : t("specFiles.writes", { path: detail.summary.path })}
           data-testid="spec-save"
         >
-          {unchanged ? "Save to the file" : specs.busy ? "Saving" : "Save to the file"}
+          {unchanged ? t("specFiles.saveToTheFile") : specs.busy ? t("specFiles.saving") : t("specFiles.saveToTheFile")}
         </Guarded>
         {/* Two conditions, and they are two because they are different facts. The
             findings are about the document; `approvable` is about the box in front of
@@ -610,24 +588,20 @@ function SpecDetailPanel({
           onClick={() => specs.approve()}
           title={
             approveRefusal === null
-              ? "Approves the text above, by its digest, and promotes every Task already filed under it"
+              ? t("specFiles.approvesTheTextAboveBy")
               : undefined
           }
           data-testid="spec-approve"
         >
-          {approveRefusal === null && specs.busy ? "Approving" : "Approve this Spec"}
+          {approveRefusal === null && specs.busy ? t("specFiles.approving") : t("specFiles.approveThisSpec")}
         </Guarded>
         <Button
           variant="outline"
           onClick={() => specs.revalidate()}
-          title="Reads the file again and reports what validation finds now. Tervin does not watch it, so an edit made outside this window is not noticed until you press this."
+          title={t("specFiles.readsTheFileAgainAnd")}
           data-testid="spec-revalidate"
-        >
-          Check the file again
-        </Button>
-        <Badge variant="outline" className="tabular-nums">
-          tasks {detail.task_count}
-        </Badge>
+        >{t("specFiles.checkTheFileAgain")}</Button>
+        <Badge variant="outline" className="tabular-nums">{t("specFiles.tasks2", { n: detail.task_count })}</Badge>
       </div>
 
       {/* The refusal, in the host's own words, beside the control that was refused. */}
@@ -638,10 +612,7 @@ function SpecDetailPanel({
       )}
 
       {approvalIsStale && (
-        <span data-testid="spec-approval-stale" className="max-w-[76ch] text-xs [text-wrap:pretty]">
-          This Spec was approved, and the file has changed since. What is above is not
-          the text anybody approved.
-        </span>
+        <span data-testid="spec-approval-stale" className="max-w-[76ch] text-xs [text-wrap:pretty]">{t("specFiles.thisSpecWasApprovedAnd")}</span>
       )}
 
       {/* The plan gate. A control where there is a plan to file and a sentence where
@@ -649,7 +620,7 @@ function SpecDetailPanel({
           fills an absence is named, and nothing is drawn as a control that does nothing. */}
       {proposed !== null && proposed.tasks.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
-          <div className={`${LABEL} ${LINE_INSET}`}>proposed tasks</div>
+          <div className={`${LABEL} ${LINE_INSET}`}>{t("specFiles.proposedTasks")}</div>
           {proposed.tasks.map((task, i) => {
             const role = specs.roles.find((entry) => entry.id === chosen[i]) ?? null;
             return (
@@ -663,20 +634,20 @@ function SpecDetailPanel({
                   <span className="text-sm [overflow-wrap:anywhere]">{task.title}</span>
                   {/* A step carries no criteria (`plan.proposed` has none to give). */}
                   <span className={NOTE}>
-                    {role ? `${role.name} · no criteria yet` : "role is set on the card · no criteria yet"}
+                    {role ? t("specFiles.noCriteriaYet", { name: role.name }) : t("specFiles.roleIsSetOnThe")}
                   </span>
                 </div>
                 {specs.roles.length > 0 && !specs.planWasFiled(proposed) && (
                   <div className="w-44 flex-none">
                     <Picker
-                      label={`Role for "${task.title}"`}
-                      placeholder="No Role"
+                      label={t("specFiles.roleFor", { title: task.title })}
+                      placeholder={t("specFiles.noRole")}
                       value={chosen[i] ?? ""}
                       groups={[
                         {
-                          label: "Roles",
+                          label: t("specFiles.roles"),
                           rows: [
-                            { id: "", label: "No Role" },
+                            { id: "", label: t("specFiles.noRole") },
                             ...specs.roles.map((entry) => ({ id: entry.id, label: entry.name })),
                           ],
                         },
@@ -696,31 +667,31 @@ function SpecDetailPanel({
             variant="outline"
             disabledReason={
               specs.planWasFiled(proposed)
-                ? "This plan has already been filed. Its Tasks are on the Board, and approving it again would file nothing."
+                ? t("specFiles.thisPlanHasAlreadyBeen")
                 : null
             }
             onClick={() => specs.fileProposedTasks(withRoles(proposed))}
             title={
               specs.planWasFiled(proposed)
                 ? undefined
-                : "Files every step of the plan below as a Task under this Spec"
+                : t("specFiles.filesEveryStepOfThe")
             }
             data-testid="spec-file-plan"
           >
             {specs.planWasFiled(proposed)
-              ? "Plan filed"
+              ? t("specFiles.planFiled")
               : specs.busy
-                ? "Filing"
-                : "Approve task list"}
+                ? t("specFiles.filing")
+                : t("specFiles.approveTaskList")}
           </Guarded>
         </div>
       )}
       <span data-testid="spec-tasks-absent" className={`max-w-[76ch] ${NOTE}`}>
         {detail.task_count > 0
-          ? "The cards themselves are on the Board."
+          ? t("specFiles.theCardsThemselvesAreOn")
           : proposed !== null && proposed.tasks.length > 0
-            ? "No Tasks are filed under this Spec. Approving the plan below files them: ready for an agent under an approved Spec, in Backlog under one nobody has approved."
-            : "No Tasks are filed under this Spec. Approving a proposed plan is what files them, and no Thread on screen has proposed one."}
+            ? t("specFiles.noTasksAreFiledUnder")
+            : t("specFiles.noTasksAreFiledUnder2")}
       </span>
     </div>
   );
@@ -846,7 +817,7 @@ function Decided({ detail }: { detail: api.SpecDetail }) {
   if (detail.decided.length === 0) return null;
   return (
     <div data-testid="spec-decided" className="flex min-w-0 flex-col gap-2">
-      <div className={`${LABEL} ${LINE_INSET}`}>decided on {detail.summary.slug}</div>
+      <div className={`${LABEL} ${LINE_INSET}`}>{t("specFiles.decidedOn", { slug: detail.summary.slug })}</div>
       {detail.decided.map((row, i) => (
         <div key={i} className={`flex min-w-0 flex-col gap-1 ${LINE_INSET}`}>
           <span className="max-w-[76ch] select-text [text-wrap:pretty]">{row.question}</span>
@@ -898,28 +869,21 @@ function Question({
         />
       )}
       {unsavedAnswer(question) && question.decision ? (
-        <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
-          Answered here at {clock(question.decision.decided_at)}: {question.decision.answer}. Still
-          open; Save writes it into spec.md&apos;s Clarifications.
-        </span>
+        <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">{t("specFiles.answeredHereAtStillOpen", { at: clock(question.decision.decided_at), answer: question.decision.answer })}</span>
       ) : question.resolution !== null ? (
-        <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
-          Resolved: {question.resolution}
-        </span>
+        <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">{t("specFiles.resolved", { resolution: question.resolution })}</span>
       ) : doubled ? (
-        <span className="max-w-[76ch] text-xs text-muted-foreground [text-wrap:pretty]">
-          This question is in the file more than once. Reword one in the file, then answer it.
-        </span>
+        <span className="max-w-[76ch] text-xs text-muted-foreground [text-wrap:pretty]">{t("specFiles.thisQuestionIsInThe")}</span>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Input
-            aria-label={`Resolution for: ${question.text}`}
+            aria-label={t("specFiles.resolutionFor", { text: question.text })}
             value={answer}
             onChange={(e) => {
               setAnswer(e.target.value);
               setOption(undefined);
             }}
-            placeholder="How this was settled"
+            placeholder={t("specFiles.howThisWasSettled")}
             className="min-w-0 flex-1 basis-60"
           />
           <Guarded
@@ -927,20 +891,20 @@ function Question({
             size="sm"
             disabledReason={
               answer.trim() === ""
-                ? "A resolution cannot be blank. Leave the question open rather than answering it with nothing."
+                ? t("specFiles.aResolutionCannotBeBlank")
                 : // Two writes at once can answer out of order, and the older reading would be drawn.
                   busy
-                  ? "Something else on this Spec is still running."
+                  ? t("specFiles.somethingElseOnThisSpec")
                   : null
             }
             onClick={() => onResolve(answer, option)}
             title={
               answer.trim() === ""
                 ? undefined
-                : "Records the answer in the board. The file is written only by Save."
+                : t("specFiles.recordsTheAnswerInThe")
             }
           >
-            {answer.trim() !== "" && busy ? "Saving" : "Resolve"}
+            {answer.trim() !== "" && busy ? t("specFiles.saving") : t("specFiles.resolve")}
           </Guarded>
         </div>
       )}

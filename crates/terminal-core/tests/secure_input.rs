@@ -377,9 +377,9 @@ mod secure_input_on_attach {
         let attached = Arc::new(Mutex::new(Vec::<bool>::new()));
         let replayed = Arc::new(Mutex::new(false));
         // What the new client had been told about this pane at the moment the replay
-        // ended. The order is the claim as much as the message is: a `SecureInput`
-        // arriving *inside* a replay would read as history rather than as the state of
-        // the pane now, and the gates it closes are about now.
+        // ended. The order is the claim as much as the message is: it is the attach's
+        // answer that says the pane is at a prompt, and one that waited for the replay
+        // would leave the pane writable, and its screen kept, for as long as that took.
         let at_boundary = Arc::new(Mutex::new(None::<Vec<bool>>));
 
         let sink_secure = Arc::clone(&attached);
@@ -391,6 +391,7 @@ mod secure_input_on_attach {
         let status = second
             .attach(
                 &pane_id,
+                None,
                 Arc::new(move |event: PtyEvent| {
                     if let PtyEvent::SecureInput { active, .. } = event {
                         sink_secure.lock().push(active);
@@ -415,9 +416,8 @@ mod secure_input_on_attach {
 
         assert_eq!(
             at_boundary.lock().clone().expect("the boundary is set"),
-            Vec::<bool>::new(),
-            "the pane's current state was delivered inside the replay, where it reads as \
-             something that happened rather than as something that is true now"
+            vec![true],
+            "the replay had ended before the client was told the pane is at a prompt"
         );
         assert_eq!(
             *attached.lock(),
@@ -434,6 +434,7 @@ mod secure_input_on_attach {
         watching
             .attach(
                 &pane_id,
+                None,
                 Arc::new(move |event: PtyEvent| {
                     if let PtyEvent::Chunk(chunk) = event {
                         after_sink

@@ -251,6 +251,8 @@ describe("--help parsing in Settings", () => {
     act(() => useWorkspace.getState().dismissNotice(0));
     expect(useWorkspace.getState().notices).toEqual([]);
 
+    // Read for the choices of what New tab opens; here there is no host to answer.
+    useWorkspace.setState({ layouts: { configurations: [], unreadable: [] } });
     const view = await shellSection();
     fireEvent.click(view.getByRole("button", { name: "Remove" }));
 

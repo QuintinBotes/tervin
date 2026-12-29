@@ -194,7 +194,8 @@ describe("the log the Debug surface draws", () => {
     expect(surface.querySelectorAll('[data-testid="debug-lines"] table')).toHaveLength(1);
     expect(surface.querySelectorAll('[data-testid="debug-lines"] th[scope="col"]')).toHaveLength(5);
     expect(surface.querySelectorAll('[data-testid="debug-lines"] tbody tr')).toHaveLength(1);
-    expect(surface.querySelector('.btn, select, input:not([data-slot="input"])')).toBeNull();
+    // The stock Select keeps an input of its own for a form, hidden from everyone.
+    expect(surface.querySelector('.btn, select, input:not([data-slot="input"], [aria-hidden="true"])')).toBeNull();
   });
 
   it("shows_an_agent_event_and_a_pane_exit_side_by_side_which_is_the_point_of_the_feed", async () => {

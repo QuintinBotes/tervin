@@ -23,8 +23,8 @@ import { SettingRow, SettingsButton } from "./controls";
  * ledger is deliberately a file with almost nothing to configure. What exists is:
  *
  * 1. **The retention window**, which is the interesting row precisely because of what it
- *    does *not* reach. `history.retention_days` prunes agent transcripts and saved
- *    scrollback at launch and zero switches the prune off, and the ledger is exempt, not
+ *    does *not* reach. `history.retention_days` prunes agent transcripts, saved
+ *    scrollback and the audit log at launch and zero switches the prune off, and the ledger is exempt, not
  *    by omission but by refusal: `store.rs` puts triggers on the `runs` table that make
  *    `DELETE` and `UPDATE` fail, and `retention_does_not_touch_the_ledger` is the test
  *    that says so. A Ledger page that showed a retention control without saying that

@@ -43,6 +43,7 @@ import { cleanup, fireEvent, waitFor, type RenderResult } from "@testing-library
 import {
   installBrowserGaps,
   mountApp,
+  noTextMatches,
   pressKey,
   resetWorkspace,
   setWindowWidth,
@@ -239,6 +240,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   resetWorkspace();
+  vi.spyOn(api, "textSearch").mockImplementation(noTextMatches);
   vi.spyOn(api, "searchAll").mockImplementation(async (_query, _limit, filters = {}) =>
     hostAnswer(filters),
   );
@@ -389,7 +391,7 @@ describe("universal search filters", () => {
     const view = await openWorkspace();
     openSearch(view);
     await search(view, "test");
-    expect(view.queryAllByTestId(/^universal-search-group-/).length).toBe(6);
+    expect(view.queryAllByTestId(/^universal-search-group-/).length).toBe(7);
 
     await press(view, "universal-search-kind-blocks");
 

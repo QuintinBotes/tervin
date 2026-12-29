@@ -3,11 +3,12 @@ import * as api from "../../lib/api";
 import { placeOf, whose } from "../../lib/overlap";
 import { useWorkspace } from "../../lib/store";
 import { useHostRead } from "./useHostRead";
+import { t } from "../../lib/strings";
 
 /** "Codex on TERV-2, whose session can continue": what was seen of it, and no more. */
 function changer(checkout: api.Checkout): string {
   if (checkout.root === null) return whose(checkout);
-  return `${whose(checkout)}, ${checkout.live ? "whose session can continue" : "not observed running in this window"}`;
+  return `${whose(checkout)}, ${checkout.live ? t("overlap.whoseSessionCanContinue") : t("overlap.notObservedRunningInThis")}`;
 }
 
 /** The Overlap section: one row per file more than one live checkout changed (spec 013 US1). */
@@ -26,18 +27,18 @@ export function useOverlap() {
       .filter((row) => [a, b].every((key) => row.changed_in.some((c) => c.task_key === key)))
       .map((row) => row.path),
     again: report.again,
-    problem: report.problem ? `Overlap could not be read: ${report.problem}` : null,
-    sentence: !found ? (report.problem ? null : "Reading which files changed.")
-      : found.rows.length === 0 && found.unread.length === 0 ? "No file is changed in more than one live checkout."
-      : found.rows.length === 0 ? `No file is changed in more than one of the checkouts git could read at ${at}.`
-      : `Changed in more than one live checkout, per git at ${at}. Whichever merges second has to take in the first.`,
-    unread: (found?.unread ?? []).map(({ checkout, why }) => `Not read: ${placeOf(checkout)}. ${why}`),
+    problem: report.problem ? t("overlap.overlapCouldNotBeRead", { problem: report.problem }) : null,
+    sentence: !found ? (report.problem ? null : t("overlap.readingWhichFilesChanged"))
+      : found.rows.length === 0 && found.unread.length === 0 ? t("overlap.noFileIsChangedIn")
+      : found.rows.length === 0 ? t("overlap.noFileIsChangedIn2", { at })
+      : t("overlap.changedInMoreThanOne", { at }),
+    unread: (found?.unread ?? []).map(({ checkout, why }) => t("overlap.notRead", { checkout: placeOf(checkout), why })),
     rows: (found?.rows ?? []).map((row) => ({
       path: row.path,
-      by: `Changed by ${row.changed_in.map(changer).join("; and by ")}.`,
+      by: t("overlap.changedBy", { changedIn: row.changed_in.map(changer).join(`${t("overlap.andBy")} `) }),
       // Only a Thread this window holds can be opened from here.
       open: row.changed_in.filter((c) => c.thread_id !== null && threads[c.thread_id]).map((c) => ({
-        label: `Open ${c.task_key ?? whose(c)}`,
+        label: t("overlap.open", { taskKey: c.task_key ?? whose(c) }),
         onPress: () => { setActiveThread(c.thread_id); setSurface("terminal"); },
       })),
     })),

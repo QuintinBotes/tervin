@@ -56,8 +56,11 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LivePill } from "../../design/tervin/LivePill";
 import { RoleTile } from "../../design/tervin/roles";
+import { AgentLetters } from "../../components/AgentLetters";
 import { PathComplete } from "../../components/PathComplete";
+import { StagedAttachment, StagedNotes } from "../../components/PromptMenus";
 import { t } from "../../lib/strings";
+import { DictateButton } from "./DictateButton";
 import { useComposer, type PickerGroup } from "./useComposer";
 
 /**
@@ -134,6 +137,7 @@ export function Composer() {
   const composer = useComposer();
   const keymap = useKeymap();
   const profileMenuOpen = useWorkspace((s) => s.profileMenuOpen);
+  const activeThreadId = useWorkspace((s) => s.activeThreadId);
   const reasonId = useId();
   const reason = composer.primary.reason;
   const stopNoteId = useId();
@@ -163,6 +167,9 @@ export function Composer() {
   ) : null;
 
   return (
+    <>
+    {/* A sibling, so a press on one of these does not unfold the box under it. */}
+    <AgentLetters threadId={activeThreadId} />
     <div
       className={`tv flex flex-none flex-col gap-2 border-t ${expanded ? "bg-card p-2" : "bg-background px-3 py-1.5"}`}
       data-testid="composer"
@@ -178,6 +185,9 @@ export function Composer() {
           <span aria-hidden className="flex-none font-mono text-sm text-primary">
             ❯
           </span>
+        )}
+        {composer.slashMenu && (
+          <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40">{composer.slashMenu}</div>
         )}
         {/* Above the box so it never covers what is being typed. */}
         {composer.pathQuery && (
@@ -250,6 +260,8 @@ export function Composer() {
               </div>
             )}
 
+            {composer.atSources}
+
             <PathComplete
               query={composer.pathQuery.query}
               relativeTo={composer.relativeTo}
@@ -279,6 +291,9 @@ export function Composer() {
             composer.onCaret(event.currentTarget.value, event.currentTarget.selectionStart ?? 0)
           }
           onBlur={composer.onBlur}
+          onPaste={(event) => {
+            if (composer.onPaste(event.clipboardData)) event.preventDefault();
+          }}
           onKeyDown={(event) => {
             const answer = composer.onKey({
               key: event.key,
@@ -297,8 +312,9 @@ export function Composer() {
             // what it is offering — which is now two places, a Thread and a file, and the
             // index is across both: the Thread rows are options and they come first in the
             // DOM, so this is unchanged by the list above it existing.
-            document
-              .querySelectorAll<HTMLElement>('[role="option"]')
+            // Only this box's own rows: another list can be open elsewhere in the window.
+            event.currentTarget.parentElement
+              ?.querySelectorAll<HTMLElement>('[role="option"]')
               [composer.pickerSelected]?.dispatchEvent(
                 new MouseEvent("mousedown", { bubbles: true }),
               );
@@ -430,8 +446,9 @@ export function Composer() {
         {/* The one live element on an idle composer is absent: this pill is drawn only
             while the runtime says a turn is in flight, which is what the Stop beside it
             is about. */}
-        {composer.primary.stops && <LivePill label="turn in flight" active />}
+        {composer.primary.stops && <LivePill label={t("composer.turnInFlight")} active />}
         {expanded && interruptHint}
+        <DictateButton />
         <Button
           // `stops` and not the label: the label is localised, so a string comparison
           // would have left the button primary-coloured while it stopped a turn in any
@@ -493,9 +510,7 @@ export function Composer() {
                 {/* `key` and not a filter: an attachment is a label in machine
                     vocabulary rather than something to press, and the chip type is what
                     keeps it out of the tab order. The control beside it is the removal. */}
-                <Badge variant="outline" className="font-mono">
-                  {attachment.label}
-                </Badge>
+                <StagedAttachment attachment={attachment.attachment} />
                 <Button
                   variant="ghost"
                   size="xs"
@@ -516,6 +531,7 @@ export function Composer() {
               {composer.attachmentsClear}
             </Button>
           </div>
+          {composer.stagedFor && <StagedNotes image={composer.stagedFor.image} />}
         </div>
       )}
 
@@ -534,17 +550,32 @@ export function Composer() {
           <div className="text-xs text-muted-foreground">{composer.heldLine}</div>
           {composer.held.map((entry) => (
             <div key={entry.id} className="flex min-w-0 items-center gap-2">
-              <span
-                className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
-                data-testid="composer-queued-prompt"
-                title={entry.why ?? undefined}
-              >
-                {entry.text}
-              </span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                {/* One that was not sent is drawn whole, so it can be read and copied. */}
+                <span
+                  className={
+                    entry.unsent
+                      ? "max-h-40 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere]"
+                      : "overflow-hidden text-ellipsis whitespace-nowrap"
+                  }
+                  data-testid="composer-queued-prompt"
+                  title={entry.unsent ? undefined : (entry.why ?? undefined)}
+                >
+                  {entry.text}
+                </span>
+                {entry.unsent && (
+                  <span className="text-xs text-destructive [overflow-wrap:anywhere]">{entry.unsent}</span>
+                )}
+              </div>
               {entry.attachments > 0 && (
                 <Badge variant="outline" data-testid="composer-queued-attachments">
                   {entry.attachmentsLabel}
                 </Badge>
+              )}
+              {entry.onAgain && (
+                <Button variant="outline" size="xs" onClick={entry.onAgain}>
+                  {entry.again}
+                </Button>
               )}
               <Button
                 variant="ghost"
@@ -611,5 +642,6 @@ export function Composer() {
       </>
       )}
     </div>
+    </>
   );
 }

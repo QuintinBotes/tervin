@@ -497,6 +497,15 @@ describe("the width the inspector needs, against the controls that change it", (
     expect(inspector(container)).not.toBeNull();
   });
 
+  it("counts the space around the terminal's text as the well's to lose", async () => {
+    setWindowWidth(INSPECTOR_FITS);
+    const { container } = await mountApp();
+    expect(inspector(container)).not.toBeNull();
+
+    await setAppearance({ terminalPaddingX: 17 });
+    expect(inspector(container)).toBeNull();
+  });
+
   it("still answers the measured figure, less the inset spec 048 removed", async () => {
     // The regression that matters in the other direction. The threshold moved from a
     // constant to a computation, and a computation that quietly disagreed with the

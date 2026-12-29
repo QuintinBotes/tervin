@@ -1,0 +1,11 @@
+[extension]
+id = "tervin-examples.disk-space"
+version = "0.1.0"
+api = 0 # the contract in docs/EXTENSION-API.md; 0 may change
+
+[program]
+command = ["bin/disk-space"] # a file of this folder that can be run; no shell reads this line
+
+[asks] # each with your reason, which the person reads before they install
+"show status" = "Says how full the disk is"
+"show row" = "Lists its size and what is left"

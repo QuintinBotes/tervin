@@ -25,7 +25,10 @@ use rules_engine::{
 use serde_json::{json, Value};
 use tervin_core::{RequestId, Timestamp};
 
-use super::{audit, error, CtlDeps, PaneRow, CLEAR_LINE};
+use super::{
+    audit, clear_line, error, taken, withdraw_if_refused_late, CtlDeps, PaneRow, Taken,
+    CLEARED_WITHIN, NOT_TAKEN, UNKNOWN,
+};
 use crate::state::{HeldAnswer, Holds};
 
 /// How long a request from outside waits for the person. Long enough to come back to the
@@ -38,10 +41,6 @@ pub const MOST_WAITING: usize = 8;
 /// How long a decided request can still be asked about, and how many are kept at most.
 const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 const MOST_KEPT: usize = 256;
-
-/// What is written before the Return: end of line, then kill the line backwards. A kill-line
-/// alone leaves whatever was right of the cursor in bash, fish and PSReadLine.
-const CLEAR_WHOLE_LINE: [u8; 2] = [0x05, CLEAR_LINE];
 
 pub const EXPIRED: &str =
     "Nobody answered it in Tervin within ten minutes, so it expired. Nothing was sent.";
@@ -73,9 +72,19 @@ pub type Withdraw = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 /// What the window is told.
 pub enum News<'a> {
     /// A request from outside is waiting on the person.
-    Asked(&'a ApprovalRequest),
+    /// With the pane it would act on, by the host's id.
+    Asked(&'a ApprovalRequest, &'a str),
     /// One or more ended with nobody's answer, in this sentence.
     Ended(&'a str),
+    /// One agent left a message for another, and it waits for the person (#1034).
+    Letter { from: &'a str, to: &'a str },
+    /// A `wait-text` began or ended on a pane, whose screens the window sends between the two.
+    /// `wait` tells one from the next on the same pane, whose messages can cross.
+    Watching {
+        pane_id: &'a str,
+        wait: u64,
+        watching: bool,
+    },
 }
 
 pub type Notify = Arc<dyn Fn(News<'_>) + Send + Sync>;
@@ -446,7 +455,7 @@ pub(super) fn where_it_runs(pane: &PaneRow) -> String {
     // The id and not the title: a title is whatever the program in the pane announced.
     format!(
         "On approval Tervin types it into pane {} on a cleared line and presses Return, if the \
-         pane is still in {}.",
+         pane is still in {} and at a prompt.",
         pane.id, pane.cwd
     )
 }
@@ -466,7 +475,8 @@ pub(super) struct Delivery {
 #[derive(Clone)]
 pub(super) enum What {
     /// A line typed as sent and run with a Return.
-    Line { text: String },
+    /// `read`: as the rules read it, which it must still be when it is sent (#1043).
+    Line { text: String, read: super::Reading },
     /// Keys, or an act on the window (#556).
     Act(super::acting::Act),
     /// An action in the preview a Thread was let drive (spec 044), sent only to the session it
@@ -488,6 +498,12 @@ pub(super) enum What {
         preview: u64,
         site: String,
         taken: crate::drive::Answered,
+    },
+    /// What the person's assistant proposed (#1034), done only while it is still that.
+    Proposed {
+        assistant: tervin_core::ThreadId,
+        grant: u64,
+        proposal: super::agents::Proposal,
     },
 }
 
@@ -515,7 +531,7 @@ pub(super) fn put_to_person(
     let id = request.id.as_str().to_string();
     let refuse = |why: &str| refuse(deps, request, &delivery.action, why);
     // The sheet shows what the rules read; with an alias in between, the shell may run another.
-    if matches!(&delivery.what, What::Line { text } if *text != delivery.action) {
+    if matches!(&delivery.what, What::Line { text, .. } if *text != delivery.action) {
         return refuse(ALIASED);
     }
     // Off the socket's own runtime there is nothing to wait on the answer with.
@@ -524,6 +540,7 @@ pub(super) fn put_to_person(
     };
     let session = match &delivery.what {
         What::Browse { session, .. } => Some(*session),
+        What::Proposed { grant, .. } => Some(super::agents::session(*grant)),
         _ => None,
     };
     let attach = match &delivery.what {
@@ -536,7 +553,7 @@ pub(super) fn put_to_person(
     {
         return refuse(why);
     }
-    (deps.notify)(News::Asked(request));
+    (deps.notify)(News::Asked(request, &delivery.pane_id));
     let expires_at = held.expires_at;
     runtime.spawn(wait(deps.clone(), id.clone(), held, delivery));
     json!({
@@ -583,7 +600,7 @@ fn answered(
                 deliver(deps, id, delivery);
             }
         }
-        Some(HeldAnswer::Denied { reason }) => {
+        Some(HeldAnswer::Denied { reason } | HeldAnswer::Refused { reason, .. }) => {
             deps.asks
                 .settle(id, State::Waiting, State::Denied, Some(reason));
         }
@@ -620,30 +637,43 @@ fn expire(deps: &CtlDeps, id: &str, action: &str) {
     (deps.notify)(News::Ended(why));
 }
 
+/// Why a line decided for `cwd` on `host` cannot be written to `pane_id` now, as the end of a
+/// sentence, or `None` when it can.
+pub(super) fn line_unfit(deps: &CtlDeps, pane_id: &str, cwd: &str, host: &str) -> Option<String> {
+    if let Some(why) = deps.off() {
+        return Some(why);
+    }
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return Some(format!("pane {pane_id} is no longer open"));
+    };
+    if (deps.secure_input)(pane_id) {
+        return Some(format!("pane {pane_id} is reading a password"));
+    }
+    if let Some(why) = pane.unplaced {
+        return Some(super::unplaced_because(pane_id, why));
+    }
+    // A relative path in the line means somewhere else once the shell has moved, and the
+    // same path on another host is another machine (#653).
+    (pane.cwd != cwd || pane.host != host).then(|| MOVED.to_string())
+}
+
 /// Send the approved line, as [`super::send_text`] sends an allowed one, or do the approved act,
 /// if its pane can still take it.
 fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
-    let not_sent = |why: String| {
-        let said = format!("Approved, but {why}. Nothing was sent.");
+    let not_sent_but = |why: String, sent: &str| {
+        let said = format!("Approved, but {why}. {sent}.");
         decided(&deps.store, &d.action, "denied", &said);
         deps.asks
             .settle(id, State::Sending, State::NotSent, Some(said));
     };
+    let not_sent = |why: String| not_sent_but(why, "Nothing was sent");
     let unfit = || {
         if let Some(why) = deps.nonces.retired() {
             return Some(why);
         }
-        let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
-            return Some(format!("pane {} is no longer open", d.pane_id));
-        };
-        // A relative path in the line means somewhere else once the shell has moved, and the
-        // same path on another host is another machine (#653).
-        if pane.cwd != d.cwd || pane.host != d.host {
-            return Some(MOVED.to_string());
-        }
-        (deps.secure_input)(&d.pane_id).then(|| format!("pane {} is reading a password", d.pane_id))
+        line_unfit(deps, &d.pane_id, &d.cwd, &d.host)
     };
-    let text = match &d.what {
+    let (text, read) = match &d.what {
         What::Attach {
             thread,
             preview,
@@ -690,7 +720,21 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             }
             return;
         }
-        What::Line { text } => text,
+        What::Proposed {
+            assistant,
+            grant,
+            proposal,
+        } => {
+            match super::agents::deliver(deps, d, (assistant, *grant), proposal) {
+                Ok(said) => {
+                    deps.asks
+                        .settle(id, State::Sending, State::Sent, Some(said));
+                }
+                Err(why) => not_sent(why),
+            }
+            return;
+        }
+        What::Line { text, read } => (text, read),
         What::Act(act) => {
             if let Some(why) = deps.nonces.retired() {
                 return not_sent(why);
@@ -698,29 +742,40 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             return deliver_act(deps, id, d, act, not_sent);
         }
     };
+    // The approval can come between a command's end and the prompt after it.
+    if let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) {
+        super::placed(deps, pane);
+    }
     if let Some(why) = unfit() {
         return not_sent(why);
     }
-    let mut bytes = Vec::with_capacity(text.len() + 3);
-    bytes.extend_from_slice(&CLEAR_WHOLE_LINE);
-    bytes.extend_from_slice(text.as_bytes());
-    bytes.push(b'\r');
     // Recorded and filed before the write, for `send_text`'s reason (#586).
     // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
     let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
-    let Some(recorded) = decided(&deps.store, &d.action, "allowed", &said) else {
+    // Its row comes first, so it says what is about to be done and not that it was.
+    let next = format!("Approved in Tervin, to be handed to pane {}.", d.pane_id);
+    let Some(recorded) = decided(&deps.store, &d.action, "allowed", &next) else {
         // Not sent unrecorded (#587); the person reads why in the request's own state.
         return not_sent("Tervin could not write it to the audit log".to_string());
     };
+    let emptied = match clear_line(deps, &d.pane_id, &d.cwd, &d.host, text) {
+        Ok(emptied) => emptied,
+        Err((why, sent)) => return not_sent_but(why, sent),
+    };
+    let (bytes, token) = emptied.running(text);
     // Filed, written and settled under the order every dispatch keeps, as `send_text`'s are, so
     // two that fit one Block are claimed in the order the shell ran them (#666).
-    let (wrote, withdrawn) = {
+    let (dispatch, wrote, withdrawn) = {
         let _order = deps.origins.in_order();
         // Asked again once in order: the audit row can wait seconds for SQLite, and another
         // dispatch's write as long, and the shell can move meanwhile.
-        if let Some(why) = unfit() {
+        let changed = || super::reads_otherwise(deps, &d.pane_id, text, read);
+        if let Some(why) = unfit()
+            .or_else(|| emptied.gone(deps, &d.pane_id))
+            .or_else(changed)
+        {
             drop(_order);
-            return not_sent(why);
+            return not_sent_but(why, emptied.sent);
         }
         let at = tervin_core::now();
         let dispatch = deps.dispatched(&d.tool, text, &d.cwd, &d.pane_id, Some(&recorded), at);
@@ -732,10 +787,24 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             }
             Err(_) => deps.origins.withdraw(dispatch),
         };
-        (wrote, withdrawn)
+        (dispatch, wrote, withdrawn)
     };
     match wrote {
         Ok(()) => {
+            let said = match taken(deps, &d.pane_id, token.as_deref(), CLEARED_WITHIN) {
+                Taken::Ran => said,
+                Taken::Refused => {
+                    deps.origins.withdraw(dispatch);
+                    return not_sent_but(
+                        NOT_TAKEN.to_string(),
+                        "Submit it again if it is still wanted",
+                    );
+                }
+                Taken::Unknown => {
+                    withdraw_if_refused_late(deps, &d.pane_id, token, dispatch, None);
+                    format!("{said} But {UNKNOWN}.")
+                }
+            };
             deps.asks
                 .settle(id, State::Sending, State::Sent, Some(said));
         }
@@ -758,7 +827,7 @@ fn deliver_act(
     not_sent: impl Fn(String),
 ) {
     let unfit = || super::acting::unfit(deps, &d.pane_id, &d.cwd, &d.host, act);
-    if let Some(why) = unfit() {
+    if let Some(why) = unfit().or_else(|| super::windows::interrupts_still(deps, act)) {
         return not_sent(why);
     }
     // "Handed", not "done": the window does not answer, and a pane gone from it by then is
@@ -777,7 +846,7 @@ fn deliver_act(
         return not_sent("Tervin could not write it to the audit log".to_string());
     }
     // Asked again: the audit row can wait seconds for SQLite, and the pane can change meanwhile.
-    if let Some(why) = unfit() {
+    if let Some(why) = unfit().or_else(|| super::windows::would_interrupt(deps, act)) {
         return not_sent(why);
     }
     match super::acting::carry_out(deps, &d.pane_id, &d.tool, act) {
@@ -832,17 +901,27 @@ mod tests {
                     supervisor_lost: None,
                     window: "main".to_string(),
                     host: "local".to_string(),
+                    unplaced: None,
+                    shell: None,
+                    clear_key: None,
+                    cleared: 0,
+                    taken: None,
+                    names: Some(crate::ctl::NAMES_SAID.into()),
                 }]
             }),
+            files: Arc::new(Vec::new),
             pane_write: Arc::new(move |_, bytes| {
                 seen.lock().unwrap().push(bytes.to_vec());
                 Ok(())
             }),
             secure_input: Arc::new(|_| false),
+            typing: Arc::new(|| false),
             project_root: Arc::new(std::env::temp_dir),
             open_tab: Arc::new(|_| {}),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            threads: Arc::default(),
+            followed: Arc::new(|_| crate::thread_watch::Followed::No),
             nonces: super::super::Nonces::default(),
             deny: Arc::new(|_, _| json!({ "result": "unknown" })),
             resolved: Arc::new(|_, _| {}),
@@ -862,12 +941,17 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
+            agents: Default::default(),
             driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 std::path::PathBuf::new(),
                 Arc::new(|_: &crate::drive::Record| Ok(())),
             )),
             origin: None,
+            caller_pane: None,
+            team: false,
+            splits: Arc::default(),
+            stopped: Arc::default(),
         };
         (deps, writes)
     }
@@ -881,6 +965,11 @@ mod tests {
             host: "local".to_string(),
             what: What::Line {
                 text: "pwd".to_string(),
+                read: crate::ctl::Reading {
+                    line: "pwd".to_string(),
+                    unread: None,
+                    also: None,
+                },
             },
         }
     }
@@ -913,8 +1002,123 @@ mod tests {
             &delivery("/work/a"),
             later(),
         );
-        assert_eq!(*writes.lock().unwrap(), vec![b"\x05\x15pwd\r".to_vec()]);
+        assert_eq!(
+            *writes.lock().unwrap(),
+            vec![b"\x18\x0b\x05\x15pwd\r".to_vec()]
+        );
         assert_eq!(word(&deps, "r1"), json!("allowed"));
+    }
+
+    #[test]
+    fn a_line_emptied_at_a_prompt_that_was_left_is_not_sent_to_the_next_one() {
+        // #936: the shell answers, and the person's own Return brings another prompt before the
+        // command is written. The key can be gone there.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        for approved in [false, true] {
+            let (mut deps, writes) = deps("/work/a", true);
+            let answers = Arc::new(AtomicU64::new(0));
+            let (rows, was) = (Arc::clone(&deps.panes), Arc::clone(&answers));
+            deps.panes = Arc::new(move || {
+                let mut rows = rows();
+                rows[0].clear_key = Some("bash-takes".to_string());
+                // Read once, and then the count is the next prompt's.
+                rows[0].cleared = was.swap(0, Ordering::SeqCst);
+                rows
+            });
+            let write = Arc::clone(&deps.pane_write);
+            deps.pane_write = Arc::new(move |pane, bytes| {
+                answers.store(1, Ordering::SeqCst);
+                write(pane, bytes)
+            });
+            let said = if approved {
+                deps.asks.open("r1", "pwd", None, None, later()).unwrap();
+                let approval = Some(HeldAnswer::Approved);
+                answered(&deps, "r1", approval, &delivery("/work/a"), later());
+                deps.asks.status("r1", None).unwrap().to_string()
+            } else {
+                super::super::send_text(&deps, "p1", "pwd", true, "agent-x").to_string()
+            };
+            assert!(
+                said.contains("another prompt") && said.contains("Only the keys"),
+                "{said}"
+            );
+            let writes = writes.lock().unwrap();
+            assert_eq!(writes.len(), 1, "{writes:?}");
+            assert!(!writes[0].contains(&b'\r'), "{writes:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_that_does_not_say_it_took_the_command_is_never_said_to_have_run_nothing() {
+        // #942: it can still run it.
+        for approved in [false, true] {
+            let (mut deps, writes) = deps("/work/a", true);
+            let (rows, seen) = (Arc::clone(&deps.panes), Arc::clone(&writes));
+            deps.panes = Arc::new(move || {
+                let mut rows = rows();
+                rows[0].clear_key = Some("bash-takes".to_string());
+                rows[0].cleared = seen.lock().unwrap().len() as u64;
+                // The answer to another submit.
+                rows[0].taken = Some("ran.0a".to_string());
+                rows
+            });
+            let said = if approved {
+                deps.asks.open("r1", "pwd", None, None, later()).unwrap();
+                let approval = Some(HeldAnswer::Approved);
+                answered(&deps, "r1", approval, &delivery("/work/a"), later());
+                deps.asks.status("r1", None).unwrap()
+            } else {
+                super::super::send_text(&deps, "p1", "pwd", true, "agent-x")
+            };
+            assert_eq!(said["ok"], json!(approved), "{said}");
+            if !approved {
+                assert_eq!(said.get("submitted"), Some(&Value::Null), "{said}");
+            }
+            let said = said.to_string();
+            assert!(said.contains("cannot tell whether it ran"), "{said}");
+            let writes = writes.lock().unwrap();
+            assert_eq!(writes.len(), 2, "{writes:?}");
+            let sent = String::from_utf8_lossy(&writes[1]);
+            assert!(sent.contains(" 3 pwd\u{1e}"), "{sent:?}");
+            assert!(!sent.contains('\r'), "{sent:?}");
+        }
+    }
+
+    #[test]
+    fn a_late_refusal_gives_up_the_claim_to_the_next_block_of_that_line() {
+        // #942: whoever types the line next is not the tool.
+        for approved in [false, true] {
+            let (mut deps, writes) = deps("/work/a", true);
+            let (rows, seen) = (Arc::clone(&deps.panes), Arc::clone(&writes));
+            let refused = Arc::new(StdMutex::new(false));
+            let late = Arc::clone(&refused);
+            deps.panes = Arc::new(move || {
+                let mut rows = rows();
+                let seen = seen.lock().unwrap();
+                rows[0].clear_key = Some("bash-takes".to_string());
+                rows[0].cleared = seen.len() as u64;
+                if *late.lock().unwrap() {
+                    let sent = String::from_utf8_lossy(&seen[1]).into_owned();
+                    let token = sent.split(['\u{1d}', ' ']).nth(1).unwrap();
+                    rows[0].taken = Some(format!("refused.{token}"));
+                }
+                rows
+            });
+            if approved {
+                deps.asks.open("r1", "pwd", None, None, later()).unwrap();
+                let approval = Some(HeldAnswer::Approved);
+                answered(&deps, "r1", approval, &delivery("/work/a"), later());
+            } else {
+                super::super::send_text(&deps, "p1", "pwd", true, "agent-x");
+            }
+            assert_eq!(deps.origins.waiting(), 1);
+            *refused.lock().unwrap() = true;
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while deps.origins.waiting() > 0 {
+                assert!(std::time::Instant::now() < until, "approved: {approved}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
     }
 
     #[test]
@@ -1192,6 +1396,12 @@ mod tests {
                 supervisor_lost: None,
                 window: "main".to_string(),
                 host: "local".to_string(),
+                unplaced: None,
+                shell: None,
+                clear_key: None,
+                cleared: 0,
+                taken: None,
+                names: Some(crate::ctl::NAMES_SAID.into()),
             }]
         });
         deps.asks.open("r1", "pwd", None, None, later()).unwrap();

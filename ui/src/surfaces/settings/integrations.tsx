@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { SettingsNote } from "../../design/tervin/Settings";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
-import { t } from "../../lib/strings";
+import { STRINGS, t } from "../../lib/strings";
 import { NOTE } from "./bodyparts";
 import { SettingRow } from "./controls";
 import { NotificationContext } from "./notifications";
@@ -26,7 +26,8 @@ const TONES = { mut: "text-muted-foreground", ok: "text-success", bad: "text-des
 function pillFor(test: api.IntegrationTest | null): { label: string; tone: keyof typeof TONES } {
   if (!test) return { label: t("integrations.notTested"), tone: "mut" };
   if (test.ok) return { label: t("integrations.connected"), tone: "ok" };
-  if (test.words.includes("gave no answer")) return { label: t("integrations.noAnswer"), tone: "mut" };
+  // The host's words are English whatever the window is in.
+  if (test.words.includes(STRINGS["integrations.gaveNoAnswer"])) return { label: t("integrations.noAnswer"), tone: "mut" };
   return { label: t("integrations.failed"), tone: "bad" };
 }
 

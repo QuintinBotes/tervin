@@ -14,6 +14,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
 
 export interface PickerRow {
   id: string;
@@ -155,7 +156,7 @@ export function Picker({ label, groups, value, onChange, placeholder, searchable
           {searchable ? (
             <input
               ref={filter}
-              aria-label="Filter models"
+              aria-label={t("picker.filterModels")}
               className="mb-1 h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               value={query}
               onChange={(event) => setQuery(event.target.value)}

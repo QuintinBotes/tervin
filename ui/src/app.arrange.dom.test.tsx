@@ -34,6 +34,7 @@ import {
   writeToPane,
 } from "./components/TerminalPane";
 import { historyCards } from "./terminal/history";
+import { fromItsShell } from "./signedmarks.harness";
 
 /** Whatever each spawned pane was handed to deliver its shell's output through. */
 const feeds = new Map<string, (bytes: Uint8Array) => void>();
@@ -54,7 +55,7 @@ beforeEach(() => {
   vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
     const paneId = `backend_${feeds.size + 1}`;
-    feeds.set(paneId, onOutput);
+    feeds.set(paneId, fromItsShell(onOutput));
     return {
       pane_id: paneId,
       shell: "zsh",

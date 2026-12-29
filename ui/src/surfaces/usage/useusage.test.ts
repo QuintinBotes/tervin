@@ -395,7 +395,7 @@ describe("what Usage cannot show", () => {
 
   it("says_why_cost_and_tokens_per_day_are_not_drawn", () => {
     const days = NOT_DRAWN.find((row) => row.what === "Cost and tokens per day");
-    expect(days?.why).toMatch(/running total or one turn's, so these reports cannot be reliably totalled by day/);
+    expect(days?.why).toMatch(/a running total does not say what it stood at when a day began, so these reports cannot be reliably totalled by day/);
     // Verdict outcomes are drawn now, and only these two remain.
     expect(NOT_DRAWN.map((row) => row.what)).toEqual([
       "Cost and tokens per day",

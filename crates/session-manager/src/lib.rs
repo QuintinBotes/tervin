@@ -36,14 +36,18 @@
 )]
 
 pub mod agent;
+pub mod copy;
+pub mod copy_folder;
 pub mod probe;
 pub mod ssh;
 // Test furniture, not product: a real throwaway sshd, feature-gated so that a
 // normal build carries none of it. See the module for why it lives in `src`.
 #[cfg(feature = "sshd-fixture")]
 pub mod sshd_fixture;
+pub mod tailscale;
 pub mod terminal_profile;
 pub mod tmux_control;
+pub mod tmux_layout;
 
 pub use agent::{agent_state, key_status, AgentState, KeyStatus};
 pub use probe::{probe, Reachability};
@@ -52,6 +56,7 @@ pub use terminal_profile::{TerminalLaunch, TerminalProfile, TerminalProfileConfi
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::CapabilityLevel;
 
 /// What a pane is attached to.
@@ -62,6 +67,8 @@ pub enum SessionKind {
     Shell { profile_id: String },
     /// A remote host from the user's SSH config.
     Ssh { alias: String },
+    /// The same host, reached with the person's own `mosh`.
+    Mosh { alias: String },
     /// An existing tmux session.
     Multiplexer {
         program: MultiplexerKind,
@@ -78,7 +85,7 @@ impl SessionKind {
     pub fn label(&self) -> String {
         match self {
             Self::Shell { profile_id } => profile_id.clone(),
-            Self::Ssh { alias } => alias.clone(),
+            Self::Ssh { alias } | Self::Mosh { alias } => alias.clone(),
             Self::Multiplexer { program, session } => {
                 format!("{} · {session}", program.binary())
             }
@@ -94,7 +101,7 @@ impl SessionKind {
     /// The status rail and the rules engine both need this: a destructive command
     /// on a remote host is not the same action as the same command locally.
     pub fn is_remote(&self) -> bool {
-        matches!(self, Self::Ssh { .. })
+        matches!(self, Self::Ssh { .. } | Self::Mosh { .. })
     }
 
     /// Whether a directory handed to [`resolve`] reaches the program.
@@ -177,14 +184,13 @@ pub enum IntegrationLevel {
     /// Also earned by observation: to know that one signal is missing you have to
     /// have watched the others turn up.
     Partial,
-    /// A hook is injected and nothing has ever watched what comes back.
+    /// A hook is injected and no regular test run watches a whole command come back.
     ///
     /// The level that had nowhere to go before, and its absence is what pushed
     /// fish and PowerShell into [`Self::Observed`] on the strength of a hook file
-    /// existing. Neither is installed on any machine that has run this suite, so
-    /// the honest answer is not a smaller claim than the others — it is no claim,
-    /// said out loud. The note carries what the hook is *meant* to do and the fact
-    /// that nobody has seen it do it.
+    /// existing. Nothing would notice either break, so
+    /// neither is called observed. The note carries what the hook is *meant* to
+    /// do and how far it has been seen doing it.
     Unverified,
     /// Tervin hosts the shell and reports nothing structured from it.
     NoIntegration,
@@ -271,21 +277,19 @@ const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
          runs your login files itself, from /etc/profile onwards, before the hook. `shopt \
          login_shell` therefore answers false and ~/.bash_logout does not run.",
     ),
-    // fish is not installed on any machine that has run this suite. The one fish
-    // test asserts that a file was written into vendor_conf.d and that
-    // XDG_DATA_DIRS points at it, which is a claim about injection, not about what
-    // fish emits afterwards.
+    // `real_shells.rs` drives fish where it is installed. It was run once, by hand, against
+    // fish 4.10.0 (#161). The level waits for a run on every change.
     (
         "fish",
         "fish",
         &["-l"],
         IntegrationLevel::Unverified,
         "Tervin writes its hook into vendor_conf.d, fish's own extension point, and the hook asks \
-         for prompt boundaries, the exact command, exit status and working directory. No test has \
-         driven fish, so none of that has been watched arriving.",
+         for prompt boundaries, the exact command, exit status and working directory. They were \
+         watched arriving once, by hand, from fish 4.10.0. No regular test run has a fish.",
     ),
-    // nushell reports OSC 133 and OSC 7 itself; Tervin's hook adds only the
-    // submitted command line. Observed against nushell 0.114.1 in
+    // nushell draws OSC 133 and OSC 7 itself and signs neither, so Tervin's hook turns
+    // them off and draws its own (#161). Observed against nushell 0.118.0 in
     // `shell-integration/tests/real_shells.rs`, which reads all four back off a
     // real PTY.
     (
@@ -294,13 +298,14 @@ const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
         &[],
         IntegrationLevel::Observed,
         "Prompt boundaries, the exact command, exit status, duration and working directory. \
-         nushell draws the boundaries itself and Tervin's hook adds only the command text, so \
-         nothing of yours is replaced.",
+         Tervin's hook draws the boundaries in place of nushell's own, which carry no signature. \
+         Your own hooks stay.",
     ),
     // Read from `tervin.ps1` rather than seen: PowerShell has no pre-execution
     // hook, so the hook reads the command back out of history when the next prompt
     // is drawn, which puts the command, its start and its exit status together at
-    // completion. Nothing has run it.
+    // completion. A command's status was seen once, by hand, from PowerShell 7.7.1 (#161);
+    // `real_shells.rs` prints it and does not assert it.
     (
         "pwsh",
         "PowerShell",
@@ -308,8 +313,8 @@ const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
         IntegrationLevel::Unverified,
         "The hook loads after your own profile, and by its construction a Block should carry the \
          exact command, exit status and working directory, appearing when its command finishes \
-         rather than while it runs. Nothing has run it: no machine testing Tervin has had \
-         PowerShell installed.",
+         rather than while it runs. A whole command was seen once, by hand, with PowerShell \
+         7.7.1, and no test asserts it.",
     ),
     // /bin/sh on macOS is bash, which starts in POSIX mode under that name and
     // reads $ENV instead of --init-file. Observed in
@@ -322,7 +327,7 @@ const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
         IntegrationLevel::Observed,
         "Prompt boundaries, the exact command, exit status, duration and working directory. A bash \
          started as sh ignores --init-file, so the hook arrives through $ENV instead; an sh that \
-         is not bash loads nothing and Blocks fall back to prompt heuristics.",
+         is not bash loads nothing and forms no Blocks.",
     ),
 ];
 
@@ -535,6 +540,33 @@ pub fn list_wsl_distributions() -> Vec<WslDistribution> {
         .collect()
 }
 
+/// A pane was opened to run `program`. Listed where that is `ssh` or `mosh`, with the host only
+/// where the words are the ones [`resolve`] writes: the last word of any other could be a command.
+/// One typed at a prompt is the shell's, and is not listed.
+pub fn list_pane(program: &str, args: &[String]) {
+    // A terminal profile may write the whole path.
+    let name = std::path::Path::new(program).file_name();
+    let Some(name) = ["ssh", "mosh"]
+        .into_iter()
+        .find(|known| name == Some(known.as_ref()))
+    else {
+        return;
+    };
+    let alias = args.last().filter(|alias| {
+        let alias = alias.to_string();
+        let kind = match name {
+            "mosh" => SessionKind::Mosh { alias },
+            _ => SessionKind::Ssh { alias },
+        };
+        resolve(&kind, &[], None).args == args
+    });
+    asked(
+        Feature::SshPane,
+        name,
+        alias.map_or(To::Unknown, |alias| To::Alias(alias)),
+    );
+}
+
 /// Resolve a session into something runnable.
 pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>) -> LaunchSpec {
     match kind {
@@ -597,6 +629,15 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
             description: format!("SSH to {alias}"),
         },
 
+        // No `SendEnv`: mosh passes no mark on, so a hook there would have nothing to say.
+        SessionKind::Mosh { alias } => LaunchSpec {
+            program: tervin_core::binaries::spawn_name("mosh"),
+            args: vec![alias.clone()],
+            cwd: None,
+            env: mosh_env(),
+            description: format!("mosh to {alias}"),
+        },
+
         SessionKind::Multiplexer { program, session } => MultiplexerSession {
             program: *program,
             name: session.clone(),
@@ -621,6 +662,21 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
             description: format!("{program} {}", args.join(" ")),
         },
     }
+}
+
+/// What `mosh` needs and an app opened from Finder does not have.
+fn mosh_env() -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    // `mosh` is a script that looks for `mosh-client` itself, beside it and off launchd's PATH.
+    if let Ok(path) = std::env::join_paths(tervin_core::binaries::search_dirs()) {
+        env.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
+    }
+    // It refuses to start without a UTF-8 locale, and macOS gives an app none.
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    if !["LC_ALL", "LC_CTYPE", "LANG"].into_iter().any(set) {
+        env.push(("LANG".to_string(), "en_US.UTF-8".to_string()));
+    }
+    env
 }
 
 /// A connection the user has given a name to.
@@ -710,10 +766,29 @@ pub struct Connections {
     pub wsl: Vec<WslDistribution>,
     /// What attaching a tmux session as native tabs can and cannot do, carried on
     /// this payload because the row that offers the button is drawn from it. The
-    /// note is stage one's scope in full — see [`tmux_control::capability_for`] —
+    /// note is its scope in full — see [`tmux_control::capability_for`] —
     /// and the UI shows it verbatim rather than summarising it into a promise.
     #[serde(default = "capability_unknown")]
     pub tmux_control_mode: CapabilityLevel,
+    /// Whether a host can be opened with `mosh` (#1012), and what was not seen of it.
+    #[serde(default = "capability_unknown")]
+    pub mosh: CapabilityLevel,
+}
+
+/// Whether there is a `mosh` to run. Never more than partial: nothing here has seen one connect.
+fn mosh_capability(found: &tervin_core::binaries::Located) -> CapabilityLevel {
+    match found.path() {
+        Some(_) => CapabilityLevel::partial(
+            "Open with mosh runs your own mosh. Tervin has only been tried with a stand-in for it. \
+             The host needs mosh-server, and UDP to it has to be open, so a host behind a jump \
+             host or a proxy command is not offered it. No Blocks form over mosh.",
+        ),
+        None => CapabilityLevel::unsupported(
+            found
+                .note("mosh")
+                .unwrap_or_else(|| "`mosh` was not found.".to_string()),
+        ),
+    }
 }
 
 /// The deserialisation default for a capability field: nothing was probed.
@@ -733,6 +808,7 @@ impl Default for Connections {
             // has probed, and claiming either arm from here would be the
             // upgrade-by-assumption the honesty rule forbids.
             tmux_control_mode: CapabilityLevel::Unknown,
+            mosh: CapabilityLevel::Unknown,
         }
     }
 }
@@ -748,6 +824,7 @@ impl Connections {
             multiplexers: list_multiplexer_sessions(),
             wsl: list_wsl_distributions(),
             tmux_control_mode: tmux_control::capability(),
+            mosh: mosh_capability(&tervin_core::binaries::locate("mosh")),
         }
     }
 }
@@ -786,6 +863,23 @@ fn which(binary: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ssh_pane_is_listed_by_its_host_and_never_by_another_word_of_its_line() {
+        let ssh = |alias: &str| {
+            let alias = alias.to_string();
+            resolve(&SessionKind::Ssh { alias }, &[], None).args
+        };
+        list_pane("ssh", &ssh("someone@listed-box"));
+        let typed = ["listed-box", "cat", "/a/secret"].map(String::from);
+        list_pane("/usr/bin/ssh", &typed);
+        list_pane("zsh", &ssh("not-ssh"));
+        list_pane("/opt/homebrew/bin/mosh", &["roaming-box".to_string()]);
+        let rows = tervin_core::requests::read().requests;
+        let mine = rows.iter().filter(|row| row.feature == Feature::SshPane);
+        let to: Vec<_> = mine.map(|row| row.to.as_deref()).collect();
+        assert_eq!(to, [Some("roaming-box"), None, Some("listed-box")]);
+    }
 
     #[test]
     fn discovers_at_least_the_current_shell() {
@@ -858,28 +952,26 @@ mod tests {
             .find(|(id, ..)| *id == "nu")
             .expect("nushell is not in the known shells");
         assert_eq!(*level, IntegrationLevel::Observed);
-        // The one thing worth saying about nushell specifically: its hook is small
-        // because the shell already does most of the work.
+        // The one thing worth saying about nushell specifically: marks it would draw
+        // itself are turned off.
         assert!(
-            note.contains("draws the boundaries itself"),
-            "the note does not say where the boundaries come from: {note:?}"
+            note.contains("in place of nushell's own"),
+            "the note does not say what the hook replaces: {note:?}"
         );
     }
 
     #[test]
-    fn powershell_is_not_claimed_to_work_when_nothing_has_ever_run_its_hook() {
-        // `tervin.ps1` has never been executed. `real_shells.rs` has a test for it
-        // that has only ever printed "skipping: PowerShell is not installed", and
-        // the level said `Partial` — a claim that Blocks form and one named thing
-        // is missing, which is more than anyone knows.
+    fn powershell_is_not_claimed_to_work_when_no_test_asserts_a_whole_command() {
+        // `real_shells.rs` asserts the prompt marks and the start, and only prints the
+        // status and the command, so nothing would notice those break.
         let (.., level, note) = KNOWN_SHELLS
             .iter()
             .find(|(id, ..)| *id == "pwsh")
             .expect("PowerShell is not in the known shells");
         assert_eq!(*level, IntegrationLevel::Unverified);
         assert!(
-            note.contains("Nothing has run it"),
-            "the note does not admit the hook is unrun: {note:?}"
+            note.contains("no test asserts it"),
+            "the note does not admit no test asserts a command under it: {note:?}"
         );
     }
 
@@ -1097,6 +1189,34 @@ mod tests {
             profile_id: "zsh".into()
         }
         .is_remote());
+    }
+
+    #[test]
+    fn a_mosh_pane_is_its_host_and_is_offered_only_where_there_is_a_mosh() {
+        use tervin_core::binaries::Located;
+        let kind = SessionKind::Mosh {
+            alias: "prod".into(),
+        };
+        assert!(kind.is_remote() && !kind.honours_cwd());
+        let spec = resolve(&kind, &[], Some("/tmp".to_string()));
+        assert!(spec.program.ends_with("mosh"), "{}", spec.program);
+        assert_eq!(spec.args, ["prod"]);
+        // Where its own `mosh-client` is found, off the PATH an app from Finder has.
+        let (_, path) = spec.env.iter().find(|(name, _)| name == "PATH").unwrap();
+        let dirs: Vec<_> = std::env::split_paths(path).collect();
+        assert_eq!(dirs, tervin_core::binaries::search_dirs());
+        assert_eq!(spec.cwd, None);
+
+        let found = mosh_capability(&Located::OnPath("/opt/homebrew/bin/mosh".into()));
+        assert!(
+            matches!(found, CapabilityLevel::Partial { .. }),
+            "{found:?}"
+        );
+        let absent = mosh_capability(&Located::NotInstalled);
+        assert!(
+            matches!(absent, CapabilityLevel::Unsupported { .. }),
+            "{absent:?}"
+        );
     }
 
     #[test]

@@ -39,12 +39,15 @@
     )
 )]
 
+pub mod carry;
 pub mod checkpoint;
 pub mod conflict;
 pub mod diff;
 pub mod history;
 pub mod identity;
 pub mod model;
+pub mod publish;
+pub mod pushed;
 pub mod rewrite;
 
 pub use checkpoint::{BlockCheckpoint, Checkpoint, STORE_BYTES};
@@ -57,6 +60,8 @@ pub use model::{
     RepoStatus, StageState, Worktree,
 };
 
+pub use publish::{Committed, Compared, PushOffer, Pushed, Staged, StagedId};
+pub use pushed::{Bringing, OriginBranches};
 pub use rewrite::{RebasePlan, RebaseRow, RebaseStep, RebaseVerb, Rebased, Stash};
 
 use model::{change_kind_from_code, is_null_oid};
@@ -64,6 +69,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use tervin_core::binaries::{self, RunFailure};
+use tervin_core::requests::{asked, Ended, Feature, To};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -387,17 +394,20 @@ const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.comm
 
 /// The commands here that read or write a file's content, where a filter runs, or write
 /// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
-const RUNS_PROGRAMS: [&str; 10] = [
+const RUNS_PROGRAMS: [&str; 12] = [
     "status",
     "diff",
     "add",
     "apply",
     "restore",
+    "reset",
     "worktree",
     "branch",
     "checkout-index",
     "hash-object",
     "update-index",
+    // It writes the trees it made back into the index.
+    "write-tree",
 ];
 
 /// A `git` started on Tervin's own behalf, and the filter drivers it emptied.
@@ -427,6 +437,9 @@ fn contained(
         .iter()
         .map(|(key, value)| (key.as_bytes().to_vec(), *value))
         .collect();
+    // `diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, unless this is off. A list of
+    // names then holds a file that was only touched; a patch and `--numstat` do not.
+    settings.push((b"diff.autoRefreshIndex".to_vec(), "false"));
     let mut emptied = Vec::new();
     if args
         .first()
@@ -581,6 +594,30 @@ fn path_arg(path: &Path) -> Result<&str> {
 
 type Result<T> = std::result::Result<T, GitError>;
 
+/// A file that is no longer what Review drew.
+fn changed_since() -> GitError {
+    GitError::Refused("The file changed after Review read it, so nothing was applied.".to_string())
+}
+
+/// Refuse `path` where a directory above it is a link, which every read and write follows.
+fn refuse_linked(root: &Path, path: &str) -> Result<()> {
+    let mut above = root.to_path_buf();
+    let parts: Vec<_> = Path::new(path).components().collect();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        above.push(part);
+        if above
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            return Err(GitError::Refused(format!(
+                "{path} is reached through a link, {}, so Review does not read it.",
+                above.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// A remote-free repository is an ordinary launch, with nothing to fetch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fetched {
@@ -630,6 +667,15 @@ pub struct Merged {
 /// drop frames.
 #[derive(Debug, Clone, Default)]
 pub struct GitService;
+
+/// What [`GitService::merges_in_turn`] came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InTurn {
+    /// The files after each, as a tree.
+    Merged(Vec<String>),
+    /// The place of the first that conflicts with what is before it, and the files it does in.
+    Conflict { at: usize, files: Vec<String> },
+}
 
 impl GitService {
     pub fn new() -> Self {
@@ -696,8 +742,23 @@ impl GitService {
     fn run_stored(&self, cwd: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
         let mut contained = contained(cwd, args, &[cwd], GIT_LIMIT)?;
         contained.command.envs(AS_STORED);
-        contained.command.env("GIT_LITERAL_PATHSPECS", "1");
+        literal_paths(&mut contained.command);
         self.answer(cwd, args, contained, input, GIT_LIMIT)
+    }
+
+    /// [`Self::run`] where each path is the one file of that name: `*.txt` is a name a file can have.
+    fn run_literal(&self, root: &Path, args: &[&str]) -> Result<()> {
+        let mut contained = contained(root, args, &[root], GIT_LIMIT)?;
+        literal_paths(&mut contained.command);
+        self.answer(root, args, contained, None, GIT_LIMIT)?;
+        Ok(())
+    }
+
+    /// A contained command that reads and writes `index` in place of the checkout's own.
+    fn run_on_index(&self, root: &Path, args: &[&str], index: &Path) -> Result<Vec<u8>> {
+        let mut contained = contained(root, args, &[root], GIT_LIMIT)?;
+        contained.command.env("GIT_INDEX_FILE", index);
+        self.answer(root, args, contained, None, GIT_LIMIT)
     }
 
     /// A contained command's stdout, or why it failed.
@@ -747,8 +808,15 @@ impl GitService {
 
     /// The commit checked out in the repository containing `dir`, if it has one.
     pub fn head_commit(&self, dir: &Path) -> Option<String> {
+        self.commit_at(dir, "HEAD")
+    }
+
+    /// The commit a full ref name, or `HEAD`, leads to now. Not for a name somebody typed: that can be
+    /// an option.
+    pub fn commit_at(&self, dir: &Path, full_ref: &str) -> Option<String> {
+        let commit = format!("{full_ref}^{{commit}}");
         let out = self
-            .run(dir, &["rev-parse", "--verify", "-q", "HEAD^{commit}"])
+            .run(dir, &["rev-parse", "--verify", "-q", &commit])
             .ok()?;
         Some(out.trim().to_string()).filter(|sha| !sha.is_empty())
     }
@@ -800,82 +868,8 @@ impl GitService {
             ],
             &[root],
         )?;
-
-        let mut status = RepoStatus {
-            root: root.display().to_string(),
-            ..Default::default()
-        };
-
-        // Records are NUL-separated; a rename record is followed by a second
-        // NUL-terminated field holding the original path.
-        let mut records = utf8_records(&raw)?.into_iter().peekable();
-        while let Some(record) = records.next() {
-            if record.is_empty() {
-                continue;
-            }
-
-            if let Some(header) = record.strip_prefix("# ") {
-                parse_branch_header(header, &mut status);
-                continue;
-            }
-
-            let mut chars = record.chars();
-            let tag = chars.next().unwrap_or(' ');
-            let rest = chars.as_str().trim_start();
-
-            match tag {
-                '1' => {
-                    if let Some(file) = parse_ordinary_entry(rest) {
-                        status.files.push(file);
-                    }
-                }
-                '2' => {
-                    // Rename or copy: the original path is the next record.
-                    let original = records.next().map(|s| s.to_string());
-                    if let Some(mut file) = parse_ordinary_entry(rest) {
-                        file.original_path = original;
-                        status.files.push(file);
-                    }
-                }
-                'u' => {
-                    // `<XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`: the path is the
-                    // tenth field and the rest of the record, spaces included.
-                    if let Some(path) = rest.splitn(10, ' ').nth(9) {
-                        status.files.push(FileStatus {
-                            path: path.to_string(),
-                            original_path: None,
-                            stage: StageState::Conflicted,
-                            index_change: Some(ChangeKind::Unmerged),
-                            worktree_change: Some(ChangeKind::Unmerged),
-                        });
-                    }
-                }
-                '?' => status.files.push(FileStatus {
-                    path: rest.to_string(),
-                    original_path: None,
-                    stage: StageState::Untracked,
-                    index_change: None,
-                    worktree_change: Some(ChangeKind::Untracked),
-                }),
-                '!' => status.files.push(FileStatus {
-                    path: rest.to_string(),
-                    original_path: None,
-                    stage: StageState::Ignored,
-                    index_change: None,
-                    worktree_change: None,
-                }),
-                _ => {}
-            }
-        }
-
-        // Dirty means tracked changes exist. Untracked files alone are not
-        // "dirty" — reporting them as such makes the indicator useless in repos
-        // with build output lying around.
-        status.dirty = status
-            .files
-            .iter()
-            .any(|f| !matches!(f.stage, StageState::Untracked | StageState::Ignored));
-
+        let mut status = parse_status(&raw)?;
+        status.root = root.display().to_string();
         status.operation_in_progress = self.detect_operation(root);
         Ok(status)
     }
@@ -895,15 +889,7 @@ impl GitService {
             .ok()
             .map(|s| PathBuf::from(s.trim()))?;
 
-        const CHECKS: [(&str, &str, &str); 6] = [
-            ("rebase-merge", "rebase", "Rebase in progress"),
-            ("rebase-apply", "rebase", "Rebase in progress"),
-            ("MERGE_HEAD", "merge", "Merge in progress"),
-            ("CHERRY_PICK_HEAD", "cherry-pick", "Cherry-pick in progress"),
-            ("REVERT_HEAD", "revert", "Revert in progress"),
-            ("BISECT_LOG", "bisect", "Bisect in progress"),
-        ];
-        CHECKS
+        OPERATIONS
             .iter()
             .find(|(marker, _, _)| git_dir.join(marker).exists())
             .map(|(_, command, label)| (*command, *label))
@@ -1009,22 +995,10 @@ impl GitService {
         // A link among the directories above it is followed by every read, so a path that
         // names only project directories can still reach a file anywhere (#672). `ls-files`
         // never lists one, so only a path asked for by name meets this.
-        let mut above = root.to_path_buf();
-        let parts: Vec<_> = Path::new(path).components().collect();
-        for part in &parts[..parts.len().saturating_sub(1)] {
-            above.push(part);
-            if above
-                .symlink_metadata()
-                .is_ok_and(|m| m.file_type().is_symlink())
-            {
-                return Err(GitError::Refused(format!(
-                    "{path} is reached through a link, {}, so Review does not read it.",
-                    above.display()
-                )));
-            }
-        }
+        refuse_linked(root, path)?;
         let mut args = DIFF.to_vec();
-        args.extend(["--no-index", "--", "/dev/null", path]);
+        // The whole blob id, which is what [`Self::edit_lines`] is held to.
+        args.extend(["--full-index", "--no-index", "--", "/dev/null", path]);
         let Contained { command, emptied } = contained(root, &args, &[root], GIT_LIMIT)?;
         let output = output_within(root, command, None, GIT_LIMIT)?;
         // `--no-index` exits 1 when the files differ, which is the normal case here. Past
@@ -1101,12 +1075,46 @@ impl GitService {
             None => "HEAD".to_string(),
         };
         let mut args = DIFF.to_vec();
-        args.extend(["--name-only", "--no-renames", "-z", &since, "--"]);
-        let mut raw = self.run_bytes(root, &args, &[root])?;
+        args.extend(["--raw", "--no-renames", "-z", &since, "--"]);
+        let mut listed = self.run_bytes(root, &args, &[root])?;
         // What is staged and then undone on disk is in neither the files nor a commit.
         args.insert(1, "--cached");
-        raw.extend(self.run_bytes(root, &args, &[root])?);
-        raw.extend(self.run_bytes(
+        listed.extend(self.run_bytes(root, &args, &[root])?);
+        // `:mode mode id id status`, then the path. Only a file git gives no new id for, in the
+        // same mode, may be one that was touched and not changed. That takes its content, and the
+        // rest is told from ids alone, which a partial clone always has.
+        let listed = utf8_records(&listed)?;
+        let (entries, _) = listed.as_chunks::<2>();
+        let (unsure, sure): (Vec<[&str; 2]>, Vec<_>) = entries.iter().partition(|entry| {
+            let about: Vec<&str> = entry[0].trim_start_matches(':').split(' ').collect();
+            matches!(about[..], [was, is, _, id, "M"]
+                if was == is && was != "160000" && id.bytes().all(|b| b == b'0'))
+        });
+        let mut changed: std::collections::BTreeSet<&str> =
+            sure.into_iter().map(|entry| entry[1]).collect();
+        let unsure: Vec<&str> = unsure
+            .into_iter()
+            .map(|entry| entry[1])
+            .filter(|path| !changed.contains(path))
+            .collect();
+        let top = self.repo_root(root).unwrap_or_else(|| root.to_path_buf());
+        let mut counted = Vec::new();
+        // As many names as fit a command line, each of 1,024 bytes at most on macOS.
+        for some in unsure.chunks(500) {
+            let mut args = DIFF.to_vec();
+            args.extend(["--numstat", "--no-renames", "-z", &since, "--"]);
+            args.extend(some);
+            let mut contained = contained(&top, &args, &[root], GIT_LIMIT)?;
+            literal_paths(&mut contained.command);
+            counted.extend(self.answer(&top, &args, contained, None, GIT_LIMIT)?);
+        }
+        // `added TAB removed TAB path`.
+        changed.extend(
+            utf8_records(&counted)?
+                .into_iter()
+                .filter_map(|entry| entry.splitn(3, '\t').nth(2)),
+        );
+        let raw = self.run_bytes(
             root,
             &[
                 "ls-files",
@@ -1116,9 +1124,10 @@ impl GitService {
                 "--full-name",
             ],
             &[root],
-        )?);
+        )?;
         Ok(utf8_records(&raw)?
             .into_iter()
+            .chain(changed)
             .filter(|path| !path.is_empty())
             .map(str::to_string)
             .collect::<std::collections::BTreeSet<_>>()
@@ -1223,6 +1232,13 @@ impl GitService {
     pub fn merge_base(&self, root: &Path, a: &str, b: &str) -> Result<String> {
         self.run(root, &["merge-base", "--end-of-options", a, b])
             .map(|sha| sha.trim().to_string())
+    }
+
+    /// The branch the remote `origin` calls its default, as `origin/main`, when this clone recorded
+    /// one: a symbolic ref only, which is what `git symbolic-ref` answers for.
+    pub fn origin_default(&self, root: &Path) -> Option<String> {
+        let args = ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"];
+        Some(self.run(root, &args).ok()?.trim().to_string())
     }
 
     /// Resolve a ref after fetch, retaining git's full commit id rather than a
@@ -1429,11 +1445,19 @@ impl GitService {
             })
     }
 
+    /// A worktree at `commit` on no branch, for work that is thrown away with it.
+    pub fn add_detached_worktree(&self, root: &Path, path: &Path, commit: &str) -> Result<()> {
+        let args = ["worktree", "add", "--detach", "--", path_arg(path)?, commit];
+        check_write(&args, self.run_write(root, &args)?)
+    }
+
     /// Fetch one branch of a repository on a host the person's own `ssh` reaches, and
     /// answer the commit it named. `git fetch ssh://<alias><path> refs/heads/<branch>` into
     /// `FETCH_HEAD` only: no ref of this repository moves, nothing is forced, and the alias
     /// is resolved by the person's ssh config. `env` is the whole environment `git` and its
-    /// `ssh` get, so a caller decides what a `SendEnv` could carry.
+    /// `ssh` get, so a caller decides what a `SendEnv` could carry. Past `limit` it is stopped with
+    /// its `ssh`, which would otherwise go on waiting for the host. No ref is being written, so what
+    /// that can leave is a temporary pack, which git clears away itself.
     pub fn fetch_from_host(
         &self,
         root: &Path,
@@ -1441,6 +1465,7 @@ impl GitService {
         path: &str,
         branch: &str,
         env: &[(std::ffi::OsString, std::ffi::OsString)],
+        limit: Duration,
     ) -> Result<String> {
         // git decodes `%41` in a URL's path, which would name another directory there.
         let url = format!("ssh://{alias}{}", path.replace('%', "%25"));
@@ -1453,17 +1478,29 @@ impl GitService {
             &url,
             &source,
         ];
-        let output = git(root)
+        let mut command = git(root);
+        command
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(args)
-            .output()
-            .map_err(|e| spawn_failed(root, e))?;
-        if !output.status.success() {
+            .stdin(Stdio::null());
+        let listed = asked(Feature::GitFetch, "git", To::Url(&url));
+        let (status, _, stderr) =
+            binaries::run_bounded_whole(&mut command, limit).map_err(|e| match e {
+                RunFailure::NotStarted(why) => {
+                    listed.ended(Ended::NoConnection);
+                    spawn_failed(root, std::io::Error::other(why))
+                }
+                RunFailure::TimedOut | RunFailure::Overflow { .. } => GitError::TimedOut {
+                    args: args.iter().map(|s| s.to_string()).collect(),
+                    limit,
+                },
+            })?;
+        if !status.success() {
             return Err(GitError::CommandFailed {
                 args: args.iter().map(|s| s.to_string()).collect(),
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                stderr: String::from_utf8_lossy(&stderr).trim().to_string(),
                 stdout: String::new(),
             });
         }
@@ -1488,14 +1525,57 @@ impl GitService {
     /// but a transport or credential helper can still hang; callers must keep it
     /// off the UI thread, as with the rest of this service.
     pub fn fetch_if_remote(&self, root: &Path) -> Result<Fetched> {
-        if self.run(root, &["remote"])?.trim().is_empty() {
+        let remotes = self.run(root, &["remote"])?;
+        if remotes.trim().is_empty() {
             return Ok(Fetched::Skipped {
                 reason: "This repository has no remote to fetch.".to_string(),
             });
         }
+        self.list_fetch(root);
         let args = ["fetch", "--all"];
         check_write(&args, self.run_write(root, &args)?)?;
         Ok(Fetched::Fetched)
+    }
+
+    /// One row for each address `fetch --all` is about to reach. Whatever cannot be read here is
+    /// left to the fetch, which goes ahead the same.
+    fn list_fetch(&self, root: &Path) {
+        let Ok(remotes) = self.run(root, &["remote", "-v"]) else {
+            asked(Feature::GitFetch, "git", To::Unknown);
+            return;
+        };
+        // Exits 1 where nothing is set, which is most repositories.
+        let skips = self
+            .run(
+                root,
+                &[
+                    "config",
+                    "--type=bool",
+                    "--get-regexp",
+                    r"^remote\..*\.(skipfetchall|skipdefaultupdate)$",
+                ],
+            )
+            .unwrap_or_default();
+        let skipped = |name: &str| {
+            let of = |key: &str| {
+                let line = format!("remote.{name}.{key} true");
+                skips.lines().any(|set| set == line)
+            };
+            of("skipfetchall") || of("skipdefaultupdate")
+        };
+        let mut listed = Vec::new();
+        for line in remotes.lines() {
+            let Some((name, at)) = line.split_once('\t') else {
+                continue;
+            };
+            let Some((url, _)) = at.rsplit_once(" (fetch)") else {
+                continue;
+            };
+            if !skipped(name) && !listed.contains(&url) {
+                asked(Feature::GitFetch, "git", To::Url(url));
+                listed.push(url);
+            }
+        }
     }
 
     /// Squash `branch` into the current checkout, then commit the staged result.
@@ -1770,6 +1850,71 @@ impl GitService {
         Ok(tree)
     }
 
+    /// Merge the commits `tips` one after another on `onto`, by a merge that moves no branch, runs
+    /// no hook and writes no file in a checkout.
+    pub fn merges_in_turn(&self, root: &Path, onto: &str, tips: &[&str]) -> Result<InTurn> {
+        let write = |args: &[&str]| {
+            self.run_write_env(root, args, &[&AS_STORED[..], &checkpoint::AUTHOR].concat())
+        };
+        let mut before = self.resolve_commit(root, onto)?;
+        let mut trees = Vec::new();
+        for (at, tip) in tips.iter().enumerate() {
+            let tip = self.resolve_commit(root, tip)?;
+            let args = [
+                "merge-tree",
+                "--write-tree",
+                "--no-messages",
+                "--name-only",
+                "-z",
+                &before,
+                &tip,
+            ];
+            let out = write(&args)?;
+            let said = String::from_utf8_lossy(&out.stdout).into_owned();
+            let mut said = said.split('\0').filter(|part| !part.is_empty());
+            if out.status.code() == Some(1) {
+                return Ok(InTurn::Conflict {
+                    at,
+                    files: said.skip(1).map(str::to_owned).collect(),
+                });
+            }
+            check_write(&args, out)?;
+            // The tree is what git printed last: a merge driver can print before it.
+            let named = said.next_back().unwrap_or_default();
+            let named = named.lines().last().unwrap_or_default();
+            let tree = self.resolve_tree(root, named)?;
+            let args = [
+                "commit-tree",
+                "--no-gpg-sign",
+                "-m",
+                "tervin: trial",
+                "-p",
+                &before,
+                &tree,
+            ];
+            let out = write(&args)?;
+            let made = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            check_write(&args, out)?;
+            before = made;
+            trees.push(tree);
+        }
+        Ok(InTurn::Merged(trees))
+    }
+
+    /// Commit the files of `tree` in `root`, a clean checkout, with the project's hooks. A commit
+    /// whose files a hook changed is taken off again.
+    pub fn commit_tree(
+        &self,
+        root: &Path,
+        tree: &str,
+        message: &SquashMessage<'_>,
+    ) -> Result<String> {
+        let before = self.resolve_commit(root, "HEAD")?;
+        let args = ["read-tree", "-m", "-u", "HEAD", tree];
+        check_write(&args, self.run_write(root, &args)?)?;
+        self.commit_given(root, tree, &before, &before, message)
+    }
+
     /// Make everything `worktree`'s branch holds after `onto` one commit on it, and answer with
     /// that commit. `tip` is where the branch is now, and `onto` is below it.
     ///
@@ -1918,10 +2063,39 @@ impl GitService {
             .collect())
     }
 
+    /// Refuses the whole of `paths` where one is unmerged: `add` would mark it resolved with its
+    /// markers in it, and it may have become so after the list a person pressed on was drawn.
     pub fn stage(&self, root: &Path, paths: &[String]) -> Result<()> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["ls-files", "-u", "-z", "--"];
+        // Without the slash, as they are added below.
+        args.extend(paths.iter().map(|path| path.trim_end_matches('/')));
+        let unmerged = self.run_exact(root, &args)?;
+        // `mode id stage TAB path`, once for each side.
+        let unmerged: std::collections::BTreeSet<&str> = utf8_records(&unmerged)?
+            .into_iter()
+            .filter_map(|entry| Some(entry.split_once('\t')?.1))
+            .collect();
+        if !unmerged.is_empty() {
+            return Err(GitError::Refused(format!(
+                "In conflict now: {}. Staging would mark that as resolved, so nothing was staged.",
+                unmerged.into_iter().collect::<Vec<_>>().join(", ")
+            )));
+        }
         // `add` runs a submodule's own programs to see whether it changed (see [`contained`]);
         // `update-index` only reads which commit it is at.
         let top = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        // A tracked file that is gone, and a folder has its name: `status` lists what is in that
+        // folder under other names, and `add` would take all of it.
+        let (replaced, paths): (Vec<&String>, Vec<&String>) = paths.iter().partition(|path| {
+            let at = root.join(path);
+            !path.ends_with('/')
+                && at.symlink_metadata().is_ok_and(|at| at.is_dir())
+                && !at.join(".git").exists()
+                && at.canonicalize().is_ok_and(|at| at != top)
+        });
         let (links, files): (Vec<&str>, Vec<&str>) = paths
             .iter()
             // `status` names an embedded repository `sub/`, which `update-index` ignores.
@@ -1934,19 +2108,30 @@ impl GitService {
         for (verb, paths) in [
             (&["add", "--"][..], files),
             (&["update-index", "--add", "--"], links),
+            (
+                &["update-index", "--remove", "--"],
+                replaced.into_iter().map(String::as_str).collect(),
+            ),
         ] {
             if !paths.is_empty() {
-                self.run(root, &[verb, &paths].concat())?;
+                self.run_literal(root, &[verb, &paths].concat())?;
             }
         }
         Ok(())
     }
 
     pub fn unstage(&self, root: &Path, paths: &[String]) -> Result<()> {
-        let mut args = vec!["restore", "--staged", "--"];
+        // `reset` with no path is the whole index.
+        if paths.is_empty() {
+            return Ok(());
+        }
+        // `restore` reads HEAD, which is not there before the first commit; `reset` does without.
+        let mut args = match self.head_commit(root) {
+            Some(_) => vec!["restore", "--staged", "--"],
+            None => vec!["reset", "-q", "--"],
+        };
         args.extend(paths.iter().map(|s| s.as_str()));
-        self.run(root, &args)?;
-        Ok(())
+        self.run_literal(root, &args)
     }
 
     /// Apply a patch, used for hunk-level staging and reverting.
@@ -1991,8 +2176,6 @@ impl GitService {
         selected: &[usize],
         patch: &[u8],
     ) -> Result<()> {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-
         let at = root.join(&diff.path);
         let regular = std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_file());
         // A mode change between two regular files is parsed as a type change; its lines are
@@ -2007,11 +2190,25 @@ impl GitService {
         let Some(postimage) = diff.postimage_id().filter(|_| regular && lines_only) else {
             return self.apply_patch(root, patch, true, false);
         };
-        let changed = || {
-            GitError::Refused(
-                "The file changed after Review read it, so nothing was applied.".to_string(),
-            )
-        };
+        let hunks: Vec<&Hunk> = selected.iter().filter_map(|&i| diff.hunks.get(i)).collect();
+        self.replace_drawn(root, &diff.path, postimage, |bytes| {
+            crate::model::reverse_hunks(bytes, &hunks).ok_or_else(changed_since)
+        })
+    }
+
+    /// Replace the regular file `path` with what `change` makes of its bytes, where those are
+    /// exactly the blob `drawn` that Review drew: by rename, with its mode, and only while it is
+    /// the file that was read.
+    fn replace_drawn(
+        &self,
+        root: &Path,
+        path: &str,
+        drawn: &str,
+        change: impl FnOnce(&[u8]) -> Result<Vec<u8>>,
+    ) -> Result<()> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+        let at = root.join(path);
         let mut file = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
@@ -2020,7 +2217,7 @@ impl GitService {
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut file, &mut bytes)?;
         let hashed = self.run_input(root, &["hash-object", "--no-filters", "--stdin"], &bytes)?;
-        if String::from_utf8_lossy(&hashed).trim() != postimage {
+        if String::from_utf8_lossy(&hashed).trim() != drawn {
             return Err(GitError::Refused(
                 "The file on disk is not byte for byte what Review shows: it changed since, or \
                  git converts it (a filter or a line-ending setting). Nothing was applied; \
@@ -2028,12 +2225,11 @@ impl GitService {
                     .to_string(),
             ));
         }
-        let hunks: Vec<&Hunk> = selected.iter().filter_map(|&i| diff.hunks.get(i)).collect();
-        let reverted = crate::model::reverse_hunks(&bytes, &hunks).ok_or_else(changed)?;
+        let replacement = change(&bytes)?;
 
         let name = at
             .file_name()
-            .ok_or_else(changed)?
+            .ok_or_else(changed_since)?
             .to_string_lossy()
             .into_owned();
         let scratch = at.with_file_name(format!(
@@ -2051,37 +2247,38 @@ impl GitService {
                 .mode(0o600)
                 .open(&scratch)?;
             created = true;
-            std::io::Write::write_all(&mut out, &reverted)?;
+            std::io::Write::write_all(&mut out, &replacement)?;
             // After the write, which clears a set-user-ID bit on macOS.
             out.set_permissions(std::fs::Permissions::from_mode(before.mode() & 0o7777))?;
             out.sync_all()
         })();
-        // The same file, unwritten since it was read, or nothing is replaced.
-        let same = std::fs::symlink_metadata(&at).is_ok_and(|now| {
-            (
-                now.dev(),
-                now.ino(),
-                now.len(),
-                now.mtime(),
-                now.mtime_nsec(),
-                // A chmod moves only this.
-                now.ctime(),
-                now.ctime_nsec(),
-            ) == (
-                before.dev(),
-                before.ino(),
-                before.len(),
-                before.mtime(),
-                before.mtime_nsec(),
-                before.ctime(),
-                before.ctime_nsec(),
-            )
-        });
+        // The same file, unwritten since it was read and still under no link, or nothing is replaced.
+        let same = refuse_linked(root, path).is_ok()
+            && std::fs::symlink_metadata(&at).is_ok_and(|now| {
+                (
+                    now.dev(),
+                    now.ino(),
+                    now.len(),
+                    now.mtime(),
+                    now.mtime_nsec(),
+                    // A chmod moves only this.
+                    now.ctime(),
+                    now.ctime_nsec(),
+                ) == (
+                    before.dev(),
+                    before.ino(),
+                    before.len(),
+                    before.mtime(),
+                    before.mtime_nsec(),
+                    before.ctime(),
+                    before.ctime_nsec(),
+                )
+            });
         // shortcut: a write landing between this check and the rename is still lost; no
         // filesystem call compares and swaps a path's contents.
         let renamed = match written {
             Ok(()) if same => std::fs::rename(&scratch, &at).map_err(GitError::from),
-            Ok(()) => Err(changed()),
+            Ok(()) => Err(changed_since()),
             Err(e) => Err(e.into()),
         };
         if renamed.is_err() && created {
@@ -2095,12 +2292,165 @@ impl GitService {
         normalise_remote_url(&self.remote_url(root)?)
     }
 
+    /// Every remote as a web address, for matching a repository somebody else names (#328).
+    /// Reads local configuration only.
+    pub fn remote_web_urls(&self, root: &Path) -> Vec<String> {
+        let names = self.run(root, &["remote"]).unwrap_or_default();
+        names
+            .lines()
+            .filter_map(|name| self.run(root, &["remote", "get-url", "--", name]).ok())
+            .filter_map(|url| normalise_remote_url(&url))
+            .collect()
+    }
+
+    /// Every commit [`Self::bundle`] sends of `base..head`, newest first and as stored: one more
+    /// than `most` at the most. Refused unless they are one straight line down to `base`, because
+    /// a merge brings in work that no commit's own diff shows (#328).
+    pub fn outgoing(
+        &self,
+        root: &Path,
+        base: &str,
+        head: &str,
+        most: usize,
+    ) -> Result<Vec<Outgoing>> {
+        if !is_object_id(base) || !is_object_id(head) {
+            return Err(GitError::Refused(
+                "A range needs two full commit ids.".into(),
+            ));
+        }
+        let raw = self.run_exact(
+            root,
+            &[
+                "log",
+                "-z",
+                "--topo-order",
+                "--no-show-signature",
+                &format!("-{}", most + 1),
+                "--format=%H%x1f%P%x1f%an <%ae>%x1f%cn <%ce>%x1f%B",
+                "--end-of-options",
+                &format!("{base}..{head}"),
+                "--",
+            ],
+        )?;
+        let raw = String::from_utf8_lossy(&raw);
+        let mut all = Vec::new();
+        let mut next = head.to_string();
+        for record in raw.split('\0').filter(|record| !record.trim().is_empty()) {
+            let mut fields = record.trim_start().splitn(5, '\u{1f}');
+            let mut field = || fields.next().unwrap_or_default().trim().to_string();
+            let (id, parent) = (field(), field());
+            if id != next || !is_object_id(&parent) {
+                return Err(not_straight(base));
+            }
+            next.clone_from(&parent);
+            all.push(Outgoing {
+                id,
+                parent,
+                author: field(),
+                committer: field(),
+                message: field(),
+            });
+        }
+        if next != base && all.len() <= most {
+            return Err(not_straight(base));
+        }
+        Ok(all)
+    }
+
+    /// `git bundle create` of `base..head` under the one name `refs/heads/<branch>` (#328),
+    /// whatever the branch is called here, because a bundle carries the names its repository has.
+    ///
+    /// `scratch` is an empty directory of the caller's. A bare repository is made in it that
+    /// borrows `root`'s objects, so nothing is copied and no ref of `root` is written.
+    pub fn bundle(
+        &self,
+        root: &Path,
+        scratch: &Path,
+        base: &str,
+        head: &str,
+        branch: &str,
+        most: u64,
+    ) -> Result<Vec<u8>> {
+        if !is_object_id(base) || !is_object_id(head) {
+            return Err(GitError::Refused(
+                "A bundle needs two full commit ids.".into(),
+            ));
+        }
+        let shared = self
+            .common_dir(root)
+            .ok_or_else(|| GitError::NotARepository(root.display().to_string()))?;
+        let format = if base.len() == 64 { "sha256" } else { "sha1" };
+        // No template, so nothing a person's own template has is run or read here.
+        self.run(
+            scratch,
+            &[
+                "init",
+                "--bare",
+                "--quiet",
+                "--template=",
+                &format!("--object-format={format}"),
+                ".",
+            ],
+        )?;
+        let info = scratch.join("objects/info");
+        std::fs::create_dir_all(&info)?;
+        let mut from = shared.join("objects").into_os_string();
+        from.push("\n");
+        std::fs::write(
+            info.join("alternates"),
+            std::os::unix::ffi::OsStrExt::as_bytes(from.as_os_str()),
+        )?;
+        // Where a shallow clone's history ends is a file beside the objects, not in them.
+        if shared.join("shallow").exists() {
+            std::fs::copy(shared.join("shallow"), scratch.join("shallow"))?;
+        }
+        let name = format!("refs/heads/{branch}");
+        self.run_exact(scratch, &["update-ref", "--end-of-options", &name, head])?;
+        self.run_exact(
+            scratch,
+            &[
+                "bundle",
+                "create",
+                "--quiet",
+                "out.bundle",
+                &format!("{base}..{name}"),
+            ],
+        )?;
+        let made = scratch.join("out.bundle");
+        let long = std::fs::metadata(&made)?.len();
+        if long > most {
+            return Err(GitError::Refused(format!(
+                "The commits come to {} MiB, and Tervin sends at most {} MiB.",
+                long / (1024 * 1024),
+                most / (1024 * 1024)
+            )));
+        }
+        Ok(std::fs::read(made)?)
+    }
+
     /// `origin`'s URL as git's configuration spells it. A read of local configuration:
     /// `git remote get-url` contacts nothing.
     pub fn remote_url(&self, root: &Path) -> Option<String> {
         let raw = self.run(root, &["remote", "get-url", "origin"]).ok()?;
         none_if_empty(&raw)
     }
+}
+
+/// One commit as [`GitService::outgoing`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Outgoing {
+    pub id: String,
+    pub parent: String,
+    pub author: String,
+    pub committer: String,
+    pub message: String,
+}
+
+fn not_straight(base: &str) -> GitError {
+    GitError::Refused(format!(
+        "The branch has a merge, or no longer holds {base}, so what it would send cannot be \
+         shown commit by commit. Rebase it onto that commit."
+    ))
 }
 
 fn check_write(args: &[&str], output: Output) -> Result<()> {
@@ -2125,6 +2475,104 @@ fn none_if_empty(s: &str) -> Option<String> {
     }
 }
 
+/// Each path names one file. Git refuses this beside the other three, which a person's shell can set.
+fn literal_paths(command: &mut Command) {
+    command
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS");
+}
+
+/// What a git directory holds during an operation, git's own command for it, and the words for it.
+pub const OPERATIONS: [(&str, &str, &str); 6] = [
+    ("rebase-merge", "rebase", "Rebase in progress"),
+    ("rebase-apply", "rebase", "Rebase in progress"),
+    ("MERGE_HEAD", "merge", "Merge in progress"),
+    ("CHERRY_PICK_HEAD", "cherry-pick", "Cherry-pick in progress"),
+    ("REVERT_HEAD", "revert", "Revert in progress"),
+    ("BISECT_LOG", "bisect", "Bisect in progress"),
+];
+
+/// What `git status --porcelain=v2 --branch -z` printed, here or on another machine. `root` and the
+/// operation in progress are the caller's to fill in: git does not print them.
+pub fn parse_status(raw: &[u8]) -> Result<RepoStatus> {
+    let mut status = RepoStatus::default();
+
+    // Records are NUL-separated; a rename record is followed by a second
+    // NUL-terminated field holding the original path.
+    let mut records = utf8_records(raw)?.into_iter().peekable();
+    while let Some(record) = records.next() {
+        if record.is_empty() {
+            continue;
+        }
+
+        if let Some(header) = record.strip_prefix("# ") {
+            parse_branch_header(header, &mut status);
+            continue;
+        }
+
+        let mut chars = record.chars();
+        let tag = chars.next().unwrap_or(' ');
+        // One space and no more: a file's name can begin with another.
+        let rest = chars.as_str();
+        let rest = rest.strip_prefix(' ').unwrap_or(rest);
+
+        match tag {
+            '1' => {
+                if let Some(file) = parse_ordinary_entry(rest, false) {
+                    status.files.push(file);
+                }
+            }
+            '2' => {
+                // Rename or copy: the original path is the next record.
+                let original = records.next().map(|s| s.to_string());
+                if let Some(mut file) = parse_ordinary_entry(rest, true) {
+                    file.original_path = original;
+                    status.files.push(file);
+                }
+            }
+            'u' => {
+                // `<XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`: the path is the
+                // tenth field and the rest of the record, spaces included.
+                if let Some(path) = rest.splitn(10, ' ').nth(9) {
+                    status.files.push(FileStatus {
+                        path: path.to_string(),
+                        original_path: None,
+                        stage: StageState::Conflicted,
+                        index_change: Some(ChangeKind::Unmerged),
+                        worktree_change: Some(ChangeKind::Unmerged),
+                    });
+                }
+            }
+            '?' => status.files.push(FileStatus {
+                path: rest.to_string(),
+                original_path: None,
+                stage: StageState::Untracked,
+                index_change: None,
+                worktree_change: Some(ChangeKind::Untracked),
+            }),
+            '!' => status.files.push(FileStatus {
+                path: rest.to_string(),
+                original_path: None,
+                stage: StageState::Ignored,
+                index_change: None,
+                worktree_change: None,
+            }),
+            _ => {}
+        }
+    }
+
+    // Dirty means tracked changes exist. Untracked files alone are not
+    // "dirty" — reporting them as such makes the indicator useless in repos
+    // with build output lying around.
+    status.dirty = status
+        .files
+        .iter()
+        .any(|f| !matches!(f.stage, StageState::Untracked | StageState::Ignored));
+    Ok(status)
+}
+
 /// `# branch.oid …`, `# branch.head …`, `# branch.upstream …`, `# branch.ab …`
 fn parse_branch_header(header: &str, status: &mut RepoStatus) {
     if let Some(rest) = header.strip_prefix("branch.oid ") {
@@ -2132,7 +2580,8 @@ fn parse_branch_header(header: &str, status: &mut RepoStatus) {
             status.head_sha = Some(rest.trim().to_string());
         }
     } else if let Some(rest) = header.strip_prefix("branch.head ") {
-        let name = rest.trim();
+        // As it is: the record ends at a NUL, and git lets a branch end in a no-break space.
+        let name = rest;
         if name == "(detached)" {
             status.detached = true;
         } else {
@@ -2152,8 +2601,9 @@ fn parse_branch_header(header: &str, status: &mut RepoStatus) {
 }
 
 /// Porcelain v2 ordinary/rename entry:
-/// `<XY> <sub> <mH> <mI> <mW> <hH> <hI> [<X><score> ]<path>`
-fn parse_ordinary_entry(rest: &str) -> Option<FileStatus> {
+/// `<XY> <sub> <mH> <mI> <mW> <hH> <hI> [<X><score> ]<path>`, the score only where the record is a
+/// rename or a copy: a changed file can be called `R100 notes`.
+fn parse_ordinary_entry(rest: &str, scored: bool) -> Option<FileStatus> {
     let mut fields = rest.split(' ');
     let xy = fields.next()?;
     let x = xy.chars().next()?;
@@ -2164,17 +2614,10 @@ fn parse_ordinary_entry(rest: &str) -> Option<FileStatus> {
         fields.next()?;
     }
 
-    let remainder: Vec<&str> = fields.collect();
-    let mut remainder = remainder.join(" ");
-
-    // Rename and copy entries carry a score field such as `R100` before the path.
-    if remainder.starts_with('R') || remainder.starts_with('C') {
-        if let Some((score, path)) = remainder.split_once(' ') {
-            if score.len() > 1 && score[1..].chars().all(|c| c.is_ascii_digit()) {
-                remainder = path.to_string();
-            }
-        }
+    if scored {
+        fields.next()?;
     }
+    let remainder = fields.collect::<Vec<&str>>().join(" ");
 
     if remainder.is_empty() {
         return None;
@@ -2320,6 +2763,179 @@ mod tests {
     }
 
     #[test]
+    fn status_names_a_file_that_starts_with_a_space_or_looks_like_a_rename_score() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.write("R100 notes", "one\n");
+        repo.commit_file("C1 x", "one\n", "first");
+        repo.write("R100 notes", "two\n");
+        repo.write("C1 x", "two\n");
+        repo.write(" new", "x");
+        let status = svc().status(repo.path()).unwrap();
+        let mut paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
+        paths.sort_unstable();
+        assert_eq!(paths, [" new", "C1 x", "R100 notes"]);
+    }
+
+    #[test]
+    fn a_file_named_like_a_pattern_is_staged_and_unstaged_alone() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("*.txt", "one\n", "first");
+        repo.write("*.txt", "two\n");
+        repo.write("private.txt", "not to be staged\n");
+        let named = ["*.txt".to_string()];
+        let staged = || -> Vec<String> {
+            let status = svc().status(repo.path()).unwrap();
+            let staged = status.files.into_iter();
+            let staged = staged.filter(|f| f.stage == StageState::Staged);
+            staged.map(|f| f.path).collect()
+        };
+
+        svc().stage(repo.path(), &named).unwrap();
+        assert_eq!(staged(), ["*.txt"]);
+
+        svc()
+            .stage(repo.path(), &["private.txt".to_string()])
+            .unwrap();
+        svc().unstage(repo.path(), &named).unwrap();
+        assert_eq!(staged(), ["private.txt"]);
+    }
+
+    #[test]
+    fn a_file_that_became_a_conflict_is_never_staged_as_resolved() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "first");
+        repo.commit_file("b.txt", "one\n", "second");
+        repo.git(&["checkout", "-q", "-b", "other"]);
+        repo.commit_file("a.txt", "theirs\n", "theirs");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.commit_file("a.txt", "ours\n", "ours");
+        repo.git_allow_failure(&["merge", "other"]);
+        repo.write("b.txt", "two\n");
+
+        let drawn = ["b.txt".to_string(), "a.txt".to_string()];
+        let why = svc().stage(repo.path(), &drawn).unwrap_err().to_string();
+        assert!(why.contains("a.txt") && !why.contains("b.txt"), "{why}");
+        let files = svc().status(repo.path()).unwrap().files;
+        let stages: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.stage)).collect();
+        assert!(
+            stages.contains(&("a.txt", StageState::Conflicted)),
+            "{stages:?}"
+        );
+        assert!(
+            stages.contains(&("b.txt", StageState::Unstaged)),
+            "{stages:?}"
+        );
+        // `status` names a repository inside this one with a slash, and it may be a file since.
+        assert!(svc().stage(repo.path(), &["a.txt/".to_string()]).is_err());
+        assert_ne!(repo.read_git(&["ls-files", "-u"]), "");
+        svc().stage(repo.path(), &drawn[..1]).unwrap();
+    }
+
+    #[test]
+    fn everything_is_unstaged_before_the_first_commit_and_stays_on_disk() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.write("a[1].txt", "one\n");
+        repo.write("sub/b.txt", "one\n");
+        repo.git(&["add", "."]);
+        repo.write("sub/b.txt", "two\n");
+        let staged = ["a[1].txt".to_string(), "sub/b.txt".to_string()];
+        svc().unstage(repo.path(), &[]).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "a[1].txt\nsub/b.txt");
+        svc().unstage(repo.path(), &staged[..1]).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "sub/b.txt");
+        svc().unstage(repo.path(), &staged).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "");
+        let kept = std::fs::read_to_string(repo.path().join("sub/b.txt")).unwrap();
+        assert_eq!(kept, "two\n");
+    }
+
+    #[test]
+    fn no_diff_rewrites_the_index_or_lists_a_file_only_touched() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        for name in ["touched", "changed", "mode", "tab\there", "gone"] {
+            repo.commit_file(name, "one\n", name);
+        }
+        let old = std::time::UNIX_EPOCH + Duration::from_secs(1_500_000_000);
+        let file = std::fs::File::options()
+            .write(true)
+            .open(repo.path().join("touched"))
+            .unwrap();
+        file.set_modified(old).unwrap();
+        repo.write("changed", "two\n");
+        repo.write("tab\there", "two\n");
+        repo.write("empty", "");
+        repo.git(&["add", "empty"]);
+        std::fs::remove_file(repo.path().join("gone")).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(repo.path().join("mode"), mode).unwrap();
+
+        let index = || std::fs::read(repo.path().join(".git/index")).unwrap();
+        let before = index();
+        let drawn = svc()
+            .diff(repo.path(), DiffMode::Unstaged, "")
+            .unwrap()
+            .len();
+        svc().diff(repo.path(), DiffMode::WorkingTree, "").unwrap();
+        let touched = svc().diff_file(repo.path(), DiffMode::Unstaged, "touched");
+        let paths = svc().changed_paths(repo.path(), None).unwrap();
+        assert!(index() == before, "a diff wrote the index");
+        assert_eq!(drawn, 4);
+        assert!(touched.unwrap().is_none());
+        assert_eq!(paths, ["changed", "empty", "gone", "mode", "tab\there"]);
+    }
+
+    #[test]
+    fn a_deleted_file_is_staged_without_the_folder_that_took_its_name() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("config", "one\n", "first");
+        std::fs::remove_file(repo.path().join("config")).unwrap();
+        repo.write("config/private.txt", "not to be staged\n");
+        svc().stage(repo.path(), &["config".to_string()]).unwrap();
+        let files = svc().status(repo.path()).unwrap().files;
+        let staged: Vec<_> = files
+            .iter()
+            .filter(|f| f.stage == StageState::Staged)
+            .map(|f| (f.path.as_str(), f.index_change))
+            .collect();
+        assert_eq!(staged, [("config", Some(ChangeKind::Deleted))]);
+    }
+
+    #[test]
+    fn a_name_is_one_file_whatever_pathspec_settings_the_shell_had() {
+        let mut command = Command::new("git");
+        command
+            .env("GIT_GLOB_PATHSPECS", "1")
+            .env("GIT_ICASE_PATHSPECS", "1");
+        literal_paths(&mut command);
+        let set: Vec<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_some())
+            .collect();
+        assert_eq!(
+            set,
+            [("GIT_LITERAL_PATHSPECS".as_ref(), Some("1".as_ref()))]
+        );
+    }
+
+    #[test]
     fn a_git_that_stalls_is_stopped_and_the_caller_is_told() {
         // git opens `HEAD` to find the repository, and opening a fifo nobody writes to
         // blocks for ever.
@@ -2363,6 +2979,14 @@ mod tests {
         assert!(!status.dirty);
         assert!(status.files.is_empty());
         assert!(status.head_sha.is_some());
+    }
+
+    #[test]
+    fn a_branch_that_ends_in_a_no_break_space_keeps_it() {
+        // Git allows it, and without it the name is another branch's.
+        let mut status = RepoStatus::default();
+        parse_branch_header("branch.head feature\u{a0}", &mut status);
+        assert_eq!(status.branch.as_deref(), Some("feature\u{a0}"));
     }
 
     #[test]
@@ -3803,6 +4427,85 @@ mod tests {
     }
 
     #[test]
+    fn a_bundle_holds_the_one_branch_it_was_asked_for_and_names_no_other() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "base");
+        let base = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.git(&["switch", "-q", "-c", "task/one-again"]);
+        repo.commit_file("a.txt", "two\n", "work");
+        let head = repo.read_git(&["rev-parse", "HEAD"]);
+        let refs = repo.read_git(&["for-each-ref"]);
+        let scratch = tempfile::tempdir().unwrap();
+        let bundle = svc()
+            .bundle(
+                repo.path(),
+                scratch.path(),
+                &base,
+                &head,
+                "scf/run-1",
+                1 << 20,
+            )
+            .unwrap();
+        assert_eq!(repo.read_git(&["for-each-ref"]), refs, "no ref was written");
+
+        let file = scratch.path().join("read.bundle");
+        std::fs::write(&file, bundle).unwrap();
+        let there = TempRepo::new();
+        let from = repo.path().to_str().unwrap();
+        there.git(&["fetch", "-q", from, &base]);
+        let file = file.to_str().unwrap();
+        there.git(&["bundle", "verify", "-q", file]);
+        assert_eq!(
+            there.read_git(&["bundle", "list-heads", file]),
+            format!("{head} refs/heads/scf/run-1")
+        );
+        there.git(&["fetch", "-q", file, "refs/heads/scf/run-1:got"]);
+        assert_eq!(there.read_git(&["show", "got:a.txt"]), "two");
+
+        for bad in ["../x", "a..b", "a b"] {
+            let scratch = tempfile::tempdir().unwrap();
+            let refused = svc().bundle(repo.path(), scratch.path(), &base, &head, bad, 1 << 20);
+            assert!(refused.is_err(), "{bad:?} is no branch's name");
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        let refused = svc().bundle(repo.path(), scratch.path(), &base, &head, "x", 10);
+        assert!(refused.unwrap_err().to_string().contains("at most"));
+    }
+
+    #[test]
+    fn what_a_bundle_sends_is_a_straight_line_of_named_commits_or_refused() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "base");
+        let base = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.commit_file("key.txt", "added by mistake\n", "one");
+        repo.git(&["rm", "-q", "key.txt"]);
+        repo.git(&["commit", "-qm", "two\n\nA body."]);
+        let head = repo.read_git(&["rev-parse", "HEAD"]);
+        let out = |head: &str, most| svc().outgoing(repo.path(), &base, head, most);
+        let all = out(&head, 9).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].message, "two\n\nA body.");
+        assert_eq!((&all[1].message[..], &all[1].parent), ("one", &base));
+        assert_eq!(out(&head, 1).unwrap().len(), 2, "one more than was asked");
+        assert_eq!(out(&base, 9).unwrap(), []);
+
+        repo.git(&["switch", "-q", "-c", "side", &base]);
+        repo.commit_file("b.txt", "side\n", "side");
+        repo.git(&["merge", "-q", "--no-edit", &head]);
+        let merged = repo.read_git(&["rev-parse", "HEAD"]);
+        assert!(out(&merged, 9).is_err());
+        repo.git(&["switch", "-q", "--orphan", "other"]);
+        repo.commit_file("c.txt", "c\n", "unrelated");
+        assert!(out(&repo.read_git(&["rev-parse", "HEAD"]), 9).is_err());
+    }
+
+    #[test]
     fn a_fetch_without_remotes_is_skipped_with_a_reason_and_remains_skipped_on_retry() {
         if !have_git() {
             return;
@@ -3907,6 +4610,65 @@ mod tests {
         let err = svc().fetch_if_remote(repo.path()).unwrap_err();
 
         assert_write_failure(&err, &args, &expected);
+    }
+
+    #[test]
+    fn a_push_address_that_is_not_text_does_not_stop_a_fetch() {
+        use std::os::unix::ffi::OsStrExt;
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let upstream = TempRepo::new();
+        upstream.commit_file("a.txt", "a\n", "tip");
+        repo.git(&["remote", "add", "up", upstream.path().to_str().unwrap()]);
+        let set = std::process::Command::new("git")
+            .current_dir(repo.path())
+            .args(["config", "remote.up.pushurl"])
+            .arg(std::ffi::OsStr::from_bytes(b"../p\xff"))
+            .status()
+            .unwrap();
+        assert!(set.success());
+        assert_eq!(
+            svc().fetch_if_remote(repo.path()).unwrap(),
+            Fetched::Fetched
+        );
+    }
+
+    #[test]
+    fn a_fetch_lists_the_host_git_was_asked_for_and_no_credential_or_path() {
+        if !have_git() {
+            return;
+        }
+        tervin_core::requests::list_loopback_too();
+        // Taken and closed again, so git reaches nothing.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .unwrap()
+            .port();
+        let repo = TempRepo::new();
+        let who = "someone:s3cret";
+        let url = format!("http://{who}@127.0.0.1:{port}/team/private.git");
+        repo.git(&["remote", "add", "origin", &url]);
+        repo.git(&["remote", "add", "same", &url]);
+        let skipped = format!("http://127.0.0.2:{port}/x.git");
+        repo.git(&["remote", "add", "archive", &skipped]);
+        repo.git(&["config", "remote.archive.skipFetchAll", "yes"]);
+
+        svc().fetch_if_remote(repo.path()).unwrap_err();
+
+        let to = format!("http://127.0.0.1:{port}");
+        let mut rows = tervin_core::requests::read().requests;
+        let all = format!("{rows:?}");
+        assert!(!all.contains("s3cret") && !all.contains("private"), "{all}");
+        assert!(
+            !all.contains("127.0.0.2"),
+            "git was not asked for it: {all}"
+        );
+        rows.retain(|row| row.to.as_ref() == Some(&to));
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].feature, Feature::GitFetch);
+        assert_eq!((rows[0].sent, rows[0].received), (None, None));
     }
 
     // Two commits, so the squash cannot happen to be byte-identical to the branch
@@ -4445,6 +5207,20 @@ mod tests {
             values[1], "0",
             "write subprocess inherited the read runner's lock suppression"
         );
+    }
+
+    #[test]
+    fn the_remotes_default_branch_is_the_one_this_clone_recorded_and_none_before() {
+        let repo = TempRepo::new();
+        repo.write("a.txt", "a");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "a"]);
+        let default = || GitService::new().origin_default(repo.path());
+        assert_eq!(default(), None);
+        repo.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+        let head = "refs/remotes/origin/HEAD";
+        repo.git(&["symbolic-ref", head, "refs/remotes/origin/trunk"]);
+        assert_eq!(default().as_deref(), Some("origin/trunk"));
     }
 
     #[test]
@@ -5117,6 +5893,9 @@ mod tests {
             "the clone already holds the blob, so nothing would fetch"
         );
         std::fs::write(clone.join("a.txt"), "edited\n").unwrap();
+        // That it changed is told from ids, with neither commit's content here.
+        let changed = svc().changed_paths(&clone, Some("HEAD~1"));
+        assert_eq!(changed.unwrap(), ["a.txt"]);
 
         let answer = svc().diff(&clone, DiffMode::Unstaged, "");
 

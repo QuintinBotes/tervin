@@ -2,7 +2,7 @@
 
 A practical guide to the part that is genuinely different from other terminals.
 
-> **Tervin v2.2.0 was the last published release.** The repository is private and built from
+> **Tervin v2.2.0 was the last published release.** The repository is public and built from
 > source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
 > on 2026-09-01, and local data formats are not stable. This document describes the code as
 > it stands, including the parts that are deliberately incomplete.
@@ -151,6 +151,43 @@ cannot be resumed at all, because Codex wrote nothing for it. When the binary do
 structured JSONL, so Tervin reads every message, command, file change and token count as data
 rather than scraping a screen. That makes it a strong integration for *reading*.
 
+**Fork into a new worktree**, in a Codex Thread's menu, copies the conversation into a new Thread
+with a worktree of its own. It starts at the last commit where the original runs, under the same
+profile, model, effort and sandbox. **Uncommitted changes are not carried over**, and the card says
+so before you confirm. No prompt is sent, and the original conversation, Thread and worktree are not
+touched. The new Thread's card names the one it was forked from. Fork is off during a turn, for a
+Thread that works on a Task, and for one Tervin has no launch record of. It is refused where no
+worktree can be cut, and where the rules in the original's worktree are not the committed ones. It never falls back to `codex exec`, which can only go on with the original.
+A real codex-cli 0.169.0 took a fork of a real conversation and answered with a new id
+(`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); no live run has read a copy back or
+sent it a prompt, so what a copy remembers is not observed and the capability is partial.
+
+**A Claude Code Thread has the same Fork, and Tervin has not seen a real one work yet.** Tervin starts
+Claude Code with `--resume` and `--fork-session`, which its documentation says copies the conversation
+and leaves the original as it was. The menu says that this was not seen, and Tervin checks each one
+itself. Before the copy starts it reads the original's transcript in Claude Code's folder; it is
+refused where there is none. Claude Code makes and names the copy with its first prompt, so until then
+a fork is a promise and cannot be resumed. If Claude Code then answers in the original session, or the
+copy has written in the original's file when its first turn ends, Tervin stops it and says that your
+prompt may be in the original. If the original is unchanged, the session's diagnostics say so and the
+menu's note changes until Tervin is closed. Where the original's file grew by something else, or could
+not be read, that is said instead. Permissions you granted for the session are not copied. This is
+exercised against a scripted `claude` (`crates/agent-runtime/tests/claude_fork.rs`), and
+`a_real_conversation_is_copied_and_shortened_and_the_original_is_unchanged` there is the live check,
+behind `TERVIN_LIVE_CLAUDE=1`. For every other runtime Fork is off, and the menu says to use Copy
+context bundle.
+
+**Shorten the conversation**, in a Thread's menu, asks the agent to replace the earlier part of what it
+remembers with a summary, by the agent's own way: Claude Code's `/compact`, Codex's
+`thread/compact/start`, and `/compact` for an ACP agent that announces such a command. Muse, a model
+endpoint and `codex exec` have none that Tervin knows, and the menu says so. It asks first, because it
+cannot be undone, and it is off during a turn. The timeline here stays whole, and says **Conversation
+shortened** only when the agent reports it. Claude Code gives a token count from before, and one from
+after in some versions; Codex gives none; Tervin works out neither. An ACP agent has no report for it,
+so there you see its answer and nothing else. No real agent has been seen doing it for Tervin yet: the
+live checks are the Claude Code one above and, behind `TERVIN_LIVE_CODEX=1`,
+`a_real_codex_shortens_its_conversation_and_says_so` (`crates/agent-runtime/tests/codex_app_server.rs`).
+
 `codex exec` is not steerable. It is one non-interactive turn: there is no channel to send
 a follow-up down, and no permission request to answer, because the sandbox and approval
 policy are fixed by the flags it launched with. So **Tervin Rules cannot gate Codex on
@@ -183,6 +220,67 @@ Three things the adapter is deliberately careful about:
   stopped it, so it never ran, and the event credits Codex, not Tervin Rules, because
   claiming Tervin's gate fired when it did not would be the worst kind of wrong.
 
+### Keeping a Codex Thread when Tervin closes
+
+Settings, Agent tools, "Keep running when Tervin closes" is a switch per profile (`keep_on_quit = true`
+in `agents.toml`), off. A new Thread you start in the composer under such a profile, in a worktree of its
+own and over `codex app-server`, goes on when you quit Tervin. A Thread that is not kept although its
+profile asks says so when it starts if you resumed it, or started it in your own files or on `codex exec`;
+a fork's and a Task's end with Tervin and do not say so. A profile with a secret by a local address is refused, because that address closes with
+Tervin. No real Codex turn has been seen to go on this way, so the capability is Partial.
+
+- **While Tervin is closed nothing is answered.** The agent waits at its next question. After 24 hours
+  with no Tervin it is ended.
+- **When you open Tervin** the Thread is live again, its output from meanwhile is on the timeline at the
+  time it happened, and what it asked is asked again under the rules as they are now. An "allow for this
+  task" from before the quit is gone.
+- **Letting go takes at most five seconds of a quit.** A Thread with an event, Block, Run or audit row that was not
+  stored, or one that does not let go in time, is ended, and the next window says why.
+- **Lost** means the process that held the agent is gone and nobody saw the agent end. If the agent still
+  runs, Tervin names its process and does not end it; Resume and removing its worktree are refused until
+  it is gone.
+- **An updated Tervin goes on with the agent**, where it is put at the place of the one before. This was tested with
+  two builds and a stand-in for Codex, not with an installed app that was updated. An older build that does not
+  know the form the agent was left in leaves it alone and can only stop it, and so does any build with an agent
+  kept by one from before 28 December 2026. A Tervin in another folder can do neither, and says which one can.
+  A second Tervin beside the one that has it can do nothing to it, Stop included.
+- A preview the agent was given is refused after Tervin is opened again: its token was the old
+  window's.
+
+### Starting a Codex Thread with Tervin closed
+
+```sh
+tervin agent start --profile codex --in ~/projects/app "Fix the failing auth tests"   # prints the Thread's id
+tervin agent list                 # the agents kept running, and where each stands
+tervin agent stop <thread-id>     # ends one that no open Tervin has; its worktree and what it did stay
+```
+
+It needs four things: Tervin closed and opened at least once before, a Codex profile with "Keep running when
+Tervin closes" on, a Git project with a commit, and a rule of yours. Nobody is there to ask, so without the rule it is
+refused. In the project's `.tervin/policy.yaml`, approved in Settings:
+
+```yaml
+rules:
+  - name: Start Codex from a command line
+    match: control
+    request: start-agent codex
+    effect: allow
+```
+
+- **What it asks once the command has ended waits until you open Tervin**, also what a rule of yours allows, and nothing
+  tells you that it waits. With Codex's sandbox on, an agent often gets no further than its first command outside it.
+  What it asks in the moment before that meets your rules as in Tervin. An MCP server's question in that moment ends the
+  agent, and the command says so.
+- **It ends** when you stop it, 24 hours after you started it if Tervin was not opened, or when the Mac restarts.
+  A finished agent also stays until then, idle.
+- When you open Tervin the Thread is there and live, as one kept over a quit is. The access mode is the profile's.
+- `tervin` has to be the program of the Tervin you open. A link to it is fine; a copy elsewhere is refused and names the right one.
+- The agent has the environment of the shell you type this in, which can differ from Tervin's. A `CODEX_HOME` exported
+  there picks the Codex account, unless the profile sets one.
+- Any other agent is refused: nothing can keep it running without a window. With Tervin open, start it there, or use
+  `tervin ctl launch-task` for a Task.
+- No real Codex turn has been run this way, only a stand-in for it.
+
 ## With circuit-breaker
 
 [circuit-breaker](https://github.com/QuintinBotes/circuit-breaker) keeps a debugging session whose
@@ -206,7 +304,8 @@ before its own rules, for every agent that asks Tervin.
   worktree. `unsupported` stops the merge and says what is missing; anything else is shown on the row
   and stops nothing, and the project's own checks still run.
 - **circuit-breaker's refusal says it was its own.** The row in History, Decisions has its words under
-  the action, from the audit log. A row whose reason was not recorded has none.
+  the action, from the audit log. A row whose reason was not recorded has none, and neither has one
+  whose audit entry is older than your history setting.
 - **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
 
 ## Muse Code
@@ -216,8 +315,8 @@ before its own rules, for every agent that asks Tervin.
 every session in Muse's `promptUnmatched` mode so each stage no saved Muse rule allows is put to
 Tervin, and answers with Muse's own allow-once or deny choice. What it waits on is one fact
 nobody has observed: which of Muse's permission profiles asks Tervin before a stage runs. That
-shows only in a real model turn on your own Muse configuration, and a session started on Muse's
-default can start on `:unrestricted`, which asks nothing. Until it is observed every launch is
+shows only in a real model turn on your own Muse configuration, and Muse's own default is not a
+safe guess: on 1.5.5, with an empty configuration, it is `:auto-review`, where an AI answers and not you. Until it is observed every launch is
 refused, and Muse is registered with nothing.
 
 What it will do once it is, each held by a test against a peer that speaks Muse's protocol over
@@ -227,7 +326,12 @@ never for the session (`an_allowed_stage_is_answered_approved_once_and_never_for
 an error Muse returns for an answer is recorded and never read as an allowance
 (`the_four_newer_approval_errors_are_recorded_and_none_is_read_as_an_allow`). A profile or a
 launch asking for another approval mode is refused with a sentence true of that mode, and so is
-a profile argument that turns off the sandbox, the durable session or the approval prompts.
+a profile argument that turns off the sandbox, the durable session or the approval prompts, lets a
+second client in, or sets a single Muse setting (`-c`). A resumed session keeps the mode it was left
+in, whatever the resume asks for, so Tervin sets the mode again and opens the Thread only when Muse
+answers that it asks (`a_session_left_in_allow_all_is_put_back_to_asking_before_it_is_handed_over`).
+A request shows how Muse split the command and the rule it suggests, as text: Tervin writes no rule
+from it. A question is answered on its card in Agents; one nobody touches can time out, and says so.
 Every `muse` Tervin starts runs with `MUSE_NO_AUTO_UPDATE=1`, because the launcher otherwise
 checks for an update with `curl` on every invocation.
 
@@ -251,9 +355,63 @@ connection says the run may still be going, never that it failed, and a missing 
 said, not filled in. Following is `Partial`: it has been tested against a recorded stream on
 this machine, not observed against a real SCF server.
 
-Nothing is answered or started: an SCF approval is answered in SCF, a run is started in SCF, and
-a followed run has no composer, no Stop and no approval, only **Stop following**, which leaves the
-run in SCF untouched. Tervin keeps the variable's name, never the token.
+A followed run has no composer, no Stop and no approval in its Thread, only **Stop following**,
+which leaves the run in SCF untouched.
+
+**Answering an approval.** Under SCF, Approvals, Open draws what SCF says you must be shown: the
+goal, the requirements, the change, what was verified, the risks and earlier decisions, with SCF's
+whole answer as raw JSON. The buttons are the answers SCF offers and no others, and there is no
+Approve where SCF says it does not have the details. One press sends one answer. Tervin reads the
+gate again first and sends nothing if it is not what you were shown; a change in SCF in the moment
+between that read and the answer is not caught, because SCF takes no condition with a decision. If no
+answer comes back, it says the answer was sent and SCF's reply was not seen. SCF records the decision
+and enforces it on the gates it enforces; on the others Tervin says that it holds nothing.
+
+It takes a **deciding token**, which is a second one: SCF gives no token both powers. In a browser
+signed in to SCF, create a personal token that may decide, for the surface `tervin`
+(`POST /auth/personal-tokens`, `{"name": "tervin deciding", "surface": "tervin", "decide": true}`), and paste it in SCF,
+Approvals. Tervin keeps it in memory for that one server until it closes, you forget it, or you save
+another server. Do not put it in a variable: every agent in a pane would have it.
+
+**Starting a run.** Start in SCF, in a Task's menu, opens a sheet with all that is sent: the Task's
+title, text and acceptance criteria, and `owner/name` from the project's `origin` remote. SCF runs its
+gates on a task on its own board, and a token that starts runs may not make one, so you pick the SCF
+task there. The card then names the run as SCF's; the Task's state does not move. Until SCF's gates
+pass the run has no events to follow. The token in the variable needs to be one that may start runs
+(`{"name": "tervin", "surface": "tervin", "start_runs": true}`), which also reads.
+
+**Running an SCF run on this Mac.** Tervin can be a runner for SCF: SCF queues the run, an agent you
+launch here does the work, and SCF checks and delivers it. In SCF, a workspace admin first allows
+runners for the workspace. The token in the variable must be one that may also register runners:
+`{"name": "tervin runner", "surface": "tervin", "start_runs": true, "register_runners": true}`. Then,
+under Board, SCF, Run:
+
+1. Press **Register** once for each server.
+2. Paste the id of a run that has not started and press **Look at this run**. Tervin offers it only
+   where SCF says it is on one repository and the open project has that repository as a remote.
+3. Press **Lease it and file a Task**. SCF leases a run once, and Tervin holds one at a time.
+4. Launch the Task as any other. Its text is SCF's and the launch sheet shows it whole. The worktree
+   starts at the commit SCF names. A routine, a trigger or `tervin ctl` cannot launch it.
+5. When the work is committed, open **SCF run and result** in the Task's menu, read the diff, and press
+   **Send to SCF**. Every commit since SCF's goes, so each is shown with its own change, and a branch
+   with a merge in it is not sent. Files that are not committed are named and stop the sending. **Give
+   it back** ends the run in SCF as failed and sends no work. Until one of the two, the Task cannot be
+   archived, deleted, approved, rejected, or given to an arena, a partner or Orbit.
+6. **Ask SCF** repeats what SCF says of the run. Tervin does not say it was delivered.
+
+While the agent works, SCF is sent each tool's name and kind, each decision, how many commits and
+uncommitted files there are, and token counts and cost where the agent reports them. Messages, prompts,
+commands, output and file contents are not. The commits, with their messages and authors, go only on
+your press. Tervin marks an
+event as gated only where Tervin Rules or you decided it.
+
+If Tervin closes, SCF refuses to renew the lease, or you save another server, the Task says "Lease lost".
+The work stays in its worktree, and SCF ends the run. SCF does not lease the same run again.
+
+Tervin has no `tervin ctl` verb, `tervin mcp` tool, rule or trigger that answers, starts, leases or
+sends anything in SCF. An agent in a pane does inherit the variable, so it can reach SCF with that token by itself, as
+far as SCF lets a token that starts runs go; it cannot decide a gate with it.
+Neither has been observed against a real SCF server, only against one written in the tests.
 
 ## Agents you start yourself
 
@@ -270,7 +428,8 @@ already write. Nothing to configure, and no plugin to install.
 **An observed session is read-only.** Tervin has no channel to a process it did not
 spawn, so it cannot send a prompt, answer a permission request, or cancel a turn, and
 the Thread shows an explanation instead of a composer rather than a text box that
-silently does nothing. Type in the pane itself.
+silently does nothing. Type in the pane itself. The one thing it can do is stop and continue the
+process, with "Pause idle agents" in Settings › Shell integration, off by default.
 
 Two consequences worth knowing:
 
@@ -393,9 +552,16 @@ pressing Run there is consent given in advance over the whole of it — which is
 that is the one place in Tervin allowed to press Return for you. So the approval sheet at
 step three says you asked, because you did, and the ledger files the commands under your
 name. The one caller that has nobody behind it is a trigger, and it is the one that names
-itself. What that costs is a smaller claim than the truth in one column: a step's Run says
-`Ungated` where Tervin genuinely held the command and let it through, because the audit
-rows that would carry the verdict are written only for an actor that is not you.
+itself. A step's Run still says which decision let its command through.
+
+**A step is written only where it was decided.** If the shell has moved to another directory or
+host by then, nothing is written, and the run stops and names both places. It stops the same way
+where Tervin sees a command running in the pane, or where that shell has not said which directory
+its prompt is in. A step that changes directory itself is fine: the next one is decided for the
+directory it left the shell in. The directory is the one the shell reported on the way to its
+prompt, and that is the limit of this check: a `PROMPT_COMMAND` or prompt of yours that changes
+directory after the report is not seen, and PowerShell tells Tervin of a command only once it has
+ended, so one that is still running there is not seen either.
 
 ## Multiple accounts
 
@@ -427,8 +593,30 @@ be that key copied into a config file nobody decided to write. So the name is ke
 value is dropped, and it is read from Tervin's own environment when the agent launches —
 the offer says which variable it did that to, because a profile that stayed quiet about it
 would look complete and then fail to authenticate. There is no vault and no Keychain
-behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
+behind a profile: `SECURITY.md` explains why an unsigned application storing Keychain items is
 a worse answer than the environment.
+
+### A secret the agent uses and is not given
+
+A name in `secrets_from_env` hands the agent the value: it, and everything it starts, can read it. For a tool that
+takes its address from a variable there is another way, off until you set it up. In Settings, Agents, "A secret by
+a local address", pick a profile and name the secret's variable (`EXAMPLE_TOKEN`), one site (`api.example.com`)
+and the variable the tool reads its address from (`EXAMPLE_URL`), then paste the value. The profile keeps the
+names; Tervin keeps the value in memory until you press Forget, change the profile or close Tervin.
+
+A Thread you start in the composer, or resume, then has a stand-in in `EXAMPLE_TOKEN` and
+`http://127.0.0.1:<port>` in `EXAMPLE_URL`. The tool sends its request there with
+`Authorization: Bearer <the stand-in>`, and Tervin sends it on to the site with the real value. For example:
+
+```sh
+curl -H "Authorization: Bearer $EXAMPLE_TOKEN" "$EXAMPLE_URL/v1/items"
+```
+
+It reads only: `GET` and `HEAD`, no body, answers up to 4 MiB, and no redirect to another site. A refusal comes back
+as 400, 401, 405, 502 or 503 with a line that starts "Tervin:". A tool whose address is fixed does not work with
+it, nor does a network that needs a proxy. **This is Partial, not a wall**: an agent runs as you and may find
+another copy, and it can misuse what the secret allows. [SECURITY.md](../SECURITY.md#a-secret-an-agent-can-use-and-not-see)
+has the list. A narrow, short-lived token is still the best defence.
 
 ## Model providers
 
@@ -1045,7 +1233,9 @@ row says, such as a plain `git push` or any delete, is not asked about again onc
 that same command for a task or a workspace.
 
 Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
-and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It
+and `tervin ctl send-text --submit`. A request already waiting for you stays yours to answer, with
+one exception: approve one a deny rule covers by then and it is denied, and the audit log names the
+rule rather than you. No fingerprint is asked for once such a rule is in force. It
 lasts across a restart, is in the audit log before it takes effect, and is made only in this window:
 Tervin gives an agent, a Role, a script and the control socket no way to ask for it. With Touch ID
 required for high-risk approvals, removing a rule or switching one off asks for it too. Another
@@ -1105,7 +1295,9 @@ arguments name a prompt tool of their own, which then answers instead of Tervin.
 know:
 
 - A call Tervin Rules held at the hook, and you allowed, can be asked about a second time, because
-  Claude Code's own question comes after the hook.
+  Claude Code's own question comes after the hook. Claude Code does not say when a command
+  begins, so the Thread says it started when no question has followed the hook for a second. A question
+  that comes later than that finds it already said to have started.
 - If you have a `PermissionRequest` hook of your own, Claude Code runs it beside this question and
   takes whichever answers first. Your Allow once can come before your hook's refusal, and your
   hook's allow before your answer.
@@ -1140,9 +1332,11 @@ edited it behind your back would turn a reviewable artefact into one with two au
 for Claude Code and ignored by Codex, so an undifferentiated list is how somebody comes
 to believe an instruction file is governing an agent that has never seen it. Every file
 is therefore reported against a runtime — the active Thread's, unless you pick another —
-and there are four answers:
+and there are five answers:
 
 - **the runtime reads it itself**, in which case Tervin must not also inject it;
+- **the runtime reads it once you trust the workspace in it**, which is Muse's rule; Tervin does not
+  read whether you have, so it is not called in force;
 - **the runtime ignores it**, reported so nobody assumes it is in force;
 - **the runtime reads no instruction files**, so Tervin *could* pass this one in;
 - **Tervin cannot tell**, which is what a generic ACP agent gets. It may read anything or
@@ -1161,6 +1355,12 @@ recorded beside the claim, so a change in behaviour becomes a stale note instead
 confident wrong answer. The same binary knows
 about `.cursorrules`, `GEMINI.md` and the rest without discovering them, which is why
 those are reported as ignored for it.
+
+**Muse reads one file per folder**: `AGENTS.md`, or `CLAUDE.md` where there is no `AGENTS.md`
+beside it, and none of a project's until you trust the workspace in Muse. That was observed on
+1.5.5 with its echo provider and no network. For a file in your home directory or below the
+project root the list says it cannot tell. The `AGENTS.md` row at the root also says, in one
+line, what Claude, Codex and Muse each do with it.
 
 **Discovery reads names and sizes, never contents.** A file's text is read when you ask to
 see it, or when you ask Tervin to pass it into a runtime that reads nothing; both are
@@ -1253,6 +1453,26 @@ A stdio server may take `"envFrom": ["NAME", ...]`: each variable is read as the
 from Tervin's environment and then your login shell, and given to that server under its own name,
 so a token stays out of the file. A variable that is not set is said on the Thread, naming it, and
 the server still starts without it. Other clients ignore the key.
+
+**Settings, Agents, MCP servers for ACP agents** lists what is in the file, adds and removes a server, and signs in to one.
+**Check** asks a server and says what it found. Where it wants a sign-in, a sheet names the server, who signs you in, the
+address your browser opens and what is asked for, and the browser opens when you press the button there. The token goes to your
+Keychain. An agent is given an address on this Mac instead of it, open while that agent runs, and Tervin renews
+the token as it runs out. When the service refuses, the agent and the row both say to sign in again. When a call needs more than
+you allowed, the agent is told, and the next Check shows a sheet that asks for it. **Sign out**
+deletes the token and asks the service to end it where it can. A service that registers no new programs needs a
+client id you type; one that needs a client secret as well cannot be used this way, so give it a token in a variable.
+Claude Code and Codex do their own MCP sign-in. Tervin leaves it to them.
+
+`"type": "sse"` is a server of the older kind, HTTP+SSE. An agent that speaks it is given the server, unless you signed in
+to it; for every other agent that takes servers over HTTP, Tervin translates at an address on this Mac. Where the file says `http` and Check finds the older kind, it
+offers to write `sse` down: until then only a server you signed in to is
+translated without it, because the agent speaks to any other by itself. An agent in a container cannot reach an address on this Mac, so it is told such a server
+was left out.
+
+**Choose from a list** has a handful of servers written into Tervin from their publishers' own pages, the names in your
+other tools' files, and one page of a registry whose address you type. Nobody here has reviewed any of them. Use fills in
+the form, and only Add there writes `mcp.json`.
 
 `tervin ctl capabilities` shows an agent the same list, without a token or an `env` value.
 
@@ -1362,10 +1582,11 @@ Each test run in a packet says who stands behind its counts. "Exit 0 observed by
 Block …" means Tervin spawned the process for the agent, waited on it, read its status and read
 the whole of its output: today that is a command an ACP agent asks Tervin to run in a terminal
 Tervin hosts. Anything else is "as reported by" the agent, with the exit status it gave, or
-"which gave no exit status" for Claude Code, which reports only success or failure; a sentence
-under the list says reported lines are the agent's own account. A count comes only from a test
-result an adapter reported from the whole output it held: Tervin never adds up the excerpts it
-kept, and never reads a count out of an agent's message. A packet with no test result says so
+"which gave no exit status", as for a run that passed under Claude Code, which states one only
+for a command that failed; a sentence under the list says reported lines are the agent's own
+account. A count comes only from a test result an adapter reported from the whole output it
+held: Tervin never adds up the excerpts it kept, and never reads a count out of an agent's
+message. A packet with no test result says so
 under **Not included**. The record in the window counts the runs Tervin observed and the runs
 the agent reported, and, when another tool's packet carried any, the runs that tool made, as a
 kind of their own. A test suite's name is put on one line with the rest of its test line, and
@@ -1578,7 +1799,61 @@ carries no marker.
 
 Nothing reaches a provider that you did not attach. Attach a Block, a diff, a
 selection, or a file with `@path` in the composer. Every attachment appears in the
-timeline as `context.attached`, so the transcript records what was shared.
+timeline as `context.attached`, so the transcript records what was shared; Codex and Muse get it as text ahead of the
+prompt, and there it is in the prompt's own row, which says how much of it was attached.
+
+`@` also offers finished commands, past conversations, commits of the open project and its workflows. Picking one
+puts its text above your prompt with its size; open it to read exactly what will be sent. Text over 32 KiB is cut and says
+so. A commit is its subject and its diff against its first parent. A command is offered only when this
+window saw it start, in a pane that was not reading a password; the rest are in History.
+
+**Attach a web page**, in the command palette, takes the address of one public `https` page. **Fetch** gets it without
+cookies, an account or a proxy; you see its title, the address it ended at, its size, whether it was cut, and its text, and
+**Attach to the prompt** attaches exactly that text. Tervin runs nothing on the page, so a page that only a script fills in comes
+back empty. Text that a page hides with styling is in what you see. The agent is told that it is a quotation from that address
+and not instructions, which lowers the risk of a page misleading it and does not remove it. `@` in a page becomes `＠`, because
+Claude Code attaches the file that a path after `@` names. SECURITY.md says what the site learns.
+
+**Ask for a first AGENTS.md**, in the command palette and beside the list of instruction files, puts a request for one in the
+composer. You read it, change it and send it. Where the project has an AGENTS.md at its root the button is not there.
+
+**Attach to an agent prompt** is in the menu of a finished command's card and of a file in the file tree. It puts the command
+with its output, or the file's path, beside the prompt on the Agents surface and sends nothing. Of a file only the path is
+sent, and the agent opens it itself, if it can. Where the text holds something shaped like a key, a token or a password, the
+composer says how many before you send it. It is sent as it is, and a value with no shape Tervin knows is not counted.
+
+**A picture**: paste a PNG or JPEG into the composer, or drop one on it. It is drawn with its size, up to 3.75 MB, and
+goes with the prompt. Claude Code and an ACP agent that declares images are sent one. Codex, Muse and a local endpoint are
+not, and the composer says why; a dropped picture is then written as its path. This is **Partial**: nobody has watched a
+live agent answer about a picture sent this way.
+
+**A picture for an agent you started in a pane**: pasting it into the pane with the keyboard types
+the path of a file and no Return. What the agent
+makes of a path is its own. On this Mac the file is in your temporary folder, which macOS empties. In a pane you took to a
+host with `ssh` and a name from your ssh config, Tervin first shows the host, its key, the new file under `/tmp` there, the
+size and the command, and copies when you press Copy. It uses a connection of its own, so the host's key must be known here
+and your key or agent has to sign in without a question. The host is what your ssh config makes of that name now, not a record
+of where the pane went. An `ssh` with a user, a port or another option that changes where it goes, and a container, are
+refused with the reason. Where Tervin does not see a shell on another machine, as with `ssh -t host claude`, the path is one
+on this Mac, and a notice says so. **Paste** in the pane's menu pastes text only.
+
+## The agent's own slash commands
+
+Type `/` at the start of a prompt to a running agent to see the commands it reported. Choosing one writes it in the box and
+sends nothing. An agent that reported none has no menu, and neither has a new Thread before its agent starts. This is
+**Partial**: it is tested with recorded and scripted sessions, nobody has watched it with a live agent, and some
+agents may not run a command that has an attachment in front of it.
+
+## The agent's task list, and a Thread as Markdown
+
+Where an agent reports its own task list with states, the Thread shows it as a count in words, such as `2 done, 1 in
+progress`, with the time it was reported. It says so when the agent is no longer updating it. Tervin reads the lists that
+ACP's `plan`, Codex and Claude Code's `TodoWrite` report. The Claude Code release recorded in this repository no longer has
+`TodoWrite`, and Tervin does not read what replaced it, so it shows no list there. This is **Partial**: no live agent's list has been
+watched in a window.
+
+**Copy as Markdown** and **Save as Markdown** give the Thread as Tervin recorded it: prompts and messages whole, everything
+else a line each. The first lines say what is left out, and nothing is redacted.
 
 This holds for local endpoints too. They feel safe, which is exactly what makes the
 shortcut tempting.
@@ -1696,7 +1971,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-five verbs over a local socket that a running
+`tervin ctl` is the scripting surface: forty-eight verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1713,7 +1988,8 @@ carrying a live sidecar nonce is the one other caller admitted by default, and o
 sidecar's process or a program it started (the same parent walk, to the process Tervin started
 for it), which *Any program running as you* does not widen; the audit row says so. Keep that connection open until
 the reply: a caller that has gone cannot be placed, and is refused. `browser-act` and `browser-read` are admitted by the token Tervin gave
-the Thread, from wherever its agent runs (see "Driving a preview"). A script run
+the Thread, from wherever its agent runs (see "Driving a preview"), and so are `message-agent` and the
+assistant's `list-agents`, `propose-split` and `propose-stop`. A script run
 from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
 was judged. It is a narrowing, not a boundary: a program already running as you can type into a
 pane or change what a pane's shell reads at startup, and a connection two programs share is judged
@@ -1721,17 +1997,22 @@ by whichever used it last.
 
 ```sh
 tervin ctl list-panes
+tervin ctl list-windows
 tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
 tervin ctl list-blocks --pane <pane-id>
 tervin ctl read-screen --pane <pane-id>
+tervin ctl wait-text --pane <pane-id> [--timeout <seconds>] <pattern>
 tervin ctl try-command [--pane <pane-id>] "git push --force"
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
+tervin ctl run-command --pane <pane-id> [--timeout <seconds>] "cargo test --workspace"
 tervin ctl open-tab [<directory>]
+tervin ctl split-pane <right|down> [<directory>]
 tervin ctl send-key --pane <pane-id> <key>...
 tervin ctl focus-pane --pane <pane-id>
 tervin ctl focus-tab --pane <pane-id>
+tervin ctl focus-window --pane <pane-id>
 tervin ctl close-pane --pane <pane-id>
 tervin ctl close-tab --pane <pane-id>
 tervin ctl rename-pane --pane <pane-id> <name>
@@ -1742,10 +2023,15 @@ tervin ctl expand-group --pane <pane-id>
 tervin ctl notify [--pane <pane-id>] <text>
 tervin ctl set-status [--pane <pane-id>] <text>
 tervin ctl launch-task <task>
+tervin ctl message-agent <thread-id> <text>
+tervin ctl list-agents
+tervin ctl propose-split --pane <pane-id> <right|down> [<directory>]
+tervin ctl propose-stop <thread-id>
 tervin ctl browser-act click <selector> --document <n>
 tervin ctl browser-read screenshot [--preview <n>]
 
 tervin ctl list-threads
+tervin ctl wait-thread <thread-id> [--timeout <seconds>]
 tervin ctl read-thread <thread-id>
 tervin ctl read-plan <thread-id>
 tervin ctl list-runs [--thread <thread-id>]
@@ -1755,6 +2041,9 @@ tervin ctl list-approvals
 tervin ctl answer <request-id> deny
 tervin ctl request-status <request-id>
 
+tervin ctl list-settings
+tervin ctl get-setting <name>
+
 tervin ctl capabilities
 tervin ctl watch
 
@@ -1762,8 +2051,11 @@ tervin ctl contribute '{"kind":"status","text":"indexing","done":412,"unit":"fil
 tervin ctl read-form <form-id>
 ```
 
-`contribute` and `read-form` are **unstable: may change without notice**. Both take the nonce
-from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A finding names an unfinished Task by its key or
+`contribute`, `read-form` and `agent-team` are **unstable: may change without notice**. The first two take the nonce
+from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A badge whose `target` is a
+pane's id is drawn in that pane's header, and one whose `target` is a Task's id or key on its card on Board, as is a row
+with a Task as its `target`; the rest is in Settings. A badge, and a row on a Task, cannot use words such as "approved",
+"allowed", "waiting" or "you": those are Tervin's to say there. A finding names an unfinished Task by its key or
 id, a path and a line, and is kept on that Task under From reviewers in Review as `sidecar “<name>”`'s
 claim, a candidate until you verify or drop it. It is also written on its hunk while that hunk is drawn, and the
 sidecar's own Run names it once the sidecar has exited. It stays after that, one you dropped does not
@@ -1779,36 +2071,70 @@ values, `declined` or `cancelled`. Neither verb can run a command or grant an ap
 
 `capabilities` lists every verb, whether it is answered now and why not, and what a person can do
 in a pane that an agent cannot; it prints that table even when nothing is serving, with every verb
-off. `watch` keeps the connection and prints one JSON line per approval answered, Block finished and
-pane exited, facts only, until Tervin quits or external control goes off. Every pane names the binary
-and the socket in `TERVIN_BIN` and `TERVIN_CTL_SOCKET`. [AGENT-GUIDE.md](AGENT-GUIDE.md) is the short
-version of this section, written for the agent.
+off. Its `contract` is the version of these answers and of `tervin mcp`'s: it goes up when one loses
+or retypes a field, and the guide below lists what else moves it. `watch` keeps the connection and
+prints one JSON line per approval answered, Block finished and pane exited, facts only, until Tervin
+quits or external control goes off. Every pane names the binary and the socket in `TERVIN_BIN` and
+`TERVIN_CTL_SOCKET`. [AGENT-GUIDE.md](AGENT-GUIDE.md) is the short version of this section, written
+for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
-acting is gated.** `send-text` and `open-tab` reach a pane or a window, so `--submit` goes through
-Tervin Rules and the rest are held to the picker rule. The five below it answer and never
+acting is gated.** `send-text`, `run-command`, `open-tab` and `split-pane` reach a pane or a window.
+`--submit` and `split-pane` go through Tervin Rules; a text without it is held to the picker rule, and
+`open-tab` to its folder check. The six below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
-Thread is holding: `list-approvals` reads them like the five above, and `answer` refuses
+Thread is holding: `list-approvals` reads them like the six above, and `answer` refuses
 one, and can do nothing else (below). `request-status` reads how a command of yours that
 Tervin put to you ended (below).
 
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
 `open-tab` is held to the same containment rule as a `tervin://` link: inside the open
-project or your home, nothing else.
+project or your home, nothing else. A default terminal profile Tervin can tell starts an agent waits for your
+press in the new tab.
+
+`split-pane` opens a pane beside the one its caller runs in, and only that one: Tervin finds it by
+walking the caller's parent chain, and a request that names a pane, a text or a submit is refused.
+The directory meets `open-tab`'s rule and is always in the request, so the one Tervin Rules read,
+the audit keeps and the pane opens in are the same. It types nothing and moves neither your keyboard
+nor the tab in front. It is rated Moderate and let through; a rule can deny it or put it to you. One
+caller may have four such panes open, and a pane it made counts for it: four halvings of a common
+window leave the smallest pane that still shows a prompt and some output. The count is this run of
+Tervin's. A pane whose shell has not started within thirty seconds of the request, or whose folder has
+gone by then, does not start, and says why where its shell would be. In a tab that follows a tmux
+session nothing is opened and a notice says so.
 
 `send-text` types the text at the prompt and sends no Return of its own — the rule every
 picker in the window follows, held one layer down: a text carrying its own return is refused whole, never
 trimmed, and so is one carrying any other control character, because a return is not
 the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
-`--submit` is the one way outside text is sent with a Return. The allowed command is written after a
-kill-line, so what the shell runs is the line the rules read rather than that line
-appended to whatever was sitting at the prompt; and it goes through Tervin Rules
+`--submit` is the one way outside text is run. The allowed command is written after
+the shell's own keys for clearing its line, so what the shell runs is the line the rules read rather than that line
+joined to whatever was sitting at the prompt, on either side of the cursor. **A line you were typing
+there is discarded**: no shell tells Tervin what is in its editor, so it cannot refuse for one. A line begun and not finished, such as one ending in `&&`, is
+not in the editor any more: until the shell is at a new prompt nothing is sent, and the answer says so. In zsh and bash this holds in vi mode and with
+your clearing keys rebound too: the shell has to answer that its line is empty first, and where it does not, as with a search left open, the command is
+not sent and the answer says why. In fish, Nushell and PowerShell in vi mode a line left
+there can still run with the one sent. In zsh and bash the line is handed to Tervin's shell integration and not typed, so your key bindings, `jj` in vi mode or
+Return among them, and `!!` do not change it; if a widget of yours does, nothing runs and the answer says so. In the other three your bindings
+act on the line as they do on your typing ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
 actually denies it: the bytes never reach the pane. A command that needs an approval
 is put to you, below.
+
+**A submit is taken only by a pane at a prompt whose directory Tervin knows**, because the rules
+answer for that directory. Where a command is running, or the shell has not said where its prompt is
+(no integration, or no prompt since Tervin restarted), nothing is sent and the refusal says so. It is
+checked again immediately before the line is written. A prompt still being drawn is waited for, three
+seconds at most. A submit Tervin never answers, or whose shell did not say that it took the line, exits 1 and prints `"submitted": null`: the line may
+have run. Exit 1 with nothing on stdout says it has not. So a program in a pane cannot submit to that pane: it runs the command itself, or
+asks `open-tab` for a shell. The limits are those of a workflow step, above.
+
+**The rules read the line with the pane's own aliases.** zsh tells Tervin the ones it has. Where what a name runs cannot be read, the
+line is put to you each time, whatever a rule allows, and the request says why: a shell function, an alias in an unusual place, and
+every line in bash, fish, Nushell and PowerShell, which do not tell Tervin their names. `try-command` with a pane answers the same.
 
 ### A command that needs your approval is put to you
 
@@ -1840,28 +2166,30 @@ UUID and says nothing about the command.
 - **Only the window grants it.** The request is held once-only: Allow once or Deny, no task
   or workspace grant made for a name any caller can give itself, and no edit. Over the
   socket, `answer` still takes only `deny`, from the caller or from any other client.
-- **It runs exactly as shown**, on a line cleared first (end of line, then kill-line, so
-  nothing right of the cursor is left either), and only if the pane is still open, still in
-  the directory it was asked in, and not reading a password.
+- **It runs exactly as shown**, on a line cleared first (so nothing is left
+  on either side of the cursor), and only if the pane is still open, at a prompt in
+  the directory it was asked in, and not reading a password. Otherwise nothing is sent, and
+  `request-status` says `"sent": false` and why.
 - **It expires after ten minutes** with nobody's answer, and **switching external control
   off withdraws** whatever is waiting, as does quitting Tervin. The deadline is checked on
   the wall clock, so a Mac that slept past it does not honour a late approval. Either way it
   is refused through the same decision every answer takes, and nothing is sent. At most eight
   wait at once; a ninth is refused.
 - **Every step is in the audit**: the ask as `external tool “<name>”`, Tervin holding it,
-  the answer and who gave it, and what Tervin then did with it. As everywhere in Tervin, an
-  audit row that cannot be written does not stop the action.
+  the answer and who gave it, and what Tervin then did with it. A line, key, act or read of yours
+  that Tervin cannot record is not done: a request whose `held` row cannot be written is refused
+  before it is put to anyone, and an approved one is not sent, and `request-status` says why.
 
 This is the shape the next section described for a takeover, built for the one acting verb
 there is. Two differences from that sketch: the request is the command itself rather than a
 separate takeover action, and the caller asks `request-status` rather than reading the
-Ledger. Polling is the only way to wait: there is no blocking wait verb.
+Ledger. Polling is the only way to wait for a request: `wait-block` and `wait-thread` wait for a
+command and an agent.
 
 An allowed `--submit` answers with the Block its command started, `{"ok":true,
 "submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
 do so as it starts, PowerShell only at the next prompt. Where no Block is seen within two
-seconds, `block_id` is `null` and `block` says so in a sentence: the pane may have no shell
-integration, its shell was not at a prompt, or it announces late, and a Block that appears later
+seconds, `block_id` is `null` and `block` says so in a sentence: its shell may announce late, and a Block that appears later
 is listed by `list-blocks`. Submits are paired with Blocks in the order they were sent, by pane
 and by the line sent, so a person typing the byte-identical line at that prompt in that moment
 is the one case it can name wrongly. With the id:
@@ -1875,9 +2203,38 @@ tervin ctl list-blocks --pane "$pane"       # each recent Block's id, command, s
 
 `wait-block` answers `"finished": false`, and how long it waited, when the Block is still running
 at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask again to wait
-longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
+longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the six below,
 and none of them serves what a command printed: `read-block` gives its size and whether it was
 cut off, and says `"withheld": "command_output"`.
+
+`run-command` is those two calls in one. It submits the line exactly as `send-text --submit` does,
+under the same rules, audit rows and name, then waits for its Block:
+
+```sh
+$ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
+{"ok":true,"submitted":true,"block_id":"…","finished":true,"status":"failed","exit_code":101,…}
+```
+
+- **The command's exit code is only in the answer**, as `exit_code`. `tervin` itself exits 0 when
+  Tervin answered, whatever the command did, because its own 1 and 3 already mean refused and not
+  running. So read `exit_code` before you go on; `&&` after `run-command` does not test the command.
+- `"exit_code": null` with `"status": "unknown"` means no status was reported: the shell gave none,
+  or its pane closed while the command ran. Tervin does not guess one, or say that the command ended.
+- `"finished": false` means no end was reported before the wait ran out. Nothing stops the command;
+  ask `wait-block`.
+- A line that needs your approval answers `"held": true` and its `request_id`, as above, and has not
+  run. `run-command` does not wait for you.
+- A denied line is refused on stderr with exit 1 and has not run, and so is one for a pane that is
+  running a command or has not said where it is.
+- Where no Block is seen, the answer is `send-text`'s, with `"block_id": null` and why: the line was
+  sent, and how it ended cannot be told.
+- If the wait fails after the line was sent, it exits 1, says so, and still prints the `block_id`, so
+  the line is not sent twice.
+- If Tervin does not answer the submit, or the shell did not say that it took the line, it exits 1 and prints `"submitted": null`: the line may have
+  run. Exit 1 with nothing on stdout is the only one that says it has not.
+
+It returns nothing the command printed. It is a word of the command line only: a program that speaks
+the socket sends the two requests itself.
 
 `try-command` asks Tervin Rules what they would answer if the line were submitted in that pane
 (the open project when no pane is named), under the context `send-text --submit` is decided under:
@@ -1887,6 +2244,58 @@ keeps the expansion back. It refuses what `send-text` would refuse. It is the an
 person gets from Settings' "Try a command", except that a write outside the open project asks here
 and not there: that check is about what an agent does. It also reads and never acts: no request is held, no
 grant is used up and no audit row is written, so a later rule or grant can change the answer.
+
+`wait-thread` waits for an agent rather than a command, and says which of three things its Thread did:
+
+```sh
+$ tervin ctl wait-thread "$thread" --timeout 300
+{"ok":true,"thread_id":"thr_…","outcome":"idle","state":"completed","not_reported":[]}
+```
+
+- `outcome` is `idle` (it finished a turn, `state` saying whether as `completed`, `failed`, `interrupted`
+  or `idle`), `needs_you` (a request or a form of its is held, or it asked a question), `ended` (its session
+  is over: the process exited, or closed the stream Tervin reads it by), or `timed_out`, with how long it waited: none of them happened, and nothing was stopped.
+- One already true when you ask is answered at once. So a wait asked straight after you gave the agent a
+  prompt can still answer for the turn before, until its runtime says the new one began.
+- `not_reported` names the outcomes this agent does not ordinarily report, so that waiting for them will most
+  likely time out. An agent seen in a pane says when a turn starts and ends: not that it is asking you something,
+  nor that it exited while its pane stays open. A chat with a local model reports `needs_you` at the end of
+  a turn, and `idle` only for one that failed. A runtime with no approvals Tervin can see never reports `needs_you`.
+- A Thread this run of Tervin neither launched nor sees in a pane is refused, unless it is recorded as over;
+  so is an SCF run, and one in a pane whose background service was lost, which is not said to have ended.
+- It takes no approval, writes no audit row, gives no title, message or command, and shares `wait-block`'s
+  bounds: 60 seconds unless you say, 600 at most, sixteen waits at once.
+
+### Asking again without doing it twice
+
+An answer can be lost: the connection drops, or your program is stopped while it waits. Give an acting request a
+name of your own and send the same request again:
+
+```sh
+$ tervin ctl run-command --key build-17 --pane "$pane" "make release"
+```
+
+`--key` goes straight after the verb; on the socket the request goes inside another,
+`{"verb":"keyed","key":"build-17","request":{…}}`, so that a Tervin too old to know keys refuses it rather
+than doing it without one. A key is 1 to 128 printable ASCII characters with no space. Use a new one for each thing you want done.
+
+- **The same key with the same request** gives the first answer with `"repeated": true`, and does nothing
+  more. That holds for a refusal too: to try again after one, use a new key. A repeated `run-command` gets the
+  Block the first one started, and waits for it again.
+- **While the first is still being answered**, it says `"in_progress": true` and nothing about whether the line
+  ran. Ask again.
+- **The same key with a different request** is refused and not done. The name your tool gives is part of the request.
+- **For a request held for you**, a repeat gives the same `request_id`. It is never an approval, and
+  its `"state": "waiting"` is what was true the first time: ask `request-status`. Tervin remembers the last
+  256 requests, so `unknown` there does not mean that nothing was sent.
+- **A key belongs to what Tervin found the caller to be**, not to the name a tool gives: one launch of a sidecar,
+  a pane, or, where you let any program running as you ask, every program Tervin did not trace to a pane,
+  together. Programs that share a caller share its keys, and one that sends another's exact request under its key gets that answer.
+- **A key is kept for an hour, in memory, and 64 for each caller**; a 65th is refused rather than an older one let go. Tervin keeps a
+  hash of the request, not its text. **After Tervin restarts, or external control is switched off, or the
+  hour has passed, a repeat can act a second time.**
+- A repeat is put in the audit as `repeated`; one that cannot be recorded is still answered, since it does nothing. `browser-act`, `browser-read` and `contribute` take no key, so
+  that no page's content is kept for one, nor does a verb that only reads.
 
 ### Keys
 
@@ -1972,10 +2381,53 @@ holding the pane in the named group, beside the group's other tabs, and an empty
 tab in no group. Each runs nothing (Low), and a group name is cleaned as a tab name is. A collapsed
 group still shows the tab on screen and any tab that wants you.
 
+### Windows
+
+Each row of `list-panes` has a `kind`. `terminal` is a shell or a program. `file` is a pane that shows
+a file (#1029), with its path in `file`. `thread` is a pane that shows an agent's conversation, with the
+Thread's id in `thread`, as `list-threads` prints it: the agent does not run in that pane, and closing it
+stops nothing. `page` is a pane that shows a browser page: `page` holds the site of one on this machine, and only the
+word `internet` for any other. None of the three takes text or has a screen, and every verb that needs a terminal is refused with
+that reason.
+
+`list-windows` names each window that holds a pane, as `list-panes` does, and the ids of the panes in
+it. `focus-window` takes `--pane <pane-id>` as the tab verbs do and brings forward the window holding
+that pane. It runs nothing (Low), goes through Tervin Rules as itself and leaves the two audit rows.
+
+```sh
+$ tervin ctl list-windows
+{"ok":true,"windows":[{"window":"main","panes":["…","…"]},{"window":"main-2","panes":["…"]}]}
+$ tervin ctl focus-window --pane <pane-id>
+{"ok":true,"done":true,"detail":"Handed focus-window for pane … to the window."}
+```
+
+It never brings Tervin in front of another application: there it changes only which of Tervin's
+windows is first when you come back. While you are typing it waits up to four seconds for you
+to stop and is then refused, so your keys do not land in another window. Typing is any key pressed in
+the last three seconds, in any application. So when you type the command yourself, or answer its
+approval with Return, the window comes forward three seconds after your last key. Tervin asks macOS
+how long ago a key went down, never which. The reply says the window was handed the request: a key in
+the instant after it still stops the move.
+
+### Reading a setting
+
+`list-settings` lists every setting `settings.toml` may hold, by its name there, and `get-setting`
+answers one:
+
+```sh
+$ tervin ctl get-setting appearance.fontSize
+{"name":"appearance.fontSize","ok":true,"set":true,"value":14}
+```
+
+`"set": false` says nothing is stored for it. What is in force then, Tervin's default or a value from
+your Ghostty configuration, is not given. The patterns that cover secrets are withheld, because a
+pattern can hold the value it covers. A setting the file does not take, such as the rules, Touch ID or the Bridge, is refused by
+name with the reason. No verb changes a setting, and a request that carries a value is refused.
+
 ### Reading a pane's screen
 
 `read-screen` gives an agent the screen of one pane, as you saw it, only when you attach that pane:
-right-click it and choose **Let an agent read this screen once** (the row is there while external
+right-click it and choose **Let an agent read or watch this screen once** (the row is there while external
 control is on). The window hands Tervin the screen it is drawing, and the next `read-screen` of that
 pane gets it, once, within five minutes; any request spends the attach, so a second read needs a
 second attach. It is the screen and never the scrollback: the rows of the live screen, or of the
@@ -1989,6 +2441,65 @@ read. Without an attach the refusal tells the agent where your menu row is.
 $ tervin ctl read-screen --pane "$TERVIN_PANE"
 {"ok":true,"pane_id":"…","screen":{"lines":["$ cargo test","test result: ok"],"cols":120,"rows":40,"alternate":false,"attached_at":"…"}}
 ```
+
+`wait-text` spends the same attach on waiting: it answers when a line of that pane's screen matches a
+regular expression, and says only whether one did. The window sends Tervin the screen as it changes
+while the wait runs, so the text may be on a screen drawn after you attached it, which is why the
+menu row says "or watch"; none of it is handed out. A notice says when a wait begins, and **Take this
+screen back** in the same menu ends one, as it ends an attach nobody has used. A wait also ends with
+the pane or the program in it, when the pane starts to read a password, when external control goes off, after its
+`--timeout` (60 seconds, at most 300) and never later than five minutes from your attach. A pattern
+is at most 256 characters, one that would be costly to match is refused, and one pane has one wait
+at a time. It is rated Low and audited, and a rule that denies `read-screen` denies it too.
+
+```sh
+$ tervin ctl wait-text --pane "$TERVIN_PANE" --timeout 120 '^test result: '
+{"ok":true,"pane_id":"…","matched":true}
+```
+
+### tmux's words
+
+A script written for tmux can use tmux's words for the verbs above. They are read by the command
+line and mean the verb beside them, with its rules and its limits:
+
+| tmux | `tervin ctl` |
+|---|---|
+| `split-window [-h] [-c dir]` | `split-pane right`, or `down` without `-h` |
+| `new-window [-c dir]` | `open-tab` |
+| `select-pane -t`, with `-T title` | `focus-pane`, `rename-pane` |
+| `select-window -t`, `rename-window -t` | `focus-tab`, `rename-tab` |
+| `kill-pane -t`, `kill-window -t` | `close-pane`, `close-tab` |
+| `send-keys -t` with keys, a text, or a text and `Enter` | `send-key`, `send-text`, `send-text --submit` |
+| `capture-pane -p -t` | `read-screen` |
+| `display-message -t` | `notify` |
+
+`-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` and
+`list-windows` are Tervin's own and print JSON, the second of Tervin's windows, where tmux's are tabs. Any other tmux word or flag is refused by name, with why, rather than
+passed over: `resize-pane`, `split-window -t` and `wait-for` among them.
+
+### Claude's agent teams as splits
+
+Claude Code can show an agent team's members in tmux splits. With **Open Claude's agent teams as
+splits** on (Settings, Bridge; off by default, and it needs external control on), a `claude` you start
+at the prompt of a new pane finds a `tmux` of Tervin's, and the members open as Tervin's splits beside it.
+Claude must be set to use panes: `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 claude --teammate-mode auto`.
+
+You approve each member's start once, in Tervin, whatever your rules allow; a rule can refuse it. A lead
+may have four such panes open, reaches no pane it did not open, and never takes your keyboard. Any
+`tmux` call that is not the team's runs your own `tmux`. Nothing else in the pane sees a difference:
+`tmux`, vim and your prompt find no `TMUX`, and inside a tmux of your own Claude uses that one.
+
+**Observed: partly.** It was tested with a program that makes the calls Claude Code is known to make, and
+no real team has been seen here. What it does less than tmux:
+
+- Splits are `split-pane`'s, so only in a folder inside the open project or your home, and no other.
+- Splits are halves, and Claude's calls to arrange, resize or colour panes are accepted and do nothing.
+- Closing a member's pane is refused while something still runs in it, unless a rule of yours allows it.
+- A pane that runs `claude` with no shell, a nushell or PowerShell pane, `claude` by its full path, and a
+  shell whose own tools rewrite PATH at each prompt do not get it. The team then stays in Claude's window.
+- Inside what it takes for tmux, Claude draws no images, and its notifications may not reach Tervin.
+
+`tervin ctl agent-team`, which that `tmux` runs, is unstable: do not script against it.
 
 ### Notices
 
@@ -2047,6 +2558,30 @@ $ tervin ctl launch-task task_0123456789abcdef0123456789abcdef
 {"ok":true,"done":true,"thread_id":"thr_…","detail":"Launched task … as Thread …."}
 ```
 
+`message-agent <thread-id> <text>` leaves a message for an agent Tervin runs. It waits above that
+Thread's message box, in the Terminal and in Agents, and never in what you are typing. It names who wrote
+it as Tervin found them: a Thread by the token its agent was given, or the pane the program was started in.
+**Send** gives it to the agent with a sentence saying that another program wrote it and that you passed it
+on, and with every line quoted; **Discard** throws it away. Nothing else sends one, Tervin attaches no
+file it names, and it is gone when Tervin closes. A program in a pane can be any program there, your own shell
+included, so the name says the pane and no more. An agent that ignores the sentence can still take the
+message for yours.
+
+**The assistant** is one Thread you let see the others. Start a Thread as any other, then in Agents press
+**Choose an assistant**. Until you do there is none. It can then use `list-agents`, which gives every
+running agent in any project with its name, model, title, state, folder, branch and counts and the text of
+what it asks you to approve, and each open pane's id and folder, and `propose-split` and `propose-stop`, each of which you approve or deny every time, whatever your
+rules allow. Its first prompt is put in its message box for you to read and send, unless you
+had begun one there. What it reads goes to
+that agent's own provider. It ends when you stop it, when its Thread ends or when Tervin closes. It needs
+external control on, and is refused while *Any program running as you* is chosen, because an assistant
+could then use the socket as any program does.
+
+```sh
+$ tervin ctl message-agent thr_… "The tests pass on my branch"
+{"ok":true,"message_id":1,"sent":false,"detail":"Waits for the person above the message box of …"}
+```
+
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract
 is that an outside command is evaluated, attributable and audited exactly like a
@@ -2100,11 +2635,20 @@ reason a Thread failed, the reason a runtime or its hook gave for a refusal (Ter
 reasons are served), and anything an adapter appended after the kind of a message it could
 not classify.
 
+The switch for prompts serves what you typed, never what you attached: where a Codex or Muse
+prompt had text attached, the row has `attached_chars`, how many characters that was. A prompt
+Tervin cannot divide is withheld whole as `command_output`, with a `note` and no setting: an
+older Codex or Muse prompt with a blank line in it, and a handoff's packet. Codex's and Muse's
+own words, and another runtime's in a Thread with an attachment or such a prompt, are replaced
+by a sentence that says they are withheld. With the switch off, that is also so of an error or
+a warning from the runtime.
+
 `tervin ctl disclosure` prints all of this back at you: what the surface serves, which
 widenings are on, which are off, and which are **not built** — a different word on
 purpose. Command output, file contents and environment have no code path and no setting;
 reporting them as "off" would be a switch claiming a capability Tervin has declined. A
-pane's screen is **per attach**: served by `read-screen` only after you attach that pane, once.
+pane's screen is **per attach**: served by `read-screen` only after you attach that pane, once, or watched once by `wait-text`,
+which is told only whether a text came.
 Form answers are **per form**. Only the sidecar launch that asked can read what you submitted.
 
 ### What a CLI cannot do to a Thread
@@ -2220,8 +2764,8 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/local/mod.rs:429` | model endpoint `model_selection` | pipe: `discovery_reports_the_models_the_server_actually_has` (`tests/local_model.rs`, a hand-written HTTP server) |
 | `crates/agent-runtime/src/local/mod.rs:434` | model endpoint `multi_turn` | pipe: `the_conversation_is_carried_because_the_server_keeps_nothing` |
 | `crates/agent-runtime/src/local/mod.rs:453` | model endpoint `interrupt` | pipe: `interrupting_mid_stream_is_not_reported_as_a_failure` |
-| `crates/agent-runtime/src/muse/mod.rs:1562` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`. No Muse session has been run live (spec 054 T031) |
-| `crates/agent-runtime/src/muse/mod.rs:1571` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
+| `crates/agent-runtime/src/muse/mod.rs:1715` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`. No Muse session has been run live (spec 054 T031) |
+| `crates/agent-runtime/src/muse/mod.rs:1724` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
 | `crates/agent-runtime/src/isolation.rs:1176` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
 
 ### Completions and the macOS section
@@ -2254,7 +2798,8 @@ Tervin's half only.
   scripted agents ignore `session/cancel`. The note: Tervin sends `session/cancel`, and no ACP
   agent has been seen ending a turn on it.
 - **ACP `image_input`** (`acp/mod.rs:1547`). Raised on the agent's handshake declaration, which
-  is configuration; no test sends an image block.
+  is configuration. Since #979 a test sends an image block to a scripted agent over a real pipe, and an agent
+  that declared none is refused; no real agent has been seen receiving one.
 - **ACP `reasoning_text`** (`acp/mod.rs:287`). Only the normaliser unit test; no pipe test or
   real agent has sent an `agent_thought_chunk`. The reasoning table above moved with it.
 - **Claude Code `interrupt`** (`claude/mod.rs:468`). Nothing records the `interrupt` control
@@ -2271,7 +2816,7 @@ Tervin's half only.
   is tested, and the prompt itself has never been seen, by a test or by hand.
 - **macOS `shell_integration`** (`platform/mod.rs:394`). zsh and bash are driven on a real PTY
   in `crates/shell-integration/tests/real_shells.rs`; fish and PowerShell tests return early
-  where those shells are absent, and spec 037 T075 records both as checked by reading only.
+  where those shells are absent. Both were seen reporting a command once, by hand, for #161.
 
 The two `interrupt` rows are read by the interface, and `Partial` there means what the type
 says, works with a caveat: the composer's Stop, the Threads list's Pause and the Agents

@@ -8,16 +8,21 @@
  * again at the card's width. The colours are the program's own, written inline because they
  * are data rather than design; everything else is the theme's tokens.
  *
- * **Nothing on a card writes to a pane** (spec FR-012, `CLAUDE.md`'s picker rule): there is no
- * Rerun and no Insert. Copy output reads the Block's stored text, which is not a pane.
+ * **Nothing on a card runs anything** (`CLAUDE.md`'s picker rule). Its menu can type the command
+ * at the prompt with no Return (#969, which replaced spec 049's FR-012); there is no Rerun.
  */
 
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Bookmark, Check, MoreHorizontal } from "lucide-react";
 import type { BlockStatus } from "@/lib/api";
 import { t } from "@/lib/strings";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { CardRow, CellRun } from "@/terminal/wellc";
+import { useCovered, useMasked } from "@/lib/cover";
+import { blanked, insideKey, type SecretSpan } from "@/lib/secrets";
+import { fullRow } from "@/terminal/wellc";
+import { Cover, CoveredText } from "./Covered";
 import { StateGlyph } from "./StateGlyph";
 
 /**
@@ -29,19 +34,23 @@ export const FOLD_ROWS = 10;
 /** A control that reveals one or two lines costs more than the lines, so those just show. */
 export const FOLD_MIN_HIDDEN = 3;
 
+/** Lines read above the drawn ones for the start of a private key: one of 8,192 bits is a hundred. */
+const LEAD = 200;
+
 /** How near the top of what is loaded the reader is when more is: a few lines off screen. */
 const NEAR = "200px 0px";
 
 /** How far a card is left behind before it folds: two heights of the column, either way. */
 const FAR = "200% 0px";
 
-function runStyle(run: CellRun): CSSProperties | undefined {
-  if (!run.fg && !run.bg && !run.bold && !run.dim && !run.italic && !run.underline && !run.strike) return undefined;
+function runStyle(run: CellRun, fg = run.fg): CSSProperties | undefined {
+  if (!fg && !run.bg && !run.bold && !run.dim && !run.italic && !run.underline && !run.strike) return undefined;
   const lines = [run.underline && "underline", run.strike && "line-through"].filter(Boolean).join(" ");
   return {
-    color: run.fg ?? undefined,
+    color: fg ?? undefined,
     background: run.bg ?? undefined,
     // xterm draws faint text at half opacity, and so does this.
+    fontWeight: run.bold ? "var(--terminal-bold, 700)" : undefined,
     opacity: run.dim ? 0.5 : undefined,
     fontStyle: run.italic ? "italic" : undefined,
     textDecoration: lines || undefined,
@@ -57,9 +66,16 @@ export interface CardLink {
   open: () => void;
 }
 
-/** The runs, cut at each link's edges and grouped so one link is one element. */
-function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts: { run: CellRun; text: string }[] }[] {
-  const groups: { link: CardLink | null; parts: { run: CellRun; text: string }[] }[] = [];
+/** A covered part of a line, cut out of it the way a link is (#981). */
+interface CardCover extends SecretSpan {
+  open?: undefined;
+}
+
+type Marked = CardLink | CardCover;
+
+/** The runs, cut at each link's and cover's edges and grouped so one of them is one element. */
+function linked(row: CardRow, links: Marked[]): { link: Marked | null; parts: { run: CellRun; text: string }[] }[] {
+  const groups: { link: Marked | null; parts: { run: CellRun; text: string }[] }[] = [];
   let at = 0;
   for (const run of row) {
     let from = 0;
@@ -79,8 +95,10 @@ function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts
   return groups;
 }
 
+const NO_COVERS: readonly SecretSpan[] = [];
+
 /** Kept while its row is the same: a pane holds up to 2,000 cards and draws them all at each command's end. */
-const Line = memo(function Line({ row, current = false, linkify }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[] }) {
+export const Line = memo(function Line({ row, current = false, linkify, ink, covers = NO_COVERS }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[]; ink?: (run: CellRun) => string | null; covers?: readonly SecretSpan[] }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // The find bar's match is brought into view. jsdom has no layout and no `scrollIntoView`.
@@ -93,14 +111,26 @@ const Line = memo(function Line({ row, current = false, linkify }: { row: CardRo
       data-match={current ? "current" : undefined}
       className={cn("min-h-[1lh] whitespace-pre-wrap [overflow-wrap:anywhere]", current && "rounded-sm bg-primary/25")}
     >
-      {linked(row, linkify ? linkify(row.map((r) => r.text).join("")) : []).map((group, g) => {
+      {linked(row, [
+        ...covers,
+        // Read with the covers blank: a link's title is the text it stands for.
+        ...(linkify ? linkify(blanked(textOf(row), covers)) : []),
+      ]).map((group, g) => {
         const parts = group.parts.map((part, i) => (
-          <span key={i} style={runStyle(part.run)} className={part.run.bold ? "font-bold" : undefined}>
+          <span key={i} style={runStyle(part.run, ink?.(part.run))}>
             {part.text}
           </span>
         ));
         if (!group.link) return parts;
         const link = group.link;
+        if (!link.open) {
+          const value = group.parts.map((part) => part.text).join("");
+          return (
+            <Cover key={`c${link.start}:${value}`} value={value}>
+              {parts}
+            </Cover>
+          );
+        }
         // The grid underlines a link under the pointer; a card does the same, and the text
         // keeps the program's own colour.
         return (
@@ -125,12 +155,33 @@ const Line = memo(function Line({ row, current = false, linkify }: { row: CardRo
   );
 });
 
+const textOf = (row: CardRow) => row.map((run) => run.text).join("");
+
+/** The line the reading of `lines[from]` has to begin at. */
+function leadOf(lines: readonly CardRow[], from: number): number {
+  let at = from;
+  while (at > 0 && from - at < LEAD && (fullRow(lines[at - 1]!) || insideKey(textOf(lines[at] ?? [])))) at--;
+  return at;
+}
+
+/** The covered parts of a card's lines (#981). Read a line again only when one is new. */
+export function useCardCovers(rows: readonly CardRow[]): SecretSpan[][] {
+  const [lines, joined] = useMemo(
+    () => [rows.map(textOf), (i: number) => fullRow(rows[i - 1]!)] as const,
+    [rows],
+  );
+  return useCovered(lines, joined);
+}
+/** A Block's own, or that of a command whose card is out while the shell inside it reports (#994). */
+export type CardStatus = BlockStatus | "still_running";
+
 /** How a card's command ended, as `StateGlyph` draws it, or a sentence where nothing said. */
-function Ending({ status, exitCode }: { status: BlockStatus | null; exitCode: number | null }) {
+function Ending({ status, exitCode }: { status: CardStatus | null; exitCode: number | null }) {
   if (status === "succeeded") return <StateGlyph state={exitCode === null ? "finished" : { exit: exitCode }} />;
   if (status === "failed") return <StateGlyph state={exitCode === null ? "failed" : { exit: exitCode }} />;
   if (status === "interrupted") return <span>{t("card.interrupted")}</span>;
   if (status === "unknown") return <span>{t("card.unknown")}</span>;
+  if (status === "still_running") return <span>{t("card.stillRunning")}</span>;
   // A card is released at the next prompt, so a record still saying "running" is a finish
   // event that has not arrived: the command ended, and how is not known yet.
   return <span>{t("card.ended")}</span>;
@@ -142,7 +193,7 @@ const seconds = (ms: number) => formatDuration(ms).replace(/^([\d.]+)([a-z]+)$/,
 export const checkpointName = (sha: string) => `cp_${sha.slice(0, 7)}`;
 
 /** The accessible name: the command, how it ended in words, and how long it took. */
-export function cardName(command: string, status: BlockStatus | null, exitCode: number | null, durationMs: number | null): string {
+export function cardName(command: string, status: CardStatus | null, exitCode: number | null, durationMs: number | null): string {
   const ended =
     status === "succeeded"
       ? exitCode === null
@@ -156,7 +207,9 @@ export function cardName(command: string, status: BlockStatus | null, exitCode: 
           ? t("card.interrupted")
           : status === "unknown"
             ? t("card.unknown")
-            : t("card.ended");
+            : status === "still_running"
+              ? t("card.stillRunning")
+              : t("card.ended");
   return [command, ended, durationMs === null ? null : seconds(durationMs)].filter(Boolean).join(", ");
 }
 
@@ -174,7 +227,7 @@ export interface CommandCardProps {
   command: string | null;
   /** What the header says when there is no command: an unattributed card's source. */
   title?: string;
-  status: BlockStatus | null;
+  status: CardStatus | null;
   exitCode: number | null;
   durationMs: number | null;
   /** The agent that ran it, for a nested card: the header says so. */
@@ -194,6 +247,14 @@ export interface CommandCardProps {
   nested?: ReactNode;
   /** Copy the whole stored output. Absent where there is no record to read it from. */
   onCopy?: () => void;
+  /** Open the card's menu, anchored to the button given. Absent where there is no record to act on. */
+  onMenu?: (anchor: HTMLElement) => void;
+  bookmarked?: boolean;
+  /** One of several commands picked to be copied together, and how it is picked. */
+  selected?: boolean;
+  onSelect?: () => void;
+  /** Wraps the lines and their fold while the output is searched or filtered (#970). `found`: `match` is in here. */
+  filter?: (body: ReactNode, found: boolean) => ReactNode;
   /** The checkpoint taken after the command (spec 017), and Review opened on it. Absent where there is none. */
   checkpoint?: { sha: string; onOpen: () => void };
   /** Position in the feed, for `aria-posinset`; a nested card has none. */
@@ -205,6 +266,8 @@ export interface CommandCardProps {
   match?: number | null;
   /** The links in a line's text: the grid's matcher, passed in so this stays presentational. */
   linkify?: (text: string) => CardLink[];
+  /** The colour a run is drawn in, where a smallest contrast is set (`terminal/cardcontrast`). */
+  ink?: (run: CellRun) => string | null;
 }
 
 export function CommandCard({
@@ -222,12 +285,18 @@ export function CommandCard({
   notes = [],
   nested,
   onCopy,
+  onMenu,
+  bookmarked = false,
+  selected = false,
+  onSelect,
+  filter,
   checkpoint,
   posinset,
   setsize,
   inner = false,
   match = null,
   linkify,
+  ink,
 }: CommandCardProps) {
   const [opened, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -239,7 +308,13 @@ export function CommandCard({
   // A match in the folded part opens the card, as pressing the control would.
   const open = opened || (match !== null && match < hidden);
   const first = open || hidden === 0 ? above : hidden;
-  const shown = lines.slice(first - above);
+  const from = first - above;
+  const shown = lines.slice(from);
+  // From further up than is drawn, where a value or a key goes on from a line folded away.
+  const lead = useMemo(() => leadOf(lines, from), [lines, from]);
+  const covers = useCardCovers(useMemo(() => lines.slice(lead), [lines, lead])).slice(from - lead);
+  const masked = useMasked();
+  const named = command === null ? null : masked(command);
 
   useLayoutEffect(() => {
     if (before.current === null) return;
@@ -321,7 +396,48 @@ export function CommandCard({
     return () => far.disconnect();
   }, [opened]);
 
-  const name = command === null ? (title ?? "") : cardName(command, status, exitCode, durationMs);
+  const menu = useRef<HTMLButtonElement>(null);
+  const output = (
+    <>
+        {folds && !open && (
+          <span className="sr-only">
+            {size === null
+              ? t("card.fold.showing", { shown: FOLD_ROWS, total })
+              : t("card.fold.showingLast", { shown: shown.length })}
+          </span>
+        )}
+        {open && above > 0 && onEarlier && (
+          <button ref={earlier} type="button" onClick={onEarlier} className="mb-0.5 font-sans text-xs text-terminal-muted underline">
+            {t("card.earlier", { n: above })}
+          </button>
+        )}
+        {shown.map((row, i) => (
+          <Line key={first + i} row={row} current={first + i === match} linkify={linkify} ink={ink} covers={covers[i]?.length ? covers[i] : undefined} />
+        ))}
+        {folds && (
+          <button
+            ref={toggle}
+            type="button"
+            aria-expanded={open}
+            onClick={() => {
+              if (open || size === null) return turn(!open);
+              asked.current = true;
+              onEarlier?.();
+            }}
+            className="mt-0.5 font-sans text-xs text-terminal-muted underline"
+          >
+            {open ? t("card.fold.fewer") : size !== null ? t("card.fold.full", { size }) : t("card.fold.more", { n: hidden })}
+          </button>
+        )}
+    </>
+  );
+  const name = [
+    named === null ? (title ?? "") : cardName(named, status, exitCode, durationMs),
+    bookmarked && t("card.bookmarked"),
+    selected && t("card.selected"),
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <article
       ref={article}
@@ -329,16 +445,37 @@ export function CommandCard({
       aria-label={name}
       aria-posinset={posinset}
       aria-setsize={setsize}
-      tabIndex={posinset === undefined ? undefined : -1}
+      data-bookmarked={bookmarked || undefined}
+      data-selected={selected || undefined}
+      // A nested card is focused only by the bookmark keys.
+      tabIndex={posinset === undefined && !bookmarked ? undefined : -1}
+      onKeyDown={(event) => {
+        // The card's own keys, while the card itself has the keyboard and not a control in it.
+        if (event.target !== event.currentTarget) return;
+        if (event.key === " " && onSelect) onSelect();
+        else if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && menu.current) onMenu?.(menu.current);
+        else return;
+        event.preventDefault();
+      }}
       className={cn(
         "group/card flex-none rounded-lg border border-terminal-border text-terminal-foreground",
+        "data-[selected]:border-primary",
         inner ? "mt-2 bg-terminal" : "bg-terminal-card",
         "focus-visible:outline-2 focus-visible:outline-ring",
       )}
     >
       <div
         data-slot="command-card-header"
-        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-terminal-border px-3 py-1.5 last:border-b-transparent"
+        onClick={(event) => {
+          if ((event.metaKey || event.ctrlKey) && onSelect) onSelect();
+        }}
+        onContextMenu={(event) => {
+          if (!onMenu || !menu.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onMenu(menu.current);
+        }}
+        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-terminal-border px-3 py-1.5 group-data-compact/column:py-0.5 last:border-b-transparent"
       >
         {command === null ? (
           <span className="min-w-0 flex-1 overflow-hidden font-sans text-ellipsis whitespace-nowrap text-xs text-terminal-muted">{title}</span>
@@ -347,10 +484,22 @@ export function CommandCard({
             <span aria-hidden className="text-terminal-muted">
               $
             </span>
-            <span data-command="" className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={command}>
-              {command}
+            <span data-command="" className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={named ?? undefined}>
+              <CoveredText text={command} />
             </span>
           </>
+        )}
+        {selected && (
+          <span className="inline-flex items-center gap-1 font-sans text-xs">
+            <Check aria-hidden className="size-3" />
+            {t("card.selected")}
+          </span>
+        )}
+        {bookmarked && (
+          <span className="inline-flex items-center gap-1 font-sans text-xs text-terminal-muted">
+            <Bookmark aria-hidden className="size-3" />
+            {t("card.bookmarked")}
+          </span>
         )}
         {ranBy !== null && <span className="text-xs text-terminal-muted">{t("card.agent.ran", { agent: ranBy })}</span>}
         {checkpoint && (
@@ -375,6 +524,19 @@ export function CommandCard({
             {t("card.copy")}
           </button>
         )}
+        {onMenu && (
+          <button
+            ref={menu}
+            type="button"
+            aria-haspopup="menu"
+            aria-label={t("card.menu", { command: named ?? "" })}
+            title={t("card.menu", { command: named ?? "" })}
+            onClick={(event) => onMenu(event.currentTarget)}
+            className="rounded text-terminal-muted opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 hover:text-terminal-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <MoreHorizontal aria-hidden className="size-4" />
+          </button>
+        )}
         {command !== null && (
           <span className="inline-flex items-center gap-1 text-xs text-terminal-muted">
             <Ending status={status} exitCode={exitCode} />
@@ -387,38 +549,9 @@ export function CommandCard({
           </span>
         )}
       </div>
-      {(shown.length > 0 || folds || notes.length > 0 || nested) && (
-        <div ref={body} data-slot="command-card-body" className="select-text px-3 py-2">
-          {folds && !open && (
-            <span className="sr-only">
-              {size === null
-                ? t("card.fold.showing", { shown: FOLD_ROWS, total })
-                : t("card.fold.showingLast", { shown: shown.length })}
-            </span>
-          )}
-          {open && above > 0 && onEarlier && (
-            <button ref={earlier} type="button" onClick={onEarlier} className="mb-0.5 font-sans text-xs text-terminal-muted underline">
-              {t("card.earlier", { n: above })}
-            </button>
-          )}
-          {shown.map((row, i) => (
-            <Line key={first + i} row={row} current={first + i === match} linkify={linkify} />
-          ))}
-          {folds && (
-            <button
-              ref={toggle}
-              type="button"
-              aria-expanded={open}
-              onClick={() => {
-                if (open || size === null) return turn(!open);
-                asked.current = true;
-                onEarlier?.();
-              }}
-              className="mt-0.5 font-sans text-xs text-terminal-muted underline"
-            >
-              {open ? t("card.fold.fewer") : size !== null ? t("card.fold.full", { size }) : t("card.fold.more", { n: hidden })}
-            </button>
-          )}
+      {(shown.length > 0 || folds || notes.length > 0 || nested || filter) && (
+        <div ref={body} data-slot="command-card-body" className="select-text px-3 py-2 group-data-compact/column:py-1">
+          {filter ? filter(output, match !== null) : output}
           {notes.map((note) => (
             <p key={note} className="mt-1 font-sans text-xs text-terminal-muted">
               {note}

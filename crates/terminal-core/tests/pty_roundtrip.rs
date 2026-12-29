@@ -404,6 +404,36 @@ fn a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh() {
     );
 }
 
+#[test]
+fn a_tab_sent_on_late_completes_the_word_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // With completions on Tab, a Tab is held for up to a second while Tervin asks, and sent on
+    // when there is nothing to draw (`ui/src/terminal/heldtab.ts`, #993). The shell must take it
+    // as it would have then: by itself, after a pause, ahead of the Return pressed after it.
+    let here = tempfile::tempdir().expect("a directory");
+    std::fs::create_dir(here.path().join("only-folder")).expect("a folder in it");
+    let enter = format!("cd {}\n", here.path().display());
+    let mut pane = Pane::open(&InProcess, "zsh", &["-f", "-i"]);
+    pane.send(b"bindkey -e; autoload -Uz compinit; compinit -u -D\n");
+    pane.send(enter.as_bytes());
+    pane.send(b"print -r -- LAND''ED-$? only-f");
+    assert!(
+        pane.wait_for(|p| p.plain().contains("only-f")),
+        "{}",
+        pane.plain()
+    );
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    pane.send(b"\t");
+    pane.send(b"\r");
+    assert!(
+        pane.wait_for(|p| p.plain().contains("LANDED-0 only-folder")),
+        "the late Tab did not complete the word before the Return ran it:\n{}",
+        pane.plain()
+    );
+}
+
 /// `typed`, then `fill` exactly as `writeToPane` sends it, the text and nothing else, written
 /// to a real zsh under the person's own `binding`, then `after`; and whether zsh had turned
 /// bracketed paste on, which is what xterm would have been reporting when the fill was sent.

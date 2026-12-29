@@ -1109,6 +1109,7 @@ D19 approvals and D20 and D21 the IPC surface, each with the round 3 finding tha
   siblings; B2.3 (P3): the count needs semantics of its own. Rule 6 drops evidence round 1 does not
   accept, and no dependency is recorded until spec 001 US2. The coordinator stops returning
   `fan_out` and takes no sibling count (T047), and handing a set to 013's queue (T036) goes with it.
+  *(2026-12-26, #829)* Still so: a set is now a person's choice in Review, and never the coordinator's.
 - **D12. A Rules deny rule read as removing a whole kind** (part B3, item 1). IPC round 1, B3.1 (P3):
   patterns match rendered action text, so `Prefix { prefix: "WebFetch " }` covers part of `web` and
   `^[\s\S]*$` covers every kind, and only a documented set of provable forms checked against the

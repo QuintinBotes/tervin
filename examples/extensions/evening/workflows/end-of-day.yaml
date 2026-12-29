@@ -1,0 +1,7 @@
+name: End of day
+description: What is not committed, and what is not pushed, in the repository you are in.
+steps:
+  - name: Not committed
+    command: git status --short --branch
+  - name: Not pushed
+    command: git log --oneline --branches --not --remotes

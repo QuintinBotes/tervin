@@ -21,7 +21,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { approvalSheetOpen, useWorkspace } from "../lib/store";
+import { deadlineKind } from "../lib/deadline";
+import { ApprovalCard } from "@/design/tervin/ApprovalCard";
 import { ApprovalSheet } from "./ApprovalSheet";
+
+/** Agent teams as splits, as a fresh profile answers it (#1027). */
+const agent_teams: api.CtlStatus["agent_teams"] = {
+  enabled: false,
+  level: { level: "partial", note: "No real team has been seen here." },
+};
 
 /**
  * A permission request waiting on an answer, in the shape `rules_pending` returns.
@@ -540,9 +548,20 @@ describe("what the sheet says before a decision is taken", () => {
     expect(container.textContent).toContain(
       "goes to the audit log as your decision, and Settings lists any it could not write",
     );
+    expect(container.textContent).not.toContain("this path");
     // Not a Ledger row: a refusal of a held request writes none (037, review round 3 finding 3).
     expect(container.textContent).not.toContain("Ledger");
-    expect(container.textContent).toContain("the rule matched this path, not the program");
+    expect(container.textContent).toContain("Allowing this allows this exact action and no other");
+  });
+
+  it("gives_the_box_the_height_of_the_whole_command", () => {
+    // jsdom lays nothing out: this holds the copy the height comes from, not the height.
+    const command = `curl ${"https://example.test/a/long/path ".repeat(20)}`.trim();
+    useWorkspace.setState({ pendingApprovals: [{ ...pendingRequest(), action: command }] });
+    const { getByTestId } = render(<ApprovalSheet />);
+    const box = getByTestId("approval-action") as HTMLTextAreaElement;
+    expect(box.value).toBe(command);
+    expect(box.parentElement!.getAttribute("data-line")).toBe(command);
   });
 
   it("quotes_the_line_on_the_wells_material_under_a_label_that_says_it_is_verbatim", async () => {
@@ -567,14 +586,14 @@ describe("what the sheet says before a decision is taken", () => {
     // route claimed before the host answered would be a guess about who can refuse this.
     const status = vi
       .spyOn(api, "ctlStatus")
-      .mockResolvedValue({ enabled: false, listening: false, socket: null, mode: "spawned" });
+      .mockResolvedValue({ enabled: false, listening: false, socket: null, mode: "spawned", agent_teams });
     const off = render(<ApprovalSheet />);
     await waitFor(() => expect(status).toHaveBeenCalled());
     await act(async () => {});
     expect(fact(off.container, "Answerable from")).toBe("this window");
     cleanup();
 
-    status.mockResolvedValue({ enabled: true, listening: true, socket: "/tmp/ctl.sock", mode: "spawned" });
+    status.mockResolvedValue({ enabled: true, listening: true, socket: "/tmp/ctl.sock", mode: "spawned", agent_teams });
     const on = render(<ApprovalSheet />);
     await waitFor(() =>
       expect(fact(on.container, "Answerable from")).toBe(
@@ -588,10 +607,82 @@ describe("what the sheet says before a decision is taken", () => {
     // answer` cannot connect, so naming it would claim a route that cannot reach this request.
     const status = vi
       .spyOn(api, "ctlStatus")
-      .mockResolvedValue({ enabled: true, listening: false, socket: null, mode: "spawned" });
+      .mockResolvedValue({ enabled: true, listening: false, socket: null, mode: "spawned", agent_teams });
     const { container } = render(<ApprovalSheet />);
     await waitFor(() => expect(status).toHaveBeenCalled());
     await act(async () => {});
     expect(fact(container, "Answerable from")).toBe("this window");
+  });
+
+  // #932: a pane Tervin cannot place is said to be that, never drawn blank or as this machine.
+  it("says it cannot name the machine when the request has no host", async () => {
+    useWorkspace.setState({ pendingApprovals: [{ ...pendingRequest(), host: "" }] });
+    const view = render(<ApprovalSheet />);
+    expect(view.baseElement.textContent).toContain("a machine Tervin cannot name");
+  });
+});
+
+// Spec 003 T021: a Muse request as the host hands it over. No Muse Thread can be launched yet,
+// so the shape is the host's own type and not a recording.
+describe("a request Muse asked", () => {
+  const muse = (): api.ApprovalRequest => ({
+    ...pendingRequest(),
+    actor: "Muse Code",
+    action: "cargo test && git push 'my fork'",
+    once_only: true,
+    available_scopes: [{ scope: "once" }],
+    stages: [
+      { argv: ["cargo", "test"], complete: true, position: 1, resolution: "knownSafe" },
+      { argv: ["git", "push", "my fork"], complete: false, position: 3, resolution: "needsReview", suggested_prefix: "git push" },
+    ],
+  });
+
+  it("a_muse_request_shows_its_stages_and_suggested_prefix_as_text", () => {
+    useWorkspace.setState({ pendingApprovals: [muse()] });
+    for (const drawn of [<ApprovalSheet />, <ApprovalCard request={muse()} total={1} />]) {
+      const { container } = render(drawn);
+      const stages = container.querySelector('[data-testid="approval-stages"]')!;
+      const [first, second] = [...stages.querySelectorAll("li")].map((li) => li.textContent);
+      expect(first).toContain("cargo test");
+      expect(first).toContain("Muse Code marks it: knownSafe");
+      expect(second).toContain('git push "my fork"');
+      expect(second).toContain("(not the whole of it)");
+      // The set of these words is open: one Tervin does not know is repeated and never read.
+      expect(second).toContain("Muse Code marks it: needsReview");
+      expect(stages.textContent).not.toContain("needs no answer");
+      expect([...stages.querySelectorAll("li")].map((li) => li.value)).toEqual([1, 3]);
+      expect(second).toContain("Muse Code suggests always allowing: git push. Tervin writes no such rule.");
+      expect(stages.querySelector("button, input, a"), "the suggestion was drawn as a control").toBeNull();
+      cleanup();
+    }
+  });
+
+  it("a_request_without_stages_draws_no_list_of_them", () => {
+    const { container } = render(<ApprovalSheet />);
+    expect(container.querySelector('[data-testid="approval-stages"]')).toBeNull();
+  });
+
+  it("a_pending_muse_request_says_waiting_since_its_arrival_and_never_counts_down", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime("2026-01-01T00:05:00Z");
+      const { container } = render(<ApprovalCard request={muse()} total={1} />);
+      const waited = () => container.querySelector('[data-testid="approval-card-waited"]')!.textContent;
+      expect(waited()).toBe("Muse Code · waiting 5 min");
+      act(() => void vi.advanceTimersByTime(120_000));
+      expect(waited()).toBe("Muse Code · waiting 7 min");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a_muse_request_has_the_open_deadline_kind_and_no_deadline_flag", () => {
+    // An hour on: nothing has expired, and neither rendering says an answer came too late.
+    const now = Date.parse(muse().created_at) + 3_600_000;
+    expect(deadlineKind(muse(), now).open).toBe(true);
+    useWorkspace.setState({ pendingApprovals: [muse()] });
+    const { container } = render(<><ApprovalSheet /><ApprovalCard request={muse()} total={1} /></>);
+    expect(container.querySelector('[data-testid="approval-card-too-late"]')).toBeNull();
+    expect(container.textContent).not.toContain("too late");
   });
 });

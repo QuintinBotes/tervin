@@ -7,10 +7,11 @@
  * powerlevel10k, starship and spaceship draw themselves out of the ANSI palette, so **the
  * palette is the user's prompt**, and none of them changes with the window's theme.
  *
- * **A palette carries no background.** The terminal's background, ink and selection are
- * the theme's `--terminal` tokens in `theme.css`, light under the light theme and dark
+ * **No palette that ships carries a background.** The terminal's background, ink and selection
+ * are then the theme's `--terminal` tokens in `theme.css`, light under the light theme and dark
  * under the dark one; `toXtermTheme` reads them off the root. `TERMINAL_SURFACES` names
- * the two backgrounds for code that has to measure against them.
+ * the two backgrounds for code that has to measure against them. A palette read from a Ghostty
+ * theme does carry one (#1025), and a pane is then drawn on it (`ground.ts`).
  *
  * The ids are the ones the fused themes before spec 20.4 had, so a workspace, a terminal
  * profile or a pane that stored one still resolves, with one exception: the `paper`
@@ -19,6 +20,8 @@
  */
 
 import { isHexColor } from "./contrast";
+import { paletteGround } from "./ground";
+import { t } from "../lib/strings";
 
 /** The 16 standard ANSI colours a terminal renders text with. */
 export interface AnsiPalette {
@@ -43,8 +46,7 @@ export interface AnsiPalette {
 /**
  * A terminal palette: what programs draw with, and nothing else.
  *
- * No background. See the module docblock — the field is gone rather than optional, and a
- * test asserts it stays gone.
+ * A background only where it came with one. See the module docblock.
  */
 export interface TerminalPalette {
   id: string;
@@ -65,6 +67,8 @@ export interface TerminalPalette {
   foreground: string;
   /** Cursor colour. */
   cursor: string;
+  /** A Ghostty theme's own. With one, the terminal takes the two colours above as well. */
+  background?: string;
   ansi: AnsiPalette;
 }
 
@@ -549,15 +553,15 @@ export const DEFAULT_PALETTE_ID = "tervin-dark";
 
 /** One of the two backgrounds the terminal is drawn on. */
 export interface TerminalSurface {
-  name: "Dark" | "Light";
+  name: string;
   /** `--terminal` in `theme.css`, under `.dark` and `:root`; `theme.test.ts` holds them equal. */
   background: string;
 }
 
 /** The terminal's two backgrounds, for measuring a palette without a stylesheet. */
 export const TERMINAL_SURFACES: readonly TerminalSurface[] = [
-  { name: "Dark", background: "#05070c" },
-  { name: "Light", background: "#f8fafd" },
+  { get name() { return t("themes.dark"); }, background: "#05070c" },
+  { get name() { return t("themes.light"); }, background: "#f8fafd" },
 ];
 
 /** The surface the terminal is on: dark under the dark theme or "Always dark". */
@@ -684,7 +688,7 @@ export function bringForwardStoredTheme(
 ): { value: unknown; note: string } | null {
   if (!isRecord(value) || !isRecord(value.surface)) return null;
   const { surface, appearance, ...rest } = value;
-  const id = typeof value.id === "string" ? JSON.stringify(value.id) : "a stored theme";
+  const id = typeof value.id === "string" ? JSON.stringify(value.id) : t("themes.aStoredTheme");
   return {
     value: {
       ...rest,
@@ -710,36 +714,51 @@ export function bringForwardStoredTheme(
  * be measurable.
  */
 export function describePaletteProblem(value: unknown): string | null {
-  if (!isRecord(value)) return "not an object";
-  if (typeof value.id !== "string" || value.id.trim() === "") return "no id";
+  if (!isRecord(value)) return t("themes.notAnObject");
+  if (typeof value.id !== "string" || value.id.trim() === "") return t("themes.noId");
   const id = JSON.stringify(value.id);
   if (typeof value.name !== "string" || value.name.trim() === "") {
-    return `palette ${id} has no name`;
+    return t("themes.paletteHasNoName", { id });
   }
   // A note is required because the type requires it, and because every surface that
   // lists a palette prints one. An empty note would render as a blank second line.
   if (typeof value.note !== "string" || value.note.trim() === "") {
-    return `palette ${id} has no note`;
+    return t("themes.paletteHasNoNote", { id });
   }
   if (value.drawnFor !== "dark" && value.drawnFor !== "light") {
-    return `palette ${id} does not say whether it was drawn for a dark or a light background`;
+    return t("themes.paletteDoesNotSayWhether", { id });
   }
-  if (!isRecord(value.ansi)) return `palette ${id} has no ANSI colours`;
+  if (!isRecord(value.ansi)) return t("themes.paletteHasNoAnsiColours", { id });
 
   for (const key of PALETTE_REQUIRED) {
     const c = value[key];
     if (typeof c !== "string" || !isHexColor(c)) {
-      return `palette ${id}: ${key} is not a hex colour`;
+      return t("themes.paletteIsNotAHex", { id, key });
     }
+  }
+  if (value.background !== undefined && !(typeof value.background === "string" && isHexColor(value.background))) {
+    return t("themes.paletteBackgroundIsNotA", { id });
   }
   for (const key of ANSI_REQUIRED) {
     const c = value.ansi[key];
     if (typeof c !== "string" || !isHexColor(c)) {
-      return `palette ${id}: ansi.${key} is not a hex colour`;
+      return t("themes.paletteAnsiIsNotA", { id, key });
     }
   }
   return null;
 }
+
+/**
+ * A palette read from a Ghostty theme before #1025 kept the theme's background in its note alone.
+ * Only that exact sentence, and it is replaced, so a background taken out later stays out.
+ */
+function withItsBackground(p: TerminalPalette): TerminalPalette {
+  const drawnFor = /^Imported from a Ghostty theme drawn for (#[0-9a-fA-F]{6})\.$/.exec(p.note);
+  return drawnFor && !p.background ? { ...p, note: GHOSTTY_IMPORT_NOTE, background: drawnFor[1]! } : p;
+}
+
+/** The note of a palette read from a Ghostty theme file. */
+export const GHOSTTY_IMPORT_NOTE = "Imported from a Ghostty theme, with its background.";
 
 /**
  * Replace the custom palette registry, keeping only entries that are whole palettes.
@@ -756,7 +775,7 @@ export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistr
 
   for (const entry of list) {
     if (registered.length >= MAX_CUSTOM_PALETTES) {
-      rejected.push(`more than ${MAX_CUSTOM_PALETTES} custom palettes; the rest were not loaded`);
+      rejected.push(t("themes.moreThanCustomPalettesThe", { mAXCUSTOMPALETTES: MAX_CUSTOM_PALETTES }));
       break;
     }
     const forward = bringForwardStoredTheme(entry);
@@ -770,24 +789,80 @@ export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistr
     // A shipped id cannot be taken over. Otherwise a stored palette could shadow
     // `tervin-dark` and there would be no way back to the default from the picker.
     if (PALETTES.some((s) => s.id === p.id)) {
-      rejected.push(`palette ${JSON.stringify(p.id)} uses the id of a built-in palette`);
+      rejected.push(t("themes.paletteUsesTheIdOf", { jSON: JSON.stringify(p.id) }));
+      continue;
+    }
+    // Taken by what an extension adds, so neither can be drawn under the other's name. No palette
+    // written or imported here can have such an id; only a hand-edited store can.
+    if (p.id.startsWith(EXTENSION_HANDLE)) {
+      rejected.push(t("themes.paletteUsesAnIdKept", { jSON: JSON.stringify(p.id) }));
+      continue;
+    }
+    if (p.id.startsWith("ghostty:")) {
+      rejected.push(t("themes.paletteUsesAnIdKept2", { jSON: JSON.stringify(p.id) }));
       continue;
     }
     if (registered.some((r) => r.id === p.id)) {
-      rejected.push(`palette ${JSON.stringify(p.id)} is listed twice`);
+      rejected.push(t("themes.paletteIsListedTwice", { jSON: JSON.stringify(p.id) }));
       continue;
     }
     if (forward) migrated.push(forward.note);
-    registered.push(p);
+    registered.push(withItsBackground(p));
   }
 
   customPalettes = registered;
   return { registered, rejected, migrated };
 }
 
-/** Every palette that can be applied: the fifteen that ship, then the registered ones. */
+/** What the id of an extension's palette starts with. Mirrors `extensions::HANDLE` in the host. */
+export const EXTENSION_HANDLE = "extension:";
+
+/** The palettes of the extensions in use. Replaced whole, as the custom registry is. */
+let extensionPalettes: TerminalPalette[] = [];
+
+/**
+ * Replace the palettes extensions add (spec 058), and return them.
+ *
+ * Kept apart from the person's own list, which is written to the settings store: these belong to
+ * the extension and go with it. Each name ends in the extension's id, so every picker that prints
+ * a name says where it came from, and each id holds the extension's, so none can take the place
+ * of a shipped palette or one the person wrote.
+ */
+export function registerExtensionPalettes(
+  extensions: ReadonlyArray<{ id: string; palettes: readonly unknown[] }>,
+): TerminalPalette[] {
+  extensionPalettes = extensions.flatMap(({ id, palettes }) =>
+    palettes
+      .filter((p): p is TerminalPalette => describePaletteProblem(p) === null)
+      .map((p) => ({ ...p, id: `${EXTENSION_HANDLE}${id}/${p.id}`, name: `${p.name} · ${id}` })),
+  );
+  return extensionPalettes;
+}
+
+/** Ghostty's own colours, for a theme or config that sets only some (`color.zig`, `Config.zig`). */
+export const GHOSTTY_COLOURS: Record<string, string> = {
+  ...Object.fromEntries(
+    (
+      "1d1f21 cc6666 b5bd68 f0c674 81a2be b294bb 8abeb7 c5c8c6 " +
+      "666666 d54e53 b9ca4a e7c547 7aa6da c397d8 70c0b1 eaeaea"
+    )
+      .split(" ")
+      .map((colour, index) => [`palette ${index}`, `#${colour}`]),
+  ),
+  background: "#282c34",
+  foreground: "#ffffff",
+};
+
+/** The palettes the person's Ghostty config makes (`lib/ghostty.ts`), under ids of their own. */
+let ghosttyPalettes: TerminalPalette[] = [];
+
+export function registerGhosttyPalettes(palettes: TerminalPalette[]): void {
+  ghosttyPalettes = palettes;
+}
+
+/** Every palette that can be applied: shipped, the person's, the extensions', then Ghostty's. */
 export function allPalettes(): TerminalPalette[] {
-  return [...PALETTES, ...customPalettes];
+  return [...PALETTES, ...customPalettes, ...extensionPalettes, ...ghosttyPalettes];
 }
 
 /**
@@ -799,7 +874,7 @@ export function allPalettes(): TerminalPalette[] {
  * it does.
  */
 export function paletteExists(id: string): boolean {
-  return PALETTES.some((p) => p.id === id) || customPalettes.some((p) => p.id === id);
+  return allPalettes().some((p) => p.id === id);
 }
 
 /**
@@ -831,7 +906,7 @@ export const RENAMED_PALETTES: Readonly<Record<string, string>> = {
  * `findPalette`. A workspace that stored `paper` before the rename lands here.
  */
 export function resolvePalette(id: string): { palette: TerminalPalette; matched: boolean } {
-  const found = PALETTES.find((p) => p.id === id) ?? customPalettes.find((p) => p.id === id);
+  const found = allPalettes().find((p) => p.id === id);
   return found ? { palette: found, matched: true } : { palette: PALETTES[0]!, matched: false };
 }
 
@@ -846,8 +921,8 @@ export function findPalette(id: string): TerminalPalette {
  * The background, the ink, the cursor and the selection are the theme's `--terminal`
  * tokens (`theme.css`), read from the root's computed style when this is called, so the
  * terminal is light under the light theme and `#05070c` under the dark one. The palette
- * supplies the sixteen ANSI colours and nothing else. The alternate screen is on the same
- * background.
+ * supplies the sixteen ANSI colours, and those four as well where it brings a background
+ * (`ground.ts`). The alternate screen is on the same background.
  *
  * Read when called rather than passed in, so the caller has to call it after the `dark`
  * class has moved. `App` applies the theme in a layout effect for that reason. A token
@@ -858,13 +933,14 @@ export function findPalette(id: string): TerminalPalette {
  */
 export function toXtermTheme(p: TerminalPalette): Record<string, string> {
   const style = getComputedStyle(document.documentElement);
-  const token = (name: string) => style.getPropertyValue(name).trim();
+  const own = paletteGround(p);
+  const token = (name: string) => own?.[name] ?? style.getPropertyValue(name).trim();
   const surface = token("--terminal");
   const ink = token("--terminal-foreground");
   const theme: Record<string, string> = {
     background: surface,
     foreground: ink,
-    cursor: ink,
+    cursor: own?.["--terminal-cursor"] ?? ink,
     // What the cursor punches through to.
     cursorAccent: surface,
     // Opaque, and xterm draws an opaque selection at 0.3 over the cell, so the text under

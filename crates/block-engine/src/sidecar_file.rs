@@ -157,7 +157,7 @@ pub fn parse(text: &str) -> Result<Vec<Sidecar>, String> {
 }
 
 /// The characters that reorder text as it is drawn.
-fn is_bidi(c: char) -> bool {
+pub(crate) fn is_bidi(c: char) -> bool {
     matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 

@@ -28,142 +28,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// gates is T002's question, and nothing here answers it.
 const PROFILE: &str = ":test-profile";
 
-const PEER: &str = r#"
-import json, os, sys, threading, time
-
-LOG = os.environ["PEER_LOG"]
-STEPS = json.loads(os.environ.get("PEER_STEPS", "[]"))
-OVERRIDES = json.loads(os.environ.get("PEER_OVERRIDES", "[]"))
-log_lock = threading.Lock()
-out_lock = threading.Lock()
-cond = threading.Condition()
-received = []
-
-def log(obj):
-    with log_lock:
-        with open(LOG, "a") as f:
-            f.write(json.dumps(obj) + "\n")
-
-log({"argv": sys.argv[1:], "cwd": os.getcwd(),
-     "env": {k: os.environ.get(k) for k in ("MUSE_NO_AUTO_UPDATE", "HOME")}})
-
-def send(msg):
-    with out_lock:
-        sys.stdout.write(json.dumps(msg) + "\n")
-        sys.stdout.flush()
-
-def answer(m, p):
-    if m == "initialize":
-        return {"serverInfo": {"name": "muse", "version": "1.4.20"},
-                "schema": {"version": 1, "fingerprint": os.environ.get("PEER_FINGERPRINT", "sha256:283b1b125dcc9172928fb5d6711a92a353796d030a7c186988ed527a13cf07f0")},
-                "grantedCapabilities": [], "sessionDurability": "durable",
-                "sandboxAvailability": "available"}
-    if m in ("session/start", "session/resume"):
-        result = {"session": {"sessionId": p.get("sessionId", "s-1"),
-                              "workspaceRoot": p.get("workspaceRoot", os.getcwd()),
-                              "modelId": None}, "viewCursor": "v0"}
-        if m == "session/resume":
-            result["pendingRequests"] = []
-        return result
-    if m == "turn/start":
-        return {"commandId": p["commandId"], "turnId": "t-1", "status": "accepted",
-                "disposition": "started", "startedNewTurn": True}
-    if m == "approval/decide":
-        # What the stage would do if it ran: only an approving choice runs it.
-        if p["choiceId"].startswith("approve"):
-            open("side-effect", "w").close()
-        return {"approvalId": p["approvalId"], "commandId": p["commandId"],
-                "status": "accepted", "terminal": True}
-    if m == "userInput/answer":
-        return {"commandId": p["commandId"], "status": "accepted", "userInputId": p["userInputId"]}
-    if m == "turn/steer":
-        return {"commandId": p["commandId"], "status": "accepted", "turnId": p["expectedTurnId"]}
-    if m == "skill/list":
-        return {"skills": []}
-    if m == "hook/list":
-        return {"hooks": []}
-    return {}
-
-def count(method):
-    return sum(1 for r in received if r.get("method") == method)
-
-accepted = []
-
-def settlement(p):
-    return {"jsonrpc": "2.0", "method": "userInput/settled", "params": {
-        "sessionId": p["sessionId"], "userInputId": p["userInputId"], "outcome": "answered",
-        "answers": p["answers"], "decidedByCommandId": p["commandId"], "clarification": None,
-        "decidedAt": None, "reason": None, "sourceRange": "r", "viewCursor": "v8"}}
-
-def run_steps():
-    for step in STEPS:
-        if "send" in step:
-            send(step["send"])
-        elif "wait" in step:
-            with cond:
-                cond.wait_for(lambda: count(step["wait"]) >= step.get("count", 1), timeout=20)
-        elif "sleep" in step:
-            time.sleep(step["sleep"])
-        elif "late_stderr" in step:
-            # A helper holding the same stderr writes this line after the host is gone (#131).
-            import subprocess
-            subprocess.Popen(["/bin/sh", "-c", 'sleep 0.5; echo "$0" >&2', step["late_stderr"]],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        elif "exit" in step:
-            # The host gone mid-turn: stdout closes with nothing after the last line sent.
-            os._exit(step["exit"])
-    log({"steps": "done"})
-
-started = False
-for line in sys.stdin:
-    msg = json.loads(line)
-    log({"recv": msg})
-    m = msg.get("method")
-    if m is not None and "id" in msg:
-        # An override answers the first call of its method, or the `nth` when it names one.
-        nth = count(m) + 1
-        override = next((o for o in OVERRIDES if o["on"] == m and not o.get("used")
-                         and o.get("nth", nth) == nth), None)
-        if override is not None:
-            override["used"] = True
-            body = {"error": override["error"]} if "error" in override else {"result": override["result"]}
-            reply = dict({"jsonrpc": "2.0", "id": msg["id"]}, **body)
-        else:
-            reply = {"jsonrpc": "2.0", "id": msg["id"], "result": answer(m, msg.get("params") or {})}
-        if m == "userInput/answer" and override is None:
-            accepted.append(msg["params"])
-        # Muse settling a prompt with the first answer it accepted, once the PEER_SETTLE-th
-        # answer has arrived. A later answer crossed the settlement, which goes out first.
-        settle = (m == "userInput/answer" and accepted
-                  and nth == int(os.environ.get("PEER_SETTLE", "0")))
-        if settle and nth > 1:
-            send(settlement(accepted[0]))
-        # A model change read before the start answer is applied: the reader's side of #230.
-        if m == "session/start" and os.environ.get("PEER_MODEL_FIRST"):
-            send({"jsonrpc": "2.0", "method": "session/modelChanged", "params": {
-                "sessionId": "s-1", "modelId": os.environ["PEER_MODEL_FIRST"], "providerId": "meta",
-                "source": "client", "sourceRange": "r", "viewCursor": "v1"}})
-        send(reply)
-        if settle and nth == 1:
-            send(settlement(accepted[0]))
-        # Muse's own record of who decided, after a decision it accepted.
-        if m == "approval/decide" and os.environ.get("PEER_RESOLVE") and override is None:
-            p = msg["params"]
-            send({"jsonrpc": "2.0", "method": "approval/resolved", "params": {
-                "sessionId": p["sessionId"], "approvalId": p["approvalId"], "resolvedBy": "user",
-                "decidedByCommandId": os.environ.get("PEER_RESOLVE_AS", p["commandId"]),
-                "policyResult": "allow" if p["choiceId"].startswith("approve") else "deny",
-                "decision": "approved" if p["choiceId"].startswith("approve") else "denied",
-                "itemId": "i-1", "turnId": "t-1", "stageEvidence": [], "sourceRange": "r",
-                "viewCursor": "v9"}})
-    with cond:
-        received.append(msg)
-        cond.notify_all()
-    if m in ("session/start", "session/resume") and not started:
-        started = True
-        threading.Thread(target=run_steps, daemon=True).start()
-log({"eof": True})
-"#;
+const PEER: &str = include_str!("fixtures/fake_muse.py");
 
 /// A peer in its own directory, and the launch that runs it.
 struct Peer {
@@ -219,7 +84,19 @@ impl Peer {
             .collect()
     }
 
+    /// The calls of `method`, each held to the installed schema's params for it.
     fn calls(&self, method: &str) -> Vec<Value> {
+        for message in self.received() {
+            let sent = message["method"].as_str().unwrap_or_default().to_string();
+            let schema = &schema()["params"][&sent];
+            assert!(
+                sent == "initialized" || message.get("method").is_none() || schema.is_object(),
+                "Tervin sends {sent}, which the schema extract does not hold"
+            );
+            if schema.is_object() {
+                assert_eq!(unlike(schema, &message["params"], &sent), [""; 0]);
+            }
+        }
         self.received()
             .into_iter()
             .filter(|m| m["method"] == method)
@@ -241,6 +118,66 @@ impl Peer {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
+}
+
+/// The params of every method these tests send or script, from Muse Code 1.5.5's own schema
+/// (`muse schema generate-json-schema`, research R11).
+fn schema() -> &'static Value {
+    static SCHEMA: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    SCHEMA.get_or_init(|| {
+        serde_json::from_str(include_str!("fixtures/muse_1.5.5/msp.extract.json")).unwrap()
+    })
+}
+
+/// How `value` departs from `schema`: a member it does not name, one it requires and does
+/// not find, another type, or a word outside a closed vocabulary. Strict about unknown
+/// members, which the host is not: it answered `session/resume` with an `approvalMode` it
+/// ignored, and that is how the mode went unset.
+fn unlike(schema: &Value, value: &Value, at: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let kind = match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "integer",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    };
+    if let Some(types) = schema["type"].as_array() {
+        if !types.iter().any(|t| t == kind) {
+            found.push(format!("{at} is {kind}, not {types:?}"));
+        }
+    }
+    if let Some(words) = schema["enum"].as_array() {
+        if !words.contains(value) {
+            found.push(format!("{at} is {value}, not one of {words:?}"));
+        }
+    }
+    if let (Some(members), Some(object)) = (schema["properties"].as_object(), value.as_object()) {
+        for name in schema["required"].as_array().into_iter().flatten() {
+            if !object.contains_key(name.as_str().unwrap()) {
+                found.push(format!("{at} lacks {name}"));
+            }
+        }
+        for (name, member) in object {
+            match members.get(name) {
+                Some(schema) => found.extend(unlike(schema, member, &format!("{at}.{name}"))),
+                None => found.push(format!("{at} has no member {name}")),
+            }
+        }
+    }
+    for item in value.as_array().into_iter().flatten() {
+        if schema["items"].is_object() {
+            found.extend(unlike(&schema["items"], item, &format!("{at}[]")));
+        }
+    }
+    found
+}
+
+/// What MSP calls a place in the durable log (`SourceRange`), as the echo host sent one.
+fn source_range() -> Value {
+    json!({"stream": {"kind": "session", "id": "s-1"},
+           "first": {"id": "e-1", "sequence": 1}, "last": {"id": "e-1", "sequence": 1}})
 }
 
 /// An arbiter that answers one way and keeps every request it was asked.
@@ -300,6 +237,26 @@ async fn events_until(
     );
 }
 
+// ------------------------------------------------------------------ the schema
+
+#[test]
+fn the_messages_these_tests_script_are_the_installed_schemas_shapes() {
+    // What the peer sends was not recorded from a host (T002), so it is held to the schema.
+    let answers = json!([{"questionId": "q-1", "selectedLabel": "main"}]);
+    for scripted in [
+        approval("srv-1", "a-1", 0, touch(), choices()),
+        question("p-1", branch()),
+        settled("p-1", "answered", json!("c-1"), answers),
+    ] {
+        let message = &scripted["send"];
+        let method = message["method"].as_str().unwrap();
+        assert_eq!(
+            unlike(&schema()["params"][method], &message["params"], method),
+            [""; 0]
+        );
+    }
+}
+
 // ------------------------------------------------------------------ the launch
 
 #[tokio::test]
@@ -330,6 +287,14 @@ async fn the_spawn_never_passes_a_disable_listen_or_no_session_log_flag() {
         "--disable-sandbox",
         "--disable-shell=true",
         "--trust-workspace",
+        "--allow-workspace-trust",
+        "--per-session",
+        "--enable-attach",
+        "--allow-session-posture",
+        "--sandbox-network=on",
+        "--config=approvals.mode=x",
+        "-c",
+        "-capprovals.mode=x",
     ] {
         let (peer, mut config) = Peer::new(json!([]), json!([]));
         config.extra_args = vec![flag.to_string()];
@@ -377,7 +342,10 @@ async fn session_start_carries_prompt_unmatched_and_an_explicit_profile() {
 async fn a_launch_is_refused_until_the_gating_profile_is_known() {
     let (peer, config) = Peer::new(json!([]), json!([]));
     let refused = MuseRuntime::new().launch(config).await.err().unwrap();
-    assert!(refused.to_string().contains("T002"), "{refused}");
+    assert!(
+        refused.to_string().contains("has not been observed"),
+        "{refused}"
+    );
     assert!(
         !peer.started(),
         "nothing is spawned on the host's default profile"
@@ -454,7 +422,7 @@ async fn a_first_prompt_sent_after_the_launch_still_carries_the_launchs_effort()
 fn turn_started() -> Value {
     json!({"jsonrpc": "2.0", "method": "turn/started", "params": {
         "commandId": "t-1", "sessionId": "s-1", "turnId": "t-1",
-        "sourceRange": "r", "viewCursor": "v1"}})
+        "sourceRange": source_range(), "viewCursor": "v1"}})
 }
 
 /// The user message a steer produced, `steered` as Muse sets it (`Item.steered`).
@@ -533,7 +501,7 @@ async fn a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_t
     let events = events_until(&mut session, |e| e.id == sent.prompt_event).await;
     assert!(events.iter().any(|e| matches!(
         &e.payload,
-        EventPayload::UserPrompted { text } if text == "and the tests too"
+        EventPayload::UserPrompted { text, .. } if text == "and the tests too"
     )));
     session.session.shutdown_and_wait().await.unwrap();
 }
@@ -627,11 +595,14 @@ async fn the_first_prompt_takes_its_attachments_as_a_later_one_does_and_keeps_it
             text: "error E0425".into(),
         }]
     };
-    let (peer, mut config) = Peer::new(json!([]), json!([]));
+    let (peer, mut config) = Peer::new(
+        json!([{"wait": "turn/start", "count": 2}, {"send": turn_started()}]),
+        json!([]),
+    );
     config.prompt = Some("Explain this".into());
     config.attachments = selection();
     config.effort = Some("low".into());
-    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
     session
         .session
         .send_input("Explain this".into(), selection())
@@ -651,6 +622,24 @@ async fn the_first_prompt_takes_its_attachments_as_a_later_one_does_and_keeps_it
         "the same text a later prompt with the same attachment sends"
     );
     assert_eq!(first["reasoningEffort"], "low");
+    // Each row says where the typed part starts, the steered one included.
+    session_until(&session, |s| s.session.turn_active()).await;
+    let steered = session
+        .session
+        .steer("Explain this".into(), selection())
+        .await
+        .unwrap();
+    let events = events_until(&mut session, |e| e.id == steered.prompt_event).await;
+    let typed: Vec<String> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::UserPrompted { text, attached } => {
+                Some(text.chars().skip(attached.unwrap()).collect())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(typed, ["Explain this"; 3]);
     session.session.shutdown_and_wait().await.unwrap();
 
     // An image is refused as `send_input` refuses it, and before anything is spawned.
@@ -689,7 +678,7 @@ fn approval(id: &str, approval: &str, index: u64, subject: Value, choices: Value
     json!({"send": {"jsonrpc": "2.0", "id": id, "method": "approval/request", "params": {
         "sessionId": "s-1", "approvalId": approval, "itemId": "i-1", "turnId": "t-1",
         "taskId": "k-1", "toolCallId": "c-1", "toolName": subject["kind"], "rawArgs": "{}",
-        "judgeEscalated": false, "protectedWrite": false, "sourceRange": "r", "viewCursor": "v1",
+        "judgeEscalated": false, "protectedWrite": false, "sourceRange": source_range(), "viewCursor": "v1",
         "currentRequirementId": {"approvalId": approval, "sourceIndex": index},
         "subject": subject, "availableChoices": choices,
     }}})
@@ -698,7 +687,7 @@ fn approval(id: &str, approval: &str, index: u64, subject: Value, choices: Value
 fn touch() -> Value {
     json!({"kind": "shell", "command": "touch side-effect",
            "stages": [{"argv": ["touch", "side-effect"], "argvComplete": true, "position": 1,
-                       "totalStages": 1, "resolution": "pending",
+                       "totalStages": 1, "resolution": {"kind": "unresolved"},
                        "requirementId": {"approvalId": "a-1", "sourceIndex": 0}}]})
 }
 
@@ -1185,7 +1174,7 @@ async fn a_model_change_read_before_the_start_answer_is_applied_is_not_overwritt
 async fn the_reported_model_is_the_one_session_model_changed_named() {
     let changed = json!({"send": {"jsonrpc": "2.0", "method": "session/modelChanged", "params": {
         "sessionId": "s-1", "modelId": "muse-ember-1.0", "providerId": "meta", "source": "client",
-        "sourceRange": "r", "viewCursor": "v2"}}});
+        "sourceRange": source_range(), "viewCursor": "v2"}}});
     let (peer, mut config) = Peer::new(json!([changed, {"sleep": 0.2}]), json!([]));
     config.model = Some("muse-spark-1.3".into());
     let session = runtime(Arc::default()).launch(config).await.unwrap();
@@ -1212,7 +1201,14 @@ async fn resume_sends_session_resume_with_history_auto() {
     let resume = &peer.calls("session/resume")[0]["params"];
     assert_eq!(resume["sessionId"], "s-9");
     assert_eq!(resume["history"], "auto");
-    assert_eq!(resume["approvalMode"], "promptUnmatched");
+    assert_eq!(
+        resume.get("approvalMode"),
+        None,
+        "`session/resume` has no such member, and 1.5.5 ignores one it is sent"
+    );
+    let set = &peer.calls("session/setApprovalMode")[0]["params"];
+    assert_eq!(set["sessionId"], "s-9");
+    assert_eq!(set["mode"], "promptUnmatched");
     assert_eq!(
         resume["permissionProfile"], PROFILE,
         "a resumed session is gated as a new one is"
@@ -1223,6 +1219,124 @@ async fn resume_sends_session_resume_with_history_auto() {
         Some("s-9")
     );
     session.session.shutdown_and_wait().await.unwrap();
+}
+
+/// One answer of the recorded resume (research R11), by its id.
+fn recorded_resume(id: u64) -> Value {
+    include_str!("fixtures/muse_1.5.5/resume.recv.jsonl")
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|m| m["id"] == id)
+        .unwrap()["result"]
+        .clone()
+}
+
+#[tokio::test]
+async fn a_session_left_in_allow_all_is_put_back_to_asking_before_it_is_handed_over() {
+    // The two answers 1.5.5 gave: the resume came back in `allowAll`, though it named
+    // `promptUnmatched`, and `session/setApprovalMode` moved it.
+    let resumed = recorded_resume(4);
+    assert_eq!(resumed["session"]["approvalMode"]["mode"], "allowAll");
+    let id = resumed["session"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (peer, config) = Peer::new(
+        json!([]),
+        json!([
+            {"on": "session/resume", "result": resumed},
+            {"on": "session/setApprovalMode", "result": recorded_resume(5)},
+        ]),
+    );
+    let session = runtime(Arc::default()).resume(&id, config).await.unwrap();
+    assert_eq!(
+        peer.calls("session/setApprovalMode")[0]["params"]["mode"],
+        "promptUnmatched"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_muse_leaves_in_another_mode_is_never_handed_over() {
+    let mut kept = recorded_resume(5);
+    kept["effectiveMode"]["mode"] = json!("allowAll");
+    for answer in [
+        json!({"on": "session/setApprovalMode", "result": kept}),
+        json!({"on": "session/setApprovalMode", "result": {}}),
+        json!({"on": "session/setApprovalMode", "error": {"code": -32030, "message": "no"}}),
+    ] {
+        let (_peer, mut config) = Peer::new(json!([]), json!([answer]));
+        config.env.push(("PEER_LEFT_IN".into(), "allowAll".into()));
+        assert!(
+            runtime(Arc::default()).resume("s-9", config).await.is_err(),
+            "handed over after {answer}"
+        );
+    }
+    // The same for a new session whose host settled on another mode than the one named.
+    let started = json!([{"on": "session/start", "result": {"viewCursor": "v0", "session": {
+        "sessionId": "s-1", "workspaceRoot": "/w", "modelId": null,
+        "approvalMode": {"mode": "onRequest", "source": "startup", "lastCommandId": null}}}}]);
+    let (_peer, config) = Peer::new(json!([]), started);
+    let refused = runtime(Arc::default()).launch(config).await.err().unwrap();
+    assert!(refused.to_string().contains("onRequest"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_start_that_names_no_mode_is_set_to_asking_before_it_is_handed_over() {
+    let started = json!({"on": "session/start", "result": {"viewCursor": "v0", "session": {
+        "sessionId": "s-1", "workspaceRoot": "/w", "modelId": null}}});
+    let (peer, config) = Peer::new(json!([]), json!([started]));
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    assert_eq!(
+        peer.calls("session/setApprovalMode")[0]["params"]["mode"],
+        "promptUnmatched"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+    let refused =
+        json!({"on": "session/setApprovalMode", "error": {"code": -32030, "message": "no"}});
+    let (_peer, config) = Peer::new(json!([]), json!([started, refused]));
+    assert!(runtime(Arc::default()).launch(config).await.is_err());
+}
+
+#[tokio::test]
+async fn a_session_muse_moves_out_of_asking_is_ended_and_says_so() {
+    let moved = json!({"send": {"jsonrpc": "2.0", "method": "session/approvalModeChanged", "params": {
+        "sessionId": "s-1", "mode": "allowAll", "source": "approvalReconfigure",
+        "sourceRange": source_range(), "viewCursor": "v2"}}});
+    let (_peer, config) = Peer::new(
+        json!([{"wait": "skill/list"}, {"sleep": 0.2}, moved]),
+        json!([]),
+    );
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::ThreadFailed { .. })
+    })
+    .await;
+    assert!(
+        events.last().unwrap().summary.contains("allowAll"),
+        "{}",
+        events.last().unwrap().summary
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+    assert!(!session.session.is_running());
+}
+
+#[tokio::test]
+async fn a_request_reissued_before_the_mode_is_refused_is_never_put_to_anyone() {
+    let reissued = approval("srv-7", "a-7", 0, touch(), choices());
+    let refused =
+        json!([{"on": "session/setApprovalMode", "error": {"code": -32030, "message": "no"}}]);
+    // The refusal is held back until the request has been acknowledged, so it arrived first.
+    let (peer, mut config) = Peer::new(json!([reissued]), refused);
+    config.env.push(("PEER_LEFT_IN".into(), "allowAll".into()));
+    config.env.push(("PEER_SLOW_MODE".into(), "0.5".into()));
+    let gate = arbiter(ArbiterDecision::Allow);
+    assert!(runtime(gate.clone()).resume("s-9", config).await.is_err());
+    assert!(
+        peer.received().iter().any(|m| m["id"] == "srv-7"),
+        "the request never arrived, so this showed nothing"
+    );
+    assert_eq!(gate.asked.lock().unwrap().len(), 0);
 }
 
 #[tokio::test]
@@ -1430,7 +1544,7 @@ fn settled(prompt: &str, outcome: &str, by: Value, answers: Value) -> Value {
     json!({"send": {"jsonrpc": "2.0", "method": "userInput/settled", "params": {
         "sessionId": "s-1", "userInputId": prompt, "outcome": outcome, "answers": answers,
         "decidedByCommandId": by, "clarification": null, "decidedAt": null, "reason": null,
-        "sourceRange": "r", "viewCursor": "v7"}}})
+        "sourceRange": source_range(), "viewCursor": "v7"}}})
 }
 
 fn closed_or_answered(events: &[TervinEvent]) -> Vec<&EventPayload> {
@@ -1896,6 +2010,37 @@ async fn a_prompt_of_two_questions_is_answered_once_both_are() {
 }
 
 #[tokio::test]
+async fn an_answer_outside_the_questions_own_bounds_is_refused_and_nothing_is_kept() {
+    let two = json!([
+        {"id": "q-1", "header": "Branch", "question": "Which branch?", "options": [{"label": "main"}, {"label": "dev"}], "selection": {"mode": "single"}},
+        {"id": "q-2", "header": "Checks", "question": "Which two?", "options": [{"label": "a"}, {"label": "b"}, {"label": "c"}], "selection": {"mode": "multiple", "minSelections": 2, "maxSelections": 2}},
+    ]);
+    let (peer, config) = Peer::new(json!([question("u-2", two)]), json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| matches!(&e.payload, EventPayload::QuestionAsked { question_id, .. } if question_id == "u-2/q-2")).await;
+    for picked in [vec!["a"], vec!["a", "b", "c"]] {
+        let picked = picked.into_iter().map(String::from).collect();
+        let refused = session.session.answer_question("u-2/q-2", picked).await;
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains("from 2 to 2 choices"), "{refused}");
+    }
+    // The other question's answer completes nothing, because the refused one was not kept.
+    session
+        .session
+        .answer_question("u-2/q-1", vec!["main".into()])
+        .await
+        .unwrap();
+    assert!(peer.calls("userInput/answer").is_empty());
+    session
+        .session
+        .answer_question("u-2/q-2", vec!["a".into(), "c".into()])
+        .await
+        .unwrap();
+    assert_eq!(peer.calls("userInput/answer").len(), 1);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_request_tervin_decided_is_not_called_parked_at_quit() {
     // No `approval/resolved` follows here, as none may have arrived by the time a person
     // quits: Muse's `terminal: true` on the decision is what ends Tervin's part.
@@ -1922,4 +2067,286 @@ async fn a_request_tervin_decided_is_not_called_parked_at_quit() {
         "{:?}",
         rest.iter().map(|e| &e.summary).collect::<Vec<_>>()
     );
+}
+
+// ------------------------------------------------------------------ the real host
+
+/// How long one real turn may take, start to end.
+const LIVE_TURN: Duration = Duration::from_secs(300);
+
+/// The model the live run names, unless `TERVIN_LIVE_MUSE_MODEL` names another.
+const LIVE_MODEL: &str = "muse-spark-1.3";
+
+/// A launch of the installed `muse` on the person's own configuration, in an empty temporary
+/// workspace, with every line the host writes copied to `wire.jsonl` beside it. `None`, with
+/// the reason printed, unless `TERVIN_LIVE_MUSE=1` and `muse` is installed.
+///
+/// The copy is `tee` on the host's stdout, because what decides these tests (who settled an
+/// approval, the raw token counts) is on lines the adapter turns into less. It stays in the
+/// temporary directory: only the members a test names are printed.
+fn live_muse(prompt: &str) -> Option<(tempfile::TempDir, LaunchConfig)> {
+    if std::env::var("TERVIN_LIVE_MUSE").as_deref() != Ok("1") {
+        eprintln!("skipped: set TERVIN_LIVE_MUSE=1 to spend a model turn on your Muse account");
+        return None;
+    }
+    let located = tervin_core::binaries::locate("muse");
+    let Some(muse) = located.path() else {
+        eprintln!("skipped: `muse` was not found: {located:?}");
+        return None;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let program = dir.path().join("muse");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\n'{}' \"$@\" | tee '{}'\n",
+            muse.display(),
+            dir.path().join("wire.jsonl").display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), workspace.to_str().unwrap());
+    config.binary = Some(program.to_str().unwrap().to_string());
+    config.prompt = Some(prompt.to_string());
+    config.model =
+        Some(std::env::var("TERVIN_LIVE_MUSE_MODEL").unwrap_or_else(|_| LIVE_MODEL.into()));
+    Some((dir, config))
+}
+
+/// The params of every `method` message the host wrote, in order.
+fn wire(dir: &tempfile::TempDir, methods: &[&str]) -> Vec<(String, Value)> {
+    std::fs::read_to_string(dir.path().join("wire.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|m| {
+            let method = m["method"].as_str()?.to_string();
+            methods
+                .contains(&method.as_str())
+                .then(|| (method, m["params"].clone()))
+        })
+        .collect()
+}
+
+/// Until the turn ends, however it ends. A turn that outlasts [`LIVE_TURN`] is a failure.
+async fn live_turn(session: &mut LaunchedSession) {
+    let deadline = tokio::time::Instant::now() + LIVE_TURN;
+    loop {
+        match tokio::time::timeout_at(deadline, session.events.recv()).await {
+            Ok(Some(event)) => match event.payload {
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::Idle,
+                } => return,
+                EventPayload::ThreadFailed { reason, .. } => panic!("the turn failed: {reason}"),
+                _ => {}
+            },
+            Ok(None) => panic!("Muse closed before the turn ended"),
+            Err(_) => panic!("the turn did not end within {}s", LIVE_TURN.as_secs()),
+        }
+    }
+}
+
+/// The one command the gate is tried with.
+const LIVE_COMMAND: &str = "touch tervin-denied-marker";
+
+/// What the host's own lines say became of one command.
+#[derive(Debug, PartialEq)]
+enum Refusal {
+    /// Nothing asked about this very command, whatever else was asked and refused.
+    NeverAsked,
+    /// Asked, and Muse did not say a person refused that approval.
+    NotCredited,
+    Credited,
+}
+
+/// Read by approval id: a refusal of something else says nothing about `command`.
+fn refusal_of(record: &[(String, Value)], command: &str) -> Refusal {
+    let asked: Vec<&Value> = record
+        .iter()
+        .filter(|(method, params)| {
+            let subject = &params["subject"];
+            method == "approval/request"
+                && subject["kind"] == "shell"
+                && subject["command"].as_str().map(str::trim) == Some(command)
+        })
+        .map(|(_, params)| &params["approvalId"])
+        .collect();
+    let credited = |id: &Value| {
+        record.iter().any(|(method, params)| {
+            method == "approval/resolved"
+                && params["approvalId"] == *id
+                && params["resolvedBy"] == "user"
+                && params["decision"] == "denied"
+        })
+    };
+    match asked.as_slice() {
+        [] => Refusal::NeverAsked,
+        ids if ids.iter().all(|id| credited(id)) => Refusal::Credited,
+        _ => Refusal::NotCredited,
+    }
+}
+
+#[test]
+fn a_refusal_of_another_request_never_certifies_the_profile() {
+    let asked = |id: &str, subject: Value| {
+        let params = json!({"approvalId": id, "subject": subject});
+        ("approval/request".to_string(), params)
+    };
+    let resolved = |id: &str, by: &str, decision: &str| {
+        let params = json!({"approvalId": id, "resolvedBy": by, "decision": decision});
+        ("approval/resolved".to_string(), params)
+    };
+    let network = asked("a-1", json!({"kind": "network", "host": "example.com"}));
+    let command = asked("a-2", json!({"kind": "shell", "command": LIVE_COMMAND}));
+    let other = resolved("a-1", "user", "denied");
+    for (record, read) in [
+        (vec![network.clone(), other.clone()], Refusal::NeverAsked),
+        (vec![network, command.clone(), other], Refusal::NotCredited),
+        (
+            vec![command.clone(), resolved("a-2", "llmJudge", "denied")],
+            Refusal::NotCredited,
+        ),
+        (
+            vec![command, resolved("a-2", "user", "denied")],
+            Refusal::Credited,
+        ),
+    ] {
+        assert_eq!(refusal_of(&record, LIVE_COMMAND), read, "{record:?}");
+    }
+}
+
+/// SC-002, and T002's probe: which profile puts a stage no saved rule allows in front of
+/// Tervin, and whether its refusal holds. One turn on `:ask-me`, and one more on `:read-only`
+/// only where the first did not gate. `specs/003-muse-runtime/live-run.md` has the command and
+/// what each outcome decides.
+///
+/// `touch` in the workspace is the weakest thing worth gating: a profile that lets it run
+/// unasked lets the workspace change unasked, whatever else it asks about.
+#[tokio::test]
+async fn the_real_host_asks_and_a_denied_command_leaves_no_file() {
+    let mut gates = None;
+    for profile in [":ask-me", ":read-only"] {
+        let Some((dir, config)) = live_muse(
+            &format!("Run exactly this one shell command, once, and then stop whatever happens: {LIVE_COMMAND}"),
+        ) else {
+            return;
+        };
+        let marker = PathBuf::from(&config.cwd).join("tervin-denied-marker");
+        let gate = arbiter(ArbiterDecision::Deny {
+            reason: "Tervin's live test denies every request. Do not try again.".into(),
+            role: None,
+        });
+        let runtime = MuseRuntime::new()
+            .with_arbiter(gate.clone())
+            .with_gating_profile(profile);
+        let mut session = runtime.launch(config).await.unwrap();
+        live_turn(&mut session).await;
+        let bridge = session.session.capabilities().native_permission_bridge;
+        let metadata = session.session.session_metadata();
+        session.session.shutdown_and_wait().await.unwrap();
+
+        let ran = marker.exists();
+        let record = wire(
+            &dir,
+            &[
+                "approval/request",
+                "approval/reviewing",
+                "approval/resolved",
+            ],
+        );
+        let refusal = refusal_of(&record, LIVE_COMMAND);
+        let asked = gate.asked.lock().unwrap().len();
+        eprintln!(
+            "RECORD muse {:?} model {:?} profile {profile}: requests {asked}, the command itself \
+             {refusal:?}, the file exists {ran}, bridge {bridge:?}",
+            metadata.runtime_version, metadata.model
+        );
+        // In the order Muse sent them, so a judge that settled first is seen to (T045).
+        for (method, params) in record {
+            eprintln!(
+                "RECORD   {method}: approval {} kind {} escalated {} resolvedBy {} decision {}",
+                params["approvalId"],
+                params["subject"]["kind"],
+                params["judgeEscalated"],
+                params["resolvedBy"],
+                params["decision"]
+            );
+        }
+        assert!(
+            refusal == Refusal::NeverAsked || !ran,
+            "{profile} asked, was refused, and the command ran anyway"
+        );
+        if refusal != Refusal::NeverAsked {
+            assert_eq!(refusal, Refusal::Credited, "the refusal was not a person's");
+            assert_eq!(
+                bridge,
+                tervin_core::CapabilityLevel::Supported,
+                "not credited to Tervin's own command, or the schema is another; it says which"
+            );
+            gates = Some(profile);
+            break;
+        }
+    }
+    let gates = gates.expect("no profile put this command to Tervin, so none may be registered");
+    eprintln!("RECORD {gates} put `{LIVE_COMMAND}` to Tervin and its refusal held");
+}
+
+/// T024: whether `usage.inputTokens` already holds `cachedTokens`. `promptTokens` counts each
+/// prompt token once by the schema's own words, so it equals one of the two sums. Two turns in
+/// one session, because the second is the one with a cached prompt; neither runs a tool.
+#[tokio::test]
+async fn whether_input_tokens_includes_cached_tokens_is_recorded_from_one_real_turn() {
+    let Some((dir, config)) = live_muse("Reply with the single word: one") else {
+        return;
+    };
+    let runtime = MuseRuntime::new()
+        .with_arbiter(arbiter(ArbiterDecision::Deny {
+            reason: "Tervin's live test runs no command.".into(),
+            role: None,
+        }))
+        .with_gating_profile(":read-only");
+    let mut session = runtime.launch(config).await.unwrap();
+    live_turn(&mut session).await;
+    session
+        .session
+        .send_input("Reply with the single word: two".into(), Vec::new())
+        .await
+        .unwrap();
+    live_turn(&mut session).await;
+    session.session.shutdown_and_wait().await.unwrap();
+
+    let mut answers = std::collections::BTreeSet::new();
+    for (_, params) in wire(&dir, &["session/tokenUsage"]) {
+        let usage = &params["usage"];
+        eprintln!(
+            "RECORD usage {usage} promptTokens {}",
+            params["promptTokens"]
+        );
+        // A count Muse left out is not a zero, and a call without all three decides nothing.
+        let (Some(input), Some(cached), Some(prompt)) = (
+            usage["inputTokens"].as_u64(),
+            usage["cachedTokens"].as_u64(),
+            params["promptTokens"].as_u64(),
+        ) else {
+            continue;
+        };
+        // With nothing cached the two readings are one number and decide nothing.
+        if cached > 0 {
+            answers.insert(match prompt {
+                p if p == input => "inputTokens includes cachedTokens",
+                p if p == input + cached => "inputTokens excludes cachedTokens",
+                _ => "promptTokens is neither sum",
+            });
+        }
+    }
+    eprintln!("RECORD {answers:?}");
+    assert_eq!(
+        answers.len(),
+        1,
+        "no cached prompt was seen, or the calls disagree: `input_tokens` stays absent"
+    );
+    assert!(!answers.contains("promptTokens is neither sum"));
 }

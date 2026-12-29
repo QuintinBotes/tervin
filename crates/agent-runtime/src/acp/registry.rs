@@ -20,6 +20,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::listed;
+use tervin_core::requests::Feature;
+
 /// The index as read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegistryIndex {
@@ -186,7 +189,7 @@ async fn body_of(url: &str) -> Result<Vec<u8>, ReadError> {
         .user_agent(CLIENT_NAME)
         .build()
         .map_err(|_| failed("Tervin could not start an HTTP client."))?;
-    let mut response = client.get(url).send().await.map_err(|e| {
+    let mut response = listed::send(Feature::AgentRegistry, client.get(url)).await.map_err(|e| {
         failed(if e.is_connect() {
             "Tervin could not connect to the registry. It reads the registry directly, without a \
              proxy."
@@ -209,8 +212,7 @@ async fn body_of(url: &str) -> Result<Vec<u8>, ReadError> {
         return Err(too_large());
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
+    while let Some(chunk) = listed::chunk(&mut response)
         .await
         .map_err(|_| failed("The registry's reply stopped before it was whole."))?
     {

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import type { useBlame, useGraph } from "@/surfaces/review/useGitHistory";
 import type { LaneRow } from "@/lib/graphLanes";
 import { Picker } from "./Picker";
+import { t } from "@/lib/strings";
 
 type Graph = ReturnType<typeof useGraph>;
 type Blame = ReturnType<typeof useBlame>;
@@ -100,13 +101,13 @@ export function BlameRows({ blame }: { blame: Blame }) {
         onSubmit={(event) => { event.preventDefault(); blame.onRead(); }}
       >
         <div className="w-72">
-          <Picker label="Checkout" placeholder="Checkout" value={blame.root} onChange={blame.onRoot}
-            groups={[{ label: "Checkouts", rows: blame.checkouts }]} />
+          <Picker label={t("reviewHistory.checkout")} placeholder={t("reviewHistory.checkout")} value={blame.root} onChange={blame.onRoot}
+            groups={[{ label: t("reviewHistory.checkouts"), rows: blame.checkouts }]} />
         </div>
-        <label htmlFor={field} className="sr-only">File</label>
+        <label htmlFor={field} className="sr-only">{t("reviewHistory.file")}</label>
         <Input id={field} className="w-96 font-mono" placeholder="src/main.rs" value={blame.typed}
           onChange={(event) => blame.onTyped(event.target.value)} />
-        <Button type="submit" variant="outline">Read</Button>
+        <Button type="submit" variant="outline">{t("reviewHistory.read")}</Button>
       </form>
       <Said problem={blame.problem} sentence={blame.sentence} />
       <div className="flex flex-col">

@@ -252,7 +252,7 @@ async function toggleBroadcast(): Promise<void> {
 
 /** The rail's sentence about a held broadcast, or undefined when it is not saying one. */
 function held(): string | undefined {
-  return useWorkspace.getState().notices.find((n) => n === BROADCAST_SECURE_INPUT_NOTICE);
+  return useWorkspace.getState().notices.find((n) => n === BROADCAST_SECURE_INPUT_NOTICE());
 }
 
 describe("Secure input", () => {
@@ -302,7 +302,7 @@ describe("Secure input", () => {
 
     // Three shells silently not receiving what you type is exactly the kind of thing a
     // terminal must not do without saying so.
-    await waitFor(() => expect(held()).toBe(BROADCAST_SECURE_INPUT_NOTICE));
+    await waitFor(() => expect(held()).toBe(BROADCAST_SECURE_INPUT_NOTICE()));
     expect(held()).toContain("does not echo");
 
     await secureInput(B, false);
@@ -329,9 +329,9 @@ describe("Secure input", () => {
     // Only the pane it is about, which is the whole reason the signal is the pty's own
     // termios rather than macOS's process-global secure-event-input flag.
     await waitFor(() =>
-      expect(surfaces(container).map(mark)).toEqual([null, SECURE_INPUT_LABEL, null]),
+      expect(surfaces(container).map(mark)).toEqual([null, SECURE_INPUT_LABEL(), null]),
     );
-    expect(SECURE_INPUT_LABEL).toContain("does not echo");
+    expect(SECURE_INPUT_LABEL()).toContain("does not echo");
 
     await secureInput(B, false);
     await waitFor(() => expect(surfaces(container).map(mark)).toEqual([null, null, null]));
@@ -370,7 +370,7 @@ describe("Secure input", () => {
     const { container } = await openPanes();
     await secureInput(B, true);
     await waitFor(() =>
-      expect(mark(surfaces(container)[1]!)).toBe(SECURE_INPUT_LABEL),
+      expect(mark(surfaces(container)[1]!)).toBe(SECURE_INPUT_LABEL()),
     );
 
     const handlers = listeners.get("pane://supervisor-lost") ?? [];
@@ -395,11 +395,11 @@ describe("Secure input", () => {
     const { container } = await openPanes();
     await toggleBroadcast();
     await secureInput(B, true);
-    await waitFor(() => expect(mark(surfaces(container)[1]!)).toBe(SECURE_INPUT_LABEL));
+    await waitFor(() => expect(mark(surfaces(container)[1]!)).toBe(SECURE_INPUT_LABEL()));
     // The rail's sentence is raised from the write path, so it exists exactly while the
     // refusal does — which means a keystroke is what puts it there.
     type(surfaces(container)[0]!, "s", 83);
-    await waitFor(() => expect(held()).toBe(BROADCAST_SECURE_INPUT_NOTICE));
+    await waitFor(() => expect(held()).toBe(BROADCAST_SECURE_INPUT_NOTICE()));
 
     // An SSH pane sitting at `password:` whose connection drops: the pty ends with ECHO
     // still clear, so the last thing this window was told about it is `active: true`.

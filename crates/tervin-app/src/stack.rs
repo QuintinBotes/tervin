@@ -394,6 +394,8 @@ mod tests {
             marketplace: None,
             source_url: None,
             skills: Vec::new(),
+            family: None,
+            review: Vec::new(),
             install_path: Some(path.into()),
         }
     }

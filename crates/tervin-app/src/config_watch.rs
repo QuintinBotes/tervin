@@ -111,6 +111,26 @@ pub struct ConfigReloaded {
     pub notice: Option<String>,
 }
 
+/// A reload as the windows hear it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Heard {
+    #[serde(flatten)]
+    pub event: ConfigReloaded,
+    /// The one window that adds what a saved `settings.toml` changed to the settings history. No
+    /// window made that change, and each would record it (#1022).
+    pub recorder: Option<String>,
+}
+
+/// The first workspace window, or the quick terminal where it is the only one there is.
+pub fn recorder(open: impl IntoIterator<Item = String>) -> Option<String> {
+    open.into_iter()
+        .filter(|label| crate::window::is_workspace(label) || label == crate::window::QUICK_WINDOW)
+        .min_by_key(|label| {
+            let quick = !crate::window::is_workspace(label);
+            (quick, crate::window::number(label))
+        })
+}
+
 /// Enough of a file's metadata to notice it moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stamp {
@@ -204,6 +224,12 @@ impl WatchedConfigs {
 
     /// One pass over all three files. Emits only when something is worth saying.
     fn poll(&mut self, state: &AppState, emit: &dyn Fn(ConfigReloaded)) {
+        if state
+            .profiles_again
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            self.profiles.applied = None;
+        }
         if self.profiles.should_read() {
             if let Some(event) = reload_profiles(state, &mut self.profiles) {
                 emit(event);
@@ -230,6 +256,8 @@ impl WatchedConfigs {
 /// Re-read `agents.toml` into [`AppState::profiles`], or keep what is there.
 fn reload_profiles(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded> {
     let path = tervin_core::paths::abbreviate(&watched.path);
+    // Since before the file is read, so a secret pasted meanwhile is not held for what it said then.
+    let _changing = state.secret_address.changing();
     match ProfileConfig::read(&watched.path) {
         Ok(config) => {
             let recovered = std::mem::replace(&mut watched.failing, false);
@@ -246,6 +274,7 @@ fn reload_profiles(state: &AppState, watched: &mut Watched) -> Option<ConfigRelo
             // does not rebuild adapters that nothing in the file asked to change.
             let endpoints = (live.endpoints != config.endpoints).then(|| config.endpoints.clone());
             if changed {
+                state.secret_address.keep_if_unchanged(&config);
                 *live = config;
             }
             drop(live);
@@ -404,10 +433,7 @@ fn reload_mcp(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded>
 /// The window reads those rows once; `applied` is what tells it to read them again.
 fn reload_settings(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded> {
     let path = tervin_core::paths::abbreviate(&watched.path);
-    let applied = std::fs::read_to_string(&watched.path)
-        .map_err(|e| vec![e.to_string()])
-        .and_then(|text| crate::settings_file::apply(&state.store, &text));
-    match applied {
+    match crate::settings_file::reload(&state.store, &watched.path) {
         Ok(changed) => {
             let recovered = std::mem::replace(&mut watched.failing, false);
             if !changed && !recovered {
@@ -506,6 +532,18 @@ mod tests {
 
     fn scratch() -> tempfile::TempDir {
         tempfile::tempdir().expect("could not make a scratch directory")
+    }
+
+    #[test]
+    fn one_window_and_never_two_records_what_settings_toml_changed() {
+        let named = |open: &[&str]| recorder(open.iter().map(|l| l.to_string()));
+        assert_eq!(
+            named(&["quick", "main-10", "main-2"]).as_deref(),
+            Some("main-2")
+        );
+        assert_eq!(named(&["main-2", "main"]).as_deref(), Some("main"));
+        assert_eq!(named(&["sleepy", "quick"]).as_deref(), Some("quick"));
+        assert_eq!(named(&["sleepy"]), None);
     }
 
     #[test]

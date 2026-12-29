@@ -26,6 +26,7 @@ beforeAll(installBrowserGaps);
 beforeEach(() => {
   useWorkspace.setState((s) => ({ threads: {}, projectSwitches: s.projectSwitches + 1 }));
   vi.spyOn(api, "ledgerRecent").mockResolvedValue([]);
+  vi.spyOn(api, "usageByWork").mockRejectedValue(new Error("No history"));
   vi.spyOn(api, "insightsSeries").mockRejectedValue(new Error("No board"));
   vi.spyOn(api, "unknotArchitecture").mockResolvedValue({
     map, edge_type: "IMPORTS", hubs: [{ id: "module:core", n: 17 }], cycles: [{ members: ["x.ts", "y.ts"] }],

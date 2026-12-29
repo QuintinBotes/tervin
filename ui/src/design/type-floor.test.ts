@@ -57,12 +57,22 @@ const TERMINAL_TEXT = new Set([
   "components/TerminalPane.tsx: useWorkspace(",
   // An inline suggestion is drawn over the grid at the grid's own size (#567).
   "components/TerminalPane.tsx: `${term.options.fontSize",
+  // A cover over a value in the grid, at the grid's own size (#981).
+  "terminal/gridcover.ts: `${fontSize",
+  // The grid in the person's size, and one that another tmux client decides in what fits (#1005).
+  "components/TerminalPane.tsx: fontSize",
+  "terminal/heldgrid.ts: own",
+  "terminal/heldgrid.ts: Math.max(px",
+  // A typed letter drawn before it is answered, at the grid's own size (#1009).
+  "terminal/guesslayer.ts: `${fontSize",
   // The Appearance record's field and the resolved pair's, as type annotations.
   "components/TerminalPane.tsx: number",
   "lib/store.ts: number",
   // A pane's resolved size and a profile's override.
   "lib/store.ts: pane?.fontSize ?? appearance.fontSize",
   "lib/store.ts: profile.font_size",
+  // The setting's name in the change history (#926): a catalogue key, and no size.
+  'lib/settingshistory.ts: "settings.field.terminalFontSize"',
   // Settings' slider and its sample, and the profile form's string while a size is typed.
   "surfaces/settings/appearance.tsx: a.fontSize",
   "surfaces/settings/appearance.tsx: Number(e.target.value)",

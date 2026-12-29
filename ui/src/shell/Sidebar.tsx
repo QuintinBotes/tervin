@@ -42,6 +42,7 @@ import { t } from "@/lib/strings";
 import { useWorkspace } from "@/lib/store";
 import { useChangeSetCount } from "@/surfaces/review/changesets";
 import { cn } from "@/lib/utils";
+import { HiddenTabs } from "./HiddenTabs";
 import { MoreMenu } from "./MoreMenu";
 import { NAV_ICONS } from "./nav-icons";
 import { ProblemRow } from "./ProblemRow";
@@ -97,14 +98,14 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
         >
           {rail ? (
             // Alone in the rail, so here the mark carries the name the word carries beside it.
-            <span role="img" aria-label="Tervin">
+            <span role="img" aria-label={t("sidebar.tervin")}>
               <Mark size={28} />
             </span>
           ) : (
             <>
               <span className="flex-1" data-tauri-drag-region />
               <Mark size={20} />
-              <span className="font-semibold">Tervin</span>
+              <span className="font-semibold">{t("sidebar.tervin")}</span>
             </>
           )}
         </div>
@@ -136,6 +137,8 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
             );
           })}
         </SidebarMenu>
+
+        <HiddenTabs rail={rail} />
 
         <div className="flex-1" />
 

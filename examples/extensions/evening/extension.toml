@@ -1,0 +1,4 @@
+[extension]
+id = "tervin-examples.evening"
+version = "0.1.0"
+api = 0 # the contract in docs/EXTENSION-API.md; 0 may change

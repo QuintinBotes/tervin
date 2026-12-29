@@ -42,8 +42,12 @@ import { registerFileDropTarget, shellLineForPaths } from "../../lib/filedrop";
 import { isSubmit } from "../../lib/editing";
 import { deckGroup, inFlight, threadStatus } from "../../lib/threadstate";
 import { t } from "../../lib/strings";
+import { describeAttachment } from "../../lib/attach";
+import { dropImages, imageLevel, imageRefusal, pasteImage } from "../../lib/images";
 import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
+import { usePromptMenus } from "../../components/PromptMenus";
+import { beginSend, draftSent, useIsSending } from "../../lib/threadsend";
 
 /**
  * Where the composer's next send goes.
@@ -82,10 +86,10 @@ export type ComposerRoute = "agent" | "terminal";
  * gate. Guessing would put Tervin's name on another runtime's decision, or the reverse.
  */
 export const REFUSED_BY: Record<api.RefusedBy, string> = {
-  tervin_rules: t("thread.refusedBy.rules"),
-  role: t("thread.refusedBy.role"),
-  runtime: t("thread.refusedBy.runtime"),
-  unattributed: t("thread.refusedBy.unattributed"),
+  get tervin_rules() { return t("thread.refusedBy.rules"); },
+  get role() { return t("thread.refusedBy.role"); },
+  get runtime() { return t("thread.refusedBy.runtime"); },
+  get unattributed() { return t("thread.refusedBy.unattributed"); },
 };
 
 /**
@@ -137,25 +141,6 @@ export function describeOutcome(outcome: api.WorktreeOutcome): string {
             reason: outcome.reason,
           });
   }
-}
-
-/**
- * What one staged attachment is, in the words the chip carries.
- *
- * The same table `ThreadPanel` draws, because it is the same staging area read twice: a
- * second vocabulary for one list would let the two disagree about what is about to leave
- * the machine. It goes with the panel when the panel goes.
- */
-export function describeAttachment(attachment: Record<string, unknown>): string {
-  const kind = String(attachment.kind ?? "context");
-  if (kind === "file" || kind === "diff") return String(attachment.path ?? kind);
-  if (kind === "selection") {
-    const text = String(attachment.text ?? "");
-    return t("thread.attachment.selection", { n: text.length });
-  }
-  if (kind === "block")
-    return t("thread.attachment.block", { command: String(attachment.command ?? "") });
-  return kind;
 }
 
 /**
@@ -342,6 +327,24 @@ export function addressedThread<T>(
   return null;
 }
 
+/**
+ * The Threads a mention can actually reach, which is narrower than the Threads on screen.
+ *
+ * `inFlight` is the design's `running || waiting` filter under the product's own name for
+ * it, and the heading says *live*. The other two conditions are the honesty rule rather
+ * than the design: a `storedOnly` row the registry gave no `info` for is the memory of a
+ * Thread read back from the database with no session behind it, and a row carrying `paneId` is a session Tervin is
+ * observing in a pane rather than one it started, so it has no channel to send a prompt
+ * down. Listing either would offer an address that nothing can be delivered to.
+ */
+export const liveHandles = (threads: Record<string, ThreadView>) =>
+  mentionHandles(
+    Object.values(threads).filter(
+      (candidate) =>
+        inFlight(candidate.state) && !(candidate.storedOnly && !candidate.info) && !candidate.paneId,
+    ),
+  );
+
 export function useComposer() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
@@ -368,7 +371,6 @@ export function useComposer() {
     [setComposerDraft, threadId],
   );
 
-  const [busy, setBusy] = useState(false);
   /**
    * Where the next send goes: the user's own setting, and nothing else's.
    *
@@ -410,11 +412,17 @@ export function useComposer() {
   /** How many file rows the completer found, which only the completer knows. */
   const [pathCount, setPathCount] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  /** Why the agent this prompt goes to is sent no picture, for a drop, which outlives a render. */
+  const noImagesNow = useRef<string | null>(null);
+  /** The slash menu's reading of the draft, from the hook below, which needs the addressee. */
+  const syncSlash = useRef<(value: string, cursor: number, on: boolean) => void>(() => {});
 
   const focusedCwd = useWorkspace((st) => {
     const tab = st.tabs.find((candidate) => candidate.id === st.activeTabId);
     const paneId = tab?.activePaneId;
-    return paneId ? (st.panes[paneId]?.cwd ?? null) : null;
+    const pane = paneId ? st.panes[paneId] : undefined;
+    // A Thread starts on this machine, and a remote pane's directory is on the other one.
+    return pane && !pane.remote ? pane.cwd : null;
   });
 
   /**
@@ -436,6 +444,7 @@ export function useComposer() {
   const syncPathQuery = useCallback(
     (value: string, cursor: number) => {
       setPathQuery(route === "agent" ? api.atPathQuery(value, cursor) : null);
+      syncSlash.current(value, cursor, route === "agent");
       setPickerSelected(0);
     },
     [route],
@@ -450,6 +459,7 @@ export function useComposer() {
   const chooseRoute = useCallback((next: ComposerRoute) => {
     setRoute(next);
     setPathQuery(null);
+    syncSlash.current("", 0, false);
   }, []);
 
   /**
@@ -462,7 +472,7 @@ export function useComposer() {
   useEffect(() => {
     const field = inputRef.current;
     if (!field) return;
-    return registerFileDropTarget(field, (paths) => {
+    const insertPaths = (paths: string[]) => {
       // Quoted on the terminal route, because that draft becomes a shell line and a path
       // holding a space written bare there is two arguments. Bare on the agent route,
       // because that draft is prose a runtime reads.
@@ -481,6 +491,10 @@ export function useComposer() {
         field.focus();
         field.setSelectionRange(cursor, cursor);
       });
+    };
+    return registerFileDropTarget(field, (paths) => {
+      if (route === "agent") void dropImages(paths, noImagesNow.current, insertPaths);
+      else insertPaths(paths);
     });
   }, [route, setPrompt, syncPathQuery]);
 
@@ -510,27 +524,7 @@ export function useComposer() {
     [pathQuery, prompt, setPrompt],
   );
 
-  /**
-   * The Threads a mention can actually reach, which is narrower than the Threads on screen.
-   *
-   * `inFlight` is the design's `running || waiting` filter under the product's own name for
-   * it, and the heading says *live*. The other two conditions are the honesty rule rather
-   * than the design: a `storedOnly` row the registry gave no `info` for is the memory of a
-   * Thread read back from the database with no session behind it, and a row carrying `paneId` is a session Tervin is
-   * observing in a pane rather than one it started, so it has no channel to send a prompt
-   * down. Listing either would offer an address that nothing can be delivered to.
-   */
-  const live = useMemo(
-    () =>
-      Object.values(s.threads).filter(
-        (candidate) =>
-          inFlight(candidate.state) &&
-          !(candidate.storedOnly && !candidate.info) &&
-          !candidate.paneId,
-      ),
-    [s.threads],
-  );
-  const addressable = useMemo(() => mentionHandles(live), [live]);
+  const addressable = useMemo(() => liveHandles(s.threads), [s.threads]);
   const handles = useMemo(
     () => new Map(addressable.map(({ thread: found, handle }) => [handle, found])),
     [addressable],
@@ -682,6 +676,30 @@ export function useComposer() {
   );
   const elsewhere: ThreadView | null =
     addressed && addressed.thread.id !== threadId ? addressed.thread : null;
+  // From any box in the window: two of them show one draft.
+  const busy = useIsSending(threadId, elsewhere?.id ?? threadId);
+  /** What the agent this prompt goes to says of pictures (#979): the Thread's own answer, or the launch's. */
+  const takesImages = imageLevel(elsewhere ?? (continuesThread ? thread : null), profile?.runtime_id);
+  const noImages = imageRefusal(takesImages);
+  noImagesNow.current = noImages;
+
+  // The agent's own commands belong to the Thread this prompt goes to, and to no launch: what
+  // the next agent will offer is not known before it says.
+  const menus = usePromptMenus({
+    prompt,
+    setPrompt,
+    inputRef,
+    commands: route === "agent" && continuesThread && !elsewhere ? (thread?.info?.metadata?.slash_commands ?? null) : null,
+    agent: profiles.find((p) => p.id === thread?.info?.profile_id)?.name ?? thread?.info?.runtime_id ?? "",
+    current: continuesThread ? threadId : null,
+    at: pathQuery,
+    closeAt: () => setPathQuery(null),
+    before: mentionRows.length,
+    files: pathCount,
+    selected: pickerSelected,
+    setSelected: setPickerSelected,
+  });
+  syncSlash.current = menus.sync;
   /**
    * Whether Escape interrupts the selected Thread's turn (spec 048 T052): only in the native
    * mode, where Escape means nothing to a text box, and on the evidence `stoppable` reads. In
@@ -749,6 +767,12 @@ export function useComposer() {
 
     if (busy) return;
 
+    // The host refuses it as well, but after a new Thread's agent has been started for it.
+    if (noImages !== null && s.stagedAttachments.some((one) => one.kind === "image")) {
+      s.pushNotice(noImages);
+      return;
+    }
+
     /**
      * The mention is an address, so this is where it becomes one.
      *
@@ -772,18 +796,20 @@ export function useComposer() {
      * sentence, and the text stays in the box because `setPrompt("")` is inside the `try`.
      */
     if (elsewhere) {
-      setBusy(true);
+      const sent = beginSend(threadId, elsewhere.id);
+      if (!sent) return;
       try {
-        const notices = await api.threadSend(elsewhere.id, text, attachmentsFor(text));
+        const attachments = attachmentsFor(text);
+        const notices = await api.threadSend(elsewhere.id, text, attachments);
         for (const notice of notices) s.pushNotice(notice);
-        s.clearAttachments();
-        setPrompt("");
+        s.unstage(attachments);
+        draftSent(threadId, prompt);
         s.setActiveThread(elsewhere.id);
         void s.refreshThreadInfo(elsewhere.id);
       } catch (e) {
         s.pushNotice(describeError(e));
       } finally {
-        setBusy(false);
+        sent();
       }
       return;
     }
@@ -791,8 +817,9 @@ export function useComposer() {
     // A turn in flight on a runtime that says it would refuse a second one. The prompt is
     // held by Tervin, where both the holding and the release can be seen.
     if (holdsPrompt && thread) {
-      s.queuePrompt(thread.id, text, attachmentsFor(text));
-      s.clearAttachments();
+      const attachments = attachmentsFor(text);
+      s.queuePrompt(thread.id, text, attachments);
+      s.unstage(attachments);
       setPrompt("");
       return;
     }
@@ -801,13 +828,14 @@ export function useComposer() {
     // button's disabled state.
     if (turnActive && !steers) return;
 
-    setBusy(true);
+    const sent = beginSend(threadId);
+    if (!sent) return;
     try {
       const attachments = attachmentsFor(text);
       if (thread && continuesThread) {
         const notices = await api.threadSend(thread.id, text, attachments);
         for (const notice of notices) s.pushNotice(notice);
-        s.clearAttachments();
+        s.unstage(attachments);
       } else {
         const started = await api.threadStart({
           profile_id: profile?.id ?? null,
@@ -824,7 +852,7 @@ export function useComposer() {
           task_title: text.slice(0, 80),
           share_worktree: shareWorktree,
         });
-        s.clearAttachments();
+        s.unstage(attachments);
         s.upsertThread({
           id: started.thread_id,
           profileId: started.profile_id,
@@ -844,11 +872,11 @@ export function useComposer() {
         s.setActiveThread(started.thread_id);
         void s.refreshThreadInfo(started.thread_id);
       }
-      setPrompt("");
+      draftSent(threadId, prompt);
     } catch (e) {
       s.pushNotice(describeError(e));
     } finally {
-      setBusy(false);
+      sent();
     }
   }
 
@@ -1005,7 +1033,15 @@ export function useComposer() {
       syncPathQuery(value, cursor);
     },
     onCaret: (value: string, cursor: number) => syncPathQuery(value, cursor),
-    onBlur: () => setPathQuery(null),
+    /** Whether the paste was a picture, which is staged or refused here and never the text box's. */
+    onPaste: (data: DataTransfer | null) =>
+      pasteImage(data, route === "agent" ? noImages : t("picture.terminal")),
+    /** What the agent this prompt goes to says of pictures, for the staged list; null off the agent route. */
+    stagedFor: route === "agent" ? { image: takesImages } : null,
+    onBlur: () => {
+      setPathQuery(null);
+      menus.closeSlash();
+    },
     label: t("thread.composer.label"),
     /**
      * What the one-line composer says at rest (`design/screens/Main.html`'s `Message
@@ -1044,7 +1080,10 @@ export function useComposer() {
      * takes. Negative while a Thread row is highlighted, which draws no file row selected —
      * exactly one row on the whole picker is current at a time.
      */
-    pathSelected: pickerSelected - mentionRows.length,
+    pathSelected: pickerSelected - mentionRows.length - menus.sources,
+    /** The agent's own commands, and what `@` offers beside Threads and files (#987). */
+    slashMenu: menus.slashMenu,
+    atSources: menus.atSources,
     relativeTo: focusedCwd,
     onPathCount: setPathCount,
     onPathAccept: acceptAt,
@@ -1105,8 +1144,8 @@ export function useComposer() {
       alt: boolean;
       meta: boolean;
     }): "picker-down" | "picker-up" | "picker-close" | "picker-accept" | "send" | "route" | "interrupt" | null => {
-      const rows = mentionRows.length + pathCount;
-      if (pathQuery && rows > 0) {
+      const rows = pathQuery ? mentionRows.length + menus.sources + pathCount : menus.slashRows;
+      if (rows > 0) {
         if (stroke.key === "ArrowDown") {
           setPickerSelected((i) => Math.min(i + 1, rows - 1));
           return "picker-down";
@@ -1117,9 +1156,11 @@ export function useComposer() {
         }
         if (stroke.key === "Escape") {
           setPathQuery(null);
+          menus.closeSlash();
           return "picker-close";
         }
-        if (stroke.key === "Enter" && !stroke.shift) return "picker-accept";
+        // A slash command typed whole is sent by the send chord, as any prompt is.
+        if (stroke.key === "Enter" && !stroke.shift && (pathQuery || !isSubmit(stroke))) return "picker-accept";
       }
       if (escInterrupts && stroke.key === "Escape" && !stroke.shift && !stroke.ctrl && !stroke.alt && !stroke.meta) {
         stop();
@@ -1217,7 +1258,7 @@ export function useComposer() {
         : null,
     routeNote:
       route === "terminal"
-        ? "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply."
+        ? t("composer.typesThisAtTheFocused")
         : null,
     /**
      * The absence where a profile picker would be, and it is what is left of `profileLine`.
@@ -1259,6 +1300,7 @@ export function useComposer() {
      */
     attachments: s.stagedAttachments.map((attachment, index) => ({
       key: index,
+      attachment,
       label: describeAttachment(attachment),
       remove: t("thread.attachments.remove"),
       onRemove: () => s.removeAttachment(index),
@@ -1270,7 +1312,7 @@ export function useComposer() {
     attachmentsClear: t("thread.attachments.clear"),
     onAttachmentsClear: s.clearAttachments,
 
-    held: held.map((entry) => ({
+    held: held.map((entry, at) => ({
       id: entry.id,
       text: entry.text,
       why: turnLimit,
@@ -1278,9 +1320,14 @@ export function useComposer() {
       attachmentsLabel: t("thread.held.attachments", { n: entry.attachments.length }),
       onCancel: () => thread && s.cancelQueuedPrompt(thread.id, entry.id),
       cancel: t("thread.held.cancel"),
-      cancelWhy: t("thread.held.cancel.why"),
+      cancelWhy: t(entry.unsent ? "thread.held.drop.why" : "thread.held.cancel.why"),
+      unsent: entry.unsent ? t("thread.held.unsent", { reason: entry.unsent }) : null,
+      again: t("thread.held.again"),
+      // On the first alone: they go in order, so a later one cannot be sent before it.
+      onAgain: at === 0 && entry.unsent ? () => thread && void s.retryQueuedPrompts(thread.id) : null,
     })),
-    heldLine: held.length > 0 ? t("thread.held", { n: held.length }) : null,
+    heldLine:
+      held.length === 0 ? null : held[0]!.unsent ? t("thread.held.stopped") : t("thread.held", { n: held.length }),
 
     primary,
   };

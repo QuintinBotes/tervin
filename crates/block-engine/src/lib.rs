@@ -33,6 +33,8 @@
 )]
 
 pub mod builder;
+pub mod extension;
+pub mod far;
 pub mod model;
 pub mod nested;
 pub mod notebook;
@@ -49,7 +51,9 @@ pub mod trigger;
 pub mod workflow;
 pub mod workspace_dir;
 
-pub use builder::{sweep_spills, BlockBuilder, BlockEvent, MissingMark, PaneIntegration};
+pub use builder::{
+    sweep_spills, BlockBuilder, BlockEvent, ExpandAliases, MissingMark, PaneIntegration,
+};
 pub use model::{
     Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedDiagnostic,
     ParsedOutput, PathHit, RecentDir, TestSummary,
@@ -64,7 +68,7 @@ pub use saved::{Parameter, SavedCommand};
 pub use spec_file::{Frontmatter, ParsedSpec, Question, Requirement, SpecCriterion};
 pub use store::{
     AuditRecord, FileAttribution, OutputPage, PromptFilter, PromptHit, RecordedSetting, Store,
-    StoreError, ThreadPage, UnclassifiedRuntime,
+    StoreError, ThreadPage, ThreadUsage, UnclassifiedRuntime, UsageEntry, AUDIT_BATCH,
 };
 pub use trigger::{
     CompiledTriggers, Fired, ProjectRead, Trigger, TriggerAction, TriggerHit, TriggerProblem,

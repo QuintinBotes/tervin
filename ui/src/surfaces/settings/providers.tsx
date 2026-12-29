@@ -23,6 +23,7 @@ import {
   buttonLabelFor,
   localCheckedFor,
   localPillFor,
+  pillWord,
   localSubFor,
   ownConfigurationLine,
   pendingReason,
@@ -133,7 +134,7 @@ function ProviderRowView({
         {children}
       </div>
       <Badge variant="outline" data-testid="provider-pill" className={cn("font-mono", PILL_TONE[pill.state])}>
-        {pill.label}
+        {pillWord(pill.label)}
       </Badge>
     </div>
   );

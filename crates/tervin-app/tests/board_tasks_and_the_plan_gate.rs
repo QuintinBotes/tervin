@@ -1716,7 +1716,10 @@ fn a_rule_that_waits_for_the_thread_proposes_once_it_completed_and_not_after_a_n
         duration_ms: None,
         cost: None,
     };
-    h.event(UserPrompted { text: "go".into() });
+    h.event(UserPrompted {
+        text: "go".into(),
+        attached: None,
+    });
     h.block(0, 1, 0, Some((3, 0)));
     assert_eq!(h.proposed(), None);
     h.event(done());
@@ -1733,6 +1736,7 @@ fn a_rule_that_waits_for_the_thread_proposes_once_it_completed_and_not_after_a_n
     assert!(h.proposed().is_some());
     h.event(UserPrompted {
         text: "more".into(),
+        attached: None,
     });
     assert_eq!(h.proposed(), None);
     h.event(done());

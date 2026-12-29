@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useId, useState, type FormEvent } from "react";
+import { HostPlace } from "@/components/HostNote";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,6 +26,7 @@ import { RoleTile } from "@/design/tervin/roles";
 import * as api from "../../lib/api";
 import type { NewTaskFrom } from "../../lib/blocktask";
 import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "@/lib/strings";
 
 const FIELD =
   "w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -40,10 +42,13 @@ const READING: Choices = { rows: [], problem: null };
 
 export function NewTask({
   from,
+  there,
   onClose,
   onFiled,
 }: {
   from: NewTaskFrom | null;
+  /** The kept shell whose folder it is filed for, on another machine: no Spec and no Role is there. */
+  there?: { session: string; host: string; folder: string };
   onClose: () => void;
   onFiled: () => void;
 }) {
@@ -63,7 +68,9 @@ export function NewTask({
   const [problem, setProblem] = useState<string | null>(null);
   const [filing, setFiling] = useState(false);
 
+  const elsewhere = there !== undefined;
   useEffect(() => {
+    if (elsewhere) return;
     let current = true;
     const listed = (read: Promise<PickerRow[]>, put: (choices: Choices) => void) =>
       void read
@@ -94,33 +101,35 @@ export function NewTask({
     return () => {
       current = false;
     };
-  }, []);
+  }, [elsewhere]);
 
   const file = async (event: FormEvent) => {
     event.preventDefault();
     if (filing) return;
-    if (openedOn === null) {
-      setProblem("The open project has not been read yet, so there is no board to file this on.");
+    if (!there && openedOn === null) {
+      setProblem(t("newTask.theOpenProjectHasNot"));
       return;
     }
     setFiling(true);
     setProblem(null);
     try {
-      const filed = await api.taskCreate(
-        openedOn,
-        {
-          title,
-          body: body || undefined,
-          specId: specId || undefined,
-          roleId: roleId || undefined,
-        },
-        criteria
-          .split("\n")
-          .map((line) => line.trim())
-          .filter((line) => line !== "")
-          .map((text) => ({ text })),
-      );
-      pushNotice(`Filed ${filed.task.key}.`);
+      const lines = criteria
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "");
+      const filed = there
+        ? await api.remoteBoardFile(there.session, title, lines)
+        : await api.taskCreate(
+            openedOn!,
+            {
+              title,
+              body: body || undefined,
+              specId: specId || undefined,
+              roleId: roleId || undefined,
+            },
+            lines.map((text) => ({ text })),
+          );
+      pushNotice(t("newTask.filed", { key: filed.task.key }));
       onFiled();
       onClose();
     } catch (e: unknown) {
@@ -162,32 +171,28 @@ export function NewTask({
       >
         <form className="flex flex-col gap-4" onSubmit={(event) => void file(event)}>
           <DialogHeader>
-            <DialogTitle>New task</DialogTitle>
+            <DialogTitle>{t("newTask.newTask")}</DialogTitle>
             <DialogDescription>
-              An agent launched on it is sent the title and the criteria. Under a Spec nobody has
-              approved it waits in the backlog until somebody does.
+              {there ? t("newTask.there", { host: there.host }) : t("newTask.anAgentLaunchedOnIt")}
             </DialogDescription>
+            {there && <HostPlace host={there.host} folder={there.folder} />}
           </DialogHeader>
           {/* What is drawn is what is being filed. */}
           <fieldset disabled={filing} className="contents">
             <div className="flex min-w-0 flex-col gap-1.5">
-              <label htmlFor={`${ids}title`} className={CAPTION}>
-                Title
-              </label>
+              <label htmlFor={`${ids}title`} className={CAPTION}>{t("newTask.title")}</label>
               <Input
                 id={`${ids}title`}
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              {choice("Spec", "No Spec", specs, specId, setSpecId)}
-              {choice("Role", "No Role", roles, roleId, setRoleId)}
-            </div>
+            {!there && <div className="grid grid-cols-2 gap-4">
+              {choice(t("newTask.spec"), t("newTask.noSpec"), specs, specId, setSpecId)}
+              {choice(t("newTask.role"), t("newTask.noRole"), roles, roleId, setRoleId)}
+            </div>}
             <div className="flex min-w-0 flex-col gap-1.5">
-              <label htmlFor={`${ids}criteria`} className={CAPTION}>
-                Acceptance criteria, one on each line
-              </label>
+              <label htmlFor={`${ids}criteria`} className={CAPTION}>{t("newTask.acceptanceCriteriaOneOnEach")}</label>
               <textarea
                 id={`${ids}criteria`}
                 className={FIELD}
@@ -198,9 +203,7 @@ export function NewTask({
             </div>
             {from !== null && (
               <div className="flex min-w-0 flex-col gap-1.5">
-                <label htmlFor={`${ids}body`} className={CAPTION}>
-                  Notes from the Block
-                </label>
+                <label htmlFor={`${ids}body`} className={CAPTION}>{t("newTask.notesFromTheBlock")}</label>
                 <textarea
                   id={`${ids}body`}
                   aria-describedby={`${ids}from`}
@@ -212,10 +215,7 @@ export function NewTask({
                 <p
                   id={`${ids}from`}
                   className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"
-                >
-                  Ran in {from.cwd}. Kept on the Task. A launch does not send them to its agent; a
-                  Grill, an Orbit run and the pull request draft include them.
-                </p>
+                >{t("newTask.ranInKeptOnThe", { cwd: from.cwd })}</p>
               </div>
             )}
           </fieldset>
@@ -225,11 +225,9 @@ export function NewTask({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="ghost" disabled={filing} onClick={onClose}>
-              Cancel
-            </Button>
+            <Button type="button" variant="ghost" disabled={filing} onClick={onClose}>{t("newTask.cancel")}</Button>
             <Button type="submit" disabled={filing}>
-              {filing ? "Filing…" : "File task"}
+              {filing ? t("newTask.filing") : t("newTask.fileTask")}
             </Button>
           </DialogFooter>
         </form>

@@ -1,5 +1,5 @@
 #!/bin/sh
 case "$*" in
-  "plugin list --json") echo '{"installed":[],"available":[]}' ;;
+  "plugin list --disable remote_plugin --json") echo '{"installed":[],"available":[]}' ;;
   *) echo "fixture codex: unexpected arguments: $*" >&2; exit 64 ;;
 esac

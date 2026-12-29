@@ -10,10 +10,13 @@
 
 import { lazy, useEffect, useRef, useState, type RefObject } from "react";
 import * as api from "../../lib/api";
+import { HostNote } from "../../components/HostNote";
 import { LaunchModal } from "../../components/LaunchModal";
 import { OrbitSheet } from "../../components/OrbitSheet";
 import { PartnerSheet } from "../../components/PartnerSheet";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { focusedHost, focusedKept } from "../../lib/hostpane";
+import { heldFor, holdHost, useHostRead } from "../../lib/hostread";
 import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { Button } from "../../components/ui/button";
@@ -30,8 +33,12 @@ import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { TokenLimitDialog } from "../../design/tervin/TokenLimit";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import type { NewTaskFrom } from "../../lib/blocktask";
+import { HostBoard } from "./HostBoard";
 import { NewTask } from "./NewTask";
 import { ScfView } from "./ScfView";
+import { StartScf } from "./StartScf";
+import { MoveAgent } from "./MoveAgent";
+import { ScfResult } from "./ScfResult";
 import { SendBack } from "./SendBack";
 import { useBoard } from "./useBoard";
 
@@ -53,6 +60,22 @@ const SpecsSurface = lazy(() =>
  * the sidebar, the Agents surface's plan link, and the palette.
  */
 export function BoardSurface() {
+  const host = useWorkspace(focusedHost);
+  const session = useWorkspace(focusedKept);
+  const there = useHostRead((all) => session !== null && heldFor(all, session).board);
+  const tasks = useWorkspace((s) => s.boardView === "tasks" && s.newTaskFrom === null);
+  // What asks for a Spec, or files a Task from a Block, is about this Mac's project, and so is
+  // the Board it leaves behind.
+  useEffect(() => {
+    if (there && !tasks && session) holdHost(session, { board: false });
+  }, [there, tasks, session]);
+  if (there && tasks && host && session) {
+    return <HostBoard key={session} host={host} session={session} onMac={() => holdHost(session, { board: false })} />;
+  }
+  return <MacBoard />;
+}
+
+function MacBoard() {
   const view = useWorkspace((s) => s.boardView);
   const show = useWorkspace((s) => s.showBoard);
   /**
@@ -87,8 +110,8 @@ export function BoardSurface() {
   }, []);
   return (
     <SurfaceFrame
-      header={
-        <PageHeader title="Board" headingRef={heading} headingTestId="board-heading">
+      header={<>
+        <PageHeader title={t("board.board")} headingRef={heading} headingTestId="board-heading">
           <Tabs value={view} onValueChange={(next) => show(next as BoardShows)}>
             <TabsList aria-label={t("board.view.label")}>
               <TabsTrigger value="tasks">{t("board.view.tasks")}</TabsTrigger>
@@ -103,15 +126,15 @@ export function BoardSurface() {
                 setFrom(null);
                 setNewTaskAt(here);
               }}
-            >
-              New task
-            </Button>
+            >{t("board.newTask")}</Button>
           )}
         </PageHeader>
-      }
+        <HostNote of="board" />
+      </>}
     >
       {view === "specs" ? <SpecsSurface /> : view === "scf" && scf ? <ScfView /> : (
         <BoardTasks
+          scf={scf}
           heading={heading}
           newTask={newTaskAt === here}
           newTaskFrom={from}
@@ -123,17 +146,19 @@ export function BoardSurface() {
 }
 
 function BoardTasks({
+  scf,
   heading,
   newTask,
   newTaskFrom,
   closeNewTask,
 }: {
+  scf: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
   newTask: boolean;
   newTaskFrom: NewTaskFrom | null;
   closeNewTask: () => void;
 }) {
-  const board = useBoard();
+  const board = useBoard(scf);
   const root = useRef<HTMLDivElement>(null);
   /**
    * The control the confirm dialog gives the keyboard back to.
@@ -202,7 +227,7 @@ function BoardTasks({
     if (!wanted) return;
     // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
     // request standing is the point: it is applied, and re-resolved, once the dialog goes.
-    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingPartner || board.pendingLimit) return;
+    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingPartner || board.pendingScf || board.pendingMove || board.pendingLease || board.pendingLimit) return;
     const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
       (wanted.kind === "card"
@@ -226,8 +251,8 @@ function BoardTasks({
       {board.problem !== null && (
         <div data-testid="board-unreadable" className="flex-none">
           <Empty
-            absent="The board could not be read"
-            route={{ kind: "control", label: "Read the board again", onPress: board.reload }}
+            absent={t("board.theBoardCouldNotBe")}
+            route={{ kind: "control", label: t("board.readTheBoardAgain"), onPress: board.reload }}
           >
             {/* The host's own words. A sentence of this surface's would be a second
                 account of one failure, and the useful half is the part Tervin did not
@@ -240,22 +265,17 @@ function BoardTasks({
       {board.empty && (
         <div data-testid="board-empty" className="flex-none">
           <Empty
-            absent="Nothing on the board yet."
+            absent={t("board.nothingOnTheBoardYet")}
             // A control and not a chord: Specs is a view of this surface since spec 048,
             // and approving a plan there is what files its Tasks here. The label is a
             // literal because `empty.dom.test.tsx` reads every empty state's route here.
             route={{
               kind: "control",
-              label: "Open Specs",
+              label: t("board.openSpecs"),
               onPress: () => useWorkspace.getState().showBoard("specs"),
             }}
           >
-            <p className="m-0 text-xs text-muted-foreground">
-              A Task is one piece of delegated work: a spec somebody wrote, a Role, and a
-              branch it runs on. Specs are the files under .tervin/specs/ in this project,
-              and spec-kit's under specs/. Approving a plan or importing a tasks.md under
-              Specs files its Tasks here, and New task above files one.
-            </p>
+            <p className="m-0 text-xs text-muted-foreground">{t("board.aTaskIsOnePiece")}</p>
           </Empty>
         </div>
       )}
@@ -282,6 +302,9 @@ function BoardTasks({
         <PartnerSheet key={board.pendingPartner.id} taskId={board.pendingPartner.id} mode="implement"
           returnFocusTo={null} onClose={board.cancelPartner} />
       )}
+      {board.pendingScf && <StartScf key={board.pendingScf.task.id} card={board.pendingScf} onClose={board.cancelScf} />}
+      {board.pendingMove && <MoveAgent key={board.pendingMove.task.id} card={board.pendingMove} onClose={board.cancelMove} onMoved={board.moved} />}
+      {board.pendingLease && <ScfResult key={board.pendingLease.task.id} card={board.pendingLease} onClose={board.cancelLease} />}
       {board.pendingOrbit && (
         <OrbitSheet key={board.pendingOrbit.id} taskId={board.pendingOrbit.id}
           returnFocusTo={launchFrom} onClose={board.cancelOrbit} onLaunched={board.orbitLaunched} />
@@ -312,7 +335,7 @@ function BoardTasks({
           className="w-[440px] max-w-[92vw] sm:max-w-[92vw]"
         >
           <DialogHeader>
-            <DialogTitle>Delete this Task?</DialogTitle>
+            <DialogTitle>{t("board.deleteThisTask")}</DialogTitle>
             {board.pendingDelete?.key && (
               <DialogDescription>{board.pendingDelete.key}</DialogDescription>
             )}
@@ -321,12 +344,10 @@ function BoardTasks({
             {board.pendingDelete === null
               ? ""
               : board.pendingDelete.criteria === 0
-                ? `${board.pendingDelete.key} goes, with its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`
-                : `${board.pendingDelete.key} goes, with its ${board.pendingDelete.criteria} acceptance criteria, its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`}
+                ? t("board.goesWithItsTransitionsIts", { key: board.pendingDelete.key })
+                : t("board.goesWithItsAcceptanceCriteria", { key: board.pendingDelete.key, criteria: board.pendingDelete.criteria })}
           </p>
-          <p className="m-0 text-xs text-muted-foreground">
-            Archive keeps the card and everything it recorded, and takes it off the board.
-          </p>
+          <p className="m-0 text-xs text-muted-foreground">{t("board.archiveKeepsTheCardAnd")}</p>
           <DialogFooter>
             {/* **The safe answer is the primary one**, which is `ApprovalSheet`'s own
                 arrangement and its argument: that sheet used to draw the destructive red
@@ -334,10 +355,8 @@ function BoardTasks({
                 through, and the accent now sits on the refusal. Exactly one primary per
                 view, so Delete beside it is a plain ghost. The word on it is the whole of
                 what it says it does. */}
-            <Button onClick={board.cancelDelete}>Keep it</Button>
-            <Button variant="ghost" onClick={board.confirmDelete} data-testid="board-delete-confirm">
-              Delete
-            </Button>
+            <Button onClick={board.cancelDelete}>{t("board.keepIt")}</Button>
+            <Button variant="ghost" onClick={board.confirmDelete} data-testid="board-delete-confirm">{t("board.delete")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

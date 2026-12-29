@@ -476,6 +476,8 @@ pub struct ArbiterHandler {
     observer: Option<DecisionObserver>,
     /// Where observed events go, to become the subagent record and unclassified rows.
     events: Option<EventObserver>,
+    /// Where the timeline is told that a call waits, and that it may start.
+    calls: Option<super::Calls>,
     /// How long a tool call may be held for a person; set by the gate from the runtime.
     hold: std::time::Duration,
     /// What answers for the Task this Thread works on, where the app has one.
@@ -489,6 +491,7 @@ impl ArbiterHandler {
             thread_id,
             observer: None,
             events: None,
+            calls: None,
             hold: HOLD_BUDGET,
             tasks: None,
         }
@@ -503,6 +506,12 @@ impl ArbiterHandler {
     /// Hand every observed event's input to `observer`.
     pub fn observing_events(mut self, observer: EventObserver) -> Self {
         self.events = Some(observer);
+        self
+    }
+
+    /// Tell `calls` what becomes of each call.
+    pub(super) fn telling(mut self, calls: super::Calls) -> Self {
+        self.calls = Some(calls);
         self
     }
 
@@ -544,7 +553,12 @@ impl HookHandler for ArbiterHandler {
             answering: tervin_core::Answering::Policy,
             call_id: Some(request.tool_use_id.as_str()).filter(|id| !id.is_empty()),
         };
-        let decision = self.arbiter.decide_reporting(asked, delivered).await;
+        let calls = self.calls.as_ref().zip(asked.call_id);
+        let decision = self.arbiter.decide_reporting(asked, delivered);
+        let decision = match calls {
+            Some((calls, call)) => calls.waiting(call, decision).await,
+            None => decision.await,
+        };
 
         let (decision, role) = match decision {
             ArbiterDecision::Deny { reason, role } => {
@@ -584,6 +598,14 @@ impl HookHandler for ArbiterHandler {
 
         if let Some(observer) = &self.observer {
             observer(request, &decision, role.as_deref());
+        }
+        match (calls, &decision) {
+            (Some((calls, call)), HookDecision::NoObjection) => calls.start_soon(call),
+            // Before the reply, which the call's result can follow at once.
+            (Some((calls, call)), HookDecision::Deny { reason }) => {
+                calls.normalizer.lock().refused(call, reason.clone());
+            }
+            _ => {}
         }
         decision
     }
@@ -1082,18 +1104,19 @@ pub const HOOK_STDERR_PREFIX: &str = "Tervin hook: ";
 ///
 /// The workspace binary doubles as the hook command so the path is exact and no
 /// second artefact has to be installed or found on `PATH`.
+///
+/// Only the first argument, where [`hook_settings`] puts it: anywhere later it is a word of
+/// somebody's text (#1043).
 pub fn hook_socket_from_args<I, S>(args: I) -> Option<PathBuf>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
     let mut iter = args.into_iter();
-    while let Some(arg) = iter.next() {
-        if arg.as_ref() == HOOK_FLAG {
-            return iter.next().map(|s| PathBuf::from(s.as_ref()));
-        }
+    if iter.next()?.as_ref() != HOOK_FLAG {
+        return None;
     }
-    None
+    iter.next().map(|s| PathBuf::from(s.as_ref()))
 }
 
 #[cfg(test)]
@@ -1222,12 +1245,15 @@ mod tests {
     #[test]
     fn the_hook_flag_is_recognised_before_anything_else_starts() {
         assert_eq!(
-            hook_socket_from_args(["tervin", "--tervin-hook", "/run/h.sock"]),
+            hook_socket_from_args(["--tervin-hook", "/run/h.sock"]),
             Some(PathBuf::from("/run/h.sock"))
         );
-        assert_eq!(hook_socket_from_args(["tervin"]), None);
+        assert_eq!(hook_socket_from_args(["ctl"]), None);
         // A flag with no value must not be treated as a hook run.
-        assert_eq!(hook_socket_from_args(["tervin", "--tervin-hook"]), None);
+        assert_eq!(hook_socket_from_args(["--tervin-hook"]), None);
+        // Nor one that is a word of somebody's message (#1043).
+        let sent = ["ctl", "send-text", "p", "--", "--tervin-hook", "/x"];
+        assert_eq!(hook_socket_from_args(sent), None);
     }
 
     #[test]

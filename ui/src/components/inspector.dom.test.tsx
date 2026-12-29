@@ -303,7 +303,7 @@ describe("opening and closing zone 4", () => {
     // "Terminal, Plan, Review or History", which is four of the seven surfaces that draw
     // the column — the sentence was wrong about Ledger, Tasks and Debug, and quoting it
     // here made the test agree with it.
-    expect(said()[0]).toBe(NO_INSPECTOR_ON_AGENTS);
+    expect(said()[0]).toBe(NO_INSPECTOR_ON_AGENTS());
 
     // Pressed twice, it says the same thing once: a refusal that stacked up a rail full
     // of identical lines would be worse than the silence it replaced.

@@ -22,8 +22,9 @@
 
 import type { IMarker, Terminal } from "@xterm/xterm";
 import { blockOutputPage, type BlockSummary } from "../lib/api";
+import { byCluster } from "../lib/graphemes";
 import { parseOutput } from "./outputparse";
-import { logicalLines, type CardRow } from "./wellc";
+import { fullRow, logicalLines, markFullRow, type CardRow } from "./wellc";
 
 /** Where rows no Block owns came from, which is what their card says about them. */
 export type UnattributedSource = "replay" | "restore" | "before" | "unpaired";
@@ -97,7 +98,7 @@ export const uncounted = (card: HistoryCard): boolean =>
  * event. Not when it was cut at the capture ceiling: the screen has the last lines and the
  * store does not.
  */
-const settles = (card: HistoryCard): boolean =>
+export const settles = (card: HistoryCard): boolean =>
   card.block !== null && card.block.status !== "running" && card.block.output_total > 0 && !card.block.output_truncated;
 
 /** Whether this card's last page is on its way, or about to be asked for. */
@@ -126,7 +127,27 @@ interface Segment {
   trimmed: boolean;
 }
 
+/** A line of the normal buffer, `gone` where its row was trimmed away, or null where none was marked. */
+type PackedLine = number | "gone" | null;
+
+/** A pane's finished commands and what it needs to go on with the one running, as plain data (#980). */
+export interface PackedHistory {
+  cards: { card: HistoryCard; full: [number[], number[]] }[];
+  records: [number, BlockSummary][];
+  open: { ordinal: number; from: PackedLine; out: PackedLine; end: PackedLine; below: boolean }[];
+  pendingPrompt: PackedLine;
+  source: UnattributedSource | null;
+  released: number;
+  unattributed: number;
+  clearedAfter: string | null;
+  evicted: number;
+}
+
 export interface PaneHistory {
+  /** Everything a pane's history holds, for the window the pane is moving to. */
+  pack(): PackedHistory;
+  /** Go on from another window's. `at` marks a line of the screen it was packed with. */
+  unpack(packed: PackedHistory, at: (line: number) => IMarker | null): void;
   /** `133;A`. Returns the handler's answer: false, or a promise of it while a slice reads. */
   promptStart(): false | Promise<false>;
   /** `133;C`, with the ordinal the pane's pairing gives this command. */
@@ -143,10 +164,14 @@ export interface PaneHistory {
   resume(source: UnattributedSource | null): void;
   /** The next release's rows no Block owns came from `source` (a restored session). */
   markSource(source: UnattributedSource): void;
+  /** A command's start mark has been read and its end has not. */
+  running(): boolean;
   /** ⌘K, after the grid is cleared: the cards leave the pane, with any release still reading. The Blocks stay in History. */
   removeCards(): void;
   /** Read the page above the ones a card has, or its last page if it has none. */
   readPage(key: string): Promise<void>;
+  /** The page that ends at byte `before`, or the last, as a card would draw it, and kept nowhere. */
+  readRows(id: string, before: number | null): Promise<{ start: number; above: number; rows: CardRow[]; paneOnly: boolean }>;
   /** The text of the page that ends at byte `before`, as a card would draw it, and kept nowhere. */
   readText(id: string, before: number): Promise<{ start: number; above: number; lines: string[] }>;
   /** Let go of every page of a card but its last. */
@@ -223,6 +248,14 @@ export function pendingBlocks(paneId: string): readonly BlockSummary[] {
   return byPane.get(paneId)?.pending ?? NO_BLOCKS;
 }
 
+/**
+ * Whether a command is running in the pane: its `133;C` has been read and no end, or its record
+ * says so. The mark comes first, since the record is an event of its own that arrives after it.
+ */
+export function commandRunning(paneId: string): boolean {
+  return (byPane.get(paneId)?.running() ?? false) || pendingBlocks(paneId).some((b) => b.status === "running");
+}
+
 const NO_BLOCKS: readonly BlockSummary[] = [];
 
 /**
@@ -255,6 +288,22 @@ export function noteAgentBlocks(blocks: readonly BlockSummary[]): void {
   notify();
 }
 
+/** A bookmark was set or removed: every card holding that Block says so. */
+export function noteBookmark(blockId: string, bookmarked: boolean): void {
+  const put = (b: BlockSummary) => (b.id === blockId ? { ...b, bookmarked } : b);
+  for (const entry of byPane.values()) {
+    if (entry.snapshot.some((c) => c.block?.id === blockId)) {
+      entry.snapshot = entry.snapshot.map((c) => (c.block?.id === blockId ? { ...c, block: put(c.block) } : c));
+    }
+  }
+  const agent = agents.get(blockId);
+  if (agent) {
+    agents.set(blockId, put(agent));
+    agentSnapshot = [...agents.values()];
+  }
+  notify();
+}
+
 export function agentBlocks(): readonly BlockSummary[] {
   return agentSnapshot;
 }
@@ -283,6 +332,25 @@ export function holdReleases(hold: boolean): void {
   held = hold;
 }
 
+/**
+ * `term.clear()`, and the rows it cleared let go of as well.
+ *
+ * `clear` shortens xterm's ring of lines and leaves the old ones in the array behind it, which
+ * after 10,000 lines of output is about 25 MiB nobody can reach (#927). Giving the ring another
+ * capacity is what makes xterm build that array again from the lines it still has. On the ring
+ * and not through the `scrollback` option, which goes through a resize: that drops the scroll
+ * region a program set and has every listener draw, twice for each command.
+ */
+export function clearGrid(term: Terminal): void {
+  term.clear();
+  const core = (term as unknown as { _core?: { buffer?: { lines?: { length: number; maxLength: number } } } })._core;
+  const lines = core?.buffer?.lines;
+  if (!lines) return;
+  const capacity = lines.maxLength;
+  lines.maxLength = lines.length;
+  lines.maxLength = capacity;
+}
+
 const lineOf = (m: IMarker | null) => (m && !m.isDisposed && m.line >= 0 ? m.line : null);
 
 /**
@@ -291,7 +359,7 @@ const lineOf = (m: IMarker | null) => (m && !m.isDisposed && m.line >= 0 ? m.lin
  * `clear` is what drops the rows once the cards hold them. The pane passes its own, which
  * disposes form A's decorations first, as `clearPane` orders it.
  */
-export function attachHistory(paneId: string, term: Terminal, clear: () => void = () => term.clear()): PaneHistory {
+export function attachHistory(paneId: string, term: Terminal, clear: () => void = () => clearGrid(term)): PaneHistory {
   let open: Open[] = [];
   let pendingPrompt: IMarker | null = null;
   let suspended = false;
@@ -373,7 +441,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       try {
         const page = await blockOutputPage(id, from?.start ?? null);
         if (page.paneOnly) return put((c) => ({ ...c, stored: { kind: "screen" } }));
-        const rows = await parseOutput(page.bytes, term.cols, term.options.theme);
+        const rows = await parseOutput(page.bytes, term.cols, term.options.theme, byCluster(term));
         const { start, linesAbove: above } = page;
         if (!from) {
           const last = { lines: rows, start, above };
@@ -569,6 +637,9 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       const written = contentEnd() - cursorLine();
       for (const b of open) b.end ??= term.registerMarker(b.below ? past : Math.max(past, written)) ?? null;
     },
+    running() {
+      return open.some((b) => b.end === null);
+    },
     bind(ordinal, block) {
       const entry = byPane.get(paneId);
       const at = entry?.snapshot.findIndex((c) => c.ordinal === ordinal) ?? -1;
@@ -612,6 +683,55 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
     markSource(next) {
       source = next;
     },
+    pack() {
+      const packed = (m: IMarker | null): PackedLine => (m ? (lineOf(m) ?? "gone") : null);
+      const rows = (lines: CardRow[]) => lines.flatMap((row, i) => (fullRow(row) ? [i] : []));
+      return {
+        // The last page of each and not the ones scrolled back to: those are in the store.
+        cards: history.snapshot.map((c) => {
+          const card =
+            c.stored?.kind === "pages"
+              ? { ...c, lines: c.stored.last.lines, stored: { ...c.stored, ...c.stored.last, lines: undefined, last: undefined } }
+              : c;
+          return { card: card as HistoryCard, full: [rows(card.prompt), rows(card.lines)] };
+        }),
+        records: [...records],
+        open: open.map((b) => ({ ...b, from: packed(b.from), out: packed(b.out), end: packed(b.end) })),
+        pendingPrompt: packed(pendingPrompt),
+        source,
+        released,
+        unattributed,
+        clearedAfter: history.clearedAfter,
+        evicted: history.evicted,
+      };
+    },
+    unpack(packed, at) {
+      const marked = (line: PackedLine): IMarker | null => {
+        if (line === null) return null;
+        const marker = at(line === "gone" ? 0 : line);
+        // Held and disposed, which is how `segments` knows the row was trimmed.
+        if (line === "gone") marker?.dispose();
+        return marker;
+      };
+      forget();
+      records.clear();
+      for (const [ordinal, block] of packed.records) records.set(ordinal, block);
+      open = packed.open.map((b) => ({ ...b, from: marked(b.from), out: marked(b.out), end: marked(b.end) }));
+      pendingPrompt = marked(packed.pendingPrompt);
+      ({ source, released, unattributed } = packed);
+      history.clearedAfter = packed.clearedAfter;
+      history.evicted = packed.evicted;
+      publish(
+        packed.cards.map(({ card, full }) => {
+          for (const i of full[0]) markFullRow(card.prompt[i]!);
+          for (const i of full[1]) markFullRow(card.lines[i]!);
+          if (card.stored?.kind !== "pages") return card;
+          const { start, above } = card.stored;
+          return { ...card, stored: { kind: "pages", start, above, last: { lines: card.lines, start, above } } };
+        }),
+      );
+      syncPending();
+    },
     removeCards() {
       generation += 1;
       const entry = byPane.get(paneId);
@@ -620,9 +740,12 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       publish(EMPTY);
     },
     readPage,
+    async readRows(id, before) {
+      const { start, linesAbove: above, bytes, paneOnly } = await blockOutputPage(id, before);
+      return { start, above, paneOnly, rows: await parseOutput(bytes, term.cols, term.options.theme, byCluster(term)) };
+    },
     async readText(id, before) {
-      const { start, linesAbove: above, bytes } = await blockOutputPage(id, before);
-      const rows = await parseOutput(bytes, term.cols, term.options.theme);
+      const { start, above, rows } = await history.readRows(id, before);
       return { start, above, lines: rows.map((row) => row.map((r) => r.text).join("")) };
     },
     releasePages(key) {

@@ -96,9 +96,9 @@ describe("a project switch is announced before the host is asked", () => {
     // moved and this is the report of it, so the window has been behind since before the
     // event was delivered. Matched on the branch rather than on a call, because there is
     // no call here to stand in front of.
-    const app = source("App.tsx");
-    const branch = app.indexOf('if (link.kind === "project")');
-    expect(branch, "App.tsx no longer handles an opened project link").toBeGreaterThan(-1);
+    const app = source("components/openedlink.ts");
+    const branch = app.indexOf('case "project":');
+    expect(branch, "openedlink.ts no longer handles an opened project link").toBeGreaterThan(-1);
     const body = app.slice(branch, branch + 800);
     expect(
       /beginProjectSwitch\(\)/.test(body),

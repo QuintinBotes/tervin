@@ -1,0 +1,11 @@
+# Typed at your prompt with no Return. A {{word}} is asked for first.
+
+[[command]]
+name = "What is using this port"
+command = "lsof -nP -iTCP:{{port}} -sTCP:LISTEN"
+description = "The program listening on a TCP port of this machine"
+
+[[command]]
+name = "Largest folders here"
+command = "du -sk */ | sort -rn | head -{{how_many}}"
+description = "The folders in this directory that hold the most, in KiB"

@@ -69,7 +69,9 @@ is what the pane is and not a call for someone
 says it is waiting for input" in place of "waiting on you", and the tab's marker is `[>]` with
 "A program in this tab says it is waiting for input" as its title and its accessible name
 (`adds_the_programs_claim_to_the_panes_spoken_name_only_while_it_stands`,
-`the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence`). Nobody has
+`the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence`). A command that asks for
+a password in a tab not on screen marks it `[*]`, with "A command in this tab asks for a password"
+(`marks_the_tab_and_says_so_until_the_pane_is_looked_at`). Nobody has
 listened to any of it: these assert the names jsdom computes, not what VoiceOver says.
 
 **That element is the one the pane header draws, and the name announced is the name
@@ -81,6 +83,26 @@ line along its top.
 `group` rather than `region`, deliberately: landmarks are how the shape of the whole
 window is found, and four panes in the landmark rotor would bury the four the workspace
 has.
+
+The tabs of one split (#1030) are buttons in a group named "Tabs in this split", and the columns of a row that scrolls
+are in one named "Columns"; the one in front, or with the keyboard, is the current one. ⌘] and ⌘[ go through all of them
+and bring each into sight. A tab whose pane waits says "waiting on you", and a pane behind another is not read out.
+
+A floating or docked pane (#930) stands in a group named "Floating" or "Docked" around its panes. ⌥⌘O goes between it
+and the tab, the move and resize chords move and size it, and a dock's edge is a separator the arrows move. The
+corner that resizes a floating pane is for a pointer only, and is hidden from a screen reader for that reason. The
+names of the spaces are buttons in a group named "Spaces", the one on screen pressed, and a name that hides panes
+waiting on you says how many.
+
+### A covered value is not in what a screen reader is given
+
+With keys and passwords covered (Settings, Appearance, #981), xterm's rows and its live region say
+"covered" in the value's place, a value that arrives in two halves included, and so does what was on
+screen when the mode was switched on (`neither_the_rows_nor_the_live_region_holds_a_covered_key`,
+`switching_it_on_later_does_not_read_out_what_was_there`). On a card and in History the cover is a
+button named "Covered value. Press to show it for 10 seconds.", reached with Tab, and the value is in no
+text, title or name until it is pressed. In a pane Tab is the shell's, so the action "Show a covered
+value" shows one, and then the rows give it. The live region does not read a shown value out by itself.
 
 ### Unverified, and it is the biggest unknown on this page
 
@@ -137,7 +159,8 @@ Everything in §1 above is the mechanism; none of it is a report.
   the top bar's and is `shell/Announcements.tsx` now, a `status` with `aria-live="polite"`
   mounted empty by the shell: `a_command_finished_elsewhere_is_still_announced`.
 - **The readout switches hide readouts and no announcement.** Settings, Readouts, turns
-  token use, cost, machine load and tool versions on and off, and all four start off. Both
+  token use, cost, machine load, tool versions and what each pane runs in on and off, and all
+  start off. Both
   live regions, the waiting slot and the problem row stay whatever they say. A lost daemon
   is the problem row's sentence, which no switch reaches:
   `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts the shell and reads it. The row says how many problems there are in words and
@@ -315,7 +338,12 @@ of 45 lines" and its button says what pressing it does. An opened card with more
 a "Show earlier lines, 3000 above" button before its first line, so a keyboard needs no scrolling
 to reach it; lines that arrive are not announced. ⌘↑ from the grid's first command moves
 focus to the newest card, ⌘↑ and ⌘↓ walk the cards, and ⌘↓ past the newest or Escape returns
-to the grid. Vi-mode scrollback walks the grid only, and its strip names the two chords. Observed
+to the grid. ⇧⌘↑ and ⇧⌘↓ walk the bookmarked cards only. Each card has an "Actions for npm test"
+button, reached with Tab, and Shift-F10 on the card opens the same menu; Space selects the card,
+the count of selected commands is a status, and Escape drops the selection before it leaves the
+cards (`cardmenu.dom.test.tsx`). The bar that finds or filters inside one command is a `search`
+whose count is a status; Escape closes it and returns to the card's button
+(`outputfilter.dom.test.tsx`). Vi-mode scrollback walks the grid only, and its strip names the two chords. Observed
 in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx`, `terminal-scrollback-vi.dom.test.tsx`
 and `app.blocknav.dom.test.tsx`. **Nobody has listened to it with VoiceOver**, and a feed's
 announcement as new cards arrive at each prompt is unheard.
@@ -351,6 +379,11 @@ names are asserted on the DOM, and how a zoom, a move or a mark is announced is 
   card shows while the keyboard is in that pane or on the card; no chord allows. The brief's
   ⌘⏎ on Allow once is not bound. The modal approval sheet keeps its own order,
   above. Nobody has answered one with VoiceOver.
+- **The completions listed while typing are not announced when they appear** (#993, off by
+  default). The keyboard stays in the terminal's text field; once ↓ marks a row,
+  `aria-activedescendant` names it, held by
+  `a_marked_row_is_typed_with_no_return_and_the_next_return_is_the_shells`. ⌘E's menu takes the
+  keyboard and has a named filter field. Nobody has listened to either.
 - **No skip link.** There is no "skip to the terminal" and no way to jump between
   landmarks other than the rotor.
 - **The keyboard reference is a reference, not a route.** ⌘/ lists the bindings; it does

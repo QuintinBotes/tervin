@@ -109,6 +109,7 @@ const RELEASE: api.WorkflowView = {
   source_url: null,
   shells: [],
   bytes: RELEASE_YAML.length,
+  extension: null,
 };
 
 function workflowList(over: Partial<api.WorkflowList> = {}): api.WorkflowList {
@@ -312,6 +313,7 @@ describe("exporting to a file", () => {
           steps: RELEASE.steps.map((s) => ({ ...s, unfilled: [] })),
           unfilled: [],
           digest: "d1d1d1",
+          extension: null,
         });
         fireEvent.click(view.getByText("Cut a release"));
         await view.findAllByTestId("workflow-plan-step");

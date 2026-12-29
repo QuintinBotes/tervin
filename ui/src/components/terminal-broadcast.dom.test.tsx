@@ -31,6 +31,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { leaf, splitPane, type PaneNode } from "../lib/panes";
+import { broadcastChoices, takeBroadcastChoice } from "../lib/broadcasttabs";
 import { t } from "../lib/strings";
 import { CommandPalette } from "./CommandPalette";
 import { TerminalPane, paneObservability, serialisePane } from "./TerminalPane";
@@ -597,6 +598,11 @@ describe("Broadcast leaves agents and full-screen programs out (T036)", () => {
       .getAllByTestId("palette-result")
       .find((r) => r.querySelectorAll("span")[1]?.textContent === label);
     if (!row) throw new Error(`the palette offers no row labelled “${label}”`);
+    // A row that names panes out of sight is never cut short: the names are what is agreed to.
+    if (label.startsWith("Broadcast also to")) {
+      expect(row.querySelectorAll<HTMLElement>("span")[1]!.style.whiteSpace).toBe("normal");
+      expect(row.className).toContain("h-auto");
+    }
     fireEvent.click(row);
     palette.unmount();
   }
@@ -711,30 +717,76 @@ describe("Broadcast leaves agents and full-screen programs out (T036)", () => {
     expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B, C].sort());
   });
 
-  it("a_pane_in_another_tab_cannot_be_added", async () => {
-    await openPanes();
+  /** A second tab holding D alone, or D and E, beside the one with A, B and C. */
+  function otherTab(ids: string[]): void {
+    const root = ids.slice(1).reduce<PaneNode>((tree, id) => splitPane(tree, ids[0]!, "row", id), leaf(ids[0]!));
     useWorkspace.setState((s) => ({
-      panes: { ...s.panes, [D]: pane(D) },
+      panes: { ...s.panes, ...Object.fromEntries(ids.map((id) => [id, { ...pane(id), title: id }])) },
       tabs: [
         ...s.tabs,
-        {
-          id: "tab_other",
-          title: "Other",
-          titlePinned: false,
-          root: leaf(D),
-          activePaneId: D,
-          zoomedPaneId: null,
-        },
+        { id: "tab_other", title: "Other", titlePinned: true, root, activePaneId: ids[0]!, zoomedPaneId: null },
       ],
     }));
+  }
 
-    // While it is off, nothing is added to anything.
+  it("a_pane_in_another_tab_joins_from_a_row_that_names_it_and_is_typed_into", async () => {
+    otherTab([D]);
+    const { container } = await openPanes([A, B, C, D]);
+
+    // While it is off, the store adds nothing to anything.
     act(() => addToBroadcast(A));
     expect(useWorkspace.getState().broadcast).toBeNull();
 
+    pressPaletteRow(`Broadcast also to “${D}” in tab 2, “Other”`);
+
+    // The pane in focus and the one named, and not the panes beside the first.
+    expect(useWorkspace.getState().broadcast?.paneIds).toEqual([A, D]);
+    expect(disclosure()).toBeDefined();
+    expect(said()).toContain(`“${D}” was added to the broadcast`);
+    await waitFor(() => expect(mark(surfaces(container)[3]!)).toBe("Broadcast · 2 panes in 2 tabs"));
+    expect(mark(surfaces(container)[0]!)).toBe("Broadcast · 2 panes in 2 tabs");
+    forget();
+    type(surfaces(container)[0]!, "y", 89);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes().map(([id]) => id).sort()).toEqual([`backend_${A}`, `backend_${D}`]);
+
+    // A password asked for there holds it here, as it does inside one tab.
+    act(() =>
+      useWorkspace.setState((s) => ({ panes: { ...s.panes, [D]: { ...s.panes[D]!, secureInput: true } } })),
+    );
+    forget();
+    type(surfaces(container)[0]!, "y", 89);
+    await waitFor(() => expect(writes()).toEqual([[`backend_${A}`, "y"]]));
+  });
+
+  it("a_tab_is_added_by_a_row_that_names_its_panes_and_leaves_an_agent_out", async () => {
+    const E = "pane_e";
+    const F = "pane_f";
+    otherTab([D, E, F]);
+    await openPanes();
+    bindToThread(F);
     await switchOn();
-    act(() => addToBroadcast(D));
-    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B, C].sort());
+
+    const row = broadcastChoices(useWorkspace.getState())[0]!;
+    expect(row.label).toBe(`Broadcast also to tab 2, “Other”: “${D}” (pane 1), “${E}” (pane 3)`);
+    // Numbered as the panes stand: F was split off D last, so it is the second.
+    // The agent has no row of its own from another tab.
+    expect(broadcastChoices(useWorkspace.getState()).some((choice) => choice.paneIds.includes(F))).toBe(false);
+
+    // One starts an agent between the naming and the press: it stays out.
+    bindToThread(E);
+    act(() => takeBroadcastChoice(useWorkspace, row));
+    expect(useWorkspace.getState().broadcast?.paneIds).toEqual([A, B, C, D]);
+  });
+
+  it("an_agents_pane_cannot_start_one_with_another_tab", async () => {
+    otherTab([D]);
+    await openPanes();
+    const row = broadcastChoices(useWorkspace.getState())[0]!;
+    bindToThread(A);
+    expect(broadcastChoices(useWorkspace.getState())).toEqual([]);
+    act(() => takeBroadcastChoice(useWorkspace, row));
+    expect(useWorkspace.getState().broadcast).toBeNull();
   });
 
   it("a_pane_running_an_agent_is_left_out_and_named", async () => {

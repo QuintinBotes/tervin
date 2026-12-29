@@ -329,3 +329,13 @@ async fn a_child_that_floods_stdout_and_holds_stderr_open_is_stopped_at_the_boun
         started.elapsed()
     );
 }
+
+#[tokio::test]
+async fn a_token_echoed_with_an_escape_is_taken_out_of_the_rows_too() {
+    let f = Fixture::new();
+    let escaped = TOKEN.replacen('s', "\\u0073", 1);
+    let data = format!(r#"[{{"key":"SCF-1","title":"{escaped}"}}]"#);
+    f.cli("forge-cli", &envelope(scf::SCHEMA, "board", &data), 0);
+    let read = f.read("board", None).await.unwrap();
+    assert_eq!(read.envelope.rows[0]["title"], "<token>");
+}

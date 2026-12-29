@@ -69,6 +69,12 @@ const AUDITED: &[(&str, &str)] = &[
         "data-tauri-drag-region on the top bar in ui/src/shell/TopBar.tsx",
     ),
     (
+        "core:webview:allow-set-webview-zoom",
+        "setInterfaceZoom in ui/src/lib/api.ts, for the Interface size setting (#977). It \
+         scales a page and reads nothing. The command takes a webview's label, so a workspace \
+         window could scale any other window of the app, the quick terminal's included",
+    ),
+    (
         "opener:allow-open-url",
         "activateLink in ui/src/components/TerminalPane.tsx, followTarget in \
          ui/src/components/MarkdownView.tsx, and the three rows that leave the window in \
@@ -92,11 +98,12 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "dialog:allow-save",
-        "the export destination picker in ui/src/components/Workflows.tsx and \
-         ui/src/components/Notebook.tsx. A chooser in the same sense — it returns a path \
-         and writes nothing — and the write it leads to is commands::workflow_export or \
-         commands::notebook_export, whose contents are always a document .tervin/ \
-         already holds",
+        "the export destination picker in ui/src/components/Workflows.tsx, \
+         ui/src/components/Notebook.tsx and ui/src/terminal/cardactions.ts. A chooser in the \
+         same sense — it returns a path and writes nothing — and the write it leads to is \
+         commands::workflow_export or commands::notebook_export, whose contents are always a \
+         document .tervin/ already holds, or commands::block_export, whose contents are one \
+         recorded Block's",
     ),
 ];
 
@@ -132,7 +139,7 @@ const QUICK_AUDITED: &[(&str, &str)] = &[
 type Audit = &'static [(&'static str, &'static str)];
 
 const CAPABILITY_FILES: &[(&str, &str, Audit)] = &[
-    // Every workspace window: `main`, and the `main-2`, `main-3` ⌘N opens (#330), with one
+    // Every workspace window: `main`, and the `main-2`, `main-3` ⇧⌘N opens (#330), with one
     // grant between them, so no window has a permission another lacks.
     ("default.json", "main,main-*", AUDITED),
     ("quick.json", "quick", QUICK_AUDITED),
@@ -942,6 +949,51 @@ fn no_runtime_declares_a_steer_before_a_session_has_observed_one() {
             !matches!(caps.steer, CapabilityLevel::Supported),
             "{runtime} declares steering supported with no session behind it"
         );
+    }
+}
+
+#[test]
+fn fork_is_offered_with_what_was_not_observed_and_every_other_says_what_to_do_instead() {
+    // #915, #1017. The menu's Fork follows `is_usable`, so this decides where it is offered.
+    // Codex's note says how far one was seen working. Claude Code's says none was, until this
+    // Tervin has watched one leave its original as it was (`agent-runtime/tests/claude_fork.rs`).
+    for (runtime, caps) in declared_capability_sets() {
+        match (runtime.as_str(), &caps.fork) {
+            ("codex", CapabilityLevel::Partial { note }) => {
+                assert!(note.contains("has not been observed"), "{note}")
+            }
+            ("claude-code", CapabilityLevel::Partial { note }) => {
+                assert!(note.contains("has not seen"), "{note}")
+            }
+            ("codex" | "claude-code", other) => panic!("{runtime} declares fork {other:?}"),
+            (_, CapabilityLevel::Unsupported { reason }) => assert!(
+                [
+                    "new Thread",
+                    "another Thread",
+                    "another run",
+                    "another pane"
+                ]
+                .iter()
+                .any(|instead| reason.contains(instead)),
+                "{runtime} does not say what to do instead: {reason}"
+            ),
+            (_, other) => panic!("{runtime} declares fork {other:?} with none observed"),
+        }
+    }
+}
+
+#[test]
+fn no_runtime_claims_to_shorten_a_conversation_outright_and_each_without_a_way_says_so() {
+    // #1017. No real agent has been seen doing it for Tervin.
+    for (runtime, caps) in declared_capability_sets() {
+        match (runtime.as_str(), &caps.compact) {
+            ("claude-code" | "codex", CapabilityLevel::Partial { note }) => {
+                assert!(note.contains("yet"), "{runtime}: {note}")
+            }
+            ("claude-code" | "codex", other) => panic!("{runtime} declares {other:?}"),
+            (_, CapabilityLevel::Unsupported { reason }) => assert!(!reason.is_empty()),
+            (_, other) => panic!("{runtime} declares {other:?}"),
+        }
     }
 }
 

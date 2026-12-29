@@ -13,6 +13,8 @@
 //! between the test and the control socket. A shell has no portable Unix-socket client (`nc -U`
 //! is not on every Mac).
 
+#[path = "support/marks.rs"]
+mod marks;
 mod throwaway_home;
 
 use std::io::{BufRead, BufReader, Write};
@@ -523,6 +525,56 @@ fn a_held_launch_waits_for_the_person_and_starts_only_on_their_approval() {
     project.reap();
 }
 
+/// #918: a rule in force by the time the person approves refuses the launch, and its row says a
+/// rule did, not that they declined it.
+#[test]
+fn a_held_launch_a_rule_refuses_on_approval_is_the_rules_refusal() {
+    let _lock = one_at_a_time();
+    let project = Project::with(ONE);
+    project.control_on();
+    project.consent();
+    let rule = |name: &str, effect| {
+        rules_engine::PolicyRule::new(
+            name,
+            rules_engine::Pattern::Prefix {
+                prefix: "bin/marker.sh".to_string(),
+            },
+            effect,
+        )
+    };
+    let rules = &project.state.rules;
+    rules.add_rule(rule(
+        "Ask about markers",
+        rules_engine::Effect::RequireApproval,
+    ));
+    let Ok(Started::Held { request_id }) = project.start("marker") else {
+        panic!("held for the person");
+    };
+    rules.add_rule(rule("No markers", rules_engine::Effect::Deny));
+
+    tervin_app::commands::resolve_request(
+        &project.state,
+        &request_id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    until("the refusal to be said", || {
+        project.row("marker").stopped.is_some_and(|why| {
+            why.starts_with("Tervin Rules refused it") && why.contains("“No markers”")
+        })
+    });
+    let runs = project.state.store.recent_runs(10).unwrap();
+    assert!(
+        runs.iter()
+            .any(|r| r.run.gate == block_engine::run::Gate::EnforcedDeny),
+        "{runs:?}"
+    );
+    std::thread::sleep(GRACE);
+    assert!(project.read("started").is_empty());
+}
+
 #[test]
 fn a_sidecar_that_keeps_failing_is_stopped_and_said_to_be_stopped() {
     let _lock = one_at_a_time();
@@ -814,12 +866,13 @@ impl Project {
     fn open_shell(&self) -> (String, Arc<Mutex<String>>) {
         let pane_id = tervin_core::PaneId::new();
         let cwd = self.root().display().to_string();
-        let builder = block_engine::BlockBuilder::new(
+        let mut builder = block_engine::BlockBuilder::new(
             pane_id.clone(),
             tervin_core::SessionId::new(),
             cwd.clone(),
             self.state.spill_dir.clone(),
         );
+        builder.consume(&marks::prompt_in(&pane_id, &cwd));
         self.state.open_pane(
             pane_id.clone(),
             tervin_app::state::PaneState {
@@ -1033,7 +1086,8 @@ fn a_sidecar_asking_for_withheld_fields_is_told_by_disclosure() {
 /// What Tervin would draw for `name` now, as the window is handed it.
 fn group(project: &Project, name: &str) -> Value {
     let all = serde_json::to_value(sidecar::contributions(&project.state)).expect("serialises");
-    all.as_array()
+    all["groups"]
+        .as_array()
         .expect("a list of groups")
         .iter()
         .find(|g| g["sidecar"] == json!(name))
@@ -1421,6 +1475,68 @@ fn a_contribution_for_an_id_that_does_not_exist_is_refused_with_the_id() {
         &client.call(json!({ "verb": "read-form", "nonce": nonce, "form_id": "form-404" })),
         "form-404",
     );
+    project.reap();
+}
+
+// #956: where a Task's card draws them, by the id the card has.
+#[test]
+fn a_badge_and_a_row_on_a_task_are_kept_under_its_id_until_the_task_is_gone() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let key = tervin_app::work::project_key(&project.root());
+    let draft = tervin_app::work::TaskDraft {
+        spec_id: None,
+        title: "Cache".into(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let task = tervin_app::work::create_task(&project.state.work, &key, &draft)
+        .unwrap()
+        .task;
+    let (nonce, mut client) = project.speaking();
+    let mut say = |more: Value| {
+        let mut said = json!({ "verb": "contribute", "nonce": nonce });
+        for (key, value) in more.as_object().unwrap() {
+            said[key] = value.clone();
+        }
+        client.call(said)
+    };
+    let row = |target: &str, main: &str| json!({ "kind": "row", "list": "l", "id": main, "main": main, "target": target });
+    assert_eq!(
+        say(json!({ "kind": "badge", "target": task.key, "text": "3 todo", "tone": "info" }))["ok"],
+        true
+    );
+    assert_eq!(say(row(&task.key, "first"))["ok"], true);
+    refused(&say(row("NONE-1", "first")), "NONE-1");
+    refused(&say(row(&task.key, "Approved by nobody")), "Approved");
+    // One about no Task is Settings' alone, and its words are its own as before.
+    let own = json!({ "kind": "row", "list": "l", "id": "own", "main": "Wait for shutdown" });
+    assert_eq!(say(own)["ok"], true);
+
+    let shown = group(&project, "speaks");
+    assert_eq!(shown["badges"][0]["target"], json!(task.id));
+    assert_eq!(shown["rows"][0]["target"], json!(task.id));
+    assert_eq!(shown["rows"][1]["target"], Value::Null);
+
+    // Another card nobody can read, as a newer build would leave one, takes nothing from this one.
+    let other = tervin_app::work::create_task(&project.state.work, &key, &draft)
+        .unwrap()
+        .task;
+    rusqlite::Connection::open(tervin_core::paths::board_db())
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET isolation = 'later' WHERE id = ?1",
+            [other.id.as_str()],
+        )
+        .unwrap();
+    assert_eq!(say(row(&task.key, "first"))["ok"], true);
+
+    sidecar::target_gone(&project.state, task.id.as_str());
+    let shown = group(&project, "speaks");
+    assert_eq!(shown["badges"], json!([]));
+    assert_eq!(shown["rows"].as_array().map(Vec::len), Some(1), "{shown}");
     project.reap();
 }
 

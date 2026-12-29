@@ -29,17 +29,20 @@ tervin-work.workspace = true
 tervin-connect.workspace = true
 # Spec 042's SCF stream: the client, version and features `tervin-connect` already uses, so the
 # workspace still holds one HTTP stack.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "json"] }
 
 serde.workspace = true
-serde_json.workspace = true
+# `raw_value` for `src/mcp_servers.rs`, which puts back what it does not change as it was written.
+serde_json = { workspace = true, features = ["raw_value"] }
 shell-words.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uuid.workspace = true
-jiff.workspace = true
+# `serde`: a quiet hour is stored as the time a clock shows.
+jiff = { workspace = true, features = ["serde"] }
 parking_lot.workspace = true
+regex.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # `tray-icon` is the menu bar extra of slice 18.3, and it is the only feature turned on
@@ -66,8 +69,16 @@ dirs = "6.0.0"
 # depends on, so the workspace lock file resolves one copy and this is a direct edge into
 # it rather than a new crate.
 sha2 = "0.11.0"
+# `src/secret_address.rs` reads what an agent sends its local address with the parser hyper
+# reads HTTP/1.1 with. Already locked through it, so this is an edge and no new crate.
+httparse = "1.10.1"
+# `src/web_page.rs` reads a fetched page with this tokenizer and builds no tree. Already locked
+# through Tauri's build, so this is an edge and no new crate.
+html5ever = "0.39"
 # 128 random bits for a prepared packet's id; already locked through Tauri.
 getrandom = "0.3.4"
+# Checks a passkey's signature (#929). Already in the app, under `rustls`.
+ring = "0.17.14"
 # The preview's guard asks for its password the way every proxy does, in base64.
 base64.workspace = true
 # The code map's `node` arm (spec 053). `serde_norway` reads `pnpm-workspace.yaml`, the
@@ -140,7 +151,7 @@ tao = { version = "0.37.3", default-features = false, features = ["rwh_06"] }
 wry = { version = "0.57.4", default-features = false, features = ["os-webview"] }
 # The view's own delegates, proxy and content rules, which wry has no way to set. wry's
 # crate already, at wry's version: this names the edge.
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKHTTPCookieStore", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataRecord", "WKWebsiteDataStore"] }
 # `objc2::runtime::Bool`, which is the first argument of the authorisation callback.
 objc2 = "0.6.4"
 # `default-features = false` and named features rather than the default set: the default
@@ -149,20 +160,25 @@ objc2 = "0.6.4"
 # `NSScriptCommand` and `NSDictionary` are slice 32.2's: the AppleScript verbs arrive
 # as command objects whose arguments are a dictionary, and both classes were already in
 # the linked Foundation — this names them, it does not add a framework.
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop", "NSGeometry"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAppleEventDescriptor", "NSArray", "NSBundle", "NSCalendar", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSHTTPCookie", "NSLocale", "NSPropertyList", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop", "NSGeometry"] }
 # The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
 # lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
 # is how the folder Finder was pointing at arrives. `NSAlert` is spec 046's refused database,
-# said before quitting because no window opens over it. Nothing else here draws anything: Tervin's
+# said before quitting because no window opens over it. `NSSound`, and `NSBeep` in `NSGraphics`,
+# play the notice sound a person chose (#1011). Nothing else here draws anything: Tervin's
 # window is Tauri's, and this crate is linked into the process already — tao and muda
 # both depend on it — so this makes an existing edge direct rather than adding a crate.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard"] }
+# `src/file_picture.rs` draws a PDF's page to a picture with the image classes, in a process of its own.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSBitmapImageRep", "NSColor", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPDFImageRep", "NSMenu", "NSMenuItem", "NSPanel", "NSResponder", "NSPasteboard", "NSSound", "NSView", "NSWindow"] }
+# `src/variable_sets.rs`: the login Keychain. In the lock file already, as wry's own.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-security = { version = "0.3.2", default-features = false, features = ["std", "SecBase", "SecItem"] }
 # `UNNotification`, `UNNotificationAction`, `UNNotificationCategory` and
 # `UNNotificationResponse` are slice 18.1c's: the buttons on an approval banner are a
 # category of actions registered up front, and the answer arrives on a delegate as a
 # response naming the notification and the button. `UNNotificationActionIcon` stays out —
 # an SF Symbol beside "Approve" is decoration, and it would pull a framework in for it.
-objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 # The authorisation request takes a completion block and will not accept `nil` for it.
 # Slice 18.4b's Touch ID prompt takes a reply block on the same terms.
 block2 = "0.6.2"
@@ -194,6 +210,13 @@ e2e-live = ["dep:tauri-plugin-wdio-webdriver"]
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = ["codegen"] }
+cc = "1"
+
+# Its own `main`, because AppKit's application object lives on the main thread and the test
+# harness runs every test off it.
+[[test]]
+name = "quit_question"
+harness = false
 
 [dev-dependencies]
 # Real transcript files on disk: the reader follows a file the agent is writing,
@@ -205,3 +228,8 @@ session-manager = { workspace = true, features = ["sshd-fixture"] }
 # `tests/insights_series.rs` writes values no board writer produces, and drops a table, on
 # the board's own file. The version and features `tervin-work` already locks.
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# `tests/secret_address.rs` stands up a real HTTPS host. The version and the crypto reqwest locks.
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
+# `tests/preview_internet.rs` serves the sites an internet window opens, which are https only.
+# The version and provider `reqwest` already locks, so the lock file gains an edge and no crate.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

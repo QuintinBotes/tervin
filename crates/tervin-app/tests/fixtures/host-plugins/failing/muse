@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "Error: could not read the plugin registry" >&2
+echo "  at a second line nobody needs" >&2
+exit 1

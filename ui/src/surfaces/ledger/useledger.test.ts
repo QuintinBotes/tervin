@@ -100,6 +100,13 @@ describe("Ledger rules through the Tauri boundary", () => {
     expect(who.why).not.toContain("named itself");
   });
 
+  it("names_an_extensions_program_and_claims_no_hold_over_what_it_did", async () => {
+    const hook = await load([run({ id: "e", actor: { kind: "extension", id: "example-dev.runs" } })]);
+    const who = hook.result.current.rows[0]!.who;
+    expect([who.name, who.role]).toEqual(["example-dev.runs", "extension"]);
+    expect(who.why).toContain("does not stop what the program does");
+  });
+
   it("distinguishes_all_real_gates_from_watching_and_from_no_question", async () => {
     const gates: LedgerGate[] = ["enforced_allow", "enforced_deny", "enforced_unanswered", "observed", "ungated"];
     const hook = await load(gates.map((gate) => run({ id: gate, gate })));
@@ -121,6 +128,8 @@ describe("Ledger rules through the Tauri boundary", () => {
       "exit 0", "ended, no exit status", "exit 101", "failed, no exit status",
       "stopped partway", "no result reported", "stopped before it ran",
     ]);
+    // The tooltip too: "Succeeded" is said only beside an exit status.
+    expect(hook.result.current.rows.map((row) => row.end.why.includes("Succeeded")).slice(0, 2)).toEqual([true, false]);
     expect(hook.result.current.rows.map((row) => row.end.state)).toEqual([
       "done", "held", "failed", "failed", "clarifying", "held", "clarifying",
     ]);

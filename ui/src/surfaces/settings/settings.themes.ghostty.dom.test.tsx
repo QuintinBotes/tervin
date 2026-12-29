@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { PaletteEditor } from "../../components/ThemeEditor";
-import { findPalette, registerCustomPalettes, terminalSurface } from "../../design/themes";
+import { findPalette, registerCustomPalettes } from "../../design/themes";
 import { contrastRatio } from "../../design/contrast";
 
 /** The fixture `theme-file.ghostty.test.ts` reads, unedited. */
@@ -72,12 +72,12 @@ describe("importing a Ghostty theme into the palette editor", () => {
     expect(input("theme-colour-brightWhite").value).toBe("#ffffff");
     expect(input("theme-colour-foreground").value).toBe("#f8f8f2");
     expect(input("theme-colour-cursor").value).toBe("#f8f8f2");
-    // The background the hues were chosen against, said beside the draft rather than kept.
-    expect(input("theme-note").value).toContain("drawn for #282a36");
+    // The background comes with it, and can be taken out again (#1025).
+    expect(input("theme-colour-background").value).toBe("#282a36");
 
-    // The floor the editor prints for any draft, on the terminal in force, with the
+    // The floor the editor prints for any draft, on that background, with the
     // number a contrast checker would give for the file's own foreground.
-    const ratio = contrastRatio("#f8f8f2", terminalSurface(true).background).toFixed(2);
+    const ratio = contrastRatio("#f8f8f2", "#282a36").toFixed(2);
     expect(view.getByTestId("theme-contrast-measured").textContent).toContain(
       `foreground on the well · ${ratio}:1`,
     );

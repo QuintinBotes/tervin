@@ -139,10 +139,24 @@ fn every_control_message_survives_the_socket_unchanged() {
                 cols: 213,
                 rows: 57,
                 term: "xterm-256color".to_string(),
+                mark_key_dir: None,
+                graphemes: false,
             },
         },
         ControlMessage::Attach {
             pane_id: pane.clone(),
+            size: Some((213, 57)),
+        },
+        ControlMessage::Attach {
+            pane_id: pane.clone(),
+            size: None,
+        },
+        ControlMessage::Replayed {
+            pane_id: pane.clone(),
+            bytes: 4096,
+            missing: Some("older lines were dropped".to_string()),
+            alternate_screen: true,
+            size: (213, 57),
         },
         ControlMessage::Resize {
             pane_id: pane.clone(),
@@ -163,11 +177,17 @@ fn every_control_message_survives_the_socket_unchanged() {
                         started_sec: 1_763_500_000,
                         started_usec: 123_456,
                     }),
+                    secure_input: false,
+                    size: Some((120, 40)),
+                    watchers: Some(2),
                 },
                 PaneStatus {
                     pane_id: PaneId::from("pane_second"),
                     alive: false,
                     child: None,
+                    secure_input: false,
+                    size: None,
+                    watchers: None,
                 },
             ],
         },
@@ -208,7 +228,7 @@ fn every_control_message_survives_the_socket_unchanged() {
 #[test]
 fn a_marker_split_across_two_reads_still_indexes_the_bytes_that_arrive() {
     let pane = PaneId::from("pane_split");
-    let mut assembler = ChunkAssembler::new();
+    let mut assembler = ChunkAssembler::believing_every_mark();
     // The split that costs real output: a read ends inside the `133;D` that
     // follows a command, which is exactly where a burst of output puts it.
     assembler.push(b"hello\x1b]133;");
@@ -225,6 +245,7 @@ fn a_marker_split_across_two_reads_still_indexes_the_bytes_that_arrive() {
     assert_eq!(received.pane_id, pane);
     assert_eq!(received.bytes, b"hello\x1b]133;D;0\x07world");
     assert_eq!(received.signals.len(), 1);
+    assert_eq!(received.signed_marks, ["D;0"]);
 
     let signal = &received.signals[0];
     assert_eq!(
@@ -666,7 +687,24 @@ fn chunks_from_a_real_pty_survive_the_socket_with_their_offsets_intact() {
         .flat_map(|chunk| chunk.signals.iter().map(|signal| signal.signal.clone()))
         .collect();
     assert!(
-        signals.contains(&ShellSignal::CommandExecuted),
-        "expected the OSC 133;C the shell wrote to arrive as a signal, got {signals:?}"
+        signals.contains(&ShellSignal::UnsignedMark {
+            prompt_start: false
+        }),
+        "expected the OSC 133;C the script wrote to arrive as a signal, got {signals:?}"
     );
+}
+
+/// An app from before the field sends a spawn without it, and one that asks for nothing sends
+/// what that app did.
+#[test]
+fn a_spawn_that_does_not_ask_for_joined_characters_is_the_one_an_older_build_sent() {
+    let config = PtyConfig::command(PaneId::from("pane_plain"), "/bin/sh", Vec::new(), None);
+    let mut asked = SpawnConfig::from(&config);
+    let wire = serde_json::to_value(&asked).unwrap();
+    assert!(wire.get("graphemes").is_none());
+    assert_eq!(serde_json::from_value::<SpawnConfig>(wire).unwrap(), asked);
+
+    asked.graphemes = true;
+    let wire = serde_json::to_value(&asked).unwrap();
+    assert!(PtyConfig::from(serde_json::from_value::<SpawnConfig>(wire).unwrap()).graphemes);
 }

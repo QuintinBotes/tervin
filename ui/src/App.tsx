@@ -17,7 +17,7 @@
  * terminal and a terminal-shaped widget.
  */
 
-import { ChevronDown, ChevronRight, Pause, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Pause, Pin, Plus, Radio } from "lucide-react";
 import {
   Fragment,
   Suspense,
@@ -30,6 +30,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { flushSync } from "react-dom";
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -44,7 +45,9 @@ import {
   keyedApproval,
   paneHoldsApproval,
   newPaneCwd,
+  paneLookedAt,
   panePlaces,
+  passwordWaits,
   profileAppearance,
   runningInPanes,
   tabDisplayTitle,
@@ -54,6 +57,7 @@ import {
   useKeymap,
   useWorkspace,
   zoomHides,
+  DEFAULT_APPEARANCE,
   type Appearance,
   type ClipboardRequest,
   type FinishedBlock,
@@ -63,19 +67,46 @@ import {
   type Tab,
   type ThreadView,
   heldIfAgent,
+  drawsThread,
+  paneWantsYou,
+  rereadSetting,
 } from "./lib/store";
+import { rereadSettingsSets } from "./lib/settingssets";
 import type { LaunchConfiguration } from "./lib/layouts";
-import { TAB_COLOURS, type SavedPane, type TabColour } from "./lib/session";
+import type { SavedPane, TabColour } from "./lib/session";
 import { findPalette } from "./design/themes";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
+import "./lib/passwordnotice";
+import { useMasked } from "./lib/cover";
 import { programStatusLabel, t } from "./lib/strings";
+import { followLanguage } from "./lib/language";
+import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
+import { splitBeside } from "./lib/ctlsplit";
+import { holdingKeyboard } from "./lib/panemove";
+import { setUpShell } from "./terminal/farshell";
+import { giveBack } from "./terminal/heldkeys";
+import { watchScreen } from "./terminal/sharedscreen";
+import { stepLayout } from "./lib/layoutundo";
 import { lineFromEvent } from "./lib/logfeed";
+import {
+  endsSpace,
+  focusBeside,
+  moveTabsToSpace,
+  newSpace,
+  nudge,
+  stepOut,
+  stepSpace,
+  toggleDock,
+  toggleFloat,
+} from "./lib/asides";
+import { frontTab, panesWith, spaceHere, stripTabs, type DockSide } from "./lib/spaces";
+import { joinNeighbour, leaveInnerTabs, newInnerTab } from "./lib/innertabs";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
+import { keymapInForce } from "./lib/ghostty";
 import {
   ACTION_STATUS,
   formatChord,
-  keymapFor,
   matchesChord,
   parseChord,
   parseSendText,
@@ -87,20 +118,33 @@ import {
   backendPaneId,
   checkpointSerialiser,
   clearPane,
-  currentLine,
+  copyJoined,
+  showCovered,
   goToBlock,
+  goToBookmark,
   paneIdForBackendPane,
+  terminalIn,
   paneObservability,
   scrollbackKey,
   hintKey,
+  ignoreSuggested,
+  lineToComplete,
+  takeSuggestedWord,
+  toggleCommandField,
   toggleHints,
+  togglePaneMouse,
   selectAllInPane,
+  dropOutside,
+  sendToWindow,
   serialisePane,
   stepPaneAccess,
+  paneTerminal,
   submitToPane,
   toggleScrollback,
   useAltScreen,
 } from "./components/TerminalPane";
+import { useOtherWindows } from "./components/otherwindows";
+import { listenForMoves, takeMoves } from "./lib/windowmove";
 import { livePorts } from "./lib/steprunner";
 import {
   recordTriggerFire,
@@ -115,9 +159,22 @@ import {
 } from "./lib/triggers";
 // `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
 // the window is: the sidebar, the surface area beside it and the toast host.
+import { useNoticeMuteReads } from "./lib/noticemutes";
+import { MutedMark } from "./surfaces/terminal/MutedMark";
+import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
+import { broadcastIn } from "./lib/broadcasttabs";
+import { rangeTo, toggled } from "./lib/taborder";
+import { dictationKey, dictationTarget, toggleDictation } from "./lib/dictation";
+import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
+import { sideTabRow, tabMatches, useSideTabFacts, useSideTabReads } from "./surfaces/terminal/sidetabs";
+import { SideTabFacts, SideTabSearch } from "./design/tervin/SideTabFacts";
+import { cycleTab } from "./surfaces/terminal/tabcycle";
+import { CopyCovered } from "./design/tervin/CopyCovered";
+import { TabMenu } from "./design/tervin/TabMenu";
 import { Shell } from "./shell/Shell";
 import { Button } from "./components/ui/button";
 import { ApprovalSheet } from "./components/ApprovalSheet";
+import { OncePagesAway } from "./components/PagePane";
 import { ThreadForms } from "./components/ThreadForms";
 import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
@@ -155,16 +212,32 @@ import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
+import { SavedPrompts } from "./components/SavedPrompts";
+import { WebPage } from "./components/WebPage";
+import { KeptSignIns } from "./components/KeptSignIns";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
+import { TabTemplates } from "./components/TabTemplates";
+import { openLinked, showWaitingLinks } from "./components/openedlink";
+import { newWindow, openChosenTab, openWindowOpening, openWorktreeTab } from "./components/templatestart";
+import { arrangementOf, asksFirst } from "./lib/templates";
+import type { NewPlace } from "./lib/startfolder";
+import { CommandFileSheet, dismissCommandFile, showNextCommandFile } from "./components/CommandFileSheet";
 import { DescribeCommand } from "./components/DescribeCommand";
 import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+import { HostProject } from "./components/HostProject";
+import { HostText } from "./components/HostText";
+import { vimTakesEscape } from "./components/vimkeys";
+import { openFind } from "./components/CodeEditor";
+import { useWindowFiles } from "./components/windowfiles";
+import { contentPane } from "./lib/filepane";
+import { conversationOf } from "./lib/session";
 
 /**
  * The surfaces that are fetched when somebody opens them, rather than before the first
@@ -341,21 +414,21 @@ const triggerFirePorts: TriggerFirePorts = {
  */
 export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
   // What a launch opens on, which is `store.ts`'s default.
-  { id: "terminal", label: "Terminal", primary: true },
-  { id: "board", label: "Board", primary: true },
+  { id: "terminal", get label() { return t("app.terminal"); }, primary: true },
+  { id: "board", get label() { return t("app.board"); }, primary: true },
   // The question this surface answers, *what is waiting on you*, is the one with a
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits about
   // a minute, or a few seconds on an older release, before the call is denied.
-  { id: "agents", label: "Agents", primary: true },
-  { id: "review", label: "Review", primary: true },
+  { id: "agents", get label() { return t("app.agents"); }, primary: true },
+  { id: "review", get label() { return t("app.review"); }, primary: true },
   // Commands, runs and decisions: what ran, what was launched, and what was answered.
-  { id: "history", label: "History", primary: false },
+  { id: "history", get label() { return t("app.history"); }, primary: false },
   // The agent graph at full width, which the Terminal's right-hand column previews.
-  { id: "graph", label: "Graph", primary: false },
+  { id: "graph", get label() { return t("app.graph"); }, primary: false },
   // What was recorded about tokens, money and gates, and what is not drawn yet.
-  { id: "usage", label: "Usage", primary: false },
-  { id: "diagnostics", label: "Diagnostics", primary: false },
-  { id: "settings", label: "Settings", primary: false },
+  { id: "usage", get label() { return t("app.usage"); }, primary: false },
+  { id: "diagnostics", get label() { return t("app.diagnostics"); }, primary: false },
+  { id: "settings", get label() { return t("app.settings"); }, primary: false },
 ];
 
 /**
@@ -431,10 +504,11 @@ const PINNED_PANEL_FIXED_CHROME = 340 + 32;
 /**
  * A vertical tab strip's width plus nothing else — it draws no border and no fill.
  *
- * The literal is `TabStrip`'s own, and the two have to move together: a strip that got
- * wider without this would take the extra out of the well.
+ * `TabStrip` draws it and the arithmetic below reads it: a strip that got wider without this
+ * would take the extra out of the well. Wide enough for a branch name of about 28 characters
+ * under a tab's name (#974); it was 168 while a side tab was its name alone.
  */
-const TAB_STRIP_W = 168;
+const TAB_STRIP_W = 224;
 
 /**
  * The sidebar's two widths, which stand between the window edge and every surface.
@@ -474,7 +548,7 @@ export function sidebarIsRail(windowWidth: number, railExpanded: boolean): boole
  *    open beside a 56-column well.
  *  - **The file explorer**, which sits between the window edge and the well when it is
  *    on, at `listColumnWidth` (320 by default) plus its 1px rule and the 5px handle.
- *  - **A vertical tab strip**, 168px on the left or the right, likewise.
+ *  - **A vertical tab strip**, `TAB_STRIP_W` on the left or the right, likewise.
  *  - **The sidebar**, which is the only one of the four that is always drawn: 256 with its
  *    labels, 64 as the rail. The full width takes 192px more out of the well, so the
  *    inspector has to close 192px sooner beside it.
@@ -490,9 +564,11 @@ function inspectorMinWidth(
   rail: boolean,
   fixedChrome = INSPECTOR_FIXED_CHROME,
 ): number {
-  const well = WELL_MIN_COLUMNS * appearance.fontSize * CELL_W_PER_FONT_PX;
+  const well =
+    WELL_MIN_COLUMNS *
+    (appearance.fontSize * CELL_W_PER_FONT_PX + appearance.letterSpacing / (window.devicePixelRatio || 1));
   const tabs =
-    appearance.tabBarPosition === "left" || appearance.tabBarPosition === "right"
+    !appearance.tabStripHidden && (appearance.tabBarPosition === "left" || appearance.tabBarPosition === "right")
       ? TAB_STRIP_W
       : 0;
   // The same clamp `ExplorerColumn` applies to the stored width, plus the 1px rule it
@@ -501,7 +577,9 @@ function inspectorMinWidth(
     ? Math.max(180, Math.min(listColumnWidth, 520)) + 6
     : 0;
   const sidebar = rail ? SIDEBAR_W.rail : SIDEBAR_W.full;
-  return Math.ceil(fixedChrome + well + tabs + explorer + sidebar);
+  // The fixed chrome counts the pane's own space as it is by default.
+  const space = 2 * (appearance.terminalPaddingX - DEFAULT_APPEARANCE.terminalPaddingX);
+  return Math.ceil(fixedChrome + well + space + tabs + explorer + sidebar);
 }
 
 /**
@@ -575,6 +653,15 @@ export default function App() {
     );
   }, [s.appearance, s.systemAppearance]);
 
+  useEffect(followLanguage, []);
+
+  const interfaceZoom = s.appearance.interfaceZoom;
+  useEffect(() => {
+    api.setInterfaceZoom(interfaceZoom).catch((e: unknown) =>
+      useWorkspace.getState().pushNotice(t("settings.interfaceZoom.failed", { reason: describeError(e) })),
+    );
+  }, [interfaceZoom]);
+
   // Recomputed on render because the terminal font size, the explorer and the tab strip
   // all move it, and all three are controls the user reaches without touching the window.
   //
@@ -647,7 +734,8 @@ export default function App() {
       // costs nothing on screen until it lands, and a window should not hold its first
       // pane back for it. Not part of `restoreSession` either — that is gated on a
       // setting about panes.
-      void s.loadRecentThreads();
+      // Then the agents that went on while Tervin was closed, whose rows those are (#911).
+      void s.loadRecentThreads().then(() => s.takeBackThreads());
       // Agent discovery, which is not waited on either, and this line is the one with a
       // measurement behind it. It spawns a subprocess per configured agent and probes
       // four local model endpoints over HTTP, and inside the `Promise.all` above it
@@ -684,8 +772,12 @@ export default function App() {
       void s.refreshGit();
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
-      const restored = await s.restoreSession(paneFromSaved);
-      if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
+      // A window opened to be given a tab has that one, and no session or shell of its own (#980).
+      const given = await listenForMoves();
+      // One opened for a layout holds that and no older session under its label (#982).
+      const opening = given ? { opened: true, cwd: undefined } : await openWindowOpening();
+      const restored = opening.opened || (!opening.cwd && (await s.restoreSession(paneFromSaved)));
+      if (!restored) s.ensureFirstPane(await heldIfAgent(makePane(opening.cwd, "window")));
 
       // The window now holds what it is going to hold, so it may start saving. Before
       // this line the store's `tabs` describe a window that has not opened yet, and the
@@ -693,6 +785,10 @@ export default function App() {
       // wrote an empty session over the one this restore was about to read. See
       // `saveSession`.
       s.markBootstrapped();
+      takeMoves();
+      // One that Tervin was opened with has waited for the tabs of the last session.
+      void showNextCommandFile();
+      void showWaitingLinks();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -732,7 +828,7 @@ export default function App() {
           profileId: thread.profile_id,
           runtimeId: thread.runtime_id,
           title: thread.task_title,
-          state: "starting",
+          state: thread.state ?? "starting",
           events: [],
           capabilities: thread.capabilities,
           permissions: thread.permissions,
@@ -742,6 +838,8 @@ export default function App() {
           interruptedByRestart: undefined,
           placement: thread.placement,
           role: thread.role ?? null,
+          parentId: thread.parent ?? null,
+          onTask: thread.on_task === true,
         });
         for (const notice of thread.attachment_notices) store().pushNotice(notice);
         void store().refreshThreadInfo(thread.thread_id);
@@ -757,6 +855,8 @@ export default function App() {
           void store().refreshApprovals();
         }
       }, threadFeedLost),
+      // What held an agent went away while this window had it (#911).
+      api.on<api.HeldThread>("thread://held", (kept) => store().noteKept(kept)),
       api.on<{ threadId: string | null; eventId: string }>("thread://unstored", (p) => {
         if (p.threadId) store().noteEventUnstored(p.threadId, p.eventId);
       }),
@@ -801,6 +901,12 @@ export default function App() {
         void store().refreshApprovals();
         return unlisten;
       }),
+      // A `.command` file from Finder (#985). Asked for once listening as well, because the one
+      // Tervin was launched with was queued before this window could hear of it.
+      api.on(api.COMMAND_FILE_EVENT, () => void showNextCommandFile()).then((unlisten) => {
+        void showNextCommandFile();
+        return unlisten;
+      }),
       // A check may be waiting on a person, whichever surface is open.
       api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
         void store().refreshApprovals();
@@ -831,34 +937,13 @@ export default function App() {
       // the reason it is there: a link can land Tervin in a project whose shell
       // integration or `.tervin/` raises a notice the window has not been told about.
       api.on<api.LinkOpened>(api.LINK_OPENED_EVENT, (link) => {
-        void (async () => {
-          const s = store();
-          try {
-            if (link.kind === "project") {
-              // First, and the gap here is wider than the picker's: the payload is a
-              // report of a move the host has already made, so the window has been
-              // behind since before this event was delivered.
-              s.beginProjectSwitch();
-              await s.refreshEnvironment();
-              // The host's own path, already opened and already contained — the payload
-              // is a report of what it did, not a request to do it.
-              await s.adoptProject(link.path);
-              return;
-            }
-            // Loaded from the event store rather than looked up in memory: a link can
-            // name a Thread that ended weeks ago, which is exactly the reason to have a
-            // link to one. The same route the prompt history's Open Thread takes.
-            await s.openStoredThread(link.threadId);
-            s.setSurface("agents");
-          } catch (e) {
-            // The one thing a link may put on the rail, and only because this half is
-            // Tervin's own failure rather than the link's: the host already validated the
-            // id, so a refusal here is a read that did not work. A refusal of the *link*
-            // is logged and never shown — a sentence chosen by whatever sent it would be
-            // a web page writing into the workspace.
-            s.pushNotice(describeError(e));
-          }
-        })();
+        void openLinked(link);
+      }),
+      // The links that are for one window (#1003), asked for once listening as well, because the one
+      // Tervin was launched with was held before this window could hear of it.
+      api.on(api.LINK_WAITING_EVENT, () => void showWaitingLinks()).then((unlisten) => {
+        void showWaitingLinks();
+        return unlisten;
       }),
       // `tervin ctl open-tab`, validated before it was emitted: the host held the
       // directory to the same containment rule a `tervin://project` link passes, and
@@ -869,8 +954,19 @@ export default function App() {
       api.on<{ cwd: string | null }>(api.CTL_OPEN_TAB_EVENT, (p) => {
         const s = store();
         s.setSurface("terminal");
-        s.addTab();
-        s.addPane(makePane(p.cwd ?? undefined));
+        // The tab first: a script that names no directory starts in the project, not beside a person.
+        const tab = s.addTab();
+        // Held as `split-pane`'s is: the script's yes is to a tab, not to starting an agent (#1043).
+        void heldIfAgent(makePane(p.cwd ?? undefined, "tab")).then((pane) => {
+          // Closed meanwhile, it is not opened again.
+          if (store().tabs.some((t) => t.id === tab)) store().addPane(pane, tab);
+        });
+      }),
+      // Another window is saving a layout of every window, and asks what this one holds (#982).
+      api.on<{ id: string }>(api.ARRANGEMENT_ASK_EVENT, ({ id }) => {
+        void api
+          .arrangementAnswer({ id, window: api.windowLabel(), arrangement: arrangementOf(store()) })
+          .catch((e: unknown) => store().pushNotice(describeError(e)));
       }),
       // `tervin ctl focus-pane` and its five siblings (#557). The host put each to Tervin
       // Rules, wrote its audit rows and checked a close against what it saw running before
@@ -885,6 +981,32 @@ export default function App() {
         // A status is not something done to the person's window, so it raises no notice.
         if (p.verb === "set-status") {
           s.setExternalStatus(paneId, p.actor, p.name ?? "");
+          return;
+        }
+        // Which space is on screen is the person's: nothing outside changes it (#930).
+        const elsewhere = tab.space !== spaceHere(s);
+        if (
+          p.verb === "focus-pane" || p.verb === "focus-tab"
+            ? elsewhere
+            : (p.verb === "close-pane" || p.verb === "close-tab") &&
+              endsSpace(s, tab, p.verb === "close-pane" ? [paneId] : listPanes(tab.root!))
+        ) {
+          s.pushNotice(t("app.notice.ctlSpaceRefused", { actor: p.actor, verb: p.verb }));
+          return;
+        }
+        if (p.verb === "split-pane") {
+          const { split } = p;
+          if (!split) return;
+          // Nobody pressed for this pane, so a default profile that starts an agent waits in it.
+          void heldIfAgent(makePane(split.cwd)).then((pane) => {
+            const opened = splitBeside(useWorkspace, paneId, split, pane);
+            s.pushNotice(
+              t(opened ? "app.notice.ctlActed" : "app.notice.ctlSplitRefused", {
+                actor: p.actor,
+                verb: p.verb,
+              }),
+            );
+          });
           return;
         }
         if (p.verb === "focus-pane" || p.verb === "focus-tab") {
@@ -907,7 +1029,8 @@ export default function App() {
             return;
           }
         }
-        if (p.verb === "close-pane") s.removePane(paneId);
+        // A split that collapses draws the pane left in a new place, as splitting does.
+        if (p.verb === "close-pane") holdingKeyboard(() => flushSync(() => s.removePane(paneId)));
         if (p.verb === "close-tab") s.closeTab(tab.id);
         if (p.verb === "rename-pane") s.renamePane(paneId, p.name ?? "");
         if (p.verb === "rename-tab") s.renameTab(tab.id, p.name ?? "");
@@ -915,7 +1038,7 @@ export default function App() {
         // A tab in no group has no group to collapse; nothing changed, so nothing is said.
         if (p.verb === "collapse-group" || p.verb === "expand-group") {
           if (!tab.group) return;
-          s.setGroupCollapsed(tab.group, p.verb === "collapse-group");
+          s.setGroupCollapsed(tab.group, p.verb === "collapse-group", tab.space);
         }
         s.pushNotice(t("app.notice.ctlActed", { actor: p.actor, verb: p.verb }));
       }),
@@ -928,6 +1051,14 @@ export default function App() {
       // one that could quietly acquire a Return.
       api.on<{ name: string; path: string }>(api.SCRIPTING_RUN_WORKFLOW_EVENT, (p) => {
         store().setWorkflowsOpen(true, p.path);
+      }),
+      // `tervin ctl wait-text` beginning or ending on a pane the person attached (#986).
+      api.on<api.CtlScreenWatch>(api.CTL_SCREEN_WATCH_EVENT, (p) => {
+        const terminal = () => {
+          const paneId = paneIdForBackendPane(p.paneId);
+          return paneId ? terminalIn(paneId, null) : null;
+        };
+        watchScreen(p, terminal, store().pushNotice);
       }),
       // An agent someone started in a pane. Arrives before that Thread's events, which
       // the store holds rather than draws until it has been told the Thread exists.
@@ -957,7 +1088,13 @@ export default function App() {
         if (p.file === "profiles" && p.applied) void store().refreshAgentProfiles();
         if (p.file === "terminals" && p.applied) void store().refreshTerminalProfiles();
         // The host has written the file's values into the rows; read them as at launch.
-        if (p.file === "settings" && p.applied) void store().loadAppearance();
+        if (p.file === "settings" && p.applied)
+          void store().loadAppearance({ records: p.recorder === api.windowLabel() });
+      }),
+      // Another window changed a setting (#1022). One it keeps to itself is not read again here.
+      api.on<api.SettingChanged>(api.SETTING_CHANGED_EVENT, ({ key, emptiesPasteHistory }) => {
+        void rereadSetting(key, emptiesPasteHistory);
+        rereadSettingsSets(key);
       }),
       // Spec 015: a Slack post the person switched on, and what came of it.
       api.on<api.Delivery>("notification://delivery", (d) => {
@@ -999,6 +1136,10 @@ export default function App() {
       // answer to say so in, and a Thread whose checkpoints went with its copy of the repo.
       api.on<api.BlockCheckpoint>("block://checkpoint", (checkpoint) => store().noteCheckpoint(checkpoint)),
       api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
+      api.on<string>("browser-profile://said", (why) => store().pushNotice(why)),
+      // #976: its pane is in another window, which marks its own tab.
+      api.on<string>("pane://password-elsewhere", (said) => store().pushNotice(said)),
+      api.on<string>(api.NOTICE_SOUND_FALLBACK_EVENT, (said) => store().pushNotice(said)),
       api.on<string>("checkpoint://forgotten", (threadId) => store().dropCheckpoints(threadId)),
       api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
@@ -1056,12 +1197,17 @@ export default function App() {
         void store().refreshBlocks();
         void store().refreshGit();
       }),
+      api.on<{ id: number }>("clipboard://read-ended", ({ id }) =>
+        useWorkspace.setState((s) => ({
+          clipboardReads: s.clipboardReads.filter((r) => r.question !== id),
+        })),
+      ),
       // `pane://cwd` is deliberately not here. It names a pane by the id the *backend*
       // generated in `pty_spawn`, which is not the id the store keys panes by, so a
       // lookup from here finds nothing and quietly does nothing — the pane's directory
       // never moved. `TerminalPane` holds both ids and subscribes there instead.
-      // `clipboard://requested` and `clipboard://read-refused` are deliberately not here
-      // either, and for the same reason as `pane://cwd`: both name a pane by the
+      // `clipboard://requested`, `read-asked` and `read-refused` are deliberately not here
+      // either, and for the same reason as `pane://cwd`: each names a pane by the
       // backend's id. They used to land here as a notice saying Tervin "did not allow it
       // automatically", with nothing anywhere that could allow it — a question with no
       // answer. `TerminalPane` subscribes to them now and the rail asks properly.
@@ -1077,6 +1223,8 @@ export default function App() {
   const layoutKey = useWorkspace((st) =>
     JSON.stringify([
       st.activeTabId,
+      st.spaces,
+      st.fronts,
       // `titlePinned` is watched as well as `title`: dropping a pin leaves the title
       // string untouched, so without it the one change that matters would not be saved.
       st.tabs.map((t) => [
@@ -1088,11 +1236,16 @@ export default function App() {
         t.colour,
         t.group,
         t.groupCollapsed,
+        t.pinned,
+        t.space,
+        t.aside,
+        t.muted,
       ]),
-      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
+      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program, p.content]),
     ]),
   );
   const restoreEnabled = useWorkspace((st) => st.appearance.restoreSession);
+  useWindowFiles();
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -1176,16 +1329,27 @@ export default function App() {
   // resolve against this same instance; the memo is what keeps this component from
   // serialising them on every render, and `App` renders on every store change.
   const keymap = useMemo(
-    () => keymapFor(s.keybindings, s.customKeybindings),
-    [s.keybindings, s.customKeybindings],
+    () =>
+      keymapInForce({
+        keybindings: s.keybindings,
+        customKeybindings: s.customKeybindings,
+        ghostty: s.ghostty,
+        appearance: { tmuxKeys: s.appearance.tmuxKeys, commandField: s.appearance.commandField },
+      }),
+    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys, s.appearance.commandField],
   );
 
   // Set by a denial from the keyboard and cleared by the next fresh press: while Cmd+. is held,
   // its repeats must not deny the request drawn next, nor interrupt the agent once none is.
   const denyHeld = useRef(false);
 
+  // The keystrokes of the pending prefix, for the program where the sequence comes to nothing (#1004).
+  const heldKeys = useRef<KeyboardEvent[]>([]);
+  const givingBack = useRef(false);
+
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (givingBack.current) return;
       const store = useWorkspace.getState();
       // A modifier pressed again between repeats is not a fresh press of the chord.
       if (!e.repeat && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) denyHeld.current = false;
@@ -1206,6 +1370,13 @@ export default function App() {
       // Deliberately no `preventDefault` here: this handler is declining the key, and
       // consuming it as well would stop the recorder from ever seeing it.
       if (store.recordingBinding !== null) return;
+
+      // Before everything Escape closes: what it means while the microphone is on is the microphone.
+      if (dictationKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
 
       // Tab stays inside the dialog that claims to be modal.
       //
@@ -1250,13 +1421,12 @@ export default function App() {
       // actually resolve in.
       const context = keyContextFor(e.target as Element | null, store);
 
-      // The second half of a two-chord sequence, when a first half is pending. The
-      // prefix keystroke was consumed on the possibility of a sequence; this key
-      // settles it one way or the other, and the rail slot holding the prefix goes
-      // away with the answer.
+      // The next key of a sequence, when the keys before it are pending. They were consumed
+      // on the possibility of a sequence; this key completes one, goes on with a longer
+      // one, or settles that there is none.
       const pending = store.pendingKeyPrefix;
       if (pending !== null) {
-        // A modifier alone is the prefix still being held down, not the second chord:
+        // A modifier alone is the prefix still being held down, not the next chord:
         // ⌘K then ⌘B arrives as `k`, `Meta`, `b` when the hand re-presses Command
         // between them, and spending the prefix on the `Meta` would break every
         // sequence typed at normal speed.
@@ -1270,12 +1440,14 @@ export default function App() {
         // shell — keystrokes the first press was consumed on the promise of. Consumed
         // rather than merely ignored for that second reason: the press this belongs to
         // already called `preventDefault`, and half a press cannot reach the program.
-        const held = parseChord(pending);
+        const held = parseChord(pending.split(" ").at(-1)!);
         if (e.repeat && held && matchesChord(e, held)) {
           e.preventDefault();
           e.stopPropagation();
           return;
         }
+        const before = heldKeys.current;
+        heldKeys.current = [];
         store.setPendingKeyPrefix(null);
         // Bare Escape is the deliberate way out, so it is consumed rather than sent
         // on: a cancel that also reached the program would type an Escape nobody
@@ -1294,11 +1466,26 @@ export default function App() {
         if (denial || (completed && dispatchBinding(completed, pane))) {
           e.preventDefault();
           e.stopPropagation();
+          return;
+        }
+        const longer = completed ? null : keymap.prefixFor(e, context, pending);
+        if (longer !== null) {
+          heldKeys.current = [...before, e];
+          store.setPendingKeyPrefix(longer);
+          e.preventDefault();
+          e.stopPropagation();
+          return;
         }
         // A key that completes no sequence falls through to the program — the
-        // load-bearing invariant, kept on the second key as much as the first — and
+        // load-bearing invariant, kept on every key of it, so the ones held go first — and
         // is deliberately not re-offered to `resolveBinding`: a broken sequence
         // aborting into some other action would fire a binding nobody meant to press.
+        givingBack.current = true;
+        try {
+          giveBack(e.target, pane ? paneTerminal(pane) : null, before);
+        } finally {
+          givingBack.current = false;
+        }
         return;
       }
 
@@ -1310,11 +1497,15 @@ export default function App() {
       if (hit) {
         // A denial takes a fresh press: a key held since before the request arrived, or
         // since the one before it was denied, refuses nothing.
-        if ((hit.action ?? hit.id) === "approval.deny" && e.repeat) {
+        // And a held Dictate would open and close the microphone for as long as it is held.
+        if (["approval.deny", "dictation.toggle"].includes(hit.action ?? hit.id) && e.repeat) {
           e.preventDefault();
           e.stopPropagation();
           return;
         }
+        // Escape in the file editor is Vim's while Vim has a mode or a command to leave.
+        const bare = e.key === "Escape" && !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
+        if (bare && (hit.action ?? hit.id) === "overlay.close" && vimTakesEscape(e.target)) return;
         // Only a handled action consumes the key. Anything else falls through to
         // the program in the pane, which is what keeps vim and emacs usable.
         if (dispatchBinding(hit, pane)) {
@@ -1332,6 +1523,7 @@ export default function App() {
       // about its pending `g`).
       const prefix = keymap.prefixFor(e, context);
       if (prefix !== null) {
+        heldKeys.current = [e];
         store.setPendingKeyPrefix(prefix);
         e.preventDefault();
         e.stopPropagation();
@@ -1370,6 +1562,21 @@ export default function App() {
   useEffect(() => {
     void api.panePlacesSet(JSON.parse(places) as api.PanePlace[]).catch(() => {});
   }, [places]);
+  useNoticeMuteReads();
+
+  // Which pane the keyboard is in, for the host: an agent paused there goes on (#1006).
+  const lookedAt = paneLookedAt(s);
+  useEffect(() => {
+    const tell = () =>
+      void api.paneLookedAt(document.hasFocus() ? lookedAt : null).catch(() => {});
+    tell();
+    window.addEventListener("focus", tell);
+    window.addEventListener("blur", tell);
+    return () => {
+      window.removeEventListener("focus", tell);
+      window.removeEventListener("blur", tell);
+    };
+  }, [lookedAt]);
 
   return (
     <>
@@ -1462,12 +1669,30 @@ export default function App() {
       {s.universalSearchOpen && <UniversalSearch />}
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
+      {s.savedPromptsOpen && <SavedPrompts />}
+      {s.webPageOpen && <WebPage />}
+      {s.keptSignIns && <KeptSignIns {...s.keptSignIns} />}
+      {s.hostText && <HostText shown={s.hostText} />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
       {s.markdownFile !== null && <MarkdownView />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.describeCommandOpen && <DescribeCommand />}
+      {s.commandFile && (
+        <CommandFileSheet
+          file={s.commandFile}
+          openTab={(cwd) => {
+            const store = useWorkspace.getState();
+            store.setSurface("terminal");
+            store.addTab();
+            const pane = makePane(cwd);
+            store.addPane(pane);
+            return pane.id;
+          }}
+        />
+      )}
+      {s.tabTemplate && <TabTemplates key={s.tabTemplate.id} template={s.tabTemplate} />}
       {s.pasteHistoryOpen && <PasteHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
@@ -1475,10 +1700,19 @@ export default function App() {
       {s.welcomeOpen && <Welcome />}
       {/* Derived, so that a request the user moved into the inspector cannot end up
           with two renderings on screen or none at all. */}
-      {approvalSheetOpen(s) && <ApprovalSheet />}
+      {approvalSheetOpen(s) && (
+        <OncePagesAway>
+          <ApprovalSheet />
+        </OncePagesAway>
+      )}
       {/* Spec 041: an MCP server's question an agent's host relayed; never the approval sheet. */}
       <ThreadForms />
-      {s.pendingClose && <CloseDialog pending={s.pendingClose} />}
+      {s.pendingClose && (
+        <OncePagesAway>
+          <CloseDialog pending={s.pendingClose} />
+        </OncePagesAway>
+      )}
+      <CopyCovered />
     </>
   );
 }
@@ -1510,8 +1744,16 @@ export function withChord(keymap: Keymap, label: string, action: string): string
  * Tervin has no process table, only the command starts a shell told it about.
  */
 function CloseDialog({ pending }: { pending: PendingClose }) {
+  const masked = useMasked();
   const s = useWorkspace();
   const dismiss = () => s.setPendingClose(null);
+  const closing = pending.tabIds ?? [pending.tabId];
+  const talks = pending.paneId
+    ? 0
+    : s.tabs.filter((tab) => closing.includes(tab.id)).flatMap(panesIn).filter((id) => conversationOf(s.panes[id]?.content)).length;
+  const inTmux = pending.paneId
+    ? followed(s, pending.paneId)
+    : s.tabs.some((tab) => closing.includes(tab.id) && followed(s, tab.activePaneId));
 
   return (
     <div
@@ -1537,18 +1779,23 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
           <strong className="text-[16px] font-semibold tracking-[-0.01em]">
             {pending.replaceWith
-              ? `Replace “${pending.title}” with “${pending.replaceWith.config.name}”?`
-              : `Close “${pending.title}”?`}
+              ? t("app.replaceWith", { title: masked(pending.title), name: pending.replaceWith.config.name })
+              : t("app.closeTitle", { title: masked(pending.title) })}
           </strong>
         </div>
 
         <div style={{ padding: "16px", overflow: "auto" }}>
+          {talks > 0 && (
+            <p className="text-[12px] text-muted-foreground" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
+              {t("app.tabClose.conversation", { n: talks })}
+            </p>
+          )}
           {/* A replacement ends every shell in the tab, so each is named before anything
               running in them is (spec 051, US7 AS4). */}
           {pending.replaceWith && (
             <p className="text-[12px] text-muted-foreground" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
-              {pending.replaceWith.shells.length === 1 ? "This shell ends: " : "These shells end: "}
-              {pending.replaceWith.shells.join(", ")}.
+              {pending.replaceWith.shells.length === 1 ? `${t("app.thisShellEnds")} ` : `${t("app.theseShellsEnd")} `}
+              {masked(pending.replaceWith.shells.join(", "))}.
             </p>
           )}
           {pending.running.length > 0 && (
@@ -1571,7 +1818,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                   wordBreak: "break-word",
                 }}
               >
-                {pending.running.join("\n")}
+                {masked(pending.running.join("\n"))}
               </pre>
             </>
           )}
@@ -1590,7 +1837,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                     for" was this dialog guessing at the reason a beat before the reasons
                     themselves were listed — and it guessed one of them, while the list
                     below is written per pane by whatever actually found out. */}
-                Whether anything is still running in this tab was not observed.
+                {t("app.tabClose.unobserved", { n: pending.tabIds?.length ?? 1 })}
               </p>
               {pending.unobserved.map((reason) => (
                 <p
@@ -1612,28 +1859,38 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{t("app.tabClose.ends")}</span>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{t(inTmux ? "app.tabClose.endsInTmux" : "app.tabClose.ends")}</span>
           {/* Focus starts on Cancel, as it does for a path outside the project: the
               dialog is here because closing may cost something, and the answer that
               costs it must not be one Return away. */}
-          <Button variant="outline" onClick={dismiss} autoFocus>
-            Cancel
-          </Button>
+          <Button variant="outline" onClick={dismiss} autoFocus>{t("app.cancel")}</Button>
           <Button
             variant="destructive"
             data-testid="close-confirm"
             onClick={() => {
+              // Answered once, whenever tmux gets to it.
+              dismiss();
+              const now = useWorkspace.getState().tabs.filter((tab) => closing.includes(tab.id)).flatMap(panesIn);
+              if (pending.panes && now.join() !== pending.panes.join()) {
+                return pending.replaceWith
+                  ? requestReplaceTab(pending.replaceWith.config)
+                  : requestCloseTabs(closing, pending.after);
+              }
               if (pending.scope === "pane" && pending.paneId) {
                 s.rememberClosed("pane", pending.paneId, serialisePane);
-                return s.removePane(pending.paneId);
+                endPane(useWorkspace, pending.paneId);
+                return pending.after?.();
               }
               // The layout first, so the window is never left with no tab in between.
               if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
-              s.rememberClosed("tab", pending.tabId, serialisePane);
-              s.closeTab(pending.tabId);
+              for (const id of closing) {
+                s.rememberClosed("tab", id, serialisePane);
+                endTab(useWorkspace, id);
+              }
+              pending.after?.();
             }}
           >
-            {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : "Close tab"}
+            {pending.scope === "pane" ? t("app.closePane") : pending.replaceWith ? t("app.replaceTab") : t("app.tabClose.confirm", { n: pending.tabIds?.length ?? 1 })}
           </Button>
         </div>
       </div>
@@ -1684,7 +1941,9 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
           borderLeft: onLeft ? undefined : "1px solid var(--border)",
         }}
       >
-        <FileExplorer where={where} />
+        <HostProject view="files">
+          <FileExplorer where={where} />
+        </HostProject>
       </div>
       {onLeft && handle}
     </>
@@ -1717,10 +1976,12 @@ function ReviewWithRepository() {
       left={
         <div className="flex min-w-0 flex-col" style={{ minHeight: 0, width: "100%" }}>
           <div className="flex h-[38px] min-w-0 flex-none items-center gap-2.5 border-b border-border px-[13px]">
-            <span className="text-xs font-medium text-muted-foreground">Repository</span>
+            <span className="text-xs font-medium text-muted-foreground">{t("app.repository")}</span>
           </div>
           <div className="min-h-0 min-w-0 flex-1" style={{ overflow: "auto", minHeight: 0 }}>
-            <GitPanel />
+            <HostProject view="changes">
+              <GitPanel />
+            </HostProject>
           </div>
         </div>
       }
@@ -1750,7 +2011,7 @@ function ConnectionsOverlay() {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Connections"
+      aria-label={t("app.connections")}
       tabIndex={-1}
       onClick={() => s.setConnections(false)}
       style={{ display: "grid", placeItems: "center", padding: "13px", zIndex: 150 }}
@@ -1773,9 +2034,7 @@ function ConnectionsOverlay() {
           }}
         >
           <div className="min-h-0 min-w-0 flex-1" />
-          <Button variant="outline" onClick={() => s.setConnections(false)}>
-            Close
-          </Button>
+          <Button variant="outline" onClick={() => s.setConnections(false)}>{t("app.close")}</Button>
         </div>
       </div>
     </div>
@@ -2001,14 +2260,17 @@ export function waitingPhrase(count: number): string {
  * The empty string while nothing has finished out of sight, which is what makes the
  * arrival of a sentence an announcement rather than a node nothing was watching.
  */
-export function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
+export function finishedElsewhere(
+  finished: Record<string, FinishedBlock>,
+  masked = (text: string) => text,
+): string {
   const all = Object.values(finished);
   const newest = all[all.length - 1];
   if (!newest) return "";
   const others = all.length - 1;
   return (
-    `${newest.command} finished (${newest.status}) in a pane you are not looking at` +
-    (others > 0 ? `, and ${others} more` : "")
+    t("app.finishedInAPaneYou", { command: masked(newest.command), status: newest.status }) +
+    (others > 0 ? t("app.andMore", { others }) : "")
   );
 }
 
@@ -2033,7 +2295,7 @@ export function badgeFor(
 ): { count: number; reads: string } | null {
   if (surface === "review" && counts.changeSets > 0) {
     const n = counts.changeSets;
-    return { count: n, reads: `${n} change set${n === 1 ? "" : "s"} to review` };
+    return { count: n, reads: t("app.changeSetsToReview", { n }) };
   }
   return null;
 }
@@ -2129,6 +2391,13 @@ function statusGlyph(status: api.BlockStatus): string {
  * has to move with the selection. The default is the plain one the Terminal surface
  * wants, because there it is already where the panes are.
  */
+/** Mark the space a carried tab would go to. Written to the element, as a pane's drop zone is. */
+function showSpaceDrop(space: string | null): void {
+  for (const el of document.querySelectorAll("[data-space]")) {
+    el.toggleAttribute("data-drop", el.getAttribute("data-space") === space);
+  }
+}
+
 export function TabStrip({
   trailing,
   onSelectTab,
@@ -2138,7 +2407,12 @@ export function TabStrip({
   /** What selecting a shell tab does, when it is more than making it active. */
   onSelectTab?: (tabId: string) => void;
 } = {}) {
+  const masked = useMasked();
   const s = useWorkspace();
+  // The strip is the space on screen's, and the tab in front of it stays selected while a pane
+  // floating over it or docked beside it has the keyboard (#930).
+  const tabs = stripTabs(s);
+  const frontId = frontTab(s)?.id ?? null;
   const keymap = useKeymap();
   // The tab the pointer or the keyboard is on, which is the only one that shows its ✕.
   // Local state rather than CSS, because these styles are inline and a hover rule cannot
@@ -2185,10 +2459,26 @@ export function TabStrip({
   // Which tab was right-clicked, and where. Local for the same reason: a menu is a
   // gesture in progress, not something the workspace has a state about.
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+  const windows = useOtherWindows(menu !== null);
   // Escape has to un-commit a rename that blur is about to commit, and blur fires after
   // the state update that removes the input. A ref, because the blur handler reads it in
   // the same tick and a state write would not be visible yet.
   const abandoned = useRef(false);
+  const picked = usePickedTabs();
+  // A strip at the side says more of each tab, and can be searched (#974).
+  const vertical = s.appearance.tabBarPosition === "left" || s.appearance.tabBarPosition === "right";
+  useSideTabReads(vertical);
+  const facts = useSideTabFacts();
+  const [typed, setTyped] = useState("");
+  const query = vertical ? typed.trim() : "";
+  const folderColours = useFolderColours();
+  useEffect(() => {
+    void loadFolderColours();
+    // Another window may have changed one while this one was behind it.
+    const reread = () => void loadFolderColours();
+    window.addEventListener("focus", reread);
+    return () => window.removeEventListener("focus", reread);
+  }, []);
   /**
    * The tab to put the keyboard back on when a rename ends at the keyboard's own request.
    *
@@ -2213,7 +2503,9 @@ export function TabStrip({
     const group = useWorkspace.getState().tabs.find((tab) => tab.id === id)?.group;
     (
       document.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`) ??
-      (group ? document.querySelector<HTMLElement>(`[data-tab-group="${CSS.escape(group)}"]`) : null)
+      (group ? document.querySelector<HTMLElement>(`[data-tab-group="${CSS.escape(group)}"]`) : null) ??
+      // Renamed to something the search does not match, so it is the search that hides it.
+      document.querySelector<HTMLElement>("[data-side-tab-search]")
     )?.focus();
   }, [renaming]);
 
@@ -2246,7 +2538,7 @@ export function TabStrip({
     const current = renaming;
     setRenaming(null);
     if (!current || !commit) return;
-    if (current.group) s.setTabGroup(current.tabId, current.value);
+    if (current.group) for (const id of actingOn(current.tabId)) s.setTabGroup(id, current.value);
     else s.renameTab(current.tabId, current.value);
   }
 
@@ -2267,37 +2559,26 @@ export function TabStrip({
   // something: the Debug surface's log tab is there whether or not a shell is open, and
   // a log that vanished with the last pane would be the record disappearing with the
   // thing it recorded.
-  if (s.tabs.length === 0 && !trailing) return null;
+  if (tabs.length === 0 && !trailing) return null;
 
-  const position = s.appearance.tabBarPosition;
-  const vertical = position === "left" || position === "right";
+  const opens = NEW_TERMINAL[s.appearance.newButtonAction];
+  // Null when the tab closed, or a restore replaced the workspace, with the menu still up.
+  const menuTab = menu && tabs.find((t) => t.id === menu.tabId);
+  const acting = menuTab ? actingOn(menuTab.id) : [];
+  // The folder a colour is for: the one whose colour the tab wears, else the pane's own.
+  const menuFolder = menuTab ? folderOf(menuTab) : null;
 
-  /** What `+` does, which is a preference rather than a decision. */
-  function addNew() {
-    const store = useWorkspace.getState();
-    // To the panes first, and this is not decoration. The strip is drawn on the Debug
-    // surface too, and the terminal canvas is `display: none` on every surface but its
-    // own — so `+` pressed from Debug starts a real shell on a region the user cannot
-    // see, and the control reads as having done nothing. `runAction("pane.new")` and
-    // `runAction("tab.new")` both move the surface for exactly this reason, and so does
-    // `DebugSurface`'s `onSelectTab`: a tab activated from Debug and left behind would be
-    // a selection nobody can see. Creation is the same argument. Idempotent where the
-    // panes are already showing, which is every press from the Terminal surface.
-    store.setSurface("terminal");
-    if (store.appearance.newButtonAction === "pane") {
-      store.addPane(makePane());
-      return;
-    }
-    // A tab, and a pane inside it — a tab with no pane is not a usable thing.
-    const fresh = makePane();
-    store.addTab();
-    store.addPane(fresh);
-  }
+  const rows = vertical ? new Map(tabs.map((tab) => [tab.id, sideTabRow(tab, s, facts)])) : null;
+  const matches = (tab: Tab) => !query || tabMatches(tab, rows!.get(tab.id)!, s, query);
+  const found = tabs.filter(matches);
+  const unseen = query
+    ? tabs.filter((t) => !found.includes(t) && panesWith(s, t).some((id) => paneWantsYou(s, id)))
+    : [];
 
-  return (
+  const strip = (
     <div
       ref={stripRef}
-      className={vertical ? "flex min-w-0 flex-col" : "tv-tabs min-w-0"}
+      className={vertical ? "flex min-w-0 flex-1 flex-col" : "tv-tabs min-w-0"}
       role="tablist"
       // Named, because `role="tablist"` no longer identifies this strip inside the
       // surface area: the Terminal surface's composer draws the route pair as a
@@ -2317,10 +2598,6 @@ export function TabStrip({
       style={
         vertical
           ? {
-              // Wide enough for a truncated title. A vertical strip is the only
-              // arrangement that stays readable with twenty tabs open.
-              width: 168,
-              flex: "none",
               minHeight: 0,
               overflow: "auto",
               padding: "6px 0",
@@ -2329,19 +2606,20 @@ export function TabStrip({
           : { flex: "none" }
       }
     >
-      {s.tabs.map((tab, index) => {
+      {tabs.map((tab, index) => {
         // The active tab is still the active tab while the trailing entry is showing —
         // the panes are where they were — but only one entry in a tablist may be
         // selected, and the selected one is what is on screen.
-        const selected = tab.id === s.activeTabId && !trailing?.selected;
-        const panes = tab.root ? listPanes(tab.root) : [];
+        const selected = tab.id === frontId && !trailing?.selected;
+        // What floats over a tab goes out of sight with it, so the tab speaks for it.
+        const panes = panesWith(s, tab);
         const anyExited = panes.some((id) => s.panes[id]?.exited);
         const anyBell = panes.some((id) => s.panes[id]?.bell);
         // One of the other two sources in `paneWantsYou`. The chord goes to a pane holding a waiting
         // Thread, so a tab holding one says so; reading the bell alone left a tab the
         // chord would open with nothing drawn on it.
         const anyThreadWaiting = threadsNeedingUser(s).some(
-          (thread) => thread.windowPaneId != null && panes.includes(thread.windowPaneId),
+          (thread) => panes.some((id) => drawsThread(s, id, thread)),
         );
         // The third source in `paneWantsYou`: a program saying it is blocked on input
         // (OSC 7501). Computed here and not read from that function because the marker
@@ -2349,6 +2627,7 @@ export function TabStrip({
         const anyProgramBlocked = panes.some(
           (id) => s.panes[id]?.programStatus?.state === "blocked",
         );
+        const anyPassword = panes.some((id) => passwordWaits(s, id));
         const running = runningInPanes(s, panes);
         // One per tab: the marker has one slot, and with a split the first pane to report
         // is as good an answer as any — both are in the tab the user is being sent to.
@@ -2372,21 +2651,26 @@ export function TabStrip({
               : anyBell
             ? t("app.tabBell")
             : running.length > 1
-              ? `${running.length} commands still running, oldest: ${running[0]!.command}`
+              ? t("app.commandsStillRunningOldest", { n: running.length, masked: masked(running[0]!.command) })
               : running.length === 1
-                ? `Still running: ${running[0]!.command}`
+                ? t("app.stillRunning", { masked: masked(running[0]!.command) })
                 : finished
-                  ? `Finished (${finished.status}): ${finished.command}`
+                  ? t("app.finishedStatus", { status: finished.status, command: masked(finished.command) })
                   : anyExited
-                    ? "A pane in this tab has exited"
+                    ? t("app.aPaneInThisTab")
                     : undefined;
         // The program's sentence stands alone or after the bell's and the Thread's, never
         // in place of them and never worded as theirs.
-        const activity = !anyProgramBlocked
+        const activityBesidesPassword = !anyProgramBlocked
           ? activityBesidesProgram
           : anyBell || anyThreadWaiting
             ? `${activityBesidesProgram}. ${t("app.tabProgramBlocked")}`
             : t("app.tabProgramBlocked");
+        const activity = !anyPassword
+          ? activityBesidesPassword
+          : anyBell || anyThreadWaiting || anyProgramBlocked
+            ? `${activityBesidesPassword}. ${t("app.tabPassword")}`
+            : t("app.tabPassword");
         /**
          * The same ladder as a shape and a colour, in that order.
          *
@@ -2419,6 +2703,8 @@ export function TabStrip({
             ? { glyph: "[?]", tone: "amber" }
           : anyProgramBlocked
             ? { glyph: "[>]", tone: "amber" }
+          : anyPassword
+            ? { glyph: "[*]", tone: "amber" }
           : running.length > 0
             ? { glyph: "[…]", tone: "teal" }
             : finished
@@ -2430,23 +2716,28 @@ export function TabStrip({
         const progress = panes.map((id) => s.panes[id]?.progress).find(Boolean);
         // And for a program's own status report, OSC 7501.
         const programStatus = panes.map((id) => s.panes[id]?.programStatus).find(Boolean);
-        const shown = tabDisplayTitle(tab, s.panes);
+        // Never folded away with its group: what is typed elsewhere is going to it (#1007).
+        const typedInto = broadcastIn(s, tab);
+        const shown = masked(tabDisplayTitle(tab, s.panes));
         // What the program actually wrote, before the path was cut to its last segment.
         // The strip shows the segment because sixty characters of `user@host:~/…` is the
         // same sixty characters on every tab; the whole of it is still one hover away,
         // and equal to `shown` whenever nothing was cut.
-        const full = tabFullTitle(tab, s.panes);
+        const full = masked(tabFullTitle(tab, s.panes));
         // A group's name opens each run of its tabs and is the control that collapses it
         // (#572). Collapsed, it never hides the tab on screen or one that wants you.
-        const members = tab.group ? s.tabs.filter((t) => t.group === tab.group).length : 0;
+        const members = tab.group ? tabs.filter((t) => t.group === tab.group).length : 0;
         // Read from the group's first tab, so a file whose tabs disagree draws one state.
-        const collapsed = !!tab.group && !!s.tabs.find((t) => t.group === tab.group)!.groupCollapsed;
-        const chip = tab.group && s.tabs[index - 1]?.group !== tab.group && (
+        const inFront = panes.length > 0 ? s.panes[tab.activePaneId ?? ""] : undefined;
+        const folderColour = tab.colour || inFront?.remote ? null : folderColourAt(folderColours, inFront?.cwd ?? null);
+        const collapsed = !!tab.group && !!tabs.find((t) => t.group === tab.group)!.groupCollapsed;
+        // A search is through every tab, so it takes no notice of a collapse and draws no heads.
+        const chip = !query && tab.group && tabs[index - 1]?.group !== tab.group && (
           <button
             className="tv-tab"
             data-tab-group={tab.group}
             aria-expanded={!collapsed}
-            title={collapsed ? "Expand group" : "Collapse group"}
+            title={collapsed ? t("app.expandGroup") : t("app.collapseGroup")}
             onClick={() => s.setGroupCollapsed(tab.group!, !collapsed)}
             style={{ flex: "none", gap: 4, ...(vertical ? { margin: "0 6px" } : {}) }}
           >
@@ -2458,19 +2749,20 @@ export function TabStrip({
             <span className="min-w-0 truncate" style={{ maxWidth: 120 }}>
               {tab.group}
             </span>
-            {collapsed && <span className="text-muted-foreground">· {members} tabs</span>}
+            {collapsed && <span className="text-muted-foreground">{t("app.tabs", { members })}</span>}
           </button>
         );
-        const hidden =
+        const hidden = query ? !found.includes(tab) :
           collapsed &&
-          tab.id !== s.activeTabId &&
+          tab.id !== frontId &&
           !anyBell &&
           !anyThreadWaiting &&
+          !anyPassword &&
           !anyProgramBlocked;
         const withChip = (node: React.ReactNode) => (
           <Fragment key={tab.id}>
             {chip}
-            {!hidden && node}
+            {(!hidden || (typedInto && !query)) && node}
           </Fragment>
         );
 
@@ -2509,7 +2801,7 @@ export function TabStrip({
                     el.select();
                   }
                 }}
-                aria-label={renaming.group ? "Group name" : "Tab name"}
+                aria-label={renaming.group ? t("app.groupName") : t("app.tabName")}
                 // The only place the two rules can be stated: a tab strip has no room
                 // for a hint, and a rename that pinned with no way back would be a
                 // control that cannot be undone.
@@ -2571,11 +2863,17 @@ export function TabStrip({
             // not have worked; the tab has no id in the DOM to find it by, so it gets one.
             data-tab={tab.id}
             aria-selected={selected}
-            onClick={() => {
+            data-picked={picked.includes(tab.id) || undefined}
+            onClick={(e) => {
               // A drag that ended over another tab still produces a click, and acting on
               // it would move the user to whichever tab they dropped onto rather than
               // leaving them where the reorder put things.
               if (dragged.current) return;
+              // ⌘ adds one tab to the picked and ⇧ every tab up to it, as in a list in Finder;
+              // neither moves you. ⌃ is ⌘ elsewhere, and on macOS never gets here.
+              if (e.metaKey || e.ctrlKey) return pickTabs(toggled(picked, found.some((f) => f.id === frontId) ? frontId : null, tab.id));
+              if (e.shiftKey) return pickTabs(rangeTo(found.map((t) => t.id), frontId, tab.id));
+              pickTabs([]);
               if (onSelectTab) onSelectTab(tab.id);
               else s.setActiveTab(tab.id);
             }}
@@ -2596,6 +2894,11 @@ export function TabStrip({
                 container: stripRef.current ?? e.currentTarget,
                 attribute: "data-tab",
                 vertical,
+                outside: {
+                  attribute: "data-space",
+                  onOver: showSpaceDrop,
+                  onDrop: (space) => moveTabsToSpace(useWorkspace, actingOn(tab.id), space),
+                },
                 onStart: () => {
                   dragging.current = tab.id;
                   dragged.current = true;
@@ -2609,6 +2912,12 @@ export function TabStrip({
                   dragging.current = null;
                   setDropAt(null);
                   if (from === -1) return;
+                  const together = actingOn(s.tabs[from]!.id);
+                  if (together.length > 1) {
+                    const target = s.tabs.findIndex((t) => t.id === point.id);
+                    s.moveTabs(together, point.before ? target : target + 1);
+                    return;
+                  }
                   s.moveTab(
                     s.tabs[from]!.id,
                     dropIndex(
@@ -2624,6 +2933,7 @@ export function TabStrip({
                   dragging.current = null;
                   setDropAt(null);
                 },
+                onOutside: () => void dropOutside(actingOn(tab.id).map((tabId) => ({ tabId }))),
               });
             }}
             // The single click underneath still runs, and should: double-clicking a
@@ -2632,7 +2942,9 @@ export function TabStrip({
             //
             // Seeded with what the tab currently reads, so renaming a tab that is
             // wearing its pane's title starts from that title rather than from blank.
-            onDoubleClick={() => beginRename(tab.id, shown)}
+            onDoubleClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey) beginRename(tab.id, shown);
+            }}
             // The gesture nobody had to be told about, made findable. Renaming has
             // worked by double-click since tabs could be renamed at all and there was
             // no route to it anyone could see — a feature that ships and is never
@@ -2657,7 +2969,18 @@ export function TabStrip({
               // would shift while the pointer moved.
               boxShadow:
                 dropAt?.tabId === tab.id ? insertionLine(dropAt.before, vertical) : undefined,
-              ...(vertical ? { justifyContent: "flex-start", margin: "0 6px" } : {}),
+              // The facts take a line of their own under the name, so the box wraps.
+              ...(vertical
+                ? {
+                    justifyContent: "flex-start",
+                    flexWrap: "wrap",
+                    rowGap: 2,
+                    height: "auto",
+                    minHeight: 28,
+                    padding: "5px 10px",
+                    margin: "0 6px",
+                  }
+                : {}),
             }}
           >
             {/* One slot, five things it can say, in the order they need answering.
@@ -2714,14 +3037,29 @@ export function TabStrip({
               )}
             </span>
             )}
+            {picked.includes(tab.id) && <Check role="img" aria-label={t("app.tabPicked")} size={14} className="flex-none" />}
+            {tab.pinned && (
+              <Pin role="img" aria-label={t("app.tabPinned")} size={12} className="flex-none text-muted-foreground" />
+            )}
+            {/* The folder's, where the tab has none of its own (#975). */}
+            {folderColour && (
+              <span
+                data-folder-colour={folderColour.colour}
+                role="img"
+                aria-label={t("app.folderColour", { ...folderColour, folder: folderName(folderColour.folder) })}
+                title={t("app.folderColour", folderColour)}
+                className="size-2 flex-none rounded-[2px]"
+                style={{ background: findPalette(s.appearance.themeId).ansi[folderColour.colour] }}
+              />
+            )}
             {/* The colour someone gave the tab, drawn in the palette's own ANSI hue so it
                 follows the theme, and named for a screen reader and on hover (#572). */}
             {tab.colour && (
               <span
                 data-tab-colour={tab.colour}
                 role="img"
-                aria-label={`Colour: ${tab.colour}`}
-                title={`Colour: ${tab.colour}`}
+                aria-label={t("app.colour", { colour: tab.colour })}
+                title={t("app.colour", { colour: tab.colour })}
                 style={{
                   flex: "none",
                   width: 8,
@@ -2732,13 +3070,14 @@ export function TabStrip({
               />
             )}
             <span
-              className="min-w-0 truncate"
+              // From nothing and growing beside a wrap, or a long name would take a line of its own.
+              className={vertical ? "min-w-0 flex-[1_1_0] truncate text-left" : "min-w-0 truncate"}
               // Named in full on hover, because the strip truncates and a pinned name is
               // one someone chose. `full` rather than `shown` is the other half of the
               // shortening: the tab reads `tervin` and the hover still says which
               // `~/Projects/tervin` that is, which is the only thing lost by cutting the
               // path — and the only reason cutting it is safe.
-              title={tab.titlePinned ? `${shown} · renamed` : full}
+              title={tab.titlePinned ? t("app.renamed", { shown }) : full}
             >
               {shown}
               {/* Said in words beside the glyph, because the glyph's colour is not allowed to
@@ -2751,9 +3090,9 @@ export function TabStrip({
             {/* A name somebody typed, said on the tab rather than only in its tooltip.
                 The difference it marks is real and invisible otherwise: every other tab
                 in the strip is wearing whatever its pane last called itself and will
-                change under you, and this one will not. `pinned` is the field's own word
-                and the redesign's; the sentence is in the tooltip, where there is room
-                for it. Deliberately not truncated: it is four characters that
+                change under you, and this one will not. `named` and not `pinned`, which is
+                what a tab kept at the front is (#975); the sentence is in the tooltip, where
+                there is room for it. Deliberately not truncated: it is five characters that
                 either fit or are not worth drawing, and the title beside it is the thing
                 that gives way. */}
             {tab.titlePinned && (
@@ -2761,10 +3100,20 @@ export function TabStrip({
                 className="text-muted-foreground"
                 title={t("app.tabTitle.typed")}
                 style={{ flex: "none", fontSize: "12px" }}
+              >{t("app.named")}</span>
+            )}
+            {typedInto && (
+              <span
+                data-tab-broadcast
+                className="inline-flex flex-none items-center gap-1 text-foreground"
+                title={t("app.tabBroadcast.why", { panes: masked(typedInto) })}
+                style={{ fontSize: "12px" }}
               >
-                pinned
+                <Radio aria-hidden size={12} />
+                {t("app.tabBroadcast")}
               </span>
             )}
+            <MutedMark tab={tab} />
             {/* Only when split, and marked as a count: a bare number after the title
                 reads as part of the name, which made a new pane look like a rename. */}
             {/* The program's own progress, via OSC 9;4, worded by the same function
@@ -2778,6 +3127,12 @@ export function TabStrip({
             )}
             {/* What a program in this tab says about itself, with whose words they are
                 written out on the tab and not left to a tooltip. */}
+            {/* Here as well as on the pane's head, which a pane alone in its tab does not draw. */}
+            {panes.some((id) => s.panes[id]?.agentPaused) && (
+              <span className="text-muted-foreground" title={t("pane.agentPaused.title")}>
+                {t("pane.agentPaused")}
+              </span>
+            )}
             {programStatus && (
               <span className="text-muted-foreground" data-program-status={programStatus.state}>
                 {programStatusLabel(programStatus.state)}
@@ -2793,11 +3148,11 @@ export function TabStrip({
             <span
               role="button"
               tabIndex={-1}
-              aria-label={`Close ${shown}`}
+              aria-label={t("app.close2", { shown })}
               // The chord is named only on the selected tab, because that is the tab it
               // closes. Offering it beside a background tab's ✕ would read as a second
               // way to do what the pointer is about to do, and it is not one.
-              title={selected ? withChord(keymap, "Close tab", "tab.close") : "Close tab"}
+              title={selected ? withChord(keymap, t("app.closeTab"), "tab.close") : t("app.closeTab")}
               data-tab-close
               onClick={(e) => {
                 e.stopPropagation();
@@ -2808,7 +3163,8 @@ export function TabStrip({
                 // tab is as wide as its name (`design/screens/Main.html`) and still does not
                 // change width on hover and shuffle every tab after it sideways.
                 position: "absolute",
-                right: 2,
+                [s.appearance.tabCloseSide]: 2,
+                ...(vertical ? { top: 5 } : {}),
                 width: 16,
                 textAlign: "center",
                 borderRadius: 6,
@@ -2825,6 +3181,7 @@ export function TabStrip({
             >
               ✕
             </span>
+            {rows && <SideTabFacts row={rows.get(tab.id)!} />}
           </button>
         );
       })}
@@ -2852,13 +3209,9 @@ export function TabStrip({
 
       <button
         className="tv-tab"
-        onClick={addNew}
-        title={
-          s.appearance.newButtonAction === "pane"
-            ? withChord(keymap, "New pane", "pane.new")
-            : withChord(keymap, "New tab", "tab.new")
-        }
-        aria-label={s.appearance.newButtonAction === "pane" ? "New pane" : "New tab"}
+        onClick={() => runAction("terminal.new", null)}
+        title={withChord(keymap, opens.label, "terminal.new")}
+        aria-label={opens.label}
         style={{ padding: "0 6px" }}
       >
         <Plus aria-hidden size={16} />
@@ -2868,144 +3221,96 @@ export function TabStrip({
 
       {!vertical && <RecordingNote />}
 
-      {menu && (
+      {menu && menuTab && (
         <TabMenu
           x={menu.x}
           y={menu.y}
+          count={acting.length}
+          pinned={acting.every((id) => s.tabs.find((t) => t.id === id)?.pinned)}
+          muted={acting.every((id) => s.tabs.find((t) => t.id === id)?.muted)}
+          onMute={() => {
+            s.setTabsMuted(acting, !acting.every((id) => s.tabs.find((t) => t.id === id)?.muted));
+            setMenu(null);
+          }}
+          windows={windows}
+          onWindow={(to) => {
+            void sendToWindow(acting.map((tabId) => ({ tabId })), to);
+            setMenu(null);
+          }}
           onRename={() => {
-            const target = s.tabs.find((t) => t.id === menu.tabId);
-            // Gone between the right-click and the press: the tab it named closed, or a
-            // restore replaced the workspace. Nothing to rename and nothing to say.
-            if (target) beginRename(menu.tabId, tabDisplayTitle(target, s.panes));
+            beginRename(menuTab.id, tabDisplayTitle(menuTab, s.panes));
+            setMenu(null);
+          }}
+          onPin={() => {
+            s.setTabsPinned(acting, !acting.every((id) => s.tabs.find((t) => t.id === id)?.pinned));
             setMenu(null);
           }}
           onClose={() => {
-            requestCloseTab(menu.tabId);
+            requestCloseTabs(acting);
             setMenu(null);
           }}
-          colour={s.tabs.find((t) => t.id === menu.tabId)?.colour}
+          onCloseOthers={
+            otherTabs(acting).length > 0
+              ? () => {
+                  closeOtherTabs(acting);
+                  setMenu(null);
+                }
+              : null
+          }
+          colour={menuTab.colour}
           onColour={(colour) => {
-            s.setTabColour(menu.tabId, colour);
+            for (const id of acting) s.setTabColour(id, colour);
             setMenu(null);
           }}
-          group={s.tabs.find((t) => t.id === menu.tabId)?.group}
-          groups={[...new Set(s.tabs.flatMap((t) => (t.group ? [t.group] : [])))]}
+          group={menuTab.group}
+          groups={[...new Set(tabs.flatMap((t) => (t.group ? [t.group] : [])))]}
           onGroup={(group) => {
-            if (group === null) {
-              const target = s.tabs.find((t) => t.id === menu.tabId);
-              if (target) beginRename(menu.tabId, target.group ?? "", true);
-            } else s.setTabGroup(menu.tabId, group);
+            if (group === null) beginRename(menuTab.id, menuTab.group ?? "", true);
+            else for (const id of acting) s.setTabGroup(id, group);
             setMenu(null);
           }}
+          folder={
+            menuFolder && acting.length === 1
+              ? {
+                  name: folderName(menuFolder.folder),
+                  colour: menuFolder.colour,
+                  onColour: (colour) => {
+                    colourFolder(menuFolder.folder, colour);
+                    setMenu(null);
+                  },
+                }
+              : null
+          }
         />
       )}
     </div>
   );
-}
-
-/**
- * The menu a right-click on a tab opens.
- *
- * It exists for one reason: **renaming a tab already worked and nothing said so.** The
- * gesture is a double-click, it has been there since tabs could be renamed at all, and a
- * capability nobody can find is worth what an absent one is. The double-click is
- * unchanged — this is a second door onto the same field, not a replacement for a gesture
- * people who know it are already using.
- *
- * Two rows, and the second is not filler. Closing is what the other pointer gesture on a
- * tab does, so a menu that offered a rename and not a close would be a menu that has to
- * be dismissed before the commoner action is reachable; and both go through the same
- * functions the strip's own controls do — `requestCloseTab`, so a tab with something
- * running still asks, and `beginRename`, so there is exactly one rename in the file.
- *
- * `overlayOpen()` is deliberately not involved. This does not take the keyboard: it is a
- * pointer gesture that ends in a press or a dismissal, unhandled keys go on reaching the
- * terminal throughout, and `ContextMenu` in `TerminalPane` is the same decision made for
- * the same reason one layer down. What *does* take the keyboard is the rename field this
- * opens, which is an `<input>` and holds it by being focused.
- */
-function TabMenu({
-  x,
-  y,
-  onRename,
-  onClose,
-  colour,
-  onColour,
-  group,
-  groups,
-  onGroup,
-}: {
-  x: number;
-  y: number;
-  onRename: () => void;
-  onClose: () => void;
-  colour: TabColour | undefined;
-  onColour: (colour: TabColour | null) => void;
-  group: string | undefined;
-  groups: string[];
-  /** A group to join, "" to leave one, or null to name one in the field. */
-  onGroup: (group: string | null) => void;
-}) {
-  // The colours sit between the two, and "No colour" only on a tab that has one (#572).
-  const items = [
-    { label: "Rename tab", run: onRename },
-    ...TAB_COLOURS.map((c) => ({
-      label: `Colour: ${c}`,
-      run: () => onColour(c),
-      checked: c === colour,
-    })),
-    ...(colour ? [{ label: "No colour", run: () => onColour(null) }] : []),
-    { label: "Group…", run: () => onGroup(null) },
-    ...groups
-      .filter((g) => g !== group)
-      .map((g) => ({ label: `Group: ${g}`, run: () => onGroup(g) })),
-    ...(group ? [{ label: "Leave group", run: () => onGroup("") }] : []),
-    { label: "Close tab", run: onClose },
-  ];
-
+  if (!vertical) return strip;
   return (
-    <div
-      className="overlay-surface"
-      role="menu"
-      data-testid="tab-menu"
-      // The `window` listener that dismisses this is what makes a click anywhere else
-      // close it; a click *inside* has already been answered by the row it landed on.
-      onClick={(e) => e.stopPropagation()}
-      style={{
-        position: "fixed",
-        // Nudged inside the viewport so a menu opened on the last tab in a full strip
-        // stays reachable. The same arithmetic as `ContextMenu`, against this menu's own
-        // width and its rows.
-        left: Math.min(x, window.innerWidth - 180),
-        // Rows are 32px; a long list of groups scrolls inside the window rather than off it.
-        top: Math.max(8, Math.min(y, window.innerHeight - items.length * 32 - 16)),
-        maxHeight: "calc(100vh - 16px)",
-        overflowY: "auto",
-        minWidth: 160,
-        padding: "4px 0",
-        zIndex: 300,
-      }}
-    >
-      {items.map((item) => (
-        <button
-          key={item.label}
-          role={"checked" in item ? "menuitemradio" : "menuitem"}
-          aria-checked={"checked" in item ? item.checked : undefined}
-          onClick={item.run}
-          className="flex min-w-0 items-center gap-2 truncate"
-          style={{
-            width: "100%",
-            // The default control height: a menu item is a control.
-            height: "32px",
-            padding: "0 13px",
-            fontSize: "12.5px",
-            color: "var(--foreground)",
-            textAlign: "left",
-          }}
-        >
-          {item.label}
-        </button>
-      ))}
+    // A vertical strip is the only arrangement that stays readable with twenty tabs open.
+    <div className="flex min-h-0 flex-none flex-col" style={{ width: TAB_STRIP_W }}>
+      <SideTabSearch
+        value={typed}
+        onChange={(value) => {
+          // A picked tab the search hides would be closed or moved with the ones on screen.
+          pickTabs([]);
+          setTyped(value);
+        }}
+        onFirst={() => {
+          if (!found[0]) return;
+          pickTabs([]);
+          (onSelectTab ?? s.setActiveTab)(found[0].id);
+        }}
+        note={
+          query
+            ? [
+                t("sideTab.shown", { shown: found.length, n: tabs.length }),
+                ...(unseen.length > 0 ? [t("sideTab.hiddenWaiting", { n: unseen.length })] : []),
+              ].join(" · ")
+            : null
+        }
+      />
+      {strip}
     </div>
   );
 }
@@ -3060,7 +3365,7 @@ function TabMenu({
  * sentences are words, and a reader who cannot tell the treatments apart reads exactly
  * the same three claims. What the case adds is which one to look at first.
  */
-function RecordingNote() {
+export function RecordingNote() {
   const s = useWorkspace();
   const paneId = s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
   const altScreen = useAltScreen(paneId);
@@ -3091,18 +3396,17 @@ function RecordingNote() {
       ? (
           <>
             {/* In its own case: a command in capitals is a different command. */}
-            <span className="tracking-normal normal-case">{running}</span> owns the grid: not recording
-          </>
+            <span className="tracking-normal normal-case">{running}</span>{" "}{t("app.ownsTheGridNotRecording")}</>
         )
-      : "a program owns the grid: not recording"
+      : t("app.aProgramOwnsTheGrid")
     : noBlocks
-      ? "not forming runs"
+      ? t("app.notFormingRuns")
       : unplaced
         ? // Both halves, because either alone is the misreading: "recording" without
           // "not drawing" is the claim that was already being made, and "not drawing"
           // without "recording" reads as the row above it.
-          "recording runs, not drawing them"
-        : "recording every line";
+          t("app.recordingRunsNotDrawingThem")
+        : t("app.recordingEveryLine");
 
   return (
     <span
@@ -3305,8 +3609,8 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
       {dropped > 0 && (
         <span className="text-muted-foreground" style={{ flex: "none" }}>
           {referenceChord
-            ? `${dropped} more · ${referenceChord} for all of them`
-            : `${dropped} more in Settings, under Keyboard`}
+            ? t("app.moreForAllOfThem", { dropped, referenceChord })
+            : t("app.moreInSettingsUnderKeyboard", { dropped })}
         </span>
       )}
 
@@ -3316,9 +3620,7 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
         data-testid="key-hints-hide"
         title={t("app.keyHints.hide")}
         onClick={() => useWorkspace.getState().setAppearance({ keyHints: false })}
-      >
-        Hide
-      </Button>
+      >{t("app.hide")}</Button>
     </div>
   );
 }
@@ -3384,8 +3686,8 @@ export function railCost(thread: ThreadView | null): RailCost | null {
   const fields: [string, string][] = [
     ["input_tokens", "input"],
     ["output_tokens", "output"],
-    ["cache_read_tokens", "cache read"],
-    ["cache_write_tokens", "cache write"],
+    ["cache_read_tokens", t("app.cacheRead")],
+    ["cache_write_tokens", t("app.cacheWrite")],
   ];
   let tokens: number | null = null;
   const breakdown: string[] = [];
@@ -3468,21 +3770,22 @@ function clipboardPreview(text: string): string {
  */
 function clipboardTargetNote(selection: string): string | null {
   if (selection === "" || selection.includes("c")) return null;
-  return `The program named selection “${selection}”, not the clipboard; macOS has only one clipboard, so allowing this writes there instead.`;
+  return t("app.theProgramNamedSelectionNot", { selection });
 }
 
 /**
  * What "this machine" is actually worth as a claim.
  *
  * The host is whatever OSC 7 reported, and `local` means *nothing said otherwise* — not
- * *observed to be here*. An `ssh` into a box with no shell integration on the far side
- * emits OSC 52 through the tunnel and reports no host at all, so it arrives looking
+ * *observed to be here*. An `ssh` that a script started, or one typed into a shell with no
+ * hook, emits OSC 52 through the tunnel and is not seen by Tervin, so it arrives looking
  * exactly like a local script. That matters most at the checkbox, because it is the
  * difference between a standing answer about this laptop and one that also covers
  * whatever that laptop is currently logged in to. Said here rather than buried in
  * Settings: this is where the answer is given.
  *
- * A named remote host needs no caveat — something reported it, which is the evidence.
+ * A named remote host needs no caveat — something reported it, which is the evidence. Nor does
+ * an empty one, which the sentence above already calls a machine Tervin cannot name (#932).
  */
 function clipboardHostCaveat(host: string): string | null {
   if (host !== "local") return null;
@@ -3520,24 +3823,24 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
         className="flex min-h-0 min-w-0 flex-1 flex-col"
         style={{ textWrap: "pretty", minWidth: 240, gap: "4px" }}
       >
-        <span>
-          A program on {where} asked to write {request.bytes} bytes to the clipboard.
-          {targetNote ? ` ${targetNote}` : ""}{" "}
+        <span>{t("app.aProgramOnAskedTo", { where, bytes: request.bytes })}{targetNote ? ` ${targetNote}` : ""}{" "}
           <code className="font-mono cursor-text select-text" data-testid="clipboard-preview">
             {clipboardPreview(request.text)}
           </code>
         </span>
         {caveat && <span className="text-[12px] text-muted-foreground">{caveat}</span>}
       </span>
-      <label className="flex min-w-0 items-center gap-2" style={{ gap: "4px", cursor: "pointer" }}>
-        <input
-          type="checkbox"
-          data-testid="clipboard-remember"
-          checked={remember}
-          onChange={(e) => setRemember(e.target.checked)}
-        />
-        <span>Always allow from {where}</span>
-      </label>
+      {request.host !== "" && (
+        <label className="flex min-w-0 items-center gap-2" style={{ gap: "4px", cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            data-testid="clipboard-remember"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+          />
+          <span>{t("app.alwaysAllowFrom", { where })}</span>
+        </label>
+      )}
       {/* Neither button is styled as the expected one: this is a question about giving a
           program something, and a primary-coloured Allow is a recommendation Tervin is
           not in a position to make.
@@ -3551,17 +3854,13 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
         size="sm"
         data-testid="clipboard-deny"
         onClick={() => answer(request.id, false, false)}
-      >
-        Deny
-      </Button>
+      >{t("app.deny")}</Button>
       <Button
         variant="outline"
         size="sm"
         data-testid="clipboard-allow"
         onClick={() => answer(request.id, true, remember)}
-      >
-        Allow
-      </Button>
+      >{t("app.allow")}</Button>
     </div>
   );
 }
@@ -3580,16 +3879,17 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
  * splitting a pane in `~/src` means there. So a route that makes a tab builds its pane
  * before `addTab`, while the pane it came from is still the focused one.
  */
-function makePane(cwd?: string): Pane {
+function makePane(cwd?: string, place: NewPlace = "pane"): Pane {
   const state = useWorkspace.getState();
   const profile = defaultPaneFields(state);
+  const folder = cwd ?? newPaneCwd(state, place);
   return {
     id: crypto.randomUUID(),
     title: "Shell",
     ...profile,
-    cwd: cwd ?? newPaneCwd(state),
+    cwd: folder,
     // Not under a directory the caller or the profile chose: that one was asked for by name.
-    fallbackCwd: cwd || profile.cwd ? undefined : state.environment?.project_root,
+    fallbackCwd: cwd || profile.cwd === folder ? undefined : state.environment?.project_root,
     threadId: null,
     exited: false,
     exitCode: null,
@@ -3633,17 +3933,21 @@ function duplicateOf(source: Pane): Pane {
     program: source.program,
     args: source.args,
     env: source.env,
+    variableSet: source.variableSet,
     profileId: source.profileId,
     themeId: source.themeId,
     fontFamily: source.fontFamily,
     fontSize: source.fontSize,
     remote: source.remote,
     sshProfile: source.sshProfile,
+    ...(source.content ? { content: source.content } : {}),
   };
 }
 
 /** A pane for one a saved session or a Reopen names, started the way that one was drawn. */
 function paneFromSaved(saved: SavedPane): Pane {
+  // Its own folder, which is what the project follows to reach the file.
+  if (saved.content) return { ...contentPane(saved.content), title: saved.title, cwd: saved.cwd || "/", name: saved.name };
   return {
     ...makePane(saved.cwd || undefined),
     title: saved.title,
@@ -3657,6 +3961,7 @@ function paneFromSaved(saved: SavedPane): Pane {
     program: saved.program,
     args: saved.args,
     env: saved.env,
+    variableSet: saved.variableSet,
     profileId: saved.profileId,
     // How it is drawn, decided again by the profile if it is still there. The
     // appearance follows the current configuration everywhere else — a theme
@@ -3693,27 +3998,72 @@ function paneFromSaved(saved: SavedPane): Pane {
  * is running".
  */
 function requestCloseTab(tabId: string): void {
-  const s = useWorkspace.getState();
-  const tab = s.tabs.find((t) => t.id === tabId);
-  if (!tab) return;
+  requestCloseTabs([tabId]);
+}
 
-  const { running, unobserved } = whatEndsWith(tab);
+/** In an order of their own, because moving two panes about ends no more than was asked. */
+const panesIn = (tab: Tab): string[] => (tab.root ? listPanes(tab.root).sort() : []);
+
+/** Close several tabs with one question about all of them, or with none (#975). */
+export function requestCloseTabs(tabIds: string[], after?: () => void): void {
+  const s = useWorkspace.getState();
+  const tabs = s.tabs.filter((t) => tabIds.includes(t.id));
+  if (tabs.length === 0) return;
+
+  const ends = tabs.map(whatEndsWith);
+  const running = ends.flatMap((e) => e.running);
+  const unobserved = [...new Set(ends.flatMap((e) => e.unobserved))];
 
   if (running.length === 0 && unobserved.length === 0) {
-    s.rememberClosed("tab", tabId, serialisePane);
-    s.closeTab(tabId);
-    return;
+    for (const tab of tabs) {
+      s.rememberClosed("tab", tab.id, serialisePane);
+      endTab(useWorkspace, tab.id);
+    }
+    return after?.();
   }
   // The name on the strip, not the tab's own: a dialog that asked about "Shell" while
   // the tab in front of it read "build" would be asking about a different tab.
+  const names = tabs.map((tab) => tabDisplayTitle(tab, s.panes));
   s.setPendingClose({
     scope: "tab",
-    tabId,
+    tabId: tabs[0]!.id,
+    ...(tabs.length > 1 ? { tabIds: tabs.map((tab) => tab.id) } : {}),
     paneId: null,
-    title: tabDisplayTitle(tab, s.panes),
+    title: names.join(", "),
+    panes: tabs.flatMap(panesIn),
     running,
     unobserved,
+    ...(after ? { after } : {}),
   });
+}
+
+/**
+ * The folder a colour given to this tab's folder is for: the one whose colour the tab wears, else
+ * its pane's own. Null on another machine, whose folders are not this one's, and before a shell
+ * has said where it is (#975).
+ */
+export function folderOf(tab: Tab): { folder: string; colour: TabColour | null } | null {
+  const pane = useWorkspace.getState().panes[tab.activePaneId ?? ""];
+  if (!pane?.cwd.startsWith("/") || pane.remote) return null;
+  return folderColourAt(useFolderColours.getState(), pane.cwd) ?? { folder: pane.cwd, colour: null };
+}
+
+export function colourFolder(folder: string, colour: TabColour | null): void {
+  void setFolderColour(folder, colour).catch((e) =>
+    useWorkspace.getState().pushNotice(t("app.notice.folderColour", { reason: describeError(e) })),
+  );
+}
+
+/** The tabs Close others closes: all but the ones named and the ones pinned (#975). */
+function otherTabs(kept: string[]): string[] {
+  return stripTabs(useWorkspace.getState()).flatMap((t) => (t.pinned || kept.includes(t.id) ? [] : [t.id]));
+}
+
+export function closeOtherTabs(kept: string[]): void {
+  const s = useWorkspace.getState();
+  // First, or closing the tab in front would bring the strip's first one forward instead.
+  if (!kept.includes(frontTab(s)?.id ?? "")) s.setActiveTab(kept[0]!);
+  requestCloseTabs(otherTabs(kept));
 }
 
 /** What closing a tab would end that Tervin saw running, and why it could not see the rest. */
@@ -3745,8 +4095,9 @@ function whatEndsWith(tab: Tab): { running: string[]; unobserved: string[] } {
  */
 export function requestReplaceTab(config: LaunchConfiguration): void {
   const s = useWorkspace.getState();
-  const tab = s.tabs.find((t) => t.id === s.activeTabId);
-  if (!tab?.root) {
+  const tab = frontTab(s);
+  // A template opens after its questions, which may be answered with Cancel: it opens beside.
+  if (!tab?.root || asksFirst(config)) {
     s.openLayout(config);
     return;
   }
@@ -3755,13 +4106,14 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
     tabId: tab.id,
     paneId: null,
     title: tabDisplayTitle(tab, s.panes),
+    panes: panesIn(tab),
     ...whatEndsWith(tab),
     replaceWith: {
       config,
       // Named as `requestClosePane` names a pane, so the two questions agree.
-      shells: listPanes(tab.root).map((id) => {
+      shells: listPanes(tab.root).flatMap((id) => {
         const pane = s.panes[id];
-        return pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell";
+        return pane?.content ? [] : [pane?.name ?? pane?.oscTitle ?? pane?.title ?? t("app.aShell")];
       }),
     },
   });
@@ -3780,7 +4132,7 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
  * integration cannot report that anything is running, and "nothing seen" is not
  * "nothing there". Saying so is what stops the quiet answer being read as a safe one.
  */
-function requestClosePane(paneId: string): void {
+function requestClosePane(paneId: string, after?: () => void): void {
   const s = useWorkspace.getState();
   const pane = s.panes[paneId];
   if (!pane) return;
@@ -3791,8 +4143,8 @@ function requestClosePane(paneId: string): void {
 
   if (running.length === 0 && unobserved.length === 0) {
     s.rememberClosed("pane", paneId, serialisePane);
-    s.removePane(paneId);
-    return;
+    endPane(useWorkspace, paneId);
+    return after?.();
   }
 
   const tabId = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId))?.id ?? "";
@@ -3802,11 +4154,39 @@ function requestClosePane(paneId: string): void {
     paneId,
     // The pane's own name if it has one, then whatever its program last called itself,
     // and a plain word if neither. A dialog headed "Close ''?" names nothing.
-    title: pane.name ?? pane.oscTitle ?? pane.title ?? "this pane",
+    title: pane.name ?? pane.oscTitle ?? pane.title ?? t("app.thisPane"),
     running,
     unobserved,
+    ...(after ? { after } : {}),
   });
 }
+
+/** Undo or redo the last change to how the panes stand (#986): the chord and the palette's rows. */
+export function stepPaneLayout(forward: boolean): void {
+  useWorkspace.getState().setSurface("terminal");
+  stepLayout(useWorkspace, forward, {
+    closePane: requestClosePane,
+    closeTab: (tabId, after) => requestCloseTabs([tabId], after),
+    freshPane: (cwd, content) => (content ? contentPane(content) : makePane(cwd)),
+    reopen: paneFromSaved,
+  });
+}
+
+/** A tab with one new terminal in it, or a tmux window where the pane in front mirrors one. */
+function openTerminalTab(): void {
+  if (newTmuxTab(useWorkspace)) return;
+  const s = useWorkspace.getState();
+  const fresh = makePane(undefined, "tab");
+  s.addTab();
+  s.addPane(fresh);
+}
+
+/** What a new terminal opens in, by the setting that `+` and `terminal.new` share (#951). */
+const NEW_TERMINAL = {
+  tab: { action: "tab.new", get label() { return t("app.newTab"); } },
+  pane: { action: "pane.new", get label() { return t("app.newPane"); } },
+  window: { action: "window.new", get label() { return t("app.newWindow"); } },
+} as const;
 
 /**
  * What dispatching an action did.
@@ -3845,13 +4225,38 @@ export function runAction(action: string, pane: string | null, arg?: string): bo
  * Dispatch a resolved binding and say whether its keystroke is consumed.
  *
  * A stock binding consumes whenever the action is handled at all — `runAction`'s
- * contract, unchanged. A performable one consumes only when something happened.
+ * contract, unchanged. A performable one consumes only when something happened. One with
+ * several actions does each in turn, in the pane that has the keyboard by then, and consumes
+ * when any of them would.
  */
 function dispatchBinding(binding: KeyBinding, pane: string | null): boolean {
   const performable = binding.performable === true;
-  const outcome = dispatchAction(binding.action ?? binding.id, pane, binding.arg, performable);
-  return performable ? outcome === "done" : outcome !== "unhandled";
+  const consumed = (outcome: ActionOutcome) => (performable ? outcome === "done" : outcome !== "unhandled");
+  let any = consumed(dispatchAction(binding.action ?? binding.id, pane, binding.arg, performable));
+  for (const { action, arg } of binding.also ?? []) {
+    const { tabs, activeTabId } = useWorkspace.getState();
+    const now = tabs.find((tab) => tab.id === activeTabId)?.activePaneId ?? null;
+    any = consumed(dispatchAction(action, now, arg, performable)) || any;
+  }
+  return any;
 }
+
+/** The tree's own move or resize first; where it has none that way, the box it stands in (#930). */
+function reshapeOrNudge(act: "move" | "resize", dir: PaneDirection): void {
+  const root = () => {
+    const s = useWorkspace.getState();
+    return s.tabs.find((tab) => tab.id === s.activeTabId)?.root;
+  };
+  const before = root();
+  const s = useWorkspace.getState();
+  if (act === "move") s.movePaneToward(dir);
+  else s.resizeFocusedToward(dir);
+  if (root() === before) nudge(useWorkspace, act, dir);
+}
+
+/** The actions about a shell, its grid or its commands, which a pane that is no terminal has none of. */
+const NEEDS_TERMINAL =
+  /^(terminal\.(sendText|hints|clear|copyJoined|showCovered|mouse|selectAll)|completion\.open|scrollback\.vi|block\.|bookmark\.)/;
 
 /**
  * The one dispatcher, distinguishing `held` where a performable binding can ask.
@@ -3880,9 +4285,34 @@ export function dispatchAction(
     return "done";
   }
 
+  const shows = s.panes[pane ?? ""]?.content?.kind;
+  if (shows) {
+    if (action === "search.open" && s.surface !== "settings") {
+      s.setSurface("terminal");
+      if (shows === "thread") s.pushNotice(t("threadPane.noFind"));
+      else if (shows === "page") s.pushNotice(t("pagePane.noFind"));
+      else if (!openFind(document.querySelector(`[data-pane="${pane}"]`))) s.pushNotice(t("filePane.noFind"));
+      return "done";
+    }
+    // Consumed and said, as each of these says it of a pane that has no shell yet. Not for a
+    // performable binding, whose key is then the editor's.
+    if (NEEDS_TERMINAL.test(action)) {
+      if (!performable) s.pushNotice(t(`${shows}Pane.notTerminal`));
+      return "held";
+    }
+  }
+
   switch (action) {
+    case "terminal.new":
+      // Not `tab.new`, which opens what Settings says: this one is always a terminal (#982).
+      if (s.appearance.newButtonAction === "tab") {
+        s.setSurface("terminal");
+        openTerminalTab();
+        return "done";
+      }
+      return dispatchAction(NEW_TERMINAL[s.appearance.newButtonAction].action, pane, arg, performable);
     case "window.new":
-      void api.windowNew().catch((e: unknown) => s.pushNotice(describeError(e)));
+      newWindow();
       return "done";
     case "pane.new":
       s.setSurface("terminal");
@@ -3899,14 +4329,12 @@ export function dispatchAction(
       // a second pane beside yours and ⌘⇧W closed both. ⌘T since spec 051, where it was
       // New pane's.
       //
-      // The `+` button already branched correctly on `newButtonAction`, and does not
-      // branch here: this is the binding named "New tab" rather than a preference about
-      // what a button means, so it makes a tab whatever that preference says.
-      {
-        const fresh = makePane();
-        s.addTab();
-        s.addPane(fresh);
-      }
+      // `newButtonAction` is not read here: this is the binding named "New tab", so it
+      // makes a tab whatever `terminal.new` above is set to open.
+      if (!openChosenTab(openTerminalTab)) openTerminalTab();
+      return "done";
+    case "tab.worktree":
+      openWorktreeTab();
       return "done";
     case "pane.split.right":
       s.setSurface("terminal");
@@ -3941,13 +4369,16 @@ export function dispatchAction(
       if (s.reopenClosed(paneFromSaved)) return "done";
       s.pushNotice(t("app.notice.nothingToReopen"));
       return "held";
-    case "tab.close":
-      if (s.activeTabId) {
-        requestCloseTab(s.activeTabId);
+    case "tab.close": {
+      // The strip's selected tab, whatever floats over it or is docked beside it has the keyboard.
+      const front = frontTab(s);
+      if (front) {
+        requestCloseTab(front.id);
         return "done";
       }
       if (!performable) s.pushNotice(t("app.notice.noTabToClose"));
       return "held";
+    }
     // The tab moves and the selection stays on it, so pressing ⌘⌥→ three times moves one
     // tab three places. Acting on the tab at the new index instead would move a different
     // tab on every press, which looks like a shuffle rather than a move.
@@ -3959,10 +4390,20 @@ export function dispatchAction(
     // the whole answer — so `performable` decides nothing extra here.
     case "tab.move.prev":
     case "tab.move.next": {
-      const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const strip = stripTabs(s);
+      const front = frontTab(s)?.id;
+      const index = strip.findIndex((t) => t.id === front);
+      // The tabs picked with it go as one block, one place past the end of it nearest the way they
+      // are going (#975).
+      const together = front ? actingOn(front) : [];
+      if (together.length > 1) {
+        const at = together.map((id) => s.tabs.findIndex((t) => t.id === id));
+        s.moveTabs(together, action === "tab.move.next" ? Math.max(...at) + 2 : Math.min(...at) - 1);
+        return "done";
+      }
       const target = index + (action === "tab.move.next" ? 1 : -1);
-      if (index < 0 || target < 0 || target >= s.tabs.length) return "held";
-      s.moveTab(s.tabs[index]!.id, target);
+      if (index < 0 || !strip[target]) return "held";
+      s.moveTab(front!, s.tabs.indexOf(strip[target]));
       return "done";
     }
     // The tab beside the selected one, wrapping at either end as iTerm2's, Ghostty's and
@@ -3970,25 +4411,32 @@ export function dispatchAction(
     // strip lives there and `tab.goto` below switches for the same reason.
     case "tab.next":
     case "tab.prev": {
-      const count = s.tabs.length;
+      const strip = stripTabs(s);
+      const count = strip.length;
       if (count === 0) return "done";
-      const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const front = frontTab(s)?.id;
+      const index = strip.findIndex((t) => t.id === front);
       const step = action === "tab.next" ? 1 : -1;
       const from = index < 0 ? (step > 0 ? -1 : 0) : index;
       s.setSurface("terminal");
-      s.setActiveTab(s.tabs[(from + step + count) % count]!.id);
+      s.setActiveTab(strip[(from + step + count) % count]!.id);
       return "done";
     }
+    case "tab.cycle.next":
+    case "tab.cycle.prev":
+      cycleTab(action === "tab.cycle.next" ? 1 : -1);
+      return "done";
     // The tab at a position on the strip, counted from 1 in strip order — the argument
     // a user-authored binding carries, since no stock row could name one. The surfaces
     // own ⌘1–7, so without this no tab has a numbered chord at all.
     case "tab.goto": {
       const position = Number(arg);
-      const tab = Number.isInteger(position) && position >= 1 ? s.tabs[position - 1] : undefined;
+      const strip = stripTabs(s);
+      const tab = Number.isInteger(position) && position >= 1 ? strip[position - 1] : undefined;
       if (!tab) {
         if (!performable) {
           s.pushNotice(
-            `No tab ${arg ?? ""} to go to; the strip has ${s.tabs.length}.`,
+            t("app.noTabToGoTo", { arg: arg ?? "", n: strip.length }),
           );
         }
         return "held";
@@ -4048,15 +4496,52 @@ export function dispatchAction(
     case "pane.focus.left":
     case "pane.focus.right":
     case "pane.focus.up":
-    case "pane.focus.down":
-      s.focusPaneToward(action.slice("pane.focus.".length) as PaneDirection);
+    case "pane.focus.down": {
+      const dir = action.slice("pane.focus.".length) as PaneDirection;
+      const from = s.tabs;
+      s.focusPaneToward(dir);
+      // Past the edge of the tab is what is docked there.
+      if (useWorkspace.getState().tabs === from) stepOut(useWorkspace, dir);
+      return "done";
+    }
+    case "pane.focus.beside":
+      focusBeside(useWorkspace);
+      return "done";
+    case "pane.float":
+      if (pane) toggleFloat(useWorkspace, pane);
+      return "done";
+    case "pane.dock.left":
+    case "pane.dock.right":
+    case "pane.dock.bottom":
+      if (pane) toggleDock(useWorkspace, pane, action.slice("pane.dock.".length) as DockSide);
+      return "done";
+    case "pane.tab.new":
+      if (pane) newInnerTab(useWorkspace, pane, makePane());
+      return "done";
+    case "pane.tab.join":
+      if (pane) joinNeighbour(useWorkspace, pane);
+      return "done";
+    case "pane.tab.leave":
+      if (pane) leaveInnerTabs(useWorkspace, pane);
+      return "done";
+    case "space.new":
+      newSpace(useWorkspace, makePane());
+      return "done";
+    case "space.next":
+    case "space.prev":
+      stepSpace(useWorkspace, action === "space.next" ? 1 : -1);
       return "done";
     // Consumed when no divider runs that way too, and for the same reason.
     case "pane.resize.left":
     case "pane.resize.right":
     case "pane.resize.up":
     case "pane.resize.down":
-      s.resizeFocusedToward(action.slice("pane.resize.".length) as PaneDirection);
+      reshapeOrNudge("resize", action.slice("pane.resize.".length) as PaneDirection);
+      return "done";
+    // Held when there is nothing to step to, and said: the chord is bound, and the shell reads no ⌘Z.
+    case "pane.undo":
+    case "pane.redo":
+      stepPaneLayout(action === "pane.redo");
       return "done";
     case "pane.equalize":
       s.equalizeTab();
@@ -4066,7 +4551,7 @@ export function dispatchAction(
     case "pane.move.right":
     case "pane.move.up":
     case "pane.move.down":
-      s.movePaneToward(action.slice("pane.move.".length) as PaneDirection);
+      reshapeOrNudge("move", action.slice("pane.move.".length) as PaneDirection);
       return "done";
     case "pane.focus.waiting": {
       const next = nextPaneWantingYou(s);
@@ -4093,6 +4578,12 @@ export function dispatchAction(
       // silently; with no pane there is no program the key could have reached anyway,
       // so falling through costs nothing.
       if (!current) return "unhandled";
+      // Without the command that reached the host, what would start is a shell on this machine
+      // wearing the host's name.
+      if (current.remote && !current.program) {
+        s.pushNotice(t("pane.duplicate.noCommand"));
+        return "done";
+      }
       s.splitFocusedPane("row", duplicateOf(current));
       return "done";
     }
@@ -4102,6 +4593,16 @@ export function dispatchAction(
     // running there.
     case "pane.detach":
       if (pane) s.detachPane(pane);
+      return "done";
+    case "pane.window":
+      if (pane) void sendToWindow([{ paneId: pane }], null);
+      return "done";
+    case "tab.window":
+      {
+        // The strip's tab, also while a pane that floats over it has the keyboard.
+        const tab = frontTab(s);
+        if (tab) void sendToWindow([{ tabId: tab.id }], null);
+      }
       return "done";
 
     // Deselects rather than creating anything. A Thread exists once it is started
@@ -4120,6 +4621,11 @@ export function dispatchAction(
       s.setPalette(true);
       return "done";
     case "search.open":
+      // On Settings the key searches Settings (#985), which has a field of its own.
+      if (s.surface === "settings") {
+        document.querySelector<HTMLElement>('[data-testid="settings-search"]')?.focus();
+        return "done";
+      }
       s.setSurface("terminal");
       s.setSearch(true);
       return "done";
@@ -4185,14 +4691,22 @@ export function dispatchAction(
       // Command history, which is the same shape: a filter box over a list.
       s.setCommandHistory(false);
       s.setDescribeCommand(false);
+      dismissCommandFile();
+      // A template whose questions are open: nothing of it is there yet, so there is nothing to undo.
+      useWorkspace.setState({ tabTemplate: null });
       // Saved commands, and connections, which have no text field of their own and so
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);
+      s.setSavedPrompts(false);
+      s.setWebPage(false);
+      useWorkspace.setState({ hostText: null, keptSignIns: null });
       s.setConnections(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
       s.setPendingClose(null);
+      // The question before a covered value is copied (#981). Escape is a no.
+      s.pendingCopy?.(false);
       return "done";
     }
 
@@ -4220,6 +4734,9 @@ export function dispatchAction(
     case "paste.history":
       s.setPasteHistory(true);
       return "done";
+    case "dictation.toggle":
+      toggleDictation(dictationTarget(document.activeElement, pane));
+      return "done";
     case "directory.jump":
       s.setDirectoryJump(true);
       return "done";
@@ -4234,9 +4751,13 @@ export function dispatchAction(
     // control `docs/DESIGN.md` rejects by name.
     case "completion.open": {
       if (!pane) return "unhandled";
+      // A set-up shell inside the pane's own says itself what its line is (#1033). Not in tmux,
+      // where another client's typing is not seen: the host refuses it.
+      const far = s.panes[pane]?.tmuxCc ? undefined : setUpShell(backendPaneId(pane));
       s.setCompletionMenu({
         paneId: pane,
-        line: currentLine(pane),
+        far,
+        line: far ? null : lineToComplete(pane),
         // The pane's own directory, not the project's: `git checkout ` completes to the
         // branches of the repository it was asked from.
         cwd: s.panes[pane]?.cwd ?? null,
@@ -4271,6 +4792,10 @@ export function dispatchAction(
       s.setAppearance({ explorerVisible: !visible });
       return "done";
     }
+    case "tabstrip.toggle":
+      s.setSurface("terminal");
+      s.setAppearance({ tabStripHidden: !s.appearance.tabStripHidden });
+      return "done";
     // Handled whatever the store decides, including the refusal. The chord's whole job
     // while the mode is on is to switch it off, and one that sometimes fell through to
     // the shell instead would send ⌥⌘B into whatever is running there — in every pane at
@@ -4285,18 +4810,23 @@ export function dispatchAction(
       s.toggleBroadcast();
       return "done";
 
-    case "agent.stop":
+    case "agent.stop": {
+      // The conversation in front of the person where one is, and never another agent (#1029). The
+      // composer under the panes is about the Thread selected there.
+      const shown = s.surface === "terminal" ? conversationOf(s.panes[pane ?? ""]?.content) : undefined;
+      const stops =
+        shown && !document.activeElement?.closest("[data-testid=composer]") ? shown : s.activeThreadId;
       // Both halves say something, and the failing half used to say nothing at all.
       // ⌘. is a chord: pressed, released, and believed. A refusal swallowed here left
       // the turn running with the person who stopped it certain that they had, and no
       // event anywhere corrects that — an interrupt that never reached the runtime
       // produces none.
-      if (s.activeThreadId)
+      if (stops)
         void api
-          .threadInterrupt(s.activeThreadId)
+          .threadInterrupt(stops)
           .catch((e) =>
             s.pushNotice(
-              `The turn was not interrupted, so it is still running: ${describeError(e)}`,
+              t("app.theTurnWasNotInterrupted", { reason: describeError(e) }),
             ),
           );
       // Said rather than left as nothing happening, the way `block.prev` below says it.
@@ -4308,6 +4838,7 @@ export function dispatchAction(
       // rejects, and pressing one is deliberate in a way a stray chord is not.
       else s.pushNotice(t("app.notice.noThreadToInterrupt"));
       return "done";
+    }
     case "approval.deny": {
       // Read from where the keyboard is, not from `pane`: a custom chord pressed in a
       // composer, or a palette row, must not answer the active pane's request unseen.
@@ -4339,6 +4870,13 @@ export function dispatchAction(
       if (outcome.kind === "refused") s.pushNotice(outcome.reason);
       return "done";
     }
+    // The program's while no field is drawn, which is always with the setting off.
+    case "terminal.commandField":
+      return pane && toggleCommandField(pane) ? "done" : "unhandled";
+    case "suggestion.word":
+      return pane && takeSuggestedWord(pane) ? "done" : "unhandled";
+    case "suggestion.ignore":
+      return pane && ignoreSuggested(pane) ? "done" : "unhandled";
     case "scrollback.vi": {
       if (!pane) return "unhandled";
       const outcome = toggleScrollback(pane);
@@ -4356,6 +4894,15 @@ export function dispatchAction(
     case "terminal.clear":
       if (pane) clearPane(pane);
       else s.pushNotice(t("app.notice.noPaneToClear"));
+      return "done";
+    case "terminal.copyJoined":
+      copyJoined(pane);
+      return "done";
+    case "terminal.showCovered":
+      showCovered(pane);
+      return "done";
+    case "terminal.mouse":
+      togglePaneMouse(pane);
       return "done";
     case "terminal.selectAll":
       if (pane) selectAllInPane(pane);
@@ -4390,6 +4937,13 @@ export function dispatchAction(
       return "done";
     }
 
+    case "bookmark.prev":
+    case "bookmark.next":
+      if (!pane) s.pushNotice(t("app.notice.noPaneForBlocks"));
+      else if (!goToBookmark(pane, action === "bookmark.next"))
+        s.pushNotice(t(action === "bookmark.next" ? "app.notice.noLaterBookmark" : "app.notice.noEarlierBookmark"));
+      return "done";
+
     case "terminal.zoomIn":
       s.setAppearance({ fontSize: Math.min(s.appearance.fontSize + 1, 32) });
       return "done";
@@ -4397,7 +4951,9 @@ export function dispatchAction(
       s.setAppearance({ fontSize: Math.max(s.appearance.fontSize - 1, 9) });
       return "done";
     case "terminal.zoomReset":
-      s.setAppearance({ fontSize: 13 });
+      // The size it started from, which is Ghostty's where the config gives one (#968).
+      if (s.ghostty.read?.values.fontSize) s.takeFromGhostty("fontSize");
+      else s.setAppearance({ fontSize: 13 });
       return "done";
 
     default:
@@ -4432,7 +4988,7 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
     const picked = await open({
       directory: true,
       multiple: false,
-      title: "Open a project",
+      title: t("app.openAProject"),
       defaultPath: s.environment?.project_root ?? undefined,
     });
     if (typeof picked !== "string") return;
@@ -4463,7 +5019,7 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
  * pixels.
  */
 export function projectName(root: string | null | undefined): string {
-  if (!root) return "no project";
+  if (!root) return t("app.noProject");
   const parts = root.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? root;
 }

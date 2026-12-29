@@ -19,6 +19,8 @@
  *     and the divider between b and c behaves like the one between a and b.
  */
 
+import { t } from "./strings";
+
 export type SplitDirection = "row" | "column";
 
 export type PaneNode =
@@ -30,13 +32,33 @@ export type PaneNode =
       children: PaneNode[];
       /** Fractions summing to 1, one per child. */
       sizes: number[];
+      /**
+       * Its children stand one behind the other, with tabs, and this is the pane in front (#1030).
+       * They are leaves, and the direction and sizes are what a Tervin that knows no such tabs draws:
+       * the same panes beside each other, so none is lost to it.
+       */
+      front?: string;
+      /** A row whose children are each this many pixels wide, and which scrolls sideways (#1030). */
+      columns?: number;
     };
+
+type Split = Extract<PaneNode, { type: "split" }>;
 
 /** Smallest fraction a pane may be dragged to, so it never disappears. */
 const MIN_FRACTION = 0.08;
 
 let counter = 0;
 const nextId = (prefix: string) => `${prefix}-${++counter}`;
+
+/** 80 characters of the terminal's 13px default and its gutters. */
+export const COLUMN_WIDTH = 660;
+/** The least a pane's header can be read in, and the most a wide display has a use for. */
+const COLUMN_LEAST = 240;
+const COLUMN_MOST = 4000;
+/** One key press: two characters or so, as `RESIZE_STEP` is in a split. */
+const COLUMN_STEP = 16;
+
+const columnWidth = (px: number): number => Math.round(Math.min(Math.max(px, COLUMN_LEAST), COLUMN_MOST));
 
 /** A tree containing a single pane. */
 export function leaf(paneId: string): PaneNode {
@@ -100,6 +122,68 @@ export function splitPane(
   return normalise(replaced);
 }
 
+/** The panes behind one another in the split `paneId` stands in, in tab order; null where it has none. */
+export function innerTabs(root: PaneNode, paneId: string): string[] | null {
+  if (root.type === "leaf") return null;
+  if (root.front !== undefined) return containsPane(root, paneId) ? listPanes(root) : null;
+  for (const child of root.children) {
+    const found = innerTabs(child, paneId);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Put `newPaneId` in front of `targetPaneId`, in its tabs, right after it. */
+export function addInnerTab(root: PaneNode, targetPaneId: string, newPaneId: string): PaneNode {
+  return replaceLeaf(root, targetPaneId, (target) => {
+    const children = leavesOf(target);
+    const after = children.findIndex((one) => one.paneId === targetPaneId) + 1;
+    children.splice(after, 0, leaf(newPaneId) as Leaf);
+    return {
+      type: "split",
+      id: target.type === "split" ? target.id : nextId("split"),
+      direction: "row",
+      children,
+      sizes: children.map(() => 1 / children.length),
+      front: newPaneId,
+    };
+  });
+}
+
+/** Move a pane into the tabs of the split beside its own: the one before it, else the one after. */
+export function joinInnerTabs(root: PaneNode, paneId: string): PaneNode {
+  const places = placesOf(root);
+  const at = places.findIndex((place) => containsPane(place, paneId));
+  const target = places[at - 1] ?? places[at + 1];
+  const moved = target && detachPane(root, paneId);
+  if (!moved?.remaining) return root;
+  return addInnerTab(moved.remaining, listPanes(target!).at(-1)!, paneId);
+}
+
+/** `root` with `paneId` in front wherever it stands behind another; the same tree where it already is. */
+export function brought(root: PaneNode, paneId: string): PaneNode {
+  if (root.type === "leaf") return root;
+  if (root.front !== undefined) {
+    return root.front !== paneId && containsPane(root, paneId) ? { ...root, front: paneId } : root;
+  }
+  const children = root.children.map((child) => brought(child, paneId));
+  return children.every((child, i) => child === root.children[i]) ? root : { ...root, children };
+}
+
+/** Who has the keyboard once `paneId` is gone from `root`: the tab beside it in its split, else the first pane. */
+export function heir(root: PaneNode, paneId: string): string | null {
+  const tabs = innerTabs(root, paneId) ?? [];
+  const at = tabs.indexOf(paneId);
+  return tabs[at + 1] ?? tabs[at - 1] ?? listPanes(root).find((id) => id !== paneId) ?? null;
+}
+
+/** Set how wide the columns of one split are. */
+export function setColumnWidth(root: PaneNode, splitId: string, px: number): PaneNode {
+  if (root.type === "leaf") return root;
+  if (root.id === splitId) return root.columns === undefined ? root : { ...root, columns: columnWidth(px) };
+  return { ...root, children: root.children.map((child) => setColumnWidth(child, splitId, px)) };
+}
+
 /**
  * Remove a pane.
  *
@@ -130,6 +214,40 @@ export function closePane(root: PaneNode, paneId: string): PaneNode | null {
     // Redistribute the closed pane's space across the survivors.
     sizes: rebalance(keptSizes),
   });
+}
+
+/** A split arranged by somebody else, its sizes in a unit of theirs. */
+export type Arranged =
+  | { type: "leaf"; paneId: string }
+  | { type: "split"; direction: SplitDirection; children: Arranged[]; sizes: number[] };
+
+/**
+ * The tree for an arrangement tmux made (#967). Where `drawn` already has its shape the nodes keep
+ * their ids and only the sizes change, so a resize over there moves dividers here and remounts no pane.
+ */
+export function treeOf(arranged: Arranged, drawn: PaneNode | null): PaneNode {
+  const build = (node: Arranged): PaneNode =>
+    node.type === "leaf"
+      ? leaf(node.paneId)
+      : {
+          type: "split",
+          id: nextId("split"),
+          direction: node.direction,
+          children: node.children.map(build),
+          sizes: rebalance(node.sizes),
+        };
+  const resized = (was: PaneNode, now: PaneNode): PaneNode | null => {
+    if (was.type === "leaf" || now.type === "leaf") {
+      return was.type === "leaf" && now.type === "leaf" && was.paneId === now.paneId ? was : null;
+    }
+    if (was.direction !== now.direction || was.children.length !== now.children.length) return null;
+    const children = was.children.map((child, i) => resized(child, now.children[i]!));
+    return children.every((child) => child !== null)
+      ? { ...was, children: children as PaneNode[], sizes: now.sizes }
+      : null;
+  };
+  const built = normalise(build(arranged));
+  return (drawn && resized(drawn, built)) ?? built;
 }
 
 /** What a detach hands back: the tree the pane left, and the pane. */
@@ -171,7 +289,10 @@ export function swapPanes(root: PaneNode, a: string, b: string): PaneNode {
       if (node.paneId === b) return { ...node, paneId: a };
       return node;
     }
-    return { ...node, children: node.children.map(map) };
+    // The one that comes in stands where the other stood, in front or behind. Two in the same tabs only change order.
+    const both = containsPane(node, a) && containsPane(node, b);
+    const front = both ? node.front : node.front === a ? b : node.front === b ? a : node.front;
+    return { ...node, ...(front !== undefined ? { front } : {}), children: node.children.map(map) };
   };
   return map(root);
 }
@@ -275,6 +396,9 @@ export function resizeSplit(
 ): PaneNode {
   const split = findSplit(root, splitId);
   if (!split) return root;
+  if (split.columns !== undefined) {
+    return setColumnWidth(root, splitId, split.columns + Math.sign(delta) * COLUMN_STEP);
+  }
   const at = dividerPosition(split, dividerIndex);
   if (at === null) return root;
   return setDividerPosition(root, splitId, dividerIndex, at + delta);
@@ -305,9 +429,11 @@ export function resizeToward(root: PaneNode, paneId: string, dir: PaneDirection)
   // The splits from the root down to the pane, each with the child the pane is under.
   const pathTo = (
     node: PaneNode,
-    path: { split: Extract<PaneNode, { type: "split" }>; index: number }[],
+    path: { split: Split; index: number }[],
   ): typeof path | null => {
     if (node.type === "leaf") return node.paneId === paneId ? path : null;
+    // No divider stands between panes that are behind one another.
+    if (node.front !== undefined) return containsPane(node, paneId) ? path : null;
     for (const [index, child] of node.children.entries()) {
       const found = pathTo(child, [...path, { split: node, index }]);
       if (found) return found;
@@ -325,7 +451,7 @@ export function resizeToward(root: PaneNode, paneId: string, dir: PaneDirection)
 }
 
 /** The split carrying `splitId`, or null when the tree does not hold one. */
-function findSplit(node: PaneNode, splitId: string): PaneNode | null {
+function findSplit(node: PaneNode, splitId: string): Split | null {
   if (node.type === "leaf") return null;
   if (node.id === splitId) return node;
   for (const child of node.children) {
@@ -335,13 +461,14 @@ function findSplit(node: PaneNode, splitId: string): PaneNode | null {
   return null;
 }
 
-/** Reset every split to equal shares. */
+/** Reset every split to equal shares, and columns to the width they start at. */
 export function evenSizes(root: PaneNode): PaneNode {
   if (root.type === "leaf") return root;
   return {
     ...root,
     children: root.children.map(evenSizes),
     sizes: root.children.map(() => 1 / root.children.length),
+    ...(root.columns !== undefined ? { columns: COLUMN_WIDTH } : {}),
   };
 }
 
@@ -363,18 +490,45 @@ export type PaneDirection = "left" | "right" | "up" | "down";
  */
 const EPSILON = 1e-9;
 
+/** How far a split's columns are scrolled and how wide one is, as fractions of what shows of them. */
+export interface ColumnView {
+  left: number;
+  width: number;
+}
+
+/** Less of a column than this showing, and nobody has seen what is in it: a floating pane's own rule. */
+const SEEN = 0.1;
+
 /**
- * Every pane's rectangle, from the tree's fractions rather than from the DOM.
+ * Every pane's rectangle, from the tree's fractions rather than from the DOM. A pane behind another
+ * in its split has none.
+ *
+ * With `views`, a column is where it was last scrolled to, cut to what shows, and of no width where
+ * it is out of sight. Without, it is its share of the row, which is the order they stand in.
  *
  * Measured boxes would make the answer depend on layout jsdom does not perform, and a pane
  * behind a zoom is `display: none` and measures zero. The fractions are the arrangement
  * itself, so they give the same rectangles in a test, in the window, and behind a zoom.
  */
-export function paneRects(root: PaneNode): PaneRect[] {
+export function paneRects(root: PaneNode, views?: Record<string, ColumnView>): PaneRect[] {
   const out: PaneRect[] = [];
   const walk = (node: PaneNode, x: number, y: number, w: number, h: number): void => {
     if (node.type === "leaf") {
       out.push({ paneId: node.paneId, x, y, w, h });
+      return;
+    }
+    if (node.front !== undefined) {
+      out.push({ paneId: node.front, x, y, w, h });
+      return;
+    }
+    const view = node.columns === undefined ? undefined : views?.[node.id];
+    if (view) {
+      node.children.forEach((child, index) => {
+        const from = Math.max(0, index * view.width - view.left);
+        const to = Math.min(1, (index + 1) * view.width - view.left);
+        const shows = to - from < view.width * SEEN ? 0 : to - from;
+        walk(child, x + Math.min(from, 1) * w, y, shows * w, h);
+      });
       return;
     }
     let offset = 0;
@@ -435,18 +589,23 @@ export function neighbour(rects: PaneRect[], from: string, dir: PaneDirection): 
   return candidates[0]?.r.paneId ?? null;
 }
 
+/** The panes that can be seen: not behind another in their split, and not scrolled out of sight. */
+export const panesInSight = (root: PaneNode, views?: Record<string, ColumnView>): string[] =>
+  paneRects(root, views).flatMap(({ paneId, w }) => (w > 0 ? [paneId] : []));
+
 /** A shape a tab's panes can be put in at once. */
-export type ArrangePreset = "side-by-side" | "stacked" | "grid" | "main-and-stack";
+export type ArrangePreset = "side-by-side" | "stacked" | "grid" | "main-and-stack" | "columns";
 
 /**
  * The presets, in the order they are offered: the one table the palette's rows and the
  * pane menu read, so the two cannot offer different shapes under the same words.
  */
 export const ARRANGE_PRESETS: { id: ArrangePreset; label: string }[] = [
-  { id: "side-by-side", label: "side by side" },
-  { id: "stacked", label: "stacked" },
-  { id: "grid", label: "grid" },
-  { id: "main-and-stack", label: "main and stack" },
+  { id: "side-by-side", get label() { return t("panes.sideBySide"); } },
+  { id: "stacked", get label() { return t("panes.stacked"); } },
+  { id: "grid", get label() { return t("panes.grid"); } },
+  { id: "columns", get label() { return t("panes.columnsThatScroll"); } },
+  { id: "main-and-stack", get label() { return t("panes.mainAndStack"); } },
 ];
 
 /**
@@ -456,10 +615,11 @@ export const ARRANGE_PRESETS: { id: ArrangePreset; label: string }[] = [
  * that were there, carried across, and only the splits are new. A grid is `ceil(sqrt(n))`
  * columns with the remainder in the last row at equal shares; main and stack is the
  * focused pane on the left half and the rest stacked on the right. One pane is already
- * every shape, so it comes back as it was given.
+ * every shape, so it comes back as it was given. Panes with tabs of their own in one split move
+ * as one. A row that is made columns keeps what is stacked in each.
  */
 export function arrange(root: PaneNode, preset: ArrangePreset, focused: string): PaneNode {
-  const leaves = leavesOf(root);
+  const leaves = placesOf(root);
   if (leaves.length < 2) return root;
   const split = (direction: SplitDirection, children: PaneNode[]): PaneNode => ({
     type: "split",
@@ -481,8 +641,12 @@ export function arrange(root: PaneNode, preset: ArrangePreset, focused: string):
       }
       return normalise(split("column", rows));
     }
+    case "columns": {
+      const row = root.type === "split" && root.direction === "row" ? root : (split("row", leaves) as Split);
+      return { ...row, columns: row.columns ?? COLUMN_WIDTH };
+    }
     case "main-and-stack": {
-      const main = leaves.find((l) => l.type === "leaf" && l.paneId === focused) ?? leaves[0]!;
+      const main = leaves.find((l) => containsPane(l, focused)) ?? leaves[0]!;
       return normalise(split("row", [main, split("column", leaves.filter((l) => l !== main))]));
     }
   }
@@ -521,9 +685,30 @@ export function movePane(
   );
 }
 
-/** Every leaf, in focus order: the nodes themselves, so an arrangement carries them across. */
-function leavesOf(node: PaneNode): PaneNode[] {
+/** Two whole trees side by side or one over the other, each with half: a docked or floating one put back (#930). */
+export function joined(first: PaneNode, second: PaneNode, direction: SplitDirection): PaneNode {
+  return normalise({
+    type: "split",
+    id: nextId("split"),
+    direction,
+    children: [first, second],
+    sizes: [0.5, 0.5],
+  });
+}
+
+type Leaf = Extract<PaneNode, { type: "leaf" }>;
+
+/** Every leaf, in focus order. */
+function leavesOf(node: PaneNode): Leaf[] {
   return node.type === "leaf" ? [node] : node.children.flatMap(leavesOf);
+}
+
+/**
+ * Every place a pane can be seen in, in focus order: a leaf, or a split with tabs. The nodes
+ * themselves, so an arrangement carries them across.
+ */
+function placesOf(node: PaneNode): PaneNode[] {
+  return node.type === "leaf" || node.front !== undefined ? [node] : node.children.flatMap(placesOf);
 }
 
 /** The leaf holding `paneId`, or null when the tree does not contain it. */
@@ -536,7 +721,7 @@ function findLeaf(node: PaneNode, paneId: string): PaneNode | null {
   return null;
 }
 
-/** Replace the leaf holding `paneId` with whatever `build` returns. */
+/** Replace the place `paneId` stands in, a leaf or the whole split it has tabs in, with whatever `build` returns. */
 function replaceLeaf(
   node: PaneNode,
   paneId: string,
@@ -545,6 +730,7 @@ function replaceLeaf(
   if (node.type === "leaf") {
     return node.paneId === paneId ? build(node) : node;
   }
+  if (node.front !== undefined) return containsPane(node, paneId) ? build(node) : node;
   return {
     ...node,
     children: node.children.map((child) => replaceLeaf(child, paneId, build)),
@@ -565,15 +751,25 @@ function replaceLeaf(
 function normalise(node: PaneNode): PaneNode {
   if (node.type === "leaf") return node;
 
+  if (node.front !== undefined) {
+    // One left has nothing to stand behind.
+    if (node.children.length === 1) return node.children[0]!;
+    const front = containsPane(node, node.front) ? node.front : listPanes(node)[0]!;
+    return { ...node, front, sizes: rebalance(node.sizes) };
+  }
+
   const children: PaneNode[] = [];
   const sizes: number[] = [];
+  let { columns } = node;
 
   node.children.forEach((rawChild, index) => {
     const child = normalise(rawChild);
     const size = node.sizes[index] ?? 1 / node.children.length;
 
     // Flatten a nested split of the same direction into this one.
-    if (child.type === "split" && child.direction === node.direction) {
+    if (child.type === "split" && child.direction === node.direction && child.front === undefined) {
+      // A pane put beside columns is one more of them.
+      columns ??= child.columns;
       child.children.forEach((grandchild, gIndex) => {
         children.push(grandchild);
         sizes.push(size * (child.sizes[gIndex] ?? 1 / child.children.length));
@@ -588,7 +784,7 @@ function normalise(node: PaneNode): PaneNode {
   // A split with one child is just that child.
   if (children.length === 1) return children[0]!;
 
-  return { ...node, children, sizes: rebalance(sizes) };
+  return { ...node, children, sizes: rebalance(sizes), ...(columns !== undefined ? { columns } : {}) };
 }
 
 /**
@@ -672,10 +868,15 @@ function fromShape(
       const rawSizes = Array.isArray(n.sizes) ? (n.sizes as number[]) : [];
       const children: PaneNode[] = [];
       const sizes: number[] = [];
+      let front: string | undefined;
 
       n.children.forEach((child, index) => {
         const built = rebuild(child);
         if (built) {
+          // Under the id it has now.
+          if (typeof n.front === "string" && built.type === "leaf" && (child as Leaf).paneId === n.front) {
+            front = built.paneId;
+          }
           children.push(built);
           // A share that is missing or not a number is NaN here, which `rebalance` answers
           // by laying the whole split out equally, as it does a negative or infinite one.
@@ -684,7 +885,18 @@ function fromShape(
       });
 
       if (children.length === 0) return null;
-      return normalise({ type: "split", id: nextId("split"), direction, children, sizes });
+      const tabs = typeof n.front === "string" && children.every((child) => child.type === "leaf");
+      const columns =
+        !tabs && direction === "row" && Number.isFinite(n.columns) ? columnWidth(n.columns as number) : undefined;
+      return normalise({
+        type: "split",
+        id: nextId("split"),
+        direction,
+        children,
+        sizes,
+        ...(tabs ? { front: front ?? (children[0] as Leaf).paneId } : {}),
+        ...(columns !== undefined ? { columns } : {}),
+      });
     }
 
     return null;

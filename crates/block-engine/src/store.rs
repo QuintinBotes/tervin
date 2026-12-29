@@ -150,12 +150,18 @@ pub enum StoreError {
 
 type Result<T> = std::result::Result<T, StoreError>;
 
+/// Every saved workspace's id and JSON, and one `kv` value ([`Store::peek`]).
+pub type Peeked = (Vec<(String, String)>, Option<String>);
+
 /// The workspace database.
 pub struct Store {
     conn: parking_lot::Mutex<Connection>,
     /// Threads forgotten in this process, asked under `conn`'s lock. An agent still running goes
     /// on writing under its Thread's id, and would put back what was forgotten (#130).
     forgotten: parking_lot::Mutex<std::collections::HashSet<String>>,
+    /// Threads an event, Run or audit row was not stored of since launch, whoever wrote it. Never
+    /// cleared: what is missing stays so (#911).
+    unstored: parking_lot::Mutex<std::collections::HashSet<ThreadId>>,
 }
 
 impl Store {
@@ -191,6 +197,36 @@ impl Store {
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
             forgotten: Default::default(),
+            unstored: Default::default(),
+        })
+    }
+
+    /// The database as the app left it, for a command that runs beside the app or without it
+    /// (#1034). Creates no file, migrates nothing and leaves the journal mode alone: a database
+    /// that is not there or is an older one's is refused, for the app to make and upgrade.
+    pub fn open_current(path: &Path) -> Result<Self> {
+        // For the reason `open` gives.
+        Self::refuse_if_newer(path)?;
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        let found =
+            Self::schema_version(&conn).map_err(|err| Self::busy_by_name(err, Some(path)))?;
+        Self::refuse_a_stamp(found, Some(path))?;
+        if found < SCHEMA_VERSION {
+            return Err(StoreError::Invalid(format!(
+                "This workspace database records schema version {found} and this build reads \
+                 version {SCHEMA_VERSION}. Open Tervin once to bring it to this version."
+            )));
+        }
+        Self::configure_connection(&conn)?;
+        Ok(Self {
+            conn: parking_lot::Mutex::new(conn),
+            forgotten: Default::default(),
+            unstored: Default::default(),
         })
     }
 
@@ -202,6 +238,7 @@ impl Store {
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
             forgotten: Default::default(),
+            unstored: Default::default(),
         })
     }
 
@@ -325,6 +362,10 @@ impl Store {
                 "SQLite declined WAL, so reads and writes of this database wait for each other"
             );
         }
+        Self::configure_connection(conn)
+    }
+
+    fn configure_connection(conn: &Connection) -> Result<()> {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         // Also how long `migrate` waits for its write lock when another connection holds
@@ -1346,11 +1387,14 @@ impl Store {
 
     /// One pane's newest Blocks, newest first, reading no output column: what was printed
     /// cannot be served from here, and cannot make the read fail either.
+    ///
+    /// Not what a shell set up inside the pane's own reported (#994), whose host has a space.
     pub fn pane_block_facts(&self, pane_id: &PaneId, limit: usize) -> Result<Vec<BlockFact>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             "SELECT id, command, status, exit_code, started_at FROM blocks \
-             WHERE pane_id = ?1 ORDER BY started_at DESC, rowid DESC LIMIT ?2",
+             WHERE pane_id = ?1 AND instr(host, ' ') = 0 \
+             ORDER BY started_at DESC, rowid DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![pane_id.as_str(), limit as i64], |row| {
             Ok(BlockFact {
@@ -1643,6 +1687,17 @@ impl Store {
 
     /// Append an event, storing its raw payload separately.
     pub fn append_event(
+        &self,
+        event: &tervin_core::TervinEvent,
+        raw_body: Option<&str>,
+    ) -> Result<()> {
+        self.noted(
+            event.thread_id.as_ref(),
+            self.insert_event_row(event, raw_body),
+        )
+    }
+
+    fn insert_event_row(
         &self,
         event: &tervin_core::TervinEvent,
         raw_body: Option<&str>,
@@ -2083,6 +2138,26 @@ impl Store {
         Ok(out)
     }
 
+    /// What a Thread was asked, answered and closed since the last prompt sent to it, in insertion
+    /// order: a question of an earlier turn went with that turn.
+    pub fn question_events(&self, thread_id: &ThreadId) -> Result<Vec<tervin_core::TervinEvent>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+               FROM events WHERE thread_id = ?1
+                 AND kind IN ('question.asked', 'question.answered', 'question.closed')
+                 AND rowid > COALESCE((SELECT MAX(rowid) FROM events
+                                       WHERE thread_id = ?1 AND kind = 'user.prompted'), 0)
+               ORDER BY rowid ASC"#,
+        )?;
+        let rows = stmt.query_map(params![thread_id.as_str()], |row| Ok(row_to_event(row)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.extend(row?);
+        }
+        Ok(out)
+    }
+
     /// What a Thread's agent said last: not its reasoning, and not a subagent's words.
     pub fn newest_report(&self, thread: &ThreadId) -> Result<Option<String>> {
         let conn = self.conn.lock();
@@ -2183,6 +2258,25 @@ impl Store {
             )
             .optional()?
             .flatten())
+    }
+
+    /// The prompts of a Thread its handoff receipts name, wherever in the timeline a receipt is:
+    /// a page of events can hold the prompt and end before it.
+    pub fn handed_over_prompts(
+        &self,
+        thread: &ThreadId,
+    ) -> Result<std::collections::HashSet<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT json_extract(payload, '$.prompt_event_id') FROM events
+              WHERE thread_id = ?1 AND kind = 'handoff.received' AND json_valid(payload)",
+        )?;
+        let rows = stmt.query_map(params![thread.as_str()], |row| row.get(0))?;
+        Ok(rows
+            .collect::<rusqlite::Result<Vec<Option<String>>>>()?
+            .into_iter()
+            .flatten()
+            .collect())
     }
 
     /// Which Thread changed which file, newest first.
@@ -2411,6 +2505,83 @@ impl Store {
         Ok(out)
     }
 
+    /// Every stored Thread with what its agent reported using, oldest event first, and how many
+    /// Thread rows could not be read (#914).
+    ///
+    /// Read through a connection of its own: this is the whole history, and an approval's audit
+    /// write waits on `conn` against a deadline.
+    pub fn usage_records(&self) -> Result<(Vec<ThreadUsage>, usize)> {
+        let path = self.conn.lock().path().map(std::path::PathBuf::from);
+        let path = path.unwrap_or_default();
+        let mut conn =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        // One snapshot: a Thread written between two statements would be half here.
+        let tx = conn.transaction()?;
+        let mut threads: Vec<ThreadUsage> = Vec::new();
+        let mut at = std::collections::HashMap::new();
+        let mut unreadable = 0;
+        {
+            let mut stmt = tx.prepare("SELECT json FROM threads ORDER BY updated_at DESC")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                match serde_json::from_str::<tervin_core::thread::Thread>(&row.get::<_, String>(0)?)
+                {
+                    Ok(thread) => {
+                        at.insert(thread.id.to_string(), threads.len());
+                        threads.push(ThreadUsage {
+                            thread,
+                            tasks: Vec::new(),
+                            entries: Vec::new(),
+                            from_the_start: false,
+                        });
+                    }
+                    Err(_) => unreadable += 1,
+                }
+            }
+            let mut stmt = tx.prepare(
+                "SELECT thread_id, payload FROM events
+                  WHERE kind IN ('cost.updated', 'thread.started', 'thread.failed')
+                    AND thread_id IS NOT NULL ORDER BY rowid",
+            )?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                if let Some(&i) = at.get(&row.get::<_, String>(0)?) {
+                    use tervin_core::EventPayload as P;
+                    let entry = match serde_json::from_str(&row.get::<_, String>(1)?) {
+                        Ok(P::CostUpdated { snapshot }) => UsageEntry::Report(snapshot),
+                        Ok(P::ThreadStarted { resume_id, .. }) => UsageEntry::Started(resume_id),
+                        Ok(P::ThreadFailed { .. }) => UsageEntry::Failed,
+                        _ => UsageEntry::Unreadable,
+                    };
+                    threads[i].entries.push(entry);
+                }
+            }
+            // The launch's own Run names its Task for good; the Thread's launch record goes when
+            // it is stopped.
+            let mut stmt = tx.prepare(
+                "SELECT DISTINCT thread_id, task_id FROM runs
+                  WHERE thread_id IS NOT NULL AND task_id IS NOT NULL",
+            )?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                if let Some(&i) = at.get(&row.get::<_, String>(0)?) {
+                    let task = tervin_core::TaskId::from_external(row.get::<_, String>(1)?);
+                    threads[i].tasks.push(task);
+                }
+            }
+            let mut first =
+                tx.prepare("SELECT kind FROM events WHERE thread_id = ?1 ORDER BY rowid LIMIT 1")?;
+            for usage in &mut threads {
+                let id = usage.thread.id.as_str();
+                let kind: Option<String> = first.query_row([id], |r| r.get(0)).optional()?;
+                usage.from_the_start = kind.as_deref() == Some("thread.started");
+            }
+        }
+        tx.commit()?;
+        Ok((threads, unreadable))
+    }
+
     /// Which of these Threads ever proposed a plan.
     ///
     /// Asked as one question rather than per row: the Deck draws sixty of them and sixty
@@ -2559,6 +2730,24 @@ impl Store {
         Ok(removed)
     }
 
+    /// Note that something of `thread` was not stored, so an agent of it is not left to go on past
+    /// a quit (#911).
+    pub fn not_stored(&self, thread: &ThreadId) {
+        self.unstored.lock().insert(thread.clone());
+    }
+
+    /// Whether anything of `thread` was not stored since launch.
+    pub fn has_unstored(&self, thread: &ThreadId) -> bool {
+        self.unstored.lock().contains(thread)
+    }
+
+    fn noted<T>(&self, thread: Option<&ThreadId>, written: Result<T>) -> Result<T> {
+        if let (Some(thread), Err(_)) = (thread, &written) {
+            self.not_stored(thread);
+        }
+        written
+    }
+
     /// Refuses a write for `thread` if it was forgotten, asked while holding `conn`.
     fn not_forgotten(&self, thread: Option<&ThreadId>) -> Result<()> {
         match thread {
@@ -2609,8 +2798,8 @@ impl Store {
 
     // ----------------------------------------------------------------- audit
 
-    /// Append an audit record. Append-only by contract: nothing updates or
-    /// deletes from this table.
+    /// Append an audit record. Nothing changes a row afterwards but its age
+    /// ([`Store::erase_audit_rows`]).
     ///
     /// Returns the id of the row it wrote, which is what [`Store::gate_of_decision`]
     /// reads a decision back by. Most callers discard it — a row nobody has to find
@@ -2660,7 +2849,9 @@ impl Store {
     ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn.lock();
-        let written = conn.execute(
+        let written = self.noted(
+            thread_id,
+            conn.execute(
             r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail, call_id)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"#,
             params![
@@ -2677,14 +2868,16 @@ impl Store {
                 detail,
                 call_id,
             ],
-        )?;
+        )
+        .map_err(StoreError::from)
         // A trigger's `RAISE(IGNORE)` takes nothing and reports no error: not a row written.
-        if written != 1 {
-            return Err(StoreError::Invalid(
+        .and_then(|written| match written {
+            1 => Ok(()),
+            _ => Err(StoreError::Invalid(
                 "SQLite took no audit row for this decision".to_string(),
-            ));
-        }
-        Ok(id)
+            )),
+        }));
+        written.map(|()| id)
     }
 
     /// What the gate decided for one host call in one Thread, or nothing (#303).
@@ -2736,6 +2929,59 @@ impl Store {
         Ok(None)
     }
 
+    /// The audit entries older than the window, for [`Store::erase_audit_rows`].
+    ///
+    /// Apart from the write, so no other process waits while stubs already erased are passed over.
+    pub fn aged_audit(
+        &self,
+        key: &str,
+        window: impl FnOnce(Option<String>) -> Result<u32>,
+    ) -> Result<Vec<i64>> {
+        let conn = self.conn.lock();
+        let Some(cutoff) = audit_cutoff(&conn, key, window)? else {
+            return Ok(Vec::new());
+        };
+        let mut stmt = conn
+            .prepare("SELECT rowid FROM audit WHERE ts < ?1 AND (actor <> '' OR action <> '')")?;
+        let rows = stmt.query_map(params![cutoff], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
+    /// Erase these audit entries, at most [`AUDIT_BATCH`] to a call, and say how many (#162).
+    ///
+    /// Erased to a stub and never deleted: a Run is sealed when its command ends, with the
+    /// decision [`Store::gate_of_decision`] or [`Store::gate_of_call`] then finds, and a command,
+    /// or a transcript read again, can outlast any window. A row that went could also take a
+    /// correction with it and leave the approval it corrected. So the ids, the date, the verdict's
+    /// word and whether there was a scope stay; what was asked, by whom and why goes.
+    ///
+    /// The window is read again under the write lock, and each row's date against it: one another
+    /// process has just lengthened, or one that cannot be read, erases nothing.
+    pub fn erase_audit_rows(
+        &self,
+        rows: &[i64],
+        key: &str,
+        window: impl FnOnce(Option<String>) -> Result<u32>,
+    ) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let Some(cutoff) = audit_cutoff(&tx, key, window)? else {
+            return Ok(0);
+        };
+        let erased = tx.execute(
+            "UPDATE audit SET actor = '', action = '', authority = NULL, risk = NULL,
+                    detail = NULL, scope = CASE WHEN scope IS NULL THEN NULL ELSE '' END,
+                    phase = CASE WHEN phase IN ('requested', 'decided') THEN phase ELSE '' END,
+                    decision = CASE WHEN phase = 'decided' THEN decision END
+              WHERE rowid IN (SELECT value FROM json_each(?1)) AND ts < ?2
+                AND (actor <> '' OR action <> '')",
+            params![serde_json::json!(rows).to_string(), cutoff],
+        )?;
+        tx.commit()?;
+        Ok(erased)
+    }
+
     /// Append one run to the ledger, sealing it against the row before it.
     ///
     /// **The whole of the write path, and the only one.** The seal is computed inside the
@@ -2755,7 +3001,7 @@ impl Store {
     /// reading back what it just wrote. Its id is the caller's with a mark on the end
     /// ([`crate::run::Run::marked_id`]), and is the one the row is found by.
     pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
-        self.append_run_if(run, false)?
+        self.noted(run.thread_id.as_ref(), self.append_run_if(run, false))?
             .ok_or_else(|| StoreError::Invalid("the ledger refused the row".to_string()))
     }
 
@@ -2765,7 +3011,7 @@ impl Store {
         &self,
         run: &crate::run::Run,
     ) -> Result<Option<crate::run::SealedRun>> {
-        self.append_run_if(run, true)
+        self.noted(run.thread_id.as_ref(), self.append_run_if(run, true))
     }
 
     fn append_run_if(
@@ -3188,7 +3434,7 @@ impl Store {
     ///
     /// By the order they were written and not by `ts`, which is a clock somebody can set
     /// back: the newest of two decisions about one request is the one that stood (#440).
-    /// The table is append-only, so its `rowid` is that order.
+    /// Rows are only added, and none is deleted, so `rowid` is that order.
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
@@ -3201,7 +3447,8 @@ impl Store {
                            WHERE q.thread_id = a.thread_id AND q.call_id = a.call_id
                              AND q.phase = 'requested' AND q.rowid < a.rowid)
                       END
-               FROM audit a ORDER BY a.rowid DESC LIMIT ?1"#,
+               FROM audit a WHERE a.actor <> '' OR a.action <> ''
+               ORDER BY a.rowid DESC LIMIT ?1"#,
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| {
             Ok(AuditRecord {
@@ -3447,10 +3694,11 @@ impl Store {
                     -- The status of the most recent run, not the best or the worst one:
                     -- what someone wants to know is whether it worked *last time*.
                     (SELECT b2.status FROM blocks b2
-                      WHERE b2.command = b1.command
+                      WHERE b2.command = b1.command AND instr(b2.host, ' ') = 0
                       ORDER BY b2.started_at DESC LIMIT 1) AS last_status
                FROM blocks b1
-              WHERE TRIM(command) <> ''",
+                -- Not what a set-up shell inside a pane reported (#994): `far::host_name`.
+              WHERE TRIM(command) <> '' AND instr(host, ' ') = 0",
         );
         if project.is_some() {
             sql.push_str(" AND project = ?2");
@@ -3604,6 +3852,24 @@ impl Store {
         let conn = self.conn.lock();
         conn.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
         Ok(())
+    }
+
+    /// Every saved workspace's id and JSON, and the value of one `kv` key, for a process that is
+    /// not the window. Read only: [`Store::open`] would bring the file up to date under a window
+    /// that has it open. A file a newer build wrote is refused, as there.
+    pub fn peek(path: &Path, key: &str) -> Result<Peeked> {
+        Self::refuse_if_newer(path)?;
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(2))?;
+        let mut stmt = conn.prepare("SELECT id, json FROM workspaces")?;
+        let saved = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let read = "SELECT value FROM kv WHERE key = ?1";
+        let value = conn
+            .query_row(read, params![key], |r| r.get(0))
+            .optional()?;
+        Ok((saved, value))
     }
 
     pub fn list_workspaces(&self) -> Result<Vec<(String, String)>> {
@@ -3979,6 +4245,28 @@ fn stored_unlike_decoded(
     })
 }
 
+/// How many audit entries one transaction erases. Another Tervin's write waits for the whole of
+/// it, against a five-second timeout, so this is some milliseconds' work and not the backlog's.
+pub const AUDIT_BATCH: usize = 500;
+
+/// Before when an audit entry is erased, by `window` of what is stored under `key`. `None` for a
+/// window of zero days, which is for ever.
+fn audit_cutoff(
+    conn: &Connection,
+    key: &str,
+    window: impl FnOnce(Option<String>) -> Result<u32>,
+) -> Result<Option<String>> {
+    let stored = conn
+        .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let days = window(stored)?;
+    Ok(days_ago(days)
+        .filter(|_| days > 0)
+        .map(|cutoff| rfc3339(&cutoff)))
+}
+
 /// The gate a `decided` audit row's `decision` column records, or nothing.
 ///
 /// Its own function so the reading of a verdict word has one implementation, beside the
@@ -4161,10 +4449,15 @@ fn prompt_hit(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptHit> {
 ///
 /// Prompts and non-reasoning replies only. Reasoning is excluded because it is long,
 /// model-specific, and would swamp a search for something the user actually wrote —
-/// the same reason a Context Bundle leaves it out.
+/// the same reason a Context Bundle leaves it out. What was attached to a prompt is left out too:
+/// the prompt history puts this text back in the composer as typed, and there a command's output
+/// would pass for the person's own words (#1001).
 fn searchable_text(payload: &tervin_core::EventPayload) -> Option<String> {
     match payload {
-        tervin_core::EventPayload::UserPrompted { text } => Some(text.clone()),
+        tervin_core::EventPayload::UserPrompted { text, attached } => {
+            let typed: String = text.chars().skip(attached.unwrap_or(0)).collect();
+            (!typed.is_empty()).then_some(typed)
+        }
         tervin_core::EventPayload::AgentMessage {
             text,
             is_reasoning: false,
@@ -4412,6 +4705,29 @@ fn row_to_event(row: &Row<'_>) -> Option<tervin_core::TervinEvent> {
     })
 }
 
+/// A Thread and what its agent reported using, for [`Store::usage_records`].
+#[derive(Debug, Clone)]
+pub struct ThreadUsage {
+    pub thread: tervin_core::thread::Thread,
+    /// The Tasks its Runs in the ledger name.
+    pub tasks: Vec<tervin_core::TaskId>,
+    /// In the order they were recorded.
+    pub entries: Vec<UsageEntry>,
+    /// Whether the oldest event kept is the session's start, so retention took no report.
+    pub from_the_start: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum UsageEntry {
+    /// The session began, or went on, under this id.
+    Started(Option<String>),
+    Report(tervin_core::events::CostSnapshot),
+    /// A turn ended without an answer, so what it used was not reported.
+    Failed,
+    /// A row this build cannot read, which may have been a report.
+    Unreadable,
+}
+
 /// Part of a Thread, oldest first, with what was left out of it.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ThreadPage {
@@ -4594,6 +4910,184 @@ mod ledger_tests {
         assert!(
             matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
         );
+    }
+
+    /// Every audit row, `days` older than it was written.
+    fn age_audit(store: &Store, days: i64) {
+        let then = tervin_core::now() - SignedDuration::from_hours(24 * days);
+        let conn = store.conn.lock();
+        conn.execute("UPDATE audit SET ts = ?1", params![rfc3339(&then)])
+            .unwrap();
+    }
+
+    fn audit_row(store: &Store, action: &str) -> String {
+        store
+            .append_audit(
+                None,
+                "user",
+                action,
+                "decided",
+                Some("allowed"),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+    }
+
+    /// The setting as a plain number, 30 where none is stored.
+    fn window(stored: Option<String>) -> Result<u32> {
+        stored.map_or(Ok(30), |days| {
+            days.parse()
+                .map_err(|_| StoreError::Invalid("not a number of days".to_string()))
+        })
+    }
+
+    /// One pass of what `tervin-app` runs in batches: how many entries it erased.
+    fn age_once(store: &Store) -> Result<usize> {
+        store.erase_audit_rows(&store.aged_audit("w", window)?, "w", window)
+    }
+
+    #[test]
+    fn an_old_audit_entry_is_erased_and_blocks_and_the_ledger_stay() {
+        let (store, dir) = store();
+        let mut block = crate::Block::new(
+            tervin_core::PaneId::new(),
+            tervin_core::SessionId::new(),
+            "make",
+            "/tmp",
+            "local",
+        );
+        block.started_at = tervin_core::now() - SignedDuration::from_hours(24 * 300);
+        store.upsert_block(&block).unwrap();
+        store.append_run(&run("ls")).unwrap();
+        store
+            .append_audit(
+                None,
+                "actor-word",
+                "action-word",
+                "decided",
+                Some("allowed"),
+                Some("authority-word"),
+                Some("scope-word"),
+                Some("risk-word"),
+                Some("detail-word"),
+            )
+            .unwrap();
+        // A row whose phase and word say what was done, rather than how a request went.
+        store
+            .append_audit(
+                None,
+                "actor-word",
+                "action-word",
+                "phase-word",
+                Some("decision-word"),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        age_audit(&store, 31);
+        audit_row(&store, "new");
+
+        assert_eq!(age_once(&store).unwrap(), 2);
+        assert_eq!(age_once(&store).unwrap(), 0);
+        let left = store.recent_audit(10).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].action, "new");
+        // Nothing said in either is in any column, and both rows are there.
+        let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        let mut stmt = other.prepare("SELECT * FROM audit").unwrap();
+        let columns = stmt.column_count();
+        let rows: Vec<String> = stmt
+            .query_map([], |r| {
+                (0..columns)
+                    .map(|n| Ok(format!("{:?} ", r.get_ref(n)?.as_str_or_null().unwrap())))
+                    .collect()
+            })
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(!rows.concat().contains("word"), "{rows:?}");
+        assert!(store.get_block(&block.id).unwrap().is_some());
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
+        );
+    }
+
+    #[test]
+    fn a_window_of_for_ever_one_that_cannot_be_read_or_one_just_lengthened_erases_nothing() {
+        let (store, _dir) = store();
+        audit_row(&store, "old");
+        age_audit(&store, 4000);
+        store.kv_set("w", "0").unwrap();
+        assert_eq!(age_once(&store).unwrap(), 0);
+        store.kv_set("w", "a month").unwrap();
+        assert!(age_once(&store).is_err());
+        store.kv_set("w", "30").unwrap();
+        let rows = store.aged_audit("w", window).unwrap();
+        assert_eq!(rows.len(), 1);
+        for longer in ["0", "5000"] {
+            store.kv_set("w", longer).unwrap();
+            assert_eq!(store.erase_audit_rows(&rows, "w", window).unwrap(), 0);
+        }
+        assert_eq!(store.recent_audit(10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_decision_another_tervin_erased_still_says_which_gate_ran() {
+        let (ours, dir) = store();
+        let theirs = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let thread = ThreadId::new();
+        let row = |call: &str, word: &str, scope: Option<&str>| {
+            ours.append_call_audit(
+                Some(&thread),
+                "tervin",
+                "make",
+                "decided",
+                Some(word),
+                None,
+                scope,
+                None,
+                None,
+                Some(call),
+            )
+            .unwrap();
+        };
+        row("allowed", "held", None);
+        row("allowed", "approved", Some("once"));
+        row("refused", "denied", None);
+        // Half of this one's rows are erased and half are not, and what it says rests on which
+        // `undelivered` had a scope (#688).
+        row("unheard", "unanswered", None);
+        row("unheard", "approved", Some("once"));
+        row("unheard", "undelivered", Some("once"));
+        let dispatched = audit_row(&ours, "make");
+        age_audit(&theirs, 31);
+        row("unheard", "undelivered", None);
+        let gates = || {
+            let mut gates = ["allowed", "refused", "unheard"]
+                .map(|call| ours.gate_of_call(&thread, call).unwrap())
+                .to_vec();
+            gates.push(ours.gate_of_decision(&dispatched).unwrap());
+            gates
+        };
+        let before = gates();
+        assert_eq!(
+            before,
+            [
+                Some(Gate::EnforcedAllow),
+                Some(Gate::EnforcedDeny),
+                Some(Gate::Observed),
+                Some(Gate::EnforcedAllow)
+            ]
+        );
+        assert_eq!(age_once(&theirs).unwrap(), 7);
+        assert_eq!(gates(), before);
+        assert_eq!(ours.recent_audit(10).unwrap().len(), 1);
     }
 
     /// The variable that turns this test binary into the second process of
@@ -5945,6 +6439,7 @@ mod history_tests {
         aged(
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
             days_ago,
         )
@@ -6077,6 +6572,7 @@ mod history_tests {
         let (store, _dir, thread, ids) = long_thread(vec![
             EventPayload::UserPrompted {
                 text: "fix it".to_string(),
+                attached: None,
             },
             said("left out"),
             said("before a read"),
@@ -6103,6 +6599,7 @@ mod history_tests {
         let mut payloads = vec![
             EventPayload::UserPrompted {
                 text: "the task".to_string(),
+                attached: None,
             },
             EventPayload::PlanProposed {
                 steps: Vec::new(),
@@ -6903,6 +7400,7 @@ mod search_tests {
             "asked something",
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
         )
     }
@@ -6920,6 +7418,28 @@ mod search_tests {
 
     fn page_text(page: &OutputPage) -> String {
         String::from_utf8(page.bytes.clone()).unwrap()
+    }
+
+    #[test]
+    fn what_was_attached_to_a_prompt_is_not_given_back_as_what_the_person_typed() {
+        let store = Store::open_in_memory().unwrap();
+        let sent = |text: &str, attached| {
+            let mut event = prompt(text);
+            event.payload = EventPayload::UserPrompted {
+                text: text.into(),
+                attached: Some(attached),
+            };
+            store.append_event(&event, None).unwrap();
+        };
+        // Counted in characters: the crab is four bytes.
+        sent("🦀 printed\n\nwhy does this fail?", 11);
+        sent("only attached\n\n", 15);
+        let texts = |query| -> Vec<String> {
+            let hits = store.search_prompts(query, 10).unwrap();
+            hits.into_iter().map(|hit| hit.text).collect()
+        };
+        assert_eq!(texts(""), ["why does this fail?"]);
+        assert_eq!(texts("printed"), Vec::<String>::new());
     }
 
     #[test]
@@ -7347,6 +7867,7 @@ mod filter_tests {
             "asked something",
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
         );
         event.thread_id = Some(thread.clone());
@@ -7934,6 +8455,23 @@ mod migration_tests {
             old, fresh,
             "an adopted database is not the shape a fresh one is"
         );
+    }
+
+    #[test]
+    fn a_command_beside_the_app_neither_makes_nor_migrates_a_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        assert!(Store::open_current(&path).is_err());
+        assert!(!path.exists(), "the command made a database");
+
+        drop(Store::open(&path).unwrap());
+        assert!(Store::open_current(&path).is_ok());
+        for found in [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1] {
+            stamp(&path, found);
+            assert!(Store::open_current(&path).is_err(), "{found} was opened");
+            let conn = Connection::open(&path).unwrap();
+            assert_eq!(Store::schema_version(&conn).unwrap(), found);
+        }
     }
 
     #[test]
@@ -8538,6 +9076,7 @@ mod migration_tests {
             task_id: None,
             port: None,
             continues: None,
+            can_fork: false,
         });
         store.upsert_thread(&thread).unwrap();
         store.set_thread_resume_id(&thread.id, "sess-1").unwrap();
@@ -9679,6 +10218,32 @@ mod command_history_tests {
         assert_eq!(hits.len(), 2);
         let test = hits.iter().find(|h| h.command == "cargo test").unwrap();
         assert_eq!(test.uses, 5);
+    }
+
+    #[test]
+    fn a_command_a_set_up_shell_reported_is_no_command_that_was_run_here() {
+        let store = Store::open_in_memory().unwrap();
+        let ours = block_at("make", BlockStatus::Failed, None, 5);
+        let mut far = block_at("make", BlockStatus::Succeeded, None, 1);
+        far.pane_id = ours.pane_id.clone();
+        far.host = "ssh build".into();
+        let mut only_there = far.clone();
+        only_there.id = BlockId::new();
+        only_there.command = "reboot".into();
+        for block in [&ours, &far, &only_there] {
+            store.upsert_block(block).unwrap();
+        }
+
+        let hits = store.command_history(None, 10).unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!((hits[0].uses, hits[0].failed_last_time()), (1, true));
+        let facts = store.pane_block_facts(&ours.pane_id, 10).unwrap();
+        assert_eq!(facts.len(), 1, "{facts:?}");
+        assert_eq!(facts[0].id, ours.id);
+        assert!(
+            store.get_block(&far.id).unwrap().is_some(),
+            "kept, and drawn"
+        );
     }
 
     #[test]

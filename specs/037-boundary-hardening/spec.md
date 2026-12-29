@@ -148,7 +148,7 @@ introduced; each is today's behaviour, said so that no document implies otherwis
   made after the diff was drawn travels with the hunk: issue #209.
 - **An agent's request cannot be edited.** The engine refuses the edit and the request stays
   answerable (#153). Editing any other request denies the original on record first (US4 AS2).
-- **The `audit` table and the Blocks store are not pruned** (plan.md D3, D4).
+- **The Blocks store is not pruned** (plan.md D3). The `audit` table is, since 2026-12-24 (#162, `specs/audit-age-162/plan.md`).
 - **A second opener of a database one version behind can fail**, by name and having changed nothing,
   when the first holds the lock past five seconds (plan.md D5).
 - **nushell's own OSC 7 and its window title are nushell's** (plan.md D7).

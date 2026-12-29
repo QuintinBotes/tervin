@@ -59,6 +59,8 @@ import { resolve } from "node:path";
 import { Terminal } from "@xterm/xterm";
 import type { IDecorationOptions } from "@xterm/xterm";
 import { installMeasuredCell } from "../app.harness";
+import { DEFAULT_APPEARANCE } from "../lib/store";
+import { terminalSpace } from "../lib/terminallook";
 import {
   MAX_CARDS,
   MAX_ROW_TINTS,
@@ -663,11 +665,11 @@ describe("when each of a Block's rows reached this window", () => {
     term.dispose();
   });
 
-  it("the_grids_leading_inset_is_the_wells_sixteen_and_the_accent_bar_and_no_stamp_column", () => {
+  it("the_grids_leading_inset_is_the_persons_space_and_the_accent_bar_and_no_stamp_column", () => {
     // The reserved gutter was about 86px of every pane's left edge, and beside a bare
     // prompt it was an empty strip that read as a layout bug. Read off the source because
-    // jsdom lays nothing out: what can be held here is that the padding is two terms, that
-    // the token which was the third is gone, and that the card's edges and its bar start
+    // jsdom lays nothing out: what can be held here is that the padding is two terms, 16 and
+    // the bar's 3 until a person changes the first, that the token which was the third is gone, and that the card's edges and its bar start
     // three pixels left of column zero, which is the bar's own width.
     const read = (file: string): string => {
       for (const root of ["ui/src", "src"]) {
@@ -679,7 +681,7 @@ describe("when each of a Block's rows reached this window", () => {
     const pane = read("components/TerminalPane.tsx");
     const css = read("design/tervin/cards.css");
 
-    expect(pane).toContain('"14px 16px 16px calc(16px + 3px)"');
+    expect(terminalSpace(DEFAULT_APPEARANCE, false).padding).toBe("14px 16px 16px 19px");
     for (const source of [pane, css, read("terminal/blockcards.ts")]) {
       expect(source).not.toContain("--block-card-gutter");
       expect(source).not.toContain("--block-card-stamp");

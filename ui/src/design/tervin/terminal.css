@@ -35,6 +35,11 @@
     border-top: 1px solid var(--border);
   }
 
+  /* With the strip hidden the band is drawn only while one of its controls is. */
+  .terminal-band-bare:empty {
+    display: none;
+  }
+
   .terminal-band-strip {
     align-items: center;
   }

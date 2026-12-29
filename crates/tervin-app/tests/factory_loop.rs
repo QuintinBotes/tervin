@@ -41,6 +41,13 @@ impl World {
         let dir = tempfile::tempdir().unwrap();
         let worktree = dir.path().join("worktree");
         std::fs::create_dir(&worktree).unwrap();
+        // A Task's worktree is cut from a repository, and a check does not run without one (#922).
+        let made = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
         let board = Store::open(&dir.path().join("board.sqlite3")).unwrap();
         let now = tervin_core::now();
         let task = Task {

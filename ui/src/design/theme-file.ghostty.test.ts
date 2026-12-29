@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { paletteFileText, readGhosttyTheme, readPaletteFile } from "./theme-file";
 import { ANSI_REQUIRED, terminalSurface } from "./themes";
 import { contrastRatio, weakestPair } from "./contrast";
+import { surfaceFor } from "./ground";
 
 /** Anchored to this file for the reason `theme-file.test.ts` anchors its fixture. */
 const DRACULA = readFileSync(
@@ -61,14 +62,13 @@ describe("a Ghostty theme file", () => {
     expect(palette.foreground).toBe("#f8f8f2");
     expect(palette.cursor).toBe("#f8f8f2");
 
-    // The background is read, decides what the palette was drawn for, and is named in the
-    // note; it is not a field, because a palette carries no background.
+    // Kept, and it goes out to a palette file and comes back (#1025).
     expect(palette.drawnFor).toBe("dark");
-    expect(palette.note).toContain("drawn for #282a36");
-    expect(palette).not.toHaveProperty("background");
+    expect(palette.background).toBe("#282a36");
+    expect(readPaletteFile(paletteFileText(palette))).toEqual({ palette });
 
-    // The same floor the editor and the picker print, taken on the dark terminal.
-    const well = terminalSurface(true);
+    // The same floor the editor and the picker print, taken on the theme's own background.
+    const well = surfaceFor(palette, terminalSurface(true));
     expect(weakestPair(palette, well).ratio).toBe(contrastRatio("#6272a4", well.background));
   });
 

@@ -125,6 +125,17 @@ pub(super) fn blocked(deps: &CtlDeps, pane: &PaneRow, act: &Act) -> Option<Strin
             if let Some(why) = not_in_a_tab(pane, act) {
                 return Some(why);
             }
+            if let WindowAct::SplitPane { cwd, .. } = act {
+                // Again, because a question to the person can stand for minutes, and what is
+                // opened is the folder the rules and the audit were told.
+                return match super::open_folder(deps, &cwd.display().to_string(), "pane") {
+                    Ok(now) if now == *cwd => deps
+                        .splits
+                        .full(&pane.id, || super::splits::open_panes(deps)),
+                    Ok(_) => Some(format!("{} is another folder now.", cwd.display())),
+                    Err(why) => Some(why),
+                };
+            }
             let now = (deps.tab_of)(&pane.id);
             if let WindowAct::CloseTab { panes, .. } = act {
                 if now.as_ref().map(|now| same_panes(now, panes)) != Some(true) {
@@ -154,6 +165,9 @@ pub(super) fn unfit(
     host: &str,
     act: &Act,
 ) -> Option<String> {
+    if let Some(why) = deps.off() {
+        return Some(why);
+    }
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
         return Some(format!("pane {pane_id} is no longer open"));
     };
@@ -214,6 +228,26 @@ pub(super) fn carry_out(
 ) -> anyhow::Result<()> {
     match act {
         Act::Keys { bytes, .. } => (deps.pane_write)(pane_id, bytes),
+        // The place is taken here, where it is done, so one held for the person holds none.
+        Act::Window {
+            act: WindowAct::SplitPane { down, cwd, token },
+            ..
+        } => {
+            // An agent team's pane is reached by the pane whose program asked, not the one split.
+            let owner = deps.caller_pane.as_deref().filter(|_| deps.team);
+            let team = owner.map(|owner| (token.as_str(), owner));
+            let token = deps
+                .splits
+                .reserve(pane_id, team, || super::splits::open_panes(deps))
+                .map_err(anyhow::Error::msg)?;
+            let act = WindowAct::SplitPane {
+                down: *down,
+                cwd: cwd.clone(),
+                token,
+            };
+            (deps.window)(pane_id, &deps.context(tool, "").actor, &act);
+            Ok(())
+        }
         Act::Window { act, .. } => {
             (deps.window)(pane_id, &deps.context(tool, "").actor, act);
             Ok(())
@@ -222,6 +256,7 @@ pub(super) fn carry_out(
 }
 
 /// `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane`, `rename-tab` (#557),
+/// `focus-window` (#1020),
 /// `group-tab`, `collapse-group` and `expand-group` (#572) each go to the rules as themselves.
 ///
 /// A close is rated by what it would end. Where Tervin saw nothing running it `Discards` and is
@@ -241,12 +276,7 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
         _ => act.verb().to_string(),
     };
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            &action,
-            format!("No pane {pane_id} in this window."),
-        );
+        return refused_unread(deps, tool, &action, super::no_terminal(deps, pane_id));
     };
     // Where the pane stands, its host included: a project's rule speaks only on this machine.
     let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
@@ -345,12 +375,7 @@ pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &s
             .join(" ")
     );
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            &asked,
-            format!("No pane {pane_id} in this window."),
-        );
+        return refused_unread(deps, tool, &asked, super::no_terminal(deps, pane_id));
     };
     if names.is_empty() || names.len() > MOST_KEYS {
         return refused_unread(
@@ -563,11 +588,19 @@ pub(super) fn acted(
     match decision {
         // Recorded before it is done, and not done unrecorded (#587): this is Tervin acting.
         Decision::Allow { reason, .. } => {
+            // Before anything is recorded as allowed, since it can wait for the person.
+            if let Some(why) = super::windows::interrupts_still(deps, &act) {
+                let why = format!("Nothing was done: {why}.");
+                audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
+                return error(why);
+            }
             if audit_pair(deps, &ctx.actor, action, "allowed", &at(&reason, &pane.id)).is_none() {
                 return error(crate::recorder::NOT_RECORDED);
             }
             // Asked again, as a held act is on approval: the pane can change during the write.
-            if let Some(why) = unfit(deps, &pane.id, &pane.cwd, &pane.host, &act) {
+            let now = unfit(deps, &pane.id, &pane.cwd, &pane.host, &act)
+                .or_else(|| super::windows::would_interrupt(deps, &act));
+            if let Some(why) = now {
                 let why = format!("Tervin Rules allowed it, but {why}. Nothing was done.");
                 audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
                 return error(why);

@@ -29,6 +29,13 @@ export interface PaneHeaderBranch {
   title: string;
 }
 
+/** One thing this pane's programs run in, as its shell said: a word for the kind, and its name (#1010). */
+export interface PaneHeaderRunsIn {
+  kind: "python" | "node" | "kube";
+  text: string;
+  title: string;
+}
+
 export interface PaneHeaderAgent {
   name: string;
   /** Null where Tervin cannot say what the agent is doing: the name is drawn alone. */
@@ -56,6 +63,7 @@ export function PaneHeader({
   where,
   whereTitle,
   branch,
+  runsIn = [],
   waiting,
   agent,
   broadcast,
@@ -82,6 +90,7 @@ export function PaneHeader({
   where: string;
   whereTitle: string;
   branch: PaneHeaderBranch | null;
+  runsIn?: PaneHeaderRunsIn[];
   /** An approval for this pane's Thread is pending, and drawn at the pane's foot. */
   waiting: boolean;
   agent: PaneHeaderAgent | null;
@@ -164,6 +173,16 @@ export function PaneHeader({
           {branch.operation && <span>{`· ${branch.operation}`}</span>}
         </span>
       )}
+      {runsIn.map(({ kind, text, title }) => (
+        <span
+          key={kind}
+          className="min-w-0 overflow-hidden text-ellipsis text-terminal-muted"
+          title={title}
+          data-testid={`pane-head-${kind}`}
+        >
+          {text}
+        </span>
+      ))}
       {programStatus}
       {broadcast && (
         <span

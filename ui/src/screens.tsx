@@ -22,6 +22,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type * as api from "./lib/api";
+import { signedMarksIn } from "./signedmarks.harness";
 
 type Scenario = {
   surface: "terminal" | "board" | "agents" | "review" | "settings";
@@ -420,7 +421,14 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
       : [],
   // The host's own rows (`crates/tervin-app/src/macos.rs`), labels and summaries verbatim.
   notification_settings: () => ({
-    prefs: { longCommand: true, approval: true, threadEnd: true, program: false },
+    prefs: {
+      longCommand: true, approval: true, threadEnd: true, program: false,
+      longCommandSecs: 30,
+      password: true,
+      sounds: { approval: false, password: false, threadEnd: false, longCommand: false, program: false },
+      dockBounce: false,
+      quietHours: { on: false, from: "22:00:00", to: "07:00:00" },
+    },
     authorisation: "granted",
     systemNotice: null,
   }),
@@ -434,7 +442,7 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
         rows: [
           { id: "notify_approval", label: "Agent needs approval", detail: "A banner carrying Deny and Open thread; approving is done in Tervin.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
           { id: "notify_thread_end", label: "Thread finished or failed", detail: "One notification per Thread, with the outcome in the body.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
-          { id: "notify_long_command", label: "Long command completed", detail: "For a command that ran over 30 seconds while Tervin was in the background.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
+          { id: "notify_long_command", label: "Long command completed", detail: "For a command that ran longer than the length you choose below, while Tervin was in the background.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
           { id: "notify_program", label: "A program asks to notify you", detail: "Off until you turn it on. A program in a pane that sends OSC 9, 99 or 777 always reaches the notice rail; this also raises a macOS banner.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
         ],
       },
@@ -442,7 +450,13 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   }),
   hotkey_status: () => ({ accelerator: null, registered: false, problem: null }),
   quick_terminal_status: () => null,
-  ctl_status: () => ({ enabled: false, listening: false, socket: null }),
+  ctl_status: () => ({
+    enabled: false,
+    listening: false,
+    socket: null,
+    mode: "spawned",
+    agent_teams: { enabled: false, level: { level: "partial", note: "Not seen with a real team." } },
+  }),
   // The design's three tools: two found, one not.
   agents_discovery: () => ({
     discovered: [
@@ -454,6 +468,9 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   }),
   agents_unclassified: () => [],
   saved_commands: () => [],
+  saved_prompts: () => [],
+  variable_sets: () => [],
+  mcp_servers: () => ({ path: "mcp.json", servers: [], left: [], problem: null }),
   triggers_list: () => [],
   history_retention: () => null,
   system_load: () => null,
@@ -469,7 +486,9 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   fs_watch_close: () => null,
 };
 
-type OutputChannel = { onmessage: (message: ArrayBuffer) => void };
+type OutputChannel = {
+  onmessage: (message: ArrayBuffer | { kind: "marks"; marks: string[] }) => void;
+};
 const spawned: { backendId: string; channel: OutputChannel; transcript: Transcript }[] = [];
 const missing = new Set<string>();
 /** What the store would answer for each Block, by id. */
@@ -557,6 +576,7 @@ async function play(pane: (typeof spawned)[number]): Promise<void> {
     if (c.exit !== null) bytes += OSC(`D;${c.exit}`);
   }
   if (transcript.commands.every((c) => c.exit !== null)) bytes += PROMPT;
+  channel.onmessage({ kind: "marks", marks: signedMarksIn(bytes) });
   channel.onmessage(new TextEncoder().encode(bytes).buffer);
   for (const [i, c] of transcript.commands.entries()) {
     await emit("block://started", summary(backendId, transcript, c, i, false));

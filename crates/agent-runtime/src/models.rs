@@ -11,7 +11,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::listed;
 use crate::local::is_model_endpoint_id;
+use tervin_core::requests::Feature;
 
 // `lowercase`, not the plan's `snake_case`, which spells `OpenAi` as `open_ai` (review gate,
 // item 1). `a_provider_id_is_one_lowercase_word_on_the_wire` holds the five spellings.
@@ -237,13 +239,11 @@ pub async fn request_models(url: &str, route: &ModelsRoute, key: &str) -> Models
     else {
         return undecided("could not start an HTTP client");
     };
-    let mut response = match client
+    let request = client
         .get(url)
         .headers(headers)
-        .timeout(crate::local::PROBE_TIMEOUT)
-        .send()
-        .await
-    {
+        .timeout(crate::local::PROBE_TIMEOUT);
+    let mut response = match listed::send(Feature::ModelTest, request).await {
         Ok(response) => response,
         Err(e) if crate::local::is_refusal(&e) => return ModelsReply::Refused,
         Err(e) => return undecided(failure(&e)),
@@ -260,7 +260,7 @@ pub async fn request_models(url: &str, route: &ModelsRoute, key: &str) -> Models
 
     let mut body = Vec::new();
     loop {
-        match response.chunk().await {
+        match listed::chunk(&mut response).await {
             Ok(Some(chunk)) => {
                 if body.len() + chunk.len() > MODELS_REPLY_LIMIT {
                     return undecided("the reply was larger than 1 MiB");

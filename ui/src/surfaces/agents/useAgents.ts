@@ -26,6 +26,7 @@ import {
   answerStillReaches,
   describeError,
   pendingDecisions,
+  paneForRequest,
   sheetRequest,
   useKeymap,
   useWorkspace,
@@ -45,6 +46,7 @@ import type { Role } from "../../design/tervin/roles";
 import type { ActionProps as ButtonProps, StateWord as PillState } from "../../design/tervin/shapes";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
+import { openThreadInSplit } from "../../lib/filepane";
 import { testsLine, useLastTests, type TestsLine } from "../review/testsline";
 import { usePhases } from "./usePhases";
 
@@ -127,7 +129,7 @@ function reachRank(request: api.ApprovalRequest): number {
  * replaced, so an id nobody recognises still arrives legibly rather than as a blank.
  */
 function whoAsked(actor: string, profiles: { name: string; runtime_id: string }[]): string {
-  if (actor === "user") return "You";
+  if (actor === "user") return t("agents.you");
   // The two prose actors are rendered by the host inside a fixed frame precisely so this
   // side cannot re-attribute them. They contain a space; a runtime id never does.
   if (actor.includes(" ")) return actor;
@@ -382,8 +384,57 @@ export interface QuestionRow {
   title: string;
   /** The newest thing it said, which is the question where it ends in one. */
   message: string | null;
-  /** Where the answer is given: its pane, or its timeline. */
-  answer: () => void;
+  /** Where the answer is given: its pane, or its timeline. Null where that is where it is drawn. */
+  answer: (() => void) | null;
+  /** The questions its runtime put to the person itself, which are answered on the card. */
+  asked: AskedQuestion[];
+  /** Sends one question's labels. Answers with why it was not taken, or null. */
+  send: (questionId: string, labels: string[]) => Promise<string | null>;
+  /** The person started on that question, which stops the runtime's own countdown (spec 003). */
+  engage: (questionId: string) => void;
+}
+
+/** One question a runtime asked, still open, or ended by its own clock. */
+export interface AskedQuestion {
+  id: string;
+  header: string;
+  question: string;
+  options: string[];
+  several: boolean;
+  timedOut: boolean;
+}
+
+/**
+ * The questions a Thread's session leaves on its card, in the order asked. One the
+ * runtime settled is gone, except one that timed out: nobody answered it, and the card says so
+ * for as long as the Thread still waits.
+ */
+export function askedQuestions(thread: ThreadView): AskedQuestion[] {
+  const asked = new Map<string, AskedQuestion>();
+  for (const { payload } of thread.events) {
+    const id = payload.question_id as string;
+    if (payload.type === "question.asked") {
+      asked.set(id, {
+        id,
+        header: payload.header as string,
+        question: payload.question as string,
+        options: payload.options as string[],
+        several: payload.selection === "multiple",
+        timedOut: false,
+      });
+    } else if (payload.type === "question.closed" && payload.outcome === "timedOut" && asked.has(id)) {
+      asked.set(id, { ...asked.get(id)!, timedOut: true });
+    } else if (payload.type === "question.answered" || payload.type === "question.closed") {
+      asked.delete(id);
+    } else if (payload.type === "thread.started") {
+      // A new session asks again what it still wants. A prompt settles nothing: only the
+      // runtime's own settlement ends a question.
+      asked.clear();
+    }
+  }
+  // One that timed out before a later question is history, which the timeline keeps.
+  const open = [...asked.values()].filter((one) => !one.timedOut);
+  return open.length > 0 ? open : [...asked.values()];
 }
 
 /** One held decision, as the inbox draws it. */
@@ -397,6 +448,7 @@ export interface InboxRow {
   risk: { level: string; tone: string };
   /** The line that would run, as it would run. */
   action: string;
+  stages?: api.CommandStage[];
   /** The widest place it names, and whether that is outside the copy of the repo. */
   reach: { text: string; leaves: boolean } | null;
   /**
@@ -424,6 +476,8 @@ export interface InboxRow {
   flagged: string;
   /** The pane the request is drawn in, where this window has one. */
   openInTerminal: (() => void) | null;
+  /** What that is called where the pane is no terminal. */
+  openLabel?: string;
 }
 
 /** One background task, as the foot of the surface draws it. */
@@ -481,6 +535,29 @@ export function agentsHeading(
   return waiting > 0
     ? t("deck.heading.waiting", { waiting, total: threads.length })
     : t("deck.heading.calm", { n: threads.length });
+}
+
+/** A Thread waiting on you with no request behind it, wherever its card is drawn. */
+export function questionRow(view: ThreadView, profiles: readonly api.AgentProfile[]): Omit<QuestionRow, "answer"> {
+  const profile = profiles.find((p) => p.id === view.profileId);
+  return {
+    id: view.id,
+    who: profile?.name ?? view.runtimeId,
+    sub: [runtimeName(view), repoOf(view, view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
+    kind:
+      view.state === "awaiting_input"
+        ? "question"
+        : view.state === "waiting_for_permission"
+          ? "approval"
+          : "review",
+    title: view.title,
+    message: lastMessage(view),
+    asked: view.state === "awaiting_input" ? askedQuestions(view) : [],
+    send: (questionId, labels) =>
+      api.threadAnswerQuestion(view.id, questionId, labels).then(() => null, describeError),
+    // Not said: the countdown runs on, and an answer that came too late says so itself.
+    engage: (questionId) => void api.threadQuestionEngaged(view.id, questionId).catch(() => undefined),
+  };
 }
 
 export function useAgents() {
@@ -562,11 +639,15 @@ export function useAgents() {
   const row = useCallback(
     (view: ThreadView): AgentRow => {
       const status = threadStatus(view, s.pendingApprovals);
-      const group = deckGroup(view.state);
+      const mine = s.pendingApprovals.filter((request) => request.thread_id === view.id);
+      // A runtime whose hook asks reports no waiting state, so the held request says it. One
+      // Tervin only watched, or whose clock has run out, holds nobody.
+      const held = mine.some((request) => request.interceptable && answerStillReaches(request, now));
+      const own = deckGroup(view.state);
+      const group = own === "working" && held ? "waiting" : own;
       const profile = profiles.find((p) => p.id === view.profileId);
       const placement = placementNote(view.placement, view.info?.metadata?.cwd);
       const cwd = view.info?.metadata?.cwd;
-      const mine = s.pendingApprovals.filter((request) => request.thread_id === view.id);
       const cost = observedCost(view);
       const running = group === "working" || group === "waiting";
       const span = spanOf(view, now, running);
@@ -595,6 +676,7 @@ export function useAgents() {
             s.setSurface("terminal");
           },
         },
+        { label: t("threads.kebab.split"), onSelect: () => openThreadInSplit(view.id) },
         // Offered on the strength of an answer rather than a guess: a live Thread's events
         // are here, and a row read back from disk carries `hasPlan` from the event store. A
         // Thread with no plan gets no row, because a route to an empty surface is the control
@@ -655,7 +737,7 @@ export function useAgents() {
           // The suffix is decided here and never at the call site, for the reason on the
           // field: it is the honesty rule's own marker, and a component that composes it is
           // a component that can leave it off.
-          label: status.enforceable ? status.label : `${status.label} · observed`,
+          label: status.enforceable ? status.label : t("agents.observed", { label: status.label }),
         },
         observedOnly: DRAWN_GROUP[group] === "running" && !outside && !status.enforceable,
         gate: {
@@ -690,7 +772,7 @@ export function useAgents() {
           ]
             .filter(Boolean)
             .join(" · ") || null,
-        glyph: outside && group === "working" ? "observed" : agentGlyph(view, s.pendingApprovals),
+        glyph: outside && group === "working" ? "observed" : held ? "waitingApproval" : agentGlyph(view, s.pendingApprovals),
         sub: [outside ? t("agents.outside") : runtimeName(view), repoOf(view, cwd)]
           .filter(Boolean)
           .join(" · "),
@@ -747,7 +829,8 @@ export function useAgents() {
       // that request and a dead end for every other one.
       const inTheSheet = sheetRequest(s)?.id ?? null;
       const asker = request.thread_id === null ? undefined : s.threads[request.thread_id];
-      const pane = asker?.windowPaneId ?? null;
+      const own = asker?.windowPaneId;
+      const pane = own && s.panes[own] ? own : paneForRequest(s, request);
       return {
         id: request.id,
         blast: request.blast,
@@ -761,6 +844,7 @@ export function useAgents() {
                 s.setSurface("terminal");
               }
             : null,
+        openLabel: pane !== null && s.panes[pane]?.content ? t("agents.openPane") : undefined,
         who: whoAsked(request.actor, profiles),
         held: held === null ? null : t("inbox.held", { age: held }),
         gate: {
@@ -782,6 +866,7 @@ export function useAgents() {
           reach === null
             ? t("inbox.reach.none.why")
             : (request.blast?.named ?? []).map((p) => p.text).join("\n"),
+        stages: request.stages,
         observed: stoppable ? null : t("inbox.observed"),
         tooLate: reaches ? null : t("inbox.tooLate"),
         deadline: deadlineKind(request, now),
@@ -821,7 +906,7 @@ export function useAgents() {
               const { projectSwitches } = useWorkspace.getState();
               if (!resolved || !stoppable || projectSwitches !== s.projectSwitches) return;
               if (resolved.result === "approved") {
-                pushVerbToast("approved", "Approved.", request.thread_id);
+                pushVerbToast("approved", t("agents.approved"), request.thread_id);
               }
             });
           },
@@ -839,7 +924,7 @@ export function useAgents() {
               reason: "Denied by the user.",
             }).then((answer) => {
               if (!answer || useWorkspace.getState().projectSwitches !== s.projectSwitches) return;
-              if (answer.result === "denied" && answer.recorded === true) pushVerbToast("refused", REFUSED_TEXT);
+              if (answer.result === "denied" && answer.recorded === true) pushVerbToast("refused", REFUSED_TEXT());
             }),
           children: stoppable ? t("approval.dontRun") : t("approval.recordRefusal"),
         },
@@ -859,8 +944,8 @@ export function useAgents() {
   const emptyRoute: EmptyRoute = {
     kind: "chord",
     action: "thread.new",
-    otherwise: "Start agent above",
-    does: "starts one.",
+    otherwise: t("agents.startAgentAbove"),
+    does: t("agents.startsOne"),
   };
   // A sentence and not a control: nothing anybody presses puts a request here, so the
   // way out names where the answers already given are kept. That is History since spec
@@ -868,8 +953,8 @@ export function useAgents() {
   const inboxRoute: EmptyRoute = {
     kind: "chord",
     action: "surface.history",
-    otherwise: "History, under More in the sidebar,",
-    does: "holds them under Decisions.",
+    otherwise: t("agents.historyUnderMoreInThe"),
+    does: t("agents.holdsThemUnderDecisions"),
   };
 
   const newThread: ButtonProps = {
@@ -899,20 +984,9 @@ export function useAgents() {
   const questions: QuestionRow[] = shown
     .filter((view) => deckGroup(view.state) === "waiting" && !asking.has(view.id))
     .map((view) => {
-      const profile = profiles.find((p) => p.id === view.profileId);
       const pane = view.windowPaneId ?? null;
       return {
-        id: view.id,
-        who: profile?.name ?? view.runtimeId,
-        sub: [runtimeName(view), repoOf(view, view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
-        kind:
-          view.state === "awaiting_input"
-            ? "question"
-            : view.state === "waiting_for_permission"
-              ? "approval"
-              : "review",
-        title: view.title,
-        message: lastMessage(view),
+        ...questionRow(view, profiles),
         answer: () => {
           if (pane !== null && s.panes[pane]) {
             s.setActivePane(pane);
@@ -923,7 +997,7 @@ export function useAgents() {
     });
 
   return {
-    title: "Agents",
+    title: t("agents.agents"),
     /** How many agents there are and how many wait on you, or why that cannot be said. */
     summary: agentsHeading(threads, s.threadsLoaded),
     roleFilter: roleFilter

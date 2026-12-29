@@ -14,9 +14,10 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as api from "./lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
+import { t } from "./lib/strings";
 
 vi.mock("./App", () => {
   throw new Error("the quick terminal's window imported App");
@@ -99,6 +100,22 @@ async function mountQuick(): Promise<string> {
 }
 
 describe("the quick terminal's window", () => {
+  it("a_setting_changed_in_a_workspace_window_or_in_settings_toml_is_in_force_here", async () => {
+    let fontSize = 13;
+    vi.spyOn(api, "settingsGet").mockImplementation(async (key) =>
+      key === "appearance" ? JSON.stringify({ theme: "dark", fontSize }) : null,
+    );
+    await mountQuick();
+    fontSize = 16;
+    emit(api.SETTING_CHANGED_EVENT, { key: "appearance", emptiesPasteHistory: false });
+    await settle(() => useWorkspace.getState().appearance.fontSize === 16);
+    expect(useWorkspace.getState().appearance.fontSize).toBe(16);
+    fontSize = 18;
+    emit("config://reloaded", { file: "settings", applied: true, path: "", notice: null, recorder: "main" });
+    await settle(() => useWorkspace.getState().appearance.fontSize === 18);
+    expect(useWorkspace.getState().appearance.fontSize).toBe(18);
+  });
+
   it("the_quick_window_mounts_one_pane_and_no_app", async () => {
     await mountQuick();
 
@@ -113,6 +130,23 @@ describe("the quick terminal's window", () => {
     expect(state.bootstrapped).toBe(false);
   });
 
+  it("a_file_link_offers_no_split_in_a_window_that_has_no_tab_to_split", async () => {
+    let say!: (bytes: Uint8Array) => void;
+    vi.mocked(api.ptySpawn).mockImplementation(async (request, out) => {
+      spawned.push(request);
+      say = out;
+      return { pane_id: "backend-quick", shell: "zsh", integration_installed: true, integration_note: null };
+    });
+    const paneId = await mountQuick();
+    const { selectAllInPane, serialisePane } = await import("./components/TerminalPane");
+    act(() => say(new TextEncoder().encode("/Users/someone/notes.md:3")));
+    await settle(() => serialisePane(paneId)?.includes("notes.md:3") ?? false);
+    act(() => void selectAllInPane(paneId));
+    fireEvent.contextMenu(document.querySelector(".terminal-surface")!);
+    expect(screen.getByText(t("pane.link.openInEditor"))).toBeTruthy();
+    expect(screen.queryByText(t("viewer.split"))).toBeNull();
+  });
+
   it("it_answers_only_its_own_panes_events", async () => {
     const paneId = await mountQuick();
     await settle(() => listeners.has("pane://title"));
@@ -124,6 +158,32 @@ describe("the quick terminal's window", () => {
 
     emit("pane://title", { paneId: "backend-quick", title: "htop" });
     expect(useWorkspace.getState().panes[paneId]?.oscTitle).toBe("htop");
+  });
+
+  it("a_question_in_the_pane_is_told_to_the_host_and_so_is_its_answer", async () => {
+    const told: boolean[] = [];
+    vi.spyOn(api, "quickTerminalHold").mockImplementation(async (open) => void told.push(open));
+    await mountQuick();
+    await settle(() => listeners.has("pane://title"));
+    expect(told).toEqual([false]);
+
+    // Two lines into a program that did not ask for bracketed paste: the pane asks first.
+    const input = document.querySelector(".xterm-helper-textarea")!;
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(paste, { clipboardData: { getData: () => "ls\nrm -rf build\n" } });
+    act(() => void input.dispatchEvent(paste));
+    const dialog = document.querySelector('[role="dialog"][aria-label="Confirm paste"]');
+    expect(dialog).not.toBeNull();
+    expect(told).toEqual([false, true]);
+
+    act(() => void (dialog as HTMLElement).click());
+    expect(told).toEqual([false, true, false]);
+
+    // The question before a covered value is copied is this window's too.
+    act(() => useWorkspace.getState().setPendingCopy(() => useWorkspace.getState().setPendingCopy(null)));
+    expect(told).toEqual([false, true, false, true]);
+    act(() => useWorkspace.getState().pendingCopy!(false));
+    expect(told).toEqual([false, true, false, true, false]);
   });
 
   it("a_trigger_fires_once_with_the_quick_window_open", async () => {

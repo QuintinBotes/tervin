@@ -13,6 +13,7 @@ thiserror.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 ignore = "0.4.31"
+regex.workspace = true
 dirs = "6.0.0"
 # As `block-engine` and `tervin-work` pin it: one SQLite in the binary.
 rusqlite = { version = "0.43.0", features = ["bundled"] }

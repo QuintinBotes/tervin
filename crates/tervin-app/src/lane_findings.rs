@@ -76,7 +76,9 @@ pub fn join_blocks(
             ..Default::default()
         })?;
         let Some((block, exit)) = ran.iter().find_map(|block| {
-            (block.command.trim() == command
+            // A set-up shell's word is no evidence, and its directory is the pane's (#994).
+            (!block_engine::far::is_far_host(&block.host)
+                && block.command.trim() == command
                 && crate::circuit_breaker::in_checkout(Path::new(&block.cwd), &root))
             .then(|| failed(block).map(|exit| (block, exit)))
             .flatten()
@@ -308,6 +310,8 @@ pub async fn start_check(
         share_worktree: true,
         trigger_match: None,
         read_only: true,
+        fork_of: None,
+        by_hand: false,
     };
     let prompt = format!("{}{input}", lead(by.as_ref()));
     let started = start_thread_agent(
@@ -592,7 +596,7 @@ pub async fn check_run(
         started.launched,
         None,
         true,
-        false,
+        crate::commands::Start::New,
     )
     .await?;
     Ok(id)

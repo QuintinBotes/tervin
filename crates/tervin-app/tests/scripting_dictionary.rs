@@ -381,6 +381,7 @@ mod scripting_dictionary {
         ("thread_send", "put a prompt to an agent that is running"),
         ("resolve_request", "answer a permission that is waiting"),
         ("settings_set", "change a setting"),
+        ("settings_merge", "change part of a setting"),
     ];
 
     #[test]
@@ -559,9 +560,11 @@ mod scripting_dictionary {
                 rules: Arc::new(rules_engine::RulesEngine::new()),
                 aliases: Arc::new(shell_integration::ShellAliases::default),
                 panes: Arc::new(Vec::new),
+                files: Arc::new(Vec::new),
                 pane_write: Arc::new(|_, _| {
                     panic!("a scripting verb wrote to a pane; this dictionary may ask and read")
                 }),
+                typing: Arc::new(|| false),
                 secure_input: Arc::new(|_| {
                     panic!(
                         "a scripting verb asked a pane about its echo, which only a writer needs"
@@ -580,6 +583,8 @@ mod scripting_dictionary {
                 origins: Arc::new(tervin_app::origin::PendingOrigins::default()),
                 nonces: ctl::Nonces::default(),
                 blocks: Arc::new(tervin_app::block_watch::BlockWatch::default()),
+                threads: Arc::default(),
+                followed: Arc::new(|_| tervin_app::thread_watch::Followed::No),
                 deny: Arc::new(|_, _| panic!("a scripting verb answered a held request")),
                 resolved: Arc::new(|_, _| panic!("a scripting verb told the window of an answer")),
                 asks: Arc::new(ctl::Asks::new(
@@ -600,12 +605,17 @@ mod scripting_dictionary {
                 screens: Arc::default(),
                 pane_children: Arc::new(|| Ok(Vec::new())),
                 launch_task: Arc::new(|_, _, _| ctl::Launched::NotStarted(String::new())),
+                agents: Default::default(),
                 driver: Arc::new(|_, _| None),
                 previews: Arc::new(tervin_app::drive::Previews::new(
                     std::path::PathBuf::new(),
                     Arc::new(|_: &tervin_app::drive::Record| Ok(())),
                 )),
                 origin: None,
+                caller_pane: None,
+                team: false,
+                splits: Arc::default(),
+                stopped: Arc::default(),
             };
             // These calls carry no Apple event and so no sender; the wide mode answers them.
             // The narrow mode is held by `the_apple_verbs_answer_no_untraced_sender_in_the_default_mode`.

@@ -105,6 +105,7 @@ function reload(over: Partial<api.ConfigReloaded> = {}): api.ConfigReloaded {
     path: "~/Library/Application Support/tervin/agents.toml",
     applied: true,
     notice: null,
+    recorder: null,
     ...over,
   };
 }
@@ -230,5 +231,38 @@ describe("a config file reloaded under the running workspace", () => {
 
     await emit("config://reloaded", reload({ ...settings, applied: true }));
     expect(useWorkspace.getState().appearance.fontSize).toBe(18);
+  });
+
+  it("a_setting_changed_in_another_window_is_read_again_and_a_width_kept_there_is_not", async () => {
+    let stored: Record<string, string> = { listColumnWidth: "300" };
+    vi.spyOn(api, "settingsGet").mockImplementation(async (key) => stored[key] ?? null);
+    await mountApp();
+    const { listColumnWidth } = useWorkspace.getState();
+
+    stored = { appearance: JSON.stringify({ theme: "dark", hideSecrets: true }), listColumnWidth: "500" };
+    await emit(api.SETTING_CHANGED_EVENT, { key: "listColumnWidth", emptiesPasteHistory: false });
+    await emit(api.SETTING_CHANGED_EVENT, { key: "appearance", emptiesPasteHistory: false });
+    await settle();
+    expect(useWorkspace.getState().appearance.hideSecrets).toBe(true);
+    expect(useWorkspace.getState().listColumnWidth).toBe(listColumnWidth);
+  });
+
+  it("a_saved_settings_toml_is_recorded_only_in_the_window_the_host_names", async () => {
+    let fontSize = 13;
+    vi.spyOn(api, "settingsGet").mockImplementation(async (key) =>
+      key === "appearance" ? JSON.stringify({ theme: "dark", fontSize }) : null,
+    );
+    useWorkspace.setState({ settingsHistory: null });
+    await mountApp();
+    await settle();
+    const saved = async (recorder: string) => {
+      fontSize++;
+      await emit("config://reloaded", reload({ file: "settings", recorder }));
+      await settle();
+      expect(useWorkspace.getState().appearance.fontSize).toBe(fontSize);
+      return useWorkspace.getState().settingsHistory?.length;
+    };
+    expect(await saved("main-2")).toBe(0);
+    expect(await saved(api.windowLabel())).toBe(1);
   });
 });

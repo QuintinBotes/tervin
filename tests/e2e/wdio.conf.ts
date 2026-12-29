@@ -93,7 +93,7 @@ process.env.TAURI_WEBDRIVER_PORT ??= String(await freePort());
  * fills a pane with thousands of rows and a Block card on each of them, which is not a
  * window any other spec should inherit.
  */
-const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts", "cards.e2e.ts", "well.e2e.ts"];
+const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts", "thread-hold.e2e.ts", "cards.e2e.ts", "well.e2e.ts"];
 
 /**
  * The specs that have to see a window nothing has been done to yet, first.

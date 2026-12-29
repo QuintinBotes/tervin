@@ -704,7 +704,7 @@ pub async fn clarify_run(
         started.launched,
         None,
         true,
-        false,
+        crate::commands::Start::New,
     )
     .await?;
     Ok(thread_id)

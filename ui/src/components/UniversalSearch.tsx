@@ -12,13 +12,18 @@
  * searching is something you do over the workspace and leave, so it takes the screen,
  * answers, and puts you back where you were.
  *
- * ## One source is not the host's
+ * ## Two sources answer as they go
  *
  * Scrollback is searched here, in the renderer, and it has to be: a pane's buffer lives
  * inside its xterm instance and never enters React state or crosses IPC, which is one of
  * the load-bearing invariants rather than an implementation detail. There is no store to
- * ask, so `searchScrollback` walks the panes themselves. Its heading says what separates
+ * ask, so `terminalsearch.ts` walks the panes themselves. Its heading says what separates
  * it from ⌘F: that searches the one pane in front of you, this one searches all of them.
+ *
+ * The text of the project's files is the host's to read and is not one of `search_all`'s
+ * stores: nothing is indexed, so it is a read of the whole tree, with its own command, its
+ * results in batches and a Stop. Because rows arrive while others are on screen, what is
+ * selected is a row and not a position.
  *
  * ## A fixed order, and never ranked across groups
  *
@@ -51,7 +56,7 @@
  *
  * `CLAUDE.md` is the rule for every picker and it holds here: a Block row types its
  * command at the focused pane's prompt with no Return, a file row types its path, a commit
- * row types `git show`. A prompt row opens the Thread it belongs to and a scrollback row
+ * row types `git show`. A line of a file opens that file at the line. A prompt row opens the Thread it belongs to and a scrollback row
  * opens the pane the line is in, scrolled to it — which is opening a place, the other
  * thing a picker may do.
  *
@@ -103,20 +108,15 @@ import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import { listPanes } from "../lib/panes";
+import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import { describeError, tabDisplayTitle, useKeymap, useWorkspace } from "../lib/store";
 import { commitHint } from "./CommandPalette";
 import { quoteForShell } from "./FileExplorer";
 import { currentProject } from "../surfaces/history/useHistory";
-import {
-  SCROLLBACK_SEARCH_LINES,
-  revealPaneLine,
-  searchScrollback,
-  searchablePanes,
-  paneWriteRefusal,
-  writeToPane,
-  type ScrollbackHit,
-} from "./TerminalPane";
+import { PathLabel } from "../lib/pathlabel";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { forgetTerminalTexts, revealTerminalHit, searchTerminals, type TerminalAnswer } from "./terminalsearch";
 
 /**
  * How long the box waits after a keystroke before asking the host.
@@ -153,10 +153,17 @@ const PER_SOURCE_LIMIT = 20;
  */
 export const SCROLLBACK_ROWS_PER_PANE = 5;
 
+/** The same when Scrollback is the only kind asked for, and nothing else needs the room. */
+const SCROLLBACK_ROWS_ALONE = 100;
+
+/** Most lines of files when that is the only kind asked for: `MAX_HITS` in `file-index/src/grep.rs`. */
+const TEXT_ROWS_ALONE = 500;
+
 /**
  * The kinds of thing this box searches, which is the spec's "content type" filter.
  *
- * `scrollback` is in the list and is not one of the host's sources: it is scanned in this
+ * `text` is in the list and is not one of `search_all`'s sources; see the header. Nor is
+ * `scrollback`: it is scanned in this
  * process, because a pane's buffer never leaves its xterm instance. A control that named
  * the four host sources and left it out would be a filter that says "only Blocks" and
  * still draws lines of terminal output above them.
@@ -165,17 +172,18 @@ export const SCROLLBACK_ROWS_PER_PANE = 5;
  * offering it would be a control that can only ever produce the sentence saying why there
  * is nothing behind it.
  */
-const CONTENT_KINDS = ["scrollback", "blocks", "prompts", "files", "commits"] as const;
+const CONTENT_KINDS = ["scrollback", "blocks", "prompts", "files", "text", "commits"] as const;
 
 type ContentKind = (typeof CONTENT_KINDS)[number];
 
 /** What each content-type chip says, and what it promises. */
 const CONTENT_LABELS: Record<ContentKind, [string, string]> = {
-  scrollback: [t("search.kind.scrollback"), t("search.kind.scrollback.hint")],
-  blocks: [t("search.kind.blocks"), t("search.kind.blocks.hint")],
-  prompts: [t("search.kind.prompts"), t("search.kind.prompts.hint")],
-  files: [t("search.kind.files"), t("search.kind.files.hint")],
-  commits: [t("search.kind.commits"), t("search.kind.commits.hint")],
+  get scrollback(): [string, string] { return [t("search.kind.scrollback"), t("search.kind.scrollback.hint")]; },
+  get blocks(): [string, string] { return [t("search.kind.blocks"), t("search.kind.blocks.hint")]; },
+  get prompts(): [string, string] { return [t("search.kind.prompts"), t("search.kind.prompts.hint")]; },
+  get files(): [string, string] { return [t("search.kind.files"), t("search.kind.files.hint")]; },
+  get text(): [string, string] { return [t("search.kind.text"), t("search.kind.text.hint")]; },
+  get commits(): [string, string] { return [t("search.kind.commits"), t("search.kind.commits.hint")]; },
 };
 
 /**
@@ -187,10 +195,10 @@ const CONTENT_LABELS: Record<ContentKind, [string, string]> = {
  * the last seven days wherever the week is thought to start.
  */
 const WITHIN: { id: string; label: string; days: number | null }[] = [
-  { id: "any", label: "Any time", days: null },
-  { id: "day", label: "Past day", days: 1 },
-  { id: "week", label: "Past week", days: 7 },
-  { id: "month", label: "Past month", days: 30 },
+  { id: "any", get label() { return t("universalSearch.anyTime"); }, days: null },
+  { id: "day", get label() { return t("universalSearch.pastDay"); }, days: 1 },
+  { id: "week", get label() { return t("universalSearch.pastWeek"); }, days: 7 },
+  { id: "month", get label() { return t("universalSearch.pastMonth"); }, days: 30 },
 ];
 
 /**
@@ -227,6 +235,17 @@ const NO_FILTERS: FilterState = {
   within: "any",
   kinds: [],
 };
+
+/**
+ * How the two sources that read text themselves compare it.
+ *
+ * Apart from the filters because they narrow nothing: the stores behind `search_all` can do
+ * neither, so with one of these on they are not asked, and the box says so.
+ */
+interface Modes {
+  caseSensitive: boolean;
+  regex: boolean;
+}
 
 /** The vocabularies the list controls are built from, read once when the box opens. */
 interface Vocabularies {
@@ -267,7 +286,7 @@ function vocabularyUnread(failed: { control: string; reason: string }[]): string
   if (failed.length === 0) return null;
   const controls = failed.map((f) => f.control);
   const last = controls.pop();
-  const named = controls.length > 0 ? `${controls.join(", ")} and ${last}` : last;
+  const named = controls.length > 0 ? t("universalSearch.and", { controls: controls.join(", "), last: last ?? "" }) : last;
   // Punctuated here because the reason is the store's own text and arrives either way —
   // `CommandError`'s messages end in a stop, a thrown `TypeError`'s does not, and the
   // sentence after this one runs straight into it.
@@ -275,9 +294,7 @@ function vocabularyUnread(failed: { control: string; reason: string }[]): string
     /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`;
   const reasons = [...new Set(failed.map((f) => stopped(f.reason)))].join(" ");
   return (
-    `The ${named} filter${failed.length === 1 ? "" : "s"} could not be built: ${reasons} ` +
-    `${failed.length === 1 ? "It is" : "They are"} missing here because a read failed, ` +
-    `not because there is nothing to choose from.`
+    t("universalSearch.theFiltersCouldNotBe", { n: failed.length, named: named ?? "", reasons })
   );
 }
 
@@ -315,9 +332,9 @@ function toRequest(f: FilterState): api.SearchFilters {
     statuses: f.failed ? ["failed"] : [],
     tags: f.tag ? [f.tag] : [],
     errors_only: f.errors,
-    // Scrollback is not the host's to search, so it never travels. An explicit selection
-    // of scrollback alone means the host is not asked at all — see the effect.
-    kinds: f.kinds.filter((k): k is Exclude<ContentKind, "scrollback"> => k !== "scrollback"),
+    // Scrollback and text are not `search_all`'s to search, so they never travel. An
+    // explicit selection of those alone means it is not asked at all — see the effect.
+    kinds: f.kinds.filter((k): k is Exclude<ContentKind, "scrollback" | "text"> => k !== "scrollback" && k !== "text"),
   };
 }
 
@@ -356,7 +373,7 @@ interface Section {
  */
 const SECTIONS: Record<api.SearchSource, Section> = {
   blocks: {
-    heading: "Blocks",
+    get heading() { return t("universalSearch.blocks"); },
     kind: "block",
     // The sentence History already gives for the same absence, because it is the same
     // absence: a workspace with no Blocks in it has a shell that is not reporting, and
@@ -364,35 +381,30 @@ const SECTIONS: Record<api.SearchSource, Section> = {
     // How the hook gets there — injected per pane — is the mechanism rather than the way
     // out, and the way out is the half an empty state owes the reader.
     empty: (query) =>
-      `No Block matches “${query}”. Blocks need shell integration: run a command in a ` +
-      `terminal and its text, its output and its exit code are searchable here.`,
+      t("universalSearch.noBlockMatchesBlocksNeed", { query }),
   },
   prompts: {
-    heading: "Prompts",
+    get heading() { return t("universalSearch.prompts"); },
     kind: "prompt",
     // The exclusion is named rather than left to be discovered. Somebody searching for a
     // phrase they remember an agent producing, and not finding it, is owed the reason.
     empty: (query) =>
-      `No prompt or reply matches “${query}”. An agent's reasoning is deliberately left ` +
-      `out of the index, so a phrase that appeared only there is not findable.`,
+      t("universalSearch.noPromptOrReplyMatches", { query }),
   },
   files: {
-    heading: "Files",
+    get heading() { return t("universalSearch.files"); },
     kind: "file",
     empty: (query) =>
-      `No file matches “${query}”. The index walks the open project and honours ` +
-      `.gitignore, so a file outside the project root, or one git ignores, is not ` +
-      `searched.`,
+      t("universalSearch.noFileMatchesTheIndex", { query }),
   },
   commits: {
-    heading: "Commits",
+    get heading() { return t("universalSearch.commits"); },
     kind: "commit",
     empty: (query) =>
-      `No commit matches “${query}”. Subjects, author names and the start of a sha are ` +
-      `searched, over this repository's recent history.`,
+      t("universalSearch.noCommitMatchesSubjectsAuthor", { query }),
   },
   sessions: {
-    heading: "Sessions",
+    get heading() { return t("universalSearch.sessions"); },
     // No hit variant, and none is coming: the source exists to report why it cannot
     // answer. See `SearchSource` in `lib/api.ts`.
     kind: null,
@@ -400,7 +412,7 @@ const SECTIONS: Record<api.SearchSource, Section> = {
     // Never drawn while the host declares this source unavailable, which it does on
     // every query. Written anyway rather than left blank, so a build where sessions
     // start answering shows a sentence instead of an empty box.
-    empty: (query) => `No session matches “${query}”.`,
+    empty: (query) => t("universalSearch.noSessionMatches", { query }),
   },
 };
 
@@ -413,6 +425,8 @@ interface Row {
   /** A command, a path or a sha is mono; a prompt and a commit subject are prose. */
   mono: boolean;
   hint: string | null;
+  /** A file and a line, drawn in the hint's place: its directory gives way before its name. */
+  place?: string;
   /** `false` is a refusal the row has already said, and the box stays open for it. */
   activate: () => boolean | void;
 }
@@ -443,10 +457,11 @@ interface Row {
  * host's own order — the host being newer than this interface is not a reason to hide
  * what it found.
  */
-const GROUP_ORDER: readonly (api.SearchSource | "scrollback")[] = [
+const GROUP_ORDER: readonly (api.SearchSource | "scrollback" | "text")[] = [
   "blocks",
   "prompts",
   "files",
+  "text",
   "commits",
   "scrollback",
   "sessions",
@@ -468,6 +483,8 @@ interface DrawnSection {
   /** True when that count is the number asked for rather than the number there are. */
   atLimit: boolean;
   unavailable: string | null;
+  /** The source is still being read, so its count is not final. */
+  running?: boolean;
   /** See {@link Section.permanent}. Never true for the Scrollback group, which is real. */
   permanent: boolean;
   partial: string | null;
@@ -481,11 +498,13 @@ interface DrawnSection {
  * The pane count is carried beside the hits because an empty list means two different
  * things — every pane was read and none matched, or there was no pane to read — and a
  * group that drew them the same way would be reporting an absence in something nothing
- * looked at. Read in the same tick as the hits, so the two cannot disagree.
+ * looked at.
  */
-interface ScrollbackAnswer {
-  hits: ScrollbackHit[];
-  panes: number;
+interface ScrollbackAnswer extends TerminalAnswer {
+  perPane: number;
+  running: boolean;
+  /** Somebody pressed Stop before every pane was read. */
+  stopped: boolean;
   /**
    * Why the panes were not read, when they were not.
    *
@@ -496,6 +515,32 @@ interface ScrollbackAnswer {
    */
   unavailable: string | null;
 }
+
+const NO_PANES: ScrollbackAnswer = {
+  hits: [],
+  open: 0,
+  panes: 0,
+  secret: 0,
+  inPart: 0,
+  perPane: 0,
+  running: false,
+  stopped: false,
+  unavailable: null,
+};
+
+/** What the search of the project's files has said so far. */
+interface TextAnswer {
+  root: string;
+  /** Files read so far. */
+  files: number;
+  hits: api.TextHit[];
+  /** Null while it runs. */
+  report: api.TextReport | null;
+  /** Why it was not searched: a filter, a pattern that does not parse, or a failed call. */
+  unavailable: string | null;
+}
+
+const NO_TEXT: TextAnswer = { root: "", files: 0, hits: [], report: null, unavailable: null };
 
 export function UniversalSearch() {
   const s = useWorkspace();
@@ -510,18 +555,31 @@ export function UniversalSearch() {
    */
   const ownChord = keymap.keysFor("search.everywhere");
   const [query, setQuery] = useState("");
-  const [index, setIndex] = useState(0);
+  /** The selected row's key, or null for the first row: rows arrive above and below it. */
+  const [chosen, setChosen] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
+  const [modes, setModes] = useState<Modes>({ caseSensitive: false, regex: false });
   const [vocabulary, setVocabulary] = useState<Vocabularies>(NO_VOCABULARY);
   const [results, setResults] = useState<api.SearchResults | null>(null);
   const [scrollback, setScrollback] = useState<ScrollbackAnswer | null>(null);
+  const [text, setText] = useState<TextAnswer | null>(null);
+  /** Ends what is still running for the query on screen, keeping what it found. */
+  const stop = useRef(() => {});
   const [failure, setFailure] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  /**
+   * How far the box is with the query in it. `waiting`: every row is still the last query's.
+   * `asked`: the files' and the terminals' are this one's. `answered`: the host's stores' too.
+   */
+  const [phase, setPhase] = useState<"waiting" | "asked" | "answered">("waiting");
+  // The host answers for the project that is open, so another one is another question.
+  const project = s.environment?.project_root;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const selectedRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     inputRef.current?.focus();
+    return forgetTerminalTexts;
   }, []);
 
   // Once when the box opens, never per keystroke: these are four `SELECT DISTINCT`s and
@@ -534,7 +592,7 @@ export function UniversalSearch() {
   // be searched, one row of the interface higher up.
   useEffect(() => {
     let cancelled = false;
-    const controls = ["Branch", "Agent", "Host", "Tag"];
+    const controls = [t("universalSearch.branch"), t("universalSearch.agent"), t("universalSearch.host"), t("universalSearch.tag")];
     void Promise.allSettled([
       api.blockBranchesAll(),
       api.blockAgentsAll(),
@@ -565,80 +623,130 @@ export function UniversalSearch() {
   // empty query as "no request" and answers every source with nothing, so asking would
   // be a round trip whose answer is five empty sections claiming a search happened.
   useEffect(() => {
-    const text = query.trim();
-    setIndex(0);
-    if (!text) {
+    const wantedText = query.trim();
+    setChosen(null);
+    setPhase("waiting");
+    if (!wantedText) {
       setResults(null);
       setScrollback(null);
+      setText(null);
       setFailure(null);
       setSearching(false);
       return;
     }
     setSearching(true);
     let cancelled = false;
+    let halted = false;
+    let stopText = () => {};
+    stop.current = () => {
+      halted = true;
+      stopText();
+      forgetTerminalTexts();
+    };
     const handle = setTimeout(() => {
+      setPhase("asked");
       const request = toRequest(filters);
-      const wanted = (kind: ContentKind) =>
-        filters.kinds.length === 0 || filters.kinds.includes(kind);
+      const wanted = (kind: ContentKind) => filters.kinds.length === 0 || filters.kinds.includes(kind);
+      const alone = (kind: ContentKind) => filters.kinds.length === 1 && wanted(kind);
 
-      // On the same pause as the host query rather than on every keystroke: the scan
-      // walks up to `SCROLLBACK_SEARCH_LINES` rows per open pane, which is not work to
-      // repeat per character even though it never leaves the renderer.
-      //
-      // No options, which is a choice rather than an omission: this box has one field and
-      // no modes, so the query is compared case-insensitively and not as a whole word —
-      // which is what the host's own sources do with the same string. Matching case is
-      // what ⌘F is for, and it is one pane at a time on purpose.
+      // On the same pause as the host query rather than on every keystroke: the scan walks
+      // every row of every open pane, which is not work to repeat per character even though
+      // it gives way to typing.
       //
       // A narrowing filter stands this source down without reading a single pane. A line
       // of terminal output has no branch, no exit status and no agent, so scanning anyway
       // would put rows under a filter that says nothing about them.
-      const standDown = isNarrowed(filters) ? scrollbackCannotAnswer(filters) : null;
-      setScrollback(
-        !wanted("scrollback")
-          ? null
-          : {
-              panes: searchablePanes().length,
-              hits: standDown ? [] : searchScrollback(text, {}, SCROLLBACK_ROWS_PER_PANE),
-              unavailable: standDown,
-            },
-      );
+      const noPanes = isNarrowed(filters)
+        ? cannotAnswer("search.scrollback.filtered", filters)
+        : modes.regex
+          ? t("search.scrollback.regex", { find: findSentence(findChord) })
+          : null;
+      const panes = !wanted("scrollback")
+        ? Promise.resolve(setScrollback(null))
+        : noPanes !== null
+          ? Promise.resolve(setScrollback({ ...NO_PANES, unavailable: noPanes }))
+          : searchPanes(alone("scrollback") ? SCROLLBACK_ROWS_ALONE : SCROLLBACK_ROWS_PER_PANE);
 
-      // Nothing to ask the host when the only kind wanted is the one it does not hold.
-      // Skipped rather than sent, because an empty `kinds` means "all of them" on the
-      // wire and sending one would search everything the user just excluded.
-      if (request.kinds?.length === 0 && filters.kinds.length > 0) {
-        setResults(null);
-        setFailure(null);
-        setSearching(false);
-        return;
+      function searchPanes(perPane: number): Promise<void> {
+        const tell = (answer: TerminalAnswer, running: boolean) => {
+          if (!cancelled) setScrollback({ ...answer, perPane, running, stopped: halted, unavailable: null });
+        };
+        return searchTerminals(
+          wantedText,
+          { caseSensitive: modes.caseSensitive, perPane, stopped: () => cancelled || halted },
+          (answer) => tell(answer, true),
+        ).then(
+          (answer) => tell(answer, false),
+          (error) => {
+            if (!cancelled) setScrollback({ ...NO_PANES, unavailable: describeError(error) });
+          },
+        );
       }
 
-      api
-        .searchAll(text, PER_SOURCE_LIMIT, request)
-        .then((next) => {
-          if (cancelled) return;
-          setResults(next);
-          setFailure(null);
-        })
-        .catch((error) => {
-          if (cancelled) return;
-          // The whole call failed, which is not the same as a source that could not
-          // answer — those arrive inside a successful result and are drawn per section.
-          // Said rather than swallowed: this box has room for the reason, unlike the
-          // palette's one line per row.
-          setResults(null);
-          setFailure(describeError(error));
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
-        });
+      // The open project is all this source has, so a filter naming it is one it answers.
+      const noText = isNarrowed({ ...filters, thisProject: false })
+        ? cannotAnswer("search.text.filtered", { ...filters, thisProject: false })
+        : null;
+      if (!wanted("text")) setText(null);
+      else if (noText !== null) setText({ ...NO_TEXT, unavailable: noText });
+      else {
+        const tell = (next: (was: TextAnswer) => TextAnswer) => {
+          if (!cancelled) setText((was) => next(was ?? NO_TEXT));
+        };
+        tell(() => NO_TEXT);
+        const run = api.textSearch(
+          wantedText,
+          { ...modes, limit: alone("text") ? TEXT_ROWS_ALONE : PER_SOURCE_LIMIT },
+          ({ root, files, hits }) => tell((was) => ({ ...was, root, files, hits: [...was.hits, ...hits] })),
+        );
+        stopText = run.stop;
+        run.done.then(
+          (report) => tell((was) => ({ ...was, report })),
+          (error) => tell((was) => ({ ...was, unavailable: describeError(error) })),
+        );
+      }
+
+      // Nothing to ask the host's stores when the only kinds wanted are ones they do not
+      // hold. Skipped rather than sent, because an empty `kinds` means "all of them" on the
+      // wire and sending one would search everything the user just excluded. Nor under a
+      // mode none of them has: the note above the groups says so.
+      const noStore = request.kinds?.length === 0 && filters.kinds.length > 0;
+      const stores =
+        noStore || modes.regex || modes.caseSensitive
+          ? Promise.resolve().then(() => {
+              if (cancelled) return;
+              setResults(null);
+              setFailure(null);
+            })
+          : api
+              .searchAll(wantedText, PER_SOURCE_LIMIT, request)
+              .then((next) => {
+                if (cancelled) return;
+                setResults(next);
+                setFailure(null);
+              })
+              .catch((error) => {
+                if (cancelled) return;
+                // The whole call failed, which is not the same as a source that could not
+                // answer — those arrive inside a successful result and are drawn per section.
+                // Said rather than swallowed: this box has room for the reason, unlike the
+                // palette's one line per row.
+                setResults(null);
+                setFailure(describeError(error));
+              });
+      void stores.then(() => {
+        if (!cancelled) setPhase("answered");
+      });
+      void Promise.all([panes, stores]).then(() => {
+        if (!cancelled) setSearching(false);
+      });
     }, DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(handle);
+      stopText();
     };
-  }, [query, filters]);
+  }, [query, filters, modes, findChord, project]);
 
   const view = useMemo(() => {
     const sections: DrawnSection[] = [];
@@ -658,7 +766,7 @@ export function UniversalSearch() {
     const fill = (command: string): boolean => {
       const pane = focusedPane();
       if (pane === null) {
-        s.pushNotice(`There is no focused pane to put “${command}” in.`);
+        s.pushNotice(t("universalSearch.thereIsNoFocusedPane", { command }));
         return false;
       }
       const wrote = writeToPane(pane, command);
@@ -677,8 +785,8 @@ export function UniversalSearch() {
     const pushScrollback = () => {
       if (scrollback === null) return;
       const drawn: Row[] = scrollback.hits.map((hit, i) => ({
-        // A pane and a row is unique: one row is drawn per line, not per match in it.
-        key: `scrollback.${hit.paneId}.${hit.line}`,
+        // A pane and a place is unique: one row is drawn per line, not per match in it.
+        key: `scrollback.${hit.paneId}.${hit.at.kind === "card" ? hit.at.key : "grid"}.${hit.at.line}`,
         index: rows.length + i,
         label: hit.text,
         mono: true,
@@ -690,11 +798,10 @@ export function UniversalSearch() {
           // is the one on screen.
           s.setSurface("terminal");
           s.setActivePane(hit.paneId);
-          if (!revealPaneLine(hit.paneId, hit.line)) {
-            // Closed between the search and the click. Said, rather than a row that did
-            // nothing when it was pressed.
-            s.pushNotice(t("search.scrollback.closed"));
-          }
+          // Closed, or printed past, between the search and the click. Said, rather than a
+          // row that did nothing when it was pressed.
+          const came = revealTerminalHit(hit);
+          if (came !== "shown") s.pushNotice(t(`search.scrollback.${came}`));
         },
       }));
       rows.push(...drawn);
@@ -712,17 +819,44 @@ export function UniversalSearch() {
         // never going to be read, so saying they are missing would name the wrong reason.
         unavailable:
           scrollback.unavailable ??
-          (scrollback.panes === 0 ? t("search.scrollback.none") : null),
+          (scrollback.open === 0 ? t("search.scrollback.none") : null),
+        running: scrollback.running,
         // Never permanent: every reason this group has nothing is a reason that goes
         // away — open a pane, or clear the filter it cannot answer.
         permanent: false,
         partial:
-          scrollback.unavailable !== null || scrollback.panes === 0
+          scrollback.unavailable !== null || scrollback.open === 0
             ? null
-            : scrollbackBound(scrollback.panes, findChord),
-        empty: (query) =>
-          `No line on screen matches “${query}”. A command whose pane has closed is ` +
-          `under Blocks, searched by the same query.`,
+            : scrollbackBound(scrollback, findChord),
+        empty: (query) => t(scrollback.running ? "search.text.none.yet" : "search.scrollback.empty", { query }),
+        rows: drawn,
+      });
+    };
+
+    // The other one that is not a store of the host's: lines of the project's files.
+    const pushText = () => {
+      if (text === null) return;
+      const drawn: Row[] = text.hits.map((hit, i) => ({
+        key: `text.${hit.path}.${hit.line}`,
+        index: rows.length + i,
+        label: hit.text,
+        mono: true,
+        hint: null,
+        place: `${hit.path}:${hit.line}`,
+        activate: () => s.setMarkdownFile(`${text.root.replace(/\/+$/, "")}/${hit.path}`, hit.line),
+      }));
+      rows.push(...drawn);
+      const running = text.report === null && text.unavailable === null;
+      sections.push({
+        source: "text",
+        heading: t("search.text.heading"),
+        matches: text.hits.length,
+        atLimit: text.report?.stopped === "matches",
+        unavailable: text.unavailable,
+        running,
+        permanent: false,
+        partial: text.unavailable === null ? textBound(text) : null,
+        empty: (query) => (running ? t("search.text.none.yet") : t("search.text.none", { query })),
         rows: drawn,
       });
     };
@@ -736,8 +870,7 @@ export function UniversalSearch() {
         heading: report.source,
         kind: null,
         empty: () =>
-          `This build does not know what the “${report.source}” source searches, so it ` +
-          `cannot say what would match here. The host is newer than this interface.`,
+          t("universalSearch.thisBuildDoesNotKnow", { source: report.source }),
       };
       const hits = section.kind
         ? (results?.hits ?? []).filter((hit) => hit.kind === section.kind)
@@ -773,6 +906,10 @@ export function UniversalSearch() {
         pushScrollback();
         continue;
       }
+      if (source === "text") {
+        pushText();
+        continue;
+      }
       const report = unplaced.get(source);
       if (report) {
         unplaced.delete(source);
@@ -785,7 +922,20 @@ export function UniversalSearch() {
       if (unplaced.has(report.source)) pushHostSource(report);
     }
     return { sections, rows };
-  }, [results, scrollback, findChord, s]);
+  }, [results, scrollback, text, findChord, s]);
+  const index = Math.max(0, view.rows.findIndex((row) => row.key === chosen));
+  // Not while it waits: what runs then is the last query's, and it has been stopped.
+  const running =
+    phase !== "waiting" &&
+    (scrollback?.running === true || (text !== null && text.report === null && text.unavailable === null));
+  const choose = (at: number) => setChosen(view.rows[Math.max(0, Math.min(at, view.rows.length - 1))]?.key ?? null);
+
+  // Hold on to the row that Enter would take, once Enter takes one: rows still arrive above it.
+  useEffect(() => {
+    const first = view.rows[0];
+    // Only while nothing is chosen: an arrow key pressed before this runs has chosen already.
+    if (phase === "answered" && chosen === null && first) setChosen((now) => now ?? first.key);
+  }, [phase, chosen, view.rows]);
 
   // Keeps the selected row on screen when the list is longer than the box, which it very
   // often is: five sources at `PER_SOURCE_LIMIT` apiece, plus `SCROLLBACK_ROWS_PER_PANE`
@@ -813,9 +963,11 @@ export function UniversalSearch() {
    *
    * Nothing rather than a fallback: with no row selected there is nothing this box knows
    * enough about to act on, and the palette's offer to type the query at a prompt belongs
-   * to the palette. See the header.
+   * to the palette. See the header. And nothing until the rows are this query's: Enter
+   * straight after typing would otherwise open, or put at a prompt, what the last one found.
    */
   function activateSelected() {
+    if (phase !== "answered") return;
     const row = view.rows[index];
     if (row) activate(row);
   }
@@ -851,13 +1003,10 @@ export function UniversalSearch() {
               // and consumes it, so a branch here would never be reached.
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                // Clamped at zero as well as at the end: with no rows, `length - 1` is -1,
-                // and an index of -1 would leave the next ArrowUp walking further backwards
-                // out of a list that has nothing in it.
-                setIndex((i) => Math.min(i + 1, Math.max(0, view.rows.length - 1)));
+                choose(index + 1);
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
-                setIndex((i) => Math.max(i - 1, 0));
+                choose(index - 1);
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 activateSelected();
@@ -868,6 +1017,21 @@ export function UniversalSearch() {
             spellCheck={false}
             className="min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-[15px] text-foreground outline-hidden placeholder:text-muted-foreground"
           />
+          {(["caseSensitive", "regex"] as const).map((mode) => (
+            <Button
+              key={mode}
+              data-testid={`universal-search-mode-${mode}`}
+              variant="outline"
+              size="xs"
+              aria-pressed={modes[mode]}
+              aria-label={t(mode === "regex" ? "search.mode.regex" : "search.mode.case")}
+              title={t(mode === "regex" ? "search.mode.regex.hint" : "search.mode.case.hint")}
+              onClick={() => setModes((was) => ({ ...was, [mode]: !was[mode] }))}
+              className={cn(modes[mode] && "border-primary text-primary")}
+            >
+              {mode === "regex" ? ".*" : "Aa"}
+            </Button>
+          ))}
           {ownChord && <Kbd>{ownChord}</Kbd>}
         </div>
 
@@ -879,15 +1043,17 @@ export function UniversalSearch() {
         />
 
         <div className="min-h-0 flex-1 overflow-auto">
+          {/* Said with no group on screen as well: with only Blocks chosen, this is why. */}
+          {(modes.regex || modes.caseSensitive) && (
+            <div className={NOTE} data-testid="universal-search-modes">
+              {t("search.mode.stores")}
+            </div>
+          )}
           {view.sections.length === 0 ? (
             // What is searched, and nothing about what the box will do afterwards. A group
             // that could not be asked prints the reason under its own heading, and a source
             // a filter stood down names that filter.
-            <div data-slot="empty" className={NOTE}>
-              Type to search what the open panes are holding, the commands you have run,
-              the prompts and replies of every Thread, the files in this project, and this
-              repository's commits.
-            </div>
+            <div data-slot="empty" className={NOTE}>{t("universalSearch.typeToSearchWhatThe")}</div>
           ) : (
             <>
               {/* Above the groups rather than instead of them: the panes are searched in
@@ -896,9 +1062,7 @@ export function UniversalSearch() {
                   answer it still had. What the failure cost is named, so a Scrollback
                   group standing alone is not read as a complete search. */}
               {failure !== null && (
-                <div data-slot="empty" className={NOTE} data-testid="universal-search-failure">
-                  {failure} Blocks, prompts, files and commits were not searched.
-                </div>
+                <div data-slot="empty" className={NOTE} data-testid="universal-search-failure">{t("universalSearch.blocksPromptsFileNamesAnd", { failure })}</div>
               )}
               {view.sections.map((section) => (
                 <Group
@@ -907,7 +1071,7 @@ export function UniversalSearch() {
                   query={query.trim()}
                   index={index}
                   selectedRef={selectedRef}
-                  onHover={setIndex}
+                  onHover={choose}
                   onActivate={activate}
                 />
               ))}
@@ -916,15 +1080,26 @@ export function UniversalSearch() {
         </div>
 
         <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
-          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-            Enter types a command at the focused pane&rsquo;s prompt. No Return is sent
-            with it; your shell&rsquo;s key bindings apply. A prompt opens its Thread; a line
-            of scrollback opens the pane it is in.
-          </span>
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("universalSearch.enterTypesACommandAt")}</span>
           {/* Said rather than left to be inferred from a list that has not changed yet:
               between a keystroke and an answer, the rows on screen are the previous
               query's. */}
-          {searching && <span className="text-xs text-muted-foreground">Searching…</span>}
+          {(searching || running) && <span className="text-xs text-muted-foreground">{t("universalSearch.searching")}</span>}
+          {running && (
+            <Button
+              data-testid="universal-search-stop"
+              variant="outline"
+              size="xs"
+              title={t("search.stop.hint")}
+              onClick={() => {
+                stop.current();
+                // The button is about to go, and the keyboard would go with it.
+                inputRef.current?.focus();
+              }}
+            >
+              {t("search.stop")}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -1134,10 +1309,7 @@ function Filters({
         <div
           className="text-xs text-muted-foreground"
           data-testid="universal-search-agent-caveat"
-        >
-          Only what {state.agent}'s Threads ran. A command you typed in a plain pane has no
-          Thread, so it is not here even if it matches.
-        </div>
+        >{t("universalSearch.onlyWhatSThreadsRan", { agent: state.agent })}</div>
       )}
     </div>
   );
@@ -1233,6 +1405,7 @@ function Group({
   onHover: (index: number) => void;
   onActivate: (row: Row) => void;
 }) {
+  const masked = useMasked();
   return (
     <div data-testid={`universal-search-group-${section.source}`}>
       {/*
@@ -1274,11 +1447,7 @@ function Group({
           {/* The clause the host does not write, on the one kind of source that needs
               it. See `Section.permanent`. */}
           {section.permanent && (
-            <>
-              {" "}
-              There is no table behind these, so this is not the same answer as “nothing
-              matched”.
-            </>
+            <>{" "}{t("universalSearch.thereIsNoTableBehind")}</>
           )}
         </div>
       ) : section.rows.length > 0 ? (
@@ -1302,13 +1471,18 @@ function Group({
                 "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-sm",
                 row.mono && "font-mono",
               )}
-              title={row.label}
+              title={masked(row.label)}
             >
-              {row.label}
+              {masked(row.label)}
             </span>
+            {row.place && (
+              <span className="flex max-w-[45%] flex-none" title={row.place}>
+                <PathLabel path={row.place} />
+              </span>
+            )}
             {row.hint && (
               <span className="max-w-[220px] flex-none overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground">
-                {row.hint}
+                {masked(row.hint)}
               </span>
             )}
           </CommandItem>
@@ -1321,9 +1495,7 @@ function Group({
           data-slot="empty"
           className={SECTION_NOTE}
           data-testid={`universal-search-undrawn-${section.source}`}
-        >
-          This source reported {section.matches} match{section.matches === 1 ? "" : "es"}{" "}
-          and this build could not draw {section.matches === 1 ? "it" : "them"}.
+        >{t("universalSearch.undrawn", { n: section.matches })}
         </div>
       ) : (
         <div
@@ -1360,9 +1532,10 @@ function Group({
  * prevent one layer down.
  */
 function countLabel(section: DrawnSection): string {
-  if (section.unavailable !== null) return "not searched";
-  const counted = `${section.matches} match${section.matches === 1 ? "" : "es"}`;
-  return section.atLimit ? `${counted} · the most asked for` : counted;
+  if (section.unavailable !== null) return t("universalSearch.notSearched");
+  const counted = t("universalSearch.matches", { n: section.matches });
+  if (section.running) return t("universalSearch.soFar", { counted });
+  return section.atLimit ? t("universalSearch.theMostAskedFor", { counted }) : counted;
 }
 
 /**
@@ -1379,30 +1552,18 @@ function whereIs(paneId: string, s: ReturnType<typeof useWorkspace.getState>): s
   const pane = s.panes[paneId];
   // A pane with a terminal but no record is a pane closing while the box is open. Named
   // as gone rather than left blank, which would read as a row belonging nowhere.
-  if (!tab || !pane) return "a pane that has closed";
+  if (!tab || !pane) return t("universalSearch.aPaneThatHasClosed");
   return `${tabDisplayTitle(tab, s.panes)} · ${pane.oscTitle ?? pane.title}`;
 }
 
 /**
- * What a count from the panes does not rule out.
- *
- * Three bounds and they are three different absences, so all three are said. Drawn
- * whether or not anything matched, which is what `partial` is for one layer down: a
- * capped scan that found two has the same gap behind it as one that found none.
- *
- * The line bound is read from the constant that enforces it, so the sentence cannot come
- * to name a number the scan does not use.
- */
-/**
- * Which filter stood the panes down, in the host's own register.
+ * Which filter stood a source down, in the host's own register.
  *
  * The same sentence shape `search_everything` writes for its four sources, and written
- * here for the same reason: this source is scanned in the renderer, so nothing on the
- * host side knows it exists to speak for it. Every filter is named because a line of
- * scrollback answers none of them — a pane holds text, and text has no branch, no exit
- * status, no tag and no agent.
+ * here for the two it does not know of. Every filter is named because a line of text
+ * answers none of them: it has no branch, no exit status, no tag and no agent.
  */
-function scrollbackCannotAnswer(f: FilterState): string {
+function cannotAnswer(sentence: "search.scrollback.filtered" | "search.text.filtered", f: FilterState): string {
   const set: string[] = [];
   if (f.thisProject) set.push("project");
   if (f.branch !== null) set.push("branch");
@@ -1413,28 +1574,56 @@ function scrollbackCannotAnswer(f: FilterState): string {
   if (f.tag !== null) set.push("tag");
   if (f.errors) set.push("errors");
   const last = set.pop();
-  const named = set.length > 0 ? `${set.join(", ")} and ${last}` : last;
-  return (
-    // The plural counts the filters actually named: `set` has had the last one popped
-    // off for the "a, b and c" join, so one filter is an empty `set` and `n` of 1.
-    t("search.scrollback.filtered", { named: named ?? "", n: set.length + 1 })
-  );
+  const named = set.length > 0 ? t("universalSearch.and2", { set: set.join(", "), last: last ?? "" }) : last;
+  // The plural counts the filters actually named: `set` has had the last one popped
+  // off for the "a, b and c" join, so one filter is an empty `set` and `n` of 1.
+  return t(sentence, { named: named ?? "", n: set.length + 1 });
 }
 
-function scrollbackBound(panes: number, findChord: string | null): string {
-  const find =
-    findChord !== null
-      ? t("search.scrollback.find", { chord: findChord })
-      : t("search.scrollback.findUnbound");
-  // Three bounds and no reasoning between them: why the per-pane cap exists is at
-  // `SCROLLBACK_ROWS_PER_PANE`, and a reader of this line needs the number rather than
-  // the argument for it.
-  return t("search.scrollback.bound", {
-    panes,
-    lines: SCROLLBACK_SEARCH_LINES.toLocaleString(),
-    rows: SCROLLBACK_ROWS_PER_PANE,
-    find,
-  });
+const findSentence = (findChord: string | null): string =>
+  findChord !== null ? t("search.scrollback.find", { chord: findChord }) : t("search.scrollback.findUnbound");
+
+/**
+ * What a count from the panes does not rule out. Drawn whether or not anything matched,
+ * which is what `partial` is for one layer down: a capped scan that found two has the same
+ * gap behind it as one that found none.
+ */
+function scrollbackBound(answer: ScrollbackAnswer, findChord: string | null): string {
+  return [
+    answer.stopped && t("search.stopped"),
+    t("search.scrollback.bound", { panes: answer.panes, rows: answer.perPane, find: findSentence(findChord) }),
+    answer.secret > 0 && t("search.scrollback.secret", { n: answer.secret }),
+    answer.inPart > 0 && t("search.scrollback.inPart", { n: answer.inPart }),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** What the search of the files read, why it ended if it ended early, and what it left out. */
+function textBound({ files, report }: TextAnswer): string {
+  if (report === null) return t("search.text.reading", { n: files });
+  const left = [
+    report.too_large > 0 && t("search.text.left.large", { n: report.too_large }),
+    report.not_text > 0 && t("search.text.left.binary", { n: report.not_text }),
+    report.unreadable > 0 && t("search.text.left.unreadable", { n: report.unreadable }),
+    report.too_deep > 0 && t("search.text.left.deep", { n: report.too_deep }),
+    report.long_lines > 0 && t("search.text.left.lines", { n: report.long_lines }),
+  ].filter(Boolean);
+  return [
+    report.stopped === "asked" && t("search.stopped"),
+    report.stopped === "time" && t("search.text.time"),
+    report.stopped === "matches" &&
+      t(report.matches < TEXT_ROWS_ALONE ? "search.text.matches" : "search.text.matches.all", {
+        n: report.matches,
+        most: TEXT_ROWS_ALONE,
+      }),
+    t("search.text.read", { n: report.files }),
+    left.length > 0 && t("search.text.left", { left: left.join(", ") }),
+    report.cut_files > 0 && t("search.text.cut", { n: report.cut_files }),
+    t("search.text.scope"),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
@@ -1497,7 +1686,7 @@ function rowFor(
         mono: true,
         // The palette's own wording for the same two acts, so a path found in either
         // list promises the same thing.
-        hint: file.is_dir ? "cd" : "open",
+        hint: file.is_dir ? "cd" : t("universalSearch.open"),
         activate: () =>
           fill(file.is_dir ? `cd ${quoteForShell(file.path)}` : quoteForShell(file.path)),
       };

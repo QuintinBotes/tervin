@@ -10,6 +10,7 @@
 import { useEffect } from "react";
 import * as api from "../../lib/api";
 import { Button } from "../../components/ui/button";
+import { HostNote } from "../../components/HostNote";
 import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
@@ -19,11 +20,12 @@ import { ChecksSection } from "../../design/tervin/Checks";
 import { MergeQueueSection } from "../../design/tervin/MergeQueue";
 import { ReviewVoiceSection } from "../../design/tervin/ReviewVoice";
 import { useWorkspace } from "../../lib/store";
-import { BlameView, CheckpointsView, GraphView, LaunchpadView, RebaseView, StashesView } from "./GitViews";
+import { BlameView, CheckpointsView, CommitView, CompareView, GraphView, LaunchpadView, PullView, RebaseView, StashesView } from "./GitViews";
 import { useBreaker, useBreakerSession } from "./useBreaker";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useMergeQueue } from "./useMergeQueue";
+import { useMergeSets } from "./useMergeSets";
 import { useOverlap } from "./useOverlap";
 import { t } from "../../lib/strings";
 import { UnknotReach } from "../../design/tervin/UnknotReach";
@@ -43,6 +45,9 @@ export function ReviewSurface() {
   if (view === "rebase") return <RebaseView />;
   // Keyed, so a restore's answer about one copy is never drawn under another.
   if (view === "checkpoints") return <CheckpointsView key={root ?? ""} />;
+  if (view === "commit") return <CommitView key={root ?? ""} />;
+  if (view === "compare") return <CompareView />;
+  if (view === "pull") return <PullView key={root ?? ""} />;
   return <Changes />;
 }
 
@@ -52,6 +57,7 @@ function Breaker({ session }: { session: ReturnType<typeof useBreakerSession> })
 
 function Changes() {
   const review = useChanges();
+  const showReview = useWorkspace((s) => s.showReview);
   const overlap = useOverlap();
   const reach = useReach(review.root);
   const breaker = useBreakerSession(review.root, review.loadedAt);
@@ -60,6 +66,7 @@ function Changes() {
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
   const queue = useMergeQueue(review.verdict.rows, overlap.shared);
+  const together = useMergeSets(review.verdict.rows, queue.sets, queue.again);
   // A merge that stops sends the person to Conflicts, which read before the rebase left one.
   const { again: readConflicts } = conflicts;
   const { again: readOverlap } = overlap;
@@ -82,7 +89,11 @@ function Changes() {
   return (
     <ReviewFrame
       header={
-        <PageHeader title="Review" note={review.count}>
+        <PageHeader title={t("review.review")} note={review.count}>
+          {/* Here and not with a change set's own views: a clean copy still has commits to push. */}
+          <Button variant="ghost" onClick={() => showReview("commit", { root: review.root || null, path: null })}>{t("review.commitAndPush")}</Button>
+          <Button variant="ghost" onClick={() => showReview("compare", { root: review.root || null, path: null })}>{t("review.compare")}</Button>
+          <Button variant="ghost" onClick={() => showReview("pull", { root: review.root || null, path: null })}>{t("review.pullRequest")}</Button>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
           <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); queue.again(); reach.clear(); map.again(); }}>
             {review.refreshLabel}
@@ -91,6 +102,7 @@ function Changes() {
       }
       top={
         <>
+          <HostNote of="review" />
           <VerdictBar verdict={review.verdict} status={map.status}
             // Only of the chosen Task's own checkout, which choosing it puts on screen, and not of
             // Orbit's candidate, which is a commit that session never saw.
@@ -101,7 +113,7 @@ function Changes() {
           <ReviewVoiceSection voice={voice} />
           <ConflictsSection conflicts={conflicts} />
           <ChecksSection check={review.check} onPartner={review.onPartner} />
-          <MergeQueueSection queue={queue} />
+          <MergeQueueSection queue={queue} together={together} />
           {review.leftovers && (
             <div
               className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"

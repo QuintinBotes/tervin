@@ -11,6 +11,8 @@ vi.mock(import("../../lib/api"), async (original) => ({
   driveList: vi.fn(),
   driveGrant: vi.fn(),
   driveStop: vi.fn(),
+  assistantStatus: vi.fn(async () => null),
+  agentLetters: vi.fn(async () => []),
 }));
 
 const preview: api.PreviewRow = {

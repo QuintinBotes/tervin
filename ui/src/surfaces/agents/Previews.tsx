@@ -9,7 +9,9 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { GroupHeading } from "../../design/tervin/Agents";
 import { PreviewGrantSheet } from "../../design/tervin/PreviewGrantSheet";
+import { openPageInSplit } from "../../lib/filepane";
 import { useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { runtimeName } from "./useAgents";
 import { useDrive } from "./useDrive";
 
@@ -29,8 +31,8 @@ export function Previews() {
 
   return (
     <>
-      <GroupHeading label="Previews" count={rows.length} />
-      <section aria-label="Previews" className="flex flex-col rounded-xl border bg-card text-card-foreground">
+      <GroupHeading label={t("previews.previews")} count={rows.length} />
+      <section aria-label={t("previews.previews")} className="flex flex-col rounded-xl border bg-card text-card-foreground">
         {rows.map(({ id, opened, driving, last }) => (
           <div
             key={id}
@@ -41,23 +43,24 @@ export function Previews() {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5 [overflow-wrap:anywhere]">
               <span className="font-mono text-sm">{opened}</span>
               <span className="text-xs text-muted-foreground">
-                {driving ? `${driving.name} is driving this page` : "No agent is driving this page"}
+                {driving ? t("previews.isDrivingThisPage", { name: driving.name }) : t("previews.noAgentIsDrivingThis")}
               </span>
-              {driving && last && <span className="text-xs text-muted-foreground">Last action: {last}</span>}
+              {driving && last && <span className="text-xs text-muted-foreground">{t("previews.lastAction", { last })}</span>}
             </div>
             {driving ? (
               <Button
                 variant="outline"
                 size="sm"
-                title="Stop driving and close this preview"
+                title={t("previews.stopDrivingAndCloseThis")}
                 onClick={() => void stop(id)}
-              >
-                Stop
-              </Button>
+              >{t("previews.stop")}</Button>
             ) : (
-              <Button variant="outline" size="sm" onClick={() => showSheet(id)}>
-                Let an agent drive
-              </Button>
+              <>
+                <Button variant="outline" size="sm" title={t("previews.split.why")} onClick={() => openPageInSplit(opened, false)}>
+                  {t("previews.split")}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => showSheet(id)}>{t("previews.letAnAgentDrive")}</Button>
+              </>
             )}
           </div>
         ))}

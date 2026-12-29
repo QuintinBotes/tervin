@@ -2362,3 +2362,127 @@ pane does, and the worst frame got worse in one of them.
 - **The time from a key to its glyph.** The frames while typing say whether the cards delay a
   frame, and nothing about the echo.
 - **Opened cards, a release build, and output of another shape.**
+
+## Memory held by panes nobody is looking at (#927)
+
+What an unseen pane costs, before and after Tervin began to let go of what nobody can see. Two things
+go: the WebGL drawing of a pane out of sight for a minute (`ui/src/terminal/drawing.ts`), and the
+rows a finished command leaves behind in xterm once its card holds them (`clearGrid` in
+`ui/src/terminal/history.ts`). `specs/idle-panes-927/decision.md` says why those two and not the
+scrollback.
+
+### How it was measured
+
+`tests/e2e/idle-panes.e2e.ts`, on 2026-12-26, in Tervin's own window over a scratch profile. Apple
+M5 Max, 64 GB, macOS 27.3.1, the `dev` profile (optimized, with debuginfo). "Before" is the same tree
+with the interface of its base commit. One pane to a tab, 151 columns by 32 rows, each canvas 2,265 by
+1,504 pixels.
+
+- **The figure is the physical footprint** of a process, from `footprint -f bytes`: its dirty,
+  compressed and swapped memory. The shells and what runs in them are not counted, and there was no daemon.
+- **One launch for each reading, three launches for each row**, the two builds in turn. Every value is
+  the median, with the lowest and highest beside it.
+- **`full`** is 11,000 lines printed by a command that is still running, so the grid holds the default
+  limit of 10,000 rows and the screen. **`finished`** is the same output with its command ended.
+- **Read twice**: once steady, from 70 seconds after the last pane was filled, and again after a full garbage collection
+  the script brings about by allocating and confirms. The second is the one below; the first is given
+  where it differs.
+- **The Mac was busy**, at a load of 8 to 128, and the screen was locked for 33 of the 48 readings. No
+  reading was dropped for either.
+
+### The readings
+
+The page's process, in MiB, with the last pane in front and the others out of sight:
+
+| panes, contents | before | after | less |
+|---|---|---|---|
+| 10, full | 858 (842–878) | 511 (465–558) | 347 |
+| 10, finished | 893 (832–1,029) | 218 (216–218) | 675 |
+| 20, full | 1,411 (1,384–1,469) | 836 (831–853) | 575 |
+| 20, finished | 1,516 (1,488–1,533) | 392 (365–434) | 1,124 |
+
+**Without a collection the saving comes later.** Before one, twenty full panes stood at 984 MiB
+(836–1,010) and ten at 598 (465–702), with the drawing already gone: WebKit gives memory back in its
+own time.
+
+The other processes do not grow with the panes in any way that matters. The host held 42 to 61 MiB,
+the network process about 5, and the GPU process 239 to 254 in every launch but one, where it held 25.
+
+**What is left for a full pane is its rows**, about 27 MiB each for the default scrollback. They are kept
+on purpose.
+
+**Every pane had WebGL when it was shown again.** WebKit gives a page sixteen contexts. Before, twenty
+panes left four on the slower DOM renderer until they were closed, in every launch. After, one context
+was held while nineteen panes rested, and all nineteen were given one when they were shown.
+
+### Coming back
+
+From the click on a tab to the pane drawn, over 168 returns for each build: 27 ms at the median and 81 at
+the 95th percentile, against 9 and 22 for a pane that never let go. The worst were 1.6 and 2.1 seconds, in
+a launch at a load of 128, and 1.5 seconds at a load of 54; no return below that load took over 131 ms.
+
+The same file checks what comes back, by reading the canvas's pixels in the pane's first frame. A
+running command scrolled up, `less` and an inline image were the same to the pixel as before they
+rested, output that arrived meanwhile was there, and after a change of theme and window size the first
+frame had the new colours and size. The screen was locked for those runs.
+
+### What this does not cover
+
+- **Empty panes**, which were read only with the prototype of the same release: twenty went from 817 MiB to
+  187. An empty pane has no rows to let go of.
+- **A release build, other pane sizes, splits, a 1x display, and panes held by the daemon**, which keeps
+  a screen of its own for each.
+- **A return seen by a person.** The first frame was read from the canvas and not watched.
+
+## A picture behind the terminal
+
+A picture (#995) needs xterm's `allowTransparency`, which is set only while one is drawn. Taken on 27 December
+2026 in a `WKWebView` in a process of its own, with xterm 6.0.0 and its WebGL addon at 180 by 50 cells: 24 MB of
+short coloured lines written at once, seven times for each, in turns. The picture was 2560 by 1600 at 14%.
+
+| | Output, median | Lowest to highest | One full draw, median |
+| --- | --- | --- | --- |
+| WebGL, plain | 80.3 MB/s | 72.5 to 89.9 | 1.05 ms |
+| WebGL, picture | 77.4 MB/s | 71.6 to 89.6 | 1.00 ms |
+| DOM, plain | 79.5 MB/s | 73.8 to 87.0 | 2.00 ms |
+| DOM, picture | 72.3 MB/s | 53.2 to 80.8 | 1.95 ms |
+
+The medians are 4% and 9% lower with a picture. The runs overlap, and the machine was at a load of 82, so this
+does not say how much of that is the picture. Both renderers drew it behind plain and
+coloured text; `docs/DESIGN.md`, "The one picture", has where WebGL does not.
+
+**What this does not cover**: Tervin's own window and the Blocks in it, a quiet machine, battery use, and
+Chromium.
+
+## A process that holds an agent (#911)
+
+What keeping a Codex Thread when Tervin closes costs. Taken on 28 December 2026 on an M5 Max with 64 GB and macOS
+27.3.1, with a release build. **The agent was a scripted stand-in, never a real Codex**: the app-server the tests drive, in
+Python, which answers at once. From `crates/tervin-app`, with the test binary the first command names:
+
+```sh
+cargo test --release -p tervin-app --test thread_held --no-run
+TERVIN_MEASURE_HOLD=1 <that binary> what_a_holder_costs --nocapture
+```
+
+**Memory**, by the kernel's own count (`proc_pid_rusage`), 30 holders in each of two runs, 300 ms after their
+launch:
+
+| | Physical footprint, which Activity Monitor calls Memory | Resident size |
+| --- | --- | --- |
+| One holder, its agent quiet | 3.4 MiB (3.4 to 3.5) | 9.1 MiB (9.0 to 9.1) |
+| One holder at its bound, 64 MiB of output nobody has read | 71 and 72 MiB | 77 and 78 MiB |
+
+**A Thread's launch**, from the request to the session being ready: its worktree, the agent's start and its
+handshake, and for a held one the holder's start and its record on disk. Thirty of each a run, turn about.
+
+| | Without a holder, median | With one, median | More |
+| --- | --- | --- | --- |
+| First run | 293 ms (258 to 589) | 320 ms (259 to 633) | 27 ms |
+| Second run | 256 ms (224 to 432) | 272 ms (230 to 475) | 16 ms |
+
+The runs overlap and the machine was at a load of 21 to 33, so this says some tens of milliseconds and not which.
+
+**What this does not cover**: a real Codex, whose start is most of a real launch; the agent's own memory, which is
+the same held or not; a holder after hours of a long Thread; the window; a quiet machine; and the time a take-back
+adds to opening Tervin.

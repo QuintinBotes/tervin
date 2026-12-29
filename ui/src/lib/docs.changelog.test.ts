@@ -110,6 +110,9 @@ const CAPABILITY_IN_PROSE: Record<string, RegExp | null> = {
   tier: null,
   plan_mode: /\bplan mode\b/i,
   resume: /\bresum(?:e|es|ed|ing)\b/i,
+  // The noun is git's and GitHub's as well, so only a Thread being forked is the claim.
+  fork: /\bfork(?:s|ed|ing)?\b[^.]{0,40}\b(?:Threads?|conversations?)\b/i,
+  compact: /\bshorten(?:s|ed|ing)?\b[^.]{0,40}\bconversations?\b/i,
   tool_events: null,
   file_edits: null,
   native_permission_bridge: /\bgat(?:e|es|ed|ing)\b/i,
@@ -134,6 +137,8 @@ const CAPABILITY_IN_PROSE: Record<string, RegExp | null> = {
   // A bullet saying a runtime loads a skill is the claim this capability exists to bound.
   skills: /\bskills?\b/i,
   interrupt: null,
+  // A bullet saying a runtime keeps running when Tervin closes is the claim this bounds.
+  hold: /\bkeeps? (?:on )?running\b/i,
 };
 
 /** The runtimes, as the adapter that declares them and the name prose calls them. */

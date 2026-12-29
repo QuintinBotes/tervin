@@ -85,7 +85,7 @@ describe("the file explorer's search", () => {
     // The whole design in one assertion. `main.rs` is inside `src`, which is collapsed,
     // so the tree has never read it and a filter over the loaded rows could not find it.
     // The index has, and the index is what gets asked.
-    const complete = vi.spyOn(api, "pathComplete").mockResolvedValue([hit("/repo/src/main.rs")]);
+    const complete = vi.spyOn(api, "pathComplete").mockResolvedValue([hit("src/main.rs")]);
     render(<FileExplorer />);
     await screen.findByText("README.md");
     expect(screen.queryByText("main.rs")).toBeNull();
@@ -93,8 +93,27 @@ describe("the file explorer's search", () => {
     type("main");
 
     await waitFor(() => expect(complete).toHaveBeenCalled());
-    expect(complete).toHaveBeenCalledWith("main", "any", "/repo", expect.any(Number));
+    expect(complete).toHaveBeenCalledWith("main", "any", null, expect.any(Number));
     await screen.findByText("src/main.rs");
+  });
+
+  it("acts_on_a_result_by_its_whole_path_and_marks_the_letters_that_matched", async () => {
+    // What the index answers is relative to its own root, which is above this pane's folder.
+    useWorkspace.setState({ environment: { project_root: "/repo/ui", home: "/home/dev" } as never });
+    const complete = vi.spyOn(api, "pathComplete").mockResolvedValue([hit("ui/main.rs", [3, 4])]);
+    const trash = vi.spyOn(api, "fsTrash").mockResolvedValue(undefined);
+    render(<FileExplorer />);
+    type("ma");
+    await waitFor(() => expect(complete).toHaveBeenCalledWith("ma", "any", "ui", expect.any(Number)));
+    const row = await waitFor(() => {
+      const found = screen.getAllByRole("option").find((r) => r.textContent?.includes("main.rs"));
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByTestId("explorer-menu-trash"));
+    fireEvent.click(screen.getByTestId("explorer-change-go"));
+    await waitFor(() => expect(trash).toHaveBeenCalledWith("/repo/ui/main.rs"));
   });
 
   it("an_empty_answer_says_how_many_files_it_looked_through", async () => {

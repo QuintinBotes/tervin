@@ -88,7 +88,7 @@ pub fn runtime_dir() -> PathBuf {
 /// inside it. 103 is therefore the smaller platform's real ceiling. Probed rather than
 /// inferred: on this machine a bind at 103 bytes succeeds and one at 104 fails with
 /// `AF_UNIX path too long`.
-const MAX_SOCKET_PATH: usize = 103;
+pub const MAX_SOCKET_PATH: usize = 103;
 
 /// Bytes reserved for a socket's own file name, separator included.
 ///

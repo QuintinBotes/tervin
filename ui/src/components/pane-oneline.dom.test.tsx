@@ -17,6 +17,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import { noTextMatches } from "../app.harness";
 import * as api from "../lib/api";
 import { dropFilesAt } from "../lib/filedrop";
 import { clear as clearPasteHistory, record as recordPaste } from "../lib/pasteboard";
@@ -276,7 +277,7 @@ describe("a picker that is refused says so and stays where it was", () => {
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [{ value: "evil\nname", description: null }],
       support: { level: "supported" },
-      help_program: null,
+      help_program: null, options: [],
     });
     const subject = { paneId: PANE, line: "cat ", cwd: "/proj" };
     focusOnPane({ completionMenu: subject });
@@ -453,6 +454,7 @@ describe("a refused picker stays where it was", () => {
   });
 
   it("a_search_result_refused_for_a_control_character_leaves_the_search_open_and_the_surface_alone", async () => {
+    vi.spyOn(api, "textSearch").mockImplementation(noTextMatches);
     vi.spyOn(api, "searchAll").mockResolvedValue({
       hits: [{ kind: "block", block: block("x\x0f") }],
       sources: [{ source: "blocks", matches: 1, unavailable: null, partial: null }],
@@ -479,7 +481,7 @@ async function acceptCompletion(line: string, value: string) {
   vi.spyOn(api, "shellComplete").mockResolvedValue({
     candidates: [{ value, description: null }],
     support: { level: "supported" },
-    help_program: null,
+    help_program: null, options: [],
   });
   const subject = { paneId: PANE, line, cwd: "/proj" };
   act(() => useWorkspace.setState({ completionMenu: subject }));
@@ -641,7 +643,7 @@ describe("a completion that cannot be sent exactly is refused whole, with no byt
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [{ value: "X", description: null }],
       support: { level: "supported" },
-      help_program: null,
+      help_program: null, options: [],
     });
     const subject = { paneId: PANE, line: "echo \u{1F600}", cwd: "/proj" };
     focusOnPane({ completionMenu: subject });
@@ -661,7 +663,7 @@ describe("a completion that cannot be sent exactly is refused whole, with no byt
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [{ value: "X", description: null }],
       support: { level: "supported" },
-      help_program: null,
+      help_program: null, options: [],
     });
     const subject = { paneId: PANE, line: "echo ^A", cwd: "/proj" };
     focusOnPane({ completionMenu: subject });
@@ -702,7 +704,7 @@ describe("a picker opened over another surface shows the pane it filled", () => 
 
   it("a_saved_command_filled_from_another_surface_shows_the_pane_it_landed_in", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([
-      { id: "cmd_pwd", name: "where am I", template: "pwd", description: null, uses: 0, parameters: [] },
+      { id: "cmd_pwd", name: "where am I", template: "pwd", description: null, uses: 0, parameters: [], extension: null },
     ]);
     vi.spyOn(api, "savedCommandRender").mockResolvedValue("pwd");
     focusOnPane({ surface: "board", savedCommandsOpen: true });

@@ -62,6 +62,7 @@ beforeEach(() => {
   vi.spyOn(api, "rulesEvaluate").mockResolvedValue({
     decision: { decision: "allow", reason: "No rule matched." },
     expansion: null,
+    origin: 1,
   });
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     stored.push({ key, value });

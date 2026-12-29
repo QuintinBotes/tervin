@@ -16,18 +16,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { Button } from "@/components/ui/button";
+import { toAPromptBox } from "../lib/attach";
+import { NEW_THREAD_DRAFT, describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 
 /** Human labels for the file kinds. */
 const KIND_LABEL: Record<api.InstructionKind, string> = {
   agents: "AGENTS.md",
   claude_md: "CLAUDE.md",
   claude_local: "CLAUDE.local.md",
-  cursor_rules: "Cursor rules",
-  copilot_instructions: "Copilot instructions",
+  get cursor_rules() { return t("projectInstructions.cursorRules"); },
+  get copilot_instructions() { return t("projectInstructions.copilotInstructions"); },
   gemini_md: "GEMINI.md",
-  windsurf_rules: "Windsurf rules",
-  cline_rules: "Cline rules",
+  get windsurf_rules() { return t("projectInstructions.windsurfRules"); },
+  get cline_rules() { return t("projectInstructions.clineRules"); },
 };
 
 const MCP_LABEL: Record<api.McpConfigKind, string> = {
@@ -71,10 +74,32 @@ const KIND_COLUMN = 182;
 const RUNTIMES: { id: string; label: string }[] = [
   { id: "claude-code", label: "Claude Code" },
   { id: "codex", label: "Codex" },
+  { id: "muse", label: "Muse" },
   { id: "gemini", label: "Gemini CLI" },
   { id: "cursor-agent", label: "Cursor" },
-  { id: "local-11434", label: "A local model" },
+  { id: "local-11434", get label() { return t("projectInstructions.aLocalModel"); } },
 ];
+
+const hasAgentsMd = (found: api.ProjectInstructions) =>
+  found.discovered.files.some((file) => file.kind === "agents" && file.scope.scope === "project_root");
+
+/**
+ * Put a request for a first AGENTS.md in the composer, after whatever is there, and send nothing
+ * (#1017). The project is read again here: one may have been written since it was last looked at.
+ */
+export async function askForAgentsMd(): Promise<void> {
+  try {
+    const found = await api.projectInstructions();
+    if (hasAgentsMd(found)) return useWorkspace.getState().pushNotice(t("agentsmd.exists"));
+    toAPromptBox();
+    const now = useWorkspace.getState();
+    const draft = now.composerDrafts[now.activeThreadId ?? NEW_THREAD_DRAFT] ?? "";
+    now.setHandoff(draft ? `${draft}\n\n${t("agentsmd.prompt")}` : t("agentsmd.prompt"));
+    now.setSurface("agents");
+  } catch (e) {
+    useWorkspace.getState().pushNotice(describeError(e));
+  }
+}
 
 const HEADER = "flex h-10 flex-none items-center gap-2.5 border-b px-4";
 const HEADER_NOTE =
@@ -119,10 +144,10 @@ export function ProjectInstructions() {
   }, [data, runtime]);
 
   if (error) {
-    return <div data-slot="empty-row" className="tv px-4 py-1 text-xs text-muted-foreground">Could not read the project: {error}</div>;
+    return <div data-slot="empty-row" className="tv px-4 py-1 text-xs text-muted-foreground">{t("projectInstructions.couldNotReadTheProject", { error })}</div>;
   }
   if (!data) {
-    return <div data-slot="empty-row" className="tv px-4 py-1 text-xs text-muted-foreground">Looking for instruction files…</div>;
+    return <div data-slot="empty-row" className="tv px-4 py-1 text-xs text-muted-foreground">{t("projectInstructions.lookingForInstructionFiles")}</div>;
   }
 
   const { discovered, adoptable } = data;
@@ -131,19 +156,19 @@ export function ProjectInstructions() {
   return (
     <div className="tv flex min-h-0 min-w-0 flex-col gap-4">
       <div className={HEADER}>
-        <span className="text-xs font-medium text-muted-foreground">Instructions in force</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("projectInstructions.instructionsInForce")}</span>
         <span className={HEADER_NOTE}>{data.project_root}</span>
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="text-xs text-muted-foreground">Reading as</span>
+        <span className="text-xs text-muted-foreground">{t("projectInstructions.readingAs")}</span>
         {/* Native: the choice is a handful of runtimes, and a native select keeps the
             keyboard and the accessible name the panel already had. */}
         <select
           className="h-8 rounded-lg border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           value={runtime}
           onChange={(e) => setRuntime(e.target.value)}
-          aria-label="Runtime to report readership for"
+          aria-label={t("projectInstructions.runtimeToReportReadershipFor")}
         >
           {RUNTIMES.map((r) => (
             <option key={r.id} value={r.id}>
@@ -156,33 +181,45 @@ export function ProjectInstructions() {
         </select>
       </div>
 
+      {!hasAgentsMd(data) && (
+        <div className="flex min-w-0 items-center gap-2 px-4">
+          <Button variant="outline" size="sm" data-testid="agentsmd-ask" onClick={() => void askForAgentsMd()}>
+            {t("agentsmd.ask")}
+          </Button>
+          <span className="min-w-0 text-xs text-muted-foreground">{t("agentsmd.note")}</span>
+        </div>
+      )}
+
       {discovered.files.length === 0 ? (
-        <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="instructions-empty">
-          No instruction files here.{" "}
-          {discovered.truncated
-            ? "The nested search was capped; there may be others deeper in the tree. Most agents read an AGENTS.md at the project root."
-            : "An AGENTS.md you commit at the project root is read by most agents, including Claude Code and Codex; Tervin lists what is there and writes none of it."}
+        <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="instructions-empty">{t("projectInstructions.noInstructionFilesHere")}{" "}{discovered.truncated
+            ? t("projectInstructions.theNestedSearchWasCapped")
+            : t("projectInstructions.anAgentsMdYouCommit")}
         </div>
       ) : (
         <div className="flex min-w-0 flex-col">
           {paired.map(({ file, readership }) => (
-            <div key={file.path} className="flex min-w-0 items-baseline gap-2 px-4 py-1">
-              <span className="font-mono" style={{ minWidth: KIND_COLUMN }}>
-                {KIND_LABEL[file.kind]}
-              </span>
-              <span className={DETAIL}>
-                {/* The directory, not just the filename: three nested CLAUDE.md
-                    files are otherwise three identical rows. */}
-                {scopeLabel(file.scope)} · {formatBytes(file.bytes)}
-                {file.kind === "claude_local" && " · personal, not committed"}
-              </span>
-              <ReadershipTag readership={readership} />
+            <div key={file.path} className="flex min-w-0 flex-col">
+              <div className="flex min-w-0 items-baseline gap-2 px-4 py-1">
+                <span className="font-mono" style={{ minWidth: KIND_COLUMN }}>
+                  {KIND_LABEL[file.kind]}
+                </span>
+                <span className={DETAIL}>
+                  {/* The directory, not just the filename: three nested CLAUDE.md
+                      files are otherwise three identical rows. */}
+                  {scopeLabel(file.scope)} · {formatBytes(file.bytes)}
+                  {file.kind === "claude_local" && ` ${t("projectInstructions.personalNotCommitted")}`}
+                </span>
+                <ReadershipTag readership={readership} />
+              </div>
+              {file.kind === "agents" && file.scope.scope === "project_root" && (
+                <span className="px-4 pb-1 text-xs text-muted-foreground" data-testid="agents-md-per-host">
+                  {agentsMdPerHost(file, discovered.files)}
+                </span>
+              )}
             </div>
           ))}
           {discovered.truncated && (
-            <div className="px-4 py-1 text-xs text-muted-foreground">
-              The nested search was capped, so there may be more than this.
-            </div>
+            <div className="px-4 py-1 text-xs text-muted-foreground">{t("projectInstructions.theNestedSearchWasCapped2")}</div>
           )}
         </div>
       )}
@@ -192,11 +229,8 @@ export function ProjectInstructions() {
           {/* The qualification lives in the explanation beside the heading, which is what
               a header's second half is for; no fact was dropped to shorten it. */}
           <div className={HEADER}>
-            <span className="text-xs font-medium text-muted-foreground">MCP servers</span>
-            <span className={HEADER_NOTE}>
-              Configured in other tools' files. Names only: Tervin does not read a
-              server's command or environment.
-            </span>
+            <span className="text-xs font-medium text-muted-foreground">{t("projectInstructions.mcpServers")}</span>
+            <span className={HEADER_NOTE}>{t("projectInstructions.configuredInOtherToolsFiles")}</span>
           </div>
           {discovered.mcp.map((cfg) => (
             <div key={cfg.path} className="flex min-w-0 items-center gap-2 px-4 py-1">
@@ -207,9 +241,9 @@ export function ProjectInstructions() {
                 {cfg.error
                   ? // Surfaced rather than hidden: a runtime that silently ignores its
                     // own broken config leaves a user with nothing to go on.
-                    `could not be parsed: ${cfg.error}`
+                    t("projectInstructions.couldNotBeParsed", { error: cfg.error })
                   : cfg.servers.length === 0
-                    ? "no servers configured"
+                    ? t("projectInstructions.noServersConfigured")
                     : cfg.servers.join(", ")}
               </span>
             </div>
@@ -220,27 +254,40 @@ export function ProjectInstructions() {
       {adoptable.length > 0 && (
         <div className="flex min-w-0 flex-col gap-1">
           <div className={HEADER}>
-            <span className="text-xs font-medium text-muted-foreground">Could be adopted</span>
-            <span className={HEADER_NOTE}>
-              Tervin supplies MCP servers to ACP agents, which have no config of their
-              own. Copying one here adds tools to an agent, so nothing is adopted
-              automatically.
-            </span>
+            <span className="text-xs font-medium text-muted-foreground">{t("projectInstructions.couldBeAdopted")}</span>
+            <span className={HEADER_NOTE}>{t("projectInstructions.tervinSuppliesMcpServersTo")}</span>
           </div>
           {adoptable.map((c) => (
             <div key={c.name} className="flex min-w-0 items-center gap-2 px-4">
               {/* No floor here: a server's name is the user's own string, so a column
                   measured against Tervin's vocabulary would say nothing about it. */}
               <span className="font-mono">{c.name}</span>
-              <span className={DETAIL}>
-                from {c.source}
-                {c.conflicts && " · Tervin already has this name, so adopting replaces it"}
+              <span className={DETAIL}>{t("projectInstructions.from", { source: c.source })}{c.conflicts && ` ${t("projectInstructions.tervinAlreadyHasThisName")}`}
               </span>
             </div>
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * What each of the three hosts does with a root `AGENTS.md`, in one line: the file reads as
+ * shared by all of them, and it is the one Claude drops beside a `CLAUDE.md`.
+ */
+function agentsMdPerHost(file: api.InstructionFile, files: api.InstructionFile[]): string {
+  const reads = (runtime: string) =>
+    ["native", "after_trust"].includes(readershipIn(file, files, runtime).readership);
+  const beside = files.find(
+    (f) => (f.kind === "claude_md" || f.kind === "claude_local") && f.scope.scope === "project_root",
+  );
+  const claude = reads("claude-code")
+    ? "read"
+    : t("projectInstructions.ignoredIsPresent", { beside: beside ? KIND_LABEL[beside.kind] : "CLAUDE.md" });
+  return (
+    `Claude: ${claude}. Codex: ${reads("codex") ? "read" : "ignored"}. ` +
+    `Muse: ${reads("muse") ? t("projectInstructions.readAfterWorkspaceTrust") : "ignored"}.`
   );
 }
 
@@ -254,37 +301,33 @@ function ReadershipTag({ readership }: { readership: api.Readership }) {
   switch (readership.readership) {
     case "native":
       return (
-        <Badge variant="outline" className="text-success" title={readership.evidence}>
-          in force
-        </Badge>
+        <Badge variant="outline" className="text-success" title={readership.evidence}>{t("projectInstructions.inForce")}</Badge>
+      );
+    case "after_trust":
+      return (
+        <Badge variant="outline" title={readership.evidence}>{t("projectInstructions.afterTrust")}</Badge>
       );
     case "ignored":
       return (
         <Badge
           variant="outline"
           className="text-muted-foreground"
-          title={readership.evidence ?? "This runtime does not read this file."}
-        >
-          not read
-        </Badge>
+          title={readership.evidence ?? t("projectInstructions.thisRuntimeDoesNotRead")}
+        >{t("projectInstructions.notRead")}</Badge>
       );
     case "injectable":
       return (
         <Badge
           variant="outline"
-          title="This runtime reads no instruction files, so Tervin can pass the text in. Not automatic: it changes what the agent was told."
-        >
-          Tervin can pass in
-        </Badge>
+          title={t("projectInstructions.thisRuntimeReadsNoInstruction")}
+        >{t("projectInstructions.tervinCanPassIn")}</Badge>
       );
     case "unknown":
       return (
         <Badge
           variant="outline"
-          title="Tervin has no verified entry for this runtime. It may read this file or ignore it, and guessing would be worse than saying so."
-        >
-          unknown
-        </Badge>
+          title={t("projectInstructions.tervinHasNoVerifiedEntry")}
+        >{t("projectInstructions.unknown")}</Badge>
       );
   }
 }
@@ -315,25 +358,33 @@ export function readershipFor(
       // "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery".
       return kind === "agents" || kind === "claude_md" || kind === "claude_local"
         ? native(
-            "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
+            t("projectInstructions.claudeCodeHardcodesClaudeMd"),
           )
         : ignored;
     case "codex":
       return kind === "agents"
-        ? native("Codex reads AGENTS.md as its instruction file")
+        ? native(t("projectInstructions.codexReadsAgentsMdAs"))
+        : ignored;
+    case "muse":
+      return kind === "agents" || kind === "claude_md"
+        ? {
+            readership: "after_trust",
+            evidence:
+              t("projectInstructions.museReadsAgentsMdOr"),
+          }
         : ignored;
     case "gemini":
     case "gemini-acp":
       return kind === "gemini_md"
-        ? native("Gemini CLI reads GEMINI.md as its context file")
+        ? native(t("projectInstructions.geminiCliReadsGeminiMd"))
         : ignored;
     case "cursor-agent":
       return kind === "cursor_rules"
-        ? native("Cursor reads .cursorrules and .cursor/rules/")
+        ? native(t("projectInstructions.cursorReadsCursorrulesAndCursor"))
         : ignored;
     case "copilot-acp":
       return kind === "copilot_instructions"
-        ? native("Copilot reads .github/copilot-instructions.md")
+        ? native(t("projectInstructions.copilotReadsGithubCopilotInstructions"))
         : ignored;
     default:
       // Conversational endpoints: they receive a prompt and nothing else, so every
@@ -348,8 +399,10 @@ export function readershipFor(
 }
 
 /**
- * `readershipFor` with the one sibling rule: Claude Code loads a root `AGENTS.md` only where
- * the project has no root `CLAUDE.md` or `CLAUDE.local.md`. Mirrors `Discovered::for_runtime`.
+ * `readershipFor` with the rules that depend on where a file is and what is beside it: Claude
+ * Code loads a root `AGENTS.md` only where the project has no root `CLAUDE.md` or
+ * `CLAUDE.local.md`, and Muse a root `CLAUDE.md` only where it has no root `AGENTS.md`.
+ * Mirrors `Discovered::for_runtime`, which says why Muse is unknown outside the root.
  */
 export function readershipIn(
   file: api.InstructionFile,
@@ -366,12 +419,20 @@ export function readershipIn(
     return {
       readership: "ignored",
       evidence:
-        "Claude Code loads AGENTS.md on its own only where the project has no CLAUDE.md or " +
-        "CLAUDE.local.md (since 2.1.277; verified in 2.1.352). A CLAUDE.md that imports " +
-        "@AGENTS.md, or Claude's instructionFiles setting, still loads it, and Tervin reads neither",
+        t("projectInstructions.claudeCodeLoadsAgentsMd"),
     };
   }
-  return readershipFor(file.kind, runtimeId);
+  const own = readershipFor(file.kind, runtimeId);
+  if (runtimeId !== "muse" || own.readership !== "after_trust") return own;
+  if (!atRoot(file)) return { readership: "unknown" };
+  if (file.kind === "claude_md" && files.some((f) => f.kind === "agents" && atRoot(f))) {
+    return {
+      readership: "ignored",
+      evidence:
+        t("projectInstructions.museReadsOneFilePer"),
+    };
+  }
+  return own;
 }
 
 /**
@@ -400,9 +461,9 @@ function isModelEndpointId(runtimeId: string): boolean {
 function scopeLabel(scope: api.InstructionScope): string {
   switch (scope.scope) {
     case "user":
-      return "your home directory, so every project";
+      return t("projectInstructions.yourHomeDirectorySoEvery");
     case "project_root":
-      return "project root";
+      return t("projectInstructions.projectRoot");
     case "nested":
       return scope.relative_dir;
   }

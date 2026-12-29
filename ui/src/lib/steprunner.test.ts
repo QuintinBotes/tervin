@@ -92,7 +92,7 @@ beforeEach(() => {
     // question — `policy.rs` does it in `evaluate` — which is what makes an abandoned
     // run a leak rather than a no-op.
     if (decision.decision === "require_approval") pending = [...pending, decision.request];
-    return { decision, expansion: null };
+    return { decision, expansion: null, origin: 1 };
   });
 
   vi.spyOn(api, "rulesPending").mockImplementation(async () => [...pending]);
@@ -102,7 +102,7 @@ beforeEach(() => {
     // The engine removes the request from its pending set on any answer, which is what
     // makes "no row is left behind" a fact about this list rather than about the call.
     pending = pending.filter((request) => request.id !== requestId);
-    if (outcome.outcome === "approve") return { result: "approved", command: null };
+    if (outcome.outcome === "approve") return { result: "approved", command: null, origin: 1 };
     if (outcome.outcome === "edit_and_run") {
       return { result: "re_evaluate", command: String(outcome.command) };
     }
@@ -733,6 +733,25 @@ describe("running a sequence of steps in a pane", () => {
     expect(api.ptyWrite).toHaveBeenCalledWith(BACKEND_PANE, expect.anything(), 0, null);
   });
 
+  it("an_allowed_step_with_no_dispatch_is_not_written_and_the_run_says_so", async () => {
+    // #920: without one the host takes the write for a keystroke and checks no directory.
+    vi.mocked(api.rulesEvaluate).mockResolvedValue({
+      decision: { decision: "allow", reason: "No rule matched." },
+      expansion: null,
+      origin: null,
+    });
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")] },
+      ports(),
+    );
+    await settle();
+    expect(await handle.outcome).toMatchObject({
+      kind: "not_decided",
+      reason: expect.stringContaining("which directory"),
+    });
+    expect(writes).toEqual([]);
+  });
+
   it("a_step_is_not_submitted_until_the_one_before_it_has_finished", async () => {
     const handle = startStepRun(
       {
@@ -860,7 +879,7 @@ describe("running a sequence of steps in a pane", () => {
       asked += 1;
       const decision = askAbout(command, `req_${asked}`);
       if (decision.decision === "require_approval") pending = [...pending, decision.request];
-      return { decision, expansion: null };
+      return { decision, expansion: null, origin: 1 };
     });
 
     const handle = startStepRun(
@@ -1180,6 +1199,20 @@ describe("who a sequence asks Tervin Rules as", () => {
       consent:
         "Install on a host: the Run button under every line of the sequence, which " +
         "`lib/hostinstall.ts` composed from another host's listing (spec 004, US4).",
+    },
+    {
+      file: "components/CommandFileSheet.tsx",
+      trigger: false,
+      consent:
+        "Run on a `.command` file opened from Finder, under the whole of its text and the " +
+        "one line submitted (#985). The host reads the file again before the write.",
+    },
+    {
+      file: "components/templatestart.ts",
+      trigger: false,
+      consent:
+        "Open on a tab template (#982), under every command of every pane in every window with " +
+        "the answers in it. One run for each pane, submitting the line that was drawn.",
     },
     // A fourth was here until phase 2b: the Tasks surface's workflow listing, with the
     // same Run button under the same lines. The surface is retired and the caller left

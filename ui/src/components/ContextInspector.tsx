@@ -78,6 +78,7 @@ import {
   useWorkspace,
   type ThreadView,
 } from "../lib/store";
+import { CoveredText } from "../design/tervin/Covered";
 import { t } from "../lib/strings";
 import { formatDuration } from "../lib/time";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
@@ -347,7 +348,7 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
             a hundred neighbours and this has none, and a command clipped in the one place
             that exists to identify it would defeat the panel. */}
         <code className={COMMAND} data-testid="inspector-block-command">
-          {block.command || t("block.noCommand")}
+          {block.command ? <CoveredText text={block.command} /> : t("block.noCommand")}
         </code>
 
         {/* The outcome, in the order the row draws it so the two readings of one Block
@@ -358,7 +359,7 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
             <span className="tabular-nums">{formatDuration(block.duration_ms)}</span>
           )}
           {block.exit_code !== null ? (
-            <span className="tabular-nums">exit {block.exit_code}</span>
+            <span className="tabular-nums">{t("contextInspector.exit", { exitCode: block.exit_code })}</span>
           ) : (
             block.thread_id !== null &&
             block.status !== "running" && (
@@ -395,8 +396,8 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
               <Badge variant="outline" className={cn("tabular-nums", block.tests.failed > 0 ? "text-destructive" : "text-success")}>
                 <ToneGlyph tone={block.tests.failed > 0 ? "red" : "green"} aria-hidden />
                 {block.tests.failed > 0
-                  ? `${block.tests.failed} failing`
-                  : `${block.tests.passed} passed`}
+                  ? t("contextInspector.failing", { failed: block.tests.failed })
+                  : t("contextInspector.passed", { passed: block.tests.passed })}
               </Badge>
             )}
             {/* `countOf` and not an interpolated plural: the errors chip read "1 errors"
@@ -441,7 +442,7 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
             className="m-0 min-h-0 flex-auto overflow-auto rounded-md border border-terminal-border bg-terminal p-3 font-mono text-xs text-terminal-foreground whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
             data-testid="inspector-block-text"
           >
-            {shown}
+            <CoveredText text={shown} />
           </pre>
         )}
 
@@ -584,10 +585,7 @@ function ThreadCard({
           )}
         </>
       ) : (
-        <div className="text-xs text-pretty text-muted-foreground">
-          The inspector follows the Thread in focus. Start one on the Agents surface, or
-          select one there, and it appears here.
-        </div>
+        <div className="text-xs text-pretty text-muted-foreground">{t("contextInspector.theInspectorFollowsTheThread")}</div>
       )}
     </section>
   );
@@ -734,13 +732,9 @@ function ActivityCard({ thread }: { thread: ThreadView | null }) {
           // the three is empty.
           <div data-slot="empty-row" className="max-w-[62ch] py-1 text-xs text-pretty text-muted-foreground" data-testid="inspector-activity-empty">
             {thread ? (
-              "Nothing has happened on this Thread yet. Every file it reads, command it runs and permission it asks for is drawn here as it happens."
+              t("contextInspector.nothingHasHappenedOnThis")
             ) : (
-              <>
-                No Thread in focus, so there is no activity to show.{" "}
-                <Shortcut action="surface.agents" otherwise="The surface switcher above" />{" "}
-                opens Agents, where a Thread starts.
-              </>
+              <>{t("contextInspector.noThreadInFocusSo")}{" "}<Shortcut action="surface.agents" otherwise={t("contextInspector.theSurfaceSwitcherAbove")} />{" "}{t("contextInspector.opensAgentsWhereAThread")}</>
             )}
           </div>
         ) : (
@@ -904,7 +898,7 @@ function settledSentence(thread: ThreadView, status: ThreadStatus): string {
     case "disconnected":
       return t("inspector.state.disconnected");
     case "unknown":
-      return t("inspector.state.unknown");
+      return thread.kept?.said ?? t("inspector.state.unknown");
     case "idle":
       return t("inspector.state.idle");
     default:

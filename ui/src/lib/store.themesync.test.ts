@@ -35,7 +35,7 @@ import {
   useWorkspace,
   type Appearance,
 } from "./store";
-import { DEFAULT_PALETTE_ID, findPalette } from "../design/themes";
+import { DEFAULT_PALETTE_ID, findPalette, registerCustomPalettes } from "../design/themes";
 
 /** What the settings database answers with, by key. Empty means a fresh profile. */
 let stored: Record<string, string>;
@@ -89,6 +89,22 @@ function inForce(): "dark" | "light" {
 function paletteInForce(): string {
   return useWorkspace.getState().appearance.themeId;
 }
+
+it("a_pane_whose_palette_brings_a_background_is_reported_for_itself", () => {
+  given({ theme: "dark" }, "dark");
+  registerCustomPalettes([{ ...findPalette(DEFAULT_PALETTE_ID), id: "day", name: "Day", background: "#ffffff" }]);
+  const { panes } = useWorkspace.getState();
+  const pane = { ...Object.values(panes)[0]!, id: "p", backendId: "host-1", themeId: "day" };
+  useWorkspace.setState({ panes: { p: pane } });
+  expect(vi.mocked(api.colorSchemeSet).mock.lastCall).toEqual([true, { "host-1": false }]);
+  // Something else about a pane is no reason to say it again.
+  reported = [];
+  useWorkspace.setState({ panes: { p: { ...pane, title: "vim" } } });
+  expect(reported).toEqual([]);
+  useWorkspace.setState({ panes });
+  expect(vi.mocked(api.colorSchemeSet).mock.lastCall).toEqual([true, {}]);
+  registerCustomPalettes([]);
+});
 
 describe("an observed change in the system setting", () => {
   it("on_system_moves_the_theme_and_leaves_the_palette_alone", () => {

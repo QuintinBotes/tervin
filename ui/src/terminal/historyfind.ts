@@ -26,6 +26,11 @@ export interface CardMatch {
   line: number;
 }
 
+/** A line of a card a find reaches, with what it says. */
+export interface FoundLine extends CardMatch {
+  text: string;
+}
+
 export type FindStop = ({ kind: "card" } & CardMatch) | { kind: "grid" };
 
 /** The query as a pattern, or null while a regular expression is half typed. */
@@ -110,22 +115,40 @@ export async function reveal(paneId: string, { key, line }: CardMatch): Promise<
   }
 }
 
-/** Every line of every card that matches, oldest card first. */
-export function cardMatches(cards: readonly HistoryCard[], query: string, options: FindOptions): CardMatch[] {
+/**
+ * Every line of every card that matches, oldest card first. On this thread, so not for a regular
+ * expression somebody wrote: that one is `patternfind.ts`'s.
+ */
+export function cardMatches(cards: readonly HistoryCard[], query: string, options: Omit<FindOptions, "regex">): CardMatch[] {
   const pattern = query ? patternOf(query, options) : null;
   if (!pattern) return [];
-  const out: CardMatch[] = [];
+  return cardLines(cards)
+    .filter(({ text }) => pattern.test(text))
+    .map(({ key, line }) => ({ key, line }));
+}
+
+/** Every line of every card a find reaches, oldest card first. */
+export function cardLines(cards: readonly HistoryCard[]): FoundLine[] {
+  const out: FoundLine[] = [];
   for (const card of cards) {
     const above = linesAbove(card);
     const text = card.block ? texts.get(card.block.id) : undefined;
     for (let line = reach(card); line < above; line++) {
-      if (pattern.test(text?.lines[line - text.from] ?? "")) out.push({ key: card.key, line });
+      out.push({ key: card.key, line, text: text?.lines[line - text.from] ?? "" });
     }
     bodyOf(card).forEach((row, i) => {
-      if (pattern.test(textOf(row))) out.push({ key: card.key, line: above + i });
+      out.push({ key: card.key, line: above + i, text: textOf(row) });
     });
   }
   return out;
+}
+
+/** The text of a line {@link cardMatches} found. */
+export function lineText(card: HistoryCard, line: number): string {
+  const above = linesAbove(card);
+  if (line >= above) return textOf(bodyOf(card)[line - above] ?? []);
+  const text = card.block ? texts.get(card.block.id) : undefined;
+  return text?.lines[line - text.from] ?? "";
 }
 
 /** How many commands matched: the number the bar says. */

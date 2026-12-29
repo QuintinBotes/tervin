@@ -28,6 +28,7 @@
  */
 
 import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
+import { terminalToken } from "../design/ground";
 import { findLinks } from "../lib/links";
 
 /**
@@ -66,10 +67,9 @@ const held = new Map<Terminal, Map<number, Span[]>>();
 /** The two kinds `findLinks` reports that name a file on this machine. */
 const PATH_KINDS = new Set(["file", "stack-frame"]);
 
-function colour(): string | null {
-  const root = document.documentElement;
-  const inline = root.style.getPropertyValue("--path").trim();
-  const value = inline || getComputedStyle(root).getPropertyValue("--path").trim();
+/** Of the pane the terminal is in, whose palette can bring a background of its own. */
+function colour(term: Terminal): string | null {
+  const value = terminalToken("--path", term.element);
   return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : null;
 }
 
@@ -118,7 +118,7 @@ export function refreshPaths(term: Terminal): void {
     lines.delete(line);
   }
 
-  const ink = colour();
+  const ink = colour(term);
   if (!ink) return;
 
   for (let line = first; line <= last; line++) {
