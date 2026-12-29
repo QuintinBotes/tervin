@@ -349,6 +349,7 @@ fn agreed_to(steps: Value) -> (Peer, LaunchConfig, MuseRuntime) {
     let (peer, config) = Peer::new(steps, json!([]));
     let workspace = std::path::Path::new(&config.cwd);
     std::fs::create_dir_all(workspace.join(".git/objects")).unwrap();
+    std::fs::create_dir_all(workspace.join(".git/refs")).unwrap();
     std::fs::write(workspace.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     std::fs::write(workspace.join("AGENTS.md"), "rules").unwrap();
     let runtime = runtime(Arc::default()).with_trust(Arc::new(|folder, _| {
@@ -376,40 +377,52 @@ async fn trust_is_passed_after_serve_and_never_in_a_container() {
     session.session.shutdown_and_wait().await.unwrap();
 }
 
-/// The peer changes the project as it starts, which is after the check that let it be trusted.
+/// The peer changes the project as it starts, which is after the check that let it be trusted: a
+/// file's bytes, and a new one that cannot be read whole and so adds nothing to the digest.
 #[tokio::test]
 async fn a_file_changed_while_a_trusted_muse_starts_ends_it_before_a_prompt_is_sent() {
-    let (peer, mut config, runtime) = agreed_to(json!([]));
-    let binary = config.binary.clone().unwrap();
-    let text = std::fs::read_to_string(&binary).unwrap();
-    std::fs::write(
-        &binary,
-        text.replace("\nexec ", "\necho more >> AGENTS.md\nexec "),
-    )
-    .unwrap();
-    config.prompt = Some("hello".into());
-    let ended = runtime.launch(config).await.err().unwrap();
-    assert!(ended.to_string().contains("ended the session"), "{ended}");
-    assert_eq!(peer.calls("session/start").len(), 1);
-    assert_eq!(peer.calls("turn/start").len(), 0);
+    for change in ["echo more >> AGENTS.md", "ln -s /etc/hosts .mcp.json"] {
+        let (peer, mut config, runtime) = agreed_to(json!([]));
+        let binary = config.binary.clone().unwrap();
+        let text = std::fs::read_to_string(&binary).unwrap();
+        std::fs::write(
+            &binary,
+            text.replace("\nexec ", &format!("\n{change}\nexec ")),
+        )
+        .unwrap();
+        config.prompt = Some("hello".into());
+        let ended = runtime.launch(config).await.err().unwrap();
+        assert!(ended.to_string().contains("ended this Muse"), "{ended}");
+        assert_eq!(peer.calls("session/start").len(), 1);
+        assert_eq!(peer.calls("turn/start").len(), 0);
+        assert!(peer.lines().iter().any(|l| l["eof"] == true), "it ended");
+    }
 }
 
-/// `session/resume` names no folder, so a session can open another than the one checked.
+/// `session/resume` names no folder, so a session can open another than the one checked. One that
+/// is not trusted is ended too: its Thread's record would name a folder it does not work in.
 #[tokio::test]
-async fn a_trusted_session_that_opens_another_folder_is_ended() {
-    let (peer, config, runtime) = agreed_to(json!([]));
-    let elsewhere = tempfile::tempdir().unwrap();
-    let mut config = config;
-    config.env.retain(|(name, _)| name != "PEER_OVERRIDES");
-    let opened = json!([{"on": "session/resume", "result": {"session": {
-        "sessionId": "s-9", "workspaceRoot": elsewhere.path()}}}]);
-    config
-        .env
-        .push(("PEER_OVERRIDES".into(), opened.to_string()));
-    let ended = runtime.resume("s-9", config).await.err().unwrap();
-    assert!(ended.to_string().contains("ended the session"), "{ended}");
-    assert_eq!(peer.calls("session/resume").len(), 1);
-    assert_eq!(peer.calls("session/setApprovalMode").len(), 0);
+async fn a_resumed_session_that_opens_another_folder_is_ended() {
+    for trusted in [true, false] {
+        let (peer, mut config, agreed) = agreed_to(json!([]));
+        let runtime = if trusted {
+            agreed
+        } else {
+            runtime(Arc::default())
+        };
+        let elsewhere = tempfile::tempdir().unwrap();
+        config.env.retain(|(name, _)| name != "PEER_OVERRIDES");
+        let opened = json!([{"on": "session/resume", "result": {"session": {
+            "sessionId": "s-9", "workspaceRoot": elsewhere.path()}}}]);
+        config
+            .env
+            .push(("PEER_OVERRIDES".into(), opened.to_string()));
+        let ended = runtime.resume("s-9", config).await.err().unwrap();
+        assert!(ended.to_string().contains("ended this Muse"), "{ended}");
+        assert_eq!(peer.calls("session/resume").len(), 1);
+        assert_eq!(peer.calls("session/setApprovalMode").len(), 0);
+        assert!(peer.lines().iter().any(|l| l["eof"] == true), "it ended");
+    }
 }
 
 #[tokio::test]
@@ -1448,8 +1461,11 @@ fn recorded_resume(id: u64) -> Value {
 async fn a_session_left_in_allow_all_is_put_back_to_asking_before_it_is_handed_over() {
     // The two answers 1.5.5 gave: the resume came back in `allowAll`, though it named
     // `promptUnmatched`, and `session/setApprovalMode` moved it.
-    let resumed = recorded_resume(4);
+    let mut resumed = recorded_resume(4);
     assert_eq!(resumed["session"]["approvalMode"]["mode"], "allowAll");
+    // The recording's folder is not here; the peer says its own.
+    let session = resumed["session"].as_object_mut().unwrap();
+    session.remove("workspaceRoot");
     let id = resumed["session"]["sessionId"]
         .as_str()
         .unwrap()
@@ -1560,7 +1576,7 @@ async fn a_pending_request_is_reissued_on_resume_and_reaches_the_sheet() {
     let reissued = approval("srv-7", "a-7", 0, touch(), choices());
     let pointer = json!({"kind": "approval", "approvalId": "a-7", "viewCursor": "v1"});
     let resumed = json!([{"on": "session/resume", "result": {
-        "session": {"sessionId": "s-9", "workspaceRoot": "/w", "modelId": null},
+        "session": {"sessionId": "s-9", "modelId": null},
         "viewCursor": "v3", "history": {"mode": "none"}, "pendingRequests": [pointer]}}]);
     let (peer, config) = Peer::new(json!([reissued, {"wait": "approval/decide"}]), resumed);
     let gate = arbiter(ArbiterDecision::Deny {
@@ -1588,7 +1604,7 @@ async fn a_pending_request_is_reissued_on_resume_and_reaches_the_sheet() {
 async fn a_crashed_or_incomplete_last_turn_is_drawn_as_its_ending_and_never_as_completed() {
     for reason in ["crash", "crash_inferred", "incomplete"] {
         let resumed = json!([{"on": "session/resume", "result": {
-            "session": {"sessionId": "s-9", "workspaceRoot": "/w", "modelId": null},
+            "session": {"sessionId": "s-9", "modelId": null},
             "viewCursor": "v3", "history": {"mode": "none"}, "pendingRequests": [],
             "lastTurn": {"terminal": "failed", "turnId": "t-0", "reason": reason}}}]);
         let (_peer, config) = Peer::new(json!([]), resumed);

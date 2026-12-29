@@ -42,13 +42,14 @@ Muse may read. It is never less than what the sources above name.
 4. `MuseRuntime` asks a closure the app gives it, just before the spawn, on start and on resume. The flag is
    passed on that answer alone. It is not in `LaunchConfig`, so a profile, a `.tervin/` file and an agent
    have nothing to set, and the refusal of the flag among a profile's arguments stays.
-5. After Muse answers `session/start` and before anything is sent, the files are read again. Other bytes, or
-   another workspace than the one checked, end the session.
+5. After Muse opened the session and before a prompt is sent, the files are read again. Other bytes, a file
+   that cannot be read, or another workspace than the one checked end the session. A resume that opens another
+   workspace is ended whether it is trusted or not, because its Thread's record would later vouch for it.
 6. A resume gets the flag only where every Thread Tervin recorded for that session ran in this same folder,
    because `session/resume` names no folder and Muse opens the session's own.
 7. A Thread's own worktree is another folder with, usually, the same bytes. The digest is always taken in the
    folder Muse starts in. It may match the answer for that folder, or the one for the same place in the project
-   Tervin cut it from.
+   Tervin cut it from, while git says it is still a checkout of it.
 
 ## The two commands
 

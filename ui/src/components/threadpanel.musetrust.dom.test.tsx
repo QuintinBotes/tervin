@@ -22,7 +22,7 @@ const FILES = [
 ];
 
 const view = (over: Partial<api.MuseTrust> = {}): api.MuseTrust => ({
-  root: FOLDER, files: FILES, problems: [], digest: "e".repeat(64), agreeable: true,
+  root: `${FOLDER}/app`, repository: FOLDER, files: FILES, problems: [], digest: "e".repeat(64), agreeable: true,
   standing: "unasked", at: null, through: null, changed: [], added: [], removed: [], revision: 7,
   ...over,
 });
@@ -72,14 +72,14 @@ describe("a Muse Thread and the project's own files", () => {
   it("an_untrusted_muse_thread_says_project_skills_rules_and_hooks_not_loaded", () => {
     mount(false);
     expect(screen.getByTestId("muse-trust").textContent).toContain(
-      "Not loaded in this Thread: the project's Muse skills, rules, hooks and MCP servers.",
+      "Muse's documentation says it then does not load the project's skills, rules, hooks and MCP servers.",
     );
     cleanup();
     // Started with the flag: how Tervin started it, and no claim that Muse loaded anything.
     mount(true);
     const said = screen.getByTestId("muse-trust").textContent!;
     expect(said).toContain("Tervin started this Thread with the project's files allowed");
-    expect(said).not.toContain("Not loaded");
+    expect(said).not.toContain("without trust");
   });
 
   it("the_trust_sheet_lists_every_file_and_its_digest_before_consent", async () => {
@@ -104,19 +104,23 @@ describe("a Muse Thread and the project's own files", () => {
     });
     expect(rows[1]).toContain("programs Muse can start");
     expect(rows[2]).toContain("programs Muse can run");
-    expect(rows[3]).toContain("a link to docs/rules.md");
+    expect(rows[3]).toContain("reached by a link; the file is docs/rules.md");
     const dialog = screen.getByRole("dialog").textContent!;
     expect(dialog).toContain("with your rights, and Tervin does not ask you before they act");
+    // Which folder `AGENTS.md` is in, for a Muse that starts further down.
+    expect(dialog).toContain(`Files are named from${FOLDER}`);
     expect(dialog).toContain("Muse publishes no full list of what it loads");
 
     // What is agreed to is the list that was on screen.
     await press("Agree to these files");
-    expect(answer).toHaveBeenCalledWith(FOLDER, "e".repeat(64), 7);
+    expect(answer).toHaveBeenCalledWith(`${FOLDER}/app`, "e".repeat(64), 7);
     expect(screen.getByTestId("muse-trust-standing").textContent).toContain("You agreed to exactly these files");
     expect(screen.queryByRole("button", { name: "Agree to these files" })).toBeNull();
 
+    answer.mockResolvedValue(view({ revision: 9 }));
     await press("Take my answer back");
-    expect(answer).toHaveBeenLastCalledWith(FOLDER, null, 8);
+    expect(answer).toHaveBeenLastCalledWith(`${FOLDER}/app`, null, 8);
+    expect(screen.getByTestId("muse-trust-standing").textContent).toContain("You have not agreed");
   });
 
   it("a_stale_answer_names_what_changed_and_a_list_with_a_problem_offers_no_consent", async () => {
@@ -128,7 +132,7 @@ describe("a Muse Thread and the project's own files", () => {
     mount(false);
     await press("Project files for Muse");
     const said = screen.getByTestId("muse-trust-standing").textContent!;
-    for (const line of ["no longer counts", "Changed: .mcp.json", "Added: AGENTS.md", "Removed: CLAUDE.md"]) {
+    for (const line of ["your answer does not count", "Changed: .mcp.json", "Added: AGENTS.md", "Removed: CLAUDE.md"]) {
       expect(said).toContain(line);
     }
     expect(screen.getByTestId("muse-trust-problems").textContent).toContain("leads out of the project");

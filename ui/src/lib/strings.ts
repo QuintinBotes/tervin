@@ -6375,7 +6375,7 @@ export const STRINGS = {
   "museTrust.openWhy":
     "See which of this project's files Muse can load, and decide whether Tervin lets it.",
   "museTrust.notLoaded":
-    "Not loaded in this Thread: the project's Muse skills, rules, hooks and MCP servers.",
+    "Tervin started Muse without trust in this project. Muse's documentation says it then does not load the project's skills, rules, hooks and MCP servers.",
   "museTrust.allowed":
     "Tervin started this Thread with the project's files allowed. What Muse did with them it reports itself.",
   "museTrust.title": "Let Muse load this project's files?",
@@ -6383,22 +6383,23 @@ export const STRINGS = {
   "museTrust.programs":
     "Hooks and MCP servers are programs. If you agree, Muse can start them with your rights, and Tervin does not ask you before they act. A plugin under .agents/ may bring its own. Skills and rules tell the agent what to do.",
   "museTrust.flag":
-    "If you agree, Tervin starts Muse with --trust-workspace in this folder, and in a checkout it cuts from it, as long as the files are exactly these. It checks at every start and resume. A Thread that is running now does not change.",
+    "If you agree, Tervin starts Muse with --trust-workspace in this folder, and in a checkout it cuts from it, as long as the files are exactly these. Your answer is kept, and Tervin checks the files again at every start and resume. A Thread that is running now does not change.",
   "museTrust.limits":
     "What Tervin cannot cover: Muse publishes no full list of what it loads, so it may read a file that is not here. A program that a hook or MCP server names is not in the list, and neither is a plugin installed from elsewhere. Muse can read a changed file again while a Thread runs.",
-  "museTrust.folder": "Folder",
+  "museTrust.folder": "Muse starts in",
+  "museTrust.repository": "Files are named from",
   "museTrust.digest": "Digest of the list",
   "museTrust.files": "Files ({count})",
   "museTrust.none": "Tervin found no files here that Muse is known to load.",
   "museTrust.file": "{bytes} bytes, SHA-256 {digest}",
-  "museTrust.link": "a link to {link}",
+  "museTrust.link": "reached by a link; the file is {link}",
   "museTrust.hooks": "names hooks: programs Muse can run",
   "museTrust.servers": "names MCP servers: programs Muse can start",
-  "museTrust.unasked": "You have not agreed. Tervin starts Muse here without these files.",
+  "museTrust.unasked": "You have not agreed. Tervin starts Muse here without trust in the project.",
   "museTrust.given": "You agreed to exactly these files ({at}).",
-  "museTrust.through": "That answer was given for {project}.",
+  "museTrust.through": "That answer was given for {project}. Taking it back here ends it there too.",
   "museTrust.stale":
-    "You agreed ({at}), but the files are not the same now. That answer no longer counts, and Tervin starts Muse here without them.",
+    "You agreed ({at}), but the files are not the same now, or not all of them could be read. While that is so your answer does not count, and Tervin starts Muse here without trust in the project.",
   "museTrust.changed": "Changed: {path}",
   "museTrust.added": "Added: {path}",
   "museTrust.removed": "Removed: {path}",

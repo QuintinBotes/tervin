@@ -60,13 +60,18 @@ fn key(folder: &Path) -> String {
     format!("{PREFIX}{}", crate::state::consent_key(folder))
 }
 
-/// `folder`, resolved, and the same place in the project Tervin cut its checkout from.
+/// `folder`, resolved, and the same place in the project Tervin cut its checkout from. Git says
+/// that it still is one: the record names a path, and another repository can stand there since.
 fn places(state: &AppState, folder: &Path) -> (PathBuf, Option<PathBuf>) {
     let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     let project = state
         .project_place(&folder)
         .and_then(|at| std::fs::canonicalize(at).ok())
-        .filter(|at| *at != folder);
+        .filter(|at| *at != folder)
+        .filter(|at| {
+            let top = state.git.repo_root(&folder);
+            top.is_some_and(|top| state.git.is_checkout_of(&top, at))
+        });
     (folder, project)
 }
 
@@ -97,11 +102,21 @@ fn standing(
     )
 }
 
+/// How often an answer that decides here was given or taken back. Each count only rises, so the
+/// sum says whether either has moved.
+fn revision(state: &AppState, folder: &Path, project: Option<&Path>) -> Result<i64, CommandError> {
+    let mut sum = 0;
+    for at in std::iter::once(folder).chain(project) {
+        sum += state.store.consent_read(&key(at))?.1;
+    }
+    Ok(sum)
+}
+
 /// Read what Muse may load in `folder` and how the person's answer stands on it.
 pub fn look(state: &AppState, folder: &Path) -> Result<MuseTrust, CommandError> {
     let (folder, project) = places(state, folder);
     // Before the files: an answer given while they are read is then newer than this revision.
-    let (_, revision) = state.store.consent_read(&key(&folder))?;
+    let revision = revision(state, &folder, project.as_deref())?;
     let read = project_files::read(&folder);
     let mut view = MuseTrust {
         root: folder.display().to_string(),
@@ -149,18 +164,36 @@ fn fingerprint(file: &project_files::ProjectFile) -> String {
     }
 }
 
-/// Agree to exactly the files the sheet showed (`Some(digest)`), or take the answer back.
+/// Agree to exactly the files the sheet showed (`Some(digest)`), or take the answer it showed back.
+///
+/// `folder` is the sheet's `root`, already resolved. One that now leads elsewhere is refused: the
+/// answer would be kept for a folder the sheet did not name.
 pub fn answer(
     state: &AppState,
     folder: &Path,
     digest: Option<&str>,
     revision: i64,
 ) -> Result<MuseTrust, CommandError> {
+    if std::fs::canonicalize(folder).ok().as_deref() != Some(folder) {
+        return Err(CommandError::new(
+            "folder_moved",
+            "This folder is not where it was when you read the list. Nothing was changed. Look at \
+             the list again.",
+        ));
+    }
     let Some(shown) = digest else {
         let (folder, project) = places(state, folder);
-        // Both, or the checkout would still start trusted on the other after a press that says no.
+        let digest = project_files::read(&folder).digest;
+        let stood = standing(state, &folder, project.as_deref(), &digest);
+        let stood = stood.map(|(agreed, _)| agreed.digest);
+        // The answer the sheet showed, wherever it was given, or the checkout would start trusted
+        // on the other one of the same files. An answer to other files is another answer. The
+        // folder's own is counted where there is none, so a sheet still open cannot give one.
         for at in std::iter::once(&folder).chain(&project) {
-            state.store.consent_withdraw(&key(at))?;
+            let this = kept(state, at).map(|agreed| agreed.digest);
+            if this == stood && (this.is_some() || *at == folder) {
+                state.store.consent_withdraw(&key(at))?;
+            }
         }
         return look(state, &folder);
     };
@@ -169,8 +202,15 @@ pub fn answer(
         state,
         "let Muse Code run this project's hooks and MCP servers",
     )?;
+    let moved = || {
+        CommandError::new(
+            "consent_withdrawn",
+            "This was answered here or in another window after you read the list. Nothing was \
+             agreed to. Look at the list again.",
+        )
+    };
     let now = look(state, folder)?;
-    if now.read.digest != shown {
+    if now.root != folder.display().to_string() || now.read.digest != shown {
         return Err(CommandError::new(
             "consent_stale",
             "The files changed after you read the list. Nothing was agreed to. Look at the list again.",
@@ -189,17 +229,18 @@ pub fn answer(
             .map(|f| (f.path.clone(), fingerprint(f)))
             .collect(),
     };
-    let folder = PathBuf::from(now.root);
+    let key = key(folder);
+    let own = state.store.consent_read(&key)?.1;
+    // Both counts here, and the folder's own again inside the write.
+    if self::revision(state, folder, places(state, folder).1.as_deref())? != revision {
+        return Err(moved());
+    }
     let json =
         serde_json::to_string(&agreed).map_err(|e| CommandError::new("store", e.to_string()))?;
-    if !state.store.consent_grant(&key(&folder), revision, &json)? {
-        return Err(CommandError::new(
-            "consent_withdrawn",
-            "This was answered here or in another window after you read the list. Nothing was \
-             agreed to. Look at the list again.",
-        ));
+    if !state.store.consent_grant(&key, own, &json)? {
+        return Err(moved());
     }
-    look(state, &folder)
+    look(state, folder)
 }
 
 /// The digest a session in `folder` may be trusted on, or why it starts untrusted, as a sentence
@@ -212,7 +253,9 @@ pub fn agreed(state: &AppState, folder: &Path, resume: Option<&str>) -> Result<S
         .map_err(|e| format!("your answer could not be read ({}).", e.message))?;
     match view.standing {
         Standing::Given => Ok(view.read.digest),
-        Standing::Stale => Err("the files you agreed to have changed since.".into()),
+        Standing::Stale => {
+            Err("the files are not, or cannot be read as, the ones you agreed to.".into())
+        }
         Standing::Unasked if view.read.files.is_empty() && view.read.problems.is_empty() => {
             Err("Tervin found none in this folder.".into())
         }

@@ -1999,9 +1999,10 @@ version or schema. **A project's own files are trusted on a person's answer to t
 `.tervin/` answer gives the other. The adapter asks it just before each spawn through a closure
 (`AskTrust`) and not through `LaunchConfig`, because a profile, a `.tervin/` file and an agent can fill in
 the second. The digest is taken in the folder Muse starts in, so a Thread's worktree is read itself, and
-again once the session is open and before anything is sent. `session/resume` names no folder, so a resume is
-trusted only where every Thread recorded for that session ran in this one. A `--trust-workspace` among a
-profile's arguments is still refused. Two launches are refused for what registration
+again once the session is open and before a prompt is sent. `session/resume` names no folder, so a resume is
+trusted only where every Thread recorded for that session ran in this one, and any resume Muse opens elsewhere
+is ended, or its record would later be that proof. A checkout stands on its project's answer only while git
+says it is one. A `--trust-workspace` among a profile's arguments is still refused, under any adapter. Two launches are refused for what registration
 would have opened: a container (`MUSE_HELD_BACK`: the adapter has no reaper for one) and a host
 (`remote::MUSE_ANSWERS_ITSELF`: the CLI's own prompts are the only gate there, and an AI answers them).
 

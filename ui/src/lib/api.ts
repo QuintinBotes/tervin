@@ -4240,7 +4240,7 @@ export const rulesProjectAnswer = (root: string, digest: string | null) =>
 export interface MuseProjectFile {
   /** From the repository's root. */
   path: string;
-  /** Where it leads as written, for a link. */
+  /** Where its bytes are, when a link on the way led elsewhere. */
   link: string | null;
   bytes: number;
   /** SHA-256 of its bytes. */
@@ -4253,6 +4253,8 @@ export interface MuseTrust {
   files: MuseProjectFile[];
   /** Why these files cannot be agreed to. */
   problems: string[];
+  /** The folder the files' paths start from; empty where there is no repository. */
+  repository: string;
   digest: string;
   agreeable: boolean;
   standing: "unasked" | "given" | "stale";

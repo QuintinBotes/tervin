@@ -105,6 +105,9 @@ for line in sys.stdin:
                          and o.get("nth", nth) == nth), None)
         if override is not None:
             override["used"] = True
+            # A resumed session says its folder, as 1.5.5 does, unless the test names another.
+            if m == "session/resume" and "session" in override.get("result", {}):
+                override["result"]["session"].setdefault("workspaceRoot", os.getcwd())
             body = {"error": override["error"]} if "error" in override else {"result": override["result"]}
             reply = dict({"jsonrpc": "2.0", "id": msg["id"]}, **body)
         else:

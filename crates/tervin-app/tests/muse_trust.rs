@@ -66,7 +66,8 @@ impl World {
         let turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
         let home = throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
-        let project = home.path().join("project");
+        // As the sheet names it: resolved.
+        let project = std::fs::canonicalize(home.path()).unwrap().join("project");
         for path in [
             "AGENTS.md",
             ".agents/skills/a/SKILL.md",
@@ -101,8 +102,10 @@ impl World {
         write(
             config.join("agents.toml"),
             &format!(
-                "default_profile = \"muse\"\n\n{}{}",
+                "default_profile = \"muse\"\n\n{}{}{}",
                 profile("muse", ""),
+                profile("other", "args = [\"serve\", \"--trust-workspace\"]\n")
+                    .replace("runtime_id = \"muse\"", "runtime_id = \"other-acp\""),
                 profile("trusting", "args = [\"--trust-workspace\"]\n")
             ),
         );
@@ -117,7 +120,8 @@ impl World {
     }
 
     async fn launch(&self, profile: &str, share: bool) -> Result<StartedThread, String> {
-        let resolved = resolve_launch(&self.state, Some(profile), None, None).unwrap();
+        let resolved =
+            resolve_launch(&self.state, Some(profile), None, None).map_err(|e| e.message)?;
         let mut request = ThreadStartRequest {
             profile_id: Some(profile.into()),
             cwd: Some(self.project.display().to_string()),
@@ -238,7 +242,10 @@ async fn a_changed_byte_withdraws_trust_as_stale() {
     assert_eq!(now.removed, ["AGENTS.md"]);
     let (trusted, said) = world.trusted(true).await;
     assert!(!trusted);
-    assert!(said.contains("have changed since"), "{said}");
+    assert!(
+        said.contains("cannot be read as, the ones you agreed to"),
+        "{said}"
+    );
 
     // The very bytes that were agreed to, and nothing else, stand again.
     std::fs::write(world.project.join(".muse/hooks.json"), "").unwrap();
@@ -289,13 +296,15 @@ async fn the_tervin_consent_does_not_grant_muse_trust() {
 #[tokio::test]
 async fn a_declined_trust_launches_without_the_flag_and_says_untrusted() {
     let Some(world) = World::start() else { return };
+    // Read and closed without agreeing, which is what declining is.
+    look(&world.state, &world.project).unwrap();
     let (trusted, said) = world.trusted(true).await;
     assert!(!trusted);
     assert_eq!(world.starts(), [["serve"]]);
     assert!(
         said.contains(
-            "workspace untrusted, so the project's own Muse skills, rules, hooks and MCP servers \
-             are not loaded: you have not agreed to them."
+            "workspace untrusted: you have not agreed to them. Muse's documentation says it then \
+             does not load the project's own Muse skills, rules, hooks and MCP servers."
         ),
         "{said}"
     );
@@ -306,6 +315,9 @@ async fn a_declined_trust_launches_without_the_flag_and_says_untrusted() {
 async fn nothing_but_the_sheets_answer_passes_the_flag() {
     let Some(world) = World::start() else { return };
     let refused = world.launch("trusting", true).await.err().unwrap();
+    assert!(refused.contains("`--trust-workspace`"), "{refused}");
+    // Nor as an agent of another kind that runs Muse.
+    let refused = world.launch("other", true).await.err().unwrap();
     assert!(refused.contains("`--trust-workspace`"), "{refused}");
     assert!(world.starts().is_empty(), "nothing was spawned");
 
@@ -417,4 +429,84 @@ async fn a_threads_own_worktree_is_read_itself_and_again_at_resume() {
     answer(&world.state, &worktree.cwd, None, 0).unwrap();
     let after = look(&world.state, &worktree.cwd).unwrap();
     assert_eq!(after.standing, Standing::Unasked);
+}
+
+/// A checkout Tervin cut stands on its project's answer only while git says it is one.
+#[tokio::test]
+async fn another_repository_where_a_checkout_was_has_no_part_in_the_projects_answer() {
+    let Some(world) = World::start() else { return };
+    world.agree();
+    let started = world.launch("muse", false).await.unwrap();
+    let id = started.thread_id.clone();
+    let worktree = started.placement.worktree().expect("its own").clone();
+    let mut thread = launched_thread(
+        agent_runtime::muse::MuseRuntime::new().identity(),
+        id,
+        worktree.cwd.display().to_string(),
+        "Tidy".into(),
+        None,
+    );
+    thread.worktree = Some(worktree.path.display().to_string());
+    thread.launch = Some(started.launch.clone());
+    world.state.store.upsert_thread(&thread).unwrap();
+    world.end(started.launched).await;
+    let standing = || look(&world.state, &worktree.cwd).unwrap().standing;
+    assert_eq!(standing(), Standing::Given);
+
+    std::fs::remove_file(worktree.path.join(".git")).unwrap();
+    git(&worktree.path, &["init", "-q", "-b", "main"]);
+    assert_eq!(standing(), Standing::Unasked);
+}
+
+/// An answer to a checkout's own files and the project's to its files are two answers.
+#[tokio::test]
+async fn a_checkouts_own_answer_is_given_and_taken_back_without_the_projects() {
+    let Some(world) = World::start() else { return };
+    world.agree();
+    let started = world.launch("muse", false).await.unwrap();
+    let worktree = started.placement.worktree().expect("its own").clone();
+    let at = std::fs::canonicalize(&worktree.cwd).unwrap();
+    world
+        .state
+        .worktrees
+        .write()
+        .insert(started.thread_id.clone(), worktree);
+    std::fs::write(at.join("AGENTS.md"), "its own").unwrap();
+    let sheet = || look(&world.state, &at).unwrap();
+    let shown = sheet();
+    assert_eq!(shown.standing, Standing::Stale);
+    let agree = |to: &tervin_app::muse_trust::MuseTrust| {
+        answer(&world.state, &at, Some(&to.read.digest), to.revision)
+    };
+
+    // The project's answer taken back while this sheet was open is an answer it did not show.
+    answer(&world.state, &world.project, None, 0).unwrap();
+    assert_eq!(agree(&shown).unwrap_err().code, "consent_withdrawn");
+
+    world.agree();
+    assert_eq!(agree(&sheet()).unwrap().standing, Standing::Given);
+    answer(&world.state, &at, None, 0).unwrap();
+    assert_ne!(sheet().standing, Standing::Given);
+    let project = look(&world.state, &world.project).unwrap();
+    assert_eq!(project.standing, Standing::Given, "the project's stands");
+    world.end(started.launched).await;
+}
+
+/// The sheet named one folder, and its path leads to another by the time of the answer.
+#[test]
+fn an_answer_is_kept_for_the_folder_the_sheet_named_and_no_other() {
+    let Some(world) = World::start() else { return };
+    let shown = look(&world.state, &world.project).unwrap();
+    let other = world.project.with_file_name("other");
+    std::fs::rename(&world.project, &other).unwrap();
+    std::os::unix::fs::symlink(&other, &world.project).unwrap();
+    let refused = answer(
+        &world.state,
+        Path::new(&shown.root),
+        Some(&shown.read.digest),
+        shown.revision,
+    );
+    assert_eq!(refused.unwrap_err().code, "folder_moved");
+    let now = look(&world.state, &other).unwrap();
+    assert_eq!(now.standing, Standing::Unasked);
 }

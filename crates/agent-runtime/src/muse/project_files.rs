@@ -38,7 +38,7 @@ const MAX_DEPTH: usize = 16;
 pub struct ProjectFile {
     /// From the repository's root, `/`-separated.
     pub path: String,
-    /// Where it leads as it is written, for a link.
+    /// Where its bytes are, from the repository's root, when a link on the way led elsewhere.
     pub link: Option<String>,
     pub bytes: u64,
     /// SHA-256 of its bytes, lowercase hex.
@@ -50,6 +50,8 @@ pub struct ProjectFiles {
     pub files: Vec<ProjectFile>,
     /// Why this listing cannot be agreed to. Empty for one that can.
     pub problems: Vec<String>,
+    /// Where the paths above start from; empty where none was found.
+    pub repository: String,
     /// Over every path, link and digest above. The folder itself is not in it, so a checkout of
     /// the same files has the same one.
     pub digest: String,
@@ -97,6 +99,7 @@ pub fn read(folder: &Path) -> ProjectFiles {
     ProjectFiles {
         files: walk.files,
         problems: walk.problems,
+        repository: walk.root.display().to_string(),
         digest: hex(&sha.finalize()),
     }
 }
@@ -108,33 +111,68 @@ pub fn read(folder: &Path) -> ProjectFiles {
 fn repository(folder: &Path) -> Result<PathBuf, String> {
     for at in folder.ancestors() {
         let git = at.join(".git");
+        let unread = |e: std::io::Error| format!(".git could not be read: {}.", e.kind());
         let dir = match std::fs::symlink_metadata(&git) {
             Err(e) if matches!(e.kind(), NotFound | NotADirectory) => continue,
-            Err(e) => return Err(format!(".git could not be read: {}.", e.kind())),
+            Err(e) => return Err(unread(e)),
             // A worktree's or a submodule's: a file that names the folder.
             Ok(meta) if meta.is_file() => {
-                let text = std::fs::read_to_string(&git).unwrap_or_default();
-                at.join(text.trim().strip_prefix("gitdir: ").unwrap_or_default())
+                let text = short_text(&git).map_err(unread)?;
+                match text.strip_prefix("gitdir: ") {
+                    Some(to) => at.join(to),
+                    None => return Err(NO_REPOSITORY.into()),
+                }
             }
             Ok(_) => git,
         };
-        // What git itself asks of one: a worktree's own names the shared one that holds objects.
-        if dir.join("HEAD").is_file()
-            && (dir.join("objects").is_dir() || dir.join("commondir").is_file())
-        {
-            return Ok(at.to_path_buf());
-        }
-        return Err(
-            "This folder's .git is not a repository, so Tervin cannot tell how far up Muse \
-             looks for files."
-                .into(),
-        );
+        return if is_git_dir(&dir) {
+            Ok(at.to_path_buf())
+        } else {
+            Err(NO_REPOSITORY.into())
+        };
     }
     Err(
         "This folder is not in a Git repository, so Tervin cannot tell how far up Muse looks for \
          files."
             .into(),
     )
+}
+
+const NO_REPOSITORY: &str =
+    "This folder's .git is not a repository, so Tervin cannot tell how far \
+    up Muse looks for files.";
+
+/// What git asks of a repository's folder: a `HEAD` that names a branch or a commit, and the
+/// `objects` and `refs` it or, for a worktree's, the shared one its `commondir` names holds.
+fn is_git_dir(dir: &Path) -> bool {
+    let head = short_text(&dir.join("HEAD")).is_ok_and(|head| {
+        head.strip_prefix("ref: ")
+            .is_some_and(|to| to.trim_start().starts_with("refs/"))
+            || (matches!(head.len(), 40 | 64) && head.bytes().all(|b| b.is_ascii_hexdigit()))
+    });
+    let shared = match short_text(&dir.join("commondir")) {
+        Ok(to) => dir.join(to),
+        Err(e) if e.kind() == NotFound => dir.to_path_buf(),
+        Err(_) => return false,
+    };
+    head && shared.join("objects").is_dir() && shared.join("refs").is_dir()
+}
+
+/// One of git's own one-line files, without its line end. Each holds a path or a hash, so one
+/// over the longest path there can be, several times over, is not one; and only a regular file is
+/// opened, because a pipe would hold the read for ever.
+fn short_text(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    const MOST: u64 = 8 * 1024;
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() || meta.len() > MOST {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take(MOST)
+        .read_to_string(&mut text)?;
+    Ok(text.trim_end_matches(['\n', '\r']).to_string())
 }
 
 struct Walk {
@@ -204,13 +242,6 @@ impl Walk {
                 &format!("is more than {MAX_DEPTH} folders deep, past what Tervin reads"),
             );
         }
-        let link = match std::fs::read_link(path) {
-            Ok(to) => match to.to_str() {
-                Some(to) => Some(to.to_string()),
-                None => return self.problem(path, "is a link whose target is not text"),
-            },
-            Err(_) => None,
-        };
         // What is read is the resolved path, held to the project, so no link along the way counts.
         let real = match std::fs::canonicalize(path) {
             Ok(real) => real,
@@ -219,6 +250,11 @@ impl Walk {
         if !real.starts_with(&self.root) {
             return self.problem(path, "leads out of the project");
         }
+        let Some(at) = self.shown(&real) else {
+            return self.problem(path, "leads to a name that does not show as it is");
+        };
+        // A link anywhere on the way, a folder's included, moves where the bytes are.
+        let link = (at != shown).then_some(at);
         if real.is_dir() {
             let names: Result<Vec<_>, _> = std::fs::read_dir(&real).and_then(|all| {
                 // One past the bound, so the bound is what says there are more.
@@ -257,6 +293,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap().join("project");
         fs::create_dir_all(root.join(".git/objects")).unwrap();
+        fs::create_dir_all(root.join(".git/refs")).unwrap();
         fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         (dir, root)
     }
@@ -346,6 +383,12 @@ mod tests {
             [".agents/skills/a/SKILL.md", "AGENTS.md", "CLAUDE.md"]
         );
         assert_eq!(inside.files[2].link.as_deref(), Some("AGENTS.md"));
+        // A folder's link is told too, and leading it elsewhere is another list of the same bytes.
+        assert_eq!(inside.files[0].link.as_deref(), Some("shared/a/SKILL.md"));
+        write(root.join("other/a/SKILL.md"), "skill");
+        fs::remove_file(root.join(".agents/skills")).unwrap();
+        symlink("../other", root.join(".agents/skills")).unwrap();
+        assert_ne!(read(&root).digest, inside.digest);
 
         let secret = dir.path().join("secret");
         fs::write(&secret, "not the project's").unwrap();
@@ -371,7 +414,7 @@ mod tests {
     #[test]
     fn what_cannot_be_read_whole_is_never_agreeable() {
         type Break = fn(&Path);
-        let breaks: [(&str, Break); 7] = [
+        let breaks: [(&str, Break); 11] = [
             ("over the", |root| {
                 let big = fs::File::create(root.join(".agents/big")).unwrap();
                 big.set_len(MAX_SKILL_FILE_BYTES + 1).unwrap();
@@ -397,6 +440,21 @@ mod tests {
             }),
             ("not a repository", |root| {
                 fs::remove_file(root.join(".git/HEAD")).unwrap();
+            }),
+            ("not a repository", |root| {
+                fs::write(root.join(".git/HEAD"), "nonsense").unwrap();
+            }),
+            ("not a repository", |root| {
+                fs::remove_dir(root.join(".git/refs")).unwrap();
+            }),
+            ("not a repository", |root| {
+                fs::remove_dir_all(root.join(".git")).unwrap();
+                fs::write(root.join(".git"), "elsewhere").unwrap();
+            }),
+            (".git could not be read", |root| {
+                fs::remove_dir_all(root.join(".git")).unwrap();
+                let huge = fs::File::create(root.join(".git")).unwrap();
+                huge.set_len(1 << 40).unwrap();
             }),
         ];
         for (says, break_it) in breaks {

@@ -87,7 +87,7 @@ function MuseTrustSheet({ folder, returnFocusTo, onClose }: {
         <DialogHeader className="border-b px-4 py-3 pr-10">
           <DialogTitle className="text-[15px] font-semibold">{t("museTrust.title")}</DialogTitle>
         </DialogHeader>
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3 text-xs [overflow-wrap:anywhere] select-text">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3 text-xs [overflow-wrap:anywhere] whitespace-pre-wrap select-text">
           {problem && <p role="alert" className="m-0 text-destructive">{problem}</p>}
           {!view && !problem && <p role="status" className="m-0">{t("museTrust.reading")}</p>}
           {view && <>
@@ -109,11 +109,12 @@ function MuseTrustSheet({ folder, returnFocusTo, onClose }: {
             <p className="m-0">{t("museTrust.limits")}</p>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:font-mono [&_dt]:text-muted-foreground">
               <dt>{t("museTrust.folder")}</dt><dd>{view.root}</dd>
+              {view.repository && <><dt>{t("museTrust.repository")}</dt><dd>{view.repository}</dd></>}
               <dt>{t("museTrust.digest")}</dt><dd>{view.digest}</dd>
             </dl>
             <div className="flex flex-col gap-2">
               <span className="font-medium">{t("museTrust.files", { count: view.files.length })}</span>
-              {view.files.length === 0 && <span>{t("museTrust.none")}</span>}
+              {view.files.length === 0 && view.problems.length === 0 && <span>{t("museTrust.none")}</span>}
               {view.files.map((file) => (
                 <div key={file.path} data-testid="muse-trust-file" className="flex flex-col gap-0.5">
                   <span className="font-mono">{file.path}</span>

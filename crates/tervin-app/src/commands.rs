@@ -7484,6 +7484,7 @@ fn built_in_named(runtime_id: &str) -> Option<String> {
 /// Codex are not ACP specs: a profile pointing them at another install is how two installs are
 /// driven, and is left alone.
 pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Result<()> {
+    refuse_muses_trust_flag(profile)?;
     // As it is: `ProfileConfig` read it trimmed and never blank here, the value every launch spawns.
     let binary = profile.binary.as_str();
     let Some(built_in) = agent_runtime::known_acp_agents()
@@ -7507,6 +7508,26 @@ pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Re
             tervin_core::paths::abbreviate(&ProfileConfig::path()),
             built_in.display_name,
             built_in.binary,
+        ),
+    ))
+}
+
+/// Refuse a profile that starts Muse, by any adapter, already trusting the workspace: only the
+/// sheet over the project's own files gives that. Muse's own adapter refuses it as well, with
+/// everything else a Muse spawn may not carry.
+fn refuse_muses_trust_flag(profile: &AgentProfile) -> Result<()> {
+    if !agent_runtime::muse::runs(&profile.runtime_id, &profile.binary)
+        || !agent_runtime::muse::names_trust(&profile.args)
+    {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "muse_trust",
+        format!(
+            "Profile `{}` passes `--trust-workspace` to Muse. Tervin passes it only after you agree \
+             to the project's files, under Project files for Muse, so nothing was started. Take it \
+             out of the profile's arguments.",
+            profile.name
         ),
     ))
 }
@@ -11055,6 +11076,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
         ));
     }
 
+    refuse_muses_trust_flag(&profile)?;
     let mut config = LaunchConfig::new(id.clone(), placement.cwd().display().to_string());
     config.project = launch.project.clone();
     config.model = launch.model.clone();

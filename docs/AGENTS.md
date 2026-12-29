@@ -337,10 +337,14 @@ for Muse**, beside the model in the composer and on a Muse Thread, lists each fi
 SHA-256. Hooks and MCP servers are programs: Muse can start them with your rights, and Tervin does not ask
 you before they act. If you agree, Tervin starts Muse with `--trust-workspace` in that folder, and in a
 checkout it cuts from it, for as long as the files are exactly those. It reads them again at every start and
-resume, and once more after Muse opened the session and before anything is sent; one that changed, was added
-or was removed takes the answer back, and the sheet names it. Without your answer Muse starts without the
-flag and the Thread says what was not loaded. This answer and the one for `.tervin/` are apart: neither gives
-the other. A profile, a `.tervin/` file or an agent cannot give it, and a profile that names the flag is refused.
+resume, and once more after Muse opened the session and before a prompt is sent. While one is changed, added
+or removed, or cannot be read, your answer does not count, and the sheet names the file. Without your answer
+Muse starts without the flag and the Thread says so. This answer and the one for `.tervin/` are apart: neither
+gives the other. A profile, a `.tervin/` file or an agent cannot give it, and a profile that runs Muse with the
+flag among its arguments is refused, whichever adapter it names. In a terminal, what you start is yours, a saved
+layout of your own included.
+
+A resumed session that Muse opens in another folder than its Thread's is ended before a prompt is sent.
 
 The list holds `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `.muse/hooks.json`, `.mcp.json`, `.agents/`,
 `.claude/skills/` and `.codex/skills/`, in every folder from the one Muse starts in up to the repository's
@@ -1379,8 +1383,8 @@ is therefore reported against a runtime — the active Thread's, unless you pick
 and there are five answers:
 
 - **the runtime reads it itself**, in which case Tervin must not also inject it;
-- **the runtime reads it once you trust the workspace in it**, which is Muse's rule; Tervin does not
-  read whether you have, so it is not called in force;
+- **the runtime reads it once the workspace is trusted**, which is Muse's rule; this list does not say
+  whether it is, so it is not called in force;
 - **the runtime ignores it**, reported so nobody assumes it is in force;
 - **the runtime reads no instruction files**, so Tervin *could* pass this one in;
 - **Tervin cannot tell**, which is what a generic ACP agent gets. It may read anything or
@@ -2808,8 +2812,8 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/local/mod.rs:429` | model endpoint `model_selection` | pipe: `discovery_reports_the_models_the_server_actually_has` (`tests/local_model.rs`, a hand-written HTTP server) |
 | `crates/agent-runtime/src/local/mod.rs:434` | model endpoint `multi_turn` | pipe: `the_conversation_is_carried_because_the_server_keeps_nothing` |
 | `crates/agent-runtime/src/local/mod.rs:453` | model endpoint `interrupt` | pipe: `interrupting_mid_stream_is_not_reported_as_a_failure` |
-| `crates/agent-runtime/src/muse/mod.rs:1933` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`; live: `the_real_host_asks_and_a_denied_command_leaves_no_file`, Muse Code 1.5.5, 2026-12-29 (spec 003 R12) |
-| `crates/agent-runtime/src/muse/mod.rs:1942` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
+| `crates/agent-runtime/src/muse/mod.rs:1961` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`; live: `the_real_host_asks_and_a_denied_command_leaves_no_file`, Muse Code 1.5.5, 2026-12-29 (spec 003 R12) |
+| `crates/agent-runtime/src/muse/mod.rs:1970` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
 | `crates/agent-runtime/src/isolation.rs:1195` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
 
 ### Completions and the macOS section

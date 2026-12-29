@@ -294,6 +294,15 @@ pub type AskTrust =
 /// Passed on [`AskTrust`]'s answer alone.
 const TRUST_FLAG: &str = "--trust-workspace";
 
+/// Whether these arguments name the flag that only [`AskTrust`]'s answer may pass, for a caller
+/// that starts Muse by its program under another adapter.
+pub fn names_trust(args: &[String]) -> bool {
+    args.iter().any(|a| {
+        a.strip_prefix(TRUST_FLAG)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+    })
+}
+
 /// What the Thread panel says of the gate, whose words were read off research R12's one
 /// request. [`trust_said`] follows it.
 const PANEL: &str = "Muse asks Tervin about what its permission profile and your saved Muse rules \
@@ -306,13 +315,13 @@ const PANEL: &str = "Muse asks Tervin about what its permission profile and your
 fn trust_said(trust: &std::result::Result<String, String>) -> String {
     match trust {
         Ok(_) => "You agreed to this project's Muse files, so Tervin started Muse with \
-            `--trust-workspace`. Its hooks and MCP servers are programs that run with your rights, \
+            `--trust-workspace`. The project's hooks and MCP servers are programs that run with your rights, \
             and Tervin does not ask you before one of them acts."
             .into(),
         Err(why) => format!(
-            "Tervin started Muse with the workspace untrusted, so the project's own Muse skills, \
-             rules, hooks and MCP servers are not loaded: {why} Trust you saved in Muse yourself \
-             is not read here."
+            "Tervin started Muse with the workspace untrusted: {why} Muse's documentation says it \
+             then does not load the project's own Muse skills, rules, hooks and MCP servers. Trust \
+             you saved in Muse yourself is not read here."
         ),
     }
 }
@@ -1660,8 +1669,12 @@ impl MuseSession {
                 "{method} answered no session id"
             )));
         };
-        self.still_what_was_agreed(config, started.pointer("/session/workspaceRoot"))
-            .await?;
+        self.opened_what_was_checked(
+            config,
+            resume.is_some(),
+            started.pointer("/session/workspaceRoot"),
+        )
+        .await?;
         // The mode in effect, as Muse says it. A resume restores the mode the session was left
         // in, and `session/resume` has no member to name another: 1.5.5 ignores one it is sent
         // (research R11), so the mode is set after it, before any turn can start. A start whose
@@ -1764,35 +1777,50 @@ impl MuseSession {
         Ok(())
     }
 
-    /// Whether a trusted session opened the folder and the bytes that were agreed to. Asked once
-    /// it is open and before anything is sent: what changed since the spawn ends it. A hook or an
-    /// MCP server can have started by then, which nothing outside Muse can prevent.
-    async fn still_what_was_agreed(
+    /// Whether the session opened the folder it was started for and, where it is trusted, on the
+    /// bytes that were agreed to. Asked before a prompt is sent; a hook or an MCP server can have
+    /// started by then, which nothing outside Muse can prevent.
+    ///
+    /// The folder is asked of every resume, trusted or not: `session/resume` names none, and a
+    /// Thread recorded in a folder its session does not work in would later be taken as proof that
+    /// the session belongs there.
+    async fn opened_what_was_checked(
         &self,
         config: &LaunchConfig,
+        resumed: bool,
         opened: Option<&Value>,
     ) -> Result<()> {
-        let Ok(agreed) = self.shared.trust.clone() else {
-            return Ok(());
-        };
-        let cwd = config.cwd.clone();
-        let opened = opened.and_then(Value::as_str).map(String::from);
-        let same = tokio::task::spawn_blocking(move || {
-            let here = std::fs::canonicalize(&cwd).ok();
-            here.is_some()
-                && opened.and_then(|at| std::fs::canonicalize(at).ok()) == here
-                && project_files::read(Path::new(&cwd)).digest == agreed
-        });
-        if same.await.unwrap_or(false) {
+        let agreed = self.shared.trust.clone().ok();
+        if agreed.is_none() && !resumed {
             return Ok(());
         }
-        Err(RuntimeError::Protocol(
-            "Muse was started to trust this project's files, and they or the folder it opened are \
-             not the ones you agreed to, so Tervin ended the session before sending it anything. A \
-             hook or MCP server of the project may already have started. Look at the files again, \
-             then start the Thread again"
-                .into(),
-        ))
+        let cwd = config.cwd.clone();
+        let opened = opened.and_then(Value::as_str).map(String::from);
+        let read = tokio::task::spawn_blocking(move || {
+            let here = std::fs::canonicalize(&cwd).ok();
+            let there = opened.and_then(|at| std::fs::canonicalize(at).ok());
+            let files = agreed.map(|digest| {
+                let now = project_files::read(Path::new(&cwd));
+                now.agreeable() && now.digest == digest
+            });
+            (here.is_some() && there == here, files)
+        });
+        let why = match read.await.unwrap_or((false, None)) {
+            (true, None | Some(true)) => return Ok(()),
+            (true, Some(false)) => {
+                "the project's files are not, or cannot be read as, the ones you agreed to. Look \
+                 at them again, then start the Thread again"
+            }
+            (false, _) => "Muse did not open it in this Thread's folder",
+        };
+        let started = if self.shared.trust.is_ok() {
+            ". A hook or MCP server of the project may already have started"
+        } else {
+            ""
+        };
+        Err(RuntimeError::Protocol(format!(
+            "Tervin ended this Muse session before sending a prompt: {why}{started}"
+        )))
     }
 
     /// The one `user.prompted` for a prompt, emitted before its write so no reply precedes it.

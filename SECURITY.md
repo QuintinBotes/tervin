@@ -1464,8 +1464,8 @@ it is one you wrote, so the project's `.tervin/` need not be enabled for it.
 
 A repository can also bring hooks (`.muse/hooks.json`), MCP servers (`.mcp.json`), skills and rules for Muse
 Code. Muse loads them only where it is started with `--trust-workspace`, and Tervin passes that flag only on
-your answer to a sheet that lists each file with its SHA-256. The answer is for exactly those bytes, is asked
-again before every start and resume, and is not the answer for `.tervin/`. In doubt Muse starts without the
+your answer to a sheet that lists each file with its SHA-256. The answer is kept for exactly those bytes, the
+files are read again before every start and resume, and it is not the answer for `.tervin/`. In doubt Muse starts without the
 flag: a link out of the project, a file that cannot be read or is too large, no Git repository.
 
 **After you agree, those programs run with your rights and Tervin Rules do not see what they do.** The list
