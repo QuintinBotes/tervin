@@ -5088,6 +5088,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "v teku",
   "graph.inspector.command": "Ukaz",
+  "graph.inspector.command.asked":
+    "{command} (kot ga je zahteval agent; Thread pove, kaj je z njim naredila druga kljuka)",
   "graph.inspector.result": "Rezultat",
   "graph.inspector.exit": "Izhodna koda",
   "graph.inspector.subagent": "Podagent",

@@ -346,10 +346,12 @@ export function useLedger() {
       const took = duration(run);
       // Offered exactly when the write would take it: a multiline prompt must never become
       // shell accept-line bytes, nor a control character a key, and the rule is the pane's.
-      const typeable = run.intent.trim() !== "" && paneTextRefusal(run.intent) === null;
+      const typeable = run.intent.trim() !== "" && paneTextRefusal(run.intent) === null
+        // The words after a replaced command are Tervin's, and nobody's to run (#824).
+        && !run.intent.includes(" (as the agent asked for it; another hook ");
       return {
         id: run.id, who: { ...who, className: `truncate ${who.tone}` },
-        intent: run.intent, refusal: refusal(run),
+        intent: run.intent, refusal: refusal(run), rewritten: run.rewritten ?? null,
         seal: { short: run.hash.slice(0, 7), why: t("ledger.row.seal", { seq: run.seq, hash: run.hash }) },
         intentWhy: t("ledger.in", { intent: run.intent, cwd: run.cwd, run: run.worktree ? t("ledger.itsOwnCopyOfThe") : "" }),
         onSelect: typeable ? () => fill(run) : undefined,

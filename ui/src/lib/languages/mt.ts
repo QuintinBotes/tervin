@@ -5156,6 +5156,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "pendenti",
   "graph.inspector.command": "Kmand",
+  "graph.inspector.command.asked": "{command} (kif talbu l-aġent; it-Thread jgħid x'għamel bih hook ieħor)",
   "graph.inspector.result": "Riżultat",
   "graph.inspector.exit": "Kodiċi tal-ħruġ",
   "graph.inspector.subagent": "Subaġent",

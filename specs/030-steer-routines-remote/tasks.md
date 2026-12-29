@@ -44,7 +44,7 @@ No shared prerequisite: each story's first task is its own. (The feature adds no
 - [x] T016 [US1] **Built, `b2047514`; `turn/steer` itself landed in `1acb9d15` (027)**: `steer` overridden in `crates/agent-runtime/src/codex/app_server.rs` to send into the turn Codex named, and nowhere else; `Partial` until Codex accepts one, then `Supported` for the session (027's inner helper is now `steer_into`, and records the acceptance)
 - [x] T016b [US1] **Closed with nothing to build, 2026-11-17 (plan Q6, the coordinating session's answer)**: `dispatch_prompt` stays the one place a prompt is routed; 027's `send_input` steering remains as built and `steer` sits beside it. Was: `send_input` on the Codex app-server no longer sends `turn/steer`
 
-**Checkpoint**: US1 is built; T011 is not run, by the owner's choice.
+**Checkpoint**: US1 is built. T011 was run on 2026-12-29.
 
 ---
 
@@ -127,11 +127,11 @@ composer, fixed in `68c46f6d`. `pnpm lint` and `pnpm typecheck`: exit 0.
 
 ## Dependencies
 
-- US1: built. T011 is not run (owner, Q8); T016b is closed (Q6).
+- US1: built. T011 was run on 2026-12-29, and `steer` is Partial for Claude Code by it; T016b is closed (Q6).
 - US2: the schedule half is built (`feat-routines-030`, 2026-12-22), with both of brief B's last P2s closed. T025, T026, T029 and T030 are not.
 - US3: brief A round 2 first (T041 and T042 were GO in round 1); T033 before T034; T035 and T036 before T038 (T038 needs T034); T037 after T038; T039 and T040 after T038; T041 before T042. T043 waits for an observed `--channels`; T044 for 016 decision 3; T051 for the owner. Independent of US1 and US2.
 - US4: built with US2.
 
 ## Implementation strategy
 
-Done: US1 (T002 to T016); US3 T033 to T042 (the deny-only socket, `afa711dd`, `1e672ef2`, `8deaba18`; the relay row `e7834b1f`, its discovery ordering `28b1cb9d`). T045 and T052 on 2026-11-19. US2's schedule half and US4 on 2026-12-22. Not built: T025, T026, T029, T030, T051, T053. Blocked on others: T011 (the owner), T043 (a `claude` that lists `--channels`), T044 (016 decision 3).
+Done: US1 (T002 to T016); US3 T033 to T042 (the deny-only socket, `afa711dd`, `1e672ef2`, `8deaba18`; the relay row `e7834b1f`, its discovery ordering `28b1cb9d`). T045 and T052 on 2026-11-19. US2's schedule half and US4 on 2026-12-22. Not built: T025, T026, T029, T030, T051, T053. Blocked on others: T043 (a `claude` that lists `--channels`), T044 (016 decision 3).

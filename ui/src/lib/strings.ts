@@ -1864,7 +1864,7 @@ export const STRINGS = {
   // otherwise be a list that appears with nothing having said it would.
   "thread.composer.reply": "Reply to the agent… @ attaches a file or addresses a live Thread",
   // Spec 030: the two mid-turn sentences, each a claim about what the chord does. The
-  // second never says "steer" or "queued": the runtime has not been observed doing either.
+  // second never says "steer" or "queued": the runtime does not say when it reads the prompt.
   "thread.composer.steer": "Steer the running turn. ⌘⏎ sends this into it.",
   "thread.composer.joins":
     "The agent is working. ⌘⏎ sends this into the same conversation without stopping the turn.",
@@ -5550,6 +5550,7 @@ export const STRINGS = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "pending",
   "graph.inspector.command": "Command",
+  "graph.inspector.command.asked": "{command} (as the agent asked for it; the Thread says what another hook did to it)",
   "graph.inspector.result": "Result",
   "graph.inspector.exit": "Exit code",
   "graph.inspector.subagent": "Subagent",

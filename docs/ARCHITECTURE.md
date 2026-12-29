@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 39 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 40 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -160,6 +160,13 @@ and `can_use_tool` can ask after the hook had no objection. `command.started` is
 was answered with allow, once no question has followed the hook's answer for `START_GRACE`, or by a
 result that shows the call ran. Until then the timeline has `tool.requested`, a `command.proposed`
 marked enforceable where Tervin was asked, and a Thread that waits for permission (#945).
+
+**Nor is the command Tervin was shown always the one that runs (#824).** Another `PreToolUse` hook can
+answer with `updatedInput`, and Claude Code runs that. The stream carries that hook's answer with no
+call id, once the call is past every gate, so `tool.rewritten` is an observation: it names both commands
+where one call of that tool was open, and else says the command is as shown to Tervin's hook. The
+rewrite gets no risk. Every record keeps the agent's command with words after it that say so
+(`events::as_asked`), so none is taken for what ran, and its Run is `observed` whatever was decided.
 
 **Nor is a Codex item or a line in a transcript (#948).** Codex can send `item/started` before it asks,
 with the same status as for a command that runs, so the start is said at once only where the item

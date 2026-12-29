@@ -5127,6 +5127,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "pendiente",
   "graph.inspector.command": "Comando",
+  "graph.inspector.command.asked":
+    "{command} (tal como lo pidió el agente; el Thread dice qué hizo con él otro hook)",
   "graph.inspector.result": "Resultado",
   "graph.inspector.exit": "Código de salida",
   "graph.inspector.subagent": "Subagente",

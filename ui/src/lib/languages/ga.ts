@@ -5257,6 +5257,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "ar feitheamh",
   "graph.inspector.command": "Ordú",
+  "graph.inspector.command.asked":
+    "{command} (mar a d'iarr an gníomhaire é; deir an Thread cad a rinne crúca eile leis)",
   "graph.inspector.result": "Toradh",
   "graph.inspector.exit": "Cód scoir",
   "graph.inspector.subagent": "Fo-ghníomhaire",

@@ -5044,6 +5044,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "gaida",
   "graph.inspector.command": "Komanda",
+  "graph.inspector.command.asked": "{command} (kā to lūdza aģents; Thread saka, ko ar to izdarīja cits hook)",
   "graph.inspector.result": "Rezultāts",
   "graph.inspector.exit": "Izejas kods",
   "graph.inspector.subagent": "Apakšaģents",

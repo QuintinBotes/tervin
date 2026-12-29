@@ -152,7 +152,7 @@ function Recorded({ summary, value }: { summary: string; value: unknown }) {
   return (
     <details className="text-xs">
       <summary className="cursor-default text-muted-foreground">{summary}</summary>
-      <pre className={cn(PRE, "mt-1 text-muted-foreground")}>{JSON.stringify(value, null, 2)}</pre>
+      <pre className={cn(PRE, "mt-1 text-muted-foreground")}><CoveredText text={JSON.stringify(value, null, 2)} /></pre>
     </details>
   );
 }
@@ -296,6 +296,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
     >
       <h2 className="m-0 text-[15px] font-semibold">{t("runs.run2", { id: run.id })}</h2>
       <p className={PRE}>{run.intent}</p>
+      {trace.rewritten && <p data-testid="trace-rewritten" className={cn(MUTED, "[overflow-wrap:anywhere]")}><CoveredText text={trace.rewritten} /></p>}
       <p className={MUTED}>{outcomeLabel(run)} · <span>{GATE_LABEL[run.gate]}</span></p>
       <p className={MUTED}>{gateWasEnforceable(run.gate) ? t("runs.tervinCouldStopThisAction") : run.gate === "observed" ? t("runs.tervinObservedThisActionAnd") : run.gate === "unreadable" ? t("runs.thisBuildCannotReadThe") : t("runs.noGateWasAsked")}</p>
       <dl className="m-0 flex flex-col gap-1 text-xs">
@@ -378,7 +379,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
                   <span className="text-muted-foreground">{event.ts}</span>
                 </div>
               )}
-              <p className="m-0 [overflow-wrap:anywhere]">{event.summary}</p>
+              <p className="m-0 [overflow-wrap:anywhere]"><CoveredText text={event.summary} /></p>
               {observed && (
                 <p className="m-0 inline-flex items-center gap-1.5 text-xs">
                   <Eye aria-hidden className="size-3.5 flex-none" />{t("runs.observedTervinCouldNotStop")}</p>

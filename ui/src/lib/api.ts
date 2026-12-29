@@ -1168,6 +1168,8 @@ export interface HookRun {
   message?: string | null;
   /** True for Tervin's own permission gate, not the user's configuration. */
   is_tervin: boolean;
+  /** The input the hook answered to run in place of the call's own (#824). */
+  updated_input?: Record<string, unknown>;
 }
 
 /** One event Tervin's own hook is registered on, and whether a valid call for it arrived. */
@@ -2480,6 +2482,8 @@ export interface Trace {
   reported?: OrbitTimelineLine[] | null;
   /** What a sidecar's own Run kept on a Task's board, dropped ones too; outside the seal (#829). */
   findings?: KeptFinding[];
+  /** What another hook did to the Run's command, from the audit log; outside the seal (#824). */
+  rewritten?: string;
   event_rows_read: number;
   event_limit: number;
   event_limit_reached: boolean;
@@ -2568,6 +2572,8 @@ export type LedgerVerification =
 /** A ledger row, with who refused it and why where the audit log says. The seal covers neither. */
 export interface LedgerRow extends SealedRun {
   refusal?: { by: string; detail: string };
+  /** What another hook did to the command, where one answered on it (#824). */
+  rewritten?: string;
 }
 
 export const ledgerRecent = (limit?: number) =>

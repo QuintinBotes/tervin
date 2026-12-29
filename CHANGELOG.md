@@ -20,6 +20,12 @@ marked superseded. Each entry below says what a person who used one of them does
 - A project's own Muse skills, rules, hooks and MCP servers are not loaded, because Tervin does not show them to you first yet.
 - It runs in Threads. It is not offered for a Board Task, in a container or on another machine.
 
+### Another hook that changes a command
+
+- When another of your Claude Code hooks rewrites a command, the Thread, the Ledger and a Run's trace name both: what Tervin's hook
+  was shown and what the other hook put in its place, which Tervin did not assess. Where that is not known, they say so (#824).
+- Such a command is recorded as observed, also where you had approved the first one. Tervin reads this after the fact and cannot stop it.
+
 ### An internet window that stays signed in
 
 - **Open a web page and stay signed in**, in the command palette, opens a site in a window of your own that remembers you the next time. No agent can

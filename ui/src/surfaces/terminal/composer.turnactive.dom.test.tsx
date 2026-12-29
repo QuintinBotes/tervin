@@ -214,13 +214,13 @@ describe("the composer, while a turn runs", () => {
       },
       true,
     );
-  /** Claude Code: takes a prompt mid-turn, reports no turn, declares no steer. */
+  /** Claude Code: takes a prompt mid-turn, reports no turn, and does not say when it reads one. */
   const claude = () =>
     shaped(
       "thr_claude",
       {
         concurrent_turns: { level: "unsupported", reason: "a session is one conversation" },
-        steer: { level: "unsupported", reason: "not observed redirecting a turn" },
+        steer: { level: "partial", note: "read in the running turn once; no receipt" },
       },
       false,
     );

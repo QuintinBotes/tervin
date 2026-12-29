@@ -1303,6 +1303,10 @@ pub struct Trace {
     /// Absent for any other actor's Run, and where the board was not asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub findings: Option<Vec<tervin_work::KeptFinding>>,
+    /// What another hook did to the Run's command (#824), from the audit log and so outside the
+    /// seal, which covers only the intent's words that one answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewritten: Option<String>,
 }
 
 // One history-sized page bounds assembly and rendering. This is a read ceiling, never
@@ -1428,6 +1432,7 @@ pub fn read_run_trace_in(
     Ok(Trace {
         reported: reported_timeline(&run.run, orbit_dir),
         findings: None,
+        rewritten: crate::ledger::rewrites_of(store, [&run.run]).remove(0),
         run,
         block,
         events,

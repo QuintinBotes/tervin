@@ -715,6 +715,9 @@ pub struct HookRun {
     /// True for Tervin's own gate, so the UI can tell the two apart rather than
     /// presenting Tervin's work as the user's configuration.
     pub is_tervin: bool,
+    /// The input a `PreToolUse` hook answered to run in place of the call's own (#824).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_input: Option<serde_json::Value>,
 }
 
 /// One event Tervin's own hook is registered on, and whether it has called in.

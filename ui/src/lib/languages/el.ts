@@ -5208,6 +5208,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Καθολικό",
   "graph.inspector.ledger.pending": "εκκρεμεί",
   "graph.inspector.command": "Εντολή",
+  "graph.inspector.command.asked":
+    "{command} (όπως το ζήτησε ο agent. Το Thread λέει τι του έκανε ένα άλλο hook)",
   "graph.inspector.result": "Αποτέλεσμα",
   "graph.inspector.exit": "Κωδικός εξόδου",
   "graph.inspector.subagent": "Subagent",

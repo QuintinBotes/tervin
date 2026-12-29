@@ -4276,6 +4276,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "待处理",
   "graph.inspector.command": "命令",
+  "graph.inspector.command.asked": "{command}（Agent 请求时的原文；Thread 会说明另一个 hook 对它做了什么）",
   "graph.inspector.result": "结果",
   "graph.inspector.exit": "退出码",
   "graph.inspector.subagent": "子 Agent",

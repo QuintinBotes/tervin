@@ -407,6 +407,21 @@ pub enum EventPayload {
         parent_tool_use_id: Option<String>,
     },
 
+    /// Another hook answered on a call before it ran, so the call may not be the one Tervin's
+    /// hook was shown (#824). An observation: it is said once the call is past every gate.
+    #[serde(rename = "tool.rewritten")]
+    ToolRewritten {
+        tool_use_id: String,
+        tool_name: String,
+        /// The other hook, as the runtime names it.
+        hook: String,
+        /// What the agent asked for: the command, or the compact rendering of another tool's input.
+        shown: String,
+        /// What the hook put in its place. `None` where that is not known, which is not "nothing".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rewritten: Option<String>,
+    },
+
     #[serde(rename = "tool.completed")]
     ToolCompleted {
         tool_use_id: String,
@@ -761,6 +776,26 @@ pub fn compacted(
     )
 }
 
+/// What follows a command another hook answered on (#824): the command is the agent's own words
+/// and not known to be what ran. Part of the text itself, so nothing that keeps, shows or matches
+/// a command can lose it; what the hook put in its place is on `tool.rewritten` alone.
+const REWROTE: &str = " (as the agent asked for it; another hook rewrote it)";
+const MAY_HAVE_REWRITTEN: &str = " (as the agent asked for it; another hook may have rewritten it)";
+
+/// `command`, saying another hook rewrote it, or may have where `known` is false.
+pub fn as_asked(command: &str, known: bool) -> String {
+    let words = if known { REWROTE } else { MAY_HAVE_REWRITTEN };
+    format!("{command}{words}")
+}
+
+/// A command and the words [`as_asked`] put after it, which are empty for any other.
+pub fn split_as_asked(command: &str) -> (&str, &'static str) {
+    [REWROTE, MAY_HAVE_REWRITTEN]
+        .into_iter()
+        .find_map(|words| Some((command.strip_suffix(words)?, words)))
+        .unwrap_or((command, ""))
+}
+
 impl EventPayload {
     pub fn kind(&self) -> &'static str {
         match self {
@@ -774,6 +809,7 @@ impl EventPayload {
             Self::PlanCleared { .. } => "plan.cleared",
             Self::PlanApproved { .. } => "plan.approved",
             Self::ToolRequested { .. } => "tool.requested",
+            Self::ToolRewritten { .. } => "tool.rewritten",
             Self::ToolCompleted { .. } => "tool.completed",
             Self::CommandProposed { .. } => "command.proposed",
             Self::CommandStarted { .. } => "command.started",

@@ -5120,6 +5120,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "laukiama",
   "graph.inspector.command": "Komanda",
+  "graph.inspector.command.asked":
+    "{command} (kaip jos prašė agentas; Thread sako, ką su ja padarė kitas hook)",
   "graph.inspector.result": "Rezultatas",
   "graph.inspector.exit": "Išėjimo kodas",
   "graph.inspector.subagent": "Pagalbinis agentas",
