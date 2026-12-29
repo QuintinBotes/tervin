@@ -1637,6 +1637,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::remote_read_sheet,
             commands::remote_read_agree,
             commands::remote_read,
+            remote::board::remote_board,
+            remote::board::remote_board_file,
+            remote::board::remote_board_step,
+            remote::board::remote_board_look,
+            remote::board::remote_board_preview,
+            remote::board::remote_board_launch,
+            remote::board::remote_board_reconnect,
             // blocks
             commands::blocks_query,
             commands::block_get,

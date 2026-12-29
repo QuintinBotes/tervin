@@ -2973,9 +2973,12 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Is é seo Git ar an Mac seo. Tá an pána faoi fhócas ar {host}.",
   "host.here.review":
     "Léann Review cóip oibre an Mhac seo. Faigh brainse ó {host} chun é a athbhreithniú anseo.",
+  "host.here.board":
+    "Baineann an Board seo leis an tionscadal ar an Mac seo. Tá an pána faoi fhócas ar {host}.",
   "hostRead.open.files": "Léigh comhaid ar {host}",
   "hostRead.open.git": "Léigh Git ar {host}",
   "hostRead.open.review": "Taispeáin cad a d'athraigh ar {host}",
+  "hostRead.open.board": "Taispeáin Board an fhillteáin ar {host}",
   "hostRead.sheet": "Léigh ar {host}",
   "hostRead.sheet.asking": "Ag léamh do chumraíochta ssh…",
   "hostRead.folder": "Fillteán ansin",
@@ -6306,6 +6309,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} ordú fada",
   "searchOverlay.searchedInPart": ", {result} cuardaithe go páirteach",
   "searchOverlay.noMatch": "gan mheaitseáil{inPart}",
+  "searchOverlay.stopped": "stoptha tar éis 2 shoicind",
   "searchOverlay.inCommands": "in {commands} ordú",
   "searchOverlay.andOnScreen": "{commands} agus ar an scáileán",
   "searchOverlay.regularExpression": "Slonn rialta",
@@ -7902,6 +7906,29 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Níor léadh an tionscadal oscailte fós, mar sin níl Board ann le é seo a chur air.",
   "newTask.filed": "Cuireadh {key} isteach.",
+  "hostBoard.title": "Board fillteáin ar {host}",
+  "hostBoard.mac": "Taispeáin Board an Mac seo",
+  "hostBoard.about":
+    "Baineann na Tasks seo leis an bhfillteán seo ar {host}. Coinnítear an liosta ar an Mac seo, agus ní fhiafraítear aon rud de {host} chun é a thaispeáint.",
+  "hostBoard.reconnected": "Ceangailte arís le {host}. Tá a chluaisín oscailte i dTeirminéal.",
+  "hostBoard.place": "Fillteán ar {host}:",
+  "hostBoard.reading": "Ag léamh na Tasks…",
+  "hostBoard.none": "Níl aon Task don fhillteán seo fós.",
+  "hostBoard.launch": "Lainseáil ar {host}",
+  "hostBoard.look": "Ag fiafraí de {host} cén tiomantas a bhfuil an fillteán seo air…",
+  "hostBoard.lookAgain": "Fiafraigh arís",
+  "hostBoard.close": "Dún",
+  "hostBoard.review": "Bog go In review",
+  "hostBoard.done": "Marcáil déanta",
+  "hostBoard.merges":
+    "Tá an obair ar bhrainse {branch} ar {host}. Ní fhaigheann Tervin í agus ní chumascann sé í.",
+  "hostBoard.sendBack": "Seol {key} ar ais",
+  "hostBoard.sendBack.why":
+    "Fanann an Task le gníomhaire eile, a seoltar an nóta seo chuige ag an lainseáil.",
+  "hostBoard.reject": "Diúltaigh {key}",
+  "hostBoard.reject.why": "Coinnítear an nóta leis an Task. Ní scriostar aon rud ar {host}.",
+  "newTask.there":
+    "Coinnítear an Task ar an Mac seo, don fhillteán seo ar {host}. Seoltar an teideal agus na critéir chuig gníomhaire a lainseáiltear air.",
   "newTask.newTask": "Task nua",
   "newTask.anAgentLaunchedOnIt":
     "Seoltar an teideal agus na critéir chuig gníomhaire a lainseáiltear air. Faoi Spec nár fhaomh aon duine, fanann sé sa riaráiste go bhfaomhann duine éigin é.",

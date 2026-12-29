@@ -95,7 +95,8 @@
 //! [`remote_shell_preview`] and [`remote_shell_open`] take a `folder` that is the host's: it is
 //! written into the script the person reads and never opened here. The path in a [`remote_read`]'s
 //! `ask` is the host's too: one quoted word in a script `crate::remote::read` holds, relative to that
-//! shell's folder, with no `..`.
+//! shell's folder, with no `..`. The commands of `crate::remote::board` take that shell's session
+//! and no folder; the host and path in a launch's draft are replaced by that shell's own.
 //!
 //! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
 //! directory, and an id that is not plain letters, digits, `-` and `_` names none.
@@ -2691,7 +2692,7 @@ use crate::remote::shell::{self, Kept, Sheet};
 /// Where a control-mode connection says what it did: a window renamed, a split made, the stream
 /// ending. JSON is fine here: these are parsed protocol facts, never terminal bytes, which travel
 /// on the per-pane channel.
-fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
+pub(crate) fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
     Arc::new(move |event| {
         let _ = app.emit("tmuxcc://event", &event);
         // After it, so the window has let go of the pane's running command and does not announce it

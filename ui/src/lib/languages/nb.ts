@@ -2832,9 +2832,11 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Dette er Git på denne Mac-en. Panelet med fokus er på {host}.",
   "host.here.review":
     "Review leser utsjekkingen på denne Mac-en. Hent en branch fra {host} for å gjennomgå den her.",
+  "host.here.board": "Dette Board hører til prosjektet på denne Mac-en. Panelet med fokus er på {host}.",
   "hostRead.open.files": "Les filer på {host}",
   "hostRead.open.git": "Les Git på {host}",
   "hostRead.open.review": "Vis hva som er endret på {host}",
+  "hostRead.open.board": "Vis Board for mappen på {host}",
   "hostRead.sheet": "Lesing på {host}",
   "hostRead.sheet.asking": "Leser ssh-konfigurasjonen din…",
   "hostRead.folder": "Mappe der",
@@ -6055,6 +6057,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} lange kommandoer",
   "searchOverlay.searchedInPart": ", {result} søkt delvis",
   "searchOverlay.noMatch": "ingen treff{inPart}",
+  "searchOverlay.stopped": "stoppet etter 2 sekunder",
   "searchOverlay.inCommands": "i {commands} kommandoer",
   "searchOverlay.andOnScreen": "{commands} og på skjermen",
   "searchOverlay.regularExpression": "Regulært uttrykk",
@@ -7611,6 +7614,28 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Det åpne prosjektet er ikke lest ennå, så det er ikke noe Board å opprette dette på.",
   "newTask.filed": "Opprettet {key}.",
+  "hostBoard.title": "Board for en mappe på {host}",
+  "hostBoard.mac": "Vis Board for denne Mac-en",
+  "hostBoard.about":
+    "Disse Tasks hører til denne mappen på {host}. Listen lagres på denne Mac-en, og når den vises, blir {host} ikke spurt om noe.",
+  "hostBoard.reconnected": "Koblet til {host} på nytt. Fanen er åpen i Terminal.",
+  "hostBoard.place": "Mappe på {host}:",
+  "hostBoard.reading": "Leser Tasks…",
+  "hostBoard.none": "Ingen Task for denne mappen ennå.",
+  "hostBoard.launch": "Start på {host}",
+  "hostBoard.look": "Spør {host} hvilken commit denne mappen er på…",
+  "hostBoard.lookAgain": "Spør på nytt",
+  "hostBoard.close": "Lukk",
+  "hostBoard.review": "Flytt til gjennomgang",
+  "hostBoard.done": "Merk som ferdig",
+  "hostBoard.merges":
+    "Arbeidet ligger på branchen {branch} på {host}. Tervin verken henter eller merger det.",
+  "hostBoard.sendBack": "Send {key} tilbake",
+  "hostBoard.sendBack.why": "Tasken venter på en annen agent, som får dette notatet ved oppstart.",
+  "hostBoard.reject": "Avvis {key}",
+  "hostBoard.reject.why": "Notatet lagres sammen med Tasken. Ingenting på {host} fjernes.",
+  "newTask.there":
+    "Tasken lagres på denne Mac-en, for denne mappen på {host}. En agent som startes på den, får tittelen og kriteriene.",
   "newTask.newTask": "Ny Task",
   "newTask.anAgentLaunchedOnIt":
     "En agent som startes på den, får tittelen og kriteriene. Under en Spec ingen har godkjent, venter den i restansen til noen gjør det.",

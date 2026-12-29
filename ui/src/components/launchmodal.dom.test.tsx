@@ -1053,6 +1053,15 @@ it("the_runtime_line_says_runs_on_muse_code_version_at_path", async () => {
   expect(line()).toBe("muse · /opt/bin/muse");
 });
 
+it("an_agent_this_mac_does_not_have_can_still_be_picked_for_a_host", async () => {
+  const absent = { ...preview().profiles[0]!, id: "absent", name: "Only there", located: { kind: "not_installed" } as const, note: "Not installed on this Mac." };
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ ...onHost, profiles: [...preview().profiles, absent] }));
+  mount(); await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Agent profile" }));
+  fireEvent.click(screen.getByRole("option", { name: "Only there" })); await flush();
+  expect(read).toHaveBeenLastCalledWith({ taskId: "task-a", profileId: "absent" });
+});
+
 it("the_version_found_here_is_not_said_of_an_image_or_a_host", async () => {
   useWorkspace.setState({ agentsDiscovery: { discovered: [{ runtime_id: "muse", display_name: "Muse Code", version: "1.5.5", path: "/opt/bin/muse" }], import_candidates: [] } as unknown as api.AgentsDiscovery });
   for (const away of [{ isolation: "container" }, onHost] as Partial<api.LaunchPreview>[]) {

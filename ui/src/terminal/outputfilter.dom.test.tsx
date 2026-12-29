@@ -8,50 +8,19 @@
  * and is really ended.
  */
 
-import { readFileSync } from "node:fs";
-import { Worker as Thread } from "node:worker_threads";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Terminal } from "@xterm/xterm";
-import ts from "typescript";
 import type { BlockSummary } from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { FILTER_LINES, PATTERN_MS, inverted, loadOutput, patternRunner, textOf, windowAround, withContext } from "./filterlines";
+import { NodeBackedWorker, endThreads } from "./fixtures/nodeworker";
 import { numbered, session } from "./fixtures/osc133";
 import { attachHistory, listenForMarks, setCurrentFind } from "./history";
 import { HistoryColumn } from "./HistoryColumn";
 
 const internals = window as unknown as Record<string, unknown>;
 const globals = globalThis as unknown as Record<string, unknown>;
-const threads: Thread[] = [];
-
-/** `Worker` as the bar uses it, over a Node thread running the shipped file. */
-class NodeBackedWorker {
-  onmessage: ((e: { data: unknown }) => void) | null = null;
-  onerror: ((e: { message: string }) => void) | null = null;
-  private readonly thread: Thread;
-  constructor(url: URL | string) {
-    expect(String(url)).toContain("filterworker");
-    const source = readFileSync(new URL("./filterworker.ts", `file://${__dirname}/`), "utf8");
-    const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-    this.thread = new Thread(
-      `const { parentPort } = require("node:worker_threads");
-       globalThis.addEventListener = (_, f) => parentPort.on("message", (data) => f({ data }));
-       globalThis.postMessage = (data) => parentPort.postMessage(data);
-       ${js}`,
-      { eval: true },
-    );
-    threads.push(this.thread);
-    this.thread.on("message", (data) => this.onmessage?.({ data }));
-    this.thread.on("error", (e) => this.onerror?.({ message: String(e) }));
-  }
-  postMessage(data: unknown) {
-    this.thread.postMessage(data);
-  }
-  terminate() {
-    void this.thread.terminate();
-  }
-}
 
 beforeAll(() => {
   globals.matchMedia ??= () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
@@ -93,7 +62,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
-  await Promise.all(threads.splice(0).map((t) => t.terminate()));
+  await endThreads();
   delete internals.__TAURI_INTERNALS__;
   delete globals.Worker;
 });

@@ -71,7 +71,10 @@ impl Host {
             root,
             yes: Default::default(),
         };
-        let key = host_key(ALIAS, &host.ssh()).ok_or("no host key")?;
+        let key = host_key(ALIAS, &host.ssh())
+            .ok()
+            .flatten()
+            .ok_or("no host key")?;
         host.keep(&key);
         Ok(host)
     }
@@ -831,7 +834,7 @@ fn a_config_that_never_answers_is_left_within_the_limit_and_nothing_is_sent() {
     };
     let begun = Instant::now();
     let refused = host.read_with(folder(""), &ssh).unwrap_err();
-    assert!(refused.message.contains("Your ssh config"), "{refused:?}");
+    assert_eq!(refused.code, "host_config_slow", "{refused:?}");
     assert!(begun.elapsed() < Duration::from_secs(6));
     assert_eq!(host.connections(), 0);
 }
@@ -884,7 +887,7 @@ fn status_says_the_branch_the_operation_and_where_the_folder_is() {
     // The shell was opened below the top of the repository.
     let row = serde_json::json!({
         "alias": ALIAS, "folder": dir.join("web"), "session": host.session,
-        "hostKey": host_key(ALIAS, &host.ssh()), "openedAt": tervin_core::now(), "lastHeardAt": null,
+        "hostKey": host_key(ALIAS, &host.ssh()).unwrap(), "openedAt": tervin_core::now(), "lastHeardAt": null,
     });
     host.store
         .kv_set(&format!("{KEPT_KEY}{}", host.session), &row.to_string())

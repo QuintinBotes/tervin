@@ -278,32 +278,6 @@ const READS: [(&str, &str); 6] = [
 /// files and connects to nothing.
 pub fn sheet(store: &Store, session: &str, ssh: &Ssh) -> Result<ReadSheet> {
     let kept = kept(store, session)?;
-    let alias = kept.alias.clone();
-    let limit = ssh.wait.unwrap_or(LIMIT);
-    let own = Ssh {
-        config: ssh.config.clone(),
-        ..*ssh
-    };
-    // On a thread of its own, because a `Match exec` in the person's config can run for ever.
-    // shortcut: that command is not ended, end it here if one is ever seen to pile up.
-    let (tell, told) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tell.send(composed(kept, &own));
-    });
-    told.recv_timeout(limit).unwrap_or_else(|_| {
-        Err(CommandError::new(
-            "host_unreached",
-            format!(
-                "Your ssh config did not say where {alias} is within {} seconds, so nothing was \
-                 sent.",
-                limit.as_secs()
-            ),
-        ))
-    })
-}
-
-fn composed(kept: super::shell::Kept, ssh: &Ssh) -> Result<ReadSheet> {
-    let session = kept.session.as_str();
     let alias = &kept.alias;
     still_that_host(alias, Some(&kept.host_key), "this shell was opened", ssh)?;
     let way = way(alias, ssh)?;
@@ -587,25 +561,33 @@ fn between<'a>(
     }
 }
 
-/// Read `ask` from the host `session` is kept on. Refused unless [`sheet`] is still what was
-/// agreed to, and that yes is the one the window names. Blocking.
+/// The sheet as it is now. Refused unless it is still what was agreed to, and that yes is the one
+/// named.
+pub(super) fn still_agreed(
+    store: &Store,
+    session: &str,
+    agreement: &str,
+    ssh: &Ssh,
+) -> Result<ReadSheet> {
+    let now = sheet(store, session, ssh)?;
+    match AGREED.lock().get(session) {
+        None => Err(CommandError::new(
+            "read_not_agreed",
+            format!("Read what Tervin would send {} first.", now.alias),
+        )),
+        Some((name, before)) if name != agreement || !same(before, &now) => {
+            Err(changed(&now.alias))
+        }
+        Some(_) => Ok(now),
+    }
+}
+
+/// Read `ask` from the host `session` is kept on, under the yes the window names. Blocking.
 pub fn read(store: &Store, session: &str, agreement: &str, ask: &Ask, ssh: &Ssh) -> Result<Answer> {
     let limit = ssh.wait.unwrap_or(LIMIT);
     let deadline = Instant::now() + limit;
-    let now = sheet(store, session, ssh)?;
+    let now = still_agreed(store, session, agreement, ssh)?;
     let (alias, folder) = (&now.alias, &now.folder);
-    match AGREED.lock().get(session) {
-        None => {
-            return Err(CommandError::new(
-                "read_not_agreed",
-                format!("Read what Tervin would send {alias} first."),
-            ))
-        }
-        Some((name, before)) if name != agreement || !same(before, &now) => {
-            return Err(changed(alias))
-        }
-        Some(_) => {}
-    }
     let mark = format!("tervin-{}", uuid::Uuid::new_v4().simple());
     let script = script(folder, &mark, ask)?;
     let _busy = Busy::with(&format!("read {session}")).map_err(|_| {

@@ -2871,9 +2871,12 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Tämä on Git tällä Macilla. Kohdistetun paneelin kohde: {host}.",
   "host.here.review":
     "Review lukee tämän Macin työkopiota. Katselmoidaksesi haaran täällä hae se ensin, kohde {host}.",
+  "host.here.board":
+    "Tämä Board kuuluu tällä Macilla olevalle projektille. Kohdistetun paneelin kohde: {host}.",
   "hostRead.open.files": "Lue tiedostot, kohde {host}",
   "hostRead.open.git": "Lue Git, kohde {host}",
   "hostRead.open.review": "Näytä muutokset, kohde {host}",
+  "hostRead.open.board": "Näytä kansion Board, kohde {host}",
   "hostRead.sheet": "Lue, kohde {host}",
   "hostRead.sheet.asking": "Luetaan ssh-asetuksiasi…",
   "hostRead.folder": "Kansio siellä",
@@ -6131,6 +6134,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} pitkää komentoa",
   "searchOverlay.searchedInPart": ", {result} haettu osittain",
   "searchOverlay.noMatch": "ei osumia{inPart}",
+  "searchOverlay.stopped": "pysäytettiin 2 sekunnin kuluttua",
   "searchOverlay.inCommands": "{commands} komennossa",
   "searchOverlay.andOnScreen": "{commands} ja näytöllä",
   "searchOverlay.regularExpression": "Säännöllinen lauseke",
@@ -7709,6 +7713,27 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "Avointa projektia ei ole vielä luettu, joten ei ole Boardia, johon tämän voisi kirjata.",
   "newTask.filed": "Kirjattu: {key}.",
+  "hostBoard.title": "Kansion Board, kohde {host}",
+  "hostBoard.mac": "Näytä tämän Macin Board",
+  "hostBoard.about":
+    "Nämä Taskit kuuluvat tälle kansiolle kohteessa {host}. Luettelo säilytetään tällä Macilla, eikä kohteelta {host} kysytä mitään, kun se näytetään.",
+  "hostBoard.reconnected": "Yhdistettiin uudelleen kohteeseen {host}. Sen välilehti on auki terminaalissa.",
+  "hostBoard.place": "Kansio kohteessa {host}:",
+  "hostBoard.reading": "Luetaan Taskeja…",
+  "hostBoard.none": "Tälle kansiolle ei ole vielä yhtään Taskia.",
+  "hostBoard.launch": "Käynnistä kohteessa {host}",
+  "hostBoard.look": "Kysytään kohteelta {host}, missä commitissa tämä kansio on…",
+  "hostBoard.lookAgain": "Kysy uudelleen",
+  "hostBoard.close": "Sulje",
+  "hostBoard.review": "Siirrä katselmointiin",
+  "hostBoard.done": "Merkitse valmiiksi",
+  "hostBoard.merges": "Työ on haaralla {branch} kohteessa {host}. Tervin ei hae eikä yhdistä sitä.",
+  "hostBoard.sendBack": "Palauta {key}",
+  "hostBoard.sendBack.why": "Task odottaa toista agenttia, jolle tämä huomautus lähetetään käynnistyksessä.",
+  "hostBoard.reject": "Hylkää {key}",
+  "hostBoard.reject.why": "Huomautus säilytetään Taskin mukana. Kohteesta {host} ei poisteta mitään.",
+  "newTask.there":
+    "Task säilytetään tällä Macilla, tälle kansiolle kohteessa {host}. Sille käynnistetylle agentille lähetetään otsikko ja kriteerit.",
   "newTask.newTask": "Uusi Task",
   "newTask.anAgentLaunchedOnIt":
     "Sille käynnistetylle agentille lähetetään otsikko ja kriteerit. Jos Spec ei ole kenenkään hyväksymä, se odottaa työjonossa, kunnes joku hyväksyy sen.",

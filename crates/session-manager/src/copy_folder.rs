@@ -13,13 +13,14 @@ use std::io::{ErrorKind, Write as _};
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use tervin_core::binaries::{run_bounded_whole_within, RunFailure};
 use tervin_core::requests::{asked, Ended, Feature, To};
 
-use crate::copy::{new_folder, no_control, on_this_mac, CopyPlan, CopyRequest};
+use crate::copy::{
+    arrives, named, new_folder, no_control, on_this_mac, unused, CopyPlan, CopyRequest,
+};
 
 /// Fixed text: the path is read from standard input, so no shell quotes it. No quote of its own, no
 /// backslash and no `!`, which [`crate::tmux_control::host_argv`] refuses. Three reads, each ended
@@ -99,13 +100,7 @@ pub fn plan_folder(
     let part = part.display().to_string();
     Ok(CopyPlan {
         make: Some(part.clone()),
-        // `-n`, and in one folder: a name that is taken by then is never replaced.
-        then: vec![
-            "/bin/mv".to_string(),
-            "-n".to_string(),
-            part.clone(),
-            folder.display().to_string(),
-        ],
+        then: named(&part, &folder),
         // The person is at the pane, so `sftp` may ask there, which `-b` alone turns off.
         argv: [
             "sftp",
@@ -118,11 +113,7 @@ pub fn plan_folder(
         .map(String::from)
         .into(),
         notes: vec![
-            format!(
-                "It arrives in {part} and gets its own name once all of it is here, so nothing on \
-                 this Mac is replaced. If that name is taken by then, it stays under the first \
-                 one, or goes inside the folder that has it."
-            ),
+            arrives(&part),
             "Only the names below are copied. A file added there after they were read is not, and \
              sftp stops with an error at the first one it cannot fetch. What a name leads to is \
              what the host has there then."
@@ -316,14 +307,6 @@ struct Trial {
     at: PathBuf,
     /// Each before what is in it.
     made: Vec<(PathBuf, u64)>,
-}
-
-/// A name nothing else has made: this process, the time and a count.
-fn unused(kind: &str) -> String {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let next = NEXT.fetch_add(1, Ordering::Relaxed);
-    let now = UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos();
-    format!("tervin-{kind}-{}-{now}-{next}", std::process::id())
 }
 
 impl Trial {

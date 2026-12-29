@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { CommandDialog } from "@/components/ui/command";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
-import { t } from "../lib/strings";
+import { STRINGS, t } from "../lib/strings";
 
 const ask = (address: string, problem: string | null) =>
   useWorkspace.setState({ keptSignIns: { address, problem } });
@@ -71,8 +71,8 @@ export function KeptSignIns({ address, problem }: { address: string; problem: st
         <Button ref={first} variant="outline" size="sm" onClick={close}>
           {t(problem ? "keptSignIns.close" : "keptSignIns.cancel")}
         </Button>
-        {/* Only where the host's reason names it as the way out: a mistyped address does not. */}
-        {there && problem?.includes(t("keptSignIns.forget")) && (
+        {/* Only where the host's reason, which is English, names it as the way out: a mistyped address does not. */}
+        {there && problem?.includes(STRINGS["keptSignIns.forget"]) && (
           <Button variant="destructive" size="sm" onClick={() => (sure ? void forget() : setSure(true))}>
             {t(sure ? "keptSignIns.forget.sure" : "keptSignIns.forget")}
           </Button>

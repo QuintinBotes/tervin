@@ -7756,6 +7756,32 @@ export const remoteReadAgree = (shown: HostReadSheet) => invoke<string>("remote_
 export const remoteRead = (session: string, agreement: string, ask: HostAsk) =>
   invoke<HostReadAnswer>("remote_read", { session, agreement, ask });
 
+/** The Tasks of a kept shell's folder, and which folder on which machine (spec 057, slice 3). */
+export interface HostBoard {
+  alias: string;
+  folder: string;
+  cards: TaskCard[];
+}
+export type HostStep = "review" | "send_back" | "reject" | "done" | "delete";
+
+/** Named by the shell and never by a machine or a path. Reaches no host. */
+export const remoteBoard = (session: string) => invoke<HostBoard>("remote_board", { session });
+export const remoteBoardFile = (session: string, title: string, criteria: string[]) =>
+  invoke<TaskCard>("remote_board_file", { session, title, criteria });
+/** `run` is the card's `thread_id`: refused where the Task was launched again since. Its answer is that a run was not stopped, or null. Reaches no host. */
+export const remoteBoardStep = (session: string, taskId: string, step: HostStep, run: string | null, note?: string) =>
+  invoke<string | null>("remote_board_step", { session, taskId, step, run, note });
+/** Asks the host which commit the folder is on: one press, one connection. Its answer is the ticket of that press. */
+export const remoteBoardLook = (session: string, agreement: string) =>
+  invoke<string>("remote_board_look", { session, agreement });
+/** Reaches no host: it is composed from what the look was told. */
+export const remoteBoardPreview = (session: string, ticket: string, draft: LaunchDraft) =>
+  invoke<LaunchPreview>("remote_board_preview", { session, ticket, draft });
+export const remoteBoardLaunch = (session: string, ticket: string, draft: LaunchDraft) =>
+  invoke<Task>("remote_board_launch", { session, ticket, draft });
+export const remoteBoardReconnect = (session: string, taskId: string, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_board_reconnect", { session, taskId, cols, rows });
+
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });
 

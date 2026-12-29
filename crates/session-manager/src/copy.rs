@@ -8,6 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::UNIX_EPOCH;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -93,17 +95,19 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
             let source = remote.trim_end_matches('/');
             let folder = new_folder(&local, alias, source, name)?;
             let file = source.rsplit('/').next().unwrap_or_default();
+            // Under a name of its own until it is here: `scp` writes over a file somebody saves in
+            // the new folder while it connects.
+            let part = local.join(unused("copying"));
             // No `-r`: a folder's names are looked at first, in `copy_folder.rs`.
             argv.push(format!("{alias}:{}", literal(source)));
-            argv.push(folder.join(file).display().to_string());
+            argv.push(part.join(file).display().to_string());
+            let part = part.display().to_string();
             Ok(CopyPlan {
-                make: Some(folder.display().to_string()),
+                make: Some(part.clone()),
                 argv,
-                then: Vec::new(),
+                then: named(&part, &folder),
                 notes: vec![
-                    "The file goes into a new folder, so nothing on this Mac is replaced. If that \
-                     name is taken when you press Return, nothing is copied."
-                        .to_string(),
+                    arrives(&part),
                     "This is for one file. For a folder, choose a folder above.".to_string(),
                 ],
                 names: Vec::new(),
@@ -111,6 +115,30 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
             })
         }
     }
+}
+
+/// What gives a whole copy its own name. `-n`, and in one folder: a name that is taken by then is
+/// never replaced.
+pub(crate) fn named(part: &str, folder: &Path) -> Vec<String> {
+    ["/bin/mv", "-n", part, &folder.display().to_string()]
+        .map(String::from)
+        .into()
+}
+
+pub(crate) fn arrives(part: &str) -> String {
+    format!(
+        "It arrives in {part} and gets its own name once all of it is here, so nothing on this Mac \
+         is replaced. If that name is taken by then, it stays under the first one, or goes inside \
+         the folder that has it."
+    )
+}
+
+/// A name nothing else has made: this process, the time and a count.
+pub(crate) fn unused(kind: &str) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    let now = UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos();
+    format!("tervin-{kind}-{}-{now}-{next}", std::process::id())
 }
 
 pub(crate) fn no_control(paths: &[&String]) -> Result<(), String> {
@@ -219,8 +247,12 @@ mod tests {
             None,
         )
         .unwrap();
+        let part = free.make.unwrap();
         let folder = dir.path().join("report.csv from prod");
-        assert_eq!(free.make, Some(folder.display().to_string()));
+        assert_eq!(
+            free.then,
+            ["/bin/mv", "-n", &part, &folder.display().to_string()]
+        );
         // Never `-r`: a folder's names could become one file here.
         assert_eq!(
             free.argv,
@@ -228,7 +260,7 @@ mod tests {
                 "scp",
                 "-s",
                 "prod:/srv/report.csv",
-                &folder.join("report.csv").display().to_string()
+                &format!("{part}/report.csv")
             ]
         );
     }

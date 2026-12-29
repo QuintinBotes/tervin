@@ -2869,9 +2869,12 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Ez a Git ezen a Macen. A fókuszban lévő panel itt van: {host}.",
   "host.here.review":
     "A Review ennek a Macnek a checkoutját olvassa. Az itteni review-hoz fetchelj le egy branchet innen: {host}.",
+  "host.here.board":
+    "Ez a Board az ezen a Macen lévő projekthez tartozik. A fókuszban lévő panel itt van: {host}.",
   "hostRead.open.files": "Fájlok olvasása itt: {host}",
   "hostRead.open.git": "Git olvasása itt: {host}",
   "hostRead.open.review": "Mutasd, mi változott itt: {host}",
+  "hostRead.open.board": "Az ottani mappa Boardjának mutatása: {host}",
   "hostRead.sheet": "Olvasás itt: {host}",
   "hostRead.sheet.asking": "Az ssh-konfigurációd beolvasása…",
   "hostRead.folder": "Ottani mappa",
@@ -6136,6 +6139,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.longCommands": "{inPart} hosszú parancs",
   "searchOverlay.searchedInPart": ", {result} részben átvizsgálva",
   "searchOverlay.noMatch": "nincs találat{inPart}",
+  "searchOverlay.stopped": "2 másodperc után leállítva",
   "searchOverlay.inCommands": "{commands} parancsban",
   "searchOverlay.andOnScreen": "{commands} és a képernyőn",
   "searchOverlay.regularExpression": "Reguláris kifejezés",
@@ -7713,6 +7717,27 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.theOpenProjectHasNot":
     "A megnyitott projekt még nincs beolvasva, ezért nincs board, ahová fel lehetne venni.",
   "newTask.filed": "{key} felvéve.",
+  "hostBoard.title": "Egy mappa Boardja itt: {host}",
+  "hostBoard.mac": "E Mac Boardjának mutatása",
+  "hostBoard.about":
+    "Ezek a Taskok ehhez a mappához tartoznak itt: {host}. A listát ez a Mac tárolja, és a megjelenítése semmit sem kérdez a másik géptől ({host}).",
+  "hostBoard.reconnected": "Újracsatlakozva ide: {host}. A lapja nyitva van a Terminálban.",
+  "hostBoard.place": "Mappa itt: {host}:",
+  "hostBoard.reading": "A Taskok beolvasása…",
+  "hostBoard.none": "Ehhez a mappához még nincs Task.",
+  "hostBoard.launch": "Indítás itt: {host}",
+  "hostBoard.look": "{host} lekérdezése, melyik commiton áll ez a mappa…",
+  "hostBoard.lookAgain": "Újbóli lekérdezés",
+  "hostBoard.close": "Bezárás",
+  "hostBoard.review": "Áthelyezés átnézésre",
+  "hostBoard.done": "Megjelölés készként",
+  "hostBoard.merges": "A munka a(z) {branch} branchen van itt: {host}. A Tervin nem fetcheli és nem mergeli.",
+  "hostBoard.sendBack": "{key} visszaküldése",
+  "hostBoard.sendBack.why": "A Task egy másik agentre vár, amely az indításkor megkapja ezt a megjegyzést.",
+  "hostBoard.reject": "{key} elutasítása",
+  "hostBoard.reject.why": "A megjegyzés a Taskkal együtt megmarad. Innen semmi sem törlődik: {host}.",
+  "newTask.there":
+    "A Taskot ez a Mac tárolja, ehhez a mappához itt: {host}. A rajta indított agent megkapja a címet és a feltételeket.",
   "newTask.newTask": "Új Task",
   "newTask.anAgentLaunchedOnIt":
     "A rajta indított agent megkapja a címet és a feltételeket. Jóvá nem hagyott Spec alatt a teendőlistán vár, amíg valaki jóvá nem hagyja.",

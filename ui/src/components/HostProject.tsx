@@ -17,7 +17,7 @@ import { drawHost, heldFor, holdHost, readHost, useHostRead, type HostHeld, type
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Chevron, TREE_ROW, TreeMark } from "./FileExplorer";
-import { RepositoryState } from "./GitPanel";
+import { RepositoryState, type StageGroup } from "./GitPanel";
 
 const PRE = "m-0 max-h-60 overflow-auto rounded-md border p-2 font-mono whitespace-pre-wrap [overflow-wrap:anywhere] select-text";
 /** Two names that differ in a space are two names. */
@@ -42,17 +42,46 @@ export function HostProject({ view, children }: { view: HostView; children: Reac
           data-testid={`host-project-${view}`}
           className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-auto bg-background text-foreground"
         >
-          {held.at === "sheet" ? <Sheet session={session} host={host} why={held.problem} /> : <Host session={session} host={host} held={held} />}
+          {held.at === "sheet" ? (
+            <ReadSheet
+              key={session}
+              session={session}
+              host={host}
+              why={held.problem}
+              back={t("hostRead.back")}
+              onBack={() => holdHost(session, { at: "mac" })}
+              onYes={(agreement, pressed) => {
+                drawHost(session, agreement);
+                if (!pressed) return;
+                const { view } = heldFor(useHostRead.getState(), session);
+                void (view === "changes" ? readStatus(session, host) : readFolder(session, host, ""));
+              }}
+            />
+          ) : <Host session={session} host={host} held={held} />}
         </section>
       )}
     </>
   );
 }
 
-function Sheet({ session, host, why }: { session: string; host: string; why: string | null }) {
+/**
+ * Every script a read there can send, and the yes. `onYes` is called at once where the yes was given
+ * since Tervin started, and then nothing was pressed.
+ */
+export function ReadSheet({ session, host, why, back, onYes, onBack }: {
+  session: string;
+  host: string;
+  why: string | null;
+  /** The way out, in words. */
+  back: string;
+  onYes: (agreement: string, pressed: boolean) => void;
+  onBack: () => void;
+}) {
   const [sheet, setSheet] = useState<api.HostReadSheet | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const gone = useRef(false);
+  const yes = useRef(onYes);
+  yes.current = onYes;
 
   // Local: it reads this Mac's ssh config and reaches no host.
   useEffect(() => {
@@ -61,7 +90,7 @@ function Sheet({ session, host, why }: { session: string; host: string; why: str
     api.remoteReadSheet(session).then(
       ([shown, agreed]) => {
         if (old) return;
-        if (agreed) drawHost(session, agreed);
+        if (agreed) yes.current(agreed, false);
         else setSheet(shown);
       },
       (e) => !old && setProblem(describeError(e)),
@@ -77,14 +106,11 @@ function Sheet({ session, host, why }: { session: string; host: string; why: str
       const agreement = await api.remoteReadAgree(shown);
       // The person went back to this Mac, or on to another pane, while it was checked.
       if (gone.current) return;
-      drawHost(session, agreement);
+      yes.current(agreement, true);
     } catch (e) {
       setSheet(null);
       setProblem(describeError(e));
-      return;
     }
-    const { view } = heldFor(useHostRead.getState(), session);
-    void (view === "changes" ? readStatus(session, host) : readFolder(session, host, ""));
   }
 
   return (
@@ -127,8 +153,8 @@ function Sheet({ session, host, why }: { session: string; host: string; why: str
         </>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button size="xs" variant="outline" onClick={() => holdHost(session, { at: "mac" })}>
-          {t("hostRead.back")}
+        <Button size="xs" variant="outline" onClick={onBack}>
+          {back}
         </Button>
         {sheet && <Button size="xs" onClick={() => void agree(sheet)}>{t("hostRead.press")}</Button>}
       </div>
@@ -290,11 +316,11 @@ function Changes({ session, host, held }: Part) {
   const found = held.status?.found;
   const [said, setSaid] = useState<string | null>(null);
 
-  function open(file: api.FileStatus, group: string, prefix: string) {
+  function open(file: api.FileStatus, group: StageGroup, prefix: string) {
     setSaid(null);
     if (file.stage !== "untracked") {
-      const ask = { kind: "diff", path: file.path, from: file.original_path, staged: group === "Staged" } as const;
-      return void openThere(session, host, `${group}: ${file.path}`, ask);
+      const ask = { kind: "diff", path: file.path, from: file.original_path, staged: group === "staged" } as const;
+      return void openThere(session, host, `${t(`gitPanel.${group}`)}: ${file.path}`, ask);
     }
     // Git has nothing to compare it with, so it is read as the file it is.
     if (file.path.endsWith("/")) return setSaid(t("hostRead.untrackedFolder"));

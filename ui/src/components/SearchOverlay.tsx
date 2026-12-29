@@ -12,10 +12,19 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useWorkspace } from "../lib/store";
+import { describeError, useWorkspace } from "../lib/store";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { clearSearch, findInPane, findInStored, type FindResult, type SearchOptions } from "./TerminalPane";
+import {
+  clearSearch,
+  findInPane,
+  findInStored,
+  findPattern,
+  stepPattern,
+  type FindResult,
+  type PatternResult,
+  type SearchOptions,
+} from "./TerminalPane";
 import { t } from "../lib/strings";
 
 /** Where the matches are, in words: the finished commands and the grid are separate places. */
@@ -39,6 +48,10 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
   });
   const [found, setFound] = useState<FindResult | null>(null);
   const [regexError, setRegexError] = useState(false);
+  /** What is said in place of an answer: the pattern is running, was stopped or did not start. */
+  const [instead, setInstead] = useState<string | null>(null);
+  /** Which query is being asked: an answer to an earlier one is not drawn. */
+  const asking = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -46,8 +59,26 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
     inputRef.current?.select();
   }, []);
 
+  function show(answer: Promise<PatternResult>) {
+    const mine = asking.current;
+    answer.then(
+      (result) => {
+        if (mine !== asking.current || result === null) return;
+        setFound(result === "stopped" ? null : result);
+        setInstead(result === "stopped" ? t("searchOverlay.stopped") : null);
+      },
+      (e: unknown) => {
+        if (mine !== asking.current) return;
+        setFound(null);
+        setInstead(t("card.filter.failed", { detail: describeError(e) }));
+      },
+    );
+  }
+
   // Incremental: search as the query changes, without moving focus.
   useEffect(() => {
+    asking.current++;
+    setInstead(null);
     if (!paneId) return;
     if (!query) {
       clearSearch(paneId);
@@ -66,16 +97,14 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         setFound(null);
         return;
       }
+      setFound(null);
+      setInstead(t("card.filter.searching"));
+      show(findPattern(paneId, query, options, true));
+    } else {
+      setRegexError(false);
+      setFound(findInPane(paneId, query, true, options, true));
     }
-
-    setFound(findInPane(paneId, query, true, options, true));
-    let current = true;
-    void findInStored(paneId, query, options).then((again) => {
-      if (current && again) setFound(again);
-    });
-    return () => {
-      current = false;
-    };
+    show(findInStored(paneId, query, options));
   }, [paneId, query, options]);
 
   // Leave no highlights behind when the overlay closes.
@@ -87,6 +116,12 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
 
   function step(forward: boolean) {
     if (!paneId || !query) return;
+    if (options.regex) {
+      if (regexError) return;
+      stepPattern(paneId, query, forward);
+      show(findPattern(paneId, query, options, false));
+      return;
+    }
     setFound(findInPane(paneId, query, forward, options, false));
   }
 
@@ -164,9 +199,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
             ? "…"
             : query === ""
               ? ""
-              : found === null
-                ? ""
-                : findStatus(found)}
+              : (instead ?? (found === null ? "" : findStatus(found)))}
       </span>
 
       {toggle("caseSensitive", "Aa", t("searchOverlay.matchCase"))}

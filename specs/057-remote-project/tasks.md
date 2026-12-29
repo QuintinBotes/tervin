@@ -37,3 +37,17 @@ Left out of slice 2, or not tried:
   `-print0` cannot search names outside a repository, and text is searched only where there is a Git.
 - [ ] T022 `.tervin/` there, its deny and ask rules: Tervin releases no line there yet, so they would judge nothing.
 - [ ] T023 Review's own surface, and panes that are not kept shells.
+
+## Slice 3: the Tasks of that folder on the Board (plan: [remote-board-931](../remote-board-931/plan.md))
+
+- [x] T024 `remote/board.rs`: the id that is no path, the list, filing, the steps, and the launch on 045's.
+- [x] T025 Seven IPC commands and their callers, and `tests/support/host_board.rs` over the loopback `sshd`.
+- [x] T026 The Board says which machine and folder it is about, and shows that folder's after a press.
+- [x] T027 SECURITY.md, ARCHITECTURE.md, CHANGELOG, `nothing_leaves_this_machine.rs`.
+- [x] T028 One review of the built diff, and what it found in this change settled ([record](../remote-board-931/review-round1.md)).
+
+Left out of slice 3, or not tried:
+
+- [ ] T029 Specs, Roles, checks, Fetch, Resume, Archive and editing a filed Task there.
+- [ ] T030 One Board for one folder reached under two aliases or spelled two ways. Each has its own now.
+- [ ] T031 A launch on a host that is not this machine.

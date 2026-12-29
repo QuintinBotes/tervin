@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { HostPlace } from "@/components/HostNote";
 import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
@@ -27,6 +28,8 @@ interface LaunchModalProps {
    * agent, sent the packet drawn here, or several, which is an arena. Absent is a work launch.
    */
   purpose?: "grill" | "arena" | "handoff";
+  /** The kept shell whose folder the Task belongs to, on another machine (spec 057): where it runs is not a choice. */
+  there?: { session: string; ticket: string; host: string; folder: string };
   returnFocusTo: HTMLElement | null;
   onClose: () => void;
   /**
@@ -110,7 +113,8 @@ function AgentChoices({ preview, draft, lane = "", onChange }: {
           ...row(entry.id, entry.name),
           note: entry.note ?? entry.runtime_id,
           ...(entry.lifecycle_unmet !== null ? { unavailable: entry.lifecycle_unmet } :
-            (entry.located?.kind === "not_installed" || entry.located?.kind === "unproven") && entry.note !== null
+            // What this Mac has is no answer about a host, which says itself what it lacks.
+            !preview.host && (entry.located?.kind === "not_installed" || entry.located?.kind === "unproven") && entry.note !== null
               ? { unavailable: entry.note } : {}),
         })) }]}
         onChange={(profileId) => onChange({ profileId, model: undefined, effort: undefined })} />
@@ -212,7 +216,7 @@ function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[]
   return [...byReason].map(([reason, labels]) => `${labels.join(" and ")}: ${reason}`);
 }
 
-export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
+export function LaunchModal({ taskId, purpose, there, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
   const opened = (id: string | null): api.LaunchDraft => ({ taskId: id ?? "", ...(purpose === "grill" || purpose === "handoff" ? { purpose } : {}) });
   // A handoff is to one agent until the person adds another.
   const seated = (): api.LaneDraft[] => (purpose === "handoff" ? [] : [{}]);
@@ -221,7 +225,10 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   const sshHosts = useWorkspace((s) => s.connections?.ssh_hosts);
   const hostAliases = (sshHosts ?? []).filter((entry) => !entry.is_pattern).map((entry) => entry.alias);
   const switches = useWorkspace((s) => s.projectSwitches);
-  const scope = `${switches}\u0000${project ?? ""}`;
+  // A folder on another machine is not this window's project, and does not close with it.
+  const session = there?.session;
+  const ticket = there?.ticket;
+  const scope = session ?? `${switches}\u0000${project ?? ""}`;
   const [openedAt, setOpenedAt] = useState({ taskId, purpose, scope });
   const [draft, setDraft] = useState<api.LaunchDraft>(() => opened(taskId));
   /** Lanes B on, an arena's: lane A is the draft's own agent, so every other field is one field. */
@@ -275,6 +282,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   const key = JSON.stringify(arena ? asked : draft);
   const current = active && previewKey === key && preview !== null;
   const sameProject = () => {
+    if (session) return true;
     const now = useWorkspace.getState();
     return now.projectSwitches === switches && (now.environment?.project_root ?? null) === project;
   };
@@ -289,7 +297,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
             answers: lanes.map((lane) => lane.preview), max: max_lanes,
             answer: { ...lanes[0]!.preview, preview_id, prompt, launch_unmet },
           }))
-        : api.launchPreview(draft).then((answer) => ({ answers: [answer], max: 1, answer }));
+        : (session && ticket ? api.remoteBoardPreview(session, ticket, draft) : api.launchPreview(draft)).then((answer) => ({ answers: [answer], max: 1, answer }));
       void read.then(({ answers, max, answer }) => {
         if (mine !== generation.current) return;
         const tools = answers.map((one) => one.tools.line).join("\n");
@@ -314,7 +322,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
       });
     }, PREVIEW_DELAY_MS);
     return () => { clearTimeout(timer); generation.current += 1; };
-  }, [active, arena, asked, draft, key, retry, scope]);
+  }, [active, arena, asked, draft, key, retry, scope, session, ticket]);
 
   useEffect(() => {
     if (active && !useWorkspace.getState().connections) void useWorkspace.getState().refreshConnections();
@@ -325,12 +333,12 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   // that follows reads that answer; a read that fails leaves the host's own sentence.
   useEffect(() => {
     const mine = ++probe.current;
-    if (!active) return;
+    if (!active || session) return;
     void api.isolationProbe({ kind: "read" }).catch(() => undefined).then(() => {
       if (mine === probe.current) setRetry((n) => n + 1);
     });
     return () => { probe.current += 1; };
-  }, [active, openedAt.taskId]);
+  }, [active, openedAt.taskId, session]);
 
   // Every field, including selectors, shares this invalidation. It runs before the next
   // effect, so even an answer resolved in the input event's own tick is already stale.
@@ -368,7 +376,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
     probe.current += 1;
     try {
       const previewId = preview.preview_id;
-      const answer = arena ? await api.arenaLaunch({ ...asked, previewId }) : { task: await api.taskLaunch({ ...draft, previewId }) };
+      const answer = arena ? await api.arenaLaunch({ ...asked, previewId }) : { task: await (there ? api.remoteBoardLaunch(there.session, there.ticket, { ...draft, previewId }) : api.taskLaunch({ ...draft, previewId })) };
       if (mine !== generation.current || !sameProject()) return;
       if ("lanes" in answer) onLaunched(answer.task, answer.lanes);
       else onLaunched(answer.task);
@@ -400,13 +408,14 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
     <DialogHeader className="border-b px-4 py-3 pr-10">
       <DialogTitle className="text-[15px] font-semibold">{purpose === "grill" ? t("grill.row") : purpose === "handoff" ? t("launch.handoff.title") : arena ? t("launchModal.startArenaRun") : t("launchModal.startAgentRun")}</DialogTitle>
       {preview && <DialogDescription>{`${preview.task_key} · ${preview.task_title}`}</DialogDescription>}
+      {there && <HostPlace host={there.host} folder={there.folder} />}
     </DialogHeader>
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
     {problem && <p className="[overflow-wrap:anywhere] text-destructive" role="alert">{problem}</p>}
     {problem && !launching && <div><Button variant="outline" onClick={() => { shown.current = null; setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>{t("launchModal.readPreviewAgain")}</Button></div>}
     {launching ? <p role="status">{t("launchModal.startingTheReviewedLaunchAttempt")}</p> : <>
       {!current && !problem && <p role="status">{t("launchModal.readingTheLaunchPreview")}</p>}
-      {!preview && <TextField label={t("launchModal.baseBranch")} value={draft.baseBranch ?? ""}
+      {!preview && !there && <TextField label={t("launchModal.baseBranch")} value={draft.baseBranch ?? ""}
         onChange={(baseBranch) => change({ baseBranch })} placeholder={t("launchModal.mainOrAnotherLocalBranch")} />}
       {preview && <>
         {(arena || purpose === "handoff") && <Choice caption={t("launchModal.lanes")}>
@@ -442,6 +451,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
         })}
         <div className="grid grid-cols-2 gap-4">
           {!arena && <AgentChoices preview={preview} draft={draft} onChange={change} />}
+          {!there && <>
           <Choice caption={t("launchModal.roleRecordedOnTheTask")}>
             {preview.roles.length === 0 ? (
               // No rows means a sentence naming the way out, never an empty panel. The
@@ -495,12 +505,13 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
               groups={[{ label: t("launchModal.localBranches"), rows: preview.base_choices.map((name) => row(name, name)) }]}
               onChange={(baseBranch) => change({ baseBranch })} />
           </Choice>
+          </>}
         </div>
         </div>
         {!arena && <>
         <TextField label={t("launchModal.branch")} value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} />
         {/* A Grill and a handoff are this Mac's only, so neither offers a host to be refused. */}
-        {!purpose && <Choice caption={t("launchModal.whereItRuns")}>
+        {!purpose && !there && <Choice caption={t("launchModal.whereItRuns")}>
           <Picker label={t("launchModal.whereItRuns")} placeholder={t("launchModal.thisMachine2")} value={draft.host?.alias ?? HERE}
             groups={[{ label: t("launchModal.thisMachine2"), rows: [row(HERE, t("launchModal.thisMachine2"))] },
               { label: t("launchModal.hostsInYourSshConfig"), rows: hostAliases.map((alias) => row(alias, alias)) }]}
@@ -510,7 +521,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
           {draft.host && <p className="text-xs text-muted-foreground">{t("launchModal.nothingIsSentToUntil", { alias: draft.host.alias })}</p>}
         </Choice>}
         </>}
-        <Choice caption={t("launchModal.isolation")}>
+        {!there && <Choice caption={t("launchModal.isolation")}>
           <ToggleGroup aria-label={t("launchModal.isolation")} value={[draft.isolation ?? preview.isolation]} spacing={0}
             className="rounded-lg border bg-muted p-0.5"
             onValueChange={(next) => {
@@ -537,8 +548,8 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
           {!arena && current && preview.isolation !== "worktree" && preview.mounts.length > 0 && (
             <p data-testid="launch-mounts" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{t("launchModal.mounts", { mounts: preview.mounts.join("; ") })}</p>
           )}
-        </Choice>
-        {!arena && <>
+        </Choice>}
+        {!arena && !there && <>
         <Choice caption={t("launchModal.codeGraph")}>
           <label className="flex items-center gap-2 text-xs">
             <Switch checked={Boolean(draft.proofmesh) && preview.proofmesh.available} disabled={!preview.proofmesh.available}
@@ -556,7 +567,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
         {!arena && <AgentFacts preview={preview} draft={draft} current={current} />}
         {/* The coordinator's sentence and its warnings, under the runtime line (D:433's
             style): read here, chosen nowhere. */}
-        {!arena && <div data-testid="launch-pattern" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {!arena && !there && <div data-testid="launch-pattern" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
           <p>{preview.pattern.sentence}</p>
           {preview.pattern.warnings.map((warning) => <p key={warning}>{warning}</p>)}
         </div>}

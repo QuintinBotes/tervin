@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 150 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 152 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 114 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-150 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 150 are below: 149 controls and, as in §1's `.catch` count, one comment
+152 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 152 are below: 151 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -375,6 +375,7 @@ settles it, and nobody has done that hover.
 | `surfaces/review/VerdictBar.tsx` · Refresh pull request, Create pull request, Merge pull request, Send ticked to the agent | a read, a write or a verdict is in flight, nothing is ticked, or the Task has no Thread to send to | the reason drawn as text beside each button by the same `Action`. Four expressions, and each hands its reason to `Action`. Approve is dimmed by the first read too, "Reading the pull request", because the answer decides which Approve it is | added by spec 043 US3 |
 | `surfaces/board/NewTask.tsx` · the fields, Cancel and File task | the Task is being filed | the label reads "Filing…". Three expressions: the fieldset, so that what is drawn is what is filed, and the two buttons | added by spec 001, `feat-factory` |
 | `surfaces/agents/AgentsSurface.tsx` · Resolve, an Orbit question's answer | the answer is empty, or it is being sent | the empty field beside it and its sub, "Answer it here; orbit decide records it for run <id>."; nothing while it sends, and a notice when it ends. One expression | added by spec 032 US3 |
+| `surfaces/board/HostBoard.tsx` · a card's buttons, and the last button of Send back, Reject and Delete | another press on that Board is being answered; for the last button, also an empty note | Reconnect reads "Connecting…" while the host is asked, and the other presses reach no host; the empty field stands above the last button. `aria-disabled` and not `disabled`, so both are still reached and read. Two expressions | added by spec 057 slice 3 (#931) |
 | `surfaces/board/SendBack.tsx` · the note, Cancel and Send back | the note is being sent, or it is empty | the empty field beside it, and nothing while it sends. Three expressions | added by spec 001, `feat-factory` |
 | `surfaces/settings/SettingsSurface.tsx` · Rules, try a command | the line is empty | a `title` that says to type a command line first; the field's own sentence says what trying does. One expression | added by `feat-rules-trial` (#101) |
 | `design/tervin/ReviewGit.tsx` · Reach | Proofmesh is being asked | the label changes to "Asking Proofmesh…" for as long as it is. *Not one of the 79*: `design/` is outside the scan | added by `feat-proofmesh-views` (#340) |

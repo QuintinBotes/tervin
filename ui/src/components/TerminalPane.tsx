@@ -211,17 +211,20 @@ import {
   type PaneHistory,
 } from "../terminal/history";
 import {
+  cardLines,
   cardMatches,
   commandsMatched,
   firstStop,
   forgetTexts,
   loadTexts,
   nextStop,
+  patternOf,
   reveal,
   searchedInPart,
   type CardMatch,
   type FindStop,
 } from "../terminal/historyfind";
+import { endPattern, findByPattern, patternMatches, patternOn, stepOnGrid } from "../terminal/patternfind";
 import { runningAgentCommands } from "../terminal/nesting";
 import { attachScreen, screenIsShared, takeScreenBack } from "../terminal/sharedscreen";
 import { PaneDrawing } from "../terminal/drawing";
@@ -1512,9 +1515,15 @@ export function searchInPane(
   return run(search);
 }
 
-export function clearSearch(paneId: string): void {
+/** Take a find's marks off the grid, whichever of the two drew them. */
+function clearDrawn(paneId: string): void {
   // `?.` on the addon too: a pane that was never searched has no decorations to clear.
   handlesByPane.get(paneId)?.search?.clearDecorations();
+  endPattern(paneId);
+}
+
+export function clearSearch(paneId: string): void {
+  clearDrawn(paneId);
   findStops.delete(paneId);
   forgetTexts();
   setCurrentFind(paneId, null);
@@ -1554,17 +1563,58 @@ export function standAt(paneId: string, query: string, stop: FindStop | null, gr
  * The same find once the text of long commands has been read, or null when there was none to
  * read. It counts again and does not move, unless there was nowhere to stand before.
  */
-export async function findInStored(paneId: string, query: string, options: SearchOptions): Promise<FindResult | null> {
+export async function findInStored(paneId: string, query: string, options: SearchOptions): Promise<PatternResult> {
   if (!(await loadTexts(paneId))) return null;
+  if (options.regex) return findPattern(paneId, query, options, false);
   const held = findStops.get(paneId);
-  if (held?.query !== query) return null;
+  if (held?.query !== query || patternOn(paneId) !== null) return null;
   const matches = cardMatches(historyCards(paneId), query, options);
   if (!held.stop) standAt(paneId, query, firstStop(matches, held.grid), held.grid);
   return findResult(paneId, matches, held.grid);
 }
 
+/** `stopped`: the pattern ran past its time. Null where another find took its place. */
+export type PatternResult = FindResult | "stopped" | null;
+
 /**
- * Find across a pane's finished commands and its grid (spec 049, `terminal/historyfind.ts`).
+ * {@link findInPane} for a regular expression, which runs in a thread of its own
+ * (`terminal/patternfind.ts`). Without `restart` it counts again, and moves only from nowhere.
+ */
+export async function findPattern(paneId: string, query: string, options: SearchOptions, restart: boolean): Promise<PatternResult> {
+  const term = paneTerminal(paneId);
+  const pattern = patternOf(query, options);
+  if (!term || !pattern) return null;
+  // A find that waited for the store, and whose place another took meanwhile.
+  if (!restart && patternOn(paneId) !== String(pattern)) return null;
+  if (restart) {
+    clearDrawn(paneId);
+    standAt(paneId, query, null, false);
+  }
+  const answer = await findByPattern(paneId, term, cardLines(historyCards(paneId)), pattern);
+  const held = findStops.get(paneId);
+  if (answer === "superseded" || held?.query !== query) return null;
+  if (answer === "stopped") return "stopped";
+  if (held.stop) {
+    findStops.set(paneId, { ...held, grid: answer.onGrid });
+  } else {
+    if (answer.onGrid) stepOnGrid(paneId, term, true, true);
+    standAt(paneId, query, firstStop(answer.matches, answer.onGrid), answer.onGrid);
+  }
+  return findResult(paneId, answer.matches, answer.onGrid);
+}
+
+/** One step through what {@link findPattern} last found, which runs no pattern. */
+export function stepPattern(paneId: string, query: string, forward: boolean): void {
+  const term = paneTerminal(paneId);
+  const held = findStops.get(paneId);
+  if (!term || held?.query !== query) return;
+  const stop = nextStop(patternMatches(paneId), held.stop, forward, held.grid);
+  if (stop?.kind === "grid") stepOnGrid(paneId, term, forward, false);
+  standAt(paneId, query, stop, held.grid);
+}
+
+/**
+ * Find text across a pane's finished commands and its grid (spec 049, `terminal/historyfind.ts`).
  *
  * `restart` is a new query: it lands on the grid when the grid has a match and on the newest
  * matching card otherwise. A step walks the cards oldest to newest and then the grid.
@@ -1576,6 +1626,7 @@ export function findInPane(
   options: SearchOptions,
   restart: boolean,
 ): FindResult {
+  endPattern(paneId);
   const matches = cardMatches(historyCards(paneId), query, options);
   const held = findStops.get(paneId);
   let grid = held?.grid ?? false;

@@ -32,7 +32,11 @@ afterEach(() => {
 });
 
 it("shows the whole command, and a press leaves it waiting in a new pane of this Mac's own shell", async () => {
-  const plan = vi.spyOn(api, "hostCopyPlan").mockResolvedValue({ make: MAKE, argv: ARGV, then: [], notes: ["scp does not ask."], names: [], left_out: [] });
+  // The host's side names another folder to arrive in at each asking.
+  const plan = vi
+    .spyOn(api, "hostCopyPlan")
+    .mockResolvedValueOnce({ make: MAKE, argv: ARGV, then: [], notes: ["scp does not ask."], names: [], left_out: [] })
+    .mockResolvedValueOnce({ make: "/another", argv: ARGV, then: [], notes: [], names: [], left_out: [] });
   const write = vi.spyOn(api, "ptyWrite");
   const opened = vi.fn();
   render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={opened} />);
@@ -62,6 +66,18 @@ it("opens nothing when the new folder's name was taken after the command was sho
   expect((await screen.findByRole("alert")).textContent).toContain("already exists");
   expect(panes()).toEqual([]);
   expect(screen.queryByTestId("host-copy-line")).toBeNull();
+});
+
+it("opens nothing on the way there when the command is no longer the one shown", async () => {
+  vi.spyOn(api, "hostCopyPlan")
+    .mockResolvedValueOnce({ make: null, argv: ["scp", "-s", "/x", "prod:"], then: [], notes: [], names: [], left_out: [] })
+    .mockResolvedValue({ make: null, argv: ["scp", "-s", "-r", "/x", "prod:"], then: [], notes: [], names: [], left_out: [] });
+  render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={() => {}} />);
+  fireEvent.click(screen.getByText("To prod"));
+  fireEvent.click(screen.getByText("Show the command"));
+  fireEvent.click(await screen.findByText("Open a pane with it"));
+  await waitFor(() => expect(screen.getByTestId("host-copy-line").textContent).toContain("-r"));
+  expect(panes()).toEqual([]);
 });
 
 it("a folder's names are asked for on a press, drawn whole, and the line opened is the one that was read", async () => {

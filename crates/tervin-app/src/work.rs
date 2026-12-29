@@ -7085,6 +7085,17 @@ pub fn file_task(
     draft: &TaskDraft,
     criteria: &[CriterionDraft],
 ) -> Result<TaskCard> {
+    file_named(board, project, &key_prefix(project), draft, criteria)
+}
+
+/// [`file_task`], with the letters its key starts with.
+pub(crate) fn file_named(
+    board: &Board,
+    project: &str,
+    key_prefix: &str,
+    draft: &TaskDraft,
+    criteria: &[CriterionDraft],
+) -> Result<TaskCard> {
     let title = checked_title(&draft.title)?;
     let spec = draft.spec_id.as_deref().map(SpecId::from_external);
     let linking = criteria.iter().any(|c| link_of(c).is_some());
@@ -7101,7 +7112,7 @@ pub fn file_task(
             // A card filed by hand has no plan to be idempotent about: two presses of New
             // task are two cards, which is what the person asked for both times.
             plan_id: None,
-            key_prefix: &key_prefix(project),
+            key_prefix,
             actor: &MoveActor::Person,
             at: tervin_core::now(),
             cards: &cards,
@@ -8442,6 +8453,9 @@ pub struct LaunchIsolation {
     pub clarify: crate::clarify::Asked,
     /// The Tasks that are the work of a leased SCF run (#328), each with where it starts.
     pub leased: Vec<crate::scf_runner::Leased>,
+    /// The folder on another machine the Task belongs to, which has no copy here (spec 057). What
+    /// a launch of any other Task reads of the project on this Mac is then not read.
+    pub there: Option<crate::remote::board::There>,
 }
 
 /// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
@@ -8519,6 +8533,7 @@ impl Default for LaunchIsolation {
             packet: None,
             clarify: Default::default(),
             leased: Vec::new(),
+            there: None,
         }
     }
 }
@@ -9176,6 +9191,10 @@ impl Launches {
         packets.find(|packet| &packet.from == from).cloned()
     }
     pub fn take(&self, draft: &LaunchDraft, root: &Path) -> Result<PreparedLaunch> {
+        self.take_of(draft, &project_key(root))
+    }
+    /// [`Self::take`], by the id the board holds the project under.
+    pub(crate) fn take_of(&self, draft: &LaunchDraft, project: &str) -> Result<PreparedLaunch> {
         let mut held = self.0.lock();
         let at = held
             .iter()
@@ -9193,7 +9212,7 @@ impl Launches {
         if let (Some(asked), Some(held)) = (asked.host.as_mut(), held[at].draft.host.as_ref()) {
             asked.disconnect = held.disconnect;
         }
-        if held[at].draft != asked || held[at].task.project_root != project_key(root) {
+        if held[at].draft != asked || held[at].task.project_root != project {
             return Err(CommandError::new(
                 "stale_preview",
                 "The project or launch fields changed. Preview again.",
@@ -9248,9 +9267,10 @@ pub fn preview_launch(
     draft: &LaunchDraft,
     docker: &LaunchIsolation,
 ) -> Result<PreparedLaunch> {
+    let there = docker.there.as_ref();
     let task = task_row(
         board,
-        &project_key(root),
+        &there.map_or_else(|| project_key(root), |there| there.project.clone()),
         &TaskId::from_external(&draft.task_id),
     )?;
     let spec = spec_in_project(
@@ -9259,25 +9279,30 @@ pub fn preview_launch(
         task.spec_id.as_ref().map(SpecId::as_str),
     )?;
     let criteria = board.criteria(&task.id)?;
-    let project = root.canonicalize()?;
-    let repo = git
-        .repo_root(&project)
-        .ok_or_else(|| {
-            CommandError::new(
-                "not_a_repository",
-                "This project has no Git repository to launch from.",
-            )
-        })?
-        .canonicalize()?;
-    let project_subdir = project
-        .strip_prefix(&repo)
-        .map_err(|_| {
-            CommandError::new(
-                "project_escape",
-                "The selected project is not inside its Git repository.",
-            )
-        })?
-        .to_path_buf();
+    let (project, repo, project_subdir) = if there.is_some() {
+        Default::default()
+    } else {
+        let project = root.canonicalize()?;
+        let repo = git
+            .repo_root(&project)
+            .ok_or_else(|| {
+                CommandError::new(
+                    "not_a_repository",
+                    "This project has no Git repository to launch from.",
+                )
+            })?
+            .canonicalize()?;
+        let project_subdir = project
+            .strip_prefix(&repo)
+            .map_err(|_| {
+                CommandError::new(
+                    "project_escape",
+                    "The selected project is not inside its Git repository.",
+                )
+            })?
+            .to_path_buf();
+        (project, repo, project_subdir)
+    };
     let handing = draft.purpose == LaunchPurpose::Handoff;
     if handing {
         // Its maker is no Thread of this window: Tervin has no record of what it did to pass on,
@@ -9293,7 +9318,10 @@ pub fn preview_launch(
             ));
         }
     }
-    let mut branches = git.branches(root)?;
+    let mut branches = match there {
+        Some(_) => Vec::new(),
+        None => git.branches(root)?,
+    };
     let branch_names: HashSet<String> = branches.iter().map(|b| b.name.clone()).collect();
     if handing {
         // The maker's branch is the one base a handoff has, so it is the one choice drawn.
@@ -9309,7 +9337,11 @@ pub fn preview_launch(
     // SCF chose the commit a leased run starts from, and refuses work that does not hold it. A
     // handoff goes on from the maker's branch, which does.
     let start = leased.as_ref().filter(|_| !handing);
-    let (base_name, reference, base_sha, fetch_note) = if let Some(run) = start {
+    let (base_name, reference, base_sha, fetch_note) = if let Some(there) = there {
+        // Not the branch's name there: the Run records this, and that is text read on a host (Q7).
+        let head = "HEAD".to_string();
+        (head.clone(), head, there.sha.clone(), there.words.clone())
+    } else if let Some(run) = start {
         let sha = git.resolve_commit(root, &run.base_commit).map_err(|_| {
             CommandError::new(
                 "base_required",
@@ -9364,6 +9396,7 @@ pub fn preview_launch(
         (base.name.clone(), reference, base_sha, fetch_note)
     };
     let base_choices = match start {
+        _ if there.is_some() => vec![base_name.clone()],
         Some(run) => vec![run.base_branch.clone()],
         None => branches.iter().map(|b| b.name.clone()).collect(),
     };
@@ -9570,7 +9603,10 @@ pub fn preview_launch(
         .collect();
     let thread_id = ThreadId::new();
     let worktree = worktrees.join(thread_id.as_str()).display().to_string();
-    let git_dir = git.common_dir(&repo);
+    let git_dir = match there {
+        Some(_) => None,
+        None => git.common_dir(&repo),
+    };
     let plan_for = |tier| {
         container_plan(
             tier,
@@ -9883,10 +9919,7 @@ pub fn preview_launch(
             } else if let Err(why) = &effort_words {
                 unmet = Some(why.clone());
             } else if isolation != Isolation::Worktree && unmet.is_none() {
-                unmet = Some(
-                    "A Task on a host runs in a worktree there; a container is not offered on a host."
-                        .into(),
-                );
+                unmet = Some(NO_CONTAINER_THERE.into());
             }
             let shown = crate::remote::preview(
                 on,
@@ -9953,9 +9986,11 @@ pub fn preview_launch(
     .map(|(value, label)| IsolationOption {
         value,
         label: label.into(),
-        unmet: (value != Isolation::Worktree)
-            .then(|| plan_for(value).err())
-            .flatten(),
+        unmet: match (value, there) {
+            (Isolation::Worktree, _) => None,
+            (_, Some(_)) => Some(NO_CONTAINER_THERE.into()),
+            (_, None) => plan_for(value).err(),
+        },
     })
     .collect();
     Ok(PreparedLaunch { taken_branches: branch_names, view: LaunchPreview {
@@ -9998,6 +10033,9 @@ pub fn preview_launch(
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None, handoff, leased })
 }
+
+const NO_CONTAINER_THERE: &str =
+    "A Task on a host runs in a worktree there; a container is not offered on a host.";
 
 /// Why no agent is started on a Task beside one that may still work on it, though the Task does not
 /// name its Thread.

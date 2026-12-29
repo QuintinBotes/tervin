@@ -540,6 +540,15 @@ const SITES: Site[] = [
       "are drawn under the sentence.",
   },
   {
+    file: "surfaces/board/HostBoard.tsx", says: "No Task for this folder yet",
+    testId: "host-board-empty", kind: "list", routes: [{ control: "New task" }],
+  },
+  {
+    file: "surfaces/board/HostBoard.tsx", says: "The board could not be read",
+    testId: "host-board-unreadable", kind: "unavailable", routes: [{ control: "Read the board again" }],
+    because: "The rows are this Mac's own, so a press reads them again. The host's own words stand under the sentence.",
+  },
+  {
     file: "surfaces/runs/RunsSurface.tsx", says: "The runs could not be read",
     testId: "runs-unreadable", kind: "unavailable",
     routes: [{ control: "Read runs again" }],
@@ -1647,6 +1656,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   // every other word on the surface, and these two stay literal in the markup because that
   // is what the scan above reads.
   "surfaces/board/BoardSurface.tsx": { sites: true },
+  "surfaces/board/HostBoard.tsx": { sites: true },
   "surfaces/board/ScfView.tsx": {
     sites: false,
     because: "One read's answer: no rows is said in one sentence under the line naming where and when SCF was read.",

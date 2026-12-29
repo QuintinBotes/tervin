@@ -126,8 +126,36 @@ fn a_folder_goes_there_whole_and_only_a_file_comes_back() {
     );
     // Its names could become one file here, so scp is never told it may take a folder.
     assert!(copy(&sshd, CopyWay::FromHost, &back, &through_home).is_err());
-    let empty = back.join(format!("sent from {ALIAS}"));
-    assert_eq!(std::fs::read_dir(empty).unwrap().count(), 0);
+    // Nor does what is left of it have the name of a copy.
+    assert!(!back.join(format!("sent from {ALIAS}")).exists());
+}
+
+#[test]
+fn a_file_saved_under_the_new_name_while_scp_connects_is_not_written_over() {
+    let sshd = match SshdFixture::start() {
+        Ok(sshd) => sshd,
+        Err(reason) => {
+            eprintln!("skipping: {reason}");
+            return;
+        }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (far, back) = (dir.path().join("report.csv"), dir.path().join("back"));
+    std::fs::write(&far, "theirs").unwrap();
+    std::fs::create_dir(&back).unwrap();
+    let plan = plan(&asked(&back, &far), None).unwrap();
+    // Between the line's `mkdir` and its `scp`, a person saves into the folder they asked for.
+    let mut line = plan.clone();
+    let part = line.make.take().unwrap();
+    std::fs::create_dir(&part).unwrap();
+    let _ = std::fs::create_dir(back.join("new"));
+    std::fs::write(back.join("new/report.csv"), "mine").unwrap();
+    run(&sshd, &line).unwrap_or_else(|e| panic!("{e}"));
+    let mine = std::fs::read_to_string(back.join("new/report.csv")).unwrap();
+    assert_eq!(mine, "mine");
+    // And what came is there too.
+    let texts: Vec<_> = tree(&back).into_values().flatten().collect();
+    assert!(texts.contains(&"theirs".to_string()), "{texts:?}");
 }
 
 fn asked(local: &Path, remote: &Path) -> CopyRequest {

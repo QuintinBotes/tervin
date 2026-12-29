@@ -16,6 +16,8 @@ export interface HostHeld {
   /** Whether the panels draw this host, the sheet that asks for it, or this Mac. */
   at: "mac" | "sheet" | "host";
   view: HostView;
+  /** Whether the Board is this folder's and not this Mac's (slice 3). */
+  board: boolean;
   /** The yes everything below was read under: another one can be another machine or account. */
   agreement: string;
   /** By path from the shell's folder, whose own is the empty one. */
@@ -29,7 +31,7 @@ export interface HostHeld {
 }
 
 const NEW: HostHeld = {
-  at: "mac", view: "files", agreement: "", folders: {}, open: [], status: null, hits: null, busy: false, problem: null,
+  at: "mac", view: "files", board: false, agreement: "", folders: {}, open: [], status: null, hits: null, busy: false, problem: null,
 };
 
 export const useHostRead = create<Record<string, HostHeld>>()(() => ({}));
@@ -42,8 +44,8 @@ export function holdHost(session: string, change: Partial<HostHeld>): void {
 
 /** Draw the host under `agreement`, without what another one answered. */
 export function drawHost(session: string, agreement: string): void {
-  const { view, problem, agreement: before } = heldFor(useHostRead.getState(), session);
-  holdHost(session, before === agreement ? { at: "host" } : { ...NEW, at: "host", view, problem, agreement });
+  const { view, board, problem, agreement: before } = heldFor(useHostRead.getState(), session);
+  holdHost(session, before === agreement ? { at: "host" } : { ...NEW, at: "host", view, board, problem, agreement });
 }
 
 const shown = (session: string) =>

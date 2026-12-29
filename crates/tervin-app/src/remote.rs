@@ -32,6 +32,7 @@ use tervin_work::{RemoteRun, Store as Board, Task};
 use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
 
+pub mod board;
 pub mod moving;
 pub mod picture;
 pub mod read;
@@ -882,9 +883,14 @@ fn still_that_host(alias: &str, recorded: Option<&str>, then: &str, ssh: &Ssh) -
             ),
         ));
     };
-    let now = host_key(alias, ssh);
-    let held: Vec<&str> = now.as_deref().unwrap_or_default().split(' ').collect();
-    if !recorded.split(' ').any(|key| held.contains(&key)) {
+    let now = host_key(alias, ssh)?;
+    // Not `split`, whose answer for no key at all is one empty key, the same as another's.
+    let held: Vec<&str> = now
+        .as_deref()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    if !recorded.split_whitespace().any(|key| held.contains(&key)) {
         return Err(CommandError::new(
             "host_key_changed",
             format!(
@@ -1187,6 +1193,10 @@ const HOST_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// The same for a `git fetch`, which moves what the agent committed: half an hour is about 3 GB at
 /// 2 MB/s. A fetch that is stopped starts from nothing the next time, so this errs long.
 const FETCH_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// How long a read on this Mac of how a host is reached may take. It opens no connection, so what is
+/// slow in it is a `Match exec` of the person's, which may ask a network whether it is there.
+const CONFIG_LIMIT: Duration = Duration::from_secs(30);
 
 /// What a wait that ran out says: what Tervin did, and nothing about what the host did.
 fn stopped_waiting(alias: &str, limit: Duration) -> String {
@@ -1807,19 +1817,40 @@ pub fn preview(
     })
 }
 
+/// What a program on this Mac printed about how `alias` is reached: a read of the person's ssh
+/// config or of a known-hosts file. Empty where it could not start. One that has not ended by
+/// [`CONFIG_LIMIT`] is a refusal, because what it would have said is not known.
+fn read_here(alias: &str, command: &mut Command, ssh: &Ssh) -> Result<String> {
+    let limit = ssh.wait.map_or(CONFIG_LIMIT, |wait| wait.min(CONFIG_LIMIT));
+    let program = Path::new(command.get_program()).file_name();
+    let program = program.unwrap_or_default().to_string_lossy().into_owned();
+    match binaries::run_bounded_whole(command.stdin(Stdio::null()), limit) {
+        Ok((_, stdout, _)) => Ok(String::from_utf8_lossy(&stdout).into_owned()),
+        Err(RunFailure::NotStarted(_)) => Ok(String::new()),
+        Err(RunFailure::TimedOut | RunFailure::Overflow { .. }) => Err(CommandError::new(
+            "host_config_slow",
+            format!(
+                "Tervin asked {program} on this Mac how {alias} is reached and had no answer \
+                 after {} seconds, so it did not connect. A Match exec line in your ssh config \
+                 that does not end can cause this.",
+                limit.as_secs()
+            ),
+        )),
+    }
+}
+
 /// What `ssh -G` says it would use for `alias`: a read of the person's config that opens no
-/// connection. `None` where it does not answer. Asked with the options and a command, as a real
-/// connection has them, because a `Match sessiontype exec` can name another machine for those.
-fn resolve(alias: &str, ssh: &Ssh) -> Option<String> {
-    let real = ssh.command(alias, &["sh", "-s"]).ok()?;
-    let resolved = Command::new(real.get_program())
+/// connection. Asked with the options and a command, as a real connection has them, because a
+/// `Match sessiontype exec` can name another machine for those.
+fn resolve(alias: &str, ssh: &Ssh) -> Result<String> {
+    let real = ssh.command(alias, &["sh", "-s"])?;
+    let mut command = Command::new(real.get_program());
+    command
         .env_clear()
         .envs(ssh_env(std::env::vars_os()))
         .arg("-G")
-        .args(real.get_args())
-        .output()
-        .ok()?;
-    Some(String::from_utf8_lossy(&resolved.stdout).into_owned())
+        .args(real.get_args());
+    read_here(alias, &mut command, ssh)
 }
 
 /// The first value `ssh -G` printed for `key`.
@@ -1832,15 +1863,17 @@ fn setting(resolved: &str, key: &str) -> Option<String> {
 }
 
 /// The host key `ssh` would check for `alias`, as this machine's known-hosts files hold it:
-/// `ssh -G` and `ssh-keygen -F`, both local reads. `None` where neither answers.
-pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
+/// `ssh -G` and `ssh-keygen -F`, both local reads. `None` where they name none.
+pub fn host_key(alias: &str, ssh: &Ssh) -> Result<Option<String>> {
     let resolved = resolve(alias, ssh)?;
     let value = |key: &str| setting(&resolved, key);
     // `HostKeyAlias` is the name ssh looks the key up under, where the config sets one.
     let name = match value("hostkeyalias").filter(|a| a != "none") {
         Some(alias) => alias,
         None => {
-            let name = value("hostname")?;
+            let Some(name) = value("hostname") else {
+                return Ok(None);
+            };
             match value("port").as_deref() {
                 Some("22") | None => name,
                 Some(port) => format!("[{name}]:{port}"),
@@ -1848,9 +1881,10 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
         }
     };
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let keygen = tervin_core::binaries::locate("ssh")
-        .path()?
-        .with_file_name("ssh-keygen");
+    let ssh_at = tervin_core::binaries::locate("ssh");
+    let Some(keygen) = ssh_at.path().map(|at| at.with_file_name("ssh-keygen")) else {
+        return Ok(None);
+    };
     let mut keys = Vec::new();
     let files = [value("userknownhostsfile"), value("globalknownhostsfile")];
     for file in files.iter().flatten().flat_map(|f| f.split_whitespace()) {
@@ -1858,15 +1892,10 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
             (Some(rest), Some(home)) => home.join(rest),
             _ => PathBuf::from(file),
         };
-        let Ok(out) = Command::new(&keygen)
-            .args(["-l", "-F", &name, "-f"])
-            .arg(&file)
-            .output()
-        else {
-            continue;
-        };
+        let mut command = Command::new(&keygen);
+        command.args(["-l", "-F", &name, "-f"]).arg(&file);
         keys.extend(
-            String::from_utf8_lossy(&out.stdout)
+            read_here(alias, &mut command, ssh)?
                 .lines()
                 .filter(|line| !line.starts_with('#'))
                 .filter_map(|line| line.split_whitespace().nth(2).map(str::to_string)),
@@ -1874,7 +1903,7 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
     }
     keys.sort();
     keys.dedup();
-    (!keys.is_empty()).then(|| keys.join(" "))
+    Ok((!keys.is_empty()).then(|| keys.join(" ")))
 }
 
 /// The status line the launch script printed last, if it printed one.
@@ -1910,7 +1939,7 @@ pub fn launch(
     crate::work::routing_still_consented(ledger, prepared)?;
     // Every later connection compares with this key, so a launch that cannot read one is
     // refused before anything is sent.
-    let key = host_key(alias, ssh).ok_or_else(|| {
+    let key = host_key(alias, ssh)?.ok_or_else(|| {
         CommandError::new(
             "host_key_unread",
             format!(
@@ -2034,12 +2063,18 @@ pub fn launch(
         send(alias, shown, ssh)
     })();
     run.ended_at = tervin_core::now();
+    // What the host said is shown and not stored for a folder that has no project here (057, Q7).
+    let not_kept = self::board::is_id(&prepared.task.project_root);
     let unsure = match sent {
         Ok(()) => None,
         Err(Unsent::Unsure(why)) => Some(why),
         Err(Unsent::Refused(error)) => {
             let mut message = error.message;
-            run.intent = intent(Some(&message));
+            let code = &error.code;
+            run.intent = match not_kept {
+                true => intent(Some(&format!("The launch was refused: {code}."))),
+                false => intent(Some(&message)),
+            };
             if let Err(e) = ledger.append_run(&run) {
                 message.push_str(&format!(" Launch ledger row could not be written: {e}"));
             }
@@ -2067,7 +2102,10 @@ pub fn launch(
             recorded.last_seen_at = Some(run.ended_at);
         }
         Some(why) => {
-            run.intent = intent(Some(why));
+            run.intent = intent(Some(match not_kept {
+                true => UNSURE_THERE,
+                false => why,
+            }));
             run.outcome = Outcome::Unobserved;
         }
     }
@@ -2088,9 +2126,11 @@ pub fn launch(
         view.role_id.as_ref(),
         &sending.mover,
         &recorded,
-        unsure
-            .as_deref()
-            .unwrap_or("Agent launch returned successfully."),
+        match &unsure {
+            None => "Agent launch returned successfully.",
+            Some(_) if not_kept => UNSURE_THERE,
+            Some(why) => why,
+        },
     );
     if finished.is_ok() {
         forget_sending(ledger, &sending_key);
@@ -2145,6 +2185,9 @@ struct Sending {
 }
 
 const SENDING_KEY: &str = "remote.sending:";
+
+/// What is stored of a launch nobody heard the end of, where the host's own words are not.
+const UNSURE_THERE: &str = "Tervin did not hear whether the agent started there.";
 
 /// A row that stays is read again, and changes nothing once the Task has moved on.
 fn forget_sending(ledger: &block_engine::Store, key: &str) {
@@ -2432,6 +2475,20 @@ mod tests {
         let prompt = "first\nTERVIN_PROMPT_END\nlast";
         let delim = delimiter(prompt);
         assert!(!prompt.lines().any(|line| line == delim), "{delim}");
+    }
+
+    #[test]
+    fn no_key_on_either_side_is_not_the_same_key() {
+        let place = tempfile::tempdir().unwrap();
+        let config = place.path().join("config");
+        let known = "UserKnownHostsFile /dev/null\nGlobalKnownHostsFile /dev/null\n";
+        std::fs::write(&config, format!("Host box\nHostName 127.0.0.1\n{known}")).unwrap();
+        let ssh = Ssh {
+            config: Some(config),
+            ..Ssh::default()
+        };
+        let refused = still_that_host("box", Some(""), "it opened", &ssh).unwrap_err();
+        assert_eq!(refused.code, "host_key_changed");
     }
 
     #[test]

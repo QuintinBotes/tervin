@@ -3323,6 +3323,13 @@ say anything for ever. `git diff` writes the index whatever `GIT_OPTIONAL_LOCKS`
 `diff.autoRefreshIndex=false`, and a longer `diff.submodule` starts a second `git diff` without the options that keep
 programs off, hence `--submodule=short`. A path from there is relative to that folder and is never joined to `project_root`.
 
+`tervin-app/src/remote/board.rs` is the Board of that shell's folder (spec 057, slice 3). Its Tasks are rows of the same
+board, and the column that names a project holds `host:` and a SHA-256 of the alias and the folder. That is not a path, so every
+command that compares it with the open project refuses such a Task as it stood. The seven commands here take a kept shell's
+session and look the alias and folder up; none takes either from the window. The commit a run starts from is `read.rs`'s
+status answer, asked on the press of Launch and held in this process under a ticket for that press, so another window's press moves nothing, and the launch itself is `remote.rs`'s, over the shell's kind of
+connection. The Run stores `HEAD` and the commit, because the branch's name is text read there.
+
 A session attached from Connections is followed (`Attach::follow`, #967): this Mac's, one started here with
 `Attach::create_in`, or one `tervin-app/src/remote/sessions.rs` listed on a host. tmux is the authority on how it
 stands. Each line that may have changed it makes `tmux_cc/follow.rs` ask again, one question at a time, and what
@@ -3403,8 +3410,8 @@ Neither runs it: the press opens a new pane with the line waiting, offered as a 
 is the person's, so `scp`'s questions and progress are where they are and a restart never copies again. It asks for the
 SFTP protocol by name, because under the old one a remote path is a line for the host's shell. A path it fetches is still
 a pattern to `scp`, so `a[1].txt` is escaped. `scp` cannot refuse a name
-that is taken, so a file from a host goes into a folder the same line makes first, and `mkdir` can. There is no `-r` on that
-way: names that differ only in capitals would become one file here.
+that is taken, so a file from a host goes into a folder of its own that the same line makes first, and `mv -n` gives that folder
+the name asked for once the file is there. There is no `-r` on that way: names that differ only in capitals would become one file here.
 
 `session-manager/src/copy_folder.rs` brings a whole folder (#1026). It reads the names on a press, with one fixed `find` line
 whose folder comes in on standard input, and makes each of them, empty, in a hidden folder on the disk they will go to: that disk
@@ -5825,7 +5832,8 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
   callbacks. The terminal keeps every row the shell was told, so no card resizes the PTY. A
   running command that fills the pane, and every full-screen program, take the whole height.
 - **What it costs.** Selection cannot cross from a card into the grid (spec Q7); the two are made
-  exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`). ⌘↑ walks from the
+  exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`), a regular
+  expression in a thread that is ended after two seconds (`patternfind.ts`). ⌘↑ walks from the
   grid's first command into the cards. Vi-mode scrollback walks the grid only (spec Q3).
   `serialisePane` writes the cards before the grid, so a relaunch restores them as one card.
 - **The body is then the store's.** Once a card's record says the command finished, the last page

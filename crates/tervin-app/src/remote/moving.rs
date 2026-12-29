@@ -842,7 +842,7 @@ fn compose(
         ));
     }
     let way = way(alias, ssh)?;
-    let key = host_key(alias, ssh);
+    let key = host_key(alias, ssh)?;
     let found = ask(alias, repo, ssh)?;
 
     let theirs = agent_runtime::claude::version_in(found.get("version").as_bytes());

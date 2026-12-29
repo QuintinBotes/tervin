@@ -21,6 +21,14 @@ marked superseded. Each entry below says what a person who used one of them does
 - It needs macOS 26. Some sites will still ask you to sign in each time. Google sign-in, passkeys, pop-ups and downloads do not work in it, and it closes when Tervin
   does. Open internet page still keeps nothing.
 
+### A Board for a folder on another machine
+
+- While a shell kept on a host has focus, the Board can show the Tasks of that shell's folder. File one, launch it there, reconnect to it, and send it
+  back, reject it or mark it done. The machine and the folder stand at the top (#931).
+- Launch asks that host for the folder's commit, and shows every byte it will send first. The folder must be the top of a Git repository.
+- The agent there is not gated by Tervin. Marking a Task done merges nothing: the work stays on its branch there. No Specs, Roles, Fetch or
+  Resume there yet, and no host other than this Mac's own `sshd` was tried.
+
 ### The interface in other languages
 
 - Settings › Appearance › Language: the language of this Mac, English, Afrikaans, Bulgarian, Croatian, Czech, Danish, Dutch, Estonian, Finnish, French, German, Greek, Hungarian, Irish, Italian, Latvian, Lithuanian, Maltese, Norwegian, Polish, Portuguese, Romanian, Simplified Chinese, Slovak, Slovenian, Spanish, Swedish or Ukrainian. It changes at once, and your terminals and what you
@@ -332,7 +340,7 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - Connections, Copy files, beside a host: say what to copy and where, and Tervin shows the whole `scp` command. A press opens a
   pane with it waiting; you press Return, answer what `scp` asks and see its progress there. A file
-  from a host goes into a new folder, so nothing on your Mac is replaced; if the folder's name is taken, nothing is copied. Files
+  from a host goes into a new folder, so nothing on your Mac is replaced. Files
   come back one at a time, not whole folders. On the way there, Tervin says that it has not looked on the host.
 - Connections, Tailscale: List machines asks your own `tailscale` and shows each machine and whether Tailscale says it is online.
   A press opens one over `ssh`. If Tailscale is not installed, stopped or signed out, it says which.
@@ -1219,6 +1227,17 @@ marked superseded. Each entry below says what a person who used one of them does
 - **The well is one pixel wider.** The fit addon reserves a fixed 14px for the scrollbar
   instead of measuring a viewport that no longer exists, so the width at which the
   context inspector force-closes moved from 1048 to 1047.
+
+### Small faults put right
+
+- A file copied from a host arrives under a name of its own first, so one you save under the new name meanwhile is not
+  replaced (#1012).
+- Stage all refuses, and names the file, when one of them has become a conflict since the list was drawn (#1041).
+- Unstage all works before a repository's first commit.
+- Showing a diff no longer rewrites the repository's index.
+- An ssh config that does not answer within 30 seconds, such as a `Match exec` that hangs, refuses the step on that host.
+- In the find bar, a regular expression that runs for two seconds is stopped, and the bar says so. The window stays free.
+- A handoff packet no longer lists a refused call under Commands run.
 
 ## 2.2.0
 

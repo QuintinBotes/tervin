@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useId, useState, type FormEvent } from "react";
+import { HostPlace } from "@/components/HostNote";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -41,10 +42,13 @@ const READING: Choices = { rows: [], problem: null };
 
 export function NewTask({
   from,
+  there,
   onClose,
   onFiled,
 }: {
   from: NewTaskFrom | null;
+  /** The kept shell whose folder it is filed for, on another machine: no Spec and no Role is there. */
+  there?: { session: string; host: string; folder: string };
   onClose: () => void;
   onFiled: () => void;
 }) {
@@ -64,7 +68,9 @@ export function NewTask({
   const [problem, setProblem] = useState<string | null>(null);
   const [filing, setFiling] = useState(false);
 
+  const elsewhere = there !== undefined;
   useEffect(() => {
+    if (elsewhere) return;
     let current = true;
     const listed = (read: Promise<PickerRow[]>, put: (choices: Choices) => void) =>
       void read
@@ -95,32 +101,34 @@ export function NewTask({
     return () => {
       current = false;
     };
-  }, []);
+  }, [elsewhere]);
 
   const file = async (event: FormEvent) => {
     event.preventDefault();
     if (filing) return;
-    if (openedOn === null) {
+    if (!there && openedOn === null) {
       setProblem(t("newTask.theOpenProjectHasNot"));
       return;
     }
     setFiling(true);
     setProblem(null);
     try {
-      const filed = await api.taskCreate(
-        openedOn,
-        {
-          title,
-          body: body || undefined,
-          specId: specId || undefined,
-          roleId: roleId || undefined,
-        },
-        criteria
-          .split("\n")
-          .map((line) => line.trim())
-          .filter((line) => line !== "")
-          .map((text) => ({ text })),
-      );
+      const lines = criteria
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "");
+      const filed = there
+        ? await api.remoteBoardFile(there.session, title, lines)
+        : await api.taskCreate(
+            openedOn!,
+            {
+              title,
+              body: body || undefined,
+              specId: specId || undefined,
+              roleId: roleId || undefined,
+            },
+            lines.map((text) => ({ text })),
+          );
       pushNotice(t("newTask.filed", { key: filed.task.key }));
       onFiled();
       onClose();
@@ -164,7 +172,10 @@ export function NewTask({
         <form className="flex flex-col gap-4" onSubmit={(event) => void file(event)}>
           <DialogHeader>
             <DialogTitle>{t("newTask.newTask")}</DialogTitle>
-            <DialogDescription>{t("newTask.anAgentLaunchedOnIt")}</DialogDescription>
+            <DialogDescription>
+              {there ? t("newTask.there", { host: there.host }) : t("newTask.anAgentLaunchedOnIt")}
+            </DialogDescription>
+            {there && <HostPlace host={there.host} folder={there.folder} />}
           </DialogHeader>
           {/* What is drawn is what is being filed. */}
           <fieldset disabled={filing} className="contents">
@@ -176,10 +187,10 @@ export function NewTask({
                 onChange={(event) => setTitle(event.target.value)}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            {!there && <div className="grid grid-cols-2 gap-4">
               {choice(t("newTask.spec"), t("newTask.noSpec"), specs, specId, setSpecId)}
               {choice(t("newTask.role"), t("newTask.noRole"), roles, roleId, setRoleId)}
-            </div>
+            </div>}
             <div className="flex min-w-0 flex-col gap-1.5">
               <label htmlFor={`${ids}criteria`} className={CAPTION}>{t("newTask.acceptanceCriteriaOneOnEach")}</label>
               <textarea

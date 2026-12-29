@@ -394,12 +394,13 @@ const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.comm
 
 /// The commands here that read or write a file's content, where a filter runs, or write
 /// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
-const RUNS_PROGRAMS: [&str; 11] = [
+const RUNS_PROGRAMS: [&str; 12] = [
     "status",
     "diff",
     "add",
     "apply",
     "restore",
+    "reset",
     "worktree",
     "branch",
     "checkout-index",
@@ -436,6 +437,9 @@ fn contained(
         .iter()
         .map(|(key, value)| (key.as_bytes().to_vec(), *value))
         .collect();
+    // `diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, unless this is off. A list of
+    // names then holds a file that was only touched; a patch and `--numstat` do not.
+    settings.push((b"diff.autoRefreshIndex".to_vec(), "false"));
     let mut emptied = Vec::new();
     if args
         .first()
@@ -1071,12 +1075,46 @@ impl GitService {
             None => "HEAD".to_string(),
         };
         let mut args = DIFF.to_vec();
-        args.extend(["--name-only", "--no-renames", "-z", &since, "--"]);
-        let mut raw = self.run_bytes(root, &args, &[root])?;
+        args.extend(["--raw", "--no-renames", "-z", &since, "--"]);
+        let mut listed = self.run_bytes(root, &args, &[root])?;
         // What is staged and then undone on disk is in neither the files nor a commit.
         args.insert(1, "--cached");
-        raw.extend(self.run_bytes(root, &args, &[root])?);
-        raw.extend(self.run_bytes(
+        listed.extend(self.run_bytes(root, &args, &[root])?);
+        // `:mode mode id id status`, then the path. Only a file git gives no new id for, in the
+        // same mode, may be one that was touched and not changed. That takes its content, and the
+        // rest is told from ids alone, which a partial clone always has.
+        let listed = utf8_records(&listed)?;
+        let (entries, _) = listed.as_chunks::<2>();
+        let (unsure, sure): (Vec<[&str; 2]>, Vec<_>) = entries.iter().partition(|entry| {
+            let about: Vec<&str> = entry[0].trim_start_matches(':').split(' ').collect();
+            matches!(about[..], [was, is, _, id, "M"]
+                if was == is && was != "160000" && id.bytes().all(|b| b == b'0'))
+        });
+        let mut changed: std::collections::BTreeSet<&str> =
+            sure.into_iter().map(|entry| entry[1]).collect();
+        let unsure: Vec<&str> = unsure
+            .into_iter()
+            .map(|entry| entry[1])
+            .filter(|path| !changed.contains(path))
+            .collect();
+        let top = self.repo_root(root).unwrap_or_else(|| root.to_path_buf());
+        let mut counted = Vec::new();
+        // As many names as fit a command line, each of 1,024 bytes at most on macOS.
+        for some in unsure.chunks(500) {
+            let mut args = DIFF.to_vec();
+            args.extend(["--numstat", "--no-renames", "-z", &since, "--"]);
+            args.extend(some);
+            let mut contained = contained(&top, &args, &[root], GIT_LIMIT)?;
+            literal_paths(&mut contained.command);
+            counted.extend(self.answer(&top, &args, contained, None, GIT_LIMIT)?);
+        }
+        // `added TAB removed TAB path`.
+        changed.extend(
+            utf8_records(&counted)?
+                .into_iter()
+                .filter_map(|entry| entry.splitn(3, '\t').nth(2)),
+        );
+        let raw = self.run_bytes(
             root,
             &[
                 "ls-files",
@@ -1086,9 +1124,10 @@ impl GitService {
                 "--full-name",
             ],
             &[root],
-        )?);
+        )?;
         Ok(utf8_records(&raw)?
             .into_iter()
+            .chain(changed)
             .filter(|path| !path.is_empty())
             .map(str::to_string)
             .collect::<std::collections::BTreeSet<_>>()
@@ -2024,7 +2063,27 @@ impl GitService {
             .collect())
     }
 
+    /// Refuses the whole of `paths` where one is unmerged: `add` would mark it resolved with its
+    /// markers in it, and it may have become so after the list a person pressed on was drawn.
     pub fn stage(&self, root: &Path, paths: &[String]) -> Result<()> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["ls-files", "-u", "-z", "--"];
+        // Without the slash, as they are added below.
+        args.extend(paths.iter().map(|path| path.trim_end_matches('/')));
+        let unmerged = self.run_exact(root, &args)?;
+        // `mode id stage TAB path`, once for each side.
+        let unmerged: std::collections::BTreeSet<&str> = utf8_records(&unmerged)?
+            .into_iter()
+            .filter_map(|entry| Some(entry.split_once('\t')?.1))
+            .collect();
+        if !unmerged.is_empty() {
+            return Err(GitError::Refused(format!(
+                "In conflict now: {}. Staging would mark that as resolved, so nothing was staged.",
+                unmerged.into_iter().collect::<Vec<_>>().join(", ")
+            )));
+        }
         // `add` runs a submodule's own programs to see whether it changed (see [`contained`]);
         // `update-index` only reads which commit it is at.
         let top = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -2062,7 +2121,15 @@ impl GitService {
     }
 
     pub fn unstage(&self, root: &Path, paths: &[String]) -> Result<()> {
-        let mut args = vec!["restore", "--staged", "--"];
+        // `reset` with no path is the whole index.
+        if paths.is_empty() {
+            return Ok(());
+        }
+        // `restore` reads HEAD, which is not there before the first commit; `reset` does without.
+        let mut args = match self.head_commit(root) {
+            Some(_) => vec!["restore", "--staged", "--"],
+            None => vec!["reset", "-q", "--"],
+        };
         args.extend(paths.iter().map(|s| s.as_str()));
         self.run_literal(root, &args)
     }
@@ -2737,6 +2804,99 @@ mod tests {
             .unwrap();
         svc().unstage(repo.path(), &named).unwrap();
         assert_eq!(staged(), ["private.txt"]);
+    }
+
+    #[test]
+    fn a_file_that_became_a_conflict_is_never_staged_as_resolved() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "first");
+        repo.commit_file("b.txt", "one\n", "second");
+        repo.git(&["checkout", "-q", "-b", "other"]);
+        repo.commit_file("a.txt", "theirs\n", "theirs");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.commit_file("a.txt", "ours\n", "ours");
+        repo.git_allow_failure(&["merge", "other"]);
+        repo.write("b.txt", "two\n");
+
+        let drawn = ["b.txt".to_string(), "a.txt".to_string()];
+        let why = svc().stage(repo.path(), &drawn).unwrap_err().to_string();
+        assert!(why.contains("a.txt") && !why.contains("b.txt"), "{why}");
+        let files = svc().status(repo.path()).unwrap().files;
+        let stages: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.stage)).collect();
+        assert!(
+            stages.contains(&("a.txt", StageState::Conflicted)),
+            "{stages:?}"
+        );
+        assert!(
+            stages.contains(&("b.txt", StageState::Unstaged)),
+            "{stages:?}"
+        );
+        // `status` names a repository inside this one with a slash, and it may be a file since.
+        assert!(svc().stage(repo.path(), &["a.txt/".to_string()]).is_err());
+        assert_ne!(repo.read_git(&["ls-files", "-u"]), "");
+        svc().stage(repo.path(), &drawn[..1]).unwrap();
+    }
+
+    #[test]
+    fn everything_is_unstaged_before_the_first_commit_and_stays_on_disk() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.write("a[1].txt", "one\n");
+        repo.write("sub/b.txt", "one\n");
+        repo.git(&["add", "."]);
+        repo.write("sub/b.txt", "two\n");
+        let staged = ["a[1].txt".to_string(), "sub/b.txt".to_string()];
+        svc().unstage(repo.path(), &[]).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "a[1].txt\nsub/b.txt");
+        svc().unstage(repo.path(), &staged[..1]).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "sub/b.txt");
+        svc().unstage(repo.path(), &staged).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "");
+        let kept = std::fs::read_to_string(repo.path().join("sub/b.txt")).unwrap();
+        assert_eq!(kept, "two\n");
+    }
+
+    #[test]
+    fn no_diff_rewrites_the_index_or_lists_a_file_only_touched() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        for name in ["touched", "changed", "mode", "tab\there", "gone"] {
+            repo.commit_file(name, "one\n", name);
+        }
+        let old = std::time::UNIX_EPOCH + Duration::from_secs(1_500_000_000);
+        let file = std::fs::File::options()
+            .write(true)
+            .open(repo.path().join("touched"))
+            .unwrap();
+        file.set_modified(old).unwrap();
+        repo.write("changed", "two\n");
+        repo.write("tab\there", "two\n");
+        repo.write("empty", "");
+        repo.git(&["add", "empty"]);
+        std::fs::remove_file(repo.path().join("gone")).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(repo.path().join("mode"), mode).unwrap();
+
+        let index = || std::fs::read(repo.path().join(".git/index")).unwrap();
+        let before = index();
+        let drawn = svc()
+            .diff(repo.path(), DiffMode::Unstaged, "")
+            .unwrap()
+            .len();
+        svc().diff(repo.path(), DiffMode::WorkingTree, "").unwrap();
+        let touched = svc().diff_file(repo.path(), DiffMode::Unstaged, "touched");
+        let paths = svc().changed_paths(repo.path(), None).unwrap();
+        assert!(index() == before, "a diff wrote the index");
+        assert_eq!(drawn, 4);
+        assert!(touched.unwrap().is_none());
+        assert_eq!(paths, ["changed", "empty", "gone", "mode", "tab\there"]);
     }
 
     #[test]
@@ -5733,6 +5893,9 @@ mod tests {
             "the clone already holds the blob, so nothing would fetch"
         );
         std::fs::write(clone.join("a.txt"), "edited\n").unwrap();
+        // That it changed is told from ids, with neither commit's content here.
+        let changed = svc().changed_paths(&clone, Some("HEAD~1"));
+        assert_eq!(changed.unwrap(), ["a.txt"]);
 
         let answer = svc().diff(&clone, DiffMode::Unstaged, "");
 

@@ -10,10 +10,13 @@
 
 import { lazy, useEffect, useRef, useState, type RefObject } from "react";
 import * as api from "../../lib/api";
+import { HostNote } from "../../components/HostNote";
 import { LaunchModal } from "../../components/LaunchModal";
 import { OrbitSheet } from "../../components/OrbitSheet";
 import { PartnerSheet } from "../../components/PartnerSheet";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { focusedHost, focusedKept } from "../../lib/hostpane";
+import { heldFor, holdHost, useHostRead } from "../../lib/hostread";
 import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { Button } from "../../components/ui/button";
@@ -30,6 +33,7 @@ import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { TokenLimitDialog } from "../../design/tervin/TokenLimit";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import type { NewTaskFrom } from "../../lib/blocktask";
+import { HostBoard } from "./HostBoard";
 import { NewTask } from "./NewTask";
 import { ScfView } from "./ScfView";
 import { StartScf } from "./StartScf";
@@ -56,6 +60,22 @@ const SpecsSurface = lazy(() =>
  * the sidebar, the Agents surface's plan link, and the palette.
  */
 export function BoardSurface() {
+  const host = useWorkspace(focusedHost);
+  const session = useWorkspace(focusedKept);
+  const there = useHostRead((all) => session !== null && heldFor(all, session).board);
+  const tasks = useWorkspace((s) => s.boardView === "tasks" && s.newTaskFrom === null);
+  // What asks for a Spec, or files a Task from a Block, is about this Mac's project, and so is
+  // the Board it leaves behind.
+  useEffect(() => {
+    if (there && !tasks && session) holdHost(session, { board: false });
+  }, [there, tasks, session]);
+  if (there && tasks && host && session) {
+    return <HostBoard key={session} host={host} session={session} onMac={() => holdHost(session, { board: false })} />;
+  }
+  return <MacBoard />;
+}
+
+function MacBoard() {
   const view = useWorkspace((s) => s.boardView);
   const show = useWorkspace((s) => s.showBoard);
   /**
@@ -90,7 +110,7 @@ export function BoardSurface() {
   }, []);
   return (
     <SurfaceFrame
-      header={
+      header={<>
         <PageHeader title={t("board.board")} headingRef={heading} headingTestId="board-heading">
           <Tabs value={view} onValueChange={(next) => show(next as BoardShows)}>
             <TabsList aria-label={t("board.view.label")}>
@@ -109,7 +129,8 @@ export function BoardSurface() {
             >{t("board.newTask")}</Button>
           )}
         </PageHeader>
-      }
+        <HostNote of="board" />
+      </>}
     >
       {view === "specs" ? <SpecsSurface /> : view === "scf" && scf ? <ScfView /> : (
         <BoardTasks

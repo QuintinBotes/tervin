@@ -41,7 +41,8 @@ it("the_title_and_text_are_shown_changed_and_sent_by_one_press_with_what_was_dra
   expect([title.value, (drawn.getByLabelText("Text") as HTMLTextAreaElement).value]).toEqual(["Add it", "Why."]);
   expect(drawn.getByTestId("pull-command").textContent).toContain("gh pr create");
   fireEvent.change(title, { target: { value: "" } });
-  expect(drawn.getByRole("button", { name: "Create pull request" })).toHaveProperty("disabled", true);
+  // The store is read again only after React's own effects, which a form just drawn may still owe.
+  await waitFor(() => expect(drawn.getByRole("button", { name: "Create pull request" })).toHaveProperty("disabled", true));
   fireEvent.change(title, { target: { value: "Mine" } });
   expect(create).not.toHaveBeenCalled();
   fireEvent.click(drawn.getByRole("button", { name: "Create pull request" }));

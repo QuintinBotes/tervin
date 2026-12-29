@@ -574,6 +574,8 @@ describe("SECURITY.md against the code it describes", () => {
     // asserted on both sides, because a gap that says "unlike everywhere else" is only
     // a gap while everywhere else is still the other way.
     expect(read("ui/src/components/SearchOverlay.tsx")).toContain("new RegExp(");
+    expect(read("ui/src/components/SearchOverlay.tsx")).toContain("findPattern(");
+    expect(read("ui/src/components/TerminalPane.tsx")).toContain("searchInPane(paneId, query, forward, { regex: true })");
     expect(read("crates/block-engine/src/trigger.rs")).toContain(".size_limit(");
     expect(KNOWN_GAPS).toContain("SearchOverlay.tsx");
     expect(KNOWN_GAPS).toContain("`new RegExp`");
