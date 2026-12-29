@@ -1084,7 +1084,8 @@ impl GitService {
         // same mode, may be one that was touched and not changed. That takes its content, and the
         // rest is told from ids alone, which a partial clone always has.
         let listed = utf8_records(&listed)?;
-        let (unsure, sure): (Vec<_>, Vec<_>) = listed.chunks_exact(2).partition(|entry| {
+        let (entries, _) = listed.as_chunks::<2>();
+        let (unsure, sure): (Vec<[&str; 2]>, Vec<_>) = entries.iter().partition(|entry| {
             let about: Vec<&str> = entry[0].trim_start_matches(':').split(' ').collect();
             matches!(about[..], [was, is, _, id, "M"]
                 if was == is && was != "160000" && id.bytes().all(|b| b == b'0'))
