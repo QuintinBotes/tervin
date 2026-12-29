@@ -146,8 +146,8 @@ pub fn file(
 }
 
 /// Take a Task there on, or away. `run` is the Thread its card named when the person answered: an
-/// answer about one run is not given to the next, which another window may have launched since. What is said back is that its run was not stopped, where that is
-/// not known to be over.
+/// answer about one run is not given to the next, which another window may have launched since. What
+/// is said back is that its run was not stopped, where that is not known to be over.
 #[allow(
     clippy::too_many_arguments,
     reason = "Which Board, which Task and run, and the answer: each is one thing the press names."

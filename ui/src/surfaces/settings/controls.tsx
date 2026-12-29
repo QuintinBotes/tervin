@@ -203,7 +203,7 @@ export function SwitchRow({
   // Derived from the label rather than taken from `useId`: React numbers `useId` off a
   // counter that walks the whole render, so the same switch drawn twice in one document gets
   // two different ids. A label is what a person reads to tell two switches apart.
-  const hintId = `toggle-hint-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const hintId = `toggle-hint-${label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-")}`;
   const reasonId = useId();
   return (
     <div {...FOUND_ROW} data-testid={testId} className="flex flex-wrap items-center gap-x-3 gap-y-1">

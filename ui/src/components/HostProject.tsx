@@ -17,7 +17,7 @@ import { drawHost, heldFor, holdHost, readHost, useHostRead, type HostHeld, type
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Chevron, TREE_ROW, TreeMark } from "./FileExplorer";
-import { RepositoryState } from "./GitPanel";
+import { RepositoryState, type StageGroup } from "./GitPanel";
 
 const PRE = "m-0 max-h-60 overflow-auto rounded-md border p-2 font-mono whitespace-pre-wrap [overflow-wrap:anywhere] select-text";
 /** Two names that differ in a space are two names. */
@@ -316,11 +316,11 @@ function Changes({ session, host, held }: Part) {
   const found = held.status?.found;
   const [said, setSaid] = useState<string | null>(null);
 
-  function open(file: api.FileStatus, group: string, prefix: string) {
+  function open(file: api.FileStatus, group: StageGroup, prefix: string) {
     setSaid(null);
     if (file.stage !== "untracked") {
-      const ask = { kind: "diff", path: file.path, from: file.original_path, staged: group === "Staged" } as const;
-      return void openThere(session, host, `${group}: ${file.path}`, ask);
+      const ask = { kind: "diff", path: file.path, from: file.original_path, staged: group === "staged" } as const;
+      return void openThere(session, host, `${t(`gitPanel.${group}`)}: ${file.path}`, ask);
     }
     // Git has nothing to compare it with, so it is read as the file it is.
     if (file.path.endsWith("/")) return setSaid(t("hostRead.untrackedFolder"));

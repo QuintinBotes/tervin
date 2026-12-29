@@ -41,9 +41,9 @@ export function GitPanel() {
       <HostNote of="git" />
       <RepositoryState
         git={git}
-        actions={(label, files) => (
+        actions={(group, files) => (
           <>
-            {label === "Unstaged" && (
+            {group === "unstaged" && (
               <Button
                 variant="ghost"
                 size="xs"
@@ -56,7 +56,7 @@ export function GitPanel() {
                 }
               >{t("gitPanel.stageAll")}</Button>
             )}
-            {label === "Staged" && (
+            {group === "staged" && (
               <Button
                 variant="ghost"
                 size="xs"
@@ -80,20 +80,23 @@ export function GitPanel() {
   );
 }
 
+/** The groups files are listed in. Their headings are translated, so nothing is decided by one. */
+export type StageGroup = "conflicted" | "staged" | "unstaged" | "untracked";
+
 /**
  * A repository as git reports it, this Mac's or a host's (spec 057). `onOpen` makes each file a
  * button, and its name is then somebody else's text: every character that draws nothing is named.
  */
 export function RepositoryState({ git, actions, onOpen }: {
   git: api.RepoStatus;
-  actions?: (label: string, files: api.FileStatus[]) => ReactNode;
-  onOpen?: (file: api.FileStatus, group: string) => void;
+  actions?: (group: StageGroup, files: api.FileStatus[]) => ReactNode;
+  onOpen?: (file: api.FileStatus, group: StageGroup) => void;
 }) {
-  const groups: [string, api.FileStatus[]][] = [
-    [t("gitPanel.conflicted"), git.files.filter((f) => f.stage === "conflicted")],
-    [t("gitPanel.staged"), git.files.filter((f) => f.stage === "staged" || f.stage === "both")],
-    [t("gitPanel.unstaged"), git.files.filter((f) => f.stage === "unstaged" || f.stage === "both")],
-    [t("gitPanel.untracked"), git.files.filter((f) => f.stage === "untracked")],
+  const groups: [StageGroup, api.FileStatus[]][] = [
+    ["conflicted", git.files.filter((f) => f.stage === "conflicted")],
+    ["staged", git.files.filter((f) => f.stage === "staged" || f.stage === "both")],
+    ["unstaged", git.files.filter((f) => f.stage === "unstaged" || f.stage === "both")],
+    ["untracked", git.files.filter((f) => f.stage === "untracked")],
   ];
 
   return (
@@ -126,20 +129,20 @@ export function RepositoryState({ git, actions, onOpen }: {
         )}
       </div>
 
-      {groups.map(([label, files]) =>
+      {groups.map(([group, files]) =>
         files.length === 0 ? null : (
-          <div key={label}>
+          <div key={group}>
             <div className="flex min-w-0 items-center gap-2 bg-muted/40 px-4 py-1 text-xs text-muted-foreground">
               <span className="min-h-0 min-w-0 flex-1">
-                {label} · {files.length}
+                {t(`gitPanel.${group}`)} · {files.length}
               </span>
-              {actions?.(label, files)}
+              {actions?.(group, files)}
             </div>
             {files.map((f) => {
               const kind = f.worktree_change ?? f.index_change ?? "modified";
               return (
                 <div
-                  key={`${label}-${f.path}`}
+                  key={`${group}-${f.path}`}
                   className="flex min-w-0 items-center gap-2 px-4 py-0.5"
                   title={f.original_path ? `${f.original_path} → ${f.path}` : f.path}
                 >
@@ -151,7 +154,7 @@ export function RepositoryState({ git, actions, onOpen }: {
                   </span>
                   {onOpen ? (
                     <button type="button" className="min-w-0 flex-1 cursor-pointer text-left font-mono text-xs [overflow-wrap:anywhere] hover:underline"
-                      onClick={() => onOpen(f, label)}>
+                      onClick={() => onOpen(f, group)}>
                       <Literal text={f.original_path ? `${f.original_path} → ${f.path}` : f.path} />
                     </button>
                   ) : f.original_path ? (
