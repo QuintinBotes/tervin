@@ -26,11 +26,11 @@
 
    Print `err1` and `err2` on separate rows, search for `err\d`, then have the running program overwrite `err2` with `okay`. Press Enter. Navigation selects the cached location before refreshing the matches. The refresh retains the existing grid stop, leaving `okay` selected even though only `err1` matches.
 
-6. **A simple regex can still freeze the window after the workers finish.** Introduced in [`ui/src/terminal/patternfind.ts:158–166`](../../ui/src/terminal/patternfind.ts#L158).
+6. **A simple regex can still freeze the window after the workers finish.** Introduced in [`ui/src/terminal/patternfind.ts:158 to 166`](../../ui/src/terminal/patternfind.ts#L158).
 
    Print 100,000 `a` characters as one wrapped logical line and search for `a`. For each of the newest 1,000 matches, the window thread reconstructs the entire line and walks its cells twice from the beginning. That is roughly 200 million cell visits, plus repeated string construction. The two-second worker deadline cannot interrupt this work.
 
-7. **An absent host key can compare equal to an empty recorded key.** Pre-existing in [`crates/tervin-app/src/remote.rs:886–888`](../../crates/tervin-app/src/remote.rs#L886).
+7. **An absent host key can compare equal to an empty recorded key.** Pre-existing in [`crates/tervin-app/src/remote.rs:886 to 888`](../../crates/tervin-app/src/remote.rs#L886).
 
    A persisted kept-shell row with `hostKey: ""` and a host for which `host_key` returns `Ok(None)` produces two lists containing the empty string. The comparison succeeds, allowing the connection attempt. The new timeout error propagates correctly, but an ordinary missing answer can still pass this check.
 
@@ -44,7 +44,7 @@
 
    Print `abc` followed by a nonbreaking space (`U+00A0`). Searching for `abc$` reports a match, while searching for `abc\u00a0$` misses it. `trimEnd()` removes characters the program actually printed along with terminal padding.
 
-10. **Switching off regex mode can leave the status stuck at `…`.** Pre-existing in [`ui/src/components/SearchOverlay.tsx:90–105`](../../ui/src/components/SearchOverlay.tsx#L90).
+10. **Switching off regex mode can leave the status stuck at `…`.** Pre-existing in [`ui/src/components/SearchOverlay.tsx:90 to 105`](../../ui/src/components/SearchOverlay.tsx#L90).
 
     Enter `[` in regex mode, then disable regex mode with a literal `[` present in the terminal. The literal search runs, but `regexError` remains true and takes precedence over its result.
 
