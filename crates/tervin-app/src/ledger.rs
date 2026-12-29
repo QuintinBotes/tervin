@@ -417,7 +417,7 @@ pub(crate) fn refused_id(audit: Option<&str>) -> RunId {
 /// What the id of a rewritten call's Run starts with, before the audit row that says so (#824).
 /// The interface reads both, in `ui/src/surfaces/runs/useRuns.ts`.
 const REWRITTEN: &str = "rewritten-";
-const AS_SHOWN: &str = "as-shown-";
+use block_engine::store::AS_SHOWN_RUN as AS_SHOWN;
 
 /// The audit row for a `tool.rewritten` event, which decides nothing: `observed`, by its call.
 pub fn rewrite_row(

@@ -782,6 +782,8 @@ mod tests {
             assert_eq!(outside["was_enforceable"], false);
             let said = outside["rewritten"].as_str().unwrap();
             assert!(said.contains("nother hook"), "{said}");
+            let block = row.run.run.block_id.as_ref().unwrap();
+            assert_eq!(store.command_in_doubt(block).unwrap(), call == "not-known");
             let trace = crate::work::read_run_trace(&store, &row.run.run.id).unwrap();
             assert_eq!(trace.rewritten, row.rewritten);
             let markdown = crate::work::render_run_trace_markdown(&trace).unwrap();

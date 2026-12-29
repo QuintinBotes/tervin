@@ -85,6 +85,15 @@ describe("what the inspector says (spec 010 T029)", () => {
     expect(value(rowsOf(threads, "thr_one:tool:t1"), "Command")?.value).toBe("cargo test");
   });
 
+  it("a_call_another_hook_rewrote_is_drawn_as_the_rewrite_and_its_command_names_both", () => {
+    const said = "Tervin's hook was shown `git status`; your hook rewrote it to `rtk git status`";
+    const rewrite = { ...event("tool.rewritten", undefined, { tool_use_id: "t1", shown: "git status", rewritten: "rtk git status" }), summary: said };
+    const threads = [thread({ state: "completed", events: [requested("t1", "git status"), rewrite, completed("t1", false, 10)] })];
+    const drawn = deriveFleet({ ...NONE, view: "trace", threads });
+    expect(drawn.nodes.find((n) => n.id === "thr_one:tool:t1")?.tag).toBe("rtk");
+    expect(value(rowsOf(threads, "thr_one:tool:t1"), "Command")?.value).toBe(said);
+  });
+
   it("finish_reason_is_still_running_then_the_failure_then_not_reported", () => {
     expect(value(rowsOf([thread({ state: "executing" })], "thr_one"), "Finish reason")?.value).toBe("still running");
     const failed = thread({

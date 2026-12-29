@@ -3185,6 +3185,17 @@ impl Store {
         )?)
     }
 
+    /// Whether another hook may have replaced this Block's command (#824), so that the command is
+    /// no evidence of what ran. The ledger says it in the id of the Block's Run.
+    pub fn command_in_doubt(&self, block: &BlockId) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs WHERE block_id = ?1 AND id GLOB ?2)",
+            params![block.as_str(), format!("{AS_SHOWN_RUN}*")],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Write what `receipt` makes of every handoff in the ledger whose receiving Thread has no
     /// receipt for it, oldest first, and say how many. One write, so no other Tervin forgets or
     /// prunes the Thread, or writes the receipt itself, in between.
@@ -4782,6 +4793,9 @@ pub struct ThreadPage {
 /// The kinds a run makes thousands of, which are bounded where every other kind a view derives
 /// from is read whole: a plan, a request, a cost report or a state change is never the one that
 /// has to go.
+/// What the id of a Run starts with whose command another hook may have replaced (#824).
+pub const AS_SHOWN_RUN: &str = "as-shown-";
+
 const CALLS: &str = "('tool.requested', 'tool.completed', 'file.read')";
 
 /// How many of those are read beside the newest events: three times the largest page a window

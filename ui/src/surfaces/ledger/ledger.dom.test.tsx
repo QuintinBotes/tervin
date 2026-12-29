@@ -143,7 +143,7 @@ describe("The Ledger surface", () => {
     ]);
     const drawn = rows(container).map((r) => r.querySelector('[data-slot="rewritten"]')?.textContent ?? null);
     expect(drawn).toEqual([said, null]);
-    expect(cells(rows(container)[0])[RAN].textContent).toBe("ls -a");
+    expect(cells(rows(container)[0]!)[RAN]!.textContent).toBe("ls -a");
   });
 
   it("says the seal is tamper_evident_and_not_signed_before_anybody_has_checked", async () => {

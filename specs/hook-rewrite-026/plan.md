@@ -57,6 +57,8 @@ Tervin's answer sends back, so it settles the command.
 | Ledger surface, Runs trace, trace Markdown | the note; the Markdown says it without the command outside its fence |
 | `tervin ctl` runs, `tervin_recent_runs` | a fixed sentence, no command text |
 | Handoff | the command record names the rewrite, or says "as shown to Tervin's hook" |
+| Agent graph | the tool's tag is the rewrite's; its Command row is the sentence |
+| Evidence matched by command text (circuit-breaker experiments, a finding's failing case) | a Block whose command is not known to be the one that ran is not matched |
 | scf runner | sends tool names and counts only, never a command: unchanged |
 
 A Run approved by a person on the prompt sheet with the rewritten command in view is still
@@ -83,6 +85,9 @@ composer's "joins" sentence must keep holding for it, which is the one interface
 
 ## Limits
 
+- A Block of the not-known kind carries no words of its own: `tervin ctl` read-block and watch,
+  checkpoints, a card's test command and the knowledge transcript show the command as the agent
+  asked for it. Its Run, trace, Thread and handoff say so.
 - A pane session followed by its transcript sees no hook answers.
 - `PermissionRequest` hooks can carry an `updatedInput` too. Not measured and not covered.
 - Where the other hook answers more than a second after Tervin's yes, the start is said with the
