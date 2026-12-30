@@ -59,3 +59,18 @@ done, with the test that holds it (fix commit: "warden: fixes from the review"):
 | 13 | P3 | A refused agent plan lost its endpoint sentence | Fixed: `a_refused_agent_plan_still_says_what_its_model_would_have_been` |
 
 No second review was asked for (owner, 2026-12-10).
+
+## Second branch, 2026-12-30 (coverage, gate, the queue)
+
+Warden's CLI has the four commands since its pull request 64. The design is in plan.md, "The CLI's
+`coverage`, `gate`, `convert` and `ingest`"; this is what it adds to the protected surface.
+
+1. **`spec_trace_warden(spec_id, shown)`** and **`warden_coverage(shown)`**, two commands. Each runs
+   `node <cli> coverage` over the open project's store. As with `warden_probe`, only when `shown`, the
+   path the window drew, still equals the path the host resolves. The caller never names a root, a store or a key.
+2. **The merge queue runs a project's `scripts/warden.mjs`** after the project's own checks, where the
+   project's own checkout, not the branch, holds that script and `.warden/requirements.yaml`. Then
+   `warden gate` over the reports. PASS goes on; BLOCK, WARN, a failed step, an unlinked key, an answer that
+   cannot be read, no CLI and no node each stop the entry with a sentence.
+3. `task_gates` gets one `tool` row more per queue run. No schema changes.
+4. `warden_gate` is no command: the queue is its one caller.

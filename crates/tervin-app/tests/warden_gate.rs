@@ -99,14 +99,14 @@ fn the_row_equals_evaluate_gate_over_the_same_three_fixtures() {
     for names in [&["passed"][..], &["passed", "failed"], &[]] {
         let (_project, ctrf) = reports(names);
         let script = format!(
-            "import {{ evaluateGate }} from {core:?};
+            "import {{ DEFAULT_GATE_POLICY, evaluateGate }} from {core:?};
              import {{ readdirSync, readFileSync }} from 'node:fs';
              const dir = {ctrf:?};
              const status = {{ passed: 'PASS', failed: 'FAIL' }};
              const results = readdirSync(dir).flatMap((f) =>
                JSON.parse(readFileSync(dir + '/' + f, 'utf8')).results.tests)
                .map((t) => ({{ testCaseId: t.name, status: status[t.status], duration: 0, retries: 0 }}));
-             const {{ decision, reason }} = evaluateGate(results);
+             const {{ decision, reason }} = evaluateGate(results, DEFAULT_GATE_POLICY);
              console.log(JSON.stringify({{ decision, reason }}));"
         );
         let ran = Command::new(node().unwrap())
