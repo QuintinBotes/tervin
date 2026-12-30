@@ -260,8 +260,11 @@ fn an_execution_is_named_with_the_run_that_ingested_it_and_with_no_other() {
     let text = summary(started).replace("\"execution_id\":null", "\"execution_id\":\"EXEC-7\"");
     std::fs::write(default_file(&p.root), text).unwrap();
     assert_eq!(
-        tervin_app::warden::pipeline_run(&store, "EXEC-7"),
+        tervin_app::warden::pipeline_run(&store, &p.root, "EXEC-7"),
         Some(run)
     );
-    assert_eq!(tervin_app::warden::pipeline_run(&store, "EXEC-8"), None);
+    let none = |root: &Path, id| tervin_app::warden::pipeline_run(&store, root, id).is_none();
+    assert!(none(&p.root, "EXEC-8"));
+    // Another checkout of the commit can hold an execution of the same name.
+    assert!(none(p.root.parent().unwrap(), "EXEC-7"));
 }

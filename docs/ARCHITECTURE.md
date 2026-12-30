@@ -749,8 +749,9 @@ sibling checkout's built bin), and the Settings row `warden_probe` answers, whic
 CLI's own `coverage` over the project's store, also only on a press, and Tervin repeats its words
 and computes none. In the merge queue, a project whose checkout holds `scripts/warden.mjs` and
 `.warden/requirements.yaml` gets one more check after its own: `gates.rs` runs that script for the
-suites that need no window, then `warden gate` over what they reported, and anything but PASS
-stops the entry with Warden's reason. No CLI and no store are said as such, never as a pass.
+suites that need no window, then `warden gate` over what they reported. A BLOCK, a WARN that no
+tests ran and a suite that did not exit 0 stop the entry with the reason. It ingests into a copy of the
+project's store, so a branch that does not merge changes nothing there. No CLI and no store are said as such, never as a pass.
 
 **With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
 GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the

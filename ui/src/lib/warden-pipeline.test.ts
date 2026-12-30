@@ -218,7 +218,7 @@ describe("the agent step", () => {
     });
 
     // One key, two endpoints, and the difference is whether the window's page text and its
-    // screenshots leave the machine. A run says which before it spends twenty minutes.
+    // screenshots leave the machine. A run says which before it spends the time.
     expect(cloud.output).toContain("api.openai.com");
     expect(local.output).toContain("http://127.0.0.1:1234/v1");
     expect(local.output).not.toContain("api.openai.com");
@@ -530,6 +530,10 @@ describe("run.json, the step summary a Run's trace reads", () => {
     const told = run(["--suite", "convert", "--dry-run", "--e2e-reports", temporary()], { WARDEN_E2E_REPORTS: lane });
     expect(own.output).toContain("e2e-old.json");
     expect(told.output).not.toContain("e2e-old.json");
+    // The lane writes to its own folder, so the ones read here would be an earlier lane's.
+    const both = run(["--suite", "e2e,convert", "--dry-run", "--e2e-reports", lane]);
+    expect(both.status).not.toBe(0);
+    expect(both.output).toContain("without the e2e step");
   });
 
   it("a_dry_run_writes_no_summary", () => {

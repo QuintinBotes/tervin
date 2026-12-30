@@ -2713,17 +2713,9 @@ async fn the_row_records_tool_warden_the_execution_id_and_each_suites_observed_e
     assert_eq!(rows[0].said, "PASS: All tests passed");
     let (execution, exits) = rows[0].output.split_once(". ").unwrap();
     assert_eq!(exits, "vitest: exit 0. cargo: exit 0");
-    // It is in the project's own store, which the traceability panel reads.
-    let warden = tervin_app::warden::Warden::found(
-        Some(cli.as_os_str()),
-        &f.root(),
-        None,
-        tervin_app::warden::node,
-    )
-    .unwrap_or_else(|why| panic!("{why}"));
-    let answer = warden.answers(&[SUM.to_string()]).unwrap().remove(0);
-    assert_eq!(answer.word, "Observed passing");
-    assert_eq!(answer.execution_id.as_deref(), Some(execution));
+    assert!(execution.starts_with("EXEC-"), "{execution}");
+    // A queued run writes to a copy, so what a branch says never reaches the project's own store.
+    assert!(!tervin_app::warden::store_path(&f.root()).exists());
 
     // The pipeline is a Run of the Task's, with the line Tervin Rules read, and it names neither
     // the lane that needs a window nor the step that needs a model.
@@ -2809,6 +2801,90 @@ async fn a_branch_that_removes_the_pipeline_is_still_held_by_it() {
     std::fs::write(&cli, "").unwrap();
     let ended = f.next_with_warden(&cli).await;
     assert!(!ended.merged && !f.source().contains("FOUR"));
+    assert!(ended.said.contains("left no summary"), "{}", ended.said);
+}
+
+/// `First` merged, then a Task whose own `scripts/warden.mjs` is what `replace` makes of it.
+async fn a_branch_with_its_own_script(f: &Fixture, replace: impl FnOnce(&Path)) {
+    f.with_the_pipeline(&[SUM]);
+    f.approve(&f.task("First", "one", "ONE")).await;
+    let second = f.task_from("HEAD^", "Second", "four", "FOUR");
+    let at = f.worktree(&second);
+    std::fs::remove_file(at.join("scripts/warden.mjs")).unwrap();
+    replace(&at.join("scripts/warden.mjs"));
+    git(&at, &["add", "scripts"]);
+    git(&at, &["commit", "-m", "another script"]);
+    f.approve(&second).await;
+}
+
+#[tokio::test]
+async fn a_script_that_is_a_link_to_another_checkouts_is_not_run() {
+    let (Some(f), Some(cli)) = (Fixture::new(), warden_cli()) else {
+        return;
+    };
+    let other = f.root().join("scripts/warden.mjs");
+    a_branch_with_its_own_script(&f, |script| {
+        std::os::unix::fs::symlink(&other, script).unwrap()
+    })
+    .await;
+    let ended = f.next_with_warden(&cli).await;
+    assert!(!ended.merged && !f.source().contains("FOUR"));
+    assert!(ended.said.contains("is a link to"), "{}", ended.said);
+}
+
+/// The reports pass and Warden says so, and the summary names no failure, as an older script's does
+/// not. The suite's own exit is what stops it.
+#[tokio::test]
+async fn a_suite_that_exited_with_a_failure_stops_a_pass() {
+    let (Some(f), Some(cli)) = (Fixture::new(), warden_cli()) else {
+        return;
+    };
+    let passed = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/warden/ctrf/passed.json"
+    );
+    a_branch_with_its_own_script(&f, |script| {
+        let text = format!(
+            "import {{ copyFileSync, mkdirSync, writeFileSync }} from 'node:fs';
+             const out = process.argv[process.argv.indexOf('--artifacts-dir') + 1];
+             mkdirSync(out + '/ctrf', {{ recursive: true }});
+             copyFileSync({passed:?}, out + '/ctrf/passed.json');
+             const now = new Date().toISOString();
+             const step = (name, exit) => ({{ name, exit, argv: null, started: now, ended: now }});
+             writeFileSync(out + '/run.json', JSON.stringify({{ schema: 'tervin.warden-run/1',
+               started: now, ended: now, execution_id: 'EXEC-1',
+               steps: [step('vitest', 1), step('cargo', 0)] }}));
+             process.exitCode = 1;"
+        );
+        std::fs::write(script, text).unwrap();
+    })
+    .await;
+    let ended = f.next_with_warden(&cli).await;
+    assert!(!ended.merged && !f.source().contains("FOUR"));
+    let row = f.queue().rows.remove(0).checks.remove(0);
+    assert_eq!(row.result, GateResult::Fail);
+    assert!(
+        row.said.starts_with("PASS: ") && row.said.contains("The pipeline did not pass"),
+        "{}",
+        row.said
+    );
+}
+
+/// Read after the script ended, so no limit of the script's would end a wait on a pipe.
+#[tokio::test]
+async fn a_summary_that_is_a_pipe_is_not_waited_on() {
+    let (Some(f), Some(cli)) = (Fixture::new(), warden_cli()) else {
+        return;
+    };
+    a_branch_with_its_own_script(&f, |script| {
+        let text = "import { execFileSync } from 'node:child_process';
+             const out = process.argv[process.argv.indexOf('--artifacts-dir') + 1];
+             execFileSync('mkfifo', [out + '/run.json']);";
+        std::fs::write(script, text).unwrap();
+    })
+    .await;
+    let ended = f.next_with_warden(&cli).await;
+    assert!(!ended.merged);
     assert!(ended.said.contains("left no summary"), "{}", ended.said);
 }
 

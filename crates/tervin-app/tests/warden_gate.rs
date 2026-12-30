@@ -144,3 +144,24 @@ fn this_repositorys_own_configuration_is_one_the_gate_accepts() {
         .gate(&ctrf);
     assert_eq!(gate.map(|gate| gate.decision), Ok("PASS".to_string()));
 }
+
+/// A stand-in, because the real CLI cannot be made to fail after it answered.
+#[test]
+fn a_pass_from_a_cli_that_then_fails_is_not_used() {
+    if node().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let cli = dir.path().join("cli.js");
+    let answer = r#"{"gate":{"decision":"PASS","reason":"All tests passed"}}"#;
+    std::fs::write(
+        &cli,
+        format!("console.log('{answer}'); process.exitCode = 1;"),
+    )
+    .unwrap();
+    let why = Warden::found(Some(cli.as_os_str()), dir.path(), None, node)
+        .unwrap_or_else(|why| panic!("{why}"))
+        .gate(dir.path())
+        .unwrap_err();
+    assert!(why.contains("answered PASS and then failed"), "{why}");
+}

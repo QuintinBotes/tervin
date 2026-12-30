@@ -70,7 +70,7 @@ Warden's CLI has the four commands since its pull request 64. The design is in p
    path the window drew, still equals the path the host resolves. The caller never names a root, a store or a key.
 2. **The merge queue runs a project's `scripts/warden.mjs`** after the project's own checks, where the
    project's own checkout, not the branch, holds that script and `.warden/requirements.yaml`. Then
-   `warden gate` over the reports. PASS goes on; BLOCK, WARN, a failed step, an unlinked key, an answer that
+   `warden gate` over the reports. PASS goes on, and so does a WARN other than "no tests ran"; BLOCK, that WARN, a failed step or suite, an unlinked key, an answer that
    cannot be read, no CLI and no node each stop the entry with a sentence.
 3. `task_gates` gets one `tool` row more per queue run. No schema changes.
 4. `warden_gate` is no command: the queue is its one caller.

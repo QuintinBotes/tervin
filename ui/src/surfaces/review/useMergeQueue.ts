@@ -2,10 +2,8 @@ import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { isWardenStep } from "../../lib/useWarden";
 import { useHostRead } from "./useHostRead";
-
-/** How `QueueStep::check` in `warden.rs` begins its line, which no project's check has to. */
-const WARDEN_STEP = "node scripts/warden.mjs --suite vitest,cargo,convert,ingest ";
 
 /** Warden's own decision and reason, and under it the execution and the exits Tervin observed. */
 function warden(check: api.TaskGate) {
@@ -79,7 +77,7 @@ export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) =
       checks: row.checks.map((check) => ({
         key: check.position,
         failed: check.result !== "pass",
-        ...(check.command.startsWith(WARDEN_STEP) ? warden(check) : {
+        ...(isWardenStep(check) ? warden(check) : {
           text: t("mergeQueue.check", { name: check.name, said: check.said }),
           sub: null,
           output: check.result === "pass" ? "" : check.output,

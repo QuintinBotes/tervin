@@ -9762,7 +9762,8 @@ export interface WardenOverview {
   flaky: { key: string; quarantined: boolean; quarantine_events: number }[];
 }
 /** On a press only, as `specTraceWarden`. */
-export const wardenCoverage = (shown: string) => invoke<WardenOverview>("warden_coverage", { shown });
+export const wardenCoverage = (shown: string, store: string) =>
+  invoke<WardenOverview>("warden_coverage", { shown, store });
 /** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
 export const memoryAppend = (project: string, text: string) =>
   invoke<NoteChange>("memory_append", { project, text });

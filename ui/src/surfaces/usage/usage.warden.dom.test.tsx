@@ -4,7 +4,7 @@
  * Warden's two sections on Usage (spec 019 US4). `ANSWER` has the shape `warden coverage --json`
  * gives through the host; the real CLI's own is read in `crates/tervin-app/tests/warden_coverage.rs`.
  */
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { map } from "../../design/unknot.testkit";
 import type * as api from "../../lib/api";
@@ -57,7 +57,7 @@ async function asked() {
   expect(sent.some(([command]) => command === "warden_coverage")).toBe(false);
   fireEvent.click(coverage.getByRole("button", { name: "Ask Warden" }));
   await coverage.findByText(`As ${CLI} answered from ${STORE}.`);
-  expect(sent.at(-1)).toEqual(["warden_coverage", { shown: CLI }]);
+  expect(sent.at(-1)).toEqual(["warden_coverage", { shown: CLI, store: STORE }]);
   return coverage.getAllByTestId("warden-requirement");
 }
 
@@ -90,4 +90,21 @@ it("with_no_store_the_empty_sentence_names_the_path_and_the_command", async () =
   expect(coverage.getByText(`There is no Warden store at ${STORE}. \`node scripts/warden.mjs\` builds one.`)).toBeTruthy();
   expect(coverage.queryByRole("button")).toBeNull();
   expect(screen.queryByTestId("usage-warden-flaky")).toBeNull();
+});
+
+it("an_answer_asked_for_before_the_project_changed_is_dropped_also_after_a_return_to_it", async () => {
+  const answers: ((answer: api.WardenOverview) => void)[] = [];
+  const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (command: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+  const { invoke } = internals;
+  internals.invoke = (command, args) => command === "warden_coverage" ? new Promise((resolve) => { answers.push(resolve); }) : invoke(command, args);
+  const root = (project_root: string) => act(async () => useWorkspace.setState({ environment: { project_root } as api.ShellEnvironment }));
+  const press = async () => fireEvent.click(await screen.findByRole("button", { name: "Ask Warden" }));
+  render(<UsageSurface />);
+  await press();
+  await root("/work/other");
+  await root("/work/tervin");
+  await press();
+  await act(async () => answers[1]!({ ...ANSWER, requirements: [ANSWER.requirements[1]!] }));
+  await act(async () => answers[0]!(ANSWER));
+  expect(screen.getAllByTestId("warden-requirement")).toHaveLength(1);
 });

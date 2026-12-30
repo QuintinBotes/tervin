@@ -52,7 +52,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
  * Seven rather than the five suites a person would list, because each step is separately
  * skippable and the two middle ones are separately re-runnable: converting and ingesting
  * again after editing `.warden/requirements.yaml` is the loop somebody actually works in,
- * and it takes seconds where re-running the suites takes twenty minutes.
+ * and it takes seconds where re-running the two that need no window took 45 minutes, on
+ * 2026-12-30 with part of the workspace built (docs/PERFORMANCE.md).
  */
 const SUITES = ["vitest", "cargo", "e2e", "convert", "ingest", "agent", "snapshot"];
 
@@ -263,8 +264,8 @@ async function main(argv) {
   }
 
   // Both preflight checks happen before the first suite, deliberately. A run that spends
-  // twenty minutes on `cargo test` and then discovers it has no Warden CLI, or no model
-  // key for the step it was started for, has wasted the twenty minutes and told the person
+  // forty minutes on `cargo test` and then discovers it has no Warden CLI, or no model
+  // key for the step it was started for, has wasted the forty minutes and told the person
   // nothing they could not have been told at the start.
   const started = new Date().toISOString();
   // A refusal is written to the summary too: a pane nobody watched still leaves the
@@ -408,6 +409,8 @@ const STEPS = {
    */
   async cargo(args) {
     const log = path.join(args.out, "cargo.log");
+    // For the reason vitest's report goes first: the library below can fail before this is written.
+    fs.rmSync(log, { force: true });
     const fetched = await run("cargo", "sh", ["scripts/libghostty-vt.sh"], {
       log: path.join(args.out, "logs", "libghostty-vt.log"),
     });
@@ -795,7 +798,7 @@ function convertJobs(args) {
  * What each step would run, printed and not run.
  *
  * The seam the tests drive, and it is worth having for its own sake: this pipeline shells
- * out to two other repositories and a person about to spend twenty minutes on it is
+ * out to two other repositories and a person about to spend three quarters of an hour on it is
  * entitled to read what it is going to do first.
  *
  * Every line here is the argument vector the step passes, with the same absolute paths, and
@@ -1330,6 +1333,11 @@ function parseArgs(argv) {
       continue;
     }
     return { error: `unknown option ${arg}` };
+  }
+
+  // The lane writes to its own folder whatever this names, so its reports would not be the ones read.
+  if (e2eReports !== null && (suites ?? SUITES).includes("e2e")) {
+    return { error: `--e2e-reports is for a run without the e2e step` };
   }
 
   return {

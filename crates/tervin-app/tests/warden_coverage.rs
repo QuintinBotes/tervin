@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use tervin_app::warden::{node, resolve_cli, store_path, Cli, Warden};
+use tervin_app::warden::{node, resolve_cli, store_path, Cli, Overview, Warden};
 use tervin_work::traceability::TestAnswer;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/warden");
@@ -81,6 +81,11 @@ impl Project {
     fn warden(&self) -> Warden {
         Warden::found(Some(self.cli.as_os_str()), self.dir.path(), None, node)
             .unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    fn overview(&self) -> Result<Overview, String> {
+        let shown = store_path(self.dir.path()).display().to_string();
+        self.warden().overview(&shown)
     }
 
     fn answer(&self, key: &str) -> TestAnswer {
@@ -184,7 +189,7 @@ fn the_whole_store_answers_each_requirement_with_wardens_word_and_its_unlinked_k
     let Some(project) = Project::linked() else {
         return;
     };
-    let overview = project.warden().overview().unwrap();
+    let overview = project.overview().unwrap();
     assert_eq!(overview.requirements.len(), 1);
     let one = &overview.requirements[0];
     assert_eq!(
@@ -205,11 +210,46 @@ fn a_project_with_no_store_is_said_and_none_is_made() {
     let dir = tempfile::tempdir().unwrap();
     let warden = Warden::found(Some(cli.as_os_str()), dir.path(), None, node)
         .unwrap_or_else(|why| panic!("{why}"));
-    let why = warden.overview().unwrap_err();
+    let shown = store_path(dir.path()).display().to_string();
+    let why = warden.overview(&shown).unwrap_err();
     assert!(
         why.contains(&store_path(dir.path()).display().to_string()),
         "{why}"
     );
     assert!(why.contains("node scripts/warden.mjs"), "{why}");
     assert!(!dir.path().join("artifacts").exists());
+}
+
+/// Two projects can share one CLI, so the CLI that was shown does not say which project was.
+#[test]
+fn a_store_other_than_the_one_that_was_shown_is_not_asked() {
+    let Some(project) = Project::linked() else {
+        return;
+    };
+    let why = project.warden().overview("/other/warden.sqlite");
+    let why = why.unwrap_err();
+    assert!(why.contains("/other/warden.sqlite"), "{why}");
+}
+
+/// A stand-in, because the real CLI cannot be made to leave out a key or to fail after answering.
+#[test]
+fn an_answer_that_leaves_out_a_key_or_comes_before_a_failure_is_not_used() {
+    if node().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_path(dir.path());
+    std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+    std::fs::write(&store, "").unwrap();
+    let cli = dir.path().join("cli.js");
+    let ask = |script: &str| {
+        std::fs::write(&cli, script).unwrap();
+        let warden = Warden::found(Some(cli.as_os_str()), dir.path(), None, node)
+            .unwrap_or_else(|why| panic!("{why}"));
+        warden.answers(&["a.test.ts::one".to_string()]).unwrap_err()
+    };
+    let empty =
+        r#"console.log('{"schema":"SCHEMA","keys":[]}');"#.replace("SCHEMA", "warden.coverage/1");
+    assert!(ask(&empty).contains("answered without a.test.ts::one"));
+    assert!(ask(&format!("{empty} process.exitCode = 1;")).contains("then failed"));
 }

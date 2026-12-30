@@ -463,7 +463,9 @@ fn once(
     let last = warden.map(QueueStep::check);
     for (position, gate) in gates.into_iter().chain(last).enumerate() {
         let ran = match warden.filter(|_| position == own) {
-            Some(step) => step.run(|| check(host, &task, work, &gate, QueueStep::LIMIT)),
+            Some(step) => step.run(work.worktree, || {
+                check(host, &task, work, &gate, QueueStep::LIMIT)
+            }),
             None => check(host, &task, work, &gate, LIMIT),
         };
         let Some((result, said_word, output)) = ran else {

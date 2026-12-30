@@ -42,6 +42,8 @@
 //!   module that discovers anything.
 //! - [`spec_read`], [`spec_approve`], [`question_resolve`] and [`spec_validate`]
 //!   take an id, look the row up in the board, and read the file its stored slug names.
+//! - [`spec_trace_warden`] takes an id and the path of the Warden CLI the panel drew. That
+//!   path is only compared with the one resolved here, and never opened.
 //! - [`spec_save`] takes an id and the text.
 //!
 //! [`launch_preview`] fetches Git remotes and records a host-owned preview.
@@ -2410,7 +2412,7 @@ pub fn read_warden_trace(
         .filter_map(|row| row.execution_id.as_ref())
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
-        .filter_map(|id| Some((id.clone(), crate::warden::pipeline_run(store, id)?)))
+        .filter_map(|id| Some((id.clone(), crate::warden::pipeline_run(store, root, id)?)))
         .collect();
     Ok(WardenTrace { rows, runs })
 }
@@ -12815,8 +12817,8 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            74,
-            "the command scan found {commands:?}, which is not the six Spec commands, the \
+            75,
+            "the command scan found {commands:?}, which is not the seven Spec commands, the \
              five spec-kit commands, the two Launchpad commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, four \
              verdict commands, three Role commands, two board rule commands, four Run read \

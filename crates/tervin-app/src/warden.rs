@@ -93,7 +93,8 @@ fn moved(now: &str, shown: &str) -> String {
 /// `node`, by the one lookup every launch uses. It can start the login shell, so it is called
 /// only for a run that was asked for.
 pub fn node() -> Option<PathBuf> {
-    binaries::locate("node").path().map(Path::to_path_buf)
+    // Absolute, because the CLI runs in the project: a relative entry of PATH would be looked up there.
+    std::path::absolute(binaries::locate("node").path()?).ok()
 }
 
 /// The Settings row. Never says connected: Tervin observed a file, and at most a version line.
@@ -302,12 +303,12 @@ impl Warden {
     }
 
     /// Run one command of the CLI. Answers with its JSON, or why there is none, in the CLI's own
-    /// words where it had any.
+    /// words where it had any, and with whether it ended well.
     fn ask<T: serde::de::DeserializeOwned>(
         &self,
         name: &str,
         args: &[&OsStr],
-    ) -> Result<T, String> {
+    ) -> Result<(T, bool), String> {
         let mut command = std::process::Command::new(&self.node);
         command
             .arg(&self.cli)
@@ -326,14 +327,15 @@ impl Warden {
                 },
             )?;
         // `gate` exits 1 on a BLOCK and answers all the same, so the answer is read first.
-        serde_json::from_slice(&stdout).map_err(|e| {
+        let read = serde_json::from_slice(&stdout).map_err(|e| {
             let words = String::from_utf8_lossy(&stderr);
             let first = words.lines().map(str::trim).find(|line| !line.is_empty());
             match first.filter(|_| !status.success()) {
                 Some(line) => format!("`warden {name}` failed: {line}"),
                 None => format!("`warden {name}` gave an answer Tervin cannot read ({e})."),
             }
-        })
+        })?;
+        Ok((read, status.success()))
     }
 
     fn ask_store(&self, keys: &[String]) -> Result<(PathBuf, CoverageAnswer), String> {
@@ -348,7 +350,12 @@ impl Warden {
         let keys: Vec<String> = keys.iter().map(|key| format!("--key={key}")).collect();
         let mut args = vec![OsStr::new("--db"), store.as_os_str()];
         args.extend(keys.iter().map(OsStr::new));
-        let answer: CoverageAnswer = self.ask("coverage", &args)?;
+        let (answer, ended_well): (CoverageAnswer, _) = self.ask("coverage", &args)?;
+        if !ended_well {
+            return Err(
+                "`warden coverage` answered and then failed, so its answer is not used.".into(),
+            );
+        }
         if answer.schema != COVERAGE_SCHEMA {
             return Err(format!(
                 "`warden coverage` answered in {}, and Tervin reads {COVERAGE_SCHEMA}.",
@@ -378,13 +385,26 @@ impl Warden {
             let rows = answer
                 .keys
                 .ok_or("`warden coverage` answered without the keys it was asked about.")?;
+            if let Some(key) = sent
+                .iter()
+                .find(|key| !rows.iter().any(|row| row.key == **key))
+            {
+                return Err(format!("`warden coverage` answered without {key}."));
+            }
             out.extend(rows.into_iter().map(answered));
         }
         Ok(out)
     }
 
-    /// Every requirement in the store and every flaky test.
-    pub fn overview(&self) -> Result<Overview, String> {
+    /// Every requirement in the store and every flaky test. `shown` is the store a person saw when
+    /// they pressed, because two projects can share one CLI.
+    pub fn overview(&self, shown: &str) -> Result<Overview, String> {
+        let now = store_path(&self.root).display().to_string();
+        if now != shown {
+            return Err(format!(
+                "Not asked: the open project's store is now {now}, not the {shown} that was shown."
+            ));
+        }
         let (store, answer) = self.ask_store(&[])?;
         let missing = "`warden coverage` answered without its requirements.";
         Ok(Overview {
@@ -403,8 +423,14 @@ impl Warden {
             OsStr::new("--cwd"),
             self.root.as_os_str(),
         ];
-        self.ask::<GateReport>("gate", &args)
-            .map(|report| report.gate)
+        let (GateReport { gate }, ended_well) = self.ask("gate", &args)?;
+        if !ended_well && gate.lets_through() {
+            return Err(format!(
+                "`warden gate` answered {} and then failed, so its answer is not used.",
+                gate.decision
+            ));
+        }
+        Ok(gate)
     }
 }
 
@@ -464,23 +490,31 @@ fn answered(row: KeyCoverage) -> TestAnswer {
     }
 }
 
-/// Why a row that waits for Warden's answer has none, from two looks at the disk.
+/// Why a row that waits for Warden's answer has none, from two looks at the disk. The store first:
+/// with none there is nothing a CLI could answer, and the panel names a missing CLI itself.
 pub fn unasked(env: Option<&OsStr>, project_root: &Path) -> String {
+    if !store_path(project_root).is_file() {
+        return traceability::NO_STORE.into();
+    }
     match resolve_cli(env, project_root) {
         Cli::Absent(path) => not_found(&path),
-        Cli::Found(_) if !store_path(project_root).is_file() => traceability::NO_STORE.into(),
         Cli::Found(_) => "Warden has not been asked".into(),
     }
 }
 
-/// The Run whose `run.json` names `execution`, which a row's link opens.
+/// The Run in the checkout `root` whose `run.json` names `execution`, which a row's link opens. An
+/// execution's id is made from the commit and the time, so another checkout can hold the same one.
 ///
 /// shortcut: looked for among the newest 200 Runs, and only the newest pipeline run of a checkout
 /// still has its summary; an older execution has no link.
-pub fn pipeline_run(store: &block_engine::Store, execution: &str) -> Option<RunId> {
+pub fn pipeline_run(store: &block_engine::Store, root: &Path, execution: &str) -> Option<RunId> {
+    let root = root.canonicalize().ok()?;
     let runs = store.list_runs(None, None, 200, None).ok()?;
     runs.into_iter().find_map(|sealed| {
         let block = store.get_block(sealed.run.block_id.as_ref()?).ok()??;
+        if Path::new(&block.cwd).canonicalize().ok()? != root {
+            return None;
+        }
         let summary = pipeline_trace(&block)?.run?;
         (summary.execution_id.as_deref() == Some(execution)).then_some(sealed.run.id)
     })
@@ -514,8 +548,8 @@ impl QueueStep {
         })
     }
 
-    /// The line Tervin Rules read and `/bin/sh` runs in the worktree. The store is the project's: a
-    /// key that only the desktop lane reports is answered there and nowhere in a queued merge.
+    /// The line Tervin Rules read and `/bin/sh` runs in the worktree. It writes to the store in the
+    /// step's own directory, which [`Self::run`] makes from the project's.
     pub fn check(&self) -> ProjectGate {
         let cli = resolve_cli(self.env.as_deref(), &self.project);
         let words = [
@@ -529,8 +563,6 @@ impl QueueStep {
             self.dir.display().to_string(),
             "--e2e-reports".into(),
             self.dir.join("no-e2e").display().to_string(),
-            "--db".into(),
-            store_path(&self.project).display().to_string(),
         ];
         ProjectGate {
             name: "warden".into(),
@@ -540,9 +572,9 @@ impl QueueStep {
         }
     }
 
-    /// Run the step with `check`, which runs the line as any project check is run, or say why it
-    /// was not. An absent CLI stops here, before two suites run for nothing.
-    pub fn run(&self, check: impl FnOnce() -> Option<Checked>) -> Option<Checked> {
+    /// Run the step with `check`, which runs the line in `worktree` as any project check is run, or
+    /// say why it was not. An absent CLI stops here, before two suites run for nothing.
+    pub fn run(&self, worktree: &Path, check: impl FnOnce() -> Option<Checked>) -> Option<Checked> {
         let unverified = |said: String| Some((GateResult::Unverified, said, String::new()));
         let warden = match Warden::found(self.env.as_deref(), &self.project, None, node) {
             Ok(warden) => warden,
@@ -558,11 +590,27 @@ impl QueueStep {
             }
             _ => {}
         }
+        // The script tests the checkout it is really in, so a link would test another one.
+        let script = worktree.join("scripts/warden.mjs").canonicalize();
+        let own = worktree
+            .canonicalize()
+            .map(|at| at.join("scripts/warden.mjs"));
+        if let (Ok(script), Ok(own)) = (script, own) {
+            if script != own {
+                let at = script.display();
+                return unverified(format!("Not run. scripts/warden.mjs is a link to {at}."));
+            }
+        }
+        if let Err(e) = self.copy_store() {
+            return unverified(format!(
+                "Not run. The Warden store could not be copied: {e}"
+            ));
+        }
         let (result, said, output) = check()?;
         if result == GateResult::Unverified {
             return Some((result, said, output));
         }
-        let (result, said, facts) = self.judge(&warden, &said);
+        let (result, said, facts) = self.judge(&warden, result == GateResult::Pass, &said);
         if result == GateResult::Pass {
             // The logs of two suites, which nobody opens for a pass.
             let _ = std::fs::remove_dir_all(&self.dir);
@@ -575,10 +623,35 @@ impl QueueStep {
         ))
     }
 
-    /// What the pipeline's summary and Warden's gate say. `ended` is how the script exited.
-    fn judge(&self, warden: &Warden, ended: &str) -> Checked {
-        let summary = std::fs::read(self.dir.join("run.json"))
+    /// A copy of the project's store, for a key that only the desktop lane reports is answered there
+    /// and nowhere in a queued merge. A copy, because ingest also writes the branch's requirements
+    /// and failures, and a branch that does not merge must not change what the project's store says.
+    fn copy_store(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        // The store is in WAL mode, so what was last written can still be in the file beside it.
+        for end in ["", "-wal"] {
+            let name = format!("warden.sqlite{end}");
+            match std::fs::copy(
+                store_path(&self.project).with_file_name(&name),
+                self.dir.join(&name),
+            ) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// What the pipeline's summary and Warden's gate say. `green` is whether the script exited with
+    /// success, and `ended` is how it did.
+    fn judge(&self, warden: &Warden, green: bool, ended: &str) -> Checked {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let summary = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.dir.join("run.json"))
             .ok()
+            .and_then(bounded)
             .and_then(|bytes| serde_json::from_slice::<Summary>(&bytes).ok())
             .filter(|summary| summary.schema == SUMMARY_SCHEMA);
         let Some(summary) = summary else {
@@ -586,12 +659,14 @@ impl QueueStep {
             return (GateResult::Unverified, said, String::new());
         };
         // Two rows are the cargo suite's: what it links against, then the suite.
-        let exits = ["vitest", "cargo"].map(|suite| {
+        let exit = |suite: &str| {
             let row = summary.steps.iter().rfind(|step| step.name == suite);
-            match row.and_then(|row| row.exit) {
-                Some(exit) => format!("{suite}: exit {exit}"),
-                None => format!("{suite}: no exit was observed"),
-            }
+            row.and_then(|row| row.exit)
+        };
+        let both = exit("vitest") == Some(0) && exit("cargo") == Some(0);
+        let exits = ["vitest", "cargo"].map(|suite| match exit(suite) {
+            Some(exit) => format!("{suite}: exit {exit}"),
+            None => format!("{suite}: no exit was observed"),
         });
         let facts: Vec<String> = summary.execution_id.iter().cloned().chain(exits).collect();
         let facts = facts.join(". ");
@@ -620,9 +695,13 @@ impl QueueStep {
             return (GateResult::Fail, said, facts);
         }
         // Vitest's report leaves out an error outside a test, so Warden can pass a suite that
-        // exited with a failure.
+        // exited with a failure. The exits decide and not the summary's own list of failures.
         match why(true) {
-            red if red.is_empty() => (GateResult::Pass, said, facts),
+            _ if green && both => (GateResult::Pass, said, facts),
+            red if red.is_empty() => {
+                let said = format!("{said}. The pipeline did not pass: {ended}");
+                (GateResult::Fail, said, facts)
+            }
             red => (GateResult::Fail, format!("{said}. {red}"), facts),
         }
     }
@@ -739,7 +818,6 @@ pub fn pipeline_trace(block: &block_engine::model::Block) -> Option<PipelineTrac
 /// it and none of them through a link, the file not waited on if a pipe took its place, and
 /// read to [`SUMMARY_BYTES`]. A name swapped after a check moves a name, not what is held.
 fn summary_bytes(root: &Path) -> Option<Vec<u8>> {
-    use std::io::Read as _;
     use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
     use std::os::unix::fs::OpenOptionsExt as _;
     let mut held = OwnedFd::from(
@@ -764,7 +842,12 @@ fn summary_bytes(root: &Path) -> Option<Vec<u8>> {
     for name in [c"artifacts", c"warden"] {
         held = at(&held, name, libc::O_DIRECTORY)?;
     }
-    let file = std::fs::File::from(at(&held, c"run.json", 0)?);
+    bounded(at(&held, c"run.json", 0)?.into())
+}
+
+/// A summary's bytes, from a regular file no larger than [`SUMMARY_BYTES`].
+fn bounded(file: std::fs::File) -> Option<Vec<u8>> {
+    use std::io::Read as _;
     if !file.metadata().ok()?.is_file() {
         return None;
     }

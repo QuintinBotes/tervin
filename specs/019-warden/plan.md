@@ -189,8 +189,14 @@ branch. This closes T006 to T009, T012 to T015, T022 to T024 and T033, 001 T027,
    - `BLOCK`, `WARN: no tests ran`, a requirement key nothing answers, a suite that exited with a
      failure Warden did not see, an absent CLI and any answer that cannot be read all stop the row.
    - The row is stored in `task_gates`, beside the project's checks. No schema step.
-   - It ingests into the project's own store, because a key only the desktop lane reports would
-     otherwise be unlinked in every queued merge.
+   - It ingests into a copy of the project's store. A copy of it, because a key only the desktop
+     lane reports would otherwise be unlinked in every queued merge; a copy and not the store,
+     because ingest also writes the branch's requirements and failures, and a branch that does not
+     merge must not change them. So a queue run's execution is not in Traceability.
+   - Both suites and the script must exit 0, whatever Warden says of the reports, and the script must
+     be a file of the checkout under test and not a link out of it.
+   - A branch can still change its own tests and its own copy of the script, as it can for every
+     project check. That is what the person who approves the diff reads.
 4. **`TraceRow` and `PipelineRun` gain `execution_id`**, both optional.
 
 ### Words

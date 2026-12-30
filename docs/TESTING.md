@@ -24,7 +24,7 @@ It needs the Warden CLI, which is not on npm. Clone the owner's warden repositor
 this one and build it, or point `--warden` (or `$WARDEN_CLI`) at a
 `packages/cli/dist/bin/warden.js` an existing checkout already built. `--dry-run` prints
 everything it would do and runs none of it, which is worth reading before spending the
-twenty minutes.
+time: 45 minutes without the window, measured in [PERFORMANCE.md](PERFORMANCE.md).
 
 **What has been watched work, as of 2026-09-07.** All seven steps ran end to end on
 `455a347`, against a Warden checkout that now has `convert` and `ingest`, with
@@ -142,6 +142,10 @@ half of any duration chart is therefore flat at zero and means "not measured", n
 **No file path for a cargo test either**, for the same reason: libtest does not print one.
 A Rust test is identified by its crate and its test path, which is what a requirement key
 has to name.
+
+**The merge queue installs nothing.** Tervin runs this pipeline as the queue's last check, in a
+worktree that can have no `node_modules`, which is where every project check runs. The project's own first
+check has to install (`pnpm install --frozen-lockfile`), or the Vitest step fails and the entry stops.
 
 **The agent step cannot run on Warden's main branch.** Its CLI has `convert`, `ingest`,
 `coverage` and `gate` now, and not the `--cuj` and `--artifacts-dir` options or the WebDriver
