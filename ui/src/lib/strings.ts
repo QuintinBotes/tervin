@@ -4453,7 +4453,7 @@ export const STRINGS = {
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
   "settings.keepRunning.hint":
-    "Off until you turn it on. A new Codex or Claude Code Thread you start in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other Thread ends with Tervin, as now.",
+    "Off until you turn it on. A new Codex or Claude Code Thread you start in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other ends with Tervin.",
   "settings.keepRunning.asks":
     "While Tervin is closed it answers nothing: what the agent asks waits, and is put to you when you open Tervin. What Codex does without asking goes on with nobody watching: commands its sandbox allows, and tools from your own MCP servers, which run outside that sandbox.",
   "settings.keepRunning.claude":
