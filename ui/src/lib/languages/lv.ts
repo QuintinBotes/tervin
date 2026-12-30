@@ -5331,6 +5331,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Kas prasīja",
   "approvalSheet.itReaches": "Tas sniedzas",
   "approvalSheet.stoppable": "Apturams",
+  "approvalSheet.stoppable.yes": "jā",
+  "approvalSheet.stoppable.no": "nē",
   "approvalSheet.afterwards": "Pēc tam",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin to nevar atsaukt. Jūsu atbilde nonāk audita žurnālā, Iestatījumos, sadaļā Rules.",

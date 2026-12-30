@@ -5414,6 +5414,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Kas paprašė",
   "approvalSheet.itReaches": "Ką pasiekia",
   "approvalSheet.stoppable": "Ar galima sustabdyti",
+  "approvalSheet.stoppable.yes": "taip",
+  "approvalSheet.stoppable.no": "ne",
   "approvalSheet.afterwards": "Po to",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin negali to anuliuoti. Jūsų atsakymas patenka į audito žurnalą, Nustatymuose, „Taisyklės“.",

@@ -5443,6 +5443,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Chi ha chiesto",
   "approvalSheet.itReaches": "Arriva a",
   "approvalSheet.stoppable": "Si può fermare",
+  "approvalSheet.stoppable.yes": "sì",
+  "approvalSheet.stoppable.no": "no",
   "approvalSheet.afterwards": "Dopo",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin non può annullarlo. La tua risposta va nel registro di audit, in Impostazioni sotto Regole.",

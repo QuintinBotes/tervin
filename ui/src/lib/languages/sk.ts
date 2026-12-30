@@ -5359,6 +5359,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Kto žiadal",
   "approvalSheet.itReaches": "Dosiahne",
   "approvalSheet.stoppable": "Dá sa zastaviť",
+  "approvalSheet.stoppable.yes": "áno",
+  "approvalSheet.stoppable.no": "nie",
   "approvalSheet.afterwards": "Potom",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin to nevie vrátiť. Vaša odpoveď ide do auditného záznamu, v Nastaveniach pod Pravidlami.",

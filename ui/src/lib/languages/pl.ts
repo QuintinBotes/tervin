@@ -5423,6 +5423,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Kto pyta",
   "approvalSheet.itReaches": "Sięga do",
   "approvalSheet.stoppable": "Można zatrzymać",
+  "approvalSheet.stoppable.yes": "tak",
+  "approvalSheet.stoppable.no": "nie",
   "approvalSheet.afterwards": "Potem",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin nie może tego cofnąć. Twoja odpowiedź trafia do dziennika audytu, w Ustawieniach, w sekcji Reguły.",

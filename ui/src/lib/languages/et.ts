@@ -5315,6 +5315,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Kes küsis",
   "approvalSheet.itReaches": "See jõuab",
   "approvalSheet.stoppable": "Peatatav",
+  "approvalSheet.stoppable.yes": "jah",
+  "approvalSheet.stoppable.no": "ei",
   "approvalSheet.afterwards": "Pärast",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin ei saa seda tagasi võtta. Teie vastus läheb auditilogisse, seadetes jaotises Reeglid.",

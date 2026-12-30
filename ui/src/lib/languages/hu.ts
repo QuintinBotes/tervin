@@ -5393,6 +5393,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Ki kérdezett",
   "approvalSheet.itReaches": "Elér",
   "approvalSheet.stoppable": "Megállítható",
+  "approvalSheet.stoppable.yes": "igen",
+  "approvalSheet.stoppable.no": "nem",
   "approvalSheet.afterwards": "Utólag",
   "approvalSheet.tervinCannotUndoItYour":
     "A Tervin nem tudja visszavonni. A válaszod az auditnaplóba kerül, a Beállítások Szabályok része alatt.",

@@ -5454,6 +5454,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Min staqsa",
   "approvalSheet.itReaches": "Fejn tilħaq",
   "approvalSheet.stoppable": "Jista' jitwaqqaf",
+  "approvalSheet.stoppable.yes": "iva",
+  "approvalSheet.stoppable.no": "le",
   "approvalSheet.afterwards": "Wara",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin ma jistax jannullah. It-tweġiba tiegħek tmur fir-reġistru tal-awditjar, f'Issettjar taħt Rules.",

@@ -5502,6 +5502,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Ποιος ρώτησε",
   "approvalSheet.itReaches": "Φτάνει σε",
   "approvalSheet.stoppable": "Μπορεί να σταματήσει",
+  "approvalSheet.stoppable.yes": "ναι",
+  "approvalSheet.stoppable.no": "όχι",
   "approvalSheet.afterwards": "Μετά",
   "approvalSheet.tervinCannotUndoItYour":
     "Το Tervin δεν μπορεί να το αναιρέσει. Η απάντησή σας πηγαίνει στο αρχείο ελέγχου, στις Ρυθμίσεις, στους Κανόνες.",

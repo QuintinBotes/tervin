@@ -5322,6 +5322,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Kdo žádal",
   "approvalSheet.itReaches": "Kam dosáhne",
   "approvalSheet.stoppable": "Lze zastavit",
+  "approvalSheet.stoppable.yes": "ano",
+  "approvalSheet.stoppable.no": "ne",
   "approvalSheet.afterwards": "Potom",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin to nemůže vrátit zpět. Vaše odpověď se zapíše do auditního protokolu, v Nastavení v části Pravidla.",

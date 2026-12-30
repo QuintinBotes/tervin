@@ -5319,6 +5319,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Hvem spurte",
   "approvalSheet.itReaches": "Den når",
   "approvalSheet.stoppable": "Kan stoppes",
+  "approvalSheet.stoppable.yes": "ja",
+  "approvalSheet.stoppable.no": "nei",
   "approvalSheet.afterwards": "Etterpå",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin kan ikke angre det. Svaret ditt går til revisjonsloggen, i Innstillinger under Regler.",

@@ -5888,6 +5888,8 @@ export const STRINGS = {
   "approvalSheet.whoAsked": "Who asked",
   "approvalSheet.itReaches": "It reaches",
   "approvalSheet.stoppable": "Stoppable",
+  "approvalSheet.stoppable.yes": "yes",
+  "approvalSheet.stoppable.no": "no",
   "approvalSheet.afterwards": "Afterwards",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin cannot undo it. Your answer goes to the audit log, in Settings under Rules.",

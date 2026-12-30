@@ -423,7 +423,7 @@ export function ApprovalSheet() {
             <div className="contents">
               <dt className="text-muted-foreground">{t("approvalSheet.stoppable")}</dt>
               <dd className={stops ? "text-success" : undefined}>
-                {stops ? "yes" : request.unconfirmed ? t("gate.unconfirmed") : "no"}
+                {t(stops ? "approvalSheet.stoppable.yes" : request.unconfirmed ? "gate.unconfirmed" : "approvalSheet.stoppable.no")}
               </dd>
             </div>
             <div className="contents">

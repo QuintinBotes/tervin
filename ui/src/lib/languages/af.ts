@@ -5405,6 +5405,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Wie gevra het",
   "approvalSheet.itReaches": "Dit bereik",
   "approvalSheet.stoppable": "Kan gestop word",
+  "approvalSheet.stoppable.yes": "ja",
+  "approvalSheet.stoppable.no": "nee",
   "approvalSheet.afterwards": "Daarna",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin kan dit nie ontdoen nie. Jou antwoord gaan na die ouditlog, in Instellings onder Rules.",

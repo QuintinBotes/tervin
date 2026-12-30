@@ -5557,6 +5557,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Cé a d'iarr",
   "approvalSheet.itReaches": "Sroicheann sé",
   "approvalSheet.stoppable": "Inchosctha",
+  "approvalSheet.stoppable.yes": "is féidir",
+  "approvalSheet.stoppable.no": "ní féidir",
   "approvalSheet.afterwards": "Ina dhiaidh sin",
   "approvalSheet.tervinCannotUndoItYour":
     "Ní féidir le Tervin é a chealú. Téann do fhreagra chuig an loga iniúchta, i Socruithe faoi Rules.",

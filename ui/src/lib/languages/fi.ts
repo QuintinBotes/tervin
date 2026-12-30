@@ -5383,6 +5383,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Kuka kysyi",
   "approvalSheet.itReaches": "Se ulottuu",
   "approvalSheet.stoppable": "Pysäytettävissä",
+  "approvalSheet.stoppable.yes": "kyllä",
+  "approvalSheet.stoppable.no": "ei",
   "approvalSheet.afterwards": "Jälkeenpäin",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin ei voi kumota sitä. Vastauksesi menee auditointilokiin, Asetuksissa kohdassa Säännöt.",

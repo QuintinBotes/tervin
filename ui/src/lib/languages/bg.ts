@@ -5376,6 +5376,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Кой пита",
   "approvalSheet.itReaches": "Достига",
   "approvalSheet.stoppable": "Може ли да се спре",
+  "approvalSheet.stoppable.yes": "да",
+  "approvalSheet.stoppable.no": "не",
   "approvalSheet.afterwards": "След това",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin не може да го отмени. Отговорът ви отива в дневника за одит, в „Настройки“ под „Rules“.",

@@ -4517,6 +4517,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "谁在请求",
   "approvalSheet.itReaches": "触及范围",
   "approvalSheet.stoppable": "可否阻止",
+  "approvalSheet.stoppable.yes": "是",
+  "approvalSheet.stoppable.no": "否",
   "approvalSheet.afterwards": "之后",
   "approvalSheet.tervinCannotUndoItYour": "Tervin 无法撤销它。你的回答记入审计日志，见“设置”的“规则”。",
   "approvalSheet.workingDirectory": "工作目录",

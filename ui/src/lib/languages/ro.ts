@@ -5459,6 +5459,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Cine a cerut",
   "approvalSheet.itReaches": "Ajunge la",
   "approvalSheet.stoppable": "Poate fi oprită",
+  "approvalSheet.stoppable.yes": "da",
+  "approvalSheet.stoppable.no": "nu",
   "approvalSheet.afterwards": "După aceea",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin nu o poate anula. Răspunsul dumneavoastră ajunge în jurnalul de audit, în Setări, la Reguli.",
