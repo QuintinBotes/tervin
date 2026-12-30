@@ -351,6 +351,9 @@ pub mod agent_method {
     pub const SESSION_PROMPT: &str = "session/prompt";
     pub const SESSION_LOAD: &str = "session/load";
     pub const SESSION_SET_MODE: &str = "session/set_mode";
+    /// Version 2's, which have no `session/load` and no `session/set_mode`.
+    pub const SESSION_RESUME: &str = "session/resume";
+    pub const SESSION_SET_CONFIG_OPTION: &str = "session/set_config_option";
     /// A notification: cancellation expects no reply.
     pub const SESSION_CANCEL: &str = "session/cancel";
 }
@@ -684,31 +687,6 @@ pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
         .map(String::from)
         .collect();
 
-    let options = params
-        .get("options")
-        .and_then(Value::as_array)
-        .map(|options| {
-            options
-                .iter()
-                .filter_map(|o| {
-                    Some(PermissionOption {
-                        id: o.get("optionId")?.as_str()?.to_string(),
-                        name: o
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string(),
-                        kind: o
-                            .get("kind")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_string(),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
     Some(PermissionRequest {
         session_id: params
             .get("sessionId")
@@ -727,8 +705,35 @@ pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
             .to_string(),
         raw_input: tool_call.get("rawInput").cloned().unwrap_or(Value::Null),
         files,
-        options,
+        options: permission_options(params),
     })
+}
+
+/// The answers a permission request offers, the same in both versions.
+pub fn permission_options(params: &Value) -> Vec<PermissionOption> {
+    let text = |o: &Value, key: &str| o[key].as_str().unwrap_or_default().to_string();
+    (params["options"].as_array().into_iter().flatten())
+        .filter_map(|o| {
+            Some(PermissionOption {
+                id: o.get("optionId")?.as_str()?.to_string(),
+                name: text(o, "name"),
+                kind: text(o, "kind"),
+            })
+        })
+        .collect()
+}
+
+/// The command line in a tool call's raw input, an argv joined as `terminal/create` joins one.
+/// `Err` is a command that is there and cannot be read, which is never guessed at (#719).
+pub(super) fn command_of(input: &Value) -> Result<Option<String>, ()> {
+    match input.get("command") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(line)) => Ok(Some(line.clone())),
+        Some(Value::Array(argv)) if !argv.is_empty() && argv.iter().all(Value::is_string) => Ok(
+            Some(shell_words::join(argv.iter().filter_map(Value::as_str))),
+        ),
+        Some(_) => Err(()),
+    }
 }
 
 /// Why a prompt turn ended.

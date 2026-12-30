@@ -46,7 +46,11 @@ security property. Where Tervin can see an action but not prevent it, the UI say
 Two runtimes give Tervin a real pre-execution gate. They are not equally strong.
 
 **ACP** (`session/request_permission`): the agent asks and *blocks* waiting for the answer. If
-Tervin never answers, the agent never proceeds. This is the strongest gate available.
+Tervin never answers, the agent never proceeds. This is the strongest gate available. It is version 1 of the
+protocol, which is what Tervin asks for. **Under ACP 2**, asked for only for a profile where you confirmed it, the agent
+still asks and waits, and then runs its own commands and writes its own files. Nothing in that protocol confirms that a
+refusal stopped anything, so Tervin says it passed the refusal on, never records it as enforced, and lets no rule allow
+a request for you.
 
 **Claude Code hooks** (`PreToolUse`): Tervin registers a hook and answers over a Unix socket. A
 refusal exits 2, which blocks the tool before it runs. **This gate fails open**: any exit code
@@ -179,9 +183,9 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Forty, as of this writing, and the test above fails when a forty-first appears. Thirty-one reach
+Forty-one, as of this writing, and the test above fails when a forty-second appears. Thirty-one reach
 something, three of them only ever on this machine. One is the function the others send through. One only answers your phone. One passes
-a checked URL to an agent and two start a local program that opens no connection for it. The last four rows hold git network
+a checked URL to an agent and two start a local program that opens no connection for it. The last five rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
@@ -226,6 +230,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
 | `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
 | `agent-runtime/src/acp/mod.rs` | Nowhere. `fetch` here is a tool kind an ACP agent named in a permission request, matched to a Role's Web kind to decide whether the Role allows it. | Nothing. |
+| `agent-runtime/src/acp/v2.rs` | Nowhere. `fetch` here is a tool kind an ACP 2 agent named in a permission request, and the host is read out of the address it gave, for the approval sheet. | Nothing. |
 
 **You can read what was sent.** Diagnostics, Requests lists each request the rows above made since Tervin was opened
 (#1019): when, for what, the scheme, host and port, how it ended, and body bytes each way where Tervin counted them. It never holds a path, a

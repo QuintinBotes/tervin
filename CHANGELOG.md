@@ -20,6 +20,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - In the merge queue, a project that has `scripts/warden.mjs` and `.warden/requirements.yaml` gets a Warden check after its own. BLOCK, a run with
   no tests and a suite that failed stop the Task with the reason; another WARN goes on. It runs the Vitest and Cargo suites and not the end-to-end, agent and snapshot steps, and says so.
 - It needs a built Warden command-line tool with `coverage` and `gate`. Where there is none, Tervin says where it looked, and in the queue the Task stops.
+### ACP 2, for an agent you choose it for
+
+- Settings, Agents has a row for each ACP agent with the protocol version it is asked for and what a session at that version showed. **Request ACP 2**
+  asks for version 2 after a sheet that says what your approvals are then worth. Version 1 stays the default and works as it did (#843).
+- Under version 2 the agent runs its own commands and writes its own files. It asks and waits, but nothing confirms that a refusal
+  stopped anything, so the approval sheet says "not confirmed", only you can say yes, and a refusal is recorded as passed on.
+- An agent that goes on after a refusal is named in a warning, and that session is no longer drawn as having a gate.
+- An ACP agent is drawn as gated by Tervin only after a session of it opened at version 1.
+- ACP 2 is not final, and no vendor's agent has been seen speaking it with Tervin. It was tested with an agent on the official SDK.
 
 ### Muse Code as an agent
 

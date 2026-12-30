@@ -2727,6 +2727,7 @@ fn a_thread_says_whether_tervin_could_have_stopped_it_and_never_guesses() {
                 action: "rm -rf build".to_string(),
                 risk: tervin_core::RiskAssessment::benign(),
                 interceptable,
+                unconfirmed: false,
             },
         );
     }
@@ -2783,6 +2784,7 @@ fn a_thread_says_whether_tervin_could_have_stopped_it_and_never_guesses() {
             action: "rm -rf build".to_string(),
             risk: tervin_core::RiskAssessment::benign(),
             interceptable: false,
+            unconfirmed: false,
         },
     );
     let now = gate(&held, &mut client);
@@ -3707,6 +3709,7 @@ fn list_approvals_serves_the_sheets_text_and_thread_and_no_scrollback_file_or_en
         "deadline",
         "created_at",
         "interceptable",
+        "unconfirmed",
         "digest",
     ]
     .into_iter()

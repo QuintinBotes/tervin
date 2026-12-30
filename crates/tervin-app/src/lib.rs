@@ -22,6 +22,7 @@
     )
 )]
 
+pub mod acp_version;
 pub mod agent_blocks;
 pub mod agent_cli;
 pub mod agent_pause;
@@ -1799,6 +1800,7 @@ pub fn run() -> anyhow::Result<()> {
             phone::phone_pair_answer,
             phone::phone_forget,
             commands::agents_add_acp,
+            commands::agent_acp_version,
             commands::agents_add_local_model,
             commands::agents_save_profiles,
             commands::thread_start,

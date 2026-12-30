@@ -10914,6 +10914,7 @@ pub fn attempt_launch<T>(
             .map(|p| p.display().to_string())
             .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
         config.extra_args = prepared.profile.args.clone();
+        config.acp_protocol = prepared.profile.acp_protocol;
         config.offered_mcp = prepared.offered_mcp.clone();
         let mut config = config
             .with_port(Some(port))
@@ -12005,6 +12006,12 @@ pub async fn launch_prepared(
                 // a repository's route is only ever a proposal the person consented to.
                 routing_still_consented(&host.store, &prepared)?;
                 routine_may_start(&host, &prepared)?;
+                // A preview outlives a person taking version 2 back.
+                let mut config = config;
+                config.acp_protocol = crate::acp_version::still_confirmed(
+                    &host.profiles.read().profiles,
+                    &prepared.profile,
+                );
                 bridge
                     .block_on(runtime.launch(config))
                     .map(|launched| (launched, chosen))

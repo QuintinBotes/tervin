@@ -1185,6 +1185,8 @@ pub mod menu_bar {
                  undo it."
                     .to_string(),
             ));
+        } else if request.unconfirmed {
+            children.push(Entry::Statement(crate::commands::PASSED_ON.to_string()));
         }
 
         Item {
@@ -2210,6 +2212,9 @@ pub mod notify {
                     "\nTervin could not have stopped this. Your answer is recorded and does \
                      not undo it.",
                 );
+            } else if request.unconfirmed {
+                body.push('\n');
+                body.push_str(crate::commands::PASSED_ON);
             }
 
             super::Notification {

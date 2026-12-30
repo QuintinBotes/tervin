@@ -196,6 +196,9 @@ pub enum DecisionAuthority {
     ProviderNative,
     /// A standing Tervin policy rule matched, with no interactive prompt.
     TervinPolicy,
+    /// Tervin passed an answer on, and nothing the runtime can say confirms that it kept to it
+    /// (ACP 2). Never drawn as a gate.
+    TervinUnconfirmed,
 }
 
 /// Token and cost accounting, all fields optional because most runtimes report
@@ -621,6 +624,10 @@ pub enum EventPayload {
         /// False when Tervin can observe the request but cannot block it. The UI
         /// must say so rather than implying a gate exists.
         interceptable: bool,
+        /// The agent waits for the answer and then acts itself, and nothing confirms that a
+        /// refusal stopped it (ACP 2).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unconfirmed: bool,
     },
 
     #[serde(rename = "permission.granted")]

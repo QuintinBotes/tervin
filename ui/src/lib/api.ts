@@ -487,6 +487,11 @@ export interface ApprovalRequest {
   reason: string;
   interceptable: boolean;
   /**
+   * The agent waits for the answer and then acts itself, and nothing in its protocol confirms that
+   * a refusal stopped it (ACP 2). `interceptable` stays true, because the answer does reach it.
+   */
+  unconfirmed?: boolean;
+  /**
    * When the thing that asked stops waiting, if it ever does.
    *
    * **Absent means it waits for as long as you take** — an ACP agent blocked on
@@ -751,6 +756,8 @@ export interface AgentProfile {
   permission_mode?: string | null;
   badge?: string | null;
   sensitive: boolean;
+  /** The ACP version a person confirmed for it. Absent is 1. Only the host writes it. */
+  acp_protocol?: number;
 }
 
 /**
@@ -917,6 +924,17 @@ export interface LaunchOptions {
   modes: LaunchChoice[];
 }
 
+/** Mirrors `AcpProfile` in `crates/tervin-app/src/acp_version.rs`. History, never a capability. */
+export interface AcpProfile {
+  profile_id: string;
+  runtime_id: string;
+  version: number;
+  /** What starts it, quoted as a shell would read it. */
+  program: string;
+  last_session_at: string | null;
+  first_answer_at: string | null;
+}
+
 export interface AgentsOverview {
   profiles: AgentProfile[];
   default_profile: string | null;
@@ -940,6 +958,10 @@ export interface AgentsOverview {
    * refusal.
    */
   model_selection: Record<string, CapabilityLevel>;
+  /** The runtimes that speak the Agent Client Protocol. */
+  acp_runtimes?: string[];
+  /** Each profile of one: the version it is asked for, and what was seen of it. */
+  acp?: AcpProfile[];
   /** Whether each runtime can fork a Thread, as {@link model_selection} is. Absent is "not known". */
   forks?: Record<string, CapabilityLevel>;
   /** Whether each runtime takes a picture with a prompt, as {@link model_selection} is. Absent is "not known". */
@@ -4530,6 +4552,10 @@ export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
+
+/** The ACP version `shown` asks its agent for from its next session on. Refused if it changed. */
+export const agentAcpVersion = (shown: AgentProfile, version: 1 | 2) =>
+  invoke<AcpProfile[]>("agent_acp_version", { id: shown.id, version, shown });
 
 /** An agent host whose plugin list Tervin reads (spec 004). */
 export type PluginHost = "claude" | "codex" | "muse";

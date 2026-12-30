@@ -1057,6 +1057,8 @@ impl ContextBundle {
                             RefusedBy::TervinRules
                         }
                         DecisionAuthority::ProviderNative => RefusedBy::Runtime,
+                        // Its reason says Tervin answered; that anything stopped it is not known.
+                        DecisionAuthority::TervinUnconfirmed => RefusedBy::Unattributed,
                     };
                     bundle.refusals.push(Refusal {
                         action: action.clone(),
