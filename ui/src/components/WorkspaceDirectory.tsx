@@ -1075,7 +1075,7 @@ function LayoutReview({
     const changed = whatChanged(drawn, read!, dirs!);
     if (changed.length > 0) {
       setSaid([
-        t("workspaceDirectory.nothingWasOpenedSinceThis2", { changed: changed.join(", and ") }),
+        t("workspaceDirectory.nothingWasOpenedSinceThis2", { changed: changed.join(t("workspace.unattended.and")) }),
       ]);
       await load();
       return;

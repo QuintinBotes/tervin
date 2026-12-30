@@ -109,7 +109,7 @@ export function IssuesSheet({
               >
                 <span className="text-sm font-medium [overflow-wrap:anywhere]">{draft.title}</span>
                 {draft.labels.length > 0 && (
-                  <span className={NOTE}>{`Labels: ${draft.labels.join(", ")}`}</span>
+                  <span className={NOTE}>{t("issuesSheet.labels", { labels: draft.labels.join(", ") })}</span>
                 )}
                 <pre className="m-0 max-h-48 overflow-auto font-mono text-xs whitespace-pre-wrap select-text">
                   {draft.body}
@@ -129,7 +129,7 @@ export function IssuesSheet({
             <Button type="button" disabled={sending} onClick={() => void send()}>
               {sending
                 ? t("issuesSheet.sending")
-                : t("issuesSheet.createOn", { drafts: drafts.length === 1 ? "1 issue" : t("issuesSheet.issues", { n: drafts.length }), repo })}
+                : t("issuesSheet.createIssuesOn", { n: drafts.length, repo })}
             </Button>
           )}
         </DialogFooter>

@@ -180,7 +180,7 @@ export function PromptHistory() {
                     }
                     style={{ width: SPEAKER_COLUMN, flexBasis: SPEAKER_COLUMN }}
                   >
-                    {mine ? "you" : "agent"}
+                    {mine ? t("promptHistory.you") : t("blocksPanel.agent")}
                   </span>
                   <span
                     className={

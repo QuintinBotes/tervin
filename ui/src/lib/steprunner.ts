@@ -101,7 +101,7 @@ import * as api from "./api";
 // points that way.
 import type { StepOrigin } from "./runrecord";
 import { describeError, useWorkspace } from "./store";
-import { t } from "./strings";
+import { t, type StringKey } from "./strings";
 
 /**
  * How long a step waits for its Block before the run stops claiming to know.
@@ -558,6 +558,15 @@ export function startStepRun(request: StepRunRequest, ports: StepPorts): StepRun
   return { id, cancel, outcome: drive(id, request, ports, control) };
 }
 
+/** The sentence of a run that is still going, per phase. */
+const UNDER_WAY = {
+  gating: "steprunner.underWay.checking",
+  waiting: "steprunner.underWay.waiting",
+  running: "steprunner.underWay.running",
+  // Only reachable for a finished run with no outcome, which `drive` never produces.
+  finished: "steprunner.underWay.finished",
+} as const satisfies Record<StepPhase, StringKey>;
+
 /**
  * A sentence saying where a run got to, in the words the interface uses.
  *
@@ -568,7 +577,7 @@ export function startStepRun(request: StepRunRequest, ports: StepPorts): StepRun
 export function describeStepRun(run: StepRun): string {
   const total = run.steps.length;
   const outcome = run.outcome;
-  if (!outcome) return `${run.name}: ${phrase(run.phase)} ${place(run, run.at)}.`;
+  if (!outcome) return t(UNDER_WAY[run.phase], { name: run.name, where: place(run, run.at) });
 
   const at = "at" in outcome ? outcome.at : -1;
   const where = place(run, at);
@@ -637,7 +646,8 @@ export function describeStepRun(run: StepRun): string {
 export function stepStateWord(run: StepRun, index: number): string {
   const record = run.done.find((d) => d.index === index);
   if (record) {
-    return record.exitCode === null ? record.status : t("steprunner.exit", { status: record.status, exitCode: record.exitCode });
+    const status = api.blockStatusWord(record.status);
+    return record.exitCode === null ? status : t("steprunner.exit", { status, exitCode: record.exitCode });
   }
   if (index === run.at && run.outcome === null) {
     switch (run.phase) {
@@ -646,11 +656,11 @@ export function stepStateWord(run: StepRun, index: number): string {
       case "waiting":
         return t("steprunner.waitingForPermission");
       case "running":
-        return "running";
+        return t("blockStatus.running");
       case "finished":
         // Only reachable for a finished run with no outcome, which `drive` never
         // produces — the two are written in the same statement.
-        return "finished";
+        return t("steprunner.finished");
     }
   }
   // Not "skipped": nothing decided against these. The run stopped before reaching them,
@@ -663,22 +673,6 @@ function place(run: StepRun, at: number): string {
   const step = at >= 0 ? run.steps[at] : undefined;
   if (!step) return t("steprunner.theSequence");
   return t("steprunner.stepOf", { what: at + 1, n: run.steps.length, command: step.command });
-}
-
-/** The verb for a phase, for a run that is still going. */
-function phrase(phase: StepPhase): string {
-  switch (phase) {
-    case "gating":
-      return "checking";
-    case "waiting":
-      return t("steprunner.waitingForPermissionFor");
-    case "running":
-      return "running";
-    case "finished":
-      // Only reachable for a finished run with no outcome, which `drive` never
-      // produces — the two are written in the same statement.
-      return t("steprunner.finishedAt");
-  }
 }
 
 /** What a Block that did not succeed says about itself. */

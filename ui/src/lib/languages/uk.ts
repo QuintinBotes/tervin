@@ -1981,6 +1981,12 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "прочитано з {n} {n, plural, one {команди} few {команд} many {команд} other {команди}} із {reporting}, що повідомили про нього",
   "debug.dock.group.show": "Показати: {what}",
+  "debug.dock.group.errors": "{n, plural, one {помилки} few {помилки} many {помилки} other {помилки}}",
+  "debug.dock.group.warnings":
+    "{n, plural, one {попередження} few {попередження} many {попередження} other {попередження}}",
+  "debug.dock.group.info":
+    "{n, plural, one {інформаційні} few {інформаційні} many {інформаційні} other {інформаційні}}",
+  "debug.dock.group.hints": "{n, plural, one {підказки} few {підказки} many {підказки} other {підказки}}",
   "debug.dock.group.hide": "Сховати: {what}",
   "debug.diagnostic.open": "Відкрити {path} у Review. Review показує diff файлу, а не рядок {line}.",
   "debug.diagnostic.noRoute": "{where}. Tervin не бачив цього шляху на диску, тож переходити нікуди.",
@@ -2272,6 +2278,13 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# рядок} few {# рядки} many {# рядків} other {# рядка}} понад 64 КБ",
   "search.text.filtered":
     "Не шукали: текст файлу нічого не каже про те, хто, де чи коли його написав. {named} {n, plural, one {задано} few {задано} many {задано} other {задано}}. Очистьте, щоб знову шукати у файлах.",
+  "search.set.project": "проєкт",
+  "search.set.branch": "гілка",
+  "search.set.host": "хост",
+  "search.set.date": "дата",
+  "search.set.status": "стан",
+  "search.set.tag": "тег",
+  "search.set.errors": "помилки",
   "search.scrollback.bound":
     "{panes, plural, one {Переглянуто # панель} few {Переглянуто # панелі} many {Переглянуто # панелей} other {Переглянуто # панелі}}, спершу найновіші рядки, не більше {rows} рядків зі збігами на панель. Вкладка, яку ви не відкривали, не має термінала для пошуку. {find}",
   "search.scrollback.secret":
@@ -3489,11 +3502,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Назва нової гілки. Її ще не повинно бути.",
   "template.base": "Гілка, з якої почати. Порожньо означає коміт, який зараз вибрано.",
   "template.pickFolder": "Вибрати теку…",
-  "template.worktree.makes": "«Відкрити» створює Git worktree в",
-  "template.worktree.on": "на новій гілці",
-  "template.worktree.from": "починаючи з",
+  "template.worktree.whole":
+    "«Відкрити» створює Git worktree в {path} на новій гілці {branch}, починаючи з {base} ({commit}). Tervin ніколи його не вилучає.",
   "template.worktree.head": "коміту, який зараз вибрано",
-  "template.worktree.stays": "Tervin ніколи його не вилучає.",
   "template.worktree.leftUnopened":
     "Worktree у {path} створено, і він досі там. У ньому нічого не відкрито й жодну команду не виконано, бо його перегляд закрили або спершу змінився проєкт.",
   "template.worktree.elsewhere":
@@ -5326,8 +5337,9 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Використання",
   "app.diagnostics": "Діагностика",
   "app.settings": "Налаштування",
-  "app.thisShellEnds": "Ця оболонка завершиться:",
-  "app.theseShellsEnd": "Ці оболонки завершаться:",
+  "app.shellsEnd":
+    "{n, plural, one {Ця оболонка завершиться:} few {Ці оболонки завершаться:} many {Ці оболонки завершаться:} other {Ці оболонки завершаться:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Скасувати",
   "app.closePane": "Закрити панель",
   "app.replaceTab": "Замінити вкладку",
@@ -5385,9 +5397,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin не може це скасувати. Ваша відповідь потрапляє в журнал аудиту, у Налаштуваннях, «Правила».",
   "approvalSheet.workingDirectory": "Робоча тека",
   "approvalSheet.host": "Хост",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Хоч що ви виберете, це потрапляє в журнал аудиту як ваше рішення, а Налаштування перелічують те, що не вдалося записати. Дозвіл дозволяє саме цю дію й жодну іншу: «так» для",
-  "approvalSheet.isNeverAYesTo": "ніколи не є «так» для",
+  "approvalSheet.yourDecisionIsLogged":
+    "Хоч що ви виберете, це потрапляє в журнал аудиту як ваше рішення, а Налаштування перелічують те, що не вдалося записати. Дозвіл дозволяє саме цю дію й жодну іншу: «так» для {asked} ніколи не є «так» для {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin цього не визначав: цей запит не є командним рядком.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin не зміг визначити. Рядок складається з підстановок, тож куди він спрямований, вирішується під час виконання.",
@@ -5395,7 +5406,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Шляхи поза копією репозиторію, яку отримав цей Thread.",
   "approvalSheet.pathsInsideTheCopyOf": "Шляхи всередині копії репозиторію, яку отримав цей Thread.",
   "blocksPanel.running": "Виконуються",
-  "blocksPanel.commands": "команд: {n}",
   "blocksPanel.noBlocksMatchThisFilter":
     "Жоден Block не відповідає цьому фільтру. Очистьте поле пошуку вгорі або вимкніть позначки поруч: будь-яка з них може тримати цей список порожнім.",
   "blocksPanel.noBlocksYet": "Поки що немає Block.",
@@ -5624,7 +5634,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓, щоб рухатися, ↵, щоб вставити. Прийняття набирає в запрошенні відсутні символи. Return разом із ними не надсилається; діють прив'язки клавіш вашої оболонки.",
   "completionMenu.close": "Закрити",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "команд: {n}",
   "completionMenu.wholeLine": "весь рядок",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules не змогли прочитати цей рядок: {failed}",
   "completionMenu.aliasExpanded": "Псевдонім розгорнуто",
@@ -5689,14 +5698,18 @@ export const LINES: LanguageFile["LINES"] = {
     "нижче записує вкладки й панелі, у яких ви зараз, і наступного разу воно відкриється так само.",
   "connectionsPanel.nothingOpenHereCanBe":
     "З відкритого тут нічого не можна відкрити повторно, тож зберігати нічого. Панель з агентом не перезапускається; його Thread міститься в Історії.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} можна зберегти.",
   "connectionsPanel.launch": "Запустити",
   "connectionsPanel.save": "Зберегти",
   "connectionsPanel.cancel": "Скасувати",
   "connectionsPanel.commandFor": "Команда для {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Збережену тут команду набирають у запрошенні тієї панелі, коли розташування відкривається, з курсором після неї. Tervin її не надсилає.",
-  "connectionsPanel.in": "{p} у {t}",
+  "connectionsPanel.runsCommands": "виконує {commands}",
+  "connectionsPanel.typesCommands": "вводить {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# панель} few {# панелі} many {# панелей} other {# панелі}} у {tabs, plural, one {# вкладці} few {# вкладках} many {# вкладках} other {# вкладки}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "Можна зберегти: {panes, plural, one {# панель} few {# панелі} many {# панелей} other {# панелі}} у {tabs, plural, one {# вкладці} few {# вкладках} many {# вкладках} other {# вкладки}}.",
   "connectionsPanel.runs": "Виконує: {preview}",
   "connectionsPanel.startsIn": "Починається в",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5740,8 +5753,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin не зміг з'ясувати, які точки доступу запущено, тож поки нічого запитати.",
   "describeCommand.lookAgain": "Перевірити ще раз",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Жодна точка доступу моделі не відповідає, тож запитувати нічого й ніщо не надсилається. Запустіть локальний сервер, як-от LM Studio чи Ollama, або додайте точку доступу в Налаштуваннях, «Агенти»:",
+  "describeCommand.noEndpointOpenSettings":
+    "Жодна точка доступу моделі не відповідає, тож запитувати нічого й ніщо не надсилається. Запустіть локальний сервер, як-от LM Studio чи Ollama, або додайте точку доступу в Налаштуваннях, «Агенти»: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Налаштування в палітрі команд",
   "describeCommand.answeredBy": "Відповідає",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5859,6 +5872,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Виберіть базову гілку",
   "launchModal.localBranches": "Локальні гілки",
   "launchModal.branch": "Гілка",
+  "launchModal.branchLine": "Гілка: {branch}",
   "launchModal.whereItRuns": "Де виконується",
   "launchModal.thisMachine2": "Ця машина",
   "launchModal.hostsInYourSshConfig": "Хости з вашої конфігурації ssh",
@@ -5961,8 +5975,10 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", що комітиться в репозиторій і містить прозу та комірки команд, які виконуються по одній.",
   "notebook.commands": "{n, plural, one {# команда} few {# команди} many {# команд} other {# команди}}",
-  "notebook.runs": "{n, plural, one {# запуск} few {# запуски} many {# запусків} other {# запуску}}",
-  "notebook.recorded": "записано",
+  "notebook.runsInList":
+    "записано: {n, plural, one {# запуск} few {# запуски} many {# запусків} other {# запуску}}",
+  "notebook.runsDropped":
+    "{n, plural, one {# старіше посилання на запуск} few {# старіші посилання на запуски} many {# старіших посилань на запуски} other {# старішого посилання на запуск}} відкинуто: блокнот зберігає кілька найновіших на комірку. Самі Block залишаються в історії.",
   "notebook.discoveryStoppedAtItsCap":
     "Пошук зупинився на межі, тож це лише частина того, що там є, а не все.",
   "notebook.newNotebookName": "Назва нового блокнота",
@@ -5972,10 +5988,6 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.hasNotFinishedTervinFollows":
     "«{name}» ще не закінчилася. Tervin веде одну послідовність за раз.",
   "notebook.theFocusedPaneHasNo": "У панелі у фокусі не запущено оболонку, тож команду надсилати нікуди.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# старіше посилання на запуск} few {# старіші посилання на запуски} many {# старіших посилань на запуски} other {# старішого посилання на запуск}}",
-  "notebook.droppedANotebookKeepsThe":
-    "відкинуто: блокнот зберігає кілька найновіших на комірку. Самі Block залишаються в історії.",
   "notebook.line": "Рядок {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Цей блокнот порожній.",
   "notebook.edit": "Редагувати",
@@ -6020,7 +6032,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Процес завершився. {closeChord} закриває цю панель.",
   "paneTree.processExited": "Процес завершився.",
   "paneTree.resizePanes": "Змінити розмір панелей",
-  "partnerSheet.reported": "{command}: повідомлено {passed}",
+  "partnerSheet.reportedPassed": "{command}: повідомлено про успіх",
+  "partnerSheet.reportedFailed": "{command}: повідомлено про невдачу",
   "pasteHistory.thereIsNoPaneTo": "Немає панелі, куди вставити.",
   "pasteHistory.pasteHistory": "Історія вставлення",
   "pasteHistory.searchWhatYouCopiedOr": "Шукати те, що ви копіювали чи вставляли тут",
@@ -6075,6 +6088,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "з {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin уже має цю назву",
   "projectInstructions.ignoredIsPresent": "ігнорується, є {beside}",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "читається",
+  "projectInstructions.ignored": "ігнорується",
   "projectInstructions.readAfterWorkspaceTrust": "читається після довіри до простору",
   "projectInstructions.inForce": "чинний",
   "projectInstructions.afterTrust": "після довіри",
@@ -6112,6 +6128,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.nothingRecordedYet": "Ще нічого не записано",
   "promptHistory.results":
     "{n, plural, one {# результат} few {# результати} many {# результатів} other {# результату}}",
+  "promptHistory.you": "ви",
   "promptHistory.searchWhatYouAskedAnd": "Шукати те, що ви запитували, і що відповідали агенти",
   "promptHistory.searchPrompts": "Пошук промптів",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6145,8 +6162,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Пошук збережених команд",
   "savedCommands.searchSavedCommands2": "Пошук збережених команд",
   "savedCommands.nothingSavedMatches": "Жодна збережена команда не відповідає “{query}”.",
-  "savedCommands.nothingSavedYet": "Поки нічого не збережено.",
-  "savedCommands.belowWritesOneWithThe": "нижче записує її, з названими частинами, що змінюються:",
+  "savedCommands.nothingYetSaveOne":
+    "Поки нічого не збережено. {control} нижче записує її, з названими частинами, що змінюються: {example}.",
   "savedCommands.toFill": "заповнити: {n}",
   "savedCommands.forgetThisCommand": "Забути цю команду",
   "savedCommands.forget": "Забути",
@@ -6166,9 +6183,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Заповнювати нічого; вона потрапляє просто в панель.",
   "savedCommands.youWillBeAskedFor": "Вас запитають про: {unique}",
   "savedCommands.save": "Зберегти",
-  "savedPrompts.noPromptIsKeptYet": "Поки не збережено жодного промпту.",
+  "savedPrompts.nothingYetKeepOne":
+    "Поки не збережено жодного промпту. {control} нижче записує його, з названими частинами, що змінюються: {example}.",
   "savedPrompts.keepAPrompt": "Зберегти промпт",
-  "savedPrompts.belowWritesOneWithThe": "нижче записує його, з названими частинами, що змінюються:",
   "searchOverlay.n1LongCommand": "1 довга команда",
   "searchOverlay.longCommands": "довгих команд: {inPart}",
   "searchOverlay.searchedInPart": ", частково переглянуто: {result}",
@@ -6241,6 +6258,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} виконується в цій панелі. Це відкриває запис Tervin про нього, “{title}”.",
   "terminalPane.noBranch": "немає гілки",
+  "terminalPane.mode": "Режим: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Читає введення без відлуння: екран не збережено, трансляцію затримано, вставку не збережено",
   "terminalPane.searchScrollback": "Пошук у буфері прокручування",
@@ -6348,8 +6366,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "чорний ansi · {ratio} · це заливка, а не колір тексту, тож його виміряно й не враховано вгорі",
   "themeEditor.swatch": "зразок {key}",
-  "threadPanel.noThreadOpenDescribeA":
-    "Немає відкритого Thread. Опишіть завдання в полі повідомлення нижче й надішліть його за допомогою",
+  "threadPanel.noThreadOpenSendOne":
+    "Немає відкритого Thread. Опишіть завдання в полі повідомлення нижче й надішліть його за допомогою {control}.",
   "threadPanel.theSendButton": "кнопки «Надіслати»",
   "threadPanel.nothingHasHappenedOnThis": "У цьому Thread ще нічого не сталося.",
   "threadPanel.typesThisAtTheFocused":
@@ -6456,7 +6474,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "За добу",
   "universalSearch.pastWeek": "За тиждень",
   "universalSearch.pastMonth": "За місяць",
-  "universalSearch.and": "{controls} і {last}",
   "universalSearch.theFiltersCouldNotBe":
     "Не вдалося побудувати {n, plural, one {фільтр} few {фільтри} many {фільтри} other {фільтри}} {named}: {reasons} {n, plural, one {Його} few {Їх} many {Їх} other {Їх}} тут немає через невдале читання, а не тому, що вибирати нема з чого.",
   "universalSearch.blocks": "Block",
@@ -6497,7 +6514,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "поки що {counted}",
   "universalSearch.theMostAskedFor": "{counted} · найзапитуваніші",
   "universalSearch.aPaneThatHasClosed": "панель, яку закрили",
-  "universalSearch.and2": "{set} і {last}",
   "universalSearch.open": "відкрита",
   "webPage.webPage": "вебсторінка: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6705,8 +6721,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Очікує",
   "graph.noPackagesOnThisMap": "На цій карті немає пакетів",
   "graph.noAgentsRunning": "Жодного агента не запущено",
-  "graph.threads": "Threads",
-  "graph.recordedHandoffs": "{laid} {view}, записаних передач: {laid2}",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# пакет} few {# пакети} many {# пакетів} other {# пакета}}, {dependencies, plural, one {# залежність} few {# залежності} many {# залежностей} other {# залежності}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} few {# Thread} many {# Thread} other {# Thread}}, {handoffs, plural, one {# записана передача} few {# записані передачі} many {# записаних передач} other {# записаної передачі}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# Role} few {# Role} many {# Role} other {# Role}}, {handoffs, plural, one {# записана передача} few {# записані передачі} many {# записаних передач} other {# записаної передачі}}",
   "history.history": "Історія",
   "history.aboutTheseResults": "Про ці результати",
   "history.slowestHere": "Найповільніші тут",
@@ -6933,6 +6953,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Вийти з групи",
   "tabMenu.closeTab": "Закрити вкладку",
   "timeline.approvalRequested": "запитано схвалення",
+  "timeline.completed": "завершено",
   "timeline.at": "{kind} о {at}",
   "timeline.playhead": "Головка відтворення",
   "timeline.pause": "Пауза",
@@ -6964,6 +6985,9 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Цей файл дає {slot} без червоної, зеленої та синьої складових від 0 до 1.",
   "themefile.thatIterm2ColourSchemeHas": "У цій колірній схемі iTerm2 немає {missing}.",
+  "themefile.importedFromIterm2": "Імпортовано з колірної схеми iTerm2, намальованої для {background}.{read}",
+  "themefile.coloursAreGivenIn": "Її кольори подано в {spaces} і прочитано як sRGB.",
+  "themefile.carriedTransparency": "Із прозорістю, якої палітра не має: {names}.",
   "themes.dark": "Темна",
   "themes.light": "Світла",
   "themes.aStoredTheme": "збережена тема",
@@ -7270,7 +7294,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "«{keys}» не є припустимим сполученням клавіш чи послідовністю сполучень.",
   "layouts.theTerminalProfileIsNo":
     "Профілю термінала {profileId} більше немає в terminals.toml, тож {titles} у «{name}» відкриваються без його теми та шрифту. Те, що вони виконують, не змінюється: команду, теку та середовище збережено разом з конфігурацією.",
-  "layouts.and": "{quoted} і {quoted2}",
   "layouts.aControlCharacterWhichA": "керівний символ, який редактор рядка читає як клавішу",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "символ двоспрямованого форматування, який змінює порядок, у якому малюють команду",
@@ -7397,6 +7420,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Буфер прокручування, режим vi",
   "scrollback.lineOf": "рядок {line} з {total}",
   "scrollback.selectingLines": "виділення рядків",
+  "scrollback.selecting": "виділення",
   "scrollback.pending": "в очікуванні: {pending}",
   "session.tabsSplitsEachPanesDirectory":
     "Вкладки, поділи, тека кожної панелі та її недавній вивід повертаються під час запуску.",
@@ -7409,6 +7433,25 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Відмовлено",
   "severity.error": "Помилка",
   "severity.warning": "Попередження",
+  "count.errors": "{n, plural, one {# помилка} few {# помилки} many {# помилок} other {# помилки}}",
+  "count.warnings":
+    "{n, plural, one {# попередження} few {# попередження} many {# попереджень} other {# попередження}}",
+  "count.info":
+    "{n, plural, one {# інформаційне} few {# інформаційні} many {# інформаційних} other {# інформаційного}}",
+  "count.hints": "{n, plural, one {# підказка} few {# підказки} many {# підказок} other {# підказки}}",
+  "count.panes": "{n, plural, one {# панель} few {# панелі} many {# панелей} other {# панелі}}",
+  "count.commandLines":
+    "{n, plural, one {# командний рядок} few {# командні рядки} many {# командних рядків} other {# командного рядка}}",
+  "count.cells": "{n, plural, one {# комірка} few {# комірки} many {# комірок} other {# комірки}}",
+  "count.servers": "{n, plural, one {# сервер} few {# сервери} many {# серверів} other {# сервера}}",
+  "count.messages":
+    "{n, plural, one {# повідомлення} few {# повідомлення} many {# повідомлень} other {# повідомлення}}",
+  "count.characters": "{n, plural, one {# символ} few {# символи} many {# символів} other {# символу}}",
+  "blockStatus.running": "виконується",
+  "blockStatus.succeeded": "успішно",
+  "blockStatus.failed": "невдало",
+  "blockStatus.interrupted": "перервано",
+  "blockStatus.unknown": "невідомо",
   "steprunner.tervinDidNotSayWhich": "Tervin не сказав, для якої теки вирішено цей крок. Почніть його знову.",
   "steprunner.theStepsAfterItWere":
     "{n, plural, one {# крок після нього не надіслано.} few {# кроки після нього не надіслано.} many {# кроків після нього не надіслано.} other {# кроку після нього не надіслано.}}",
@@ -7434,8 +7477,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "не надіслано",
   "steprunner.theSequence": "послідовність",
   "steprunner.stepOf": "крок {what} з {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "чекаємо на дозвіл для",
-  "steprunner.finishedAt": "завершився на",
+  "steprunner.underWay.checking": "{name}: перевіряється {where}.",
+  "steprunner.underWay.waiting": "{name}: очікує на дозвіл, {where}.",
+  "steprunner.underWay.running": "{name}: виконується {where}.",
+  "steprunner.underWay.finished": "{name}: завершено, {where}.",
+  "steprunner.finished": "завершено",
   "steprunner.itFailed": "він зазнав невдачі.",
   "steprunner.itExited": "він завершився з кодом {exitCode}.",
   "steprunner.itWasInterrupted": "його перервано.",
@@ -7470,15 +7516,20 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, інспектор відкрито",
   "store.debugBench": "Стенд налагодження",
   "store.diagnosticsInspectorOpen": "Діагностика, інспектор відкрито",
-  "store.panesInTabs": "панелей у вкладках: {tabs}",
-  "store.broadcast": "Трансляція · {total} {panes}",
+  "store.broadcastToPanes":
+    "Трансляція · {total, plural, one {# панель} few {# панелі} many {# панелей} other {# панелі}}",
+  "store.broadcastToTabs":
+    "Трансляція · {total, plural, one {# панель} few {# панелі} many {# панелей} other {# панелі}} у {tabs, plural, one {# вкладці} few {# вкладках} many {# вкладках} other {# вкладки}}",
+  "store.broadcastToSome":
+    "Трансляція · {reachable} з {total, plural, one {# панелі} few {# панелей} many {# панелей} other {# панелі}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Трансляція · {reachable} з {total, plural, one {# панелі} few {# панелей} many {# панелей} other {# панелі}} у {tabs, plural, one {# вкладці} few {# вкладках} many {# вкладках} other {# вкладки}}; {why}",
   "store.oneShellHasExited": "одна оболонка завершилася",
   "store.shellsHaveExited": "завершилося оболонок: {exited}",
   "store.oneHasNoSessionYet": "одна ще не має сеансу",
   "store.haveNoSessionYet": "ще не мають сеансу: {starting}",
   "store.oneHasLostItsSupervisor": "одна втратила супервізора",
   "store.haveLostTheirSupervisor": "втратили супервізора: {lost}",
-  "store.broadcastOf": "Трансляція · {reachable} з {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Трансляцію увімкнено: те, що ви набираєте в охопленій нею панелі, потрапляє відразу в усі охоплені панелі. Ніщо це не стримує на гейті, а вставлення, підтверджене один раз, надсилається в усі. Нові панелі не приєднуються; вимкніть і увімкніть знову, щоб включити їх.",
   "store.broadcastIsHoldingAPane":
@@ -7677,8 +7728,10 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# Thread} few {# Thread} many {# Thread} other {# Thread}}, які він починає",
   "triggers.withheldThisProjectsTervinIs":
     "Стримано: {held}. .tervin/ цього проєкту схвалено, а цей тригер прочитано з інших файлів, ніж схвалені, які Tervin сам завантажує за кілька секунд. Шаблон порівнюється зараз, що нічого не виконує.",
-  "triggers.offUntilThisProjectsTervin":
-    "Вимкнено, доки .tervin/ цього проєкту не схвалено{again}: {held}. Шаблон порівнюється зараз, що нічого не виконує.",
+  "triggers.offUntilApproved":
+    "Вимкнено, доки .tervin/ цього проєкту не схвалено: {held}. Шаблон порівнюється зараз, що нічого не виконує.",
+  "triggers.offUntilApprovedAgain":
+    "Вимкнено, доки .tervin/ цього проєкту не схвалено знову: {held}. Шаблон порівнюється зараз, що нічого не виконує.",
   "viewport.linesBelow": "{n, plural, one {# рядок} few {# рядки} many {# рядків} other {# рядка}} нижче",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7805,7 +7858,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.ofCriteriaMet": "виконано критеріїв: {met} з {n}",
   "board.openQuestionsOn":
     "{n, plural, one {# відкрите питання} few {# відкриті питання} many {# відкритих питань} other {# відкритого питання}} щодо {spec}",
-  "board.onGithub": "#{number} {entry} на GitHub",
+  "board.issueOpen": "#{number} відкрита на GitHub",
+  "board.issueClosed": "#{number} закрита на GitHub",
   "board.port": "Порт {port}",
   "board.on": "на {alias}",
   "board.noAgentIsOnThis": "На цьому Task тут немає агента; клацання вибирає його.",
@@ -7976,10 +8030,11 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.into": "У",
   "branchPull.holds": "Містить",
   "branchPull.thisCloneHasNotSeen": "Цей клон не бачив {into} на origin, тож не може сказати, які коміти.",
-  "branchPull.thatDoesNotHave": "{count}, яких немає в {into}",
+  "branchPull.commitsMissingThere":
+    "{n, plural, one {# коміт, якого} few {# коміти, яких} many {# комітів, яких} other {# коміту, яких}} немає в {into}",
   "branchPull.olderOnesToo": "Ще старіших: {n}.",
-  "branchPull.onHereAreNotOn":
-    "{commits} у {from} тут {n, plural, one {немає} few {немає} many {немає} other {немає}} на origin, тож {n, plural, one {він} few {вони} many {вони} other {вони}} тут не враховано.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# коміту} few {# комітів} many {# комітів} other {# коміту}} у {from} тут немає на origin, тож {n, plural, one {його} few {їх} many {їх} other {їх}} тут не враховано.{push}",
   "branchPull.openingThePullRequest": "Відкриваємо pull request",
   "branchPull.createPullRequest": "Створити pull request",
   "branchPull.ghDidNotSayWhich": "gh не сказав, який pull request відкрив.",
@@ -8004,6 +8059,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "нічого не названо",
   "breaker.blames": "звинувачує {blames}",
   "breaker.cites": "посилається на {cites}",
+  "breaker.undocumented": "не задокументовано: {what}",
+  "breaker.acknowledged": "взято до відома",
   "breaker.citesNothing": "нічого не цитує",
   "breaker.verdict": "вердикт {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8115,12 +8172,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} і ще {n}",
   "conflicts.isMarkedResolved": "{path} позначено як розв'язаний.",
   "conflicts.writtenStillHasSomethingTo": "Записано. У {path} ще є що вирішити.",
-  "conflicts.takeAllOf": "Узяти все: {kind}",
-  "conflicts.deleteItAsDid": "Видалити, як зроблено в {kind}",
-  "conflicts.takesAllOfFrom": "бере весь {path} з {kind}",
-  "conflicts.deletes": "видаляє {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Це {exists}. Зміни іншої сторони в ньому та все досі розв'язане в ньому буде втрачено.",
+  "conflicts.ours.takeAll": "Узяти все з нашого боку",
+  "conflicts.ours.deleteIt": "Видалити, як зроблено з нашого боку",
+  "conflicts.ours.takesAll":
+    "Це бере весь {path} з нашого боку. Зміни іншої сторони в ньому та все досі розв'язане в ньому буде втрачено.",
+  "conflicts.theirs.takeAll": "Узяти все з їхнього боку",
+  "conflicts.theirs.deleteIt": "Видалити, як зроблено з їхнього боку",
+  "conflicts.theirs.takesAll":
+    "Це бере весь {path} з їхнього боку. Зміни іншої сторони в ньому та все досі розв'язане в ньому буде втрачено.",
+  "conflicts.deletesFile":
+    "Це видаляє {path}. Зміни іншої сторони в ньому та все досі розв'язане в ньому буде втрачено.",
   "conflicts.markResolvedAsItIs": "Позначити розв'язаним як є",
   "conflicts.thisTakesAsItIs": "Це бере {path} таким, як він зараз на диску.",
   "conflicts.thisFileIsNotText": "Цей файл не текстовий, тож його вирішують цілком.",
@@ -8143,16 +8204,24 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "У rebase «наші» означає те, на що перенакладають коміти, а «їхні» означає коміт, який перенакладають.",
   "conflicts.oursIsWhatWasHere": "«Наші» означає те, що було тут, а «їхні» означає те, що прийшло.",
-  "conflicts.continueThe": "Продовжити: {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Git продовжує {word} і комітить розв'язане тут із повідомленням, яке він підготував.",
   "conflicts.itThenRuns": "Потім виконує: {runs}",
-  "conflicts.theWentOn": "{word} продовжено.",
-  "conflicts.abortThe": "Перервати: {word}",
-  "conflicts.thisPutsBackToBefore":
-    "Це повертає {checkout} до стану перед {word}. Кожне розв'язання буде втрачено",
   "conflicts.andSoIsAnythingUncommitted": ", як і все незакомічене в {lost}.",
-  "conflicts.theWasAborted": "{word} перервано.",
+  "conflicts.rebase.continue": "Продовжити: rebase",
+  "conflicts.rebase.goesOn":
+    "Git продовжує rebase і комітить розв'язане тут із повідомленням, яке він підготував.",
+  "conflicts.rebase.wentOn": "Rebase продовжено.",
+  "conflicts.rebase.abort": "Перервати: rebase",
+  "conflicts.rebase.putsBack":
+    "Це повертає {checkout} до стану перед rebase. Кожне розв'язання буде втрачено",
+  "conflicts.rebase.aborted": "Rebase перервано.",
+  "conflicts.merge.continue": "Продовжити злиття",
+  "conflicts.merge.goesOn":
+    "Git продовжує злиття і комітить розв'язане тут із повідомленням, яке він підготував.",
+  "conflicts.merge.wentOn": "Злиття продовжено.",
+  "conflicts.merge.abort": "Перервати злиття",
+  "conflicts.merge.putsBack":
+    "Це повертає {checkout} до стану перед злиттям. Кожне розв'язання буде втрачено",
+  "conflicts.merge.aborted": "Злиття перервано.",
   "conflicts.whatYouTypedForWhich":
     "Що ви набрали для {path}, який відтоді змінився. Скопіюйте, щоб скористатися.",
   "conflicts.conflictsCouldNotBeRead": "Не вдалося прочитати конфлікти: {problem}",
@@ -8298,6 +8367,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub не повідомляє про обговорення рев'ю.",
   "pullRequest.noAuthor": "Без автора",
   "pullRequest.on": "{said} на {t}, {t2}",
+  "pullRequest.thread.resolved": "розв'язано",
+  "pullRequest.thread.unresolved": "не розв'язано",
+  "pullRequest.thread.outdated": "{state}, застаріло",
   "pullRequest.moreCommentsWereNotRead": "Ще коментарів не прочитано: {commentsUnread}.",
   "pullRequest.sendTheThreadOn": "Надіслати обговорення на {t}",
   "pullRequest.sendTickedToTheAgent": "Надіслати позначене агенту",
@@ -8308,6 +8380,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "коміт без назви",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# залежний не змінено й не перевірено тестами} few {# залежні не змінено й не перевірено тестами} many {# залежних не змінено й не перевірено тестами} other {# залежного не змінено й не перевірено тестами}} з {total}, які {m, plural, one {має # змінений символ} few {мають # змінені символи} many {мають # змінених символів} other {має # зміненого символу}}, за Proofmesh на знімку {snapshot} ({commit}).",
+  "reach.unnamed": "без назви",
   "reach.askingProofmesh": "Запитуємо Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Перевірити, чого торкається ця зміна (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh не зміг відповісти: {problem}",
@@ -8409,9 +8482,12 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", запуску тестів не спостережено",
   "verdict.on": "{role} на {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Не вдалося прочитати її зміну",
-  "verdict.changedSinceTheBase": "{files} змінено відносно бази",
-  "verdict.outsideThisProjectsDirectoryWhich": "{outside} поза текою цього проєкту, які схвалення теж зливає",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} не закомічено, чого схвалення не зливає",
+  "verdict.filesChanged":
+    "{n, plural, one {# файл} few {# файли} many {# файлів} other {# файлу}} змінено відносно бази",
+  "verdict.filesOutside":
+    "{n, plural, one {# файл поза текою цього проєкту, який} few {# файли поза текою цього проєкту, які} many {# файлів поза текою цього проєкту, які} other {# файлу поза текою цього проєкту, які}} схвалення теж зливає",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# файл не закомічено, його} few {# файли не закомічено, їх} many {# файлів не закомічено, їх} other {# файлу не закомічено, їх}} схвалення не зливає",
   "verdict.testsReportedInTheOutput2":
     "Тести, повідомлені у виводі {testsCommand}: пройдено {passed}, невдалих {failed}",
   "verdict.noTestRunObserved2": "Запуску тестів не спостережено",
@@ -8448,6 +8524,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Узгодьте незавершений запуск перед «Схвалити й злити»; бракує запису його гілки чи worktree.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. «Відхилити» зберігає його до архівування; «Схвалити й злити» видаляє його та його гілку після того, як злиття відбудеться.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: немає.",
   "verdict.noWorktreeToDeleteApprove":
     "Нема worktree для видалення. «Схвалити» записує вердикт без виконання злиття.",
   "verdict.or": "{approveLabel} або",
@@ -8548,7 +8626,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Підтримується, де це підтримує runtime, і ніде не обов'язково: власні гейт дозволів, план і події інструментів Tervin не передаються через MCP.",
   "agents.channelRelay": "Ретранслятор каналу {level}: {channelRelay}",
-  "agents.servers": "серверів: {n}",
   "agents.n1ToolInTheSession": "1 інструмент у сеансі",
   "agents.toolsInTheSession": "інструментів у сеансі: {tools}",
   "agents.mcpServersForAcpAgents2": "Сервери MCP для агентів ACP налаштовуються в",
@@ -8564,7 +8641,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Питаємо хост, чи увімкнено зовнішнє керування…",
   "agents.noSocketIsBoundSo":
     "Жоден сокет не прив'язано, тож tervin ctl нема до чого під'єднатися. Два дієслова AppleScript все ще відповідають програмам, яких допускає вибір нижче. Вимкніть це, щоб закрити їх, або вимкніть і увімкніть, щоб спробувати сокет знову.",
-  "agents.messages": "повідомлень: {n}",
   "agents.mostRecent": "Найновіше, {row}",
   "agents.hideMessage": "Сховати повідомлення",
   "agents.showMessage": "Показати повідомлення",
@@ -8601,6 +8677,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Розмір · {fontSize}px",
   "appearance.lineHeight": "Висота рядка · {lineHeight}",
   "appearance.dimInactivePanes": "Притемнення неактивних панелей · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Притемнення неактивних панелей · вимкнено",
   "appearance.panesWithoutTheKeyboardFade":
     "Панелі без клавіатури бліднуть до тла термінала, зупиняючись на {round}%, щоб позначка дзвінка на межі лишалася видимою.",
   "appearance.scrollbackLines": "Буфер прокручування · рядків: {scrollback}",
@@ -8844,6 +8921,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", сховище {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice не зберіг жодної політики.",
   "reviewvoice.approvedEarlierNotActive": "схвалено раніше, не активне",
+  "reviewvoice.active": "активна",
+  "reviewvoice.pending": "очікує",
   "reviewvoice.anotherRowReadsTheSame":
     "Інший рядок читається так само, тож схваліть його через /review-voice:policy за його ідентифікатором {policyId}.",
   "reviewvoice.approveV": "Схвалити {p} v{version}",
@@ -9001,6 +9080,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "жирний текст",
   "terminallook.letterSpacingScreenPx": "Відстань між літерами · {letterSpacing} екранних px",
   "terminallook.smallestContrast": "Найменший контраст · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Найменший контраст · вимкнено",
   "terminallook.spaceBesideTextPx": "Простір збоку від тексту · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Простір над і під текстом · {terminalPaddingY} px",
   "terminallook.off": "Вимкнено",
@@ -9026,7 +9106,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (будь-яке використання)",
   "settings.overTheControlSocket": "{text} (через керівний сокет)",
   "settings.theSystemSettingHasNot": "Системне налаштування ще не прочитано.",
-  "settings.theSystemIsCurrently": "Система зараз {system}.",
+  "settings.systemIsLight": "Зараз у системі світла тема.",
+  "settings.systemIsUnreadable": "Тему системи зараз не вдається прочитати.",
+  "settings.systemIsDark": "Зараз у системі темна тема.",
   "settings.drawingWith": "Малюємо рендерером {renderer}.",
   "settings.panesAreDrawingWithA":
     "Панелі малюються рендерером {inUse}. Панель сама переходить на рендерер DOM, коли втрачає свій контекст WebGL.",
@@ -9076,6 +9158,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker знайдено: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Для цього проєкту нічого не збережено: запуск бере власний рівень Task.",
+  "settings.savedTier": "Збережено: {tier}.",
+  "settings.containerProbe": "Контейнер: {note}",
   "settings.couldNotBeReadUntil":
     "Не вдалося прочитати {path}: {reason}. Доки його не виправлено чи не вилучено, запуску потрібен рівень, вибраний у його вікні.",
   "settings.noId": "немає ідентифікатора",
@@ -9112,10 +9196,10 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Немає таких міток на {repo}, тож пропущено: {labelsLeftOff}.",
   "issuesSheet.cancel": "Скасувати",
   "issuesSheet.sending": "Надсилаємо…",
-  "issuesSheet.issues": "задач: {n}",
-  "issuesSheet.createOn": "Створити {drafts} на {repo}",
+  "issuesSheet.createIssuesOn":
+    "Створити {n, plural, one {# задачу} few {# задачі} many {# задач} other {# задачі}} на {repo}",
+  "issuesSheet.labels": "Мітки: {labels}",
   "specFiles.specFiles": "файли spec",
-  "specFiles.files": "файлів: {n}",
   "specFiles.theSpecFilesCouldNot": "Не вдалося прочитати файли spec: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "У цій теці більше файлів spec, ніж Tervin перелічує, тож вище показано лише частину.",
@@ -9140,10 +9224,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Зберегти відповідей у spec.md: {unsaved}",
   "specFiles.theFileAsItIs": "файл, яким він є на диску",
   "specFiles.checkTheFileAgain": "Перевірити файл знову",
-  "specFiles.tasks": "Task: {lines}",
-  "specFiles.onTheBoard": "{file}, {imported} на Board.",
-  "specFiles.lines": "рядків: {unreadable}",
-  "specFiles.notImportedItStartsLike": "{file} не імпортовано: починається як Task, і прочитати не вдалося.",
+  "specFiles.tasksOnTheBoard":
+    "{n, plural, one {# Task} few {# Task} many {# Task} other {# Task}}, {imported} на Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# рядок не імпортовано: починається} few {# рядки не імпортовано: починаються} many {# рядків не імпортовано: починаються} other {# рядка не імпортовано: починаються}} як Task, і прочитати не вдалося.",
   "specFiles.filesATaskForEach":
     "Подає Task для кожного рядка, для якого на Board його немає. Позначений рядок нічого не подає, і нічого не запускається.",
   "specFiles.importTasksMd": "Імпортувати tasks.md",
@@ -9259,12 +9343,12 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.alreadyOnTheBoard": "Уже на Board: {already}.",
   "specs.ofThemChangedInThe": "З них змінилися у файлі відтоді й залишені, як імпортовані: {changed}.",
   "specs.alreadyTickedInTheFile": "Уже позначено у файлі: {doneInFile}.",
-  "specs.lines": "рядків: {notImported}",
-  "specs.notImported": "{did} не імпортовано.",
-  "specs.lines2": "рядків: {ticked}",
-  "specs.tickedInTasksMd": "Позначено {ticked} у tasks.md.",
-  "specs.answers": "відповідей: {saved}",
-  "specs.savedIntoSpecMd": "Збережено {saved} у spec.md.",
+  "specs.linesNotImported":
+    "{n, plural, one {# рядок} few {# рядки} many {# рядків} other {# рядка}} не імпортовано.",
+  "specs.linesTicked":
+    "Позначено {n, plural, one {# рядок} few {# рядки} many {# рядків} other {# рядка}} у tasks.md.",
+  "specs.answersSaved":
+    "Збережено {n, plural, one {# відповідь} few {# відповіді} many {# відповідей} other {# відповіді}} у spec.md.",
   "specs.answeredHereAndOpenUntil": "Тут відповіли, і відкрите, доки «Зберегти» не запише це в spec.md.",
   "specs.questionResolved": "Питання вирішено.",
   "specs.noReasonWasGiven": "причини не названо",
@@ -9304,10 +9388,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "Використовується процесорів цієї машини: {machine}.",
   "readouts.ofThisMachinesMemoryIs":
     "Використовується пам'яті цієї машини: {machine} (активна, закріплена та стиснута).",
-  "readouts.ofThatIsTheTervin":
-    "{mine} з цих {machine} припадає на {counted}, які запустив Tervin: панелі цього вікна та те, що в них виконується. Власного вікна Tervin серед них немає.",
-  "readouts.ofThatIsTheResident":
-    "{mine} з цих {machine} є резидентною пам'яттю {counted}, які запустив Tervin. Резидентна пам'ять лічить сторінку в кожному процесі, що її відобразив, тож спільне для цих процесів враховано більше одного разу.",
+  "readouts.shareOfProcessors":
+    "{mine} з цих {machine} припадає на {n, plural, one {# процес, який} few {# процеси, які} many {# процесів, які} other {# процесу, які}} запустив Tervin: панелі цього вікна та те, що в них виконується. Власного вікна Tervin серед них немає.",
+  "readouts.shareOfMemory":
+    "{mine} з цих {machine} є резидентною пам'яттю {n, plural, one {# процесу, який} few {# процесів, які} many {# процесів, які} other {# процесу, які}} запустив Tervin. Резидентна пам'ять лічить сторінку в кожному процесі, що її відобразив, тож спільне для цих процесів враховано більше одного разу.",
   "readouts.nothingTervinStartedIsRunning":
     "Нічого з запущеного Tervin не виконується, тож жодна частина цієї цифри не належить Tervin.",
   "readouts.theContextInspector": "Інспектор контексту",

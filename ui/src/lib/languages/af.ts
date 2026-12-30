@@ -1986,6 +1986,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "gelees uit {n} van {reporting} {n, plural, one {opdrag} other {opdragte}} wat een gerapporteer het",
   "debug.dock.group.show": "Wys die {what}",
+  "debug.dock.group.errors": "{n, plural, one {fout} other {foute}}",
+  "debug.dock.group.warnings": "{n, plural, one {waarskuwing} other {waarskuwings}}",
+  "debug.dock.group.info": "{n, plural, one {inligting} other {inligting}}",
+  "debug.dock.group.hints": "{n, plural, one {wenk} other {wenke}}",
   "debug.dock.group.hide": "Versteek die {what}",
   "debug.diagnostic.open": "Maak {path} in Review oop. Review wys die lêer se diff, nie reël {line} nie.",
   "debug.diagnostic.noRoute":
@@ -2275,6 +2279,13 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.lines": "{n, plural, one {# reël} other {# reëls}} oor 64 KB",
   "search.text.filtered":
     "Nie gesoek nie: 'n lêer se teks sê niks oor wie dit geskryf het, waar of wanneer nie. {named} {n, plural, one {is} other {is}} gestel. Maak dit skoon om weer in die lêers te soek.",
+  "search.set.project": "projek",
+  "search.set.branch": "branch",
+  "search.set.host": "host",
+  "search.set.date": "datum",
+  "search.set.status": "status",
+  "search.set.tag": "tag",
+  "search.set.errors": "foute",
   "search.scrollback.bound":
     "{panes, plural, one {# paneel gesoek} other {# panele gesoek}}, nuutste reël eerste, met hoogstens {rows} passende reëls per paneel. 'n Tab wat jy nie oopgemaak het nie, het geen terminaal om in te soek nie. {find}",
   "search.scrollback.secret":
@@ -3502,11 +3513,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Die naam van die nuwe branch. Dit mag nog nie bestaan nie.",
   "template.base": "Die branch om van te begin. Leeg beteken die commit wat nou uitgecheck is.",
   "template.pickFolder": "Kies 'n gids…",
-  "template.worktree.makes": "Maak oop maak 'n Git-worktree by",
-  "template.worktree.on": "op die nuwe branch",
-  "template.worktree.from": "wat begin van",
+  "template.worktree.whole":
+    "“Maak oop” skep 'n Git-worktree by {path} op die nuwe branch {branch}, wat by {base} ({commit}) begin. Tervin verwyder dit nooit nie.",
   "template.worktree.head": "die commit wat nou uitgecheck is",
-  "template.worktree.stays": "Tervin verwyder dit nooit nie.",
   "template.worktree.leftUnopened":
     "Die worktree by {path} is gemaak en is steeds daar. Niks is daarin oopgemaak nie en geen opdrag is laat loop nie, omdat sy review toegemaak is of die projek eers verander het.",
   "template.worktree.elsewhere":
@@ -5346,8 +5355,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Gebruik",
   "app.diagnostics": "Diagnostiek",
   "app.settings": "Instellings",
-  "app.thisShellEnds": "Hierdie shell eindig:",
-  "app.theseShellsEnd": "Hierdie shells eindig:",
+  "app.shellsEnd": "{n, plural, one {Hierdie shell eindig:} other {Hierdie shells eindig:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Kanselleer",
   "app.closePane": "Maak paneel toe",
   "app.replaceTab": "Vervang tab",
@@ -5404,9 +5413,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin kan dit nie ontdoen nie. Jou antwoord gaan na die ouditlog, in Instellings onder Rules.",
   "approvalSheet.workingDirectory": "Werkgids",
   "approvalSheet.host": "Host",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Wat jy ook al kies, gaan as jou besluit na die ouditlog, en Instellings lys enige wat dit nie kon skryf nie. Om dit toe te laat, laat hierdie presiese aksie toe en geen ander nie: 'n ja vir",
-  "approvalSheet.isNeverAYesTo": "is nooit 'n ja vir",
+  "approvalSheet.yourDecisionIsLogged":
+    "Wat jy ook al kies, gaan as jou besluit na die ouditlog, en Instellings lys enige wat dit nie kon skryf nie. Om dit toe te laat, laat hierdie presiese aksie toe en geen ander nie: 'n ja vir {asked} is nooit 'n ja vir {other}.",
   "approvalSheet.tervinDidNotWorkThis":
     "Tervin het dit nie uitgewerk nie: hierdie versoek is nie 'n opdragreël nie.",
   "approvalSheet.tervinCouldNotTellThe":
@@ -5416,7 +5424,6 @@ export const LINES: LanguageFile["LINES"] = {
     "Paaie buite die kopie van die repo wat aan hierdie Thread gegee is.",
   "approvalSheet.pathsInsideTheCopyOf": "Paaie binne die kopie van die repo wat aan hierdie Thread gegee is.",
   "blocksPanel.running": "Loop",
-  "blocksPanel.commands": "{n} opdragte",
   "blocksPanel.noBlocksMatchThisFilter":
     "Geen Blocks pas by hierdie filter nie. Maak die soekblokkie hierbo skoon, of skakel die skyfies langsaan af; enige een daarvan hou dalk hierdie lys leeg.",
   "blocksPanel.noBlocksYet": "Nog geen Blocks nie.",
@@ -5644,7 +5651,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ om te beweeg, ↵ om in te voeg. Om een te aanvaar, tik die ontbrekende karakters by die prompt. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld.",
   "completionMenu.close": "Maak toe",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} opdragte",
   "completionMenu.wholeLine": "hele reël",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules kon hierdie reël nie lees nie: {failed}",
   "completionMenu.aliasExpanded": "Alias uitgebrei",
@@ -5708,14 +5714,18 @@ export const LINES: LanguageFile["LINES"] = {
     "hieronder teken die tabs en panele aan waarin jy is, en dit gaan volgende keer op dieselfde manier oop.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Niks wat hier oop is, kan weer oopgemaak word nie, dus is daar niks om te stoor nie. 'n Paneel wat 'n agent laat loop, kan nie herbegin word nie; sy Thread is in Geskiedenis.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} kan gestoor word.",
   "connectionsPanel.launch": "Begin",
   "connectionsPanel.save": "Stoor",
   "connectionsPanel.cancel": "Kanselleer",
   "connectionsPanel.commandFor": "Opdrag vir {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "'n Opdrag wat hier gestoor is, word op daardie paneel se prompt getik wanneer die rangskikking oopgaan, met die wyser daarna. Tervin stuur dit nie.",
-  "connectionsPanel.in": "{p} in {t}",
+  "connectionsPanel.runsCommands": "laat {commands} loop",
+  "connectionsPanel.typesCommands": "tik {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# paneel} other {# panele}} in {tabs, plural, one {# tab} other {# tabs}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {# paneel} other {# panele}} in {tabs, plural, one {# tab} other {# tabs}} kan gestoor word.",
   "connectionsPanel.runs": "Loop: {preview}",
   "connectionsPanel.startsIn": "Begin in",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5760,8 +5770,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin kon nie uitvind watter endpoints loop nie, dus kan niks nog gevra word nie.",
   "describeCommand.lookAgain": "Kyk weer",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Geen model-endpoint antwoord nie, dus is daar niks om te vra nie en niks word gestuur nie. Begin 'n plaaslike bediener soos LM Studio of Ollama, of voeg 'n endpoint by in Instellings, Agents:",
+  "describeCommand.noEndpointOpenSettings":
+    "Geen model-endpoint antwoord nie, dus is daar niks om te vra nie en niks word gestuur nie. Begin 'n plaaslike bediener soos LM Studio of Ollama, of voeg 'n endpoint by in Instellings, Agents: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Instellings in die opdragpalet",
   "describeCommand.answeredBy": "Beantwoord deur",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5878,6 +5888,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Kies 'n basisbranch",
   "launchModal.localBranches": "Plaaslike branches",
   "launchModal.branch": "Branch",
+  "launchModal.branchLine": "Branch: {branch}",
   "launchModal.whereItRuns": "Waar dit loop",
   "launchModal.thisMachine2": "Hierdie masjien",
   "launchModal.hostsInYourSshConfig": "Hosts in jou ssh config",
@@ -5981,8 +5992,9 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", na die repository gecommit, met prosa en opdragselle wat een op 'n slag loop.",
   "notebook.commands": "{n, plural, one {# opdrag} other {# opdragte}}",
-  "notebook.runs": "{n, plural, one {# run} other {# runs}}",
-  "notebook.recorded": "aangeteken",
+  "notebook.runsInList": "{n, plural, one {# run} other {# runs}} aangeteken",
+  "notebook.runsDropped":
+    "{n, plural, one {# ouer run-verwysing is} other {# ouer run-verwysings is}} weggelaat: 'n notebook hou die jongste paar per sel. Die Blocks self is nog in die geskiedenis.",
   "notebook.discoveryStoppedAtItsCap":
     "Die soektog het by sy limiet gestop, dus is dit 'n deel van wat daarin is eerder as alles.",
   "notebook.newNotebookName": "Nuwe notebook-naam",
@@ -5992,10 +6004,6 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.hasNotFinishedTervinFollows": "“{name}” is nog nie klaar nie. Tervin volg een reeks op 'n slag.",
   "notebook.theFocusedPaneHasNo":
     "Die gefokusde paneel het geen shell wat loop nie, dus is daar niks om 'n opdrag aan in te dien nie.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# ouer run-verwysing is} other {# ouer run-verwysings is}}",
-  "notebook.droppedANotebookKeepsThe":
-    "laat val: 'n notebook hou die jongste paar per sel. Die Blocks self is nog in die geskiedenis.",
   "notebook.line": "Reël {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Hierdie notebook is leeg.",
   "notebook.edit": "Redigeer",
@@ -6040,7 +6048,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Proses het afgesluit. {closeChord} maak hierdie paneel toe.",
   "paneTree.processExited": "Proses het afgesluit.",
   "paneTree.resizePanes": "Verander paneelgroottes",
-  "partnerSheet.reported": "{command}: gerapporteer {passed}",
+  "partnerSheet.reportedPassed": "{command}: as geslaag gerapporteer",
+  "partnerSheet.reportedFailed": "{command}: as misluk gerapporteer",
   "pasteHistory.thereIsNoPaneTo": "Daar is geen paneel om in te plak nie.",
   "pasteHistory.pasteHistory": "Plakgeskiedenis",
   "pasteHistory.searchWhatYouCopiedOr": "Soek in wat jy hier gekopieer of geplak het",
@@ -6095,6 +6104,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "van {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin het reeds hierdie naam",
   "projectInstructions.ignoredIsPresent": "geïgnoreer, {beside} is teenwoordig",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "gelees",
+  "projectInstructions.ignored": "geïgnoreer",
   "projectInstructions.readAfterWorkspaceTrust": "gelees na werkruimtevertroue",
   "projectInstructions.inForce": "geld",
   "projectInstructions.afterTrust": "na vertroue",
@@ -6130,6 +6142,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Geen passings nie",
   "promptHistory.nothingRecordedYet": "Nog niks aangeteken nie",
   "promptHistory.results": "{n, plural, one {# resultaat} other {# resultate}}",
+  "promptHistory.you": "jy",
   "promptHistory.searchWhatYouAskedAnd": "Soek in wat jy gevra het, en wat agente geantwoord het",
   "promptHistory.searchPrompts": "Soek prompts",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6164,8 +6177,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Soek in gestoorde opdragte",
   "savedCommands.searchSavedCommands2": "Soek in gestoorde opdragte",
   "savedCommands.nothingSavedMatches": "Niks wat gestoor is, pas by “{query}” nie.",
-  "savedCommands.nothingSavedYet": "Nog niks gestoor nie.",
-  "savedCommands.belowWritesOneWithThe": "hieronder skryf een, met die dele wat verander, benoem:",
+  "savedCommands.nothingYetSaveOne":
+    "Nog niks gestoor nie. {control} hieronder skryf een, met name vir die dele wat verander: {example}.",
   "savedCommands.toFill": "{n} om in te vul",
   "savedCommands.forgetThisCommand": "Vergeet hierdie opdrag",
   "savedCommands.forget": "Vergeet",
@@ -6186,9 +6199,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Geen dele om in te vul nie; dit gaan reguit in die paneel.",
   "savedCommands.youWillBeAskedFor": "Jy sal gevra word vir: {unique}",
   "savedCommands.save": "Stoor",
-  "savedPrompts.noPromptIsKeptYet": "Nog geen prompt word gehou nie.",
+  "savedPrompts.nothingYetKeepOne":
+    "Nog geen prompt is bewaar nie. {control} hieronder skryf een, met name vir die dele wat verander: {example}.",
   "savedPrompts.keepAPrompt": "Hou 'n prompt",
-  "savedPrompts.belowWritesOneWithThe": "hieronder skryf een, met die dele wat verander, benoem:",
   "searchOverlay.n1LongCommand": "1 lang opdrag",
   "searchOverlay.longCommands": "{inPart} lang opdragte",
   "searchOverlay.searchedInPart": ", {result} deels deursoek",
@@ -6262,6 +6275,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} loop in hierdie paneel. Dit maak Tervin se rekord daarvan oop, “{title}”.",
   "terminalPane.noBranch": "geen branch nie",
+  "terminalPane.mode": "Modus: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Lees invoer wat dit nie wys nie: skerm nie gestoor nie, uitsending teruggehou, plak nie gehou nie",
   "terminalPane.searchScrollback": "Soek in scrollback",
@@ -6370,8 +6384,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "ansi-swart · {ratio} · 'n vulling eerder as 'n tekskleur, dus word dit gemeet en nie hierbo getel nie",
   "themeEditor.swatch": "{key}-monster",
-  "threadPanel.noThreadOpenDescribeA":
-    "Geen Thread oop nie. Beskryf 'n taak in die boodskapveld hieronder en stuur dit met",
+  "threadPanel.noThreadOpenSendOne":
+    "Geen Thread oop nie. Beskryf 'n taak in die boodskapveld hieronder en stuur dit met {control}.",
   "threadPanel.theSendButton": "die Stuur-knoppie",
   "threadPanel.nothingHasHappenedOnThis": "Niks het nog op hierdie Thread gebeur nie.",
   "threadPanel.typesThisAtTheFocused":
@@ -6478,7 +6492,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Afgelope dag",
   "universalSearch.pastWeek": "Afgelope week",
   "universalSearch.pastMonth": "Afgelope maand",
-  "universalSearch.and": "{controls} en {last}",
   "universalSearch.theFiltersCouldNotBe":
     "Die {named}-{n, plural, one {filter} other {filters}} kon nie gebou word nie: {reasons} {n, plural, one {Dit} other {Hulle}} ontbreek hier omdat 'n lesing misluk het, nie omdat daar niks is om van te kies nie.",
   "universalSearch.blocks": "Blocks",
@@ -6520,7 +6533,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} tot dusver",
   "universalSearch.theMostAskedFor": "{counted} · die meeste wat gevra is",
   "universalSearch.aPaneThatHasClosed": "'n paneel wat toegemaak het",
-  "universalSearch.and2": "{set} en {last}",
   "universalSearch.open": "oop",
   "webPage.webPage": "webbladsy: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6731,8 +6743,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Wag",
   "graph.noPackagesOnThisMap": "Geen pakkette op hierdie kaart nie",
   "graph.noAgentsRunning": "Geen agente loop nie",
-  "graph.threads": "Threads",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} aangetekende oorhandigings",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# pakket} other {# pakkette}}, {dependencies, plural, one {# afhanklikheid} other {# afhanklikhede}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} other {# Threads}}, {handoffs, plural, one {# aangetekende oorhandiging} other {# aangetekende oorhandigings}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# rol} other {# rolle}}, {handoffs, plural, one {# aangetekende oorhandiging} other {# aangetekende oorhandigings}}",
   "history.history": "Geskiedenis",
   "history.aboutTheseResults": "Oor hierdie resultate",
   "history.slowestHere": "Stadigste hier",
@@ -6961,6 +6977,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Verlaat groep",
   "tabMenu.closeTab": "Maak tab toe",
   "timeline.approvalRequested": "goedkeuring aangevra",
+  "timeline.completed": "voltooi",
   "timeline.at": "{kind} om {at}",
   "timeline.playhead": "Afspeelkop",
   "timeline.pause": "Onderbreek",
@@ -6994,6 +7011,9 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Daardie lêer gee {slot} sonder 'n rooi, groen en blou komponent tussen 0 en 1.",
   "themefile.thatIterm2ColourSchemeHas": "Daardie iTerm2-kleurskema het geen {missing} nie.",
+  "themefile.importedFromIterm2": "Ingevoer uit 'n iTerm2-kleurskema wat vir {background} gemaak is.{read}",
+  "themefile.coloursAreGivenIn": "Die kleure is in {spaces} gegee en as sRGB gelees.",
+  "themefile.carriedTransparency": "{names} het deursigtigheid gehad, wat 'n palet nie het nie.",
   "themes.dark": "Donker",
   "themes.light": "Lig",
   "themes.aStoredTheme": "'n gestoorde tema",
@@ -7302,7 +7322,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "“{keys}” is nie 'n geldige toetskombinasie of reeks toetskombinasies nie.",
   "layouts.theTerminalProfileIsNo":
     "Die terminaalprofiel {profileId} is nie meer in terminals.toml nie, dus maak {titles} in “{name}” oop sonder sy tema en lettertipe. Wat hulle laat loop, word nie geraak nie: die opdrag, gids en omgewing is saam met die konfigurasie gestoor.",
-  "layouts.and": "{quoted} en {quoted2}",
   "layouts.aControlCharacterWhichA": "'n beheerkarakter, wat 'n reëlredigeerder as 'n toets lees",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "'n tweerigtingformateringskarakter, wat die volgorde verander waarin die opdrag geteken word",
@@ -7426,6 +7445,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Scrollback-vi-modus",
   "scrollback.lineOf": "reël {line} van {total}",
   "scrollback.selectingLines": "kies tans reëls",
+  "scrollback.selecting": "besig om te kies",
   "scrollback.pending": "{pending} hangende",
   "session.tabsSplitsEachPanesDirectory":
     "Tabs, verdelings, elke paneel se gids en sy onlangse uitvoer kom by die begin terug.",
@@ -7438,6 +7458,21 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Geweier",
   "severity.error": "Fout",
   "severity.warning": "Waarskuwing",
+  "count.errors": "{n, plural, one {# fout} other {# foute}}",
+  "count.warnings": "{n, plural, one {# waarskuwing} other {# waarskuwings}}",
+  "count.info": "{n, plural, one {# inligting} other {# inligting}}",
+  "count.hints": "{n, plural, one {# wenk} other {# wenke}}",
+  "count.panes": "{n, plural, one {# paneel} other {# panele}}",
+  "count.commandLines": "{n, plural, one {# opdragreël} other {# opdragreëls}}",
+  "count.cells": "{n, plural, one {# sel} other {# selle}}",
+  "count.servers": "{n, plural, one {# bediener} other {# bedieners}}",
+  "count.messages": "{n, plural, one {# boodskap} other {# boodskappe}}",
+  "count.characters": "{n, plural, one {# karakter} other {# karakters}}",
+  "blockStatus.running": "loop",
+  "blockStatus.succeeded": "geslaag",
+  "blockStatus.failed": "misluk",
+  "blockStatus.interrupted": "onderbreek",
+  "blockStatus.unknown": "onbekend",
   "steprunner.tervinDidNotSayWhich":
     "Tervin het nie gesê vir watter gids hierdie stap besluit is nie. Begin dit weer.",
   "steprunner.theStepsAfterItWere":
@@ -7464,8 +7499,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "nie ingedien nie",
   "steprunner.theSequence": "die reeks",
   "steprunner.stepOf": "stap {what} van {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "wag vir toestemming vir",
-  "steprunner.finishedAt": "klaargemaak by",
+  "steprunner.underWay.checking": "{name}: kontroleer {where}.",
+  "steprunner.underWay.waiting": "{name}: wag vir toestemming vir {where}.",
+  "steprunner.underWay.running": "{name}: laat {where} loop.",
+  "steprunner.underWay.finished": "{name}: klaargemaak by {where}.",
+  "steprunner.finished": "klaar",
   "steprunner.itFailed": "dit het misluk.",
   "steprunner.itExited": "dit het met {exitCode} afgesluit.",
   "steprunner.itWasInterrupted": "dit is onderbreek.",
@@ -7502,15 +7540,19 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, inspekteur oop",
   "store.debugBench": "Ontfoutingsbank",
   "store.diagnosticsInspectorOpen": "Diagnostiek, inspekteur oop",
-  "store.panesInTabs": "panele in {tabs} tabs",
-  "store.broadcast": "Uitsaai · {total} {panes}",
+  "store.broadcastToPanes": "Uitsaai · {total, plural, one {# paneel} other {# panele}}",
+  "store.broadcastToTabs":
+    "Uitsaai · {total, plural, one {# paneel} other {# panele}} in {tabs, plural, one {# tab} other {# tabs}}",
+  "store.broadcastToSome":
+    "Uitsaai · {reachable} van {total, plural, one {# paneel} other {# panele}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Uitsaai · {reachable} van {total, plural, one {# paneel} other {# panele}} in {tabs, plural, one {# tab} other {# tabs}}; {why}",
   "store.oneShellHasExited": "een shell het afgesluit",
   "store.shellsHaveExited": "{exited} shells het afgesluit",
   "store.oneHasNoSessionYet": "een het nog geen sessie nie",
   "store.haveNoSessionYet": "{starting} het nog geen sessie nie",
   "store.oneHasLostItsSupervisor": "een het sy toesighouer verloor",
   "store.haveLostTheirSupervisor": "{lost} het hul toesighouer verloor",
-  "store.broadcastOf": "Uitsaai · {reachable} van {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Uitsaai is aan: wat jy in 'n paneel tik wat dit dek, gaan na elke paneel wat dit dek gelyktydig. Niks beheer dit nie, en 'n plak wat jy een keer bevestig, word na almal gestuur. Nuwe panele sluit nie aan nie; skakel dit af en weer aan om hulle in te sluit.",
   "store.broadcastIsHoldingAPane":
@@ -7711,8 +7753,10 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} wat dit begin",
   "triggers.withheldThisProjectsTervinIs":
     "Teruggehou: {held}. Hierdie projek se .tervin/ is goedgekeur, en hierdie trigger is uit ander lêers as die goedgekeurdes gelees, wat Tervin self binne 'n paar sekondes laai. Die patroon pas nou, wat niks laat loop nie.",
-  "triggers.offUntilThisProjectsTervin":
-    "Af totdat hierdie projek se .tervin/{again} goedgekeur is: {held}. Die patroon pas nou, wat niks laat loop nie.",
+  "triggers.offUntilApproved":
+    "Af totdat hierdie projek se .tervin/ goedgekeur is: {held}. Die patroon let nou al op uitvoer, en dit laat niks loop nie.",
+  "triggers.offUntilApprovedAgain":
+    "Af totdat hierdie projek se .tervin/ weer goedgekeur is: {held}. Die patroon let nou al op uitvoer, en dit laat niks loop nie.",
   "viewport.linesBelow": "{n, plural, one {# reël} other {# reëls}} onder",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7841,7 +7885,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.clarifying": "Verhelder tans",
   "board.ofCriteriaMet": "{met} van {n} kriteria nagekom",
   "board.openQuestionsOn": "{n, plural, one {# oop vraag} other {# oop vrae}} oor {spec}",
-  "board.onGithub": "#{number} {entry} op GitHub",
+  "board.issueOpen": "#{number} oop op GitHub",
+  "board.issueClosed": "#{number} gesluit op GitHub",
   "board.port": "Poort {port}",
   "board.on": "op {alias}",
   "board.noAgentIsOnThis": "Geen agent is hier met hierdie Task besig nie; 'n klik kies dit.",
@@ -8010,10 +8055,10 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Bevat",
   "branchPull.thisCloneHasNotSeen":
     "Hierdie kloon het {into} nie op origin gesien nie, dus kan dit nie sê watter commits nie.",
-  "branchPull.thatDoesNotHave": "{count} wat {into} nie het nie",
+  "branchPull.commitsMissingThere": "{n, plural, one {# commit} other {# commits}} wat {into} nie het nie",
   "branchPull.olderOnesToo": "{n} ouer ook.",
-  "branchPull.onHereAreNotOn":
-    "{commits} op {from} hier {n, plural, one {is} other {is}} nie op origin nie, dus {n, plural, one {is dit} other {is hulle}} nie hierin nie.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit} other {# commits}} op {from} hier {n, plural, one {is} other {is}} nie op origin nie, dus {n, plural, one {is dit} other {is hulle}} nie hierin nie.{push}",
   "branchPull.openingThePullRequest": "Maak tans die pull request oop",
   "branchPull.createPullRequest": "Skep pull request",
   "branchPull.ghDidNotSayWhich": "gh het nie gesê watter pull request dit oopgemaak het nie.",
@@ -8038,6 +8083,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "niks genoem nie",
   "breaker.blames": "blameer {blames}",
   "breaker.cites": "haal {cites} aan",
+  "breaker.undocumented": "nie gedokumenteer nie: {what}",
+  "breaker.acknowledged": "erken",
   "breaker.citesNothing": "haal niks aan nie",
   "breaker.verdict": "uitspraak {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8150,12 +8197,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} en {n} meer",
   "conflicts.isMarkedResolved": "{path} is as opgelos gemerk.",
   "conflicts.writtenStillHasSomethingTo": "Geskryf. {path} het nog iets om te besleg.",
-  "conflicts.takeAllOf": "Neem alles van {kind}",
-  "conflicts.deleteItAsDid": "Skrap dit, soos {kind} gedoen het",
-  "conflicts.takesAllOfFrom": "neem alles van {path} van {kind}",
-  "conflicts.deletes": "skrap {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Dit {exists}. Die ander kant se veranderings daaraan, en enigiets wat tot dusver daarin opgelos is, gaan verlore.",
+  "conflicts.ours.takeAll": "Neem alles van ons s'n",
+  "conflicts.ours.deleteIt": "Skrap dit, soos ons s'n gedoen het",
+  "conflicts.ours.takesAll":
+    "Dit neem alles van {path} van ons s'n. Die ander kant se veranderings daaraan, en enigiets wat tot dusver daarin opgelos is, gaan verlore.",
+  "conflicts.theirs.takeAll": "Neem alles van hulle s'n",
+  "conflicts.theirs.deleteIt": "Skrap dit, soos hulle s'n gedoen het",
+  "conflicts.theirs.takesAll":
+    "Dit neem alles van {path} van hulle s'n. Die ander kant se veranderings daaraan, en enigiets wat tot dusver daarin opgelos is, gaan verlore.",
+  "conflicts.deletesFile":
+    "Dit skrap {path}. Die ander kant se veranderings daaraan, en enigiets wat tot dusver daarin opgelos is, gaan verlore.",
   "conflicts.markResolvedAsItIs": "Merk as opgelos soos dit is",
   "conflicts.thisTakesAsItIs": "Dit neem {path} soos dit nou op skyf is.",
   "conflicts.thisFileIsNotText": "Hierdie lêer is nie teks nie, dus word dit as geheel besleg.",
@@ -8178,16 +8229,24 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "In 'n rebase is ons s'n waarop die commits herafgespeel word, en hulle s'n is die commit wat herafgespeel word.",
   "conflicts.oursIsWhatWasHere": "Ons s'n is wat hier was, en hulle s'n is wat ingekom het.",
-  "conflicts.continueThe": "Sit die {word} voort",
-  "conflicts.gitGoesOnWithThe":
-    "Git gaan voort met die {word} en commit wat hier opgelos is, met die boodskap wat dit voorberei het.",
   "conflicts.itThenRuns": "Dit laat dan loop: {runs}",
-  "conflicts.theWentOn": "Die {word} het voortgegaan.",
-  "conflicts.abortThe": "Breek die {word} af",
-  "conflicts.thisPutsBackToBefore":
-    "Dit sit {checkout} terug na voor die {word}. Elke oplossing gaan verlore",
   "conflicts.andSoIsAnythingUncommitted": ", en so ook enigiets wat nie gecommit is in {lost} nie.",
-  "conflicts.theWasAborted": "Die {word} is afgebreek.",
+  "conflicts.rebase.continue": "Sit die rebase voort",
+  "conflicts.rebase.goesOn":
+    "Git gaan voort met die rebase en commit wat hier opgelos is, met die boodskap wat dit voorberei het.",
+  "conflicts.rebase.wentOn": "Die rebase het voortgegaan.",
+  "conflicts.rebase.abort": "Breek die rebase af",
+  "conflicts.rebase.putsBack":
+    "Dit sit {checkout} terug soos dit voor die rebase was. Elke oplossing gaan verlore",
+  "conflicts.rebase.aborted": "Die rebase is afgebreek.",
+  "conflicts.merge.continue": "Sit die merge voort",
+  "conflicts.merge.goesOn":
+    "Git gaan voort met die merge en commit wat hier opgelos is, met die boodskap wat dit voorberei het.",
+  "conflicts.merge.wentOn": "Die merge het voortgegaan.",
+  "conflicts.merge.abort": "Breek die merge af",
+  "conflicts.merge.putsBack":
+    "Dit sit {checkout} terug soos dit voor die merge was. Elke oplossing gaan verlore",
+  "conflicts.merge.aborted": "Die merge is afgebreek.",
   "conflicts.whatYouTypedForWhich":
     "Wat jy vir {path} getik het, wat sedertdien verander het. Kopieer dit om dit te gebruik.",
   "conflicts.conflictsCouldNotBeRead": "Konflikte kon nie gelees word nie: {problem}",
@@ -8336,6 +8395,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub rapporteer geen review-threads nie.",
   "pullRequest.noAuthor": "Geen outeur nie",
   "pullRequest.on": "{said} op {t}, {t2}",
+  "pullRequest.thread.resolved": "opgelos",
+  "pullRequest.thread.unresolved": "nie opgelos nie",
+  "pullRequest.thread.outdated": "{state}, verouderd",
   "pullRequest.moreCommentsWereNotRead": "{commentsUnread} meer kommentare is nie gelees nie.",
   "pullRequest.sendTheThreadOn": "Stuur die thread oor {t}",
   "pullRequest.sendTickedToTheAgent": "Stuur gemerktes na die agent",
@@ -8346,6 +8408,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "'n naamlose commit",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# afhanklike is} other {# afhanklikes is}} nóg verander nóg getoets, van {total} wat {m, plural, one {die # veranderde simbool het} other {die # veranderde simbole het}}, volgens Proofmesh by momentopname {snapshot} ({commit}).",
+  "reach.unnamed": "naamloos",
   "reach.askingProofmesh": "Vra tans Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Gaan na wat hierdie verandering bereik (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh kon nie antwoord nie: {problem}",
@@ -8449,10 +8512,11 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", geen toetslopie waargeneem nie",
   "verdict.on": "{role} op {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Sy verandering kon nie gelees word nie",
-  "verdict.changedSinceTheBase": "{files} sedert die basis verander",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} buite hierdie projek se gids, wat 'n goedkeuring ook merge",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} nie gecommit nie, wat 'n goedkeuring nie merge nie",
+  "verdict.filesChanged": "{n, plural, one {# lêer} other {# lêers}} sedert die basis verander",
+  "verdict.filesOutside":
+    "{n, plural, one {# lêer} other {# lêers}} buite hierdie projek se gids, wat 'n goedkeuring ook merge",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# lêer is nie gecommit nie; 'n goedkeuring merge dit} other {# lêers is nie gecommit nie; 'n goedkeuring merge hulle}} nie",
   "verdict.testsReportedInTheOutput2":
     "Toetse in die uitvoer van {testsCommand} gerapporteer: {passed} geslaag, {failed} misluk",
   "verdict.noTestRunObserved2": "Geen toetslopie waargeneem nie",
@@ -8492,6 +8556,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Versoen die onvolledige begin voor Keur goed en merge; sy branch- of worktree-rekord ontbreek.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Verwerp hou dit totdat dit geargiveer is; Keur goed en merge skrap dit en sy branch nadat die merge geland het.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: geen.",
   "verdict.noWorktreeToDeleteApprove":
     "Geen worktree om te skrap nie. Keur goed teken die uitspraak aan sonder om 'n merge uit te voer.",
   "verdict.or": "{approveLabel} of",
@@ -8593,7 +8659,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Ondersteun waar 'n runtime dit ondersteun, en nêrens vereis nie: Tervin se eie toestemmingsgate, plan- en nutsdinggebeurtenisse reis nie oor MCP nie.",
   "agents.channelRelay": "Kanaal-relê {level}: {channelRelay}",
-  "agents.servers": "{n} bedieners",
   "agents.n1ToolInTheSession": "1 nutsding in die sessie",
   "agents.toolsInTheSession": "{tools} nutsdinge in die sessie",
   "agents.mcpServersForAcpAgents2": "MCP-bedieners vir ACP-agente word gekonfigureer in",
@@ -8609,7 +8674,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Vra tans die host of eksterne beheer aan is…",
   "agents.noSocketIsBoundSo":
     "Geen sok is gebind nie, dus het tervin ctl niks om mee te verbind nie. Die twee AppleScript-werkwoorde antwoord steeds die programme wat die keuse hieronder toelaat. Skakel dit af om hulle te sluit, of af en weer aan om die sok weer te probeer.",
-  "agents.messages": "{n} boodskappe",
   "agents.mostRecent": "Mees onlangse, {row}",
   "agents.hideMessage": "Versteek boodskap",
   "agents.showMessage": "Wys boodskap",
@@ -8646,6 +8710,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Grootte · {fontSize}px",
   "appearance.lineHeight": "Reëlhoogte · {lineHeight}",
   "appearance.dimInactivePanes": "Demp onaktiewe panele · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Demp onaktiewe panele · af",
   "appearance.panesWithoutTheKeyboardFade":
     "Panele sonder die sleutelbord vervaag na die terminaalagtergrond, en stop by {round}% sodat 'n klokkie se merk op die rand sigbaar bly.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} reëls",
@@ -8890,6 +8955,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", stoor {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice het geen beleid gestoor nie.",
   "reviewvoice.approvedEarlierNotActive": "vroeër goedgekeur, nie aktief nie",
+  "reviewvoice.active": "aktief",
+  "reviewvoice.pending": "hangend",
   "reviewvoice.anotherRowReadsTheSame":
     "Nog 'n ry lees dieselfde, dus keur dit goed met /review-voice:policy, volgens sy id {policyId}.",
   "reviewvoice.approveV": "Keur {p} v{version} goed",
@@ -9049,6 +9116,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "vet teks",
   "terminallook.letterSpacingScreenPx": "Letterspasiëring · {letterSpacing} skermpx",
   "terminallook.smallestContrast": "Kleinste kontras · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Kleinste kontras · af",
   "terminallook.spaceBesideTextPx": "Spasie langs teks · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Spasie bo en onder teks · {terminalPaddingY} px",
   "terminallook.off": "Af",
@@ -9074,7 +9142,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (enige gebruik)",
   "settings.overTheControlSocket": "{text} (oor die beheersok)",
   "settings.theSystemSettingHasNot": "Die stelselinstelling is nog nie gelees nie.",
-  "settings.theSystemIsCurrently": "Die stelsel is tans {system}.",
+  "settings.systemIsLight": "Die stelsel is tans op lig gestel.",
+  "settings.systemIsUnreadable": "Die stelsel se instelling kan tans nie gelees word nie.",
+  "settings.systemIsDark": "Die stelsel is tans op donker gestel.",
   "settings.drawingWith": "Teken met {renderer}.",
   "settings.panesAreDrawingWithA":
     "Panele teken met {inUse}. 'n Paneel val self terug na die DOM-renderer wanneer sy WebGL-konteks verlore raak.",
@@ -9124,6 +9194,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker gevind: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Niks vir hierdie projek gestoor nie: 'n begin neem sy Task se eie vlak.",
+  "settings.savedTier": "Gestoor: {tier}.",
+  "settings.containerProbe": "Houer: {note}",
   "settings.couldNotBeReadUntil":
     "{path} kon nie gelees word nie: {reason}. Totdat dit reggemaak of verwyder is, benodig 'n begin 'n vlak wat in sy modaal gekies is.",
   "settings.noId": "geen id nie",
@@ -9162,10 +9234,9 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Nie etikette op {repo} nie, dus weggelaat: {labelsLeftOff}.",
   "issuesSheet.cancel": "Kanselleer",
   "issuesSheet.sending": "Stuur tans…",
-  "issuesSheet.issues": "{n} issues",
-  "issuesSheet.createOn": "Skep {drafts} op {repo}",
+  "issuesSheet.createIssuesOn": "Skep {n, plural, one {# issue} other {# issues}} op {repo}",
+  "issuesSheet.labels": "Etikette: {labels}",
   "specFiles.specFiles": "spec-lêers",
-  "specFiles.files": "{n} lêers",
   "specFiles.theSpecFilesCouldNot": "Die spec-lêers kon nie gelees word nie: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Hierdie gids bevat meer spec-lêers as wat Tervin lys, dus is wat hierbo is, 'n deel daarvan.",
@@ -9190,11 +9261,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Stoor {unsaved} antwoorde na spec.md",
   "specFiles.theFileAsItIs": "die lêer soos dit op skyf is",
   "specFiles.checkTheFileAgain": "Gaan die lêer weer na",
-  "specFiles.tasks": "{lines} tasks",
-  "specFiles.onTheBoard": "{file}, {imported} op die Board.",
-  "specFiles.lines": "{unreadable} reëls",
-  "specFiles.notImportedItStartsLike":
-    "{file} nie ingevoer nie: dit begin soos 'n task en kon nie gelees word nie.",
+  "specFiles.tasksOnTheBoard": "{n, plural, one {# task} other {# tasks}}, {imported} op die Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# reël nie ingevoer nie: dit begin} other {# reëls nie ingevoer nie: hulle begin}} soos 'n task en kon nie gelees word nie.",
   "specFiles.filesATaskForEach":
     "Plaas 'n Task vir elke reël waarvoor die Board geeneen hou nie. 'n Gemerkte reël plaas niks, en niks word begin nie.",
   "specFiles.importTasksMd": "Voer tasks.md in",
@@ -9316,12 +9385,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.ofThemChangedInThe":
     "{changed} daarvan het sedertdien in die lêer verander, en is gelaat soos ingevoer.",
   "specs.alreadyTickedInTheFile": "{doneInFile} reeds in die lêer gemerk.",
-  "specs.lines": "{notImported} reëls",
-  "specs.notImported": "{did} nie ingevoer nie.",
-  "specs.lines2": "{ticked} reëls",
-  "specs.tickedInTasksMd": "{ticked} in tasks.md gemerk.",
-  "specs.answers": "{saved} antwoorde",
-  "specs.savedIntoSpecMd": "{saved} in spec.md gestoor.",
+  "specs.linesNotImported": "{n, plural, one {# reël} other {# reëls}} nie ingevoer nie.",
+  "specs.linesTicked": "{n, plural, one {# reël} other {# reëls}} in tasks.md gemerk.",
+  "specs.answersSaved": "{n, plural, one {# antwoord} other {# antwoorde}} in spec.md gestoor.",
   "specs.answeredHereAndOpenUntil": "Hier beantwoord, en oop totdat Stoor dit in spec.md skryf.",
   "specs.questionResolved": "Vraag opgelos.",
   "specs.noReasonWasGiven": "geen rede is gegee nie",
@@ -9362,10 +9428,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "{machine} van hierdie masjien se verwerkers is in gebruik.",
   "readouts.ofThisMachinesMemoryIs":
     "{machine} van hierdie masjien se geheue is in gebruik: aktief, vas en saamgepers.",
-  "readouts.ofThatIsTheTervin":
-    "{mine} van daardie {machine} is die {counted} wat Tervin begin het: hierdie venster se panele en wat ook al daarin loop. Tervin se eie venster is nie daaronder nie.",
-  "readouts.ofThatIsTheResident":
-    "{mine} van daardie {machine} is die inwonende geheue van die {counted} wat Tervin begin het. Inwonende geheue tel 'n bladsy in elke proses wat dit gekarteer het, dus word wat daardie prosesse deel, meer as een keer getel.",
+  "readouts.shareOfProcessors":
+    "{mine} van daardie {machine} is die {n, plural, one {# proses} other {# prosesse}} wat Tervin begin het: hierdie venster se panele en wat ook al daarin loop. Tervin se eie venster is nie daaronder nie.",
+  "readouts.shareOfMemory":
+    "{mine} van daardie {machine} is die inwonende geheue van die {n, plural, one {# proses} other {# prosesse}} wat Tervin begin het. Inwonende geheue tel 'n bladsy in elke proses wat dit gekarteer het, dus word wat daardie prosesse deel, meer as een keer getel.",
   "readouts.nothingTervinStartedIsRunning":
     "Niks wat Tervin begin het, loop nie, dus is niks van hierdie syfer Tervin s'n nie.",
   "readouts.theContextInspector": "Die konteksinspekteur",

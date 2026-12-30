@@ -8,8 +8,6 @@ import { keep, letGo, useTyped } from "./typed";
 import { short } from "./usePullRequest";
 import { t } from "../../lib/strings";
 
-const commits = (n: number) => `${n} ${n === 1 ? "commit" : "commits"}`;
-
 /**
  * A pull request from any pushed branch (#1016). What Create sends is what is drawn, and the host
  * refuses where that is no longer what it finds. Read when opened, on a choice and on Refresh.
@@ -62,11 +60,11 @@ export function useBranchPull() {
       { name: t("branchPull.from"), value: t("branchPull.atAsThisCloneLast", { from: from ?? "", head: short(bringing.head) }) },
       { name: t("branchPull.into"), value: into ?? "" },
       { name: t("branchPull.holds"), value: bringing.count === null ? t("branchPull.thisCloneHasNotSeen", { into: into ?? "" })
-        : t("branchPull.thatDoesNotHave", { count: commits(bringing.count), into: into ?? "" }) },
+        : t("branchPull.commitsMissingThere", { n: bringing.count, into: into ?? "" }) },
     ] : [],
     commits: bringing?.commits ?? [],
     more: bringing?.count && bringing.count > bringing.commits.length ? t("branchPull.olderOnesToo", { n: bringing.count - bringing.commits.length }) : null,
-    unpushed: behind ? t("branchPull.onHereAreNotOn", { commits: commits(bringing.unpushed), from: from ?? "", n: bringing.unpushed, push: here ? "" : ` ${t("branchPull.pushThere")}` }) : null,
+    unpushed: behind ? t("branchPull.commitsNotOnOrigin", { from: from ?? "", n: bringing.unpushed, push: here ? "" : ` ${t("branchPull.pushThere")}` }) : null,
     /** The way to push, for the one branch Commit and push here is about. */
     onPush: here && (unseen || behind) ? () => showReview("commit", { root, path: null }) : null,
     create: !view?.create || !bringing ? null : {

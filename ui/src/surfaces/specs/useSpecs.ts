@@ -729,7 +729,7 @@ export function useSpecs(): SpecsView {
             t("specs.ofThemChangedInThe", { changed: did.changed }),
           did.done_in_file > 0 && t("specs.alreadyTickedInTheFile", { doneInFile: did.done_in_file }),
           did.not_imported > 0 &&
-            t("specs.notImported", { did: did.not_imported === 1 ? "1 line" : t("specs.lines", { notImported: did.not_imported }) }),
+            t("specs.linesNotImported", { n: did.not_imported }),
         ]
           .filter(Boolean)
           .join(" ");
@@ -741,7 +741,7 @@ export function useSpecs(): SpecsView {
     () =>
       withFeature(async (project, id) => {
         const ticked = await api.speckitSaveTicks(project, id);
-        return t("specs.tickedInTasksMd", { ticked: ticked === 1 ? "1 line" : t("specs.lines2", { ticked }) });
+        return t("specs.linesTicked", { n: ticked });
       }),
     [withFeature],
   );
@@ -753,7 +753,7 @@ export function useSpecs(): SpecsView {
         const [mine, before] = [reading.current, landed.current];
         try {
           const saved = await api.clarificationsWrite(project, id, shownHash ?? "");
-          return t("specs.savedIntoSpecMd", { saved: saved === 1 ? "1 answer" : t("specs.answers", { saved }) });
+          return t("specs.answersSaved", { n: saved });
         } catch (e) {
           // Beside the answers it left unsaved as well as in the notice, which goes away.
           // Not beside a file read since: the refusal was about the one before it.

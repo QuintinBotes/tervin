@@ -2005,6 +2005,14 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "moqri minn {n} minn {reporting} {n, plural, one {kmand} two {kmandi} few {kmandi} many {kmand} other {kmand}} li rrappurtaw wieħed",
   "debug.dock.group.show": "Uri {what}",
+  "debug.dock.group.errors":
+    "{n, plural, one {l-iżbalji} two {l-iżbalji} few {l-iżbalji} many {l-iżbalji} other {l-iżbalji}}",
+  "debug.dock.group.warnings":
+    "{n, plural, one {it-twissijiet} two {it-twissijiet} few {it-twissijiet} many {it-twissijiet} other {it-twissijiet}}",
+  "debug.dock.group.info":
+    "{n, plural, one {l-informazzjoni} two {l-informazzjoni} few {l-informazzjoni} many {l-informazzjoni} other {l-informazzjoni}}",
+  "debug.dock.group.hints":
+    "{n, plural, one {il-ħjiliet} two {il-ħjiliet} few {il-ħjiliet} many {il-ħjiliet} other {il-ħjiliet}}",
   "debug.dock.group.hide": "Aħbi {what}",
   "debug.diagnostic.open": "Iftaħ {path} f'Review. Review juri d-diff tal-fajl, mhux il-linja {line}.",
   "debug.diagnostic.noRoute":
@@ -2299,6 +2307,13 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {linja waħda} two {# linji} few {# linji} many {#-il linja} other {# linja}} 'il fuq minn 64 KB",
   "search.text.filtered":
     "Ma ġiex imfittex: it-test ta' fajl ma jgħid xejn dwar min kitbu, fejn jew meta. {named} {n, plural, one {huwa ssettjat} two {huma ssettjati} few {huma ssettjati} many {huma ssettjati} other {huma ssettjati}}. Neħħih biex terġa' tfittex fil-fajls.",
+  "search.set.project": "proġett",
+  "search.set.branch": "branch",
+  "search.set.host": "host",
+  "search.set.date": "data",
+  "search.set.status": "status",
+  "search.set.tag": "tikketta",
+  "search.set.errors": "żbalji",
   "search.scrollback.bound":
     "{panes, plural, one {pannell wieħed imfittex} two {# pannelli mfittxija} few {# pannelli mfittxija} many {#-il pannell imfittxija} other {# pannell imfittxija}}, il-linja l-aktar ġdida l-ewwel, b'mhux aktar minn {rows} linji li jaqblu kull pannell. Tab li ma ftaħtx m'għandux terminal x'tfittex. {find}",
   "search.scrollback.secret":
@@ -3532,11 +3547,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "L-isem tal-branch il-ġdid. M'għandux jeżisti għadu.",
   "template.base": "Il-branch li minnu tibda. Vojt ifisser il-commit li huwa checked out issa.",
   "template.pickFolder": "Agħżel fowlder…",
-  "template.worktree.makes": "“Iftaħ” jagħmel worktree ta' Git f'",
-  "template.worktree.on": "fuq il-branch il-ġdid",
-  "template.worktree.from": "li jibda minn",
+  "template.worktree.whole":
+    "“Iftaħ” jagħmel worktree ta' Git f'{path} fuq il-branch il-ġdid {branch}, li jibda minn {base} ({commit}). Tervin qatt ma jneħħih.",
   "template.worktree.head": "il-commit li huwa checked out issa",
-  "template.worktree.stays": "Tervin qatt ma jneħħih.",
   "template.worktree.leftUnopened":
     "Il-worktree f'{path} sar u għadu hemm. Xejn ma nfetaħ fih u l-ebda kmand ma tħaddem, għax ir-reviżjoni tiegħu ngħalqet jew il-proġett inbidel l-ewwel.",
   "template.worktree.elsewhere":
@@ -5392,8 +5405,9 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Użu",
   "app.diagnostics": "Dijanjostika",
   "app.settings": "Issettjar",
-  "app.thisShellEnds": "Din ix-shell tispiċċa:",
-  "app.theseShellsEnd": "Dawn ix-shells jispiċċaw:",
+  "app.shellsEnd":
+    "{n, plural, one {Din ix-shell tispiċċa:} two {Dawn ix-shells jispiċċaw:} few {Dawn ix-shells jispiċċaw:} many {Dawn ix-shells jispiċċaw:} other {Dawn ix-shells jispiċċaw:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Ikkanċella",
   "app.closePane": "Agħlaq il-pannell",
   "app.replaceTab": "Issostitwixxi t-tab",
@@ -5451,9 +5465,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin ma jistax jannullah. It-tweġiba tiegħek tmur fir-reġistru tal-awditjar, f'Issettjar taħt Rules.",
   "approvalSheet.workingDirectory": "Direttorju tax-xogħol",
   "approvalSheet.host": "Host",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Agħżel li tagħżel, tmur fir-reġistru tal-awditjar bħala d-deċiżjoni tiegħek, u Issettjar jelenka kwalunkwe li ma setax jikteb. Jekk tippermetti dan, tippermetti din l-azzjoni eżatta u l-ebda oħra: iva għal",
-  "approvalSheet.isNeverAYesTo": "qatt mhu iva għal",
+  "approvalSheet.yourDecisionIsLogged":
+    "Agħżel li tagħżel, tmur fir-reġistru tal-awditjar bħala d-deċiżjoni tiegħek, u Issettjar jelenka kwalunkwe li ma setax jikteb. Jekk tippermetti dan, tippermetti din l-azzjoni eżatta u l-ebda oħra: iva għal {asked} qatt mhu iva għal {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin ma ħadimx dan: din it-talba mhix linja ta' kmand.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin ma setax jgħid. Il-linja magħmula minn sostituzzjonijiet, għalhekk fejn tipponta jiġi deċiż meta titħaddem.",
@@ -5461,7 +5474,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Mogħdijiet barra mill-kopja tar-repo li ngħata dan it-Thread.",
   "approvalSheet.pathsInsideTheCopyOf": "Mogħdijiet ġewwa l-kopja tar-repo li ngħata dan it-Thread.",
   "blocksPanel.running": "Għaddej",
-  "blocksPanel.commands": "{n} kmandi",
   "blocksPanel.noBlocksMatchThisFilter":
     "L-ebda Block ma jaqbel ma' dan il-filtru. Ħassar il-kaxxa tat-tiftix hawn fuq, jew itfi ċ-ċipep maġenbha; kwalunkwe wieħed minnhom jista' jkun qed iżomm il-lista vojta.",
   "blocksPanel.noBlocksYet": "Għad m'hemm l-ebda Block.",
@@ -5695,7 +5707,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ biex timxi, ↵ biex iddaħħal. Meta taċċetta waħda jiġu ttajpjati l-karattri neqsin fil-prompt. Ma jintbagħat l-ebda Return magħhom; japplikaw il-key bindings tax-shell tiegħek.",
   "completionMenu.close": "Agħlaq",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} kmandi",
   "completionMenu.wholeLine": "linja sħiħa",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules ma setax jaqra din il-linja: {failed}",
   "completionMenu.aliasExpanded": "Alias espandut",
@@ -5760,14 +5771,18 @@ export const LINES: LanguageFile["LINES"] = {
     "hawn taħt jirreġistra t-tabs u l-pannelli li qiegħed fihom, u jinfetaħ bl-istess mod id-darba li jmiss.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Xejn miftuħ hawn ma jista' jerġa' jinfetaħ, għalhekk m'hemm xejn x'tissejvja. Pannell li jħaddem aġent ma jistax jerġa' jibda; it-Thread tiegħu jinsab fl-Istorja.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} jista' jiġi salvat.",
   "connectionsPanel.launch": "Niedi",
   "connectionsPanel.save": "Issejvja",
   "connectionsPanel.cancel": "Ikkanċella",
   "connectionsPanel.commandFor": "Kmand għal {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Kmand salvat hawn jiġi ttajpjat fil-prompt ta' dak il-pannell meta jinfetaħ l-arranġament, bil-kursur warajh. Tervin ma jibagħtux.",
-  "connectionsPanel.in": "{p} f'{t}",
+  "connectionsPanel.runsCommands": "iħaddem {commands}",
+  "connectionsPanel.typesCommands": "jittajpja {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {pannell wieħed} two {# pannelli} few {# pannelli} many {#-il pannell} other {# pannell}} f'{tabs, plural, one {tab wieħed} two {# tabs} few {# tabs} many {#-il tab} other {# tab}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {pannell wieħed} two {# pannelli} few {# pannelli} many {#-il pannell} other {# pannell}} f'{tabs, plural, one {tab wieħed} two {# tabs} few {# tabs} many {#-il tab} other {# tab}} {panes, plural, one {jista' jiġi salvat} two {jistgħu jiġu salvati} few {jistgħu jiġu salvati} many {jistgħu jiġu salvati} other {jistgħu jiġu salvati}}.",
   "connectionsPanel.runs": "Iħaddem: {preview}",
   "connectionsPanel.startsIn": "Jibda f'",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5812,8 +5827,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin ma setax isir jaf liema endpoints qed jaħdmu, għalhekk għad ma jista' jiġi mistoqsi xejn.",
   "describeCommand.lookAgain": "Erġa' fittex",
-  "describeCommand.noModelEndpointIsAnswering":
-    "L-ebda endpoint tal-mudell ma qed iwieġeb, għalhekk m'hemm xejn x'tistaqsi u ma jintbagħat xejn. Ibda server lokali bħal LM Studio jew Ollama, jew żid endpoint f'Issettjar, Aġenti:",
+  "describeCommand.noEndpointOpenSettings":
+    "L-ebda endpoint tal-mudell ma qed iwieġeb, għalhekk m'hemm xejn x'tistaqsi u ma jintbagħat xejn. Ibda server lokali bħal LM Studio jew Ollama, jew żid endpoint f'Issettjar, Aġenti: {control}.",
   "describeCommand.settingsInTheCommandPalette": "“Issettjar” fil-paletta tal-kmandi",
   "describeCommand.answeredBy": "Imwieġeb minn",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5931,6 +5946,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Agħżel branch bażi",
   "launchModal.localBranches": "Branches lokali",
   "launchModal.branch": "Branch",
+  "launchModal.branchLine": "Branch: {branch}",
   "launchModal.whereItRuns": "Fejn jaħdem",
   "launchModal.thisMachine2": "Din il-magna",
   "launchModal.hostsInYourSshConfig": "Hosts fil-config ssh tiegħek",
@@ -6034,8 +6050,10 @@ export const LINES: LanguageFile["LINES"] = {
     ", committed fir-repository, li jżomm proża u ċelloli ta' kmandi li jitħaddmu wieħed wieħed.",
   "notebook.commands":
     "{n, plural, one {kmand wieħed} two {# kmandi} few {# kmandi} many {#-il kmand} other {# kmand}}",
-  "notebook.runs": "{n, plural, one {run waħda} two {# runs} few {# runs} many {#-il run} other {# run}}",
-  "notebook.recorded": "irreġistrati",
+  "notebook.runsInList":
+    "{n, plural, one {run waħda rreġistrata} two {# runs irreġistrati} few {# runs irreġistrati} many {#-il run irreġistrati} other {# run irreġistrati}}",
+  "notebook.runsDropped":
+    "{n, plural, one {referenza eqdem waħda ta' run ġiet imwarrba} two {# referenzi eqdem ta' run ġew imwarrba} few {# referenzi eqdem ta' run ġew imwarrba} many {#-il referenza eqdem ta' run ġew imwarrba} other {# referenza eqdem ta' run ġew imwarrba}}: notebook iżomm l-aktar ftit reċenti għal kull ċellola. Il-Blocks infushom għadhom fl-istorja.",
   "notebook.discoveryStoppedAtItsCap":
     "L-iskoperta waqfet fil-limitu tagħha, għalhekk din hija parti minn dak li hemm fih u mhux kollu.",
   "notebook.newNotebookName": "Isem in-notebook il-ġdid",
@@ -6046,10 +6064,6 @@ export const LINES: LanguageFile["LINES"] = {
     "“{name}” għadu ma spiċċax. Tervin isegwi sekwenza waħda kull darba.",
   "notebook.theFocusedPaneHasNo":
     "Il-pannell fil-fokus m'għandu l-ebda shell għaddejja, għalhekk m'hemm xejn fejn tibgħat kmand.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {referenza eqdem waħda ta' run ġiet} two {# referenzi eqdem ta' run ġew} few {# referenzi eqdem ta' run ġew} many {#-il referenza eqdem ta' run ġew} other {# referenza eqdem ta' run ġew}}",
-  "notebook.droppedANotebookKeepsThe":
-    "mwarrba: notebook iżomm l-aktar ftit reċenti għal kull ċellola. Il-Blocks infushom għadhom fl-istorja.",
   "notebook.line": "Linja {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Dan in-notebook huwa vojt.",
   "notebook.edit": "Editja",
@@ -6094,7 +6108,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Il-proċess spiċċa. {closeChord} jagħlaq dan il-pannell.",
   "paneTree.processExited": "Il-proċess spiċċa.",
   "paneTree.resizePanes": "Ibdel id-daqs tal-pannelli",
-  "partnerSheet.reported": "{command}: irrappurtat {passed}",
+  "partnerSheet.reportedPassed": "{command}: irrappurtat li rnexxa",
+  "partnerSheet.reportedFailed": "{command}: irrappurtat li falla",
   "pasteHistory.thereIsNoPaneTo": "M'hemm l-ebda pannell fejn twaħħal.",
   "pasteHistory.pasteHistory": "Storja tat-twaħħil",
   "pasteHistory.searchWhatYouCopiedOr": "Fittex dak li kkupjajt jew waħħalt hawn",
@@ -6149,6 +6164,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "minn {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin diġà għandu dan l-isem",
   "projectInstructions.ignoredIsPresent": "injorat, {beside} preżenti",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "moqri",
+  "projectInstructions.ignored": "injorat",
   "projectInstructions.readAfterWorkspaceTrust": "jinqara wara l-fiduċja fil-workspace",
   "projectInstructions.inForce": "fis-seħħ",
   "projectInstructions.afterTrust": "wara l-fiduċja",
@@ -6187,6 +6205,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.nothingRecordedYet": "Għad ma ġie rreġistrat xejn",
   "promptHistory.results":
     "{n, plural, one {riżultat wieħed} two {# riżultati} few {# riżultati} many {#-il riżultat} other {# riżultat}}",
+  "promptHistory.you": "inti",
   "promptHistory.searchWhatYouAskedAnd": "Fittex f'dak li staqsejt, u f'dak li wieġbu l-aġenti",
   "promptHistory.searchPrompts": "Fittex fil-prompts",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6221,8 +6240,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Fittex fil-kmandi salvati",
   "savedCommands.searchSavedCommands2": "Fittex fil-kmandi salvati",
   "savedCommands.nothingSavedMatches": "Xejn salvat ma jaqbel ma' “{query}”.",
-  "savedCommands.nothingSavedYet": "Għad m'hemm xejn salvat.",
-  "savedCommands.belowWritesOneWithThe": "hawn taħt jikteb wieħed, bil-partijiet li jinbidlu msemmija:",
+  "savedCommands.nothingYetSaveOne":
+    "Għad m'hemm xejn salvat. {control} hawn taħt jikteb wieħed, bil-partijiet li jinbidlu msemmija: {example}.",
   "savedCommands.toFill": "{n} x'timla",
   "savedCommands.forgetThisCommand": "Insa dan il-kmand",
   "savedCommands.forget": "Insa",
@@ -6243,9 +6262,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "M'hemm l-ebda partijiet x'timla; imur direttament fil-pannell.",
   "savedCommands.youWillBeAskedFor": "Se tiġi mistoqsi għal: {unique}",
   "savedCommands.save": "Issejvja",
-  "savedPrompts.noPromptIsKeptYet": "Għad m'hemm l-ebda prompt miżmum.",
+  "savedPrompts.nothingYetKeepOne":
+    "Għad m'hemm l-ebda prompt miżmum. {control} hawn taħt jikteb wieħed, bil-partijiet li jinbidlu msemmija: {example}.",
   "savedPrompts.keepAPrompt": "Żomm prompt",
-  "savedPrompts.belowWritesOneWithThe": "hawn taħt jikteb wieħed, bil-partijiet li jinbidlu msemmija:",
   "searchOverlay.n1LongCommand": "kmand twil 1",
   "searchOverlay.longCommands": "{inPart} kmandi twal",
   "searchOverlay.searchedInPart": ", {result} imfittex parzjalment",
@@ -6320,6 +6339,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} qed jaħdem f'dan il-pannell. Dan jiftaħ ir-reġistru ta' Tervin tiegħu, “{title}”.",
   "terminalPane.noBranch": "l-ebda branch",
+  "terminalPane.mode": "Modalità: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Qed jaqra input li ma jirrepetix: l-iskrin mhux salvat, il-broadcast miżmum, it-twaħħil mhux miżmum",
   "terminalPane.searchScrollback": "Fittex fl-iscrollback",
@@ -6428,8 +6448,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "ansi black · {ratio} · mili aktar milli kulur tat-test, għalhekk jitkejjel u mhux magħdud hawn fuq",
   "themeEditor.swatch": "kampjun {key}",
-  "threadPanel.noThreadOpenDescribeA":
-    "L-ebda Thread miftuħ. Iddeskrivi task fil-kaxxa tal-messaġġ hawn taħt u ibagħtu bi",
+  "threadPanel.noThreadOpenSendOne":
+    "L-ebda Thread miftuħ. Iddeskrivi task fil-kaxxa tal-messaġġ hawn taħt u ibagħtu bi {control}.",
   "threadPanel.theSendButton": "il-buttuna Ibgħat",
   "threadPanel.nothingHasHappenedOnThis": "Għad ma ġara xejn fuq dan it-Thread.",
   "threadPanel.typesThisAtTheFocused":
@@ -6536,7 +6556,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "L-aħħar ġurnata",
   "universalSearch.pastWeek": "L-aħħar ġimgħa",
   "universalSearch.pastMonth": "L-aħħar xahar",
-  "universalSearch.and": "{controls} u {last}",
   "universalSearch.theFiltersCouldNotBe":
     "{n, plural, one {Il-filtru} two {Il-filtri} few {Il-filtri} many {Il-filtri} other {Il-filtri}} {named} ma setgħux jinbnew: {reasons} {n, plural, one {Jonqos} two {Jonqsu} few {Jonqsu} many {Jonqsu} other {Jonqsu}} hawn għax qari falla, mhux għax m'hemm xejn minn fejn tagħżel.",
   "universalSearch.blocks": "Blocks",
@@ -6579,7 +6598,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} s'issa",
   "universalSearch.theMostAskedFor": "{counted} · l-aktar mitluba",
   "universalSearch.aPaneThatHasClosed": "pannell li ngħalaq",
-  "universalSearch.and2": "{set} u {last}",
   "universalSearch.open": "iftaħ",
   "webPage.webPage": "paġna web: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6789,8 +6807,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Jistennew",
   "graph.noPackagesOnThisMap": "L-ebda pakkett fuq din il-mappa",
   "graph.noAgentsRunning": "L-ebda aġent għaddej",
-  "graph.threads": "Threads",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} handoffs irreġistrati",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {pakkett wieħed} two {# pakketti} few {# pakketti} many {#-il pakkett} other {# pakkett}}, {dependencies, plural, one {dipendenza waħda} two {# dipendenzi} few {# dipendenzi} many {#-il dipendenza} other {# dipendenza}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {Thread wieħed} two {# Threads} few {# Threads} many {#-il Thread} other {# Thread}}, {handoffs, plural, one {handoff wieħed irreġistrat} two {# handoffs irreġistrati} few {# handoffs irreġistrati} many {#-il handoff irreġistrat} other {# handoff irreġistrat}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {rwol wieħed} two {# rwoli} few {# rwoli} many {#-il rwol} other {# rwol}}, {handoffs, plural, one {handoff wieħed irreġistrat} two {# handoffs irreġistrati} few {# handoffs irreġistrati} many {#-il handoff irreġistrat} other {# handoff irreġistrat}}",
   "history.history": "Storja",
   "history.aboutTheseResults": "Dwar dawn ir-riżultati",
   "history.slowestHere": "L-aktar bil-mod hawn",
@@ -7021,6 +7043,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Oħroġ mill-grupp",
   "tabMenu.closeTab": "Agħlaq it-tab",
   "timeline.approvalRequested": "approvazzjoni mitluba",
+  "timeline.completed": "komplut",
   "timeline.at": "{kind} fi {at}",
   "timeline.playhead": "Pożizzjoni tad-daqq",
   "timeline.pause": "Ippawża",
@@ -7053,6 +7076,9 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Dak il-fajl jagħti {slot} mingħajr komponent aħmar, aħdar u blu bejn 0 u 1.",
   "themefile.thatIterm2ColourSchemeHas": "Dik l-iskema ta' kuluri iTerm2 m'għandhiex {missing}.",
+  "themefile.importedFromIterm2": "Importat minn skema ta' kuluri iTerm2 magħmula għal {background}.{read}",
+  "themefile.coloursAreGivenIn": "Il-kuluri tagħha huma mogħtija f'{spaces} u jinqraw bħala sRGB.",
+  "themefile.carriedTransparency": "Bi trasparenza, li paletta m'għandhiex: {names}.",
   "themes.dark": "Skur",
   "themes.light": "Ċar",
   "themes.aStoredTheme": "tema maħżuna",
@@ -7358,7 +7384,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "“{keys}” mhux chord jew sekwenza ta' chords valida.",
   "layouts.theTerminalProfileIsNo":
     "Il-profil tat-terminal {profileId} m'għadux fit-terminals.toml, għalhekk {titles} f'“{name}” jinfetħu mingħajr it-tema u l-font tiegħu. X'iħaddmu mhux affettwat: il-kmand, id-direttorju u l-ambjent ġew salvati mal-konfigurazzjoni.",
-  "layouts.and": "{quoted} u {quoted2}",
   "layouts.aControlCharacterWhichA": "karattru ta' kontroll, li editur tal-linja jaqra bħala key",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "karattru ta' formattjar bidirezzjonali, li jibdel l-ordni li fiha jitpinġa l-kmand",
@@ -7486,6 +7511,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Modalità vi tal-iscrollback",
   "scrollback.lineOf": "linja {line} minn {total}",
   "scrollback.selectingLines": "qed jiġu magħżula linji",
+  "scrollback.selecting": "qed jintgħażel",
   "scrollback.pending": "{pending} pendenti",
   "session.tabsSplitsEachPanesDirectory":
     "It-tabs, il-qasmiet, id-direttorju ta' kull pannell u l-output reċenti tiegħu jerġgħu lura meta tiftaħ.",
@@ -7498,6 +7524,31 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Rifjutat",
   "severity.error": "Żball",
   "severity.warning": "Twissija",
+  "count.errors":
+    "{n, plural, one {żball wieħed} two {# żbalji} few {# żbalji} many {#-il żball} other {# żball}}",
+  "count.warnings":
+    "{n, plural, one {twissija waħda} two {# twissijiet} few {# twissijiet} many {#-il twissija} other {# twissija}}",
+  "count.info":
+    "{n, plural, one {informazzjoni waħda} two {# informazzjonijiet} few {# informazzjonijiet} many {#-il informazzjoni} other {# informazzjoni}}",
+  "count.hints":
+    "{n, plural, one {ħjiel wieħed} two {# ħjiliet} few {# ħjiliet} many {#-il ħjiel} other {# ħjiel}}",
+  "count.panes":
+    "{n, plural, one {pannell wieħed} two {# pannelli} few {# pannelli} many {#-il pannell} other {# pannell}}",
+  "count.commandLines":
+    "{n, plural, one {linja tal-kmand waħda} two {# linji tal-kmand} few {# linji tal-kmand} many {#-il linja tal-kmand} other {# linja tal-kmand}}",
+  "count.cells":
+    "{n, plural, one {ċellola waħda} two {# ċelloli} few {# ċelloli} many {#-il ċellola} other {# ċellola}}",
+  "count.servers":
+    "{n, plural, one {server wieħed} two {# servers} few {# servers} many {#-il server} other {# server}}",
+  "count.messages":
+    "{n, plural, one {messaġġ wieħed} two {# messaġġi} few {# messaġġi} many {#-il messaġġ} other {# messaġġ}}",
+  "count.characters":
+    "{n, plural, one {karattru wieħed} two {# karattri} few {# karattri} many {#-il karattru} other {# karattru}}",
+  "blockStatus.running": "għaddej",
+  "blockStatus.succeeded": "irnexxa",
+  "blockStatus.failed": "falla",
+  "blockStatus.interrupted": "interrott",
+  "blockStatus.unknown": "mhux magħruf",
   "steprunner.tervinDidNotSayWhich":
     "Tervin ma qalx għal liema direttorju ġie deċiż dan il-pass. Erġa' ibdih.",
   "steprunner.theStepsAfterItWere":
@@ -7524,8 +7575,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "mhux mibgħut",
   "steprunner.theSequence": "is-sekwenza",
   "steprunner.stepOf": "il-pass {what} minn {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "qed jistenna permess għal",
-  "steprunner.finishedAt": "spiċċa fi",
+  "steprunner.underWay.checking": "{name}: qed jiċċekkja {where}.",
+  "steprunner.underWay.waiting": "{name}: qed jistenna permess għal {where}.",
+  "steprunner.underWay.running": "{name}: qed iħaddem {where}.",
+  "steprunner.underWay.finished": "{name}: spiċċa f'{where}.",
+  "steprunner.finished": "spiċċa",
   "steprunner.itFailed": "falla.",
   "steprunner.itExited": "ħareġ {exitCode}.",
   "steprunner.itWasInterrupted": "ġie interrott.",
@@ -7562,15 +7616,20 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, spettur miftuħ",
   "store.debugBench": "Bank tad-Debug",
   "store.diagnosticsInspectorOpen": "Dijanjostika, spettur miftuħ",
-  "store.panesInTabs": "pannelli f'{tabs} tabs",
-  "store.broadcast": "Xandir · {total} {panes}",
+  "store.broadcastToPanes":
+    "Xandir · {total, plural, one {pannell wieħed} two {# pannelli} few {# pannelli} many {#-il pannell} other {# pannell}}",
+  "store.broadcastToTabs":
+    "Xandir · {total, plural, one {pannell wieħed} two {# pannelli} few {# pannelli} many {#-il pannell} other {# pannell}} f'{tabs, plural, one {tab wieħed} two {# tabs} few {# tabs} many {#-il tab} other {# tab}}",
+  "store.broadcastToSome":
+    "Xandir · {reachable} minn {total, plural, one {pannell wieħed} two {# pannelli} few {# pannelli} many {#-il pannell} other {# pannell}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Xandir · {reachable} minn {total, plural, one {pannell wieħed} two {# pannelli} few {# pannelli} many {#-il pannell} other {# pannell}} f'{tabs, plural, one {tab wieħed} two {# tabs} few {# tabs} many {#-il tab} other {# tab}}; {why}",
   "store.oneShellHasExited": "shell waħda spiċċat",
   "store.shellsHaveExited": "{exited} shells spiċċaw",
   "store.oneHasNoSessionYet": "wieħed għad m'għandux sessjoni",
   "store.haveNoSessionYet": "{starting} għad m'għandhomx sessjoni",
   "store.oneHasLostItsSupervisor": "wieħed tilef is-superviżur tiegħu",
   "store.haveLostTheirSupervisor": "{lost} tilfu s-superviżur tagħhom",
-  "store.broadcastOf": "Xandir · {reachable} minn {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Ix-xandir mixgħul: dak li tittajpja f'pannell li jkopri jmur fil-pannelli kollha li jkopri f'daqqa. Xejn ma jikkontrollah, u twaħħil li tikkonferma darba jintbagħat lil kollha. Pannelli ġodda ma jingħaqdux; itfih u erġa' ixgħelu biex tinkludihom.",
   "store.broadcastIsHoldingAPane":
@@ -7773,8 +7832,10 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Thread wieħed} two {# Threads} few {# Threads} many {#-il Thread} other {# Thread}} li jibda",
   "triggers.withheldThisProjectsTervinIs":
     "Miżmum lura: {held}. Il-.tervin/ ta' dan il-proġett huwa approvat, u dan it-trigger inqara minn fajls oħra minn dawk approvati, li Tervin itella' waħdu fi ftit sekondi. Il-pattern qed iqabbel issa, li ma jħaddem xejn.",
-  "triggers.offUntilThisProjectsTervin":
-    "Mitfi sakemm il-.tervin/ ta' dan il-proġett jiġi approvat{again}: {held}. Il-pattern qed iqabbel issa, li ma jħaddem xejn.",
+  "triggers.offUntilApproved":
+    "Mitfi sakemm il-.tervin/ ta' dan il-proġett jiġi approvat: {held}. Il-pattern qed iqabbel issa, li ma jħaddem xejn.",
+  "triggers.offUntilApprovedAgain":
+    "Mitfi sakemm il-.tervin/ ta' dan il-proġett jiġi approvat mill-ġdid: {held}. Il-pattern qed iqabbel issa, li ma jħaddem xejn.",
   "viewport.linesBelow":
     "{n, plural, one {linja waħda} two {# linji} few {# linji} many {#-il linja} other {# linja}} isfel",
   "dictationMark.esc": "esc",
@@ -7905,7 +7966,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.ofCriteriaMet": "{met} minn {n} kriterji milħuqa",
   "board.openQuestionsOn":
     "{n, plural, one {mistoqsija miftuħa waħda} two {# mistoqsijiet miftuħa} few {# mistoqsijiet miftuħa} many {#-il mistoqsija miftuħa} other {# mistoqsija miftuħa}} fuq {spec}",
-  "board.onGithub": "#{number} {entry} fuq GitHub",
+  "board.issueOpen": "#{number} miftuħa fuq GitHub",
+  "board.issueClosed": "#{number} magħluqa fuq GitHub",
   "board.port": "Port {port}",
   "board.on": "fuq {alias}",
   "board.noAgentIsOnThis": "L-ebda aġent mhu fuq dan it-Task hawn; klikk jagħżlu.",
@@ -8078,10 +8140,11 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Fih",
   "branchPull.thisCloneHasNotSeen":
     "Dan il-clone ma rax {into} fuq origin, għalhekk ma jistax jgħid liema commits.",
-  "branchPull.thatDoesNotHave": "{count} li {into} m'għandux",
+  "branchPull.commitsMissingThere":
+    "{n, plural, one {commit wieħed} two {# commits} few {# commits} many {#-il commit} other {# commit}} li {into} m'għandux",
   "branchPull.olderOnesToo": "{n} eqdem ukoll.",
-  "branchPull.onHereAreNotOn":
-    "{commits} fuq {from} hawn {n, plural, one {mhux} two {mhumiex} few {mhumiex} many {mhumiex} other {mhumiex}} fuq origin, għalhekk {n, plural, one {mhux} two {mhumiex} few {mhumiex} many {mhumiex} other {mhumiex}} f'dan.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {commit wieħed} two {# commits} few {# commits} many {#-il commit} other {# commit}} fuq {from} hawn {n, plural, one {mhux} two {mhumiex} few {mhumiex} many {mhumiex} other {mhumiex}} fuq origin, għalhekk {n, plural, one {mhux} two {mhumiex} few {mhumiex} many {mhumiex} other {mhumiex}} f'dan.{push}",
   "branchPull.openingThePullRequest": "Qed tinfetaħ il-pull request",
   "branchPull.createPullRequest": "Oħloq pull request",
   "branchPull.ghDidNotSayWhich": "gh ma qalx liema pull request fetaħ.",
@@ -8106,6 +8169,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "xejn imsemmi",
   "breaker.blames": "jagħti t-tort lil {blames}",
   "breaker.cites": "jiċċita {cites}",
+  "breaker.undocumented": "mhux dokumentat: {what}",
+  "breaker.acknowledged": "rikonoxxut",
   "breaker.citesNothing": "ma jiċċita xejn",
   "breaker.verdict": "verdett {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8217,12 +8282,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} u {n} oħra",
   "conflicts.isMarkedResolved": "{path} immarkat bħala solvut.",
   "conflicts.writtenStillHasSomethingTo": "Miktub. {path} għad għandu xi ħaġa x'tiġi solvuta.",
-  "conflicts.takeAllOf": "Ħu kollox minn {kind}",
-  "conflicts.deleteItAsDid": "Ħassru, bħalma għamel {kind}",
-  "conflicts.takesAllOfFrom": "jieħu kollox ta' {path} minn {kind}",
-  "conflicts.deletes": "iħassar {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Dan {exists}. Il-bidliet tan-naħa l-oħra għalih, u kull ħaġa solvuta fih s'issa, jintilfu.",
+  "conflicts.ours.takeAll": "Ħu kollox minn tagħna",
+  "conflicts.ours.deleteIt": "Ħassru, bħalma għamel tagħna",
+  "conflicts.ours.takesAll":
+    "Dan jieħu kollox ta' {path} minn tagħna. Il-bidliet tan-naħa l-oħra għalih, u kull ħaġa solvuta fih s'issa, jintilfu.",
+  "conflicts.theirs.takeAll": "Ħu kollox minn tagħhom",
+  "conflicts.theirs.deleteIt": "Ħassru, bħalma għamel tagħhom",
+  "conflicts.theirs.takesAll":
+    "Dan jieħu kollox ta' {path} minn tagħhom. Il-bidliet tan-naħa l-oħra għalih, u kull ħaġa solvuta fih s'issa, jintilfu.",
+  "conflicts.deletesFile":
+    "Dan iħassar {path}. Il-bidliet tan-naħa l-oħra għalih, u kull ħaġa solvuta fih s'issa, jintilfu.",
   "conflicts.markResolvedAsItIs": "Immarka bħala solvut kif inhu",
   "conflicts.thisTakesAsItIs": "Dan jieħu {path} kif inhu fuq id-diska issa.",
   "conflicts.thisFileIsNotText": "Dan il-fajl mhux test, għalhekk jiġi solvut sħiħ.",
@@ -8244,16 +8313,22 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "F'rebase, “tagħna” huwa fejn jerġgħu jindaqqu l-commits u “tagħhom” huwa l-commit li qed jindaqq mill-ġdid.",
   "conflicts.oursIsWhatWasHere": "“Tagħna” huwa dak li kien hawn, u “tagħhom” huwa dak li daħal.",
-  "conflicts.continueThe": "Kompli l-{word}",
-  "conflicts.gitGoesOnWithThe":
-    "Git ikompli bil-{word} u jagħmel commit ta' dak li huwa solvut hawn, bil-messaġġ li ħejja.",
   "conflicts.itThenRuns": "Imbagħad iħaddem: {runs}",
-  "conflicts.theWentOn": "Il-{word} kompla.",
-  "conflicts.abortThe": "Abbortixxi l-{word}",
-  "conflicts.thisPutsBackToBefore":
-    "Dan ipoġġi {checkout} lura għal qabel il-{word}. Kull soluzzjoni tintilef",
   "conflicts.andSoIsAnythingUncommitted": ", u hekk ukoll kull ħaġa mhux committed f'{lost}.",
-  "conflicts.theWasAborted": "Il-{word} ġie abbortit.",
+  "conflicts.rebase.continue": "Kompli r-rebase",
+  "conflicts.rebase.goesOn":
+    "Git ikompli bir-rebase u jagħmel commit ta' dak li huwa solvut hawn, bil-messaġġ li ħejja.",
+  "conflicts.rebase.wentOn": "Ir-rebase kompla.",
+  "conflicts.rebase.abort": "Abbortixxi r-rebase",
+  "conflicts.rebase.putsBack": "Dan ipoġġi {checkout} lura għal qabel ir-rebase. Kull soluzzjoni tintilef",
+  "conflicts.rebase.aborted": "Ir-rebase ġie abbortit.",
+  "conflicts.merge.continue": "Kompli l-merge",
+  "conflicts.merge.goesOn":
+    "Git ikompli bil-merge u jagħmel commit ta' dak li huwa solvut hawn, bil-messaġġ li ħejja.",
+  "conflicts.merge.wentOn": "Il-merge kompla.",
+  "conflicts.merge.abort": "Abbortixxi l-merge",
+  "conflicts.merge.putsBack": "Dan ipoġġi {checkout} lura għal qabel il-merge. Kull soluzzjoni tintilef",
+  "conflicts.merge.aborted": "Il-merge ġie abbortit.",
   "conflicts.whatYouTypedForWhich":
     "Dak li ttajpjajt għal {path}, li nbidel minn dakinhar. Ikkopjah biex tużah.",
   "conflicts.conflictsCouldNotBeRead": "Il-kunflitti ma setgħux jinqraw: {problem}",
@@ -8398,6 +8473,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub ma jirrapporta l-ebda thread ta' reviżjoni.",
   "pullRequest.noAuthor": "L-ebda awtur",
   "pullRequest.on": "{said} fi {t}, {t2}",
+  "pullRequest.thread.resolved": "solvut",
+  "pullRequest.thread.unresolved": "mhux solvut",
+  "pullRequest.thread.outdated": "{state}, skadut",
   "pullRequest.moreCommentsWereNotRead": "{commentsUnread} kummenti oħra ma nqrawx.",
   "pullRequest.sendTheThreadOn": "Ibgħat it-thread dwar {t}",
   "pullRequest.sendTickedToTheAgent": "Ibgħat l-immarkati lill-aġent",
@@ -8408,6 +8486,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "commit bla isem",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {dipendent wieħed la nbidel u lanqas ġie ttestjat} two {# dipendenti la nbidlu u lanqas ġew ittestjati} few {# dipendenti la nbidlu u lanqas ġew ittestjati} many {#-il dipendent la nbidlu u lanqas ġew ittestjati} other {# dipendent la nbidlu u lanqas ġew ittestjati}}, minn {total} li {m, plural, one {s-simbolu mibdul wieħed għandu} two {s-# simboli mibdula għandhom} few {s-# simboli mibdula għandhom} many {l-#-il simbolu mibdul għandhom} other {l-# simbolu mibdul għandhom}}, skont Proofmesh fl-istampa {snapshot} ({commit}).",
+  "reach.unnamed": "bla isem",
   "reach.askingProofmesh": "Qed jistaqsi lil Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Iċċekkja sa fejn tilħaq din il-bidla (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh ma setax iwieġeb: {problem}",
@@ -8509,11 +8588,12 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", l-ebda tħaddima ta' testijiet ma ġiet osservata",
   "verdict.on": "{role} fuq {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Il-bidla tiegħu ma setgħetx tinqara",
-  "verdict.changedSinceTheBase": "{files} inbidlu minn mindu l-bażi",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} barra mid-direttorju ta' dan il-proġett, li approvazzjoni tagħmel merge tagħhom ukoll",
-  "verdict.notCommittedWhichAnApproval":
-    "{uncommitted} mhux committed, li approvazzjoni ma tagħmilx merge tagħhom",
+  "verdict.filesChanged":
+    "{n, plural, one {fajl wieħed inbidel} two {# fajls inbidlu} few {# fajls inbidlu} many {#-il fajl inbidlu} other {# fajl inbidlu}} minn mindu l-bażi",
+  "verdict.filesOutside":
+    "{n, plural, one {fajl wieħed} two {# fajls} few {# fajls} many {#-il fajl} other {# fajl}} barra mid-direttorju ta' dan il-proġett, li approvazzjoni tagħmel merge {n, plural, one {tiegħu} two {tagħhom} few {tagħhom} many {tagħhom} other {tagħhom}} ukoll",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {fajl wieħed} two {# fajls} few {# fajls} many {#-il fajl} other {# fajl}} mhux committed, li approvazzjoni ma tagħmilx merge {n, plural, one {tiegħu} two {tagħhom} few {tagħhom} many {tagħhom} other {tagħhom}}",
   "verdict.testsReportedInTheOutput2":
     "Testijiet irrappurtati fl-output ta' {testsCommand}: {passed} għaddew, {failed} fallew",
   "verdict.noTestRunObserved2": "L-ebda tħaddima ta' testijiet ma ġiet osservata",
@@ -8552,6 +8632,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Irrikonċilja t-tnedija mhux kompluta qabel “Approva u merge”; ir-reġistru tal-branch jew tal-worktree tiegħu jonqos.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. “Irrifjuta” jżommu sakemm jiġi arkivjat; “Approva u merge” iħassru hu u l-branch tiegħu wara li jinżel il-merge.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: l-ebda.",
   "verdict.noWorktreeToDeleteApprove":
     "L-ebda worktree x'tħassar. “Approva” jirreġistra l-verdett mingħajr ma jagħmel merge.",
   "verdict.or": "{approveLabel} jew",
@@ -8652,7 +8734,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Appoġġjat fejn runtime jappoġġjah, u mkien meħtieġ: il-gate tal-permess, il-pjan u l-avvenimenti tal-għodod ta' Tervin stess ma jgħaddux fuq MCP.",
   "agents.channelRelay": "Relay tal-kanal {level}: {channelRelay}",
-  "agents.servers": "{n} servers",
   "agents.n1ToolInTheSession": "Għodda waħda fis-sessjoni",
   "agents.toolsInTheSession": "{tools} għodod fis-sessjoni",
   "agents.mcpServersForAcpAgents2": "Is-servers MCP għal aġenti ACP jiġu kkonfigurati fi",
@@ -8669,7 +8750,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Qed jistaqsi lill-host jekk il-kontroll estern hux mixgħul…",
   "agents.noSocketIsBoundSo":
     "L-ebda socket mhu marbut, għalhekk tervin ctl m'għandu ma' xiex jitqabbad. Iż-żewġ verbi AppleScript xorta jwieġbu lill-programmi li l-għażla ta' taħt tippermetti. Itfi dan biex tagħlaqhom, jew itfih u erġa' ixgħelu biex tipprova s-socket mill-ġdid.",
-  "agents.messages": "{n} messaġġi",
   "agents.mostRecent": "L-aktar reċenti, {row}",
   "agents.hideMessage": "Aħbi l-messaġġ",
   "agents.showMessage": "Uri l-messaġġ",
@@ -8706,6 +8786,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Daqs · {fontSize}px",
   "appearance.lineHeight": "Għoli tal-linja · {lineHeight}",
   "appearance.dimInactivePanes": "Dallam il-pannelli mhux attivi · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Dallam il-pannelli mhux attivi · mitfi",
   "appearance.panesWithoutTheKeyboardFade":
     "Pannelli mingħajr it-tastiera jitgħaddmu lejn l-isfond tat-terminal, u jieqfu fi {round}% biex il-marka ta' qanpiena fuq il-bordura tibqa' tidher.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} linja",
@@ -8952,6 +9033,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", ħażna {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice ma ħażen l-ebda politika.",
   "reviewvoice.approvedEarlierNotActive": "approvat qabel, mhux attiv",
+  "reviewvoice.active": "attiva",
+  "reviewvoice.pending": "pendenti",
   "reviewvoice.anotherRowReadsTheSame":
     "Ringiela oħra tinqara l-istess, għalhekk approvaha b'/review-voice:policy, bl-id tagħha {policyId}.",
   "reviewvoice.approveV": "Approva {p} v{version}",
@@ -9110,6 +9193,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "test oħxon",
   "terminallook.letterSpacingScreenPx": "Spazjar tal-ittri · {letterSpacing} px tal-iskrin",
   "terminallook.smallestContrast": "L-iżgħar kuntrast · {minimumContrast}",
+  "terminallook.smallestContrastOff": "L-iżgħar kuntrast · mitfi",
   "terminallook.spaceBesideTextPx": "Spazju maġenb it-test · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Spazju fuq u taħt it-test · {terminalPaddingY} px",
   "terminallook.off": "Mitfi",
@@ -9135,7 +9219,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (kwalunkwe użu)",
   "settings.overTheControlSocket": "{text} (fuq is-socket tal-kontroll)",
   "settings.theSystemSettingHasNot": "Is-setting tas-sistema għad ma nqarax.",
-  "settings.theSystemIsCurrently": "Is-sistema bħalissa hija {system}.",
+  "settings.systemIsLight": "Is-sistema bħalissa hija ċara.",
+  "settings.systemIsUnreadable": "It-tema tas-sistema bħalissa ma tistax tinqara.",
+  "settings.systemIsDark": "Is-sistema bħalissa hija skura.",
   "settings.drawingWith": "Qed jitpinġa b'{renderer}.",
   "settings.panesAreDrawingWithA":
     "Il-pannelli qed jitpinġew b'{inUse}. Pannell jaqa' fuq ir-renderer DOM waħdu meta jintilef il-kuntest WebGL tiegħu.",
@@ -9184,6 +9270,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker instab: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Xejn salvat għal dan il-proġett: tnedija tieħu l-livell tat-Task tagħha stess.",
+  "settings.savedTier": "Issejvjat: {tier}.",
+  "settings.containerProbe": "Container: {note}",
   "settings.couldNotBeReadUntil":
     "{path} ma setax jinqara: {reason}. Sakemm jiġi rranġat jew imneħħi, tnedija teħtieġ livell magħżul fil-modal tagħha.",
   "settings.noId": "l-ebda id",
@@ -9221,10 +9309,10 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Mhumiex labels fuq {repo}, għalhekk tħallew barra: {labelsLeftOff}.",
   "issuesSheet.cancel": "Ikkanċella",
   "issuesSheet.sending": "Qed jintbagħat…",
-  "issuesSheet.issues": "{n} issues",
-  "issuesSheet.createOn": "Oħloq {drafts} fuq {repo}",
+  "issuesSheet.createIssuesOn":
+    "Oħloq {n, plural, one {issue waħda} two {# issues} few {# issues} many {#-il issue} other {# issue}} fuq {repo}",
+  "issuesSheet.labels": "Labels: {labels}",
   "specFiles.specFiles": "fajls tal-specs",
-  "specFiles.files": "{n} fajls",
   "specFiles.theSpecFilesCouldNot": "Il-fajls tal-specs ma setgħux jinqraw: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Dan id-direttorju jżomm aktar fajls tal-specs milli jelenka Tervin, għalhekk dak ta' fuq huwa parti minnu.",
@@ -9249,10 +9337,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Issejvja {unsaved} tweġibiet f'spec.md",
   "specFiles.theFileAsItIs": "il-fajl kif inhu fuq id-diska",
   "specFiles.checkTheFileAgain": "Erġa' ċċekkja l-fajl",
-  "specFiles.tasks": "{lines} tasks",
-  "specFiles.onTheBoard": "{file}, {imported} fuq il-Board.",
-  "specFiles.lines": "{unreadable} linji",
-  "specFiles.notImportedItStartsLike": "{file} mhux importat: jibda bħal task u ma setax jinqara.",
+  "specFiles.tasksOnTheBoard":
+    "{n, plural, one {task wieħed} two {# tasks} few {# tasks} many {#-il task} other {# task}}, {imported} fuq il-Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {linja waħda mhux importata: tibda bħal task u ma setgħetx tinqara} two {# linji mhux importati: jibdew bħal task u ma setgħux jinqraw} few {# linji mhux importati: jibdew bħal task u ma setgħux jinqraw} many {#-il linja mhux importati: jibdew bħal task u ma setgħux jinqraw} other {# linja mhux importati: jibdew bħal task u ma setgħux jinqraw}}.",
   "specFiles.filesATaskForEach":
     "Iniżżel Task għal kull linja li l-Board m'għandux waħda għaliha. Linja mmarkata ma tniżżel xejn, u ma jinbeda xejn.",
   "specFiles.importTasksMd": "Importa tasks.md",
@@ -9373,12 +9461,12 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.alreadyOnTheBoard": "{already} diġà fuq il-Board.",
   "specs.ofThemChangedInThe": "{changed} minnhom inbidlu fil-fajl minn dakinhar, u tħallew kif importati.",
   "specs.alreadyTickedInTheFile": "{doneInFile} diġà mmarkati fil-fajl.",
-  "specs.lines": "{notImported} linji",
-  "specs.notImported": "{did} mhux importati.",
-  "specs.lines2": "{ticked} linji",
-  "specs.tickedInTasksMd": "Ġew immarkati {ticked} f'tasks.md.",
-  "specs.answers": "{saved} tweġibiet",
-  "specs.savedIntoSpecMd": "Ġew issejvjati {saved} f'spec.md.",
+  "specs.linesNotImported":
+    "{n, plural, one {linja waħda mhux importata} two {# linji mhux importati} few {# linji mhux importati} many {#-il linja mhux importati} other {# linja mhux importati}}.",
+  "specs.linesTicked":
+    "{n, plural, one {Ġiet immarkata linja waħda} two {Ġew immarkati # linji} few {Ġew immarkati # linji} many {Ġew immarkati #-il linja} other {Ġew immarkati # linja}} f'tasks.md.",
+  "specs.answersSaved":
+    "{n, plural, one {Ġiet issejvjata tweġiba waħda} two {Ġew issejvjati # tweġibiet} few {Ġew issejvjati # tweġibiet} many {Ġew issejvjati #-il tweġiba} other {Ġew issejvjati # tweġiba}} f'spec.md.",
   "specs.answeredHereAndOpenUntil": "Imwieġeb hawn, u miftuħ sakemm “Issejvja” tiktbu f'spec.md.",
   "specs.questionResolved": "Il-mistoqsija solvuta.",
   "specs.noReasonWasGiven": "l-ebda raġuni ma ngħatat",
@@ -9420,10 +9508,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "{machine} mill-proċessuri ta' din il-magna qed jintużaw.",
   "readouts.ofThisMachinesMemoryIs":
     "{machine} mill-memorja ta' din il-magna qed tintuża: attiva, wired u kkompressata.",
-  "readouts.ofThatIsTheTervin":
-    "{mine} minn dak il-{machine} huwa dak li beda Tervin, {counted}: il-pannelli ta' din it-tieqa u kull ħaġa għaddejja fihom. It-tieqa ta' Tervin stess mhix fosthom.",
-  "readouts.ofThatIsTheResident":
-    "{mine} minn dak il-{machine} huwa l-memorja residenti ta' {counted} li beda Tervin. Il-memorja residenti tgħodd paġna f'kull proċess li għandu mmappjata, għalhekk dak li dawk il-proċessi jaqsmu jingħadd aktar minn darba.",
+  "readouts.shareOfProcessors":
+    "{mine} minn dak il-{machine} huwa dak li beda Tervin, {n, plural, one {proċess wieħed} two {# proċessi} few {# proċessi} many {#-il proċess} other {# proċess}}: il-pannelli ta' din it-tieqa u kull ħaġa għaddejja fihom. It-tieqa ta' Tervin stess mhix fosthom.",
+  "readouts.shareOfMemory":
+    "{mine} minn dak il-{machine} huwa l-memorja residenti ta' {n, plural, one {proċess wieħed} two {# proċessi} few {# proċessi} many {#-il proċess} other {# proċess}} li beda Tervin. Il-memorja residenti tgħodd paġna f'kull proċess li għandu mmappjata, għalhekk dak li dawk il-proċessi jaqsmu jingħadd aktar minn darba.",
   "readouts.nothingTervinStartedIsRunning":
     "Xejn li beda Tervin mhu għaddej, għalhekk l-ebda parti minn din il-figura mhi ta' Tervin.",
   "readouts.theContextInspector": "L-ispettur tal-kuntest",

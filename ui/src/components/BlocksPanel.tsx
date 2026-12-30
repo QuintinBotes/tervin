@@ -505,7 +505,7 @@ export function BlocksPanel({
             <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
               <span className="text-xs font-medium text-muted-foreground">{t("blocksPanel.running")}</span>
               <span className="text-xs text-muted-foreground">
-                {running.length === 1 ? "1 command" : t("blocksPanel.commands", { n: running.length })}
+                {t("store.commands", { n: running.length })}
               </span>
             </div>
             {running.map((r) => (
@@ -735,7 +735,7 @@ function BlockRow({
         )}
         {block.error_count > 0 && (
           <Badge variant="outline" className="tabular-nums text-destructive" data-testid="block-errors">
-            {countOf(block.error_count, "error")}
+            {t("count.errors", { n: block.error_count })}
           </Badge>
         )}
         {/* The other half of the same parse. It crossed the IPC boundary into `api.ts`
@@ -750,7 +750,7 @@ function BlockRow({
             every row is a column rather than an answer. */}
         {block.warning_count > 0 && (
           <Badge variant="outline" className="tabular-nums" data-testid="block-warnings">
-            {countOf(block.warning_count, "warning")}
+            {t("count.warnings", { n: block.warning_count })}
           </Badge>
         )}
         {/* Who ran it. In a mixed list this is the difference between "I did that" and
@@ -1374,20 +1374,6 @@ function AnnotationLine({
       >{t("blocksPanel.remove")}</Button>
     </div>
   );
-}
-
-/**
- * A count and a noun that agrees with it — `1 error`, `2 errors`.
- *
- * Shared by the two diagnostic chips rather than written twice. The errors chip
- * interpolated the count straight into `errors` and so read "1 errors"; the warnings
- * chip added beside it could only copy that or disagree with its neighbour on one row.
- *
- * Exported for the inspector's Block card, which draws the same two chips about the same
- * Block. A third interpolation is a third chance at "1 errors".
- */
-export function countOf(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 /**

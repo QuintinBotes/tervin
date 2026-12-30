@@ -660,7 +660,7 @@ export function useAgents() {
       const record = view.storedOnly === true && view.info === null;
       const phase = phases.get(view.id);
       // The phase holds nothing on a runtime that asks nobody, so there it is only observed.
-      const clause = phase && running ? (status.enforceable ? phase : `${phase} · observed`) : null;
+      const clause = phase && running ? (status.enforceable ? phase : `${phase}${t("plan.state.observedSuffix")}`) : null;
       const lastTs = view.events[view.events.length - 1]?.ts;
       const lastAt = lastTs ? Date.parse(lastTs) : null;
 

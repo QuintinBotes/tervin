@@ -264,7 +264,7 @@ describe("the graph", () => {
       />,
     );
     expect(container.querySelector('[data-slot="graph-canvas"]')!.getAttribute("aria-label")).toBe(
-      "1 Threads, 0 recorded handoffs",
+      "1 Thread, 0 recorded handoffs",
     );
   });
 

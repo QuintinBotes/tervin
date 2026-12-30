@@ -78,6 +78,11 @@ const threadAddress = (thread: api.PullRequestThread) =>
   thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
 const threadState = (thread: api.PullRequestThread) =>
   `${thread.resolved ? "resolved" : "unresolved"}${thread.outdated ? ", outdated" : ""}`;
+/** The same for the person. The agent is sent `threadState`, which stays English. */
+const threadWords = (thread: api.PullRequestThread) => {
+  const state = t(thread.resolved ? "pullRequest.thread.resolved" : "pullRequest.thread.unresolved");
+  return thread.outdated ? t("pullRequest.thread.outdated", { state }) : state;
+};
 const said = (thread: api.PullRequestThread) =>
   thread.comments.map((comment) => ({ author: comment.author ?? t("pullRequest.aDeletedAccount"), body: comment.body }));
 
@@ -313,7 +318,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
       threadsLine: pr?.state !== "open" ? null : pr.threads_problem
         ?? (pr.threads_unread > 0 ? t("pullRequest.moreReviewThreadsWereNot", { threadsUnread: pr.threads_unread }) : pr.threads.length === 0 ? t("pullRequest.githubReportsNoReviewThreads") : null),
       threads: pr?.threads.map((t) => ({
-        id: t.id, title: say("pullRequest.on", { said: said(t)[0]?.author ?? say("pullRequest.noAuthor"), t: threadAddress(t), t2: threadState(t) }), hunk: t.hunk, comments: said(t),
+        id: t.id, title: say("pullRequest.on", { said: said(t)[0]?.author ?? say("pullRequest.noAuthor"), t: threadAddress(t), t2: threadWords(t) }), hunk: t.hunk, comments: said(t),
         unread: t.comments_unread > 0 ? say("pullRequest.moreCommentsWereNotRead", { commentsUnread: t.comments_unread }) : null,
         tick: t.resolved ? null : { label: say("pullRequest.sendTheThreadOn", { t: threadAddress(t) }), checked: !!held.ticked[t.id],
           onChange: (on: boolean) => patch((h) => ({ ticked: { ...h.ticked, [t.id]: on }, said: null })) },

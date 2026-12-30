@@ -78,7 +78,7 @@ import { copyText, holdsCopy, useMasked } from "../lib/cover";
 import { paneIsMuted } from "../lib/noticemutes";
 import { registerFileDropTarget, shellLineForPaths, shellQuote } from "../lib/filedrop";
 import { roleLabel } from "../lib/rolelevel";
-import { programStatusLabel, t, type StringKey } from "../lib/strings";
+import { programStatusLabel, STRINGS, t, type StringKey } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { ignoredSuggestions, loadIgnoredSuggestions, setSuggestionIgnored } from "../lib/ignoredsuggestions";
@@ -2741,7 +2741,7 @@ export function controlModeEndedBanner(reason: string): string {
   return (
     `\r\n${paneNote(reason)}` +
     paneNote(
-      `nothing above is updating. ${t("tmux.ended")}`,
+      `nothing above is updating. ${STRINGS["tmux.ended"]}`,
     ) +
     "\x1b[?25l"
   );
@@ -8070,7 +8070,7 @@ function PaneHead({
     if (!pane) return t("terminalPane.localPty");
     if (pane.tmuxCc) return pane.remote ? t("terminalPane.tmuxCcOverSsh") : "tmux -CC";
     if (pane.program && reachesHost(pane.program)) return pane.program.split("/").pop()!;
-    if (pane.remote) return "remote";
+    if (pane.remote) return t("paneTree.remote");
     return t("terminalPane.localPty");
   });
   const started = useWorkspace((s) => Boolean(s.panes[paneId]?.backendId));
@@ -8172,7 +8172,7 @@ function PaneHead({
       isolation: isolation?.tier ?? null,
       title: [
         note,
-        mode ? `Mode: ${mode.name}. ${mode.description}` : null,
+        mode ? t("terminalPane.mode", { name: mode.name, description: mode.description }) : null,
         isolation ? `${isolation.note.claim}\n${isolation.note.detail}\n${isolation.path}` : null,
         t("terminalPane.isRunningInThisPane", { runtimeId: thread.runtimeId, title: thread.title }),
       ]
@@ -8186,7 +8186,7 @@ function PaneHead({
     ? {
         // A detached HEAD has no branch, and a fresh `git init` has one nothing has
         // committed to: both are states, and neither is "Tervin has not looked".
-        name: repo.detached ? "detached" : (repo.branch ?? t("terminalPane.noBranch")),
+        name: repo.detached ? t("sideTab.detached") : (repo.branch ?? t("terminalPane.noBranch")),
         ahead: repo.ahead,
         behind: repo.behind,
         operation: repo.operation_in_progress ?? null,

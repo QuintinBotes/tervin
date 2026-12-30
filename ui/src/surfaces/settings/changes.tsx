@@ -21,7 +21,7 @@ import {
 import type { GhosttyField } from "../../lib/ghostty";
 import { applySettings } from "../../lib/settingssets";
 import { useWorkspace } from "../../lib/store";
-import { t } from "../../lib/strings";
+import { listed, t } from "../../lib/strings";
 import { resolvePalette } from "../../design/themes";
 import { ITEM, LIST, NOTE } from "./bodyparts";
 import { SettingsButton } from "./controls";
@@ -85,7 +85,7 @@ function putBack({ setting, before, after }: SettingChange): string {
     if (typeof chord === "string" && rivals.length > 0) {
       return t("settings.changes.refused.chord", {
         value: formatChord(chord),
-        rivals: rivals.map((id) => labelFor(id, s.customKeybindings)).join(" and "),
+        rivals: listed(rivals.map((id) => labelFor(id, s.customKeybindings))),
       });
     }
     if (before === undefined) s.resetKeybinding(field);

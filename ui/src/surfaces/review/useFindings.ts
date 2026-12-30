@@ -228,7 +228,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
     else if (a.outcome === "overflow") lines.push(t("findings.itsOutputPassed1Mib", { a: ending(a) }));
     else if (a.outcome === "failed") lines.push(t("findings.itsOutputCouldNotBe", { a: ending(a) }));
     else if (a.exit.code !== 0) {
-      lines.push(a.exit.code === null ? t("findings.endedBySignalNoFinding", { signal: a.exit.signal ?? "unknown" })
+      lines.push(a.exit.code === null ? t("findings.endedBySignalNoFinding", { signal: a.exit.signal ?? t("unknot.unknown") })
         : t("findings.exitNoFindingIsDrawn", { code: a.exit.code }));
     } else if (!a.input_written.complete) {
       lines.push(t("findings.itClosedItsInputAfter", { bytes: a.input_written.bytes, textEncoder: new TextEncoder().encode(run.payload).length }));

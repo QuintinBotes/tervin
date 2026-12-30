@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { ghosttyLayer } from "../../lib/ghostty";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
-import { t } from "../../lib/strings";
+import { listed, t } from "../../lib/strings";
 import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,
@@ -229,7 +229,7 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
               : {
                   tone: "taken",
                   text:
-                    t("keyboard.isAlsoHereAChord", { chord: formatChord(chord), shadowed: shadowed.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ") }),
+                    t("keyboard.isAlsoHereAChord", { chord: formatChord(chord), shadowed: listed(shadowed.map((id) => labelFor(id, useWorkspace.getState().customKeybindings))) }),
                 },
           );
         })
@@ -517,8 +517,8 @@ function CustomBindingsField() {
       setNote({
         tone: "refused",
         text: prefixKind
-          ? t("keyboard.collidesWithALoneChord", { keys: formatChord(keys), rivals: rivals.join(" and ") })
-          : t("keyboard.isAlreadyTwoBindingsOn", { keys: formatChord(keys), rivals: rivals.join(" and ") }),
+          ? t("keyboard.collidesWithALoneChord", { keys: formatChord(keys), rivals: listed(rivals) })
+          : t("keyboard.isAlreadyTwoBindingsOn", { keys: formatChord(keys), rivals: listed(rivals) }),
       });
       return;
     }
@@ -993,7 +993,7 @@ export function KeysSection() {
 
                     {pending?.id === binding.id && (
                       <div data-testid="keybinding-conflict" className="mt-1 flex min-w-0 flex-col gap-2">
-                        <span>{t("keyboard.isTwoActionsOnOne", { keys: formatChord(pending.keys), rivals: pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ") })}</span>
+                        <span>{t("keyboard.isTwoActionsOnOne", { keys: formatChord(pending.keys), rivals: listed(pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings))) })}</span>
                         <div className="flex min-w-0 items-center gap-2">
                           <Button
                             variant="outline"
@@ -1021,7 +1021,7 @@ export function KeysSection() {
                               const patch: BindingOverrides = { [pending.id]: pending.keys };
                               for (const rival of pending.rivals) patch[rival] = null;
                               useWorkspace.getState().setKeybindings(patch);
-                              const names = pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ");
+                              const names = listed(pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)));
                               const lost = t("keyboard.areNowUnbound", { names, n: pending.rivals.length });
                               setNote({
                                 id: pending.id,

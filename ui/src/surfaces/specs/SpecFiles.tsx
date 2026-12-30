@@ -160,7 +160,7 @@ export function SpecFiles({
         <span className={LABEL}>{t("specFiles.specFiles")}</span>
         {specs.loaded && specs.problem === null && (
           <span className="text-xs text-muted-foreground">
-            {specs.specs.length === 1 ? "1 file" : t("specFiles.files", { n: specs.specs.length })}
+            {t("store.files", { n: specs.specs.length })}
           </span>
         )}
       </div>
@@ -413,9 +413,9 @@ function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
     <div data-testid="feature-tasks" className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}>
       <div className={LABEL}>tasks.md</div>
       <span className={NOTE}>
-        {t("specFiles.onTheBoard", { file: file.lines === 1 ? "1 task" : t("specFiles.tasks", { lines: file.lines }), imported: file.imported })}
+        {t("specFiles.tasksOnTheBoard", { n: file.lines, imported: file.imported })}
         {file.unreadable > 0 &&
-          ` ${t("specFiles.notImportedItStartsLike", { file: file.unreadable === 1 ? "1 line" : t("specFiles.lines", { unreadable: file.unreadable }) })}`}
+          ` ${t("specFiles.linesNotImported", { n: file.unreadable })}`}
       </span>
       {file.differences.map((said) => (
         <span key={said} className="max-w-[76ch] text-xs select-text [text-wrap:pretty]">

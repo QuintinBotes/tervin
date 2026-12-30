@@ -354,7 +354,7 @@ export function describeScrollback(state: ScrollbackState, view: BufferView): st
   const total = view.bottom - view.top + 1;
   const parts = [t("scrollback.scrollbackViMode"), t("scrollback.lineOf", { line, total })];
   if (state.anchor) {
-    parts.push(state.anchor.kind === "line" ? t("scrollback.selectingLines") : "selecting");
+    parts.push(state.anchor.kind === "line" ? t("scrollback.selectingLines") : t("scrollback.selecting"));
   }
   // A half-typed `gg` is on screen rather than being a moment in which the next key
   // means something else for no visible reason.

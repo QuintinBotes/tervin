@@ -31,6 +31,7 @@ import { EditImpact } from "@/design/tervin/EditImpact";
 import { answerStillReaches, deferralTarget, holdEndsIn, sheetRequest, useWorkspace } from "../lib/store";
 import { unseenIn } from "../lib/steprunner";
 import { t } from "../lib/strings";
+import { withNodes } from "../lib/withnodes";
 import { CommandStages } from "@/design/tervin/CommandStages";
 import { EnglishOriginals } from "@/design/tervin/EnglishOriginals";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
@@ -759,7 +760,12 @@ export function ApprovalSheet() {
           alarming line anybody could imagine granting, because that is the fear the
           sentence is answering.
         */}
-        <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">{t("approvalSheet.whateverYouChooseGoesTo")}{" "}<code className="font-mono whitespace-nowrap">rm -rf ./build</code>{" "}{t("approvalSheet.isNeverAYesTo")}{" "}<code className="font-mono whitespace-nowrap">rm -rf /</code>.
+        <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">
+          {/* Filled in, not left standing: `EnglishOriginals` finds the sentence by its whole text. */}
+          {withNodes(t("approvalSheet.yourDecisionIsLogged", { asked: "rm -rf ./build", other: "rm -rf /" }), {
+            "rm -rf ./build": <code className="font-mono whitespace-nowrap">rm -rf ./build</code>,
+            "rm -rf /": <code className="font-mono whitespace-nowrap">rm -rf /</code>,
+          })}
         </p>
       </div>
     </div>
