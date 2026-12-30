@@ -177,7 +177,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 Deliberately incomplete, and tracked rather than hidden:
 
 - **A tmux tab in another window.** Any other running tab or pane can be moved to one; a tmux tab stays in the window that attached it.
-- **A Thread does not survive the window**, except a new Codex or Claude Code Thread in a worktree of its own, where you turn that on in Settings, Agent tools. It is off, it was seen with one real Codex turn for one minute and with no real Claude Code, and nothing is answered while Tervin is closed: Claude Code then waits at its next tool call. The daemon moves only the pseudo-terminals.
+- **A Thread does not survive the window**, except a new Codex or Claude Code Thread in a worktree of its own, where you turn that on in Settings, Agent tools. It is off, it was seen with one real Codex turn and one real Claude Code, each for a minute at most, and nothing is answered while Tervin is closed: Claude Code then waits at its next tool call. The daemon moves only the pseudo-terminals.
 - **Flag completions for a command your shell does not know.** ⌘E asks your shell; there is no curated corpus.
 - **An SSH latency number.** SSH exposes none, so Tervin shows none.
 - **Linux and Windows.** Not claimed, and no longer built either. Linux stands where the notice above says. Windows is out of scope for v1.0 and has the trait boundaries and nothing else.

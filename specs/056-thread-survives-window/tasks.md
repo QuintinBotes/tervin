@@ -117,7 +117,7 @@ lets anyone turn it on, waits for Q5.
    - [x] C3 A held launch, its hand-over and its take-back (`claude/held.rs`), over the reader Codex's half uses (`hold::Lines`).
    - [x] C4 Tests with a scripted Claude Code, the real holder and the shipped hook client (`tervin-app/tests/thread_hold_claude.rs`).
    - [x] C5 The switch, the documents and the capability, which is `Partial`.
-   - [ ] C6 `a_real_claude_goes_on_with_no_tervin_and_its_next_call_waits` run once with a real Claude Code, by the coordinator.
+   - [x] C6 `a_real_claude_goes_on_with_no_tervin_and_its_next_call_waits` run once, 2026-12-30, with Claude Code 2.1.358 on Haiku: passed in 65 seconds. Not seen: longer than half a minute without Tervin, and the real window (C7).
    - [ ] C7 The real window: quit in the middle of a turn, look at the Thread after opening again.
 4. Surviving a crash.
 5. Threads of a Task or a Role.

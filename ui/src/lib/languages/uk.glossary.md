@@ -77,3 +77,9 @@ names in files.
 | verdict | вердикт | |
 | waiting on you | чекає на вас | |
 | window | вікно | |
+| supervisor | супервізор | |
+| pin | приколоти | |
+| dock (a verb) | закріпити | |
+| Reconnect | Під'єднати знову | |
+| in-toto statement | твердження in-toto | |
+| flaky | нестабільний | |

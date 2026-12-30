@@ -74,3 +74,5 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | werdykt | |
 | waiting on you | czeka na ciebie | |
 | window | okno | |
+| Agents | Agenci | |
+| checks of a project | sprawdzenia | kontrole for permission checks |

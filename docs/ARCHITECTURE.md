@@ -1898,7 +1898,7 @@ to seal its stored cost JSON bytes.
 
 Spec 056 (#911), for a Codex app-server or Claude Code Thread the person starts in the composer, in a worktree of its
 own, under a profile whose `keep_on_quit` is on. It is off by default, and the capability `hold` is
-`Partial`: one real Codex turn was seen to do it for a minute, none for hours, and no real Claude Code. The process that holds the agent is
+`Partial`: one real Codex turn and one real Claude Code were seen to do it, each for a minute at most, and none for hours. The process that holds the agent is
 `agent-runtime/src/holder.rs`, its protocol and the window's end of it `hold.rs`, Codex's half
 `AgentSession::detach` and `hand_over` and `AgentRuntime::take_back`, and the app's half
 `tervin-app/src/holds.rs`.

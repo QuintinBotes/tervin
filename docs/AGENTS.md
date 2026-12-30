@@ -228,7 +228,8 @@ own, over `codex app-server` or on Claude Code 2.1.295 or later, goes on when yo
 profile asks says so when it starts if you resumed it, or started it in your own files, on `codex exec` or on an older Claude Code;
 a fork's and a Task's end with Tervin and do not say so. A profile with a secret by a local address is refused, because that address closes with
 Tervin. One real Codex turn was seen to go on this way for a minute and to have its waiting question answered by
-the next Tervin (codex-cli 0.180.0). Hours, and quitting the real window, were not tried, so the
+the next Tervin (codex-cli 0.180.0). One real Claude Code (2.1.358) was seen to finish its running command, to wait half a
+minute at its next call, which the rules allowed, and to go on when a Tervin took it back. Hours, and quitting the real window, were not tried, so the
 capability is Partial.
 
 - **While Tervin is closed nothing is answered.** The agent waits at its next question. After 24 hours
@@ -2032,9 +2033,10 @@ typed in a shell, yours or an agent's under Tervin Rules, is a command like any 
 decide it. Tervin reads the checks last thing before it merges; only checks GitHub itself requires
 hold at the moment of the merge.
 
-This is **Partial**: it is tested against a stand-in for `gh`, and nobody has seen it work with the
-real one or in a running window. Unobserved, from `gh`'s own help: how it reports review-thread
-resolution, and what it prints for a check that has not finished. A fork has no Create, and a
+This is **Partial**: nobody has seen it work in a running window. On 30 December 2026 one test with the real
+`gh` (2.106.0), on a throwaway repository, opened a pull request, read a review thread before and after
+it was resolved and a failed check with its log, was refused a merge without an Approve, over a failed
+check and over a later commit, and then merged. A fork has no Create, and a
 branch that merges through a queue has no Merge, because the queue could merge a later commit than
 the one you approved. Which checks count as passed or skipped is `gh`'s own sorting, which puts a
 neutral one with the skipped. Where the branch has been pushed and GitHub cannot be read, Approve

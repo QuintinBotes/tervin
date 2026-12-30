@@ -724,6 +724,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.toast.storedCommand.type": "Tik dit",
   "app.toast.resumeAgent":
     "'n Claude Code-sessie is in “{title}” gesien voordat Tervin herbegin het. Tik dit sit die opdrag wat dit voortsit, by die paneel se prompt. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld. Om dit te laat loop, kan tokens kos. Die opdrag: {command}",
+  "app.toast.resumeCodex":
+    "Codex het 'n sessie in “{title}” oop gehad voordat Tervin herbegin het. Tik dit sit die opdrag wat dit voortsit, by die paneel se prompt. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld. Om dit te laat loop, kan tokens kos. Die opdrag: {command}",
   "app.toast.heldCommand":
     "“{title}” is oopgemaak met 'n opdrag wat dalk 'n agent begin, dus het Tervin dit nie op sy eie begin nie. Tik dit sit dit by die paneel se prompt. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld. Om dit te laat loop, kan tokens kos. Die opdrag: {command}",
   "app.notice.noThreadToInterrupt": "Geen Thread is gekies nie, dus is daar geen beurt om te onderbreek nie.",
@@ -1341,6 +1343,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Geen host is vir hierdie Block aangeteken nie. Tervin weet nie op watter masjien dit geloop het nie, en aanvaar nie dat dit hierdie een is nie.",
   "gate.stoppable": "kan gestop word",
   "gate.unstoppable": "kan nie gestop word nie",
+  "gate.unconfirmed": "nie bevestig nie",
+  "gate.unconfirmed.why":
+    "Die agent wag vir jou antwoord en tree dan self op. Tervin gee 'n weiering deur, en niks bevestig dat dit enigiets gestop het nie.",
   "inbox.label": "Besluite wat vir jou wag",
   "inbox.count": "{n, plural, one {# besluit wag vir jou} other {# besluite wag vir jou}}",
   "inbox.order": "gerangskik volgens wat hulle bereik",
@@ -1418,6 +1423,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.refusedVia.audit": "Oudit",
   "approval.defer.held":
     "Niks is besluit nie. Die versoek bly hangende en die aksie bly geblokkeer; jy antwoord dit in {where}.",
+  "approval.defer.waits":
+    "Niks is besluit nie. Die versoek bly hangende en die agent wag; jy antwoord dit in {where}.",
   "approval.defer.observed":
     "Niks is besluit nie. Die versoek bly hangende en skuif na {where}. Tervin kon hierdie aksie in elk geval nie gestop het nie.",
   "approval.defer.label": "Antwoord in {where}",
@@ -3635,6 +3642,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.addAnAcpAgent": "Voeg 'n ACP-agent by",
   "settings.label.agentProfiles": "Agentprofiele",
   "settings.label.keepRunning": "Bly loop wanneer Tervin toemaak",
+  "settings.label.acpVersion": "ACP-weergawe",
   "settings.label.secretAddress": "Geheime deur 'n plaaslike adres",
   "settings.label.mcpFile": "MCP-bedieners vir ACP-agente",
   "settings.label.routingRules": "Jou roeteringsreëls",
@@ -4083,13 +4091,46 @@ export const LINES: LanguageFile["LINES"] = {
     "Uit jou shell-aliasse en konfigurasiegidse gelees, en niks word outomaties aangeneem nie.",
   "settings.agentProfiles.hint":
     "Een profiel per installasie of rekening, en dit bepaal volledig watter rekening loop: shell-aliasse geld nie, en 'n omringende CLAUDE_CONFIG_DIR word skoongemaak, nooit geërf nie.",
+  "settings.acpVersion.hint":
+    "Tervin vra 'n agent vir ACP 1, tensy jy hier vir ACP 2 vra. Elke ry sê wat 'n sessie hier gewys het, en niks voordat een oopgemaak is nie.",
+  "settings.acpVersion.unverified": "Ongeverifieer",
+  "settings.acpVersion.none": "Vra vir ACP {version}. Geen sessie is met hierdie weergawe aangeteken nie.",
+  "settings.acpVersion.opened":
+    "Vra vir ACP {version}. 'n Sessie is laas op {date} oopgemaak, en niks wat dit gevra het, is beantwoord nie.",
+  "settings.acpVersion.answered":
+    "Vra vir ACP {version}. 'n Sessie is laas op {date} oopgemaak, en 'n vraag van die agent is die eerste keer op {answered} beantwoord.",
+  "settings.acpVersion.request": "Vra vir ACP {version}",
+  "settings.acpVersion.requestFor": "Vra vir ACP {version} vir {name}",
+  "settings.acpVersion.covers":
+    "Jou goedkeurings dek dan slegs waaroor die agent vra. Dit wag vir jou antwoord en Tervin gee dit deur. Niks bevestig dat 'n weiering enigiets gestop het nie.",
+  "settings.acpVersion.differs":
+    "Onder ACP 1 kan die agent sy opdragte en lêerveranderings aan Tervin oorgee, en as jy een daarvan weier, word dit gestop. Onder ACP 2 laat die agent sy eie opdragte loop en skryf dit sy eie lêers.",
+  "settings.acpVersion.once":
+    "Elke ja is joune en geld een keer. 'n Reël wat iets toelaat, antwoord nie namens jou nie; 'n reël wat weier, doen dit steeds.",
+  "settings.acpVersion.unasked":
+    "Wat die agent doen sonder om te vra, word as waargeneem gewys, nadat die agent dit gerapporteer het.",
+  "settings.acpVersion.otherwise":
+    "As dit met 'n ander weergawe antwoord, maak Tervin die verbinding toe voordat 'n sessie begin, en probeer nie weer nie.",
+  "settings.acpVersion.limits":
+    "ACP 2 is nie finaal nie, en Tervin is nog met geen verskaffer se agent gesien terwyl dit ACP 2 gebruik nie. 'n Sessie wat loop, hou die weergawe wat dit het. Roetines begin nie hierdie profiel terwyl dit vir ACP 2 vra nie.",
+  "settings.acpVersion.program":
+    "Dit geld vir die program hieronder. As jy die program, sy argumente of sy omgewing in Instellings verander, gaan dit terug na ACP 1. 'n Naam sonder 'n pad word opgesoek elke keer wanneer 'n sessie begin.",
+  "settings.acpVersion.keep": "Hou ACP 1",
+  "settings.keepRunning.hint":
+    "Af totdat jy dit aanskakel. 'n Nuwe Codex- of Claude Code-Thread wat jy in 'n worktree van sy eie begin, gaan dan aan nadat jy Tervin afsluit, totdat jy Tervin weer oopmaak of 'n dag verby is. Enige ander eindig saam met Tervin.",
   "settings.keepRunning.asks":
     "Terwyl Tervin toe is, antwoord dit niks: wat die agent vra, wag, en word aan jou voorgelê wanneer jy Tervin oopmaak. Wat Codex doen sonder om te vra, gaan aan sonder dat iemand kyk: opdragte wat sy sandbox toelaat, en nutsdinge van jou eie MCP-bedieners, wat buite daardie sandbox loop.",
+  "settings.keepRunning.claude":
+    "Claude Code wag by sy volgende nutsdingoproep, ook by een wat jou reëls toelaat, omdat jou reëls in Tervin is. Die nutsding wat dit laat loop en wat dit besig is om te skryf, gaan aan. As dit, wanneer jy afsluit, Tervin nog nie oor 'n nutsdingoproep gevra het nie, of iets wat Tervin aan hom gestuur het nog nie beantwoord het nie, eindig dit saam met Tervin.",
   "settings.keepRunning.risk":
     "Die risiko: enige program wat as jy loop, kan dalk die agent bereik terwyl Tervin toe is, en goedkeur wat dit vra. Tervin se kontroles maak dit moeiliker en verhoed dit nie.",
+  "settings.keepRunning.limits":
+    "Dit is gesien met een werklike Codex-beurt en een werklike Claude Code, elk hoogstens 'n minuut lank. Dit is nie ure lank gesien nie, en ook nie oor 'n opdatering van 'n geïnstalleerde app heen nie. 'n Nuwer Tervin wat op hierdie een se plek kom, gaan voort met die agent. Een in 'n ander vouer kan nie daarmee voortgaan nie en kan dit ook nie stop nie. Moenie 'n ouer een oopmaak terwyl 'n agent aan die gang gehou word nie: dit kan dit dalk net stop, of nie weet dat dit daar is nie.",
   "settings.keepRunning.switch": "Hou {name} aan die loop wanneer Tervin toemaak",
   "settings.keepRunning.secret":
     "Hierdie profiel gebruik 'n geheim deur 'n plaaslike adres, en daardie adres maak saam met Tervin toe.",
+  "settings.keepRunning.none":
+    "Geen van jou agentprofiele kan aan die loop gehou word nie: slegs Codex, deur sy app-server, en Claude Code kan.",
   "settings.secretAddress.hint":
     "Laat 'n agent met 'n geheim van 'n webwerf lees, sonder dat Tervin die geheim aan hom gee. Elke geheim is vir een webwerf. Af totdat jy een hier opstel.",
   "settings.secretAddress.route":
@@ -4837,6 +4878,9 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Arena-baan {lane}, deur jou gekies. {then}",
   "mergeQueue.check": "{name}: {said}, soos Tervin dit waargeneem het.",
+  "mergeQueue.warden": "warden: {said}",
+  "mergeQueue.warden.ran": "{ran}. Die tou laat nie die stappe e2e, agent en snapshot loop nie.",
+  "mergeQueue.warden.not": "Die tou laat nie die stappe e2e, agent en snapshot loop nie.",
   "mergeQueue.with": "Merge saam met {key}, alles of niks.",
   "mergeQueue.waits": "Goedgekeur. Wag vir {keys} van sy stel.",
   "mergeQueue.stopped.set":
@@ -5334,6 +5378,21 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# afgaan het} other {# afgane het}} geen aangetekende einde nie en {n, plural, one {word} other {word}} nie as afgegaan getel nie.",
   "usage.routines.unread":
     "{n, plural, one {# begonne Thread} other {# begonne Threads}} kon nie gelees word nie, dus is dit nie bekend of {n, plural, one {dit gehou word of misluk het} other {hulle gehou word of misluk het}} nie.",
+  "warden.ask": "Vra Warden",
+  "warden.asking": "Vra tans Warden…",
+  "warden.asks": "Laat {cli} op {store} loop.",
+  "warden.asked": "Soos {cli} uit {store} geantwoord het.",
+  "warden.noStore": "Daar is geen Warden-stoor by {store} nie. `node scripts/warden.mjs` bou een.",
+  "warden.openRun": "Maak sy Run oop",
+  "warden.coverage": "Dekking per vereiste, volgens Warden",
+  "warden.coverage.none": "Die stoor bevat geen vereistes nie.",
+  "warden.unlinked": "Geen uitvoering in die stoor bevat {keys} nie",
+  "warden.latest": "laas deur {execution} beantwoord",
+  "warden.flaky": "Flaky tests, volgens Warden",
+  "warden.flaky.none": "Warden noem geen test in die stoor flaky nie.",
+  "warden.flaky.flaky": "Flaky",
+  "warden.flaky.quarantined": "In kwarantyn",
+  "warden.flaky.events": "{n, plural, one {# kwarantyngebeurtenis} other {# kwarantyngebeurtenisse}}",
   "usage.notDrawn": "Nog nie geteken nie",
   "usage.notDrawn.days": "Koste en tokens per dag",
   "usage.notDrawn.days.why":
@@ -5413,7 +5472,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.workingDirectory": "Werkgids",
   "approvalSheet.host": "Host",
   "approvalSheet.yourDecisionIsLogged":
-    "Wat jy ook al kies, gaan as jou besluit na die ouditlog, en Instellings lys enige wat dit nie kon skryf nie. Om dit toe te laat, laat hierdie presiese aksie toe en geen ander nie: 'n ja vir {asked} is nooit 'n ja vir {other}.",
+    "Wat jy ook al kies, gaan as jou besluit na die ouditlog, en Instellings lys enige wat dit nie kon skryf nie. Om dit toe te laat, laat hierdie presiese aksie toe en geen ander nie: 'n ja vir {asked} is nooit 'n ja vir {other} nie.",
   "approvalSheet.tervinDidNotWorkThis":
     "Tervin het dit nie uitgewerk nie: hierdie versoek is nie 'n opdragreël nie.",
   "approvalSheet.tervinCouldNotTellThe":
@@ -6199,7 +6258,7 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.youWillBeAskedFor": "Jy sal gevra word vir: {unique}",
   "savedCommands.save": "Stoor",
   "savedPrompts.nothingYetKeepOne":
-    "Nog geen prompt is bewaar nie. {control} hieronder skryf een, met name vir die dele wat verander: {example}.",
+    "Nog geen prompt word gehou nie. {control} hieronder skryf een, met name vir die dele wat verander: {example}.",
   "savedPrompts.keepAPrompt": "Hou 'n prompt",
   "searchOverlay.n1LongCommand": "1 lang opdrag",
   "searchOverlay.longCommands": "{inPart} lang opdragte",
@@ -9328,6 +9387,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.resolve": "Los op",
   "specs.theRolesToolsRefusedIt": "die {role}-role se nutsdinge het dit geweier",
   "specs.tervinRulesStoppedIt": "Tervin Rules het dit gestop",
+  "specs.refusalNotConfirmed":
+    "Tervin het 'n weiering deurgegee; niks bevestig dat dit enigiets gestop het nie",
   "specs.aStandingTervinRuleStopped": "'n staande Tervin-reël het dit gestop, met niemand gevra nie",
   "specs.theRuntimeStoppedItTervin": "die runtime het dit gestop; Tervin het slegs waargeneem",
   "specs.whoStoppedItWasNot": "wie dit gestop het, is nie aangeteken nie",
@@ -9361,6 +9422,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.specs2": "Specs",
   "specs.noRequirementInThisFile":
     "Geen vereiste in hierdie lêer dra 'n id nie. Skryf `R1:` voor 'n vereiste en `(for: R1)` op die kriterium wat dit bewys.",
+  "specs.noTestNamed":
+    "Geen kriterium hier noem 'n test nie. Skryf `(test: <filePath>::<name>)` op een, en Warden kan daarvoor antwoord.",
   "specs.noCriterion": "geen kriterium nie",
   "specs.task": "Task {taskKeys}",
   "specs.noTask": "geen Task nie",

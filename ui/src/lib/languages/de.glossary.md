@@ -70,3 +70,9 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | Urteil | |
 | waiting on you | wartet auf dich | |
 | window | Fenster | |
+| theme | Theme | |
+| checks of a project | Checks | Tervin's own checks are Prüfung |
+| hold (a prompt, a trigger) | zurückhalten | |
+| isolation tier | Stufe | |
+| retention window | Frist | |
+| modifier | Zusatztaste | |

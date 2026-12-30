@@ -782,8 +782,9 @@ impl ClaudeCodeRuntime {
                     "Claude Code goes on when Tervin closes if its profile says so, for a new \
                      Thread you start in the composer in a worktree of its own, on Claude Code \
                      2.1.295 or later, once it has asked Tervin about one tool call. With Tervin \
-                     closed it waits at its next tool call, also at one your rules allow. This was \
-                     tried with a stand-in and not with a real Claude Code.",
+                     closed it waits at its next tool call, also at one your rules allow. One real \
+                     Claude Code 2.1.358 was seen to do this for half a minute. Hours, and quitting \
+                     the real window, were not tried.",
                 )
             } else {
                 CapabilityLevel::unsupported(crate::hold::ONLY_MACOS)
