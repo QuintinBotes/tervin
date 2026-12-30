@@ -4071,19 +4071,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Uit jou shell-aliasse en konfigurasiegidse gelees, en niks word outomaties aangeneem nie.",
   "settings.agentProfiles.hint":
     "Een profiel per installasie of rekening, en dit bepaal volledig watter rekening loop: shell-aliasse geld nie, en 'n omringende CLAUDE_CONFIG_DIR word skoongemaak, nooit geërf nie.",
-  "settings.keepRunning.hint":
-    "Af totdat jy dit aanskakel. 'n Nuwe Codex-Thread wat jy in 'n worktree van sy eie begin, gaan dan aan nadat jy Tervin afgesluit het, totdat jy dit weer oopmaak of 'n dag verby is. Enige ander Thread eindig met Tervin, soos nou.",
   "settings.keepRunning.asks":
     "Terwyl Tervin toe is, antwoord dit niks: wat die agent vra, wag, en word aan jou voorgelê wanneer jy Tervin oopmaak. Wat Codex doen sonder om te vra, gaan aan sonder dat iemand kyk: opdragte wat sy sandbox toelaat, en nutsdinge van jou eie MCP-bedieners, wat buite daardie sandbox loop.",
   "settings.keepRunning.risk":
     "Die risiko: enige program wat as jy loop, kan dalk die agent bereik terwyl Tervin toe is, en goedkeur wat dit vra. Tervin se kontroles maak dit moeiliker en verhoed dit nie.",
-  "settings.keepRunning.limits":
-    "Tervin is nog nie gesien dat dit dit met 'n regte Codex-beurt doen nie, of oor 'n opdatering van 'n geïnstalleerde toep nie. 'n Nuwer Tervin wat gesit word waar hierdie een is, gaan aan met die agent. Een in 'n ander gids kan nie daarmee aangaan of dit stop nie. Moenie 'n ouer een oopmaak terwyl 'n agent gehou word nie: dit kan dit dalk slegs stop, of nie weet dat dit daar is nie.",
   "settings.keepRunning.switch": "Hou {name} aan die loop wanneer Tervin toemaak",
   "settings.keepRunning.secret":
     "Hierdie profiel gebruik 'n geheim deur 'n plaaslike adres, en daardie adres maak saam met Tervin toe.",
-  "settings.keepRunning.none":
-    "Geeneen van jou agentprofiele kan gehou word nie: slegs Codex, deur sy app-server, kan.",
   "settings.secretAddress.hint":
     "Laat 'n agent met 'n geheim van 'n webwerf lees, sonder dat Tervin die geheim aan hom gee. Elke geheim is vir een webwerf. Af totdat jy een hier opstel.",
   "settings.secretAddress.route":

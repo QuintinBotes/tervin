@@ -4101,19 +4101,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Citite din aliasurile shell-ului și din directoarele de configurare, iar nimic nu este adoptat automat.",
   "settings.agentProfiles.hint":
     "Câte un profil pe instalare sau cont, care determină complet ce cont rulează: aliasurile shell-ului nu se aplică, iar un CLAUDE_CONFIG_DIR din mediu este golit, niciodată moștenit.",
-  "settings.keepRunning.hint":
-    "Dezactivat până îl activați. Un Thread Codex nou pornit într-un worktree propriu continuă atunci și după ce închideți Tervin, până îl deschideți din nou sau trece o zi. Orice alt Thread se încheie odată cu Tervin, ca acum.",
   "settings.keepRunning.asks":
     "Cât Tervin este închis nu răspunde la nimic: ce cere agentul așteaptă și vă este prezentat când deschideți Tervin. Ce face Codex fără să întrebe continuă fără ca nimeni să urmărească: comenzile permise de sandbox-ul lui și instrumentele de la serverele MCP proprii, care rulează în afara acelui sandbox.",
   "settings.keepRunning.risk":
     "Riscul: orice program care rulează în numele dumneavoastră poate ajunge la agent cât Tervin este închis și poate aproba ce cere acesta. Verificările Tervin îngreunează asta și nu o previn.",
-  "settings.keepRunning.limits":
-    "Tervin nu a fost văzut făcând asta cu o tură Codex reală sau peste o actualizare a unei aplicații instalate. Un Tervin mai nou pus în locul acestuia continuă cu agentul. Unul din alt folder nu poate nici continua cu el, nici nu îl poate opri. Nu deschideți unul mai vechi cât un agent este păstrat: s-ar putea să poată doar să îl oprească sau să nu știe că este acolo.",
   "settings.keepRunning.switch": "Păstrați {name} în rulare când se închide Tervin",
   "settings.keepRunning.secret":
     "Acest profil folosește un secret printr-o adresă locală, iar acea adresă se închide odată cu Tervin.",
-  "settings.keepRunning.none":
-    "Niciunul dintre profilurile dumneavoastră de agent nu poate fi păstrat: doar Codex, prin app-server-ul lui, poate.",
   "settings.secretAddress.hint":
     "Lasă un agent să citească dintr-un site cu un secret, fără ca Tervin să îi dea secretul. Fiecare secret este pentru un singur site. Dezactivat până configurați unul aici.",
   "settings.secretAddress.route":

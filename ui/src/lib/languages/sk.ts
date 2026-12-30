@@ -4024,19 +4024,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Prečítané z vašich aliasov shellu a konfiguračných adresárov; nič sa neprijíma automaticky.",
   "settings.agentProfiles.hint":
     "Jeden profil na inštaláciu alebo účet a úplne určuje, ktorý účet beží: aliasy shellu neplatia a CLAUDE_CONFIG_DIR z okolia sa vymaže, nikdy nezdedí.",
-  "settings.keepRunning.hint":
-    "Vypnuté, kým to nezapnete. Nový Codex Thread, ktorý spustíte vo vlastnom worktree, potom pokračuje po ukončení Tervinu, kým ho znova neotvoríte alebo neuplynie deň. Každý iný Thread sa končí s Tervinom, ako teraz.",
   "settings.keepRunning.asks":
     "Kým je Tervin zatvorený, na nič neodpovedá: to, čo sa agent pýta, čaká a predloží sa vám, keď Tervin otvoríte. Čo Codex robí bez pýtania, pokračuje bez dohľadu: príkazy, ktoré jeho sandbox povoľuje, a nástroje z vašich serverov MCP, ktoré bežia mimo toho sandboxu.",
   "settings.keepRunning.risk":
     "Riziko: každý program, ktorý beží pod vaším účtom, sa možno k agentovi dostane, kým je Tervin zatvorený, a schváli, čo sa pýta. Kontroly Tervinu to sťažujú, ale nezabránia tomu.",
-  "settings.keepRunning.limits":
-    "Tervin to nebol pozorovaný robiť so skutočným kolom Codexu ani cez aktualizáciu nainštalovanej aplikácie. Novší Tervin umiestnený tam, kde je tento, s agentom pokračuje. Tervin v inom priečinku s ním nevie ani pokračovať, ani ho zastaviť. Kým sa agent drží, neotvárajte starší: môže ho vedieť len zastaviť alebo nevedieť, že tam je.",
   "settings.keepRunning.switch": "Nechať {name} bežať aj po zatvorení Tervinu",
   "settings.keepRunning.secret":
     "Tento profil používa tajný údaj cez miestnu adresu a tá adresa sa zatvára s Tervinom.",
-  "settings.keepRunning.none":
-    "Žiadny z vašich profilov agentov sa nedá ponechať: vie to len Codex cez svoj app-server.",
   "settings.secretAddress.hint":
     "Dovolí agentovi čítať zo stránky s tajným údajom bez toho, aby mu Tervin ten údaj odovzdal. Každý tajný údaj je pre jednu stránku. Vypnuté, kým tu nejaký nenastavíte.",
   "settings.secretAddress.route":

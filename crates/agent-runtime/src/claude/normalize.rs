@@ -10,8 +10,9 @@
 //! something happened which Tervin does not model.
 
 use crate::runtime::Delivery;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use tervin_core::events::{
     as_asked, split_as_asked, CostSnapshot, DecisionAuthority, FileChange, FileChangeKind,
     PlanStep, RawRef, Severity, StepStatus, TestOutcome, TokenScope,
@@ -22,7 +23,7 @@ use tervin_core::{
 };
 
 /// A tool call awaiting its result.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct PendingTool {
     name: String,
     /// Compact human-readable rendering of the input.
@@ -61,7 +62,7 @@ struct PendingTool {
 }
 
 /// What is known of the input a call ran with, once another hook answered on it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Rewrite {
     /// A hook answered and what it did cannot be read.
     Maybe,
@@ -117,7 +118,7 @@ fn hook_answer(value: &Value) -> HookAnswer {
 }
 
 /// Who may ask Tervin about a call after its line arrives, which is before it has run (#945).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Asks {
     /// Nobody: a call is said to have started when it is seen.
     Nobody,
@@ -129,7 +130,7 @@ pub enum Asks {
 
 /// What is known of one call Tervin may be asked about, by its id: the hook can ask before the
 /// call's own line has been read.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct Asked {
     /// Tervin was asked, so it could have stopped the call.
     asked: bool,
@@ -145,12 +146,19 @@ struct Asked {
 type Report = tokio::sync::oneshot::Sender<Delivery>;
 
 /// A refusal sent over `can_use_tool`. Its report is `None` once the call's result carried it.
+#[derive(Serialize, Deserialize)]
 struct Refusal {
     reason: String,
+    #[serde(skip)]
     report: Option<Report>,
 }
 
 /// Normalises one Claude Code session's output stream.
+///
+/// Written whole for the next Tervin when this one closes and the session goes on, and that can be
+/// a later build: see [`crate::hold::STATE`] before changing a field. The sets are ordered, so that
+/// two builds write one alike.
+#[derive(Serialize, Deserialize)]
 pub struct Normalizer {
     thread_id: ThreadId,
     agent: AgentIdentity,
@@ -167,12 +175,12 @@ pub struct Normalizer {
     /// How many background tasks Claude Code last said it runs.
     background: usize,
     /// Calls waiting for an answer now, and the state to return to once none is.
-    held: std::collections::HashSet<String>,
+    held: BTreeSet<String>,
     after_hold: Option<ThreadState>,
     /// Calls the prompt may still ask about and no hook will, for the adapter to start.
     pub to_start: Vec<String>,
     /// Bash calls run in the background, whose result is the launch and not the end (#303).
-    background_calls: std::collections::HashSet<String>,
+    background_calls: BTreeSet<String>,
     state: ThreadState,
     /// The runtime's own session id, needed to resume.
     pub resume_id: Option<String>,
@@ -198,6 +206,7 @@ pub struct Normalizer {
     /// Why Tervin's hook refused a call, by call id, until the call's own result.
     hook_refusals: HashMap<String, String>,
     /// Raw payloads to persist, keyed by the pointer referenced from events.
+    #[serde(skip)]
     pub raw_sink: Vec<(String, String)>,
     /// Which account this Thread runs as, used in a sign-in message.
     account_hint: Option<String>,
@@ -235,13 +244,17 @@ pub struct Normalizer {
     /// boundary is the `result` line.
     pub stop_attempt: Option<(tervin_core::Timestamp, String)>,
     seq: u64,
+    /// When the line being read was printed, for one read after the fact (#911). Every event
+    /// takes it as its time.
+    #[serde(skip)]
+    pub printed: Option<tervin_core::Timestamp>,
 }
 
 /// One subagent as the hook and the stream together describe it (review-gate D5).
 ///
 /// `started` is the record existing; `finished` is terminal, and nothing about a finished
 /// subagent is reported again.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct SubagentRecord {
     /// The id the timeline already knows it by: the stream's `tool_use_id` when the stream
     /// announced it, the hook's `agent_id` when the hook did. Every later event about it
@@ -294,7 +307,7 @@ fn timed_out_block(value: &Value) -> Option<(String, String)> {
 /// that return say how much the subagent actually did. A detached one — see
 /// `Normalizer::detached_subagents` — ends at its `task_notification`, which carries
 /// its own accounting and needs nothing held.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct SubagentRun {
     tool_use_id: String,
     subagent_type: String,
@@ -326,10 +339,10 @@ impl Normalizer {
             opened: 0,
             asked: HashMap::new(),
             yeses: 0,
-            held: std::collections::HashSet::new(),
+            held: BTreeSet::new(),
             after_hold: None,
             to_start: Vec::new(),
-            background_calls: std::collections::HashSet::new(),
+            background_calls: BTreeSet::new(),
             state: ThreadState::Starting,
             resume_id: None,
             model: None,
@@ -354,6 +367,7 @@ impl Normalizer {
             subagents: HashMap::new(),
             stop_attempt: None,
             seq: 0,
+            printed: None,
         }
     }
 
@@ -375,10 +389,16 @@ impl Normalizer {
         self.background
     }
 
+    fn now(&self) -> tervin_core::Timestamp {
+        self.printed.unwrap_or_else(tervin_core::now)
+    }
+
     fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
-        TervinEvent::new(self.agent.clone(), summary, payload)
+        let mut event = TervinEvent::new(self.agent.clone(), summary, payload)
             .with_thread(self.thread_id.clone())
-            .with_location(self.project.clone(), Some(self.cwd.clone()))
+            .with_location(self.project.clone(), Some(self.cwd.clone()));
+        event.ts = self.printed.unwrap_or(event.ts);
+        event
     }
 
     fn event_with_links(
@@ -494,6 +514,29 @@ impl Normalizer {
             self.begin(id, &mut out);
         }
         out
+    }
+
+    /// Say what started and was not said to have, for a session another Tervin left within the
+    /// wait for a second question. That wait is over.
+    pub fn start_allowed(&mut self) -> Vec<TervinEvent> {
+        let allowed: Vec<_> = self
+            .asked
+            .iter()
+            .filter_map(|(id, asked)| Some((id.clone(), asked.yes?)))
+            .collect();
+        (allowed.into_iter())
+            .flat_map(|(id, yes)| self.start(&id, yes))
+            .collect()
+    }
+
+    /// This Tervin closes and the session goes on, so nothing more is learned of what became of a
+    /// refusal it sent.
+    pub fn leave(&mut self) {
+        for refusal in self.refusals.values_mut() {
+            if let Some(report) = refusal.report.take() {
+                let _ = report.send(Delivery::PassedOn);
+            }
+        }
     }
 
     /// Say what shell call `id` wants to run, once, and whether Tervin could stop it.
@@ -624,7 +667,7 @@ impl Normalizer {
                 }
             }
             "Stop" => {
-                self.stop_attempt = Some((tervin_core::now(), text("transcript_path")));
+                self.stop_attempt = Some((self.now(), text("transcript_path")));
             }
             // A stop for a subagent nothing started, a start with no key, or an event
             // Tervin did not register: kept whole, and not guessed at.
@@ -1765,7 +1808,7 @@ impl Normalizer {
                     .asked
                     .get(&id)
                     .and_then(|a| a.allowed_at)
-                    .unwrap_or_else(tervin_core::now),
+                    .unwrap_or_else(|| self.now()),
                 proposed: false,
                 started: false,
                 shown: input.clone(),
@@ -1999,8 +2042,7 @@ impl Normalizer {
                     None,
                 ),
             };
-            let duration_ms =
-                started_at.map(|t| (tervin_core::now() - t).as_millis().max(0) as u64);
+            let duration_ms = started_at.map(|t| (self.now() - t).as_millis().max(0) as u64);
 
             out.push(self.event(
                 format!("{name} {}", if is_error { "failed" } else { "completed" }),
@@ -2617,6 +2659,14 @@ impl Normalizer {
             },
         ));
         out
+    }
+
+    /// What held the agent is gone and nothing saw the agent end, so nothing says that it did.
+    pub fn lost(&mut self) -> Vec<TervinEvent> {
+        self.turn_over();
+        self.state = ThreadState::Disconnected;
+        let state = self.state;
+        vec![self.event(crate::hold::LOST, EventPayload::ThreadState { state })]
     }
 
     /// Record that Tervin ended the process, by a person's press or on its way out. Never

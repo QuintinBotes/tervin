@@ -4088,19 +4088,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Aus deinen Shell-Aliassen und Konfigurationsverzeichnissen gelesen, und nichts wird automatisch übernommen.",
   "settings.agentProfiles.hint":
     "Ein Profil je Installation oder Konto, und es bestimmt vollständig, welches Konto läuft: Shell-Aliasse gelten nicht, und ein vorhandenes CLAUDE_CONFIG_DIR wird gelöscht, nie geerbt.",
-  "settings.keepRunning.hint":
-    "Aus, bis du es einschaltest. Ein neuer Codex-Thread, den du in einem eigenen Worktree startest, läuft dann weiter, nachdem du Tervin beendet hast, bis du es wieder öffnest oder ein Tag vergangen ist. Jeder andere Thread endet mit Tervin, wie jetzt.",
   "settings.keepRunning.asks":
     "Während Tervin geschlossen ist, beantwortet es nichts: Was der Agent fragt, wartet und wird dir beim Öffnen vorgelegt. Was Codex ohne Nachfrage tut, läuft unbeobachtet weiter: Befehle, die seine Sandbox erlaubt, und Tools deiner eigenen MCP-Server, die außerhalb dieser Sandbox laufen.",
   "settings.keepRunning.risk":
     "Das Risiko: Jedes als du laufende Programm kann den Agenten vielleicht erreichen, während Tervin geschlossen ist, und genehmigen, was er fragt. Tervins Prüfungen erschweren das und verhindern es nicht.",
-  "settings.keepRunning.limits":
-    "Tervin wurde dabei mit einer echten Codex-Runde oder über ein Update einer installierten App noch nicht beobachtet. Ein neueres Tervin am Platz dieses macht mit dem Agenten weiter. Eines in einem anderen Ordner kann weder weitermachen noch ihn stoppen. Öffne kein älteres, während ein Agent behalten wird: Es kann ihn vielleicht nur stoppen oder weiß nicht, dass er da ist.",
   "settings.keepRunning.switch": "{name} weiterlaufen lassen, wenn Tervin schließt",
   "settings.keepRunning.secret":
     "Dieses Profil nutzt ein Secret per lokaler Adresse, und diese Adresse schließt mit Tervin.",
-  "settings.keepRunning.none":
-    "Keines deiner Agent-Profile kann behalten werden: Nur Codex über seinen app-server kann das.",
   "settings.secretAddress.hint":
     "Lässt einen Agenten mit einem Secret von einer Website lesen, ohne dass Tervin ihm das Secret gibt. Jedes Secret gilt für eine Website. Aus, bis du hier eines einrichtest.",
   "settings.secretAddress.route":

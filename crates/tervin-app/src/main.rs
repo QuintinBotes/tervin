@@ -49,7 +49,11 @@ fn main() {
     // session and must do nothing but answer and exit.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(socket) = agent_runtime::claude::hooks::hook_socket_from_args(&args) {
-        std::process::exit(agent_runtime::claude::hooks::run_hook_client(&socket));
+        let held = agent_runtime::claude::hooks::held_by_from_args(&args);
+        std::process::exit(agent_runtime::claude::hooks::run_hook_client(
+            &socket,
+            held.as_ref(),
+        ));
     }
 
     // The stand-in's `TMUX`, where a `claude` that was given it started this. Anything that opens

@@ -4004,19 +4004,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Nolasīts no jūsu čaulas aizstājvārdiem un konfigurācijas direktorijām, un nekas netiek pārņemts automātiski.",
   "settings.agentProfiles.hint":
     "Viens profils katrai instalācijai vai kontam, un tas pilnībā nosaka, kurš konts darbojas: čaulas aizstājvārdi neattiecas, un apkārtējais CLAUDE_CONFIG_DIR tiek notīrīts, nekad nemantots.",
-  "settings.keepRunning.hint":
-    "Izslēgts, līdz to ieslēdzat. Jauns Codex Thread, ko sākat savā worktree, tad turpina, kad aizverat Tervin, līdz to atverat vēlreiz vai pagājusi diena. Jebkurš cits Thread beidzas kopā ar Tervin, kā tagad.",
   "settings.keepRunning.asks":
     "Kamēr Tervin ir aizvērts, tas neko neatbild: tas, ko aģents jautā, gaida un tiek nodots jums, kad atverat Tervin. Tas, ko Codex dara nejautājot, turpinās bez uzraudzības: komandas, ko atļauj tā smilškaste, un rīki no jūsu pašu MCP serveriem, kas darbojas ārpus šīs smilškastes.",
   "settings.keepRunning.risk":
     "Risks: jebkura programma, kas darbojas ar jūsu tiesībām, var spēt sasniegt aģentu, kamēr Tervin ir aizvērts, un apstiprināt to, ko tas prasa. Tervin pārbaudes to apgrūtina un nenovērš.",
-  "settings.keepRunning.limits":
-    "Tervin nav novērots to darām ar īstu Codex gājienu vai pāri instalētas lietotnes atjauninājumam. Jaunāks Tervin, ielikts šī vietā, turpina ar aģentu. Tāds, kas ir citā mapē, nevar ne turpināt ar to, ne to apturēt. Neatveriet vecāku, kamēr aģents tiek turēts: tas var spēt tikai to apturēt vai nezināt, ka tas tur ir.",
   "settings.keepRunning.switch": "Turpināt {name}, kad Tervin tiek aizvērts",
   "settings.keepRunning.secret":
     "Šis profils izmanto noslēpumu pa lokālu adresi, un šī adrese aizveras kopā ar Tervin.",
-  "settings.keepRunning.none":
-    "Nevienu no jūsu aģentu profiliem nevar paturēt: to var tikai Codex caur tā app-server.",
   "settings.secretAddress.hint":
     "Ļauj aģentam lasīt no vietnes ar noslēpumu, Tervin tam noslēpumu neiedodot. Katrs noslēpums ir vienai vietnei. Izslēgts, līdz šeit iestatāt kādu.",
   "settings.secretAddress.route":

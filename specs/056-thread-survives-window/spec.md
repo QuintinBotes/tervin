@@ -160,7 +160,7 @@ older Tervin while one is held.
 | Runtime | Can be claimed | What it needs |
 |---|---|---|
 | **Codex, app-server** | First slice. `Partial` until a real turn is seen to finish with no Tervin running | Nothing new from Codex: one process, every question on the pipe |
-| Claude Code 2.1.295 or later | Slice 3 | The holder must own the hook socket and keep a call open until an app answers, and the timeout must be hours in both the settings file and Tervin's own hook client (`hooks.rs:959`). Nobody has seen Claude Code honour that. If it does not, it is not offered |
+| Claude Code 2.1.295 or later | Slice 3 | The hook's client keeps a call open until an app answers, not the holder (`plan-claude.md`), and the timeout is hours in both the settings file and that client. Claude Code 2.1.358 was seen to honour one of 9,000 s |
 | Claude Code before 2.1.295 | No | Its hook lets a call run when nobody answers |
 | Codex, `exec` | No | One process per turn, and nothing it does can be asked about |
 | ACP agents | Not yet | Tervin runs their commands and file writes itself (`acp/mod.rs:3254`), so those processes would need holding too. No real ACP agent has been run |

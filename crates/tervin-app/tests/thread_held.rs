@@ -98,6 +98,11 @@ fn once() -> ApprovalOutcome {
 
 impl World {
     fn start() -> Option<Self> {
+        Self::start_with("codex")
+    }
+
+    /// Over the scripted `runtime`, which is `codex` or `claude-code`.
+    fn start_with(runtime: &str) -> Option<Self> {
         let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3"]
             .into_iter()
             .find(|p| Path::new(p).is_file())?;
@@ -111,7 +116,10 @@ impl World {
         git(&project, &["add", "."]);
         git(&project, &["commit", "-q", "-m", "first"]);
         let path = |name: &str| home.path().join(name);
-        let peer = include_str!("../../agent-runtime/tests/fixtures/fake_app_server.py");
+        let peer = match runtime {
+            "claude-code" => include_str!("../../agent-runtime/tests/fixtures/fake_claude.py"),
+            _ => include_str!("../../agent-runtime/tests/fixtures/fake_app_server.py"),
+        };
         std::fs::write(path("peer.py"), peer.replace("thr_1", SESSION)).unwrap();
         let program = format!(
             "#!/bin/sh\nexec {python} {} \"$@\"\n",
@@ -123,18 +131,19 @@ impl World {
         std::fs::create_dir_all(&config).unwrap();
         let profile = format!(
             "default_profile = \"kept\"\n\n[[profile]]\nid = \"kept\"\nname = \"Kept\"\n\
-             runtime_id = \"codex\"\nbinary = \"{}\"\nkeep_on_quit = true\n\n[profile.env]\n\
-             PEER_SCENARIO = \"script\"\nPEER_LOG = \"{}\"\n",
+             runtime_id = \"{runtime}\"\nbinary = \"{}\"\nkeep_on_quit = true\n\n[profile.env]\n\
+             PEER_SCENARIO = \"script\"\nPEER_LOG = \"{}\"\nFAKE_DIR = \"{}\"\n",
             path("codex").display(),
-            path("log").display()
+            path("log").display(),
+            home.path().display()
         );
         std::fs::write(config.join("agents.toml"), profile).unwrap();
         Some(Self {
             _turn: turn,
             project,
             state: Self::tervin(),
-            home,
             cwd: PathBuf::new(),
+            home,
             said: 0.into(),
         })
     }
@@ -1744,4 +1753,50 @@ async fn what_a_holder_costs_in_memory_and_at_a_launch() {
         mib(resident)
     );
     hold::stop_unowned(&hold).await.unwrap();
+}
+
+// ------------------------------------------------------------------ Claude Code
+
+/// #911: the same quit, record and take-back over the other agent, whose question is a hook's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_claude_call_made_with_tervin_closed_meets_the_rules_there_are_when_it_opens() {
+    for denied in [false, true] {
+        let Some(mut world) = World::start_with("claude-code") else {
+            return;
+        };
+        let id = world.launched().await;
+        let session = record(&id).session;
+        assert_eq!(world.row(&id).resume_id, Some(session));
+        // Where its script is, which is not its worktree.
+        world.cwd = world.home.path().to_path_buf();
+        let log = world.home.path().join("hooks");
+        let hooks = || std::fs::read_to_string(&log).unwrap_or_default();
+        world
+            .say(&[json!({ "call": "first", "command": "git status" })])
+            .await;
+        until("the first call", || hooks().lines().count() == 1).await;
+        world.stored(&id, "Bash completed").await;
+
+        assert_eq!(world.quit().await, 1);
+        world
+            .say(&[json!({ "call": "away", "command": LINE })])
+            .await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(hooks().lines().count(), 1, "answered with no Tervin open");
+        if denied {
+            let other = World::tervin();
+            world.deny(&other);
+        }
+        let told = world.reopen().await;
+        assert_eq!(told[0].standing, Standing::Back, "{told:?}");
+        if !denied {
+            let request = world.asked().await;
+            assert_eq!(request.thread_id.as_ref(), Some(&id));
+            assert_eq!(hooks().lines().count(), 1, "answered before the person did");
+            assert_eq!(world.answer(&request, once())["result"], "approved");
+        }
+        until("the answer", || hooks().lines().count() == 2).await;
+        let last: Value = serde_json::from_str(hooks().lines().last().unwrap()).unwrap();
+        assert_eq!(last["exit"], if denied { 2 } else { 0 }, "{last}");
+    }
 }

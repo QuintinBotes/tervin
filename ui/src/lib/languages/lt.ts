@@ -4064,19 +4064,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Perskaityta iš jūsų shell aliasų ir konfigūracijos katalogų, ir niekas nepriimama automatiškai.",
   "settings.agentProfiles.hint":
     "Po profilį kiekvienam įdiegimui ar paskyrai, ir jis visiškai nulemia, kuri paskyra veikia: shell aliasai netaikomi, o aplinkos CLAUDE_CONFIG_DIR išvalomas ir niekada nepaveldimas.",
-  "settings.keepRunning.hint":
-    "Išjungta, kol neįjungsite. Tada nauja Codex Thread gija, kurią paleidžiate atskirame worktree, veikia toliau išėjus iš Tervin, kol jo vėl neatversite arba nepraeis diena. Bet kuri kita Thread gija baigiasi kartu su Tervin, kaip dabar.",
   "settings.keepRunning.asks":
     "Kol Tervin uždarytas, jis neatsako į nieką: ko agentas klausia, laukia ir pateikiama jums atvėrus Tervin. Tai, ką Codex daro neklausęs, vyksta niekam nestebint: komandos, kurias leidžia jo smėlio dėžė, ir jūsų pačių MCP serverių įrankiai, veikiantys už tos smėlio dėžės ribų.",
   "settings.keepRunning.risk":
     "Rizika: bet kuri jūsų vardu veikianti programa gali pasiekti agentą, kol Tervin uždarytas, ir patvirtinti tai, ko jis prašo. Tervin patikros tai apsunkina, bet neužkerta.",
-  "settings.keepRunning.limits":
-    "Nepastebėta, kad Tervin tai darytų su tikru Codex ėjimu ar per įdiegtos programėlės atnaujinimą. Naujesnis Tervin, įdėtas ten, kur šis, tęsia su agentu. Kitame aplanke esantis negali nei tęsti su juo, nei jo sustabdyti. Neatverkite senesnio, kol agentas laikomas: jis gali galėti jį tik sustabdyti arba nežinoti, kad jis ten yra.",
   "settings.keepRunning.switch": "Palikti {name} veikti Tervin užsidarius",
   "settings.keepRunning.secret":
     "Šis profilis naudoja paslaptį per vietinį adresą, o tas adresas užsidaro kartu su Tervin.",
-  "settings.keepRunning.none":
-    "Nė vieno iš jūsų agentų profilių palikti negalima: tai gali tik Codex per savo app-server.",
   "settings.secretAddress.hint":
     "Leidžia agentui skaityti iš svetainės su paslaptimi, Tervin paslapties jam neperduodant. Kiekviena paslaptis skirta vienai svetainei. Išjungta, kol čia vienos nenustatysite.",
   "settings.secretAddress.route":

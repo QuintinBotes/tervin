@@ -4058,19 +4058,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Lidos dos aliases da shell e das pastas de configuração, e nada é adotado automaticamente.",
   "settings.agentProfiles.hint":
     "Um perfil por instalação ou conta, que determina por completo que conta corre: os aliases da shell não se aplicam, e um CLAUDE_CONFIG_DIR do ambiente é limpo, nunca herdado.",
-  "settings.keepRunning.hint":
-    "Desligado até ser ligado. Um novo Thread Codex iniciado numa worktree própria continua então depois de sair do Tervin, até ser aberto novamente ou passar um dia. Qualquer outro Thread termina com o Tervin, como agora.",
   "settings.keepRunning.asks":
     "Enquanto o Tervin está fechado, não responde a nada: o que o agente pede espera, e é perguntado quando o Tervin for aberto. O que o Codex faz sem perguntar continua sem ninguém a ver: comandos que a sua sandbox permite e ferramentas dos servidores MCP próprios, que correm fora dessa sandbox.",
   "settings.keepRunning.risk":
     "O risco: qualquer programa que corra como o utilizador pode conseguir chegar ao agente enquanto o Tervin está fechado, e aprovar o que ele pede. As verificações do Tervin dificultam isso e não o impedem.",
-  "settings.keepRunning.limits":
-    "O Tervin não foi visto a fazer isto com um turno real do Codex, nem através de uma atualização de uma aplicação instalada. Um Tervin mais recente colocado onde está este continua com o agente. Um noutra pasta não pode continuar com ele nem pará-lo. Não abrir um mais antigo enquanto um agente é mantido: pode só conseguir pará-lo, ou não saber que existe.",
   "settings.keepRunning.switch": "Manter {name} a correr quando o Tervin fecha",
   "settings.keepRunning.secret":
     "Este perfil usa um segredo através de um endereço local, e esse endereço fecha com o Tervin.",
-  "settings.keepRunning.none":
-    "Nenhum dos perfis de agente pode ser mantido: só o Codex, através do seu app-server, pode.",
   "settings.secretAddress.hint":
     "Permite a um agente ler de um site com um segredo, sem o Tervin lhe entregar o segredo. Cada segredo é para um site. Desligado até ser configurado um aqui.",
   "settings.secretAddress.route":

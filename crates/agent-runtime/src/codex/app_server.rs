@@ -20,7 +20,7 @@
 use super::normalize::CodexNormalizer;
 use super::runtime::codex_capabilities;
 use crate::acp::protocol::{classify, Incoming};
-use crate::hold::{self, End, Link, Piece, Taken};
+use crate::hold::{self, printed_at, End, EndOnDrop, Lines, Link, ReadTo, Said, Taken, MOST_LINE};
 use crate::runtime::{
     check_form, check_form_field_name, AgentSession, ArbiterDecision, ArbiterRequest, Attachment,
     FormAsker, FormField, FormFieldKind, FormReply, FormRequest, HeldState, LaunchConfig,
@@ -71,15 +71,6 @@ const INTERRUPT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// stderr lines kept as diagnostics; the same bound as the exec path.
 const MAX_DIAGNOSTICS: usize = 40;
-
-/// The longest line read from a held Codex (#911, spec 056 D3). Half of what its holder keeps,
-/// so one line can never fill that and stop the agent for good; a command's whole output, the
-/// longest thing Codex puts on a line, is far below it.
-const MOST_LINE: usize = 32 * 1024 * 1024;
-
-/// How much a held Codex prints between two reports that it was handled, which is what lets
-/// its holder forget it: small beside what the holder keeps, and not a message per line.
-const TELL_EVERY: u64 = 256 * 1024;
 
 /// Why every approval is declined in this slice, said wherever it is read.
 pub const NO_GATE: &str = "Tervin declines every approval Codex asks for until the Tervin \
@@ -192,14 +183,6 @@ struct Held {
     /// What Codex asked and nobody answered, in order, while what it printed unattended is
     /// still being read: a later line can say it was withdrawn. `None` once that is read.
     replay: Mutex<Option<Vec<Asked>>>,
-}
-
-/// Where the reader of a held Codex stopped.
-struct ReadTo {
-    /// The start of the first line it did not handle.
-    through: u64,
-    /// Inside a line past [`MOST_LINE`], whose rest is not read either.
-    dropping: bool,
 }
 
 /// One request from Codex, kept whole so it can be asked after a hand-over.
@@ -1122,7 +1105,8 @@ fn connect(
                 through: taken.through,
                 dropping,
             };
-            let reader = tokio::spawn(read_held(taken.pieces, shared.clone(), link.clone(), from));
+            let lines = Lines::new(taken.pieces, link.clone(), from);
+            let reader = tokio::spawn(read_held(lines, shared.clone()));
             if let Some(held) = &shared.held {
                 *held.reader.lock() = Some(reader);
             }
@@ -1262,14 +1246,7 @@ async fn watch_held(
         let _ = reader.await;
     }
     use crate::hold::LOST;
-    let _ = reaped.send(Some(match &end {
-        End::Exited(ended) if ended.left => Err(format!(
-            "the agent ended, and something it started (process group {}) is still running or could not be checked",
-            link.agent.pid
-        )),
-        End::Exited(_) => Ok(()),
-        End::Lost => Err(LOST.into()),
-    }));
+    let _ = reaped.send(Some(end.reaped(&link.agent)));
     // A loss is said whoever asked for the end. After a hand-over there is nobody to say it to.
     if end != End::Lost && shared.stopped.load(Ordering::SeqCst) {
         return;
@@ -1312,21 +1289,6 @@ async fn watch_held(
         }
     };
     shared.emit(vec![event]);
-}
-
-fn printed_at(ms: u64) -> Option<tervin_core::Timestamp> {
-    tervin_core::Timestamp::from_timestamp_millis(i64::try_from(ms).ok()?)
-}
-
-/// Ends the agent of a take-back that was dropped before it was done.
-struct EndOnDrop(Option<Arc<Link>>);
-
-impl Drop for EndOnDrop {
-    fn drop(&mut self) {
-        if let Some(link) = &self.0 {
-            link.stop();
-        }
-    }
 }
 
 /// Go on with a held Codex another run of Tervin handed over: no handshake and no prompt, because this is the process it was. Returns the host's own part of the state.
@@ -1400,82 +1362,41 @@ pub async fn take_back(
 }
 
 /// Read a held Codex until its output ends or it is handed over, and say where that was.
-async fn read_held(
-    mut pieces: mpsc::UnboundedReceiver<Piece>,
-    shared: Arc<Shared>,
-    link: Arc<Link>,
-    mut to: ReadTo,
-) -> ReadTo {
-    let mut line = Vec::new();
-    let mut told = to.through;
-    let mut last = 0;
+async fn read_held(mut lines: Lines, shared: Arc<Shared>) -> ReadTo {
     loop {
-        let piece = tokio::select! {
-            // Before the next piece: what is not read is sent again to whoever is next.
+        let said = tokio::select! {
+            // Before the next line: what is not read is sent again to whoever is next.
             biased;
-            () = shared.let_go() => return to,
-            piece = pieces.recv() => piece,
+            () = shared.let_go() => return lines.to(),
+            said = lines.next() => said,
         };
-        let (offset, at, bytes) = match piece {
-            Some(Piece::Out { offset, at, bytes }) => (offset, at, bytes),
-            Some(Piece::Err(bytes)) => {
-                let said = String::from_utf8_lossy(&bytes).into_owned();
-                said.lines().for_each(|l| shared.note_stderr(l.into()));
-                continue;
+        match said {
+            Some(Said::Line { at, text }) => {
+                shared.printing(at);
+                on_line(&shared, &text).await;
+                shared.printing(0);
             }
-            Some(Piece::CaughtUp) => {
-                caught_up(&shared).await;
-                continue;
+            Some(Said::TooLong { at }) => {
+                let limit = MOST_LINE / (1024 * 1024);
+                let message = format!(
+                    "Codex wrote one line longer than {limit} MiB, and Tervin did not read it."
+                );
+                let said = diagnostic(Severity::Error, message.clone(), "codex");
+                shared.printing(at);
+                let event = shared.normalizer.lock().event(message, said);
+                shared.emit(vec![event]);
+                shared.printing(0);
             }
+            Some(Said::Err(said)) => said.lines().for_each(|l| shared.note_stderr(l.into())),
+            Some(Said::CaughtUp) => caught_up(&shared).await,
             None => break,
-        };
-        last = at;
-        let mut read = 0;
-        for part in bytes.split_inclusive(|b| *b == b'\n') {
-            read += part.len() as u64;
-            let ends = part.ends_with(b"\n");
-            if to.dropping || line.len() + part.len() > MOST_LINE {
-                if !to.dropping {
-                    to.dropping = true;
-                    line = Vec::new();
-                    let limit = MOST_LINE / (1024 * 1024);
-                    let message = format!(
-                        "Codex wrote one line longer than {limit} MiB, and Tervin did not read it."
-                    );
-                    let said = diagnostic(Severity::Error, message.clone(), "codex");
-                    shared.printing(at);
-                    let event = shared.normalizer.lock().event(message, said);
-                    shared.emit(vec![event]);
-                    shared.printing(0);
-                }
-                to.dropping = !ends;
-                to.through = offset + read;
-                continue;
-            }
-            line.extend_from_slice(part);
-            if !ends {
-                continue;
-            }
-            shared.printing(at);
-            on_line(&shared, String::from_utf8_lossy(&line).trim()).await;
-            shared.printing(0);
-            line.clear();
-            to.through = offset + read;
-        }
-        if to.through - told >= TELL_EVERY {
-            told = to.through;
-            link.done(told);
         }
     }
-    // Its last line, where it ended without finishing one.
-    shared.printing(last);
-    on_line(&shared, String::from_utf8_lossy(&line).trim()).await;
-    shared.printing(0);
     caught_up(&shared).await;
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
     shared.cancel_open(true).await;
-    to
+    lines.to()
 }
 
 fn diagnostic(severity: Severity, message: String, source: &str) -> EventPayload {
@@ -2455,10 +2376,7 @@ fn gate_capabilities(
              hours have not been tried.",
         )
     } else {
-        CapabilityLevel::unsupported(
-            "Tervin can keep an agent running only on macOS, where it can tell which program asks \
-             for it. Resume the Thread when you open Tervin again.",
-        )
+        CapabilityLevel::unsupported(hold::ONLY_MACOS)
     };
     // Each of these is what the protocol does against Tervin's own test peer, and says
     // so: none has been watched against a real Codex turn, so none is `Supported`.

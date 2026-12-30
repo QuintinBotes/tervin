@@ -4050,19 +4050,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Luettu shellin aliaksista ja asetushakemistoista, eikä mitään omaksuta automaattisesti.",
   "settings.agentProfiles.hint":
     "Yksi profiili asennusta tai tiliä kohti, ja se määrää täysin, mikä tili ajaa: shellin aliakset eivät päde, ja ympäristön CLAUDE_CONFIG_DIR tyhjennetään, sitä ei koskaan peritä.",
-  "settings.keepRunning.hint":
-    "Pois päältä, kunnes kytket sen. Uusi Codex-Thread, jonka käynnistät omassa worktreessään, jatkaa silloin Tervinin sulkemisen jälkeen, kunnes avaat sen taas tai päivä on kulunut. Muu Thread päättyy Tervinin mukana, kuten nytkin.",
   "settings.keepRunning.asks":
     "Kun Tervin on suljettuna, se ei vastaa mihinkään: se, mitä agentti kysyy, odottaa ja esitetään sinulle, kun avaat Tervinin. Se, mitä Codex tekee kysymättä, jatkuu kenenkään katsomatta: sen hiekkalaatikon sallimat komennot ja omien MCP-palvelimiesi työkalut, jotka toimivat hiekkalaatikon ulkopuolella.",
   "settings.keepRunning.risk":
     "Riski: mikä tahansa sinun nimissäsi ajettava ohjelma voi ehkä tavoittaa agentin, kun Tervin on suljettuna, ja hyväksyä sen pyytämän. Tervinin tarkistukset vaikeuttavat sitä eivätkä estä sitä.",
-  "settings.keepRunning.limits":
-    "Tervinin ei ole nähty tekevän tätä oikealla Codex-vuorolla eikä asennetun sovelluksen päivityksen yli. Uudempi Tervin, joka on laitettu tämän paikalle, jatkaa agentin kanssa. Toisessa kansiossa oleva ei voi jatkaa sen kanssa eikä pysäyttää sitä. Älä avaa vanhempaa, kun agenttia säilytetään: se voi ehkä vain pysäyttää sen tai olla tietämättä sen olemassaolosta.",
   "settings.keepRunning.switch": "Pidä {name} käynnissä, kun Tervin suljetaan",
   "settings.keepRunning.secret":
     "Tämä profiili käyttää salaisuutta paikallisen osoitteen kautta, ja se osoite sulkeutuu Tervinin mukana.",
-  "settings.keepRunning.none":
-    "Yhtäkään agenttiprofiileistasi ei voi pitää käynnissä: vain Codexin voi, sen app-serverin kautta.",
   "settings.secretAddress.hint":
     "Antaa agentin lukea sivustolta salaisuuden kanssa ilman, että Tervin antaa sille salaisuutta. Kukin salaisuus on yhdelle sivustolle. Pois päältä, kunnes määrität sellaisen tässä.",
   "settings.secretAddress.route":

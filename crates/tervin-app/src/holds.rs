@@ -678,10 +678,17 @@ pub async fn begin(
     hold: Hold,
 ) -> std::result::Result<Option<String>, String> {
     let Some(agent) = session.held() else {
-        return Ok(Some(format!(
-            "{ENDS_WITH_TERVIN} it was not started over `codex app-server`, which is the only \
-             way Tervin can keep it."
-        )));
+        let why = match profile.runtime_id.as_str() {
+            agent_runtime::claude::RUNTIME_ID => {
+                "Tervin keeps a Claude Code only where its Rules are installed as the gate, on \
+                 2.1.295 or later, and where its profile's arguments name no session."
+            }
+            _ => {
+                "it was not started over `codex app-server`, which is the only way Tervin can \
+                 keep it."
+            }
+        };
+        return Ok(Some(format!("{ENDS_WITH_TERVIN} {why}")));
     };
     let (holder, welcome) = hold::look(&hold).await?;
     if welcome.agent != agent {
@@ -959,6 +966,8 @@ async fn let_go(
         let _ = state.recorder.attempted(|_| ()).await;
         let carried = state.agent_blocks.carry(id);
         let host = serde_json::to_value(carried).map_err(|e| e.to_string())?;
+        // The one it is in now, which its runtime can have changed since the launch.
+        let runs = session.session_metadata().resume_id;
         let (store, id, entry) = (state.store.clone(), id.clone(), entry.clone());
         // The record is this task's until it is done, given up on or not: whoever writes it next
         // waits for it, and starts from what it wrote.
@@ -971,7 +980,9 @@ async fn let_go(
             }
             let launch = row.ok_or("its Thread is not in the record")?.launch;
             let launch = launch.ok_or("how it was launched is not on record")?;
+            let runs = runs.filter(|id| crate::commands::is_session_token(&record.runtime_id, id));
             let moved = Record {
+                session: runs.unwrap_or_else(|| record.session.clone()),
                 launch: Some(serde_json::to_value(launch).map_err(|e| e.to_string())?),
                 ..record.clone()
             };

@@ -546,7 +546,7 @@ async fn what_cannot_be_left_running_is_refused_before_anything_runs() {
     let Some(world) = World::start() else { return };
     world.rules(ALLOW);
     for (profile, says) in [
-        ("claude", "cannot run with Tervin closed"),
+        ("claude", "only after it has asked Tervin about a tool call"),
         ("plain", "Keep running when Tervin closes"),
         ("absent", "no profile `absent`"),
     ] {

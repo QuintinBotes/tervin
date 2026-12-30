@@ -4117,19 +4117,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Lus dans les alias de votre shell et les répertoires de configuration, et rien n’est adopté automatiquement.",
   "settings.agentProfiles.hint":
     "Un profil par installation ou compte, et il détermine entièrement quel compte s’exécute : les alias du shell ne s’appliquent pas, et un CLAUDE_CONFIG_DIR ambiant est effacé, jamais hérité.",
-  "settings.keepRunning.hint":
-    "Désactivé tant que vous ne l’activez pas. Un nouveau Thread Codex que vous démarrez dans un worktree à lui continue alors après que vous quittez Tervin, jusqu’à ce que vous le rouvriez ou qu’un jour soit passé. Tout autre Thread se termine avec Tervin, comme maintenant.",
   "settings.keepRunning.asks":
     "Tant que Tervin est fermé, il ne répond à rien : ce que l’agent demande attend, et vous est soumis quand vous ouvrez Tervin. Ce que Codex fait sans demander continue sans personne pour regarder : les commandes que son bac à sable autorise, et les outils de vos propres serveurs MCP, qui s’exécutent hors de ce bac à sable.",
   "settings.keepRunning.risk":
     "Le risque : tout programme qui s’exécute en votre nom peut être en mesure d’atteindre l’agent pendant que Tervin est fermé, et d’approuver ce qu’il demande. Les contrôles de Tervin rendent cela plus difficile et ne l’empêchent pas.",
-  "settings.keepRunning.limits":
-    "Tervin n’a pas été vu faire cela avec un vrai tour Codex, ni au travers d’une mise à jour d’une app installée. Un Tervin plus récent placé à l’endroit de celui-ci continue avec l’agent. Un autre dans un autre dossier ne peut ni continuer avec lui ni l’arrêter. N’en ouvrez pas un plus ancien tant qu’un agent est gardé : il peut n’être capable que de l’arrêter, ou ne pas savoir qu’il est là.",
   "settings.keepRunning.switch": "Garder {name} en cours à la fermeture de Tervin",
   "settings.keepRunning.secret":
     "Ce profil utilise un secret par une adresse locale, et cette adresse se ferme avec Tervin.",
-  "settings.keepRunning.none":
-    "Aucun de vos profils d’agent ne peut être gardé : seul Codex, par son app-server, le peut.",
   "settings.secretAddress.hint":
     "Laisse un agent lire un site avec un secret, sans que Tervin lui remette le secret. Chaque secret vaut pour un site. Désactivé tant que vous n’en configurez pas un ici.",
   "settings.secretAddress.route":

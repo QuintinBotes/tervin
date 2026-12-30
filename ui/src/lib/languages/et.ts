@@ -4002,19 +4002,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Loetud teie shelli aliastest ja seadistuskataloogidest ning midagi ei võeta automaatselt üle.",
   "settings.agentProfiles.hint":
     "Üks profiil paigalduse või konto kohta ja see määrab täielikult, milline konto töötab: shelli aliased ei kehti ja ümbritsev CLAUDE_CONFIG_DIR tühjendatakse, seda ei päri kunagi.",
-  "settings.keepRunning.hint":
-    "Väljas, kuni selle sisse lülitate. Uus Codexi Thread, mille alustate oma worktree's, jätkab siis pärast Tervini sulgemist, kuni selle uuesti avate või päev on möödas. Iga muu Thread lõpeb koos Terviniga nagu praegu.",
   "settings.keepRunning.asks":
     "Kuni Tervin on suletud, ei vasta ta millelegi: agendi küsitu ootab ja antakse teile, kui Tervini avate. See, mida Codex teeb küsimata, jätkub ilma kellegi jälgimiseta: käsud, mida selle liivakast lubab, ja tööriistad teie enda MCP-serveritest, mis töötavad väljaspool seda liivakasti.",
   "settings.keepRunning.risk":
     "Risk: iga teie nimel töötav programm võib saada agendini, kuni Tervin on suletud, ja kiita heaks selle küsitu. Tervini kontrollid teevad selle raskemaks, kuid ei hoia seda ära.",
-  "settings.keepRunning.limits":
-    "Tervinit pole nähtud seda tegemas päris Codexi vooruga ega paigaldatud rakenduse uuendamise üle. Selle asemele pandud uuem Tervin jätkab agendiga. Teises kaustas olev ei saa sellega jätkata ega seda peatada. Ärge avage vanemat, kuni agenti hoitakse: see võib osata seda ainult peatada või mitte teada, et see seal on.",
   "settings.keepRunning.switch": "Hoia {name} töös, kui Tervin sulgub",
   "settings.keepRunning.secret":
     "See profiil kasutab saladust kohaliku aadressi kaudu ja see aadress sulgub koos Terviniga.",
-  "settings.keepRunning.none":
-    "Ühtegi teie agendiprofiili ei saa töös hoida: seda saab ainult Codex, oma app-serveri kaudu.",
   "settings.secretAddress.hint":
     "Laseb agendil saladusega saidilt lugeda, ilma et Tervin talle saladust annaks. Iga saladus on ühe saidi jaoks. Väljas, kuni seadistate siin ühe.",
   "settings.secretAddress.route":
