@@ -108,7 +108,10 @@ lets anyone turn it on, waits for Q5.
 
 ## Later slices: not planned here
 
-3. Claude Code. First task: the owner's live run of a `PreToolUse` hook held for hours. No code before it.
+3. Claude Code. Its first task is done: on 2026-12-29 Claude Code 2.1.358 (`claude -p`, Haiku) waited 9,000 s on one
+   `PreToolUse` hook, from 21:30:54 to 00:00:54, then honoured its refusal: the command did not run and Claude was given
+   the reason. The limit was set in a project's settings file, on an awake Mac. Not seen: a session Tervin holds over
+   stream-json, sleep, and longer than that. It can be planned now.
 4. Surviving a crash.
 5. Threads of a Task or a Role.
 6. ACP.
