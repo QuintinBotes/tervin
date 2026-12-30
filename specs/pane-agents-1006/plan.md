@@ -58,3 +58,15 @@ Codex has is not known, so nothing is offered. What was seen, by name only:
 
 What decides it: a person starts `codex` in a pane, sends one message, and runs `lsof -p <its pid>`. One
 lock held by that process is one exact session. None means the shared server has it.
+
+**Seen on 2026-12-30**, Codex 0.180.0 on macOS, started as `codex -s read-only -m gpt-6-luna` in a tmux pane, two
+one-word turns. All of it is `lsof -p <pid>` of the process in the pane:
+
+- Before any message it already holds `thread-writer-locks/<uuid>.lock`. After the first message it also holds that
+  session's `sessions/…/rollout-<time>-<uuid>.jsonl`, with the same uuid.
+- After `/new` it holds both locks, the old and the new, and after a message there both rollout files. Which of the
+  two is on screen cannot be read from them.
+- Killed with SIGKILL, then `codex resume <uuid>`: the conversation came back, under the same uuid and lock.
+- A second `codex resume <uuid>` while the first runs says "This conversation is open in another app", and offers
+  to retry or fork. It does not write to it.
+- The shared background server was not running; how a pane looks while it runs is not seen.
