@@ -123,8 +123,9 @@ describe("Usage", () => {
     expect(gates).toContain("All 3 runs in this machine's ledger");
     expect(gates).toContain("Observed, not gated");
     expect(gates).toContain("Refused by a gate");
+    // `warden_probe` looks for two files; `warden_coverage`, which runs Warden, waits for a press.
     // The agents are the window's own and a diagnosis would record a run.
-    expect([...sent].sort()).toEqual(["insights_series", "ledger_recent", "unknot_architecture", "usage_by_work"]);
+    expect([...sent].sort()).toEqual(["insights_series", "ledger_recent", "unknot_architecture", "usage_by_work", "warden_probe"]);
   });
 
   it("draws_the_boards_verdict_outcomes_and_gate_waits_with_their_scope", async () => {

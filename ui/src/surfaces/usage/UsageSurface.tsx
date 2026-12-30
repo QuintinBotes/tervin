@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MapHeader, mapSource } from "@/design/tervin/UnknotMap";
-import type { UnknotFinding, UnknotMap } from "../../lib/api";
+import { wardenCoverage, type UnknotFinding, type UnknotMap } from "../../lib/api";
+import { useWarden } from "../../lib/useWarden";
 import { alternatives, answerText, useArchitecture, useFinding } from "./useArchitecture";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
@@ -158,6 +159,51 @@ function Architecture() {
   );
 }
 
+/** Warden's coverage and its flaky tests (spec 019 US4), each word as Warden gave it. */
+function Warden() {
+  const { probe, answer, problem, asking, onAsk } = useWarden(wardenCoverage);
+  if (!probe) return null;
+  return (
+    <>
+      <Section title={t("warden.coverage")} testId="usage-warden-coverage">
+        {!probe.found ? <p className={SENTENCE}>{probe.note}</p>
+          : !probe.store_found ? <p className={SENTENCE}>{t("warden.noStore", { store: probe.store })}</p>
+            : <p className={SENTENCE}>{t(answer ? "warden.asked" : "warden.asks", { cli: probe.cli, store: probe.store })}</p>}
+        {asking && <p role="status" className={SENTENCE}>{t("warden.asking")}</p>}
+        {problem && <p role="alert" className={SENTENCE}>{problem}</p>}
+        {onAsk && <Button className="self-start" variant="outline" size="sm" onClick={onAsk}>{t("warden.ask")}</Button>}
+        {answer?.requirements.length === 0 && <p className={SENTENCE}>{t("warden.coverage.none")}</p>}
+        {answer?.requirements.map((row) => (
+          <div key={row.id} data-testid="warden-requirement" className="flex items-start gap-2 border-t pt-2">
+            <Badge variant="outline" className={row.status === "FAILED" ? "text-destructive" : row.status === "PASSED" ? "text-success" : "text-muted-foreground"}>
+              {row.status}
+            </Badge>
+            <div className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+              <span><span className="font-mono text-xs">{row.id}</span> {row.title}</span>
+              {row.latest && <span className={NOTE}>{t("warden.latest", { execution: row.latest.execution_id })}</span>}
+              {row.unlinked_keys.length > 0 && <span className={NOTE}>{t("warden.unlinked", { keys: row.unlinked_keys.join(", ") })}</span>}
+            </div>
+          </div>
+        ))}
+      </Section>
+      {answer && (
+        <Section title={t("warden.flaky")} testId="usage-warden-flaky">
+          {answer.flaky.length === 0 && <p className={SENTENCE}>{t("warden.flaky.none")}</p>}
+          {answer.flaky.map((row) => (
+            <div key={row.key} data-testid="warden-flaky" className="flex items-start gap-2">
+              <Badge variant="outline">{t(row.quarantined ? "warden.flaky.quarantined" : "warden.flaky.flaky")}</Badge>
+              <div className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+                <span className="font-mono text-xs">{row.key}</span>
+                <span className={NOTE}>{t("warden.flaky.events", { n: row.quarantine_events })}</span>
+              </div>
+            </div>
+          ))}
+        </Section>
+      )}
+    </>
+  );
+}
+
 export function UsageSurface() {
   const usage = useUsage();
   const { ledger } = usage;
@@ -306,6 +352,7 @@ export function UsageSurface() {
         </Section>
 
         <Architecture />
+        <Warden />
 
         <Section title={t("usage.notDrawn")} testId="usage-not-drawn">
           <ul className="m-0 flex list-none flex-col gap-2 p-0">

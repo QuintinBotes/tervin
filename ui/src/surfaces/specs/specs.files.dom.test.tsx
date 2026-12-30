@@ -310,6 +310,7 @@ describe("a spec-kit feature in the list", () => {
         trace: [{
           requirement_id: "FR-001", text: "It MUST retry.", criterion_ids: [], task_keys: [],
           test_keys: [], tag: "Open", sub: "no criterion names FR-001",
+          execution_id: null,
         }],
       }),
     );
@@ -1106,6 +1107,7 @@ describe("the Traceability panel (spec 023 US1)", () => {
     test_keys: [],
     tag: "Open",
     sub: "no criterion names R1",
+    execution_id: null,
     ...over,
   });
 

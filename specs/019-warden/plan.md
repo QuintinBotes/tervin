@@ -159,6 +159,55 @@ test(s) failed"`, `BLOCK "{n} high-priority (P2) test(s) failed, above the thres
 8. **Decision 1 is settled**: the owner chose the CLI on 2026-11-14. Its cost stands: US1, US2 and US4
    wait on Warden gaining `coverage` and `gate`.
 
+## The CLI's `coverage`, `gate`, `convert` and `ingest` (added 2026-12-30, before the build)
+
+`gate` is on Warden's `main` (#63). `convert`, `ingest` and `coverage` are built on its branch
+`convert-ingest-coverage` and wait for the owner's merge. Everything below was built against that
+branch. This closes T006 to T009, T012 to T015, T022 to T024 and T033, 001 T027, 013 T020 and 023 T013.
+
+### What changes on the protected surfaces
+
+1. **Two new IPC commands**, both in `crates/tervin-app/src/commands.rs` and both only on a press:
+   - `spec_trace_warden(id, shown)`: one Spec's rows with Warden's answers. The host reads the keys
+     out of the Spec's own file, so the window names a Spec and never a key or a path.
+   - `warden_coverage(shown)`: the whole store's requirements and flaky keys, for Usage.
+   Each runs `node <cli> coverage --db <project>/artifacts/warden/warden.sqlite --json [--key <k>]...`
+   as argv, bounded in time and size. `shown` is the CLI path the window drew; another path runs
+   nothing. This keeps the rule of the first review (finding 6): the CLI is a file outside the
+   project that runs as the person, so opening a view never starts it. It departs from US1's "when
+   Specs opens": the panel opens on what the board knows and asks Warden when it is told to.
+2. **`warden_gate` is a host function and no command.** Its only caller is the merge queue, and a
+   command with no caller in the window is refused by `ipc.registered.test.ts`.
+3. **The merge queue gains a last check, `warden`** (`gates.rs`, `merge_queue.rs`, `set.rs`).
+   - It is asked for where the project's own checkout holds `scripts/warden.mjs` and
+     `.warden/requirements.yaml`. The Task's branch cannot turn it off: the project is what is read.
+   - The pipeline's line runs through `gates::check`, as every project check does: Tervin Rules, a
+     person where Rules asks one, the Ledger's Run with its `task_id`, the process group and a limit.
+     It names `--suite vitest,cargo,convert,ingest` and never `agent` or `e2e`.
+   - Then `node <cli> gate --reports <dir>/ctrf --cwd <project> --json`. The policy is the
+     project's `warden.config.ts` and not the branch's.
+   - `BLOCK`, `WARN: no tests ran`, a requirement key nothing answers, a suite that exited with a
+     failure Warden did not see, an absent CLI and any answer that cannot be read all stop the row.
+   - The row is stored in `task_gates`, beside the project's checks. No schema step.
+   - It ingests into a copy of the project's store. A copy of it, because a key only the desktop
+     lane reports would otherwise be unlinked in every queued merge; a copy and not the store,
+     because ingest also writes the branch's requirements and failures, and a branch that does not
+     merge must not change them. So a queue run's execution is not in Traceability.
+   - Both suites and the script must exit 0, whatever Warden says of the reports, and the script must
+     be a file of the checkout under test and not a link out of it.
+   - A branch can still change its own tests and its own copy of the script, as it can for every
+     project check. That is what the person who approves the diff reads.
+4. **`TraceRow` and `PipelineRun` gain `execution_id`**, both optional.
+
+### Words
+
+`Observed passing` needs a `PASS` with an execution id. `FAIL` is `Failed`, also for a quarantined
+test. A quarantined or `FLAKY` result is `Quarantined`. No execution, or one that skipped or did not
+finish the test, is `Not tested`. A key no requirement names is `Unlinked`. Where a requirement names
+several tests the least good word is the row's: one passing test beside a failing one is `Failed`.
+`Met` stays the tag where Warden was not asked (023, decision 3), and is a line under Warden's word
+where it was.
+
 ## Where each interface task lands after spec 048
 
 | Slot | 048 screen | 048 phase |

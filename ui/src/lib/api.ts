@@ -8598,7 +8598,18 @@ export interface TraceRow {
   test_keys: string[];
   tag: string;
   sub: string;
+  /** The execution behind a Warden word. */
+  execution_id: string | null;
 }
+
+/** A Spec's rows with Warden's answers, and the Run that made each execution still known here. */
+export interface WardenTrace {
+  rows: TraceRow[];
+  runs: Record<string, string>;
+}
+/** On a press only: runs the Warden CLI at `shown`, and nothing where that is not it any more. */
+export const specTraceWarden = (specId: string, shown: string) =>
+  invoke<WardenTrace>("spec_trace_warden", { specId, shown });
 
 /** What `specApprove` did, or why it did nothing. */
 export interface SpecApproval {
@@ -9743,10 +9754,28 @@ export interface WardenProbe {
   cli: string;
   found: boolean;
   store: string;
+  store_found: boolean;
   version: string | null;
   note: string | null;
 }
 export const wardenProbe = (shown: string | null) => invoke<WardenProbe>("warden_probe", { shown });
+
+/** Warden's answer about its whole store (spec 019 US4). `status` is Warden's own word. */
+export interface WardenOverview {
+  store: string;
+  requirements: {
+    id: string;
+    title: string;
+    status: string;
+    linked_keys: string[];
+    unlinked_keys: string[];
+    latest: { execution_id: string; started_at: string } | null;
+  }[];
+  flaky: { key: string; quarantined: boolean; quarantine_events: number }[];
+}
+/** On a press only, as `specTraceWarden`. */
+export const wardenCoverage = (shown: string, store: string) =>
+  invoke<WardenOverview>("warden_coverage", { shown, store });
 /** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
 export const memoryAppend = (project: string, text: string) =>
   invoke<NoteChange>("memory_append", { project, text });

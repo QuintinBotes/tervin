@@ -431,6 +431,7 @@ impl Fixture {
             ),
             rules,
             holds: Arc::new(tervin_app::state::Holds::default()),
+            warden_cli: None,
             changed: Box::new(|| {}),
             asked: Box::new(|_| {}),
         }

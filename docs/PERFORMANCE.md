@@ -2486,3 +2486,24 @@ The runs overlap and the machine was at a load of 21 to 33, so this says some te
 **What this does not cover**: a real Codex, whose start is most of a real launch; the agent's own memory, which is
 the same held or not; a holder after hours of a long Thread; the window; a quiet machine; and the time a take-back
 adds to opening Tervin.
+
+## The Warden pipeline
+
+What `node scripts/warden.mjs` costs without the steps that need a window or a model. Taken on 30 December 2026 on
+an M5 Max with 64 GB and macOS 27.3.1, once, at a load of 12 to 50 from other builds, with part of the workspace already
+built and `CARGO_BUILD_JOBS=3`. The times are the `run.json` the script writes:
+
+```sh
+node scripts/warden.mjs --suite vitest,cargo,convert,ingest,snapshot
+```
+
+| Step | Time |
+| --- | --- |
+| `vitest`, 9,201 tests in 595 files | 5 min 10 s |
+| `cargo`, the build and 240 test binaries | 39 min 32 s |
+| `convert`, `ingest` and `snapshot` together | under 3 s |
+| The whole run | 44 min 43 s |
+
+**What this does not cover**: the `e2e` and `agent` steps, which need the window; a quiet machine; and how the Rust step
+divides between building and running, which its log does not say. The run was red: three Rust tests failed, and the
+Rust log was not converted, because one test binary printed no result Warden can read. It prints one now.

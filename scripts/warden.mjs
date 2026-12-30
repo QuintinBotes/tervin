@@ -52,7 +52,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
  * Seven rather than the five suites a person would list, because each step is separately
  * skippable and the two middle ones are separately re-runnable: converting and ingesting
  * again after editing `.warden/requirements.yaml` is the loop somebody actually works in,
- * and it takes seconds where re-running the suites takes twenty minutes.
+ * and it takes seconds where re-running the two that need no window took 45 minutes, on
+ * 2026-12-30 with part of the workspace built (docs/PERFORMANCE.md).
  */
 const SUITES = ["vitest", "cargo", "e2e", "convert", "ingest", "agent", "snapshot"];
 
@@ -226,6 +227,9 @@ const usage = [
   "  --artifacts-dir <dir> where this run writes (default: artifacts/warden)",
   "  --requirements <path> the requirements file to link against",
   "                        (default: .warden/requirements.yaml)",
+  "  --e2e-reports <dir>   where convert reads the desktop lane's reports, for a run that",
+  "                        must not take an earlier lane's as its own",
+  "                        (default: artifacts/e2e/warden)",
   "  --agent-provider <n>  passed to the agent as --provider (anthropic, openai, ...)",
   "  --agent-model <id>    passed to the agent as --model",
   "  --skip-build          do not rebuild the end-to-end binary before driving it",
@@ -260,8 +264,8 @@ async function main(argv) {
   }
 
   // Both preflight checks happen before the first suite, deliberately. A run that spends
-  // twenty minutes on `cargo test` and then discovers it has no Warden CLI, or no model
-  // key for the step it was started for, has wasted the twenty minutes and told the person
+  // forty minutes on `cargo test` and then discovers it has no Warden CLI, or no model
+  // key for the step it was started for, has wasted the forty minutes and told the person
   // nothing they could not have been told at the start.
   const started = new Date().toISOString();
   // A refusal is written to the summary too: a pane nobody watched still leaves the
@@ -337,7 +341,7 @@ async function main(argv) {
     writeSummary(args, started, endpoint, 0);
     return 0;
   }
-  writeSummary(args, started, endpoint, 1);
+  writeSummary(args, started, endpoint, 1, failures);
 
   // The clause about suites is conditional because it is a claim: a run whose only
   // failure was the snapshot has no red suite to explain, and saying so anyway would be a
@@ -405,6 +409,8 @@ const STEPS = {
    */
   async cargo(args) {
     const log = path.join(args.out, "cargo.log");
+    // For the reason vitest's report goes first: the library below can fail before this is written.
+    fs.rmSync(log, { force: true });
     const fetched = await run("cargo", "sh", ["scripts/libghostty-vt.sh"], {
       log: path.join(args.out, "logs", "libghostty-vt.log"),
     });
@@ -429,7 +435,7 @@ const STEPS = {
         })
       : await run("e2e", "pnpm", ["e2e"], { log: path.join(args.out, "logs", "e2e.log") });
 
-    const reports = wdioReports();
+    const reports = wdioReports(args);
     if (reports.length === 0) {
       return (
         `the lane left no reporter output under artifacts/e2e/warden/, so there is nothing ` +
@@ -513,6 +519,8 @@ const STEPS = {
     const result = await run("ingest", process.execPath, argv, {
       log: path.join(args.out, "logs", "ingest.log"),
     });
+
+    executionId = strip(result.text).match(/^ingested .* as (EXEC-\S+)$/m)?.[1] ?? null;
 
     const unlinked = result.text
       .split("\n")
@@ -774,7 +782,7 @@ function convertJobs(args) {
   // report rather than a report that quietly lost its scenarios. That is why these are
   // `e2e-<spec>.json` and not the `<tool>.json` the brief names, which several spec files
   // cannot all be; `warden ingest` reads the tool out of the report body, not the name.
-  for (const report of wdioReports()) {
+  for (const report of wdioReports(args)) {
     const stem = path.basename(report, ".json");
     jobs.push({
       name: `e2e ${stem}`,
@@ -790,7 +798,7 @@ function convertJobs(args) {
  * What each step would run, printed and not run.
  *
  * The seam the tests drive, and it is worth having for its own sake: this pipeline shells
- * out to two other repositories and a person about to spend twenty minutes on it is
+ * out to two other repositories and a person about to spend three quarters of an hour on it is
  * entitled to read what it is going to do first.
  *
  * Every line here is the argument vector the step passes, with the same absolute paths, and
@@ -800,7 +808,7 @@ function convertJobs(args) {
  */
 function printPlan(args, plan) {
   const ctrf = path.join(args.out, "ctrf");
-  const wdio = wdioReports();
+  const wdio = wdioReports(args);
   const lines = {
     vitest: [
       `pnpm exec vitest run --reporter=default --reporter=json --outputFile.json=${path.join(args.out, "vitest.json")} --maxWorkers=4`,
@@ -1103,6 +1111,9 @@ function run(name, command, argv, options = {}) {
  */
 const stepRows = [];
 
+/** The execution `warden ingest` said it wrote, from its "ingested ... as EXEC-..." line. */
+let executionId = null;
+
 function refusedRow(name, sentence) {
   const now = new Date().toISOString();
   return { name, argv: null, exit: null, last_line: "", started: now, ended: now, refused_because: sentence };
@@ -1112,10 +1123,10 @@ function refusedRow(name, sentence) {
  * `run.json` beside the logs (spec 019 FR-001), the step summary a Run's trace draws.
  *
  * Never written by `--dry-run`, which returns before this is reachable: a plan is not a run.
- * `execution_id` stays null until it is parsed from `ingest`'s output, which needs a Warden
- * CLI that has `ingest` to check the line against.
+ * `execution_id` is the one `ingest` printed, or null where it printed none. `failures` is what
+ * the run ends by saying, because a step's exit cannot tell an unlinked key from a red suite.
  */
-function writeSummary(args, started, endpoint, exit) {
+function writeSummary(args, started, endpoint, exit, failures = []) {
   const summary = {
     schema: "tervin.warden-run/1",
     started,
@@ -1123,7 +1134,8 @@ function writeSummary(args, started, endpoint, exit) {
     exit,
     endpoint_sentence: endpoint,
     store: args.db,
-    execution_id: null,
+    execution_id: executionId,
+    failures,
     steps: stepRows,
   };
   // A summary that cannot be written is said and the run's exit kept: the steps happened
@@ -1142,9 +1154,9 @@ function writeSummary(args, started, endpoint, exit) {
 }
 
 /** The JSON files the WebdriverIO reporter leaves, one per spec, in a stable order. */
-function wdioReports() {
+function wdioReports(args) {
   // WARDEN_E2E_REPORTS lets a test name an empty folder instead of this checkout's own.
-  const dir = process.env.WARDEN_E2E_REPORTS || path.join(repoRoot, "artifacts", "e2e", "warden");
+  const dir = args.e2eReports ?? (process.env.WARDEN_E2E_REPORTS || path.join(repoRoot, "artifacts", "e2e", "warden"));
   try {
     return fs
       .readdirSync(dir)
@@ -1231,6 +1243,7 @@ function parseArgs(argv) {
   let db = null;
   let out = DEFAULT_OUT;
   let requirements = path.join(repoRoot, ".warden", "requirements.yaml");
+  let e2eReports = null;
   let agentProvider = null;
   let agentModel = null;
   let skipBuild = false;
@@ -1301,6 +1314,12 @@ function parseArgs(argv) {
       requirements = path.resolve(raw);
       continue;
     }
+    if (arg === "--e2e-reports") {
+      const raw = value();
+      if (raw === undefined) return { error: `--e2e-reports needs a path` };
+      e2eReports = path.resolve(raw);
+      continue;
+    }
     if (arg === "--agent-provider") {
       const raw = value();
       if (raw === undefined) return { error: `--agent-provider needs a name` };
@@ -1316,6 +1335,11 @@ function parseArgs(argv) {
     return { error: `unknown option ${arg}` };
   }
 
+  // The lane writes to its own folder whatever this names, so its reports would not be the ones read.
+  if (e2eReports !== null && (suites ?? SUITES).includes("e2e")) {
+    return { error: `--e2e-reports is for a run without the e2e step` };
+  }
+
   return {
     suites: suites ?? [...SUITES],
     warden,
@@ -1323,6 +1347,7 @@ function parseArgs(argv) {
     out,
     db: db ?? path.join(out, "warden.sqlite"),
     requirements,
+    e2eReports,
     agentProvider,
     agentModel,
     skipBuild,

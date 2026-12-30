@@ -3952,13 +3952,27 @@ pub async fn warden_probe(
         Ok(crate::warden::probe(
             env.as_deref(),
             &project,
-            || {
-                tervin_core::binaries::locate("node")
-                    .path()
-                    .map(std::path::Path::to_path_buf)
-            },
+            crate::warden::node,
             shown.as_deref(),
         ))
+    })
+    .await
+}
+
+/// Warden's coverage per requirement and its flaky tests, for Usage (spec 019 US4), on a press:
+/// `shown` and `store` are the CLI and the store the section drew, and other ones now are not used.
+#[tauri::command]
+pub async fn warden_coverage(
+    state: State<'_, Arc<AppState>>,
+    shown: String,
+    store: String,
+) -> Result<crate::warden::Overview> {
+    let root = state.project_root();
+    blocking(move || {
+        let env = std::env::var_os("WARDEN_CLI");
+        crate::warden::Warden::found(env.as_deref(), &root, Some(&shown), crate::warden::node)
+            .and_then(|warden| warden.overview(&store))
+            .map_err(|why| CommandError::new("warden", why))
     })
     .await
 }

@@ -117,6 +117,7 @@ impl World {
             recorder: self.recorder.clone(),
             rules: self.rules.clone(),
             holds: self.holds.clone(),
+            warden_cli: None,
             changed: Box::new(|| {}),
             asked: Box::new(asked),
         }
@@ -649,6 +650,7 @@ for line in sys.stdin:
         recorder: Arc::new(Recorder::new(ledger.clone()).unwrap()),
         rules,
         holds: Arc::new(Holds::default()),
+        warden_cli: None,
         changed: Box::new(|| {}),
         asked: Box::new(|_| panic!("nothing here needs a person")),
     };

@@ -2,15 +2,20 @@
 //!
 //! Warden stays a separate program and its SQLite store is never opened here: the store has
 //! no schema version and the test key's derivation is Warden's (owner, 2026-11-14). What this
-//! module holds is what can be checked without Warden answering anything: whether a key is in
-//! Warden's form, where the CLI is looked for, and the probe the Settings row draws.
+//! module holds is what can be checked without Warden answering anything (whether a key is in
+//! Warden's form, where the CLI is looked for, the probe the Settings row draws) and the reading
+//! of its two answers, `coverage` and `gate`. Neither is worked out here: a word of Tervin's own is
+//! only ever the reason there is no answer.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tervin_core::binaries;
+use tervin_core::{RunId, Timestamp};
+use tervin_work::traceability::{self, TestAnswer};
+use tervin_work::{GateResult, ProjectGate};
 
 /// The sentence a key with no file or suite answers, rather than a hash of a bare name that
 /// Warden would never find.
@@ -79,12 +84,27 @@ pub fn store_path(project_root: &Path) -> PathBuf {
     project_root.join("artifacts/warden/warden.sqlite")
 }
 
+const NO_NODE: &str = "Tervin could not find `node` to run the Warden CLI.";
+
+fn moved(now: &str, shown: &str) -> String {
+    format!("Not checked: the CLI is now {now}, not the {shown} that was shown.")
+}
+
+/// `node`, by the one lookup every launch uses. It can start the login shell, so it is called
+/// only for a run that was asked for.
+pub fn node() -> Option<PathBuf> {
+    // Absolute, because the CLI runs in the project: a relative entry of PATH would be looked up there.
+    std::path::absolute(binaries::locate("node").path()?).ok()
+}
+
 /// The Settings row. Never says connected: Tervin observed a file, and at most a version line.
 #[derive(Debug, Clone, Serialize)]
 pub struct Probe {
     pub cli: String,
     pub found: bool,
     pub store: String,
+    /// Whether a file is at `store`. It is not opened.
+    pub store_found: bool,
     /// What `node <cli> --version` printed, when it was asked and answered.
     pub version: Option<String>,
     /// Why there is no version: the build sentence, or what the run did instead.
@@ -106,6 +126,7 @@ pub fn probe(
         cli: cli.path().display().to_string(),
         found: matches!(cli, Cli::Found(_)),
         store: store_path(project_root).display().to_string(),
+        store_found: store_path(project_root).is_file(),
         version: None,
         note: None,
     };
@@ -117,14 +138,11 @@ pub fn probe(
         return row;
     };
     if shown != row.cli {
-        row.note = Some(format!(
-            "Not checked: the CLI is now {}, not the {shown} that was shown.",
-            row.cli
-        ));
+        row.note = Some(moved(&row.cli, shown));
         return row;
     }
     let Some(node) = node() else {
-        row.note = Some("Tervin could not find `node` to run the Warden CLI.".to_string());
+        row.note = Some(NO_NODE.to_string());
         return row;
     };
     let mut command = std::process::Command::new(node);
@@ -154,6 +172,541 @@ pub fn probe(
     row
 }
 
+/// `coverage` reads a store of a few thousand results and `gate` a directory of reports. Both
+/// answered in under two seconds here; a minute is a machine that is busy with the suites.
+const ANSWER_LIMIT: Duration = Duration::from_secs(60);
+
+/// A hundred requirements answer in about 60 KiB. An answer cut at this bound does not parse, and
+/// is said to be unread.
+const ANSWER_BYTES: u64 = 8 << 20;
+
+/// The schema `coverage` answers in; another is not this reader's to guess at.
+const COVERAGE_SCHEMA: &str = "warden.coverage/1";
+
+/// Where a requirement is linked to its tests.
+const REQUIREMENTS: &str = ".warden/requirements.yaml";
+
+/// A Warden CLI that was found, with the `node` that runs it, about one project.
+pub struct Warden {
+    node: PathBuf,
+    cli: PathBuf,
+    root: PathBuf,
+}
+
+/// A test's newest result in the store, as `coverage` prints it.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "camelCase"))]
+pub struct Latest {
+    pub execution_id: String,
+    pub started_at: Timestamp,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// What the store holds on one key.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyCoverage {
+    pub key: String,
+    pub requirement_ids: Vec<String>,
+    pub latest: Option<Latest>,
+    pub quarantined: bool,
+}
+
+/// One requirement, with Warden's own coverage word.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "camelCase"))]
+pub struct RequirementCoverage {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub linked_keys: Vec<String>,
+    pub unlinked_keys: Vec<String>,
+    pub latest: Option<RequirementRun>,
+}
+
+/// The newest execution that answers a requirement.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "camelCase"))]
+pub struct RequirementRun {
+    pub execution_id: String,
+    pub started_at: Timestamp,
+}
+
+/// One test Warden calls flaky.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "camelCase"))]
+pub struct FlakyKey {
+    pub key: String,
+    pub quarantined: bool,
+    pub quarantine_events: u32,
+}
+
+/// The whole store, for Usage.
+#[derive(Debug, Clone, Serialize)]
+pub struct Overview {
+    pub store: String,
+    pub requirements: Vec<RequirementCoverage>,
+    pub flaky: Vec<FlakyKey>,
+}
+
+#[derive(Deserialize)]
+struct CoverageAnswer {
+    schema: String,
+    keys: Option<Vec<KeyCoverage>>,
+    requirements: Option<Vec<RequirementCoverage>>,
+    flaky: Option<Vec<FlakyKey>>,
+}
+
+/// `evaluateGate`'s answer, as `gate --json` prints it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GateDecision {
+    pub decision: String,
+    pub reason: String,
+}
+
+impl GateDecision {
+    /// Whether a merge may go on. An empty report is no pass (spec 019 US2), and neither is a
+    /// decision this does not know.
+    pub fn lets_through(&self) -> bool {
+        self.decision == "PASS" || (self.decision == "WARN" && self.reason != "no tests ran")
+    }
+}
+
+#[derive(Deserialize)]
+struct GateReport {
+    gate: GateDecision,
+}
+
+impl Warden {
+    /// The CLI of `project_root`, or why there is none to ask. `shown` is the path a person saw
+    /// when they pressed: another one now is not what they asked for.
+    pub fn found(
+        env: Option<&OsStr>,
+        project_root: &Path,
+        shown: Option<&str>,
+        node: impl FnOnce() -> Option<PathBuf>,
+    ) -> Result<Self, String> {
+        let cli = match resolve_cli(env, project_root) {
+            Cli::Found(path) => path,
+            Cli::Absent(path) => return Err(not_found(&path)),
+        };
+        let now = cli.display().to_string();
+        if let Some(shown) = shown.filter(|shown| *shown != now) {
+            return Err(moved(&now, shown));
+        }
+        Ok(Self {
+            node: node().ok_or(NO_NODE)?,
+            cli,
+            root: project_root.to_path_buf(),
+        })
+    }
+
+    /// Run one command of the CLI. Answers with its JSON, or why there is none, in the CLI's own
+    /// words where it had any, and with whether it ended well.
+    fn ask<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &str,
+        args: &[&OsStr],
+    ) -> Result<(T, bool), String> {
+        let mut command = std::process::Command::new(&self.node);
+        command
+            .arg(&self.cli)
+            .arg(name)
+            .args(args)
+            .arg("--json")
+            .current_dir(&self.root);
+        let (status, stdout, stderr) =
+            binaries::run_bounded_whole_within(&mut command, ANSWER_LIMIT, ANSWER_BYTES).map_err(
+                |e| match e {
+                    binaries::RunFailure::TimedOut => format!(
+                        "`warden {name}` did not answer within {} seconds.",
+                        ANSWER_LIMIT.as_secs()
+                    ),
+                    _ => format!("`warden {name}` could not be run."),
+                },
+            )?;
+        // `gate` exits 1 on a BLOCK and answers all the same, so the answer is read first.
+        let read = serde_json::from_slice(&stdout).map_err(|e| {
+            let words = String::from_utf8_lossy(&stderr);
+            let first = words.lines().map(str::trim).find(|line| !line.is_empty());
+            match first.filter(|_| !status.success()) {
+                Some(line) => format!("`warden {name}` failed: {line}"),
+                None => format!("`warden {name}` gave an answer Tervin cannot read ({e})."),
+            }
+        })?;
+        Ok((read, status.success()))
+    }
+
+    fn ask_store(&self, keys: &[String]) -> Result<(PathBuf, CoverageAnswer), String> {
+        let store = store_path(&self.root);
+        if !store.is_file() {
+            return Err(format!(
+                "There is no Warden store at {}; `node scripts/warden.mjs` builds one.",
+                store.display()
+            ));
+        }
+        // One word each, so a key that begins with a dash is still a key.
+        let keys: Vec<String> = keys.iter().map(|key| format!("--key={key}")).collect();
+        let mut args = vec![OsStr::new("--db"), store.as_os_str()];
+        args.extend(keys.iter().map(OsStr::new));
+        let (answer, ended_well): (CoverageAnswer, _) = self.ask("coverage", &args)?;
+        if !ended_well {
+            return Err(
+                "`warden coverage` answered and then failed, so its answer is not used.".into(),
+            );
+        }
+        if answer.schema != COVERAGE_SCHEMA {
+            return Err(format!(
+                "`warden coverage` answered in {}, and Tervin reads {COVERAGE_SCHEMA}.",
+                answer.schema
+            ));
+        }
+        Ok((store, answer))
+    }
+
+    /// What the store holds on each of `keys`, in Warden's words for the traceability panel. A key
+    /// that is not in Warden's form is answered here and never sent.
+    pub fn answers(&self, keys: &[String]) -> Result<Vec<TestAnswer>, String> {
+        let (sent, malformed): (Vec<_>, Vec<_>) =
+            keys.iter().cloned().partition(|key| key_form(key).is_ok());
+        let mut out: Vec<TestAnswer> = malformed
+            .into_iter()
+            .map(|key| TestAnswer {
+                key,
+                word: traceability::NOT_TESTED.into(),
+                execution_id: None,
+                at: None,
+                said: Some(KEY_FORM.into()),
+            })
+            .collect();
+        if !sent.is_empty() {
+            let (_, answer) = self.ask_store(&sent)?;
+            let rows = answer
+                .keys
+                .ok_or("`warden coverage` answered without the keys it was asked about.")?;
+            if let Some(key) = sent
+                .iter()
+                .find(|key| !rows.iter().any(|row| row.key == **key))
+            {
+                return Err(format!("`warden coverage` answered without {key}."));
+            }
+            out.extend(rows.into_iter().map(answered));
+        }
+        Ok(out)
+    }
+
+    /// Every requirement in the store and every flaky test. `shown` is the store a person saw when
+    /// they pressed, because two projects can share one CLI.
+    pub fn overview(&self, shown: &str) -> Result<Overview, String> {
+        let now = store_path(&self.root).display().to_string();
+        if now != shown {
+            return Err(format!(
+                "Not asked: the open project's store is now {now}, not the {shown} that was shown."
+            ));
+        }
+        let (store, answer) = self.ask_store(&[])?;
+        let missing = "`warden coverage` answered without its requirements.";
+        Ok(Overview {
+            store: store.display().to_string(),
+            requirements: answer.requirements.ok_or(missing)?,
+            flaky: answer.flaky.ok_or(missing)?,
+        })
+    }
+
+    /// Warden's gate over a directory of CTRF reports, under the policy of the project's own
+    /// `warden.config.ts`.
+    pub fn gate(&self, reports: &Path) -> Result<GateDecision, String> {
+        let args = [
+            OsStr::new("--reports"),
+            reports.as_os_str(),
+            OsStr::new("--cwd"),
+            self.root.as_os_str(),
+        ];
+        let (GateReport { gate }, ended_well) = self.ask("gate", &args)?;
+        if !ended_well && gate.lets_through() {
+            return Err(format!(
+                "`warden gate` answered {} and then failed, so its answer is not used.",
+                gate.decision
+            ));
+        }
+        Ok(gate)
+    }
+}
+
+/// One key's word (plan.md, Words). Only a `PASS` is passing, and a failure is not softened by a
+/// quarantine or a missing link.
+fn answered(row: KeyCoverage) -> TestAnswer {
+    let KeyCoverage {
+        key,
+        requirement_ids,
+        latest,
+        quarantined,
+    } = row;
+    let ended = latest.as_ref().map(|latest| match latest.status.as_str() {
+        "PASS" => "passed",
+        "FAIL" => "failed",
+        "SKIP" => "was skipped",
+        "FLAKY" => "passed only when it was run again",
+        _ => "did not finish",
+    });
+    let status = latest.as_ref().map(|latest| latest.status.as_str());
+    let (word, said) = match (status, ended) {
+        (Some("FAIL"), _) => {
+            let error = latest.as_ref().and_then(|latest| latest.error.as_deref());
+            let first = error.and_then(|error| error.lines().find(|line| !line.trim().is_empty()));
+            (
+                traceability::FAILED,
+                Some(format!("{key}: {}", first.map_or("failed", str::trim))),
+            )
+        }
+        (_, ended) if requirement_ids.is_empty() => (
+            traceability::UNLINKED,
+            Some(format!(
+                "no requirement in `{REQUIREMENTS}` names {key}, which {}",
+                ended.unwrap_or("no execution in the store holds")
+            )),
+        ),
+        (Some(_), Some(ended)) if quarantined || status == Some("FLAKY") => (
+            traceability::QUARANTINED,
+            Some(match quarantined {
+                true => format!("Warden holds {key} in quarantine; it last {ended}"),
+                false => format!("{key} {ended}"),
+            }),
+        ),
+        (Some("PASS"), _) => (traceability::OBSERVED_PASSING, None),
+        (_, Some(ended)) => (traceability::NOT_TESTED, Some(format!("{key} {ended}"))),
+        (_, None) => (
+            traceability::NOT_TESTED,
+            Some(format!("no execution in the store holds {key}")),
+        ),
+    };
+    TestAnswer {
+        key,
+        word: word.into(),
+        at: latest.as_ref().map(|latest| latest.started_at),
+        execution_id: latest.map(|latest| latest.execution_id),
+        said,
+    }
+}
+
+/// Why a row that waits for Warden's answer has none, from two looks at the disk. The store first:
+/// with none there is nothing a CLI could answer, and the panel names a missing CLI itself.
+pub fn unasked(env: Option<&OsStr>, project_root: &Path) -> String {
+    if !store_path(project_root).is_file() {
+        return traceability::NO_STORE.into();
+    }
+    match resolve_cli(env, project_root) {
+        Cli::Absent(path) => not_found(&path),
+        Cli::Found(_) => "Warden has not been asked".into(),
+    }
+}
+
+/// The Run in the checkout `root` whose `run.json` names `execution`, which a row's link opens. An
+/// execution's id is made from the commit and the time, so another checkout can hold the same one.
+///
+/// shortcut: looked for among the newest 200 Runs, and only the newest pipeline run of a checkout
+/// still has its summary; an older execution has no link.
+pub fn pipeline_run(store: &block_engine::Store, root: &Path, execution: &str) -> Option<RunId> {
+    let root = root.canonicalize().ok()?;
+    let runs = store.list_runs(None, None, 200, None).ok()?;
+    runs.into_iter().find_map(|sealed| {
+        let block = store.get_block(sealed.run.block_id.as_ref()?).ok()??;
+        if Path::new(&block.cwd).canonicalize().ok()? != root {
+            return None;
+        }
+        let summary = pipeline_trace(&block)?.run?;
+        (summary.execution_id.as_deref() == Some(execution)).then_some(sealed.run.id)
+    })
+}
+
+/// The merge queue's last check: the pipeline on the commit that would land, then Warden's gate
+/// over what it converted (spec 019 US2).
+pub struct QueueStep {
+    env: Option<std::ffi::OsString>,
+    project: PathBuf,
+    /// This step's own artifacts, cleared before it runs.
+    dir: PathBuf,
+}
+
+/// What a check answers with: its result, a line, and the rest.
+pub type Checked = (GateResult, String, String);
+
+impl QueueStep {
+    /// Both suites in turn, in a worktree that may have nothing built yet. A project's own check
+    /// has thirty minutes for one of them.
+    pub const LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+
+    /// The step for a project that has the pipeline. The project's own checkout is what says so,
+    /// because a branch that could drop its own gate would not be held by it.
+    pub fn of(env: Option<&OsStr>, project: &Path, dir: PathBuf) -> Option<Self> {
+        let has = |file: &str| project.join(file).is_file();
+        (has("scripts/warden.mjs") && has(REQUIREMENTS)).then(|| Self {
+            env: env.map(OsStr::to_os_string),
+            project: project.to_path_buf(),
+            dir,
+        })
+    }
+
+    /// The line Tervin Rules read and `/bin/sh` runs in the worktree. It writes to the store in the
+    /// step's own directory, which [`Self::run`] makes from the project's.
+    pub fn check(&self) -> ProjectGate {
+        let cli = resolve_cli(self.env.as_deref(), &self.project);
+        let words = [
+            "node".into(),
+            "scripts/warden.mjs".into(),
+            "--suite".into(),
+            "vitest,cargo,convert,ingest".into(),
+            "--warden".into(),
+            cli.path().display().to_string(),
+            "--artifacts-dir".into(),
+            self.dir.display().to_string(),
+            "--e2e-reports".into(),
+            self.dir.join("no-e2e").display().to_string(),
+        ];
+        ProjectGate {
+            name: "warden".into(),
+            command: words
+                .map(|word| block_engine::sidecar_file::quote(&word))
+                .join(" "),
+        }
+    }
+
+    /// Run the step with `check`, which runs the line in `worktree` as any project check is run, or
+    /// say why it was not. An absent CLI stops here, before two suites run for nothing.
+    pub fn run(&self, worktree: &Path, check: impl FnOnce() -> Option<Checked>) -> Option<Checked> {
+        let unverified = |said: String| Some((GateResult::Unverified, said, String::new()));
+        let warden = match Warden::found(self.env.as_deref(), &self.project, None, node) {
+            Ok(warden) => warden,
+            Err(why) => return unverified(format!("Not run. {why}")),
+        };
+        // An answer an earlier step left must not be read as this one's.
+        match std::fs::remove_dir_all(&self.dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return unverified(format!(
+                    "Not run. {} could not be cleared: {e}",
+                    self.dir.display()
+                ))
+            }
+            _ => {}
+        }
+        // The script tests the checkout it is really in, so a link would test another one.
+        let script = worktree.join("scripts/warden.mjs").canonicalize();
+        let own = worktree
+            .canonicalize()
+            .map(|at| at.join("scripts/warden.mjs"));
+        if let (Ok(script), Ok(own)) = (script, own) {
+            if script != own {
+                let at = script.display();
+                return unverified(format!("Not run. scripts/warden.mjs is a link to {at}."));
+            }
+        }
+        if let Err(e) = self.copy_store() {
+            return unverified(format!(
+                "Not run. The Warden store could not be copied: {e}"
+            ));
+        }
+        let (result, said, output) = check()?;
+        if result == GateResult::Unverified {
+            return Some((result, said, output));
+        }
+        let (result, said, facts) = self.judge(&warden, result == GateResult::Pass, &said);
+        if result == GateResult::Pass {
+            // The logs of two suites, which nobody opens for a pass.
+            let _ = std::fs::remove_dir_all(&self.dir);
+            return Some((result, said, facts));
+        }
+        Some((
+            result,
+            said,
+            format!("{facts}\n\n{output}").trim().to_string(),
+        ))
+    }
+
+    /// A copy of the project's store, for a key that only the desktop lane reports is answered there
+    /// and nowhere in a queued merge. A copy, because ingest also writes the branch's requirements
+    /// and failures, and a branch that does not merge must not change what the project's store says.
+    fn copy_store(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        // The store is in WAL mode, so what was last written can still be in the file beside it.
+        for end in ["", "-wal"] {
+            let name = format!("warden.sqlite{end}");
+            match std::fs::copy(
+                store_path(&self.project).with_file_name(&name),
+                self.dir.join(&name),
+            ) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// What the pipeline's summary and Warden's gate say. `green` is whether the script exited with
+    /// success, and `ended` is how it did.
+    fn judge(&self, warden: &Warden, green: bool, ended: &str) -> Checked {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let summary = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.dir.join("run.json"))
+            .ok()
+            .and_then(bounded)
+            .and_then(|bytes| serde_json::from_slice::<Summary>(&bytes).ok())
+            .filter(|summary| summary.schema == SUMMARY_SCHEMA);
+        let Some(summary) = summary else {
+            let said = format!("The pipeline left no summary Tervin can read ({ended})");
+            return (GateResult::Unverified, said, String::new());
+        };
+        // Two rows are the cargo suite's: what it links against, then the suite.
+        let exit = |suite: &str| {
+            let row = summary.steps.iter().rfind(|step| step.name == suite);
+            row.and_then(|row| row.exit)
+        };
+        let both = exit("vitest") == Some(0) && exit("cargo") == Some(0);
+        let exits = ["vitest", "cargo"].map(|suite| match exit(suite) {
+            Some(exit) => format!("{suite}: exit {exit}"),
+            None => format!("{suite}: no exit was observed"),
+        });
+        let facts: Vec<String> = summary.execution_id.iter().cloned().chain(exits).collect();
+        let facts = facts.join(". ");
+        let why = |suite: bool| {
+            let of = |name: &str| ["vitest", "cargo"].contains(&name) == suite;
+            let whys = summary.failures.iter().filter(|failure| of(&failure.name));
+            whys.map(|failure| failure.why.as_str())
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let broken = why(false);
+        if !broken.is_empty() {
+            let said = format!("Warden's gate was not asked: {broken}");
+            return (GateResult::Unverified, said, facts);
+        }
+        if summary.execution_id.is_none() {
+            let said = "Warden's gate was not asked: `warden ingest` named no execution";
+            return (GateResult::Unverified, said.into(), facts);
+        }
+        let gate = match warden.gate(&self.dir.join("ctrf")) {
+            Ok(gate) => gate,
+            Err(why) => return (GateResult::Unverified, why, facts),
+        };
+        let said = format!("{}: {}", gate.decision, gate.reason);
+        if !gate.lets_through() {
+            return (GateResult::Fail, said, facts);
+        }
+        // Vitest's report leaves out an error outside a test, so Warden can pass a suite that
+        // exited with a failure. The exits decide and not the summary's own list of failures.
+        match why(true) {
+            _ if green && both => (GateResult::Pass, said, facts),
+            red if red.is_empty() => {
+                let said = format!("{said}. The pipeline did not pass: {ended}");
+                (GateResult::Fail, said, facts)
+            }
+            red => (GateResult::Fail, format!("{said}. {red}"), facts),
+        }
+    }
+}
+
 /// A pipeline Block's trace: where `run.json` was looked for, and what it said when joined.
 #[derive(Debug, Clone, Serialize)]
 pub struct PipelineTrace {
@@ -165,6 +718,8 @@ pub struct PipelineTrace {
 #[derive(Debug, Clone, Serialize)]
 pub struct PipelineRun {
     pub endpoint_sentence: Option<String>,
+    /// What `warden ingest` said it wrote.
+    pub execution_id: Option<String>,
     pub steps: Vec<TraceStepRow>,
 }
 
@@ -194,7 +749,17 @@ struct Summary {
     started: tervin_core::Timestamp,
     ended: tervin_core::Timestamp,
     endpoint_sentence: Option<String>,
+    execution_id: Option<String>,
+    #[serde(default)]
+    failures: Vec<SummaryFailure>,
     steps: Vec<SummaryStep>,
+}
+
+/// A step that did not do its part, and the sentence the run ended on about it.
+#[derive(serde::Deserialize)]
+struct SummaryFailure {
+    name: String,
+    why: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -253,7 +818,6 @@ pub fn pipeline_trace(block: &block_engine::model::Block) -> Option<PipelineTrac
 /// it and none of them through a link, the file not waited on if a pipe took its place, and
 /// read to [`SUMMARY_BYTES`]. A name swapped after a check moves a name, not what is held.
 fn summary_bytes(root: &Path) -> Option<Vec<u8>> {
-    use std::io::Read as _;
     use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
     use std::os::unix::fs::OpenOptionsExt as _;
     let mut held = OwnedFd::from(
@@ -278,7 +842,12 @@ fn summary_bytes(root: &Path) -> Option<Vec<u8>> {
     for name in [c"artifacts", c"warden"] {
         held = at(&held, name, libc::O_DIRECTORY)?;
     }
-    let file = std::fs::File::from(at(&held, c"run.json", 0)?);
+    bounded(at(&held, c"run.json", 0)?.into())
+}
+
+/// A summary's bytes, from a regular file no larger than [`SUMMARY_BYTES`].
+fn bounded(file: std::fs::File) -> Option<Vec<u8>> {
+    use std::io::Read as _;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -304,6 +873,7 @@ fn read_summary(root: &Path, block: &block_engine::model::Block) -> Option<Pipel
     }
     Some(PipelineRun {
         endpoint_sentence: summary.endpoint_sentence,
+        execution_id: summary.execution_id,
         steps: summary
             .steps
             .into_iter()
@@ -400,10 +970,6 @@ mod tests {
         )
         .expect("cli");
         cli
-    }
-
-    fn node() -> Option<PathBuf> {
-        binaries::locate("node").path().map(Path::to_path_buf)
     }
 
     #[test]

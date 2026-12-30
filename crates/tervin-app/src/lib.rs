@@ -1696,6 +1696,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::unknot_campaign_spec,
             commands::unknot_bundle,
             commands::warden_probe,
+            commands::warden_coverage,
             commands::proofmesh_watch_start,
             commands::extension_list,
             commands::ghostty_config,
@@ -1880,6 +1881,7 @@ pub fn run() -> anyhow::Result<()> {
             // the work model: a Spec is its file and its review state
             work::spec_list,
             work::spec_read,
+            work::spec_trace_warden,
             work::spec_save,
             work::spec_approve,
             work::question_resolve,

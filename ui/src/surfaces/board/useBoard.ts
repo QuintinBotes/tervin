@@ -41,6 +41,7 @@ import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { announceVerdictRequest, pushVerbToast, showThreadInTerminal } from "../../lib/toastverbs";
 import { t } from "../../lib/strings";
 import { formatClock } from "../../lib/time";
+import { isWardenStep } from "../../lib/useWarden";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { useHostRead } from "../review/useHostRead";
@@ -1112,7 +1113,8 @@ export function useBoard(scf = false): BoardView {
             }
           }
         : null,
-      runAgain: running ? null : () => void runChecks(id),
+      // Warden's check is the merge queue's: running a Task's own checks again would only drop it.
+      runAgain: running || gates.some(isWardenStep) ? null : () => void runChecks(id),
     };
   };
 

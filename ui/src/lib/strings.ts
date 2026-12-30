@@ -5283,6 +5283,9 @@ export const STRINGS = {
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Arena lane {lane}, picked by you. {then}",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
+  "mergeQueue.warden": "warden: {said}",
+  "mergeQueue.warden.ran": "{ran}. The queue does not run the e2e, agent and snapshot steps.",
+  "mergeQueue.warden.not": "The queue does not run the e2e, agent and snapshot steps.",
   "mergeQueue.with": "Merges together with {key}, all or none.",
   "mergeQueue.waits": "Approved. Waits for {keys} of its set.",
   "mergeQueue.stopped.set":
@@ -5760,6 +5763,21 @@ export const STRINGS = {
     "{n, plural, one {# fire has} other {# fires have}} no recorded end and {n, plural, one {is} other {are}} not counted as fired.",
   "usage.routines.unread":
     "{n, plural, one {# launched Thread} other {# launched Threads}} could not be read, so whether {n, plural, one {it is} other {they are}} held or failed is not known.",
+  "warden.ask": "Ask Warden",
+  "warden.asking": "Asking Warden…",
+  "warden.asks": "Runs {cli} on {store}.",
+  "warden.asked": "As {cli} answered from {store}.",
+  "warden.noStore": "There is no Warden store at {store}. `node scripts/warden.mjs` builds one.",
+  "warden.openRun": "Open its Run",
+  "warden.coverage": "Coverage by requirement, from Warden",
+  "warden.coverage.none": "The store holds no requirement.",
+  "warden.unlinked": "No execution in the store holds {keys}",
+  "warden.latest": "last answered by {execution}",
+  "warden.flaky": "Flaky tests, from Warden",
+  "warden.flaky.none": "Warden calls no test in the store flaky.",
+  "warden.flaky.flaky": "Flaky",
+  "warden.flaky.quarantined": "Quarantined",
+  "warden.flaky.events": "{n, plural, one {# quarantine event} other {# quarantine events}}",
   "usage.notDrawn": "Not drawn yet",
   "usage.notDrawn.days": "Cost and tokens per day",
   "usage.notDrawn.days.why":
@@ -10057,6 +10075,8 @@ export const STRINGS = {
   "specs.specs2": "Specs",
   "specs.noRequirementInThisFile":
     "No requirement in this file carries an id. Write `R1:` before a requirement and `(for: R1)` on the criterion that proves it.",
+  "specs.noTestNamed":
+    "No criterion here names a test. Write `(test: <filePath>::<name>)` on one, and Warden can answer for it.",
   "specs.noCriterion": "no criterion",
   "specs.task": "Task {taskKeys}",
   "specs.noTask": "no Task",

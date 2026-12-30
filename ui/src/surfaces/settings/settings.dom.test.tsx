@@ -362,6 +362,7 @@ describe("the Warden row (spec 019)", () => {
     cli: "/work/warden/packages/cli/dist/bin/warden.js",
     found: true,
     store: "/work/tervin/artifacts/warden/warden.sqlite",
+    store_found: false,
     version: null,
     note: null,
     ...over,

@@ -21,14 +21,48 @@ pub const MET: &str = "Met";
 /// The sub of an `Open` row with every position filled and no Warden store to ask.
 pub const NO_STORE: &str = "no Warden store; `node scripts/warden.mjs` builds one";
 
+/// Warden's words for a test (spec 019 FR-004), the least good first: a requirement proved by
+/// several tests is only as good as its worst.
+pub const FAILED: &str = "Failed";
+pub const QUARANTINED: &str = "Quarantined";
+pub const NOT_TESTED: &str = "Not tested";
+pub const UNLINKED: &str = "Unlinked";
+pub const OBSERVED_PASSING: &str = "Observed passing";
+const WORST_FIRST: [&str; 5] = [FAILED, QUARANTINED, NOT_TESTED, UNLINKED, OBSERVED_PASSING];
+
 /// What Warden said of one test key's latest execution (spec 019). `word` is 019's, drawn
-/// verbatim; an answer with no `execution_id` is not an observation and sets no tag.
+/// verbatim. One that says something ran is an observation only with an `execution_id`, and sets
+/// no tag without it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TestAnswer {
     pub key: String,
     pub word: String,
     pub execution_id: Option<String>,
     pub at: Option<Timestamp>,
+    /// What the word alone leaves out, the test it is about included.
+    pub said: Option<String>,
+}
+
+impl TestAnswer {
+    fn execution(&self) -> Option<&str> {
+        self.execution_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+    }
+
+    fn stands(&self) -> bool {
+        self.execution().is_some() || [NOT_TESTED, UNLINKED].contains(&self.word.as_str())
+    }
+
+    fn sub(&self) -> String {
+        let day = |at: Timestamp| at.as_jiff().strftime(" on %Y-%m-%d").to_string();
+        let per = self.execution().map(|id| {
+            let on = self.at.map(day).unwrap_or_default();
+            format!("per warden ingest {id}{on}")
+        });
+        let parts: Vec<String> = per.into_iter().chain(self.said.clone()).collect();
+        parts.join(": ")
+    }
 }
 
 /// One requirement with an id, and each hop a link exists for. An empty list is a hop with
@@ -43,16 +77,20 @@ pub struct TraceRow {
     pub tag: String,
     /// Who recorded or observed the tag's state, and when; or which hop is missing.
     pub sub: String,
+    /// The execution behind a Warden word.
+    pub execution_id: Option<String>,
 }
 
 /// The rows for one Spec, one per requirement with an id, in file order.
 ///
 /// `tasks` pairs each Task criterion with its Task's key, which `Criterion` does not carry.
+/// `unasked` is why there is no answer of Warden's, on a row that only waits for one.
 pub fn rows(
     requirements: &[Requirement],
     criteria: &[SpecCriterion],
     tasks: &[(String, Criterion)],
     answers: &[TestAnswer],
+    unasked: &str,
 ) -> Vec<TraceRow> {
     let mut seen = std::collections::BTreeSet::new();
     let criteria: Vec<_> = criteria
@@ -62,17 +100,6 @@ pub fn rows(
             seen.insert(id).then_some((id, c))
         })
         .collect();
-    let mut observed = std::collections::BTreeMap::new();
-    for answer in answers {
-        if let Some(id) = answer
-            .execution_id
-            .as_ref()
-            .filter(|id| !id.trim().is_empty())
-        {
-            observed.entry(&answer.key).or_insert((answer, id));
-        }
-    }
-
     let mut rows = Vec::new();
     for requirement in requirements {
         let Some(requirement_id) = &requirement.id else {
@@ -121,16 +148,21 @@ pub fn rows(
             })
             .cloned()
             .collect();
+        let mut execution_id = None;
         let (tag, sub) = if criterion_ids.is_empty() {
             (OPEN, format!("no criterion names {requirement_id}"))
         } else if !untasked.is_empty() {
             (OPEN, format!("no Task names {}", untasked.join(", ")))
         } else if !untested.is_empty() {
             (OPEN, format!("{} names no test", untested.join(", ")))
-        } else if let Some(&(answer, id)) = test_keys.iter().find_map(|key| observed.get(key)) {
-            let mut sub = format!("per warden ingest {id}");
-            if let Some(at) = answer.at {
-                sub.push_str(&format!(" on {}", at.as_jiff().strftime("%Y-%m-%d")));
+        } else if let Some(answer) = worst(&test_keys, answers) {
+            execution_id = answer.execution().map(str::to_string);
+            let mut sub = answer.sub();
+            if let Some(at) = latest.filter(|_| all_met) {
+                sub.push_str(&format!(
+                    "; recorded met {}",
+                    at.as_jiff().strftime("%Y-%m-%d")
+                ));
             }
             (answer.word.as_str(), sub)
         } else if let Some(at) = latest.filter(|_| all_met) {
@@ -140,7 +172,7 @@ pub fn rows(
                 format!("met {date}, recorded through `task_criteria_set`"),
             )
         } else {
-            (OPEN, NO_STORE.into())
+            (OPEN, unasked.into())
         };
         rows.push(TraceRow {
             requirement_id: requirement_id.clone(),
@@ -150,9 +182,23 @@ pub fn rows(
             test_keys,
             tag: tag.into(),
             sub,
+            execution_id,
         });
     }
     rows
+}
+
+/// The least good of the answers for `keys`, or `None` where they do not settle the row: passing
+/// is claimed only when every one of its tests was seen to pass.
+fn worst<'a>(keys: &[String], answers: &'a [TestAnswer]) -> Option<&'a TestAnswer> {
+    let found: Vec<_> = keys
+        .iter()
+        .filter_map(|key| answers.iter().find(|a| a.key == *key && a.stands()))
+        .collect();
+    let worst = found
+        .iter()
+        .min_by_key(|a| WORST_FIRST.iter().position(|word| *word == a.word))?;
+    (worst.word != OBSERVED_PASSING || found.len() == keys.len()).then_some(*worst)
 }
 
 #[cfg(test)]
@@ -202,7 +248,7 @@ mod tests {
 
     #[test]
     fn a_requirement_with_no_criterion_reads_no_criterion_no_task_not_written_and_open() {
-        let rows = rows(&[req(Some("R2"), "Two")], &[], &[], &[]);
+        let rows = rows(&[req(Some("R2"), "Two")], &[], &[], &[], NO_STORE);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].requirement_id, "R2");
         assert_eq!(rows[0].text, "Two");
@@ -220,6 +266,7 @@ mod tests {
             &[crit("C1", &["R1"], Some(KEY))],
             &[],
             &[],
+            NO_STORE,
         );
         assert_eq!(rows[0].criterion_ids, ["C1"]);
         assert!(rows[0].task_keys.is_empty());
@@ -235,6 +282,7 @@ mod tests {
             &[crit("C1", &["R1"], Some(KEY))],
             &[task("TERV-1", "C1", None)],
             &[],
+            NO_STORE,
         );
         assert_eq!(rows[0].task_keys, ["TERV-1"]);
         assert_eq!(rows[0].tag, OPEN);
@@ -248,6 +296,7 @@ mod tests {
             &[crit("C1", &["R1"], Some(KEY))],
             &[task("TERV-1", "C1", Some(day(16)))],
             &[],
+            NO_STORE,
         );
         assert_eq!(rows[0].tag, MET);
         assert_eq!(
@@ -267,6 +316,7 @@ mod tests {
                     task("TERV-2", "C1", second),
                 ],
                 &[],
+                NO_STORE,
             )
         };
         let half = inputs(None);
@@ -289,7 +339,9 @@ mod tests {
                 word: "Failed".into(),
                 execution_id: Some("EXEC-7".into()),
                 at: Some(day(14)),
+                said: None,
             }],
+            NO_STORE,
         );
         assert_eq!(rows[0].tag, "Failed");
         assert_eq!(rows[0].sub, "per warden ingest EXEC-7 on 2026-12-14");
@@ -306,7 +358,9 @@ mod tests {
                 word: "Observed passing".into(),
                 execution_id: None,
                 at: Some(day(14)),
+                said: None,
             }],
+            NO_STORE,
         );
         assert_ne!(rows[0].tag, "Observed passing");
         assert_eq!(rows[0].tag, OPEN);
@@ -319,6 +373,7 @@ mod tests {
             &[crit("C1", &["R1"], Some(KEY))],
             &[task("TERV-1", "C2", Some(day(16)))],
             &[],
+            NO_STORE,
         );
         assert!(rows[0].task_keys.is_empty());
         assert!(rows.iter().all(|r| !r.task_keys.contains(&"TERV-1".into())));
@@ -326,7 +381,13 @@ mod tests {
 
     #[test]
     fn a_requirement_without_an_id_has_no_row() {
-        let rows = rows(&[req(None, "Prose"), req(Some("R1"), "One")], &[], &[], &[]);
+        let rows = rows(
+            &[req(None, "Prose"), req(Some("R1"), "One")],
+            &[],
+            &[],
+            &[],
+            NO_STORE,
+        );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].requirement_id, "R1");
     }
@@ -338,6 +399,7 @@ mod tests {
             &[crit("C1", &["R1"], Some(KEY)), crit("C2", &["R1"], None)],
             &[task("TERV-1", "C2", Some(day(16)))],
             &[],
+            NO_STORE,
         );
         assert_eq!(rows[0].tag, OPEN);
         assert_eq!(rows[0].sub, "no Task names C1");
@@ -354,7 +416,9 @@ mod tests {
                 word: "Observed passing".into(),
                 execution_id: Some(" ".into()),
                 at: None,
+                said: None,
             }],
+            NO_STORE,
         );
         assert_eq!(rows[0].tag, OPEN);
     }
@@ -367,8 +431,64 @@ mod tests {
             crit("C2", &["R2"], None),
         ];
         let tasks = [task("TERV-1", "C1", Some(day(16)))];
-        let first = rows(&reqs, &crits, &tasks, &[]);
+        let first = rows(&reqs, &crits, &tasks, &[], NO_STORE);
         assert_eq!(first.len(), 2);
-        assert_eq!(first, rows(&reqs, &crits, &tasks, &[]));
+        assert_eq!(first, rows(&reqs, &crits, &tasks, &[], NO_STORE));
+    }
+
+    #[test]
+    fn a_row_with_several_tests_is_only_as_good_as_the_worst_and_never_passes_on_some_of_them() {
+        let other = "ui/src/y.test.ts::other";
+        let answer = |key: &str, word: &str| TestAnswer {
+            key: key.into(),
+            word: word.into(),
+            execution_id: Some(format!("EXEC-{word}")),
+            at: Some(day(14)),
+            said: None,
+        };
+        let row = |answers: &[TestAnswer]| {
+            rows(
+                &[req(Some("R1"), "One")],
+                &[
+                    crit("C1", &["R1"], Some(KEY)),
+                    crit("C2", &["R1"], Some(other)),
+                ],
+                &[task("TERV-1", "C1", None), task("TERV-1", "C2", None)],
+                answers,
+                NO_STORE,
+            )
+            .remove(0)
+        };
+        let failed = row(&[answer(KEY, OBSERVED_PASSING), answer(other, FAILED)]);
+        assert_eq!(failed.tag, FAILED);
+        assert_eq!(failed.execution_id.as_deref(), Some("EXEC-Failed"));
+        assert_eq!(row(&[answer(KEY, OBSERVED_PASSING)]).tag, OPEN);
+        let both = row(&[
+            answer(KEY, OBSERVED_PASSING),
+            answer(other, OBSERVED_PASSING),
+        ]);
+        assert_eq!(both.tag, OBSERVED_PASSING);
+    }
+
+    #[test]
+    fn what_a_person_recorded_is_a_line_under_wardens_word_and_not_the_tag() {
+        let rows = rows(
+            &[req(Some("R1"), "One")],
+            &[crit("C1", &["R1"], Some(KEY))],
+            &[task("TERV-1", "C1", Some(day(16)))],
+            &[TestAnswer {
+                key: KEY.into(),
+                word: NOT_TESTED.into(),
+                execution_id: None,
+                at: None,
+                said: Some("no execution holds it".into()),
+            }],
+            NO_STORE,
+        );
+        assert_eq!(rows[0].tag, NOT_TESTED);
+        assert_eq!(
+            rows[0].sub,
+            "no execution holds it; recorded met 2026-12-16"
+        );
     }
 }
