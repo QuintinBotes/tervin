@@ -53,8 +53,8 @@ pub use classify::{
 };
 pub use explain::explain;
 pub use policy::{
-    default_rules, once_only_refusal, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest,
-    ApprovalScope, CommandStage, Decision, Effect, LimitReached, Pattern, PolicyRule,
-    ResolveResult, RuleCategory, RuleSource, RulesEngine, Terms, WRITE_OUTSIDE,
+    default_rules, once_only_refusal, rate_request, ActionContext, ActionKind, ApprovalOutcome,
+    ApprovalRequest, ApprovalScope, CommandStage, Decision, Effect, LimitReached, Pattern,
+    PolicyRule, ResolveResult, RuleCategory, RuleSource, RulesEngine, Terms, WRITE_OUTSIDE,
 };
 pub use writes::file_leaves;

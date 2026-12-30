@@ -98,7 +98,7 @@ export function AcpVersionGroup() {
               <p className="m-0 text-muted-foreground">{t("settings.acpVersion.limits")}</p>
               <p className="m-0 text-muted-foreground">{t("settings.acpVersion.program")}</p>
               <code className="font-mono text-xs [overflow-wrap:anywhere]">
-                {[confirming.binary, ...confirming.args].join(" ")}
+                {rows.find((row) => row.profile_id === confirming.id)?.program}
               </code>
             </div>
             <DialogFooter>

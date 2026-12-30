@@ -405,14 +405,14 @@ impl Live {
             }
             EventPayload::PermissionRequested {
                 interceptable,
-                risk,
+                unconfirmed,
                 ..
             } => self.push(
                 id,
                 "permission.requested",
                 "Permission requested".into(),
                 json!({"decision": "requested"}),
-                *interceptable && risk.enforceable,
+                *interceptable && !unconfirmed,
             ),
             EventPayload::PermissionGranted { authority, .. } => {
                 let (gated, by) = by(authority);

@@ -2057,6 +2057,7 @@ async fn open_approval(shared: &Arc<Shared>, asked: Asked) -> Option<Question> {
                     action: action.clone(),
                     risk: rules_engine::classify(&command, &cwd),
                     interceptable: true,
+                    unconfirmed: false,
                 },
             ),
             n.event(

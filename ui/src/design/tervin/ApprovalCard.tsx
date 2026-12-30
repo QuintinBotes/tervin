@@ -225,7 +225,7 @@ export function ApprovalCard({
                   ? t("approval.dontRun")
                   : t("approval.recordRefusal")}
             </Button>
-            {held && (
+            {held && !request.unconfirmed && (
               <Button
                 size="lg"
                 variant="outline"

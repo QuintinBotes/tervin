@@ -204,7 +204,7 @@ fn denials(events: &[TervinEvent]) -> Vec<(DecisionAuthority, String)> {
     let denied = |event: &TervinEvent| match &event.payload {
         EventPayload::PermissionDenied {
             authority, reason, ..
-        } => Some((authority.clone(), reason.clone().unwrap_or_default())),
+        } => Some((*authority, reason.clone().unwrap_or_default())),
         _ => None,
     };
     events.iter().filter_map(denied).collect()
@@ -337,7 +337,7 @@ async fn an_agent_that_goes_on_after_a_refusal_loses_the_gate_it_claimed() {
     assert!(run.dir.path().join("made").is_file());
     let warned = events.iter().any(|event| {
         matches!(&event.payload, EventPayload::DiagnosticDetected { message, .. }
-            if message.contains("after Tervin passed on a refusal"))
+            if message.contains("after it was refused here"))
     });
     assert!(warned, "{:?}", kinds(&events));
     let bridge = run.launched.session.capabilities().native_permission_bridge;
@@ -356,7 +356,7 @@ async fn a_command_the_agent_never_asked_about_is_observed_and_not_approved() {
     let events = run.turn().await;
     assert!(run.asked().is_empty());
     let authority = events.iter().find_map(|event| match &event.payload {
-        EventPayload::PermissionGranted { authority, .. } => Some(authority.clone()),
+        EventPayload::PermissionGranted { authority, .. } => Some(*authority),
         _ => None,
     });
     assert_eq!(authority, Some(DecisionAuthority::ProviderNative));

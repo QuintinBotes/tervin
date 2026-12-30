@@ -355,10 +355,12 @@ export function AgentsSection() {
                   {/* The one capability worth calling out in a list: whether a "Deny"
                       here actually stops anything. Not on a runner's row: what was found
                       there is npx, or its absence, and nothing has seen the agent it would fetch.
-                      An ACP agent's gate is claimed only after a session opened at version 1. */}
+                      An ACP agent's gate is claimed only after a session opened at version 1, and
+                      not while one of its profiles asks for version 2. */}
                   {!runnerOf(d, profiles) &&
                     (!agents?.acp_runtimes?.includes(d.runtime_id) ||
-                      agents.acp?.some((r) => r.runtime_id === d.runtime_id && r.version === 1 && r.last_session_at)) &&
+                      (agents.acp?.some((r) => r.runtime_id === d.runtime_id && r.last_session_at) &&
+                        agents.acp.every((r) => r.runtime_id !== d.runtime_id || r.version === 1))) &&
                     d.capabilities.native_permission_bridge.level === "supported" && (
                     <Badge variant="outline" title={t("settings.title.tervinGates")}>{t("agents.tervinGates")}</Badge>
                   )}

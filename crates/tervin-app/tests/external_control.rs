@@ -2727,6 +2727,7 @@ fn a_thread_says_whether_tervin_could_have_stopped_it_and_never_guesses() {
                 action: "rm -rf build".to_string(),
                 risk: tervin_core::RiskAssessment::benign(),
                 interceptable,
+                unconfirmed: false,
             },
         );
     }
@@ -2783,6 +2784,7 @@ fn a_thread_says_whether_tervin_could_have_stopped_it_and_never_guesses() {
             action: "rm -rf build".to_string(),
             risk: tervin_core::RiskAssessment::benign(),
             interceptable: false,
+            unconfirmed: false,
         },
     );
     let now = gate(&held, &mut client);

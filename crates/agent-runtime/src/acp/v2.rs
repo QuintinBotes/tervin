@@ -45,6 +45,20 @@ const MOST_WORDS: usize = 500;
 /// The most of a request Tervin could not place that is kept among the Thread's diagnostics.
 const MOST_RAW: usize = 4000;
 
+/// The longest question read. A person answers it, and nobody reads a megabyte; with
+/// [`MOST_OPEN`] it keeps what waits on a person well under what the reader may hold, so the reader
+/// always gets to the withdrawal behind it.
+const LONGEST_QUESTION: usize = 1024 * 1024;
+
+/// The most questions open at once. Past it each is refused unasked.
+const MOST_OPEN: usize = 32;
+
+/// The most calls followed at once. Finished ones make room first.
+const MOST_CALLS: usize = 1024;
+
+/// The most kinds of thing reported once as unmodelled.
+const MOST_ONCE: usize = 64;
+
 // ------------------------------------------------------------------ handshake
 
 pub(super) fn initialize_params() -> Value {
@@ -58,6 +72,7 @@ pub(super) fn initialize_params() -> Value {
 
 /// What the agent said it takes. Support is an object's presence, never a boolean.
 pub(super) struct Takes {
+    pub sessions: bool,
     pub images: bool,
     pub stdio: bool,
     pub http: bool,
@@ -68,6 +83,7 @@ impl Takes {
     pub fn read(init: &Value) -> Self {
         let has = |at: &str| init.pointer(at).is_some_and(Value::is_object);
         Self {
+            sessions: has("/capabilities/session"),
             images: has("/capabilities/session/prompt/image"),
             stdio: has("/capabilities/session/mcp/stdio"),
             http: has("/capabilities/session/mcp/http"),
@@ -126,6 +142,12 @@ pub(super) fn record_config(shared: &Arc<Shared>, options: &Value) {
     let Some(mode) = options.as_array().into_iter().flatten().find(|option| {
         option["category"] == "mode" && option["type"] == "select" && option["configId"].is_string()
     }) else {
+        // The list is whole each time, so one without a mode takes the mode away.
+        if options.is_array() {
+            *shared.mode_config.lock() = None;
+            shared.available_modes.lock().clear();
+            shared.normalizer.lock().mode = None;
+        }
         return;
     };
     // Choices stand in a list, or in groups that each hold one.
@@ -218,6 +240,12 @@ struct Call {
     requested: bool,
     proposed: bool,
     unasked: bool,
+    /// What it was going to do when a person was asked about it.
+    asked_about: Vec<String>,
+    /// It reported something the question did not name.
+    strayed: bool,
+    /// Its going on after a refusal was said, or cannot be held against it.
+    told_off: bool,
     done: bool,
 }
 
@@ -282,7 +310,25 @@ impl Call {
     }
 
     fn changes_files(&self) -> bool {
-        matches!(self.kind(), "edit" | "delete" | "move")
+        matches!(self.kind(), "edit" | "delete" | "move") || !self.changes.is_empty()
+    }
+
+    /// What it does, as a question about it is answered for: its command, or the files it changes.
+    fn does(&self) -> Vec<String> {
+        match command_of(&self.input) {
+            Ok(Some(line)) => vec![line],
+            _ if self.changes_files() => self.files(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What is kept of one that is over: what was answered, and that nothing more is said of it.
+    fn over(&self) -> Self {
+        Self {
+            answer: self.answer,
+            done: true,
+            ..Self::default()
+        }
     }
 }
 
@@ -319,6 +365,8 @@ pub struct Seen {
     inserted: bool,
     /// Prompts it has not answered yet.
     prompts: u32,
+    /// The agent last said it is idle, which it also says of a session it takes up again.
+    pub(super) rests: bool,
     /// How many turns ended, so an answer to a prompt that came after its turn opens none.
     ends: u64,
     asks: usize,
@@ -338,6 +386,20 @@ impl Normalizer {
 
     pub(super) fn turn_open(&self) -> bool {
         self.two.working || self.two.inserted || self.two.prompts > 0
+    }
+
+    /// The agent is gone, and no turn of its goes on.
+    pub(super) fn gone(&mut self) {
+        (self.two.working, self.two.inserted, self.two.prompts) = (false, false, 0);
+    }
+
+    /// Whether there is room to follow the call `key`.
+    fn follows(&mut self, key: &(String, String)) -> bool {
+        let calls = &mut self.two.calls;
+        if !calls.contains_key(key) && calls.len() >= MOST_CALLS {
+            calls.retain(|_, call| !call.done);
+        }
+        calls.contains_key(key) || calls.len() < MOST_CALLS
     }
 
     /// `ours` is false for an update of another session, a sub-agent's: what it runs is drawn, and
@@ -387,7 +449,7 @@ impl Normalizer {
     /// One row for each kind of thing Tervin does not model. Some of them arrive many times a
     /// second, as a terminal's output does.
     fn once(&mut self, key: String, summary: String, kind: &str) -> Vec<TervinEvent> {
-        if !self.two.once.insert(key) {
+        if self.two.once.len() >= MOST_ONCE || !self.two.once.insert(key) {
             return Vec::new();
         }
         vec![self.event(
@@ -421,9 +483,11 @@ impl Normalizer {
     /// A whole message replaces what was streamed of it.
     fn whole(&mut self, reasoning: bool, body: &Value) -> Vec<TervinEvent> {
         let id = body["messageId"].as_str().unwrap_or_default().to_string();
-        let Some(text) = body.get("content").and_then(content_text) else {
+        let Some(content) = body.get("content") else {
             return Vec::new();
         };
+        // `null` and an empty list take back what was streamed.
+        let text = content_text(content).unwrap_or_default();
         if self.two.open.as_ref().is_some_and(|open| open.id == id) {
             self.two.open = Some(Message {
                 id,
@@ -511,6 +575,7 @@ impl Normalizer {
         match body["state"].as_str().unwrap_or_default() {
             "running" => {
                 self.two.working = true;
+                self.two.rests = false;
                 let resting = matches!(
                     self.state(),
                     ThreadState::WaitingForPermission
@@ -524,9 +589,14 @@ impl Normalizer {
             }
             // What it waits for is drawn from the request itself, not from this.
             "requires_action" => self.two.working = true,
-            // Also the state a session is taken up in, before there was any turn to end.
             "idle" if self.two.working || self.two.inserted => out = self.idle(body),
-            "idle" => {}
+            // Also the state a session is taken up in, before there was any turn to end.
+            "idle" => {
+                self.two.rests = true;
+                if self.two.prompts == 0 && self.state() == ThreadState::Understanding {
+                    self.transition(ThreadState::Idle, &mut out);
+                }
+            }
             _ => self.transition(ThreadState::Unknown, &mut out),
         }
         out
@@ -535,6 +605,7 @@ impl Normalizer {
     fn idle(&mut self, body: &Value) -> Vec<TervinEvent> {
         self.two.working = false;
         self.two.inserted = false;
+        self.two.rests = true;
         self.two.ends += 1;
         let mut out = match body["stopReason"].as_str() {
             Some("error") => {
@@ -585,20 +656,20 @@ impl Normalizer {
         refused: Option<(i64, String)>,
     ) -> Vec<TervinEvent> {
         self.two.prompts = self.two.prompts.saturating_sub(1);
+        // Where a turn ended since it was sent, that end was said, and this ends nothing again.
+        let its_own = !self.turn_open() && self.two.ends == sent_at;
         match refused {
             None => {
                 // One that was over before its answer came opens nothing.
                 self.two.inserted |= self.two.ends == sent_at;
                 Vec::new()
             }
-            Some((REQUEST_CANCELLED, _)) if !self.turn_open() => {
-                self.turn_ended(StopReason::Cancelled)
-            }
-            Some((_, why)) if !self.turn_open() => {
+            Some((REQUEST_CANCELLED, _)) if its_own => self.turn_ended(StopReason::Cancelled),
+            Some((_, why)) if its_own => {
                 self.failed(format!("the agent did not take the prompt: {why}"))
             }
             Some((_, why)) => vec![self.warning(format!(
-                "The agent did not take a prompt sent while it was working: {why}"
+                "The agent did not take a prompt sent during a turn: {why}"
             ))],
         }
     }
@@ -614,7 +685,21 @@ impl Normalizer {
             );
         };
         let key = (session.to_string(), id.to_string());
+        if !self.follows(&key) {
+            return self.once(
+                "too many calls".into(),
+                format!(
+                    "More than {MOST_CALLS} unfinished calls. The ones after them are not drawn"
+                ),
+                "tool_call_update",
+            );
+        }
         let mut call = self.two.calls.remove(&key).unwrap_or_default();
+        // A final status is final, and a repeat of it says nothing new.
+        if call.done {
+            self.two.calls.insert(key, call);
+            return Vec::new();
+        }
         let before = call.status.clone();
         if body["sessionUpdate"] == "tool_call_content_chunk" {
             call.add(&body["content"]);
@@ -624,18 +709,17 @@ impl Normalizer {
         call.started.get_or_insert_with(tervin_core::now);
 
         let mut out = Vec::new();
-        // A final status is final, and a repeat of it says nothing new.
-        if !call.done {
-            self.propose(id, &mut call, &mut out);
-            let status = call.status.clone().unwrap_or_default();
-            if call.status != before {
-                match status.as_str() {
-                    "in_progress" => self.call_running(&mut call, &mut out),
-                    "completed" | "failed" | "cancelled" => {
-                        self.call_over(id, &mut call, &status, &mut out)
-                    }
-                    _ => {}
+        self.propose(id, &mut call, &mut out);
+        self.strayed(&mut call, &mut out);
+        let status = call.status.clone().unwrap_or_default();
+        if call.status != before {
+            match status.as_str() {
+                "in_progress" => self.call_running(&mut call, &mut out),
+                "completed" | "failed" | "cancelled" => {
+                    self.call_over(id, &mut call, &status, &mut out);
+                    call = call.over();
                 }
+                _ => {}
             }
         }
         self.two.calls.insert(key, call);
@@ -664,13 +748,18 @@ impl Normalizer {
         }
         if let (true, Ok(Some(command))) = (call.kind() == "execute", command_of(&call.input)) {
             call.proposed = true;
-            let mut risk = rules_engine::classify(&command, self.cwd());
+            let cwd = (call.input["cwd"].as_str())
+                .filter(|dir| dir.starts_with('/'))
+                .unwrap_or(self.cwd())
+                .to_string();
+            let ground = ground(&cwd, self.cwd());
+            let (mut risk, _) = rules_engine::rate_request(Some(&command), &[], &ground);
             risk.enforceable = false;
             out.push(self.event(
                 format!("$ {}", first_line(&command, 120)),
                 EventPayload::CommandProposed {
                     command,
-                    cwd: Some(self.cwd().to_string()),
+                    cwd: Some(cwd),
                     risk,
                 },
             ));
@@ -697,7 +786,8 @@ impl Normalizer {
         if call.answer != Answer::Waiting {
             self.nobody_asked(call, out);
         }
-        if self.two.asks == 0 {
+        // What it does in the background, between turns, leaves the Thread at rest.
+        if self.two.asks == 0 && self.turn_open() {
             let next = match call.kind() {
                 "execute" => ThreadState::Executing,
                 "read" | "search" | "fetch" => ThreadState::Reading,
@@ -710,7 +800,6 @@ impl Normalizer {
     }
 
     fn call_over(&mut self, id: &str, call: &mut Call, status: &str, out: &mut Vec<TervinEvent>) {
-        call.done = true;
         let refused = matches!(call.answer, Answer::Refused | Answer::Unanswered);
         // The echo of Tervin's own answer, which is on the timeline already.
         if status == "cancelled" && refused {
@@ -806,8 +895,8 @@ impl Normalizer {
                         files: changes(call),
                         // The agent wrote it. Tervin's name stands here only for a change a person
                         // allowed.
-                        authority: if call.answer == Answer::Allowed {
-                            DecisionAuthority::Tervin
+                        authority: if call.answer == Answer::Allowed && !call.strayed {
+                            DecisionAuthority::TervinUnconfirmed
                         } else {
                             DecisionAuthority::ProviderNative
                         },
@@ -846,13 +935,31 @@ impl Normalizer {
         ));
     }
 
+    /// A yes was for what the question named, and a call can be changed after it.
+    fn strayed(&mut self, call: &mut Call, out: &mut Vec<TervinEvent>) {
+        if call.answer != Answer::Allowed || call.strayed || call.asked_about.is_empty() {
+            return;
+        }
+        let new = (call.does().into_iter()).find(|does| !call.asked_about.contains(does));
+        if let Some(new) = new {
+            call.strayed = true;
+            out.push(self.warning(format!(
+                "This agent reported `{}`, which its question did not name. Nobody here approved \
+                 that.",
+                first_line(&new, 120)
+            )));
+        }
+    }
+
     /// The agent reports doing what it was told not to do.
-    fn went_on(&mut self, call: &Call, status: &str, out: &mut Vec<TervinEvent>) {
+    fn went_on(&mut self, call: &mut Call, status: &str, out: &mut Vec<TervinEvent>) {
         let sent = match call.answer {
-            Answer::Refused => "after Tervin passed on a refusal",
-            Answer::Unanswered => "after nobody answered and Tervin sent `cancelled`",
+            _ if call.told_off => return,
+            Answer::Refused => "after it was refused here",
+            Answer::Unanswered => "after nobody here answered it",
             _ => return,
         };
+        call.told_off = true;
         let seen = format!(
             "This agent reported `{}` as {status} {sent}. Treat an answer given here as advice to \
              it, not as a gate.",
@@ -878,16 +985,7 @@ impl Normalizer {
 
     // -------------------------------------------------------------- permissions
 
-    fn asked(
-        &mut self,
-        key: Option<&(String, String)>,
-        action: &str,
-        risk: RiskAssessment,
-    ) -> Vec<TervinEvent> {
-        self.two.asks += 1;
-        if let Some(call) = key.and_then(|key| self.two.calls.get_mut(key)) {
-            call.answer = Answer::Waiting;
-        }
+    fn asked(&mut self, action: &str, risk: RiskAssessment) -> Vec<TervinEvent> {
         let mut out = self.flush_buffers();
         out.push(self.event(
             format!("Permission requested: {action}"),
@@ -895,9 +993,9 @@ impl Normalizer {
                 request_id: RequestId::new(),
                 action: action.to_string(),
                 risk,
-                // It waits for the answer, which reaches it. What it does then is its own, and the
-                // rating's `enforceable: false` says that.
+                // It waits for the answer, which reaches it. What it does then is its own.
                 interceptable: true,
+                unconfirmed: true,
             },
         ));
         self.transition(ThreadState::WaitingForPermission, &mut out);
@@ -923,7 +1021,7 @@ impl Normalizer {
                 EventPayload::PermissionGranted {
                     request_id: None,
                     action: action.to_string(),
-                    authority: DecisionAuthority::Tervin,
+                    authority: DecisionAuthority::TervinUnconfirmed,
                     scope: reason.to_string(),
                 },
             )),
@@ -944,9 +1042,35 @@ impl Normalizer {
             _ => {}
         }
         if self.two.asks == 0 && self.state() == ThreadState::WaitingForPermission {
-            self.transition(ThreadState::Understanding, &mut out);
+            // The turn may have ended while the question was still open.
+            let next = match self.turn_open() {
+                true => ThreadState::Understanding,
+                false => ThreadState::Idle,
+            };
+            self.transition(next, &mut out);
         }
         out
+    }
+
+    /// The answer about `key` never reached the agent, so going on is not held against it.
+    fn undelivered(&mut self, key: Option<&(String, String)>, action: &str) -> Vec<TervinEvent> {
+        if let Some(call) = key.and_then(|key| self.two.calls.get_mut(key)) {
+            call.told_off = true;
+        }
+        vec![self.warning(format!(
+            "The answer about `{}` could not be delivered to the agent.",
+            first_line(action, 120)
+        ))]
+    }
+}
+
+/// Where a request in `cwd` stands, for a session whose project is `root`.
+fn ground(cwd: &str, root: &str) -> rules_engine::Ground {
+    rules_engine::Ground {
+        cwd: cwd.to_string(),
+        project_root: Some(root.to_string()),
+        home: std::env::var("HOME").ok(),
+        ..Default::default()
     }
 }
 
@@ -960,7 +1084,7 @@ fn changes(call: &Call) -> Vec<FileChange> {
         .into_iter()
         .map(|path| FileChange {
             path,
-            kind: kind.clone(),
+            kind,
             added_lines: None,
             removed_lines: None,
         })
@@ -1124,38 +1248,73 @@ enum Placed {
     Unplaced,
 }
 
-struct Question {
+/// A question that was read, and waits on an answer.
+pub(super) struct Question {
+    id: Value,
     placed: Placed,
+    /// The files the same request names beside a command line, and how it reaches them.
+    beside: (Vec<String>, &'static str),
+    /// A command the call names that rates higher than the one asked about.
+    other: Option<String>,
     /// The agent's own title and description.
     title: String,
     description: Option<String>,
     call: Option<(String, String)>,
+    input: Value,
     options: Vec<PermissionOption>,
+    withdrawn: Arc<tokio::sync::Notify>,
+}
+
+/// Why a request is not put to anybody.
+pub(super) enum Unasked {
+    /// It cannot be read as version 2, so it gets an error.
+    Unreadable(String),
+    /// It gets the protocol's own refusal.
+    Refused,
+    /// Its id is that of a question still open, and that one's answer is the answer.
+    Twice,
+}
+
+/// What makes a request one version 2 does not have. A missing part is never filled in: the agent
+/// would be told yes to something the person did not read.
+fn unreadable(params: &Value) -> Option<&'static str> {
+    let text = |value: &Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
+    if !text(&params["sessionId"]) {
+        return Some("it names no session");
+    }
+    if !params["title"].is_string() {
+        return Some("it has no title");
+    }
+    let whole = |o: &Value| text(&o["optionId"]) && o["name"].is_string() && text(&o["kind"]);
+    if !(params["options"].as_array()).is_some_and(|o| !o.is_empty() && o.iter().all(whole)) {
+        return Some("its options cannot be read");
+    }
+    let subject = &params["subject"];
+    match subject["type"].as_str() {
+        None if subject.is_null() => None,
+        None => Some("its subject has no type"),
+        Some("command") if !text(&subject["command"]) => Some("its command cannot be read"),
+        Some("command") if !(subject["cwd"].as_str()).is_some_and(|dir| dir.starts_with('/')) => {
+            Some("its command has no absolute folder")
+        }
+        Some("tool_call") if !text(&subject["toolCall"]["toolCallId"]) => {
+            Some("its tool call has no id")
+        }
+        // A type this build does not know is asked about in the agent's own words.
+        Some(_) => None,
+    }
 }
 
 impl Question {
     /// `known` is what the call said before, with this request's patch already in it.
-    fn read(params: &Value, call: Option<(String, String)>, known: Option<&Call>) -> Self {
-        let subject = &params["subject"];
-        let text =
-            |value: &Value| (value.as_str().filter(|s| !s.trim().is_empty())).map(String::from);
-        let placed = match (subject["type"].as_str(), known) {
-            (Some("command"), _) => match text(&subject["command"]) {
-                Some(line) => Placed::Command {
-                    line,
-                    cwd: text(&subject["cwd"]),
-                },
-                None => Placed::Unplaced,
+    fn place(subject: &Value, known: Option<&Call>) -> Placed {
+        match (subject["type"].as_str(), known) {
+            (Some("command"), _) => Placed::Command {
+                line: subject["command"].as_str().unwrap_or_default().to_string(),
+                cwd: subject["cwd"].as_str().map(String::from),
             },
             (Some("tool_call"), Some(call)) => Self::of_call(call),
             _ => Placed::Unplaced,
-        };
-        Self {
-            placed,
-            title: text(&params["title"]).unwrap_or_else(|| "an action it did not name".into()),
-            description: text(&params["description"]),
-            call,
-            options: permission_options(params),
         }
     }
 
@@ -1170,7 +1329,7 @@ impl Question {
             Ok(None) => {}
         }
         match call.kind() {
-            "edit" | "delete" | "move" => Placed::Writes(call.files()),
+            _ if call.changes_files() => Placed::Writes(call.files()),
             "read" => Placed::Reads(call.files()),
             "fetch" => Placed::Fetches(
                 (call.input["url"]
@@ -1194,6 +1353,13 @@ impl Question {
         }
     }
 
+    fn command(&self) -> Option<&str> {
+        match &self.placed {
+            Placed::Command { line, .. } => Some(line),
+            _ => None,
+        }
+    }
+
     /// The action as the person reads it, and as a rule's pattern is matched on.
     fn words(&self) -> String {
         match &self.placed {
@@ -1207,9 +1373,22 @@ impl Question {
         }
     }
 
+    /// Everything it names beside a command line, so none of it rates the request lower.
     fn subjects(&self) -> Vec<Subject<'_>> {
         match &self.placed {
-            Placed::Command { .. } => Vec::new(),
+            Placed::Command { .. } => {
+                let (files, access) = &self.beside;
+                let mut named = match files.is_empty() {
+                    true => Vec::new(),
+                    false => file_subjects("edit", files, access),
+                };
+                if self.other.is_some() {
+                    named.push(Subject::Opaque {
+                        kind: "another command",
+                    });
+                }
+                named
+            }
             Placed::Writes(files) => file_subjects(self.tool(), files, "write"),
             Placed::Reads(files) => file_subjects(self.tool(), files, "read"),
             Placed::Fetches(host) => vec![Subject::Network {
@@ -1235,56 +1414,111 @@ fn file_subjects<'a>(kind: &'a str, files: &'a [String], access: &'a str) -> Vec
     files.iter().map(|path| file(Some(path.as_str()))).collect()
 }
 
-/// Put the agent's question to a person, or to a rule that refuses it, and pass the answer on.
-pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
+/// Read a question on the reader, before the message behind it: that one may change the call this
+/// is about, end the turn it is asked in, or withdraw it.
+pub(super) fn open_question(
+    conn: &Conn,
+    id: &Value,
+    params: &Value,
+    bytes: usize,
+) -> std::result::Result<Question, Unasked> {
     let shared = &conn.shared;
-    shared.permission_asks.fetch_add(1, Ordering::SeqCst);
     let agent = conn.agent.as_str();
+    let not_asked = |why: String| {
+        shared.note(
+            Severity::Warning,
+            format!("{agent} asked for permission and nobody was asked: {why}."),
+        );
+        let events = shared.normalizer.lock().once(
+            format!("not asked: {why}"),
+            format!("Refused a permission request: {why}"),
+            client_method::REQUEST_PERMISSION,
+        );
+        shared.emit(events);
+    };
+    let mut withdrawn = shared.withdrawn.lock();
+    if withdrawn.contains_key(&id.to_string()) {
+        not_asked("it has the id of a question that is still open".into());
+        return Err(Unasked::Twice);
+    }
+    let wrong = match unreadable(params) {
+        Some(why) => Some(why),
+        // Only this session's questions are this Thread's to answer.
+        None => names_another_session(shared, params).then_some("it is for another session"),
+    };
+    if let Some(why) = wrong {
+        not_asked(why.into());
+        return Err(Unasked::Unreadable(why.into()));
+    }
+    if bytes > LONGEST_QUESTION || withdrawn.len() >= MOST_OPEN {
+        not_asked(match bytes > LONGEST_QUESTION {
+            true => format!("it is longer than {} KB", LONGEST_QUESTION / 1024),
+            false => format!("{MOST_OPEN} others are still open"),
+        });
+        return Err(Unasked::Refused);
+    }
 
     // A tool call's patch is merged first, so the question is about the call as it now stands.
-    let session = params["sessionId"].as_str().unwrap_or_default().to_string();
+    let session = params["sessionId"].as_str().unwrap_or_default();
     let subject = &params["subject"];
     let of_call = subject["type"] == "tool_call";
-    let at = if of_call {
-        &subject["toolCall"]["toolCallId"]
-    } else {
-        &subject["toolCallId"]
+    let at = match of_call {
+        true => &subject["toolCall"]["toolCallId"],
+        false => &subject["toolCallId"],
     };
-    let key = (at.as_str().filter(|id| !id.is_empty())).map(|id| (session.clone(), id.to_string()));
-    let question = {
-        let mut normalizer = shared.normalizer.lock();
-        let mut known = None;
-        if of_call {
-            let mut patch = subject["toolCall"].clone();
-            if patch.is_object() {
-                patch["sessionUpdate"] = Value::from("tool_call_update");
-                let events = normalizer.ingest_v2(&session, &patch, true);
-                shared.emit(events);
-                known = match &key {
-                    Some(key) => normalizer.two.calls.get(key).cloned(),
-                    // One that names no call is still readable, and matches no later report.
-                    None => {
-                        let mut call = Call::default();
-                        call.merge(&patch);
-                        Some(call)
-                    }
-                };
+    let key = (at.as_str().filter(|id| !id.is_empty())).map(|id| (session.into(), id.to_string()));
+    let mut normalizer = shared.normalizer.lock();
+    let known = match &key {
+        Some(key) if !normalizer.follows(key) => {
+            drop(normalizer);
+            not_asked(format!(
+                "more than {MOST_CALLS} of its calls are unfinished"
+            ));
+            return Err(Unasked::Refused);
+        }
+        Some(key) => {
+            // One asked about after it was over is begun again.
+            let calls = &mut normalizer.two.calls;
+            if calls.get(key).is_some_and(|call| call.done) {
+                calls.remove(key);
             }
-        }
-        if let Some(key) = &key {
+            if of_call {
+                let mut patch = subject["toolCall"].clone();
+                patch["sessionUpdate"] = Value::from("tool_call_update");
+                let events = normalizer.ingest_v2(session, &patch, true);
+                shared.emit(events);
+            }
             // A command may name a call that has not been reported yet.
-            normalizer.two.calls.entry(key.clone()).or_default();
+            let call = normalizer.two.calls.entry(key.clone()).or_default();
+            call.answer = Answer::Waiting;
+            call.asked_about = call.does();
+            Some(call.clone())
         }
-        Question::read(&params, key, known.as_ref())
+        None => None,
     };
-    let words = question.words();
+    normalizer.two.asks += 1;
+    drop(normalizer);
 
-    let mut notes = Vec::new();
-    if question.placed == Placed::Unplaced {
-        notes.push(format!(
-            "Tervin cannot tell what {agent} asks about here. The request is kept as it was sent, \
-             under this Thread's diagnostics."
-        ));
+    let text = |value: &Value| (value.as_str().filter(|s| !s.trim().is_empty())).map(String::from);
+    let placed = Question::place(subject, known.as_ref());
+    let input = match (&placed, &known) {
+        (Placed::Command { line, .. }, _) => json!({ "command": line }),
+        (_, Some(call)) if call.input.is_object() => call.input.clone(),
+        _ => json!({}),
+    };
+    let beside = match &known {
+        Some(call) if call.changes_files() => (call.files(), "write"),
+        Some(call) => (call.files(), "read"),
+        None => (Vec::new(), "read"),
+    };
+    let other = match (&placed, known.as_ref().map(|call| command_of(&call.input))) {
+        (Placed::Command { line, .. }, Some(Ok(Some(named)))) if *line != named => {
+            let level = |line: &str| rules_engine::classify(line, &shared.cwd).level;
+            (level(&named) > level(line)).then_some(named)
+        }
+        _ => None,
+    };
+    if placed == Placed::Unplaced {
         shared.note(
             Severity::Warning,
             format!(
@@ -1298,6 +1532,53 @@ pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value)
             client_method::REQUEST_PERMISSION,
         );
         shared.emit(events);
+    }
+    let question = Question {
+        id: id.clone(),
+        placed,
+        beside,
+        other,
+        title: text(&params["title"]).unwrap_or_else(|| "an action it did not name".into()),
+        description: text(&params["description"]),
+        call: key,
+        input,
+        options: permission_options(params),
+        withdrawn: Arc::default(),
+    };
+    withdrawn.insert(id.to_string(), question.withdrawn.clone());
+    Ok(question)
+}
+
+/// Answer a request nobody was asked about.
+pub(super) async fn refuse(conn: &Conn, id: &Value, unasked: Unasked) {
+    match unasked {
+        Unasked::Unreadable(why) => {
+            let message = format!("Nobody was asked and nothing was allowed: {why}.");
+            conn.respond_error(id, super::ERR_INVALID_PARAMS, message)
+                .await
+        }
+        Unasked::Refused => {
+            let cancelled = json!({ "outcome": { "outcome": "cancelled" } });
+            conn.respond(id, cancelled).await;
+        }
+        Unasked::Twice => {}
+    }
+}
+
+/// Put the agent's question to a person, or to a rule that refuses it, and pass the answer on.
+pub(super) async fn answer_question(conn: Arc<Conn>, question: Question) {
+    let shared = &conn.shared;
+    shared.permission_asks.fetch_add(1, Ordering::SeqCst);
+    let agent = conn.agent.as_str();
+    let id = &question.id;
+    let words = question.words();
+
+    let mut notes = Vec::new();
+    if question.placed == Placed::Unplaced {
+        notes.push(format!(
+            "Tervin cannot tell what {agent} asks about here. The start of the request is under \
+             this Thread's diagnostics."
+        ));
     }
     let mut cwd = shared.cwd.clone();
     if let Placed::Command { cwd: named, .. } = &question.placed {
@@ -1330,17 +1611,12 @@ pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value)
         ));
     }
 
-    let input = match &question.placed {
-        Placed::Command { line, .. } => json!({ "command": line }),
-        _ => match &question.call {
-            Some(key) if of_call => {
-                (shared.normalizer.lock().two.calls.get(key)).map(|call| call.input.clone())
-            }
-            _ => Some(subject["toolCall"]["rawInput"].clone()),
-        }
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({})),
-    };
+    if let Some(other) = &question.other {
+        notes.push(format!(
+            "The call it names runs another command: {}",
+            first_line(other, MOST_WORDS)
+        ));
+    }
 
     // Nothing of Tervin's checks what follows a yes, so no standing rule gives one: a person does,
     // once. Two options under one id, or none that allows once, leave no yes to send (#500).
@@ -1356,11 +1632,7 @@ pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value)
     let told = AtomicBool::new(false);
     let rated = |risk: &RiskAssessment| {
         if !told.swap(true, Ordering::SeqCst) {
-            let events =
-                shared
-                    .normalizer
-                    .lock()
-                    .asked(question.call.as_ref(), &words, risk.clone());
+            let events = shared.normalizer.lock().asked(&words, risk.clone());
             shared.emit(events);
         }
     };
@@ -1371,10 +1643,9 @@ pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value)
         notes: &notes,
         rated: &rated,
     };
-    let withdrawn = (shared.withdrawn.lock().get(&id.to_string()).cloned()).unwrap_or_default();
     let asked = conn.decide(
         question.tool(),
-        &input,
+        &question.input,
         &[],
         &cwd,
         answering,
@@ -1382,21 +1653,20 @@ pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value)
         Some(&unconfirmed),
     );
     let decision = tokio::select! {
-        decision = asked => decision,
-        _ = withdrawn.notified() => ArbiterDecision::Unanswered {
+        // A question taken back is not answered yes by an approval that came with it.
+        biased;
+        _ = question.withdrawn.notified() => ArbiterDecision::Unanswered {
             reason: "the agent withdrew its question".into(),
         },
+        decision = asked => decision,
     };
-    shared.withdrawn.lock().remove(&id.to_string());
     if !told.load(Ordering::SeqCst) {
         // Nobody was asked, so there is no sheet to agree with.
         rated(&own_rating(&question, &cwd, shared, &notes));
     }
 
-    let unproven = format!(
-        "Tervin passed the refusal on. {agent} runs this itself, so nothing confirms that it was \
-         stopped."
-    );
+    let unproven =
+        format!("{agent} runs this itself, so nothing confirms that the refusal stopped it.");
     let (answer, reason, role) = match (decision, allow_once) {
         (ArbiterDecision::Allow, Some(_)) => (
             Answer::Allowed,
@@ -1435,7 +1705,7 @@ pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value)
             Delivery::Unheard
         }
     };
-    let write = conn.respond(&id, outcome);
+    let write = conn.respond(id, outcome);
     tokio::pin!(write);
     let written = match tokio::time::timeout(REFUSAL_WRITE, &mut write).await {
         Ok(written) => {
@@ -1447,6 +1717,12 @@ pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value)
             write.await
         }
     };
+    // Its id is the agent's to use again only now.
+    shared.withdrawn.lock().remove(&id.to_string());
+    if !written && answer != Answer::Unanswered {
+        let events = (shared.normalizer.lock()).undelivered(question.call.as_ref(), &words);
+        shared.emit(events);
+    }
     if answer == Answer::Unanswered {
         let did = if written {
             "Tervin sent `cancelled`, and nothing confirms what the agent did with it"
@@ -1464,19 +1740,9 @@ pub(super) async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value)
 
 /// The adapter's own rating, for a request nobody is asked about.
 fn own_rating(question: &Question, cwd: &str, shared: &Shared, notes: &[String]) -> RiskAssessment {
-    let ground = rules_engine::Ground {
-        cwd: cwd.to_string(),
-        project_root: Some(shared.project_root.display().to_string()),
-        home: std::env::var("HOME").ok(),
-        ..Default::default()
-    };
-    let mut risk = match &question.placed {
-        Placed::Command { line, .. } => rules_engine::classify(line, cwd),
-        _ => (question.subjects().iter())
-            .map(|subject| rules_engine::classify_subject(subject, &ground))
-            .max_by_key(|rated| rated.level)
-            .unwrap_or_else(RiskAssessment::benign),
-    };
+    let ground = ground(cwd, &shared.project_root.display().to_string());
+    let (mut risk, _) =
+        rules_engine::rate_request(question.command(), &question.subjects(), &ground);
     risk.enforceable = false;
     risk.reasons.extend(notes.iter().cloned());
     risk
@@ -1531,5 +1797,65 @@ mod tests {
         let (kept, said) = mcp_servers(entries(), false, "Agent");
         assert_eq!(kept.len(), 1);
         assert_eq!(said.len(), 2, "each one left out is named: {said:?}");
+    }
+
+    fn normalizer() -> Normalizer {
+        let agent = tervin_core::AgentIdentity::new("a", "Agent", tervin_core::Tier::Structured);
+        Normalizer::new(tervin_core::ThreadId::new(), agent, "/p", None)
+    }
+
+    #[test]
+    fn a_long_session_keeps_what_was_answered_and_not_what_was_done() {
+        let mut n = normalizer();
+        for at in 0..MOST_CALLS * 2 {
+            let call = json!({ "sessionUpdate": "tool_call_update", "toolCallId": format!("{at}"),
+                "status": "completed", "kind": "read", "rawInput": { "path": "/p/long" } });
+            assert!(!n.ingest_v2("s", &call, true).is_empty());
+        }
+        assert!(n.two.calls.len() <= MOST_CALLS);
+        assert!(n.two.calls.values().all(|call| call.input.is_null()));
+    }
+
+    #[test]
+    fn a_session_taken_up_at_rest_is_at_rest_and_work_between_turns_does_not_wake_it() {
+        let mut n = normalizer();
+        let idle = json!({ "sessionUpdate": "state_update", "state": "idle" });
+        n.ingest_v2("s", &idle, true);
+        n.started("s".into(), true);
+        assert_eq!(n.state(), ThreadState::Idle);
+        let call = json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c",
+            "status": "in_progress", "kind": "execute", "rawInput": { "command": "ls" } });
+        n.ingest_v2("child", &call, false);
+        assert_eq!(n.state(), ThreadState::Idle);
+    }
+
+    #[test]
+    fn a_prompt_given_back_after_its_turn_ended_ends_nothing_again() {
+        let mut n = normalizer();
+        n.started("s".into(), false);
+        let first = n.prompt_sent();
+        n.prompt_answered(first, None);
+        let held = n.prompt_sent();
+        let over = json!({ "sessionUpdate": "state_update", "state": "idle",
+            "stopReason": "cancelled" });
+        assert!(!n.ingest_v2("s", &over, true).is_empty());
+        let after = n.prompt_answered(held, Some((REQUEST_CANCELLED, "cancelled".into())));
+        let ends = (after.iter()).any(|e| matches!(e.payload, EventPayload::ThreadFailed { .. }));
+        assert!(!ends, "{after:?}");
+        assert!(!n.turn_open());
+    }
+
+    #[test]
+    fn a_message_taken_back_is_not_drawn() {
+        for content in [json!([]), Value::Null] {
+            let mut n = normalizer();
+            let chunk = json!({ "sessionUpdate": "agent_message_chunk", "messageId": "m",
+                "content": { "type": "text", "text": "wrong" } });
+            n.ingest_v2("s", &chunk, true);
+            let none = json!({ "sessionUpdate": "agent_message", "messageId": "m",
+                "content": content });
+            n.ingest_v2("s", &none, true);
+            assert!(n.flush_buffers().is_empty());
+        }
     }
 }

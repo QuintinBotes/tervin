@@ -39,15 +39,30 @@ pub struct AcpProfile {
     pub runtime_id: String,
     /// The version a new session asks for.
     pub version: u32,
+    /// What starts it, as a shell would read it, so no argument is taken for two. The runtime's id
+    /// where the profile leaves the program to it.
+    pub program: String,
     /// The last session that opened at that version, absent where none has.
     pub last_session_at: Option<tervin_core::Timestamp>,
     pub first_answer_at: Option<tervin_core::Timestamp>,
 }
 
 fn program(profile: &AgentProfile) -> Vec<String> {
-    let mut program = vec![profile.binary.clone()];
+    let binary = match profile.binary.trim().is_empty() {
+        true => &profile.runtime_id,
+        false => &profile.binary,
+    };
+    let mut program = vec![binary.clone()];
     program.extend(profile.args.iter().cloned());
     program
+}
+
+/// The program a record is about. With the profile's own `PATH`, which decides what a bare name
+/// starts, and no other variable: one can hold a secret.
+fn recorded(profile: &AgentProfile) -> Vec<String> {
+    let mut of = program(profile);
+    of.extend(profile.env.get("PATH").map(|path| format!("PATH={path}")));
+    of
 }
 
 fn asked(profile: &AgentProfile) -> u32 {
@@ -76,13 +91,13 @@ pub fn record(store: &block_engine::Store, profile: &AgentProfile, now: &Protoco
     let _writing = ONE_AT_A_TIME.lock();
     let mut seen = read(store, &profile.runtime_id);
     let mine = |s: &Seen| {
-        s.profile == profile.id && s.program == program(profile) && s.version == *version
+        s.profile == profile.id && s.program == recorded(profile) && s.version == *version
     };
     let mut entry = match seen.iter().position(mine) {
         Some(at) => seen.remove(at),
         None => Seen {
             profile: profile.id.clone(),
-            program: program(profile),
+            program: recorded(profile),
             version: version.clone(),
             first_session_at: now.last_session_at,
             last_session_at: now.last_session_at,
@@ -90,7 +105,10 @@ pub fn record(store: &block_engine::Store, profile: &AgentProfile, now: &Protoco
         },
     };
     entry.last_session_at = entry.last_session_at.max(now.last_session_at);
-    entry.first_answer_at = entry.first_answer_at.or(now.first_answer_at);
+    // Two sessions can overlap, and the later one's be told first.
+    entry.first_answer_at = (entry.first_answer_at.into_iter())
+        .chain(now.first_answer_at)
+        .min();
     seen.push(entry);
     let over = seen.len().saturating_sub(MOST_KEPT);
     seen.drain(..over);
@@ -115,13 +133,14 @@ pub fn rows(state: &AppState, profiles: &[AgentProfile]) -> Vec<AcpProfile> {
                 .into_iter()
                 .find(|s| {
                     s.profile == profile.id
-                        && s.program == program(profile)
+                        && s.program == recorded(profile)
                         && s.version == version.to_string()
                 });
             AcpProfile {
                 profile_id: profile.id.clone(),
                 runtime_id: profile.runtime_id.clone(),
                 version,
+                program: shell_words::join(program(profile)),
                 last_session_at: seen.as_ref().map(|s| s.last_session_at),
                 first_answer_at: seen.and_then(|s| s.first_answer_at),
             }
@@ -186,6 +205,13 @@ pub fn keep_confirmed(live: &[AgentProfile], mut sent: Vec<AgentProfile>) -> Vec
     sent
 }
 
+/// The version a launch prepared from `prepared` may ask for: the one it was prepared with, while
+/// the profile in force still has it confirmed for the same program.
+pub fn still_confirmed(live: &[AgentProfile], prepared: &AgentProfile) -> Option<u32> {
+    let now = keep_confirmed(live, vec![prepared.clone()]).pop()?;
+    prepared.acp_protocol.and(now.acp_protocol)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +256,17 @@ mod tests {
         assert_eq!(kept, [Some(2), None, None]);
         let edited = keep_confirmed(&live, vec![profile("a", &["--other"], Some(2))]);
         assert_eq!(edited[0].acp_protocol, None);
+    }
+
+    #[test]
+    fn a_launch_prepared_before_version_2_was_taken_back_asks_for_1() {
+        let (one, two) = (profile("a", &[], None), profile("a", &[], Some(2)));
+        let ask =
+            |live: &AgentProfile, prepared| still_confirmed(std::slice::from_ref(live), prepared);
+        assert_eq!(ask(&two, &two), Some(2));
+        assert_eq!(ask(&one, &two), None);
+        assert_eq!(ask(&two, &one), None, "it was shown as version 1");
+        assert_eq!(ask(&profile("a", &["--other"], Some(2)), &two), None);
     }
 
     #[test]

@@ -951,6 +951,53 @@ fn raised(
     rated
 }
 
+/// The rating of a request that names several things at once: a command line, and `subjects`. The
+/// highest rates it, the command and then the first on a tie, with what it writes outside the
+/// project counted as [`RulesEngine::evaluate_waiting`] counts it. Beside it, which subject that
+/// was, or `None` for the command.
+pub fn rate_request(
+    command: Option<&str>,
+    subjects: &[crate::classify::Subject<'_>],
+    ground: &crate::blast::Ground,
+) -> (tervin_core::RiskAssessment, Option<usize>) {
+    use crate::classify::{classify, classify_subject, Subject};
+    let mut best = command.map(|line| {
+        let rated = classify(line, &ground.cwd);
+        let rated = match crate::writes::command_leaves(line, ground) {
+            Some(why) => raised(rated, &why, ActionKind::Command),
+            None => rated,
+        };
+        (rated, None)
+    });
+    // Asked once for all of them, so a disk that does not answer costs one wait (#521).
+    let (at, written): (Vec<usize>, Vec<String>) = (subjects.iter().enumerate())
+        .filter_map(|(at, subject)| match subject {
+            Subject::File {
+                access,
+                path: Some(path),
+                ..
+            } if *access != Some("read") => Some((at, path.to_string())),
+            _ => None,
+        })
+        .unzip();
+    let leaves = crate::writes::file_leaves(&written, ground).map(|(n, why)| (at[n], why));
+    for (at, subject) in subjects.iter().enumerate() {
+        let mut rated = classify_subject(subject, ground);
+        if let Some((_, why)) = leaves.as_ref().filter(|(out, _)| *out == at) {
+            rated = raised(rated, why, ActionKind::FileWrite);
+        }
+        if best.as_ref().is_none_or(|(top, _)| rated.level > top.level) {
+            best = Some((rated, Some(at)));
+        }
+    }
+    best.unwrap_or_else(|| {
+        (
+            classify_subject(&Subject::Opaque { kind: "unnamed" }, ground),
+            None,
+        )
+    })
+}
+
 /// Which file a request is about: `None` for one that names none, `Some(None)` for a file
 /// that could not be told, which no grant covers.
 type File = Option<Option<PathBuf>>;
@@ -5087,5 +5134,54 @@ mod tests {
         };
         assert_eq!(at(&worktree.join("package")), "deny");
         assert_ne!(at(&worktree), "deny");
+    }
+
+    #[cfg(unix)]
+    /// What an ACP 2 request names is rated by its worst part, whatever the order it came in.
+    #[test]
+    fn a_request_that_names_several_things_is_rated_by_the_worst_of_them() {
+        use crate::classify::Subject;
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("p");
+        std::fs::create_dir_all(&project).unwrap();
+        // The temporary folders are no write outside, so the link leads past them.
+        std::os::unix::fs::symlink("/etc", project.join("out")).unwrap();
+        let root = project.canonicalize().unwrap().display().to_string();
+        let ground = crate::blast::Ground {
+            cwd: root.clone(),
+            project_root: Some(root.clone()),
+            ..Default::default()
+        };
+        let (inside, led_out, secret) = (
+            format!("{root}/a"),
+            format!("{root}/out/b"),
+            format!("{root}/.env"),
+        );
+        let write = |path| Subject::File {
+            kind: "edit",
+            access: Some("write"),
+            path: Some(path),
+        };
+        for (order, worst) in [
+            ([write(&inside), write(&led_out)], 1),
+            ([write(&led_out), write(&inside)], 0),
+        ] {
+            let (risk, at) = rate_request(None, &order, &ground);
+            assert_eq!(
+                (risk.level, at),
+                (tervin_core::RiskLevel::High, Some(worst))
+            );
+            assert_eq!(risk.matched_rule.as_deref(), Some(WRITE_OUTSIDE));
+        }
+        let (risk, at) = rate_request(Some("pwd"), &[write(&secret)], &ground);
+        assert_eq!((risk.level, at), (tervin_core::RiskLevel::High, Some(0)));
+        let (risk, at) = rate_request(Some("sudo rm -rf /"), &[write(&secret)], &ground);
+        assert!(risk.level >= tervin_core::RiskLevel::High);
+        assert_eq!(
+            at, None,
+            "the command is never rated lower for a file beside it"
+        );
+        let (risk, at) = rate_request(Some("echo x >> /etc/f"), &[write(&inside)], &ground);
+        assert_eq!((risk.level, at), (tervin_core::RiskLevel::High, None));
     }
 }

@@ -725,7 +725,7 @@ pub fn permission_options(params: &Value) -> Vec<PermissionOption> {
 
 /// The command line in a tool call's raw input, an argv joined as `terminal/create` joins one.
 /// `Err` is a command that is there and cannot be read, which is never guessed at (#719).
-pub fn command_of(input: &Value) -> Result<Option<String>, ()> {
+pub(super) fn command_of(input: &Value) -> Result<Option<String>, ()> {
     match input.get("command") {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(line)) => Ok(Some(line.clone())),

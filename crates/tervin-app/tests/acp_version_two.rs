@@ -180,6 +180,28 @@ fn version_2_stands_for_the_profile_that_was_shown_and_for_no_other() {
     world.save(|p| p.acp_protocol = Some(2));
     assert_eq!(world.profile().acp_protocol, None, "a window set it");
 
+    // The same agent added again may be another program, for every profile of it.
+    let mut other = world.profile();
+    (other.id, other.binary) = ("other".into(), String::new());
+    let live = world.state.profiles.read().clone();
+    let was = ShownProfiles {
+        profiles: live.profiles.clone(),
+        default_profile: live.default_profile.clone(),
+    };
+    let mut sent = live.profiles;
+    sent.push(other.clone());
+    save_profiles(&world.state, &was, sent, live.default_profile).unwrap();
+    choose(&world.state, "other", 2, &other).unwrap();
+    add_acp_agent(&world.state, "SDK agent", "/bin/echo", Vec::new()).unwrap();
+    let asks = world
+        .state
+        .profiles
+        .read()
+        .get("other")
+        .unwrap()
+        .acp_protocol;
+    assert_eq!(asks, None);
+
     // Nor can the page write what a session is said to have shown.
     let key = format!("{}{ID}", tervin_app::acp_version::SEEN_PREFIX);
     assert!(write_setting(&world.state.store, &key, "[]").is_err());
@@ -256,5 +278,38 @@ async fn a_refused_request_is_shown_and_recorded_as_passed_on_and_never_as_stopp
         ..world.profile()
     };
     assert_eq!(rows(&world.state, &[one])[0].last_session_at, None);
+    let _ = started.launched.session.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[allow(
+    clippy::await_holding_lock,
+    reason = "HOME is the process's for the whole test, and one test runs at a time under it"
+)]
+async fn a_question_the_agent_took_back_is_asked_no_more() {
+    if !able() {
+        return;
+    }
+    let world = World::open();
+    choose(&world.state, ID, 2, &world.profile()).unwrap();
+    let mut started = world.launch("run true".into()).await;
+    next(&mut started, |p| {
+        matches!(p, EventPayload::PermissionRequested { .. })
+    })
+    .await;
+    let until = std::time::Instant::now() + TIMEOUT;
+    while world.state.rules.pending_requests().is_empty() {
+        assert!(std::time::Instant::now() < until, "nothing was asked");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // The agent withdraws its question itself, as the protocol says it must.
+    started.launched.session.interrupt().await.unwrap();
+    next(&mut started, |p| {
+        matches!(p, EventPayload::ThreadFailed { .. })
+    })
+    .await;
+    let held = world.state.rules.pending_requests();
+    assert!(held.is_empty(), "{held:?}");
+    assert!(!started.launched.session.turn_active());
     let _ = started.launched.session.shutdown().await;
 }

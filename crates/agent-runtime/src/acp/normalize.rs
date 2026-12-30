@@ -149,7 +149,12 @@ impl Normalizer {
                 resume_id: resumable.then_some(session_id),
             },
         )];
-        self.transition(ThreadState::Understanding, &mut out);
+        // A version 2 agent says a session it takes up is at rest before it answers with it.
+        let next = match self.two.rests {
+            true => ThreadState::Idle,
+            false => ThreadState::Understanding,
+        };
+        self.transition(next, &mut out);
         out
     }
 
@@ -677,6 +682,7 @@ impl Normalizer {
                 // The distinguishing property of ACP: the agent is blocked on the
                 // answer, so this really is interceptable.
                 interceptable: true,
+                unconfirmed: false,
             },
         ));
         self.transition(ThreadState::WaitingForPermission, &mut out);

@@ -56,6 +56,16 @@ it("the_sheet_says_a_refusal_is_not_confirmed_and_still_takes_one", () => {
   expect(container.textContent).not.toContain(t("approval.cannotStop.lead"));
 });
 
+it("neither_surface_offers_an_answer_that_would_stand_for_the_next_request", () => {
+  useWorkspace.setState({ pendingApprovals: [request], notices: [] });
+  const sheet = render(<ApprovalSheet />);
+  expect(sheet.queryByTestId("approval-always-deny")).toBeNull();
+  cleanup();
+  const card = render(<ApprovalCard request={request} total={1} />);
+  expect(card.queryByTestId("approval-card-always-deny")).toBeNull();
+  expect(card.queryByTestId("approval-card-more")).toBeNull();
+});
+
 it("the_card_in_the_pane_says_the_same", () => {
   const { container } = render(<ApprovalCard request={request} total={1} />);
   expect(container.textContent).toContain(t("gate.unconfirmed.why"));

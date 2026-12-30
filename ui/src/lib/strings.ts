@@ -1589,6 +1589,8 @@ export const STRINGS = {
   // "instead of here" went: the sheet the sentence is written on is the here it named.
   "approval.defer.held":
     "Nothing is decided. The request stays pending and the action stays blocked; you answer it in {where}.",
+  "approval.defer.waits":
+    "Nothing is decided. The request stays pending and the agent waits; you answer it in {where}.",
   "approval.defer.observed":
     "Nothing is decided. The request stays pending and moves to {where}. Tervin could not have stopped this action either way.",
   "approval.defer.label": "Answer in {where}",
@@ -4482,7 +4484,7 @@ export const STRINGS = {
   "settings.acpVersion.limits":
     "ACP 2 is not final, and Tervin has not been seen using it with any vendor's agent. A session that is running keeps the version it has. Routines do not start this profile while it asks for ACP 2.",
   "settings.acpVersion.program":
-    "This holds for the program below. Changing the program, its arguments or its environment in Settings goes back to ACP 1.",
+    "This holds for the program below. Changing the program, its arguments or its environment in Settings goes back to ACP 1. A name without a path is looked up each time a session starts.",
   "settings.acpVersion.keep": "Keep ACP 1",
   "settings.keepRunning.hint":
     "Off until you turn it on. A new Codex Thread you start in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other Thread ends with Tervin, as now.",
@@ -10499,6 +10501,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "approval.tooLate.rest",
   "approval.cannotStop.rest",
   "approval.defer.held",
+  "approval.defer.waits",
   "approval.defer.observed",
   "approval.edit.why",
   "approval.workspace.why",

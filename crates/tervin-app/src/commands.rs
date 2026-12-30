@@ -248,6 +248,8 @@
 //!   compsys inside a `zsh -f` that reads none of their rc files — the same code the
 //!   same Tab press would run in that directory, and nothing sourced from the
 //!   directory itself.
+//! - [`agent_acp_version`]: `shown` is a whole profile, `binary` with it, compared with the one in
+//!   force and never opened or written: the version alone is saved.
 //! - [`agents_add_acp`] and [`agents_save_profiles`] — `binary` is an executable to
 //!   run, typed into Settings. Same decision as `pty_spawn`'s `program`.
 //! - [`terminal_profiles_save`] — a terminal profile is a shell to run and a directory
@@ -7408,6 +7410,15 @@ pub fn add_acp_agent(
     let _changing = state.secret_address.changing();
     let mut config = state.profiles.read().clone();
     config.profiles.retain(|p| p.id != profile.id);
+    // Another profile of it may name no program, and would start the new one at the version that
+    // was confirmed for the old.
+    for other in config
+        .profiles
+        .iter_mut()
+        .filter(|p| p.runtime_id == runtime_id)
+    {
+        other.acp_protocol = None;
+    }
     config.profiles.push(profile);
     // Before it is registered, so a refused save leaves no agent behind (#1042).
     crate::secret_address::put_in_force(state, config)?;
@@ -7445,8 +7456,8 @@ fn added_acp_agent(
         // those, so arguments on both were passed twice.
         args: Vec::new(),
         note: "A user-configured agent. Discovery does not check that it speaks the Agent \
-               Client Protocol; in a session that does, Tervin Rules gate every action it \
-               asks about."
+               Client Protocol; in a session on ACP 1, Tervin Rules gate every action it asks \
+               about."
             .to_string(),
         install_hint: String::new(),
     };
@@ -10184,13 +10195,17 @@ pub(crate) async fn register_launched_thread(
                     .await;
                 }
 
-                // A turn's end is the first look after an answer the agent was given: the answer
-                // is on the session once it was written, which is after its own event.
+                // A turn's end, however it is said, is the first look after an answer the agent was
+                // given: the answer is on the session once it was written, which is after its own
+                // event.
                 if spoken.as_ref().is_some_and(|s| s.first_answer_at.is_none())
                     && matches!(
                         event.payload,
                         tervin_core::EventPayload::ThreadCompleted { .. }
                             | tervin_core::EventPayload::ThreadFailed { .. }
+                            | tervin_core::EventPayload::ThreadState {
+                                state: tervin_core::ThreadState::Idle,
+                            }
                     )
                 {
                     let session = app_state

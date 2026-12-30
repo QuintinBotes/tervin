@@ -396,6 +396,7 @@ fn markdown_marks_a_thread_action_observed_when_rules_could_not_stop_it() {
             action: "observed request".into(),
             risk: tervin_core::RiskAssessment::benign(),
             interceptable: false,
+            unconfirmed: false,
         },
     )
     .with_thread(f.selected.run.thread_id.clone().unwrap());

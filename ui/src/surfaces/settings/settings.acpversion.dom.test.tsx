@@ -23,7 +23,7 @@ const profile: api.AgentProfile = {
 const refreshAgents = vi.fn(async () => {});
 
 const show = (row: Partial<api.AcpProfile>, held = profile) => {
-  const seen = { profile_id: held.id, runtime_id: held.runtime_id, version: 1, last_session_at: null, first_answer_at: null };
+  const seen = { profile_id: held.id, runtime_id: held.runtime_id, version: 1, program: "gemini '--acp two'", last_session_at: null, first_answer_at: null };
   useWorkspace.setState({
     agents: { profiles: [held], default_profile: null, acp: [{ ...seen, ...row }] } as unknown as api.AgentsOverview,
     refreshAgents,
@@ -61,7 +61,7 @@ it("version_2_is_asked_for_only_after_the_sheet_and_with_the_profile_it_showed",
   expect(sheet).toContain("Your approvals then cover only what the agent asks about.");
   expect(sheet).toContain("Nothing confirms that a refusal stopped anything.");
   expect(sheet).toContain("closes the connection before starting a session and does not retry");
-  expect(sheet).toContain("gemini --acp");
+  expect(sheet).toContain("gemini '--acp two'");
 
   fireEvent.click(view.getByRole("button", { name: "Request ACP 2" }));
   await waitFor(() => expect(choose).toHaveBeenCalledExactlyOnceWith(profile, 2));

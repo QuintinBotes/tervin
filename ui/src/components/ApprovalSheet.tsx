@@ -623,7 +623,7 @@ export function ApprovalSheet() {
           </Button>
           {/* Only where a refusal refuses: a rule cannot stop what Tervin only watches. And
               not over an edit, because the rule is for the line that was asked about. */}
-          {request.interceptable && command === request.action && (
+          {request.interceptable && !request.unconfirmed && command === request.action && (
             <Button
               size="lg"
               variant="outline"
@@ -655,7 +655,9 @@ export function ApprovalSheet() {
               data-testid={moveTo === "queue" ? "approval-to-queue" : "approval-to-inspector"}
               disabled={busy}
               title={
-                request.interceptable
+                request.unconfirmed
+                  ? t("approval.defer.waits", { where: WHERE[moveTo] })
+                  : request.interceptable
                   ? t("approval.defer.held", { where: WHERE[moveTo] })
                   : t("approval.defer.observed", { where: WHERE[moveTo] })
               }

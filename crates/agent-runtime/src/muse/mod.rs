@@ -1395,6 +1395,7 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
                     action: action.clone(),
                     risk,
                     interceptable: shared.arbiter.is_some(),
+                    unconfirmed: false,
                 },
             ),
             n.event(

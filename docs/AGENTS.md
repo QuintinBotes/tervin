@@ -1837,7 +1837,8 @@ not retry with one of them on its own.
 opened at that version and first had a question answered. **Request ACP 2** opens a sheet that says what your approvals
 are then worth, and nothing changes before you confirm it there. **Request ACP 1** goes back at once. It counts from the
 next session. Changing the profile's program, arguments or environment in Settings goes back to version 1, and a
-profile that changed since the sheet was drawn is refused.
+profile that changed since the sheet was drawn is refused. `agents.toml` is yours to edit: `acp_protocol = 2` in it stands
+for whatever program the same entry names.
 
 - The agent runs its own commands and writes its own files. Tervin hosts none of them, so nothing in the list above
   applies: a file it reads or writes is not held to the project.
@@ -1850,8 +1851,10 @@ profile that changed since the sheet was drawn is refused.
 - A prompt sent while it works is sent at once. The agent adds it to the running turn or keeps it for the next, and does
   not say which. A Thread can be resumed; what was said before is not drawn again.
 - A routine does not start it.
+- A question for a session of a sub-agent's own, one with a part missing, one longer than a megabyte and one asked while
+  32 others are open are refused without asking you, and the timeline says why.
 - Not read: forms an agent asks to fill in, the output of its own terminals, usage and background work. The first of each
-  kind leaves one line on the timeline that says so.
+  kind of update that Tervin does not read leaves one line on the timeline that says so.
 
 ACP 2 is not final. This was read at schema 2.0.0-beta.9 and tested against an agent on the official SDK 2.16.1 over a real pipe
 (`crates/agent-runtime/tests/acp_v2_sdk.rs`). No vendor's agent has been seen speaking it with Tervin.

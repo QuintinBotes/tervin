@@ -917,6 +917,8 @@ export interface AcpProfile {
   profile_id: string;
   runtime_id: string;
   version: number;
+  /** What starts it, quoted as a shell would read it. */
+  program: string;
   last_session_at: string | null;
   first_answer_at: string | null;
 }

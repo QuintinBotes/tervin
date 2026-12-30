@@ -11927,6 +11927,12 @@ pub async fn launch_prepared(
                 // a repository's route is only ever a proposal the person consented to.
                 routing_still_consented(&host.store, &prepared)?;
                 routine_may_start(&host, &prepared)?;
+                // A preview outlives a person taking version 2 back.
+                let mut config = config;
+                config.acp_protocol = crate::acp_version::still_confirmed(
+                    &host.profiles.read().profiles,
+                    &prepared.profile,
+                );
                 bridge
                     .block_on(runtime.launch(config))
                     .map(|launched| (launched, chosen))

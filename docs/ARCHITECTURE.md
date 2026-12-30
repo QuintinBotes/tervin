@@ -2029,7 +2029,10 @@ So its requests go to the arbiter by a method of their own, `PermissionArbiter::
 request answerable (`interceptable`) and marks it `unconfirmed`. A refusal is reported as `Delivery::PassedOn`, never
 `Stopped`, which is what keeps it out of the Ledger's enforced Runs, and `permission.denied` carries the authority
 `tervin_unconfirmed`. The arbiter tells the adapter its rating before anybody can answer, so the timeline and the sheet
-cannot rate one request two ways. An agent that reports a refused call as running or done loses the bridge for the
+cannot rate one request two ways, and the highest rating of everything the request names is the one that stands
+(`rules_engine::rate_request`). A question is read on the reader, in its place, because the next message may change its
+call or take it back; only the wait for an answer runs beside it. One that is not whole, is another session's or comes
+while 32 are open is refused and put to nobody. An agent that reports a refused call as running or done loses the bridge for the
 session.
 
 `tervin-app/src/acp_version.rs` holds which version a profile is asked for. `agent_acp_version` compares the whole profile the

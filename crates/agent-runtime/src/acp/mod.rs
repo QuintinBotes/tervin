@@ -187,8 +187,8 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
             binary: "gemini".into(),
             // The ACP registry's flag for Gemini, which replaced `--experimental-acp`.
             args: vec!["--acp".into()],
-            note: "Structured integration over the Agent Client Protocol. Tervin Rules \
-                   gate every action the agent asks about."
+            note: "Structured integration over the Agent Client Protocol. Under \
+                   ACP 1, Tervin Rules gate every action the agent asks about."
                 .into(),
             install_hint: "Install Gemini CLI (`npm i -g @google/gemini-cli`).".into(),
         },
@@ -197,8 +197,8 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
             display_name: "GitHub Copilot CLI".into(),
             binary: "copilot".into(),
             args: vec!["--acp".into()],
-            note: "Structured integration over the Agent Client Protocol. Tervin Rules \
-                   gate every action the agent asks about."
+            note: "Structured integration over the Agent Client Protocol. Under \
+                   ACP 1, Tervin Rules gate every action the agent asks about."
                 .into(),
             install_hint: "Install GitHub Copilot CLI and sign in with `copilot`.".into(),
         },
@@ -210,8 +210,8 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
             binary: "claude-agent-acp".into(),
             args: Vec::new(),
             note: "Claude Code through its ACP bridge. Unlike the direct adapter, this \
-                   route gives Tervin a real pre-execution gate, at the cost of going \
-                   through a third-party bridge."
+                   route gives Tervin a real pre-execution gate under ACP 1, at the cost of \
+                   going through a third-party bridge."
                 .into(),
             install_hint: "Install the bridge (`npm i -g @agentclientprotocol/claude-agent-acp`)."
                 .into(),
@@ -516,6 +516,7 @@ impl AcpRuntime {
             tokio::spawn(async move {
                 read_stream(stdout, conn.clone()).await;
                 conn.shared.running.store(false, Ordering::SeqCst);
+                conn.shared.gone();
                 // Nothing it is asked can be answered now, so a question it is held on stops
                 // waiting, as one whose process exited does (#621).
                 conn.shared.closing.send_replace(true);
@@ -572,6 +573,7 @@ impl AcpRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
+                shared.gone();
                 shared.doors.lock().clear();
                 let (published, detail) =
                     crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
@@ -675,6 +677,12 @@ impl AcpRuntime {
 
             // What the agent takes, from either version's answer.
             let two = (version == v2::VERSION).then(|| v2::Takes::read(&init));
+            if two.as_ref().is_some_and(|takes| !takes.sessions) {
+                return Err(RuntimeError::Protocol(format!(
+                    "{name} speaks ACP {version} and does not declare that it takes sessions, so \
+                     none was started"
+                )));
+            }
             let init: InitializeResult = match &two {
                 // Every version 2 agent takes a session up again; it is not a capability there.
                 Some(takes) => InitializeResult {
@@ -1220,6 +1228,13 @@ impl Shared {
     /// Nobody answered Tervin Rules. Said as itself and never as a decision event: the
     /// arbiter's audit and ledger rows already call it unanswered, and a
     /// `permission.denied` here would record a refusal nobody gave.
+    /// The agent is gone, and with it any turn: nothing will say that one ended.
+    fn gone(&self) {
+        let mut normalizer = self.normalizer.lock();
+        normalizer.gone();
+        self.turn_active.store(false, Ordering::SeqCst);
+    }
+
     fn note_unanswered(&self, action: &str, did: &str) {
         self.note(
             Severity::Warning,
@@ -1525,6 +1540,10 @@ impl Conn {
     /// Consult Tervin Rules about an action taken in `cwd`. With no arbiter wired, an
     /// unanswerable gate fails closed — the alternative is a gate that silently allows
     /// everything.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is a part of the request that no other argument says"
+    )]
     async fn decide(
         &self,
         tool: &str,
@@ -1848,7 +1867,9 @@ impl AgentSession for AcpSession {
             .request_with_timeout(method, params, HANDSHAKE_TIMEOUT)
             .await?;
         // Version 2 answers with every option as it now stands, the mode among them.
-        if answer["configOptions"].is_array() && self.conn.shared.version == v2::VERSION {
+        // One reported since is the newer word.
+        let newest = self.conn.shared.normalizer.lock().mode_reports == reports;
+        if newest && answer["configOptions"].is_array() && self.conn.shared.version == v2::VERSION {
             v2::record_config(&self.conn.shared, &answer["configOptions"]);
             self.conn.shared.normalizer.lock().mode_reports += 1;
         }
@@ -2170,11 +2191,17 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 let conn = conn.clone();
                 // Not in the task, which can start after the agent has said what its session is.
                 let elsewhere = names_another_session(&conn.shared, &params);
-                // Before the next line is read, which may withdraw it.
                 if conn.shared.version == v2::VERSION && method == client_method::REQUEST_PERMISSION
                 {
-                    let mut withdrawn = conn.shared.withdrawn.lock();
-                    withdrawn.entry(id.to_string()).or_default();
+                    let asked = v2::open_question(&conn, &id, &params, buf.len());
+                    tokio::spawn(async move {
+                        let _held = held;
+                        match asked {
+                            Ok(question) => v2::answer_question(conn, question).await,
+                            Err(unasked) => v2::refuse(&conn, &id, unasked).await,
+                        }
+                    });
+                    continue;
                 }
                 tokio::spawn(async move {
                     handle_request(conn, id, method, params, elsewhere, held).await;
@@ -2339,9 +2366,6 @@ async fn handle_request(
     held: tokio::sync::OwnedSemaphorePermit,
 ) {
     match method.as_str() {
-        client_method::REQUEST_PERMISSION if conn.shared.version == v2::VERSION => {
-            v2::handle_permission(conn, id, params).await
-        }
         // Version 2 has no other request of a client; its file and terminal methods are gone.
         other if conn.shared.version == v2::VERSION => {
             conn.respond_error(&id, -32601, format!("Tervin does not implement `{other}`."))

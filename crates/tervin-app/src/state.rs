@@ -5312,12 +5312,11 @@ impl TervinArbiter {
         // (#521).
         let mut subject = match runtime_id {
             // Typed by the adapter, and rated by whichever of them rates highest here: the ground
-            // is this arbiter's, not the adapter's.
-            _ if unconfirmed.is_some() => unconfirmed
-                .into_iter()
-                .flat_map(|said| said.subjects.iter().copied())
-                .rev()
-                .max_by_key(|subject| rules_engine::classify_subject(subject, &ground).level),
+            // is this arbiter's, not the adapter's. `None` leaves it to the command line.
+            _ if unconfirmed.is_some() => unconfirmed.and_then(|said| {
+                let (_, at) = rules_engine::rate_request(command, &said.subjects, &ground);
+                at.map(|at| said.subjects[at])
+            }),
             agent_runtime::muse::RUNTIME_ID => {
                 agent_runtime::muse::protocol::rated_subject(tool_name, input)
             }
@@ -5889,6 +5888,7 @@ impl TervinArbiter {
                             ..decided(UNDELIVERED)
                         };
                         let (id, limited) = (request.id.clone(), request.limit.is_some());
+                        let withdrawable = unconfirmed.is_some();
                         let (thread, runtime, ground) =
                             (thread_id.clone(), runtime_id.to_string(), ground.clone());
                         let row = AuditRecord {
@@ -5907,7 +5907,16 @@ impl TervinArbiter {
                         move |woken: Option<HeldReceiver>, delivered: Option<DeliveryReceiver>| {
                             // After this no answer is sent, so one sent before it is in `woken`.
                             holds.stop_waiting(&id);
-                            rules.let_go(&id);
+                            if withdrawable {
+                                // An agent may take back one question of many in a session that
+                                // goes on, so one that stayed would be asked for ever.
+                                rules.withdraw(&id);
+                                if let Some(tell) = holds.tell.get() {
+                                    tell();
+                                }
+                            } else {
+                                rules.let_go(&id);
+                            }
                             withdraw_banner(&recorder, &id, crate::macos::notify::withdraw_held);
                             let answer = woken.and_then(|mut woken| woken.try_recv().ok());
                             match answer {

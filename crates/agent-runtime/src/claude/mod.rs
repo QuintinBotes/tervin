@@ -2193,6 +2193,7 @@ fn gate_events(
                 action: action.clone(),
                 risk,
                 interceptable: true,
+                unconfirmed: false,
             },
         ),
         event(
