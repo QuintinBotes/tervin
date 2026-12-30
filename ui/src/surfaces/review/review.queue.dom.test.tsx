@@ -256,3 +256,20 @@ it("an_approved_task_says_which_of_its_set_it_waits_for_and_the_set_can_be_taken
   fireEvent.click(queue.getByRole("button", { name: "Take apart: T-1, T-2, T-3" }));
   await waitFor(() => expect(api.mergeSetBreak).toHaveBeenCalledWith("s"));
 });
+
+it("the_warden_row_is_wardens_words_and_says_e2e_agent_and_snapshot_were_not_run", async () => {
+  const command = "node scripts/warden.mjs --suite vitest,cargo,convert,ingest --warden /w/warden.js --artifacts-dir /d/T-1";
+  const warden = (over: Partial<api.TaskGate>) => check({ name: "warden", command, position: 1, ...over });
+  const { queue } = await section([
+    row("T-1", { state: "stopped", reason: "stopped", checks: [check({}), warden({ result: "fail", said: "BLOCK: 1 test(s) failed",
+      output: "EXEC-af84b7fe. vitest: exit 1. cargo: exit 0\n\nthe end of the pipeline's output" })] }),
+    row("T-2", { state: "merging", checks: [warden({ said: "WARN: 2 test(s) flaky", output: "EXEC-0. vitest: exit 0. cargo: exit 0" })] }),
+    row("T-3", { state: "stopped", checks: [warden({ result: "unverified", said: "Not run. Warden CLI not found at /w/warden.js" })] }),
+  ], 2);
+  expect(queue.getByText("warden: BLOCK: 1 test(s) failed").className).toContain("text-destructive");
+  expect(queue.getByText("EXEC-af84b7fe. vitest: exit 1. cargo: exit 0. The queue does not run the e2e, agent and snapshot steps.")).toBeTruthy();
+  expect(queue.getByText("the end of the pipeline's output").tagName).toBe("PRE");
+  // Warden's word is not softened into Tervin's, and a warning that let the merge go on is one.
+  expect(queue.getByText("warden: WARN: 2 test(s) flaky")).toBeTruthy();
+  expect(queue.getByText("warden: Not run. Warden CLI not found at /w/warden.js")).toBeTruthy();
+});

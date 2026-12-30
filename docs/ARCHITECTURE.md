@@ -745,7 +745,12 @@ without opening its store: whether a criterion's key is in Warden's form (`<file
 checked and never hashed), where the CLI is by `scripts/warden.mjs`'s rule (`$WARDEN_CLI`, else the
 sibling checkout's built bin), and the Settings row `warden_probe` answers, which runs
 `node <cli> --version` only on a press. The pipeline's steps reach a Run's trace through the
-`run.json` the script writes beside its logs.
+`run.json` the script writes beside its logs. `spec_trace_warden` and `warden_coverage` run the
+CLI's own `coverage` over the project's store, also only on a press, and Tervin repeats its words
+and computes none. In the merge queue, a project whose checkout holds `scripts/warden.mjs` and
+`.warden/requirements.yaml` gets one more check after its own: `gates.rs` runs that script for the
+suites that need no window, then `warden gate` over what they reported, and anything but PASS
+stops the entry with Warden's reason. No CLI and no store are said as such, never as a pass.
 
 **With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
 GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the

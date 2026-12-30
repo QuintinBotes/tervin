@@ -34,6 +34,7 @@ use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::recorder::{audit_row, Recorder};
 use crate::state::{AppState, HeldAnswer, Holds};
+use crate::warden::QueueStep;
 
 /// How long one check may run. A hung one would otherwise hold its Task's checks for ever.
 const LIMIT: Duration = Duration::from_secs(30 * 60);
@@ -74,6 +75,8 @@ pub struct Host {
     pub recorder: Arc<Recorder>,
     pub rules: Arc<RulesEngine>,
     pub holds: Arc<Holds>,
+    /// `$WARDEN_CLI`, for the merge queue's Warden check.
+    pub warden_cli: Option<std::ffi::OsString>,
     /// Called when the board or the pending approvals changed.
     pub changed: Box<dyn Fn() + Send>,
     /// Called with a request a person has to answer.
@@ -103,15 +106,20 @@ pub fn run(host: &Host, id: &TaskId) -> Result<(), String> {
         }
         running.insert(id.clone(), false);
     }
-    claimed(host, id, None).map(drop)
+    claimed(host, id, None, None).map(drop)
 }
 
 /// Run the checks of a Task this caller has put in [`RUNNING`], and answer with why they do not
 /// pass, or `None` where every one did.
-fn claimed(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<Option<String>, String> {
+fn claimed(
+    host: &Host,
+    id: &TaskId,
+    queued: Option<&Path>,
+    warden: Option<&QueueStep>,
+) -> Result<Option<String>, String> {
     let claim = Claim(id);
     let ended = loop {
-        let ended = once(host, id, queued);
+        let ended = once(host, id, queued, warden);
         // Read and let go under one lock, so a call that arrives now either is seen here or
         // finds nothing running and starts its own.
         let mut running = RUNNING.lock();
@@ -133,7 +141,13 @@ fn claimed(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<Option<Str
 /// read.
 ///
 /// `queued` is the checkout a merge queue step holds for a Task whose work there is no Thread's.
-pub(crate) fn pass_now(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<(), String> {
+/// `warden` is the check only the queue runs, after the project's own.
+pub(crate) fn pass_now(
+    host: &Host,
+    id: &TaskId,
+    queued: Option<&Path>,
+    warden: Option<&QueueStep>,
+) -> Result<(), String> {
     loop {
         if let Entry::Vacant(free) = RUNNING.lock().entry(id.clone()) {
             free.insert(false);
@@ -141,7 +155,7 @@ pub(crate) fn pass_now(host: &Host, id: &TaskId, queued: Option<&Path>) -> Resul
         }
         std::thread::sleep(LOOK);
     }
-    claimed(host, id, queued)?.map_or(Ok(()), Err)
+    claimed(host, id, queued, warden)?.map_or(Ok(()), Err)
 }
 
 /// Whether what the last run recorded still says every check passed: a check list that was
@@ -189,6 +203,7 @@ pub(crate) fn host(state: &Arc<AppState>, changed: impl Fn() + Send + 'static) -
         recorder: state.recorder.clone(),
         rules: state.rules.clone(),
         holds: state.holds.clone(),
+        warden_cli: std::env::var_os("WARDEN_CLI"),
         changed: Box::new(changed),
         asked: Box::new({
             let (rules, holds) = (state.rules.clone(), state.holds.clone());
@@ -415,7 +430,12 @@ struct Work<'a> {
 }
 
 /// One run, and why it did not pass, from what this run saw and nothing another recorded.
-fn once(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<Option<String>, String> {
+fn once(
+    host: &Host,
+    id: &TaskId,
+    queued: Option<&Path>,
+    warden: Option<&QueueStep>,
+) -> Result<Option<String>, String> {
     let said = |e: tervin_work::WorkError| e.to_string();
     let Some(task) = host.board.task(id).map_err(said)? else {
         return Ok(None);
@@ -439,8 +459,14 @@ fn once(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<Option<String
     let run = tervin_work::mint_id("checks");
     host.board.begin_task_gates(id, &run).map_err(said)?;
     (host.changed)();
-    for (position, gate) in gates.into_iter().enumerate() {
-        let Some((result, said_word, output)) = check(host, &task, work, &gate) else {
+    let own = gates.len();
+    let last = warden.map(QueueStep::check);
+    for (position, gate) in gates.into_iter().chain(last).enumerate() {
+        let ran = match warden.filter(|_| position == own) {
+            Some(step) => step.run(|| check(host, &task, work, &gate, QueueStep::LIMIT)),
+            None => check(host, &task, work, &gate, LIMIT),
+        };
+        let Some((result, said_word, output)) = ran else {
             return Ok(Some("Its work was given back while its checks ran".into()));
         };
         let outcome = TaskGate {
@@ -486,6 +512,7 @@ fn check(
     task: &Task,
     work: Work<'_>,
     gate: &ProjectGate,
+    limit: Duration,
 ) -> Option<(GateResult, String, String)> {
     let unverified = |said: String| Some((GateResult::Unverified, said, String::new()));
     if task.isolation != Isolation::Worktree {
@@ -536,7 +563,7 @@ fn check(
     }
 
     let started = tervin_core::now();
-    let (ended, output) = execute(&gate.command, &cwd, LIMIT);
+    let (ended, output) = execute(&gate.command, &cwd, limit);
     let (result, outcome, code, said) = match ended {
         Ok(status) => match (status.code(), status.signal()) {
             (Some(0), _) => (GateResult::Pass, Outcome::Ok, Some(0), "exit 0".to_string()),

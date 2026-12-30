@@ -548,3 +548,118 @@ fn an_unreadable_file_claims_no_link_was_removed() {
         traceability(&detail)
     );
 }
+
+// ------------------------------------------------------- Warden's answers (spec 019, T013)
+
+/// The project's store, written by the real CLI from `fixtures/warden/`, and the rows of a Spec
+/// whose one criterion names `key`. `None` after naming the path looked at, where there is no CLI.
+fn asked(key: &str, met: bool) -> Option<work::WardenTrace> {
+    use tervin_app::warden::{node, resolve_cli, store_path, Cli, Warden};
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let cli = match resolve_cli(std::env::var_os("WARDEN_CLI").as_deref(), &here) {
+        Cli::Found(cli) => cli,
+        Cli::Absent(path) => {
+            eprintln!("skipped: no Warden CLI at {}", path.display());
+            return None;
+        }
+    };
+    let f = Fixture::new();
+    let fixtures = here.join("crates/tervin-app/tests/fixtures/warden");
+    std::fs::create_dir_all(store_path(&f.root).parent().unwrap()).unwrap();
+    let ran = std::process::Command::new(node().expect("node"))
+        .arg(&cli)
+        .args(["ingest", "--db"])
+        .arg(store_path(&f.root))
+        .arg("--reports")
+        .arg(fixtures.join("ctrf"))
+        .arg("--requirements")
+        .arg(fixtures.join("requirements.yaml"))
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let id = f.spec(&SPEC.replace(KEY, key));
+    let task = f.task(Some(&id));
+    f.link(&task, "C1", met);
+    let store = block_engine::Store::open_in_memory().unwrap();
+    let trace = work::read_warden_trace(&f.board, &store, &f.root, &id, |keys| {
+        assert_eq!(keys, [key], "one key, and only what the file names");
+        Warden::found(Some(cli.as_os_str()), &f.root, None, node)?.answers(keys)
+    });
+    Some(trace.expect("the rows"))
+}
+
+#[test]
+fn a_store_whose_latest_execution_passed_turns_the_row_observed_passing_with_its_exec_id() {
+    let Some(trace) = asked("ui/src/fixture.test.ts::a fixture that passes", true) else {
+        return;
+    };
+    let row = &trace.rows[0];
+    assert_eq!(row.tag, "Observed passing");
+    let execution = row.execution_id.as_deref().expect("an execution");
+    assert!(
+        row.sub
+            .starts_with(&format!("per warden ingest {execution} on ")),
+        "{}",
+        row.sub
+    );
+    assert!(row.sub.contains("; recorded met "), "{}", row.sub);
+    // No Run here made it, so the row offers none.
+    assert!(trace.runs.is_empty());
+    assert_eq!(trace.rows[1].tag, "Open");
+}
+
+#[test]
+fn a_failed_execution_turns_the_row_failed_naming_the_test() {
+    let key = "ui/src/fixture.test.ts::a fixture that fails";
+    let Some(trace) = asked(key, true) else {
+        return;
+    };
+    let row = &trace.rows[0];
+    assert_eq!(row.tag, "Failed", "a person's tick does not soften it");
+    assert!(
+        row.sub.contains(&format!("{key}: expected 2 to be 3")),
+        "{}",
+        row.sub
+    );
+}
+
+#[test]
+fn with_no_cli_every_row_reads_warden_not_found_with_the_path() {
+    let f = Fixture::new();
+    let id = f.spec(SPEC);
+    f.link(&f.task(Some(&id)), "C1", false);
+    let store = tervin_app::warden::store_path(&f.root);
+    std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+    std::fs::write(&store, "").unwrap();
+    let absent = f.root.join("no/warden.js");
+    let why = tervin_app::warden::unasked(Some(absent.as_os_str()), &f.root);
+    assert!(why.contains(&absent.display().to_string()), "{why}");
+    let ledger = block_engine::Store::open_in_memory().unwrap();
+    let refused = work::read_warden_trace(&f.board, &ledger, &f.root, &id, |_| Err(why.clone()));
+    assert_eq!(refused.unwrap_err().message, why);
+    // And nothing Warden did not say is on a row.
+    assert!(f.read(&id).trace.iter().all(|row| row.tag == "Open"));
+}
+
+#[test]
+fn a_criterion_with_no_test_name_is_never_sent_to_warden() {
+    let f = Fixture::new();
+    let id = f.spec(&format!("{SPEC}- [ ] C2: Nothing tests this (for: R2)\n"));
+    let ledger = block_engine::Store::open_in_memory().unwrap();
+    let mut sent = Vec::new();
+    let trace = work::read_warden_trace(&f.board, &ledger, &f.root, &id, |keys| {
+        sent = keys.to_vec();
+        Ok(Vec::new())
+    })
+    .unwrap();
+    assert_eq!(sent, [KEY]);
+    assert!(trace.rows[1].test_keys.is_empty());
+    assert_eq!(trace.rows[1].tag, "Open");
+}

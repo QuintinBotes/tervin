@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Warden's answers in Tervin
+
+- **Ask Warden** on a Spec's Traceability adds what the project's Warden store holds for each named test: passing, failed with its first
+  line, quarantined, not tested, or linked to no requirement, with the execution it came from. Usage has two sections more, Coverage by requirement and
+  Flaky tests. Tervin repeats Warden's words and works out none of them (#114).
+- In the merge queue, a project that has `scripts/warden.mjs` and `.warden/requirements.yaml` gets a Warden check after its own. Anything but PASS
+  stops the Task with Warden's reason. It runs the Vitest and Cargo suites and not the end-to-end, agent and snapshot steps, and says so.
+- It needs a built Warden command-line tool with `coverage` and `gate`. Where there is none, Tervin says where it looked, and in the queue the Task stops.
+
 ### Muse Code as an agent
 
 - Settings, Agent tools offers a Muse Code profile where `muse` is installed. Its Threads ask Tervin, and one refused shell command was seen

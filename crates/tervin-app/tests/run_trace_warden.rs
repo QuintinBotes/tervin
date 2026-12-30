@@ -251,3 +251,17 @@ fn a_run_json_under_another_artifacts_dir_is_not_found_and_the_trace_says_so() {
         default_file(&p.root).display().to_string()
     );
 }
+
+#[test]
+fn an_execution_is_named_with_the_run_that_ingested_it_and_with_no_other() {
+    let p = project();
+    let (store, run, block) = traced(&p.root, PIPELINE);
+    let started = block.started_at + SignedDuration::from_secs(5);
+    let text = summary(started).replace("\"execution_id\":null", "\"execution_id\":\"EXEC-7\"");
+    std::fs::write(default_file(&p.root), text).unwrap();
+    assert_eq!(
+        tervin_app::warden::pipeline_run(&store, "EXEC-7"),
+        Some(run)
+    );
+    assert_eq!(tervin_app::warden::pipeline_run(&store, "EXEC-8"), None);
+}

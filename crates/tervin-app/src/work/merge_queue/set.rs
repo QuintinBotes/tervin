@@ -512,7 +512,8 @@ async fn merge(
     let ready = Arc::new(ready);
     let gates = {
         let (set, ready) = (set.clone(), ready.clone());
-        off_thread(move || check(checks, &set, &ready.scratch)).await?
+        let dir = set.last().map(|last| warden_dir(host, &last.row.task_id));
+        off_thread(move || check(checks, &set, &ready.scratch, dir)).await?
     };
     let checked = (tervin_core::now(), gates);
     // Asked again: the checks can take an hour, or wait for a person.
@@ -643,15 +644,22 @@ fn put_together(
 /// Run the project's checks once, on the commit that holds every member, and answer with what they
 /// were. They run as the last member's, and what they said is taken off it where they do not pass:
 /// its card would draw a failure of all of them as its own.
-fn check(checks: gates::Host, set: &[Member], scratch: &Path) -> Stepped<Vec<ProjectGate>> {
-    let Some(last) = set.last() else {
+fn check(
+    checks: gates::Host,
+    set: &[Member],
+    scratch: &Path,
+    dir: Option<PathBuf>,
+) -> Stepped<Vec<ProjectGate>> {
+    let (Some(last), Some(dir)) = (set.last(), dir) else {
         return Ok(Vec::new());
     };
     let board = checks.board.clone();
     let gates = board
         .project_gates(&last.own.task.project_root)
         .map_err(stop)?;
-    if gates.is_empty() {
+    let project = Path::new(&last.own.task.project_root);
+    let warden = QueueStep::of(checks.warden_cli.as_deref(), project, dir);
+    if gates.is_empty() && warden.is_none() {
         return Ok(gates);
     }
     let contained = |m: &&Member| m.own.task.isolation != Isolation::Worktree;
@@ -659,7 +667,7 @@ fn check(checks: gates::Host, set: &[Member], scratch: &Path) -> Stepped<Vec<Pro
         return Err(m.stop("Its agent works in a container, and this project's checks would run its code on this Mac. Take the set apart."));
     }
     let id = &last.row.task_id;
-    let Err(why) = gates::pass_now(&checks, id, Some(scratch)) else {
+    let Err(why) = gates::pass_now(&checks, id, Some(scratch), warden.as_ref()) else {
         return Ok(gates);
     };
     let ran = board.task_gates(id).map_err(stop)?;

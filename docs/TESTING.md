@@ -65,7 +65,7 @@ Three inputs are Tervin's own rather than a tool's output. `.warden/requirements
 says which test holds which claim: one requirement per surface, and one per load-bearing
 invariant in `CLAUDE.md` that names a test. `.warden/cuj/surfaces.yaml` is one journey,
 two of the sidebar's places, Settings through the More menu and the palette through Search, opened in order, with a deterministic action per step rather
-than a sentence for a model to interpret. And `warden.config.ts` gains the browser engine,
+than a sentence for a model to interpret. And `warden.config.ts` gains
 the two viewports and the store path beside the change surface it already describes.
 
 A red suite does not stop the pipeline. A failing test is the thing this exists to carry
@@ -142,6 +142,12 @@ half of any duration chart is therefore flat at zero and means "not measured", n
 **No file path for a cargo test either**, for the same reason: libtest does not print one.
 A Rust test is identified by its crate and its test path, which is what a requirement key
 has to name.
+
+**The agent step cannot run on Warden's main branch.** Its CLI has `convert`, `ingest`,
+`coverage` and `gate` now, and not the `--cuj` and `--artifacts-dir` options or the WebDriver
+engine the step passes, which are on a Warden branch that was never merged. The step fails there
+with `unknown option '--cuj'`, and the dashboard's snapshot does not read this step's report. Leave
+it out with `--suite vitest,cargo,e2e,convert,ingest,snapshot`.
 
 **The agent step needs a real model and is refused without one.** Warden has a
 `--stub-provider` that calls nothing and writes a report anyway. That report reaches the

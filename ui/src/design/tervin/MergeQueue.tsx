@@ -33,6 +33,7 @@ export function MergeQueueSection({ queue, together }: {
               {row.checks.map((check) => (
                 <div key={check.key} className="flex flex-col gap-1">
                   <span className={check.failed ? "text-destructive" : "text-muted-foreground"}>{check.text}</span>
+                  {check.sub && <span className="[overflow-wrap:anywhere] text-muted-foreground">{check.sub}</span>}
                   {check.output && (
                     <pre className="m-0 max-h-32 overflow-auto rounded-md bg-muted px-2 py-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
                       {check.output}

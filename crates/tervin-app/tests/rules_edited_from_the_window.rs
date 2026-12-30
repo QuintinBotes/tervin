@@ -1621,6 +1621,7 @@ fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
             recorder: ws.state.recorder.clone(),
             rules: ws.state.rules.clone(),
             holds: ws.state.holds.clone(),
+            warden_cli: None,
             changed: Box::new(|| {}),
             asked: Box::new(move |request| {
                 *count.lock().unwrap() += 1;

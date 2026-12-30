@@ -132,6 +132,7 @@ impl Fixture {
             recorder: self.recorder.clone(),
             rules,
             holds: Arc::new(Holds::default()),
+            warden_cli: None,
             changed: Box::new(|| {}),
             asked: Box::new(|_| panic!("nothing here needs a person")),
         }
@@ -2556,5 +2557,272 @@ async fn a_send_back_of_one_member_withdraws_the_check_a_person_was_asked_about_
         .expect("the step let go of the repository");
     assert!(!ended.unwrap().unwrap().merged);
     assert_eq!(rules.pending_count(), 0, "nobody is left a question");
+    assert_eq!(f.head(&f.root()), main);
+}
+
+// --- Warden's check, the queue's last (spec 019 US2) ---
+
+/// The real Warden CLI by the script's rule, or `None` after naming the path looked at.
+fn warden_cli() -> Option<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let env = std::env::var_os("WARDEN_CLI");
+    match tervin_app::warden::resolve_cli(env.as_deref(), &root) {
+        tervin_app::warden::Cli::Found(path) => Some(path),
+        tervin_app::warden::Cli::Absent(path) => {
+            eprintln!("skipped: no Warden CLI at {}", path.display());
+            None
+        }
+    }
+}
+
+const SUM: &str = "tests/source.test.js::the source keeps its last line";
+
+impl Fixture {
+    /// The project gains this repository's own pipeline, one Vitest test, which fails on work that
+    /// writes `SEVEN`, and one `cargo` test. `keys` are what its requirement names.
+    fn with_the_pipeline(&self, keys: &[&str]) {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let root = self.root();
+        let write = |file: &str, text: &str| {
+            let at = root.join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        };
+        let script = std::fs::read_to_string(here.join("scripts/warden.mjs")).unwrap();
+        write("scripts/warden.mjs", &script);
+        write("scripts/libghostty-vt.sh", "exit 0\n");
+        write("package.json", r#"{"name":"fixture","private":true}"#);
+        write(
+            "vitest.config.mjs",
+            "export default { cacheDir: 'artifacts/cache', test: { include: ['tests/*.test.js'] } };\n",
+        );
+        write(
+            "tests/source.test.js",
+            "import { readFileSync } from 'node:fs';\nimport { expect, it } from 'vitest';\n\
+             it('the source keeps its last line', () => {\n\
+             \x20 expect(readFileSync('source', 'utf8')).toContain('seven');\n});\n",
+        );
+        write(
+            "Cargo.toml",
+            "[package]\nname = \"queued\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n",
+        );
+        write("src/lib.rs", "#[test]\nfn holds() {}\n");
+        write(
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"queued\"\nversion = \"0.1.0\"\n",
+        );
+        write(".gitignore", "artifacts\ntarget\n");
+        let keys: String = keys.iter().map(|k| format!("    - \"{k}\"\n")).collect();
+        write(
+            ".warden/requirements.yaml",
+            &format!("- id: REQ-ONE\n  title: One\n  type: story\n  tests:\n{keys}"),
+        );
+        std::os::unix::fs::symlink(here.join("node_modules"), root.join("node_modules")).unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-m", "the pipeline"]);
+    }
+
+    fn checks_with_warden(&self, cli: &Path) -> gates::Host {
+        let checks = self.checks();
+        let prefix = "node scripts/warden.mjs".into();
+        let rule = PolicyRule::new("warden", Pattern::Prefix { prefix }, Effect::Allow);
+        checks.rules.add_rule(rule);
+        gates::Host {
+            warden_cli: Some(cli.into()),
+            ..checks
+        }
+    }
+
+    async fn next_with_warden(&self, cli: &Path) -> merge_queue::Ended {
+        merge_queue::step(&self.host(), self.checks_with_warden(cli), no_cb())
+            .await
+            .unwrap()
+            .expect("something is queued")
+    }
+
+    /// `First` merged, and a second Task that turns `from` into `to` waits.
+    async fn waiting_with(&self, from: &str, to: &str) -> Task {
+        self.approve(&self.task("First", "one", "ONE")).await;
+        let second = self.task_from("HEAD^", "Second", from, to);
+        assert_eq!(self.approve(&second).await, TaskStatus::InReview);
+        second
+    }
+}
+
+#[tokio::test]
+async fn a_queued_task_whose_vitest_fails_one_test_stops_at_block_and_nothing_merges() {
+    let (Some(f), Some(cli)) = (Fixture::new(), warden_cli()) else {
+        return;
+    };
+    f.with_the_pipeline(&[SUM]);
+    let second = f.waiting_with("seven", "SEVEN").await;
+    let main = git(&f.root(), &["rev-parse", "main"]);
+
+    let ended = f.next_with_warden(&cli).await;
+    assert!(!ended.merged);
+    assert!(
+        ended.said.contains("BLOCK: 1 test(s) failed"),
+        "{}\n{:?}",
+        ended.said,
+        f.queue().rows[0].checks
+    );
+    assert_eq!(git(&f.root(), &["rev-parse", "main"]), main);
+    assert_eq!(f.status(&second), TaskStatus::InReview);
+    let queue = f.queue();
+    assert_eq!(queue.checks, 1, "the project has no check of its own");
+    assert_eq!(queue.rows[0].state, MergeState::Stopped);
+    let row = &queue.rows[0].checks[0];
+    assert_eq!(
+        (row.name.as_str(), row.result),
+        ("warden", GateResult::Fail)
+    );
+    assert_eq!(row.said, "BLOCK: 1 test(s) failed");
+    let facts = row.output.split("\n\n").next().unwrap();
+    assert!(facts.starts_with("EXEC-"), "{facts}");
+    assert!(
+        facts.ends_with(". vitest: exit 1. cargo: exit 0"),
+        "{facts}"
+    );
+}
+
+#[tokio::test]
+async fn the_row_records_tool_warden_the_execution_id_and_each_suites_observed_exit() {
+    let (Some(f), Some(cli)) = (Fixture::new(), warden_cli()) else {
+        return;
+    };
+    f.with_the_pipeline(&[SUM]);
+    let second = f.waiting_with("four", "FOUR").await;
+    let ended = f.next_with_warden(&cli).await;
+    let rows = f.board.task_gates(&second.id).unwrap();
+    assert!(ended.merged, "{}\n{rows:?}", ended.said);
+    assert!(f.source().contains("FOUR"));
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].name.as_str(), rows[0].result),
+        ("warden", GateResult::Pass)
+    );
+    assert_eq!(rows[0].said, "PASS: All tests passed");
+    let (execution, exits) = rows[0].output.split_once(". ").unwrap();
+    assert_eq!(exits, "vitest: exit 0. cargo: exit 0");
+    // It is in the project's own store, which the traceability panel reads.
+    let warden = tervin_app::warden::Warden::found(
+        Some(cli.as_os_str()),
+        &f.root(),
+        None,
+        tervin_app::warden::node,
+    )
+    .unwrap_or_else(|why| panic!("{why}"));
+    let answer = warden.answers(&[SUM.to_string()]).unwrap().remove(0);
+    assert_eq!(answer.word, "Observed passing");
+    assert_eq!(answer.execution_id.as_deref(), Some(execution));
+
+    // The pipeline is a Run of the Task's, with the line Tervin Rules read, and it names neither
+    // the lane that needs a window nor the step that needs a model.
+    let runs = f.runs(&second);
+    let run = runs
+        .iter()
+        .find(|run| run.intent.starts_with("node scripts/warden.mjs "))
+        .expect("the pipeline's Run");
+    assert_eq!(run.gate, Gate::EnforcedAllow);
+    assert!(run.intent.contains("--suite vitest,cargo,convert,ingest "));
+}
+
+#[tokio::test]
+async fn an_unlinked_line_stops_the_entry_and_the_gate_is_never_asked() {
+    let (Some(f), Some(cli)) = (Fixture::new(), warden_cli()) else {
+        return;
+    };
+    f.with_the_pipeline(&[SUM, "tests/gone.test.js::a test nobody runs"]);
+    f.waiting_with("four", "FOUR").await;
+    // The real CLI, behind a file that writes down what it was asked.
+    let asked = f.dir.path().join("asked");
+    let wrapper = f.dir.path().join("wrapper.mjs");
+    let text = format!(
+        "import {{ appendFileSync }} from 'node:fs';\n\
+         appendFileSync({asked:?}, process.argv[2] + '\\n');\nawait import({cli:?});\n"
+    );
+    std::fs::write(&wrapper, text).unwrap();
+
+    let ended = f.next_with_warden(&wrapper).await;
+    assert!(!ended.merged && !f.source().contains("FOUR"));
+    let row = f.queue().rows.remove(0).checks.remove(0);
+    assert_eq!(row.result, GateResult::Unverified, "{row:?}");
+    assert!(
+        row.said.contains("1 unlinked requirement key"),
+        "{}",
+        row.said
+    );
+    assert!(
+        row.said.contains(".warden/requirements.yaml"),
+        "{}",
+        row.said
+    );
+    assert!(row.output.contains("a test nobody runs"), "{}", row.output);
+    let asked = std::fs::read_to_string(asked).unwrap();
+    assert!(
+        asked.contains("ingest") && !asked.contains("gate"),
+        "{asked}"
+    );
+}
+
+#[tokio::test]
+async fn with_no_cli_the_entry_stops_naming_the_path() {
+    let Some(f) = Fixture::new() else { return };
+    f.with_the_pipeline(&[SUM]);
+    f.waiting_with("four", "FOUR").await;
+    let absent = f.dir.path().join("no/warden.js");
+    let ended = f.next_with_warden(&absent).await;
+    assert!(!ended.merged && !f.source().contains("FOUR"));
+    assert!(
+        ended.said.contains(&absent.display().to_string()),
+        "{}",
+        ended.said
+    );
+    assert!(ended.said.contains("not found"), "{}", ended.said);
+    assert!(f.queue().rows[0].checks[0].said.starts_with("Not run."));
+}
+
+#[tokio::test]
+async fn a_branch_that_removes_the_pipeline_is_still_held_by_it() {
+    let Some(f) = Fixture::new() else { return };
+    f.with_the_pipeline(&[SUM]);
+    f.approve(&f.task("First", "one", "ONE")).await;
+    let second = f.task_from("HEAD^", "Second", "four", "FOUR");
+    let at = f.worktree(&second);
+    git(
+        &at,
+        &["rm", "scripts/warden.mjs", ".warden/requirements.yaml"],
+    );
+    git(&at, &["commit", "-m", "drop the gate"]);
+    f.approve(&second).await;
+    // A CLI is there, and the script that would run the suites is not.
+    let cli = f.dir.path().join("warden.js");
+    std::fs::write(&cli, "").unwrap();
+    let ended = f.next_with_warden(&cli).await;
+    assert!(!ended.merged && !f.source().contains("FOUR"));
+    assert!(ended.said.contains("left no summary"), "{}", ended.said);
+}
+
+#[tokio::test]
+async fn a_set_is_held_by_wardens_check_too() {
+    let Some(f) = Fixture::new() else { return };
+    f.with_the_pipeline(&[SUM]);
+    f.pair(("seven", "SEVEN")).await;
+    let main = f.head(&f.root());
+    let absent = f.dir.path().join("no/warden.js");
+    let ended = f.next_with_warden(&absent).await;
+    assert!(!ended.merged);
+    assert!(
+        ended.said.contains(&absent.display().to_string()),
+        "{}",
+        ended.said
+    );
     assert_eq!(f.head(&f.root()), main);
 }

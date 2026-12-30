@@ -366,6 +366,7 @@ use crate::pull_request::{
     CreateDraft, Created, Gh, MergeShown, Merged, PullRequestView, PullRequests,
 };
 use crate::state::AppState;
+use crate::warden::Warden;
 use block_engine::run::Gate;
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::{Deserialize, Serialize};
@@ -374,6 +375,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
 use tervin_core::{PermissionLevel, ThreadId, Timestamp, ToolKind, Verdict};
+use tervin_work::traceability::TestAnswer;
 use tervin_work::{
     Criterion, CycleTimes, Decision, DecisionSource, ExecutionMode, Filing, GateAnswer, GateKind,
     GateRequest, GateWaits, Isolation, MoveActor, NewCard, ProjectGate, PullRequestState, Role,
@@ -2362,6 +2364,73 @@ pub async fn spec_read(state: State<'_, Arc<AppState>>, spec_id: String) -> Resu
             crate::speckit::read(&board, &root, &feature, &asked)
         }
         None => read_spec(&board, &root, &SpecId::from_external(spec_id)),
+    })
+    .await
+}
+
+/// A Spec's traceability rows with Warden's answers for the tests its criteria name.
+#[derive(Debug, Clone, Serialize)]
+pub struct WardenTrace {
+    pub rows: Vec<tervin_work::traceability::TraceRow>,
+    /// The Run that ingested an execution a row names, where it is still known: execution to Run.
+    pub runs: std::collections::BTreeMap<String, tervin_core::RunId>,
+}
+
+/// [`read_spec`]'s rows once more, with what `ask` answers for the tests the file names (spec 019
+/// US1). A spec-kit feature names none, so it is never asked about.
+pub fn read_warden_trace(
+    board: &Board,
+    store: &block_engine::Store,
+    root: &Path,
+    id: &SpecId,
+    ask: impl FnOnce(&[String]) -> std::result::Result<Vec<TestAnswer>, String>,
+) -> Result<WardenTrace> {
+    let (spec, parsed) = {
+        let _operation = spec_operation(board)?;
+        let (spec, snapshot) = open_spec(board, root, id)?;
+        (spec, snapshot.parsed())
+    };
+    let mut keys: Vec<String> = Vec::new();
+    for key in parsed.criteria.iter().filter_map(|c| c.test_name.as_ref()) {
+        if !keys.contains(key) {
+            keys.push(key.clone());
+        }
+    }
+    let answers = ask(&keys).map_err(|why| CommandError::new("warden", why))?;
+    let tasks = board
+        .tasks(&TaskFilter {
+            project_root: Some(spec.project_root.clone()),
+            spec_id: Some(spec.id.clone()),
+            ..TaskFilter::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let (rows, _) = trace_rows(board, &tasks, &parsed, &answers, "")?;
+    let runs = rows
+        .iter()
+        .filter_map(|row| row.execution_id.as_ref())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|id| Some((id.clone(), crate::warden::pipeline_run(store, id)?)))
+        .collect();
+    Ok(WardenTrace { rows, runs })
+}
+
+/// One Spec's rows with Warden's answers, on a press: `shown` is the CLI the panel drew, and
+/// another one now is not run. The window names a Spec and never a test key or a path.
+#[tauri::command]
+pub async fn spec_trace_warden(
+    state: State<'_, Arc<AppState>>,
+    spec_id: String,
+    shown: String,
+) -> Result<WardenTrace> {
+    let (board, store) = (state.work.clone(), state.store.clone());
+    let root = state.project_root();
+    blocking(move || {
+        let env = std::env::var_os("WARDEN_CLI");
+        let id = SpecId::from_external(spec_id);
+        read_warden_trace(&board, &store, &root, &id, |keys| {
+            Warden::found(env.as_deref(), &root, Some(&shown), crate::warden::node)?.answers(keys)
+        })
     })
     .await
 }
@@ -5837,7 +5906,8 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         })
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     let task_count = tasks.len();
-    let (trace, traced) = trace_rows(board, &tasks, &parsed)?;
+    let unasked = crate::warden::unasked(std::env::var_os("WARDEN_CLI").as_deref(), root);
+    let (trace, traced) = trace_rows(board, &tasks, &parsed, &[], &unasked)?;
 
     let clashing = clashing_slugs(board, &spec, &parsed)?;
     let mut findings = findings_for(&parsed, &snapshot, &questions, &clashing);
@@ -5892,12 +5962,14 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
 }
 
 /// A Spec's traceability rows, and the findings read from the same inputs, so a row's `no
-/// criterion` and the finding naming it cannot disagree (spec 023 FR-005). Built from the file
-/// and the board alone: no Warden reader exists yet (019), so no row carries a test answer.
+/// criterion` and the finding naming it cannot disagree (spec 023 FR-005). `answers` are Warden's,
+/// and there are none until a person asks ([`read_warden_trace`]); `unasked` says why.
 fn trace_rows(
     board: &Board,
     tasks: &[Task],
     parsed: &block_engine::ParsedSpec,
+    answers: &[tervin_work::traceability::TestAnswer],
+    unasked: &str,
 ) -> Result<(Vec<tervin_work::traceability::TraceRow>, Vec<Finding>)> {
     let mut linked = Vec::new();
     for task in tasks {
@@ -5911,8 +5983,13 @@ fn trace_rows(
                 .map(|criterion| (task.key.clone(), criterion)),
         );
     }
-    let rows =
-        tervin_work::traceability::rows(&parsed.requirement_rows, &parsed.criteria, &linked, &[]);
+    let rows = tervin_work::traceability::rows(
+        &parsed.requirement_rows,
+        &parsed.criteria,
+        &linked,
+        answers,
+        unasked,
+    );
     Ok((
         rows,
         traceability_findings(&parsed.requirement_rows, &parsed.criteria, &linked),
