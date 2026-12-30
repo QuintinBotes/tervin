@@ -1043,7 +1043,10 @@ mod tests {
         let alone = discover(proj.path(), home.path());
         match of(&alone, InstructionKind::ClaudeMd) {
             Readership::AfterTrust { evidence } => {
-                assert!(evidence.contains("trust the workspace"), "{evidence}")
+                assert!(
+                    evidence.contains("only once the workspace is trusted"),
+                    "{evidence}"
+                )
             }
             other => panic!("expected AfterTrust, got {other:?}"),
         }
