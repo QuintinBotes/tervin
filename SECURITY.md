@@ -183,9 +183,9 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Forty, as of this writing, and the test above fails when a forty-first appears. Thirty-one reach
+Forty-one, as of this writing, and the test above fails when a forty-second appears. Thirty-one reach
 something, three of them only ever on this machine. One is the function the others send through. One only answers your phone. One passes
-a checked URL to an agent and two start a local program that opens no connection for it. The last four rows hold git network
+a checked URL to an agent and two start a local program that opens no connection for it. The last five rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
@@ -230,6 +230,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
 | `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
 | `agent-runtime/src/acp/mod.rs` | Nowhere. `fetch` here is a tool kind an ACP agent named in a permission request, matched to a Role's Web kind to decide whether the Role allows it. | Nothing. |
+| `agent-runtime/src/acp/v2.rs` | Nowhere. `fetch` here is a tool kind an ACP 2 agent named in a permission request, and the host is read out of the address it gave, for the approval sheet. | Nothing. |
 
 **You can read what was sent.** Diagnostics, Requests lists each request the rows above made since Tervin was opened
 (#1019): when, for what, the scheme, host and port, how it ended, and body bytes each way where Tervin counted them. It never holds a path, a

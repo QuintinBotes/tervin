@@ -930,6 +930,15 @@ const OUTBOUND: &[Site] = &[
                   request, matched to the Role's Web kind to decide whether the Role allows it.",
         carries: "nothing.",
     },
+    Site {
+        path: "crates/agent-runtime/src/acp/v2.rs",
+        logs: Logs::Nothing("recognises a verb and sends nothing"),
+        constructs: &["\"fetch\"", "reqwest"],
+        reaches: "nowhere. `fetch` here is an ACP tool kind an agent named in a permission \
+                  request, and `reqwest::Url` reads the host out of the address it gave, for the \
+                  approval sheet. No client is made.",
+        carries: "nothing.",
+    },
 ];
 
 // ------------------------------------------------------------------ the sweep
@@ -1318,7 +1327,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 41] = [
+    const NUMERAL: [&str; 42] = [
         "Zero",
         "One",
         "Two",
@@ -1360,6 +1369,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty-eight",
         "Thirty-nine",
         "Forty",
+        "Forty-one",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

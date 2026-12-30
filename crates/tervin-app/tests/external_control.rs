@@ -3709,6 +3709,7 @@ fn list_approvals_serves_the_sheets_text_and_thread_and_no_scrollback_file_or_en
         "deadline",
         "created_at",
         "interceptable",
+        "unconfirmed",
         "digest",
     ]
     .into_iter()
