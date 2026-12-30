@@ -5,6 +5,9 @@
 //! ledger store, driven through `work.rs`'s extracted bodies for the reason
 //! `spec_files_and_review_state.rs` gives.
 
+#[path = "support/warden_cli.rs"]
+mod warden_cli;
+
 use std::path::{Path, PathBuf};
 
 use block_engine::run::{Actor, Gate, Outcome, Run, SealedRun};
@@ -554,18 +557,12 @@ fn an_unreadable_file_claims_no_link_was_removed() {
 /// The project's store, written by the real CLI from `fixtures/warden/`, and the rows of a Spec
 /// whose one criterion names `key`. `None` after naming the path looked at, where there is no CLI.
 fn asked(key: &str, met: bool) -> Option<work::WardenTrace> {
-    use tervin_app::warden::{node, resolve_cli, store_path, Cli, Warden};
+    use tervin_app::warden::{node, store_path, Warden};
     let here = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
         .unwrap();
-    let cli = match resolve_cli(std::env::var_os("WARDEN_CLI").as_deref(), &here) {
-        Cli::Found(cli) => cli,
-        Cli::Absent(path) => {
-            eprintln!("skipped: no Warden CLI at {}", path.display());
-            return None;
-        }
-    };
+    let cli = warden_cli::cli()?;
     let f = Fixture::new();
     let fixtures = here.join("crates/tervin-app/tests/fixtures/warden");
     std::fs::create_dir_all(store_path(&f.root).parent().unwrap()).unwrap();

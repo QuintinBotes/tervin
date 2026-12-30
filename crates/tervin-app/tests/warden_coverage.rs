@@ -2,33 +2,20 @@
 //! wrote from `fixtures/warden/` (spec 019 US1, T006).
 //! Each test returns early, naming the path looked at, where there is no CLI.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+#[path = "support/warden_cli.rs"]
+mod warden_cli;
 
-use tervin_app::warden::{node, resolve_cli, store_path, Cli, Overview, Warden};
+use std::path::PathBuf;
+use std::process::Command;
+use warden_cli::cli;
+
+use tervin_app::warden::{node, store_path, Overview, Warden};
 use tervin_work::traceability::TestAnswer;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/warden");
 const PASSES: &str = "ui/src/fixture.test.ts::a fixture that passes";
 const FAILS: &str = "ui/src/fixture.test.ts::a fixture that fails";
 const NEVER_RUN: &str = "ui/src/fixture.test.ts::a test nobody ran";
-
-/// The CLI by the script's rule from this checkout's root, or `None` after naming the path
-/// looked at, so a machine without Warden skips rather than fails.
-fn cli() -> Option<PathBuf> {
-    // Canonical, because the sibling rule takes the parent and `..` has none to take.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap();
-    match resolve_cli(std::env::var_os("WARDEN_CLI").as_deref(), &root) {
-        Cli::Found(path) => Some(path),
-        Cli::Absent(path) => {
-            eprintln!("skipped: no Warden CLI at {}", path.display());
-            None
-        }
-    }
-}
 
 /// A project whose store the real CLI wrote from `reports`, linked by `requirements`, and the
 /// execution id `ingest` printed.

@@ -2,7 +2,11 @@
 
 #[path = "support/shown.rs"]
 mod shown;
+#[path = "support/warden_cli.rs"]
+mod warden_cli;
+
 use shown::shown;
+use warden_cli::cli as warden_cli;
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use parking_lot::RwLock;
@@ -2561,22 +2565,6 @@ async fn a_send_back_of_one_member_withdraws_the_check_a_person_was_asked_about_
 }
 
 // --- Warden's check, the queue's last (spec 019 US2) ---
-
-/// The real Warden CLI by the script's rule, or `None` after naming the path looked at.
-fn warden_cli() -> Option<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap();
-    let env = std::env::var_os("WARDEN_CLI");
-    match tervin_app::warden::resolve_cli(env.as_deref(), &root) {
-        tervin_app::warden::Cli::Found(path) => Some(path),
-        tervin_app::warden::Cli::Absent(path) => {
-            eprintln!("skipped: no Warden CLI at {}", path.display());
-            None
-        }
-    }
-}
 
 const SUM: &str = "tests/source.test.js::the source keeps its last line";
 

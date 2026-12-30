@@ -2,29 +2,16 @@
 //! `fixtures/warden/ctrf/` (spec 019 US2, T012).
 //! Each test returns early, naming the path looked at, where there is no CLI.
 
+#[path = "support/warden_cli.rs"]
+mod warden_cli;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use warden_cli::cli;
 
-use tervin_app::warden::{node, resolve_cli, Cli, GateDecision, Warden};
+use tervin_app::warden::{node, GateDecision, Warden};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/warden");
-
-/// The CLI by the script's rule from this checkout's root, or `None` after naming the path
-/// looked at, so a machine without Warden skips rather than fails.
-fn cli() -> Option<PathBuf> {
-    // Canonical, because the sibling rule takes the parent and `..` has none to take.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap();
-    match resolve_cli(std::env::var_os("WARDEN_CLI").as_deref(), &root) {
-        Cli::Found(path) => Some(path),
-        Cli::Absent(path) => {
-            eprintln!("skipped: no Warden CLI at {}", path.display());
-            None
-        }
-    }
-}
 
 /// A project with a directory of the named fixtures.
 fn reports(names: &[&str]) -> (tempfile::TempDir, PathBuf) {
