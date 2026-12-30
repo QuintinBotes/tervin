@@ -5910,6 +5910,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "hogy beleírd az első sort.",
   "markdownView.nothingCanBeAddedTo": "Itt semmi nem adható hozzá: {notWritable}",
   "markdownView.imageNotLoaded": "[kép nincs betöltve",
+  "museTrust.open": "Projektfájlok a Muse-nak",
+  "museTrust.openWhy":
+    "Nézd meg, a projekt mely fájljait töltheti be a Muse, és döntsd el, hogy a Tervin engedje-e.",
+  "museTrust.notLoaded":
+    "A Tervin a projekt iránti bizalom nélkül indította el a Muse-t. A Muse dokumentációja szerint ilyenkor nem tölti be a projekt skilljeit, szabályait, hookjait és MCP-szervereit.",
+  "museTrust.allowed":
+    "A Tervin úgy indította el ezt a Threadet, hogy a projekt fájljai engedélyezve voltak. Hogy a Muse mit tett velük, azt maga jelenti.",
+  "museTrust.title": "Betöltheti a Muse ennek a projektnek a fájljait?",
+  "museTrust.reading": "A fájlok beolvasása.",
+  "museTrust.programs":
+    "A hookok és az MCP-szerverek programok. Ha elfogadod, a Muse a te jogaiddal indíthatja el őket, és a Tervin nem kérdez meg, mielőtt működésbe lépnek. Egy .agents/ alatti plugin hozhatja a sajátjait. A skillek és a szabályok megmondják az agentnek, mit tegyen.",
+  "museTrust.flag":
+    "Ha elfogadod, a Tervin a --trust-workspace kapcsolóval indítja a Muse-t ebben a mappában, és az ebből általa készített checkoutban is, amíg a fájlok pontosan ezek. A válaszod megmarad, és a Tervin minden indításkor és folytatáskor újra ellenőrzi a fájlokat. A most futó Thread nem változik.",
+  "museTrust.limits":
+    "Amit a Tervin nem tud lefedni: a Muse nem tesz közzé teljes listát arról, mit tölt be, ezért olvashat olyan fájlt, amely itt nem szerepel. Az a program, amelyet egy hook vagy MCP-szerver megnevez, nincs a listában, és a máshonnan telepített plugin sem. A Muse egy Thread futása közben újra beolvashat egy megváltozott fájlt.",
+  "museTrust.folder": "A Muse itt indul",
+  "museTrust.repository": "A fájlnevek innen számítanak",
+  "museTrust.digest": "A lista kivonata",
+  "museTrust.files": "Fájlok ({count})",
+  "museTrust.none": "A Tervin nem talált itt olyan fájlt, amelyről ismert, hogy a Muse betölti.",
+  "museTrust.file": "{bytes} bájt, SHA-256 {digest}",
+  "museTrust.link": "hivatkozáson át érhető el; a fájl: {link}",
+  "museTrust.hooks": "hookokat nevez meg: programokat, amelyeket a Muse futtathat",
+  "museTrust.servers": "MCP-szervereket nevez meg: programokat, amelyeket a Muse elindíthat",
+  "museTrust.unasked": "Nem fogadtad el. A Tervin itt a projekt iránti bizalom nélkül indítja a Muse-t.",
+  "museTrust.given": "Pontosan ezeket a fájlokat fogadtad el ({at}).",
+  "museTrust.through":
+    "Az a válasz erre a projektre szólt: {project}. Ha itt visszaveszed, ott is megszűnik.",
+  "museTrust.stale":
+    "Elfogadtad ({at}), de a fájlok most nem ugyanazok, vagy nem mindegyiket lehetett beolvasni. Amíg ez így van, a válaszod nem számít, és a Tervin itt a projekt iránti bizalom nélkül indítja a Muse-t.",
+  "museTrust.changed": "Megváltozott: {path}",
+  "museTrust.added": "Hozzáadva: {path}",
+  "museTrust.removed": "Eltávolítva: {path}",
+  "museTrust.problems": "Ezeket a fájlokat nem fogadhatod el, mert:",
+  "museTrust.agree": "Elfogadom ezeket a fájlokat",
+  "museTrust.withdraw": "Válaszom visszavétele",
+  "museTrust.decline": "Nem fogadom el",
+  "museTrust.close": "Bezárás",
+  "museTrust.again": "Fájlok újraolvasása",
+  "museTrust.answering": "A fájlok újbóli ellenőrzése, mielőtt a válaszod megmarad.",
   "notebook.isStillBeingSavedIt": "A(z) {path} mentése még folyik. Akkor nyílik meg, amikor kész.",
   "notebook.wroteBytesTo": "{bytes} bájt kiírva ide: {path}.",
   "notebook.noRunsOutputWentInto": "Egyetlen futás kimenete sem került bele.",
@@ -6062,7 +6102,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A Claude Code beégetve keresi a CLAUDE.md / AGENTS.md fájlt (ellenőrizve a 2.1.352-ben)",
   "projectInstructions.codexReadsAgentsMdAs": "A Codex az AGENTS.md fájlt olvassa utasításfájlként",
   "projectInstructions.museReadsAgentsMdOr":
-    "A Muse az AGENTS.md fájlt olvassa, vagy a CLAUDE.md fájlt, ahol mellette nincs AGENTS.md, és csak azután, hogy megbíztál a workspace-ben a Muse-ban (megfigyelve az 1.5.5-ben)",
+    "A Muse az AGENTS.md fájlt olvassa, vagy a CLAUDE.md fájlt, ahol mellette nincs AGENTS.md, és csak akkor, ha a workspace már megbízhatónak számít (megfigyelve az 1.5.5-ben)",
   "projectInstructions.geminiCliReadsGeminiMd": "A Gemini CLI a GEMINI.md fájlt olvassa kontextusfájlként",
   "projectInstructions.cursorReadsCursorrulesAndCursor":
     "A Cursor a .cursorrules fájlt és a .cursor/rules/ mappát olvassa",

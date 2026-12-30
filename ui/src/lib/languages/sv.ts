@@ -5828,6 +5828,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "för att skriva den första raden i den.",
   "markdownView.nothingCanBeAddedTo": "Ingenting kan läggas till i den här: {notWritable}",
   "markdownView.imageNotLoaded": "[bilden inte inläst",
+  "museTrust.open": "Projektfiler för Muse",
+  "museTrust.openWhy":
+    "Se vilka av det här projektets filer Muse kan läsa in, och avgör om Tervin låter den göra det.",
+  "museTrust.notLoaded":
+    "Tervin startade Muse utan förtroende för det här projektet. Muses dokumentation säger att den då inte läser in projektets skills, regler, hooks och MCP-servrar.",
+  "museTrust.allowed":
+    "Tervin startade den här Threaden med projektets filer tillåtna. Vad Muse gjorde med dem rapporterar den själv.",
+  "museTrust.title": "Låta Muse läsa in det här projektets filer?",
+  "museTrust.reading": "Läser filerna.",
+  "museTrust.programs":
+    "Hooks och MCP-servrar är program. Om du godtar kan Muse starta dem med dina rättigheter, och Tervin frågar dig inte innan de agerar. Ett plugin under .agents/ kan ha med sig egna. Skills och regler talar om för agenten vad den ska göra.",
+  "museTrust.flag":
+    "Om du godtar startar Tervin Muse med --trust-workspace i den här mappen, och i en checkout som Tervin skapar från den, så länge filerna är exakt de här. Ditt svar sparas, och Tervin kontrollerar filerna igen vid varje start och återupptagning. En Thread som körs nu ändras inte.",
+  "museTrust.limits":
+    "Vad Tervin inte kan täcka: Muse publicerar ingen fullständig lista över vad den läser in, så den kanske läser en fil som inte finns här. Ett program som en hook eller MCP-server anger finns inte i listan, och det gör inte heller ett plugin som installerats från något annat ställe. Muse kan läsa en ändrad fil igen medan en Thread körs.",
+  "museTrust.folder": "Muse startar i",
+  "museTrust.repository": "Filer anges utifrån",
+  "museTrust.digest": "Digest för listan",
+  "museTrust.files": "Filer ({count})",
+  "museTrust.none": "Tervin hittade inga filer här som Muse är känd för att läsa in.",
+  "museTrust.file": "{bytes} byte, SHA-256 {digest}",
+  "museTrust.link": "nås via en länk; filen är {link}",
+  "museTrust.hooks": "anger hooks: program som Muse kan köra",
+  "museTrust.servers": "anger MCP-servrar: program som Muse kan starta",
+  "museTrust.unasked": "Du har inte godtagit. Tervin startar Muse här utan förtroende för projektet.",
+  "museTrust.given": "Du godtog exakt de här filerna ({at}).",
+  "museTrust.through": "Det svaret gavs för {project}. Tar du tillbaka det här upphör det även där.",
+  "museTrust.stale":
+    "Du godtog ({at}), men filerna är inte desamma nu, eller så kunde inte alla läsas. Så länge det är så räknas inte ditt svar, och Tervin startar Muse här utan förtroende för projektet.",
+  "museTrust.changed": "Ändrad: {path}",
+  "museTrust.added": "Tillagd: {path}",
+  "museTrust.removed": "Borttagen: {path}",
+  "museTrust.problems": "Du kan inte godta de här filerna, eftersom:",
+  "museTrust.agree": "Godta de här filerna",
+  "museTrust.withdraw": "Ta tillbaka mitt svar",
+  "museTrust.decline": "Godta inte",
+  "museTrust.close": "Stäng",
+  "museTrust.again": "Läs filerna igen",
+  "museTrust.answering": "Kontrollerar filerna igen innan ditt svar sparas.",
   "notebook.isStillBeingSavedIt": "{path} sparas fortfarande. Den öppnas när det är klart.",
   "notebook.wroteBytesTo": "Skrev {bytes} byte till {path}.",
   "notebook.noRunsOutputWentInto": "Ingen körnings utdata hamnade i den.",
@@ -5977,7 +6016,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code har sin upptäckt av CLAUDE.md / AGENTS.md hårdkodad (verifierat i 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex läser AGENTS.md som sin instruktionsfil",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse läser AGENTS.md, eller CLAUDE.md där ingen AGENTS.md ligger bredvid, och bara efter att du har betrott arbetsytan i Muse (observerat i 1.5.5)",
+    "Muse läser AGENTS.md, eller CLAUDE.md där ingen AGENTS.md ligger bredvid, och bara när arbetsytan är betrodd (observerat i 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI läser GEMINI.md som sin kontextfil",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor läser .cursorrules och .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

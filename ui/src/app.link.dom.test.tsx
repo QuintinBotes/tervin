@@ -364,7 +364,8 @@ describe("a tervin:// link to a tab, a layout or a page of Settings (#1003)", ()
     const view = await mountApp();
     write.mockClear();
     await waiting({ kind: "settings", page: "keys" });
-    const row = await view.findByTestId("settings-nav-keys");
+    // Settings is fetched when it is opened, which took a loaded runner more than the default second.
+    const row = await view.findByTestId("settings-nav-keys", {}, { timeout: 30_000 });
     await vi.waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
     expect(row.closest("details")?.open).toBe(true);
     expect(store().settingsPage).toBeNull();

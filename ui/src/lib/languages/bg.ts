@@ -5889,6 +5889,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": ", за да сложите първия ред в него.",
   "markdownView.nothingCanBeAddedTo": "Тук нищо не може да му се добави: {notWritable}",
   "markdownView.imageNotLoaded": "[изображението не е заредено",
+  "museTrust.open": "Файлове на проекта за Muse",
+  "museTrust.openWhy":
+    "Вижте кои от файловете на този проект може да зареди Muse и решете дали Tervin да му позволи.",
+  "museTrust.notLoaded":
+    "Tervin стартира Muse без доверие в този проект. Документацията на Muse казва, че тогава той не зарежда уменията, правилата, hook-овете и MCP сървърите на проекта.",
+  "museTrust.allowed":
+    "Tervin стартира този Thread с разрешени файлове на проекта. Какво е направил Muse с тях, съобщава самият Muse.",
+  "museTrust.title": "Да се разреши ли на Muse да зареди файловете на този проект?",
+  "museTrust.reading": "Файловете се четат.",
+  "museTrust.programs":
+    "Hook-овете и MCP сървърите са програми. Ако се съгласите, Muse може да ги стартира с вашите права и Tervin не ви пита, преди те да действат. Плъгин под .agents/ може да носи свои. Уменията и правилата казват на агента какво да прави.",
+  "museTrust.flag":
+    "Ако се съгласите, Tervin стартира Muse с --trust-workspace в тази папка и в checkout, който Tervin създава от нея, стига файловете да са точно тези. Отговорът ви се запазва и Tervin проверява файловете отново при всяко стартиране и възобновяване. Thread, който работи сега, не се променя.",
+  "museTrust.limits":
+    "Какво Tervin не може да обхване: Muse не публикува пълен списък на това, което зарежда, затова може да прочете файл, който не е тук. Програма, която hook или MCP сървър посочва, не е в списъка, нито пък плъгин, инсталиран от другаде. Muse може да прочете отново променен файл, докато Thread работи.",
+  "museTrust.folder": "Muse се стартира в",
+  "museTrust.repository": "Файловете са именувани спрямо",
+  "museTrust.digest": "Digest на списъка",
+  "museTrust.files": "Файлове ({count})",
+  "museTrust.none": "Tervin не намери тук файлове, за които е известно, че Muse зарежда.",
+  "museTrust.file": "{bytes} байта, SHA-256 {digest}",
+  "museTrust.link": "достига се чрез връзка; файлът е {link}",
+  "museTrust.hooks": "посочва hook-ове: програми, които Muse може да изпълни",
+  "museTrust.servers": "посочва MCP сървъри: програми, които Muse може да стартира",
+  "museTrust.unasked": "Не сте дали съгласие. Tervin стартира Muse тук без доверие в проекта.",
+  "museTrust.given": "Дадохте съгласие точно за тези файлове ({at}).",
+  "museTrust.through":
+    "Този отговор е даден за {project}. Ако го вземете обратно тук, той престава да важи и там.",
+  "museTrust.stale":
+    "Дадохте съгласие ({at}), но сега файловете не са същите или не всички можаха да бъдат прочетени. Докато е така, отговорът ви не важи и Tervin стартира Muse тук без доверие в проекта.",
+  "museTrust.changed": "Променен: {path}",
+  "museTrust.added": "Добавен: {path}",
+  "museTrust.removed": "Премахнат: {path}",
+  "museTrust.problems": "Не можете да дадете съгласие за тези файлове, защото:",
+  "museTrust.agree": "Съгласие за тези файлове",
+  "museTrust.withdraw": "Вземане обратно на отговора ми",
+  "museTrust.decline": "Без съгласие",
+  "museTrust.close": "Затваряне",
+  "museTrust.again": "Повторно прочитане на файловете",
+  "museTrust.answering": "Файловете се проверяват отново, преди отговорът ви да бъде запазен.",
   "notebook.isStillBeingSavedIt": "{path} още се запазва. Отваря се, когато това приключи.",
   "notebook.wroteBytesTo": "Записани {bytes} байта в {path}.",
   "notebook.noRunsOutputWentInto": "В него не влезе изход от изпълнение.",
@@ -6039,7 +6079,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code има твърдо зададено откриване на CLAUDE.md / AGENTS.md (проверено в 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex чете AGENTS.md като свой файл с инструкции",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse чете AGENTS.md или CLAUDE.md, когато до него няма AGENTS.md, и само след като се доверите на работното пространство в Muse (наблюдавано в 1.5.5)",
+    "Muse чете AGENTS.md или CLAUDE.md, когато до него няма AGENTS.md, и само след като на работното пространство е дадено доверие (наблюдавано в 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI чете GEMINI.md като свой файл с контекст",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor чете .cursorrules и .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot чете .github/copilot-instructions.md",

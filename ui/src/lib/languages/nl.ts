@@ -5916,6 +5916,47 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "om de eerste regel erin te zetten.",
   "markdownView.nothingCanBeAddedTo": "Er kan hier niets aan worden toegevoegd: {notWritable}",
   "markdownView.imageNotLoaded": "[afbeelding niet geladen",
+  "museTrust.open": "Projectbestanden voor Muse",
+  "museTrust.openWhy":
+    "Bekijk welke bestanden van dit project Muse kan laden, en beslis of Tervin dat toelaat.",
+  "museTrust.notLoaded":
+    "Tervin heeft Muse gestart zonder vertrouwen in dit project. Volgens de documentatie van Muse laadt het dan de skills, regels, hooks en MCP-servers van het project niet.",
+  "museTrust.allowed":
+    "Tervin heeft deze Thread gestart met de bestanden van het project toegestaan. Wat Muse ermee deed, meldt het zelf.",
+  "museTrust.title": "Muse de bestanden van dit project laten laden?",
+  "museTrust.reading": "De bestanden worden gelezen.",
+  "museTrust.programs":
+    "Hooks en MCP-servers zijn programma's. Als je akkoord gaat, kan Muse ze met jouw rechten starten, en Tervin vraagt je niets voordat ze iets doen. Een plugin onder .agents/ kan er zelf ook meebrengen. Skills en regels vertellen de agent wat hij moet doen.",
+  "museTrust.flag":
+    "Als je akkoord gaat, start Tervin Muse met --trust-workspace in deze map, en in een checkout die Tervin daarvan maakt, zolang de bestanden precies deze zijn. Je antwoord wordt bewaard, en Tervin controleert de bestanden opnieuw bij elke start en hervatting. Een Thread die nu loopt, verandert niet.",
+  "museTrust.limits":
+    "Wat Tervin niet kan dekken: Muse publiceert geen volledige lijst van wat het laadt, dus het leest misschien een bestand dat hier niet staat. Een programma dat een hook of MCP-server noemt, staat niet in de lijst, en een plugin die ergens anders vandaan is geïnstalleerd ook niet. Muse kan een gewijzigd bestand opnieuw lezen terwijl een Thread loopt.",
+  "museTrust.folder": "Muse start in",
+  "museTrust.repository": "Bestanden worden genoemd vanaf",
+  "museTrust.digest": "Digest van de lijst",
+  "museTrust.files": "Bestanden ({count})",
+  "museTrust.none": "Tervin heeft hier geen bestanden gevonden waarvan bekend is dat Muse ze laadt.",
+  "museTrust.file": "{bytes} bytes, SHA-256 {digest}",
+  "museTrust.link": "bereikt via een link; het bestand is {link}",
+  "museTrust.hooks": "noemt hooks: programma's die Muse kan uitvoeren",
+  "museTrust.servers": "noemt MCP-servers: programma's die Muse kan starten",
+  "museTrust.unasked":
+    "Je bent niet akkoord gegaan. Tervin start Muse hier zonder vertrouwen in het project.",
+  "museTrust.given": "Je bent akkoord gegaan met precies deze bestanden ({at}).",
+  "museTrust.through":
+    "Dat antwoord is gegeven voor {project}. Als je het hier terugneemt, eindigt het daar ook.",
+  "museTrust.stale":
+    "Je bent akkoord gegaan ({at}), maar de bestanden zijn nu niet dezelfde, of ze konden niet allemaal worden gelezen. Zolang dat zo is, telt je antwoord niet, en start Tervin Muse hier zonder vertrouwen in het project.",
+  "museTrust.changed": "Gewijzigd: {path}",
+  "museTrust.added": "Toegevoegd: {path}",
+  "museTrust.removed": "Verwijderd: {path}",
+  "museTrust.problems": "Je kunt niet akkoord gaan met deze bestanden, omdat:",
+  "museTrust.agree": "Akkoord met deze bestanden",
+  "museTrust.withdraw": "Mijn antwoord terugnemen",
+  "museTrust.decline": "Niet akkoord",
+  "museTrust.close": "Sluiten",
+  "museTrust.again": "Bestanden opnieuw lezen",
+  "museTrust.answering": "De bestanden worden opnieuw gecontroleerd voordat je antwoord wordt bewaard.",
   "notebook.isStillBeingSavedIt": "{path} wordt nog bewaard. Het opent als dat klaar is.",
   "notebook.wroteBytesTo": "{bytes} bytes geschreven naar {path}.",
   "notebook.noRunsOutputWentInto": "Er ging geen uitvoer van een run in mee.",
@@ -6066,7 +6107,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code zoekt altijd naar CLAUDE.md / AGENTS.md (nagegaan in 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex leest AGENTS.md als instructiebestand",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse leest AGENTS.md, of CLAUDE.md waar geen AGENTS.md naast staat, en pas nadat je de werkruimte in Muse vertrouwt (waargenomen in 1.5.5)",
+    "Muse leest AGENTS.md, of CLAUDE.md waar geen AGENTS.md naast staat, en pas als de werkruimte vertrouwd is (waargenomen in 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI leest GEMINI.md als contextbestand",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor leest .cursorrules en .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

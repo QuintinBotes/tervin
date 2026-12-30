@@ -5945,6 +5945,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "und schreibe die erste Zeile.",
   "markdownView.nothingCanBeAddedTo": "Hier lässt sich nichts hinzufügen: {notWritable}",
   "markdownView.imageNotLoaded": "[Bild nicht geladen",
+  "museTrust.open": "Projektdateien für Muse",
+  "museTrust.openWhy":
+    "Sieh nach, welche Dateien dieses Projekts Muse laden kann, und entscheide, ob Tervin das zulässt.",
+  "museTrust.notLoaded":
+    "Tervin hat Muse ohne Vertrauen in dieses Projekt gestartet. Laut der Dokumentation von Muse lädt es dann die Skills, Regeln, Hooks und MCP-Server des Projekts nicht.",
+  "museTrust.allowed":
+    "Tervin hat diesen Thread mit erlaubten Projektdateien gestartet. Was Muse damit gemacht hat, meldet es selbst.",
+  "museTrust.title": "Muse die Dateien dieses Projekts laden lassen?",
+  "museTrust.reading": "Die Dateien werden gelesen.",
+  "museTrust.programs":
+    "Hooks und MCP-Server sind Programme. Wenn du zustimmst, kann Muse sie mit deinen Rechten starten, und Tervin fragt dich nicht, bevor sie handeln. Ein Plugin unter .agents/ kann eigene mitbringen. Skills und Regeln sagen dem Agent, was er tun soll.",
+  "museTrust.flag":
+    "Wenn du zustimmst, startet Tervin Muse mit --trust-workspace in diesem Ordner und in einem Checkout, den Tervin daraus anlegt, solange die Dateien genau diese sind. Deine Antwort wird gespeichert, und Tervin prüft die Dateien bei jedem Starten und Fortsetzen erneut. Ein Thread, der jetzt läuft, ändert sich nicht.",
+  "museTrust.limits":
+    "Was Tervin nicht abdecken kann: Muse veröffentlicht keine vollständige Liste dessen, was es lädt, es liest also vielleicht eine Datei, die hier nicht steht. Ein Programm, das ein Hook oder MCP-Server nennt, steht nicht in der Liste, und ein von anderswo installiertes Plugin auch nicht. Muse kann eine geänderte Datei erneut lesen, während ein Thread läuft.",
+  "museTrust.folder": "Muse startet in",
+  "museTrust.repository": "Dateien sind benannt ab",
+  "museTrust.digest": "Digest der Liste",
+  "museTrust.files": "Dateien ({count})",
+  "museTrust.none": "Tervin hat hier keine Dateien gefunden, von denen bekannt ist, dass Muse sie lädt.",
+  "museTrust.file": "{bytes} Byte, SHA-256 {digest}",
+  "museTrust.link": "über einen Link erreicht; die Datei ist {link}",
+  "museTrust.hooks": "nennt Hooks: Programme, die Muse ausführen kann",
+  "museTrust.servers": "nennt MCP-Server: Programme, die Muse starten kann",
+  "museTrust.unasked": "Du hast nicht zugestimmt. Tervin startet Muse hier ohne Vertrauen in das Projekt.",
+  "museTrust.given": "Du hast genau diesen Dateien zugestimmt ({at}).",
+  "museTrust.through":
+    "Diese Antwort wurde für {project} gegeben. Nimmst du sie hier zurück, endet sie auch dort.",
+  "museTrust.stale":
+    "Du hast zugestimmt ({at}), aber die Dateien sind jetzt nicht dieselben, oder nicht alle ließen sich lesen. Solange das so ist, zählt deine Antwort nicht, und Tervin startet Muse hier ohne Vertrauen in das Projekt.",
+  "museTrust.changed": "Geändert: {path}",
+  "museTrust.added": "Hinzugefügt: {path}",
+  "museTrust.removed": "Entfernt: {path}",
+  "museTrust.problems": "Du kannst diesen Dateien nicht zustimmen, weil:",
+  "museTrust.agree": "Diesen Dateien zustimmen",
+  "museTrust.withdraw": "Meine Antwort zurücknehmen",
+  "museTrust.decline": "Nicht zustimmen",
+  "museTrust.close": "Schließen",
+  "museTrust.again": "Dateien erneut lesen",
+  "museTrust.answering": "Die Dateien werden erneut geprüft, bevor deine Antwort gespeichert wird.",
   "notebook.isStillBeingSavedIt": "{path} wird noch gespeichert. Öffnet, wenn das fertig ist.",
   "notebook.wroteBytesTo": "{bytes} Bytes nach {path} geschrieben.",
   "notebook.noRunsOutputWentInto": "Die Ausgabe keines Laufs ging hinein.",
@@ -6095,7 +6135,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code sucht CLAUDE.md / AGENTS.md fest eingebaut (geprüft in 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex liest AGENTS.md als Anweisungsdatei",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse liest AGENTS.md, oder CLAUDE.md, wo keine AGENTS.md daneben liegt, und erst, nachdem du dem Workspace in Muse vertraut hast (beobachtet in 1.5.5)",
+    "Muse liest AGENTS.md, oder CLAUDE.md, wo keine AGENTS.md daneben liegt, und erst, wenn dem Workspace vertraut wird (beobachtet in 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI liest GEMINI.md als Kontextdatei",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor liest .cursorrules und .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

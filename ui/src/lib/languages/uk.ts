@@ -5901,6 +5901,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "щоб додати в нього перший рядок.",
   "markdownView.nothingCanBeAddedTo": "Тут у нього нічого не можна додати: {notWritable}",
   "markdownView.imageNotLoaded": "[зображення не завантажено",
+  "museTrust.open": "Файли проєкту для Muse",
+  "museTrust.openWhy":
+    "Подивіться, які файли цього проєкту Muse може завантажити, і вирішіть, чи дозволить йому це Tervin.",
+  "museTrust.notLoaded":
+    "Tervin запустив Muse без довіри до цього проєкту. Документація Muse каже, що тоді він не завантажує навички, правила, хуки та MCP-сервери проєкту.",
+  "museTrust.allowed":
+    "Tervin запустив цей Thread із дозволеними файлами проєкту. Що Muse з ними зробив, він повідомляє сам.",
+  "museTrust.title": "Дозволити Muse завантажити файли цього проєкту?",
+  "museTrust.reading": "Читання файлів.",
+  "museTrust.programs":
+    "Хуки та MCP-сервери є програмами. Якщо ви погодитеся, Muse може запускати їх із вашими правами, і Tervin не питає вас, перш ніж вони почнуть діяти. Плагін у .agents/ може принести власні. Навички та правила кажуть агенту, що робити.",
+  "museTrust.flag":
+    "Якщо ви погодитеся, Tervin запускає Muse з --trust-workspace у цій теці та в робочій копії, яку створює з неї, доки файли є точно цими. Ваша відповідь зберігається, і Tervin знову перевіряє файли під час кожного запуску та відновлення. Thread, який працює зараз, не змінюється.",
+  "museTrust.limits":
+    "Чого Tervin не може охопити: Muse не публікує повного списку того, що завантажує, тож може прочитати файл, якого тут немає. Програми, яку називає хук або MCP-сервер, у списку немає, як і плагіна, встановленого з іншого місця. Muse може знову прочитати змінений файл, поки Thread працює.",
+  "museTrust.folder": "Muse запускається в",
+  "museTrust.repository": "Файли названо відносно",
+  "museTrust.digest": "Дайджест списку",
+  "museTrust.files": "Файли ({count})",
+  "museTrust.none": "Tervin не знайшов тут файлів, про які відомо, що Muse їх завантажує.",
+  "museTrust.file": "Байти: {bytes}, SHA-256 {digest}",
+  "museTrust.link": "до нього веде посилання; файл: {link}",
+  "museTrust.hooks": "називає хуки: програми, які Muse може виконати",
+  "museTrust.servers": "називає MCP-сервери: програми, які Muse може запустити",
+  "museTrust.unasked": "Ви не погодилися. Tervin запускає тут Muse без довіри до проєкту.",
+  "museTrust.given": "Ви погодилися саме на ці файли ({at}).",
+  "museTrust.through": "Цю відповідь дано для {project}. Якщо забрати її назад тут, вона припиниться і там.",
+  "museTrust.stale":
+    "Ви погодилися ({at}), але файли тепер не ті самі або не всі вдалося прочитати. Доки це так, ваша відповідь не враховується, і Tervin запускає тут Muse без довіри до проєкту.",
+  "museTrust.changed": "Змінено: {path}",
+  "museTrust.added": "Додано: {path}",
+  "museTrust.removed": "Вилучено: {path}",
+  "museTrust.problems": "Ви не можете погодитися на ці файли, бо:",
+  "museTrust.agree": "Погодитися на ці файли",
+  "museTrust.withdraw": "Забрати мою відповідь назад",
+  "museTrust.decline": "Не погоджуватися",
+  "museTrust.close": "Закрити",
+  "museTrust.again": "Прочитати файли знову",
+  "museTrust.answering": "Файли перевіряються знову, перш ніж вашу відповідь буде збережено.",
   "notebook.isStillBeingSavedIt": "{path} ще зберігається. Він відкриється, коли це закінчиться.",
   "notebook.wroteBytesTo": "Записано байтів у {path}: {bytes}.",
   "notebook.noRunsOutputWentInto": "Виводу жодного запуску туди не потрапило.",
@@ -6051,7 +6090,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code жорстко задає пошук CLAUDE.md / AGENTS.md (перевірено у 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex читає AGENTS.md як свій файл інструкцій",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse читає AGENTS.md або CLAUDE.md, де поруч немає AGENTS.md, і лише після того, як ви довірите простір у Muse (спостережено у 1.5.5)",
+    "Muse читає AGENTS.md або CLAUDE.md, де поруч немає AGENTS.md, і лише коли простір є довіреним (спостережено у 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI читає GEMINI.md як свій файл контексту",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor читає .cursorrules і .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

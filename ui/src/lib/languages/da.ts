@@ -5832,6 +5832,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "for at sætte den første linje i den.",
   "markdownView.nothingCanBeAddedTo": "Intet kan føjes til den her: {notWritable}",
   "markdownView.imageNotLoaded": "[billede ikke indlæst",
+  "museTrust.open": "Projektfiler til Muse",
+  "museTrust.openWhy":
+    "Se, hvilke af dette projekts filer Muse kan indlæse, og afgør, om Tervin lader den gøre det.",
+  "museTrust.notLoaded":
+    "Tervin startede Muse uden tillid til dette projekt. Muses dokumentation siger, at den så ikke indlæser projektets skills, regler, hooks og MCP-servere.",
+  "museTrust.allowed":
+    "Tervin startede denne Thread med projektets filer tilladt. Hvad Muse gjorde med dem, rapporterer den selv.",
+  "museTrust.title": "Lad Muse indlæse dette projekts filer?",
+  "museTrust.reading": "Læser filerne.",
+  "museTrust.programs":
+    "Hooks og MCP-servere er programmer. Hvis du accepterer, kan Muse starte dem med dine rettigheder, og Tervin spørger dig ikke, før de handler. Et plugin under .agents/ kan medbringe sine egne. Skills og regler fortæller agenten, hvad den skal gøre.",
+  "museTrust.flag":
+    "Hvis du accepterer, starter Tervin Muse med --trust-workspace i denne mappe og i en checkout, som Tervin laver ud fra den, så længe filerne er præcis disse. Dit svar gemmes, og Tervin kontrollerer filerne igen ved hver start og genoptagelse. En Thread, der kører nu, ændres ikke.",
+  "museTrust.limits":
+    "Hvad Tervin ikke kan dække: Muse offentliggør ingen fuldstændig liste over, hvad den indlæser, så den læser måske en fil, der ikke er her. Et program, som en hook eller MCP-server nævner, er ikke på listen, og det er et plugin installeret fra et andet sted heller ikke. Muse kan læse en ændret fil igen, mens en Thread kører.",
+  "museTrust.folder": "Muse starter i",
+  "museTrust.repository": "Filer er navngivet ud fra",
+  "museTrust.digest": "Digest af listen",
+  "museTrust.files": "Filer ({count})",
+  "museTrust.none": "Tervin fandt ingen filer her, som Muse vides at indlæse.",
+  "museTrust.file": "{bytes} bytes, SHA-256 {digest}",
+  "museTrust.link": "nået via et link; filen er {link}",
+  "museTrust.hooks": "nævner hooks: programmer, Muse kan køre",
+  "museTrust.servers": "nævner MCP-servere: programmer, Muse kan starte",
+  "museTrust.unasked": "Du har ikke accepteret. Tervin starter Muse her uden tillid til projektet.",
+  "museTrust.given": "Du accepterede præcis disse filer ({at}).",
+  "museTrust.through": "Det svar blev givet for {project}. Tager du det tilbage her, ophører det også der.",
+  "museTrust.stale":
+    "Du accepterede ({at}), men filerne er ikke de samme nu, eller ikke alle kunne læses. Så længe det er sådan, tæller dit svar ikke, og Tervin starter Muse her uden tillid til projektet.",
+  "museTrust.changed": "Ændret: {path}",
+  "museTrust.added": "Tilføjet: {path}",
+  "museTrust.removed": "Fjernet: {path}",
+  "museTrust.problems": "Du kan ikke acceptere disse filer, fordi:",
+  "museTrust.agree": "Accepter disse filer",
+  "museTrust.withdraw": "Tag mit svar tilbage",
+  "museTrust.decline": "Accepter ikke",
+  "museTrust.close": "Luk",
+  "museTrust.again": "Læs filerne igen",
+  "museTrust.answering": "Kontrollerer filerne igen, før dit svar gemmes.",
   "notebook.isStillBeingSavedIt": "{path} gemmes stadig. Den åbner, når det er færdigt.",
   "notebook.wroteBytesTo": "Skrev {bytes} bytes til {path}.",
   "notebook.noRunsOutputWentInto": "Ingen kørsels output gik ind i den.",
@@ -5981,7 +6020,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code har fund af CLAUDE.md / AGENTS.md indbygget (verificeret i 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex læser AGENTS.md som sin instruktionsfil",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse læser AGENTS.md, eller CLAUDE.md, hvor der ingen AGENTS.md er ved siden af, og kun efter at du har betroet arbejdsområdet i Muse (observeret i 1.5.5)",
+    "Muse læser AGENTS.md, eller CLAUDE.md, hvor der ingen AGENTS.md er ved siden af, og kun når arbejdsområdet er betroet (observeret i 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI læser GEMINI.md som sin kontekstfil",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor læser .cursorrules og .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

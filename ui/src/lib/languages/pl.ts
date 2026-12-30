@@ -5934,6 +5934,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "aby wpisać do niego pierwszy wiersz.",
   "markdownView.nothingCanBeAddedTo": "Nic nie można do niego tutaj dodać: {notWritable}",
   "markdownView.imageNotLoaded": "[obraz niewczytany",
+  "museTrust.open": "Pliki projektu dla Muse",
+  "museTrust.openWhy":
+    "Zobacz, które pliki tego projektu Muse może wczytać, i zdecyduj, czy Tervin mu na to pozwoli.",
+  "museTrust.notLoaded":
+    "Tervin uruchomił Muse bez zaufania do tego projektu. Dokumentacja Muse mówi, że nie wczytuje ono wtedy skilli, reguł, hooków i serwerów MCP projektu.",
+  "museTrust.allowed":
+    "Tervin uruchomił ten Thread z dozwolonymi plikami projektu. Co Muse z nimi zrobiło, podaje samo.",
+  "museTrust.title": "Pozwolić Muse wczytać pliki tego projektu?",
+  "museTrust.reading": "Odczytywanie plików.",
+  "museTrust.programs":
+    "Hooki i serwery MCP to programy. Jeśli się zgodzisz, Muse może je uruchamiać z twoimi uprawnieniami, a Tervin nie pyta cię, zanim zadziałają. Wtyczka w .agents/ może przynieść własne. Skille i reguły mówią agentowi, co ma robić.",
+  "museTrust.flag":
+    "Jeśli się zgodzisz, Tervin uruchamia Muse z --trust-workspace w tym folderze i w checkoucie, który z niego utworzy, dopóki pliki są dokładnie te. Twoja odpowiedź jest zachowywana, a Tervin sprawdza pliki ponownie przy każdym uruchomieniu i wznowieniu. Thread, który teraz działa, się nie zmienia.",
+  "museTrust.limits":
+    "Czego Tervin nie może objąć: Muse nie publikuje pełnej listy tego, co wczytuje, więc może odczytać plik, którego tu nie ma. Programu, który wskazuje hook lub serwer MCP, nie ma na liście, podobnie jak wtyczki zainstalowanej skądinąd. Muse może ponownie odczytać zmieniony plik, gdy Thread działa.",
+  "museTrust.folder": "Muse startuje w",
+  "museTrust.repository": "Nazwy plików liczone od",
+  "museTrust.digest": "Skrót listy",
+  "museTrust.files": "Pliki ({count})",
+  "museTrust.none": "Tervin nie znalazł tu plików, o których wiadomo, że Muse je wczytuje.",
+  "museTrust.file": "Bajty: {bytes}, SHA-256 {digest}",
+  "museTrust.link": "dostępny przez dowiązanie; plik to {link}",
+  "museTrust.hooks": "wskazuje hooki: programy, które Muse może uruchomić",
+  "museTrust.servers": "wskazuje serwery MCP: programy, które Muse może uruchomić",
+  "museTrust.unasked": "Nie ma twojej zgody. Tervin uruchamia tu Muse bez zaufania do projektu.",
+  "museTrust.given": "Zgoda dotyczy dokładnie tych plików ({at}).",
+  "museTrust.through": "Tej odpowiedzi udzielono dla {project}. Cofnięcie jej tutaj kończy ją także tam.",
+  "museTrust.stale":
+    "Zgoda została udzielona ({at}), ale pliki nie są teraz takie same albo nie wszystkie dało się odczytać. Dopóki tak jest, twoja odpowiedź się nie liczy, a Tervin uruchamia tu Muse bez zaufania do projektu.",
+  "museTrust.changed": "Zmieniono: {path}",
+  "museTrust.added": "Dodano: {path}",
+  "museTrust.removed": "Usunięto: {path}",
+  "museTrust.problems": "Nie możesz zgodzić się na te pliki, ponieważ:",
+  "museTrust.agree": "Zgódź się na te pliki",
+  "museTrust.withdraw": "Cofnij moją odpowiedź",
+  "museTrust.decline": "Nie zgadzaj się",
+  "museTrust.close": "Zamknij",
+  "museTrust.again": "Odczytaj pliki ponownie",
+  "museTrust.answering": "Pliki są sprawdzane ponownie, zanim twoja odpowiedź zostanie zachowana.",
   "notebook.isStillBeingSavedIt": "{path} wciąż się zapisuje. Otworzy się, gdy to się skończy.",
   "notebook.wroteBytesTo": "Zapisano bajtów: {bytes} do {path}.",
   "notebook.noRunsOutputWentInto": "Nie weszło do niego wyjście żadnego runa.",
@@ -6087,7 +6126,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code ma na sztywno wyszukiwanie CLAUDE.md / AGENTS.md (zweryfikowane w 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex czyta AGENTS.md jako swój plik z instrukcjami",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse czyta AGENTS.md albo CLAUDE.md tam, gdzie obok nie ma AGENTS.md, i dopiero po zaufaniu przestrzeni w Muse (zaobserwowane w 1.5.5)",
+    "Muse czyta AGENTS.md albo CLAUDE.md tam, gdzie obok nie ma AGENTS.md, i dopiero gdy przestrzeń jest zaufana (zaobserwowane w 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI czyta GEMINI.md jako swój plik kontekstu",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor czyta .cursorrules i .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

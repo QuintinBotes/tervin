@@ -5925,6 +5925,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": ", kad įrašytumėte pirmąją eilutę.",
   "markdownView.nothingCanBeAddedTo": "Čia į jį nieko pridėti negalima: {notWritable}",
   "markdownView.imageNotLoaded": "[paveikslas neįkeltas",
+  "museTrust.open": "Projekto failai, skirti Muse",
+  "museTrust.openWhy":
+    "Pažiūrėkite, kuriuos šio projekto failus Muse gali įkelti, ir nuspręskite, ar Tervin jam tai leidžia.",
+  "museTrust.notLoaded":
+    "Tervin paleido Muse be pasitikėjimo šiuo projektu. Muse dokumentacijoje rašoma, kad tada jis neįkelia projekto įgūdžių, taisyklių, hook kabliukų ir MCP serverių.",
+  "museTrust.allowed":
+    "Tervin paleido šią Thread giją leisdamas projekto failus. Ką Muse su jais darė, praneša jis pats.",
+  "museTrust.title": "Leisti Muse įkelti šio projekto failus?",
+  "museTrust.reading": "Skaitomi failai.",
+  "museTrust.programs":
+    "Hook kabliukai ir MCP serveriai yra programos. Jei sutinkate, Muse gali jas paleisti su jūsų teisėmis, o Tervin jūsų neklausia prieš joms imantis veiksmų. Įskiepis, esantis .agents/, gali atsinešti savų. Įgūdžiai ir taisyklės nurodo agentui, ką daryti.",
+  "museTrust.flag":
+    "Jei sutinkate, Tervin paleidžia Muse su --trust-workspace šiame aplanke ir kopijoje, kurią iš jo sukuria, kol failai yra tiksliai šie. Jūsų atsakymas išsaugomas, o Tervin iš naujo tikrina failus kaskart paleisdamas ir tęsdamas. Dabar veikianti Thread gija nesikeičia.",
+  "museTrust.limits":
+    "Ko Tervin negali aprėpti: Muse neskelbia viso sąrašo to, ką įkelia, todėl gali perskaityti failą, kurio čia nėra. Programos, kurią nurodo hook kabliukas ar MCP serveris, sąraše nėra, kaip ir iš kitur įdiegto įskiepio. Muse gali iš naujo perskaityti pakeistą failą, kol Thread gija veikia.",
+  "museTrust.folder": "Muse paleidžiamas aplanke",
+  "museTrust.repository": "Failų pavadinimai nurodomi nuo",
+  "museTrust.digest": "Sąrašo santrauka",
+  "museTrust.files": "Failai ({count})",
+  "museTrust.none": "Tervin čia nerado failų, apie kuriuos žinoma, kad Muse juos įkelia.",
+  "museTrust.file": "{bytes} baitų, SHA-256 {digest}",
+  "museTrust.link": "pasiekiamas per nuorodą; failas yra {link}",
+  "museTrust.hooks": "nurodo hook kabliukus: programas, kurias Muse gali vykdyti",
+  "museTrust.servers": "nurodo MCP serverius: programas, kurias Muse gali paleisti",
+  "museTrust.unasked": "Jūs nesutikote. Tervin čia paleidžia Muse be pasitikėjimo projektu.",
+  "museTrust.given": "Sutikote tiksliai su šiais failais ({at}).",
+  "museTrust.through":
+    "Tas atsakymas duotas projektui {project}. Jei atsiimsite jį čia, jis nustos galioti ir ten.",
+  "museTrust.stale":
+    "Sutikote ({at}), bet failai dabar nebe tie patys arba ne visus juos pavyko perskaityti. Kol taip yra, jūsų atsakymas negalioja, ir Tervin čia paleidžia Muse be pasitikėjimo projektu.",
+  "museTrust.changed": "Pakeista: {path}",
+  "museTrust.added": "Pridėta: {path}",
+  "museTrust.removed": "Pašalinta: {path}",
+  "museTrust.problems": "Negalite sutikti su šiais failais, nes:",
+  "museTrust.agree": "Sutinku su šiais failais",
+  "museTrust.withdraw": "Atsiimti savo atsakymą",
+  "museTrust.decline": "Nesutinku",
+  "museTrust.close": "Uždaryti",
+  "museTrust.again": "Skaityti failus iš naujo",
+  "museTrust.answering": "Failai tikrinami iš naujo prieš išsaugant jūsų atsakymą.",
   "notebook.isStillBeingSavedIt": "{path} dar įrašomas. Jis atsivers, kai tai bus baigta.",
   "notebook.wroteBytesTo": "Į {path} įrašyta baitų: {bytes}.",
   "notebook.noRunsOutputWentInto": "Nė vieno paleidimo išvestis į jį nepateko.",
@@ -6076,7 +6116,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code turi įkoduotą CLAUDE.md / AGENTS.md paiešką (patikrinta 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex skaito AGENTS.md kaip savo instrukcijų failą",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse skaito AGENTS.md arba CLAUDE.md, kai šalia nėra AGENTS.md, ir tik po to, kai Muse patvirtinate, kad pasitikite darbo sritimi (pastebėta 1.5.5)",
+    "Muse skaito AGENTS.md arba CLAUDE.md, kai šalia nėra AGENTS.md, ir tik tada, kai darbo sritimi jau pasitikima (pastebėta 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI skaito GEMINI.md kaip savo konteksto failą",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor skaito .cursorrules ir .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":
