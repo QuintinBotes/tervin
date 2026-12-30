@@ -250,6 +250,14 @@ fn remove(thread: &ThreadId) -> std::result::Result<(), String> {
     }
 }
 
+/// Drop the record of an agent that is gone, and what its own hook was reached by.
+fn forget(record: &Record) -> std::result::Result<(), String> {
+    if let Some(dir) = record.socket.parent() {
+        agent_runtime::claude::hooks::forget(dir, &record.thread_id);
+    }
+    remove(&record.thread_id)
+}
+
 /// The Threads with a record, here or of a move, which a prune keeps the rows of.
 pub fn threads() -> std::result::Result<Vec<ThreadId>, String> {
     let mut threads = crate::remote::moving::threads()?;
@@ -270,7 +278,7 @@ fn settle(store: &Store, record: &Record) -> std::result::Result<(), String> {
                 .map_err(|e| e.to_string())?;
         }
     }
-    remove(&record.thread_id)
+    forget(record)
 }
 
 // ------------------------------------------------------------------ what this window has
@@ -1029,7 +1037,7 @@ pub fn stopped(state: &AppState, thread: &ThreadId) {
     let record = entry.record.lock().clone();
     if agent_at(&record.agent) == At::Gone {
         state.held.drop_entry(thread);
-        if let Err(e) = remove(thread) {
+        if let Err(e) = forget(&record) {
             tracing::warn!("the record of an agent that ended could not be removed: {e}");
         }
     }
@@ -1506,8 +1514,7 @@ where
         At::Alone | At::Unknown(_) => return Err(refused(told_lost(&record, &at).said)),
     }
     state.held.drop_entry(thread);
-    let id = thread.clone();
-    blocking(move || remove(&id).map_err(|e| CommandError::new("thread_stop", e))).await
+    blocking(move || forget(&record).map_err(|e| CommandError::new("thread_stop", e))).await
 }
 
 /// End an agent no Tervin has and take back what it printed (#1049). `None` where this build could

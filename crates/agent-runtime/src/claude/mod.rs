@@ -1242,6 +1242,9 @@ impl ClaudeCodeRuntime {
             ),
         };
 
+        if let (Source::Held(taken), Some(hold), Some(gate)) = (&source, hold, &gate) {
+            gate.is_for(&hold.tervin, taken.link.agent.pid);
+        }
         let shared = Arc::new(Shared {
             held: match &source {
                 Source::Held(taken) => Some(Held::new(taken.link.clone(), Vec::new(), notes)),
@@ -1850,9 +1853,17 @@ impl AgentSession for ClaudeSession {
             });
         }
         let _sending = self.shared.sending().await?;
+        // Until it is answered to this call: a late answer is not read as one.
+        let unsure = |is| {
+            if let Some(held) = &self.shared.held {
+                held.mode_unsure(is);
+            }
+        };
+        unsure(true);
         let answer = self
             .control_request("set_permission_mode", json!({ "mode": mode }))
             .await?;
+        unsure(false);
         // A refusal is an answer too, and Tervin records an accepted mode as the one a resume
         // starts the session in: counting it as accepted would resume in a mode Claude refused.
         if answer.get("subtype").and_then(Value::as_str) == Some("error") {
@@ -1908,7 +1919,10 @@ impl AgentSession for ClaudeSession {
         const ASKED: &str = "Claude Code asks Tervin about a call it wants approved: Tervin may \
              refuse it, and only your answer allows it.";
         let (intercept, explanation) = if gate_live {
-            let unreachable = if gate.is_some_and(|g| g.fails_closed()) {
+            let unreachable = if self.shared.held.is_some() {
+                "While Tervin is closed a tool call waits for it, and it is denied if what keeps \
+                 this agent running is gone."
+            } else if gate.is_some_and(|g| g.fails_closed()) {
                 "A hook that cannot reach Tervin denies the call."
             } else {
                 "If Tervin becomes unreachable the hook cannot block, and actions would \
@@ -2030,7 +2044,12 @@ impl AgentSession for ClaudeSession {
         }
         // ChildStdin's shutdown does not close its descriptor. Drop the owned
         // handle so EOF reaches the child within the reaper's grace period.
-        self.stdin.lock().await.take();
+        // A held one's stdin is its holder's to close, which the stop above told it, and a holder
+        // that hangs leaves a write here that never ends.
+        match &self.shared.held {
+            Some(_) => drop(self.stdin.try_lock().map(|mut stdin| stdin.take())),
+            None => drop(self.stdin.lock().await.take()),
+        }
         Ok(())
     }
 
@@ -2125,6 +2144,13 @@ impl Reading {
                     .held
                     .as_ref()
                     .map_or(Some(value.clone()), |held| held.asked_later(value.clone()));
+                // Known at once, so a yes the hook gave before it is not said to have started it.
+                let call = value
+                    .pointer("/request/tool_use_id")
+                    .and_then(Value::as_str);
+                if let (None, Some(call)) = (&later, call) {
+                    shared.publish(|n| n.asked(call));
+                }
                 if let Some(value) = later {
                     self.ask(value).await;
                 }
@@ -2359,6 +2385,9 @@ async fn handle_inbound_control(request_id: String, value: Value, reading: Readi
         });
     }
     let written = stdin.write(line).await.is_ok();
+    if let (false, Some(held)) = (written, &shared.held) {
+        held.unsent();
+    }
     if let (Some(call), Some(yes), true) = (call, yes, written) {
         shared.publish(|n| n.start(call, yes));
     }

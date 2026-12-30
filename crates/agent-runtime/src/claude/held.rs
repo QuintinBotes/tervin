@@ -43,6 +43,10 @@ pub(super) struct Held {
     unanswered: Mutex<HashSet<String>>,
     /// A turn a person stopped is still running, so it is this window's to end.
     interrupted: AtomicBool,
+    /// A permission mode was sent and its answer not read, so nobody knows which one it is in.
+    mode_unsure: AtomicBool,
+    /// An answer of Tervin's did not reach it, and is not asked for again.
+    unsent: AtomicBool,
     /// Handed over: its connection ending is what was asked for.
     gone: AtomicBool,
     /// Where the arbiter lets this session write its notes.
@@ -63,6 +67,10 @@ struct Saved<N> {
     notes: Option<PathBuf>,
     dropping: bool,
 }
+
+/// How long a refused call's result is waited for before the agent is let go. In the recording
+/// `START_GRACE` names, all of such a call took a third of a second; a quit has five in all.
+const RESULT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// What the hook of a session held by `hold` is told.
 pub(super) fn held_by(hold: &Hold) -> HeldBy {
@@ -131,6 +139,8 @@ impl Held {
             replay: Mutex::new(Some(open)),
             unanswered: Mutex::default(),
             interrupted: false.into(),
+            mode_unsure: false.into(),
+            unsent: false.into(),
             gone: false.into(),
             notes,
         }
@@ -172,6 +182,14 @@ impl Held {
 
     pub(super) fn interrupted(&self, is: bool) {
         self.interrupted.store(is, Ordering::SeqCst);
+    }
+
+    pub(super) fn mode_unsure(&self, is: bool) {
+        self.mode_unsure.store(is, Ordering::SeqCst);
+    }
+
+    pub(super) fn unsent(&self) {
+        self.unsent.store(true, Ordering::SeqCst);
     }
 }
 
@@ -318,6 +336,8 @@ async fn watch_end(
     };
     shared.running.store(false, Ordering::SeqCst);
     shared.end_asks();
+    // Whoever installs a gate holds this and looks at `running` first, so one is not missed here.
+    drop(shared.normalizer.lock());
     if let Some(gate) = shared.gate.get() {
         gate.close();
     }
@@ -355,6 +375,8 @@ async fn watch_end(
             n.disconnected(&detail)
         }
     });
+    // Nothing more is said, so whoever reads the events can put the session away.
+    shared.out.close();
 }
 
 /// See [`crate::runtime::AgentSession::detach`].
@@ -366,6 +388,12 @@ pub(super) async fn detach(shared: &Shared) -> Result<HeldState> {
     let _sends = held.sends.write().await;
     // Only what is printed says which open request was withdrawn, so that is read first.
     shared.read_up().await;
+    // A refused call's result follows the refusal at once, and says whether it was the refusal
+    // that stopped it. Read here, because the next Tervin does not know who waits to hear.
+    let by = tokio::time::Instant::now() + RESULT;
+    while shared.normalizer.lock().awaits_refusal() && tokio::time::Instant::now() < by {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     held.let_go.send_replace(true);
     let reader = held.reader.lock().take();
     let read = match reader {
@@ -384,7 +412,7 @@ pub(super) async fn detach(shared: &Shared) -> Result<HeldState> {
     let no = |why: &str| Err(RuntimeError::Protocol(why.into()));
     // A hook that never ran is one the person's settings may have turned off, and then the agent
     // would act with nobody there to ask.
-    if !gate.confirmed() {
+    if !gate.asked_by_its_agent() {
         return no("Claude Code has not asked Tervin about a tool call in this session yet, so nothing shows that its next one would wait");
     }
     if !held.unanswered.lock().is_empty() {
@@ -393,11 +421,19 @@ pub(super) async fn detach(shared: &Shared) -> Result<HeldState> {
     if held.interrupted.load(Ordering::SeqCst) {
         return no("the turn was told to stop and has not stopped yet");
     }
+    if held.mode_unsure.load(Ordering::SeqCst) {
+        return no("Claude Code did not say in time whether it took a new permission mode");
+    }
+    if held.unsent.load(Ordering::SeqCst) {
+        return no("an answer of Tervin's did not reach Claude Code");
+    }
     let asks = shared.asks.lock().take().unwrap_or_default();
     let mut open: Vec<_> = asks.into_values().map(|ask| (ask.nth, ask.line)).collect();
     open.sort_by_key(|(nth, _)| *nth);
-    let mut n = shared.normalizer.lock();
-    n.leave();
+    let n = shared.normalizer.lock();
+    if n.awaits_refusal() {
+        return no("Claude Code has not said yet what became of a call Tervin refused");
+    }
     let saved = Saved {
         normalizer: &*n,
         gate: gate.saved(),
@@ -451,21 +487,30 @@ pub(super) async fn take_back(
         hold.reads.map_or(Ok(()), |reads| reads(&host))?;
         Ok((saved, host))
     };
-    let (taken, (saved, host)) =
-        (hold::take_if(hold, whole).await).map_err(RuntimeError::Protocol)?;
+    let dir = gate_dir(hold);
+    let no_socket =
+        |e| RuntimeError::Protocol(format!("its hook's socket could not be opened: {e}"));
+    // First, under a name of its own: taking it and giving it back would count as one more window
+    // that had it, and start its 24 hours again.
+    let aside = hooks::bind_aside(dir, &config.thread_id).map_err(no_socket)?;
+    let (taken, (saved, host)) = match hold::take_if(hold, whole).await {
+        Ok(taken) => taken,
+        Err(why) => {
+            let _ = std::fs::remove_file(&aside.0);
+            return Err(RuntimeError::Protocol(why));
+        }
+    };
     // A caller that gives up from here leaves tasks that would go on reading for nobody.
     let mut given_up = EndOnDrop(Some(taken.link.clone()));
     // Only once it is owned: until then the name could be another Tervin's, at work.
-    let bound = match hooks::bind(gate_dir(hold), &config.thread_id) {
+    let bound = match hooks::named(aside, dir, &config.thread_id) {
         Ok(bound) => bound,
         Err(e) => {
             let back = taken.link.detach(taken.through, taken.state.clone()).await;
             if back.is_ok() {
                 given_up.0 = None;
             }
-            return Err(RuntimeError::Protocol(format!(
-                "its hook's socket could not be opened: {e}"
-            )));
+            return Err(no_socket(e));
         }
     };
     arbiter.keeps_notes_in(&config.thread_id, saved.notes.clone());
@@ -499,14 +544,26 @@ pub(super) async fn take_back(
     // Until then its turn and its questions are as they were, and not as they are. The hook's
     // clients are on the socket meanwhile, and wait.
     shared.read_up().await;
-    calls.publish(Normalizer::start_allowed);
     let observe = observing(&calls);
     let handler = runtime
-        .gate_handler(&config, arbiter, calls, observe, true)
+        .gate_handler(&config, arbiter, calls.clone(), observe, true)
         .holding_on();
-    let dir = gate_dir(hold);
-    let gate = hooks::go_on(bound, dir, &config.thread_id, Arc::new(handler), saved.gate);
-    let _ = shared.gate.set(gate);
+    let on = {
+        // See `watch_end`: its end is either seen here or finds the gate.
+        let _n = shared.normalizer.lock();
+        let on = shared.running.load(Ordering::SeqCst);
+        if on {
+            let gate = hooks::go_on(bound, dir, &config.thread_id, Arc::new(handler), saved.gate);
+            let _ = shared.gate.set(gate);
+        }
+        on
+    };
+    if on {
+        calls.publish(Normalizer::start_allowed);
+    } else {
+        // It ended, so nobody is there to be answered.
+        hooks::forget(dir, &config.thread_id);
+    }
     given_up.0 = None;
     let session = ClaudeSession {
         pid: Some(pid),

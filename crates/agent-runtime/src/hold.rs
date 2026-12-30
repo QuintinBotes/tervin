@@ -444,18 +444,39 @@ pub(crate) fn check_peer(
     if program_of(token)? != program {
         return Err(format!("process {pid} is not Tervin"));
     }
+    if descends(pid, agent)? {
+        return Err(format!("process {pid} was started by the agent"));
+    }
+    Ok(pid)
+}
+
+/// Whether process `pid` is `agent` or was started by it, however far up.
+#[cfg(target_os = "macos")]
+fn descends(pid: u32, agent: Option<u32>) -> Result<bool, String> {
     let mut at = pid;
     // Far more parents than any real chain has; a longer one is a loop in what was read.
     for _ in 0..64 {
         if Some(at) == agent {
-            return Err(format!("process {pid} was started by the agent"));
+            return Ok(true);
         }
         if at <= 1 {
-            return Ok(pid);
+            return Ok(false);
         }
         at = parent(at)?;
     }
     Err(format!("the parents of process {pid} could not be read"))
+}
+
+/// Whether the process on the other end of `fd` runs `program` and was started by `agent`.
+#[cfg(target_os = "macos")]
+pub(crate) fn is_from(fd: std::os::fd::RawFd, program: &Path, agent: u32) -> Result<bool, String> {
+    let (pid, token) = peer(fd)?;
+    Ok(program_of(token)? == program && descends(pid, Some(agent))?)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn is_from(_: std::os::fd::RawFd, _: &Path, _: u32) -> Result<bool, String> {
+    Ok(false)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -1000,6 +1021,11 @@ impl Link {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.waiting.lock().insert(id, tx);
+        // Looked at after it is in, because what waits is let go right after the end is said.
+        if self.end.borrow().is_some() {
+            self.waiting.lock().remove(&id);
+            return Err("the process holding the agent went away".into());
+        }
         if let Err(e) = self.send(&ToHolder::Write { id, line }) {
             self.waiting.lock().remove(&id);
             return Err(e);

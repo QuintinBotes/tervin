@@ -55,6 +55,7 @@ use crate::runtime::{ArbiterDecision, ArbiterRequest, Delivery, HostHooks, Permi
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tervin_core::ThreadId;
@@ -341,13 +342,15 @@ pub fn hook_settings(
 
 /// [`hook_settings`] for a session that goes on when Tervin closes: each hook is told of the
 /// holder, and `PreToolUse` alone may take hours. An older Tervin at the same path reads the first
-/// two arguments and no more, so it does not wait, and the call is blocked.
+/// two arguments and no more, and cannot check who answers: it is given [`NOBODY`] for its socket,
+/// so it reaches nothing and the call is blocked.
 fn held_hook_settings(executable: &Path, socket: &Path, held: &HeldBy, events: &[&str]) -> Value {
-    let mut settings = hook_settings(executable, socket, true, events);
+    let mut settings = hook_settings(executable, Path::new(NOBODY), true, events);
     for event in events {
         let handler = &mut settings["hooks"][event][0]["hooks"][0];
         if let Some(args) = handler["args"].as_array_mut() {
             args.push(json!(HELD_FLAG));
+            args.push(json!(socket.display().to_string()));
             args.push(json!(held.holder.display().to_string()));
             args.push(json!(held.tervin.display().to_string()));
         }
@@ -435,6 +438,16 @@ pub struct HookGate {
     /// The settings file is still in use: its session went on without this Tervin.
     left: std::sync::atomic::AtomicBool,
     fails_closed: bool,
+    asked: Arc<AskedBy>,
+}
+
+/// Whether the agent itself was seen to ask about a tool call. That a call came in is not enough
+/// to let it go on alone: anything that runs as this person can write to the socket.
+#[derive(Debug, Default)]
+struct AskedBy {
+    /// Tervin's program, which the hook's client is, and the agent's process.
+    agent: std::sync::OnceLock<(PathBuf, u32)>,
+    seen: std::sync::atomic::AtomicBool,
 }
 
 impl HookGate {
@@ -470,14 +483,29 @@ impl HookGate {
         self.fired.lock().contains("PreToolUse")
     }
 
+    /// The agent whose hooks `tervin` is the client of.
+    pub(super) fn is_for(&self, tervin: &Path, agent: u32) {
+        let tervin = tervin
+            .canonicalize()
+            .unwrap_or_else(|_| tervin.to_path_buf());
+        let _ = self.asked.agent.set((tervin, agent));
+    }
+
+    /// True once a `PreToolUse` came from the agent this gate is for.
+    pub(super) fn asked_by_its_agent(&self) -> bool {
+        self.asked.seen.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     pub fn denials(&self) -> Vec<String> {
         self.denials.lock().clone()
     }
 
     /// Take no more calls, and leave each that nobody answered to its client.
     pub(super) fn close(&self) {
-        self.closing.send_replace(true);
-        let _ = std::fs::remove_file(&self.socket);
+        // Once: by the second time the name can be the next Tervin's.
+        if !self.closing.send_replace(true) {
+            let _ = std::fs::remove_file(&self.socket);
+        }
     }
 
     /// [`Self::close`], once each answer already given is delivered.
@@ -757,7 +785,8 @@ pub async fn start_gate(
         events: events.iter().map(|e| e.to_string()).collect(),
         ..SavedGate::default()
     };
-    Ok(serve(bound, settings, handler, fails_closed, saved))
+    let asked = AskedBy::default();
+    Ok(serve(bound, settings, handler, fails_closed, saved, asked))
 }
 
 /// [`start_gate`] for a session that goes on when Tervin closes.
@@ -776,7 +805,8 @@ pub(super) async fn start_held_gate(
         events: events.iter().map(|e| e.to_string()).collect(),
         ..SavedGate::default()
     };
-    Ok(serve(bound, settings, handler, true, saved))
+    let asked = AskedBy::default();
+    Ok(serve(bound, settings, handler, true, saved, asked))
 }
 
 /// Go on with a gate that was left. Its settings file is the one its agent was started with, and
@@ -788,15 +818,50 @@ pub(super) fn go_on(
     handler: Arc<dyn HookHandler>,
     saved: SavedGate,
 ) -> HookGate {
-    serve(bound, settings_path(dir, thread_id), handler, true, saved)
+    // It was let go, so it had asked.
+    let asked = AskedBy {
+        seen: true.into(),
+        ..AskedBy::default()
+    };
+    let settings = settings_path(dir, thread_id);
+    serve(bound, settings, handler, true, saved, asked)
+}
+
+/// Remove what a held session's hook was reached by, once its agent is gone.
+pub fn forget(dir: &Path, thread_id: &ThreadId) {
+    let _ = std::fs::remove_file(settings_path(dir, thread_id));
+    let _ = std::fs::remove_file(socket_path(dir, thread_id));
 }
 
 /// A session's hook socket and its path. A client that connects before it is served waits.
 pub(super) type Bound = (PathBuf, tokio::net::UnixListener);
 
-pub(super) fn bind(dir: &Path, thread_id: &ThreadId) -> std::io::Result<Bound> {
-    tervin_core::paths::create_socket_dir(dir)?;
+fn bind(dir: &Path, thread_id: &ThreadId) -> std::io::Result<Bound> {
+    bind_at(dir, socket_path(dir, thread_id))
+}
+
+/// Bind under a name of this process's own, for a session that may still be another Tervin's.
+/// Everything that can fail does here, before the session is taken; [`named`] gives it its name.
+pub(super) fn bind_aside(dir: &Path, thread_id: &ThreadId) -> std::io::Result<Bound> {
+    let own = format!("h-{}.{}", short_id(thread_id), std::process::id());
+    bind_at(dir, dir.join(own))
+}
+
+/// [`bind_aside`]'s socket under the name its session's hooks look for.
+pub(super) fn named(
+    (aside, listener): Bound,
+    dir: &Path,
+    thread_id: &ThreadId,
+) -> std::io::Result<Bound> {
     let socket = socket_path(dir, thread_id);
+    std::fs::rename(&aside, &socket).inspect_err(|_| {
+        let _ = std::fs::remove_file(&aside);
+    })?;
+    Ok((socket, listener))
+}
+
+fn bind_at(dir: &Path, socket: PathBuf) -> std::io::Result<Bound> {
+    tervin_core::paths::create_socket_dir(dir)?;
     // A stale socket from a crashed session would make `bind` fail.
     let _ = std::fs::remove_file(&socket);
     let listener = tokio::net::UnixListener::bind(&socket)?;
@@ -810,7 +875,9 @@ fn serve(
     handler: Arc<dyn HookHandler>,
     fails_closed: bool,
     saved: SavedGate,
+    asked: AskedBy,
 ) -> HookGate {
+    let asked = Arc::new(asked);
     let fired = Arc::new(parking_lot::Mutex::new(saved.fired));
     let denials = Arc::new(parking_lot::Mutex::new(saved.denials));
     let (closing, mut closed) = watch::channel(false);
@@ -818,6 +885,7 @@ fn serve(
 
     {
         let (fired, denials, calls) = (fired.clone(), denials.clone(), calls.clone());
+        let asked = asked.clone();
         tokio::spawn(async move {
             loop {
                 let accepted = tokio::select! {
@@ -834,10 +902,16 @@ fn serve(
                 let fired = fired.clone();
                 let denials = denials.clone();
                 let closed = closed.clone();
+                let asked = asked.clone();
                 // One task per call: a slow decision must not delay the next.
                 tokio::spawn(async move {
                     let _call = call;
-                    let served = serve_one(stream, handler, &fired, fails_closed, closed);
+                    // While it is surely there: it is gone once it has its answer.
+                    let own = asked.agent.get().is_some_and(|(tervin, agent)| {
+                        crate::hold::is_from(stream.as_raw_fd(), tervin, *agent) == Ok(true)
+                    });
+                    let own = own.then_some(&asked.seen);
+                    let served = serve_one(stream, handler, (&fired, own), fails_closed, closed);
                     if let Some(action) = served.await {
                         denials.lock().push(action);
                     }
@@ -856,6 +930,7 @@ fn serve(
         calls,
         left: false.into(),
         fails_closed,
+        asked,
     }
 }
 
@@ -870,7 +945,10 @@ async fn left_open(mut closed: watch::Receiver<bool>) {
 async fn serve_one(
     mut stream: tokio::net::UnixStream,
     handler: Arc<dyn HookHandler>,
-    fired: &parking_lot::Mutex<BTreeSet<String>>,
+    (fired, own): (
+        &parking_lot::Mutex<BTreeSet<String>>,
+        Option<&std::sync::atomic::AtomicBool>,
+    ),
     fails_closed: bool,
     closed: watch::Receiver<bool>,
 ) -> Option<String> {
@@ -937,6 +1015,9 @@ async fn serve_one(
         }
         "PreToolUse" => {
             fire();
+            if let Some(seen) = own {
+                seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
             let (report, reported) = tokio::sync::oneshot::channel();
             delivered = Some(report);
             // A client that has gone hears no answer, so its question is dropped with it and a
@@ -1127,9 +1208,11 @@ pub fn describe_action(request: &HookRequest) -> String {
 ///
 /// With `held`, a tool call waits for a Tervin that is not there, for as long as its agent's holder
 /// and the agent are (#911). Nothing else does: a `Stop` that waited would keep the turn open.
-pub fn run_hook_client(socket: &Path, held: Option<&HeldBy>) -> i32 {
+fn run_hook_client(socket: &Path, held: Option<&HeldBy>) -> i32 {
     use std::io::{Read, Write};
 
+    // Before anything that can wait: one that ends meanwhile gives this process another parent.
+    let agent = std::os::unix::process::parent_id();
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
         // Nothing to decide about. Exit 1 is a hook failure: a runtime older than
@@ -1160,25 +1243,31 @@ pub fn run_hook_client(socket: &Path, held: Option<&HeldBy>) -> i32 {
         None => std::time::Duration::from_secs(HELD_HOOK_TIMEOUT_SECS),
     };
     let by = std::time::Instant::now() + within;
-    let agent = std::os::unix::process::parent_id();
+    let there = || {
+        held.is_none_or(|held| crate::hold::is_there(&held.holder))
+            && std::os::unix::process::parent_id() == agent
+    };
     let mut strangers = 0;
     let (mut stream, response) = loop {
         let left = by.saturating_duration_since(std::time::Instant::now());
-        let gone = match ask(socket, &payload, held, agent, left) {
+        let asked = match waits {
+            Some(held) => ask_and_look(socket, &payload, held, agent, left, &there),
+            None => ask(socket, &payload, held, agent, left),
+        };
+        let gone = match asked {
             Ok(answered) => break answered,
             Err(gone) => gone,
         };
-        let Some(held) = waits else {
+        if waits.is_none() {
             return gone.say(socket, event, held.is_some());
-        };
+        }
         strangers = match gone {
             Gone::Stranger(_) => strangers + 1,
             _ => 0,
         };
         let may_come = !matches!(gone, Gone::Silent)
             && strangers < MOST_STRANGERS
-            && crate::hold::is_there(&held.holder)
-            && std::os::unix::process::parent_id() == agent
+            && there()
             && std::time::Instant::now() < by;
         if !may_come {
             let late = std::time::Instant::now() >= by;
@@ -1284,16 +1373,15 @@ impl Gone {
     }
 }
 
-/// Ask Tervin once, for `within`: its answer, and the connection it came on.
-fn ask(
+/// Connect to Tervin and send it `payload`, with `within` for each step.
+fn send(
     socket: &Path,
     payload: &str,
     held: Option<&HeldBy>,
     agent: u32,
     within: std::time::Duration,
-) -> Result<(std::os::unix::net::UnixStream, String), Gone> {
+) -> Result<std::os::unix::net::UnixStream, Gone> {
     use std::io::Write;
-    use std::os::fd::AsRawFd;
     let mut stream = std::os::unix::net::UnixStream::connect(socket).map_err(Gone::Unreachable)?;
     if let Some(held) = held {
         crate::hold::check_peer(stream.as_raw_fd(), &held.tervin, Some(agent))
@@ -1306,12 +1394,67 @@ fn ask(
     if stream.write_all(payload.as_bytes()).is_err() || stream.flush().is_err() {
         return Err(Gone::Unsent);
     }
+    Ok(stream)
+}
+
+/// Ask Tervin once, for `within`: its answer, and the connection it came on.
+fn ask(
+    socket: &Path,
+    payload: &str,
+    held: Option<&HeldBy>,
+    agent: u32,
+    within: std::time::Duration,
+) -> Result<(std::os::unix::net::UnixStream, String), Gone> {
+    let mut stream = send(socket, payload, held, agent, within)?;
     let mut response = String::new();
     match std::io::BufRead::read_line(&mut std::io::BufReader::new(&mut stream), &mut response) {
-        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => Err(Gone::Closed),
         Err(_) => Err(Gone::Silent),
         Ok(_) if response.trim().is_empty() => Err(Gone::Closed),
         Ok(_) => Ok((stream, response)),
+    }
+}
+
+/// [`ask`] for a tool call of a held session. No answer is taken once `there` says that the agent
+/// or its holder is gone, and it is asked while there is none too, because a Tervin that stopped
+/// answering keeps the connection open.
+///
+/// A question whose connection closed may be sent again. It is not one that was answered: a Tervin
+/// that closes to let the agent go sends each answer first, and one that died takes the agent with
+/// it, so no other can answer the same call.
+fn ask_and_look(
+    socket: &Path,
+    payload: &str,
+    held: &HeldBy,
+    agent: u32,
+    within: std::time::Duration,
+    there: &dyn Fn() -> bool,
+) -> Result<(std::os::unix::net::UnixStream, String), Gone> {
+    use std::io::Read;
+    let by = std::time::Instant::now() + within;
+    let sends = within.min(std::time::Duration::from_secs(HOOK_TIMEOUT_SECS));
+    let mut stream = send(socket, payload, Some(held), agent, sends)?;
+    let _ = stream.set_read_timeout(Some(LOOK_AGAIN));
+    let (mut answer, mut some) = (Vec::new(), [0u8; 4096]);
+    loop {
+        let read = stream.read(&mut some);
+        if !there() {
+            return Err(Gone::Closed);
+        }
+        match read {
+            Ok(0) => return Err(Gone::Closed),
+            Ok(n) => answer.extend_from_slice(&some[..n]),
+            Err(e) => match e.kind() {
+                std::io::ErrorKind::Interrupted => {}
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {}
+                _ => return Err(Gone::Closed),
+            },
+        }
+        if answer.ends_with(b"\n") {
+            return Ok((stream, String::from_utf8_lossy(&answer).into_owned()));
+        }
+        if std::time::Instant::now() >= by || answer.len() > MAX_PAYLOAD_BYTES {
+            return Err(Gone::Silent);
+        }
     }
 }
 
@@ -1368,8 +1511,12 @@ pub const DELIVERED: &str = "delivered";
 /// The flag that turns Tervin's own executable into the hook.
 pub const HOOK_FLAG: &str = "--tervin-hook";
 
-/// What is before the two arguments a held session's hook has beside its socket.
+/// What is before the three arguments a held session's hook has: its socket, its holder's, and the
+/// program that may answer.
 const HELD_FLAG: &str = "--held";
+
+/// The socket a client that does not know [`HELD_FLAG`] is given: a file nothing can listen on.
+const NOBODY: &str = "/dev/null";
 
 /// The prefix every message the hook client prints to stderr carries.
 ///
@@ -1390,7 +1537,7 @@ pub const HOOK_STDERR_PREFIX: &str = "Tervin hook: ";
 ///
 /// Only the first argument, where [`hook_settings`] puts it: anywhere later it is a word of
 /// somebody's text (#1043).
-pub fn hook_socket_from_args<I, S>(args: I) -> Option<PathBuf>
+fn hook_socket_from_args<I, S>(args: I) -> Option<PathBuf>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
@@ -1402,19 +1549,138 @@ where
     iter.next().map(|s| PathBuf::from(s.as_ref()))
 }
 
-/// What a held session's hook is told, from the arguments after [`hook_socket_from_args`]'s.
-pub fn held_by_from_args(args: &[String]) -> Option<HeldBy> {
+/// Answer as the hook `args` ask for, if they do: the exit code.
+pub fn run_hook(args: &[String]) -> Option<i32> {
+    let first = hook_socket_from_args(args)?;
+    Some(match held_by_from_args(args) {
+        Some((socket, held)) => run_hook_client(&socket, Some(&held)),
+        None => run_hook_client(&first, None),
+    })
+}
+
+/// The socket of a held session's hook, and what it is told. `None` also for arguments that are not
+/// whole, whose first socket is then [`NOBODY`].
+fn held_by_from_args(args: &[String]) -> Option<(PathBuf, HeldBy)> {
     match args {
-        [_, _, flag, holder, tervin] if flag == HELD_FLAG => Some(HeldBy {
-            holder: holder.into(),
-            tervin: tervin.into(),
-        }),
+        [_, _, flag, socket, holder, tervin] if flag == HELD_FLAG => Some((
+            socket.into(),
+            HeldBy {
+                holder: holder.into(),
+                tervin: tervin.into(),
+            },
+        )),
         _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    /// What a held session's hook believes, and when it stops asking (#911).
+    #[cfg(target_os = "macos")]
+    mod held {
+        use super::super::*;
+        use std::io::{BufRead, Write};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+
+        /// Something running this program that reads a question and does `then` with the caller.
+        fn tervin(then: fn(std::os::unix::net::UnixStream)) -> (tempfile::TempDir, PathBuf) {
+            let dir = tempfile::tempdir().unwrap();
+            let socket = dir.path().join("h.sock");
+            let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            std::thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                let mut reader = std::io::BufReader::new(stream);
+                reader.read_line(&mut line).unwrap();
+                then(reader.into_inner());
+            });
+            (dir, socket)
+        }
+
+        fn asks(socket: &Path, there: &dyn Fn() -> bool) -> Result<String, Gone> {
+            let held = HeldBy {
+                holder: "/unused".into(),
+                tervin: std::env::current_exe().unwrap().canonicalize().unwrap(),
+            };
+            let within = Duration::from_secs(60);
+            // No process has this id, so nothing descends from it.
+            let agent = u32::MAX;
+            ask_and_look(socket, "{}\n", &held, agent, within, there).map(|(_, answer)| answer)
+        }
+
+        #[test]
+        fn an_answer_is_not_taken_once_what_holds_the_agent_is_gone() {
+            let yes = |mut stream: std::os::unix::net::UnixStream| {
+                stream.write_all(b"{}\n").unwrap();
+            };
+            let (_dir, socket) = tervin(yes);
+            assert_eq!(asks(&socket, &|| true).ok().as_deref(), Some("{}\n"));
+            let (_dir, socket) = tervin(yes);
+            assert!(matches!(asks(&socket, &|| false), Err(Gone::Closed)));
+        }
+
+        #[test]
+        fn a_question_ends_with_the_holder_while_tervin_says_nothing() {
+            let (_dir, socket) = tervin(|stream| {
+                std::thread::sleep(Duration::from_secs(30));
+                drop(stream);
+            });
+            let there = Arc::new(AtomicBool::new(true));
+            let ends = there.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                ends.store(false, Ordering::SeqCst);
+            });
+            let begun = Instant::now();
+            let asked = asks(&socket, &|| there.load(Ordering::SeqCst));
+            assert!(matches!(asked, Err(Gone::Closed)));
+            assert!(begun.elapsed() < Duration::from_secs(15));
+        }
+
+        #[tokio::test]
+        async fn a_gate_closed_twice_leaves_the_next_ones_socket() {
+            struct Nobody;
+            #[async_trait::async_trait]
+            impl HookHandler for Nobody {
+                async fn decide(&self, _: &HookRequest) -> HookDecision {
+                    HookDecision::NoObjection
+                }
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let thread = ThreadId::new();
+            let saved = SavedGate::default;
+            let gate = |bound| go_on(bound, dir.path(), &thread, Arc::new(Nobody), saved());
+            let first = gate(bind(dir.path(), &thread).unwrap());
+            first.leave().await;
+            first.keep_settings(true);
+            let aside = bind_aside(dir.path(), &thread).unwrap();
+            let _next = gate(named(aside, dir.path(), &thread).unwrap());
+            // As its watcher does, once it hears that the connection ended.
+            first.close();
+            drop(first);
+            assert!(socket_path(dir.path(), &thread).exists());
+        }
+
+        #[test]
+        fn arguments_that_are_not_whole_reach_nobody() {
+            let held = HeldBy {
+                holder: "/a".into(),
+                tervin: "/t".into(),
+            };
+            let settings =
+                held_hook_settings(Path::new("/t"), Path::new("/s"), &held, &["PreToolUse"]);
+            let args = &settings["hooks"]["PreToolUse"][0]["hooks"][0]["args"];
+            let mut args: Vec<String> = serde_json::from_value(args.clone()).unwrap();
+            let (socket, by) = held_by_from_args(&args).unwrap();
+            assert_eq!(socket, Path::new("/s"));
+            assert_eq!((by.holder, by.tervin), (held.holder, held.tervin));
+            args.pop();
+            assert!(held_by_from_args(&args).is_none());
+            assert_eq!(hook_socket_from_args(&args).unwrap(), Path::new(NOBODY));
+        }
+    }
+
     /// The two numbers that decide whether holding a tool call still stops it.
     ///
     /// A separate module so `cargo test -- hold_budget` reaches it by name, the way this
@@ -3595,8 +3861,8 @@ mod tests {
     #[ctor::ctor(unsafe)]
     fn client_mode() {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        if let Some(socket) = hook_socket_from_args(&args) {
-            std::process::exit(run_hook_client(&socket, held_by_from_args(&args).as_ref()));
+        if let Some(code) = run_hook(&args) {
+            std::process::exit(code);
         }
     }
 }

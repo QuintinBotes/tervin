@@ -195,7 +195,7 @@ impl World {
         assert_eq!(started.attachment_notices, Vec::<String>::new());
         let id = started.thread_id;
         assert!(self.state.held.has(&id));
-        let identity = AgentIdentity::new("codex", "Kept", tervin_core::Tier::Structured);
+        let identity = Self::identity(&self.state);
         let cwd = started.placement.cwd().to_path_buf();
         let title = "Tidy the README".to_string();
         let mut thread =
@@ -212,6 +212,12 @@ impl World {
         id
     }
 
+    fn identity(state: &Arc<AppState>) -> AgentIdentity {
+        let runs = resolve_launch(state, Some("kept"), None, None).unwrap();
+        let runtime = runs.profile.runtime_id.clone();
+        AgentIdentity::new(&runtime, "Kept", tervin_core::Tier::Structured)
+    }
+
     /// Give this window the session, and read it to its end as the app's own drain does.
     fn register(&self, id: &ThreadId, placement: ThreadPlacement, launched: LaunchedSession) {
         Self::register_in(self.state.clone(), id, placement, launched);
@@ -223,13 +229,14 @@ impl World {
         placement: ThreadPlacement,
         launched: LaunchedSession,
     ) {
+        let identity = Self::identity(&state);
         state.threads.write().insert(
             id.clone(),
             ThreadRuntime {
                 session: Arc::from(launched.session),
                 profile_id: "kept".into(),
-                runtime_id: "codex".into(),
-                identity: AgentIdentity::new("codex", "Kept", tervin_core::Tier::Structured),
+                runtime_id: identity.id.clone(),
+                identity,
                 placement,
                 task_hold: None,
             },
@@ -1799,4 +1806,26 @@ async fn a_claude_call_made_with_tervin_closed_meets_the_rules_there_are_when_it
         let last: Value = serde_json::from_str(hooks().lines().last().unwrap()).unwrap();
         assert_eq!(last["exit"], if denied { 2 } else { 0 }, "{last}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_claude_that_ended_with_its_holder_leaves_no_hook_files() {
+    let Some(mut world) = World::start_with("claude-code") else {
+        return;
+    };
+    let id = world.launched().await;
+    world.cwd = world.home.path().to_path_buf();
+    world
+        .say(&[json!({ "call": "first", "command": "git status" })])
+        .await;
+    world.stored(&id, "Bash completed").await;
+    let held = record(&id);
+    let settings = (held.socket.parent().unwrap()).join(format!("hooks-{id}.json"));
+    assert_eq!(world.quit().await, 1);
+    assert!(settings.exists());
+    kill(&held.holder);
+    gone(&held.agent).await;
+    let told = world.reopen().await;
+    assert_ne!(told[0].standing, Standing::Back, "{told:?}");
+    assert!(!settings.exists(), "{told:?}");
 }

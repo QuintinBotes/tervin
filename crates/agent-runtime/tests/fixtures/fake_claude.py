@@ -2,7 +2,9 @@
 hook its settings file names, run as the runtime runs it. It says what a test writes to `say-N`.
 
 A line `{"call": id, "command": text}` is one tool call: announced, put to the `PreToolUse` hook, and
-run only where the hook exits 0. `{"hook": payload}` runs the hook registered for that event.
+run only where the hook exits 0. `{"hook": payload}` runs the hook registered for that event, and
+`{"exit": code}` ends it. A `can_use_tool` marked `"mute"` is given no result, and the mode `plan` is
+answered a second late.
 """
 import json
 import os
@@ -37,6 +39,7 @@ def log(name, message):
 
 def hook(payload):
     handler = HOOKS[payload["hook_event_name"]][0]["hooks"][0]
+    log("asking", payload["hook_event_name"])
     ran = subprocess.run(
         [handler["command"], *handler["args"]], input=json.dumps(payload), text=True, capture_output=True
     )
@@ -67,6 +70,11 @@ def tool(call, command):
     result(call, done.returncode != 0, done.stdout)
 
 
+def start(run, *args):
+    running.append(threading.Thread(target=run, args=args, daemon=True))
+    running[-1].start()
+
+
 def scripted():
     n = 1
     while True:
@@ -76,9 +84,11 @@ def scripted():
         for line in open(at(f"say-{n}")):
             message = json.loads(line)
             if "call" in message:
-                threading.Thread(target=tool, args=(message["call"], message["command"]), daemon=True).start()
+                start(tool, message["call"], message["command"])
             elif "hook" in message:
-                threading.Thread(target=hook, args=(message["hook"],), daemon=True).start()
+                start(hook, message["hook"])
+            elif "exit" in message:
+                os._exit(message["exit"])
             else:
                 if message["type"] == "control_request":
                     asked[message["request_id"]] = message["request"]
@@ -87,14 +97,16 @@ def scripted():
         n += 1
 
 
-asked = {}
+asked, running = {}, []
 threading.Thread(target=scripted, daemon=True).start()
 for line in sys.stdin:
     message = json.loads(line)
     log("heard", message)
     if message["type"] == "control_request":
         answer = {"subtype": "success", "request_id": message["request_id"], "response": {}}
-        say({"type": "control_response", "response": answer})
+        late = 1 if message["request"].get("mode") == "plan" else 0
+        response = {"type": "control_response", "response": answer}
+        threading.Timer(late, say, [response]).start() if late else say(response)
     elif message["type"] == "user":
         say({"type": "system", "subtype": "init", "session_id": SESSION, "model": "a-model", "cwd": os.getcwd()})
     elif message["type"] == "control_response":
@@ -103,4 +115,8 @@ for line in sys.stdin:
         allowed = response["response"]["behavior"] == "allow"
         if allowed:
             subprocess.run(response["response"]["updatedInput"]["command"], shell=True)
-        result(request["tool_use_id"], not allowed, response["response"].get("message", ""))
+        if not request.get("mute"):
+            result(request["tool_use_id"], not allowed, response["response"].get("message", ""))
+# Its hooks outlive its input, as they do a real one's, so what they were told is on record.
+for thread in running:
+    thread.join()

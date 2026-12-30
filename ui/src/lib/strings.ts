@@ -4457,7 +4457,7 @@ export const STRINGS = {
   "settings.keepRunning.asks":
     "While Tervin is closed it answers nothing: what the agent asks waits, and is put to you when you open Tervin. What Codex does without asking goes on with nobody watching: commands its sandbox allows, and tools from your own MCP servers, which run outside that sandbox.",
   "settings.keepRunning.claude":
-    "Claude Code waits at its next tool call, also at one your rules allow, because your rules are in Tervin. The tool it is running and what it is writing go on. If it has not asked Tervin about a tool call yet when you quit, it ends with Tervin.",
+    "Claude Code waits at its next tool call, also at one your rules allow, because your rules are in Tervin. The tool it is running and what it is writing go on. If, when you quit, it has not asked Tervin about a tool call yet, or has not answered something Tervin sent it, it ends with Tervin.",
   "settings.keepRunning.risk":
     "The risk: any program that runs as you may be able to reach the agent while Tervin is closed, and approve what it asks. Tervin's checks make that harder and do not prevent it.",
   "settings.keepRunning.limits":

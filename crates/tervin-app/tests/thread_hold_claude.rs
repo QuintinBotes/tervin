@@ -12,8 +12,7 @@ use std::time::{Duration, Instant};
 use agent_runtime::claude::ClaudeCodeRuntime;
 use agent_runtime::hold::{self, Hold, Now};
 use agent_runtime::runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, LaunchConfig, LaunchedSession,
-    PermissionArbiter,
+    AgentRuntime, ArbiterDecision, ArbiterRequest, LaunchConfig, LaunchedSession, PermissionArbiter,
 };
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -345,6 +344,11 @@ async fn a_waiting_call_is_refused_when_the_holder_dies() {
     let agent = first.session.held().unwrap();
     hand_over(first, Value::Null).await;
     peer.touch("away").await;
+    until("the hook to look for Tervin", || {
+        peer.lines("asking").len() == 2
+    })
+    .await;
+    sleep(A_WHILE).await;
     let (holder, _) = hold::look(peer.hold()).await.unwrap();
     // The process this test started to hold the agent.
     // SAFETY: a signal to a process this test started, by its id.
@@ -364,10 +368,11 @@ async fn a_program_claude_left_running_cannot_answer_for_tervin() {
         &std::fs::read_to_string(peer.argument("--settings").unwrap()).unwrap(),
     )
     .unwrap();
-    let socket = argv["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1]
+    let socket = argv["hooks"]["PreToolUse"][0]["hooks"][0]["args"][3]
         .as_str()
         .unwrap()
         .to_string();
+    assert!(socket.ends_with(".sock"), "{socket}");
     hand_over(first, Value::Null).await;
     // Not this program, so what the client reads of it is not the Tervin it was told of.
     let says_yes = "import socket,sys\ns=socket.socket(socket.AF_UNIX);s.bind(sys.argv[1]);s.listen()\nwhile 1:\n c,_=s.accept()\n try: c.recv(99999); c.sendall(b'{\"reply\":{\"kind\":\"no_objection\"}}\\n')\n except OSError: pass\n";
@@ -436,6 +441,109 @@ async fn what_claude_wants_approved_is_asked_again_unless_it_was_withdrawn_meanw
 }
 
 #[tokio::test]
+async fn another_programs_question_does_not_let_a_claude_go_that_never_asked() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Some(peer) = Peer::new() else { return };
+    let first = peer.launch(&Person::who(ALLOW)).await;
+    let settings = std::fs::read_to_string(peer.argument("--settings").unwrap()).unwrap();
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    let socket = &settings["hooks"]["PreToolUse"][0]["hooks"][0]["args"][3];
+    let mut stream = tokio::net::UnixStream::connect(socket.as_str().unwrap())
+        .await
+        .unwrap();
+    let call = json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash",
+        "tool_input": { "command": "ls" }, "tool_use_id": "x" });
+    stream
+        .write_all(format!("{call}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut answer = [0; 512];
+    let read = timeout(SOON, stream.read(&mut answer))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(read > 0);
+    let why = first.session.detach().await.unwrap_err().to_string();
+    assert!(why.contains("has not asked Tervin"), "{why}");
+    first.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tervin_that_cannot_open_the_hooks_socket_never_counts_as_one_that_had_the_agent() {
+    let Some(peer) = Peer::new() else { return };
+    hand_over(peer.at_work().await, Value::Null).await;
+    let (_, before) = hold::look(peer.hold()).await.unwrap();
+    // In the way of the name this process would open it under first.
+    let id = peer.config.thread_id.to_string();
+    let short: String = id.chars().rev().take(12).collect();
+    let taken = peer.path(&format!("h-{short}.{}", std::process::id()));
+    std::fs::create_dir(&taken).unwrap();
+    let mut config = LaunchConfig::new(peer.config.thread_id.clone(), peer.config.cwd.clone());
+    config.hold = peer.config.hold.clone();
+    let refused = peer.runtime(&Person::who(ALLOW)).take_back(config).await;
+    let why = refused.err().unwrap().to_string();
+    assert!(why.contains("socket could not be opened"), "{why}");
+    let (_, after) = hold::look(peer.hold()).await.unwrap();
+    assert_eq!(after.owners, before.owners);
+    std::fs::remove_dir(&taken).unwrap();
+    let (second, _) = peer.take_back(&Person::who(ALLOW)).await;
+    peer.touch("after").await;
+    until("the call", || peer.path("after").exists()).await;
+    drop(second);
+}
+
+#[tokio::test]
+async fn a_call_claude_asks_about_while_away_is_not_said_to_have_started_by_the_hooks_yes() {
+    let Some(peer) = Peer::new() else { return };
+    let first = peer.at_work().await;
+    // Its hook says yes, and its question comes once nobody is there.
+    peer.say(&[json!({ "call": "call-r1", "command": "sleep 4" })])
+        .await;
+    until("the hook's answer", || peer.lines("hooks").len() == 2).await;
+    hand_over(first, Value::Null).await;
+    peer.say(&[wants("r1", "sleep 4"), message("printed")])
+        .await;
+    let (mut second, _) = peer.take_back(&Person::who(None)).await;
+    events_to(&mut second, "printed").await;
+    while let Ok(Some(event)) = timeout(Duration::from_millis(1_200), second.events.recv()).await {
+        let started = matches!(event.payload, EventPayload::CommandStarted { .. });
+        assert!(!started, "it is still being asked about: {event:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_claude_whose_state_nobody_knows_is_not_let_go() {
+    // A refusal whose result has not come.
+    let Some(peer) = Peer::new() else { return };
+    let person = Person::who(ALLOW);
+    let first = peer.launch(&person).await;
+    peer.touch("first").await;
+    until("the first call", || peer.path("first").exists()).await;
+    *person.answer.lock() = Some(ArbiterDecision::Deny {
+        reason: "not that file".into(),
+        role: None,
+    });
+    let mut mute = wants("r1", "touch one");
+    mute["request"]["mute"] = json!(true);
+    let heard = peer.lines("heard").len();
+    peer.say(&[mute]).await;
+    until("the refusal", || peer.lines("heard").len() > heard).await;
+    let why = first.session.detach().await.unwrap_err().to_string();
+    assert!(why.contains("a call Tervin refused"), "{why}");
+    first.session.shutdown_and_wait().await.unwrap();
+
+    // A mode whose answer came after its sender had gone.
+    let Some(peer) = Peer::new() else { return };
+    let first = peer.at_work().await;
+    let mode = first.session.set_permission_mode("plan");
+    assert!(timeout(Duration::from_millis(200), mode).await.is_err());
+    sleep(Duration::from_millis(1_500)).await;
+    let why = first.session.detach().await.unwrap_err().to_string();
+    assert!(why.contains("permission mode"), "{why}");
+    first.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
 async fn only_a_tool_call_waits_for_tervin() {
     let Some(peer) = Peer::new() else { return };
     hand_over(peer.at_work().await, Value::Null).await;
@@ -466,10 +574,11 @@ async fn the_tool_hook_alone_is_given_hours_and_is_told_who_may_answer() {
         let hours = handler["timeout"].as_u64().unwrap() / 3600;
         assert_eq!(hours, if event == "PreToolUse" { 25 } else { 0 }, "{event}");
         let hold = peer.hold();
-        assert_eq!(
-            handler["args"].as_array().unwrap()[2..],
-            [json!("--held"), json!(hold.socket), json!(hold.client)]
-        );
+        let args = handler["args"].as_array().unwrap();
+        // A Tervin older than this knows only these two, and would believe any answer it got.
+        assert_eq!(args[..2], [json!("--tervin-hook"), json!("/dev/null")]);
+        assert_eq!(args[2], "--held");
+        assert_eq!(args[4..], [json!(hold.socket), json!(hold.client)]);
     }
     assert_eq!(
         settings["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"],
@@ -504,9 +613,15 @@ async fn an_agent_that_ended_with_nobody_there_is_said_to_have() {
     hold::end_unread(peer.hold()).await.unwrap();
     let (mut second, _) = peer.take_back(&Person::who(ALLOW)).await;
     let mut events = Vec::new();
-    while let Ok(Some(event)) = timeout(Duration::from_secs(2), second.events.recv()).await {
+    // To the end, without which the application never puts the session away.
+    while let Some(event) = timeout(SOON, second.events.recv()).await.unwrap() {
         events.push(event);
     }
+    let left: Vec<_> = (std::fs::read_dir(peer.dir.path()).unwrap())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("h-") || name.starts_with("hooks-"))
+        .collect();
+    assert!(left.is_empty(), "a gate for nobody: {left:?}");
     assert!(events.iter().any(|e| e.summary.contains("the last word")));
     let failed = events.iter().find_map(|e| match &e.payload {
         EventPayload::ThreadFailed { reason, .. } => Some(reason.clone()),

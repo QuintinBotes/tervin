@@ -237,7 +237,8 @@ capability is Partial.
   Tervin about each, and the rules are in Tervin. The tool it is running and the text it is writing go on. When you open Tervin
   each waiting call meets your rules, and only what they leave to you is put to you.
 - **A Claude Code that has not asked Tervin about any tool call yet is ended at the quit**, because nothing has shown that
-  its next one would wait (`disableAllHooks` in your settings turns Tervin's hook off). Resume goes on with the conversation.
+  its next one would wait (`disableAllHooks` in your settings turns Tervin's hook off, and doing that later, while it runs, is not
+  noticed). Also one that has not answered something Tervin sent it, or whose refused call has no result yet. Resume goes on with the conversation.
 - **One call can wait 25 hours in all**, with Tervin open or not. Then it is refused, and Claude Code is told that nobody answered. A real Claude
   Code was seen to wait two and a half hours on such a hook and to obey its refusal (2.1.358), and was not tried in a Thread that is kept.
 - **When you open Tervin** the Thread is live again, its output from meanwhile is on the timeline at the

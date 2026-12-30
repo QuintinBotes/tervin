@@ -2152,7 +2152,7 @@ process of Tervin's own then holds the agent's pipes while no window is open.
   Tervin answers. It refuses the call when what holds the agent is gone, when the agent is, and after 25 hours, and a client that is
   killed is a refusal too (`onFailure: "block"`). It never says `allow`. While Tervin is closed the name of its socket is free, so it asks the kernel
   which program answers, and takes only Tervin's own at the path it was started for, not one descended from Claude Code: the same check as above, and no more of a
-  boundary. An agent that has not yet used the hook is not let go. One that turns hooks off in its own settings afterwards is not stopped.
+  boundary. An agent that was not seen to use the hook itself, by its process, is not let go. One that turns hooks off in its own settings afterwards is not stopped.
 - **An update is let in by its place.** The process accepts whatever program is at the path Tervin ran from, so a newer
   build put there goes on with the agent, and so could anything else that can write there. A Tervin at another path is
   refused. The window knows the process by the id and start time in the record, because an update takes its file away:

@@ -35,24 +35,24 @@ what it has to say, and stops at its next call. Rules that decide with no window
 |---|---|
 | Tervin quits | Nothing new is sent. The reader stops at a known byte. A call nobody answered is let go of without an answer, so its client goes on asking, and an answer already given is delivered first. The hook socket goes, the settings file stays. A `can_use_tool` request is kept whole. The state goes to the holder |
 | Nobody is there | A tool call waits in its client. Its text and a running tool's result are kept by the holder |
-| Tervin returns | It binds the hook socket, reads what was printed with the times it was printed at, and only then answers: the waiting clients, and the kept `can_use_tool` requests that were not withdrawn. No handshake, no prompt. The rules are the ones it has now |
+| Tervin returns | It opens the hook socket under a name of its own first, so a socket that cannot be opened costs nothing, takes the agent, gives the socket its name, reads what was printed with the times it was printed at, and only then answers: the waiting clients, and the kept `can_use_tool` requests that were not withdrawn. No handshake, no prompt. The rules are the ones it has now |
 | Tervin was updated | The same. The client is the new program too from the next call on; one that already waits is the old one, and speaks the protocol both have. A state this build cannot read whole is refused before anything is taken, as with Codex |
 | Tervin crashed | The holder ends Claude, as it ends Codex. Its clients see their parent gone, and exit |
-| The holder dies | The lock is free, so a waiting client refuses the call within a second. Claude loses its input and ends |
+| The holder dies | The lock is free, so a client refuses the call within a second, also one whose question a Tervin has and one that has just been answered. Claude loses its input and ends |
 | 24 hours unattended | The holder ends Claude and keeps what it printed |
-| 25 hours on one call | The client refuses with the reason just before Claude Code's own limit, which with `onFailure: "block"` refuses too. The command did not run. Reachable only for a call asked while Tervin was open |
-| An older Tervin finds the arguments | It does not know `--held`, tries once, fails, and the call is blocked |
+| 25 hours on one call | The client refuses with the reason just before Claude Code's own limit, which with `onFailure: "block"` refuses too. The command did not run. Reachable only for a call asked while Tervin was open, or left by more than one Tervin |
+| An older Tervin finds the arguments | It does not know `--held` and would not check who answers. The socket it reads is `/dev/null`, so it reaches nobody and the call is blocked |
 
 ## When it is not held
 
-The Thread then runs as today, ends with Tervin, and says why at the launch: a container, a session that is gone on with or
+The Thread then runs as today, ends with Tervin, and says why at the launch, but for a Task and a Role: a container, a session that is gone on with or
 copied, a Task or a Role, Claude Code before 2.1.295 or with no version, no Tervin Rules gate, a profile whose own arguments
 name a session, any system but macOS.
 
 At the quit it is ended rather than left when Claude has not yet asked Tervin about one tool call in this session:
 nothing then shows that the hook runs, and `disableAllHooks` in the person's settings would let it act
-unasked. So `tervin agent start`, which quits right after the prompt, refuses a Claude Code profile. It is also ended when Claude
-has not answered something Tervin sent it, or was told to stop and has not.
+unasked. Only a call that came from the agent itself counts: Tervin's program, started by the agent, as the kernel says. So `tervin agent start`, which quits right after the prompt, refuses a Claude Code profile. It is also ended when Claude
+has not answered something Tervin sent it, was told to stop and has not, has not said what became of a call Tervin refused (waited for one second), or may be in another permission mode than Tervin knows.
 
 ## Who may answer
 

@@ -529,11 +529,16 @@ impl Normalizer {
             .collect()
     }
 
-    /// This Tervin closes and the session goes on, so nothing more is learned of what became of a
-    /// refusal it sent.
-    pub fn leave(&mut self) {
-        for refusal in self.refusals.values_mut() {
-            if let Some(report) = refusal.report.take() {
+    /// Whether a refusal was sent and its call's result has not come. Who waits to hear of it is in
+    /// this process, so a session is not handed to the next Tervin meanwhile.
+    pub fn awaits_refusal(&self) -> bool {
+        self.refusals.values().any(|r| r.report.is_some())
+    }
+
+    /// Nothing more is learned of what became of a refusal that was sent.
+    fn end_refusals(&mut self) {
+        for (_, refusal) in self.refusals.drain() {
+            if let Some(report) = refusal.report {
                 let _ = report.send(Delivery::PassedOn);
             }
         }
@@ -2632,11 +2637,7 @@ impl Normalizer {
 
     /// Record that the process ended without a result message.
     pub fn disconnected(&mut self, detail: &str) -> Vec<TervinEvent> {
-        for (_, refusal) in self.refusals.drain() {
-            if let Some(report) = refusal.report {
-                let _ = report.send(Delivery::PassedOn);
-            }
-        }
+        self.end_refusals();
         self.held.clear();
         // What a call no hook asked about wanted to run, which nothing else will say now.
         let mut out = Vec::new();
@@ -2663,6 +2664,7 @@ impl Normalizer {
 
     /// What held the agent is gone and nothing saw the agent end, so nothing says that it did.
     pub fn lost(&mut self) -> Vec<TervinEvent> {
+        self.end_refusals();
         self.turn_over();
         self.state = ThreadState::Disconnected;
         let state = self.state;
@@ -6025,5 +6027,16 @@ mod tests {
         assert!(!looks_like_tests("cargo build"));
         // "latest" contains "test" but is not a test command.
         assert!(!looks_like_tests("npm install latest"));
+    }
+
+    /// Who waits to hear what became of a refusal keeps every later command waiting (#911).
+    #[tokio::test]
+    async fn a_lost_agent_ends_the_wait_for_what_became_of_a_refusal() {
+        let mut n = normalizer();
+        let (report, reported) = tokio::sync::oneshot::channel();
+        n.await_refusal("t1".into(), "Not here.".into(), report);
+        assert!(n.awaits_refusal());
+        n.lost();
+        assert_eq!(reported.await.unwrap(), Delivery::PassedOn);
     }
 }
