@@ -227,7 +227,7 @@ impl Hands {
     }
 }
 
-/// Whether refusing `request` now stops something: an agent is blocked on it. Not for one Tervin
+/// Whether refusing `request` now reaches an agent that is blocked on it. Not for one Tervin
 /// only observes, or one whose agent has stopped waiting.
 fn refusable(state: &AppState, request: &rules_engine::ApprovalRequest) -> bool {
     request.interceptable && request.thread_id.is_some() && state.holds.is_waiting(&request.id)

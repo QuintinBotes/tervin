@@ -376,6 +376,8 @@ pub fn approval_row(request: &rules_engine::ApprovalRequest) -> Value {
             .map_or_else(|| json!("waits"), |until| json!(until.to_rfc3339())),
         "created_at": request.created_at.to_rfc3339(),
         "interceptable": request.interceptable,
+        // True where the agent waits and then acts itself, and a refusal is not known to stop it.
+        "unconfirmed": request.unconfirmed,
         "digest": crate::handoff_snapshots::sha256_hex(&request.action),
     })
 }

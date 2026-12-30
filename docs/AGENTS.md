@@ -12,7 +12,7 @@ A practical guide to the part that is genuinely different from other terminals.
 
 | You want | Use | Why |
 | --- | --- | --- |
-| The strongest permission gate | **an ACP agent** | The agent blocks waiting for Tervin's answer. Deny actually denies. |
+| The strongest permission gate | **an ACP agent** | The agent blocks waiting for Tervin's answer. Deny actually denies, under ACP 1, which is what Tervin asks for. |
 | Claude Code's own features: hooks, plugins, subagents, skills | **Claude Code (direct)** | Its full feature set, plus a hook-based gate that can refuse actions. |
 | Nothing leaving your machine | **a local model** | Anything speaking the OpenAI dialect on an address you control. Tervin probes a set of loopback addresses and names each row after what answered there rather than after the port. Answers about your work; cannot act. |
 | An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. The button there reads the ACP project's registry, and choosing an entry fills the form for you to read and add; reading the list runs and verifies none of them. |
@@ -1043,7 +1043,7 @@ of them on three runtimes are driven simultaneously in the tests, and the worktr
 are what keep their files apart. This is the smaller limit inside one of them, and every
 runtime Tervin adapts but one reports it as unsupported for a reason of its own.
 
-Under ACP a prompt sent mid-turn is refused rather than queued, because queuing would
+Under ACP 1 a prompt sent mid-turn is refused rather than queued, because queuing would
 reorder the conversation. A local endpoint refuses because the conversation Tervin would
 send is missing the reply that has not finished arriving. Codex on `exec` refuses because
 each turn is a fresh `codex exec resume` of the same thread, so two at once would be two
@@ -1156,7 +1156,7 @@ An action that needs a person **holds the agent** rather than refusing it. What 
 between the routes is how long it can be held, and the difference is the runtime's rather
 than Tervin's.
 
-An **ACP agent** is blocked inside `session/request_permission`, which the protocol gives
+An **ACP agent** under version 1 is blocked inside `session/request_permission`, which the protocol gives
 no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request the
 runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
 the answer you give is the one the agent gets. What Claude Code asks there is yours to allow
@@ -1825,13 +1825,36 @@ the gate cover them:
   command is not started (`an_unanswered_write_is_refused_and_the_file_is_never_made`,
   `an_unanswered_command_is_never_started`).
 
-That argument holds for ACP version 1 only, so version 1 is the only one Tervin will read. An
-agent that answers `initialize` with any other version, or with none, is disconnected before a
-session starts, and the launch says which version it chose. Read as version 1, a version 2
-permission request carries no command and the gate would rate it harmless; under version 2 the
-agent also runs its own commands and writes its own files, which this argument does not cover.
-An agent that refuses version 1 outright is named with the versions it offered, and Tervin does
+That argument holds for ACP version 1 only, and version 1 is what Tervin asks for. An
+agent that answers `initialize` with another version than the one asked for, or with none, is
+disconnected before a session starts, and the launch says which version it chose.
+An agent that refuses the version outright is named with the versions it offered, and Tervin does
 not retry with one of them on its own.
+
+### ACP 2, for a profile where you confirmed it
+
+**Settings, Agents, ACP version** has a row for each ACP profile: the version it is asked for, and when a session last
+opened at that version and first had a question answered. **Request ACP 2** opens a sheet that says what your approvals
+are then worth, and nothing changes before you confirm it there. **Request ACP 1** goes back at once. It counts from the
+next session. Changing the profile's program, arguments or environment in Settings goes back to version 1, and a
+profile that changed since the sheet was drawn is refused.
+
+- The agent runs its own commands and writes its own files. Tervin hosts none of them, so nothing in the list above
+  applies: a file it reads or writes is not held to the project.
+- It asks about the actions it chooses, and waits. **Nothing confirms that a refusal stopped anything**, so the approval
+  sheet says "not confirmed", a refusal is recorded as passed on and never as enforced, and the capability stays partial
+  whatever was answered. An agent that reports going on after a refusal is named in a warning, and the session is no
+  longer drawn as having a gate.
+- Each yes is yours and counts once: no allow rule answers for you, and a deny rule still does.
+- What it does without asking is drawn as observed, after it reported it.
+- A prompt sent while it works is sent at once. The agent adds it to the running turn or keeps it for the next, and does
+  not say which. A Thread can be resumed; what was said before is not drawn again.
+- A routine does not start it.
+- Not read: forms an agent asks to fill in, the output of its own terminals, usage and background work. The first of each
+  kind leaves one line on the timeline that says so.
+
+ACP 2 is not final. This was read at schema 2.0.0-beta.9 and tested against an agent on the official SDK 2.16.1 over a real pipe
+(`crates/agent-runtime/tests/acp_v2_sdk.rs`). No vendor's agent has been seen speaking it with Tervin.
 
 ### `TERVIN_AGENT`, a marker on every Thread
 

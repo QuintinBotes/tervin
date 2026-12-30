@@ -137,7 +137,7 @@ interface Refusal {
   /** The runtime's own words for why, where it gave any. */
   reason: string | null;
   /** Who took the decision, which is the difference between a gate and a sighting. */
-  authority: "tervin" | "tervin_policy" | "provider_native" | "unknown";
+  authority: "tervin" | "tervin_policy" | "tervin_unconfirmed" | "provider_native" | "unknown";
   /** The Role whose tools refused it (spec 012), absent for a refusal by anything else. */
   role?: string;
   at: string;
@@ -166,6 +166,9 @@ function gateWords({ authority, role }: Refusal): string {
       return t("specs.tervinRulesStoppedIt");
     case "tervin_policy":
       return t("specs.aStandingTervinRuleStopped");
+    // Passed on to an agent that acts itself (ACP 2), so it is a refusal and not a stop.
+    case "tervin_unconfirmed":
+      return t("specs.refusalNotConfirmed");
     case "provider_native":
       return t("specs.theRuntimeStoppedItTervin");
     case "unknown":
@@ -330,6 +333,7 @@ export function SpecsSurface() {
         authority:
           payload.authority === "tervin" ||
           payload.authority === "tervin_policy" ||
+          payload.authority === "tervin_unconfirmed" ||
           payload.authority === "provider_native"
             ? payload.authority
             : "unknown",
@@ -1520,7 +1524,9 @@ export function SpecsSurface() {
                             : "text-muted-foreground"
                         }
                       >
-                        {refusal.role === undefined ? "stopped" : "refused"}
+                        {refusal.role === undefined && refusal.authority !== "tervin_unconfirmed"
+                          ? "stopped"
+                          : "refused"}
                       </span>
                       <span className="text-muted-foreground">
                         {new Date(refusal.at).toLocaleTimeString([], { hour12: false })}

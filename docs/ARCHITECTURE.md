@@ -2017,6 +2017,26 @@ because Muse's schema defines it as "the user started interacting"; `thread_ques
 the window's report of that, and `thread_answer_question` is a press. Both refuse for a runtime
 that asks nothing.
 
+### ACP 2 is one file beside the first version, and never claims a refusal held
+
+`agent-runtime/src/acp/v2.rs` reads version 2 of the protocol, at schema 2.0.0-beta.9. It shares the pipe,
+the envelopes and the session with version 1 and nothing else: the version is settled at `initialize`, an answer with
+another one ends the launch, and every message after it is routed by that one number, so nothing is read as one version
+under the other.
+
+Under version 2 the agent runs its own commands and writes its own files, and no message says what it did with an answer.
+So its requests go to the arbiter by a method of their own, `PermissionArbiter::decide_unconfirmed`, which keeps the
+request answerable (`interceptable`) and marks it `unconfirmed`. A refusal is reported as `Delivery::PassedOn`, never
+`Stopped`, which is what keeps it out of the Ledger's enforced Runs, and `permission.denied` carries the authority
+`tervin_unconfirmed`. The arbiter tells the adapter its rating before anybody can answer, so the timeline and the sheet
+cannot rate one request two ways. An agent that reports a refused call as running or done loses the bridge for the
+session.
+
+`tervin-app/src/acp_version.rs` holds which version a profile is asked for. `agent_acp_version` compares the whole profile the
+sheet was drawn from with the one in force and saves under the lock every other profile change takes; a window's own save
+cannot set the version, and a profile whose program changed goes back to 1. What a session showed is kept under
+`protocol.seen.<runtime id>` for each profile, program and version. It is history: no record raises a capability.
+
 ### The ACP registry is read, never installed
 
 `agent-runtime/src/acp/registry.rs` parses the ACP project's agent index, and is not
@@ -6449,7 +6469,9 @@ The rule: **test against the real thing, or say plainly that you did not.**
 - A real `sshd` for what a remote shell's marks do, which is open no Block: `session-manager/src/sshd_fixture.rs` stands one up on loopback
   with throwaway keys in a `TempDir`, feature-gated and killed on `Drop`, and a machine that cannot run
   it skips rather than failing.
-- A real Python ACP agent over a real pipe: 15 scenarios including permission denial.
+- A real Python ACP agent over a real pipe: 15 scenarios including permission denial. For ACP 2, an agent on the official
+  SDK (`agent-runtime/tests/fixtures/acp_v2_agent.mjs`), so its messages are not Tervin's own reading of the protocol; the
+  SDK is a devDependency pinned to one version, and the tests skip, saying so, without it or node.
 - A hand-written HTTP server with real chunked SSE for the model adapter, because a framework would tidy
   up exactly the awkward framing that breaks parsers.
 - The real `claude` CLI for the hook gate, behind `TERVIN_LIVE_CLAUDE=1`.

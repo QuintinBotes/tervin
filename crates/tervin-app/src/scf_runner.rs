@@ -353,6 +353,7 @@ impl Live {
             DecisionAuthority::Tervin => (true, "tervin"),
             DecisionAuthority::TervinPolicy => (true, "tervin_rule"),
             DecisionAuthority::ProviderNative => (false, "agent"),
+            DecisionAuthority::TervinUnconfirmed => (false, "tervin"),
         };
         match &event.payload {
             EventPayload::ToolRequested {
@@ -402,12 +403,16 @@ impl Live {
                 let numbers = json!({"error": *exit_code != 0, "duration_ms": duration_ms});
                 self.completed(id, "shell", "shell", numbers, event, call);
             }
-            EventPayload::PermissionRequested { interceptable, .. } => self.push(
+            EventPayload::PermissionRequested {
+                interceptable,
+                risk,
+                ..
+            } => self.push(
                 id,
                 "permission.requested",
                 "Permission requested".into(),
                 json!({"decision": "requested"}),
-                *interceptable,
+                *interceptable && risk.enforceable,
             ),
             EventPayload::PermissionGranted { authority, .. } => {
                 let (gated, by) = by(authority);

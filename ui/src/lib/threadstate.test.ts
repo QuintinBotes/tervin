@@ -92,6 +92,11 @@ describe("a Thread waiting for permission", () => {
     expect(status.note).toBeNull();
   });
 
+  it("a_request_nothing_confirms_a_refusal_of_is_not_a_gate", () => {
+    const status = threadStatus(thread(), [request({ interceptable: true, unconfirmed: true })]);
+    expect(status.enforceable).toBe(false);
+  });
+
   it("reads_the_request_for_its_own_thread_and_ignores_another_thread_s", () => {
     // Two agents running at once is the ordinary case, not the exotic one. A Deck that
     // let one Thread's unenforceable request mark the row beside it would be lying

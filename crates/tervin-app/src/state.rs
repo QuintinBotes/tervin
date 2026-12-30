@@ -9,7 +9,7 @@ use crate::commands::{DELIVERED, UNDELIVERED, UNDELIVERED_APPROVAL};
 use crate::recorder::{audit_row, Recorder};
 use agent_runtime::runtime::{
     AgentSession, ArbiterDecision, ArbiterRequest, Delivery, FormAsker, FormField, FormReply,
-    FormRequest, PermissionArbiter,
+    FormRequest, PermissionArbiter, Unconfirmed,
 };
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
 use block_engine::run::Gate;
@@ -5167,7 +5167,7 @@ impl PermissionArbiter for TervinArbiter {
     }
 
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
-        self.decide_with(request, None).await
+        self.decide_with(request, None, None).await
     }
 
     async fn decide_reporting(
@@ -5175,7 +5175,17 @@ impl PermissionArbiter for TervinArbiter {
         request: ArbiterRequest<'_>,
         delivered: tokio::sync::oneshot::Receiver<Delivery>,
     ) -> ArbiterDecision {
-        self.decide_with(request, Some(delivered)).await
+        self.decide_with(request, Some(delivered), None).await
+    }
+
+    async fn decide_unconfirmed(
+        &self,
+        request: ArbiterRequest<'_>,
+        asked: &Unconfirmed<'_>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
+    ) -> ArbiterDecision {
+        self.decide_with(request, Some(delivered), Some(asked))
+            .await
     }
 }
 
@@ -5262,6 +5272,7 @@ impl TervinArbiter {
         &self,
         request: ArbiterRequest<'_>,
         delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>,
+        unconfirmed: Option<&Unconfirmed<'_>>,
     ) -> ArbiterDecision {
         let ArbiterRequest {
             thread_id,
@@ -5283,9 +5294,10 @@ impl TervinArbiter {
         // string: `RulesEngine::evaluate` hands it to `classify`, matches policy
         // patterns against it, and keys standing grants on it.
         let command = shell_command(tool_name, input);
-        let action = match command {
-            Some(command) => command.to_string(),
-            None => format!(
+        let action = match (command, unconfirmed) {
+            (Some(command), _) => command.to_string(),
+            (None, Some(said)) => said.words.to_string(),
+            (None, None) => format!(
                 "{tool_name} {}",
                 agent_runtime::claude::normalize::summarise_tool_input(tool_name, input, cwd)
             ),
@@ -5299,6 +5311,13 @@ impl TervinArbiter {
         // path is a name, and read as a command line `/notes; diskutil list` was Critical
         // (#521).
         let mut subject = match runtime_id {
+            // Typed by the adapter, and rated by whichever of them rates highest here: the ground
+            // is this arbiter's, not the adapter's.
+            _ if unconfirmed.is_some() => unconfirmed
+                .into_iter()
+                .flat_map(|said| said.subjects.iter().copied())
+                .rev()
+                .max_by_key(|subject| rules_engine::classify_subject(subject, &ground).level),
             agent_runtime::muse::RUNTIME_ID => {
                 agent_runtime::muse::protocol::rated_subject(tool_name, input)
             }
@@ -5570,6 +5589,13 @@ impl TervinArbiter {
             if let Some(call) = call_id {
                 self.holds.note_call(&request.id, call);
                 request.call_id = Some(call.to_string());
+            }
+            if let Some(said) = unconfirmed {
+                request.unconfirmed = true;
+                request.risk.enforceable = false;
+                request.risk.reasons.extend(said.notes.iter().cloned());
+                // The last word on the rating, and before anybody can answer it.
+                (said.rated)(&request.risk);
             }
             if runtime_id == agent_runtime::muse::RUNTIME_ID {
                 request.stages = agent_runtime::muse::protocol::stages(input);
@@ -6038,10 +6064,7 @@ impl TervinArbiter {
                             answering,
                             call_id,
                         };
-                        match delivered {
-                            Some(delivered) => self.decide_reporting(again, delivered).await,
-                            None => self.decide(again).await,
-                        }
+                        Box::pin(self.decide_with(again, delivered, unconfirmed)).await
                     }
                     None => {
                         // Stop waiting, so a later answer is told it went unheard.

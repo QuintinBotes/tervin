@@ -46,20 +46,22 @@
 pub mod normalize;
 pub mod protocol;
 pub mod registry;
+pub mod v2;
 
 use crate::runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Delivery, Discovery,
     LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState,
     ProtocolFamily, ProtocolSeen, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
-    SessionMode,
+    SessionMode, Unconfirmed,
 };
 use async_trait::async_trait;
 use normalize::{Ending, Normalizer};
 use parking_lot::Mutex;
 use protocol::{
     agent_method, classify, client_method, parse_permission_request, parse_session_update,
-    ClientCapabilities, Cut, CutScan, FsCapabilities, Incoming, InitializeResult, Outgoing,
-    SessionUpdate, StopReason, PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
+    AgentCapabilities, ClientCapabilities, Cut, CutScan, FsCapabilities, Incoming,
+    InitializeResult, McpCapabilities, Outgoing, PromptCapabilities, SessionUpdate, StopReason,
+    PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -384,6 +386,16 @@ impl AcpRuntime {
     }
 
     async fn start(&self, config: LaunchConfig, load: Option<&str>) -> Result<LaunchedSession> {
+        // Before anything is started: only a version this build reads is ever asked for.
+        let version = config.acp_protocol.unwrap_or(PROTOCOL_VERSION);
+        if !matches!(version, PROTOCOL_VERSION | v2::VERSION) {
+            return Err(RuntimeError::Protocol(format!(
+                "this profile asks for ACP protocol {version}, and this build of Tervin speaks \
+                 {PROTOCOL_VERSION} and {}. Nothing was started. Set `acp_protocol` for it in \
+                 agents.toml, or remove the line to ask for {PROTOCOL_VERSION}",
+                v2::VERSION
+            )));
+        }
         // The root every filesystem request is confined to. Resolved once, so a
         // symlink created later cannot widen it.
         let project_root =
@@ -480,6 +492,9 @@ impl AcpRuntime {
             stopping: tokio::sync::RwLock::new(false),
             closing: tokio::sync::watch::Sender::new(false),
             next_terminal: AtomicU64::new(1),
+            version,
+            mode_config: Mutex::new(None),
+            withdrawn: Mutex::default(),
             events: events_tx,
             project_root,
             contained: config.isolation != tervin_core::Isolation::Worktree,
@@ -492,6 +507,7 @@ impl AcpRuntime {
             shared: shared.clone(),
             stdin: tokio::sync::Mutex::new(Some(stdin)),
             arbiter: self.arbiter.clone(),
+            agent: self.spec.display_name.clone(),
         });
 
         // Reader task: the protocol's only consumer.
@@ -587,20 +603,22 @@ impl AcpRuntime {
         let started = async {
             // --- handshake ---------------------------------------------------------
 
-            let response = conn
-                .dispatch_request(
-                    agent_method::INITIALIZE,
-                    json!({
-                        "protocolVersion": PROTOCOL_VERSION,
-                        "clientCapabilities": ClientCapabilities {
-                            fs: FsCapabilities {
-                                read_text_file: !shared.contained,
-                                write_text_file: !shared.contained,
-                            },
-                            terminal: !shared.contained,
+            let hello = if version == v2::VERSION {
+                v2::initialize_params()
+            } else {
+                json!({
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "clientCapabilities": ClientCapabilities {
+                        fs: FsCapabilities {
+                            read_text_file: !shared.contained,
+                            write_text_file: !shared.contained,
                         },
-                    }),
-                )
+                        terminal: !shared.contained,
+                    },
+                })
+            };
+            let response = conn
+                .dispatch_request(agent_method::INITIALIZE, hello)
                 .await?;
             let answer = match tokio::time::timeout(HANDSHAKE_TIMEOUT, response).await {
                 Ok(answer) => answer,
@@ -620,17 +638,19 @@ impl AcpRuntime {
             let name = &self.spec.display_name;
             let refused = match &answer {
                 Ok(Err(error)) if error.code == UNSUPPORTED_PROTOCOL_VERSION => Some(format!(
-                    "{name} speaks only ACP {}. Under ACP 2 the agent runs its own commands and \
-                 writes its own files, so Tervin gates only what it asks about, and this \
-                 version of Tervin does not speak it. Nothing was retried with another version.",
-                    versions(error.data.get("supported"))
+                    "{name} speaks only ACP {}, and this profile asks for ACP {version}. \
+                     Tervin closed the connection before a session was started and retried nothing \
+                     with another version. {}",
+                    versions(error.data.get("supported")),
+                    other_version(version)
                 )),
-                Ok(Ok(init)) if init.get("protocolVersion") != Some(&json!(PROTOCOL_VERSION)) => {
+                Ok(Ok(init)) if init.get("protocolVersion") != Some(&json!(version)) => {
                     Some(format!(
-                        "{name} chose ACP protocol {} while Tervin asked for {PROTOCOL_VERSION}; \
+                        "{name} chose ACP protocol {} while Tervin asked for {version}; \
                      Tervin closed the connection rather than read its messages as version \
-                     {PROTOCOL_VERSION}",
-                        versions(init.get("protocolVersion"))
+                     {version}. {}",
+                        versions(init.get("protocolVersion")),
+                        other_version(version)
                     ))
                 }
                 _ => None,
@@ -647,13 +667,32 @@ impl AcpRuntime {
             // Reached only when the answer was the version asked for, so both are that one.
             shared.metadata.lock().protocol = Some(ProtocolSeen {
                 family: ProtocolFamily::Acp,
-                requested: Some(PROTOCOL_VERSION.to_string()),
-                negotiated: Some(PROTOCOL_VERSION.to_string()),
+                requested: Some(version.to_string()),
+                negotiated: Some(version.to_string()),
                 first_answer_at: None,
                 last_session_at: tervin_core::now(),
             });
 
-            let init: InitializeResult = serde_json::from_value(init.clone()).unwrap_or_default();
+            // What the agent takes, from either version's answer.
+            let two = (version == v2::VERSION).then(|| v2::Takes::read(&init));
+            let init: InitializeResult = match &two {
+                // Every version 2 agent takes a session up again; it is not a capability there.
+                Some(takes) => InitializeResult {
+                    agent_capabilities: AgentCapabilities {
+                        load_session: true,
+                        prompt: PromptCapabilities {
+                            image: takes.images,
+                            ..Default::default()
+                        },
+                        mcp: McpCapabilities {
+                            http: takes.http,
+                            sse: false,
+                        },
+                    },
+                    ..Default::default()
+                },
+                None => serde_json::from_value(init).unwrap_or_default(),
+            };
             shared
                 .load_session
                 .store(init.agent_capabilities.load_session, Ordering::SeqCst);
@@ -661,8 +700,11 @@ impl AcpRuntime {
                 .image_prompts
                 .store(init.agent_capabilities.prompt.image, Ordering::SeqCst);
 
-            if !init.auth_methods.is_empty() {
-                let names: Vec<&str> = init.auth_methods.iter().map(|m| m.name.as_str()).collect();
+            let names: Vec<&str> = match &two {
+                Some(takes) => takes.sign_ins.iter().map(String::as_str).collect(),
+                None => init.auth_methods.iter().map(|m| m.name.as_str()).collect(),
+            };
+            if !names.is_empty() {
                 // Tervin does not attempt authentication: these flows open browsers and
                 // write credentials, which is the user's business, not an adapter's.
                 shared.note(
@@ -734,6 +776,17 @@ impl AcpRuntime {
                         entries.push(server.acp_entry());
                     }
                 }
+                if let Some(takes) = &two {
+                    let (kept, said) = v2::mcp_servers(
+                        std::mem::take(entries),
+                        takes.stdio,
+                        &self.spec.display_name,
+                    );
+                    *entries = kept;
+                    for sentence in said {
+                        shared.note(Severity::Warning, sentence);
+                    }
+                }
                 // Only names handed to the agent belong on the Thread, never arguments or tokens.
                 shared.metadata.lock().mcp_servers = entries
                     .iter()
@@ -754,12 +807,13 @@ impl AcpRuntime {
                     // Known before it is asked, so a request for another session that comes ahead
                     // of the answer is not taken for this one's (#516).
                     *shared.session_id.lock() = Some(session_id.to_string());
-                    conn.request_with_timeout(
-                        agent_method::SESSION_LOAD,
-                        params,
-                        HANDSHAKE_TIMEOUT,
-                    )
-                    .await?;
+                    let method = if two.is_some() {
+                        agent_method::SESSION_RESUME
+                    } else {
+                        agent_method::SESSION_LOAD
+                    };
+                    conn.request_with_timeout(method, params, HANDSHAKE_TIMEOUT)
+                        .await?;
                     // `session/load` replays into the same session id.
                     json!({ "sessionId": session_id })
                 }
@@ -894,6 +948,10 @@ impl AgentRuntime for AcpRuntime {
             observed_termination: CapabilityLevel::Supported,
             ..Default::default()
         }
+    }
+
+    fn protocol(&self) -> Option<ProtocolFamily> {
+        Some(ProtocolFamily::Acp)
     }
 
     fn runtime_id(&self) -> &str {
@@ -1093,6 +1151,14 @@ struct Shared {
     /// reading would otherwise hold up its own stop (#466).
     closing: tokio::sync::watch::Sender<bool>,
     next_terminal: AtomicU64,
+    /// The protocol version asked for, and the only one an answer is accepted at, so also the one
+    /// every message after `initialize` is read as.
+    version: u32,
+    /// Version 2's name for the option that holds the mode.
+    mode_config: Mutex<Option<String>>,
+    /// Version 2 questions being answered, by the request's id as JSON, told when the agent
+    /// withdraws one.
+    withdrawn: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     events: mpsc::UnboundedSender<TervinEvent>,
     /// Resolved boundary for every filesystem request.
     project_root: PathBuf,
@@ -1189,6 +1255,16 @@ fn versions(value: Option<&Value>) -> String {
     }
 }
 
+/// How to ask an agent for the version it speaks, after it refused the one asked for.
+fn other_version(asked: u32) -> &'static str {
+    if asked == PROTOCOL_VERSION {
+        "Under ACP 2 the agent runs its own commands and writes its own files, so Tervin asks for it \
+         only once you confirm it: Settings, Agents, Request ACP 2"
+    } else {
+        "To go back, choose Request ACP 1 for it in Settings, Agents"
+    }
+}
+
 fn record_modes(shared: &Arc<Shared>, result: &Value) {
     let Some(modes) = result.get("modes") else {
         return;
@@ -1270,6 +1346,8 @@ struct Conn {
     /// outlive the session.
     stdin: tokio::sync::Mutex<Option<ChildStdin>>,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
+    /// What the agent is called, for the sentences a version 2 request is shown with.
+    agent: String,
 }
 
 impl Conn {
@@ -1455,6 +1533,7 @@ impl Conn {
         cwd: &str,
         answering: tervin_core::Answering,
         delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>,
+        unconfirmed: Option<&Unconfirmed<'_>>,
     ) -> ArbiterDecision {
         match &self.arbiter {
             Some(arbiter) => {
@@ -1481,9 +1560,10 @@ impl Conn {
                     wait: None,
                     answering,
                 };
-                let asked = match delivered {
-                    Some(rx) => arbiter.decide_reporting(request, rx),
-                    None => arbiter.decide(request),
+                let asked = match (delivered, unconfirmed) {
+                    (Some(rx), Some(said)) => arbiter.decide_unconfirmed(request, said, rx),
+                    (Some(rx), None) => arbiter.decide_reporting(request, rx),
+                    (None, _) => arbiter.decide(request),
                 };
                 tokio::select! {
                     decided = asked => decided,
@@ -1589,6 +1669,19 @@ impl AgentSession for AcpSession {
         let session_id = shared.session_id().map_err(RuntimeError::not_sent)?;
         let blocks = self.prompt_blocks(&content, &attachments)?;
 
+        if shared.version == v2::VERSION {
+            let limit = self.prompt_limit;
+            return v2::send_prompt(
+                &self.conn,
+                &session_id,
+                &content,
+                &attachments,
+                blocks,
+                limit,
+            )
+            .await;
+        }
+
         // ACP runs one turn at a time. Queuing silently would reorder the
         // conversation; saying so lets the user interrupt first.
         if shared
@@ -1668,6 +1761,15 @@ impl AgentSession for AcpSession {
         })
     }
 
+    /// Version 2 has the agent insert a prompt sent mid-turn or keep it, so a steer is a prompt.
+    async fn steer(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        if self.conn.shared.version == v2::VERSION {
+            return self.send_input(content, attachments).await;
+        }
+        let reason = self.capabilities().steer.note().unwrap_or_default().into();
+        Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)))
+    }
+
     async fn interrupt(&self) -> Result<()> {
         let session_id = self.conn.shared.session_id()?;
         // Cancellation is a notification: the agent acknowledges it by ending the
@@ -1722,13 +1824,34 @@ impl AgentSession for AcpSession {
         }
 
         let reports = self.conn.shared.normalizer.lock().mode_reports;
-        self.conn
-            .request_with_timeout(
+        let (method, params) = if self.conn.shared.version == v2::VERSION {
+            let Some(option) = self.conn.shared.mode_config.lock().clone() else {
+                return Err(RuntimeError::Unsupported {
+                    runtime: self.conn.shared.runtime_id.clone(),
+                    feature: format!("mode `{mode}`: this agent offers no modes"),
+                });
+            };
+            (
+                agent_method::SESSION_SET_CONFIG_OPTION,
+                json!({
+                    "sessionId": session_id, "configId": option, "type": "id", "value": mode,
+                }),
+            )
+        } else {
+            (
                 agent_method::SESSION_SET_MODE,
                 json!({ "sessionId": session_id, "modeId": mode }),
-                HANDSHAKE_TIMEOUT,
             )
+        };
+        let answer = self
+            .conn
+            .request_with_timeout(method, params, HANDSHAKE_TIMEOUT)
             .await?;
+        // Version 2 answers with every option as it now stands, the mode among them.
+        if answer["configOptions"].is_array() && self.conn.shared.version == v2::VERSION {
+            v2::record_config(&self.conn.shared, &answer["configOptions"]);
+            self.conn.shared.normalizer.lock().mode_reports += 1;
+        }
         let mut n = self.conn.shared.normalizer.lock();
         // Its answer carries no mode, so what it said about itself meanwhile is the better evidence.
         if let Some(now) = n
@@ -1787,8 +1910,11 @@ impl AgentSession for AcpSession {
         PermissionState {
             mode: mode.unwrap_or_else(|| "agent default".to_string()),
             // The distinguishing property of ACP: the agent waits for the answer.
-            tervin_can_intercept: true,
-            explanation: if asks == 0 {
+            // Under version 2 it waits too, and nothing confirms what it did with the answer.
+            tervin_can_intercept: shared.version != v2::VERSION,
+            explanation: if shared.version == v2::VERSION {
+                v2::explanation(asks)
+            } else if asks == 0 {
                 "This agent asks Tervin before acting, and Tervin Rules decide. It has \
                  not asked yet; the agent chooses which actions need permission."
                     .to_string()
@@ -1836,6 +1962,9 @@ impl AgentSession for AcpSession {
         } else {
             caps.image_input =
                 CapabilityLevel::unsupported("This agent did not declare image prompt support.");
+        }
+        if self.conn.shared.version == v2::VERSION {
+            v2::capabilities(&mut caps, self.conn.shared.normalizer.lock().contradicted());
         }
         caps
     }
@@ -1940,7 +2069,15 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     // The session is not started yet, so this opens it. Read here and not by the
                     // waiter, so a mode the agent moves to right behind it is still the later one.
                     if conn.shared.normalizer.lock().session_id.is_none() {
-                        record_modes(&conn.shared, &result);
+                        if conn.shared.version == v2::VERSION {
+                            v2::record_config(&conn.shared, &result["configOptions"]);
+                            if result["availableCommands"].is_array() {
+                                conn.shared.metadata.lock().slash_commands =
+                                    v2::commands(&result["availableCommands"]);
+                            }
+                        } else {
+                            record_modes(&conn.shared, &result);
+                        }
                     }
                 }
                 if let Some(tx) = conn.shared.pending.lock().remove(&id) {
@@ -2033,6 +2170,12 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 let conn = conn.clone();
                 // Not in the task, which can start after the agent has said what its session is.
                 let elsewhere = names_another_session(&conn.shared, &params);
+                // Before the next line is read, which may withdraw it.
+                if conn.shared.version == v2::VERSION && method == client_method::REQUEST_PERMISSION
+                {
+                    let mut withdrawn = conn.shared.withdrawn.lock();
+                    withdrawn.entry(id.to_string()).or_default();
+                }
                 tokio::spawn(async move {
                     handle_request(conn, id, method, params, elsewhere, held).await;
                 });
@@ -2126,6 +2269,9 @@ async fn room(
 
 /// Handle a one-way message from the agent.
 fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
+    if conn.shared.version == v2::VERSION {
+        return v2::notification(conn, method, params);
+    }
     if method != client_method::SESSION_UPDATE {
         conn.shared.note(
             Severity::Info,
@@ -2193,6 +2339,14 @@ async fn handle_request(
     held: tokio::sync::OwnedSemaphorePermit,
 ) {
     match method.as_str() {
+        client_method::REQUEST_PERMISSION if conn.shared.version == v2::VERSION => {
+            v2::handle_permission(conn, id, params).await
+        }
+        // Version 2 has no other request of a client; its file and terminal methods are gone.
+        other if conn.shared.version == v2::VERSION => {
+            conn.respond_error(&id, -32601, format!("Tervin does not implement `{other}`."))
+                .await;
+        }
         client_method::REQUEST_PERMISSION => handle_permission(conn, id, params).await,
         // Before the gate and any filesystem call, as `handle_terminal_create` refuses.
         client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE
@@ -2263,25 +2417,17 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
 
     // A command in any form is a command whatever the request's `kind` says (#719): an argv
     // is joined as `terminal/create` joins one, and one Tervin cannot read is not guessed at.
-    let joined;
-    let command = match request.raw_input.get("command") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(line)) => Some(line.as_str()),
-        Some(Value::Array(argv)) if !argv.is_empty() && argv.iter().all(Value::is_string) => {
-            joined = shell_words::join(argv.iter().filter_map(Value::as_str));
-            Some(joined.as_str())
-        }
-        Some(_) => {
-            conn.respond_error(
-                &id,
-                ERR_INVALID_PARAMS,
-                "Tervin cannot read this request's command, so it cannot classify it. Nothing \
-                 was run.",
-            )
-            .await;
-            return;
-        }
+    let Ok(command) = protocol::command_of(&request.raw_input) else {
+        conn.respond_error(
+            &id,
+            ERR_INVALID_PARAMS,
+            "Tervin cannot read this request's command, so it cannot classify it. Nothing \
+             was run.",
+        )
+        .await;
+        return;
     };
+    let command = command.as_deref();
     let mut input = request.raw_input.clone();
     if let Some(line) = command {
         input["command"] = Value::from(line);
@@ -2384,6 +2530,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
             &conn.shared.cwd,
             answering,
             Some(delivered),
+            None,
         )
         .await;
 
@@ -3119,6 +3266,7 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
             &conn.shared.cwd,
             tervin_core::Answering::Policy,
             None,
+            None,
         )
         .await;
 
@@ -3274,6 +3422,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
             &[],
             &cwd_text,
             tervin_core::Answering::Policy,
+            None,
             None,
         )
         .await;

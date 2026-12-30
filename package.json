@@ -65,6 +65,7 @@
     "zustand": "^5"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "2.16.1",
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "4.3.3",
     "@tauri-apps/cli": "^2",

@@ -10835,6 +10835,7 @@ pub fn attempt_launch<T>(
             .map(|p| p.display().to_string())
             .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
         config.extra_args = prepared.profile.args.clone();
+        config.acp_protocol = prepared.profile.acp_protocol;
         config.offered_mcp = prepared.offered_mcp.clone();
         let mut config = config
             .with_port(Some(port))

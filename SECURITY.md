@@ -46,7 +46,11 @@ security property. Where Tervin can see an action but not prevent it, the UI say
 Two runtimes give Tervin a real pre-execution gate. They are not equally strong.
 
 **ACP** (`session/request_permission`): the agent asks and *blocks* waiting for the answer. If
-Tervin never answers, the agent never proceeds. This is the strongest gate available.
+Tervin never answers, the agent never proceeds. This is the strongest gate available. It is version 1 of the
+protocol, which is what Tervin asks for. **Under ACP 2**, asked for only for a profile where you confirmed it, the agent
+still asks and waits, and then runs its own commands and writes its own files. Nothing in that protocol confirms that a
+refusal stopped anything, so Tervin says it passed the refusal on, never records it as enforced, and lets no rule allow
+a request for you.
 
 **Claude Code hooks** (`PreToolUse`): Tervin registers a hook and answers over a Unix socket. A
 refusal exits 2, which blocks the tool before it runs. **This gate fails open**: any exit code

@@ -444,6 +444,8 @@ pub struct LaunchConfig {
     pub binary: Option<String>,
     /// Arguments placed before the adapter's own.
     pub extra_args: Vec<String>,
+    /// The profile's `acp_protocol`: the ACP version to ask for, absent for 1.
+    pub acp_protocol: Option<u32>,
     /// A person's choice for this launch alone, so the agent's own MCP configuration stays intact.
     #[serde(default)]
     pub offered_mcp: Option<crate::mcp::OfferedServer>,
@@ -538,6 +540,7 @@ impl LaunchConfig {
             project: None,
             binary: None,
             extra_args: Vec::new(),
+            acp_protocol: None,
             offered_mcp: None,
             prompt: None,
             attachments: Vec::new(),
@@ -899,6 +902,32 @@ pub trait PermissionArbiter: Send + Sync {
     ) -> ArbiterDecision {
         self.decide(request).await
     }
+
+    /// [`Self::decide_reporting`] for an agent that asks, waits, and then does the thing itself,
+    /// with nothing in its protocol to confirm that a refusal stopped it (ACP 2).
+    async fn decide_unconfirmed(
+        &self,
+        request: ArbiterRequest<'_>,
+        _asked: &Unconfirmed<'_>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
+    ) -> ArbiterDecision {
+        self.decide_reporting(request, delivered).await
+    }
+}
+
+/// What an adapter says of a request beside the request itself, where its protocol types what is
+/// asked about and never confirms what became of the answer.
+pub struct Unconfirmed<'a> {
+    /// What the request is about; the one rated highest rates it. Empty for a command line, which
+    /// is read from the request's own input.
+    pub subjects: Vec<rules_engine::Subject<'a>>,
+    /// The request in words, for one that is not a command line.
+    pub words: &'a str,
+    /// What the person has to know beside the rating, each a sentence.
+    pub notes: &'a [String],
+    /// Told the assessment the person will be shown, before anybody can answer, so the timeline
+    /// never rates the same request another way.
+    pub rated: &'a (dyn Fn(&tervin_core::RiskAssessment) + Send + Sync),
 }
 
 pub use tervin_core::events::{FormField, FormFieldKind};
@@ -1118,6 +1147,11 @@ pub trait AgentRuntime: Send + Sync {
 
     /// Static capability declaration, refined by `discover` and by a live session.
     fn capabilities(&self) -> Capabilities;
+
+    /// The protocol a person may choose the version of, where there is one.
+    fn protocol(&self) -> Option<ProtocolFamily> {
+        None
+    }
 
     /// The launch choices this runtime accepts, for controls shown *before* a
     /// session exists.

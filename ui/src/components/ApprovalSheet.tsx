@@ -203,7 +203,7 @@ export function ApprovalSheet() {
    */
   const reaches = answerStillReaches(request, Date.now());
   /** Whether a refusal pressed now stops the action: never past the deadline (`tooLate`, below). */
-  const stops = request.interceptable && reaches;
+  const stops = request.interceptable && reaches && !request.unconfirmed;
   /**
    * Where the request goes if the user moves it out of here, when anywhere will take it.
    *
@@ -315,7 +315,11 @@ export function ApprovalSheet() {
               className={stops ? "text-success" : undefined}
               data-testid="approval-gate"
             >
-              {stops ? t("gate.stoppable") : t("gate.unstoppable")}
+              {stops
+                ? t("gate.stoppable")
+                : request.unconfirmed
+                  ? t("gate.unconfirmed")
+                  : t("gate.unstoppable")}
             </Badge>
           </div>
           {/* One sentence, and which one is the whole difference the sheet exists to show.
@@ -325,7 +329,9 @@ export function ApprovalSheet() {
             {stops
               ? t("approval.held")
               : request.interceptable
-                ? t("approval.heldPast")
+                ? reaches
+                  ? t("gate.unconfirmed.why")
+                  : t("approval.heldPast")
                 : t("approval.observed")}
           </p>
 
@@ -416,7 +422,7 @@ export function ApprovalSheet() {
             <div className="contents">
               <dt className="text-muted-foreground">{t("approvalSheet.stoppable")}</dt>
               <dd className={stops ? "text-success" : undefined}>
-                {stops ? "yes" : "no"}
+                {stops ? "yes" : request.unconfirmed ? t("gate.unconfirmed") : "no"}
               </dd>
             </div>
             <div className="contents">

@@ -1472,6 +1472,10 @@ export const STRINGS = {
    */
   "gate.stoppable": "can be stopped",
   "gate.unstoppable": "cannot be stopped",
+  "gate.unconfirmed": "not confirmed",
+  // An ACP 2 agent waits for the answer and then acts itself, so neither word above is true of it.
+  "gate.unconfirmed.why":
+    "The agent waits for your answer and then acts itself. Tervin passes a refusal on, and nothing confirms that it stopped anything.",
 
   /* ------------------------------------------------------------------ the queue
    *
@@ -3963,6 +3967,7 @@ export const STRINGS = {
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
   "settings.label.keepRunning": "Keep running when Tervin closes",
+  "settings.label.acpVersion": "ACP version",
   "settings.label.secretAddress": "Secrets by a local address",
   "settings.label.mcpFile": "MCP servers for ACP agents",
   "settings.label.routingRules": "Your routing rules",
@@ -4452,6 +4457,33 @@ export const STRINGS = {
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
+  // The sheet a person reads before an agent is asked for ACP 2. Each sentence is a limit on what
+  // their approvals are then worth.
+  "settings.acpVersion.hint":
+    "Tervin asks an agent for ACP 1 unless you ask for ACP 2 here. Each row says what a session here showed, and nothing before one has opened.",
+  "settings.acpVersion.unverified": "Unverified",
+  "settings.acpVersion.none": "Asks for ACP {version}. No session has been recorded at this version.",
+  "settings.acpVersion.opened":
+    "Asks for ACP {version}. A session last opened on {date}, and nothing it asked has been answered.",
+  "settings.acpVersion.answered":
+    "Asks for ACP {version}. A session last opened on {date}, and a question of the agent's was first answered on {answered}.",
+  "settings.acpVersion.request": "Request ACP {version}",
+  "settings.acpVersion.requestFor": "Request ACP {version} for {name}",
+  "settings.acpVersion.covers":
+    "Your approvals then cover only what the agent asks about. It waits for your answer and Tervin passes it on. Nothing confirms that a refusal stopped anything.",
+  "settings.acpVersion.differs":
+    "Under ACP 1 the agent can hand its commands and file changes to Tervin, and refusing one of those stops it. Under ACP 2 the agent runs its own commands and writes its own files.",
+  "settings.acpVersion.once":
+    "Each yes is yours and counts once. A rule that allows something does not answer for you; a rule that denies still does.",
+  "settings.acpVersion.unasked":
+    "What the agent does without asking is shown as observed, after it reported it.",
+  "settings.acpVersion.otherwise":
+    "If it answers with another version, Tervin closes the connection before starting a session and does not retry.",
+  "settings.acpVersion.limits":
+    "ACP 2 is not final, and Tervin has not been seen using it with any vendor's agent. A session that is running keeps the version it has. Routines do not start this profile while it asks for ACP 2.",
+  "settings.acpVersion.program":
+    "This holds for the program below. Changing the program, its arguments or its environment in Settings goes back to ACP 1.",
+  "settings.acpVersion.keep": "Keep ACP 1",
   "settings.keepRunning.hint":
     "Off until you turn it on. A new Codex Thread you start in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other Thread ends with Tervin, as now.",
   "settings.keepRunning.asks":
@@ -9949,6 +9981,7 @@ export const STRINGS = {
   // surfaces/specs/SpecsSurface.tsx
   "specs.theRolesToolsRefusedIt": "the {role} role's tools refused it",
   "specs.tervinRulesStoppedIt": "Tervin Rules stopped it",
+  "specs.refusalNotConfirmed": "Tervin passed a refusal on; nothing confirms that it stopped anything",
   "specs.aStandingTervinRuleStopped": "a standing Tervin rule stopped it, with nobody asked",
   "specs.theRuntimeStoppedItTervin": "the runtime stopped it; Tervin only observed",
   "specs.whoStoppedItWasNot": "who stopped it was not recorded",
@@ -10434,6 +10467,15 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // tooltip — one says an action is held, the other says it went past and the answer is
   // only a record. Shortening either turns a record into a gate. The reach line beside
   // them is an absence nothing measured, said as an absence rather than as "nothing".
+  "gate.unconfirmed.why",
+  "specs.refusalNotConfirmed",
+  "settings.acpVersion.covers",
+  "settings.acpVersion.differs",
+  "settings.acpVersion.once",
+  "settings.acpVersion.unasked",
+  "settings.acpVersion.otherwise",
+  "settings.acpVersion.limits",
+  "settings.acpVersion.program",
   "inbox.gate.stoppable.why",
   "inbox.gate.unstoppable.why",
   "inbox.reach.none",

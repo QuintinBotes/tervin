@@ -83,6 +83,8 @@ pub struct Normalizer {
     pub mode_reports: u64,
     pub cost: CostSnapshot,
     pub denials: Vec<String>,
+    /// What a version 2 session keeps beside this; empty under version 1.
+    pub(super) two: super::v2::Seen,
 }
 
 impl Normalizer {
@@ -110,20 +112,25 @@ impl Normalizer {
             mode_reports: 0,
             cost: CostSnapshot::default(),
             denials: Vec::new(),
+            two: super::v2::Seen::default(),
         }
+    }
+
+    pub(super) fn cwd(&self) -> &str {
+        &self.cwd
     }
 
     pub fn state(&self) -> ThreadState {
         self.state
     }
 
-    fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
+    pub(super) fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
         TervinEvent::new(self.agent.clone(), summary, payload)
             .with_thread(self.thread_id.clone())
             .with_location(self.project.clone(), Some(self.cwd.clone()))
     }
 
-    fn transition(&mut self, next: ThreadState, out: &mut Vec<TervinEvent>) {
+    pub(super) fn transition(&mut self, next: ThreadState, out: &mut Vec<TervinEvent>) {
         if self.state != next {
             self.state = next;
             out.push(self.event(next.label(), EventPayload::ThreadState { state: next }));
@@ -464,7 +471,7 @@ impl Normalizer {
 
     /// Emit whatever text has accumulated, as one message each.
     pub fn flush_buffers(&mut self) -> Vec<TervinEvent> {
-        let mut out = Vec::new();
+        let mut out = self.flush_message();
 
         if !self.thought_buffer.trim().is_empty() {
             let text = std::mem::take(&mut self.thought_buffer);
@@ -762,13 +769,16 @@ impl Normalizer {
                 attached: None,
             },
         ));
-        self.transition(ThreadState::Understanding, &mut out);
+        // Under version 2 a prompt can go to an agent that is held on a question.
+        if !self.asks_open() {
+            self.transition(ThreadState::Understanding, &mut out);
+        }
         out
     }
 }
 
 /// Turn ACP plan entries into Tervin plan steps.
-fn plan_steps(entries: &[PlanEntry]) -> Vec<PlanStep> {
+pub(super) fn plan_steps(entries: &[PlanEntry]) -> Vec<PlanStep> {
     entries
         .iter()
         .filter(|e| !e.content.trim().is_empty())
@@ -780,19 +790,19 @@ fn plan_steps(entries: &[PlanEntry]) -> Vec<PlanStep> {
         .collect()
 }
 
-fn first_line(text: &str, max: usize) -> String {
+pub(super) fn first_line(text: &str, max: usize) -> String {
     let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
     truncate(line.trim(), max)
 }
 
-fn truncate(text: &str, max: usize) -> String {
+pub(super) fn truncate(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
     format!("{}…", text.chars().take(max).collect::<String>())
 }
 
-fn short_path(path: &str) -> String {
+pub(super) fn short_path(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     match parts.len() {
         0 => path.to_string(),

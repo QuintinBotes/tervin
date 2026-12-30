@@ -179,6 +179,11 @@ export function ApprovalCard({
               <strong>{t("approval.cannotStop.lead")}</strong> {t("approval.cannotStop.rest")}
             </p>
           )}
+          {request.unconfirmed && (
+            <p className="text-xs" data-testid="approval-card-unconfirmed">
+              {t("gate.unconfirmed.why")}
+            </p>
+          )}
           {!reaches && (
             <p className="text-xs" data-testid="approval-card-too-late">
               <strong>{t("approval.tooLate.lead")}</strong> {t("approval.tooLate.rest")}

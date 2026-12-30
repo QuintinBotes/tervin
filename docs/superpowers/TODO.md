@@ -78,11 +78,11 @@ its own `tasks.md`:
   so the check, the Thread and the Task read one value (code review rounds 3 to 5). Real `AppState` over a saved
   `agents.toml` and a real ACP agent over pipes. A profile added to the file while Tervin runs
   still needs a restart.
-- [ ] 033's remaining tasks, in `specs/033-protocol-currency/tasks.md`. On 2026-11-16, after two design
-  rounds on each of its three reviewed surfaces, the coordinating session deferred ACP 2 (US2) and the version-2
-  switch with its protocol record (US3) out of 033: ACP 2 is a draft and no agent Tervin can run speaks it (Muse Code
-  1.4.20 speaks ACP 1). They return, re-planned from round 2's findings, when ACP 2 is stable and an installable agent
-  speaks it (`plan.md`, "Deferred out of 033"). 033 keeps two ACP 1 defects the reviews found (T068, an option with no
+- [x] 033 US2 and US3 (2026-12-30, #843): ACP 2 sessions, and a switch from version 1 to 2 that a person confirms for one
+  profile. They were deferred on 2026-11-16 because ACP 2 was a draft and no agent spoke it; the owner asked for them
+  anyway. Re-read at schema 2.0.0-beta.9 (`plan.md`, "Re-read and re-plan, 2026-12-30") and driven over a real pipe by an agent on the
+  official SDK 2.16.1. Not observed: any vendor's agent on ACP 2, and the Settings rows in a running window.
+- [x] 033's other tasks, in `specs/033-protocol-currency/tasks.md`. 033 keeps two ACP 1 defects the reviews found (T068, an option with no
   kind or a standing kind is never selected; T069, an unanswered request is not recorded as a denial), T066 (Add passed
   an agent's arguments twice), T070 (an added agent after a restart) and T063. T049 to T052 landed on 2026-12-22, above.
   Counts on 2026-11-16 (033 T063) on `8b22ee17`'s code, which holds T068, T069 and T066 (after it,

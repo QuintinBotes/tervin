@@ -814,6 +814,11 @@ pub struct ApprovalRequest {
     /// The token limit that stopped this, where one did, so a surface can offer to raise it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<LimitReached>,
+    /// The agent waits for this answer and then does the thing itself, and nothing in its protocol
+    /// says whether a refusal stopped it (ACP 2). `interceptable` stays true, because the answer
+    /// does reach it. The arbiter's to set, as `holds_until` is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unconfirmed: bool,
     /// The runtime's own id for the call this holds, where it gave one, so the timeline can draw
     /// that call as waiting on a person (#851). It decides nothing and no grant is keyed on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1594,6 +1599,7 @@ impl RulesEngine {
             once_only: human_once,
             limit: at_limit.cloned(),
             // The arbiter's to set, as `holds_until` is.
+            unconfirmed: false,
             call_id: None,
             stages: Vec::new(),
         };

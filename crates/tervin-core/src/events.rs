@@ -196,6 +196,9 @@ pub enum DecisionAuthority {
     ProviderNative,
     /// A standing Tervin policy rule matched, with no interactive prompt.
     TervinPolicy,
+    /// Tervin answered no and passed it on, and nothing the runtime can say confirms that the
+    /// answer stopped the call (ACP 2). Never drawn as a gate.
+    TervinUnconfirmed,
 }
 
 /// Token and cost accounting, all fields optional because most runtimes report

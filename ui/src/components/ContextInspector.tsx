@@ -637,6 +637,12 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         {/* The honesty rule at its smallest: an observation is never drawn as a gate,
             and the word is expandable rather than being two syllables nobody can ask
             about. */}
+        {request.unconfirmed && (
+          <Badge variant="outline" className="text-muted-foreground" title={t("gate.unconfirmed.why")}>
+            <Eye aria-hidden />
+            {t("gate.unconfirmed")}
+          </Badge>
+        )}
         {!request.interceptable && (
           <Badge variant="outline" className="text-muted-foreground" title={t("inspector.observed.why")}>
             <Eye aria-hidden />

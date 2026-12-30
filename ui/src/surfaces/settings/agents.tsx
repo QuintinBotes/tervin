@@ -12,6 +12,7 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AcpVersionGroup } from "./acpversion";
 import { AcpRegistry, ChosenEntry, lineFor, nameOf, wordsOf, type Chosen } from "./acpregistry";
 import { CLIP, ITEM, LIST, LabelledInput, Mark, NOTE } from "./bodyparts";
 import { KeepRunningGroup, saveProfiles } from "./keeprunning";
@@ -307,6 +308,8 @@ export function AgentsSection() {
 
       <AddAcpAgent />
 
+      <AcpVersionGroup />
+
       {/* Look again and Add a model endpoint are under Model providers' Local row since
           spec 009, with the endpoints themselves; this list keeps the agents. */}
 
@@ -351,8 +354,12 @@ export function AgentsSection() {
                   <div className="min-h-0 min-w-0 flex-1" />
                   {/* The one capability worth calling out in a list: whether a "Deny"
                       here actually stops anything. Not on a runner's row: what was found
-                      there is npx, or its absence, and nothing has seen the agent it would fetch. */}
-                  {!runnerOf(d, profiles) && d.capabilities.native_permission_bridge.level === "supported" && (
+                      there is npx, or its absence, and nothing has seen the agent it would fetch.
+                      An ACP agent's gate is claimed only after a session opened at version 1. */}
+                  {!runnerOf(d, profiles) &&
+                    (!agents?.acp_runtimes?.includes(d.runtime_id) ||
+                      agents.acp?.some((r) => r.runtime_id === d.runtime_id && r.version === 1 && r.last_session_at)) &&
+                    d.capabilities.native_permission_bridge.level === "supported" && (
                     <Badge variant="outline" title={t("settings.title.tervinGates")}>{t("agents.tervinGates")}</Badge>
                   )}
                   <Badge variant="outline">{tierLabel(d.capabilities.tier)}</Badge>

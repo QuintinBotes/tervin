@@ -6490,6 +6490,11 @@ const EDITED: &str = "Original request denied because the user edited the comman
 /// The adapter passed the refusal on, but only the runtime knows whether it stopped the call.
 pub const DELIVERED: &str = "delivered";
 
+/// Said beside a request whose refusal reaches the agent and is not known to stop it (ACP 2,
+/// `ApprovalRequest::unconfirmed`), where the approval sheet's own wording is not on screen.
+pub const PASSED_ON: &str = "The agent waits for your answer and runs this itself. Tervin passes \
+     the answer on and cannot confirm that a refusal stops it.";
+
 /// What [`resolve_request`] answers, and records after `approved`, when the agent the approval
 /// was for had stopped waiting or gone, so it did not hear it.
 pub const UNDELIVERED: &str = "undelivered";
@@ -6908,6 +6913,10 @@ pub struct AgentsOverview {
     /// Whether each runtime takes an image with a prompt (#979), as `model_selection` is: the
     /// composer says so before a Thread has started.
     pub image_input: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// Each profile of an ACP agent: the version it is asked for, and what was seen of it.
+    pub acp: Vec<crate::acp_version::AcpProfile>,
+    /// The runtimes that speak it, so a row with no profile is known for one too.
+    pub acp_runtimes: Vec<String>,
     /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
     /// start one (#434).
     pub agent_programs: Vec<String>,
@@ -7025,6 +7034,12 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .collect();
 
     Ok(AgentsOverview {
+        acp: crate::acp_version::rows(&state, &profiles.profiles),
+        acp_runtimes: adapters
+            .iter()
+            .filter(|a| a.protocol() == Some(agent_runtime::ProtocolFamily::Acp))
+            .map(|a| a.runtime_id().to_string())
+            .collect(),
         routing: routing_in_use(&profiles, &ProfileConfig::path()),
         agent_programs: agent_programs_for_restore(&profiles.profiles, &ProfileConfig::path()),
         default_profile: profiles.default_profile,
@@ -7451,6 +7466,7 @@ fn added_acp_agent(
         keep_on_quit: false,
         model: None,
         permission_mode: None,
+        acp_protocol: None,
         badge: None,
         sensitive: false,
     };
@@ -7729,10 +7745,26 @@ pub fn save_profiles(
         if live.profiles != was.profiles || live.default_profile != was.default_profile {
             return Err(crate::secret_address::profiles_changed());
         }
+        let profiles = crate::acp_version::keep_confirmed(&live.profiles, profiles);
         live.replacing_profiles(profiles, default_profile)
     };
     let path = crate::secret_address::put_in_force(state, config)?;
     Ok(path.display().to_string())
+}
+
+/// Which ACP version a profile's next session asks its agent for. `shown` is the profile as the
+/// person read it, and one that changed since is refused.
+#[tauri::command]
+pub async fn agent_acp_version(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    version: u32,
+    shown: AgentProfile,
+) -> Result<Vec<crate::acp_version::AcpProfile>> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || crate::acp_version::choose(&state, &id, version, &shown)).await
 }
 
 // ============================================================ thread worktrees
@@ -9913,6 +9945,7 @@ fn thread_launch_config(
     // different installs.
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
+    config.acp_protocol = profile.acp_protocol;
     if request.read_only {
         config.disallowed_tools = agent_runtime::claude::read_only_disallowed();
     }
@@ -9981,6 +10014,14 @@ pub(crate) async fn register_launched_thread(
     thread.git_branch = placement.worktree().map(|w| w.branch.clone());
     let capabilities = launched.session.capabilities();
     let permissions = launched.session.permissions();
+    let mut spoken = launched.session.session_metadata().protocol;
+    if let Some(seen) = spoken.clone() {
+        let (store, profile) = (state.store.clone(), profile.clone());
+        off_the_loop("recording an agent's protocol version", move || {
+            crate::acp_version::record(&store, &profile, &seen);
+        })
+        .await;
+    }
 
     // The bodies behind each event's raw pointer. Taken before the session is
     // handed to the registry, because it can only be taken once.
@@ -10062,6 +10103,7 @@ pub(crate) async fn register_launched_thread(
         // database query on the path every event in the session travels.
         let task_title = thread.task_title.clone();
         let mut events = launched.events;
+        let spoke_under = profile.clone();
         tokio::spawn(async move {
             let mut bodies = agent_runtime::runtime::RawBodies::default();
 
@@ -10140,6 +10182,31 @@ pub(crate) async fn register_launched_thread(
                         }
                     })
                     .await;
+                }
+
+                // A turn's end is the first look after an answer the agent was given: the answer
+                // is on the session once it was written, which is after its own event.
+                if spoken.as_ref().is_some_and(|s| s.first_answer_at.is_none())
+                    && matches!(
+                        event.payload,
+                        tervin_core::EventPayload::ThreadCompleted { .. }
+                            | tervin_core::EventPayload::ThreadFailed { .. }
+                    )
+                {
+                    let session = app_state
+                        .threads
+                        .read()
+                        .get(&thread_id)
+                        .map(|t| t.session.clone());
+                    let now = session.and_then(|s| s.session_metadata().protocol);
+                    if let Some(seen) = now.filter(|s| s.first_answer_at.is_some()) {
+                        spoken = Some(seen.clone());
+                        let (store, profile) = (store.clone(), spoke_under.clone());
+                        off_the_loop("recording an agent's first answer", move || {
+                            crate::acp_version::record(&store, &profile, &seen);
+                        })
+                        .await;
+                    }
                 }
 
                 // `announces_state` rather than a match on `ThreadState`: the payload
@@ -11092,6 +11159,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     config.env.extend(crate::drive::thread_env(id.as_str()));
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
+    config.acp_protocol = profile.acp_protocol;
     if let Some(hold) = &hold {
         hold.apply(&mut config);
     }
@@ -15164,6 +15232,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "workspace_dir_consent",
     ),
     (crate::muse_trust::PREFIX, "muse_workspace_trust_answer"),
+    (crate::acp_version::SEEN_PREFIX, "an agent's session"),
     (crate::extensions::CONSENT_PREFIX, "extension_install"),
     (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
     (crate::extensions::ORIGIN_PREFIX, "extension_install"),
