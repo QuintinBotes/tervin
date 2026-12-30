@@ -103,6 +103,9 @@ classifier names it once, `"gh" => seg.args.iter().any(|a| a == "release")`
    and Review is redrawn (048 T073); the line handler goes on the new component, not the old.
 7. **013 T040 asks the same question as this spec's first decision** (gh as a transport for Create).
    One answer serves both.
+8. **`gh pr view --json` has no `reviewThreads`** (T029, asked of the real `gh` 2.106.0 on 2026-12-30:
+   "Unknown JSON field"). Whether a thread is resolved comes from `gh api graphql` only, which is what
+   `pull_request.rs` asks. A real thread was read unresolved, resolved on GitHub, and read resolved.
 
 ## Where each interface task lands after spec 048
 
